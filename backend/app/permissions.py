@@ -70,6 +70,15 @@ def why_not(user: User | None, permission: str) -> str:
     return f"Only an admin with permission to {what} can do this. The role is given in the Discord server, and the permission in Users, on the website"
 
 
+def refuse_unless_can(user: User, permission: str, otherwise: str | None = None) -> None:
+    """For what is of somebody else, in a route that whoever it belongs to uses too: an admin needs the permission of its page.
+
+    `otherwise` is what somebody who is no admin reads.
+    """
+    if not has_permission(user, permission):
+        raise HTTPException(403, otherwise if otherwise and not has_role(user, "admin") else why_not(user, permission))
+
+
 async def discord_admin(db: AsyncSession, discord_id: str | None, permission: str) -> User:
     """The admin who uses a command or a button of the bot that needs *permission* on the web. It is their account that
     says it: the role of Discord, or being the owner or an administrator of the server, knows nothing of permissions."""
@@ -116,7 +125,7 @@ def require_permission(permission: str):
         )
         raise HTTPException(
             status_code=403,
-            detail="Insufficient permissions",
+            detail=why_not(admin, permission),
         )
 
     return Depends(_check)

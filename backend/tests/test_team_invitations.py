@@ -335,6 +335,7 @@ async def test_the_notice_of_the_hour_counts_the_role_of_the_leader(build, bot_c
     late, = [item for item in listed if item["order_number"] == order.order_number]
     assert late["role_breakdown"]["rdps"] == {"required": 1, "filled": 1}
     assert late["role_breakdown"]["tank"] == {"required": 1, "filled": 0}
+    assert late["created_at"] == order.created_at.isoformat()  # an older channel with its name is not its ticket
 
 
 async def test_a_leader_from_before_the_roles_only_takes_a_place(build, as_user, booster_user):
@@ -585,7 +586,7 @@ async def test_discord_reads_the_whole_invitation(side, build, invite, bot_clien
         "invitation_expires_at": slot.invitation_expires_at.isoformat(), "expiry_untold": False,
     }
     assert next(b["plays"] for b in group["boosters"] if b["role"] == "lead") == "tank"
-    assert group["customer_discord_id"] == "900000000000100001"
+    assert (group["customer_discord_id"], group["created_at"]) == ("900000000000100001", order.created_at.isoformat())
     assert group["order"] == {
         "service_name": "Mythic+ 10 Carry", "total_gold": 100000, "needs_price": False, "paid_with_balance": False,
         "required_boosters": 5, "notes": None, "character_name": "ExpiryTest", "character_realm": "Silvermoon",
@@ -866,10 +867,9 @@ async def test_an_admin_sees_the_team_and_who_can_be_invited(build, admin_client
     assert _refusal(await admin_client.post(f"/orders/{order.id}/team/start")) == (403, "Only the team leader can do this")
     outsider = await as_user(guest).get(f"/orders/{order.id}/team")
     assert _refusal(outsider) == (403, "Not a member of this team")
-    # Without the permission of the orders, an admin reads the page of the order and changes nothing.
-    reader = await person("Reader", "admin", admin_permissions=["MANAGE_CATALOG"])
-    team = await _ok(as_user(reader).get(f"/orders/{order.id}/team"))
-    assert team["manager"] is False and team["candidates"] == [] and len(team["members"]) == 1
+    # The page of the order asks for the permission of the orders, and so does its team: test_who_may_act
+    other = await person("Reader", "admin", admin_permissions=["MANAGE_CATALOG"])
+    assert _refusal(await as_user(other).get(f"/orders/{order.id}/team"))[1].startswith("Your admin account has no permission to manage orders")
 
 
 @pytest.mark.parametrize("by", ["leader", "admin"])

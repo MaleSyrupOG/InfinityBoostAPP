@@ -401,8 +401,8 @@ class Order(Base):
 
     @property
     def by_advertiser(self) -> bool:
-        """An advertiser booked it, so nobody else is paid for bringing the customer. An order keeps the rate of its advertiser
-        when their account is deleted, and then only the rate says so."""
+        """An advertiser booked it, so nobody else is paid for bringing the customer. An account with orders could be deleted
+        before: those orders only have the rate, and it says so."""
         return self.advertiser_id is not None or self.advertiser_commission_rate_bp is not None
 
     @property

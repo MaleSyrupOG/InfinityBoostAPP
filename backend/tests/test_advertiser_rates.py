@@ -25,7 +25,11 @@ from sqlalchemy import select, text, update
 from app import main
 from app.config import get_settings
 from app.models.audit import AuditAction, AuditLog
-from app.models.marketing import AdvertiserTier, TierConfig, TierHistory
+from app.models.customer import Referral
+from app.models.marketing import (
+    AdvertiserTier, Affiliate, AffiliateEarning, AffiliateReferral, CustomerMilestone, CustomerMilestoneAchievement, TierConfig,
+    TierHistory,
+)
 from app.models.order import (
     BoosterRole, Faction, Order, OrderBooster, OrderBoosterStatus, OrderStatus, Region, _utc_now_naive,
 )
@@ -229,6 +233,68 @@ async def test_what_the_platform_earns_comes_from_what_each_order_saved(db_sessi
     assert await left(_order(customer_user, seller, commission_rate_at_completion=0.27), None) == 47_000 + 8_000
     # It saved nothing at all: what an advertiser earns now in their tier, as in Advertiser Pays.
     assert await left(_order(customer_user, seller), 65_000) == 55_000 + 10_000
+
+
+async def test_what_the_platform_earns_leaves_out_what_it_gave_for_bringing_the_customer(
+    db_session, admin_client, bot_client, customer_user, booster_user,
+):
+    """The commission of an affiliate, the reward of the two friends and the gold of a milestone are not of the platform. It is
+    counted when it is given and not again when it is spent: an order paid with balance is worth its whole price."""
+    async def earned() -> int:
+        web, discord = (await admin_client.get("/admin/stats")).json(), (await bot_client.get("/bot/stats/orders")).json()
+        assert web["total_gold_earned"] == discord["platform_earnings"]
+        return web["total_gold_earned"]
+
+    before, order = await earned(), _order(customer_user, None)
+    db_session.add(order)
+    await db_session.flush()
+    db_session.add(OrderBooster(
+        order_id=order.id, booster_id=booster_user.id, role=BoosterRole.LEAD, status=OrderBoosterStatus.COMPLETED, payout_amount=65_000,
+    ))
+    affiliate = Affiliate(user_id=booster_user.id, referral_code=f"AFF{uuid.uuid4().hex[:6].upper()}")
+    db_session.add(affiliate)
+    await db_session.flush()
+    came = AffiliateReferral(affiliate_id=affiliate.id, referred_user_id=customer_user.id, referral_code_used="AFF")
+    db_session.add(came)
+    await db_session.flush()
+    commission = AffiliateEarning(
+        affiliate_id=affiliate.id, referral_id=came.id, order_id=order.id, order_gold=100_000, commission_rate=5, commission_gold=5_000,
+    )
+    db_session.add(commission)
+    await db_session.commit()
+    assert await earned() - before == 35_000 - 5_000
+
+    db_session.add_all([
+        Referral(
+            referrer_id=booster_user.id, referred_id=customer_user.id, referral_code="FRIEND", reward_rate_bp=1000, reward_limit=50_000,
+            reward_claimed=True, reward_amount=10_000, reward_order_id=order.id,
+        ),
+        CustomerMilestoneAchievement(
+            user_id=customer_user.id, milestone=CustomerMilestone.FIRST_ORDER, order_id=order.id, reward_type="bonus_gold",
+            reward_value=1_000, reward_applied=True,
+        ),
+        CustomerMilestoneAchievement(
+            user_id=customer_user.id, milestone=CustomerMilestone.FIFTH_ORDER, order_id=order.id, reward_type="recognition",
+            reward_value=7, reward_applied=True,
+        ),
+    ])
+    await db_session.commit()
+    left = 35_000 - 5_000 - 2 * 10_000 - 1_000
+    assert await earned() - before == left
+
+    # 11,000g of what they were given pay a part of the next one: the platform gets 89,000g and pays the booster on 100,000g.
+    spent = _order(customer_user, None, total_gold=89_000, gold_paid=89_000, loyalty_balance_used=11_000)
+    db_session.add(spent)
+    await db_session.flush()
+    db_session.add(OrderBooster(
+        order_id=spent.id, booster_id=booster_user.id, role=BoosterRole.LEAD, status=OrderBoosterStatus.COMPLETED, payout_amount=65_000,
+    ))
+    await db_session.commit()
+    assert await earned() - before == left + 35_000
+
+    commission.status = "cancelled"  # a full refund took it back
+    await db_session.commit()
+    assert await earned() - before == left + 35_000 + 5_000
 
 
 # --------------------------------------------------------------------------------- how a tier is reached

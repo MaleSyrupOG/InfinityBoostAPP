@@ -209,7 +209,8 @@ export default function OrderDetail() {
   const hasPaymentSubmission = order.status === 'pending' && !!order.payment_submitted_at
   // Only orders from before the checkout confirmed these by itself
   const isWaitingWithBalance = order.status === 'pending' && isPaidWithBalance(order)
-  const canRecordManualPayment = order.status === 'pending' && !order.payment_submitted_at && !isWaitingWithBalance
+  const managesPayments = hasPermission(user, 'MANAGE_PAYMENTS')
+  const canRecordManualPayment = managesPayments && order.status === 'pending' && !order.payment_submitted_at && !isWaitingWithBalance
   const canAssign = !(order.required_boosters > 1) && !order.booster_id && order.status !== 'cancelled' && order.status !== 'completed'
   const canReassign = canReassignBooster(order)
   const canSetTeam = canChangeTeam(order)
@@ -362,14 +363,14 @@ export default function OrderDetail() {
                 <DetailRow label="Total Price" value={orderPrice(order)} gold={!order.needs_price} className={order.needs_price ? 'text-purple-400' : undefined} />
                 <DetailRow label={order.refund ? 'Net Gold Paid' : 'Gold Paid'} value={`${formatGold(order.gold_paid)}`} green />
                 {order.status !== 'cancelled' && <DetailRow label="Remaining" value={`${formatGold(Math.max(0, order.total_gold - order.gold_paid))}`} className={order.total_gold - order.gold_paid > 0 ? 'text-yellow-400' : 'text-green-400'} />}
-                <OrderRefund key={order.id} order={order} admin />
+                <OrderRefund key={order.id} order={order} admin={managesPayments} />
                 {order.status === 'pending' && !order.needs_price && order.total_gold > order.gold_paid && (
                   <DetailRow label="Gold goes to">
                     {order.pay_to ? (
                       <span className="text-sm text-white">{receiverName(order.pay_to)}</span>
                     ) : order.payment_submitted_at ? ( // a new character is not for them: they paid somewhere already
                       <span className="text-sm text-yellow-400">The customer was not shown any</span>
-                    ) : !hasPermission(user, 'MANAGE_PAYMENTS') ? (
+                    ) : !managesPayments ? (
                       <span className="text-sm text-yellow-400">None for {regionAndFaction(order)}</span>
                     ) : (
                       <Link to={ROUTES.adminPaymentsReceivers} className="text-sm text-yellow-400 hover:underline">

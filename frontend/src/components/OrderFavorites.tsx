@@ -1,14 +1,35 @@
 import { formatGold } from '../utils/format'
-import { useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
+import { useOrderId } from '../hooks/useOrderId'
 import { customerExperienceApi, OrderFavorite } from '../services/api'
 import { apiReason } from '../utils/apiError'
 import TeamNotice from './TeamNotice'
 
+/** Each favourite has its own button, and its own name for the order it asks for. It cannot be edited: it always asks for the
+ *  same. */
+function ReorderButton({ favorite }: { favorite: OrderFavorite }) {
+  const queryClient = useQueryClient()
+  const askFor = useOrderId(`favorite/${favorite.id}`)
+  const reorder = useMutation({
+    mutationFn: () => askFor({}, (orderId) => customerExperienceApi.reorderFromFavorite(favorite.id, orderId)),
+    onSuccess: (response) => {
+      queryClient.invalidateQueries({ queryKey: ['favorites'] })
+      // Show success message or redirect
+      toast.success(`Order ${response.data.order_number} created! Total: ${formatGold(response.data.total_gold)}`)
+    },
+    onError: (error) => toast.error(apiReason(error, 'Failed to create the order. Please try again.')),
+  })
+
+  return (
+    <button onClick={() => reorder.mutate()} disabled={reorder.isPending} className="btn-primary text-sm px-4 py-1.5">
+      {reorder.isPending ? '...' : 'Reorder'}
+    </button>
+  )
+}
+
 export default function OrderFavorites() {
   const queryClient = useQueryClient()
-  const [reorderingId, setReorderingId] = useState<string | null>(null)
 
   const { data, isLoading } = useQuery({
     queryKey: ['favorites'],
@@ -19,20 +40,6 @@ export default function OrderFavorites() {
     mutationFn: (id: string) => customerExperienceApi.deleteFavorite(id),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['favorites'] })
-    },
-  })
-
-  const reorderMutation = useMutation({
-    mutationFn: (favoriteId: string) => customerExperienceApi.reorderFromFavorite(favoriteId),
-    onSuccess: (response) => {
-      setReorderingId(null)
-      queryClient.invalidateQueries({ queryKey: ['favorites'] })
-      // Show success message or redirect
-      toast.success(`Order ${response.data.order_number} created! Total: ${formatGold(response.data.total_gold)}`)
-    },
-    onError: (error) => {
-      setReorderingId(null)
-      toast.error(apiReason(error, 'Failed to create the order. Please try again.'))
     },
   })
 
@@ -98,16 +105,7 @@ export default function OrderFavorites() {
               </div>
 
               <div className="flex flex-col gap-2">
-                <button
-                  onClick={() => {
-                    setReorderingId(favorite.id)
-                    reorderMutation.mutate(favorite.id)
-                  }}
-                  disabled={reorderingId === favorite.id}
-                  className="btn-primary text-sm px-4 py-1.5"
-                >
-                  {reorderingId === favorite.id ? '...' : 'Reorder'}
-                </button>
+                <ReorderButton favorite={favorite} />
                 <button
                   onClick={() => deleteMutation.mutate(favorite.id)}
                   disabled={deleteMutation.isPending}

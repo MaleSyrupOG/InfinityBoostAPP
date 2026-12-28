@@ -5,7 +5,7 @@ from uuid import UUID
 from datetime import datetime
 from fastapi import APIRouter, Depends, HTTPException, Query, BackgroundTasks
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select, func
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.orm import selectinload
 import logging
 import secrets
@@ -15,13 +15,13 @@ logger = logging.getLogger(__name__)
 
 from app.database import get_db
 from app.middleware import rate_limit_payment_mutations
-from app.services.auth import get_current_user, get_admin_user, get_advertiser_or_admin, has_role
+from app.services.auth import get_advertiser_or_admin, has_role
 from app.permissions import require_permission, MANAGE_PAYMENTS
-from app.models.user import User, UserRole
-from app.models.advertiser_payment import AdvertiserPayment, AdvertiserPaymentStatus, generate_payment_code
-from app.models.order import Order
+from app.models.user import User
+from app.models.advertiser_payment import AdvertiserPayment, AdvertiserPaymentStatus, _utc_now_naive, generate_payment_code
+from app.models.order import Order, OrderStatus
 from app.models.notification import NotificationType
-from app.models.transaction import Transaction, TransactionType, PaymentMethod
+from app.services.commission_service import advertiser_totals
 from app.services.notification_service import notify_person, send_discord_notification
 
 router = APIRouter(
@@ -38,7 +38,7 @@ class InitiatePaymentRequest(BaseModel):
     advertiser_id: UUID
     amount: int = Field(..., gt=0, le=999_999_999)
     notes: str | None = None
-    order_ids: list[str] | None = None
+    order_ids: list[UUID] | None = None
 
 
 class InitiatePaymentResponse(BaseModel):
@@ -142,6 +142,94 @@ async def _tell_started(
     )
 
 
+def _orders_of(payment: AdvertiserPayment) -> set[str]:
+    return set(json.loads(payment.order_ids)) if payment.order_ids else set()
+
+
+async def _start_payout(
+    db: AsyncSession, data: InitiatePaymentRequest, admin: User,
+) -> tuple[AdvertiserPayment, User, list[int]]:
+    """A new payout, started alone or with others: the payout, who gets it and the gold of the ones that it takes the place of.
+
+    An order is paid once. If it is in a payout that its advertiser confirmed, or whose gold was sent, this one is refused with
+    its number. What is left of an order that was paid in part has no order to name, so the gold is counted too: nobody gets
+    more than they earned. One that was only prepared, with any of these orders or with none, is cancelled: this takes its
+    place. The caller commits.
+    """
+    # Locked until the commit: of two payouts of the same advertiser that start at once, the second one sees the first.
+    # key_share: see settle_cancellation.
+    advertiser = await db.scalar(select(User).where(User.id == data.advertiser_id).with_for_update(key_share=True))
+    if not advertiser:
+        raise HTTPException(status_code=404, detail="Advertiser not found")
+
+    # Check if user has advertiser role OR has orders as advertiser (allowing boosters who also advertise)
+    if not (has_role(advertiser, "advertiser") or has_role(advertiser, "admin") or has_role(advertiser, "booster")):
+        if not await db.scalar(select(Order.id).where(Order.advertiser_id == advertiser.id).limit(1)):
+            raise HTTPException(status_code=400, detail="User has no advertiser earnings")
+
+    orders = {str(order.id): order for order in await db.execute(
+        select(Order.id, Order.order_number, Order.advertiser_id, Order.status).where(Order.id.in_(data.order_ids or ()))
+    )}
+    asked = {str(one) for one in data.order_ids or ()}
+    if asked - orders.keys():
+        raise HTTPException(404, "Order not found")
+
+    def which(some: set[str]) -> str:
+        """How the admin knows these orders, in one text."""
+        *others, last = sorted(orders[one].order_number for one in some)
+        return f"{', '.join(others)} and {last} are" if others else f"{last} is"
+
+    # Locked, as in cancel_payment: one that they confirm at this moment is not replaced.
+    others = (await db.scalars(
+        select(AdvertiserPayment).where(
+            AdvertiserPayment.advertiser_id == advertiser.id, AdvertiserPayment.status != AdvertiserPaymentStatus.CANCELLED.value,
+        ).order_by(AdvertiserPayment.created_at).with_for_update().execution_options(populate_existing=True)
+    )).all()
+    confirmed = [payment for payment in others if payment.status == AdvertiserPaymentStatus.CONFIRMED.value]
+    sent = [payment for payment in others if payment.sent_at and payment not in confirmed]  # also if its code ran out
+    if paid := {one for payment in confirmed for one in _orders_of(payment) & asked}:
+        raise HTTPException(409, f"{which(paid)} already paid to this advertiser")
+    if on_its_way := {one for payment in sent for one in _orders_of(payment) & asked}:
+        raise HTTPException(
+            409, f"{which(on_its_way)} already in a payout that was sent. If its gold never arrived, cancel that payout first",
+        )
+    if strange := {
+        one for one in asked if orders[one].advertiser_id != advertiser.id or orders[one].status != OrderStatus.COMPLETED
+    }:
+        raise HTTPException(409, f"{which(strange)} not among the completed orders of this advertiser")
+
+    prepared = [payment for payment in others if payment.status == AdvertiserPaymentStatus.PENDING.value]
+    replaced = [payment for payment in prepared if not payment.order_ids or _orders_of(payment) & asked]
+    waiting = sum(payment.amount for payment in others if payment in sent or (
+        payment in prepared and payment not in replaced and not payment.is_expired
+    ))
+    left = (await advertiser_totals(db, advertiser))["unpaid"] - waiting
+    if data.amount > left:
+        most = f"Only {left:,}g is" if left > 0 else "Nothing is"
+        why = f": {waiting:,}g is in payouts that are not confirmed yet. If that gold never arrived, cancel them first"
+        raise HTTPException(409, f"{most} left to pay to this advertiser{why if waiting else ''}")
+    told = [payment.amount for payment in replaced if not payment.is_expired]
+    for payment in replaced:
+        payment.cancel()
+        logger.info("Advertiser payment %s is replaced by another one", payment.id)
+
+    code = generate_payment_code()
+    while await db.scalar(select(AdvertiserPayment.id).where(AdvertiserPayment.payment_code == code)):
+        code = generate_payment_code()
+    payment = AdvertiserPayment(
+        advertiser_id=advertiser.id,
+        admin_id=admin.id,
+        amount=data.amount,
+        payment_code=code,
+        notes=data.notes,
+        order_ids=json.dumps(sorted(asked)) if asked else None,
+        status=AdvertiserPaymentStatus.PENDING.value,
+    )
+    db.add(payment)
+    await db.flush()
+    return payment, advertiser, told
+
+
 @router.post("/initiate", response_model=InitiatePaymentResponse)
 async def initiate_payment(
     data: InitiatePaymentRequest,
@@ -151,44 +239,10 @@ async def initiate_payment(
     _rl=Depends(rate_limit_payment_mutations),
 ):
     """Initiate a payment to an advertiser. Generates a secure payment code."""
-    result = await db.execute(select(User).where(User.id == data.advertiser_id))
-    advertiser = result.scalar_one_or_none()
-
-    if not advertiser:
-        raise HTTPException(status_code=404, detail="Advertiser not found")
-
-    # Check if user has advertiser role OR has orders as advertiser (allowing boosters who also advertise)
-    if not (has_role(advertiser, "advertiser") or has_role(advertiser, "admin") or has_role(advertiser, "booster")):
-        # Check if they have any orders as advertiser
-        order_check = await db.execute(
-            select(Order.id).where(Order.advertiser_id == advertiser.id).limit(1)
-        )
-        if not order_check.scalar_one_or_none():
-            raise HTTPException(status_code=400, detail="User has no advertiser earnings")
-
-    code = generate_payment_code()
-    while True:
-        existing = await db.execute(
-            select(AdvertiserPayment).where(AdvertiserPayment.payment_code == code)
-        )
-        if not existing.scalar_one_or_none():
-            break
-        code = generate_payment_code()
-
-    payment = AdvertiserPayment(
-        advertiser_id=data.advertiser_id,
-        admin_id=admin.id,
-        amount=data.amount,
-        payment_code=code,
-        notes=data.notes,
-        order_ids=json.dumps(data.order_ids) if data.order_ids else None,
-        status=AdvertiserPaymentStatus.PENDING.value
-    )
-
-    db.add(payment)
+    payment, advertiser, replaced = await _start_payout(db, data, admin)
     await db.commit()
     await db.refresh(payment)
-    await _tell_started(db, advertiser, payment.amount, background_tasks)
+    await _tell_started(db, advertiser, payment.amount, background_tasks, replaced)
 
     return InitiatePaymentResponse(
         id=payment.id,
@@ -210,10 +264,11 @@ async def mark_payment_sent(
     _rl=Depends(rate_limit_payment_mutations),
 ):
     """Mark a payment as sent."""
+    # Locked, as every other change of a payout: another admin can be cancelling it, or its advertiser confirming it.
     result = await db.execute(
         select(AdvertiserPayment)
         .options(selectinload(AdvertiserPayment.advertiser))
-        .where(AdvertiserPayment.id == payment_id)
+        .where(AdvertiserPayment.id == payment_id).with_for_update()
     )
     payment = result.scalar_one_or_none()
 
@@ -310,21 +365,20 @@ async def list_payments(
     db: AsyncSession = Depends(get_db)
 ):
     """List all advertiser payments (admin only)."""
+    # Nobody writes that a code ran out until somebody uses it: its time says it.
+    ran_out = and_(AdvertiserPayment.status.in_(STARTED), AdvertiserPayment.expires_at < _utc_now_naive())
+    wanted = []
+    if status == AdvertiserPaymentStatus.EXPIRED:
+        wanted.append(or_(AdvertiserPayment.status == status, ran_out))
+    elif status:
+        wanted += [AdvertiserPayment.status == status, ~ran_out]
+    if advertiser_id:
+        wanted.append(AdvertiserPayment.advertiser_id == advertiser_id)
     query = select(AdvertiserPayment).options(
         selectinload(AdvertiserPayment.advertiser),
         selectinload(AdvertiserPayment.admin)
-    )
-
-    if status:
-        query = query.where(AdvertiserPayment.status == status)
-    if advertiser_id:
-        query = query.where(AdvertiserPayment.advertiser_id == advertiser_id)
-
-    count_query = select(func.count()).select_from(AdvertiserPayment)
-    if status:
-        count_query = count_query.where(AdvertiserPayment.status == status)
-    if advertiser_id:
-        count_query = count_query.where(AdvertiserPayment.advertiser_id == advertiser_id)
+    ).where(*wanted)
+    count_query = select(func.count()).select_from(AdvertiserPayment).where(*wanted)
 
     count_result = await db.execute(count_query)
     total = count_result.scalar() or 0
@@ -344,7 +398,7 @@ async def list_payments(
                 admin_id=p.admin_id,
                 admin_name=p.admin.discord_username if p.admin else "Unknown",
                 amount=p.amount,
-                status=p.status,
+                status=AdvertiserPaymentStatus.EXPIRED.value if p.is_expired else p.status,
                 created_at=p.created_at,
                 sent_at=p.sent_at,
                 confirmed_at=p.confirmed_at,
@@ -367,67 +421,21 @@ async def initiate_bulk_payments(
 ):
     """Initiate multiple advertiser payments at once. Each item succeeds or fails independently."""
     results: list[BulkInitiateResult] = []
-    started: list[tuple[User, int, list[int]]] = []
 
     for item in data.items:
         try:
-            # Verify advertiser
-            adv_result = await db.execute(select(User).where(User.id == item.advertiser_id))
-            advertiser = adv_result.scalar_one_or_none()
-
-            if not advertiser:
-                results.append(BulkInitiateResult(
-                    advertiser_id=item.advertiser_id, success=False, error="Advertiser not found"
-                ))
-                continue
-
-            # Auto-cancel stale overlapping payments
-            replaced = []
-            if item.order_ids:
-                # Locked, as in cancel_payment: one that they confirm at this moment is not replaced.
-                stale_result = await db.execute(
-                    select(AdvertiserPayment).where(
-                        AdvertiserPayment.advertiser_id == item.advertiser_id,
-                        AdvertiserPayment.status.in_(STARTED),
-                    ).order_by(AdvertiserPayment.created_at).with_for_update().execution_options(populate_existing=True)
-                )
-                stale_payments = stale_result.scalars().all()
-                requested_ids = set(item.order_ids)
-                for sp in stale_payments:
-                    if sp.order_ids:
-                        existing_ids = set(json.loads(sp.order_ids))
-                        if existing_ids & requested_ids:
-                            if not sp.is_expired:
-                                replaced.append(sp.amount)
-                            sp.cancel()
-                            logger.info(
-                                "Auto-cancelled stale advertiser payment %s (code=%s) — "
-                                "superseded by bulk payment for overlapping orders",
-                                sp.id, sp.payment_code,
-                            )
-
-            # Generate unique code
-            code = generate_payment_code()
-            while True:
-                existing = await db.execute(
-                    select(AdvertiserPayment).where(AdvertiserPayment.payment_code == code)
-                )
-                if not existing.scalar_one_or_none():
-                    break
-                code = generate_payment_code()
-
-            payment = AdvertiserPayment(
-                advertiser_id=item.advertiser_id,
-                admin_id=admin.id,
-                amount=item.amount,
-                payment_code=code,
-                notes=item.notes,
-                order_ids=json.dumps(item.order_ids) if item.order_ids else None,
-                status=AdvertiserPaymentStatus.PENDING.value,
-            )
-            db.add(payment)
-            await db.flush()
-
+            async with db.begin_nested():
+                payment, advertiser, replaced = await _start_payout(db, item, admin)
+            # One by one: a lock that is kept would have two batches in another order wait for each other.
+            await db.commit()
+        except HTTPException as error:
+            results.append(BulkInitiateResult(advertiser_id=item.advertiser_id, success=False, error=error.detail))
+        except Exception as e:
+            await db.rollback()
+            await db.refresh(admin)
+            logger.error("Bulk initiation error for advertiser %s: %s", item.advertiser_id, e, exc_info=True)
+            results.append(BulkInitiateResult(advertiser_id=item.advertiser_id, success=False, error="Internal error"))
+        else:
             results.append(BulkInitiateResult(
                 advertiser_id=item.advertiser_id,
                 advertiser_name=advertiser.discord_username,
@@ -435,16 +443,8 @@ async def initiate_bulk_payments(
                 payment_id=payment.id,
                 payment_code=payment.payment_code,
             ))
-            started.append((advertiser, payment.amount, replaced))
-        except Exception as e:
-            logger.error("Bulk initiation error for advertiser %s: %s", item.advertiser_id, e, exc_info=True)
-            results.append(BulkInitiateResult(
-                advertiser_id=item.advertiser_id, success=False, error="Internal error"
-            ))
-
-    await db.commit()
-    for advertiser, amount, replaced in started:
-        await _tell_started(db, advertiser, amount, background_tasks, replaced)
+            # Now, and not after the last one: if one of those fails, what was read before is no longer there.
+            await _tell_started(db, advertiser, payment.amount, background_tasks, replaced)
 
     return BulkInitiateResponse(results=results)
 
@@ -465,11 +465,7 @@ async def get_my_payments(
     )
     payments = result.scalars().all()
 
-    for p in payments:
-        if p.is_expired and p.status not in [AdvertiserPaymentStatus.CONFIRMED.value, AdvertiserPaymentStatus.CANCELLED.value, AdvertiserPaymentStatus.EXPIRED.value]:
-            p.expire()
-    await db.commit()
-
+    # Only read: written here, an old code would go over a receipt that is being saved.
     pending = [
         AdvertiserPaymentResponse(
             id=p.id,
@@ -483,7 +479,7 @@ async def get_my_payments(
             is_expired=p.is_expired
         )
         for p in payments
-        if p.status in [AdvertiserPaymentStatus.PENDING.value, AdvertiserPaymentStatus.AWAITING_CONFIRMATION.value]
+        if p.status in STARTED and not p.is_expired
     ]
 
     confirmed = [

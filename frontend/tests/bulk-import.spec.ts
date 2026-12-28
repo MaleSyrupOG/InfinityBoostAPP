@@ -49,7 +49,8 @@ async function open(page: Page, answers: ((route: Route) => Promise<void>)[] = [
     });
   });
   await page.goto('/admin/orders/import');
-  await expect(page.getByRole('heading', { name: 'Bulk Order Import' })).toBeVisible();
+  const refused = page.getByText("You don't have permission to manage the orders.");
+  await expect(page.getByRole('heading', { name: 'Bulk Order Import' }).or(refused)).toBeVisible();
   return files;
 }
 

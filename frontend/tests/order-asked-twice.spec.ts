@@ -1,7 +1,8 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page, type Request } from '@playwright/test';
 
 /** The answer to an order can be lost on its way. The page asks again with the same name for the order, and the API gives
- *  the one that it made. The API is mocked. */
+ *  the one that it made: also after the customer looks at another service, leaves the page or loads it again. Something else
+ *  that is asked for after that is another order. Covers every form of the web that makes an order. The API is mocked. */
 
 const SERVICE = {
   id: '00000000-0000-0000-0000-000000000099', name: 'Heroic Raid Carry', category: 'RAID', description: 'One run.',
@@ -21,28 +22,41 @@ const MADE = {
   needs_price: false, paid_with_balance: false, gold_paid: 0, affiliate_balance_used: 0, loyalty_discount_display: null,
   payment_due_at: null, required_boosters: 1,
 };
+const BUYER = {
+  id: 'user-1', discord_id: '1', discord_username: 'Eva', role: 'customer', roles: ['customer'], is_guild_member: true,
+  has_seen_walkthrough: true,
+};
+const SELLER = { ...BUYER, id: 'user-2', role: 'advertiser', roles: ['customer', 'advertiser'] };
+const ADMIN = { ...BUYER, id: 'user-3', role: 'admin', roles: ['customer', 'admin'], admin_permissions: ['MANAGE_ORDERS'] };
+const FAVOURITE = {
+  id: 'fav-1', name: 'My weekly key', service_id: SERVICE.id, service_name: SERVICE.name, character_name: 'Arthas',
+  character_realm: 'Silvermoon', character_class: null, faction: 'alliance', region: 'eu', selected_options: null, times_used: 1,
+  last_used_at: null, required_boosters: 1, created_at: '2026-12-27T10:00:00',
+};
+/** Where the forms send an order. */
+const ORDERS = ['/orders/', '/customer/favorites/fav-1/reorder', '/advertiser/orders', '/admin/orders'];
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 
 /** `answers` is what happens to each order that the page sends: its answer is lost, or it is refused or made. */
-async function open(page: Page, path: string, answers: ('lost' | 'refused' | 'made')[]) {
-  const names: string[] = [];
+async function open(page: Page, path: string, answers: ('lost' | 'refused' | 'made')[], user: object = BUYER) {
+  const names: (string | null)[] = [];
   await page.routeWebSocket('**/ws/orders', () => {});
   await page.addInitScript(() => localStorage.setItem('token', 'fake-jwt-token'));
   await page.route((url) => url.origin === 'http://localhost:8000', async (route) => {
-    const { pathname } = new URL(route.request().url());
-    if (pathname === '/orders/' && route.request().method() === 'POST') {
-      names.push(route.request().postDataJSON().order_id);
+    const { pathname, searchParams } = new URL(route.request().url());
+    if (ORDERS.includes(pathname) && route.request().method() === 'POST') {
+      names.push(route.request().postDataJSON()?.order_id ?? searchParams.get('order_id'));
       const answer = answers[names.length - 1];
       if (answer === 'lost') return route.abort('connectionreset');
       return route.fulfill(answer === 'made' ? { json: MADE } : { status: 409, json: { detail: 'The price is now 90,000g' } });
     }
+    // The first order was made, and what the page reads after it is not the same: it is still that order.
+    const since = names.length;
     const known: Record<string, unknown> = {
-      '/auth/me': {
-        id: 'user-1', discord_id: '1', discord_username: 'Eva', role: 'customer', roles: ['customer'], is_guild_member: true,
-        has_seen_walkthrough: true,
-      },
+      '/auth/me': user, '/customer/favorites': [{ ...FAVOURITE, times_used: 1 + since }], '/customer/referral': { reward: null, referrals: [], used: null },
+      '/services/all': [SERVICE, OTHER], '/orders/': { orders: [], total: 0, page: 1, page_size: 20 },
       '/services': [SERVICE, OTHER], [`/services/${SERVICE.id}`]: SERVICE, '/games': [GAME], '/marketing/bundles/bundle-1': BUNDLE,
-      [`/services/${SERVICE.id}/price`]: { total_gold: 100000, full_price: 100000, sale_name: null }, '/customer/characters': [],
+      [`/services/${SERVICE.id}/price`]: { total_gold: 100000 - since, full_price: 100000, sale_name: null }, '/customer/characters': [],
       [`/services/${OTHER.id}/price`]: { total_gold: 100000, full_price: 100000, sale_name: null },
     };
     await route.fulfill(pathname in known ? { json: known[pathname] } : { status: 404, json: { detail: 'Not mocked' } });
@@ -64,6 +78,7 @@ const orderWindow = (path: string, show: (page: Page) => Promise<void>) => ({
     await page.getByLabel(/character name/i).fill('Arthas');
     await page.getByLabel(/realm/i).fill('Silvermoon');
   },
+  change: (page: Page) => page.getByLabel(/character name/i).fill('Jaina'),
   send: (page: Page) => page.getByRole('button', { name: /^order for/i }).click(),
 });
 
@@ -74,8 +89,53 @@ const WINDOWS = {
   'the window of the catalogue': orderWindow('/services?game=game-1', (page) => orderCard(page, SERVICE.name)),
 };
 
-const FORMS = {
+const field = (page: Page, label: string) => (
+  page.locator('div').filter({ has: page.locator(`> label:text-is("${label}")`) }).locator('input').first()
+);
+
+interface Form {
+  path: string;
+  user?: object;
+  fill: (page: Page) => Promise<void>;
+  /** Write something else. A favourite is always the same. */
+  change?: (page: Page) => Promise<void>;
+  send: (page: Page) => Promise<void>;
+}
+
+const FORMS: Record<string, Form> = {
   ...WINDOWS,
+  'a favourite': {
+    path: '/dashboard',
+    fill: () => Promise.resolve(),
+    send: (page) => page.getByRole('button', { name: 'Reorder', exact: true }).click(),
+  },
+  'the form of an advertiser': {
+    path: '/advertiser/create',
+    user: SELLER,
+    fill: async (page) => {
+      await field(page, 'Customer Discord ID *').fill('900000000000000555');
+      await field(page, 'Character Name *').fill('Arthas');
+      await field(page, 'Realm *').fill('Silvermoon');
+      await field(page, 'Total Gold *').fill('70000');
+    },
+    change: (page) => field(page, 'Total Gold *').fill('80000'),
+    send: (page) => page.getByRole('button', { name: 'Create Order' }).click(),
+  },
+  'the form of an admin': {
+    path: '/admin/orders',
+    user: ADMIN,
+    fill: async (page) => {
+      await page.getByRole('button', { name: 'Create Order' }).click();
+      const form = page.getByRole('dialog', { name: 'Create Order' });
+      await form.getByPlaceholder('e.g., 123456789012345678').fill('900000000000000555');
+      await form.getByRole('combobox').first().selectOption(SERVICE.id);
+      await form.getByPlaceholder('e.g., 100000').fill('100000');
+      await form.getByPlaceholder('CharacterName').fill('Arthas');
+      await form.getByPlaceholder('Silvermoon').fill('Silvermoon');
+    },
+    change: (page) => page.getByRole('dialog').getByPlaceholder('CharacterName').fill('Jaina'),
+    send: (page) => page.getByRole('dialog').getByRole('button', { name: 'Create Order' }).click(),
+  },
   'the page of a bundle': {
     path: '/bundle/bundle-1',
     fill: async (page: Page) => {
@@ -83,6 +143,7 @@ const FORMS = {
       await page.getByPlaceholder('Your character name').fill('Arthas');
       await page.getByPlaceholder('e.g., Illidan, Ragnaros').fill('Silvermoon');
     },
+    change: (page: Page) => page.getByPlaceholder('Your character name').fill('Jaina'),
     send: (page: Page) => page.getByRole('button', { name: 'Order for 120,000g' }).click(),
   },
   'a custom request': {
@@ -92,13 +153,14 @@ const FORMS = {
       await form.locator('input[required]').first().fill('A raid');
       await form.locator('textarea').fill('Heroic, with loot');
     },
+    change: (page: Page) => page.locator('form').filter({ hasText: 'Submit Custom Order' }).locator('textarea').fill('Mythic, with loot'),
     send: (page: Page) => page.getByRole('button', { name: 'Submit Custom Order' }).click(),
   },
 };
 
 for (const [name, form] of Object.entries(FORMS)) {
   test(`${name} asks for the same order until it is answered`, async ({ page }) => {
-    const names = await open(page, form.path, ['lost', 'refused', 'made']);
+    const names = await open(page, form.path, ['lost', 'refused', 'made'], form.user);
     await form.fill(page);
 
     for (const times of [1, 2, 3]) {
@@ -109,7 +171,91 @@ for (const [name, form] of Object.entries(FORMS)) {
     expect(names[0]).toMatch(UUID);
     expect(new Set(names).size).toBe(1);  // a refusal makes no order: its name is still free
   });
+
+  test(`${name} asks for the same order after the page is loaded again, until it is answered`, async ({ page }) => {
+    const answers = ['lost', 'made', 'lost', 'refused', 'made'] as const;
+    const names = await open(page, form.path, [...answers], form.user);
+    const isOrder = (request: Request) => request.method() === 'POST' && ORDERS.includes(new URL(request.url()).pathname);
+
+    for (const answer of answers) {
+      await page.goto(form.path);
+      await form.fill(page);
+      const answered = answer === 'lost' ? page.waitForEvent('requestfailed', isOrder)
+        : page.waitForResponse((response) => isOrder(response.request()));
+      await form.send(page);
+      await answered;
+      await page.evaluate(() => new Promise(requestAnimationFrame));  // the page has read the answer
+    }
+
+    // The API says that the name is of an order that has gone on, and to load the page again: that is another order.
+    expect(names.map((one) => names.indexOf(one))).toEqual([0, 0, 2, 2, 4]);
+  });
+
+  const { change } = form;
+  if (!change) continue;
+
+  test(`${name} with something else is another order once the page is loaded again`, async ({ page }) => {
+    const names = await open(page, form.path, ['lost', 'refused', 'lost', 'made'], form.user);
+    const press = async () => {
+      const times = names.length + 1;
+      await form.send(page);
+      await expect.poll(() => names.length).toBe(times);
+      await expect(page.getByText(/Failed to|The price is now/).first()).toBeVisible();  // the page has read the answer
+    };
+    await form.fill(page);
+    await press();
+    await change(page);
+    await press();  // corrected without loading it: the API says that the first one is there, by its name
+    expect(names[1]).toBe(names[0]);
+
+    await page.goto(form.path);
+    await form.fill(page);
+    await press();
+    await page.goto(form.path);
+    await form.fill(page);
+    await change(page);
+    await form.send(page);  // nobody has to write it twice
+    await expect.poll(() => names.length).toBe(4);
+
+    expect(names[3]).toMatch(UUID);
+    expect(new Set(names).size).toBe(3);
+  });
 }
+
+test('the order of a service keeps its name while the customer orders another one', async ({ page }) => {
+  const { path, send } = WINDOWS['the window of the catalogue'];
+  const names = await open(page, path, ['lost', 'made', 'made']);
+
+  for (const [service, answer] of [
+    [SERVICE, 'Failed to create order. Please try again.'], [OTHER, 'Order Created!'], [SERVICE, 'Order Created!'],
+  ] as const) {
+    await orderCard(page, service.name);
+    await page.getByLabel(/character name/i).fill('Arthas');
+    await page.getByLabel(/realm/i).fill('Silvermoon');
+    await send(page);
+    await expect(page.getByText(answer)).toBeVisible();
+    await page.getByRole('dialog').getByRole('button', { name: /cancel|close|done/i }).first().click();
+  }
+
+  expect(names.map((one) => names.indexOf(one))).toEqual([0, 1, 0]);
+});
+
+test('the name of an order is not used by another account of the same browser', async ({ page }) => {
+  const { path, fill, send } = WINDOWS['the window of a service'];
+  const names = await open(page, path, ['lost', 'made']);
+  await fill(page);
+  await send(page);
+  await expect(page.getByText('Failed to create order. Please try again.')).toBeVisible();
+
+  await page.route('http://localhost:8000/auth/me', (route) => route.fulfill({ json: { ...BUYER, id: 'user-9' } }));
+  await page.goto(path);
+  await fill(page);
+  await send(page);
+
+  await expect(page.getByText('Order Created!')).toBeVisible();
+  expect(names[1]).toMatch(UUID);
+  expect(names[1]).not.toBe(names[0]);
+});
 
 test('an order whose answer was lost is asked for again with the code that it used up', async ({ page, context }) => {
   const names = await open(page, WINDOWS['the window of a service'].path, ['lost', 'made']);

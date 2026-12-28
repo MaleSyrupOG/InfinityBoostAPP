@@ -297,11 +297,7 @@ async def _refund(clients, order):
     return await clients.admin.post("/transactions", json={**REFUND, "order_id": str(order.id)})
 
 
-async def _refund_from_the_panel(clients, order):
-    return await clients.admin.post("/admin/transactions", json={**REFUND, "order_id": str(order.id)})
-
-
-@pytest.mark.parametrize("refund", [_refund_from_bot, _refund, _refund_from_the_panel])
+@pytest.mark.parametrize("refund", [_refund_from_bot, _refund])
 async def test_a_part_payment_given_back_starts_a_full_period(refund, clients, db_session, make_order):
     """The same reason as a rejection: the customer has to pay again, and the old deadline is long gone."""
     order = await make_order(gold_paid=40000)

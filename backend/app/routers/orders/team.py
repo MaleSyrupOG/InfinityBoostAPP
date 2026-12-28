@@ -10,7 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.database import get_db
 from app.models.order import AssemblyStatus, BoosterRole, Order, OrderStatus
 from app.models.user import User, UserRole
-from app.permissions import MANAGE_ORDERS, has_permission
+from app.permissions import MANAGE_ORDERS, has_permission, refuse_unless_can
 from app.schemas.user import GameRole
 from app.services.assembly_service import NotEligibleError, assembly_service, free_roles, open_orders, problem_of
 from app.services.auth import get_booster_or_admin, has_role
@@ -56,8 +56,8 @@ async def get_team(
     order = await _order(db, order_id)
     active = [ob for ob in order.order_boosters if ob.holds_place]
     builds, admin = may_build(order, user), has_permission(user, MANAGE_ORDERS)
-    if not builds and not has_role(user, "admin") and not any(ob.booster_id == user.id for ob in active):
-        raise HTTPException(403, "Not a member of this team")
+    if not builds and not any(ob.booster_id == user.id for ob in active):
+        refuse_unless_can(user, MANAGE_ORDERS, "Not a member of this team")
     candidates = []
     has_room = order.assembly_status == AssemblyStatus.ASSEMBLING and len(active) < order.required_boosters
     # An admin can also give a full team to somebody else.

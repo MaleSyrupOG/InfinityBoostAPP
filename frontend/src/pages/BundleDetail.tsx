@@ -52,7 +52,7 @@ function BundleDetail() {
   const loyaltyTierDisplay = discountPreviewData?.data?.tier_display || ''
   const loyaltyTierColor = discountPreviewData?.data?.color || ''
 
-  const { orderId, orderMade } = useOrderId(id)
+  const askFor = useOrderId(`bundle/${id}`)
   const createOrderMutation = useMutation({
     mutationFn: (orderData: {
       bundle_id: string
@@ -62,10 +62,8 @@ function BundleDetail() {
       faction: 'horde' | 'alliance'
       notes?: string
       expected_price: number
-      order_id?: string
-    }) => ordersApi.create(orderData),
+    }) => askFor(orderData, (order_id) => ordersApi.create({ ...orderData, order_id })),
     onSuccess: (response) => {
-      orderMade()
       navigate(`/dashboard?order=${response.data.order_number}`)
     },
     onError: (error: any) => {
@@ -100,7 +98,6 @@ function BundleDetail() {
       faction: faction,
       notes: notes || undefined,
       expected_price: bundle.price,
-      order_id: orderId,
     })
   }
 

@@ -14,7 +14,7 @@ from app.models.order import (
 )
 from app.models.user import User
 from app.services import assignment_service
-from app.services.assembly_service import assembly_service, calculate_payout_per_booster
+from app.services.assembly_service import assembly_service, estimate_payout_per_booster
 from app.websocket import manager
 from tests.test_roll_close import _pending_order, _slot
 from tests.test_roll_expiry import _now, _rolling_order, _slots
@@ -109,7 +109,7 @@ async def test_accepting_starts_the_order(
     assert order.booster_id == booster_user.id
     slot, = await _slots(db_session, order)
     assert slot.status == OrderBoosterStatus.ACTIVE and slot.accepted_at is not None
-    assert slot.payout_amount == calculate_payout_per_booster(
+    assert slot.payout_amount == estimate_payout_per_booster(
         order.total_gold, 1, get_settings().booster_earnings_rate_bp
     )
     assert told["bot"] == [(order.order_number, "accepted", booster_user.discord_id)]
@@ -460,7 +460,7 @@ async def test_an_admin_who_starts_the_order_by_status_answers_for_its_winner(
     assert resp.status_code == 200, resp.text
     slot, = await _slots(db_session, order)
     assert slot.status == OrderBoosterStatus.COMPLETED
-    assert slot.payout_amount == calculate_payout_per_booster(
+    assert slot.payout_amount == estimate_payout_per_booster(
         order.total_gold, 1, get_settings().booster_earnings_rate_bp
     )
 

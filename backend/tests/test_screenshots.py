@@ -474,7 +474,7 @@ async def test_the_bot_shows_a_picture_once_and_deletes_it_with_the_one_of_the_w
     assert new == {
         "id": picture["id"], "order_number": order.order_number, "caption": "Last boss",
         "booster_name": booster_user.discord_username, "customer_discord_id": customer_user.discord_id,
-        "discord_channel_id": "900000000000000123",
+        "discord_channel_id": "900000000000000123", "order_created_at": order.created_at.isoformat(),
     }
     assert deleted == []
 

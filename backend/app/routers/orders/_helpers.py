@@ -25,7 +25,7 @@ from app.models.marketing import (
     CUSTOMER_TIER_ORDER, CustomerMilestoneAchievement, CustomerMilestoneConfig, normalize_customer_tier, normalize_milestone,
 )
 from app.models.notification import NotificationType
-from app.services.auth import has_role
+from app.permissions import MANAGE_ORDERS, has_permission, refuse_unless_can
 from app.services.bot_webhook import TICKET_RETRIES, tell_bot
 from app.services.commission_service import format_rate_display, order_rate_bp, tier_rate
 from app.services.tier_service import evaluate_advertiser, assign_tier, get_active_configs
@@ -52,10 +52,16 @@ ORDER_DETAIL = (
 
 
 def may_open(order: Order, user: User) -> bool:
-    """Who can open the page of an order. Not a booster who left it. The order comes with its places."""
-    return has_role(user, "admin") or user.id in (order.customer_id, order.booster_id, order.advertiser_id) or any(
+    """Who can open the page of an order: whoever is in it, and the admins of the orders. Not a booster who left it. The order
+    comes with its places."""
+    return has_permission(user, MANAGE_ORDERS) or user.id in (order.customer_id, order.booster_id, order.advertiser_id) or any(
         ob.booster_id == user.id and ob.status not in FORMER_BOOSTER_STATUSES for ob in order.order_boosters
     )
+
+
+def refuse_unless_opens(order: Order, user: User) -> None:
+    if not may_open(order, user):
+        refuse_unless_can(user, MANAGE_ORDERS, "Access denied")
 
 
 @dataclass

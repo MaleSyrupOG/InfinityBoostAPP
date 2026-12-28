@@ -7,6 +7,7 @@ frontend error handling (``error.response?.data?.detail``).
 """
 
 import logging
+import re
 import uuid
 from enum import Enum
 from typing import Any
@@ -14,6 +15,7 @@ from typing import Any
 from fastapi import FastAPI, HTTPException
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
+from sqlalchemy.exc import IntegrityError
 from starlette.requests import Request
 
 logger = logging.getLogger(__name__)
@@ -70,6 +72,29 @@ def _build_error_body(
     }
 
 
+FOREIGN_KEY_VIOLATION = "23503"  # of PostgreSQL
+_IS_NOT_THERE = re.compile(r'is not present in table "(\w+)"')
+_STILL_USED = re.compile(r'is still referenced from table "(\w+)"')
+_ONE_OF = {"users": "User", "sla_configs": "SLA config", "api_partners": "Partner"}
+
+
+def why_not_saved(error: IntegrityError) -> HTTPException | None:
+    """An id of something that does not exist, or a deletion of something that is still used, as an answer. None: any other rule
+    of the database, which is a fault of ours.
+
+    Only the names of the tables are read from its text: the values are of somebody.
+    """
+    if getattr(error.orig, "sqlstate", None) != FOREIGN_KEY_VIOLATION:
+        return None
+    text = str(getattr(error.orig.__cause__, "detail", "") or error.orig)
+    if used := _STILL_USED.search(text):
+        return HTTPException(409, f"It cannot be deleted: something else still uses it ({used[1].replace('_', ' ')})")
+    missing = _IS_NOT_THERE.search(text)
+    table = missing[1] if missing else "something"
+    name = _ONE_OF.get(table, table.removesuffix("s").replace("_", " ").capitalize())
+    return HTTPException(404, f"{name} not found")
+
+
 def register_exception_handlers(app: FastAPI) -> None:
     """Register global exception handlers on the FastAPI application.
 
@@ -78,6 +103,8 @@ def register_exception_handlers(app: FastAPI) -> None:
           :data:`STATUS_TO_TYPE` and returns a structured JSON body.
         * ``RequestValidationError`` -- returns 422 with per-field error
           details.
+        * ``IntegrityError`` -- an id that a route did not check and does not
+          exist is a 404 with its name (see :func:`why_not_saved`).
         * ``Exception`` (catch-all) -- logs the full traceback and returns
           a generic 500 with no internal details exposed.
     """
@@ -93,6 +120,14 @@ def register_exception_handlers(app: FastAPI) -> None:
         # validation-style HTTPExceptions raised manually in routers.
         body["detail"] = exc.detail
         return JSONResponse(status_code=exc.status_code, content=body)
+
+    @app.exception_handler(IntegrityError)
+    async def missing_id_handler(request: Request, exc: IntegrityError) -> JSONResponse:
+        refusal = why_not_saved(exc)
+        if refusal is None:
+            raise exc
+        logger.warning("%s %s: %s", request.method, request.url.path, refusal.detail)
+        return await http_exception_handler(request, refusal)
 
     @app.exception_handler(RequestValidationError)
     async def validation_exception_handler(

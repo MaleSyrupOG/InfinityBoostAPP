@@ -443,7 +443,7 @@ async def _pay(where: str, order: Order, gold: int, admin_client, bot_client, ad
     assert answer.status_code == 200, answer.text
 
 
-@pytest.mark.parametrize("where", ["/transactions", "/admin/transactions", "discord"])
+@pytest.mark.parametrize("where", ["/transactions", "discord"])
 async def test_the_gold_that_comes_after_the_order_counts_too(
     where, friends, bought, balances, admin_client, bot_client, admin_user, db_session, discord,
 ):

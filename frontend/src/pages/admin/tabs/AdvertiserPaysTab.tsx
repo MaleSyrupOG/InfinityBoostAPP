@@ -30,6 +30,7 @@ interface AdvertiserPaymentRow {
   amount: number
   status: string
   created_at: string
+  sent_at: string | null
   confirmed_at: string | null
   payment_code?: string
 }
@@ -350,7 +351,9 @@ export default function AdvertiserPaysTab() {
   }
 
   function paymentPanelFooter(row: AdvertiserPaymentRow) {
-    const canCancel = row.status === 'pending' || row.status === 'awaiting_confirmation'
+    // Its code ran out after the gold was sent: until this one is cancelled, its orders get no other payout.
+    const ranOutSent = row.status === 'expired' && !!row.sent_at
+    const canCancel = row.status === 'pending' || row.status === 'awaiting_confirmation' || ranOutSent
     const canMarkSent = row.status === 'pending'
     const canViewCode = row.status === 'pending' || row.status === 'awaiting_confirmation'
     return (

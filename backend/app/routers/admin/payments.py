@@ -1,8 +1,9 @@
 """Admin payment and transaction endpoints."""
 
+import json
 import logging
 
-from fastapi import APIRouter, BackgroundTasks, Body, Depends, HTTPException, Query
+from fastapi import APIRouter, Body, Depends, HTTPException, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
 from sqlalchemy.orm import selectinload
@@ -10,91 +11,21 @@ from uuid import UUID
 
 from app.config import get_settings
 from app.database import get_db
-from app.services.booster_payouts import guard_manual_payout, open_payouts, reservations
+from app.services.booster_payouts import open_payouts, reservations
 from app.models.user import User
 from app.models.order import (
     Order, OrderStatus,
     OrderBooster, OrderBoosterStatus, PaymentStatus,
-    _utc_now_naive,
 )
 from app.models.transaction import Transaction, TransactionType
-from app.models.order import ActorType
-from app.services.state_machine import execute_status_transition
-from app.schemas.transaction import TransactionCreate, TransactionResponse
+from app.schemas.transaction import TransactionResponse
 from app.permissions import require_permission, MANAGE_PAYMENTS
 from app.services.commission_service import calculate_commission, order_rate_bp, tier_rates
-from app.services.payment_deadline import restart_period
-from app.services.referral_service import announce_reward, pay_reward
 from app.services.assembly_service import booster_share, estimate_payout_per_booster
-from app.services.order_notices import announce_payment, announce_payout_by_hand
 
 logger = logging.getLogger(__name__)
 
 router = APIRouter()
-
-
-@router.post("/transactions", response_model=TransactionResponse)
-async def record_transaction(
-    data: TransactionCreate,
-    background_tasks: BackgroundTasks,
-    admin: User = require_permission(MANAGE_PAYMENTS),
-    db: AsyncSession = Depends(get_db),
-):
-    """Record a gold payment/transaction."""
-    # Get order with service info
-    result = await db.execute(
-        select(Order)
-        .options(selectinload(Order.service))
-        .where(Order.id == data.order_id)
-        .with_for_update()
-    )
-    order = result.scalar_one_or_none()
-    if not order:
-        raise HTTPException(status_code=404, detail="Order not found")
-
-    if order.status == OrderStatus.CANCELLED:
-        raise HTTPException(409, "Use the customer refund flow for cancelled orders.")
-
-    if data.type == TransactionType.PAYOUT:
-        await guard_manual_payout(db, order.id)
-
-    # Create transaction
-    transaction = Transaction(
-        order_id=data.order_id,
-        type=data.type,
-        gold_amount=data.gold_amount,
-        character_received=data.character_received,
-        realm_received=data.realm_received,
-        confirmed_by=admin.id,
-        confirmed_at=_utc_now_naive(),
-        notes=data.notes,
-    )
-    db.add(transaction)
-
-    # Update order gold_paid
-    old_status = order.status
-    given = 0
-    if data.type == TransactionType.PAYMENT:
-        order.gold_paid += data.gold_amount
-        given = await pay_reward(db, order)  # the order can be completed already
-        # Auto-confirm if fully paid
-        if order.gold_paid >= order.total_gold and order.status == OrderStatus.PENDING:
-            await execute_status_transition(db, order, OrderStatus.CONFIRMED, ActorType.ADMIN, admin.id)
-    elif data.type == TransactionType.REFUND:
-        order.gold_paid -= data.gold_amount
-        restart_period(order)  # what was given back has to be paid again
-
-    await db.commit()
-    await db.refresh(transaction)
-    if data.type == TransactionType.PAYMENT:
-        await announce_payment(db, order, old_status, data.gold_amount, background_tasks)
-    elif data.type == TransactionType.PAYOUT:
-        await announce_payout_by_hand(
-            db, order, data.gold_amount, data.character_received, data.realm_received, background_tasks,
-        )
-    await announce_reward(db, order, background_tasks, given)
-
-    return TransactionResponse.model_validate(transaction)
 
 
 @router.get("/transactions", response_model=list[TransactionResponse])
@@ -362,7 +293,9 @@ async def get_advertiser_earnings(
 
     # Create a map of advertiser_id -> total paid
     paid_map = {}
+    paid_orders: set[str] = set()
     for payment in payments:
+        paid_orders.update(json.loads(payment.order_ids) if payment.order_ids else ())
         if payment.advertiser_id not in paid_map:
             paid_map[payment.advertiser_id] = 0
         paid_map[payment.advertiser_id] += payment.amount
@@ -401,7 +334,8 @@ async def get_advertiser_earnings(
         if order.status == OrderStatus.COMPLETED:
             advertiser_totals[str(advertiser.id)]["total_earnings"] += advertiser_earnings
             advertiser_totals[str(advertiser.id)]["completed_orders"] += 1
-            advertiser_totals[str(advertiser.id)]["unpaid_order_ids"].append(str(order.id))
+            if str(order.id) not in paid_orders:  # an order goes in one payout
+                advertiser_totals[str(advertiser.id)]["unpaid_order_ids"].append(str(order.id))
         else:
             advertiser_totals[str(advertiser.id)]["in_progress_orders"] += 1
 

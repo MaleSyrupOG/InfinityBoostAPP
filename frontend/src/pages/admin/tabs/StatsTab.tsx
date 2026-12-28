@@ -59,7 +59,7 @@ export default function StatsTab() {
         <div className="text-2xl sm:text-4xl font-bold text-wow-gold mb-2">
           {formatGold(stats.total_gold_earned)}
         </div>
-        <p className="text-sm sm:text-base text-gray-400">Gold paid in completed orders, less what their boosters and advertisers earn</p>
+        <p className="text-sm sm:text-base text-gray-400">Gold paid in completed orders, less what their boosters, advertisers and affiliates earn and the rewards of the customers</p>
       </div>
     </div>
   )

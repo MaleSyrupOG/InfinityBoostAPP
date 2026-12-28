@@ -5,6 +5,7 @@ import { servicesApi, adminApi } from '../../services/api'
 import type { Service, AdminCreateOrderData } from '../../services/api'
 import { SlidePanel, useToast } from './shared'
 import { useBoosterEarningsRate, calculatePayout } from '../../hooks/useConfig'
+import { useOrderId } from '../../hooks/useOrderId'
 import TeamFields from './TeamFields'
 import { SOLO, teamProblem, teamToSave } from '../../utils/team'
 import { apiReason } from '../../utils/apiError'
@@ -58,8 +59,9 @@ export default function CreateOrderModal({ isOpen, onClose }: CreateOrderModalPr
   }, [customerDiscordId, serviceId, totalGold, goldNum, characterName, characterRealm, team])
 
   // Mutation
+  const askFor = useOrderId(`admin/${customerDiscordId.trim()}/${serviceId}`)
   const createMutation = useMutation({
-    mutationFn: (data: AdminCreateOrderData) => adminApi.createOrder(data),
+    mutationFn: (data: AdminCreateOrderData) => askFor(data, (order_id) => adminApi.createOrder({ ...data, order_id })),
     onSuccess: (resp) => {
       const orderNum = resp.data?.order_number ?? 'order'
       queryClient.invalidateQueries({ queryKey: ['admin-orders'] })

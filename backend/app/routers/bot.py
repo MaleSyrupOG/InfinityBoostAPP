@@ -1,5 +1,6 @@
 """Bot-specific API endpoints for Discord bot integration."""
 import logging
+import re
 
 from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, HTTPException, Header, Query, Request, UploadFile
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -63,10 +64,10 @@ from app.services.customer_tier_service import order_totals, tier_progress
 from app.services.marketing_service import marketing_service
 from app.services.order_service import (
     balances_of, calculate_order_total, charge_order_total, generate_order_number, loyalty_tier_of, made_before,
-    pay_with_balance, platform_earnings, refuse_another_price, refuse_options_to_choose, refuse_suspended, required_options,
-    service_price, team_for,
+    pay_with_balance, platform_earnings, refuse_another_price, refuse_booking_for_oneself, refuse_more_requests,
+    refuse_options_to_choose, refuse_suspended, required_options, service_price, team_for, who_earns,
 )
-from app.services.payment_confirmation import confirm_payment
+from app.services.payment_confirmation import confirm_if_paid, confirm_payment
 from app.services.operations_service import open_dispute
 from app.services.payment_deadline import cancelled_since, latest_schedule, payment_expired, restart_period, set_price
 from app.services.referral_service import (
@@ -279,6 +280,8 @@ class BotOrderCreate(BaseModel):
     # The price of the service, before the loyalty discount: the route works it out and refuses another one.
     total_gold: int = Field(..., le=999_999_999)
     advertiser_discord_id: DiscordId | None = None
+    # Does whoever books it have the Advertiser role in Discord? The bot lets an admin in without it.
+    is_advertiser: bool = True
     scheduled_for: str | None = Field(None, max_length=50)
     # What the customer confirmed: the most to take from each balance, and what they read that is left to pay.
     affiliate_balance: int = Field(0, ge=0, le=999_999_999)
@@ -347,6 +350,10 @@ class BotOrderUpdate(BaseModel):
         return [*([MANAGE_PAYMENTS] if price else []), *([MANAGE_ORDERS] if sent.keys() - price else [])]
 
 
+# How /book-order begins the notes of an order.
+_BOOKED_BY = re.compile(r"^\[Booked by advertiser: [^\]]*\]")
+
+
 def _made_order(order: Order, data: BotOrderCreate) -> BotOrderResponse:
     rate_bp = order.advertiser_commission_rate_bp
     return BotOrderResponse(
@@ -386,6 +393,8 @@ async def create_bot_order(
     """Create an order from the Discord bot."""
     if data.total_gold < 0:
         raise HTTPException(422, "The price cannot be negative")
+    if data.advertiser_discord_id:
+        refuse_booking_for_oneself(data.advertiser_discord_id, data.discord_id)
     if data.order_id and (made := await made_before(db, UUID(data.order_id), data.discord_id)):
         return _made_order(made, data)
 
@@ -470,11 +479,19 @@ async def create_bot_order(
     else:
         user = await db.scalar(select(User).where(User.discord_id == data.discord_id))
     refuse_suspended(user, booked=data.advertiser_discord_id is not None)
-    advertiser = None
+    advertiser = booker = None  # who is paid for bringing the customer, and who made the order for them
     if data.advertiser_discord_id:
         advertiser = await db.scalar(select(User).where(User.discord_id == data.advertiser_discord_id))
         refuse_suspended(advertiser)
+        if not data.is_advertiser and not (advertiser and has_role(advertiser, "advertiser")):
+            # Nothing says that they bring customers: they are here as an admin, and it is their account that says it.
+            await discord_admin(db, data.advertiser_discord_id, MANAGE_ORDERS)
+        booker = advertiser
+        if advertiser and not (advertiser := who_earns(advertiser)):
+            data.notes = _BOOKED_BY.sub("[Booked by an admin]", data.notes or "")
         await refuse_outside_the_server(data.discord_id)
+    if service is None and data.total_gold == 0 and user:
+        await refuse_more_requests(db, user, booked=data.advertiser_discord_id is not None)
 
     total_gold, sale, payment = data.total_gold, None, None
     if from_catalogue:
@@ -507,9 +524,9 @@ async def create_bot_order(
         db.add(user)
         await db.flush()
 
-    if data.advertiser_discord_id and not advertiser:
+    if data.advertiser_discord_id and not booker:
         # Create advertiser user if doesn't exist
-        advertiser = User(
+        advertiser = booker = User(
             discord_id=data.advertiser_discord_id,
             discord_username=f"Advertiser-{data.advertiser_discord_id[-4:]}",
             role=UserRole.ADVERTISER,
@@ -563,7 +580,7 @@ async def create_bot_order(
     db.add(order)
     await db.flush()
     # The same beginning and the same entry for the staff as on the web, with whoever made it.
-    author = advertiser or user
+    author = booker or user
     await record_transition(
         db=db, order_id=order.id, transition_type=TransitionType.STATUS, from_value=None, to_value=OrderStatus.PENDING.value,
         actor_type=ActorType.CUSTOMER, actor_id=author.id,
@@ -915,8 +932,8 @@ async def list_ended_tickets(data: OpenTickets, db: AsyncSession = Depends(get_d
     """Which of the tickets that are open in Discord are of an order that ended: cancelled, or completed and paid.
 
     An order with an open dispute keeps its ticket. Asked for each ticket, so an old order is found too, and by its
-    number when the order lost the id of its channel. Not one older than the order: it is of another order, from a
-    database that this server had before.
+    number when the order lost the id of its channel. Not one older than the order, also if the order has its id: it is of
+    another order, from a database that this server had before, and the bot took it for this one by its name.
     """
     numbers = [ticket.order_number.upper() for ticket in data.tickets if ticket.order_number]
     rows = (await db.execute(
@@ -932,10 +949,10 @@ async def list_ended_tickets(data: OpenTickets, db: AsyncSession = Depends(get_d
     paid = await paid_orders(db, [row.id for row in rows if row.status == OrderStatus.COMPLETED])
     ended = []
     for ticket in data.tickets:
-        order = by_channel.get(ticket.channel_id)
-        if not order and (named := by_number.get((ticket.order_number or "").upper())):
-            # The clocks of Discord and of this server can differ a little
-            order = named if _made_at(ticket.channel_id) > named.created_at - timedelta(minutes=5) else None
+        # The clocks of Discord and of this server can differ a little
+        made = _made_at(ticket.channel_id) + timedelta(minutes=5)
+        named = by_number.get((ticket.order_number or "").upper())
+        order = next((one for one in (by_channel.get(ticket.channel_id), named) if one and made > one.created_at), None)
         if order and not order.disputed and (order.status == OrderStatus.CANCELLED or order.id in paid):
             ended.append({
                 "channel_id": ticket.channel_id, "order_number": order.order_number, "status": order.status.value,
@@ -975,6 +992,7 @@ async def update_bot_order(
     old_total_gold = order.total_gold
     old_booster_id = order.booster_id
     former = earned = None
+    is_paid_now = False
 
     new_status = validate_enum(data.status.lower(), OrderStatus, "status") if data.status else None
     booster = None
@@ -1070,6 +1088,7 @@ async def update_bot_order(
                     "source": "bot_order_update",
                 },
             )
+            is_paid_now = await confirm_if_paid(db, order, admin)
 
     # Null: the bot deleted the ticket. It waits before it does, and meanwhile the order can get the one of its booster.
     if "discord_channel_id" in data.model_fields_set and data.deleted_channel_id in (None, order.discord_channel_id):
@@ -1087,7 +1106,7 @@ async def update_bot_order(
     await db.commit()
     await db.refresh(order)
 
-    if order.total_gold != old_total_gold:
+    if order.total_gold != old_total_gold and not is_paid_now:  # one that completes the payment is told as the payment, below
         await tell_customer(db, order, notify_price_set(db, order, order.total_gold, background_tasks))
         await db.commit()
     # Naming the booster that it has already changes nothing. While a roll winner had to answer, nobody heard their name.
@@ -1101,7 +1120,7 @@ async def update_bot_order(
         await announce_end(db, order, background_tasks, earned)
     elif not names_booster:
         await announce_status(db, order, old_status, background_tasks, by_the_bot=admin is None)
-    elif new_status == OrderStatus.CONFIRMED:  # it is paid too, and that is told apart
+    elif new_status == OrderStatus.CONFIRMED or is_paid_now:  # it is paid too, and that is told apart
         await announce_status(db, order, old_status, background_tasks, now=OrderStatus.CONFIRMED)
 
     # Broadcast order update to web clients (manager auto-resolves UUID → discord_id)
@@ -1468,20 +1487,12 @@ async def create_bot_transaction(
     if transaction_type == TransactionType.PAYMENT:
         order.gold_paid = (order.gold_paid or 0) + data.gold_amount
         given = await pay_reward(db, order)  # the order can be completed already
-        # If fully paid, confirm the order via state machine
-        if order.gold_paid >= order.total_gold and order.status == OrderStatus.PENDING:
-            await execute_status_transition(
-                db=db,
-                order=order,
-                new_status=OrderStatus.CONFIRMED,
-                actor_type=ActorType.ADMIN,
-                actor_id=admin.id,
-                reason="Auto-confirmed: fully paid via bot transaction",
-            )
     elif transaction_type == TransactionType.REFUND:
         order.gold_paid = max(0, (order.gold_paid or 0) - data.gold_amount)
         restart_period(order)  # what was given back has to be paid again
     # PAYOUT transactions don't affect order.gold_paid - they track booster payments separately
+    if transaction_type == TransactionType.PAYMENT or data.total_gold is not None:
+        await confirm_if_paid(db, order, admin, "Auto-confirmed: fully paid via bot transaction")
 
     await db.flush()
     await log_transaction_event(db, {
@@ -1496,6 +1507,8 @@ async def create_bot_transaction(
         await announce_payout_by_hand(
             db, order, data.gold_amount, data.character_received, data.realm_received, background_tasks,
         )
+    if transaction_type != TransactionType.PAYMENT:
+        await announce_status(db, order, old_status, background_tasks)  # its new price can be what was paid already
     await announce_reward(db, order, background_tasks, given)
 
     return {
@@ -1616,7 +1629,7 @@ async def update_bot_order_tracking(
         db=db,
         order=order,
         new_step=BoostStep(data.step),
-        actor_type=ActorType.ADMIN if has_role(user, "admin") else ActorType.BOOSTER,
+        actor_type=ActorType.ADMIN if has_permission(user, MANAGE_ORDERS) else ActorType.BOOSTER,
         actor_id=user.id,
     )
 
@@ -2812,6 +2825,7 @@ async def bot_get_timed_out_assemblies(
         timed_out.append({
             "order_id": str(order.id),
             "order_number": order.order_number,
+            "created_at": order.created_at.isoformat(),
             "service_name": order.sold_as(order.service),
             "required_boosters": order.required_boosters,
             "filled_slots": filled,

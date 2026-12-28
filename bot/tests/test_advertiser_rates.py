@@ -14,7 +14,7 @@ from cogs.applications import AdvertiserApplicationsCog
 from cogs.utilities import UtilitiesCog
 from config import Config
 from shared_api import SharedAPIClient
-from tests.fakes import FakeMember, embed_fields
+from tests.fakes import FakeMember, FakeRole, embed_fields
 from tests.test_who_does_what import backend  # noqa: F401  a fixture
 
 NUMBER, ADVERTISER_ROLE = "WOW-0001", 70
@@ -60,22 +60,45 @@ def test_no_command_has_a_rate_of_its_own():
     assert [path.name for path in COGS.glob("*.py") if fixed.search(path.read_text(encoding="utf-8"))] == []
 
 
-async def test_a_booked_order_says_the_cut_that_it_saved(ask, backend, fake_bot):  # noqa: F811
-    backend.answers["post", "/bot/orders"] = (200, {
-        "order_number": NUMBER, "advertiser_cut": 160000, "commission_rate_display": "32.00%",
-    })
-    form = BookOrderModal(SimpleNamespace(api=fake_bot.shared_api, bot=fake_bot))
-    for name, value in {
-        "customer_discord_id": "222", "service_description": "A raid", "character_info": "Thrall - Draenor", "total_gold": "500000",
-        "notes": "",
-    }.items():
-        getattr(form, name)._value = value
+@pytest.fixture
+def book(ask, backend, fake_bot):  # noqa: F811
+    """Send the form of /book-order. Returns what whoever books it reads."""
+    async def send(**made):
+        backend.answers["post", "/bot/orders"] = (200, {"order_number": NUMBER, **made})
+        form = BookOrderModal(SimpleNamespace(api=fake_bot.shared_api, bot=fake_bot))
+        for name, value in {
+            "customer_discord_id": "222", "service_description": "A raid", "character_info": "Thrall - Draenor", "total_gold": "500000",
+            "notes": "",
+        }.items():
+            getattr(form, name)._value = value
+        return await ask(form.on_submit)
+    return send
 
-    embed = await ask(form.on_submit)
+
+async def test_a_booked_order_says_the_cut_that_it_saved(book, backend):  # noqa: F811
+    embed = await book(advertiser_cut=160000, commission_rate_display="32.00%")
 
     assert embed_fields(embed)["Your Cut"] == "160,000g (32.00%)"
     # Here nobody opens tickets, and the backend hears it.
     assert [path for _, path, _ in backend.asked] == ["/bot/orders", f"/bot/orders/{NUMBER}/no-ticket"]
+
+
+@pytest.mark.parametrize("roles, is_advertiser", [((ADVERTISER_ROLE,), True), ((40,), False), ((40, ADVERTISER_ROLE), True)], ids=str)
+async def test_the_api_hears_if_whoever_books_is_an_advertiser(roles, is_advertiser, book, backend, seller):  # noqa: F811
+    """/book-order lets an admin in too, and their account on the website can say nothing of it: there may be none."""
+    seller.roles = [FakeRole(role) for role in roles]
+
+    await book(advertiser_cut=1, commission_rate_display="15.00%")
+
+    (_, _, sent), *_ = backend.asked
+    assert (sent["advertiser_discord_id"], sent["is_advertiser"]) == ("111", is_advertiser)
+
+
+async def test_an_admin_who_books_an_order_reads_no_cut(book):
+    """They book it for the platform: it is not that they get 0g of it."""
+    fields = embed_fields(await book(advertiser_cut=0, commission_rate_display=None))
+
+    assert "Your Cut" not in fields and fields["Order Number"] == NUMBER
 
 
 async def test_my_orders_say_the_cut_of_each_one(ask, backend, fake_bot):  # noqa: F811

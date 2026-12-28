@@ -20,7 +20,7 @@ from app.models.order import (
     Region,
     BoosterRole,
 )
-from app.services.assembly_service import calculate_payout_per_booster
+from app.services.assembly_service import estimate_payout_per_booster
 from app.utils.code_generation import generate_payment_code
 
 pytestmark = pytest.mark.asyncio(loop_scope="session")
@@ -308,7 +308,7 @@ class TestBoosterEarnings:
     async def test_null_payout_amount_uses_fallback(
         self, booster2_client, db_session, customer_user, booster2_user, test_service
     ):
-        """When payout_amount is NULL, fallback to calculate_payout_per_booster."""
+        """When payout_amount is NULL, fallback to estimate_payout_per_booster."""
         order, _ = await _create_order_with_booster(
             db_session, customer_user.id, booster2_user.id, test_service.id,
             payout_amount=None, total_gold=100000,
@@ -316,7 +316,7 @@ class TestBoosterEarnings:
         await db_session.commit()
 
         from app.config import get_settings
-        expected_fallback = calculate_payout_per_booster(100000, 1, get_settings().booster_earnings_rate_bp)
+        expected_fallback = estimate_payout_per_booster(100000, 1, get_settings().booster_earnings_rate_bp)
 
         resp = await booster2_client.get("/orders/my-earnings")
         assert resp.status_code == 200

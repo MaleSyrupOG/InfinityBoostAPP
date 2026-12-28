@@ -16,7 +16,7 @@ from discord.ext import tasks  # noqa: E402
 from cogs import tickets  # noqa: E402
 from config import Config  # noqa: E402
 from tests.fakes import (  # noqa: E402
-    FakeAPI, FakeBot, FakeChannel, FakeGuild, FakeMember, FakeMessage, FakeRole,
+    FakeAPI, FakeBot, FakeChannel, FakeGuild, FakeMember, FakeMessage, FakeRole, iso_in,
 )
 
 REAL_SLEEP = asyncio.sleep
@@ -119,6 +119,7 @@ def make_order():
             "roll_ends_at": None,
             "pending_acceptance": False,
             "invitation_expires_at": None,
+            "created_at": iso_in(-3600),
         }
         order.update(overrides)
         return order

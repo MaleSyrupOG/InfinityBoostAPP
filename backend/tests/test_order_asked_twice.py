@@ -13,8 +13,10 @@ import pytest
 from sqlalchemy import select
 
 from app.main import cancel_unpaid_orders
+from app.models.customer_experience import OrderFavorite
 from app.models.marketing import Bundle, BundleItem
-from app.models.order import Order
+from app.models.order import Order, OrderStatus
+from app.routers import advertiser, customer_experience
 from app.routers.orders import crud
 from app.websocket import manager
 from tests.conftest import make_token
@@ -31,7 +33,8 @@ def tickets(monkeypatch):
     async def created(_db, order, _service_name):
         asked.append(order.order_number)
 
-    monkeypatch.setattr(crud, "open_payment_ticket", created)
+    for page in (crud, customer_experience, advertiser):
+        monkeypatch.setattr(page, "open_payment_ticket", created)
     return asked
 
 
@@ -201,3 +204,124 @@ async def test_the_name_has_to_be_an_id(clients, catalogue):  # noqa: F811
     asked = await _asked(clients, await catalogue(price_eu=PRICE), "a service")
 
     assert (await clients.customer.post("/orders/", json={**asked, "order_id": "mine"})).status_code == 422
+
+
+# ------------------------------------------------------------------------------ a favourite and the two forms
+
+
+@pytest.fixture
+def page(clients, advertiser_client, catalogue):  # noqa: F811
+    """What each of the other pages that order sends, for the customer of the tests. Returns how to send it again, with changes."""
+    async def of(which: str):
+        service = await catalogue(price_eu=PRICE)
+        name = {"order_id": str(uuid.uuid4())}
+        if which == "a favourite":
+            favourite = OrderFavorite(
+                user_id=clients.user.id, service_id=service.id, name="Mine", character_name="Thrall", character_realm="Draenor",
+                faction="horde", region="eu",
+            )
+            clients.db.add(favourite)
+            await clients.db.commit()
+            return lambda **change: clients.customer.post(
+                f"/customer/favorites/{favourite.id}/reorder", params={**name, "notes": "After 20:00", **change},
+            )
+        form = {
+            **CHARACTER, "notes": "After 20:00", "customer_discord_id": clients.user.discord_id, "service_id": str(service.id),
+            "total_gold": PRICE, **name,
+        }
+        who, path = (advertiser_client, "/advertiser/orders") if which == "an advertiser" else (clients.admin, "/admin/orders")
+        return lambda **change: who.post(path, json={**form, **change})
+    return of
+
+
+PAGES = ["a favourite", "an advertiser", "an admin"]
+
+
+@pytest.mark.parametrize("which", PAGES)
+async def test_every_page_that_orders_makes_one(which, page, clients, tickets, announced):  # noqa: F811
+    send = await page(which)
+
+    first, second = await send(), await send()
+
+    assert first.status_code == second.status_code == 200, second.text
+    assert first.json() == second.json()
+    assert await _orders(clients) == 1
+    assert announced == [first.json()["order_number"]]
+    assert tickets == ([] if which == "an admin" else announced)  # an admin has the gold already
+
+
+@pytest.mark.parametrize("which", PAGES)
+async def test_what_was_changed_before_asking_again_is_another_order(which, page, clients):  # noqa: F811
+    send = await page(which)
+    number = (await send()).json()["order_number"]
+
+    refused = await send(notes="In the morning")
+
+    whose = "Your order" if which == "a favourite" else "The order"
+    assert (refused.status_code, refused.json()["detail"].startswith(f"{whose} {number} was already created")) == (409, True), refused.text
+    assert await _orders(clients) == 1
+
+
+@pytest.mark.parametrize("which", ["an advertiser", "an admin"])
+@pytest.mark.parametrize("change", [{"total_gold": 5}, {"character_name": "Jaina"}, {"region": "us"}], ids=str)
+async def test_so_is_every_other_field_of_a_form(which, change, page, clients):  # noqa: F811
+    send = await page(which)
+    await send()
+
+    assert (await send(**change)).status_code == 409
+    assert await _orders(clients) == 1
+
+
+async def test_an_order_that_another_advertiser_booked_is_not_given_away(page, clients, advertiser_user, db_session, booster_user):  # noqa: F811
+    send = await page("an advertiser")
+    number = (await send()).json()["order_number"]
+    order = await db_session.scalar(select(Order).where(Order.order_number == number))
+    order.advertiser_id = booster_user.id
+    await db_session.commit()
+
+    refused = await send()
+
+    assert refused.status_code == 409 and number not in refused.text
+
+
+@pytest.mark.parametrize("which", PAGES)
+@pytest.mark.parametrize("status", [OrderStatus.IN_PROGRESS, OrderStatus.COMPLETED, OrderStatus.CANCELLED], ids=lambda one: one.value)
+async def test_an_order_that_has_gone_on_is_not_given_as_a_new_one(which, status, page, clients, db_session):  # noqa: F811
+    """The name is kept while its answer is unknown, and that can be a while: the page would say that it has just been made."""
+    send = await page(which)
+    number = (await send()).json()["order_number"]
+    order = await db_session.scalar(select(Order).where(Order.order_number == number))
+    order.status = status
+    await db_session.commit()
+
+    refused = await send()
+
+    whose = "Your order" if which == "a favourite" else "The order"
+    assert (refused.status_code, refused.json()["detail"]) == (409, (
+        f"{whose} {number} was created, and it is {status.value.replace('_', ' ')} now. To order again, load the page again"
+    ))
+
+
+async def test_an_order_that_was_paid_since_is_not_asked_to_be_paid_again(clients, catalogue, tickets):  # noqa: F811
+    asked = await _asked(clients, await catalogue(price_eu=PRICE), "a service")
+    made = (await clients.customer.post("/orders/", json=asked)).json()
+    order = await clients.db.get(Order, uuid.UUID(made["id"]))
+    order.status, order.gold_paid = OrderStatus.CONFIRMED, PRICE
+    await clients.db.commit()
+
+    refused = await clients.customer.post("/orders/", json=asked)
+
+    assert (refused.status_code, "it is confirmed now" in refused.json()["detail"]) == (409, True), refused.text
+
+
+async def test_the_order_of_an_admin_starts_paid_and_can_be_rolling_when_they_ask_again(page, clients, db_session):  # noqa: F811
+    """The bot opens its roll within seconds."""
+    send = await page("an admin")
+    first = (await send()).json()
+    order = await db_session.get(Order, uuid.UUID(first["id"]))
+    order.status = OrderStatus.ROLLING
+    await db_session.commit()
+
+    again = await send()
+
+    assert (again.status_code, again.json()["order_number"]) == (200, first["order_number"])

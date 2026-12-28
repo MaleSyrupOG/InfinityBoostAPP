@@ -1,5 +1,6 @@
 """A picture of an order in Discord: the webhook and the API client are the real ones, over a small API on this machine."""
 import asyncio
+from datetime import datetime, timezone
 from types import SimpleNamespace
 
 import discord
@@ -14,7 +15,7 @@ from cogs.screenshots import ScreenshotsCog
 from cogs.tickets import BoosterCog
 from config import Config
 from shared_api import SharedAPIClient
-from tests.fakes import FakeChannel, embed_fields, forbidden, not_found
+from tests.fakes import FakeChannel, embed_fields, forbidden, iso_in, not_found
 from webhook_server import create_webhook_app
 
 NUMBER = "WOW-0001"
@@ -44,7 +45,7 @@ class Backend:
     def add(self, id="s-1", **changes):
         self.new[id] = {
             "id": id, "order_number": NUMBER, "image_url": LINK, "caption": "Last boss", "booster_name": "Ana",
-            "customer_discord_id": "222", "discord_channel_id": "70", **changes,
+            "customer_discord_id": "222", "discord_channel_id": "70", "order_created_at": iso_in(-3600), **changes,
         }
 
     def _answer(self, what, answer):
@@ -82,6 +83,7 @@ class Backend:
     async def order(self, request):
         return web.json_response({
             "order_number": NUMBER, "status": "in_progress", "customer_discord_id": "222", "discord_channel_id": "70",
+            "created_at": iso_in(-3600),
         })
 
     async def progress(self, request):
@@ -166,6 +168,16 @@ async def test_the_picture_goes_to_the_ticket_and_the_customer_is_called(backend
     assert [user.id for user in message.sent_with["allowed_mentions"].users] == [222]
     assert customer_member.dms == []  # never both
     assert backend.said == [("s-1", "70", str(message.id))]
+
+
+async def test_the_old_ticket_of_another_order_with_the_same_number_is_not_this_one(backend, cog, hook, ticket, customer_member):
+    """test_old_channels.py: the date of a channel is in its id."""
+    ticket.created_at = datetime(2025, 3, 1, tzinfo=timezone.utc)
+    backend.add(discord_channel_id=None)
+
+    assert await hook() == 200
+
+    assert ticket.sent == [] and len(customer_member.dms) == 1
 
 
 async def test_the_words_of_a_booster_call_nobody(backend, cog, hook, ticket):

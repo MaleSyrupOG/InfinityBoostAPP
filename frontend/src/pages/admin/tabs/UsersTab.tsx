@@ -72,8 +72,8 @@ export default function UsersTab() {
         )
       }
     },
-    onError: () => {
-      addToast({ type: 'error', title: 'Action failed', message: 'Could not update ban status. Try again.' })
+    onError: (error: unknown) => {
+      addToast({ type: 'error', title: 'Action failed', message: apiReason(error, 'Could not update ban status. Try again.') })
     },
   })
 
@@ -89,8 +89,8 @@ export default function UsersTab() {
         message: data.discord ? data.message : `${data.message}: do it in the server.`,
       })
     },
-    onError: () => {
-      addToast({ type: 'error', title: 'Delete failed', message: 'Could not delete user. Try again.' })
+    onError: (error: unknown) => {
+      addToast({ type: 'error', title: 'Delete failed', message: apiReason(error, 'Could not delete user. Try again.') })
     },
   })
 
@@ -436,7 +436,7 @@ export default function UsersTab() {
                 <div className="text-xs text-gray-400">
                   Gold sold: {formatGold((selectedUser.total_advertised_gold ?? 0))}. The tier depends on their orders of the last 30 days, not on it.
                 </div>
-                <div className="flex items-center gap-2">
+                {hasPermission(user, 'MANAGE_TIERS') && <div className="flex items-center gap-2">
                   <select
                     value={selectedUser.advertiser_tier}
                     onChange={(e) =>
@@ -455,7 +455,7 @@ export default function UsersTab() {
                     ))}
                   </select>
                   <span className="text-xs text-gray-500">Override</span>
-                </div>
+                </div>}
               </div>
             )}
 

@@ -50,7 +50,7 @@ class Backend:
         self.joined: set[str] = set()  # the places of whoever accepted at some moment
         self.team = {
             "order_number": NUMBER, "status": "confirmed", "required_boosters": 5, "assembly_status": "assembling",
-            "assembly_timeout_at": None, "filled_slots": 1,
+            "assembly_timeout_at": None, "filled_slots": 1, "created_at": iso_in(-3600),
             "remaining_slots": 4, "is_ready": False, "customer_discord_id": "222",
             "role_template_override": {"tank": 1, "healer": 1, "mdps": 2, "rdps": 1},
             "free_roles": {"healer": 1, "mdps": 2, "rdps": 1},

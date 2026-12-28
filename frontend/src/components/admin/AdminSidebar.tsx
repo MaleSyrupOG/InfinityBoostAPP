@@ -27,6 +27,7 @@ import {
 import { useActionableCounts } from '../../hooks/useActionableCounts'
 import { useAuth } from '../../context/AuthContext'
 import { hasPermission } from '../../services/api/auth'
+import { pageNeeds } from './PageAccess'
 import HelpTooltip from './shared/HelpTooltip'
 
 interface AdminSidebarProps {
@@ -42,13 +43,11 @@ interface NavItem {
   icon: LucideIcon
   end?: boolean
   badge?: number
-  permission?: string // when it is not the one of its section
 }
 
 interface NavSection {
   title: string
   items: NavItem[]
-  permission?: string // required permission to see its items
   helpText?: string
 }
 
@@ -63,7 +62,6 @@ const NAV_SECTIONS: NavSection[] = [
   },
   {
     title: 'ORDERS',
-    permission: 'MANAGE_ORDERS',
     helpText: 'View, assign, and manage all customer orders.',
     items: [
       { label: 'All Orders', to: '/admin/orders', icon: Package, end: true },
@@ -72,19 +70,17 @@ const NAV_SECTIONS: NavSection[] = [
   },
   {
     title: 'PAYMENTS',
-    permission: 'MANAGE_PAYMENTS',
     helpText: 'Process booster payouts and advertiser commissions, and set who receives the gold, the rates and the rewards.',
     items: [
       { label: 'Booster Pays', to: '/admin/payments/booster', icon: Wallet },
       { label: 'Advertiser Pays', to: '/admin/payments/advertiser', icon: CreditCard },
       { label: 'Transactions', to: '/admin/payments/transactions', icon: ArrowLeftRight },
       { label: 'Gold Receivers', to: '/admin/payments/receivers', icon: HandCoins },
-      { label: 'Rates & Rewards', to: '/admin/payments/rates', icon: Percent, permission: 'MANAGE_TIERS' },
+      { label: 'Rates & Rewards', to: '/admin/payments/rates', icon: Percent },
     ],
   },
   {
     title: 'PEOPLE',
-    permission: 'MANAGE_USERS',
     helpText: 'Manage users, review applications, and moderate reviews.',
     items: [
       { label: 'Users', to: '/admin/people/users', icon: Users },
@@ -94,7 +90,6 @@ const NAV_SECTIONS: NavSection[] = [
   },
   {
     title: 'ANALYTICS',
-    permission: 'MANAGE_ORDERS',
     helpText: 'Revenue trends, SLA monitoring, and operational metrics.',
     items: [
       { label: 'Revenue & Trends', to: '/admin/analytics/revenue', icon: TrendingUp },
@@ -103,7 +98,6 @@ const NAV_SECTIONS: NavSection[] = [
   },
   {
     title: 'CATALOG',
-    permission: 'MANAGE_CATALOG',
     helpText: 'Manage games, services, bundles, and flash sales.',
     items: [
       { label: 'Games', to: '/admin/catalog/games', icon: Gamepad2 },
@@ -112,7 +106,6 @@ const NAV_SECTIONS: NavSection[] = [
   },
   {
     title: 'SYSTEM',
-    permission: 'MANAGE_SYSTEM',
     helpText: 'Webhooks, audit logs, and system configuration.',
     items: [
       { label: 'Webhooks', to: '/admin/system/webhooks', icon: Webhook },
@@ -227,8 +220,8 @@ function AdminSidebar({
     .map((section) => ({
       ...section,
       items: section.items.filter((item) => {
-        const permission = item.permission ?? section.permission
-        return !permission || hasPermission(user, permission)
+        const needs = pageNeeds(item.to)
+        return !needs || hasPermission(user, needs.permission)
       }).map((item) => {
         const countKey = BADGE_ROUTE_MAP[item.to]
         return countKey ? { ...item, badge: counts[countKey] } : item

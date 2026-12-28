@@ -245,16 +245,16 @@ async def test_the_quick_reply_says_the_character_of_each_order_of_the_customer(
     assert said == ["Sent: Payment Info"]
 
 
-async def test_the_quick_reply_asks_nobody_to_pay_twice(quick, fake_api):
-    fake_api.responses["get_payment"] = SENT
+async def test_the_quick_reply_asks_nobody_to_pay_twice(quick, fake_api, make_order):
+    fake_api.responses.update(get_payment=SENT, get_order=make_order(status="pending"))
 
     (text,), _ = await quick("payment-wow-0001")
 
     assert text == "**Payment Information**\n\n• Order **WOW-0001**: its payment was marked as sent. An admin is checking it"
 
 
-async def test_the_quick_reply_in_the_ticket_of_an_order_is_about_that_one(quick, fake_api):
-    fake_api.responses["get_payment"] = PAYMENT
+async def test_the_quick_reply_in_the_ticket_of_an_order_is_about_that_one(quick, fake_api, make_order):
+    fake_api.responses.update(get_payment=PAYMENT, get_order=make_order(status="pending"))
 
     (text,), _ = await quick("payment-wow-0001")
 

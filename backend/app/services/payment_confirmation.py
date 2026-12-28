@@ -11,6 +11,20 @@ from app.services.state_machine import execute_status_transition
 PAID_WITH_BALANCE = "Paid in full with balance"
 
 
+async def confirm_if_paid(db: AsyncSession, order: Order, admin: User, reason: str | None = None) -> bool:
+    """After a payment, or another price: if what arrived is the whole price now, the order is paid.
+
+    The caller has locked it, and tells it after the commit (announce_status). Without any gold nothing was completed, and gold
+    for a request without a price is refused by the transition.
+    """
+    if order.status != OrderStatus.PENDING or not order.gold_paid or order.gold_paid < order.total_gold:
+        return False
+    await execute_status_transition(
+        db=db, order=order, new_status=OrderStatus.CONFIRMED, actor_type=ActorType.ADMIN, actor_id=admin.id, reason=reason,
+    )
+    return True
+
+
 async def confirm_payment(db: AsyncSession, order: Order, admin: User | None, client_ip: str | None) -> None:
     """PENDING to CONFIRMED. No admin: the balance covers the order, so nobody has to check a payment.
 

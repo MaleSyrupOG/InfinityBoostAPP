@@ -32,7 +32,7 @@ export default function CustomOrderForm({ selectedRegion, onRegionChange }: Cust
   const [customOrderSubmitting, setCustomOrderSubmitting] = useState(false)
   const [customOrderSuccess, setCustomOrderSuccess] = useState(false)
 
-  const { orderId, orderMade } = useOrderId()
+  const askFor = useOrderId('custom')
   const createCustomOrder = useMutation({
     mutationFn: (data: {
       service_id: null
@@ -41,10 +41,8 @@ export default function CustomOrderForm({ selectedRegion, onRegionChange }: Cust
       faction: 'alliance' | 'horde'
       region: Region
       notes: string
-      order_id?: string
-    }) => ordersApi.create(data),
+    }) => askFor(data, (order_id) => ordersApi.create({ ...data, order_id })),
     onSuccess: () => {
-      orderMade()
       setCustomOrderSuccess(true)
       setCustomOrderForm({
         title: '',
@@ -90,7 +88,6 @@ ${customOrderForm.description}
       faction: customOrderForm.faction,
       region: selectedRegion,
       notes,
-      order_id: orderId,
     })
   }
 

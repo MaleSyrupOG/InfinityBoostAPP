@@ -516,16 +516,15 @@ async def test_every_message_and_list_until_it_is_paid_says_the_bundle(  # noqa:
     assert changed["service_name"] == NAME
 
 
-@pytest.mark.parametrize("path", ["/transactions", "/admin/transactions"])
 async def test_a_payout_made_by_hand_says_the_bundle(  # noqa: F811
-    path, clients, booster_user, db_session, on_sale, read, told,
+    clients, booster_user, db_session, on_sale, read, told,
 ):
     """Only an order from before the places of the boosters has one."""
     order = await _bought(clients["customer"], db_session, await on_sale())
     order.booster_id, order.status = booster_user.id, OrderStatus.COMPLETED
     await db_session.commit()
 
-    await _ok(clients["admin"].post(path, json={
+    await _ok(clients["admin"].post("/transactions", json={
         "order_id": str(order.id), "type": "payout", "gold_amount": 100, "character_received": "Alt",
         "realm_received": "Silvermoon",
     }))

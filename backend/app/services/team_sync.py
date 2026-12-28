@@ -13,10 +13,10 @@ from app.models.order import (
     _utc_now_naive,
 )
 from app.models.user import User
-from app.permissions import MANAGE_ORDERS, has_permission, why_not
+from app.permissions import MANAGE_ORDERS, has_permission, refuse_unless_can
 from app.schemas.user import ROLE_LABELS
 from app.services.assembly_service import IN_TEAM, booster_share, filled_team_slots, free_roles
-from app.services.auth import has_role, refuse_unless_booster
+from app.services.auth import refuse_unless_booster
 from app.services.bot_webhook import tell_bot, tell_ticket
 from app.services.notification_service import (
     create_notification, notify_booster_assigned, notify_order_status_change, notify_payment_again,
@@ -50,16 +50,14 @@ def may_build(order: Order, user: User) -> bool:
 
 def refuse_unless_builder(order: Order, user: User) -> None:
     refuse_unless_booster(user)
-    if not may_build(order, user):
-        raise HTTPException(403, why_not(user, MANAGE_ORDERS) if has_role(user, "admin")
-                            else "Only the team leader or an admin can do this")
+    if not is_leader(order, user):
+        refuse_unless_can(user, MANAGE_ORDERS, "Only the team leader or an admin can do this")
 
 
 def refuse_unless_admin(user: User) -> None:
     """Who chooses another leader, and changes a team that plays."""
     refuse_unless_booster(user)
-    if not has_permission(user, MANAGE_ORDERS):
-        raise HTTPException(403, why_not(user, MANAGE_ORDERS))
+    refuse_unless_can(user, MANAGE_ORDERS)
 
 
 def refuse_unless_replacer(order: Order, user: User) -> None:
@@ -93,6 +91,7 @@ def team_state(order: Order) -> dict:
     filled = filled_team_slots(places)
     return {
         "order_number": order.order_number,
+        "created_at": order.created_at.isoformat(),  # a channel that is older is not of this order
         "status": order.status.value,
         "required_boosters": order.required_boosters,
         "assembly_status": order.assembly_status.value if order.assembly_status else None,

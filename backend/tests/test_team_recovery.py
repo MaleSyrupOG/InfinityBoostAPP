@@ -571,10 +571,7 @@ def _money(order: Order, **values) -> dict:
 
 PAID = {
     "Confirm Payment": lambda order, admin, bot, by: admin.post(f"/admin/orders/{order.id}/confirm-payment"),
-    "Record Payment": lambda order, admin, bot, by: admin.post(
-        "/admin/transactions", json=_money(order, order_id=str(order.id)),
-    ),
-    "the ledger": lambda order, admin, bot, by: admin.post("/transactions", json=_money(order, order_id=str(order.id))),
+    "Record Payment": lambda order, admin, bot, by: admin.post("/transactions", json=_money(order, order_id=str(order.id))),
     "Discord": lambda order, admin, bot, by: bot.post("/bot/transactions", json=_money(
         order, order_number=order.order_number, confirmed_by_discord_id=by.discord_id,
     )),

@@ -19,6 +19,10 @@ _CHARACTER = re.compile(
 )
 
 
+def _has_advertiser_role(member: discord.Member) -> bool:
+    return any(role.id == Config.ADVERTISER_ROLE_ID for role in member.roles)
+
+
 class BookOrderModal(discord.ui.Modal, title="Book Order for Customer"):
     """Modal for advertisers to book orders for customers."""
 
@@ -104,7 +108,9 @@ class BookOrderModal(discord.ui.Modal, title="Book Order for Customer"):
             "faction": faction,
             "notes": f"[Booked by advertiser: {interaction.user.name}]\n{self.notes.value or ''}",
             "total_gold": total_gold,
-            "advertiser_discord_id": str(interaction.user.id)
+            "advertiser_discord_id": str(interaction.user.id),
+            # An admin can be here without it: then the API asks for their permission, and pays them nothing.
+            "is_advertiser": _has_advertiser_role(interaction.user),
         }
 
         result = await self.cog.api.create_order(order_data)
@@ -142,7 +148,9 @@ class BookOrderModal(discord.ui.Modal, title="Book Order for Customer"):
                 await self.cog.api.no_payment_ticket(result["order_number"])
 
             # The rate that the order saved: the tier of the advertiser can change before they are paid.
-            cut = f"{result['advertiser_cut']:,}g ({result['commission_rate_display']})"
+            # An admin who is no advertiser books for the platform, and has none.
+            rate = result["commission_rate_display"]
+            cut = f"{result['advertiser_cut']:,}g ({rate})" if rate else None
             embed = discord.Embed(
                 title="Order Booked Successfully",
                 color=discord.Color.green(),
@@ -150,7 +158,8 @@ class BookOrderModal(discord.ui.Modal, title="Book Order for Customer"):
             )
             embed.add_field(name="Order Number", value=result["order_number"], inline=True)
             embed.add_field(name="Total Gold", value=f"{total_gold:,}g", inline=True)
-            embed.add_field(name="Your Cut", value=cut, inline=True)
+            if cut:
+                embed.add_field(name="Your Cut", value=cut, inline=True)
             embed.add_field(name="Customer ID", value=self.customer_discord_id.value, inline=True)
             embed.add_field(name="Service", value=self.service_description.value[:100], inline=False)
             embed.add_field(name="Character", value=f"{character_name} - {character_realm} ({region.upper()}/{faction.capitalize()})", inline=False)
@@ -178,11 +187,10 @@ class Advertiser(BaseCog):
         self.api = bot.shared_api
 
     def is_advertiser(self, member: discord.Member) -> bool:
-        """Check if member has the Advertiser role."""
+        """Can they use these commands? With the Advertiser role, or as an admin."""
         if not member:
             return False
-        return any(role.id == Config.ADVERTISER_ROLE_ID for role in member.roles) or \
-               any(role.id == Config.ADMIN_ROLE_ID for role in member.roles)
+        return _has_advertiser_role(member) or any(role.id == Config.ADMIN_ROLE_ID for role in member.roles)
 
     @app_commands.command(name="book-order", description="Book an order for a customer (Advertiser only)")
     @app_commands.guild_only()

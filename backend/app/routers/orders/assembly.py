@@ -16,7 +16,8 @@ from app.schemas.order import (
     OrderBoosterResponse, OrderChange, OrderPlace, OrderTransitionHistoryResponse,
     AssemblyStateResponse, RoleSlotInfo, SlotBoosterInfo,
 )
-from app.services.auth import get_current_user, has_role
+from app.permissions import MANAGE_ORDERS, has_permission, refuse_unless_can
+from app.services.auth import get_current_user
 from app.services.assembly_service import assembly_service as _assembly_svc, filled_team_slots
 from app.services.assignment_service import refuse_unless_follows
 from app.services.state_machine import get_transition_history, why_cancelled
@@ -41,8 +42,8 @@ async def get_order_boosters(
     if not order:
         raise HTTPException(status_code=404, detail="Order not found")
 
-    # Access check: admin, customer, assigned booster (legacy), or OrderBooster participant
-    is_admin = has_role(user, "admin")
+    # Access check: admin of the orders, customer, assigned booster (legacy), or OrderBooster participant
+    is_admin = has_permission(user, MANAGE_ORDERS)
     is_customer = order.customer_id == user.id
     is_legacy_booster = order.booster_id == user.id
     is_participant = False
@@ -57,7 +58,7 @@ async def get_order_boosters(
         )
         is_participant = participant_result.scalar_one_or_none() is not None
         if not is_participant:
-            raise HTTPException(status_code=403, detail="Not authorized to view this order's boosters")
+            refuse_unless_can(user, MANAGE_ORDERS, "Not authorized to view this order's boosters")
 
     boosters_result = await db.execute(
         select(OrderBooster)
@@ -129,7 +130,7 @@ async def get_order_history(
 ):
     """Every change of an order, the oldest first, for whoever is in it.
 
-    Only the admins read who made each one and what they wrote about it.
+    Only the admins of the orders read who made each one and what they wrote about it.
     """
     result = await db.execute(select(Order).where(Order.id == order_id))
     order = result.scalar_one_or_none()
@@ -141,7 +142,7 @@ async def get_order_history(
         await refuse_unless_follows(db, order, user)
 
     history = await get_transition_history(db, order_id)
-    if has_role(user, "admin"):
+    if has_permission(user, MANAGE_ORDERS):
         return [OrderTransitionHistoryResponse.model_validate(change) for change in history]
     return [
         OrderChange.model_validate(change).model_copy(update={"reason": why_cancelled(change)}) for change in history

@@ -34,7 +34,7 @@ from app.models.order import (
 )
 from app.models.service import Service, ServiceCategory
 from app.models.user import User, UserRole
-from app.services.assembly_service import ASSEMBLY_TIMEOUT_MINUTES, AssemblyService, calculate_payout_per_booster, estimate_payout_per_booster
+from app.services.assembly_service import ASSEMBLY_TIMEOUT_MINUTES, AssemblyService, estimate_payout_per_booster
 from app.utils.code_generation import generate_payment_code
 
 pytestmark = pytest.mark.asyncio(loop_scope="session")

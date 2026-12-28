@@ -154,7 +154,7 @@ async def test_admin_record_payment_transaction(
     await db_session.flush()
 
     resp = await admin_client.post(
-        "/admin/transactions",
+        "/transactions",
         json={
             "order_id": str(order.id),
             "type": "payment",
@@ -195,7 +195,7 @@ async def test_payment_auto_confirms_order_when_fully_paid(
 
     # Pay full amount
     resp = await admin_client.post(
-        "/admin/transactions",
+        "/transactions",
         json={
             "order_id": str(order.id),
             "type": "payment",
@@ -236,7 +236,7 @@ async def test_admin_record_refund_decreases_gold_paid(
     await db_session.flush()
 
     resp = await admin_client.post(
-        "/admin/transactions",
+        "/transactions",
         json={
             "order_id": str(order.id),
             "type": "refund",

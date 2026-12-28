@@ -1,5 +1,6 @@
 import logging
 import re
+from collections.abc import Callable
 from dataclasses import dataclass
 
 from fastapi import HTTPException
@@ -10,11 +11,17 @@ from uuid import UUID
 from datetime import datetime, timezone
 
 from app.config import get_settings
-from app.models.marketing import Affiliate, Bundle, CustomerLoyaltyTierConfig, FlashSale, normalize_customer_tier
+from app.models.customer import Referral
+from app.models.marketing import (
+    Affiliate, AffiliateEarning, Bundle, CustomerLoyaltyTierConfig, CustomerMilestoneAchievement, FlashSale,
+    normalize_customer_tier,
+)
 from app.models.order import Order, OrderBooster, OrderBoosterStatus, OrderStatus, loyalty_discount_text
 from app.models.service import MAX_QUANTITY, OptionType, Service, ServiceOption
 from app.models.user import User, UserRole
+from app.permissions import MANAGE_ORDERS, refuse_unless_can
 from app.services.assembly_service import estimated_share
+from app.services.auth import has_role
 from app.services.commission_service import order_rate_column
 from app.services.marketing_service import marketing_service
 from app.utils.code_generation import generate_payment_code
@@ -49,6 +56,81 @@ async def made_before(db: AsyncSession, order_id: UUID, discord_id: str) -> Orde
     ):
         raise HTTPException(409, "This order was made for somebody else")
     return order
+
+
+async def given_before(
+    db: AsyncSession, order_id: UUID, discord_id: str, is_this: Callable[[Order], bool], *, booked: bool = False,
+    starts_paid: bool = False,
+) -> Order | None:
+    """The order that a page of the web asks for again with the same name, because its answer was lost.
+
+    Refused with its number if it is not the one that is asked for now (`is_this`), or if it has gone on: the page would show
+    it as new, and ask for its gold. `booked`: somebody makes it for the customer. `starts_paid`: an admin has the gold.
+    """
+    order = await made_before(db, order_id, discord_id)
+    if not order:
+        return None
+    whose, where = ("The", "among the orders") if booked else ("Your", "in your dashboard")
+    waits = order.status in (OrderStatus.CONFIRMED, OrderStatus.ROLLING) and (starts_paid or not order.gold_paid)
+    if order.status != OrderStatus.PENDING and not waits:
+        raise HTTPException(
+            409, f"{whose} order {order.order_number} was created, and it is {order.status.value.replace('_', ' ')} now. "
+                 "To order again, load the page again",
+        )
+    if not is_this(order):
+        raise HTTPException(
+            409, f"{whose} order {order.order_number} was already created with what you sent before. You have it {where}. "
+                 "To order something else, load the page again",
+        )
+    return order
+
+
+def refuse_booking_for_oneself(booker_discord_id: str, customer_discord_id: str) -> None:
+    """Who books an order for somebody is not its customer, on the web, in Discord and in a file: they would be paid for
+    bringing themselves."""
+    if booker_discord_id == customer_discord_id:
+        raise HTTPException(400, "You cannot book an order for yourself: order it as a customer")
+
+
+def who_earns(booker: User) -> User | None:
+    """The advertiser of an order that this account books. None: an admin, who does it for the platform and earns nothing.
+
+    An admin books with the permission of the orders, as in the panel. Who is an advertiser too books as one.
+    """
+    if has_role(booker, "advertiser") or not has_role(booker, "admin"):
+        return booker
+    refuse_unless_can(booker, MANAGE_ORDERS)
+    return None
+
+
+# How many custom orders of a customer can wait for a price at once.
+MAX_WITHOUT_PRICE = 3
+
+
+async def refuse_more_requests(db: AsyncSession, customer: User, *, booked: bool = False) -> None:
+    """A customer has MAX_WITHOUT_PRICE custom orders without a price at most, asked for by them or by anybody, anywhere.
+
+    Call it before creating one. The customer is locked until the commit: of two requests at once, the second counts the first.
+    """
+    # key_share: see settle_cancellation.
+    await db.scalar(select(User.id).where(User.id == customer.id).with_for_update(key_share=True))
+    waiting = (await db.scalars(
+        select(Order).where(Order.customer_id == customer.id, Order.status == OrderStatus.PENDING, Order.service_id.is_(None))
+        .order_by(Order.created_at, Order.order_number)
+    )).all()
+    numbers = [order.order_number for order in waiting if order.needs_price]
+    if len(numbers) < MAX_WITHOUT_PRICE:
+        return
+    listed = f"{', '.join(numbers[:-1])} and {numbers[-1]}"
+    if booked:
+        raise HTTPException(
+            409, f"This customer already has {len(numbers)} custom orders that wait for a price: {listed}. They can have another "
+                 "one when one of them gets its price or is cancelled",
+        )
+    raise HTTPException(
+        409, f"You already have {len(numbers)} custom orders that wait for a price: {listed}. You can ask for another one when "
+             "one of them gets its price, or if you cancel it",
+    )
 
 
 async def unique_verification_code(db: AsyncSession) -> str:
@@ -440,9 +522,11 @@ def _add_options(total: int, service: Service, selected_options: dict | None) ->
 
 
 async def platform_earnings(db: AsyncSession) -> int:
-    """What the platform keeps of the completed orders: the gold paid, less what their boosters and advertisers earn.
+    """What the platform keeps of the completed orders: what they were paid with, less what their boosters and advertisers earn
+    and what it gave for the customers, to the affiliates, to the friends and with the milestones.
 
-    The panel and the commands of the admins show this one figure.
+    That gold goes to a balance, and it is taken off here when it is given. So the balance that pays an order counts as gold:
+    otherwise it would be taken off twice. The panel and the commands of the admins show this one figure.
     """
     share = estimated_share()  # of an order older than the shares that are saved
     places = (
@@ -452,10 +536,15 @@ async def platform_earnings(db: AsyncSession) -> int:
     )
     boosters = func.coalesce(places, share * func.greatest(Order.required_boosters, 1))
     advertiser = func.coalesce(func.floor(Order.gold_paid * order_rate_column() / 10000), 0)  # none without one
-    return int(await db.scalar(
-        select(func.coalesce(func.sum(Order.gold_paid - boosters - advertiser), 0))
-        .where(Order.status == OrderStatus.COMPLETED)
-    ))
+    paid = Order.gold_paid + Order.affiliate_balance_used + Order.loyalty_balance_used
+    kept = select(func.sum(paid - boosters - advertiser)).where(Order.status == OrderStatus.COMPLETED)
+    affiliates = select(func.sum(AffiliateEarning.commission_gold)).where(AffiliateEarning.status != "cancelled")
+    friends = select(func.sum(2 * Referral.reward_amount))  # each of the two gets it
+    milestones = select(func.sum(CustomerMilestoneAchievement.reward_value)).where(
+        CustomerMilestoneAchievement.reward_type == "bonus_gold", CustomerMilestoneAchievement.reward_applied,
+    )
+    kept, *given = [int(await db.scalar(figure) or 0) for figure in (kept, affiliates, friends, milestones)]
+    return kept - sum(given)
 
 
 async def get_order_stats(db: AsyncSession) -> dict:

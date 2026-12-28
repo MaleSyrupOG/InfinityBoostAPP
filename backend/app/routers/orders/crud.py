@@ -27,13 +27,13 @@ from app.schemas.order import (
     OrderOwnerResponse,
     CheckoutOrderResponse, OrderCustomerDetail, OrderLookupResponse, OrderMemberDetail,
 )
-from app.permissions import MANAGE_ORDERS, require_permission
+from app.permissions import MANAGE_ORDERS, has_permission, require_permission
 from app.services.auth import get_current_user, has_role
 from app.services.notification_service import STATUS_MESSAGES, order_page, send_discord_notification
 from app.services.order_notices import announce_booster, announce_submitted_payment, open_payment_ticket
 from app.services.order_service import (
-    bundle_contents, charge_order_total, generate_order_number, made_before, pay_with_balance, refuse_another_price,
-    sell_bundle, team_for,
+    bundle_contents, charge_order_total, generate_order_number, given_before, pay_with_balance, refuse_another_price,
+    refuse_more_requests, sell_bundle, team_for,
 )
 from app.services.assignment_service import log_assignment, refuse_if_finished, refuse_unfit_booster
 from app.services.audit_service import log_order_event
@@ -54,8 +54,8 @@ from app.routers.orders._helpers import (
     announce_assigned_over_roll,
     announce_balance,
     announce_new_order,
-    may_open,
     my_share,
+    refuse_unless_opens,
     tell_paid_with_balance,
 )
 
@@ -107,15 +107,17 @@ async def list_orders(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db)
 ):
-    """List orders. Customers see their own, staff see all (unless my_orders/booster_orders=true)."""
+    """List orders. The admins of the orders see all (unless my_orders/booster_orders=true), and anybody else their own."""
+    manages = has_permission(user, MANAGE_ORDERS)
+
     # Build shared access + filter conditions
     def _build_access_and_filters(q):
         if booster_orders:
             q = q.where(booster_order_filter(user.id))
         elif my_orders:
             q = q.where(Order.customer_id == user.id)
-        elif has_role(user, "admin"):
-            pass  # Admins see all
+        elif manages:
+            pass
         else:
             conditions = [Order.customer_id == user.id]
             if has_role(user, "booster"):
@@ -139,7 +141,7 @@ async def list_orders(
             q = q.where(Order.game_id == game_id)
         return q
 
-    include_roster = has_role(user, "admin") and not (my_orders or booster_orders)
+    include_roster = manages and not (my_orders or booster_orders)
     roster = selectinload(Order.order_boosters)
     if include_roster:
         roster = roster.selectinload(OrderBooster.booster)
@@ -172,10 +174,9 @@ async def list_orders(
     pictures = await count_screenshots(db, [o.id for o in orders]) if my_orders and orders else {}
 
     # Build response with customer/service/booster info
-    is_admin = has_role(user, "admin")
     order_responses = []
     for o in orders:
-        view = OrderOwnerResponse if is_admin or o.customer_id == user.id else OrderResponse
+        view = OrderOwnerResponse if manages or o.customer_id == user.id else OrderResponse
         resp = OrderListEntry(**view.model_validate(o).model_dump())
         if include_roster and o.required_boosters > 1:
             resp.order_boosters = [OrderBoosterResponse.model_validate(ob) for ob in o.order_boosters]
@@ -217,10 +218,9 @@ async def get_order(
     if not order:
         raise HTTPException(status_code=404, detail="Order not found")
 
-    if not may_open(order, user):
-        raise HTTPException(status_code=403, detail="Access denied")
+    refuse_unless_opens(order, user)
     view = OrderDetailResponse
-    if not has_role(user, "admin"):
+    if not has_permission(user, MANAGE_ORDERS):
         view = OrderCustomerDetail if order.customer_id == user.id else OrderMemberDetail
 
     resp = view.model_validate(order)
@@ -255,10 +255,9 @@ async def lookup_order(
     if not order:
         raise HTTPException(status_code=404, detail="Order not found")
 
-    if not may_open(order, user):
-        raise HTTPException(status_code=403, detail="Access denied")
+    refuse_unless_opens(order, user)
 
-    sees_code = order.customer_id == user.id or has_role(user, "admin")
+    sees_code = order.customer_id == user.id or has_permission(user, MANAGE_ORDERS)
     view = CheckoutOrderResponse if sees_code else OrderLookupResponse
     response = view.model_validate(order)
     if order.required_boosters > 1:
@@ -295,18 +294,9 @@ async def create_order(
     _rl=Depends(rate_limit_orders)
 ):
     """Create a new order."""
-    if data.order_id and (made := await made_before(db, data.order_id, user.discord_id)):
-        if made.status == OrderStatus.CANCELLED:
-            # As a new one, the page would ask for its gold.
-            raise HTTPException(
-                409, f"Your order {made.order_number} was created, and it is cancelled now. To order again, load the page "
-                     "again",
-            )
-        if not _asks_for(data, made):
-            raise HTTPException(
-                409, f"Your order {made.order_number} was already created with what you sent before. You have it in "
-                     "your dashboard. To order something else, load the page again",
-            )
+    if data.order_id and (
+        made := await given_before(db, data.order_id, user.discord_id, lambda order: _asks_for(data, order))
+    ):
         return CheckoutOrderResponse.model_validate(made)
 
     service = None
@@ -381,6 +371,7 @@ async def create_order(
             raise HTTPException(
                 status_code=400, detail="A custom order has no options to choose. Write what you need in the notes."
             )
+        await refuse_more_requests(db, user)
         total_gold = 0
         service_name = "[Custom Order]"
         team = team_for()

@@ -207,13 +207,9 @@ async def _payment(clients, order, **price):
     return await clients.admin.post("/transactions", json={**TRADE, "order_id": str(order.id), **price})
 
 
-async def _payment_in_the_panel(clients, order):
-    return await clients.admin.post("/admin/transactions", json={**TRADE, "order_id": str(order.id)})
-
-
 @pytest.mark.parametrize("take_as_paid", [
     _marked_as_sent, _confirmed_in_the_panel, _status_changed_in_the_panel, _status_forced_in_the_panel,
-    _status_changed_by_the_bot, _payment_from_discord, _payment, _payment_in_the_panel,
+    _status_changed_by_the_bot, _payment_from_discord, _payment,
 ])
 async def test_an_order_without_a_price_is_not_paid(take_as_paid, ask, clients, db_session, customer_user):
     """Its customer sees it on the web too, and the staff in both places."""
@@ -236,7 +232,7 @@ async def test_an_order_without_a_price_is_not_paid(take_as_paid, ask, clients, 
         assert order.payment_submitted_at is None
 
 
-@pytest.mark.parametrize("pay", [_payment_from_discord, _payment, _payment_in_the_panel])
+@pytest.mark.parametrize("pay", [_payment_from_discord, _payment])
 async def test_an_order_confirmed_before_this_rule_still_takes_payments(pay, ask, clients, db_session):
     order = await ask()
     order.status = OrderStatus.CONFIRMED

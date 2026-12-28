@@ -13,6 +13,7 @@ from app.models.order import (
     _utc_now_naive,
 )
 from app.models.user import User
+from app.permissions import MANAGE_ORDERS, has_permission, refuse_unless_can
 from app.services.assembly_service import IN_TEAM, assembly_service, share_to_lock
 from app.services.audit_service import log_audit_event
 from app.services.auth import NOT_A_BOOSTER, has_role, refuse_unless_booster
@@ -79,14 +80,15 @@ async def is_in_order(db: AsyncSession, order: Order, user: User) -> bool:
 
 
 async def refuse_unless_follows(db: AsyncSession, order: Order, user: User) -> None:
-    """Who reads how an order goes: whoever bought it, whoever does it, and the admins."""
-    if not (order.customer_id == user.id or has_role(user, "admin") or await is_in_order(db, order, user)):
-        raise HTTPException(status_code=403, detail="Access denied")
+    """Who reads how an order goes: whoever bought it, whoever does it, and the admins of the orders."""
+    if not (order.customer_id == user.id or await is_in_order(db, order, user)):
+        refuse_unless_can(user, MANAGE_ORDERS, "Access denied")
 
 
 async def refuse_unless_doing(db: AsyncSession, order: Order, user: User) -> None:
-    """Who moves the stages of an order, on the web and in Discord: its booster, who is the leader of a team, or an admin."""
-    if not (has_role(user, "admin") or order.booster_id == user.id):
+    """Who moves the stages of an order, on the web and in Discord: its booster, who is the leader of a team, or an admin of the
+    orders."""
+    if not (order.booster_id == user.id or has_permission(user, MANAGE_ORDERS)):
         place = await db.scalar(
             select(OrderBooster.status).where(OrderBooster.order_id == order.id, OrderBooster.booster_id == user.id)
         )
@@ -95,9 +97,8 @@ async def refuse_unless_doing(db: AsyncSession, order: Order, user: User) -> Non
                 status_code=409,
                 detail="This order has been reassigned to another booster. Your update cannot be applied.",
             )
-        raise HTTPException(
-            status_code=403,
-            detail="Only the team leader or an admin can move the stages of this order" if place in IN_TEAM
+        refuse_unless_can(
+            user, MANAGE_ORDERS, "Only the team leader or an admin can move the stages of this order" if place in IN_TEAM
             else "You are not assigned to this order",  # it was never theirs: in Discord they type the number
         )
     refuse_unless_booster(user)

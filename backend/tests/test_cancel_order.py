@@ -104,8 +104,7 @@ class TestCancelOrder:
         code = sent.json()["code"]
         assert code.startswith("REF-")
         assert (await admin_client.post(issue, json=request)).status_code == 409
-        for endpoint in ("/transactions", "/admin/transactions"):
-            assert (await admin_client.post(endpoint, json={**transfer, "type": "refund"})).status_code == 409
+        assert (await admin_client.post("/transactions", json={**transfer, "type": "refund"})).status_code == 409
         for view in (await customer_client.get(f"/orders/lookup/{number}"),
                      await bot_client.get(f"/bot/orders/{number}"), await admin_client.get(path)):
             assert view.json()["refund"]["status"] == "awaiting_confirmation"

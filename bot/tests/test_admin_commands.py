@@ -17,10 +17,11 @@ from cogs.recruitment import RecruitmentCog
 from cogs.utilities import UtilitiesCog
 from config import Config
 from shared_api import ApplicationsAPIClient, SharedAPIClient
-from tests.fakes import FakeChannel, FakeMember, FakeReply, embed_fields, listed_service
+from tests.fakes import FakeChannel, FakeMember, FakeReply, embed_fields, iso_in, listed_service
 
 NUMBER, BOSS = "WOW-0001", "888"
 WHY = "Your admin account has no permission to manage orders. A superadmin can give it to you in Users, on the website"
+TEAM = {"order_number": NUMBER, "created_at": iso_in(-3600), "boosters": [], "required_boosters": 5, "filled_slots": 0}
 LOOKS = ("/bot/orders/WOW-0001", "/bot/orders/WOW-0001/group", "/bot/services")  # what the bot reads for anybody
 
 
@@ -35,7 +36,7 @@ def api(fake_bot, make_order):
     """The real client of the API. It keeps what was asked, and refuses every question that says who asks."""
     asked, answers = [], {
         "/bot/orders/WOW-0001": (200, make_order(status="in_progress", booster_discord_id="111")),
-        "/bot/orders/WOW-0001/group": (200, {"boosters": []}), "/bot/services": (200, [listed_service()]),
+        "/bot/orders/WOW-0001/group": (200, TEAM), "/bot/services": (200, [listed_service()]),
     }
 
     def verb(name):
@@ -235,10 +236,12 @@ async def test_who_can_be_in_a_team_is_for_whoever_builds_it(run, api, fake_guil
 
     said, _ = await run(RecruitmentCog.invite)
 
-    assert api.asked[-2].query == {"permission": "MANAGE_ORDERS", "admin_discord_id": BOSS}
+    assert api.asked[-1].query == {"permission": "MANAGE_ORDERS", "admin_discord_id": BOSS}
     assert "Free Booster" in str(said[0].to_dict())
 
-    api.answers["/bot/orders/WOW-0001/group"] = (200, {"boosters": [{"discord_id": BOSS, "role": "lead", "status": "active"}]})
+    api.answers["/bot/orders/WOW-0001/group"] = (200, {
+        **TEAM, "boosters": [{"discord_id": BOSS, "role": "lead", "status": "active"}],
+    })
     del api.answers["get", "/bot/permission"]
     api.asked.clear()
     said, _ = await run(RecruitmentCog.invite)

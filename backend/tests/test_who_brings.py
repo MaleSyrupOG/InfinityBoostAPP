@@ -138,7 +138,7 @@ async def test_it_is_so_with_both_forms_of_an_advertiser(
     assert await paid(order) == (65_000, 15_000, 0, [0, 0])
 
 
-@pytest.mark.parametrize("where", ["/transactions", "/admin/transactions", "discord"])
+@pytest.mark.parametrize("where", ["/transactions", "discord"])
 async def test_the_gold_that_comes_after_the_order_of_an_advertiser_gives_no_reward(
     where, customer, booked, bought, paid, code_of, admin_client, bot_client, admin_user, discord,  # noqa: F811
 ):
@@ -154,18 +154,16 @@ async def test_the_gold_that_comes_after_the_order_of_an_advertiser_gives_no_rew
     assert (await paid(own)).friends == [10_000, 10_000]
 
 
-async def test_an_order_that_loses_its_advertiser_is_still_the_one_that_they_booked(
+async def test_an_order_that_lost_its_advertiser_is_still_the_one_that_they_booked(
     customer, account, booked, paid, admin_client, bot_client, admin_user, db_session,  # noqa: F811
 ):
-    """Deleting an account leaves its orders without it, and they keep the rate that they saved."""
+    """An account with orders could be deleted before, and it left them without it. They keep the rate that they saved."""
     seller = await account("Seller", role=UserRole.ADVERTISER, roles=["customer", "advertiser"])
     playing, done = [await booked(customer, advertiser_id=seller.id, gold_paid=gold) for gold in (100_000, 0)]
     await _finish("web", done, admin_client, bot_client)
 
-    assert (await admin_client.delete(f"/admin/users/{seller.id}")).status_code == 200
-    for order in (playing, done):
-        await db_session.refresh(order)
-        assert order.advertiser_id is None
+    playing.advertiser_id = done.advertiser_id = None
+    await db_session.commit()
     await _finish("web", playing, admin_client, bot_client)
     await _pay("/transactions", done, 100_000, admin_client, bot_client, admin_user)
 

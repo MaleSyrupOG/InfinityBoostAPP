@@ -18,6 +18,8 @@ import {
   operationsApi,
   boosterPaymentsApi,
 } from '../../services/api'
+import { useAuth } from '../../context/AuthContext'
+import { hasPermission } from '../../services/api/auth'
 import HelpTooltip from '../../components/admin/shared/HelpTooltip'
 import { deadline } from '../booster/shared/RollCountdown'
 
@@ -42,10 +44,17 @@ function Clear({ loading, failed, value, says = 'All clear' }: Counted & { says?
 }
 
 export default function CommandCenter() {
+  // Each card is for whoever can open its page: the API refuses what it asks for to the rest.
+  const { user } = useAuth()
+  const managesOrders = hasPermission(user, 'MANAGE_ORDERS')
+  const managesPayments = hasPermission(user, 'MANAGE_PAYMENTS')
+  const managesApplications = hasPermission(user, 'MANAGE_RECRUITMENT')
+
   // --- Data queries ---
   const { data: pendingOrdersData, isLoading: ordersLoading, isLoadingError: ordersFailed } = useQuery({
     queryKey: ['admin-pending-orders'],
     queryFn: () => ordersApi.list({ status: 'pending' }),
+    enabled: managesOrders,
     staleTime: 30_000,
   })
   const pendingOrders = pendingOrdersData?.data?.orders ?? []
@@ -53,6 +62,7 @@ export default function CommandCenter() {
   const { data: earningsData, isLoading: earningsLoading, isLoadingError: earningsFailed } = useQuery({
     queryKey: ['admin-booster-earnings'],
     queryFn: () => adminApi.getBoosterEarnings(),
+    enabled: managesPayments,
     staleTime: 30_000,
   })
   const unpaidBoosters = (earningsData?.data?.booster_totals ?? [])
@@ -61,12 +71,14 @@ export default function CommandCenter() {
   const { data: appStatsData, isLoading: appsLoading, isLoadingError: appsFailed } = useQuery({
     queryKey: ['admin-application-stats'],
     queryFn: () => boosterApplicationsApi.getStats(),
+    enabled: managesApplications,
     staleTime: 30_000,
   })
 
   const { data: slaActiveData, isLoading: slaLoading, isLoadingError: slaFailed } = useQuery({
     queryKey: ['sla-active', 'warning,critical,breached'],
     queryFn: () => operationsApi.getActiveSLA({ status_filter: 'warning,critical,breached' }),
+    enabled: managesOrders,
     staleTime: 30_000,
   })
   const slaOrders = slaActiveData?.data?.orders ?? []
@@ -77,6 +89,7 @@ export default function CommandCenter() {
   const { data: payoutQueueData, isLoading: payoutLoading, isLoadingError: payoutFailed } = useQuery({
     queryKey: ['admin-payout-queue'],
     queryFn: () => boosterPaymentsApi.getPayoutQueue(),
+    enabled: managesPayments,
     refetchInterval: 10000,
     staleTime: 30_000,
   })
@@ -86,6 +99,7 @@ export default function CommandCenter() {
   const { data: disputeStatsData, isLoading: disputesLoading, isLoadingError: disputesFailed } = useQuery({
     queryKey: ['admin-dispute-stats'],
     queryFn: () => operationsApi.getDisputeStats(),
+    enabled: managesOrders,
     staleTime: 30_000,
   })
   const disputeStats = disputeStatsData?.data ?? { total: 0, open: 0, resolved: 0, resolution_rate: 0 }
@@ -105,7 +119,7 @@ export default function CommandCenter() {
       <div data-walkthrough="command-center" className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
 
         {/* Pending Orders */}
-        <Link
+        {managesOrders && <Link
           to="/admin/orders"
           className="block bg-yellow-400/10 border border-yellow-400/30 rounded-xl p-5 hover:scale-[1.02] transition-transform"
         >
@@ -138,10 +152,10 @@ export default function CommandCenter() {
             </div>
           )}
           <Clear loading={ordersLoading} failed={ordersFailed} value={pendingOrders.length} />
-        </Link>
+        </Link>}
 
         {/* Payment Queue */}
-        <Link
+        {managesPayments && <Link
           to="/admin/payments/booster"
           className="block bg-red-400/10 border border-red-400/30 rounded-xl p-5 hover:scale-[1.02] transition-transform"
         >
@@ -173,10 +187,10 @@ export default function CommandCenter() {
             </div>
           )}
           <Clear loading={payoutLoading} failed={payoutFailed} value={payoutQueue.length} says="No new payouts to initiate" />
-        </Link>
+        </Link>}
 
         {/* SLA Alerts */}
-        <Link
+        {managesOrders && <Link
           to="/admin/analytics/operations"
           className={`block border rounded-xl p-5 hover:scale-[1.02] transition-transform ${
             slaBreached > 0
@@ -212,10 +226,10 @@ export default function CommandCenter() {
             </div>
           )}
           <Clear loading={slaLoading} failed={slaFailed} value={slaOrders.length} />
-        </Link>
+        </Link>}
 
         {/* Active Disputes */}
-        <Link
+        {managesOrders && <Link
           to="/admin/analytics/operations"
           className="block bg-purple-400/10 border border-purple-400/30 rounded-xl p-5 hover:scale-[1.02] transition-transform"
         >
@@ -239,10 +253,10 @@ export default function CommandCenter() {
             </div>
           )}
           <Clear loading={disputesLoading} failed={disputesFailed} value={disputeStats.open} />
-        </Link>
+        </Link>}
 
         {/* Unpaid Boosters */}
-        <Link
+        {managesPayments && <Link
           to="/admin/payments/booster"
           className="block bg-amber-400/10 border border-amber-400/30 rounded-xl p-5 hover:scale-[1.02] transition-transform"
         >
@@ -262,10 +276,10 @@ export default function CommandCenter() {
           </div>
           <div className="mt-2 text-xs text-gray-500">Boosters with outstanding earnings</div>
           <Clear loading={earningsLoading} failed={earningsFailed} value={unpaidBoosters.length} />
-        </Link>
+        </Link>}
 
         {/* Open Applications */}
-        <Link
+        {managesApplications && <Link
           to="/admin/people/applications"
           className="block bg-blue-400/10 border border-blue-400/30 rounded-xl p-5 hover:scale-[1.02] transition-transform"
         >
@@ -285,7 +299,13 @@ export default function CommandCenter() {
           </div>
           <div className="mt-2 text-xs text-gray-500">Applications pending review</div>
           <Clear loading={appsLoading} failed={appsFailed} value={appStatsData?.data?.pending ?? 0} />
-        </Link>
+        </Link>}
+
+        {!managesOrders && !managesPayments && !managesApplications && (
+          <p className="text-sm text-gray-400">
+            Nothing here for the permissions of your account. What you can use is in the menu, and a superadmin can give you more in Users.
+          </p>
+        )}
 
       </div>
     </div>

@@ -62,6 +62,7 @@ export interface AdminCreateOrderData {
   notes?: string | null
   required_boosters?: number
   role_template_override?: Record<string, number> | null
+  order_id?: string  // see useOrderId
 }
 
 export interface AdminOrderResponse {
@@ -173,7 +174,7 @@ export const adminApi = {
     api.post<AdminOrderResponse>('/admin/orders', data),
   getStats: () => api.get('/admin/stats'),
   listUsers: (role?: string) => api.get('/admin/users', { params: { role } }),
-  updateUser: (id: string, data: { role?: string; roles?: string[]; is_available?: boolean; is_banned?: boolean; ban_reason?: string; advertiser_tier?: string }) =>
+  updateUser: (id: string, data: { role?: string; roles?: string[]; is_available?: boolean; advertiser_tier?: string }) =>
     // `roles_in_discord`: false if Discord did not take the new roles. Then the website goes back to what the server says.
     api.patch<{ roles_in_discord: boolean | null }>(`/admin/users/${id}`, data),
   // `discord`: whether Discord did it too. Here it is done in any case.

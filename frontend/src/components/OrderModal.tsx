@@ -198,12 +198,11 @@ function OrderModal({ service, region, isOpen, onClose, reorderData }: OrderModa
     return () => unlockScroll()
   }, [isOpen])
 
-  const { orderId, orderMade } = useOrderId(service.id)
+  const askFor = useOrderId(service.id)
   const createOrder = useMutation({
-    mutationFn: (data: CreateOrderData) => ordersApi.create(data),
+    mutationFn: (data: CreateOrderData) => askFor(data, (order_id) => ordersApi.create({ ...data, order_id })),
     // With what was sent: the window can be closed before the answer, and that empties the form.
     onSuccess: (response, sent) => {
-      orderMade()
       if (sent.referral_code === getStoredReferralCode()) clearStoredReferralCode() // the one of a link waits if they used another
       setOrderNumber(response.data.order_number)
       setVerificationCode(response.data.verification_code)
@@ -361,7 +360,6 @@ function OrderModal({ service, region, isOpen, onClose, reorderData }: OrderModa
       reorder_from_id: reorderData?.reorder_from_id,
       expected_price: price.total_gold,
       expected_to_pay: finalPrice,
-      order_id: orderId,
     })
   }
 

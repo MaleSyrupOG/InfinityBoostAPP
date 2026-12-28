@@ -5,6 +5,7 @@ import { useState, useEffect, useMemo } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from 'react-router'
 import { useAuth } from '../../../context/AuthContext'
+import { hasPermission } from '../../../services/api/auth'
 import { ordersApi, adminApi, operationsApi, Order, OrderPayment, OrderTransitionHistory, User } from '../../../services/api'
 import CurrentStage from '../../../components/admin/CurrentStage'
 import OrderRefund, { RefundBadge } from '../../../components/OrderRefund'
@@ -133,6 +134,7 @@ function DetailRow({
 
 export default function OrdersTab() {
   const { user, isAuthenticated } = useAuth()
+  const managesPayments = hasPermission(user, 'MANAGE_PAYMENTS')
   const queryClient = useQueryClient()
   const navigate = useNavigate()
   const { addToast } = useToast()
@@ -400,7 +402,9 @@ export default function OrdersTab() {
   })
 
   function panelFooter(order: Order) {
-    const canConfirmPayment = order.status === 'pending'
+    const canConfirmPayment = order.status === 'pending' && (
+      managesPayments || isPaidWithBalance(order) || !!order.payment_submitted_at
+    )
     const canAssign = !isMultiBoosterOrder(order) && !order.booster_id && order.status !== 'cancelled' && order.status !== 'completed'
     const canComplete = order.status === 'in_progress'
     const canCancel = order.status !== 'cancelled' && order.status !== 'completed'
@@ -412,6 +416,8 @@ export default function OrdersTab() {
             // A balance covers it: there is no gold to record
             onClick={() => {
               if (isPaidWithBalance(order)) return confirmPaymentMutation.mutate(order.id)
+              // Writing down gold is for the payments. Saying that what the customer sent is right is not, and its page shows it.
+              if (!managesPayments) return navigate(`/admin/orders/${order.id}`)
               setPaymentTeam(null)
               setShowPaymentForm(true)
             }}
@@ -620,7 +626,7 @@ export default function OrdersTab() {
                 <DetailRow label="Total Price" value={orderPrice(panelOrder)} gold={!panelOrder.needs_price} className={panelOrder.needs_price ? 'text-purple-400' : undefined} />
                 <DetailRow label={panelOrder.refund ? 'Net Gold Paid' : 'Gold Paid'} value={`${formatGold(panelOrder.gold_paid)}`} green />
                 {panelOrder.status !== 'cancelled' && <DetailRow label="Remaining" value={`${formatGold(Math.max(0, panelOrder.total_gold - panelOrder.gold_paid))}`} className={panelOrder.total_gold - panelOrder.gold_paid > 0 ? 'text-yellow-400' : 'text-green-400'} />}
-                <OrderRefund key={panelOrder.id} order={panelOrder} admin />
+                <OrderRefund key={panelOrder.id} order={panelOrder} admin={managesPayments} />
                 <DetailRow label="Booster" value={
                   panelOrder.booster_id
                     ? boosterMap.get(panelOrder.booster_id)?.discord_username ?? 'Unknown'

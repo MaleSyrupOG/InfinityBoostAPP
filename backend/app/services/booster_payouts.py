@@ -62,23 +62,24 @@ def reservations(payments: list[BoosterPayment]) -> dict[tuple[UUID, UUID], Boos
 
 
 async def paid_orders(db: AsyncSession, order_ids: Iterable[UUID]) -> set[UUID]:
-    """Which of these completed orders have every payout confirmed, or none to make: a sale can take the whole price off.
+    """Which of these completed orders have every payout confirmed, or none to make: a sale can take the whole price off, and the
+    share of a very small one is nothing.
 
-    One that costs gold and has no payouts is not: nobody confirmed anything.
+    One that costs gold and has no places is not: nobody confirmed anything.
     """
     order_ids = list(order_ids)
     free = await db.scalars(select(Order.id).where(
         Order.id.in_(order_ids), Order.total_gold + Order.affiliate_balance_used + Order.loyalty_balance_used == 0,
     ))
     rows = (await db.execute(
-        select(OrderBooster.order_id, OrderBooster.payment_status).where(
+        select(OrderBooster.order_id, OrderBooster.payment_status, OrderBooster.payout_amount).where(
             OrderBooster.order_id.in_(order_ids),
             OrderBooster.status == OrderBoosterStatus.COMPLETED,
-            OrderBooster.payout_amount > 0,
+            OrderBooster.payout_amount.isnot(None),
         )
     )).all()
-    return {order_id for order_id, _ in rows}.union(free) - {
-        order_id for order_id, status in rows if status != SharePaymentStatus.PAID
+    return {order_id for order_id, *_ in rows}.union(free) - {
+        order_id for order_id, status, amount in rows if status != SharePaymentStatus.PAID and amount
     }
 
 
@@ -140,7 +141,10 @@ async def payouts_to_send(db: AsyncSession, numbers: list[str]) -> dict:
             if payment:
                 reason = "sent, and not confirmed yet" if payment.sent_at else "their payout is open in Booster Pays"
             else:
-                reason = "already paid" if place.payout_amount else "no share saved in Booster Pays"
+                reason = (
+                    "no share saved in Booster Pays" if place.payout_amount is None
+                    else "already paid" if place.payout_amount else "its share is 0g"
+                )
             why.setdefault(reason, []).append(place.booster.discord_username)
         for reason, boosters in why.items():
             leave(number, reason, boosters)

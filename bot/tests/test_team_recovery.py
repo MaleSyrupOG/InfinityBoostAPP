@@ -551,7 +551,7 @@ def late(cog, backend, monkeypatch):  # noqa: F811
     listed = [{
         "order_id": "o-1", "order_number": NUMBER, "service_name": "Heroic Raid", "required_boosters": 5, "filled_slots": 3,
         "role_breakdown": {"mdps": {"required": 2, "filled": 1}}, "assembly_timeout_at": iso_in(-60),
-        "customer_discord_id": "222", "leader_discord_id": "111",
+        "customer_discord_id": "222", "leader_discord_id": "111", "created_at": iso_in(-3600),
     }]
 
     def told_it():
@@ -637,6 +637,7 @@ async def test_it_is_called_once_even_if_the_api_did_not_hear_it(late, backend, 
     backend.answers["/bot/assembly/timed-out"] = (200, {"timed_out": [{
         "order_id": "o-1", "order_number": NUMBER, "service_name": "Heroic Raid", "required_boosters": 5, "filled_slots": 3,
         "role_breakdown": {}, "assembly_timeout_at": iso_in(-1), "customer_discord_id": "222", "leader_discord_id": "111",
+        "created_at": iso_in(-3600),
     }]})
     await late()
     assert len(ticket.sent) == 2

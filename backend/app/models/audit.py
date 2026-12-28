@@ -16,6 +16,9 @@ class AuditAction(str, enum.Enum):
     USER_LOGIN = "user_login"
     USER_LOGOUT = "user_logout"
     USER_ROLE_CHANGE = "user_role_change"
+    USER_BANNED = "user_banned"
+    USER_UNBANNED = "user_unbanned"
+    USER_DELETED = "user_deleted"
 
     # Order actions
     ORDER_CREATED = "order_created"

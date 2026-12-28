@@ -27,6 +27,7 @@ const ALL_STEPS: WalkthroughStep[] = [
     target: '[data-walkthrough="stats-bar"]',
     title: 'Key Metrics',
     description: 'Real-time platform stats with trend comparisons. Green arrows mean improvement, red means declining.',
+    permission: 'MANAGE_ORDERS',
   },
   {
     target: '[data-walkthrough="header-profile"]',

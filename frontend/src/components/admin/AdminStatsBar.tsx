@@ -193,7 +193,7 @@ function AdminStatsBar() {
             value={stats && Number.isFinite(stats.total_gold_earned) ? formatGold(stats.total_gold_earned) : '—'}
             icon={Coins}
             color="text-green-400"
-            helpText="Platform's net earnings (all-time) after booster and advertiser payouts."
+            helpText="Platform's net earnings (all-time) after what boosters, advertisers and affiliates earn, and the rewards of the customers."
             trend={
               <TrendIndicator
                 currentValue={currentRevenue}

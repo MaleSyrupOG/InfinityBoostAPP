@@ -235,7 +235,7 @@ async def test_expired_code_releases_only_unsent_orders(
         assert (await admin_client.post(path + "/mark-sent")).status_code == 400
 
 
-@pytest.mark.parametrize("path", ["manual", "pay-all", "transactions", "admin/transactions"])
+@pytest.mark.parametrize("path", ["manual", "pay-all", "transactions"])
 async def test_no_direct_payout_bypass(
     admin_client, customer_user, booster_user, test_service, db_session, path,
 ):

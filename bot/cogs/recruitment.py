@@ -20,7 +20,7 @@ from cogs.tickets import call_in_orders_channel
 
 from config import Config
 from roll_embed import ROLE_LABELS, countdown, order_price, seconds_left
-from ticket_access import take_out
+from ticket_access import is_of, named_channels, take_out
 
 logger = logging.getLogger(__name__)
 
@@ -606,9 +606,22 @@ class RecruitmentCog(BaseCog):
 
     # -- the team as the API has it --------------------------------------------
 
-    def find_ticket(self, order_number: str, kind: str = "order") -> discord.TextChannel | None:
+    def find_ticket(self, team: dict, kind: str = "order") -> discord.TextChannel | None:
+        """The ticket of a team, or the channel of its dispute. `team` says its number and when its order was made."""
         guild = self.bot.get_guild(Config.GUILD_ID)
-        return discord.utils.get(guild.text_channels, name=f"{kind}-{order_number.lower()}") if guild else None
+        return next(iter(named_channels(guild, team, kind)), None) if guild else None
+
+    async def _team_here(self, interaction: discord.Interaction) -> dict | None:
+        """The team of the ticket where a command is used. None, and it says why, if this is no ticket of an order or the API
+        does not say whose it is."""
+        number = resolve_order_number(interaction.channel)
+        team = await self.api.get_group(number) if number else None
+        if team and is_of(interaction.channel, team["created_at"]):
+            return team
+        await interaction.followup.send(
+            UNREACHABLE if number and not team else "This command can only be used in an order ticket channel.", ephemeral=True,
+        )
+        return None
 
     async def apply_web_change(self, number, action, data):
         """The web changed a team. The notice only says why: what Discord does comes from the team as it is now."""
@@ -636,7 +649,7 @@ class RecruitmentCog(BaseCog):
             guild = self.bot.get_guild(Config.GUILD_ID)
             if not team or not guild:
                 return None
-            channel = self.find_ticket(number)
+            channel = self.find_ticket(team)
             first = memory.shown is None  # after a restart nobody remembers which messages were left with their buttons
             news = _news(memory.team, team, why, action)
             gone = {place["id"] for happened, place in news if happened == "gone"}
@@ -669,7 +682,7 @@ class RecruitmentCog(BaseCog):
                     logger.warning("[Recruitment] Could not bring the ticket of %s up to date: %s", number, e)
                     if not isinstance(e, discord.Forbidden):  # that one would fail on every pass
                         memory.shown = ()
-            dispute = self.find_ticket(number, "dispute")
+            dispute = self.find_ticket(team, "dispute")
             if dispute and not await self._let_in(guild, dispute, team):
                 memory.shown = ()
             await self._say(guild, channel, team, news, by)
@@ -770,7 +783,7 @@ class RecruitmentCog(BaseCog):
             if not member or not booster_cog or not self._without_ticket(team, memory):
                 return
             order = await self.api.get_order(number)
-            if not order or booster_cog.is_opening(number) or self.find_ticket(number):
+            if not order or booster_cog.is_opening(number) or self.find_ticket(team):
                 return  # another pass, or the end of its roll, opens it
             async with booster_cog.opening_ticket(number):
                 await booster_cog.open_ticket(guild, order, member, lead["plays"])
@@ -781,7 +794,7 @@ class RecruitmentCog(BaseCog):
     def _signature(self, team: dict) -> tuple:
         """What Discord shows of a team. The ticket and the channel of its dispute count: they can open after
         somebody accepted."""
-        channel, dispute = self.find_ticket(team["order_number"]), self.find_ticket(team["order_number"], "dispute")
+        channel, dispute = self.find_ticket(team), self.find_ticket(team, "dispute")
         return (
             team["status"], team["assembly_status"], team["assembly_timeout_at"], team["required_boosters"],
             channel.id if channel else None, dispute.id if dispute else None,
@@ -990,7 +1003,7 @@ class RecruitmentCog(BaseCog):
             """Whoever joins the server appears by themselves: there is no need to ask for them every time."""
             return (place["discord_id"] or "").isdigit() and guild.get_member(int(place["discord_id"])) is not None
 
-        channel = self.find_ticket(team["order_number"])
+        channel = self.find_ticket(team)
         lead = None if channel else self._without_ticket(team, memory)
         if lead and is_here(lead):
             return True
@@ -1041,7 +1054,7 @@ class RecruitmentCog(BaseCog):
         # One at a time: two at once would post it twice.
         async with self._teams.setdefault(order_number, TeamMemory()).lock:
             team = await self.api.get_group(order_number)
-            channel = channel or self.find_ticket(order_number)
+            channel = channel or team and self.find_ticket(team)
             if team and channel:
                 await self._paint_team(channel, team)
 
@@ -1100,7 +1113,7 @@ class RecruitmentCog(BaseCog):
     async def _tell_late(self, guild: discord.Guild, item: dict) -> bool:
         """In the ticket, or where the admins read their alerts, and the leader in private too. False if it can work later."""
         number, filled, required = item["order_number"], item["filled_slots"], item["required_boosters"]
-        ticket = self.find_ticket(number)
+        ticket = self.find_ticket(item)
         channel = ticket or guild.get_channel(Config.SLA_ALERT_CHANNEL_ID or Config.AUDIT_LOG_CHANNEL_ID)
         embed = discord.Embed(
             title="The team is not complete",
@@ -1151,19 +1164,12 @@ class RecruitmentCog(BaseCog):
 
     # -- booster recommendations ----------------------------------------------
 
-    async def _show_available_boosters(
-        self, interaction: discord.Interaction, order_number: str,
-    ) -> None:
+    async def _show_available_boosters(self, interaction: discord.Interaction, team: dict) -> None:
         """Show online/active guild members with the booster role as invite recommendations."""
         guild = interaction.guild
 
-        # Get current group members to exclude them
-        group = await self.api.get_group(order_number)
-        existing_ids: set[str] = set()
-        if group:
-            for b in group.get("boosters", []):
-                if b.get("discord_id") and _holds_place(b):
-                    existing_ids.add(b["discord_id"])
+        # Whoever is in the team already is left out
+        existing_ids = {b["discord_id"] for b in team["boosters"] if b.get("discord_id") and _holds_place(b)}
 
         # Find booster role members who are online/idle/dnd (not offline)
         booster_role = guild.get_role(Config.BOOSTER_ROLE_ID) if Config.BOOSTER_ROLE_ID else None
@@ -1201,7 +1207,7 @@ class RecruitmentCog(BaseCog):
 
         # Build embed with recommendations (max 20)
         embed = discord.Embed(
-            title=f"Available Boosters for {order_number}",
+            title=f"Available Boosters for {team['order_number']}",
             description=(
                 "These guild members have the **Booster** role and are not in this team.\n"
                 "Copy-paste their mentions into `/invite` to invite them."
@@ -1227,14 +1233,11 @@ class RecruitmentCog(BaseCog):
             inline=False,
         )
 
-        if group:
-            filled = group.get("filled_slots", 0)
-            required = group.get("required_boosters", 0)
-            remaining = required - filled
-            if remaining > 0:
-                embed.set_footer(text=f"{remaining} slot(s) remaining | Use /invite @user1 @user2 to invite")
-            else:
-                embed.set_footer(text="All slots filled! Use /start to begin")
+        remaining = team["required_boosters"] - team["filled_slots"]
+        if remaining > 0:
+            embed.set_footer(text=f"{remaining} slot(s) remaining | Use /invite @user1 @user2 to invite")
+        else:
+            embed.set_footer(text="All slots filled! Use /start to begin")
 
         await interaction.followup.send(embed=embed, ephemeral=True)
 
@@ -1254,20 +1257,14 @@ class RecruitmentCog(BaseCog):
     ) -> None:
         await interaction.response.defer(ephemeral=True)
 
-        order_number = resolve_order_number(interaction.channel)
-        if not order_number:
-            await interaction.followup.send(
-                "This command can only be used in an order ticket channel.",
-                ephemeral=True,
-            )
+        team = await self._team_here(interaction)
+        if not team or not await self._builds(interaction, team):
             return
-
-        if not await self._builds(interaction, order_number):
-            return
+        order_number = team["order_number"]
 
         # If no mentions, show available boosters as recommendations
         if not mentions:
-            await self._show_available_boosters(interaction, order_number)
+            await self._show_available_boosters(interaction, team)
             return
 
         # Parse mentions and optional role assignments
@@ -1330,14 +1327,10 @@ class RecruitmentCog(BaseCog):
         for page in _pages(parts or ["No invitations were sent."]):  # a whole team can be invited at once
             await interaction.followup.send(page, ephemeral=True)
 
-    async def _builds(self, interaction: discord.Interaction, order_number: str) -> bool:
+    async def _builds(self, interaction: discord.Interaction, team: dict) -> bool:
         """Is it the leader of the team, or an admin of the orders? If not, they are told. The API checks it again when
         something changes."""
-        group = await self.api.get_group(order_number)
-        if group is None:
-            await interaction.followup.send(UNREACHABLE, ephemeral=True)
-            return False
-        lead = _find_lead_in_group(group)
+        lead = _find_lead_in_group(team)
         if lead and lead.get("discord_id") == str(interaction.user.id):
             return True
         if not self._is_admin(interaction.user):
@@ -1363,15 +1356,10 @@ class RecruitmentCog(BaseCog):
     async def remove(self, interaction: discord.Interaction, booster: discord.User) -> None:
         await interaction.response.defer(ephemeral=True)
 
-        order_number = resolve_order_number(interaction.channel)
-        if not order_number:
-            await interaction.followup.send(
-                "This command can only be used in an order ticket channel.",
-                ephemeral=True,
-            )
+        team = await self._team_here(interaction)
+        if not team or not await self._builds(interaction, team):
             return
-        if not await self._builds(interaction, order_number):
-            return
+        order_number = team["order_number"]
 
         result = await self.api.remove_booster(order_number, str(booster.id), str(interaction.user.id))
         if not result or "error" in result:
@@ -1401,18 +1389,14 @@ class RecruitmentCog(BaseCog):
     ) -> None:
         await interaction.response.defer(ephemeral=True)
 
-        order_number = resolve_order_number(interaction.channel)
-        if not order_number:
-            await interaction.followup.send(
-                "This command can only be used in an order ticket channel.",
-                ephemeral=True,
-            )
-            return
         if not self._is_admin(interaction.user):
             await interaction.followup.send(ONLY_ADMINS, ephemeral=True)
             return
+        team = await self._team_here(interaction)
+        if not team:
+            return
 
-        by = str(interaction.user.id)
+        order_number, by = team["order_number"], str(interaction.user.id)
         result = await self.api.change_leader(order_number, str(booster.id), role.value if role else None, by)
         if not result or "error" in result:
             await interaction.followup.send(result["error"] if result else UNREACHABLE, ephemeral=True)
@@ -1432,17 +1416,12 @@ class RecruitmentCog(BaseCog):
     async def start(self, interaction: discord.Interaction) -> None:
         await interaction.response.defer(ephemeral=True)
 
-        order_number = resolve_order_number(interaction.channel)
-        if not order_number:
-            await interaction.followup.send(
-                "This command can only be used in an order ticket channel.",
-                ephemeral=True,
-            )
+        team = await self._team_here(interaction)
+        if not team:
             return
 
-        caller_id = str(interaction.user.id)
-        group = await self.api.get_group(order_number)
-        lead = _find_lead_in_group(group or {})
+        order_number, caller_id = team["order_number"], str(interaction.user.id)
+        lead = _find_lead_in_group(team)
         if not lead or lead.get("discord_id") != caller_id:
             await interaction.followup.send("Only the team leader can start the boost.", ephemeral=True)
             return
@@ -1466,23 +1445,12 @@ class RecruitmentCog(BaseCog):
     async def leave(self, interaction: discord.Interaction) -> None:
         await interaction.response.defer(ephemeral=True)
 
-        order_number = resolve_order_number(interaction.channel)
-        if not order_number:
-            await interaction.followup.send(
-                "This command can only be used in an order ticket channel.",
-                ephemeral=True,
-            )
+        team = await self._team_here(interaction)
+        if not team:
             return
 
-        caller_id = str(interaction.user.id)
-        group = await self.api.get_group(order_number)
-        if not group:
-            await interaction.followup.send(
-                "The team could not be read. Please try again later.", ephemeral=True,
-            )
-            return
-
-        caller_booster = _find_caller_in_group(group, caller_id)
+        order_number, caller_id = team["order_number"], str(interaction.user.id)
+        caller_booster = _find_caller_in_group(team, caller_id)
         if not caller_booster:
             await interaction.followup.send(
                 "You are not in this team.", ephemeral=True,

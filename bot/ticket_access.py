@@ -1,4 +1,6 @@
 """Which ticket of an order a channel is, and who reads it."""
+from datetime import datetime, timedelta, timezone
+
 import discord
 
 from config import Config
@@ -17,6 +19,42 @@ def kind_of_ticket(channel: discord.TextChannel, order_number: str) -> str | Non
     if Config.TICKET_CATEGORY_ID == Config.WFPAYMENT_CATEGORY_ID:
         return None
     return {Config.TICKET_CATEGORY_ID: "order", Config.WFPAYMENT_CATEGORY_ID: "payment"}.get(channel.category_id)
+
+
+# The clocks of Discord and of the API can differ a little.
+_CLOCKS = timedelta(minutes=5)
+
+
+def is_of(channel: discord.abc.Snowflake, made: str | None) -> bool:
+    """Can this channel be of an order that was made then? The id of a channel says when Discord made it.
+
+    One that is older is of another order: the server can have the tickets of an older copy of the app, whose numbers were the
+    same. The API has this rule too (POST /bot/tickets/ended). An order that does not say when it was made has none.
+    """
+    return bool(made) and channel.created_at > datetime.fromisoformat(made).replace(tzinfo=timezone.utc) - _CLOCKS
+
+
+def named_channels(guild: discord.Guild, order: dict, kind: str = "order") -> list[discord.TextChannel]:
+    """The channels of an order by their name: its ticket ("order"), the one where it is paid ("payment") or the one of its
+    dispute. `order` is anything of the API that says its order_number and when it was made."""
+    name = f"{kind}-{order['order_number'].lower()}"
+    return [channel for channel in guild.text_channels if channel.name == name and is_of(channel, order.get("created_at"))]
+
+
+def saved_channel(guild: discord.Guild, order: dict) -> discord.TextChannel | None:
+    """The channel whose id an order has. The age counts here too: before, the bot saved the one that it had found by its
+    name."""
+    channel = guild.get_channel(int(order["discord_channel_id"])) if order.get("discord_channel_id") else None
+    return channel if channel and is_of(channel, order.get("created_at")) else None
+
+
+def order_ticket(guild: discord.Guild, order: dict) -> discord.TextChannel | None:
+    """The ticket of who does an order. With the id that the order has, that one, also with another name: before, it could have
+    two."""
+    saved = saved_channel(guild, order)
+    if saved and kind_of_ticket(saved, order["order_number"]) == "order":
+        return saved
+    return next(iter(named_channels(guild, order)), None)
 
 
 async def take_out(bot, channel: discord.TextChannel, discord_id: int | str, reason: str | None = None) -> None:

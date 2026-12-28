@@ -322,7 +322,7 @@ async def test_an_edit_says_what_cannot_be_empty(admin_client, path, body, field
 async def test_an_admin_cannot_leave_a_user_without_what_they_need(admin_client, customer_user):
     path = f"/admin/users/{customer_user.id}"
 
-    for field in ("role", "is_available", "is_banned", "advertiser_tier", "email_order_updates", "email_marketing"):
+    for field in ("role", "is_available", "advertiser_tier", "email_order_updates", "email_marketing"):
         refused = await admin_client.patch(path, json={field: None})
         assert (refused.status_code, refused.json()["detail"][0]["loc"]) == (422, ["body", field])
     assert (await admin_client.patch(path, json={"battle_tag": None})).status_code == 200

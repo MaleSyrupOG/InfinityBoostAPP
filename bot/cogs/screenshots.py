@@ -14,6 +14,7 @@ from discord.ext import tasks
 
 from cogs.base import BaseCog
 from config import Config
+from ticket_access import named_channels, saved_channel
 
 logger = logging.getLogger(__name__)
 
@@ -126,8 +127,8 @@ class ScreenshotsCog(BaseCog):
     async def _send_to_the_customer(self, guild: discord.Guild, picture: dict, file: bytes) -> discord.Message | None:
         """In the ticket if they are in it, or else in private: never both. None: there is nobody to show it to."""
         number, customer_id = picture["order_number"], int(picture["customer_discord_id"])
-        ticket = guild.get_channel(int(picture["discord_channel_id"])) if picture["discord_channel_id"] else None
-        ticket = ticket or discord.utils.get(guild.text_channels, name=f"order-{number.lower()}")
+        order = {**picture, "created_at": picture["order_created_at"]}
+        ticket = saved_channel(guild, order) or next(iter(named_channels(guild, order)), None)
         customer = guild.get_member(customer_id)
         if ticket and customer and ticket.permissions_for(customer).read_messages:
             try:

@@ -23,7 +23,7 @@ from app.models.order import ActorType, Faction, Order, OrderStatus, Region, Tra
 from app.models.service import Service
 from app.models.user import User
 from app.services.order_service import (
-    charge_order_total, find_or_create_customer, generate_order_number, required_options, team_for,
+    charge_order_total, find_or_create_customer, generate_order_number, refuse_booking_for_oneself, required_options, team_for,
     unique_verification_code,
 )
 from app.services.state_machine import record_transition
@@ -273,12 +273,14 @@ def _check_row(values: dict[str, str], services: dict[str, list[Service]], known
 # ------------------------------------------------------------------------------------- the orders
 
 
-async def _create_order(db: AsyncSession, new: _NewOrder, admin_id: UUID) -> None:
+async def _create_order(db: AsyncSession, new: _NewOrder, admin_id: UUID, admin_discord_id: str) -> None:
     """An order that waits for its payment, like one bought on the web. Its deadline is a default of the column.
 
-    Raises _Refused if the account is suspended, or if the row has no price and the customer cannot have the one of now.
+    Raises _Refused if it is for whoever imports it, if the account is suspended, or if the row has no price and the customer
+    cannot have the one of now.
     """
     try:
+        refuse_booking_for_oneself(admin_discord_id, new.customer_discord_id)
         customer = await find_or_create_customer(db, new.customer_discord_id, new.customer_name)
     except HTTPException as refusal:
         raise _Refused(f"customer_discord_id: {refusal.detail}") from None
@@ -324,7 +326,7 @@ async def _create_order(db: AsyncSession, new: _NewOrder, admin_id: UUID) -> Non
 
 async def import_orders(db: AsyncSession, rows: list[ImportRow], admin: User) -> tuple[int, list[dict]]:
     """How many orders were created, and the rows that were not with the reason. Whoever calls it commits."""
-    admin_id = admin.id
+    admin_id, admin_discord_id = admin.id, admin.discord_id
     # Two games can sell a service with the same name.
     services: dict[str, list[Service]] = defaultdict(list)
     for service in await db.scalars(
@@ -344,7 +346,7 @@ async def import_orders(db: AsyncSession, rows: list[ImportRow], admin: User) ->
             continue
         try:
             async with db.begin_nested():
-                await _create_order(db, new, admin_id)
+                await _create_order(db, new, admin_id, admin_discord_id)
         except _Refused as problem:
             errors.append({"row": row.number, "error": str(problem)})
         except Exception as error:  # Intentionally broad: whatever happened to this row, the others go on

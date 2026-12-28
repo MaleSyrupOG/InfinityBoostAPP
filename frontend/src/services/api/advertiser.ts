@@ -45,6 +45,7 @@ export interface CreateAdvertiserOrderData {
   region: 'eu' | 'us' | 'kr' | 'tw'
   total_gold: number
   notes?: string
+  order_id?: string  // see useOrderId
 }
 
 export interface CommissionEntry {

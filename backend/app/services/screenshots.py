@@ -16,7 +16,7 @@ from sqlalchemy.orm import selectinload
 from app.models.customer_experience import OrderScreenshot
 from app.models.order import Order, _utc_now_naive
 from app.models.user import User
-from app.permissions import MANAGE_ORDERS, has_permission
+from app.permissions import MANAGE_ORDERS, has_permission, refuse_unless_can
 from app.services.assignment_service import is_in_order
 from app.services.bot_webhook import tell_bot
 from app.services.order_notices import tell_followers
@@ -35,15 +35,17 @@ SHOWN_FOR = timedelta(days=1)
 
 async def refuse_unless_sees(db: AsyncSession, order: Order, user: User) -> None:
     """Its customer, the boosters who are in it, its advertiser, who reads the order too, and the admins of the orders."""
-    if not (
-        user.id in (order.customer_id, order.advertiser_id) or has_permission(user, MANAGE_ORDERS)
-        or await is_in_order(db, order, user)
-    ):
-        raise HTTPException(status_code=403, detail="Access denied")
+    if not (user.id in (order.customer_id, order.advertiser_id) or await is_in_order(db, order, user)):
+        refuse_unless_can(user, MANAGE_ORDERS, "Access denied")
 
 
 def may_delete(screenshot: OrderScreenshot, user: User) -> bool:
     return screenshot.booster_id == user.id or has_permission(user, MANAGE_ORDERS)
+
+
+def refuse_unless_deletes(screenshot: OrderScreenshot, user: User) -> None:
+    if not may_delete(screenshot, user):
+        refuse_unless_can(user, MANAGE_ORDERS, "Only uploader or admin can delete screenshot")
 
 
 async def _read(file: UploadFile) -> bytes:
@@ -62,8 +64,8 @@ async def add_screenshot(
     db: AsyncSession, order: Order, user: User, file: UploadFile, caption: str | None,
 ) -> OrderScreenshot:
     """Add a picture to an order. The caller commits, and then calls announce_screenshots."""
-    if not (has_permission(user, MANAGE_ORDERS) or await is_in_order(db, order, user)):
-        raise HTTPException(status_code=403, detail="Only the boosters of this order or an admin can upload screenshots")
+    if not await is_in_order(db, order, user):
+        refuse_unless_can(user, MANAGE_ORDERS, "Only the boosters of this order or an admin can upload screenshots")
     content = await _read(file)
     try:
         extension = validate_image_upload(content, MAX_BYTES)
@@ -149,6 +151,7 @@ async def waiting_for_discord(db: AsyncSession) -> dict[str, list[dict]]:
                 "id": str(one.id), "order_number": one.order.order_number, "image_url": signed(one.image_url),
                 "caption": one.caption, "booster_name": one.booster.discord_username,
                 "customer_discord_id": one.order.customer.discord_id, "discord_channel_id": one.order.discord_channel_id,
+                "order_created_at": one.order.created_at.isoformat(),
             }
             for one in new
         ],

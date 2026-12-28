@@ -346,15 +346,6 @@ function FriendReward() {
 export default function RatesTab() {
   const { user } = useAuth()
 
-  if (!hasPermission(user, 'MANAGE_TIERS')) {
-    return (
-      <div role="alert" className="rounded-xl border border-red-500/30 bg-red-500/5 p-6 text-center">
-        <p className="text-red-400 mb-2">You don't have permission to manage rates and rewards.</p>
-        <p className="text-sm text-gray-400">A superadmin can give you “Manage Tiers” in Users.</p>
-      </div>
-    )
-  }
-
   return (
     <div className="space-y-4 sm:space-y-6">
       <div>

@@ -6,7 +6,7 @@ from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, R
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
 from sqlalchemy.orm import selectinload
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from app.config import get_settings
 from app.database import get_db
@@ -31,7 +31,7 @@ from app.schemas.order import (
 from app.permissions import require_permission, MANAGE_ORDERS
 from app.services.state_machine import execute_status_transition, execute_step_transition, record_transition
 from app.services.order_service import (
-    Team, check_choices, find_or_create_customer, generate_order_number, team_for, unique_verification_code,
+    Team, check_choices, find_or_create_customer, generate_order_number, given_before, team_for, unique_verification_code,
 )
 from app.services.assignment_service import log_assignment, refuse_if_finished, refuse_unfit_booster
 from app.services.booster_payouts import refuse_if_paid
@@ -52,6 +52,25 @@ logger = logging.getLogger(__name__)
 router = APIRouter()
 
 
+def _asks_for(data: AdminOrderCreate, order: Order) -> bool:
+    """Is this the order of the form? The team is only compared if the form says it."""
+    same = (
+        "service_id", "total_gold", "character_name", "character_realm", "character_class", "faction", "region", "selected_options",
+        *(("required_boosters", "role_template_override") if data.required_boosters is not None else ()),
+    )
+    return all((getattr(data, field) or None) == (getattr(order, field) or None) for field in same) and (
+        (order.notes or "") == (data.notes or "")
+    )
+
+
+def _with_payout(order: Order) -> AdminOrderResponse:
+    response = AdminOrderResponse.model_validate(order)
+    response.payout_per_booster = estimate_payout_per_booster(
+        order.total_gold, order.required_boosters, get_settings().booster_earnings_rate_bp,
+    )
+    return response
+
+
 @router.post("/orders", response_model=AdminOrderResponse)
 async def create_admin_order(
     data: AdminOrderCreate,
@@ -61,6 +80,11 @@ async def create_admin_order(
     db: AsyncSession = Depends(get_db),
 ):
     """Create a new order as admin. Admin-created orders start in CONFIRMED status."""
+    if data.order_id and (made := await given_before(
+        db, data.order_id, data.customer_discord_id, lambda order: _asks_for(data, order), booked=True, starts_paid=True,
+    )):
+        return _with_payout(made)
+
     # Validate service exists and is active
     result = await db.execute(
         select(Service).options(selectinload(Service.options)).where(Service.id == data.service_id)
@@ -84,6 +108,7 @@ async def create_admin_order(
 
     # Build order — admin-created orders start CONFIRMED (payment pre-confirmed)
     order = Order(
+        id=data.order_id or uuid4(),
         order_number=order_number,
         verification_code=verification_code,
         customer_id=customer.id,
@@ -144,12 +169,7 @@ async def create_admin_order(
     await db.refresh(order)
     await announce_new_order(order)
 
-    # Calculate payout preview
-    payout = estimate_payout_per_booster(data.total_gold, team.boosters, get_settings().booster_earnings_rate_bp)
-
-    response_data = AdminOrderResponse.model_validate(order)
-    response_data.payout_per_booster = payout
-    return response_data
+    return _with_payout(order)
 
 
 @router.put("/orders/{order_id}/team", response_model=OrderOwnerResponse)

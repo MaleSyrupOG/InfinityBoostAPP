@@ -14,7 +14,7 @@ from discord import app_commands
 from cogs.base import BaseCog
 from cogs.orders import add_custom_request, receiver
 from config import Config
-from ticket_access import kind_of_ticket, take_out
+from ticket_access import is_of, kind_of_ticket, named_channels, order_ticket, saved_channel, take_out
 from roll_embed import (
     ROLE_LABELS, build_order_assigned_embed, build_released_embed, build_roll_closed_embed, build_roll_embed,
     countdown, empty_roll_state, offer_title, order_price, seconds_left, winner_in, with_role, won_title,
@@ -571,6 +571,8 @@ async def payment_info(api, channel: discord.TextChannel) -> str | None:
     The boosters read the support tickets too: the code of the payment is on the page of the order, and not here.
     """
     number = order_of_ticket(channel.name)
+    if number and not is_of(channel, (await api.get_order(number) or {}).get("created_at")):
+        number = None  # it has that name from another order
     numbers = [number] if number else [
         order["order_number"] for person in TicketsCog._who_asks(channel)
         for order in await api.list_orders(status="pending", customer_discord_id=str(person.id))
@@ -1156,10 +1158,9 @@ class BoosterCog(BaseCog):
         """The ticket where an order was paid, if it is still there: by its id, or by its name if the order has another."""
         if not Config.WFPAYMENT_CATEGORY_ID:
             return None
-        named = discord.utils.get(guild.text_channels, name=f"payment-{order['order_number'].lower()}")
-        saved = guild.get_channel(int(order["discord_channel_id"])) if order.get("discord_channel_id") else None
         return next((
-            channel for channel in (saved, named) if channel and channel.category_id == Config.WFPAYMENT_CATEGORY_ID
+            channel for channel in (saved_channel(guild, order), *named_channels(guild, order, "payment"))
+            if channel and channel.category_id == Config.WFPAYMENT_CATEGORY_ID
             and kind_of_ticket(channel, order["order_number"]) == "payment"  # the one of the booster can be there too
         ), None)
 
@@ -1256,10 +1257,8 @@ class BoosterCog(BaseCog):
                 self.processed_cancellations.add(order_number)
 
                 # Process ticket channel cleanup if exists. With an open dispute it stays until that ends
-                if order.get("discord_channel_id") and not order.get("open_dispute"):
-                    ticket_channel = guild.get_channel(int(order["discord_channel_id"]))
-                    if ticket_channel:
-                        await self._end_ticket(ticket_channel, order)
+                if not order.get("open_dispute") and (ticket_channel := saved_channel(guild, order)):
+                    await self._end_ticket(ticket_channel, order)
 
                 # Notify customer via DM
                 try:
@@ -1610,16 +1609,6 @@ class BoosterCog(BaseCog):
         """The order no longer has this ticket. If it got another one while this one was closing, it keeps it."""
         await self.api.update_order(order_number, {"discord_channel_id": None, "deleted_channel_id": str(channel_id)})
 
-    def _find_ticket(
-        self, guild: discord.Guild, order_number: str, channel_id: str | None = None,
-    ) -> discord.TextChannel | None:
-        """The ticket of who does an order. With the id that the order has, that one, also with another name: before, it could
-        have two."""
-        saved = guild.get_channel(int(channel_id)) if channel_id else None
-        if saved and kind_of_ticket(saved, order_number) == "order":
-            return saved
-        return discord.utils.get(guild.text_channels, name=f"order-{order_number.lower()}")
-
     @staticmethod
     async def _member(guild: discord.Guild, discord_id: str | None) -> discord.Member | None:
         """Somebody in the server. None if they are not in it. It raises discord.HTTPException if Discord does not say."""
@@ -1652,11 +1641,10 @@ class BoosterCog(BaseCog):
         opens when the order plays, with its booster.
         """
         number, saved_id = order["order_number"], order.get("discord_channel_id")
-        channel = self._find_ticket(guild, number, saved_id)
-        for one in guild.text_channels:  # before, an order could have two with the same name
-            if one == channel or one.name == f"order-{number.lower()}":
-                for discord_id in self._former_of(order, former_id):
-                    await take_out(self.bot, one, discord_id, reason=f"Order {number} was given to another booster")
+        channel, others = order_ticket(guild, order), named_channels(guild, order)  # before, it could have two with that name
+        for one in others if channel is None or channel in others else [channel, *others]:
+            for discord_id in self._former_of(order, former_id):
+                await take_out(self.bot, one, discord_id, reason=f"Order {number} was given to another booster")
 
         plays = order["status"] == "in_progress"
         of_the_payment = self._payment_ticket(guild, order) if plays else None
@@ -1727,7 +1715,7 @@ class BoosterCog(BaseCog):
             number, booster_id = order["order_number"], order.get("booster_discord_id")
             if order.get("required_boosters", 1) > 1 or not (booster_id or "").isdigit() or self.is_opening(number):
                 continue
-            channel = self._find_ticket(guild, number, order.get("discord_channel_id"))
+            channel = order_ticket(guild, order)
             booster, customer = self._in_server(guild, booster_id), self._in_server(guild, order["customer_discord_id"])
             former = self._former_of(order)
             if channel:
@@ -1764,7 +1752,7 @@ class BoosterCog(BaseCog):
     ) -> tuple[discord.TextChannel | None, bool]:
         """The ticket of an order, and whether it was opened and announced before the bot restarted."""
         order_number = order["order_number"]
-        ticket_channel = self._find_ticket(guild, order_number, order.get("discord_channel_id"))
+        ticket_channel = order_ticket(guild, order)
         if ticket_channel and order.get("discord_channel_id") == str(ticket_channel.id):
             return ticket_channel, True
         customer_id = int(order["customer_discord_id"])
@@ -1795,7 +1783,7 @@ class BoosterCog(BaseCog):
     ) -> discord.TextChannel | None:
         """Open the ticket of an accepted order and tell the booster. The backend tells the customer."""
         order_number, saved_id = order["order_number"], order.get("discord_channel_id")
-        before = self._find_ticket(guild, order_number, saved_id)
+        before = order_ticket(guild, order)
         ticket_channel = await self.match_ticket(guild, order, booster, role=role)
         if not before or saved_id != str(before.id):  # or it was opened and announced before the bot restarted
             await self._dm_ready(
@@ -2076,10 +2064,10 @@ class BoosterCog(BaseCog):
         is_team = order.get("required_boosters", 1) > 1
         if not (state["status"] == "confirmed" if is_team else state.get("pending_acceptance")):
             # The order went on while the bot was away: nobody has just won it.
-            return self._find_ticket(guild, number) if is_team else None
+            return order_ticket(guild, order) if is_team else None
         told = (number, winner_id, state.get("invitation_expires_at"))
         if told in self._closed_rounds:
-            return self._find_ticket(guild, number) if is_team else None
+            return order_ticket(guild, order) if is_team else None
         # Before the first wait: the notice and the order check can bring the same closure at once.
         self._closed_rounds.add(told)
         try:
@@ -2109,7 +2097,7 @@ class BoosterCog(BaseCog):
         """A team leader has nothing to accept: the ticket is where they recruit the group."""
         number = order["order_number"]
         if self.is_opening(number):  # the check of the teams, for whoever an admin chose with the bot off
-            return self._find_ticket(guild, number)
+            return order_ticket(guild, order)
         async with self.opening_ticket(number):
             ticket_channel, already_open = await self.open_ticket(guild, order, leader, role)
         if already_open:
@@ -2438,7 +2426,7 @@ class BoosterCog(BaseCog):
         # Send progress update to ticket channel
         if order.get("discord_channel_id"):
             try:
-                ticket_channel = interaction.guild.get_channel(int(order["discord_channel_id"]))
+                ticket_channel = saved_channel(interaction.guild, order)
                 if ticket_channel:
                     progress_embed = discord.Embed(
                         title="📊 Progress Update",

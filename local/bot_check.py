@@ -1522,12 +1522,12 @@ async def check_advertiser_application():
     print("OK An advertiser applies in Discord and on the web, and the staff answers in their channel")
 
 
-async def book_order(customer_id, asked):
-    """/book-order of Local Advertiser, for 100,000g: what the answer says."""
+async def book_order(customer_id, asked, seller=(900000000000000003, "Local Advertiser")):
+    """/book-order of Local Advertiser, or of somebody else, for 100,000g: what the answer says. The reason, if it is refused."""
     from cogs.advertiser import BookOrderModal
 
     form, event = BookOrderModal(bot.get_cog("Advertiser")), interaction()
-    event.user.id, event.user.name = 900000000000000003, "Local Advertiser"
+    event.user.id, event.user.name = seller
     for field, value in (
         ("customer_discord_id", str(customer_id)), ("service_description", asked),
         ("character_info", "Localcheck - Silvermoon (EU/Horde)"), ("total_gold", "100000"), ("notes", ""),
@@ -1535,7 +1535,8 @@ async def book_order(customer_id, asked):
         getattr(form, field)._value = value
     with patch.object(bot.get_cog("OrdersCog"), "create_payment_ticket", AsyncMock(return_value=None)):
         await form.on_submit(event)
-    return {f.name: f.value for f in event.followup.send.call_args.kwargs["embed"].fields}
+    answer = event.followup.send.call_args
+    return answer.args[0] if answer.args else {f.name: f.value for f in answer.kwargs["embed"].fields}
 
 
 async def check_advertiser_rates():
@@ -1589,6 +1590,78 @@ async def check_advertiser_rates():
         finally:
             await cancel(number)
     print("OK The rate of an advertiser comes from the panel, in Discord and on the web, and an order keeps its own")
+
+
+async def check_booking_rules():
+    """What the web and Discord count and refuse together: the requests without a price of a customer, and a booking for oneself.
+    A price that was paid already confirms its order on both sides."""
+    api, customer, made = bot.shared_api, str(interaction().user.id), []
+    async with web_client() as web:
+        (buyer, _), (boss, _), (seller, _) = [await sign_in(web, one) for one in ("customer", "admin", "advertiser")]
+
+        async def post(session, path, **body):
+            async with web.post(path, headers=session, json=body) as response:
+                return response.status, await response.json()
+
+        who = {"character_name": "Bookrules", "character_realm": "Silvermoon", "region": "eu", "faction": "horde"}
+
+        async def on_the_web():
+            async with asyncio.timeout(70):  # the other checks used up the orders that the web takes in a minute
+                while (answer := await post(buyer, "/orders/", service_id=None, notes="A raid", **who))[0] == 429:
+                    await asyncio.sleep(2)
+            status, answer = answer
+            return answer["order_number"] if status == 200 else f"{status} {answer['detail']}"
+
+        async def in_discord():
+            answer = await api.create_order({
+                **who, "discord_id": customer, "discord_username": "Local Customer", "service_name": "[CUSTOM] A raid", "total_gold": 0,
+            })
+            return answer.get("order_number") or answer["error"]
+
+        def waiting(orders):
+            return [one["order_number"] for one in orders if one["needs_price"] and one["status"] == "pending"]
+
+        try:
+            made += [await on_the_web(), await in_discord(), await in_discord()]
+            assert set(made) <= set(waiting(await api.list_orders(customer_discord_id=customer))), made
+            why = (f"You already have 3 custom orders that wait for a price: {made[0]}, {made[1]} and {made[2]}. You can ask for another "
+                   "one when one of them gets its price, or if you cancel it")
+            assert await on_the_web() == f"409 {why}"
+            assert await in_discord() == why
+
+            # A price makes a place. The customer pays a part, and then the price goes down to that: nothing is left to pay.
+            await invoke("admin setprice", "admin", made[0], 50000)
+            paid = await api.create_transaction({
+                "order_number": made[0], "type": "payment", "gold_amount": 20000, "character_received": "Localtest",
+                "realm_received": "Silvermoon", "confirmed_by_discord_id": str(ADMIN),
+            })
+            assert "error" not in paid and (await api.get_order(made[0]))["status"] == "pending", paid
+            await invoke("admin setprice", "admin", made[0], 20000)
+            assert (await api.get_order(made[0]))["status"] in ("confirmed", "rolling")
+            async with web.get("/notifications", headers=buyer) as response:
+                told = [one["title"] for one in (await response.json())["notifications"] if one["order_number"] == made[0]]
+            assert told.count("Payment Confirmed") == 1, told
+            made.append(await in_discord())
+            assert made[3].startswith("WOW-"), made
+
+            # Whoever books an order is not its customer. An admin books for the platform, and earns nothing.
+            why = "You cannot book an order for yourself: order it as a customer"
+            assert await book_order(900000000000000003, "For myself") == why
+            assert await post(seller, "/advertiser/orders", customer_discord_id="900000000000000003", total_gold=1000, **who) == (
+                400, {"error": {"type": "bad_request", "message": why}, "detail": why})
+            booked = await book_order(customer, "By an admin", seller=(ADMIN, "Local Admin"))
+            made.append(booked["Order Number"])
+            assert "Your Cut" not in booked, booked
+            async with web.get(f"/orders/{(await api.get_order(made[4]))['id']}", headers=boss) as response:
+                assert (await response.json())["advertiser_id"] is None
+            # With the role of admin in Discord and no account, nothing says that they may.
+            why = await book_order(customer, "By a stranger", seller=(900000000000000077, "Somebody"))
+            assert why.startswith("Your Discord account has no profile on the website"), why
+        finally:
+            for number in made:
+                if number.startswith("WOW-"):
+                    await cancel(number)
+    print("OK Three requests without a price at most, a price that was paid confirms, and nobody books for themselves")
 
 
 async def check_permissions():
@@ -1823,6 +1896,7 @@ async def main():
         await check_one_ticket()
         await check_balance()
         await check_shared_rules()
+        await check_booking_rules()
         await check_permissions()
         await check_friend_reward()
         for role, command, title in (

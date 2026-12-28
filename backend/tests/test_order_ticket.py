@@ -72,7 +72,8 @@ OPEN = [status for status in DisputeStatus if status not in (DisputeStatus.RESOL
 @pytest.mark.parametrize("before_the_order, found_by, over", [
     (timedelta(days=200), "its name", False), (timedelta(hours=1), "its name", False),
     (timedelta(minutes=1), "its name", True),  # the clocks of Discord and of the server
-    (timedelta(days=200), "its id", True),  # the order itself says that it is its ticket
+    (timedelta(days=200), "its id", False),  # the bot found it by its name once, and saved it as the one of the order
+    (timedelta(minutes=1), "its id", True),
 ])
 async def test_an_older_channel_with_the_same_name_is_not_its_ticket(
     before_the_order, found_by, over, solo, bot_client, db_session, booster_user,  # noqa: F811

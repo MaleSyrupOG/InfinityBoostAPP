@@ -320,7 +320,7 @@ TABLE = {
         order=SAYS_PAID, customer=PAID,
         ways={
             "Confirm Payment": lambda w: w.admin.post(f"/admin/orders/{w.id}/confirm-payment"),
-            "Record Payment": _pay("/admin/transactions"), "a transaction": _pay("/transactions"),
+            "Record Payment": _pay("/transactions"),
             "/admin confirm": _pay("discord"), "the status": _status("confirmed"), "Override": _override("confirmed"),
             "the status in Discord": _in_discord(status="confirmed"),
         },
@@ -328,7 +328,7 @@ TABLE = {
     "a part of the payment arrives": Row(
         order=PENDING, customer=hears("Payment Received"),
         ways={
-            "Record Payment": _pay("/admin/transactions", 30_000), "a transaction": _pay("/transactions", 30_000),
+            "Record Payment": _pay("/transactions", 30_000),
             "/admin confirm": _pay("discord", 30_000), "/admin confirm with another price": _pay("discord", 30_000, total_gold=90_000),
         },
     ),
@@ -437,7 +437,7 @@ TABLE = {
     "an admin writes down a payout by hand": Row(  # of an order from before the places of the boosters
         order={"status": OrderStatus.COMPLETED, "gold_paid": 100_000, "has": "booster", "place": None},
         booster=hears("", discord="booster-payout", bell=False),
-        ways={"Record Payment": _pay("/admin/transactions", type="payout"), "a transaction": _pay("/transactions", type="payout"),
+        ways={"Record Payment": _pay("/transactions", type="payout"),
               "/admin payout": _pay("discord", type="payout")},
     ),
     "the booster writes how it goes": Row(
@@ -548,8 +548,8 @@ async def test_a_part_of_a_payment_says_what_is_left(world, people, db_session, 
 
     await _do(_pay("discord", 30_000), w)
     await _do(_pay("/transactions", 20_000, total_gold=90_000), w)
-    await _do(_pay("/admin/transactions", 40_000), w)
-    await _do(_pay("/admin/transactions", 5_000), w)
+    await _do(_pay("/transactions", 40_000), w)
+    await _do(_pay("/transactions", 5_000), w)
 
     said = await _messages_of(db_session, people.customer)
     assert said == [
@@ -1173,9 +1173,21 @@ async def test_only_who_is_paid_says_that_the_amount_is_wrong(payout, people):
 # ---------------------------------------------------------------------------------- the payouts of an advertiser
 
 
+@pytest.fixture
+async def earned(people, test_service, db_session) -> list[str]:
+    """What their advertiser is paid for: three orders of 15,000g each."""
+    orders = [_new_order(people.customer.id, test_service.id, ends_in_seconds=None) for _ in range(3)]
+    for order in orders:
+        order.status, order.total_gold, order.gold_paid = OrderStatus.COMPLETED, 100_000, 100_000
+        order.advertiser_id, order.advertiser_commission_rate_bp = people.advertiser.id, 1500
+    db_session.add_all(orders)
+    await db_session.commit()
+    return [str(order.id) for order in orders]
+
+
 @pytest.mark.parametrize("bulk", [False, True], ids=["one", "several"])
 async def test_an_advertiser_hears_when_their_payout_starts_and_when_it_is_confirmed(
-    bulk, people, as_user, heard, told, db_session,  # noqa: F811
+    bulk, people, as_user, heard, told, db_session, earned,  # noqa: F811
 ):
     item = {"advertiser_id": str(people.advertiser.id), "amount": 12_000}
     if bulk:
@@ -1198,7 +1210,7 @@ async def test_an_advertiser_hears_when_their_payout_starts_and_when_it_is_confi
     assert people.admin.discord_username not in json.dumps(told)
 
 
-async def test_an_advertiser_hears_that_a_payout_was_cancelled(people, as_user, heard, told, db_session):  # noqa: F811
+async def test_an_advertiser_hears_that_a_payout_was_cancelled(people, as_user, heard, told, db_session, earned):  # noqa: F811
     boss = as_user(people.admin)
     started = await _ok(boss.post("/advertiser-payments/initiate", json={"advertiser_id": str(people.advertiser.id), "amount": 12_000}))
 
@@ -1212,7 +1224,7 @@ async def test_an_advertiser_hears_that_a_payout_was_cancelled(people, as_user, 
     assert started["payment_code"] not in json.dumps(told) and people.admin.discord_username not in json.dumps(told)
 
 
-async def test_a_payout_that_ran_out_is_not_cancelled_for_the_advertiser(people, as_user, heard, db_session):  # noqa: F811
+async def test_a_payout_that_ran_out_is_not_cancelled_for_the_advertiser(people, as_user, heard, db_session, earned):  # noqa: F811
     boss = as_user(people.admin)
     started = await _ok(boss.post("/advertiser-payments/initiate", json={"advertiser_id": str(people.advertiser.id), "amount": 12_000}))
     await db_session.execute(update(AdvertiserPayment).where(AdvertiserPayment.id == uuid.UUID(started["id"])).values(
@@ -1226,16 +1238,16 @@ async def test_a_payout_that_ran_out_is_not_cancelled_for_the_advertiser(people,
     assert await heard(people.advertiser) == hears("Payout Started")
 
 
-async def test_an_advertiser_hears_that_a_payout_was_replaced_once(people, as_user, heard, told, db_session):  # noqa: F811
+async def test_an_advertiser_hears_that_a_payout_was_replaced_once(people, as_user, heard, told, db_session, earned):  # noqa: F811
     boss = as_user(people.admin)
 
     def item(amount, *orders):
-        return {"advertiser_id": str(people.advertiser.id), "amount": amount, "order_ids": list(orders)}
-    for amount, orders in ((12_000, ("one",)), (5_000, ("two",)), (4_000, ("other",))):
-        await _ok(boss.post("/advertiser-payments/initiate", json=item(amount, *orders)))
+        return {"advertiser_id": str(people.advertiser.id), "amount": amount, "order_ids": orders}
+    for amount, order in zip((12_000, 5_000, 4_000), earned):
+        await _ok(boss.post("/advertiser-payments/initiate", json=item(amount, order)))
     told.clear()
 
-    await _ok(boss.post("/advertiser-payments/initiate-bulk", json={"items": [item(17_000, "one", "two")]}))
+    await _ok(boss.post("/advertiser-payments/initiate-bulk", json={"items": [item(17_000, *earned[:2])]}))
 
     assert [body["title"] for body in told.of("notification")] == ["Payout Replaced"]
     assert (await _messages_of(db_session, people.advertiser))[3:] == [
@@ -1246,15 +1258,16 @@ async def test_an_advertiser_hears_that_a_payout_was_replaced_once(people, as_us
 
 
 @asynccontextmanager
-async def _sent_payout(session_factory, advertiser: User, admin: User, **values):
-    """A payout that waits for its advertiser, saved for every session. Yields its id and its code."""
+async def _sent_payout(session_factory, advertiser: User, admin: User, order: Order | None = None):
+    """A payout that waits for its advertiser, saved for every session with its order. Yields its id and its code."""
     code = f"T{uuid.uuid4().hex[:8].upper()}"
     async with session_factory() as session:
         payment = AdvertiserPayment(
-            advertiser_id=advertiser.id, admin_id=admin.id, amount=12_000, payment_code=code,
-            status=AdvertiserPaymentStatus.AWAITING_CONFIRMATION.value, expires_at=_now() + timedelta(hours=1), **values,
+            advertiser_id=advertiser.id, admin_id=admin.id, amount=12_000, payment_code=code, sent_at=_now(),
+            status=AdvertiserPaymentStatus.AWAITING_CONFIRMATION.value, expires_at=_now() + timedelta(hours=1),
+            order_ids=json.dumps([str(order.id)]) if order else None,
         )
-        session.add(payment)
+        session.add_all([payment, *([order] if order else ())])
         await session.commit()
         payment_id = payment.id
     try:
@@ -1262,31 +1275,34 @@ async def _sent_payout(session_factory, advertiser: User, admin: User, **values)
     finally:
         async with session_factory() as session:
             await session.execute(delete(AdvertiserPayment).where(AdvertiserPayment.advertiser_id == advertiser.id))
+            await session.execute(delete(Order).where(Order.id == (order.id if order else None)))
             await session.commit()
 
 
-async def test_a_payout_that_is_confirmed_at_that_moment_is_not_replaced(session_factory, customer_user, admin_user):
-    """The advertiser would hear that it was replaced after they confirmed it."""
-    async with _sent_payout(session_factory, customer_user, admin_user, order_ids=json.dumps(["one"])) as (payment_id, code):
+async def test_a_payout_that_is_confirmed_at_that_moment_is_not_replaced(
+    session_factory, advertiser_user, admin_user, customer_user, test_service,
+):
+    """The advertiser would hear that it was replaced after they confirmed it, and the same order would be paid again."""
+    order = _new_order(customer_user.id, test_service.id, ends_in_seconds=None)
+    order.status, order.advertiser_id = OrderStatus.COMPLETED, advertiser_user.id
+    async with _sent_payout(session_factory, advertiser_user, admin_user, order) as (payment_id, code):
         async with session_factory() as advertiser, session_factory() as boss:
             await advertiser.scalar(select(AdvertiserPayment).where(AdvertiserPayment.id == payment_id).with_for_update())
             starting = asyncio.create_task(advertiser_payments.initiate_bulk_payments(
                 advertiser_payments.BulkInitiateRequest(items=[advertiser_payments.InitiatePaymentRequest(
-                    advertiser_id=customer_user.id, amount=17_000, order_ids=["one"],
+                    advertiser_id=advertiser_user.id, amount=17_000, order_ids=[order.id],
                 )]), BackgroundTasks(), admin_user, boss, None,
             ))
             await asyncio.wait({starting}, timeout=1)
             await advertiser_payments.confirm_payment(
-                advertiser_payments.ConfirmPaymentRequest(payment_code=code), BackgroundTasks(), customer_user, advertiser, None,
+                advertiser_payments.ConfirmPaymentRequest(payment_code=code), BackgroundTasks(), advertiser_user, advertiser, None,
             )
-            assert (await asyncio.wait_for(starting, timeout=10)).results[0].success
-            said = await boss.scalars(select(Notification).where(Notification.user_id == customer_user.id))
-            titles = [notice.title for notice in said]
-            await boss.execute(delete(Notification).where(Notification.user_id == customer_user.id))
-            await boss.commit()
+            result, = (await asyncio.wait_for(starting, timeout=10)).results
+            assert (result.success, result.error) == (False, f"{order.order_number} is already paid to this advertiser")
+            said = await boss.scalars(select(Notification).where(Notification.user_id == advertiser_user.id))
+            assert said.all() == []
         async with session_factory() as session:
             assert (await session.get(AdvertiserPayment, payment_id)).status == AdvertiserPaymentStatus.CONFIRMED.value
-        assert titles == ["Payout Started"]
 
 
 async def test_a_payout_confirmed_twice_at_once_is_confirmed_and_told_once(session_factory, customer_user, admin_user):

@@ -3,7 +3,6 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Plus } from 'lucide-react'
 import { useAuth } from '../../../context/AuthContext'
 import { adminApi, type GoldReceiver } from '../../../services/api'
-import { hasPermission } from '../../../services/api/auth'
 import { QUERY_KEYS } from '../../../constants/queryKeys'
 import { ConfirmAction, useToast } from '../../../components/admin/shared'
 import QueryError from '../../../components/ui/QueryError'
@@ -91,15 +90,14 @@ function useChanged() {
 
 /** The characters that receive the gold of the customers, for each region and faction. */
 export default function ReceiversTab() {
-  const { user, isAuthenticated } = useAuth()
-  const canManage = hasPermission(user, 'MANAGE_PAYMENTS')
+  const { isAuthenticated } = useAuth()
   const [adding, setAdding] = useState<Place | null>(null)
   const [target, setTarget] = useState<{ one: GoldReceiver; what: 'off' | 'remove' } | null>(null)
   const { addToast, changed } = useChanged()
   const { data, isLoading, isError, error, refetch, isFetching } = useQuery({
     queryKey: QUERY_KEYS.goldReceivers,
     queryFn: () => adminApi.getGoldReceivers(),
-    enabled: isAuthenticated && canManage,
+    enabled: isAuthenticated,
   })
   const change = useMutation({
     mutationFn: ({ one, what }: { one: GoldReceiver; what: 'on' | 'off' | 'remove' }) =>
@@ -116,15 +114,6 @@ export default function ReceiversTab() {
   })
   const receivers = data?.data.receivers ?? []
   const missing = data?.data.missing ?? []
-
-  if (!canManage) {
-    return (
-      <div role="alert" className="rounded-xl border border-red-500/30 bg-red-500/5 p-6 text-center">
-        <p className="text-red-400 mb-2">You don't have permission to manage the gold receivers.</p>
-        <p className="text-sm text-gray-400">A superadmin can give you “Manage Payments” in Users.</p>
-      </div>
-    )
-  }
 
   return (
     <div className="space-y-4">

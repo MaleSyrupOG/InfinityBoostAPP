@@ -7,11 +7,12 @@ from sqlalchemy import select, or_
 from uuid import UUID
 
 from app.database import get_db
+from app.models.audit import AuditAction
 from app.models.user import User, UserRole
-from app.models.customer import Referral
-from app.models.order import Order
 from app.schemas.user import UserResponse, AdminUserUpdate
-from app.services.auth import get_admin_user, has_role
+from app.services.accounts import delete_account, why_kept
+from app.services.audit_service import log_user_event
+from app.services.auth import has_role
 from app.services.bot_webhook import has_bot, tell_bot
 from app.permissions import require_permission, MANAGE_USERS, MANAGE_ORDERS
 
@@ -60,9 +61,7 @@ async def update_user(
         raise HTTPException(status_code=404, detail="User not found")
 
     _ADMIN_USER_ALLOWED_FIELDS = {
-        "battle_tag", "email", "is_available", "is_banned",
-        "ban_reason", "email_order_updates",
-        "email_marketing", "wow_roles",
+        "battle_tag", "email", "is_available", "email_order_updates", "email_marketing", "wow_roles",
     }  # advertiser_tier excluded: use /admin/tiers/override/{user_id} for audited tier changes
     update_data = data.model_dump(exclude_unset=True)
 
@@ -203,7 +202,9 @@ async def ban_user(
 
     user.is_banned = ban
     user.ban_reason = reason if ban else None
-
+    await log_user_event(
+        db, AuditAction.USER_BANNED if ban else AuditAction.USER_UNBANNED, user, admin, details={"reason": reason},
+    )
     await db.commit()
 
     # Here it is saved, whatever Discord does: the admin reads if they have to do it there by hand.
@@ -226,11 +227,13 @@ async def delete_user(
     admin: User = require_permission(MANAGE_USERS),
     db: AsyncSession = Depends(get_db),
 ):
-    """Delete a user (admin only). Cannot delete admins or users with orders. Also kicks from Discord."""
+    """Delete a user (admin only). Not an admin, nor somebody whom an order or anything else names. Also kicks from Discord."""
     if str(user_id) == str(admin.id):
         raise HTTPException(status_code=400, detail="Cannot delete yourself")
 
-    result = await db.execute(select(User).where(User.id == user_id))
+    # Locked: what is being saved about them at this moment, like an order, is waited for and seen by why_kept, and what comes
+    # later finds nobody. An order without its advertiser would be nobody's.
+    result = await db.execute(select(User).where(User.id == user_id).with_for_update())
     user = result.scalar_one_or_none()
 
     if not user:
@@ -239,28 +242,15 @@ async def delete_user(
     if has_role(user, "admin"):
         raise HTTPException(status_code=400, detail="Cannot delete an admin")
 
-    # Check if user has orders
-    order_count = await db.execute(
-        select(Order).where(
-            or_(Order.customer_id == user_id, Order.booster_id == user_id)
-        ).limit(1)
-    )
-    if order_count.scalar_one_or_none():
-        raise HTTPException(
-            status_code=400,
-            detail="Cannot delete user with order history. Ban them instead.",
-        )
-    if await db.scalar(select(Referral.id).where(
-        or_(Referral.referrer_id == user_id, Referral.referred_id == user_id)
-    ).limit(1)):
-        # The other one keeps what they were promised, and it says who brought whom.
-        raise HTTPException(400, "Cannot delete a user who brought a friend or used the code of one. Ban them instead.")
+    if reason := await why_kept(db, user):
+        raise HTTPException(400, reason)
 
     # Save user info before deletion for webhook
     discord_id = user.discord_id
     discord_username = user.discord_username
 
-    await db.delete(user)
+    await delete_account(db, user)
+    await log_user_event(db, AuditAction.USER_DELETED, user, admin)
     await db.commit()
 
     in_discord = await tell_bot("user-kick", {

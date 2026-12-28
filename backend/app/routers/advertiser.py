@@ -1,6 +1,6 @@
 """Advertiser endpoints for order management and earnings."""
 import json
-from uuid import UUID
+from uuid import UUID, uuid4
 from datetime import datetime
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -15,7 +15,8 @@ from app.services.audit_service import log_audit_event
 from app.services.auth import get_advertiser_or_admin, refuse_outside_the_server
 from app.services.order_notices import open_payment_ticket
 from app.services.order_service import (
-    bundle_contents, find_or_create_customer, generate_order_number, sell_bundle, team_for,
+    bundle_contents, find_or_create_customer, generate_order_number, given_before, refuse_booking_for_oneself, sell_bundle,
+    team_for, who_earns,
 )
 from app.services.state_machine import record_transition
 from app.models.audit import AuditAction
@@ -121,6 +122,8 @@ class CreateOrderRequest(BaseModel):
     region: Region
     total_gold: int = Field(..., gt=0, le=MAX_NUMBER)
     notes: OrderNotes | None = None
+    # The page names the order before it asks for it. Asking again with the same one gives the order that was made.
+    order_id: UUID | None = None
 
 
 class CreateOrderResponse(BaseModel):
@@ -521,6 +524,16 @@ async def get_tier_history(
     )
 
 
+def _booked(order: Order) -> CreateOrderResponse:
+    return CreateOrderResponse(
+        id=order.id,
+        order_number=order.order_number,
+        status=order.status.value,
+        total_gold=order.total_gold,
+        message=f"Order {order.order_number} created successfully. Awaiting payment from customer."
+    )
+
+
 @router.post("/orders", response_model=CreateOrderResponse)
 async def create_order_for_customer(
     data: CreateOrderRequest,
@@ -530,6 +543,28 @@ async def create_order_for_customer(
     _rl=Depends(rate_limit_advertiser_orders)  # each one opens a payment ticket for the customer
 ):
     """Create an order on behalf of a customer (advertiser booking)."""
+    refuse_booking_for_oneself(user.discord_id, data.customer_discord_id)
+    advertiser = who_earns(user)
+    booked_by = f"[Booked by advertiser: {user.discord_username}]" if advertiser else "[Booked by an admin]"
+    asked = " ".join((data.service_name or "").split())
+
+    def is_this(order: Order) -> bool:
+        if order.advertiser_id != (advertiser.id if advertiser else None):
+            raise HTTPException(409, "This order was made by somebody else")
+        same = (
+            "service_id", "bundle_id", "total_gold", "character_name", "character_realm", "character_class", "faction", "region",
+        )
+        sold = "" if data.service_id or data.bundle_id or not asked else f"{CUSTOM_REQUEST}{asked}\n"
+        return (
+            all((getattr(order, field) or None) == (getattr(data, field) or None) for field in same)
+            and order.notes.startswith(sold) and order.notes.endswith(f"{booked_by}\n{data.notes or ''}")
+        )
+
+    if data.order_id and (
+        made := await given_before(db, data.order_id, data.customer_discord_id, is_this, booked=True)
+    ):
+        return _booked(made)
+
     service = bundle = None
     # What is wrong is said before the customer gets an account.
     if data.service_id and data.bundle_id:
@@ -547,7 +582,6 @@ async def create_order_for_customer(
         )
         if not bundle:
             raise HTTPException(status_code=404, detail="Bundle not found")
-    asked = " ".join((data.service_name or "").split())
     if not bundle:  # the web names the bundle too, and that name is not read
         try:
             refuse_bundle_mark(asked, "name of the service")
@@ -564,7 +598,7 @@ async def create_order_for_customer(
         except ValueError as e:
             raise HTTPException(status_code=400, detail=str(e))
         team = team_for(*(item.service for item in bundle.sorted_items))
-    notes = f"[Booked by advertiser: {user.discord_username}]\n{data.notes or ''}"
+    notes = f"{booked_by}\n{data.notes or ''}"
     if service:
         service_name = service.name
     elif bundle:
@@ -581,10 +615,11 @@ async def create_order_for_customer(
 
     # Create order with advertiser_id and commission rate snapshot
     order = Order(
+        id=data.order_id or uuid4(),
         order_number=order_number,
         verification_code=generate_payment_code(),
         customer_id=customer.id,
-        advertiser_id=user.id,
+        advertiser_id=advertiser.id if advertiser else None,
         service_id=data.service_id,
         game_id=service.game_id if service else None,
         bundle_id=bundle.id if bundle else None,
@@ -599,7 +634,8 @@ async def create_order_for_customer(
         notes=notes,
         required_boosters=team.boosters,
         role_template_override=team.roles,
-        advertiser_commission_rate_bp=await tier_rate(db, user.advertiser_tier),  # a later change does not touch it
+        # A later change does not touch it
+        advertiser_commission_rate_bp=await tier_rate(db, advertiser.advertiser_tier) if advertiser else None,
     )
 
     db.add(order)
@@ -622,10 +658,4 @@ async def create_order_for_customer(
 
     background_tasks.add_task(open_payment_ticket, db, order, service_name)
 
-    return CreateOrderResponse(
-        id=order.id,
-        order_number=order.order_number,
-        status=order.status.value,
-        total_gold=order.total_gold,
-        message=f"Order {order.order_number} created successfully. Awaiting payment from customer."
-    )
+    return _booked(order)

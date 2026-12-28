@@ -13,8 +13,9 @@ from app.websocket import manager
 from app.models.order import Order, OrderStatus, ActorType, BoostStep
 from app.services.state_machine import execute_status_transition
 from app.models.user import User
+from app.permissions import MANAGE_ORDERS, has_permission, refuse_unless_can
 from app.schemas.order import OrderResponse
-from app.services.auth import get_booster_or_admin, has_role
+from app.services.auth import get_booster_or_admin
 
 
 logger = logging.getLogger(__name__)
@@ -35,7 +36,7 @@ async def complete_order(
 
 
 async def complete(db: AsyncSession, order: Order | None, user: User, tasks: BackgroundTasks) -> Order:
-    """Its booster, or an admin, says that an order is done: on the web and in Discord by the same rules.
+    """Its booster, or an admin of the orders, says that an order is done: on the web and in Discord by the same rules.
 
     The caller has looked at who they are (refuse_unless_booster) and locked the order row. Returns the order as it was saved.
     """
@@ -45,18 +46,18 @@ async def complete(db: AsyncSession, order: Order | None, user: User, tasks: Bac
     if order.status != OrderStatus.IN_PROGRESS:
         raise HTTPException(status_code=400, detail="Order is not in progress")
 
-    # Only assigned booster or admin can complete
-    if has_role(user, "booster") and not has_role(user, "admin") and order.booster_id != user.id:
-        raise HTTPException(status_code=403, detail="Not assigned to this order")
+    if order.booster_id != user.id:
+        refuse_unless_can(user, MANAGE_ORDERS, "Not assigned to this order")
 
-    # Boosters must be at WAITING_COMPLETION step; admins bypass for dispute resolution
-    if not has_role(user, "admin") and order.current_step != BoostStep.WAITING_COMPLETION:
+    # Its booster ends it at the last stage. Who manages the orders can at any, to solve a dispute
+    manages = has_permission(user, MANAGE_ORDERS)
+    if not manages and order.current_step != BoostStep.WAITING_COMPLETION:
         raise HTTPException(
             status_code=400,
             detail="Move the order to its last stage first: Waiting for Completion",
         )
 
-    actor_type = ActorType.ADMIN if has_role(user, "admin") else ActorType.BOOSTER
+    actor_type = ActorType.ADMIN if manages else ActorType.BOOSTER
     await execute_status_transition(
         db=db,
         order=order,

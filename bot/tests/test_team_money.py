@@ -20,7 +20,7 @@ from cogs.payments import PaymentsCog
 from cogs.payout_export import PayoutExportCog
 from config import Config
 from shared_api import SharedAPIClient
-from tests.fakes import FakeChannel, FakeMember, FakeReply, embed_fields, forbidden
+from tests.fakes import FakeChannel, FakeMember, FakeReply, embed_fields, forbidden, iso_in
 from tests.test_admin_commands import STATS
 from tests.test_team_invitations import (  # noqa: F401  most of them are fixtures
     GUEST, MATE, backend, cog, discord_down, follow, guest, place, start, ticket, web,
@@ -39,7 +39,11 @@ class Reply(FakeReply):
 @pytest.fixture
 def api(fake_bot, monkeypatch):
     """The real client over a session with one answer for each path. Keeps what was asked."""
-    answers, asked = {}, []
+    # The bot reads each order to find its ticket
+    answers = {f"/bot/orders/{number}": (200, {
+        "order_number": number, "discord_channel_id": None, "created_at": iso_in(-3600),
+    }) for number in (NUMBER, "WOW-0002")}
+    asked = []
 
     def verb(name):
         def request(url, json=None, params=None, **kwargs):

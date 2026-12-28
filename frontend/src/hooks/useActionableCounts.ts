@@ -5,7 +5,7 @@ import {
   boosterApplicationsApi,
 } from '../services/api'
 import { useAuth } from '../context/AuthContext'
-import { hasPermission, hasRole } from '../services/api/auth'
+import { hasPermission } from '../services/api/auth'
 import { QUERY_KEYS } from '../constants/queryKeys'
 
 interface ActionableCounts {
@@ -18,14 +18,15 @@ interface ActionableCounts {
 
 export function useActionableCounts(): ActionableCounts {
   const { user, isAuthenticated } = useAuth()
-  const isAdmin = isAuthenticated && user && hasRole(user, 'admin')
+  // Only what the account can read: the API refuses the rest.
+  const can = (permission: string) => isAuthenticated && hasPermission(user, permission)
 
   const { data: pendingOrdersData } = useQuery({
     queryKey: ['admin-pending-orders'],
     queryFn: () => ordersApi.list({ status: 'pending' }),
     staleTime: 30_000,
     refetchInterval: 10_000,
-    enabled: !!isAdmin,
+    enabled: can('MANAGE_ORDERS'),
   })
 
   const { data: appStatsData } = useQuery({
@@ -33,7 +34,7 @@ export function useActionableCounts(): ActionableCounts {
     queryFn: () => boosterApplicationsApi.getStats(),
     staleTime: 30_000,
     refetchInterval: 10_000,
-    enabled: !!isAdmin,
+    enabled: can('MANAGE_RECRUITMENT'),
   })
 
   const { data: earningsData } = useQuery({
@@ -41,7 +42,7 @@ export function useActionableCounts(): ActionableCounts {
     queryFn: () => adminApi.getBoosterEarnings(),
     staleTime: 30_000,
     refetchInterval: 10_000,
-    enabled: !!isAdmin,
+    enabled: can('MANAGE_PAYMENTS'),
   })
 
   const { data: receiversData } = useQuery({
@@ -49,7 +50,7 @@ export function useActionableCounts(): ActionableCounts {
     queryFn: () => adminApi.getGoldReceivers(),
     staleTime: 30_000,
     refetchInterval: 60_000,
-    enabled: !!isAdmin && hasPermission(user, 'MANAGE_PAYMENTS'),
+    enabled: can('MANAGE_PAYMENTS'),
   })
 
   const pendingOrders = pendingOrdersData?.data?.orders?.length ?? 0

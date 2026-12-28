@@ -6,7 +6,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 from sqlalchemy import select, func
 from pydantic import BaseModel, ConfigDict, Field, field_validator
-from uuid import UUID
+from uuid import UUID, uuid4
 from datetime import datetime, timedelta, timezone
 
 logger = logging.getLogger(__name__)
@@ -17,9 +17,10 @@ from app.models.user import User, UserRole
 from app.models.order import Order, OrderStatus, BoostStep, ActorType, Faction, Region
 from app.models.service import Service
 from app.models.customer_experience import STEP_INFO, OrderFavorite, OrderScreenshot
+from app.permissions import MANAGE_ORDERS, has_permission
 from app.routers.orders._helpers import announce_new_order
 from app.services.assignment_service import refuse_unless_doing, refuse_unless_follows
-from app.services.auth import get_current_user, has_role
+from app.services.auth import get_current_user
 from app.services.order_notices import announce_stage, open_payment_ticket
 from app.services.order_service import team_for
 from app.services.state_machine import execute_step_transition, record_transition
@@ -27,7 +28,7 @@ from app.models.order import TransitionType
 from app.services.notification_service import notify_admins_order_ready_for_completion
 from app.services.private_files import signed
 from app.services.screenshots import (
-    CAPTION_LENGTH, add_screenshot, announce_screenshots, delete_screenshot, may_delete, refuse_unless_sees,
+    CAPTION_LENGTH, add_screenshot, announce_screenshots, delete_screenshot, may_delete, refuse_unless_deletes, refuse_unless_sees,
 )
 from app.validation import CharacterName, ClassName, OrderNotes, RealmName, validate_dict_size, validate_wow_name
 from app.websocket import manager
@@ -272,13 +273,14 @@ async def reorder_from_favorite(
     favorite_id: UUID,
     background_tasks: BackgroundTasks,
     notes: OrderNotes | None = None,
+    order_id: UUID | None = None,  # The page names the order before it asks for it, as the order window does
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
     _rl=Depends(rate_limit_orders)  # the one of the order window: both create orders
 ):
     """Create a new order from a saved favorite."""
     from app.services.order_service import (
-        charge_order_total, check_options, generate_order_number, loyalty_tier_discount,
+        charge_order_total, check_options, generate_order_number, given_before, loyalty_tier_discount,
     )
     from app.utils.code_generation import generate_payment_code
 
@@ -293,6 +295,26 @@ async def reorder_from_favorite(
     if not favorite:
         raise HTTPException(status_code=404, detail="Favorite not found")
 
+    def made(order: Order) -> dict:
+        return {
+            "success": True, "order_id": str(order.id), "order_number": order.order_number, "total_gold": order.total_gold,
+        }
+
+    try:
+        # A favorite saved before the rule existed can have any name.
+        name, realm = validate_wow_name(favorite.character_name, "character name"), validate_wow_name(favorite.character_realm, "realm")
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=f"{e}. Please order it again from the page of the service.")
+
+    def is_this(order: Order) -> bool:
+        same = ("service_id", "character_class", "faction", "region", "selected_options")
+        return (order.character_name, order.character_realm, order.notes or "") == (name, realm, notes or "") and all(
+            (getattr(order, field) or None) == (getattr(favorite, field) or None) for field in same
+        )
+
+    if order_id and (before := await given_before(db, order_id, user.discord_id, is_this)):
+        return made(before)
+
     # Get service to calculate price
     service_result = await db.execute(
         select(Service).options(selectinload(Service.options)).where(Service.id == favorite.service_id)
@@ -302,11 +324,6 @@ async def reorder_from_favorite(
     if not service or not service.is_active:
         raise HTTPException(status_code=400, detail="Service is no longer available")
 
-    try:
-        # A favorite saved before the rule existed can have any name.
-        name, realm = validate_wow_name(favorite.character_name, "character name"), validate_wow_name(favorite.character_realm, "realm")
-    except ValueError as e:
-        raise HTTPException(status_code=400, detail=f"{e}. Please order it again from the page of the service.")
     try:
         check_options(service, favorite.selected_options)
     except ValueError as e:
@@ -344,6 +361,7 @@ async def reorder_from_favorite(
     # Create order
     team = team_for(service)
     order = Order(
+        id=order_id or uuid4(),
         order_number=order_number,
         verification_code=verification_code,
         customer_id=user.id,
@@ -387,12 +405,7 @@ async def reorder_from_favorite(
     if user.discord_id:
         background_tasks.add_task(open_payment_ticket, db, order, service.name)  # as in the order window
 
-    return {
-        "success": True,
-        "order_id": str(order.id),
-        "order_number": order.order_number,
-        "total_gold": order.total_gold
-    }
+    return made(order)
 
 
 # ==================== LIVE BOOSTER TRACKING ====================
@@ -478,7 +491,7 @@ async def update_order_tracking(
         )
 
     # Update step via state machine (validates + records history + timestamps)
-    actor_type = ActorType.ADMIN if has_role(user, "admin") else ActorType.BOOSTER
+    actor_type = ActorType.ADMIN if has_permission(user, MANAGE_ORDERS) else ActorType.BOOSTER
     await execute_step_transition(
         db=db,
         order=order,
@@ -648,8 +661,7 @@ async def delete_order_screenshot(
     )
     if not screenshot:
         raise HTTPException(status_code=404, detail="Screenshot not found")
-    if not may_delete(screenshot, user):
-        raise HTTPException(status_code=403, detail="Only uploader or admin can delete screenshot")
+    refuse_unless_deletes(screenshot, user)
 
     in_discord = await delete_screenshot(db, screenshot)
     await announce_screenshots(

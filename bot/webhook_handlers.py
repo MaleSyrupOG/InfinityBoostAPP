@@ -12,7 +12,7 @@ from cogs.applications import (
 )
 from cogs.orders import add_how_to_pay, add_payment_deadline
 from config import Config
-from ticket_access import kind_of_ticket, take_out
+from ticket_access import kind_of_ticket, order_ticket, saved_channel, take_out
 from views import FeedbackView, PayoutConfirmView, PayoutShowView, payout_embed, receipt_embed
 
 logger = logging.getLogger(__name__)
@@ -824,7 +824,8 @@ async def handle_payment_details(request):
     order, payment = await _bot.shared_api.get_order(number), await _bot.shared_api.get_payment(number)
     if not order or not payment:
         return web.json_response({"error": "The order could not be read"}, status=503)
-    channel = _ticket(order.get("discord_channel_id"))
+    guild = _bot.get_guild(Config.GUILD_ID)
+    channel = saved_channel(guild, order) if guild else None
     if not payment.get("pay_to") or channel is None or kind_of_ticket(channel, number) != "payment":
         return web.json_response({"success": True, "delivered": False})  # it was paid, or nobody pays there any more
     embed = discord.Embed(
@@ -1276,7 +1277,8 @@ async def handle_payment_initiated(request):
             if not guild:
                 logger.warning("[Webhook] No guild configured \u2014 cannot post payout in ticket %s", order_num)
                 break
-            channel = discord.utils.get(guild.text_channels, name=f"order-{order_num.lower()}")
+            order = await _bot.shared_api.get_order(order_num)
+            channel = order_ticket(guild, order) if order else None
             if channel and order_num in team_orders:
                 # The whole team reads it: neither how much nor the code
                 try:
@@ -1355,7 +1357,8 @@ async def handle_payment_confirmed(request):
             if not guild:
                 logger.warning("[Webhook] No guild configured \u2014 cannot update ticket %s", order_num)
                 break
-            channel = discord.utils.get(guild.text_channels, name=f"order-{order_num.lower()}")
+            order = await _bot.shared_api.get_order(order_num)
+            channel = order_ticket(guild, order) if order else None
             if channel:
                 try:
                     await channel.send(embed=receipt_embed(

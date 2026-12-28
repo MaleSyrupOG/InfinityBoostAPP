@@ -300,7 +300,7 @@ test.describe('One-Click Reorder', () => {
         }]),
       });
     });
-    await page.route('**/customer/favorites/favorite-1/reorder', async (route) => {
+    await page.route('**/customer/favorites/favorite-1/reorder?*', async (route) => {
       await route.fulfill({ ...answer, contentType: 'application/json' });
     });
 

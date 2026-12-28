@@ -4,10 +4,11 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import { advertiserApi, servicesApi, marketingApi } from '../../services/api'
 import { useAuth } from '../../context/AuthContext'
+import { useOrderId } from '../../hooks/useOrderId'
 import { parseDiscordRoles } from '../../utils/discord'
 import { apiReason } from '../../utils/apiError'
-import { hasRole } from '../../services/api/auth'
-import type { Service, Bundle } from '../../services/api'
+import { hasPermission, hasRole } from '../../services/api/auth'
+import type { Service, Bundle, CreateAdvertiserOrderData } from '../../services/api'
 import { SEO } from '../../components/SEO'
 
 function CreateOrderPage() {
@@ -18,6 +19,10 @@ function CreateOrderPage() {
     hasRole(user, 'advertiser') || hasRole(user, 'admin') ||
     parseDiscordRoles(user?.discord_roles).includes(import.meta.env.VITE_ADVERTISER_ROLE_ID)
   )
+
+  // An admin who is no advertiser books for the platform: with the permission of the orders, and nobody earns a commission.
+  const asAdmin = hasRole(user, 'admin') && !hasRole(user, 'advertiser')
+  const cannotBook = asAdmin && !hasPermission(user, 'MANAGE_ORDERS')
 
   const [createForm, setCreateForm] = useState({
     customer_discord_id: '',
@@ -55,7 +60,7 @@ function CreateOrderPage() {
   // One without a price in the region is not sold there, and the API refuses it.
   const bundles: Bundle[] = (bundlesData?.data?.bundles || []).filter((bundle: Bundle) => bundle.price > 0)
   // The rate that the order will save. Until the API says it, no earnings are shown.
-  const earnings = earningsData?.data
+  const earnings = asAdmin ? undefined : earningsData?.data
 
   // The list is of another region, or somebody else bought the last one: the order must not keep its name and price.
   const chosenIsGone = !!createForm.bundle_id && !!bundlesData && !bundles.some((bundle) => bundle.id === createForm.bundle_id)
@@ -65,8 +70,10 @@ function CreateOrderPage() {
     setCreateForm((form) => ({ ...form, bundle_id: '', service_name: '', total_gold: 0 }))
   }, [chosenIsGone]) // eslint-disable-line react-hooks/exhaustive-deps
 
+  const { customer_discord_id: customer, service_id, bundle_id } = createForm
+  const askFor = useOrderId(`advertiser/${customer}/${service_id || bundle_id || 'custom'}`)
   const createOrderMutation = useMutation({
-    mutationFn: advertiserApi.createOrder,
+    mutationFn: (data: CreateAdvertiserOrderData) => askFor(data, (order_id) => advertiserApi.createOrder({ ...data, order_id })),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['advertiser-orders'] })
       queryClient.invalidateQueries({ queryKey: ['advertiser-earnings'] })
@@ -118,6 +125,12 @@ function CreateOrderPage() {
     <div>
       <SEO title="Create Order" description="Create a new order for a customer." keywords="advertiser, create order" noIndex />
       <h2 className="text-xl font-bold mb-4">Book Order for Customer</h2>
+      {asAdmin && (
+        <p className={`text-sm mb-4 ${cannotBook ? 'text-red-400' : 'text-gray-400'}`}>
+          {cannotBook ? "You don't have permission to manage the orders. A superadmin can give you “Manage Orders” in Users."
+            : 'You book it as an admin, so nobody earns a commission.'}
+        </p>
+      )}
       <form onSubmit={handleCreateOrder} className="space-y-4 max-w-2xl">
         <div>
           <label className="block text-sm text-gray-400 mb-1">Customer Discord ID *</label>
@@ -264,7 +277,7 @@ function CreateOrderPage() {
         <div className="pt-2">
           <button
             type="submit"
-            disabled={createOrderMutation.isPending}
+            disabled={createOrderMutation.isPending || cannotBook}
             className="bg-wow-gold text-black font-bold px-6 py-2 rounded hover:bg-yellow-500 disabled:opacity-50"
           >
             {createOrderMutation.isPending ? 'Creating...' : 'Create Order'}

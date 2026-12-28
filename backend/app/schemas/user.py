@@ -1,6 +1,6 @@
 from typing import Literal, get_args
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 from uuid import UUID
 from datetime import datetime
 from app.models.user import UserRole
@@ -66,12 +66,18 @@ class AdminUserUpdate(BaseModel):
     role: UserRole = None
     roles: list[str] | None = None
     is_available: bool = None
-    is_banned: bool = None
-    ban_reason: str | None = Field(None, max_length=500)
     advertiser_tier: AdvertiserTier = None
     email_order_updates: bool = None
     email_marketing: bool = None
     wow_roles: list[str] | None = None
+
+    @model_validator(mode="before")
+    @classmethod
+    def refuse_a_ban(cls, sent):
+        """It has its own route, which says who cannot be banned, tells Discord and leaves who did it."""
+        if isinstance(sent, dict) and sent.keys() & {"is_banned", "ban_reason"}:
+            raise ValueError("Somebody is banned with Ban User, and not by editing their account")
+        return sent
 
     @field_validator('roles')
     @classmethod

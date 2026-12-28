@@ -8,11 +8,12 @@ from datetime import datetime, timezone
 from app.database import get_db
 from app.services.booster_payouts import guard_manual_payout
 from app.models.user import User, UserRole
-from app.models.order import Order, OrderStatus, OrderBooster, ActorType, FORMER_BOOSTER_STATUSES
+from app.models.order import Order, OrderStatus, OrderBooster, FORMER_BOOSTER_STATUSES
+from app.services.payment_confirmation import confirm_if_paid
 from app.services.payment_deadline import restart_period, set_price
 from app.services.referral_service import announce_reward, pay_reward
-from app.services.state_machine import execute_status_transition
 from app.services.order_notices import announce_payment, announce_payout_by_hand
+from app.services.team_sync import announce_status
 from app.models.transaction import Transaction, TransactionType
 from app.schemas.transaction import (
     TransactionCreate,
@@ -20,8 +21,8 @@ from app.schemas.transaction import (
     TransactionWithOrderResponse,
     TransactionListResponse
 )
-from app.services.auth import get_current_user, get_admin_user, has_role
-from app.permissions import require_permission, MANAGE_PAYMENTS
+from app.services.auth import get_current_user
+from app.permissions import MANAGE_PAYMENTS, has_permission, refuse_unless_can, require_permission
 
 router = APIRouter(prefix="/transactions", tags=["Transactions"])
 
@@ -214,13 +215,12 @@ async def create_transaction(
     if data.type == TransactionType.PAYMENT:
         order.gold_paid = (order.gold_paid or 0) + data.gold_amount
         given = await pay_reward(db, order)  # the order can be completed already
-        # If fully paid and order is pending, confirm it
-        if order.gold_paid >= order.total_gold and order.status == OrderStatus.PENDING:
-            await execute_status_transition(db, order, OrderStatus.CONFIRMED, ActorType.ADMIN, user.id)
     elif data.type == TransactionType.REFUND:
         order.gold_paid = max(0, (order.gold_paid or 0) - data.gold_amount)
         restart_period(order)  # what was given back has to be paid again
     # PAYOUT doesn't modify order.gold_paid
+    if data.type == TransactionType.PAYMENT or data.total_gold is not None:
+        await confirm_if_paid(db, order, user)
 
     await db.commit()
     await db.refresh(transaction)
@@ -230,6 +230,8 @@ async def create_transaction(
         await announce_payout_by_hand(
             db, order, data.gold_amount, data.character_received, data.realm_received, background_tasks,
         )
+    if data.type != TransactionType.PAYMENT:
+        await announce_status(db, order, old_status, background_tasks)  # its new price can be what was paid already
     await announce_reward(db, order, background_tasks, given)
 
     return TransactionResponse.model_validate(transaction)
@@ -254,7 +256,7 @@ async def get_order_transactions(
     query = select(Transaction).where(Transaction.order_id == order.id)
 
     # Check access - combined ownership guard
-    if not has_role(user, "admin"):
+    if not has_permission(user, MANAGE_PAYMENTS):
         is_customer = order.customer_id == user.id
         is_advertiser = order.advertiser_id == user.id
         is_lead = order.booster_id == user.id
@@ -268,7 +270,7 @@ async def get_order_transactions(
         is_participant = ob_result.scalar_one_or_none() is not None
         has_access = is_customer or is_advertiser or is_lead or is_participant
         if not has_access:
-            raise HTTPException(status_code=403, detail="Access denied")
+            refuse_unless_can(user, MANAGE_PAYMENTS, "Access denied")
         # A payout does not say whose it is. Each booster has their own in the order and in their earnings. A refund is
         # between the customer and the admins.
         query = query.where(Transaction.type != TransactionType.PAYOUT)

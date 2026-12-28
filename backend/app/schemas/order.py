@@ -81,6 +81,7 @@ class AdminOrderCreate(OrderInput):
     total_gold: int = Field(..., ge=1, le=999_999_999, description="Total gold price set by admin")
     required_boosters: TeamSize | None = None  # without it, the number and the roles of the service
     role_template_override: TeamRoles | None = None
+    order_id: UUID | None = None  # as in OrderCreate: asked again with the same one, it is the order that was made
 
     @model_validator(mode='after')
     def validate_team(self):

@@ -19,8 +19,8 @@ from app.models.user import User
 from app.models.operations import (
     Dispute, ShiftStatus, DisputeStatus, DisputeCategory, DisputeResolution, SLABreachStatus
 )
-from app.services.auth import get_admin_user, get_current_user, has_role
-from app.permissions import require_permission, MANAGE_ORDERS
+from app.services.auth import get_current_user, has_role
+from app.permissions import MANAGE_ORDERS, has_permission, refuse_unless_can, require_permission
 from app.services.bot_webhook import tell_bot
 from app.services.operations_service import WITH_TEAM, operations_service, takes_part, team_of
 from app.services.private_files import signed
@@ -238,10 +238,12 @@ async def create_shift(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user)
 ):
-    """Create a new shift. Boosters create their own, admins can create for anyone."""
+    """Create a new shift. Each one creates their own, and the admins of the orders can create one for anybody."""
     if not (has_role(current_user, "booster") or has_role(current_user, "admin")):
         raise HTTPException(status_code=403, detail="Only boosters and admins can create shifts")
-    target_booster = booster_id if has_role(current_user, "admin") and booster_id else current_user.id
+    target_booster = booster_id or current_user.id
+    if target_booster != current_user.id:
+        refuse_unless_can(current_user, MANAGE_ORDERS)
 
     shift = await operations_service.create_shift(
         db,
@@ -278,8 +280,8 @@ async def update_shift(
     shift = result.scalar_one_or_none()
     if not shift:
         raise HTTPException(status_code=404, detail="Shift not found")
-    if not has_role(current_user, "admin") and shift.booster_id != current_user.id:
-        raise HTTPException(status_code=403, detail="Access denied")
+    if shift.booster_id != current_user.id:
+        refuse_unless_can(current_user, MANAGE_ORDERS, "Access denied")
     shift = await operations_service.update_shift(
         db, shift_id, **data.model_dump(exclude_none=True)
     )
@@ -301,8 +303,8 @@ async def delete_shift(
     shift = result.scalar_one_or_none()
     if not shift:
         raise HTTPException(status_code=404, detail="Shift not found")
-    if not has_role(current_user, "admin") and shift.booster_id != current_user.id:
-        raise HTTPException(status_code=403, detail="Access denied")
+    if shift.booster_id != current_user.id:
+        refuse_unless_can(current_user, MANAGE_ORDERS, "Access denied")
     success = await operations_service.delete_shift(db, shift_id)
     if not success:
         raise HTTPException(status_code=404, detail="Shift not found")
@@ -422,10 +424,8 @@ def _team(order) -> list[dict] | None:
 
 
 async def _refuse_unless_takes_part(db: AsyncSession, dispute: Dispute, user: User) -> None:
-    if has_role(user, "admin"):
-        return
     if not await db.scalar(select(Dispute.id).where(Dispute.id == dispute.id, takes_part(user.id))):
-        raise HTTPException(status_code=403, detail="Access denied")
+        refuse_unless_can(user, MANAGE_ORDERS, "Access denied")
 
 
 @router.get("/disputes")
@@ -533,7 +533,7 @@ async def get_dispute(
         raise HTTPException(status_code=404, detail="Dispute not found")
 
     await _refuse_unless_takes_part(db, dispute, current_user)
-    is_admin = has_role(current_user, "admin")
+    is_admin = has_permission(current_user, MANAGE_ORDERS)
 
     return {
         "id": str(dispute.id),
@@ -663,6 +663,8 @@ async def create_dispute(
 
     if not order or (order.customer_id != current_user.id and not has_role(current_user, "admin")):
         raise HTTPException(status_code=404, detail="Order not found")
+    if order.customer_id != current_user.id:
+        refuse_unless_can(current_user, MANAGE_ORDERS)
 
     # Only allow disputes on confirmed, in-progress, or completed orders
     from app.models.order import OrderStatus
@@ -897,8 +899,8 @@ async def add_dispute_message(
         raise HTTPException(status_code=404, detail="Dispute not found")
     await _refuse_unless_takes_part(db, dispute, current_user)
     # Internal notes only for admins
-    if data.is_internal and not has_role(current_user, "admin"):
-        raise HTTPException(status_code=403, detail="Only admins can add internal notes")
+    if data.is_internal:
+        refuse_unless_can(current_user, MANAGE_ORDERS, "Only admins can add internal notes")
 
     message = await operations_service.add_dispute_message(
         db, dispute_id, current_user.id, data.message, data.is_internal

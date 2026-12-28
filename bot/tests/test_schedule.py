@@ -68,7 +68,7 @@ def interact(fake_guild):
 
         return SimpleNamespace(
             guild=fake_guild, said=said, forms=forms, menus=menus,
-            user=SimpleNamespace(id=222, name="Customer", avatar=None, display_avatar=None),
+            user=SimpleNamespace(id=222, name="Customer", avatar=None, display_avatar=None, roles=[]),
             response=SimpleNamespace(defer=defer, send_modal=send_modal), followup=SimpleNamespace(send=send),
             **values,
         )

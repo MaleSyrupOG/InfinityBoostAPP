@@ -10,7 +10,7 @@ from service_prices import add_team
 from discord import app_commands
 from config import Config
 from roll_embed import local_time, order_price
-from ticket_access import kind_of_ticket
+from ticket_access import kind_of_ticket, saved_channel
 from validation import validate_order_number
 
 logger = logging.getLogger(__name__)
@@ -436,7 +436,7 @@ class AdminCog(BaseCog):
         # Update the payment ticket channel if it exists
         if order.get("discord_channel_id"):
             try:
-                ticket_channel = interaction.guild.get_channel(int(order["discord_channel_id"]))
+                ticket_channel = saved_channel(interaction.guild, order)
                 if ticket_channel:
                     price_embed = discord.Embed(
                         title="Price Confirmed!",

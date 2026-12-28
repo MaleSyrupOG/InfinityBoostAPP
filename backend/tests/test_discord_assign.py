@@ -18,7 +18,7 @@ from app.models.order import (
 from app.models.transaction import Transaction, TransactionType
 from app.models.user import User
 from app.routers.bot import BotTrackingUpdate, update_bot_order_tracking
-from app.services.assembly_service import calculate_payout_per_booster
+from app.services.assembly_service import estimate_payout_per_booster
 from app.websocket import manager
 from tests.test_assignment_checks import _member
 from tests.test_roll_close import _pending_order, _slot
@@ -123,7 +123,7 @@ async def _total_completed(db_session, user) -> int:
 
 async def _assert_only_payable(db_session, order: Order, booster, admin_client, client_of_booster) -> None:
     """The finished order is paid once, to this booster, wherever somebody looks."""
-    amount = calculate_payout_per_booster(order.total_gold, 1, get_settings().booster_earnings_rate_bp)
+    amount = estimate_payout_per_booster(order.total_gold, 1, get_settings().booster_earnings_rate_bp)
     done = [slot for slot in await _slots(db_session, order) if slot.status == COMPLETED]
     assert [(s.booster_id, s.role, s.payout_amount, s.payment_status) for s in done] == [
         (booster.id, BoosterRole.LEAD, amount, PaymentStatus.UNPAID)
