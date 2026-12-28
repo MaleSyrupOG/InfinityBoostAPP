@@ -15,7 +15,7 @@ from app.websocket import manager
 
 from app.models.order import Order, OrderStatus, ActorType, BoostStep
 from app.models.order import OrderBooster
-from app.models.order import FORMER_BOOSTER_STATUSES, _utc_now_naive
+from app.models.order import _utc_now_naive
 from app.services.assembly_service import booster_order_filter, filled_team_slots
 from app.services.state_machine import execute_status_transition, execute_step_transition, record_transition, TransitionType
 from app.utils.code_generation import generate_payment_code
@@ -28,9 +28,8 @@ from app.schemas.order import (
 )
 from app.permissions import MANAGE_ORDERS, require_permission
 from app.services.auth import get_current_user, has_role
-from app.services.notification_service import (
-    STATUS_MESSAGES, notify_order_status_change, send_discord_notification,
-)
+from app.services.notification_service import STATUS_MESSAGES, order_page, send_discord_notification
+from app.services.order_notices import announce_booster, announce_submitted_payment, open_payment_ticket
 from app.services.order_service import (
     bundle_contents, charge_order_total, generate_order_number, made_before, pay_with_balance, refuse_another_price,
     sell_bundle, team_for,
@@ -53,8 +52,8 @@ from app.routers.orders._helpers import (
     announce_assigned_over_roll,
     announce_balance,
     announce_new_order,
+    may_open,
     my_share,
-    notify_bot_order_created,
     tell_paid_with_balance,
 )
 
@@ -214,18 +213,11 @@ async def get_order(
     if not order:
         raise HTTPException(status_code=404, detail="Order not found")
 
-    # Check access - role-based IDOR prevention
+    if not may_open(order, user):
+        raise HTTPException(status_code=403, detail="Access denied")
     view = OrderDetailResponse
     if not has_role(user, "admin"):
-        is_own_customer = order.customer_id == user.id
-        view = OrderCustomerDetail if is_own_customer else OrderMemberDetail
-        is_own_booster = order.booster_id == user.id
-        is_own_advertiser = order.advertiser_id == user.id
-        is_participant = any(
-            ob.booster_id == user.id and ob.status not in FORMER_BOOSTER_STATUSES for ob in order.order_boosters
-        )
-        if not (is_own_customer or is_own_booster or is_own_advertiser or is_participant):
-            raise HTTPException(status_code=403, detail="Access denied")
+        view = OrderCustomerDetail if order.customer_id == user.id else OrderMemberDetail
 
     resp = view.model_validate(order)
     resp.my_payout = my_share(order, user.id)
@@ -259,16 +251,8 @@ async def lookup_order(
     if not order:
         raise HTTPException(status_code=404, detail="Order not found")
 
-    # Role-based access control
-    if not has_role(user, "admin"):
-        is_own_customer = order.customer_id == user.id
-        is_own_booster = order.booster_id == user.id
-        is_own_advertiser = order.advertiser_id == user.id
-        is_participant = any(
-            ob.booster_id == user.id and ob.status not in FORMER_BOOSTER_STATUSES for ob in order.order_boosters
-        )
-        if not (is_own_customer or is_own_booster or is_own_advertiser or is_participant):
-            raise HTTPException(status_code=403, detail="Access denied")
+    if not may_open(order, user):
+        raise HTTPException(status_code=403, detail="Access denied")
 
     sees_code = order.customer_id == user.id or has_role(user, "admin")
     view = CheckoutOrderResponse if sees_code else OrderLookupResponse
@@ -540,19 +524,10 @@ async def create_order(
             message=notice["message"].format(order_number=order.order_number),
             order_number=order.order_number,
             status=OrderStatus.CONFIRMED.value,
+            url=order_page(order.order_number),
         )
     elif user.discord_id:
-        background_tasks.add_task(
-            notify_bot_order_created,
-            order.order_number,
-            user.discord_id,
-            service_name,
-            total_gold,
-            data.character_name,
-            data.character_realm,
-            data.region.value,
-            order.verification_code,
-        )
+        background_tasks.add_task(open_payment_ticket, db, order, service_name)
 
     return CheckoutOrderResponse.model_validate(order)
 
@@ -560,6 +535,7 @@ async def create_order(
 @router.post("/{order_id}/submit-payment", response_model=OrderResponse)
 async def submit_payment(
     order_id: UUID,
+    background_tasks: BackgroundTasks,
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
@@ -567,7 +543,7 @@ async def submit_payment(
 
     The order must belong to the current user, be in PENDING status,
     and not already have payment_submitted_at set.
-    Sets payment_submitted_at to current UTC time; keeps status PENDING.
+    Sets payment_submitted_at to current UTC time; keeps status PENDING. The admins and the payment ticket hear it.
     """
     # Locked: at the last second, either this counts or the deadline cancels the order, never both.
     result = await db.execute(select(Order).where(Order.id == order_id).with_for_update())
@@ -587,6 +563,14 @@ async def submit_payment(
     order.payment_rejection_reason = None  # Clear any previous rejection on resubmission
     await db.commit()
     await db.refresh(order)
+    await announce_submitted_payment(db, order, background_tasks)
+    try:
+        await manager.notify_order_update(
+            {"order_id": str(order.id), "order_number": order.order_number, "status": order.status.value},
+            str(order.customer_id), str(order.booster_id) if order.booster_id else None,
+        )
+    except Exception:
+        logger.warning("WebSocket notification failed for order %s", order.id, exc_info=True)
 
     return OrderResponse.model_validate(order)
 
@@ -601,7 +585,7 @@ async def cancel_order(
     """Cancel a pending order.
 
     Only the order's customer can cancel, and only while the order is in PENDING status.
-    Records a transition history entry, sends notifications, and returns the updated order.
+    Records a transition history entry, tells it after saving, and returns the updated order.
     """
     result = await db.execute(select(Order).where(Order.id == order_id).with_for_update())
     order = result.scalar_one_or_none()
@@ -627,9 +611,6 @@ async def cancel_order(
     )
 
     await settle_cancellation(db, order, current_user)
-
-    # Notify BEFORE commit -- creates DB notification records via flush()
-    await notify_order_status_change(db, order, OrderStatus.PENDING, OrderStatus.CANCELLED)
 
     await db.commit()
     await announce_end(db, order, background_tasks)
@@ -690,7 +671,7 @@ async def update_order(
         ended_round = await assign_over_roll(db, order, data.booster_id, ActorType.ADMIN, user.id)
 
     # Update fields
-    old_status = order.status
+    old_status, earned = order.status, None
     if data.status is not None and not ended_round:
         # Guard: prevent completing an already-completed order (would double-count gold)
         if data.status == OrderStatus.COMPLETED and order.status == OrderStatus.COMPLETED:
@@ -719,7 +700,7 @@ async def update_order(
                 actor_id=None,
             )
         if data.status == OrderStatus.COMPLETED:
-            await finish_order(db, order, ActorType.ADMIN, user.id)
+            earned = await finish_order(db, order, ActorType.ADMIN, user.id)
         elif data.status == OrderStatus.CANCELLED:
             await settle_cancellation(db, order, user)
 
@@ -749,9 +730,13 @@ async def update_order(
 
     if ended_round:
         await announce_assigned_over_roll(ended_round, background_tasks)
-    elif data.status in (OrderStatus.COMPLETED, OrderStatus.CANCELLED):
-        await announce_end(db, order, background_tasks)
-    else:
+    ended = data.status in (OrderStatus.COMPLETED, OrderStatus.CANCELLED)
+    if names_booster and order.status != OrderStatus.CANCELLED:
+        # It says that they have the order, and how it is now: the start is not told apart.
+        await announce_booster(db, order, background_tasks, booster)
+    if ended:
+        await announce_end(db, order, background_tasks, earned)
+    elif not names_booster or order.status != OrderStatus.IN_PROGRESS:
         await announce_status(db, order, old_status, background_tasks)
 
     # Fire-and-forget WebSocket notification

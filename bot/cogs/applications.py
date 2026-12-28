@@ -13,10 +13,11 @@ from shared_api import ApplicationsAPIClient
 logger = logging.getLogger(__name__)
 
 
-async def tell_rejected(client: discord.Client, discord_id: str, notes: str | None, *, advertiser: bool) -> None:
+async def tell_rejected(client: discord.Client, discord_id: str, notes: str | None, *, advertiser: bool) -> bool:
     """The private message of a rejection, the same from the web and from the buttons of the staff.
 
-    The answer is already saved, so a message that cannot be sent stops nothing: their private messages can be closed.
+    The answer is already saved, so a message that cannot be sent stops nothing: their private messages can be closed. False
+    if it did not arrive.
     """
     embed = discord.Embed(
         title="Advertiser Application Update" if advertiser else "Application Update",
@@ -37,8 +38,10 @@ async def tell_rejected(client: discord.Client, discord_id: str, notes: str | No
         user = await client.fetch_user(int(discord_id))
         await user.send(embed=embed)
         logger.info("[Applications] Told %s that they were rejected", discord_id)
+        return True
     except Exception as e:
         logger.warning("[Applications] Could not tell %s that they were rejected: %s", discord_id, e)
+        return False
 
 
 class BoosterApplicationModal(ui.Modal, title="Booster Application"):

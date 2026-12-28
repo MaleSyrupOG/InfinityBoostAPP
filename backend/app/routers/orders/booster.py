@@ -27,7 +27,8 @@ from app.schemas.order import (
 )
 from app.services import assignment_service
 from app.services.auth import get_booster_or_admin, has_role
-from app.services.notification_service import notify_booster_assigned
+from app.services.notification_service import notify_booster_assigned, notify_order_status_change
+from app.services.team_sync import tell_customer
 from app.services.assembly_service import booster_share, estimated_share
 from app.services.booster_stats import counts_for_acceptance, minutes_to_answer, review_credits, review_of_place
 
@@ -579,9 +580,12 @@ async def answer_assignment(
     )
     order = reload_result.scalar_one()
 
-    # Notify customer that booster accepted
-    if answer == "accepted":
-        await notify_booster_assigned(db, order, booster_username)
+    if answer == "accepted" and was_invited:
+        await tell_customer(db, order, notify_booster_assigned(db, order, booster_username, background_tasks))
+    elif answer == "accepted":  # an admin gave it to them, and the customer knows it: now it starts
+        await tell_customer(db, order, notify_order_status_change(
+            db, order, OrderStatus.CONFIRMED, order.status, tasks=background_tasks,
+        ))
     # Background tasks run before get_db commits, and the bot writes the ticket on
     # this order before it answers: with the notification still open, both would wait.
     await db.commit()

@@ -8,8 +8,6 @@ from sqlalchemy import select
 from sqlalchemy.orm import selectinload
 from uuid import UUID
 
-import httpx
-
 from app.config import get_settings
 from app.database import get_db
 from app.services.booster_payouts import guard_manual_payout, open_payouts, reservations
@@ -22,17 +20,13 @@ from app.models.order import (
 from app.models.transaction import Transaction, TransactionType
 from app.models.order import ActorType
 from app.services.state_machine import execute_status_transition
-from app.models.service import Service, ServiceCategory
 from app.schemas.transaction import TransactionCreate, TransactionResponse
 from app.permissions import require_permission, MANAGE_PAYMENTS
-from app.services.marketing_service import marketing_service
-from app.services.notification_service import notify_gift_card_delivered
 from app.services.commission_service import calculate_commission, order_rate_bp, tier_rates
 from app.services.payment_deadline import restart_period
 from app.services.referral_service import announce_reward, pay_reward
 from app.services.assembly_service import booster_share, estimate_payout_per_booster
-from app.services.team_sync import announce_status
-from app.routers.admin._helpers import BOT_WEBHOOK_URL
+from app.services.order_notices import announce_payment, announce_payout_by_hand
 
 logger = logging.getLogger(__name__)
 
@@ -79,7 +73,6 @@ async def record_transaction(
 
     # Update order gold_paid
     old_status = order.status
-    gift_card_created = None
     given = 0
     if data.type == TransactionType.PAYMENT:
         order.gold_paid += data.gold_amount
@@ -87,68 +80,19 @@ async def record_transaction(
         # Auto-confirm if fully paid
         if order.gold_paid >= order.total_gold and order.status == OrderStatus.PENDING:
             await execute_status_transition(db, order, OrderStatus.CONFIRMED, ActorType.ADMIN, admin.id)
-
-            # Check if this is a gift card order - auto-fulfill it
-            if order.service and order.service.category == ServiceCategory.GIFT_CARD:
-                gift_card, error = await marketing_service.fulfill_gift_card_order(db, order.id)
-                if gift_card:
-                    gift_card_created = gift_card
-                    # The fulfill function already marks order as completed
-                else:
-                    logger.warning("Failed to fulfill gift card order %s: %s", order.order_number, error)
-
     elif data.type == TransactionType.REFUND:
         order.gold_paid -= data.gold_amount
         restart_period(order)  # what was given back has to be paid again
 
     await db.commit()
     await db.refresh(transaction)
-    await announce_status(db, order, old_status, background_tasks)
-    await announce_reward(db, order, background_tasks, given)
-
-    # Send gift card notification if one was created
-    if gift_card_created:
-        recipient_name = None
-        if order.selected_options:
-            recipient_name = order.selected_options.get("recipient_name")
-        await notify_gift_card_delivered(
-            db=db,
-            user_id=order.customer_id,
-            gift_card_code=gift_card_created.code,
-            gift_card_value=gift_card_created.initial_value,
-            order_id=order.id,
-            recipient_name=recipient_name,
+    if data.type == TransactionType.PAYMENT:
+        await announce_payment(db, order, old_status, data.gold_amount, background_tasks)
+    elif data.type == TransactionType.PAYOUT:
+        await announce_payout_by_hand(
+            db, order, data.gold_amount, data.character_received, data.realm_received, background_tasks,
         )
-
-    # For payout transactions, notify booster via Discord webhook
-    if data.type == TransactionType.PAYOUT and order.booster_id:
-        try:
-            # Get booster info
-            booster_result = await db.execute(select(User).where(User.id == order.booster_id))
-            booster = booster_result.scalar_one_or_none()
-
-            # Get service name
-            service_result = await db.execute(select(Service).where(Service.id == order.service_id))
-            service = service_result.scalar_one_or_none()
-
-            if booster and booster.discord_id:
-                async with httpx.AsyncClient() as client:
-                    await client.post(
-                        f"{BOT_WEBHOOK_URL}/webhook/booster-payout",
-                        json={
-                            "booster_discord_id": booster.discord_id,
-                            "order_number": order.order_number,
-                            "gold_amount": data.gold_amount,
-                            "character_received": data.character_received,
-                            "realm_received": data.realm_received,
-                            "service_name": order.sold_as(service),
-                        },
-                        headers={"X-Bot-Key": get_settings().bot_api_key},
-                        timeout=10.0,
-                    )
-        except httpx.HTTPError as e:
-            # Don't fail the transaction if webhook fails
-            logger.warning("Failed to send payout webhook: %s", e)
+    await announce_reward(db, order, background_tasks, given)
 
     return TransactionResponse.model_validate(transaction)
 

@@ -28,6 +28,8 @@ export interface AdminPayout {
   confirmed_at: string | null
   expires_at: string
   order_numbers: string[]
+  /** What the booster says that they got, when it is not this amount. */
+  wrong_amount?: string | null
 }
 
 export interface PayoutQueueItem {

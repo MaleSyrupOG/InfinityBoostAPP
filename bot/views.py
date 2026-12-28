@@ -47,7 +47,7 @@ def receipt_embed(discord_id: str, amount: int, code: str, team: bool) -> discor
 
 def payout_embed(description: str, amount: int, code: str, order_numbers: list[str]) -> discord.Embed:
     """A payout with its amount and its code: only for whoever gets it, and the admins."""
-    embed = discord.Embed(title="\U0001f4b0 Payout Initiated", description=description, color=0xFFD700)
+    embed = discord.Embed(title="\U0001f4b0 Payout Sent", description=description, color=0xFFD700)
     embed.add_field(name="Amount", value=f"{amount:,}g", inline=True)
     embed.add_field(name="Verification Code", value=f"`{code}`", inline=True)
     if order_numbers:
@@ -189,6 +189,10 @@ class PayoutShowButton(discord.ui.DynamicItem[discord.ui.Button],
             await interaction.followup.send("Could not reach the server. Please try again later.", ephemeral=True)
         elif not payout:
             await interaction.followup.send("This payout is not waiting for you any more.", ephemeral=True)
+        elif payout.get("status") == "pending":  # from a message of before, when they came before the gold
+            await interaction.followup.send(
+                "An admin is preparing this payout. You confirm it once the gold has been sent.", ephemeral=True,
+            )
         elif not payout["payment_code"]:
             await interaction.followup.send("The code of this payout has expired. Ask an admin for a new one.", ephemeral=True)
         else:
@@ -202,11 +206,55 @@ class PayoutShowButton(discord.ui.DynamicItem[discord.ui.Button],
             )
 
 
+class WrongAmountModal(discord.ui.Modal, title="The amount is wrong"):
+    reason = discord.ui.TextInput(
+        label="What did you get?", placeholder="I got 80,000g and the message says 86,000g", max_length=500,
+        style=discord.TextStyle.paragraph,
+    )
+
+    def __init__(self, payment_code: str):
+        super().__init__(timeout=600)
+        self.payment_code = payment_code
+
+    async def on_submit(self, interaction: discord.Interaction):
+        await interaction.response.defer(ephemeral=True)
+        answer = await _bot.shared_api.flag_payout(str(interaction.user.id), self.payment_code, self.reason.value)
+        if answer is None:
+            text = "Could not reach the server. Please try again later."
+        else:
+            text = answer.get("error") or "An admin will look at it. Confirm the payout when the gold is right."
+        await interaction.followup.send(text, ephemeral=True)
+
+
+class PayoutFlagButton(discord.ui.DynamicItem[discord.ui.Button],
+                       template=r"payout:flag:(?P<payment_code>[A-Z0-9\-]+):(?P<uid>\d+)"):
+    """Next to the one that confirms: the booster got another amount, as they can say on the web."""
+
+    def __init__(self, payment_code: str, booster_discord_id: str):
+        super().__init__(discord.ui.Button(
+            label="Amount Is Wrong", style=discord.ButtonStyle.secondary,
+            custom_id=f"payout:flag:{payment_code}:{booster_discord_id}",
+        ))
+        self.payment_code = payment_code
+        self.booster_discord_id = booster_discord_id
+
+    @classmethod
+    async def from_custom_id(cls, interaction: discord.Interaction, item: discord.ui.Button, match: re.Match):
+        return cls(match.group("payment_code"), match.group("uid"))
+
+    async def callback(self, interaction: discord.Interaction):
+        if str(interaction.user.id) != self.booster_discord_id:
+            await interaction.response.send_message("This payout is not yours.", ephemeral=True)
+            return
+        await interaction.response.send_modal(WrongAmountModal(self.payment_code))
+
+
 class PayoutConfirmView(discord.ui.View):
-    """Wrapper view to attach the DynamicItem PayoutConfirmButton."""
+    """What the booster answers to a payout: that they have the gold, or that it is another amount."""
     def __init__(self, payment_code: str, booster_discord_id: str = "0"):
         super().__init__(timeout=None)
         self.add_item(PayoutConfirmButton(payment_code, booster_discord_id))
+        self.add_item(PayoutFlagButton(payment_code, booster_discord_id))
 
 
 class PayoutShowView(discord.ui.View):

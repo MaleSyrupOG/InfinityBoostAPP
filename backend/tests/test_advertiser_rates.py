@@ -17,7 +17,6 @@ import uuid
 from contextlib import asynccontextmanager
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import patch
 
 import httpx
 import pytest
@@ -36,6 +35,7 @@ from app.services import tier_service
 from app.services.auth import create_access_token
 from app.services.order_service import get_order_stats
 from app.utils.code_generation import generate_payment_code
+from tests.test_rates_and_rewards import _give
 
 APP = Path(__file__).resolve().parents[1] / "app"
 MIGRATION = APP.parent / "alembic" / "versions" / "062_advertiser_rates.py"
@@ -154,16 +154,12 @@ async def test_the_notice_of_a_new_tier_says_its_rate(db_session, customer_user,
     order = _order(customer_user, seller)
     db_session.add(order)
     await db_session.flush()
-    told = []
 
-    async def post(self, url, json=None, **kwargs):
-        told.append(json)
+    told = await _give(db_session, order, _process_advertiser_tier)
 
-    with patch("httpx.AsyncClient.post", post):
-        await _process_advertiser_tier(db_session, order)
-
-    [notice] = told
-    assert (notice["new_tier"], notice["new_tier_label"], notice["new_rate"]) == ("platinum", "Plat", 0.1717)
+    assert [notice["message"] for notice in told] == [
+        "You are Plat now, so you earn 17.17% of the orders that you book from now on.",
+    ]
 
 
 # ------------------------------------------------------------------------------- what an order saved

@@ -8,22 +8,20 @@ import uuid
 from datetime import timedelta
 
 import aiofiles
-import httpx
 from fastapi import BackgroundTasks, HTTPException, UploadFile
-from sqlalchemy import func, or_, select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from app.config import get_settings
 from app.models.customer_experience import OrderScreenshot
-from app.models.order import Order, OrderBooster, OrderBoosterStatus, _utc_now_naive
+from app.models.order import Order, _utc_now_naive
 from app.models.user import User
 from app.permissions import MANAGE_ORDERS, has_permission
-from app.services.assembly_service import IN_TEAM
 from app.services.assignment_service import is_in_order
+from app.services.bot_webhook import tell_bot
+from app.services.order_notices import tell_followers
 from app.services.private_files import UPLOADS, signed
 from app.upload_validation import validate_image_upload
-from app.websocket import manager
 
 logger = logging.getLogger(__name__)
 
@@ -116,38 +114,17 @@ async def delete_screenshot(db: AsyncSession, screenshot: OrderScreenshot) -> bo
 
 async def _tell_bot(what: str, order_number: str) -> None:
     """The bot also looks by itself every minute, so a notice that fails is only logged."""
-    try:
-        async with httpx.AsyncClient() as client:
-            await client.post(
-                f"{get_settings().bot_webhook_url}/webhook/{what}",
-                json={"order_number": order_number},
-                headers={"X-Bot-Key": get_settings().bot_api_key}, timeout=10.0,
-            )
-    except httpx.HTTPError as e:
-        logger.warning("Could not tell the bot about the screenshots of %s: %s", order_number, e)
+    await tell_bot(what, {"order_number": order_number})
 
 
 async def announce_screenshots(
     db: AsyncSession, order: Order, background_tasks: BackgroundTasks, tell_discord: str | None,
 ) -> None:
     """Whoever has the order open reads its pictures again, and Discord too if it has something to do."""
-    message = {"type": "screenshots_update", "data": {"order_id": str(order.id)}}
-    team = select(OrderBooster.booster_id).where(
-        OrderBooster.order_id == order.id, OrderBooster.status.in_((*IN_TEAM, OrderBoosterStatus.COMPLETED)),
-    )
-    people = await db.scalars(select(User.discord_id).where(or_(
-        User.id.in_(team), User.id.in_([order.customer_id, order.booster_id, order.advertiser_id]),
-    )))
     if tell_discord:
         # After the answer: Discord can take seconds, or be off.
         background_tasks.add_task(_tell_bot, tell_discord, order.order_number)
-    try:
-        reached = set()
-        for discord_id in people:
-            reached |= await manager.send_personal(message, discord_id)
-        await manager.broadcast(message, audience={"admin"}, skip=reached)
-    except Exception:
-        logger.warning("Could not refresh the screenshots of %s", order.order_number, exc_info=True)
+    await tell_followers(db, order, {"type": "screenshots_update", "data": {"order_id": str(order.id)}})
 
 
 # --------------------------------------------------------------------------------------------- for the bot

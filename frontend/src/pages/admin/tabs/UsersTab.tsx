@@ -55,14 +55,14 @@ export default function UsersTab() {
   const banUserMutation = useMutation({
     mutationFn: ({ id, ban, reason }: { id: string; ban: boolean; reason?: string }) =>
       adminApi.banUser(id, ban, reason),
-    onSuccess: (_data, variables) => {
+    onSuccess: ({ data }, variables) => {
       queryClient.invalidateQueries({ queryKey: ['admin-users'] })
       setBanTarget(null)
       setBanReason('')
       addToast({
-        type: 'success',
+        type: data.discord ? 'success' : 'warning',
         title: variables.ban ? 'User banned' : 'User unbanned',
-        message: variables.ban ? 'User has been banned successfully.' : 'User ban has been lifted.',
+        message: data.discord ? data.message : `${data.message}: do it in the server.`,
       })
       // Refresh panel data if still open
       if (selectedUser && selectedUser.id === variables.id) {
@@ -78,11 +78,15 @@ export default function UsersTab() {
 
   const deleteUserMutation = useMutation({
     mutationFn: (id: string) => adminApi.deleteUser(id),
-    onSuccess: () => {
+    onSuccess: ({ data }) => {
       queryClient.invalidateQueries({ queryKey: ['admin-users'] })
       setDeleteTarget(null)
       setSelectedUser(null)
-      addToast({ type: 'success', title: 'User deleted', message: 'User has been permanently removed.' })
+      addToast({
+        type: data.discord ? 'success' : 'warning',
+        title: 'User deleted',
+        message: data.discord ? data.message : `${data.message}: do it in the server.`,
+      })
     },
     onError: () => {
       addToast({ type: 'error', title: 'Delete failed', message: 'Could not delete user. Try again.' })

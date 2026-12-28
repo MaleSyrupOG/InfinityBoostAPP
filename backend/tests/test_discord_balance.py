@@ -489,7 +489,7 @@ def _together(monkeypatch) -> None:
 
     monkeypatch.setattr(crud, "charge_order_total", charge)
     monkeypatch.setattr(bot, "charge_order_total", charge)
-    monkeypatch.setattr(crud, "notify_bot_order_created", quiet)
+    monkeypatch.setattr(crud, "open_payment_ticket", quiet)
 
 
 @pytest.mark.parametrize("wallet", [(60000, 0), (0, 60000), (30000, 30000)], ids=["affiliate", "milestones", "both"])
@@ -540,7 +540,7 @@ async def test_the_web_hears_it_when_it_can_already_read_it(apart, test_service,
         return set()
 
     read = []
-    monkeypatch.setattr(crud, "notify_bot_order_created", quiet)
+    monkeypatch.setattr(crud, "open_payment_ticket", quiet)
     monkeypatch.setattr(manager, "send_personal", send_personal)
     await _fill(apart, 40000)
 

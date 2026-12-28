@@ -1,25 +1,19 @@
 """Admin user management endpoints."""
 
-import logging
-
 from pydantic import BaseModel, Field
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, or_
 from uuid import UUID
 
-import httpx
-
-from app.config import get_settings
 from app.database import get_db
 from app.models.user import User, UserRole
 from app.models.customer import Referral
 from app.models.order import Order
 from app.schemas.user import UserResponse, AdminUserUpdate
 from app.services.auth import get_admin_user, has_role
+from app.services.bot_webhook import tell_bot
 from app.permissions import require_permission, MANAGE_USERS, MANAGE_ORDERS
-
-logger = logging.getLogger(__name__)
 
 router = APIRouter()
 
@@ -84,30 +78,11 @@ async def update_user(
     await db.commit()
     await db.refresh(user)
 
-    # Discord role sync when roles change — extract vars before task to avoid MissingGreenlet
     new_roles = list(user.roles or [])
-    _discord_id = user.discord_id
-    _discord_username = user.discord_username
-    _bot_url = get_settings().bot_webhook_url
-    if set(new_roles) != set(old_roles) and _bot_url:
-        async def _sync_discord_roles():
-            try:
-                _s = get_settings()
-                async with httpx.AsyncClient() as client:
-                    await client.post(
-                        f"{_s.bot_webhook_url}/webhook/role-change",
-                        json={
-                            "discord_id": _discord_id,
-                            "old_roles": old_roles,
-                            "new_roles": new_roles,
-                        },
-                        headers={"X-Bot-Key": _s.bot_api_key},
-                        timeout=10.0,
-                    )
-            except Exception:
-                logger.warning("Discord role sync failed for user %s", _discord_username, exc_info=True)
-
-        background_tasks.add_task(_sync_discord_roles)
+    if set(new_roles) != set(old_roles):
+        background_tasks.add_task(
+            tell_bot, "role-change", {"discord_id": user.discord_id, "old_roles": old_roles, "new_roles": new_roles},
+        )
 
     return UserResponse.model_validate(user)
 
@@ -223,27 +198,18 @@ async def ban_user(
 
     await db.commit()
 
-    # Send webhook to Discord bot to ban/unban from server
-    bot_webhook_url = get_settings().bot_webhook_url
-    try:
-        async with httpx.AsyncClient() as client:
-            await client.post(
-                f"{bot_webhook_url}/webhook/user-ban",
-                json={
-                    "discord_id": user.discord_id,
-                    "discord_username": user.discord_username,
-                    "ban": ban,
-                    "reason": reason or f"{'Banned' if ban else 'Unbanned'} via web admin panel",
-                },
-                headers={"X-Bot-Key": get_settings().bot_api_key},
-                timeout=10.0,
-            )
-    except httpx.HTTPError as e:
-        # Don't fail the operation if webhook fails
-        logger.warning("Failed to send ban webhook to Discord: %s", e)
+    # Here it is saved, whatever Discord does: the admin reads if they have to do it there by hand.
+    in_discord = await tell_bot("user-ban", {
+        "discord_id": user.discord_id,
+        "discord_username": user.discord_username,
+        "ban": ban,
+        "reason": reason or f"{'Banned' if ban else 'Unbanned'} via web admin panel",
+    }) is not None
+    return {"message": _done_in_both(user.discord_username, "banned" if ban else "unbanned", in_discord), "discord": in_discord}
 
-    action = "banned" if ban else "unbanned"
-    return {"message": f"User {user.discord_username} has been {action} (webapp + Discord)"}
+
+def _done_in_both(name: str, what: str, in_discord: bool) -> str:
+    return f"{name} has been {what}, here and in Discord" if in_discord else f"{name} has been {what} here. Discord did not do it"
 
 
 @router.delete("/users/{user_id}")
@@ -289,22 +255,9 @@ async def delete_user(
     await db.delete(user)
     await db.commit()
 
-    # Send webhook to Discord bot to kick from server
-    bot_webhook_url = get_settings().bot_webhook_url
-    try:
-        async with httpx.AsyncClient() as client:
-            await client.post(
-                f"{bot_webhook_url}/webhook/user-kick",
-                json={
-                    "discord_id": discord_id,
-                    "discord_username": discord_username,
-                    "reason": "User deleted via web admin panel",
-                },
-                headers={"X-Bot-Key": get_settings().bot_api_key},
-                timeout=10.0,
-            )
-    except httpx.HTTPError as e:
-        # Don't fail the operation if webhook fails
-        logger.warning("Failed to send kick webhook to Discord: %s", e)
-
-    return {"message": f"User {discord_username} has been deleted and kicked from Discord"}
+    in_discord = await tell_bot("user-kick", {
+        "discord_id": discord_id,
+        "discord_username": discord_username,
+        "reason": "User deleted via web admin panel",
+    }) is not None
+    return {"message": _done_in_both(discord_username, "removed", in_discord), "discord": in_discord}

@@ -6,7 +6,7 @@ import { useAuth } from '../../../context/AuthContext'
 import { adminApi, boosterPaymentsApi } from '../../../services/api'
 import { DataTable, type Column, DateRangePicker, type DateRange, useToast } from '../../../components/admin/shared'
 import type { PayoutQueueItem, BulkInitiateResult } from '../../../services/api'
-import { paymentStatusBadge, orderStatusBadge, historyStatusBadge } from './BoosterPaysHelpers'
+import { paymentStatusBadge, orderStatusBadge, payoutBadges } from './BoosterPaysHelpers'
 import BoosterPaysSummaryBar from './BoosterPaysSummaryBar'
 import PayoutQueue from './PayoutQueue'
 import BoosterEarningsSummary from './BoosterEarningsSummary'
@@ -329,7 +329,7 @@ export default function BoosterPaysTab() {
         key: 'status',
         header: 'Status',
         sortable: true,
-        render: (row) => historyStatusBadge(row.status),
+        render: payoutBadges,
         csvValue: (row) => row.status,
       },
       {
@@ -413,7 +413,7 @@ export default function BoosterPaysTab() {
                     <div className="font-medium">{payment.booster_name}</div>
                     <div className="text-xs text-gray-400">{payment.order_numbers.join(', ') || 'Manual payout'}</div>
                   </div>
-                  {historyStatusBadge(payment.status)}
+                  {payoutBadges(payment)}
                   <span className="text-wow-gold font-bold">{formatGold(payment.amount)}</span>
                   <button
                     className="text-xs bg-wow-accent hover:bg-gray-600 px-3 py-1.5 rounded font-medium"

@@ -468,10 +468,10 @@ async def test_discord_knows_which_tickets_are_of_a_team(finished, solo, pay, to
     answer = await _ok(bot_client.post("/booster-payments/bot/confirm", params={
         "discord_id": booster_user.discord_id, "payment_code": first["payment_code"],
     }))
-    second = [body for path, body in told if path == "payment-initiated"]
+    sent = [body for path, body in told if path == "payment-initiated"]
 
-    assert [sorted(body["order_numbers"]) for body in second] == [sorted([order.order_number, alone.order_number])]
-    assert second[0]["team_orders"] == [order.order_number] == answer["team_orders"]
+    assert [sorted(body["order_numbers"]) for body in sent] == [sorted([order.order_number, alone.order_number])]
+    assert sent[0]["team_orders"] == [order.order_number] == answer["team_orders"]
 
 
 @pytest.mark.parametrize("where", ["Discord", "the web"])
@@ -508,7 +508,8 @@ async def test_a_payout_confirmed_twice_says_that_it_is_confirmed(
     assert (again["success"], again["already_confirmed"]) == (True, True)
     assert (again["amount"], again["orders_updated"], again["all_confirmed"]) == (SHARE + 65000, 2, False)
     assert (await written(), len(told)) == (before, notices)  # nothing else is written, and nobody hears it again
-    assert await confirm(booster2_user) == {"success": False, "error": "Invalid request"}  # it is not theirs
+    not_theirs = "No payout has this code. If an admin sent you a newer one, use that one"
+    assert await confirm(booster2_user) == {"success": False, "error": not_theirs}
 
 
 async def test_so_it_does_when_it_is_confirmed_on_the_web(finished, pay, told, booster_user):  # noqa: F811

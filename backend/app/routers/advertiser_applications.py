@@ -1,5 +1,4 @@
 """Advertiser application endpoints."""
-import logging
 
 from fastapi import APIRouter, HTTPException, Depends, Header, Query
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -7,9 +6,6 @@ from sqlalchemy import select, func
 from uuid import UUID
 from datetime import datetime, timezone
 import secrets
-import httpx
-
-logger = logging.getLogger(__name__)
 
 from app.config import get_settings
 from app.middleware import rate_limit_submissions
@@ -24,13 +20,11 @@ from app.schemas.advertiser_application import (
     AdvertiserApplicationMessageUpdate
 )
 from app.services.auth import get_admin_user, has_role
+from app.services.bot_webhook import tell_bot
 from app.permissions import discord_admin, require_permission, MANAGE_RECRUITMENT
 
 
 router = APIRouter(tags=["Advertiser Applications"])
-
-_settings = get_settings()
-BOT_WEBHOOK_URL = _settings.bot_webhook_url
 
 
 def verify_bot_key(x_bot_key: str = Header(...)):
@@ -98,26 +92,17 @@ async def submit_application(
     await db.refresh(application)
 
     # Notify bot to post in applications channel
-    try:
-        async with httpx.AsyncClient() as client:
-            await client.post(
-                f"{BOT_WEBHOOK_URL}/webhook/new-advertiser-application",
-                json={
-                    "application_id": str(application.id),
-                    "discord_id": application.discord_id,
-                    "discord_username": application.discord_username,
-                    "character_name": application.character_name,
-                    "character_realm": application.character_realm,
-                    "region": application.region,
-                    "experience_level": application.experience_level,
-                    "languages": application.languages,
-                    "availability": application.availability,
-                },
-                headers={"X-Bot-Key": get_settings().bot_api_key},
-                timeout=10.0
-            )
-    except httpx.HTTPError as e:
-        logger.warning("Failed to notify bot of advertiser application event: %s", e)
+    await tell_bot("new-advertiser-application", {
+        "application_id": str(application.id),
+        "discord_id": application.discord_id,
+        "discord_username": application.discord_username,
+        "character_name": application.character_name,
+        "character_realm": application.character_realm,
+        "region": application.region,
+        "experience_level": application.experience_level,
+        "languages": application.languages,
+        "availability": application.availability,
+    })
 
     return AdvertiserApplicationResponse.model_validate(application)
 
@@ -324,23 +309,14 @@ async def review_application(
     await db.refresh(application)
 
     # Notify bot to assign role, send DM, and delete Discord message
-    try:
-        async with httpx.AsyncClient() as client:
-            await client.post(
-                f"{BOT_WEBHOOK_URL}/webhook/advertiser-application-result",
-                json={
-                    "application_id": str(application.id),
-                    "discord_id": application.discord_id,
-                    "discord_username": application.discord_username,
-                    "approved": data.approved,
-                    "admin_notes": data.admin_notes,
-                    "discord_message_id": application.discord_message_id
-                },
-                headers={"X-Bot-Key": get_settings().bot_api_key},
-                timeout=10.0
-            )
-    except httpx.HTTPError as e:
-        logger.warning("Failed to notify bot of advertiser application event: %s", e)
+    await tell_bot("advertiser-application-result", {
+        "application_id": str(application.id),
+        "discord_id": application.discord_id,
+        "discord_username": application.discord_username,
+        "approved": data.approved,
+        "admin_notes": data.admin_notes,
+        "discord_message_id": application.discord_message_id
+    })
 
     return AdvertiserApplicationResponse.model_validate(application)
 

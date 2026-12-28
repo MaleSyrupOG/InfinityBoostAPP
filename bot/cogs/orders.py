@@ -24,6 +24,12 @@ STATUS_ICONS = {
     "in_progress": "⚙️", "completed": "🏁", "cancelled": "❌",
 }
 
+# The ones of the web: frontend/src/utils/status.ts
+STATUS_COLORS = {
+    "pending": discord.Color.yellow(), "confirmed": discord.Color.blue(), "rolling": discord.Color.purple(),
+    "in_progress": discord.Color.orange(), "completed": discord.Color.green(), "cancelled": discord.Color.red(),
+}
+
 BOOST_STAGES = {
     "waiting": "Waiting to Start",
     "preparing": "Preparing",
@@ -286,6 +292,23 @@ class OrdersCog(BaseCog):
         except discord.HTTPException as e:
             logger.error("[PaymentTicket] Error creating ticket: %s", e)
             return None
+
+    async def give_payment_ticket(self, interaction: discord.Interaction, order_number: str, **order) -> None:
+        """The payment ticket of whoever has just ordered here, with its link. If it cannot be opened the backend tells the
+        admins, as with an order of the web."""
+        channel = None
+        try:
+            channel = await self.create_payment_ticket(
+                guild=interaction.guild, order_number=order_number, customer=interaction.user, **order,
+            )
+            if channel:
+                await interaction.followup.send(
+                    f"A payment ticket has been created for you: {channel.mention}", ephemeral=True,
+                )
+        except Exception as e:
+            logger.error("[PaymentTicket] Could not give the ticket of %s: %s", order_number, e, exc_info=True)
+        if channel is None:
+            await self.api.no_payment_ticket(order_number)
 
     @commands.Cog.listener()
     async def on_ready(self):
@@ -944,28 +967,10 @@ class CustomOrderModal(discord.ui.Modal, title="Custom Order Request"):
         await interaction.followup.send(embed=embed, ephemeral=True)
 
         # Create payment ticket for the order (price TBD)
-        try:
-            payment_channel = await self.cog.create_payment_ticket(
-                guild=interaction.guild,
-                order_number=order_number,
-                customer=interaction.user,
-                service_name=f"[CUSTOM] {self.service_description.value}",
-                total_gold=total_gold,
-                character_name=self.character.value,
-                character_realm=self.realm.value,
-                region=region
-            )
-            if payment_channel:
-                await interaction.followup.send(
-                    f"A payment ticket has been created for you: {payment_channel.mention}",
-                    ephemeral=True
-                )
-        except discord.Forbidden:
-            logger.error("[CustomOrderModal] No permission to create payment ticket")
-        except discord.HTTPException as e:
-            logger.error("[CustomOrderModal] Discord error creating payment ticket: %s", e)
-        except Exception as e:
-            logger.error("[CustomOrderModal] Error creating payment ticket: %s", e)
+        await self.cog.give_payment_ticket(
+            interaction, order_number, service_name=f"[CUSTOM] {self.service_description.value}", total_gold=total_gold,
+            character_name=self.character.value, character_realm=self.realm.value, region=region,
+        )
 
 
 class GameSelectForOrderView(discord.ui.View):
@@ -1400,28 +1405,10 @@ async def order_made(cog, interaction: discord.Interaction, service_name: str, o
         return
 
     # Create payment ticket for the order
-    try:
-        payment_channel = await cog.create_payment_ticket(
-            guild=interaction.guild,
-            order_number=order_number,
-            customer=interaction.user,
-            service_name=service_name,
-            total_gold=result["total_gold"],
-            character_name=order["character_name"],
-            character_realm=order["character_realm"],
-            region=order["region"].upper()
-        )
-        if payment_channel:
-            await interaction.followup.send(
-                f"A payment ticket has been created for you: {payment_channel.mention}",
-                ephemeral=True
-            )
-    except discord.Forbidden:
-        logger.error("[Order] No permission to create payment ticket")
-    except discord.HTTPException as e:
-        logger.error("[Order] Discord error creating payment ticket: %s", e)
-    except Exception as e:
-        logger.error("[Order] Error creating payment ticket: %s", e)
+    await cog.give_payment_ticket(
+        interaction, order_number, service_name=service_name, total_gold=result["total_gold"],
+        character_name=order["character_name"], character_realm=order["character_realm"], region=order["region"].upper(),
+    )
 
 
 class OrderModal(discord.ui.Modal, title="Create New Order"):
@@ -1549,29 +1536,10 @@ class OrderModal(discord.ui.Modal, title="Create New Order"):
         await interaction.followup.send(embed=embed, ephemeral=True)
 
         # Create payment ticket for the order
-        try:
-            payment_channel = await self.cog.create_payment_ticket(
-                guild=interaction.guild,
-                order_number=order_number,
-                customer=interaction.user,
-                service_name=self.service.value,
-                total_gold=total_gold,
-                character_name=self.character.value,
-                character_realm=self.realm.value,
-                region=region
-            )
-            if payment_channel:
-                # Send follow-up with ticket link
-                await interaction.followup.send(
-                    f"A payment ticket has been created for you: {payment_channel.mention}",
-                    ephemeral=True
-                )
-        except discord.Forbidden:
-            logger.error("[OrderModal] No permission to create payment ticket")
-        except discord.HTTPException as e:
-            logger.error("[OrderModal] Discord error creating payment ticket: %s", e)
-        except Exception as e:
-            logger.error("[OrderModal] Error creating payment ticket: %s", e)
+        await self.cog.give_payment_ticket(
+            interaction, order_number, service_name=self.service.value, total_gold=total_gold,
+            character_name=self.character.value, character_realm=self.realm.value, region=region,
+        )
 
 
 async def setup(bot):

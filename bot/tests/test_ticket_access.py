@@ -7,7 +7,7 @@ import pytest
 import webhook_handlers
 from config import Config
 from ticket_access import take_out
-from tests.fakes import FakeChannel, FakeMember, embed_fields, forbidden, not_found
+from tests.fakes import FakeChannel, FakeMember, forbidden, not_found
 
 NUMBER = "WOW-0001"
 READS = str(discord.Permissions(read_messages=True).value)
@@ -159,15 +159,3 @@ async def test_the_ticket_does_not_say_what_did_not_happen(ticket, gone, monkeyp
     said = ticket.sent[0].embed.description
     assert gone() and "Customer access has been removed" not in said
     assert "an admin has to remove them" in said
-
-
-async def test_a_ticket_is_archived_with_somebody_who_left(ticket, gone, booster_member):
-    status = await _hook(
-        webhook_handlers.handle_payment_confirmed, booster_discord_id="111", amount=65000, order_numbers=[NUMBER],
-        payment_code="PAY-1", all_payouts_complete=True,
-    )
-
-    assert status == 200
-    assert not gone()  # nothing is left for them to read
-    assert ticket.overwrites[booster_member].read_messages and ticket.overwrites[booster_member].send_messages is False
-    assert embed_fields(booster_member.dms[0]["embed"])["Amount"] == "65,000g"  # and the booster is told

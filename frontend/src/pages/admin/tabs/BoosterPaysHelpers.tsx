@@ -23,6 +23,20 @@ export function historyStatusBadge(status: string) {
   return <span className={`px-2 py-1 rounded text-xs font-medium ${cfg.cls}`}>{cfg.label}</span>
 }
 
+/** A payout with its status, and whether the booster says that the amount is wrong. Once they confirm it, it was put right. */
+export function payoutBadges({ status, wrong_amount }: { status: string; wrong_amount?: string | null }) {
+  return (
+    <span className="inline-flex flex-wrap items-center gap-1.5">
+      {historyStatusBadge(status)}
+      {wrong_amount && status !== 'confirmed' && (
+        <span title={wrong_amount} className="px-2 py-1 rounded text-xs font-medium bg-red-500/20 text-red-400 whitespace-nowrap">
+          Amount is wrong
+        </span>
+      )}
+    </span>
+  )
+}
+
 export function orderStatusBadge(status: string) {
   const map: Record<string, string> = {
     completed: 'bg-wow-gold/20 text-wow-gold',

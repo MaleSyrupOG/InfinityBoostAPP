@@ -63,13 +63,14 @@ ASKS = {
 }
 # Of a customer, a booster or an advertiser, who can only do what is theirs, or of the bot itself.
 OF_OTHERS = {
-    "GET /bot/services", "GET /bot/quote", "POST /bot/orders", "POST /bot/orders/{order_number}/refund/confirm",
+    "GET /bot/services", "GET /bot/quote", "POST /bot/orders", "POST /bot/orders/{order_number}/no-ticket",
+    "POST /bot/orders/{order_number}/refund/confirm",
     "POST /bot/users/get-or-create", "GET /bot/users/{discord_id}/profile", "POST /bot/users/{discord_id}/referral",
     "POST /bot/users/{discord_id}/referral/apply",
     "POST /bot/booster-applications", "POST /bot/advertiser-applications",
     "PATCH /bot/booster-applications/{app_id}/message", "PATCH /bot/advertiser-applications/{app_id}/message",
     "GET /bot/advertiser/orders/{discord_id}", "GET /bot/advertiser/earnings/{discord_id}",
-    "POST /booster-payments/bot/confirm", "GET /booster-payments/bot/pending/{discord_id}",
+    "POST /booster-payments/bot/confirm", "POST /booster-payments/bot/flag", "GET /booster-payments/bot/pending/{discord_id}",
     "GET /bot/boosters/{discord_id}", "GET /bot/boosters/{discord_id}/orders",
     "POST /bot/boosters/{discord_id}/toggle-availability", "PUT /bot/boosters/{discord_id}/availability",
     "PATCH /bot/orders/{order_number}/tracking", "POST /bot/orders/{order_number}/progress",

@@ -12,7 +12,7 @@ from cogs.services import ServiceCategoryView, ServicesCog
 from config import Config
 from tests.fakes import FakeChannel, FakeMember, embed_fields, listed_service
 from tests.test_schedule import (  # noqa: F401
-    THRALL, backend, interact, open_form, send_form, tickets_opened,
+    THRALL, asked_for, backend, interact, open_form, send_form, tickets_opened,
 )
 
 ENDS = "2099-12-28T10:00:00"
@@ -85,7 +85,7 @@ async def test_somebody_in_asia_orders_what_the_web_sells_there(sells, open_form
 
     await send_form(form, interact(), **{**THRALL, "region": "KR"})
 
-    _, order = backend.asked[-1]
+    order = asked_for(backend)
     assert (order["region"], order["total_gold"]) == ("kr", 70000)
     assert tickets_opened == ["WOW-0001"]
 
@@ -173,8 +173,8 @@ async def test_the_bot_sends_the_price_it_showed(
 
     (message,) = await send_form(form, interact(), **{**THRALL, "region": region}, **when)
 
-    path, order = backend.asked[-1]
-    assert (path, order["service_id"], order["total_gold"]) == ("/bot/orders", "s-1", price)
+    order = asked_for(backend)
+    assert (order["service_id"], order["total_gold"]) == ("s-1", price)
     assert embed_fields(message["embed"])["Total"] == f"{price:,}g"
     assert tickets_opened == ["WOW-0001"]
 
@@ -202,7 +202,7 @@ async def test_a_sale_that_ended_is_told_and_the_customer_can_order_at_the_new_p
     await menu.children[0].callback(again)
     await send_form(again.forms[0], again, **values)
 
-    _, order = backend.asked[-1]
+    order = asked_for(backend)
     assert order["total_gold"] == 100000 and ("scheduled_for" in order) == (form.schedule_time is not None)
     assert tickets_opened == ["WOW-0001"]
 

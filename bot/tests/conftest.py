@@ -29,7 +29,6 @@ CONFIG_VALUES = {
     "ADMIN_ROLE_ID": 40,
     "BOOSTER_ROLE_ID": 50,
     "FRONTEND_URL": "https://app.test",
-    "OG_BASE_URL": "https://og.test",
 }
 
 

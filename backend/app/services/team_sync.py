@@ -1,15 +1,12 @@
 """One team for Discord and the web: who may build it, what each side reads and what each side is told."""
-import asyncio
 import logging
 from typing import Awaitable
 
-import httpx
 from fastapi import BackgroundTasks, HTTPException
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from app.config import get_settings
 from app.models.notification import NotificationType
 from app.models.order import (
     FORMER_BOOSTER_STATUSES, AssemblyStatus, BoosterRole, Order, OrderBooster, OrderBoosterStatus, OrderStatus,
@@ -18,12 +15,13 @@ from app.models.order import (
 from app.models.user import User
 from app.permissions import MANAGE_ORDERS, has_permission, why_not
 from app.schemas.user import ROLE_LABELS
-from app.services import push_service
 from app.services.assembly_service import IN_TEAM, booster_share, filled_team_slots, free_roles
 from app.services.auth import has_role, refuse_unless_booster
+from app.services.bot_webhook import tell_bot
 from app.services.notification_service import (
-    create_notification, notify_booster_assigned, notify_order_status_change,
+    create_notification, notify_booster_assigned, notify_order_status_change, send_discord_notification,
 )
+from app.services.push_service import push_soon
 from app.websocket import manager
 
 logger = logging.getLogger(__name__)
@@ -171,33 +169,17 @@ async def refresh_team(db, order, *extra_ids, invitation_only=False, ended=None)
         logger.warning("Team session offline for %s", order.order_number)
 
 
-# Pushes still on their way: asyncio only keeps a weak reference to a task. Each one holds a connection
-# to the database while it waits, and a whole team can be invited at once.
-_pushes: set[asyncio.Task] = set()
-_a_few_pushes = asyncio.Semaphore(5)
-
-
-async def _push(**notice) -> None:
-    from app.database import async_session
-
-    async with _a_few_pushes:
-        try:
-            async with async_session() as db:
-                await push_service.send_push_notification(db=db, **notice)
-                await db.commit()
-        except Exception:
-            logger.warning("Could not push %s", notice["tag"], exc_info=True)
-
-
-async def _tell(
+async def tell(
     db: AsyncSession, order: Order, user: User, title: str, message: str, url: str, live: dict | None = None,
-    kind: NotificationType = NotificationType.BOOSTER_ASSIGNED,
+    kind: NotificationType = NotificationType.BOOSTER_ASSIGNED, *,
+    tasks: BackgroundTasks | None = None, status: str | None = None,
 ) -> None:
     """A pop-up, an entry in the bell and a push, after the commit of what they tell.
 
     That is saved already: a notice that fails is only logged, and does not stop the others. The push
     goes on its own: the push service can take seconds, and the bot or the next roll would wait for it.
     `live` is the message of a pop-up with a button of its own. The others are like any notice.
+    With `tasks` they read it in Discord too, with the look of `status`. The bot tells the teams by itself.
     """
     number, user_id, discord_id = order.order_number, user.id, user.discord_id
     live = live or {"type": "notification", "data": {
@@ -215,15 +197,18 @@ async def _tell(
             await send()
         except Exception:
             logger.warning("Could not give a notice of %s", number, exc_info=True)
-    push = asyncio.create_task(_push(user_id=user_id, title=title, body=message, url=url, tag=f"team-{number}"))
-    _pushes.add(push)
-    push.add_done_callback(_pushes.discard)
+    push_soon(user_id=user_id, title=title, body=message, url=url, tag=f"team-{number}")
+    if tasks is not None:
+        tasks.add_task(
+            send_discord_notification, discord_id=discord_id, title=title, message=message, order_number=number,
+            status=status, url=url,
+        )
 
 
 async def tell_invited(db: AsyncSession, order: Order, slot: OrderBooster, guest: User, sender: User) -> None:
     """Whoever was invited finds out on the web, wherever the invitation was sent from."""
     minutes = round((slot.invitation_expires_at - _utc_now_naive()).total_seconds() / 60)
-    await _tell(
+    await tell(
         db, order, guest, "Team Invitation",
         f"{sender.discord_username} invites you to order {order.order_number} as {ROLE_LABELS[slot.role.value]}. "
         f"You have {minutes} minute{'s' if minutes != 1 else ''} to answer in Assigned.",
@@ -245,7 +230,7 @@ async def tell_leader(db: AsyncSession, order: Order, leader: User, *, chosen: b
     missing = order.required_boosters - (filled_team_slots(order.order_boosters) if chosen else 1)
     todo = f"Invite {missing} more booster{'s' if missing > 1 else ''} in My Orders to start it." if missing \
         else "It is complete: start it in My Orders."
-    await _tell(
+    await tell(
         db, order, leader, "You Lead a Team",
         (f"An admin chose you to lead the team of order {order.order_number}. " if chosen
          else f"You won the roll for order {order.order_number}. ") + todo,
@@ -314,12 +299,13 @@ def _notices(
 
 async def announce_team(
     db: AsyncSession, order: Order, action: str, place: OrderBooster | None = None, *,
-    by: User | None = None, old: User | None = None, minutes: int | None = None,
+    by: User | None = None, old: User | None = None, minutes: int | None = None, tasks: BackgroundTasks | None = None,
 ) -> None:
     """After the commit: everybody on the web hears what changed in a team, wherever it was done.
 
     `place` is the one that changed, `by` whoever changed it, and `old` whoever led before. Discord hears the same
-    with notify_team, or has done it itself.
+    with notify_team, or has done it itself. The customer also hears there who leads their team and that it starts: with
+    `tasks`, after the answer.
     """
     if order.required_boosters <= 1:
         return
@@ -336,30 +322,45 @@ async def announce_team(
         await db.commit()
         return  # invited again meanwhile, which deletes that place: what is told now is the new invitation
     for user, title, message, kind in _notices(order, action, changed, by, old, minutes):
-        await _tell(db, order, user, title, message, MY_ORDERS, kind=kind)
+        await tell(db, order, user, title, message, MY_ORDERS, kind=kind)
     if action == "lead":
         await tell_leader(db, order, changed.booster, chosen=True)
-        await _tell_customer(db, order, notify_booster_assigned(db, order, changed.booster.discord_username))
+        await tell_customer(db, order, notify_booster_assigned(db, order, changed.booster.discord_username, tasks))
     elif action == "start":
-        await _tell_customer(db, order, notify_order_status_change(
-            db, order, OrderStatus.CONFIRMED, OrderStatus.IN_PROGRESS, order.sold_as(order.service),
+        await tell_customer(db, order, notify_order_status_change(
+            db, order, OrderStatus.CONFIRMED, OrderStatus.IN_PROGRESS, order.sold_as(order.service), tasks=tasks,
         ))
     await db.commit()  # it only read: whoever is told next can take seconds, and needs no connection
 
 
-async def announce_status(db: AsyncSession, order: Order, before: OrderStatus, tasks: BackgroundTasks) -> None:
-    """After the commit: an order went back to its team, or waits for its payment, or the payment came.
+async def announce_status(
+    db: AsyncSession, order: Order, before: OrderStatus, tasks: BackgroundTasks, *, by_the_bot: bool = False,
+) -> None:
+    """After the commit: the payment came, somebody started the order by hand, or it went back to its team.
 
-    Every route that confirms an order calls it: the hour of the leader runs from then on. Before the roll there is
-    no team to tell.
+    Every route that changes the status of an order calls it, unless the order ends (announce_end) or the change names its
+    booster (announce_booster). The customer hears that they paid and that it starts, and nothing when it only goes back to
+    look for a booster. `by_the_bot`: it starts what is paid, and writes to the booster in Discord with the ticket.
     """
-    if order.required_boosters > 1 and order.booster_id and order.status != before \
-            and order.status in (OrderStatus.PENDING, OrderStatus.CONFIRMED):
+    if order.status == before:
+        return
+    if (before, order.status) == (OrderStatus.PENDING, OrderStatus.CONFIRMED):
+        await tell_customer(db, order, notify_order_status_change(db, order, before, order.status, tasks=tasks))
+    elif order.status == OrderStatus.IN_PROGRESS and order.booster_id:
+        await tell_customer(db, order, notify_order_status_change(db, order, before, order.status, tasks=tasks))
+        await tell(
+            db, order, await db.get(User, order.booster_id), "Order Started",
+            f"Order {order.order_number} is in progress now. Follow it in My Orders.", MY_ORDERS,
+            kind=NotificationType.ORDER_IN_PROGRESS, tasks=None if by_the_bot else tasks, status=OrderStatus.IN_PROGRESS.value,
+        )
+    await db.commit()
+    # The hour of the leader runs from when it is confirmed. Before the roll there is no team to tell.
+    if order.required_boosters > 1 and order.booster_id and order.status in (OrderStatus.PENDING, OrderStatus.CONFIRMED):
         await announce_team(db, order, "back")
         tasks.add_task(notify_team, order.order_number, "back")
 
 
-async def _tell_customer(db: AsyncSession, order: Order, notice: Awaitable) -> None:
+async def tell_customer(db: AsyncSession, order: Order, notice: Awaitable) -> None:
     """The change is saved: a notice that fails is only logged."""
     number = order.order_number
     try:
@@ -384,6 +385,12 @@ async def _end_invitations(db: AsyncSession, order: Order) -> None:
             }}, discord_id)
         except Exception:
             logger.warning("Team session offline for %s", order.order_number)
+
+
+async def admins_who_can(db: AsyncSession, permission: str) -> list[User]:
+    """Who hears of something that needs an admin: only the ones who can do it."""
+    admins = await db.scalars(select(User).where(User.roles.contains(["admin"]), User.is_banned.is_(False)))
+    return [user for user in admins if has_permission(user, permission)]
 
 
 async def tell_late_teams(db: AsyncSession) -> None:
@@ -416,15 +423,12 @@ async def tell_late_teams(db: AsyncSession) -> None:
                 f"The time to build the team of order {order.order_number} ran out with {filled} of "
                 f"{order.required_boosters} boosters. An admin can {choices}."
             )
-            admins = [user for user in await db.scalars(
-                select(User).where(User.roles.contains(["admin"]), User.is_banned.is_(False))
-            ) if has_permission(user, MANAGE_ORDERS)]
             page = f"/admin/orders/{order.id}"
-            told = {user.id: (user, page) for user in admins} | {
+            told = {user.id: (user, page) for user in await admins_who_can(db, MANAGE_ORDERS)} | {
                 ob.booster_id: (ob.booster, MY_ORDERS) for ob in order.order_boosters if ob.booster_id == order.booster_id
             }
             for user, url in told.values():
-                await _tell(db, order, user, "Team Not Complete", message, url, kind=NotificationType.PROGRESS_UPDATE)
+                await tell(db, order, user, "Team Not Complete", message, url, kind=NotificationType.PROGRESS_UPDATE)
         except Exception:
             await db.rollback()
             logger.error("Could not tell that the time of the team of %s ran out", order_id, exc_info=True)
@@ -432,16 +436,4 @@ async def tell_late_teams(db: AsyncSession) -> None:
 
 async def notify_team(number: str, action: str, **fields):
     """Tell the bot that a team changed. A notice that does not arrive is not repeated: the bot reads the teams too."""
-    settings = get_settings()
-    if not settings.bot_webhook_url:
-        return
-    try:
-        async with httpx.AsyncClient(timeout=10) as client:
-            response = await client.post(
-                f"{settings.bot_webhook_url}/webhook/team-update",
-                headers={"X-Bot-Key": settings.bot_api_key},
-                json={"order_number": number, "action": action, **fields},
-            )
-            response.raise_for_status()
-    except httpx.HTTPError:
-        logger.warning("Discord team update unavailable for %s (%s)", number, action)
+    await tell_bot("team-update", {"order_number": number, "action": action, **fields})

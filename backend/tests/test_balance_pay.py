@@ -46,10 +46,10 @@ def ticket_calls(monkeypatch):
     """The payment tickets that the checkout asks the bot for."""
     calls = []
 
-    async def created(*args):
-        calls.append(args)
+    async def created(_db, order, _service_name):
+        calls.append(order.total_gold)
 
-    monkeypatch.setattr(crud, "notify_bot_order_created", created)
+    monkeypatch.setattr(crud, "open_payment_ticket", created)
     return calls
 
 
@@ -429,7 +429,7 @@ async def test_part_of_the_price_still_waits_for_its_payment(
     await _wallet(db_session, customer_user, affiliate=PRICE - 1)
     order = await _buy(customer_client, test_service)
     assert (order["status"], order["total_gold"]) == ("pending", 1)
-    assert [call[3] for call in ticket_calls] == [1]
+    assert ticket_calls == [1]
 
 
 async def test_a_custom_order_without_a_price_is_not_confirmed(
@@ -523,7 +523,7 @@ async def test_two_purchases_at_once_do_not_spend_the_same_balance_twice(
         return await price(*args, **kwargs)
 
     monkeypatch.setattr(crud, "charge_order_total", together)
-    monkeypatch.setattr(crud, "notify_bot_order_created", quiet)
+    monkeypatch.setattr(crud, "open_payment_ticket", quiet)
     test_app.dependency_overrides[get_db] = own_session
     headers = {"Authorization": "Bearer " + make_token(f"balance_{buyer_id.hex[:12]}")}
     try:
@@ -623,7 +623,7 @@ async def test_the_discount_is_the_same_whatever_the_balance(
     await db_session.refresh(account)
     await db_session.refresh(user)
     assert account.available_balance + user.loyalty_balance == affiliate + milestones - (price - left)
-    assert [call[3] for call in ticket_calls] == ([left] if left else [])  # what the payment ticket asks for
+    assert ticket_calls == ([left] if left else [])  # what the payment ticket asks for
 
     await _pay(customer_client, admin_client, order)
     assert set((await _shown_before_the_roll(booster_client, bot_client, order)).values()) == {price * 65 // 100}

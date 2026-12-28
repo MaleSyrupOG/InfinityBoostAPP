@@ -11,8 +11,7 @@ from sqlalchemy import text
 
 from app.config import get_settings
 from app.models.order import OrderStatus
-from app.routers.orders import _helpers
-from app.services import team_sync
+from app.services import bot_webhook
 from app.websocket import manager
 from tests.test_roll_expiry import _public, _roll, _rolling_order, _slots
 
@@ -32,7 +31,7 @@ def log(monkeypatch, db_session):
         entries.append(("saved and released", not db_session.in_transaction()))
 
     class BotAddress:
-        """httpx.AsyncClient for the two modules that write to the bot. The test clients are httpx too."""
+        """httpx.AsyncClient for the module that writes to the bot. The test clients are httpx too."""
 
         def __init__(self, **kwargs):
             pass
@@ -65,11 +64,9 @@ def log(monkeypatch, db_session):
     async def notify_order_update(data, customer_id=None, booster_id=None):
         entries.append(("parties", data, customer_id, booster_id))
 
-    for module in (_helpers, team_sync):
-        monkeypatch.setattr(module, "httpx", SimpleNamespace(
-            AsyncClient=BotAddress, HTTPError=httpx.HTTPError, HTTPStatusError=httpx.HTTPStatusError,
-        ))
-    monkeypatch.setattr(_helpers, "BOT_WEBHOOK_URL", BOT)
+    monkeypatch.setattr(bot_webhook, "httpx", SimpleNamespace(
+        AsyncClient=BotAddress, HTTPError=httpx.HTTPError, HTTPStatusError=httpx.HTTPStatusError,
+    ))
     monkeypatch.setattr(get_settings(), "bot_webhook_url", BOT)
     monkeypatch.setattr(db_session, "commit", record_commit)
     monkeypatch.setattr(manager, "broadcast", broadcast)
@@ -151,7 +148,8 @@ async def test_a_closure_sends_the_round_to_discord(
     slot, = await _slots(db_session, order)
     solo = required_boosters == 1
     winner = {**_public(booster_user), "role": None, "roll_value": 90}
-    assert _of(log, "bot") == [("/webhook/roll-state", {
+    rounds = [sent for sent in _of(log, "bot") if sent[0] == "/webhook/roll-state"]
+    assert rounds == [("/webhook/roll-state", {
         "order_id": str(order.id),
         "order_number": order.order_number,
         "status": "confirmed",

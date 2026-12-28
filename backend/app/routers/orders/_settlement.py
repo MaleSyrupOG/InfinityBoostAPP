@@ -8,6 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.audit import AuditAction
 from app.models.marketing import Affiliate
+from app.models.notification import NotificationType
 from app.models.order import (
     ActorType, AssemblyStatus, BoostStep, Order, OrderBooster, OrderBoosterStatus, OrderStatus, _utc_now_naive,
 )
@@ -22,56 +23,72 @@ from app.services.notification_service import notify_order_status_change
 from app.services.referral_service import announce_reward, pay_reward
 from app.services.roll_service import hand_over
 from app.services.state_machine import execute_step_transition
-from app.services.team_sync import announce_team, notify_team
+from app.services.team_sync import MY_ORDERS, announce_team, notify_team, tell, tell_customer
 from app.routers.orders._helpers import (
+    Earned,
     _process_advertiser_tier,
     _process_customer_loyalty_tier,
     _process_customer_milestones,
     announce_balance,
+    announce_earned,
 )
 
 logger = logging.getLogger(__name__)
 
 
-async def finish_order(db: AsyncSession, order: Order, actor_type: ActorType, actor_id: UUID | None) -> None:
-    """An order ends well, with whatever button: its last stage and its gold. announce_end tells it after the commit."""
+async def finish_order(db: AsyncSession, order: Order, actor_type: ActorType, actor_id: UUID | None) -> Earned:
+    """An order ends well, with whatever button: its last stage and its gold. announce_end tells it after the commit, with what
+    this returns."""
     if order.current_step != BoostStep.COMPLETED:
         await execute_step_transition(
             db=db, order=order, new_step=BoostStep.COMPLETED, actor_type=actor_type, actor_id=actor_id, is_override=True,
         )
-    await settle_completion(db, order)
+    return await settle_completion(db, order)
 
 
-async def announce_end(db: AsyncSession, order: Order, tasks: BackgroundTasks) -> None:
+async def announce_end(db: AsyncSession, order: Order, tasks: BackgroundTasks, earned: Earned | None = None) -> None:
     """After the commit: an order was completed or cancelled, and the same people hear it whoever did it.
 
     The customer reads that it is completed, with the message of Discord that asks for their opinion and closes the
-    ticket for them. A team hears both. The pages of the customer read the balance that a cancelled order gave back.
-    If it gave the reward for a friend, the two hear what they got.
+    ticket for them, and then what the order gave them and the others: `earned`, from finish_order, and the reward for a
+    friend. A cancelled order gives back its balance, and its pages read it again. The bot writes in Discord that it is
+    cancelled, to the customer and to the boosters, because it closes the ticket with the reason.
     The order is saved, so a notice that fails is only logged.
     """
     completed = order.status == OrderStatus.COMPLETED
+    service = await db.get(Service, order.service_id) if order.service_id else None
+    await tell_customer(db, order, notify_order_status_change(
+        db, order, OrderStatus.IN_PROGRESS if completed else OrderStatus.PENDING, order.status,
+        order.sold_as(service) or "[Deleted Service]",
+        discord_dm=completed, tasks=tasks,
+    ))
+    await db.commit()
     if completed:
+        number = order.order_number
         try:
-            async with db.begin_nested():
-                service = await db.get(Service, order.service_id) if order.service_id else None
-                await notify_order_status_change(
-                    db, order, OrderStatus.IN_PROGRESS, OrderStatus.COMPLETED, order.sold_as(service) or "[Deleted Service]",
-                )
+            await announce_earned(db, order, earned or Earned(), tasks)
         except Exception:
-            logger.warning("Could not tell the customer that %s is completed", order.order_number, exc_info=True)
-        await db.commit()
+            logger.warning("Could not tell what %s gave", number, exc_info=True)
+            await db.rollback()
+            await db.refresh(order)  # the session forgets it with the rollback, and the others still have to hear it
         await announce_reward(db, order, tasks)
     else:
         await announce_balance(order)
+        if order.required_boosters == 1 and order.booster_id:
+            await tell(
+                db, order, await db.get(User, order.booster_id), "Order Cancelled", f"Order {order.order_number} was cancelled.",
+                MY_ORDERS, kind=NotificationType.ORDER_CANCELLED,
+            )
+            await db.commit()
     if order.required_boosters > 1:
         action = "completed" if completed else "cancel"
         await announce_team(db, order, action)
         tasks.add_task(notify_team, order.order_number, action)
 
 
-async def settle_completion(db: AsyncSession, order: Order) -> None:
+async def settle_completion(db: AsyncSession, order: Order) -> Earned:
     await db.flush()
+    earned = Earned()
     if order.required_boosters > 1:
         order.assembly_status = AssemblyStatus.COMPLETED
         order.assembly_timeout_at = None
@@ -141,14 +158,15 @@ async def settle_completion(db: AsyncSession, order: Order) -> None:
         _customer = _cust_result.scalar_one_or_none()
 
     # Process advertiser tier: snapshot rate, accumulate gold, upgrade if threshold crossed
-    await _process_advertiser_tier(db, order, advertiser=_advertiser)
+    await _process_advertiser_tier(db, order, earned, advertiser=_advertiser)
 
     # Process customer loyalty tier: promote if lifetime order count crosses threshold
-    await _process_customer_loyalty_tier(db, order, customer=_customer)
+    await _process_customer_loyalty_tier(db, order, earned, customer=_customer)
 
     # Process customer milestones: reuse completed count to avoid duplicate query
     _completed_count = await get_customer_completed_count(db, order.customer_id) if order.customer_id else None
-    await _process_customer_milestones(db, order, completed_count=_completed_count, customer=_customer)
+    await _process_customer_milestones(db, order, earned, completed_count=_completed_count, customer=_customer)
+    return earned
 
 
 async def settle_cancellation(

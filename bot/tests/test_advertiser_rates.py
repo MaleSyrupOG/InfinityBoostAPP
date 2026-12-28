@@ -74,7 +74,8 @@ async def test_a_booked_order_says_the_cut_that_it_saved(ask, backend, fake_bot)
     embed = await ask(form.on_submit)
 
     assert embed_fields(embed)["Your Cut"] == "160,000g (32.00%)"
-    assert [path for _, path, _ in backend.asked] == ["/bot/orders"]
+    # Here nobody opens tickets, and the backend hears it.
+    assert [path for _, path, _ in backend.asked] == ["/bot/orders", f"/bot/orders/{NUMBER}/no-ticket"]
 
 
 async def test_my_orders_say_the_cut_of_each_one(ask, backend, fake_bot):  # noqa: F811

@@ -8,20 +8,19 @@ from sqlalchemy import select, func
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 from uuid import UUID
 from datetime import datetime, timedelta, timezone
-import httpx
 
 logger = logging.getLogger(__name__)
 
-from app.config import get_settings
 from app.middleware import rate_limit_orders, rate_limit_uploads
 from app.database import get_db
 from app.models.user import User, UserRole
 from app.models.order import Order, OrderStatus, BoostStep, ActorType, Faction, Region
 from app.models.service import Service
 from app.models.customer_experience import OrderFavorite, OrderScreenshot
-from app.routers.orders._helpers import announce_new_order, notify_bot_order_created
+from app.routers.orders._helpers import announce_new_order
 from app.services.assignment_service import refuse_unless_doing, refuse_unless_follows
 from app.services.auth import get_current_user, has_role
+from app.services.order_notices import announce_stage, open_payment_ticket
 from app.services.order_service import team_for
 from app.services.state_machine import execute_step_transition, record_transition
 from app.models.order import TransitionType
@@ -32,9 +31,6 @@ from app.services.screenshots import (
 )
 from app.validation import CharacterName, ClassName, OrderNotes, RealmName, validate_dict_size, validate_wow_name
 from app.websocket import manager
-
-_settings = get_settings()
-BOT_WEBHOOK_URL = _settings.bot_webhook_url
 
 router = APIRouter(tags=["Customer Experience"])
 
@@ -402,10 +398,7 @@ async def reorder_from_favorite(
     await db.refresh(order)
     await announce_new_order(order)
     if user.discord_id:
-        background_tasks.add_task(  # as in the order window: it opens the payment ticket
-            notify_bot_order_created, order.order_number, user.discord_id, service.name, order.total_gold,
-            order.character_name, order.character_realm, order.region.value, order.verification_code,
-        )
+        background_tasks.add_task(open_payment_ticket, db, order, service.name)  # as in the order window
 
     return {
         "success": True,
@@ -467,6 +460,7 @@ async def get_order_tracking(
 async def update_order_tracking(
     order_id: UUID,
     data: LiveTrackingUpdate,
+    background_tasks: BackgroundTasks,
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db)
 ):
@@ -529,47 +523,19 @@ async def update_order_tracking(
     except Exception:
         logger.warning("WebSocket step notification failed for order %s", ws_order_id, exc_info=True)
 
-    # Send webhook to notify customer of tracking update
-    try:
-        # Get customer info
-        customer_result = await db.execute(select(User).where(User.id == order.customer_id))
-        customer = customer_result.scalar_one_or_none()
-
-        # Get service name
-        service = await db.get(Service, order.service_id) if order.service_id else None
-        service_name = order.sold_as(service) or "Unknown"
-
-        step_info = STEP_INFO.get(data.step, STEP_INFO["waiting"])
-
-        if customer and customer.discord_id:
-            async with httpx.AsyncClient() as client:
-                await client.post(
-                    f"{BOT_WEBHOOK_URL}/webhook/tracking-update",
-                    json={
-                        "customer_discord_id": customer.discord_id,
-                        "order_number": order.order_number,
-                        "service_name": service_name,
-                        "step_name": step_info["name"],
-                        "step_description": step_info["description"],
-                        "step_order": step_info["order"],
-                        "total_steps": TOTAL_STEPS,
-                        "booster_name": user.discord_username,
-                    },
-                    headers={"X-Bot-Key": get_settings().bot_api_key},
-                    timeout=10.0
-                )
-    except httpx.HTTPError as e:
-        logger.warning("Failed to send tracking webhook: %s", e)
+    await announce_stage(db, order, user, STEP_INFO, background_tasks)
 
     # If step is "waiting_completion", notify all admins
     if data.step == "waiting_completion":
         try:
+            service = await db.get(Service, order.service_id) if order.service_id else None
             await notify_admins_order_ready_for_completion(
                 db=db,
                 order=order,
                 booster_name=user.discord_username or "Unknown",
-                service_name=service_name
+                service_name=order.sold_as(service) or "Unknown",
             )
+            await db.commit()  # before the background tasks: the bot can take seconds to hear of the stage
         except Exception as e:  # Intentionally broad: notification failures must not block tracking update
             logger.warning("Failed to notify admins of order ready for completion: %s", e)
 

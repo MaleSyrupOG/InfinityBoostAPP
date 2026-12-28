@@ -149,7 +149,7 @@ async def test_the_gold_that_comes_after_the_order_of_an_advertiser_gives_no_rew
 
     assert await paid(order) == (65_000, 20_000, 0, [0, 0])
     assert not (await code_of(customer)).reward_claimed
-    assert [body for path, body in discord if path == "/webhook/notification"] == []
+    assert [body["title"] for path, body in discord if path == "/webhook/notification"] == ["Payment Received"]
     await _finish("web", own, admin_client, bot_client)
     assert (await paid(own)).friends == [10_000, 10_000]
 
@@ -191,7 +191,8 @@ async def test_a_code_of_before_counts_the_first_completed_order_whoever_booked_
     assert await paid(own) == (65_000, 0, 5_000, [10_000, 10_000])
 
     ends = " It is in your milestone balance, which pays your next orders."
-    assert [body["message"] for path, body in discord if path == "/webhook/notification"] == [
+    told = [body["message"] for path, body in discord if path == "/webhook/notification"]
+    assert [message for message in told if message.endswith(ends)] == [
         said.format(gold) + ends for gold in ("3,000g", "7,000g")
         for said in ("You got {} for your order, and so did the friend who gave you their code.",
                      "Leo completed an order, and you got {} for bringing them.")

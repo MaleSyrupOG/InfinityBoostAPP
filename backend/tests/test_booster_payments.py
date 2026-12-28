@@ -1003,7 +1003,7 @@ async def test_flag_amount_pending_rejected(
         json={"reason": "Wrong amount"},
     )
     assert resp.status_code == 400
-    assert "awaiting_confirmation" in resp.json()["detail"].lower()
+    assert resp.json()["detail"].startswith("The gold of this payout has not been sent yet")
 
 
 async def test_flag_amount_confirmed_rejected(

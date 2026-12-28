@@ -62,7 +62,7 @@ async def complete_order(
         expected_version=order.version,
     )
 
-    await finish_order(db, order, actor_type, user.id)
+    earned = await finish_order(db, order, actor_type, user.id)
 
     # Save IDs before commit to avoid MissingGreenlet on lazy-load
     ws_order_id = str(order.id)
@@ -72,7 +72,7 @@ async def complete_order(
 
     await db.commit()
     await db.refresh(order)
-    await announce_end(db, order, tasks)
+    await announce_end(db, order, tasks, earned)
 
     # Fire-and-forget WebSocket notification
     try:

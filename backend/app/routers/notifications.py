@@ -2,13 +2,16 @@
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, func, update
+from sqlalchemy.orm import selectinload
 from uuid import UUID
 from datetime import datetime, timezone
 from pydantic import BaseModel, ConfigDict
 
 from app.database import get_db
 from app.models.notification import Notification
+from app.models.order import Order
 from app.models.user import User
+from app.routers.orders._helpers import may_open
 from app.services.auth import get_current_user
 
 
@@ -23,7 +26,7 @@ class NotificationResponse(BaseModel):
     title: str
     message: str
     is_read: bool
-    order_number: str | None
+    order_number: str | None  # the order that they can open
     created_at: datetime
 
 
@@ -71,24 +74,22 @@ async def list_notifications(
     result = await db.execute(query)
     notifications = result.scalars().all()
 
-    # Get order numbers
+    # The bell links to the order. Whoever lost it, or left its team, reads its number in the text and cannot open it.
+    orders = await db.scalars(
+        select(Order).options(selectinload(Order.order_boosters))
+        .where(Order.id.in_({notif.order_id for notif in notifications if notif.order_id}))
+    )
+    numbers = {order.id: order.order_number for order in orders if may_open(order, user)}
+
     response_notifications = []
     for notif in notifications:
-        order_number = None
-        if notif.order_id:
-            from app.models.order import Order
-            order_result = await db.execute(
-                select(Order.order_number).where(Order.id == notif.order_id)
-            )
-            order_number = order_result.scalar_one_or_none()
-
         response_notifications.append(NotificationResponse(
             id=str(notif.id),
             type=notif.type.value,
             title=notif.title,
             message=notif.message,
             is_read=notif.is_read,
-            order_number=order_number,
+            order_number=numbers.get(notif.order_id),
             created_at=notif.created_at
         ))
 

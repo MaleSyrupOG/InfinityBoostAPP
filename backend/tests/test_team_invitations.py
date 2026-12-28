@@ -36,8 +36,7 @@ from app.models.order import (
     OrderTransitionHistory,
 )
 from app.models.user import User, UserRole
-from app.routers import bot, customer_experience
-from app.services import push_service, roll_service, team_sync
+from app.services import bot_webhook, push_service, roll_service
 from app.services.analytics_service import analytics_service
 from app.services.badge_service import get_booster_ob_stats
 from app.services.recommendation_service import _compute_filled_roles
@@ -190,7 +189,7 @@ def pushes(monkeypatch):
 
 async def _pushed() -> None:
     """The pushes go after the answer, on their own."""
-    await asyncio.gather(*team_sync._pushes)
+    await asyncio.gather(*push_service.on_their_way)
 
 
 @pytest.fixture
@@ -210,11 +209,13 @@ def discord(monkeypatch):
 
         async def post(self, url, json=None, headers=None, **kwargs):
             assert headers == {"X-Bot-Key": get_settings().bot_api_key}
-            assert url == "http://bot.test/webhook/team-update"
-            heard.append(json)
+            if url == "http://bot.test/webhook/team-update":  # what the customer hears is in test_who_hears.py
+                heard.append(json)
             return httpx.Response(200, request=httpx.Request("POST", url))
 
-    monkeypatch.setattr(team_sync, "httpx", SimpleNamespace(AsyncClient=BotAddress, HTTPError=httpx.HTTPError))
+    monkeypatch.setattr(bot_webhook, "httpx", SimpleNamespace(
+        AsyncClient=BotAddress, HTTPError=httpx.HTTPError, HTTPStatusError=httpx.HTTPStatusError,
+    ))
     monkeypatch.setattr(get_settings(), "bot_webhook_url", "http://bot.test")
     return heard
 
@@ -419,10 +420,13 @@ def push_services(db_session, monkeypatch):
 
 @pytest.mark.parametrize("what", ["the web invites", "Discord invites", "a roll ends"])
 async def test_a_slow_push_does_not_hold_up_anybody(
-    what, push_services, build, invite, db_session, customer_user, test_service, person,
+    what, push_services, build, invite, db_session, customer_user, test_service, person, monkeypatch,
 ):
     """The bot gives up after 15 seconds: it would say that nobody was invited."""
     guest = await person("Guest")
+    # Here a push shares the session with whoever sends it, so they start once the request is over.
+    after = asyncio.Semaphore(0)
+    monkeypatch.setattr(push_service, "_a_few_at_once", after)
     answered, sent = threading.Event(), []
     await push_services(guest, lambda message: sent.append((message["title"], answered.wait(3))))
     if what == "a roll ends":
@@ -436,6 +440,7 @@ async def test_a_slow_push_does_not_hold_up_anybody(
         order = await build(roles=FIVE)
         await _ok(invite("web" if "web" in what else "discord", order, guest))
     answered.set()
+    after.release()
     await _pushed()
 
     assert sent == [("You Lead a Team" if what == "a roll ends" else "Team Invitation", True)]
@@ -482,7 +487,7 @@ async def test_whoever_wins_the_roll_of_a_team_is_told_to_build_it(
     message = f"You won the roll for order {order.order_number}. Invite 3 more boosters in My Orders to start it."
     assert (title, message) in await _bell(db_session, booster_user)
     await _pushed()
-    assert pushes == [(booster_user.id, title, message, "/booster/orders")]
+    assert [push for push in pushes if push[0] != customer_user.id] == [(booster_user.id, title, message, "/booster/orders")]
 
 
 @pytest.mark.parametrize("end", ["accept", "decline", "remove", "expire"])
@@ -759,15 +764,14 @@ REFUSED_STAGES = {
 async def test_the_same_people_move_the_stages_on_both_sides(
     who, side, do, build, invited, as_user, bot_client, booster_user, admin_user, db_session, person, monkeypatch,
 ):
-    """And everybody is told who did it, with the name of whoever moved the stage."""
+    """The customer reads who their booster is, and the history who moved it: which admin did it is only for the admins."""
     told = []
 
     async def answer(_transport, request):
         told.append((request.url.path, json.loads(request.content)))
         return httpx.Response(200, json={})
 
-    for module in (bot, customer_experience):
-        monkeypatch.setattr(module, "BOT_WEBHOOK_URL", "http://bot.test")
+    monkeypatch.setattr(get_settings(), "bot_webhook_url", "http://bot.test")
     order, mate, gone = await build(boosters=2), await person("Mate"), await person("Gone")
     slot = await invited(order, gone)
     await _ok(bot_client.post(f"/bot/assembly/accept/{slot.id}"))
@@ -787,7 +791,9 @@ async def test_the_same_people_move_the_stages_on_both_sides(
     else:
         assert moved.status_code == 200, moved.text
         assert order.current_step.value == "preparing"
-        assert [(path, body["booster_name"]) for path, body in told] == [("/webhook/tracking-update", by.discord_username)]
+        assert [(path, body["booster_name"], body["moved_by"]) for path, body in told] == [(
+            "/webhook/tracking-update", booster_user.discord_username, None if who == "an admin" else by.discord_username,
+        )]
         moved = await db_session.scalar(
             select(OrderTransitionHistory).where(
                 OrderTransitionHistory.order_id == order.id, OrderTransitionHistory.to_value == "preparing",

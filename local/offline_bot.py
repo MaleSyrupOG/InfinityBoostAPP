@@ -1,5 +1,5 @@
 """Load the bot locally and record webhook counts without logging into Discord."""
-from collections import Counter
+from collections import Counter, deque
 import asyncio
 from contextlib import suppress
 
@@ -11,6 +11,7 @@ from webhook_handlers import _verify_api_key
 from webhook_server import create_webhook_app
 
 events = Counter()
+told = deque(maxlen=200)  # the last notices, as the backend sent them: bot_check.py gives them to the real handlers
 
 
 @web.middleware
@@ -20,13 +21,14 @@ async def offline_delivery(request, handler):
     if not _verify_api_key(request.headers.get("X-Bot-Key")):
         raise web.HTTPUnauthorized()
     if request.path == "/local/events":
-        return web.json_response({"events": dict(events), "extensions": sorted(bot.extensions)})
+        return web.json_response({"events": dict(events), "extensions": sorted(bot.extensions), "told": list(told)})
     if request.match_info.http_exception or request.method != "POST":
         return await handler(request)
     payload = await request.json()
     if not isinstance(payload, dict):
         raise web.HTTPBadRequest()
     events[request.path] += 1
+    told.append([request.path.removeprefix("/webhook/"), payload])
     print(f"Offline Discord delivery {request.path} ({events[request.path]})")
     return web.json_response({"success": True, "delivery": "simulated"})
 

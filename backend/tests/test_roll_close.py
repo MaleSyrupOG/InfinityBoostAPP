@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import uuid
 from datetime import timedelta
 
@@ -9,6 +10,7 @@ import httpx
 import pytest
 from sqlalchemy import event, select
 
+from app.config import get_settings
 from app.models.order import (
     AssemblyStatus,
     BoosterRole,
@@ -469,8 +471,8 @@ def bot_webhook(monkeypatch):
         delays.append(seconds)
 
     monkeypatch.setattr(httpx.AsyncClient, "post", post)
-    monkeypatch.setattr(_helpers.asyncio, "sleep", no_wait)
-    monkeypatch.setattr(_helpers, "BOT_WEBHOOK_URL", "http://bot.test")
+    monkeypatch.setattr(asyncio, "sleep", no_wait)
+    monkeypatch.setattr(get_settings(), "bot_webhook_url", "http://bot.test")
     return posts, answers, delays
 
 
@@ -521,7 +523,7 @@ async def test_the_notice_is_not_repeated_for_ever(action, answer, attempts, bot
 
 async def test_no_assignment_notice_without_a_bot(bot_webhook, monkeypatch):
     posts, _, _ = bot_webhook
-    monkeypatch.setattr(_helpers, "BOT_WEBHOOK_URL", "")
+    monkeypatch.setattr(get_settings(), "bot_webhook_url", "")
 
     await _helpers.notify_bot_assignment("WOW-0001", "accepted", "123")
 

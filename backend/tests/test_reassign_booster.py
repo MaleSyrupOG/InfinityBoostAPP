@@ -101,10 +101,10 @@ async def _create_booster_user(db_session, suffix: str) -> User:
 
 
 def _mock_admin_endpoint():
-    """Context manager to mock WebSocket and notification dependencies."""
+    """Context manager to mock WebSocket and notification dependencies. Who hears what is in test_who_hears.py."""
     return (
-        patch("app.routers.admin.orders.notify_order_status_change", new_callable=AsyncMock),
-        patch("app.routers.admin.orders.notify_booster_assigned", new_callable=AsyncMock),
+        patch("app.services.order_notices.manager.send_personal", new_callable=AsyncMock),
+        patch("app.services.order_notices.notify_booster_assigned", new_callable=AsyncMock),
         patch("app.routers.admin.orders.manager"),
     )
 
@@ -203,7 +203,6 @@ class TestReassignBooster:
         p1, p2, p3 = _mock_admin_endpoint()
         with p1, p2, p3 as mock_manager:
             mock_manager.notify_order_update = AsyncMock()
-            mock_manager.send_personal = AsyncMock()
             resp = await admin_client.post(
                 f"/admin/orders/{order_id}/reassign",
                 json={"new_booster_id": str(new_booster.id), "reason": "Testing reassignment"},
@@ -239,7 +238,6 @@ class TestReassignBooster:
         p1, p2, p3 = _mock_admin_endpoint()
         with p1, p2, p3 as mock_manager:
             mock_manager.notify_order_update = AsyncMock()
-            mock_manager.send_personal = AsyncMock()
             resp = await admin_client.post(
                 f"/admin/orders/{order_id}/reassign",
                 json={"new_booster_id": str(new_booster.id), "reason": "Booster unavailable"},
@@ -268,7 +266,6 @@ class TestReassignBooster:
         p1, p2, p3 = _mock_admin_endpoint()
         with p1, p2, p3 as mock_manager:
             mock_manager.notify_order_update = AsyncMock()
-            mock_manager.send_personal = AsyncMock()
             resp = await admin_client.post(
                 f"/admin/orders/{order_id}/reassign",
                 json={"new_booster_id": str(new_booster.id), "reason": "Roll expired"},
@@ -431,7 +428,6 @@ class TestReassignBooster:
         p1, p2, p3 = _mock_admin_endpoint()
         with p1, p2, p3 as mock_manager:
             mock_manager.notify_order_update = AsyncMock()
-            mock_manager.send_personal = AsyncMock()
             resp = await admin_client.post(
                 f"/admin/orders/{order_id}/reassign",
                 json={"new_booster_id": str(new_booster.id), "reason": "Performance issue"},
@@ -468,7 +464,6 @@ class TestReassignBooster:
         p1, p2, p3 = _mock_admin_endpoint()
         with p1, p2, p3 as mock_manager:
             mock_manager.notify_order_update = AsyncMock()
-            mock_manager.send_personal = AsyncMock()
             resp = await admin_client.post(
                 f"/admin/orders/{order_id}/reassign",
                 json={"new_booster_id": str(new_booster.id), "reason": "Testing history"},
@@ -505,9 +500,8 @@ class TestReassignBooster:
         await db_session.commit()
 
         p1, p2, p3 = _mock_admin_endpoint()
-        with p1, p2, p3 as mock_manager:
+        with p1 as send_personal, p2, p3 as mock_manager:
             mock_manager.notify_order_update = AsyncMock()
-            mock_manager.send_personal = AsyncMock()
             resp = await admin_client.post(
                 f"/admin/orders/{order_id}/reassign",
                 json={"new_booster_id": str(new_booster.id), "reason": "WS test"},
@@ -523,10 +517,8 @@ class TestReassignBooster:
         assert ws_args[2] == str(new_booster.id)
 
         # send_personal called for old booster with reassigned flag
-        mock_manager.send_personal.assert_called_once()
-        personal_args = mock_manager.send_personal.call_args[0]
-        assert personal_args[0]["data"]["reassigned"] is True
-        assert personal_args[1] == old_booster_discord_id
+        reassigned = [call.args for call in send_personal.await_args_list if call.args[0]["data"].get("reassigned")]
+        assert [discord_id for _, discord_id in reassigned] == [old_booster_discord_id]
 
     async def test_reassign_to_previously_reassigned_booster_reactivates(
         self, db_session, customer_user, booster_user, test_service, admin_client
@@ -546,7 +538,6 @@ class TestReassignBooster:
         # First reassignment: booster_user -> booster_b
         with p1, p2, p3 as mock_manager:
             mock_manager.notify_order_update = AsyncMock()
-            mock_manager.send_personal = AsyncMock()
             resp = await admin_client.post(
                 f"/admin/orders/{order_id}/reassign",
                 json={"new_booster_id": str(booster_b.id), "reason": "First swap"},
@@ -560,7 +551,6 @@ class TestReassignBooster:
         # Second reassignment: booster_b -> booster_user (re-assign original)
         with p1, p2, p3 as mock_manager:
             mock_manager.notify_order_update = AsyncMock()
-            mock_manager.send_personal = AsyncMock()
             resp2 = await admin_client.post(
                 f"/admin/orders/{order_id}/reassign",
                 json={"new_booster_id": str(booster_user.id), "reason": "Re-assign original"},

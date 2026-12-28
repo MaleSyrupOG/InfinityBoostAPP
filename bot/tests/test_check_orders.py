@@ -37,7 +37,7 @@ async def test_confirmed_solo_order_with_booster_is_moved_to_in_progress(
     ]
     assert booster_member.dms[0]["embed"].title == "🎯 Order Ready to Start!"
     assert embed_fields(booster_member.dms[0]["embed"])["Your Earnings"] == "65,000g"
-    assert customer_member.dms[0]["embed"].title == "🚀 Your Boost is Starting!"
+    assert customer_member.dms == []  # the backend tells the customer
     assert "WOW-0001" in booster_cog.posted_orders
     assert fake_api.called("start_roll") == []
 

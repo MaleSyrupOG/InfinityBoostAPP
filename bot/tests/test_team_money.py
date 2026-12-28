@@ -406,7 +406,7 @@ async def test_the_ticket_of_a_team_does_not_say_how_much_nor_the_code(api, tick
     assert await start_payout() == 200
 
     posted, = group.sent
-    assert posted.content == "<@111>" and "started your payout" in posted.embed.description
+    assert posted.content == "<@111>" and "gold of your payout has been sent" in posted.embed.description
     assert not any(secret in everything(group) for secret in ("86,666", "86666", CODE, "WOW-0002"))
     assert "86,666g" in everything(solo) and CODE in everything(solo)  # only the booster and the admins are in it
     private, = booster_member.dms
@@ -598,8 +598,7 @@ MISMATCH = "Payment no longer matches unpaid completed participations"
 @pytest.mark.parametrize("answer, title, text", [
     (DOWN, "Error", "Could not reach the server. Please try again later."),
     ((500, {"detail": "Internal error"}), "Error", "Could not reach the server. Please try again later."),
-    ((200, {"success": False, "error": "Invalid request"}), "Confirmation Failed",
-     "Invalid or expired payment code. Please check your code and try again."),
+    ((200, {"success": False, "error": "No payout has this code"}), "Confirmation Failed", "No payout has this code"),
     ((409, {"detail": MISMATCH}), "Confirmation Failed", MISMATCH),  # trying again later changes nothing
     (PAID, "Payment Confirmed!", "Your payout has been verified and recorded."),
 ], ids=["no connection", "error", "a wrong code", "refused with a reason", "confirmed"])

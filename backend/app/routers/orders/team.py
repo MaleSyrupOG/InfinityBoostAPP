@@ -172,7 +172,7 @@ async def set_leader(
     except ValueError as exc:
         raise HTTPException(409, str(exc)) from exc
     await db.commit()
-    await announce_team(db, order, "lead", place, by=user, old=old)
+    await announce_team(db, order, "lead", place, by=user, old=old, tasks=tasks)
     tasks.add_task(
         notify_team, order.order_number, "lead", discord_id=target.discord_id, member_id=str(place.id), by=user.discord_id,
     )
@@ -191,6 +191,6 @@ async def start_team(
     except ValueError as exc:
         raise HTTPException(409, str(exc)) from exc
     await db.commit()
-    await announce_team(db, order, "start")
+    await announce_team(db, order, "start", tasks=tasks)
     tasks.add_task(notify_team, order.order_number, "start")
     return {"status": order.status, "current_step": order.current_step}

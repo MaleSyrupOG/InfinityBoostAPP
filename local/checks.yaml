@@ -45,6 +45,10 @@ services:
       - ../backend/app:/app/app:ro
       - ../backend/alembic:/app/alembic:ro
       - ../backend/alembic.ini:/app/alembic.ini:ro
+      # What the notices of the backend need on the other sides: the routes and the looks of the bot, and the pages of the web
+      - ../bot/webhook_server.py:/bot/webhook_server.py:ro
+      - ../bot/webhook_handlers.py:/bot/webhook_handlers.py:ro
+      - ../frontend/src/App.tsx:/frontend/src/App.tsx:ro
     command: ["python", "-m", "pytest", "-p", "no:cacheprovider", "--tb=short", "-q"]
   bot-test:
     # Pure unit tests: no database, no Redis, no Discord. The image is rebuilt

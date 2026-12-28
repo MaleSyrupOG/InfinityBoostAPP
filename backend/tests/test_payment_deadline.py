@@ -605,15 +605,14 @@ async def test_the_web_hears_it_like_any_cancellation(told, db_session, make_ord
 
 
 async def test_discord_is_left_to_the_bot(told, customer_client, db_session, make_order):
-    """The bot writes one direct message, with the reason, when it closes the payment ticket."""
+    """The bot writes one direct message, with the reason, when it closes the payment ticket: whoever cancels the order."""
     await make_order()
     await main.run_payment_deadlines(db_session)
-    assert told["discord"] == []
-
-    # Every other cancellation is told as before.
     by_hand = await make_order(payment_due_at=_now() + timedelta(hours=1))
     assert (await customer_client.post(f"/orders/{by_hand.id}/cancel")).status_code == 200
-    assert [message["order_number"] for message in told["discord"]] == [by_hand.order_number]
+
+    assert told["discord"] == []
+    assert len([message for message, _ in told["personal"] if message["type"] == "notification"]) == 2
 
 
 async def test_a_failed_message_does_not_silence_the_rest(told, monkeypatch, db_session, make_order):
@@ -744,7 +743,7 @@ async def test_a_payment_marked_while_the_task_cancels_comes_too_late(
         async with session_factory() as canceller, session_factory() as customer:
 
             async def settle_while_the_customer_clicks(db, order, *args, **kwargs):
-                clicks.append(asyncio.create_task(submit_payment(order_id, db=customer, current_user=customer_user)))
+                clicks.append(asyncio.create_task(submit_payment(order_id, BackgroundTasks(), db=customer, current_user=customer_user)))
                 waited.append(await _is_waiting(clicks[0]))
                 return await real(db, order, *args, **kwargs)
 
@@ -785,7 +784,7 @@ async def test_a_payment_marked_after_the_order_was_listed_wins(
                 listed = await listing(statement)
                 monkeypatch.setattr(canceller, "scalars", listing)
                 async with session_factory() as customer:
-                    await submit_payment(order_id, db=customer, current_user=customer_user)
+                    await submit_payment(order_id, BackgroundTasks(), db=customer, current_user=customer_user)
                 return listed
 
             monkeypatch.setattr(canceller, "scalars", list_and_submit)

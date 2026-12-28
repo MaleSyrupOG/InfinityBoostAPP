@@ -1036,7 +1036,7 @@ class BoosterCog(BaseCog):
                             update_data["discord_channel_id"] = str(ticket_channel.id)
                         await self.api.update_order(order["order_number"], update_data)
 
-                        # Notify booster via DM
+                        # Only the bot has the ticket of the booster. The backend tells the customer that it starts.
                         try:
                             booster_embed = discord.Embed(
                                 title="🎯 Order Ready to Start!",
@@ -1058,31 +1058,6 @@ class BoosterCog(BaseCog):
                             logger.warning("[OrderCheck] Cannot DM booster for %s - DMs disabled", order["order_number"])
                         except discord.HTTPException as e:
                             logger.error("[OrderCheck] Failed to DM booster for %s: %s", order["order_number"], e)
-
-                        # Notify customer
-                        try:
-                            customer = await self.bot.fetch_user(int(order["customer_discord_id"]))
-                            if customer:
-                                customer_embed = discord.Embed(
-                                    title="🚀 Your Boost is Starting!",
-                                    description=f"Your order **{order['order_number']}** is now in progress!",
-                                    color=discord.Color.green()
-                                )
-                                customer_embed.add_field(name="Service", value=order["service_name"], inline=True)
-                                customer_embed.add_field(name="Booster", value=booster.display_name, inline=True)
-                                customer_embed.add_field(
-                                    name="Track Your Order",
-                                    value=f"[View on website]({Config.FRONTEND_URL}/lookup?order={order['order_number']})",
-                                    inline=False,
-                                )
-                                if ticket_channel:
-                                    customer_embed.add_field(name="Ticket", value=f"Check {ticket_channel.mention} to communicate with your booster.", inline=False)
-                                og_url = f"{Config.OG_BASE_URL}/og/order-lookup"
-                                await customer.send(content=og_url, embed=customer_embed)
-                        except discord.Forbidden:
-                            logger.warning("[OrderCheck] Cannot DM customer for %s - DMs disabled", order["order_number"])
-                        except discord.HTTPException as e:
-                            logger.warning("[OrderCheck] Failed to DM customer for %s: %s", order["order_number"], e)
 
                         logger.info("[OrderCheck] Started pre-assigned order %s with booster %s", order["order_number"], booster.display_name)
                     else:
@@ -1965,7 +1940,7 @@ class BoosterCog(BaseCog):
     async def _announce_leader(
         self, order: dict, leader: discord.Member, ticket_channel: discord.TextChannel | None
     ) -> None:
-        """DM the leader and the customer of a team order that its roll has a winner."""
+        """DM the leader of a team that they won, with their ticket. The backend tells the customer who leads their team."""
         order_number = order["order_number"]
         try:
             leader_embed = discord.Embed(
@@ -1991,27 +1966,6 @@ class BoosterCog(BaseCog):
             logger.warning("[OrderRoll] Cannot DM winner %s - DMs disabled", leader.id)
         except discord.HTTPException as e:
             logger.error("[OrderRoll] Failed to DM winner: %s", e)
-
-        try:
-            customer = await self.bot.fetch_user(int(order["customer_discord_id"]))
-            if customer:
-                customer_embed = discord.Embed(
-                    title="Booster Assigned!",
-                    description=f"**{leader.display_name}** has been assigned to your order **{order_number}**",
-                    color=discord.Color.green()
-                )
-                customer_embed.add_field(
-                    name="Track Your Order",
-                    value=f"[View on website]({Config.FRONTEND_URL}/lookup?order={order_number})",
-                    inline=False,
-                )
-                if ticket_channel:
-                    customer_embed.add_field(name="Ticket", value=f"Go to {ticket_channel.mention}", inline=False)
-                await customer.send(embed=customer_embed)
-        except discord.Forbidden:
-            logger.warning("[OrderRoll] Cannot DM customer %s - DMs disabled", order.get("customer_discord_id"))
-        except discord.HTTPException as e:
-            logger.warning("[OrderRoll] Failed to DM customer: %s", e)
 
     async def post_order_for_roll(self, guild: discord.Guild, order: dict, state: dict | None = None):
         """Post an order in the orders channel for boosters to roll.
@@ -2216,25 +2170,7 @@ class BoosterCog(BaseCog):
 
         step_display = step_names.get(step.value, step.value)
 
-        # Send update to ticket channel
-        if order.get("discord_channel_id"):
-            try:
-                ticket_channel = interaction.guild.get_channel(int(order["discord_channel_id"]))
-                if ticket_channel:
-                    track_embed = discord.Embed(
-                        title="📍 Tracking Update",
-                        description=f"Order status has been updated!",
-                        color=discord.Color.blue()
-                    )
-                    track_embed.add_field(name="Order", value=order_number, inline=True)
-                    track_embed.add_field(name="Current Step", value=step_display, inline=True)
-                    track_embed.set_footer(text=f"Updated by {interaction.user.display_name}")
-                    await ticket_channel.send(embed=track_embed)
-            except discord.HTTPException as e:
-                logger.error("Discord error sending tracking to ticket channel: %s", e)
-            except Exception as e:
-                logger.error("Error sending to ticket channel: %s", e)
-
+        # The notice of the backend writes it in the ticket, as when it is moved on the web (handle_tracking_update)
         await interaction.followup.send(
             f"✅ Tracking updated for order **{order_number}**\n"
             f"Current step: **{step_display}**",
@@ -2322,26 +2258,7 @@ class BoosterCog(BaseCog):
             except Exception as e:
                 logger.error("Error sending to ticket channel: %s", e)
 
-        # Notify customer via DM
-        try:
-            customer = await self.bot.fetch_user(int(order["customer_discord_id"]))
-            if customer:
-                dm_embed = discord.Embed(
-                    title="📊 Order Progress Update",
-                    description=f"Your order **{order_number}** has a new update!",
-                    color=discord.Color.blue()
-                )
-                dm_embed.add_field(name="Update", value=message, inline=False)
-                if percent is not None:
-                    progress_bar = "█" * (percent // 10) + "░" * (10 - percent // 10)
-                    dm_embed.add_field(name="Progress", value=f"{progress_bar} {percent}%", inline=True)
-                dm_embed.set_footer(text=f"From booster: {interaction.user.display_name}")
-                await customer.send(embed=dm_embed)
-        except discord.Forbidden:
-            logger.warning("[Progress] Cannot DM customer for %s - DMs disabled", order_number)
-        except discord.HTTPException as e:
-            logger.warning("[Progress] Failed to DM customer for %s: %s", order_number, e)
-
+        # The backend tells the customer
         await interaction.followup.send(f"Progress update posted for order {order_number}!", ephemeral=True)
 
     @booster_group.command(name="earnings", description="View your earnings statistics")

@@ -28,10 +28,10 @@ def tickets(monkeypatch):
     """The payment tickets that the checkout asks the bot for."""
     asked = []
 
-    async def created(number, *rest):
-        asked.append(number)
+    async def created(_db, order, _service_name):
+        asked.append(order.order_number)
 
-    monkeypatch.setattr(crud, "notify_bot_order_created", created)
+    monkeypatch.setattr(crud, "open_payment_ticket", created)
     return asked
 
 

@@ -1,22 +1,18 @@
 """Advertiser endpoints for order management and earnings."""
 import json
-import logging
 from uuid import UUID
 from datetime import datetime
-import httpx
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, func
 from sqlalchemy.orm import selectinload
 from pydantic import BaseModel, ConfigDict, Field
 
-logger = logging.getLogger(__name__)
-
-from app.config import get_settings
 from app.database import get_db
 from app.middleware import rate_limit_advertiser_orders
 from app.routers.orders._helpers import announce_new_order
-from app.services.auth import get_advertiser_or_admin
+from app.services.auth import get_advertiser_or_admin, refuse_outside_the_server
+from app.services.order_notices import open_payment_ticket
 from app.services.order_service import (
     bundle_contents, find_or_create_customer, generate_order_number, sell_bundle, team_for,
 )
@@ -31,9 +27,6 @@ from app.services.commission_service import (
     advertiser_totals, format_rate_display, order_commission, order_rate_bp, tier_rate,
 )
 from app.validation import MAX_NUMBER, CharacterName, ClassName, DiscordId, OrderNotes, RealmName, refuse_bundle_mark
-
-_settings = get_settings()
-BOT_WEBHOOK_URL = _settings.bot_webhook_url
 
 router = APIRouter(prefix="/advertiser", tags=["Advertiser"])
 
@@ -528,6 +521,7 @@ async def get_tier_history(
 @router.post("/orders", response_model=CreateOrderResponse)
 async def create_order_for_customer(
     data: CreateOrderRequest,
+    background_tasks: BackgroundTasks,
     user: User = Depends(get_advertiser_or_admin),
     db: AsyncSession = Depends(get_db),
     _rl=Depends(rate_limit_advertiser_orders)  # each one opens a payment ticket for the customer
@@ -557,6 +551,7 @@ async def create_order_for_customer(
         except ValueError as e:
             raise HTTPException(status_code=422, detail=str(e))
 
+    await refuse_outside_the_server(data.customer_discord_id)
     customer = await find_or_create_customer(db, data.customer_discord_id)
     team = team_for(service)
     if bundle:
@@ -608,26 +603,7 @@ async def create_order_for_customer(
     await db.refresh(order)
     await announce_new_order(order)
 
-    # Trigger payment ticket creation via bot webhook
-    try:
-        async with httpx.AsyncClient() as client:
-            response = await client.post(
-                f"{BOT_WEBHOOK_URL}/webhook/order-created",
-                json={
-                    "order_number": order.order_number,
-                    "customer_discord_id": data.customer_discord_id,
-                    "service_name": service_name,
-                    "total_gold": order.total_gold,
-                    "character_name": order.character_name,
-                    "character_realm": order.character_realm,
-                    "region": order.region.value
-                },
-                headers={"X-Bot-Key": get_settings().bot_api_key},
-                timeout=10.0
-            )
-            logger.info("Notified bot of advertiser order: %s, status: %s", order.order_number, response.status_code)
-    except httpx.HTTPError as e:
-        logger.warning("Failed to notify bot of advertiser order %s: %s", order.order_number, e)
+    background_tasks.add_task(open_payment_ticket, db, order, service_name)
 
     return CreateOrderResponse(
         id=order.id,

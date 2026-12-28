@@ -433,6 +433,7 @@ async def test_no_promotion_when_same_tier(db_session, test_service, tier_config
 async def test_promotion_error_does_not_fail_order(db_session, test_service, tier_configs):
     """Tier error during order completion → order still completes (error isolation)."""
     from app.routers.orders import _process_advertiser_tier
+    from app.routers.orders._helpers import Earned
 
     adv = _make_advertiser(tier=AdvertiserTier.BRONZE)
     db_session.add(adv)
@@ -446,7 +447,7 @@ async def test_promotion_error_does_not_fail_order(db_session, test_service, tie
     # Mock evaluate_advertiser to raise an exception
     with patch("app.routers.orders._helpers.evaluate_advertiser", side_effect=RuntimeError("DB exploded")):
         # Should NOT raise — error is caught internally
-        await _process_advertiser_tier(db_session, order)
+        await _process_advertiser_tier(db_session, order, Earned())
 
     # Order should still have commission rate snapshot (set before evaluation)
     assert order.commission_rate_at_completion is not None

@@ -192,6 +192,10 @@ class SharedAPIClient:
         """An admin names the booster of an order."""
         return await self.change_order(order_number, {"booster_discord_id": discord_id, "status": status}, admin_id)
 
+    async def no_payment_ticket(self, order_number: str) -> dict | None:
+        """POST /bot/orders/{order_number}/no-ticket: the backend tells the admins, and the advertiser who booked it."""
+        return await self._ask("post", f"/bot/orders/{order_number}/no-ticket")
+
     async def move_stage(self, order_number: str, discord_id: str, step: str) -> dict | None:
         """PATCH /bot/orders/{order_number}/tracking. The API decides if they move the stages of this order."""
         return await self._ask("patch", f"/bot/orders/{order_number}/tracking", {"step": step, "discord_id": discord_id})
@@ -409,8 +413,8 @@ class SharedAPIClient:
     # ======================== Payments ========================
 
     async def confirm_booster_payment(self, discord_id: str, payment_code: str) -> dict | None:
-        """POST /booster-payments/bot/confirm. {"success": False} for a wrong code, {"error": reason} if the API refuses
-        the payout, and None if it fails: that says nothing about the code."""
+        """POST /booster-payments/bot/confirm. {"success": False, "error": reason} if it cannot be confirmed, and why,
+        and None if the API fails: that says nothing about the code."""
         try:
             async with self._session.post(
                 "/booster-payments/bot/confirm",
@@ -423,6 +427,12 @@ class SharedAPIClient:
         except Exception as e:
             logger.error("API connection error (confirm_booster_payment): %s", e)
             return None
+
+    async def flag_payout(self, discord_id: str, payment_code: str, reason: str) -> dict | None:
+        """POST /booster-payments/bot/flag: the amount is wrong. {"error": reason} if the API refuses it."""
+        return await self._ask("post", "/booster-payments/bot/flag", {
+            "discord_id": discord_id, "payment_code": payment_code, "reason": reason,
+        })
 
     async def get_pending_payments(self, discord_id: str) -> list[dict] | None:
         """GET /booster-payments/bot/pending/{discord_id}: the payouts that wait for this booster, with their codes,

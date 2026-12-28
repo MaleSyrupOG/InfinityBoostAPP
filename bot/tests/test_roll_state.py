@@ -247,9 +247,7 @@ async def test_a_team_leader_gets_the_ticket_once(
     assert embed_fields(leader_dm["embed"])["Your Earnings"] == "16,250g"
     assert "requires **4** boosters" in embed_fields(leader_dm["embed"])["Group Order"]
     assert embed_fields(leader_dm["embed"])["Ticket"] == f"Go to {ticket.mention}"
-    customer_dm, = customer_member.dms
-    assert customer_dm["embed"].title == "Booster Assigned!"
-    assert customer_dm["embed"].description == "**Ana** has been assigned to your order **WOW-0001**"
+    assert customer_member.dms == []  # the backend tells the customer, also when the leader is not in the server
 
 
 @pytest.mark.parametrize("listed, now", [(1, 4), (4, 1)], ids=["a team now", "one booster now"])

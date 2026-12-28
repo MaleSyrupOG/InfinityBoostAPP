@@ -6,7 +6,7 @@ import asyncio
 from datetime import timedelta
 
 import pytest
-from fastapi import HTTPException
+from fastapi import BackgroundTasks, HTTPException
 from sqlalchemy import func, select
 
 from app import main
@@ -337,7 +337,7 @@ async def test_a_step_of_the_replaced_booster_does_not_move_the_new_one(
         await naming.flush()
 
         moved = BotTrackingUpdate(step="in_progress", discord_id=booster_user.discord_id)
-        step = asyncio.create_task(update_bot_order_tracking(number, moved, tracking, True))
+        step = asyncio.create_task(update_bot_order_tracking(number, moved, BackgroundTasks(), tracking, True))
         done, _ = await asyncio.wait({step}, timeout=1)
         assert not done
         await naming.commit()

@@ -104,6 +104,11 @@ async def send_form(form, event, **values):
     return event.said
 
 
+def asked_for(backend) -> dict:
+    """The last order that the bot asked the API for."""
+    return [order for path, order in backend.asked if path == "/bot/orders"][-1]
+
+
 # -------------------------------------------------------------------- the form
 
 

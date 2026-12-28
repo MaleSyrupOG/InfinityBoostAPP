@@ -131,13 +131,14 @@ class BookOrderModal(discord.ui.Modal, title="Book Order for Customer"):
                             character_realm=character_realm,
                             region=region
                         )
-                        logger.info("[Advertiser] Created payment ticket for %s", result["order_number"])
             except discord.Forbidden:
                 logger.error("[Advertiser] No permission to create payment ticket")
             except discord.HTTPException as e:
                 logger.error("[Advertiser] Discord error creating payment ticket: %s", e)
             except Exception as e:
                 logger.error("[Advertiser] Could not create payment ticket: %s", e)
+            if payment_channel is None:
+                await self.cog.api.no_payment_ticket(result["order_number"])
 
             # The rate that the order saved: the tier of the advertiser can change before they are paid.
             cut = f"{result['advertiser_cut']:,}g ({result['commission_rate_display']})"

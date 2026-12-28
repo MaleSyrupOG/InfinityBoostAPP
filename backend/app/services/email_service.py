@@ -5,6 +5,7 @@ Handles sending transactional emails via SMTP.
 Supports HTML templates for order confirmations, status updates, and disputes.
 """
 
+import asyncio
 import logging
 import os
 import smtplib
@@ -12,7 +13,7 @@ import ssl
 from email.mime.text import MIMEText
 from email.mime.multipart import MIMEMultipart
 from datetime import datetime
-from typing import Optional
+from typing import Callable, Optional
 
 logger = logging.getLogger(__name__)
 
@@ -24,6 +25,9 @@ SMTP_PASSWORD = os.getenv("SMTP_PASSWORD", "")
 EMAIL_FROM_ADDRESS = os.getenv("EMAIL_FROM_ADDRESS", "noreply@infinityboost.me")
 EMAIL_FROM_NAME = os.getenv("EMAIL_FROM_NAME", "Infinity Boost")
 FRONTEND_URL = os.getenv("FRONTEND_URL", "https://infinityboost.me")
+
+# How long each step of the mail server can take.
+TIMEOUT_SECONDS = 10
 
 
 def is_email_configured() -> bool:
@@ -68,7 +72,7 @@ def send_email(
         # Create secure connection
         context = ssl.create_default_context()
 
-        with smtplib.SMTP(SMTP_HOST, SMTP_PORT) as server:
+        with smtplib.SMTP(SMTP_HOST, SMTP_PORT, timeout=TIMEOUT_SECONDS) as server:
             server.starttls(context=context)
             server.login(SMTP_USER, SMTP_PASSWORD)
             server.sendmail(EMAIL_FROM_ADDRESS, to_email, message.as_string())
@@ -79,6 +83,27 @@ def send_email(
     except smtplib.SMTPException as e:
         logger.warning("Failed to send email to %s: %s", to_email, e)
         return False
+
+
+# Emails still on their way: asyncio only keeps a weak reference to a task.
+on_their_way: set[asyncio.Task] = set()
+_a_few_at_once = asyncio.Semaphore(5)
+
+
+async def _mail(send: Callable[..., bool], message: dict) -> None:
+    async with _a_few_at_once:
+        try:
+            await asyncio.to_thread(send, **message)
+        except Exception as e:
+            logger.warning("Could not send the email of %s: %s", message.get("order_number"), e)
+
+
+def mail_soon(send: Callable[..., bool], **message) -> None:
+    """An email on its own, with one of the functions below. In a thread: it waits for the mail server, and the whole API
+    would wait with it."""
+    email = asyncio.create_task(_mail(send, message))
+    on_their_way.add(email)
+    email.add_done_callback(on_their_way.discard)
 
 
 # =============================================================================
@@ -243,8 +268,8 @@ def send_order_status_update(
     """Send order status update email."""
     status_info = {
         "confirmed": {
-            "title": "Order Confirmed",
-            "message": "Your order has been confirmed and is awaiting payment.",
+            "title": "Payment Confirmed",
+            "message": "Your payment has been confirmed, so your boost is on its way.",
             "color": "#3b82f6"
         },
         "in_progress": {

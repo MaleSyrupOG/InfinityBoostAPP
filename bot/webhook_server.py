@@ -13,6 +13,7 @@ from webhook_handlers import (
     handle_new_review,
     handle_screenshots_changed,
     handle_tracking_update,
+    handle_ticket_message,
     handle_dispute_created,
     handle_dispute_resolved,
     handle_user_ban,
@@ -23,8 +24,6 @@ from webhook_handlers import (
     handle_payout_confirmed_admin,
     handle_payment_stale,
     handle_payment_flagged,
-    handle_advertiser_payout,
-    handle_advertiser_payment_confirmed,
     handle_sla_alert,
     handle_stuck_order,
     handle_recovery_scan,
@@ -107,6 +106,7 @@ def create_webhook_app(*middlewares):
     app.router.add_post("/webhook/screenshot-uploaded", handle_screenshots_changed)
     app.router.add_post("/webhook/screenshot-deleted", handle_screenshots_changed)
     app.router.add_post("/webhook/tracking-update", handle_tracking_update)
+    app.router.add_post("/webhook/ticket-message", handle_ticket_message)
     app.router.add_post("/webhook/dispute-created", handle_dispute_created)
     app.router.add_post("/webhook/dispute-resolved", handle_dispute_resolved)
     app.router.add_post("/webhook/user-ban", handle_user_ban)
@@ -120,8 +120,6 @@ def create_webhook_app(*middlewares):
     app.router.add_post("/webhook/payout-confirmed-admin", handle_payout_confirmed_admin)
     app.router.add_post("/webhook/payment-stale", handle_payment_stale)
     app.router.add_post("/webhook/payment-flagged", handle_payment_flagged)
-    app.router.add_post("/webhook/advertiser-payout", handle_advertiser_payout)
-    app.router.add_post("/webhook/advertiser-payment-confirmed", handle_advertiser_payment_confirmed)
     app.router.add_post("/webhook/sla-alert", handle_sla_alert)
     app.router.add_post("/webhook/stuck-order", handle_stuck_order)
     app.router.add_post("/webhook/recovery-scan", handle_recovery_scan)

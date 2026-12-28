@@ -37,13 +37,14 @@ Todo está en `codex/entorno-local-aislado`. No hay PR hacia `main`. El detalle 
 - **Afiliados**: suben a cualquier nivel superior y nunca bajan.
 - **Recompensa por traer a un amigo**: se paga a los dos al completarse el primer pedido que el amigo hace por su cuenta, como saldo. El de un anunciante no gasta el código, y un código usado antes de esta regla conserva lo que decía. Los números se cambian o se apagan en «Rates & Rewards» y no rompen ninguna promesa. El código se ve y se usa en Discord, en el panel del cliente y en la ventana de pedido.
 - **Comandos de administración en Discord**: cada uno pide el permiso de su botón en la web y deja el nombre de quien lo usa. `/admin assign` ya no hace booster a nadie, y `/admin cancel` respeta las notas. **`/profile`** enseña el nivel de la web.
+- **Quién oye qué**: cada suceso de un pedido o de un pago se dice una vez, después de guardarlo y con las mismas palabras lo haga quien lo haga, en la web, en Discord y por correo. La tabla está en la lista de coherencia y una prueba la recorre. Los administradores se enteran cuando un cliente dice que ha pagado, y un booster puede decir desde Discord que un importe está mal.
 - **Runs de raid**: diseño aprobado, en `docs/superpowers/specs/2026-12-27-runs-de-raid-design.md`. Sin construir.
 
 La demo local se actualiza al terminar cada bloque.
 
 ## Siguiente, en este orden
 
-1. Las filas de la lista de coherencia que no están marcadas como hechas: avisos y acciones, y después palabras y cabos sueltos (`coherence-1` a `coherence-3`, `loose-3`).
+1. Las filas de la lista de coherencia que no están marcadas como hechas: acciones, y después palabras y cabos sueltos (`coherence-2`, `coherence-3`, `loose-3`).
 2. Lo que hace falta antes de vender plazas (`before-raids`).
 3. Runs de raid, en cinco partes: precios y calendario, boosters, plazas, la noche y el oro, y remates. Las plazas no se venden hasta la cuarta.
 4. Revisión completa de los paneles de administración, boosters y anunciantes: quitar lo repetido o innecesario y dejar la app coherente también a nivel visual. La lista se enseña antes de quitar o mover nada.

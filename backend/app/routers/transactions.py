@@ -4,12 +4,7 @@ from sqlalchemy import select, func
 from sqlalchemy.orm import selectinload
 from uuid import UUID
 from datetime import datetime, timezone
-import httpx
-import logging
 
-logger = logging.getLogger(__name__)
-
-from app.config import get_settings
 from app.database import get_db
 from app.services.booster_payouts import guard_manual_payout
 from app.models.user import User, UserRole
@@ -17,9 +12,8 @@ from app.models.order import Order, OrderStatus, OrderBooster, ActorType, FORMER
 from app.services.payment_deadline import restart_period, set_price
 from app.services.referral_service import announce_reward, pay_reward
 from app.services.state_machine import execute_status_transition
-from app.services.team_sync import announce_status
+from app.services.order_notices import announce_payment, announce_payout_by_hand
 from app.models.transaction import Transaction, TransactionType
-from app.models.service import Service
 from app.schemas.transaction import (
     TransactionCreate,
     TransactionResponse,
@@ -28,9 +22,6 @@ from app.schemas.transaction import (
 )
 from app.services.auth import get_current_user, get_admin_user, has_role
 from app.permissions import require_permission, MANAGE_PAYMENTS
-
-_settings = get_settings()
-BOT_WEBHOOK_URL = _settings.bot_webhook_url
 
 router = APIRouter(prefix="/transactions", tags=["Transactions"])
 
@@ -233,43 +224,13 @@ async def create_transaction(
 
     await db.commit()
     await db.refresh(transaction)
-    await announce_status(db, order, old_status, background_tasks)
+    if data.type == TransactionType.PAYMENT:
+        await announce_payment(db, order, old_status, data.gold_amount, background_tasks)
+    elif data.type == TransactionType.PAYOUT:
+        await announce_payout_by_hand(
+            db, order, data.gold_amount, data.character_received, data.realm_received, background_tasks,
+        )
     await announce_reward(db, order, background_tasks, given)
-
-    # For payout transactions, notify booster via Discord webhook
-    logger.info("Transaction type: %s, Order booster_id: %s", data.type, order.booster_id)
-    if data.type == TransactionType.PAYOUT and order.booster_id:
-        logger.info("Payout detected for order %s, sending webhook", order.order_number)
-        try:
-            # Get booster info
-            booster_result = await db.execute(select(User).where(User.id == order.booster_id))
-            booster = booster_result.scalar_one_or_none()
-
-            # Get service name
-            service_result = await db.execute(select(Service).where(Service.id == order.service_id))
-            service = service_result.scalar_one_or_none()
-
-            logger.info("Booster: %s, Discord ID: %s", booster.discord_username if booster else "None", booster.discord_id if booster else "None")
-
-            if booster and booster.discord_id:
-                async with httpx.AsyncClient() as client:
-                    response = await client.post(
-                        f"{BOT_WEBHOOK_URL}/webhook/booster-payout",
-                        json={
-                            "booster_discord_id": booster.discord_id,
-                            "order_number": order.order_number,
-                            "gold_amount": data.gold_amount,
-                            "character_received": data.character_received,
-                            "realm_received": data.realm_received,
-                            "service_name": order.sold_as(service)
-                        },
-                        headers={"X-Bot-Key": get_settings().bot_api_key},
-                        timeout=10.0
-                    )
-                    logger.info("Webhook response: %s - %s", response.status_code, response.text)
-        except httpx.HTTPError as e:
-            # Don't fail the transaction if webhook fails
-            logger.warning("Failed to send payout notification: %s", e)
 
     return TransactionResponse.model_validate(transaction)
 

@@ -3,10 +3,9 @@
 Contains bot webhook notifiers, tier/milestone processors, queue fetchers,
 and utility functions used by multiple endpoint modules.
 """
-import asyncio
 import logging
+from dataclasses import dataclass, field
 
-import httpx
 from datetime import datetime, timedelta, timezone
 from uuid import UUID
 from fastapi import BackgroundTasks
@@ -23,19 +22,22 @@ from app.models.service import Service
 from app.models.user import User
 from app.models.marketing import (
     AdvertiserTier, TierChangeTrigger, TIER_ORDER,
-    CUSTOMER_TIER_ORDER, CustomerMilestoneConfig, normalize_customer_tier, normalize_milestone,
+    CUSTOMER_TIER_ORDER, CustomerMilestoneAchievement, CustomerMilestoneConfig, normalize_customer_tier, normalize_milestone,
 )
-from app.services.commission_service import order_rate_bp, tier_rate
+from app.models.notification import NotificationType
+from app.services.auth import has_role
+from app.services.bot_webhook import tell_bot
+from app.services.commission_service import format_rate_display, order_rate_bp, tier_rate
 from app.services.tier_service import evaluate_advertiser, assign_tier, get_active_configs
 from app.services.customer_tier_service import (
     evaluate_customer_loyalty, assign_customer_tier, get_active_loyalty_configs, get_customer_completed_count,
 )
 from app.services.customer_milestone_service import apply_milestone_reward, check_and_award_milestones
-from app.services.notification_service import notify_order_status_change
-from app.services.push_service import send_push_notification
+from app.services.notification_service import notify_booster_assigned, notify_order_status_change, notify_person
+from app.services.push_service import push_soon
 from app.services.recommendation_service import _compute_filled_roles
 from app.services.assembly_service import booster_share
-from app.services.team_sync import tell_leader
+from app.services.team_sync import tell_customer, tell_leader
 
 logger = logging.getLogger(__name__)
 
@@ -48,13 +50,23 @@ ORDER_DETAIL = (
     selectinload(Order.order_boosters).selectinload(OrderBooster.booster),
 )
 
-_settings = get_settings()
-BOT_WEBHOOK_URL = _settings.bot_webhook_url
-FRONTEND_URL = _settings.frontend_url
+
+def may_open(order: Order, user: User) -> bool:
+    """Who can open the page of an order. Not a booster who left it. The order comes with its places."""
+    return has_role(user, "admin") or user.id in (order.customer_id, order.booster_id, order.advertiser_id) or any(
+        ob.booster_id == user.id and ob.status not in FORMER_BOOSTER_STATUSES for ob in order.order_boosters
+    )
+
+
+@dataclass
+class Earned:
+    """What an order gives when it ends, besides its gold, for announce_end to tell once it is saved."""
+    tiers: list[tuple[User, str, str | None, str]] = field(default_factory=list)  # who, the tier, what it gives and its page
+    milestones: list[CustomerMilestoneAchievement] = field(default_factory=list)
 
 
 async def _process_advertiser_tier(
-    db: AsyncSession, order: Order, advertiser: "User | None" = None,
+    db: AsyncSession, order: Order, earned: Earned, advertiser: "User | None" = None,
 ) -> None:
     """Evaluate and promote advertiser tier on order completion.
 
@@ -98,31 +110,18 @@ async def _process_advertiser_tier(
                 "Advertiser %s promoted %s -> %s on order %s",
                 advertiser.discord_username, old_tier.value, evaluated_tier.value, order.order_number,
             )
-            # Notify via Discord bot webhook (fire-and-forget)
-            try:
-                new_tier = next(c for c in await get_active_configs(db) if c.tier_level == evaluated_tier)
-                async with httpx.AsyncClient() as client:
-                    await client.post(
-                        f"{BOT_WEBHOOK_URL}/webhook/advertiser-tier-upgrade",
-                        json={
-                            "discord_id": advertiser.discord_id,
-                            "discord_username": advertiser.discord_username,
-                            "old_tier": old_tier.value,
-                            "new_tier": evaluated_tier.value,
-                            "new_tier_label": new_tier.display_name,
-                            "new_rate": new_tier.commission_rate_bp / 10000,
-                        },
-                        headers={"X-Bot-Key": get_settings().bot_api_key},
-                        timeout=10.0,
-                    )
-            except Exception as e:
-                logger.warning("Failed to notify bot of tier upgrade for %s: %s", advertiser.discord_username, e)
+            new_tier = next(c for c in await get_active_configs(db) if c.tier_level == evaluated_tier)
+            earned.tiers.append((
+                advertiser, new_tier.display_name,
+                f"so you earn {format_rate_display(new_tier.commission_rate_bp)} of the orders that you book from now on",
+                "/advertiser",
+            ))
     except Exception:
         logger.exception("Tier processing failed for advertiser_id=%s", order.advertiser_id)
 
 
 async def _process_customer_loyalty_tier(
-    db: AsyncSession, order: Order, customer: "User | None" = None,
+    db: AsyncSession, order: Order, earned: Earned, customer: "User | None" = None,
 ) -> None:
     """Evaluate and promote customer loyalty tier on order completion.
 
@@ -158,37 +157,23 @@ async def _process_customer_loyalty_tier(
                 "Customer %s promoted %s -> %s on order %s",
                 customer.discord_username, current_tier.value, evaluated_tier.value, order.order_number,
             )
-            # Notify via Discord bot webhook (fire-and-forget)
-            try:
-                new_tier = next(c for c in await get_active_loyalty_configs(db) if c.tier_level == evaluated_tier)
-                async with httpx.AsyncClient() as client:
-                    await client.post(
-                        f"{BOT_WEBHOOK_URL}/webhook/customer-tier-upgrade",
-                        json={
-                            "discord_id": customer.discord_id,
-                            "discord_username": customer.discord_username,
-                            "old_tier": current_tier.value,
-                            "new_tier": evaluated_tier.value,
-                            "new_tier_label": new_tier.display_name,
-                            "discount_percentage": new_tier.discount_percentage,
-                        },
-                        headers={"X-Bot-Key": get_settings().bot_api_key},
-                        timeout=10.0,
-                    )
-            except Exception as e:
-                logger.warning("Failed to notify bot of customer tier upgrade for %s: %s", customer.discord_username, e)
+            new_tier = next(c for c in await get_active_loyalty_configs(db) if c.tier_level == evaluated_tier)
+            off = new_tier.discount_percentage
+            earned.tiers.append((
+                customer, new_tier.display_name, f"so your next orders cost {off}% less" if off else None, "/dashboard",
+            ))
     except Exception:
         logger.exception("Customer loyalty tier processing failed for customer_id=%s", order.customer_id)
 
 
 async def _process_customer_milestones(
-    db: AsyncSession, order: Order, completed_count: int | None = None,
+    db: AsyncSession, order: Order, earned: Earned, completed_count: int | None = None,
     customer: "User | None" = None,
 ) -> None:
     """Evaluate and award customer milestones on order completion.
 
     Checks if the customer's completed order count crosses any milestone thresholds.
-    Awards milestones, applies rewards, creates notifications, and sends WebSocket/Discord messages.
+    Awards milestones and applies their rewards. announce_earned tells them.
     Wrapped in try/except -- order completion must never fail due to milestone processing.
 
     Args:
@@ -210,149 +195,59 @@ async def _process_customer_milestones(
             db, order.customer_id, completed_count, order_id=order.id,
         )
 
-        if not new_achievements:
-            return
-
-        # What each one says is in its settings, next to the reward: an admin changes both. One that has just been turned
-        # off is here too, because it was given.
-        settings_of = {config.milestone: config for config in await db.scalars(select(CustomerMilestoneConfig).where(
-            CustomerMilestoneConfig.milestone.in_([achievement.milestone for achievement in new_achievements]),
-        ))}
-        milestone_data = []
         for achievement in new_achievements:
             await apply_milestone_reward(db, achievement)
-
-            milestone_val = normalize_milestone(achievement.milestone)
-            config = settings_of[achievement.milestone]
-            label, icon = config.label, config.icon or ""
-            description = config.description or f"You achieved the {label} milestone!"
-
-            # In-app notification
-            try:
-                from app.services.notification_service import create_notification
-                from app.models.notification import NotificationType
-                await create_notification(
-                    db=db,
-                    user_id=order.customer_id,
-                    notification_type=NotificationType.MILESTONE_ACHIEVED,
-                    title=f"Milestone Achieved: {label}",
-                    message=description,
-                    order_id=order.id,
-                )
-            except Exception as e:
-                logger.warning("Failed to create milestone notification for %s: %s", customer.discord_username, e)
-
-            # WebSocket notification
-            try:
-                await manager.send_personal(
-                    {
-                        "type": "milestone",
-                        "data": {
-                            "milestone": milestone_val,
-                            "label": label,
-                            "icon": icon,
-                            "reward_type": achievement.reward_type or "recognition",
-                            "reward_value": achievement.reward_value or 0,
-                            "description": description,
-                        },
-                    },
-                    customer.discord_id,
-                )
-            except Exception as e:
-                logger.warning("Failed to send milestone WebSocket for %s: %s", customer.discord_username, e)
-
-            # Discord DM webhook (fire-and-forget)
-            try:
-                async with httpx.AsyncClient() as client:
-                    await client.post(
-                        f"{BOT_WEBHOOK_URL}/webhook/customer-milestone",
-                        json={
-                            "discord_id": customer.discord_id,
-                            "discord_username": customer.discord_username,
-                            "milestone_label": label,
-                            "reward_type": achievement.reward_type or "recognition",
-                            "reward_value": achievement.reward_value or 0,
-                            "description": description,
-                            "icon": icon,
-                        },
-                        headers={"X-Bot-Key": get_settings().bot_api_key},
-                        timeout=10.0,
-                    )
-            except Exception as e:
-                logger.warning("Failed to notify bot of milestone for %s: %s", customer.discord_username, e)
-
             logger.info(
                 "Customer %s achieved milestone %s on order %s",
-                customer.discord_username, milestone_val, order.order_number,
+                customer.discord_username, normalize_milestone(achievement.milestone), order.order_number,
             )
-
-            milestone_data.append({
-                "val": milestone_val,
-                "label": label,
-                "icon": icon,
-                "description": description,
-                "reward_type": achievement.reward_type or "recognition",
-                "reward_value": achievement.reward_value or 0,
-            })
-
-        # Push notification -- batched for multiple milestones, single for one
-        if milestone_data:
-            try:
-                if len(milestone_data) == 1:
-                    md = milestone_data[0]
-                    push_title = f"{md['icon']} {md['label']}"
-                    push_body = md["description"]
-                    push_tag = f"milestone-{md['val']}"
-                    push_data = {"type": "milestone", "milestone": md["val"]}
-                else:
-                    labels = [md["label"] for md in milestone_data]
-                    vals = [md["val"] for md in milestone_data]
-                    total_bonus = sum(
-                        md["reward_value"] for md in milestone_data
-                        if md["reward_type"] == "bonus_gold" and md["reward_value"]
-                    )
-                    push_title = f"\U0001f389 {len(milestone_data)} Milestones Achieved!"
-                    body_parts = ", ".join(labels)
-                    push_body = f"{body_parts} \u2014 {total_bonus} gold bonus credited!" if total_bonus > 0 else body_parts
-                    push_tag = "milestone-batch"
-                    push_data = {"type": "milestone_batch", "milestones": vals}
-
-                await send_push_notification(
-                    db=db,
-                    user_id=order.customer_id,
-                    title=push_title,
-                    body=push_body,
-                    url="/dashboard?section=milestones",
-                    tag=push_tag,
-                    data=push_data,
-                    require_promotions=True,
-                )
-            except Exception as e:
-                logger.warning("Push notification failed for milestone user %s: %s", order.customer_id, e)
+        earned.milestones += new_achievements
 
     except Exception:
         logger.exception("Customer milestone processing failed for customer_id=%s", order.customer_id)
 
 
-async def notify_bot_order_complete(order_number: str, customer_discord_id: str, service_name: str, discord_channel_id: str | None):
-    """Notify the bot that an order has been completed."""
-    try:
-        async with httpx.AsyncClient() as client:
-            await client.post(
-                f"{BOT_WEBHOOK_URL}/webhook/order-complete",
-                json={
-                    "order_number": order_number,
-                    "customer_discord_id": customer_discord_id,
-                    "service_name": service_name,
-                    "discord_channel_id": discord_channel_id,
-                    "frontend_url": FRONTEND_URL
-                },
-                headers={"X-Bot-Key": get_settings().bot_api_key},
-                timeout=10.0
-            )
-            logger.info("Notified bot of order completion: %s", order_number)
-    except httpx.HTTPError as e:
-        logger.warning("Failed to notify bot of order completion %s: %s", order_number, e)
+async def announce_earned(db: AsyncSession, order: Order, earned: Earned, tasks: BackgroundTasks) -> None:
+    """After the commit: what an order gave when it ended is told, once each, to whoever got it."""
+    for person, tier, now, url in earned.tiers:
+        await notify_person(
+            db, person, NotificationType.MILESTONE_ACHIEVED, f"You Are {tier} Now",
+            f"You are {tier} now{f', {now}' if now else ''}.", tasks, order=order, url=url,
+        )
+    if not earned.milestones:
+        return
+    # What each one says is in its settings, next to the reward: an admin changes both. One that has just been turned
+    # off is here too, because it was given.
+    settings_of = {config.milestone: config for config in await db.scalars(select(CustomerMilestoneConfig).where(
+        CustomerMilestoneConfig.milestone.in_([achievement.milestone for achievement in earned.milestones]),
+    ))}
+    customer = await db.get(User, order.customer_id)
+    page, shown = "/dashboard?section=milestones", []
+    for achievement in earned.milestones:
+        config = settings_of[achievement.milestone]
+        one = {
+            "milestone": normalize_milestone(achievement.milestone), "label": config.label, "icon": config.icon or "",
+            "reward_type": achievement.reward_type or "recognition", "reward_value": achievement.reward_value or 0,
+            "description": config.description or f"You achieved the {config.label} milestone!",
+        }
+        shown.append(one)
+        await notify_person(
+            db, customer, NotificationType.MILESTONE_ACHIEVED, f"Milestone Achieved: {config.label}", one["description"], tasks,
+            order=order, live={"type": "milestone", "data": one}, url=page,
+        )
+
+    # One push for all of them
+    if len(shown) == 1:
+        one, = shown
+        title, body, tag = f"{one['icon']} {one['label']}", one["description"], f"milestone-{one['milestone']}"
+        data = {"type": "milestone", "milestone": one["milestone"]}
+    else:
+        bonus = sum(one["reward_value"] for one in shown if one["reward_type"] == "bonus_gold")
+        title, tag = f"\U0001f389 {len(shown)} Milestones Achieved!", "milestone-batch"
+        body = ", ".join(one["label"] for one in shown) + (f" \u2014 {bonus} gold bonus credited!" if bonus else "")
+        data = {"type": "milestone_batch", "milestones": [one["milestone"] for one in shown]}
+    push_soon(user_id=order.customer_id, title=title, body=body, url=page, tag=tag, data=data, require_promotions=True)
+    await db.commit()
 
 
 async def announce_new_order(order: Order) -> None:
@@ -407,58 +302,12 @@ async def tell_paid_with_balance(db: AsyncSession, order: Order) -> None:
     await db.commit()
 
 
-async def notify_bot_order_created(
-    order_number: str,
-    customer_discord_id: str,
-    service_name: str,
-    total_gold: int,
-    character_name: str,
-    character_realm: str,
-    region: str,
-    verification_code: str,
-):
-    """Notify the bot that a new order has been created (to create payment ticket)."""
-    try:
-        async with httpx.AsyncClient() as client:
-            response = await client.post(
-                f"{BOT_WEBHOOK_URL}/webhook/order-created",
-                json={
-                    "order_number": order_number,
-                    "customer_discord_id": customer_discord_id,
-                    "service_name": service_name,
-                    "total_gold": total_gold,
-                    "character_name": character_name,
-                    "character_realm": character_realm,
-                    "region": region,
-                    "verification_code": verification_code,
-                },
-                headers={"X-Bot-Key": get_settings().bot_api_key},
-                timeout=10.0
-            )
-            logger.info("Notified bot of new order: %s, status: %s", order_number, response.status_code)
-    except httpx.HTTPError as e:
-        logger.warning("Failed to notify bot of new order %s: %s", order_number, e)
-
-
 async def notify_bot_roll_started(order_number: str, roll_ends_at: datetime, total_gold: int, service_name: str):
     """Notify the bot that rolling has started for an order."""
-    try:
-        async with httpx.AsyncClient() as client:
-            response = await client.post(
-                f"{BOT_WEBHOOK_URL}/webhook/roll-started",
-                json={
-                    "order_number": order_number,
-                    "roll_ends_at": roll_ends_at.isoformat(),
-                    "total_gold": total_gold,
-                    "service_name": service_name
-                },
-                headers={"X-Bot-Key": get_settings().bot_api_key},
-                timeout=10.0
-            )
-            response.raise_for_status()
-            logger.info("Notified bot of roll start: %s", order_number)
-    except httpx.HTTPError as e:
-        logger.warning("Failed to notify bot of roll start %s: %s", order_number, e)
+    await tell_bot("roll-started", {
+        "order_number": order_number, "roll_ends_at": roll_ends_at.isoformat(), "total_gold": total_gold,
+        "service_name": service_name,
+    })
 
 
 async def notify_web_pending_acceptance(
@@ -491,29 +340,16 @@ async def notify_bot_roll_state(state: dict) -> None:
     A state that does not arrive is not repeated. The bot reads in its order check a
     closure, a round it does not show and a first roll. A later roll shows with the next state.
     """
-    if not BOT_WEBHOOK_URL:
-        return
-    number = state["order_number"]
-    try:
-        async with httpx.AsyncClient() as client:
-            response = await client.post(
-                f"{BOT_WEBHOOK_URL}/webhook/roll-state",
-                json=state,
-                headers={"X-Bot-Key": get_settings().bot_api_key},
-                timeout=10.0
-            )
-            response.raise_for_status()
-            logger.info("Sent the roll state of %s to the bot", number)
-    except httpx.HTTPError as e:
-        logger.warning("Failed to send the roll state of %s to the bot: %s", number, e)
+    await tell_bot("roll-state", state)
 
 
-async def announce_closed_roll(db: AsyncSession, state: dict) -> None:
+async def announce_closed_roll(db: AsyncSession, state: dict, tasks: BackgroundTasks) -> None:
     """Tell the web that a round is over, after the commit, whoever closed it.
 
     The staff reload their lists, the customer and the winner see the order change,
     a solo winner gets the message that starts the 30 minutes to accept, and whoever
-    leads a team the one that asks to build it.
+    leads a team the one that asks to build it. They have nothing to accept, so the customer
+    hears who they are now. `tasks` are the messages of Discord, for after the answer.
     """
     order_id, number = state["order_id"], state["order_number"]
     await manager.broadcast({"type": "rolling_update", "data": {"order_id": order_id, "order_number": number}})
@@ -531,7 +367,10 @@ async def announce_closed_roll(db: AsyncSession, state: dict) -> None:
             datetime.fromisoformat(state["invitation_expires_at"]),
         )
     elif state["winner"] and booster_id and order.required_boosters > 1:
-        await tell_leader(db, order, await db.get(User, order.booster_id))
+        leader = await db.get(User, order.booster_id)
+        await tell_leader(db, order, leader)
+        await tell_customer(db, order, notify_booster_assigned(db, order, leader.discord_username, tasks))
+        await db.commit()
     await manager.notify_order_update(
         {"id": order_id, "order_number": number, "status": state["status"]}, str(order.customer_id), booster_id,
     )
@@ -544,7 +383,7 @@ async def announce_roll_closed_by_request(db: AsyncSession, state: dict, backgro
     """
     background_tasks.add_task(notify_bot_roll_state, state)
     try:
-        await announce_closed_roll(db, state)
+        await announce_closed_roll(db, state, background_tasks)
         # It read the order, and get_db ends after the background tasks: a transaction
         # left open would keep its connection for as long as the bot takes to answer.
         await db.commit()
@@ -563,32 +402,9 @@ async def notify_bot_assignment(order_number: str, action: str, booster_discord_
     Only "accepted" is repeated when it does not arrive: it opens the order's
     ticket. The bot ignores a repeated notice.
     """
-    if not BOT_WEBHOOK_URL:
-        return
-
-    delays = list(_ACCEPTED_RETRY_DELAYS) if action == "accepted" else []
-    while True:
-        try:
-            async with httpx.AsyncClient() as client:
-                response = await client.post(
-                    f"{BOT_WEBHOOK_URL}/webhook/assignment-update",
-                    json={
-                        "order_number": order_number,
-                        "action": action,
-                        "booster_discord_id": booster_discord_id,
-                    },
-                    headers={"X-Bot-Key": get_settings().bot_api_key},
-                    timeout=10.0
-                )
-                response.raise_for_status()
-                logger.info("Notified bot of assignment %s: %s", action, order_number)
-                return
-        except httpx.HTTPError as e:
-            logger.warning("Failed to notify bot of assignment %s for %s: %s", action, order_number, e)
-            refused = isinstance(e, httpx.HTTPStatusError) and e.response.status_code < 500
-            if refused or not delays:
-                return
-        await asyncio.sleep(delays.pop(0))
+    await tell_bot("assignment-update", {
+        "order_number": order_number, "action": action, "booster_discord_id": booster_discord_id,
+    }, again_after=_ACCEPTED_RETRY_DELAYS if action == "accepted" else ())
 
 
 async def announce_assigned_over_roll(state: dict, background_tasks: BackgroundTasks) -> None:

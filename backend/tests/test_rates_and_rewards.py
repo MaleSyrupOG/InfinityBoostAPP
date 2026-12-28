@@ -16,6 +16,7 @@ from unittest.mock import AsyncMock, patch
 
 import httpx
 import pytest
+from fastapi import BackgroundTasks
 from sqlalchemy import delete, select, update
 
 from app.database import get_db
@@ -29,7 +30,9 @@ from app.models.notification import Notification
 from app.models.order import Faction, Order, OrderStatus, Region, _utc_now_naive
 from app.models.user import User, UserRole
 from app.routers.orders import _helpers
-from app.routers.orders._helpers import _process_customer_loyalty_tier, _process_customer_milestones
+from app.routers.orders._helpers import (
+    Earned, _process_customer_loyalty_tier, _process_customer_milestones, announce_earned,
+)
 from app.services.auth import create_access_token
 from app.services.customer_milestone_service import check_and_award_milestones
 from app.utils.code_generation import generate_payment_code
@@ -255,6 +258,15 @@ async def test_only_a_milestone_that_is_on_is_given_at_once(admin_client, buyer,
     assert await awarded(CustomerMilestone.TENTH_ORDER) == got
 
 
+async def _give(db_session, order: Order, what, **more) -> list[dict]:
+    """What the end of an order gives, saved and told. Returns the messages of Discord."""
+    earned, tasks = Earned(), BackgroundTasks()
+    await what(db_session, order, earned, **more)
+    await db_session.commit()
+    await announce_earned(db_session, order, earned, tasks)
+    return [task.kwargs for task in tasks.tasks]
+
+
 async def test_a_customer_reads_what_the_settings_say(admin_client, db_session, buyer):
     """The notice had texts of its own, with other amounts than the ones that the customers got."""
     changed = await _save(
@@ -262,21 +274,15 @@ async def test_a_customer_reads_what_the_settings_say(admin_client, db_session, 
     )
     assert changed.status_code == 200, changed.text
     order = await db_session.scalar(select(Order).where(Order.customer_id == buyer.id).limit(1))
-    told = []
 
-    async def post(self, url, json=None, **kwargs):
-        told.append(json)
-
-    with patch("httpx.AsyncClient.post", post), \
-            patch("app.routers.orders._helpers.manager.send_personal", AsyncMock()) as live, \
-            patch("app.routers.orders._helpers.send_push_notification", AsyncMock()):
-        await _process_customer_milestones(db_session, order, completed_count=5)
+    with patch("app.routers.orders._helpers.manager.send_personal", AsyncMock()) as live:
+        told = await _give(db_session, order, _process_customer_milestones, completed_count=5)
 
     notices = (await db_session.scalars(select(Notification).where(Notification.user_id == buyer.id))).all()
     assert ("Milestone Achieved: Five!", "700g for you") in [(n.title, n.message) for n in notices]
     [shown] = [c.args[0]["data"] for c in live.await_args_list if c.args[0]["data"]["milestone"] == "fifth_order"]
     assert (shown["label"], shown["icon"], shown["description"], shown["reward_value"]) == ("Five!", "5", "700g for you", 700)
-    assert ("Five!", "700g for you", 700) in [(t["milestone_label"], t["description"], t["reward_value"]) for t in told]
+    assert ("Milestone Achieved: Five!", "700g for you") in [(t["title"], t["message"]) for t in told]
 
 
 async def test_a_milestone_turned_off_at_that_moment_is_still_given_whole(db_session, buyer, monkeypatch):
@@ -289,7 +295,7 @@ async def test_a_milestone_turned_off_at_that_moment_is_still_given_whole(db_ses
         return got
     monkeypatch.setattr(_helpers, "check_and_award_milestones", award)
 
-    await _process_customer_milestones(db_session, order, completed_count=10)
+    await _give(db_session, order, _process_customer_milestones, completed_count=10)
 
     got = (await db_session.execute(select(
         CustomerMilestoneAchievement.reward_value, CustomerMilestoneAchievement.reward_applied,
@@ -304,12 +310,7 @@ async def test_the_notice_of_a_new_tier_says_its_discount(admin_client, db_sessi
     changed = await _save(admin_client, LOYALTY, "silver", discount_percentage=4, display_name="Regulars")
     assert changed.status_code == 200, changed.text
     order = await db_session.scalar(select(Order).where(Order.customer_id == buyer.id).limit(1))
-    told = []
 
-    async def post(self, url, json=None, **kwargs):
-        told.append(json)
+    told = await _give(db_session, order, _process_customer_loyalty_tier)
 
-    with patch("httpx.AsyncClient.post", post):
-        await _process_customer_loyalty_tier(db_session, order)
-
-    assert [(t["new_tier"], t["new_tier_label"], t["discount_percentage"]) for t in told] == [("silver", "Regulars", 4)]
+    assert [t["message"] for t in told] == ["You are Regulars now, so your next orders cost 4% less."]

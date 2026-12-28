@@ -8,11 +8,9 @@ from sqlalchemy import select, func, update
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 from uuid import UUID
 from datetime import datetime, timezone
-import httpx
 
 logger = logging.getLogger(__name__)
 
-from app.config import get_settings
 from app.database import get_db
 from app.validation import CharacterName, RealmName, sanitize_string, validate_wow_name
 from app.models.user import User
@@ -23,6 +21,7 @@ from app.models.marketing import (
     CustomerMilestone, CustomerMilestoneConfig, CustomerMilestoneAchievement,
     normalize_milestone,
 )
+from app.services.bot_webhook import tell_bot
 from app.services.assignment_service import refuse_unless_follows
 from app.services.auth import get_current_user
 from app.services.booster_stats import refresh_average_ratings, review_credits
@@ -35,8 +34,6 @@ from app.services.customer_milestone_service import (
     get_customer_achievements, check_and_award_milestones, apply_milestone_reward,
 )
 
-_settings = get_settings()
-BOT_WEBHOOK_URL = _settings.bot_webhook_url
 
 router = APIRouter(prefix="/customer", tags=["Customer"])
 
@@ -598,17 +595,8 @@ async def _forget_reviews_of(boosters: list[User]) -> None:
 
 async def notify_bot_new_review(discord_ids: list[str], review: dict) -> None:
     """Everybody it counts for hears it in Discord, each one on their own: one that fails does not stop the others."""
-    async with httpx.AsyncClient() as client:
-        for discord_id in discord_ids:
-            try:
-                await client.post(
-                    f"{BOT_WEBHOOK_URL}/webhook/new-review",
-                    json={"booster_discord_id": discord_id, **review},
-                    headers={"X-Bot-Key": get_settings().bot_api_key},
-                    timeout=10.0,
-                )
-            except httpx.HTTPError as e:
-                logger.warning("Failed to send review webhook: %s", e)
+    for discord_id in discord_ids:
+        await tell_bot("new-review", {"booster_discord_id": discord_id, **review})
 
 
 @router.post("/reviews", response_model=ReviewResponse)

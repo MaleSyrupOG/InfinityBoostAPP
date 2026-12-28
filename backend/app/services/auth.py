@@ -301,6 +301,30 @@ async def get_discord_guild_member(user_id: str) -> dict | None:
         return None
 
 
+async def refuse_outside_the_server(discord_id: str) -> None:
+    """An order that an advertiser books is paid in a ticket of the Discord server: its customer has to be there.
+
+    Only when Discord says that they are not. If it does not answer, or this copy has no server, the order goes on: whoever
+    has no ticket is told to the admins (open_payment_ticket).
+    """
+    if not settings.discord_bot_token or not settings.discord_guild_id:
+        return
+    try:
+        async with httpx.AsyncClient() as client:
+            response = await client.get(
+                f"{DISCORD_API_URL}/guilds/{settings.discord_guild_id}/members/{discord_id}",
+                headers={"Authorization": f"Bot {settings.discord_bot_token}"},
+            )
+    except httpx.HTTPError as e:
+        logger.warning("Discord did not say if a customer is in the server: %s", type(e).__name__)
+        return
+    if response.status_code == 404:
+        raise HTTPException(
+            400, "The customer must be a member of our Discord server, where their payment ticket opens. Ask them to join it, "
+                 "and then create the order",
+        )
+
+
 def determine_user_roles(member_data: dict | None) -> list[str]:
     """Build the full roles array based on Discord guild roles.
 

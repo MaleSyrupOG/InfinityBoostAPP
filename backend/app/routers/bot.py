@@ -39,12 +39,17 @@ from app.services.assembly_service import (
 from sqlalchemy.orm import selectinload, joinedload
 from uuid import UUID, uuid4
 from app.models.user import User, UserRole
-from app.services.auth import NOT_A_BOOSTER, discord_account, has_role, refuse_unless_booster
+from app.services.auth import (
+    NOT_A_BOOSTER, discord_account, has_role, refuse_outside_the_server, refuse_unless_booster,
+)
 from app.models.service import Service, ServiceCategory
 from app.models.customer import OrderProgress
 from app.models.customer_experience import OrderScreenshot
 from app.models.transaction import Transaction, TransactionType, PaymentMethod
-from app.services.notification_service import notify_order_status_change, notify_price_set, notify_booster_assigned, notify_admins_order_ready_for_completion
+from app.services.notification_service import notify_admins_order_ready_for_completion, notify_price_set
+from app.services.order_notices import (
+    announce_booster, announce_no_ticket, announce_payment, announce_payout_by_hand, announce_progress, announce_stage,
+)
 from app.services.analytics_service import analytics_service
 from app.services.commission_service import advertiser_totals, format_rate_display, order_commission, order_rate_bp, tier_rate
 from app.services.customer_tier_service import order_totals, tier_progress
@@ -65,7 +70,7 @@ from app.websocket import manager
 from app.services.tier_service import get_active_configs, get_tier_config, how_to_reach, next_by_orders
 from app.services.team_sync import (
     TEAM, announce_status, announce_team, refresh_team, refuse_unless_builder,
-    refuse_unless_leader, refuse_unless_replacer, team_state, tell_invited,
+    refuse_unless_leader, refuse_unless_replacer, team_state, tell_customer, tell_invited,
 )
 from app.services.assignment_service import is_in_order, log_assignment, refuse_unfit_booster, refuse_unless_doing
 from app.services.roll_service import (
@@ -79,12 +84,8 @@ from app.routers.orders._helpers import (
 from app.services.audit_service import log_audit_event, log_order_event, log_transaction_event
 from app.services.screenshots import CAPTION_LENGTH, add_screenshot, announce_screenshots, waiting_for_discord
 from app.models.audit import AuditAction
-import httpx
 
 logger = logging.getLogger(__name__)
-
-_settings = get_settings()
-BOT_WEBHOOK_URL = _settings.bot_webhook_url
 
 
 router = APIRouter(prefix="/bot", tags=["Bot Integration"])
@@ -460,6 +461,7 @@ async def create_bot_order(
     if data.advertiser_discord_id:
         advertiser = await db.scalar(select(User).where(User.discord_id == data.advertiser_discord_id))
         refuse_suspended(advertiser)
+        await refuse_outside_the_server(data.discord_id)
 
     total_gold, sale, payment = data.total_gold, None, None
     if from_catalogue:
@@ -907,10 +909,11 @@ async def update_bot_order(
     if not order:
         raise HTTPException(status_code=404, detail="Order not found")
 
-    # Track old status for notification
+    # What it was, to tell what changed
     old_status = order.status
     old_total_gold = order.total_gold
     old_booster_id = order.booster_id
+    former = earned = None
 
     new_status = validate_enum(data.status.lower(), OrderStatus, "status") if data.status else None
     # /admin assign sends back the status it read, so "rolling" is one of these too.
@@ -961,7 +964,6 @@ async def update_bot_order(
             if new_status == OrderStatus.ROLLING:
                 await reset_round(db, order)
 
-    booster_name = None
     if data.booster_discord_id and order.required_boosters > 1:
         raise HTTPException(409, "The highest roll leads a team. Later, /leader in its ticket chooses another leader")
     if data.booster_discord_id:
@@ -972,12 +974,12 @@ async def update_bot_order(
             winner_was_pending = await hand_over(db, order, booster.id)
             if changes_booster:
                 order.version += 1
-        booster_name = booster.discord_username
         if changes_booster and old_booster_id:
-            before = await db.get(User, old_booster_id)
+            former = await db.get(User, old_booster_id)
             await log_order_event(db, AuditAction.ORDER_REASSIGNED, order, admin, details={
-                "source": "discord", "old_booster_id": str(old_booster_id), "old_booster_name": before.discord_username,
-                "new_booster_id": str(booster.id), "new_booster_name": booster_name, "original_status": old_status.value,
+                "source": "discord", "old_booster_id": str(old_booster_id), "old_booster_name": former.discord_username,
+                "new_booster_id": str(booster.id), "new_booster_name": booster.discord_username,
+                "original_status": old_status.value,
             })
         elif changes_booster:
             await log_assignment(db, order, booster, admin)
@@ -1020,7 +1022,7 @@ async def update_bot_order(
 
     ended = old_status != order.status and order.status in (OrderStatus.COMPLETED, OrderStatus.CANCELLED)
     if ended and order.status == OrderStatus.COMPLETED:
-        await finish_order(db, order, **actor)
+        earned = await finish_order(db, order, **actor)
         await log_order_event(db, AuditAction.ORDER_COMPLETED, order, admin, details={"source": "discord"})
     elif ended:
         await settle_cancellation(db, order, admin)
@@ -1031,26 +1033,20 @@ async def update_bot_order(
     await db.commit()
     await db.refresh(order)
 
-    # Send notifications for status changes
-    if ended:
-        await announce_end(db, order, background_tasks)
-    if old_status != order.status and order.status != OrderStatus.COMPLETED:
-        await notify_order_status_change(db, order, old_status, order.status)
-
-    # Send notification for price being set (custom orders)
-    if data.total_gold is not None and old_total_gold == 0 and data.total_gold > 0:
-        await notify_price_set(db, order, data.total_gold)
-
-    # Send notification for booster assignment. While a roll winner had to answer, the customer heard no name.
-    if (old_booster_id is None or winner_was_pending) and order.booster_id is not None and booster_name:
-        await notify_booster_assigned(db, order, booster_name)
-
-    await db.commit()
-
+    if order.total_gold != old_total_gold:
+        await tell_customer(db, order, notify_price_set(db, order, order.total_gold, background_tasks))
+        await db.commit()
+    # Naming the booster that it has already changes nothing. While a roll winner had to answer, nobody heard their name.
+    names_booster = changes_booster or winner_was_pending
     if ended_round:
         await announce_assigned_over_roll(ended_round, background_tasks)
-    else:
-        await announce_status(db, order, old_status, background_tasks)
+    if names_booster and order.status != OrderStatus.CANCELLED:
+        # It says that they have the order, and how it is now: the start is not told apart.
+        await announce_booster(db, order, background_tasks, booster, former)
+    if ended:
+        await announce_end(db, order, background_tasks, earned)
+    elif not names_booster or order.status != OrderStatus.IN_PROGRESS:
+        await announce_status(db, order, old_status, background_tasks, by_the_bot=admin is None)
 
     # Broadcast order update to web clients (manager auto-resolves UUID → discord_id)
     try:
@@ -1060,6 +1056,23 @@ async def update_bot_order(
         pass
 
     return {"success": True, "order_number": order.order_number, "status": order.status.value}
+
+
+@router.post("/orders/{order_number}/no-ticket")
+async def bot_without_a_ticket(
+    order_number: str,
+    background_tasks: BackgroundTasks,
+    db: AsyncSession = Depends(get_db),
+    _: bool = Depends(verify_bot_key),
+):
+    """The bot could not open the payment ticket of an order made in Discord. The ones of the web are asked from here, and
+    the backend knows it (open_payment_ticket)."""
+    order = await db.scalar(select(Order).where(Order.order_number == order_number.upper()))
+    if not order:
+        raise HTTPException(404, "Order not found")
+    if not order.discord_channel_id:
+        await announce_no_ticket(db, order, background_tasks)
+    return {"success": True}
 
 
 @router.post("/users/get-or-create")
@@ -1108,6 +1121,7 @@ class BotProgressCreate(BaseModel):
 async def create_order_progress(
     order_number: str,
     data: BotProgressCreate,
+    background_tasks: BackgroundTasks,
     db: AsyncSession = Depends(get_db),
     _: bool = Depends(verify_bot_key)
 ):
@@ -1144,6 +1158,7 @@ async def create_order_progress(
     )
     db.add(progress)
     await db.commit()
+    await announce_progress(db, order, data.message, data.progress_percent, background_tasks)
 
     return {"success": True, "message": "Progress update created"}
 
@@ -1169,6 +1184,7 @@ async def create_order_progress_with_picture(
     await add_screenshot(db, order, user, file, message[:CAPTION_LENGTH])
     db.add(OrderProgress(order_id=order.id, booster_id=user.id, message=message, progress_percent=progress_percent))
     await db.commit()
+    await announce_progress(db, order, message, progress_percent, background_tasks)
     await announce_screenshots(db, order, background_tasks, tell_discord="screenshot-uploaded")
     return {"success": True, "message": "Progress update created"}
 
@@ -1452,13 +1468,13 @@ async def create_bot_transaction(
     }[transaction_type], transaction, order, admin, details={"source": "discord", "gold_amount": data.gold_amount})
     await db.commit()
     await db.refresh(transaction)
+    if transaction_type == TransactionType.PAYMENT:
+        await announce_payment(db, order, old_status, data.gold_amount, background_tasks)
+    elif transaction_type == TransactionType.PAYOUT:
+        await announce_payout_by_hand(
+            db, order, data.gold_amount, data.character_received, data.realm_received, background_tasks,
+        )
     await announce_reward(db, order, background_tasks, given)
-
-    # Send notification if status changed (payment confirmed)
-    if old_status != order.status:
-        await notify_order_status_change(db, order, old_status, order.status)
-        await db.commit()
-        await announce_status(db, order, old_status, background_tasks)
 
     return {
         "success": True,
@@ -1542,6 +1558,7 @@ STEP_INFO = {
 async def update_bot_order_tracking(
     order_number: str,
     data: BotTrackingUpdate,
+    background_tasks: BackgroundTasks,
     db: AsyncSession = Depends(get_db),
     _: bool = Depends(verify_bot_key)
 ):
@@ -1608,47 +1625,19 @@ async def update_bot_order_tracking(
     except Exception:
         logger.warning("WebSocket step notification failed for order %s", ws_order_id, exc_info=True)
 
-    # Send webhook to notify customer of tracking update
-    try:
-        # Get customer info
-        customer_result = await db.execute(select(User).where(User.id == order.customer_id))
-        customer = customer_result.scalar_one_or_none()
-
-        # Get service name
-        service = await db.get(Service, order.service_id) if order.service_id else None
-        service_name = order.sold_as(service) or "Unknown"
-
-        step_info = STEP_INFO.get(data.step, STEP_INFO["waiting"])
-
-        if customer and customer.discord_id and BOT_WEBHOOK_URL:
-            async with httpx.AsyncClient() as client:
-                await client.post(
-                    f"{BOT_WEBHOOK_URL}/webhook/tracking-update",
-                    json={
-                        "customer_discord_id": customer.discord_id,
-                        "order_number": order.order_number,
-                        "service_name": service_name,
-                        "step_name": step_info["name"],
-                        "step_description": step_info["description"],
-                        "step_order": step_info["order"],
-                        "total_steps": 7,
-                        "booster_name": user.discord_username,  # whoever moved it, as on the web
-                    },
-                    headers={"X-Bot-Key": get_settings().bot_api_key},
-                    timeout=10.0
-                )
-    except httpx.HTTPError as e:
-        logger.warning("Failed to send tracking webhook for order %s: %s", order.order_number, e)
+    await announce_stage(db, order, user, STEP_INFO, background_tasks)
 
     # If step is "waiting_completion", notify all admins
     if data.step == "waiting_completion":
         try:
+            service = await db.get(Service, order.service_id) if order.service_id else None
             await notify_admins_order_ready_for_completion(
                 db=db,
                 order=order,
                 booster_name=user.discord_username or "Unknown",
-                service_name=service_name
+                service_name=order.sold_as(service) or "Unknown",
             )
+            await db.commit()  # before the background tasks: the bot can take seconds to hear of the stage
         except Exception as e:  # Intentionally broad: notification failures must not block order update
             logger.warning("Failed to notify admins of order %s ready for completion: %s", order.order_number, e)
 
@@ -2379,6 +2368,7 @@ async def bot_remove_booster(
 async def bot_change_leader(
     order_number: str,
     data: NewLeaderBody,
+    background_tasks: BackgroundTasks,
     db: AsyncSession = Depends(get_db),
     _: bool = Depends(verify_bot_key),
 ):
@@ -2393,7 +2383,7 @@ async def bot_change_leader(
     except ValueError as exc:
         raise HTTPException(409, str(exc)) from exc
     await db.commit()
-    await announce_team(db, order, "lead", place, by=admin, old=old)
+    await announce_team(db, order, "lead", place, by=admin, old=old, tasks=background_tasks)
     return {"order_booster_id": str(place.id)}
 
 
@@ -2642,6 +2632,7 @@ async def bot_leave_group(
 async def bot_start_order(
     order_number: str,
     data: StartOrderBody,
+    background_tasks: BackgroundTasks,
     db: AsyncSession = Depends(get_db),
     _: bool = Depends(verify_bot_key),
 ):
@@ -2673,7 +2664,7 @@ async def bot_start_order(
     ws_booster_id = str(order.booster_id) if order.booster_id else None
 
     await db.commit()
-    await announce_team(db, order, "start")
+    await announce_team(db, order, "start", tasks=background_tasks)
 
     # Fire-and-forget WebSocket notification
     try:

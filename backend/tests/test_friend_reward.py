@@ -32,7 +32,6 @@ from app.models.notification import Notification
 from app.models.order import ActorType, Faction, Order, OrderStatus, Region, _utc_now_naive
 from app.models.user import User, UserRole
 from app.routers.orders._settlement import announce_end, finish_order
-from app.services import notification_service
 from app.services.referral_service import pay_reward, use_friend_code
 from app.services.state_machine import execute_status_transition
 from app.utils.code_generation import generate_payment_code
@@ -387,7 +386,7 @@ def discord(monkeypatch):
         sent.append((request.url.path, json.loads(request.content)))
         return httpx.Response(200, json={})
 
-    monkeypatch.setattr(notification_service, "BOT_WEBHOOK_URL", "http://bot.test")
+    monkeypatch.setattr(get_settings(), "bot_webhook_url", "http://bot.test")
     monkeypatch.setattr(httpx.AsyncHTTPTransport, "handle_async_request", answer)
     return sent
 
@@ -419,7 +418,7 @@ async def test_both_hear_it_and_an_open_page_reads_its_balance_again(friends, bo
             Notification.user_id == one.id, Notification.title == "You got 10,000g",
         ))).all()
         assert [(n.message, n.order_id) for n in kept] == [(said[one.id], None if one is friends[0] else order.id)]
-    private = [body for path, body in discord if path == "/webhook/notification"]
+    private = [body for path, body in discord if path == "/webhook/notification" and body["title"].startswith("You got")]
     assert {body["discord_id"]: (body["title"], body["message"]) for body in private} == {
         one.discord_id: ("You got 10,000g", said[one.id]) for one in friends
     }
@@ -463,7 +462,9 @@ async def test_the_gold_that_comes_after_the_order_counts_too(
     await _pay(where, another, 200_000, admin_client, bot_client, admin_user)  # not their first one
     assert await balances(*friends) == [10_000, 10_000]
     told = [body["title"] for path, body in discord if path == "/webhook/notification"]
-    assert told == ["You got 2,000g"] * 2 + ["You got 5,000g"] * 2
+    assert told == [
+        "Payment Received", *["You got 2,000g"] * 2, "Payment Received", *["You got 5,000g"] * 2, "Payment Received",
+    ]
     assert await db_session.scalar(select(Referral.reward_amount).where(Referral.referred_id == friends[1].id)) == 10_000
 
 

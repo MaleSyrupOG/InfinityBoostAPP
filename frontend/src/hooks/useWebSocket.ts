@@ -13,6 +13,7 @@ interface WebSocketMessage {
   type: 'order_update' | 'new_order' | 'booster_assigned' | 'rolling_update'
     | 'step_update' | 'notification' | 'milestone' | 'sla_alert'
     | 'payout_update' | 'balance_update' | 'team_update' | 'team_invitation' | 'team_lead' | 'screenshots_update'
+    | 'progress_update'
   data: {
     reassigned?: boolean
     invitation_only?: boolean
@@ -118,6 +119,7 @@ export function useOrderWebSocket() {
         live.refresh(['rolling-orders'])
         live.refresh(['order'])
         live.refresh(['screenshots'])
+        live.refresh(['order-progress'])
       }
     }
 
@@ -154,6 +156,11 @@ export function useOrderWebSocket() {
             live.refresh(['my-orders'])  // it says how many there are
             break
 
+          // A booster wrote how it goes. The customer also gets it as a `notification`.
+          case 'progress_update':
+            live.refresh(['order-progress', message.data.order_id])
+            break
+
           case 'payout_update':
             live.refresh(...PAYOUT_KEYS)
             break
@@ -168,11 +175,8 @@ export function useOrderWebSocket() {
             live.refresh(['admin-payout-queue'])
             // Only a confirmed order waits for its winner, and every roll that closes says so right
             // after the pop-up. Any other change ends the wait; an admin's comes without a status.
+            // Whoever loses it is told with a `notification`, which stays in their bell.
             if (orderId && (message.data.reassigned || message.data.status !== 'confirmed')) dismissAssigned(orderId)
-            if (message.data.reassigned) {
-              showNotice('info', `Order ${message.data.order_number} has been reassigned to another booster.`,
-                undefined, orderId)
-            }
             live.refresh(['booster-orders'])
             live.refresh(['booster-earnings'])
             live.refresh(['admin-booster-earnings'])
@@ -281,7 +285,9 @@ export function useOrderWebSocket() {
                 nt === 'order_completed' || nt === 'payment_received' || nt === 'order_confirmed' || nt === 'booster_assigned'
                 || nt === 'referral_reward' ? 'success' :
                 'info'
-              showNotice(severity, message.data.title, message.data.message, message.data.order_id)
+              // One order can give several of these when it ends. They are not its state: none takes the place of another.
+              const given = nt === 'milestone_achieved' || nt === 'referral_reward'
+              showNotice(severity, message.data.title, message.data.message, given ? undefined : message.data.order_id)
             }
             break
           }

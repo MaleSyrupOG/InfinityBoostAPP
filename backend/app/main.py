@@ -1,4 +1,4 @@
-from fastapi import Depends, FastAPI, WebSocket, WebSocketDisconnect, Request, Response, Query
+from fastapi import BackgroundTasks, Depends, FastAPI, WebSocket, WebSocketDisconnect, Request, Response, Query
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
@@ -81,6 +81,7 @@ from app.routers.partner import router as partner_router, admin_router as partne
 from app.websocket import manager
 from app.services import private_files
 from app.services.auth import decode_token
+from app.services.bot_webhook import tell_bot
 from app.models.user import User
 
 
@@ -732,15 +733,18 @@ async def run_roll_expiry(db) -> None:
 
     for state in await close_expired_rolls(db):
         audit_logger.info("[ROLL] Closed the expired roll of order %s", state["order_number"])
+        # The bot opens tickets before it answers, and each message can take ten seconds: the next roll must not wait for them.
+        tasks = BackgroundTasks()
+        tasks.add_task(_helpers.notify_bot_roll_state, state)
         try:
-            await _helpers.announce_closed_roll(db, state)
+            await _helpers.announce_closed_roll(db, state, tasks)
         except Exception as e:
             await db.rollback()
             audit_logger.error("[ROLL] Could not announce the closed roll of %s: %s", state["order_number"], e, exc_info=True)
-        # The bot opens tickets before it answers: the next roll must not wait for it.
-        notice = asyncio.create_task(_helpers.notify_bot_roll_state(state))
-        _roll_notices.add(notice)
-        notice.add_done_callback(_roll_notices.discard)
+        for task in tasks.tasks:
+            notice = asyncio.create_task(task())
+            _roll_notices.add(notice)
+            notice.add_done_callback(_roll_notices.discard)
 
 
 async def expired_roll_task():
@@ -800,13 +804,11 @@ async def cancel_unpaid_orders(db) -> list[dict]:
 
 
 async def run_payment_deadlines(db) -> None:
-    """One pass: cancel the orders nobody paid in time and tell the web, as with any cancellation."""
+    """One pass: cancel the orders nobody paid in time and tell it, as with any cancellation."""
     from app.models.order import Order, OrderStatus
-    from app.routers.orders._helpers import announce_balance
-    from app.services import team_sync
-    from app.services.notification_service import notify_order_status_change
+    from app.routers.orders._settlement import announce_end
 
-    teams = []
+    tasks = BackgroundTasks()
     for notice in await cancel_unpaid_orders(db):
         number = notice["order_number"]
         audit_logger.info("[PAYMENT] Cancelled order %s: it was not paid in time", number)
@@ -815,21 +817,12 @@ async def run_payment_deadlines(db) -> None:
                 {"id": str(notice["id"]), "order_number": number, "status": OrderStatus.CANCELLED.value},
                 notice["customer_id"], notice["booster_id"],
             )
-            order = await db.get(Order, notice["id"], populate_existing=True)
-            await announce_balance(order)
-            # Not the direct message: the bot writes it, with the reason, when it closes the payment ticket.
-            await notify_order_status_change(
-                db, order, OrderStatus.PENDING, OrderStatus.CANCELLED, discord_dm=False,
-            )
-            await db.commit()
-            if order.required_boosters > 1:
-                teams.append(number)
-                await team_sync.announce_team(db, order, "cancel")
+            await announce_end(db, await db.get(Order, notice["id"], populate_existing=True), tasks)
         except Exception as e:
             await db.rollback()
             audit_logger.error("[PAYMENT] Could not announce that %s was cancelled: %s", number, e, exc_info=True)
     # At the end and together: a slow bot must not hold up the other orders.
-    await asyncio.gather(*(team_sync.notify_team(number, "cancel") for number in teams))
+    await asyncio.gather(*(task() for task in tasks.tasks))
 
 
 async def payment_deadline_task():
@@ -861,17 +854,7 @@ async def stuck_order_monitoring_task():
                 # so it only returns newly-flagged orders. No in-memory set needed.
                 flagged = await check_stuck_orders(db)
                 for order_info in flagged:
-                    try:
-                        bot_url = settings.bot_webhook_url or "http://bot:8080"
-                        async with httpx.AsyncClient() as client:
-                            await client.post(
-                                f"{bot_url}/webhook/stuck-order",
-                                json=order_info,
-                                headers={"X-Bot-Key": settings.bot_api_key},
-                                timeout=10.0,
-                            )
-                    except Exception as e:
-                        audit_logger.warning("[STUCK] Failed to send alert webhook: %s", e)
+                    await tell_bot("stuck-order", order_info)
 
         except asyncio.CancelledError:
             raise
@@ -939,25 +922,14 @@ async def stale_payment_monitoring_task():
                         )
                         await db.commit()
 
-                        # Send webhook to bot
-                        try:
-                            bot_url = settings.bot_webhook_url or "http://bot:8080"
-                            async with httpx.AsyncClient() as client:
-                                await client.post(
-                                    f"{bot_url}/webhook/payment-stale",
-                                    json={
-                                        "booster_discord_id": payment.booster.discord_id if payment.booster else "",
-                                        "admin_discord_id": payment.admin.discord_id if payment.admin else "",
-                                        "amount": payment.amount,
-                                        "payment_code": payment.payment_code,
-                                        "hours_stale": round(hours_stale, 1),
-                                        "booster_name": payment.booster.discord_username if payment.booster else "Unknown",
-                                    },
-                                    headers={"X-Bot-Key": settings.bot_api_key},
-                                    timeout=10.0,
-                                )
-                        except Exception as e:
-                            audit_logger.warning("[STALE] Failed to send payment stale webhook: %s", e)
+                        await tell_bot("payment-stale", {
+                            "booster_discord_id": payment.booster.discord_id if payment.booster else "",
+                            "admin_discord_id": payment.admin.discord_id if payment.admin else "",
+                            "amount": payment.amount,
+                            "payment_code": payment.payment_code,
+                            "hours_stale": round(hours_stale, 1),
+                            "booster_name": payment.booster.discord_username if payment.booster else "Unknown",
+                        })
                     except Exception as e:
                         audit_logger.warning("[STALE] Error processing payment %s: %s", payment.id, e)
 
@@ -1272,22 +1244,11 @@ async def lifespan(app: FastAPI):
                 for item in recovery_flagged:
                     key = item["status"]
                     breakdown[key] = breakdown.get(key, 0) + 1
-                # Fire-and-forget notification to bot
-                try:
-                    bot_url = settings.bot_webhook_url or "http://bot:8080"
-                    async with httpx.AsyncClient() as client:
-                        await client.post(
-                            f"{bot_url}/webhook/recovery-scan",
-                            json={
-                                "flagged_count": len(recovery_flagged),
-                                "breakdown": breakdown,
-                                "message": f"Startup recovery scan flagged {len(recovery_flagged)} orders for admin review.",
-                            },
-                            headers={"X-Bot-Key": settings.bot_api_key},
-                            timeout=10.0,
-                        )
-                except Exception as e:
-                    logger.warning("Failed to send recovery scan notification: %s", e)
+                await tell_bot("recovery-scan", {
+                    "flagged_count": len(recovery_flagged),
+                    "breakdown": breakdown,
+                    "message": f"Startup recovery scan flagged {len(recovery_flagged)} orders for admin review.",
+                })
     except Exception as e:
         logger.error("Recovery scan failed: %s", e, exc_info=True)
 

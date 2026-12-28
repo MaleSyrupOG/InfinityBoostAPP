@@ -141,20 +141,17 @@ async def test_a_favourite_opens_its_payment_ticket_and_keeps_its_game(
     """As in the order window. Without the notice nobody tells the customer where to pay."""
     told = []
 
-    async def created(*order):
-        told.append(order)
+    async def created(_db, order, service_name):
+        told.append((order.order_number, service_name))
 
-    monkeypatch.setattr(customer_experience, "notify_bot_order_created", created)
+    monkeypatch.setattr(customer_experience, "open_payment_ticket", created)
     game = Game(name="Another game", slug="another-game")
     service = await add_service(game=game)
 
     order = await _order(db_session, await _from_favorite(clients, db_session, customer_user, service))
 
     assert order.game_id == game.id
-    assert told == [(
-        order.order_number, customer_user.discord_id, service.name, 100000, CHARACTER["character_name"],
-        CHARACTER["character_realm"], "eu", order.verification_code,
-    )]
+    assert told == [(order.order_number, service.name)]
 
 
 # ----------------------------------------------------------------------- an order made by an admin

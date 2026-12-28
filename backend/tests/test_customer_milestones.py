@@ -10,12 +10,14 @@ Covers:
 - Push notifications: single/batched milestone push, failure resilience (7.7)
 """
 
+import asyncio
 import uuid
 from datetime import datetime, timezone
 from unittest.mock import AsyncMock, patch
 
 import pytest
 import pytest_asyncio
+from fastapi import BackgroundTasks
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -27,6 +29,7 @@ from app.models.order import Order, OrderStatus
 from app.models.user import User, UserRole
 from app.models.audit import AuditLog, AuditAction
 from app.models.notification import Notification, NotificationType
+from app.services import push_service
 from app.services.customer_milestone_service import (
     check_and_award_milestones,
     apply_milestone_reward,
@@ -466,7 +469,7 @@ class TestMilestonePushNotifications:
         test_service, seed_milestone_configs,
     ):
         """Single milestone achievement triggers push with correct payload."""
-        from app.routers.orders import _process_customer_milestones
+        from app.routers.orders._helpers import Earned, _process_customer_milestones, announce_earned
 
         order = Order(
             id=uuid.uuid4(), order_number=f"WOW-PUSH-{uuid.uuid4().hex[:6]}",
@@ -480,16 +483,12 @@ class TestMilestonePushNotifications:
         await db_session.flush()
 
         mock_push = AsyncMock(return_value={"sent": 1, "failed": 0})
-        with patch("app.routers.orders._helpers.send_push_notification", mock_push), \
-             patch("app.routers.orders._helpers.manager") as mock_ws, \
-             patch("httpx.AsyncClient") as mock_httpx:
-            mock_ws.send_personal = AsyncMock()
-            mock_httpx_inst = AsyncMock()
-            mock_httpx.return_value.__aenter__ = AsyncMock(return_value=mock_httpx_inst)
-            mock_httpx.return_value.__aexit__ = AsyncMock(return_value=False)
-            mock_httpx_inst.post = AsyncMock()
-
-            await _process_customer_milestones(db_session, order, completed_count=1)
+        with patch("app.services.push_service.send_push_notification", mock_push):
+            earned = Earned()
+            await _process_customer_milestones(db_session, order, earned, completed_count=1)
+            await db_session.commit()
+            await announce_earned(db_session, order, earned, BackgroundTasks())
+            await asyncio.gather(*push_service.on_their_way)
 
         await db_session.commit()
 
@@ -507,7 +506,7 @@ class TestMilestonePushNotifications:
         self, db_session: AsyncSession, test_service, seed_milestone_configs,
     ):
         """Multiple simultaneous milestones trigger a single batched push."""
-        from app.routers.orders import _process_customer_milestones
+        from app.routers.orders._helpers import Earned, _process_customer_milestones, announce_earned
 
         batch_user = User(
             id=uuid.uuid4(),
@@ -535,17 +534,13 @@ class TestMilestonePushNotifications:
         await db_session.flush()
 
         mock_push = AsyncMock(return_value={"sent": 1, "failed": 0})
-        with patch("app.routers.orders._helpers.send_push_notification", mock_push), \
-             patch("app.routers.orders._helpers.manager") as mock_ws, \
-             patch("httpx.AsyncClient") as mock_httpx:
-            mock_ws.send_personal = AsyncMock()
-            mock_httpx_inst = AsyncMock()
-            mock_httpx.return_value.__aenter__ = AsyncMock(return_value=mock_httpx_inst)
-            mock_httpx.return_value.__aexit__ = AsyncMock(return_value=False)
-            mock_httpx_inst.post = AsyncMock()
-
+        with patch("app.services.push_service.send_push_notification", mock_push):
             # completed_count=5 should award FIRST_ORDER + FIFTH_ORDER
-            await _process_customer_milestones(db_session, order, completed_count=5)
+            earned = Earned()
+            await _process_customer_milestones(db_session, order, earned, completed_count=5)
+            await db_session.commit()
+            await announce_earned(db_session, order, earned, BackgroundTasks())
+            await asyncio.gather(*push_service.on_their_way)
 
         await db_session.commit()
 
@@ -567,7 +562,7 @@ class TestMilestonePushNotifications:
         self, db_session: AsyncSession, test_service, seed_milestone_configs,
     ):
         """Push notification failure must not prevent milestone processing."""
-        from app.routers.orders import _process_customer_milestones
+        from app.routers.orders._helpers import Earned, _process_customer_milestones, announce_earned
 
         fail_user = User(
             id=uuid.uuid4(),
@@ -594,17 +589,13 @@ class TestMilestonePushNotifications:
         await db_session.flush()
 
         mock_push = AsyncMock(side_effect=Exception("Push service unavailable"))
-        with patch("app.routers.orders._helpers.send_push_notification", mock_push), \
-             patch("app.routers.orders._helpers.manager") as mock_ws, \
-             patch("httpx.AsyncClient") as mock_httpx:
-            mock_ws.send_personal = AsyncMock()
-            mock_httpx_inst = AsyncMock()
-            mock_httpx.return_value.__aenter__ = AsyncMock(return_value=mock_httpx_inst)
-            mock_httpx.return_value.__aexit__ = AsyncMock(return_value=False)
-            mock_httpx_inst.post = AsyncMock()
-
+        with patch("app.services.push_service.send_push_notification", mock_push):
             # Should not raise despite push failure
-            await _process_customer_milestones(db_session, order, completed_count=1)
+            earned = Earned()
+            await _process_customer_milestones(db_session, order, earned, completed_count=1)
+            await db_session.commit()
+            await announce_earned(db_session, order, earned, BackgroundTasks())
+            await asyncio.gather(*push_service.on_their_way)
 
         await db_session.commit()
 
@@ -622,7 +613,7 @@ class TestMilestonePushNotifications:
         self, db_session: AsyncSession, test_service, seed_milestone_configs,
     ):
         """No push notification when no new milestones are awarded."""
-        from app.routers.orders import _process_customer_milestones
+        from app.routers.orders._helpers import Earned, _process_customer_milestones, announce_earned
         from app.models.marketing import CustomerMilestone as CM
 
         # Create a user who already has the FIRST_ORDER milestone
@@ -663,17 +654,13 @@ class TestMilestonePushNotifications:
         await db_session.flush()
 
         mock_push = AsyncMock(return_value={"sent": 0, "failed": 0})
-        with patch("app.routers.orders._helpers.send_push_notification", mock_push), \
-             patch("app.routers.orders._helpers.manager") as mock_ws, \
-             patch("httpx.AsyncClient") as mock_httpx:
-            mock_ws.send_personal = AsyncMock()
-            mock_httpx_inst = AsyncMock()
-            mock_httpx.return_value.__aenter__ = AsyncMock(return_value=mock_httpx_inst)
-            mock_httpx.return_value.__aexit__ = AsyncMock(return_value=False)
-            mock_httpx_inst.post = AsyncMock()
-
+        with patch("app.services.push_service.send_push_notification", mock_push):
             # User already has FIRST_ORDER — count=1 triggers no new milestones
-            await _process_customer_milestones(db_session, order, completed_count=1)
+            earned = Earned()
+            await _process_customer_milestones(db_session, order, earned, completed_count=1)
+            await db_session.commit()
+            await announce_earned(db_session, order, earned, BackgroundTasks())
+            await asyncio.gather(*push_service.on_their_way)
 
         await db_session.commit()
 
@@ -685,7 +672,7 @@ class TestMilestonePushNotifications:
         self, db_session: AsyncSession, test_service, seed_milestone_configs,
     ):
         """Verify push notification payload contains icon, label, description, tag, url."""
-        from app.routers.orders import _process_customer_milestones
+        from app.routers.orders._helpers import Earned, _process_customer_milestones, announce_earned
 
         fmt_user = User(
             id=uuid.uuid4(),
@@ -712,16 +699,12 @@ class TestMilestonePushNotifications:
         await db_session.flush()
 
         mock_push = AsyncMock(return_value={"sent": 1, "failed": 0})
-        with patch("app.routers.orders._helpers.send_push_notification", mock_push), \
-             patch("app.routers.orders._helpers.manager") as mock_ws, \
-             patch("httpx.AsyncClient") as mock_httpx:
-            mock_ws.send_personal = AsyncMock()
-            mock_httpx_inst = AsyncMock()
-            mock_httpx.return_value.__aenter__ = AsyncMock(return_value=mock_httpx_inst)
-            mock_httpx.return_value.__aexit__ = AsyncMock(return_value=False)
-            mock_httpx_inst.post = AsyncMock()
-
-            await _process_customer_milestones(db_session, order, completed_count=1)
+        with patch("app.services.push_service.send_push_notification", mock_push):
+            earned = Earned()
+            await _process_customer_milestones(db_session, order, earned, completed_count=1)
+            await db_session.commit()
+            await announce_earned(db_session, order, earned, BackgroundTasks())
+            await asyncio.gather(*push_service.on_their_way)
 
         await db_session.commit()
 

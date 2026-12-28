@@ -171,98 +171,26 @@ async def send_push_notification(
     }
 
 
-async def send_push_to_role(
-    db: AsyncSession,
-    role: str,
-    title: str,
-    body: str,
-    url: str | None = None,
-    **kwargs
-) -> dict:
-    """
-    Send a push notification to all users with a specific role.
-    Useful for notifying all boosters about new orders.
-    """
-    from app.models.user import User, UserRole
-
-    # Get all users with the specified role who have push subscriptions
-    result = await db.execute(
-        select(User.id).where(
-            User.role == UserRole(role),
-            User.is_banned == False
-        )
-    )
-    user_ids = [row[0] for row in result.fetchall()]
-
-    total_sent = 0
-    total_failed = 0
-
-    for user_id in user_ids:
-        result = await send_push_notification(
-            db=db,
-            user_id=user_id,
-            title=title,
-            body=body,
-            url=url,
-            **kwargs
-        )
-        total_sent += result.get("sent", 0)
-        total_failed += result.get("failed", 0)
-
-    return {
-        "users_targeted": len(user_ids),
-        "sent": total_sent,
-        "failed": total_failed
-    }
+# Pushes still on their way: asyncio only keeps a weak reference to a task. Each one holds a connection
+# to the database while it waits, and a whole team can be invited at once.
+on_their_way: set[asyncio.Task] = set()
+_a_few_at_once = asyncio.Semaphore(5)
 
 
-async def notify_new_order(db: AsyncSession, order_number: str, service_name: str, gold_amount: int):
-    """Notify all boosters about a new order available."""
-    return await send_push_to_role(
-        db=db,
-        role="booster",
-        title="New Order Available!",
-        body=f"{service_name} - {gold_amount:,}g",
-        url=f"/orders",
-        tag=f"new-order-{order_number}",
-        data={"type": "new_order", "order_number": order_number}
-    )
+async def _push(notice: dict) -> None:
+    from app.database import async_session
+
+    async with _a_few_at_once:
+        try:
+            async with async_session() as db:
+                await send_push_notification(db=db, **notice)
+                await db.commit()
+        except Exception:
+            logger.warning("Could not push %s", notice.get("tag"), exc_info=True)
 
 
-async def notify_order_assigned(db: AsyncSession, booster_id: UUID, order_number: str, service_name: str):
-    """Notify a booster that they've been assigned to an order."""
-    return await send_push_notification(
-        db=db,
-        user_id=booster_id,
-        title="Order Assigned!",
-        body=f"You've been assigned to {service_name} ({order_number})",
-        url=f"/orders",
-        tag=f"assigned-{order_number}",
-        data={"type": "order_assigned", "order_number": order_number}
-    )
-
-
-async def notify_order_update(
-    db: AsyncSession,
-    user_id: UUID,
-    order_number: str,
-    status: str,
-    service_name: str
-):
-    """Notify a customer about an order status update."""
-    status_messages = {
-        "confirmed": "Your order has been confirmed!",
-        "in_progress": "Your boost has started!",
-        "completed": "Your order is complete!",
-        "cancelled": "Your order has been cancelled."
-    }
-
-    return await send_push_notification(
-        db=db,
-        user_id=user_id,
-        title=f"Order {status.replace('_', ' ').title()}",
-        body=status_messages.get(status, f"Order {order_number} updated"),
-        url=f"/orders",
-        tag=f"order-{order_number}",
-        data={"type": "order_update", "order_number": order_number, "status": status}
-    )
+def push_soon(**notice) -> None:
+    """A push on its own, after the commit of what it tells: the push service can take seconds, and nobody waits for it."""
+    push = asyncio.create_task(_push(notice))
+    on_their_way.add(push)
+    push.add_done_callback(on_their_way.discard)

@@ -111,6 +111,18 @@ export default function PaymentDetailPanel({
             <DetailRow label="Status">{historyStatusBadge(selectedPayment.status)}</DetailRow>
           </div>
 
+          {selectedPayment.wrong_amount && (
+            <p role="alert" className="text-sm text-red-400 bg-red-500/10 border border-red-500/30 rounded-lg p-3">
+              {selectedPayment.booster_name} says that they got another amount: {selectedPayment.wrong_amount}
+              {selectedPayment.status !== 'confirmed' && (
+                <span className="block text-gray-400 mt-1">
+                  The gold was sent, so this payout cannot be cancelled. If some is missing, send the difference: they confirm it
+                  when it is right.
+                </span>
+              )}
+            </p>
+          )}
+
           {/* Lifecycle Timeline */}
           <div className="bg-wow-accent rounded-lg p-4">
             <h4 className="text-xs font-semibold text-gray-400 uppercase tracking-wider mb-3">Payment Lifecycle</h4>

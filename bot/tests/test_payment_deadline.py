@@ -142,11 +142,11 @@ async def test_a_price_promises_nothing_to_who_is_not_cancelled(saved, set_price
 
 @pytest.mark.parametrize("boosters, team", [(5, "5 boosters · the total is for the whole team"), (1, None)])
 async def test_a_price_says_that_a_team_does_it(boosters, team, set_price, customer_member):
-    """An admin says how many boosters a custom order needs when they set its price, not before."""
+    """An admin says how many boosters a custom order needs when they set its price, not before. The backend says it in private
+    (test_who_hears.py)."""
     fields = await set_price(boosters)
 
-    dm, = customer_member.dms
-    assert (fields.get("Team"), embed_fields(dm["embed"]).get("Team")) == (team, team)
+    assert fields.get("Team") == team and customer_member.dms == []
 
 
 # ------------------------------------------------------- one direct message, with the reason

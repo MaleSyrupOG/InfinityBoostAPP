@@ -8,8 +8,6 @@ from sqlalchemy import select
 from sqlalchemy.orm import selectinload
 from uuid import UUID
 
-import httpx
-
 from app.config import get_settings
 from app.database import get_db
 from app.routers.orders._settlement import announce_end, finish_order, settle_cancellation
@@ -40,13 +38,12 @@ from app.services.booster_payouts import refuse_if_paid
 from app.services.payment_confirmation import confirm_payment
 from app.services.payment_deadline import restart_period
 from app.services.roll_service import assign_over_roll, hand_over, lead_slot, refuse_if_assigned, reset_round
-from app.services.notification_service import notify_order_status_change, notify_booster_assigned
+from app.services.order_notices import announce_booster, announce_refused_payment
 from app.services.audit_service import log_order_event
 from app.services.assembly_service import assembly_service as _assembly_svc, estimate_payout_per_booster
 from app.services.team_sync import announce_status, announce_team, notify_team
 from app.validation import OrderVersion
 from app.websocket import manager
-from app.routers.admin._helpers import notify_bot_payment_confirmed, notify_bot_payment_rejected
 from app.routers.orders._helpers import ORDER_DETAIL, announce_assigned_over_roll, announce_new_order
 
 logger = logging.getLogger(__name__)
@@ -286,9 +283,7 @@ async def assign_booster(
     ws_order_number = order.order_number
     ws_customer_id = str(order.customer_id)
     ws_booster_id = str(booster_id)
-    booster_discord_id = booster.discord_id
     booster_name = booster.discord_username
-    service_name = order.sold_as(order.service) or "Custom Order"
 
     await log_assignment(db, order, booster, admin)
 
@@ -296,6 +291,7 @@ async def assign_booster(
 
     if ended_round:
         await announce_assigned_over_roll(ended_round, background_tasks)
+    await announce_booster(db, order, background_tasks, booster)
 
     # Fire-and-forget WebSocket notification
     try:
@@ -307,28 +303,6 @@ async def assign_booster(
     except Exception:
         logger.warning("WebSocket notification failed for order %s", ws_order_id, exc_info=True)
 
-    # Fire-and-forget Discord DM to booster (non-blocking)
-    async def _send_assign_dm():
-        try:
-            _s = get_settings()
-            async with httpx.AsyncClient() as client:
-                await client.post(
-                    f"{_s.bot_webhook_url}/webhook/notification",
-                    json={
-                        "discord_id": booster_discord_id,
-                        "title": "New Order Assigned",
-                        "message": f"You've been assigned to order {ws_order_number} ({service_name}). Check your orders panel.",
-                        "order_number": ws_order_number,
-                        "status": "assigned",
-                    },
-                    headers={"X-Bot-Key": _s.bot_api_key},
-                    timeout=10.0,
-                )
-        except Exception:
-            logger.warning("Discord DM notification failed for booster %s", booster_name, exc_info=True)
-
-    background_tasks.add_task(_send_assign_dm)
-
     return {"message": f"Booster {booster_name} assigned to order {ws_order_number}"}
 
 
@@ -337,6 +311,7 @@ async def reassign_booster(
     order_id: UUID,
     data: ReassignBoosterRequest,
     request: Request,
+    background_tasks: BackgroundTasks,
     db: AsyncSession = Depends(get_db),
     admin: User = require_permission(MANAGE_ORDERS),
 ):
@@ -406,8 +381,7 @@ async def reassign_booster(
         )
 
     # 7. Save old IDs before mutations (MissingGreenlet prevention)
-    old_booster_id = str(order.booster_id)
-    old_booster_discord_id = order.booster.discord_id
+    old_booster_id, old_booster = str(order.booster_id), order.booster
     ws_customer_id = str(order.customer_id)
     ws_order_id = str(order.id)
     ws_order_number = order.order_number
@@ -509,12 +483,7 @@ async def reassign_booster(
         ip_address=request.client.host if request.client else None,
     )
 
-    # 13. Notifications before commit (DB records via flush)
-    if original_status != OrderStatus.CONFIRMED:
-        await notify_order_status_change(db, order, original_status, OrderStatus.CONFIRMED)
-    await notify_booster_assigned(db, order, new_booster.discord_username)
-
-    # Validate the complete response before committing the handover.
+    # 13. Validate the complete response before committing the handover.
     await db.flush()
     result = await db.execute(
         select(Order)
@@ -527,8 +496,9 @@ async def reassign_booster(
     response.booster_discord_username = new_booster.discord_username
     response.booster_discord_avatar = new_booster.discord_avatar
 
-    # 14. Commit
+    # 14. Commit, and then tell it
     await db.commit()
+    await announce_booster(db, refreshed_order, background_tasks, new_booster, old_booster)
 
     # 15. WebSocket fire-and-forget after commit
     try:
@@ -539,10 +509,6 @@ async def reassign_booster(
             "booster_id": str(data.new_booster_id),
         }
         await manager.notify_order_update(order_data, ws_customer_id, str(data.new_booster_id))
-        await manager.send_personal(
-            {"type": "order_update", "data": {**order_data, "reassigned": True}},
-            old_booster_discord_id,
-        )
     except Exception:
         logger.warning("WebSocket notification failed for order %s", ws_order_id, exc_info=True)
 
@@ -563,7 +529,7 @@ async def confirm_order_payment(
     - payment_submitted_at must be set (customer has claimed payment), unless a balance covers it all
     - Sets gold_paid = total_gold, status = CONFIRMED
     - Creates audit log entry
-    - Notifies customer via Discord bot webhook
+    - The customer hears it (announce_status)
     """
     result = await db.execute(
         select(Order)
@@ -584,13 +550,7 @@ async def confirm_order_payment(
 
     await confirm_payment(db, order, admin, request.client.host if request.client else None)
 
-    # Capture relationship values before flush/refresh — db.refresh()
-    # expires eagerly-loaded relationships, and accessing them afterwards
-    # triggers sync lazy loading which raises MissingGreenlet in async.
-    customer_discord_id = order.customer.discord_id if order.customer else None
-    service_name = order.sold_as(order.service)
     order_number = order.order_number
-    total_gold = order.total_gold
     ws_customer_id = str(order.customer_id)
     ws_order_id = str(order.id)
     ws_booster_id = str(order.booster_id) if order.booster_id else None
@@ -601,16 +561,6 @@ async def confirm_order_payment(
 
     await db.commit()
     await announce_status(db, order, OrderStatus.PENDING, background_tasks)
-
-    # Fire-and-forget bot notification
-    if customer_discord_id:
-        background_tasks.add_task(
-            notify_bot_payment_confirmed,
-            customer_discord_id,
-            order_number,
-            total_gold,
-            service_name,
-        )
 
     # Fire-and-forget WebSocket notification
     try:
@@ -641,7 +591,7 @@ async def reject_order_payment(
     - Clears payment_submitted_at, sets payment_rejection_reason
     - Order stays PENDING
     - Creates audit log entry
-    - Notifies customer via Discord bot webhook with rejection reason
+    - The customer hears why, and until when they can pay
     """
     result = await db.execute(
         select(Order)
@@ -681,28 +631,18 @@ async def reject_order_payment(
     )
     db.add(audit)
 
-    # Capture relationship values before flush/refresh — db.refresh()
-    # expires eagerly-loaded relationships, and accessing them afterwards
-    # triggers sync lazy loading which raises MissingGreenlet in async.
-    customer_discord_id = order.customer.discord_id if order.customer else None
-    order_number = order.order_number
-    total_gold = order.total_gold
-
     await db.flush()
     await db.refresh(order)
     response = OrderResponse.model_validate(order)
 
     await db.commit()
-
-    # Fire-and-forget bot notification
-    if customer_discord_id:
-        background_tasks.add_task(
-            notify_bot_payment_rejected,
-            customer_discord_id,
-            order_number,
-            data.reason,
-            total_gold,
+    await announce_refused_payment(db, order, background_tasks)
+    try:
+        await manager.notify_order_update(
+            {"order_id": str(order.id), "order_number": order.order_number}, str(order.customer_id),
         )
+    except Exception:
+        logger.warning("WebSocket notification failed for order %s", order.id, exc_info=True)
 
     return response
 
@@ -743,7 +683,7 @@ async def override_order_status(
     if data.status == OrderStatus.ROLLING:
         refuse_if_assigned(order)
 
-    old_status = order.status
+    old_status, earned = order.status, None
 
     await execute_status_transition(
         db=db,
@@ -761,7 +701,7 @@ async def override_order_status(
     elif order.status == OrderStatus.IN_PROGRESS and order.booster_id:
         await hand_over(db, order, order.booster_id)
     elif order.status == OrderStatus.COMPLETED:
-        await finish_order(db, order, ActorType.ADMIN, admin.id)
+        earned = await finish_order(db, order, ActorType.ADMIN, admin.id)
     elif order.status == OrderStatus.CANCELLED:
         await settle_cancellation(db, order, admin)
     elif order.status == OrderStatus.PENDING:
@@ -793,7 +733,7 @@ async def override_order_status(
 
     await db.commit()
     if order.status in (OrderStatus.COMPLETED, OrderStatus.CANCELLED):
-        await announce_end(db, order, background_tasks)
+        await announce_end(db, order, background_tasks, earned)
     else:
         await announce_status(db, order, old_status, background_tasks)
 
@@ -859,7 +799,7 @@ async def review_partial_completion(
             is_override=True,
             expected_version=data.version,
         )
-        await finish_order(db, order, ActorType.ADMIN, admin.id)
+        earned = await finish_order(db, order, ActorType.ADMIN, admin.id)
     else:
         # "continue" and "reassign" — no status change, but still check + bump version
         if data.version is not None and order.version != data.version:
@@ -889,7 +829,7 @@ async def review_partial_completion(
 
     await db.commit()
     if data.decision == "complete":
-        await announce_end(db, order, background_tasks)
+        await announce_end(db, order, background_tasks, earned)
 
     # Fire-and-forget WebSocket notification
     try:

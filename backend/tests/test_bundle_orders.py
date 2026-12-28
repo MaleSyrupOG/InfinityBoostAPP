@@ -9,7 +9,6 @@ from __future__ import annotations
 import asyncio
 import json
 import re
-import sys
 import uuid
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta
@@ -414,9 +413,6 @@ def told(monkeypatch):
 
     monkeypatch.setattr(httpx.AsyncHTTPTransport, "handle_async_request", answer)
     monkeypatch.setattr(get_settings(), "bot_webhook_url", BOT)
-    for name, module in list(sys.modules.items()):
-        if name.startswith("app.") and hasattr(module, "BOT_WEBHOOK_URL"):
-            monkeypatch.setattr(module, "BOT_WEBHOOK_URL", BOT)
     return messages
 
 
@@ -494,10 +490,10 @@ async def test_every_message_and_list_until_it_is_paid_says_the_bundle(  # noqa:
     written = await _ok(customer.post("/customer/reviews", json={"order_id": str(order.id), "rating": 5}))
     assert written["service_name"] == NAME
 
-    names = {path: {body["service_name"] for sent, body in told if sent == path and "service_name" in body}
-             for path in {path for path, body in told if "service_name" in body}}
+    names = {path: {body["service_name"] for sent, body in told if sent == path and body.get("service_name")}
+             for path in {path for path, body in told if body.get("service_name")}}
     assert {
-        "order-created", "order-payment-confirmed", "tracking-update", "dispute-created", "order-complete",
+        "order-created", "notification", "tracking-update", "dispute-created", "order-complete",
         "review-reminder", "new-review",
     } <= names.keys()
     assert all(said == {NAME} for said in names.values()), names
@@ -721,7 +717,7 @@ async def test_two_customers_at_once_do_not_buy_the_last_one_twice(session_facto
         return await purchase(*args, **kwargs)
 
     monkeypatch.setattr(marketing_service, "purchase_bundle", together)
-    monkeypatch.setattr(crud, "notify_bot_order_created", quiet)
+    monkeypatch.setattr(crud, "open_payment_ticket", quiet)
     test_app.dependency_overrides[get_db] = own_session
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app=test_app), base_url="http://localhost") as web:
         answers = await asyncio.gather(*(

@@ -321,6 +321,11 @@ export default function OrdersTab() {
           <div className="flex flex-col gap-1">
             <StatusBadge status={row.status} />
             {row.refund && <RefundBadge refund={row.refund} />}
+            {row.status === 'pending' && row.payment_submitted_at && (
+              <span className="px-2 py-0.5 rounded text-xs font-medium bg-green-500/20 text-green-400 whitespace-nowrap">
+                Payment to check
+              </span>
+            )}
             <TeamStatusBadge order={row} />
           </div>
         ),

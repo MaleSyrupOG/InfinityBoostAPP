@@ -1,0 +1,222 @@
+"""What each one is told of an order: once, after the commit, and the same whoever did it and from wherever.
+
+announce_status and announce_team are in team_sync.py, and announce_end in routers/orders/_settlement.py. The table of who
+hears what is in docs/superpowers/specs/2026-12-26-coherencia-bot-design.md, and tests/test_who_hears.py goes through it.
+Discord hears it after the answer, which does not wait for it. No notice says which admin did something, except the
+invitation to a team, which says who invites (tell_invited).
+"""
+import asyncio
+import logging
+
+from fastapi import BackgroundTasks
+from sqlalchemy import or_, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.models.notification import NotificationType
+from app.models.order import Order, OrderBooster, OrderBoosterStatus, OrderStatus
+from app.models.service import Service
+from app.models.user import User
+from app.permissions import MANAGE_ORDERS
+from app.services.assembly_service import IN_TEAM
+from app.services.bot_webhook import has_bot, tell_bot
+from app.services.notification_service import notify_booster_assigned, notify_person, order_page
+from app.services.team_sync import MY_ORDERS, admins_who_can, announce_status, tell, tell_customer
+from app.websocket import manager
+
+logger = logging.getLogger(__name__)
+
+# Seconds that a bot that did not answer in time has to end what it was doing: it goes on when nobody waits for it.
+LATE_TICKET = 15
+
+
+async def _name_of(db: AsyncSession, order: Order) -> str | None:
+    return order.sold_as(await db.get(Service, order.service_id) if order.service_id else None)
+
+
+async def tell_followers(db: AsyncSession, order: Order, message: dict) -> None:
+    """A live message for whoever has the order open: its customer, its boosters, its advertiser and the admins.
+
+    It says only which order it is, and each page reads what it may see.
+    """
+    team = select(OrderBooster.booster_id).where(
+        OrderBooster.order_id == order.id, OrderBooster.status.in_((*IN_TEAM, OrderBoosterStatus.COMPLETED)),
+    )
+    people = (await db.scalars(select(User.discord_id).where(or_(
+        User.id.in_(team), User.id.in_([order.customer_id, order.booster_id, order.advertiser_id]),
+    )))).all()
+    try:
+        reached = set()
+        for discord_id in people:
+            reached |= await manager.send_personal(message, discord_id)
+        await manager.broadcast(message, audience={"admin"}, skip=reached)
+    except Exception:
+        logger.warning("Could not refresh the pages of %s", order.order_number, exc_info=True)
+
+
+# ------------------------------------------------------------------------------------------------ its booster
+
+
+async def announce_booster(
+    db: AsyncSession, order: Order, tasks: BackgroundTasks, booster: User, former: User | None = None,
+) -> None:
+    """An admin named the booster of an order, or gave it to another one. The customer, the booster and whoever had it hear it."""
+    number, name = order.order_number, await _name_of(db, order) or "Custom Order"
+    now = {
+        OrderStatus.IN_PROGRESS: "It is in progress: follow it in My Orders.",
+        OrderStatus.CONFIRMED: "Start it in Assigned.", OrderStatus.PENDING: "It starts when it is paid.",
+    }.get(order.status, "")
+    await tell_customer(db, order, notify_booster_assigned(db, order, booster.discord_username, tasks))
+    await tell(
+        db, order, booster, "New Order Assigned", f"You've been assigned to order {number} ({name}). {now}".strip(),
+        "/booster/assigned" if order.status == OrderStatus.CONFIRMED else MY_ORDERS, tasks=tasks, status="assigned",
+    )
+    if former:
+        await tell(
+            db, order, former, "Order Reassigned",
+            f"Order {number} was given to another booster, so you are not paid for it.", MY_ORDERS,
+            kind=NotificationType.PROGRESS_UPDATE, tasks=tasks, status="reassigned",
+        )
+        try:  # the order leaves their lists, and with it the pop-up that asked them to accept it
+            await manager.send_personal({"type": "order_update", "data": {
+                "id": str(order.id), "order_number": number, "status": order.status.value, "reassigned": True,
+            }}, former.discord_id)
+        except Exception:
+            logger.warning("Could not refresh the pages of who had %s", number, exc_info=True)
+    await db.commit()
+
+
+# ------------------------------------------------------------------------------------------------ its payment
+
+
+async def announce_payment(db: AsyncSession, order: Order, before: OrderStatus, gold: int, tasks: BackgroundTasks) -> None:
+    """An admin wrote down gold of the customer. If it completes the payment, that is what they hear (announce_status)."""
+    if order.status != before:
+        await announce_status(db, order, before, tasks)
+        return
+    left = order.total_gold - (order.gold_paid or 0)
+    await notify_person(
+        db, await db.get(User, order.customer_id), NotificationType.PAYMENT_RECEIVED, "Payment Received",
+        f"We received {gold:,}g for order {order.order_number}. "
+        + (f"{left:,}g of {order.total_gold:,}g is left to pay." if left > 0 else "It is paid in full."),
+        tasks, order=order, url=order_page(order.order_number),
+    )
+
+
+async def announce_refused_payment(db: AsyncSession, order: Order, tasks: BackgroundTasks) -> None:
+    """An admin did not find the payment that the customer marked as sent: they have the whole time again."""
+    due = f" before {order.payment_due_at:%d %b %Y, %H:%M} UTC" if order.payment_due_at else ""
+    await notify_person(
+        db, await db.get(User, order.customer_id), NotificationType.PROGRESS_UPDATE, "Payment Not Confirmed",
+        f"We could not confirm your payment for order {order.order_number}: {order.payment_rejection_reason}. "
+        f"Send it and mark it as sent again{due}.",
+        tasks, order=order, status="payment_rejected", url=order_page(order.order_number),
+    )
+
+
+async def announce_submitted_payment(db: AsyncSession, order: Order, tasks: BackgroundTasks) -> None:
+    """The customer says that they paid: the admins who can confirm it hear it, and the payment ticket calls them."""
+    number, title = order.order_number, "Payment Marked as Sent"
+    customer = await db.get(User, order.customer_id)
+    left = order.total_gold - (order.gold_paid or 0)
+    for admin in await admins_who_can(db, MANAGE_ORDERS):
+        await tell(
+            db, order, admin, title,
+            f"{customer.discord_username} says that they sent {left:,}g for order {number}. "
+            "Check it, and confirm or reject the payment.",
+            f"/admin/orders/{order.id}", kind=NotificationType.PAYMENT_RECEIVED,
+        )
+    await db.commit()
+    if order.discord_channel_id:
+        tasks.add_task(tell_bot, "ticket-message", {
+            "order_number": number, "channel_id": order.discord_channel_id, "title": title, "call_admins": True,
+            "message": f"The customer says that they sent {left:,}g for order **{number}**. An admin will check it and answer here.",
+        })
+
+
+async def open_payment_ticket(db: AsyncSession, order: Order, service_name: str) -> None:
+    """Ask the bot for the payment ticket of an order made on the web. In Discord the bot opens it by itself."""
+    customer = await db.get(User, order.customer_id)
+    number = order.order_number
+    body = {
+        "order_number": number, "customer_discord_id": customer.discord_id, "service_name": service_name,
+        "total_gold": order.total_gold, "character_name": order.character_name, "character_realm": order.character_realm,
+        "region": order.region.value, "verification_code": order.verification_code,
+    }
+    await db.commit()  # it only read: the bot can take seconds, and needs no connection
+    if await tell_bot("order-created", body) is not None or not has_bot():
+        return
+    await asyncio.sleep(LATE_TICKET)
+    opened = await db.scalar(select(Order.discord_channel_id).where(Order.id == order.id))
+    if opened:
+        await db.commit()
+        return
+    tasks = BackgroundTasks()
+    await announce_no_ticket(db, order, tasks)
+    await tasks()
+
+
+async def announce_no_ticket(db: AsyncSession, order: Order, tasks: BackgroundTasks) -> None:
+    """The bot did not open the payment ticket of a new order, so the customer does not know where to pay: the admins hear
+    it, and so does the advertiser who booked it."""
+    customer = await db.get(User, order.customer_id)
+    advertiser = await db.get(User, order.advertiser_id) if order.advertiser_id else None
+    title = "No Payment Ticket"
+    message = (
+        f"Discord did not open the payment ticket of order {order.order_number}: talk to {customer.discord_username}, who does "
+        "not know where to pay. They may not be in the server, or the bot may be off or without permission."
+    )
+    for admin in await admins_who_can(db, MANAGE_ORDERS):
+        await tell(db, order, admin, title, message, f"/admin/orders/{order.id}", kind=NotificationType.PROGRESS_UPDATE)
+    if advertiser:
+        await tell(
+            db, order, advertiser, title, message, "/advertiser/orders", kind=NotificationType.PROGRESS_UPDATE,
+            tasks=tasks, status="no_ticket",
+        )
+    await db.commit()
+
+
+# --------------------------------------------------------------------------------------------- how it goes
+
+
+async def announce_stage(db: AsyncSession, order: Order, by: User, steps: dict, tasks: BackgroundTasks) -> None:
+    """An order moved to another stage: the customer reads it in Discord, and so does its ticket. `steps` is STEP_INFO."""
+    step = steps[order.current_step.value]
+    customer, booster = await db.get(User, order.customer_id), await db.get(User, order.booster_id) if order.booster_id else None
+    body = {
+        "customer_discord_id": customer.discord_id, "order_number": order.order_number,
+        "service_name": await _name_of(db, order) or "Unknown", "step_name": step["name"],
+        "step_description": step["description"], "step_order": step["order"], "total_steps": len(steps),
+        "booster_name": booster.discord_username if booster else None, "channel_id": order.discord_channel_id,
+        # None: an admin moved it, and which one is only in the history of the admins
+        "moved_by": booster.discord_username if booster and by.id == booster.id else None,
+    }
+    await db.commit()
+    tasks.add_task(tell_bot, "tracking-update", body)
+
+
+async def announce_progress(db: AsyncSession, order: Order, message: str, percent: int | None, tasks: BackgroundTasks) -> None:
+    """A booster wrote how the order goes: the customer hears it, and the pages that show the order read it again."""
+    await notify_person(
+        db, await db.get(User, order.customer_id), NotificationType.PROGRESS_UPDATE, "Progress Update",
+        f"Order {order.order_number}: {message}" + (f" ({percent}%)" if percent is not None else ""),
+        tasks, order=order, url=order_page(order.order_number),
+    )
+    await tell_followers(db, order, {"type": "progress_update", "data": {"order_id": str(order.id)}})
+    await db.commit()
+
+
+# ------------------------------------------------------------------------------------------ a payout by hand
+
+
+async def announce_payout_by_hand(
+    db: AsyncSession, order: Order, gold: int, character: str, realm: str, tasks: BackgroundTasks,
+) -> None:
+    """An admin wrote down that they paid the booster of an order from before the payouts with a code."""
+    booster = await db.get(User, order.booster_id) if order.booster_id else None
+    if booster:
+        body = {
+            "booster_discord_id": booster.discord_id, "order_number": order.order_number, "gold_amount": gold,
+            "character_received": character, "realm_received": realm, "service_name": await _name_of(db, order),
+        }
+        tasks.add_task(tell_bot, "booster-payout", body)
+    await db.commit()

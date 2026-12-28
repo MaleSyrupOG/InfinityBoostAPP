@@ -279,7 +279,7 @@ async def test_the_admin_reads_why_the_gold_was_not_recorded(
     assert customer_member.dms == [] and booster_member.dms == []
 
 
-async def test_a_payment_is_recorded_as_before(command, backend, customer_member):
+async def test_a_payment_is_recorded_and_the_backend_tells_the_customer(command, backend, customer_member):
     backend.answers["post", "/bot/transactions"] = (200, {
         "success": True, "transaction_id": "0123456789", "order_status": "confirmed",
         "gold_paid": 5000, "total_gold": 5000, "fully_paid": True,
@@ -289,11 +289,11 @@ async def test_a_payment_is_recorded_as_before(command, backend, customer_member
 
     assert answer.title == "Payment Recorded"
     assert embed_fields(answer)["Total Paid"] == "5,000g / 5,000g"
-    assert len(customer_member.dms) == 1
+    assert customer_member.dms == []
 
 
 async def test_setprice_answers_discord_before_it_waits_for_the_api(fake_bot, fake_api, fake_guild, make_order):
-    """The first price writes to the customer first. After three seconds Discord drops the command, and its ticket."""
+    """After three seconds Discord drops the command, and the ticket would not say the price."""
     done = []
 
     def api(name, answer):

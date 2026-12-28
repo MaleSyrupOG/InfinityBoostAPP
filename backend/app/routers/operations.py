@@ -5,14 +5,13 @@ import os
 import aiofiles
 from datetime import datetime
 from typing import Optional
-from fastapi import APIRouter, Depends, HTTPException, Query, UploadFile, File
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, UploadFile, File
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from pydantic import BaseModel, Field, model_validator
 
 logger = logging.getLogger(__name__)
 
-from app.config import get_settings
 from app.database import get_db
 from app.middleware import rate_limit_strict, rate_limit_admin_mutations
 from app.upload_validation import validate_evidence_upload
@@ -22,6 +21,7 @@ from app.models.operations import (
 )
 from app.services.auth import get_admin_user, get_current_user, has_role
 from app.permissions import require_permission, MANAGE_ORDERS
+from app.services.bot_webhook import tell_bot
 from app.services.operations_service import WITH_TEAM, operations_service, takes_part, team_of
 from app.services.private_files import signed
 from app.validation import MAX_NUMBER, UtcDateTime
@@ -654,7 +654,6 @@ async def create_dispute(
     from app.models.order import Order
     from sqlalchemy import select
     from sqlalchemy.orm import selectinload
-    import httpx
 
     result = await db.execute(
         select(Order).options(selectinload(Order.service), selectinload(Order.booster), WITH_TEAM)
@@ -689,51 +688,28 @@ async def create_dispute(
     except ValueError as e:
         raise HTTPException(status_code=409, detail=str(e))
 
-    # Trigger Discord webhook to create dispute ticket
-    try:
-        _s = get_settings()
-        BOT_WEBHOOK_URL = _s.bot_webhook_url
-        BOT_API_KEY = _s.bot_api_key
-
-        # Who reads the channel besides the customer: the booster, or the whole team with its leader first
-        boosters = [place.booster for state, place in team_of(order) if state != "former"]
-        if not boosters and order.booster:
-            boosters = [order.booster]
-
-        # Get service name
-        service_name = order.sold_as(order.service) or "Custom Order"
-
-        async with httpx.AsyncClient() as client:
-            response = await client.post(
-                f"{BOT_WEBHOOK_URL}/webhook/dispute-created",
-                json={
-                    "dispute_id": str(dispute.id),
-                    "customer_discord_id": current_user.discord_id,
-                    "customer_name": current_user.discord_username,
-                    "booster_discord_ids": [booster.discord_id for booster in boosters],
-                    "order_number": order.order_number,
-                    "service_name": service_name,
-                    "category": data.category,
-                    "subject": data.subject,
-                    "description": data.description,
-                    "priority": data.priority or 1
-                },
-                headers={"X-Bot-Key": BOT_API_KEY},
-                timeout=10.0
-            )
-
-            if response.status_code == 200:
-                response_data = response.json()
-                channel_id = response_data.get("channel_id")
-                if channel_id:
-                    # Update dispute with discord channel ID
-                    dispute.discord_channel_id = channel_id
-    except httpx.HTTPError as e:
-        logger.warning("Failed to create Discord dispute ticket: %s", e)
-        # Don't fail the request if Discord webhook fails
-
-    # Always commit — dispute must persist regardless of webhook outcome
+    # Saved before anybody hears of it: Discord would keep the channel of a dispute that does not exist.
     await db.commit()
+
+    # Who reads the channel besides the customer: the booster, or the whole team with its leader first
+    boosters = [place.booster for state, place in team_of(order) if state != "former"]
+    if not boosters and order.booster:
+        boosters = [order.booster]
+    channel = await tell_bot("dispute-created", {
+        "dispute_id": str(dispute.id),
+        "customer_discord_id": current_user.discord_id,
+        "customer_name": current_user.discord_username,
+        "booster_discord_ids": [booster.discord_id for booster in boosters],
+        "order_number": order.order_number,
+        "service_name": order.sold_as(order.service) or "Custom Order",
+        "category": data.category,
+        "subject": data.subject,
+        "description": data.description,
+        "priority": data.priority or 1,
+    })
+    if channel and channel.get("channel_id"):
+        dispute.discord_channel_id = channel["channel_id"]
+        await db.commit()
     await db.refresh(dispute)
 
     return {
@@ -766,14 +742,11 @@ async def update_dispute_status(
 async def resolve_dispute(
     dispute_id: uuid.UUID,
     data: DisputeResolve,
+    background_tasks: BackgroundTasks,
     db: AsyncSession = Depends(get_db),
     current_user: User = require_permission(MANAGE_ORDERS)
 ):
     """Resolve a dispute (admin only)."""
-    from app.models.order import Order
-    from sqlalchemy import select
-    import httpx
-
     try:
         dispute = await operations_service.resolve_dispute(
             db, dispute_id,
@@ -829,55 +802,6 @@ async def resolve_dispute(
                 "resolution_type": data.resolution_type.value,
             },
         )
-
-    # Get order and user information for webhook
-    try:
-        # Get customer discord ID
-        customer_result = await db.execute(
-            select(User).where(User.id == dispute.customer_id)
-        )
-        customer = customer_result.scalar_one_or_none()
-        customer_discord_id = customer.discord_id if customer else None
-
-        # Get booster discord ID
-        booster_discord_id = None
-        if dispute.booster_id:
-            booster_result = await db.execute(
-                select(User).where(User.id == dispute.booster_id)
-            )
-            booster = booster_result.scalar_one_or_none()
-            if booster:
-                booster_discord_id = booster.discord_id
-
-        # Get order number
-        order_result = await db.execute(
-            select(Order).where(Order.id == dispute.order_id)
-        )
-        order = order_result.scalar_one_or_none()
-        order_number = order.order_number if order else "Unknown"
-
-        # Send webhook to bot
-        _s = get_settings()
-        BOT_WEBHOOK_URL = _s.bot_webhook_url
-        BOT_API_KEY = _s.bot_api_key
-
-        async with httpx.AsyncClient() as client:
-            await client.post(
-                f"{BOT_WEBHOOK_URL}/webhook/dispute-resolved",
-                json={
-                    "discord_channel_id": dispute.discord_channel_id,
-                    "customer_discord_id": customer_discord_id,
-                    "booster_discord_id": booster_discord_id,
-                    "order_number": order_number,
-                    "resolution_type": data.resolution_type.value,
-                    "resolution_notes": data.resolution_notes,
-                    "refund_amount": data.refund_amount
-                },
-                headers={"X-Bot-Key": BOT_API_KEY},
-                timeout=10.0
-            )
-    except httpx.HTTPError as e:
-        logger.warning("Error sending dispute resolution webhook: %s", e)
 
     # --- In-app notifications for customer and booster ---
     from app.services.notification_service import create_notification
@@ -937,6 +861,19 @@ async def resolve_dispute(
                 )
 
     # Always commit — resolution + audit + notifications must persist
+    await db.commit()
+
+    customer = await db.get(User, dispute.customer_id)
+    booster = await db.get(User, dispute.booster_id) if dispute.booster_id else None
+    background_tasks.add_task(tell_bot, "dispute-resolved", {
+        "discord_channel_id": dispute.discord_channel_id,
+        "customer_discord_id": customer.discord_id if customer else None,
+        "booster_discord_id": booster.discord_id if booster else None,
+        "order_number": cached_order_number,
+        "resolution_type": data.resolution_type.value,
+        "resolution_notes": data.resolution_notes,
+        "refund_amount": dispute.refund_amount,  # what was decided: a full refund comes without an amount
+    })
     await db.commit()
 
     return {

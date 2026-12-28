@@ -13,12 +13,14 @@ import pytest
 from sqlalchemy import delete, select, update
 
 from app import main
+from app.config import get_settings
 from app.models.order import (
     AssemblyStatus, BoosterRole, Faction, Order, OrderBooster, OrderBoosterStatus, OrderRoll, OrderStatus,
     OrderTransitionHistory, Region,
 )
 from app.routers.orders import _helpers
 from app.schemas.order import StartRollRequest
+from app.services import bot_webhook as bot_webhook_service
 from app.services import roll_service
 from app.utils.code_generation import generate_payment_code
 from app.websocket import manager
@@ -535,7 +537,7 @@ def bot_webhook(monkeypatch):
         return httpx.Response(answer, request=httpx.Request("POST", url))
 
     monkeypatch.setattr(httpx.AsyncClient, "post", post)
-    monkeypatch.setattr(_helpers, "BOT_WEBHOOK_URL", "http://bot.test")
+    monkeypatch.setattr(get_settings(), "bot_webhook_url", "http://bot.test")
     return posts, answers
 
 
@@ -562,7 +564,7 @@ async def test_a_state_the_bot_missed_is_not_repeated(failure, bot_webhook):
 
 async def test_no_state_is_sent_without_a_bot(bot_webhook, monkeypatch):
     posts, _ = bot_webhook
-    monkeypatch.setattr(_helpers, "BOT_WEBHOOK_URL", "")
+    monkeypatch.setattr(get_settings(), "bot_webhook_url", "")
 
     await _helpers.notify_bot_roll_state({"order_number": "WOW-0001", "closed": True})
 
@@ -582,7 +584,7 @@ async def test_a_refused_roll_start_is_not_logged_as_told(status, logged, bot_we
         def warning(self, *args):
             lines.append("warning")
 
-    monkeypatch.setattr(_helpers, "logger", Recorder())
+    monkeypatch.setattr(bot_webhook_service, "logger", Recorder())
 
     await _helpers.notify_bot_roll_started("WOW-0001", _now(), 100000, "Mythic+ 10")
 

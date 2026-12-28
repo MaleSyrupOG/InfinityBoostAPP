@@ -7,7 +7,7 @@ from cogs.macro_export import MacroExportCog
 from cogs.orders import CreateOrderView, GameSelectForOrderView, OrdersCog
 from tests.fakes import embed_fields, listed_service
 from tests.test_sales import ON_SALE, _macros, sells, staff  # noqa: F401  fixtures
-from tests.test_schedule import THRALL, backend, interact, open_form, send_form  # noqa: F401  fixtures
+from tests.test_schedule import THRALL, asked_for, backend, interact, open_form, send_form  # noqa: F401  fixtures
 from tests.test_team_notice import catalogue  # noqa: F401  a fixture
 
 GOLD = {"customer_price_eu": 95000, "customer_price_us": 85500, "loyalty": {"tier": "gold", "percentage": 5}}
@@ -96,7 +96,7 @@ async def test_the_answer_and_the_ticket_say_what_is_left_to_pay(
     (message,) = await send_form(form, interact(), **THRALL, **when)
 
     # The API refuses any other price than the one of the service, and takes the discount off itself.
-    assert backend.asked[-1][1]["total_gold"] == 100000
+    assert asked_for(backend)["total_gold"] == 100000
     shown = embed_fields(message["embed"])
     assert {name: shown.get(name) for name in ("Price", "Discount", "Total") if name in shown} == fields
     assert tickets == [("WOW-0001", total)]

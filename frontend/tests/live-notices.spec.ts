@@ -173,9 +173,10 @@ test.describe('The winner of a roll', () => {
     send(won());
     await expect(popup(page, 'assigned order WOW-7')).toHaveCount(1);
 
+    send(notice(7, 'Order Reassigned', 'progress_update'));
     send(changed({ id: 'order-7', status: 'confirmed', booster_id: 'booster-2', reassigned: true }));
 
-    await expect(popup(page, 'Order WOW-7 has been reassigned to another booster.')).toBeVisible();
+    await expect(popup(page, 'Order Reassigned')).toBeVisible();
     await expect(popup(page, 'assigned order WOW-7')).toHaveCount(0);
   });
 
@@ -350,12 +351,30 @@ test.describe('Everybody else', () => {
     });
   }
 
-  test('the booster who loses an order is told', async ({ page }) => {
+  test('what an order gives when it ends has a pop-up for each thing', async ({ page }) => {
+    const { send } = await open(page, 'customer', '/services');
+
+    // One after another, as announce_end sends them. Each one took the place of the one before.
+    send(notice(3, 'Order Completed', 'order_completed'));
+    send(notice(3, 'You Are Silver Now', 'milestone_achieved'));
+    send(notice(3, 'You got 10,000g', 'referral_reward'));
+
+    for (const title of ['You got 10,000g', 'You Are Silver Now', 'Order Completed']) {
+      await expect(popup(page, title)).toHaveCount(1);
+    }
+    await expect(popups(page)).toHaveCount(3);
+  });
+
+  test('the booster who loses an order is told once', async ({ page }) => {
     const { send } = await open(page, 'booster', '/booster/queue');
 
+    send(notice(6, 'Order Reassigned', 'progress_update'));  // it is in the bell too
     send({ type: 'order_update', data: { id: 'order-6', order_number: 'WOW-6', status: 'confirmed', reassigned: true } });
 
-    await expect(popup(page, 'Order WOW-6 has been reassigned to another booster.')).toHaveCount(1);
+    await expect(popup(page, 'Order Reassigned')).toHaveCount(1);
+    await page.waitForTimeout(300);
+    await expect(popup(page, 'WOW-6')).toHaveCount(1);
+    await expect(popup(page, 'has been reassigned to another booster')).toHaveCount(0);
   });
 });
 

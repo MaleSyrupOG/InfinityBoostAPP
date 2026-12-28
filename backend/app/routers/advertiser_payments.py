@@ -1,6 +1,5 @@
 """Advertiser payment endpoints with secure code verification."""
 import json
-import httpx
 from uuid import UUID
 from datetime import datetime
 from fastapi import APIRouter, Depends, HTTPException, Query, BackgroundTasks
@@ -13,7 +12,6 @@ from pydantic import BaseModel, ConfigDict, Field
 
 logger = logging.getLogger(__name__)
 
-from app.config import get_settings
 from app.database import get_db
 from app.middleware import rate_limit_payment_mutations
 from app.services.auth import get_current_user, get_admin_user, get_advertiser_or_admin, has_role
@@ -21,10 +19,9 @@ from app.permissions import require_permission, MANAGE_PAYMENTS
 from app.models.user import User, UserRole
 from app.models.advertiser_payment import AdvertiserPayment, AdvertiserPaymentStatus, generate_payment_code
 from app.models.order import Order
+from app.models.notification import NotificationType
 from app.models.transaction import Transaction, TransactionType, PaymentMethod
-
-_settings = get_settings()
-BOT_WEBHOOK_URL = _settings.bot_webhook_url
+from app.services.notification_service import notify_person, send_discord_notification
 
 router = APIRouter(
     prefix="/advertiser-payments",
@@ -123,9 +120,19 @@ class BulkInitiateResponse(BaseModel):
 
 # === Admin Endpoints ===
 
+async def _tell_started(db: AsyncSession, advertiser: User, amount: int, tasks: BackgroundTasks) -> None:
+    """After the commit. Without the code: it proves that the gold arrived, and only the admin who sends it gives it."""
+    await notify_person(
+        db, advertiser, NotificationType.PAYMENT_RECEIVED, "Payout Started",
+        f"An admin has started a payout of {amount:,}g for you. They give you its code: write it in Payments once you have the gold.",
+        tasks, status="payout_started", url="/advertiser/earnings",
+    )
+
+
 @router.post("/initiate", response_model=InitiatePaymentResponse)
 async def initiate_payment(
     data: InitiatePaymentRequest,
+    background_tasks: BackgroundTasks,
     admin: User = require_permission(MANAGE_PAYMENTS),
     db: AsyncSession = Depends(get_db),
     _rl=Depends(rate_limit_payment_mutations),
@@ -168,6 +175,7 @@ async def initiate_payment(
     db.add(payment)
     await db.commit()
     await db.refresh(payment)
+    await _tell_started(db, advertiser, payment.amount, background_tasks)
 
     return InitiatePaymentResponse(
         id=payment.id,
@@ -329,12 +337,14 @@ async def list_payments(
 @router.post("/initiate-bulk", response_model=BulkInitiateResponse)
 async def initiate_bulk_payments(
     data: BulkInitiateRequest,
+    background_tasks: BackgroundTasks,
     admin: User = require_permission(MANAGE_PAYMENTS),
     db: AsyncSession = Depends(get_db),
     _rl=Depends(rate_limit_payment_mutations),
 ):
     """Initiate multiple advertiser payments at once. Each item succeeds or fails independently."""
     results: list[BulkInitiateResult] = []
+    started: list[tuple[User, int]] = []
 
     for item in data.items:
         try:
@@ -399,6 +409,7 @@ async def initiate_bulk_payments(
                 payment_id=payment.id,
                 payment_code=payment.payment_code,
             ))
+            started.append((advertiser, payment.amount))
         except Exception as e:
             logger.error("Bulk initiation error for advertiser %s: %s", item.advertiser_id, e, exc_info=True)
             results.append(BulkInitiateResult(
@@ -406,6 +417,8 @@ async def initiate_bulk_payments(
             ))
 
     await db.commit()
+    for advertiser, amount in started:
+        await _tell_started(db, advertiser, amount, background_tasks)
 
     return BulkInitiateResponse(results=results)
 
@@ -475,6 +488,7 @@ async def get_my_payments(
 @router.post("/confirm", response_model=dict)
 async def confirm_payment(
     data: ConfirmPaymentRequest,
+    background_tasks: BackgroundTasks,
     user: User = Depends(get_advertiser_or_admin),
     db: AsyncSession = Depends(get_db),
     _rl=Depends(rate_limit_payment_mutations),
@@ -486,6 +500,7 @@ async def confirm_payment(
         select(AdvertiserPayment)
         .options(selectinload(AdvertiserPayment.admin), selectinload(AdvertiserPayment.advertiser))
         .where(AdvertiserPayment.payment_code == code)
+        .with_for_update()
     )
     payment = result.scalar_one_or_none()
 
@@ -508,6 +523,11 @@ async def confirm_payment(
 
     payment.confirm()
     await db.commit()
+    background_tasks.add_task(  # the page where they confirm it says it already
+        send_discord_notification, discord_id=user.discord_id, title="Payout Confirmed", order_number=None,
+        message=f"You confirmed your payout of {payment.amount:,}g. Thank you for advertising with Infinity Boost!",
+        status="payout_confirmed", url="/advertiser/earnings",
+    )
 
     return {
         "message": "Payment confirmed successfully",

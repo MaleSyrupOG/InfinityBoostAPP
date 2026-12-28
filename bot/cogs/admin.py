@@ -255,40 +255,7 @@ class AdminCog(BaseCog):
 
         await interaction.followup.send(embed=embed)
 
-        # Notify booster via DM
-        try:
-            booster_embed = discord.Embed(
-                title="New Assignment!",
-                description=f"You have been assigned to order **{order_number}**",
-                color=discord.Color.blue()
-            )
-            booster_embed.add_field(name="Service", value=order["service_name"], inline=True)
-            booster_embed.add_field(name="Character", value=f"{order['character_name']}-{order['character_realm']}", inline=True)
-            booster_embed.add_field(name="Region", value=order["region"].upper(), inline=True)
-            if ticket_channel:
-                booster_embed.add_field(name="Ticket", value=f"Check {ticket_channel.mention} to communicate with the customer.", inline=False)
-
-            await booster.send(embed=booster_embed)
-        except discord.Forbidden:
-            pass
-
-        # Notify customer via DM
-        try:
-            customer = await self.bot.fetch_user(int(order["customer_discord_id"]))
-            if customer:
-                customer_embed = discord.Embed(
-                    title="Booster Assigned!",
-                    description=f"**{booster.display_name}** has been assigned to your order **{order_number}**",
-                    color=discord.Color.green()
-                )
-                customer_embed.add_field(name="Service", value=order["service_name"], inline=True)
-                if ticket_channel:
-                    customer_embed.add_field(name="Ticket", value=f"Check {ticket_channel.mention} to communicate with your booster.", inline=False)
-                await customer.send(embed=customer_embed)
-        except (ValueError, discord.Forbidden):
-            pass
-        except discord.HTTPException as e:
-            logger.warning("Failed to DM customer for assignment %s: %s", order_number, e)
+        # The backend tells the booster, the customer and whoever had the order. The ticket calls the two of them.
 
     @admin_group.command(name="confirm", description="Confirm payment received for an order")
     @is_admin()
@@ -372,22 +339,7 @@ class AdminCog(BaseCog):
 
         await interaction.response.send_message(embed=embed, ephemeral=True)
 
-        # Notify customer
-        try:
-            customer = await self.bot.fetch_user(int(order["customer_discord_id"]))
-            if customer:
-                customer_embed = discord.Embed(
-                    title="Payment Confirmed!",
-                    description=f"Your payment for order **{order_number}** has been confirmed.",
-                    color=discord.Color.green()
-                )
-                customer_embed.add_field(name="Amount", value=f"{gold_amount:,}g", inline=True)
-                customer_embed.add_field(name="Status", value=result["order_status"].replace("_", " ").title(), inline=True)
-                await customer.send(embed=customer_embed)
-        except (ValueError, discord.Forbidden):
-            pass
-        except discord.HTTPException as e:
-            logger.warning("Failed to DM customer for payment confirmation %s: %s", order_number, e)
+        # The backend tells the customer, also when it is only a part
 
     @admin_group.command(name="payments", description="View payment history for an order")
     @is_admin()
@@ -566,7 +518,7 @@ class AdminCog(BaseCog):
         gold_amount: int
     ):
         """Set the price for a custom order after negotiation."""
-        # The first price also writes to the customer before the API answers, and Discord waits three seconds.
+        # Discord waits three seconds for an answer, and the API can take longer.
         await interaction.response.defer(ephemeral=True)
         order_number = validate_order_number(order_number)
         if not order_number:
@@ -636,29 +588,7 @@ class AdminCog(BaseCog):
                 logger.error("Discord error updating ticket channel: %s", e)
             except Exception as e:
                 logger.error("Error updating ticket channel: %s", e)
-
-        # Notify customer via DM
-        try:
-            customer = await self.bot.fetch_user(int(order["customer_discord_id"]))
-            if customer:
-                customer_embed = discord.Embed(
-                    title="Price Set for Your Order!",
-                    description=f"The price for order **{order_number}** has been confirmed.",
-                    color=discord.Color.gold()
-                )
-                customer_embed.add_field(name="Service", value=order["service_name"], inline=True)
-                customer_embed.add_field(name="Total", value=f"{gold_amount:,}g", inline=True)
-                add_team(customer_embed, order)
-                customer_embed.add_field(
-                    name="Next Steps",
-                    value="Please proceed with payment in your ticket channel.",
-                    inline=False
-                )
-                await customer.send(embed=customer_embed)
-        except (ValueError, discord.Forbidden):
-            pass
-        except discord.HTTPException as e:
-            logger.warning("Failed to DM customer for price set %s: %s", order_number, e)
+        # The backend tells the customer in private, also when a price changes
 
     @admin_group.command(name="payout", description="Record a payout to a booster for an order")
     @is_admin()
@@ -727,23 +657,7 @@ class AdminCog(BaseCog):
 
         await interaction.response.send_message(embed=embed, ephemeral=True)
 
-        # Notify booster via DM
-        try:
-            booster = await self.bot.fetch_user(int(order["booster_discord_id"]))
-            if booster:
-                booster_embed = discord.Embed(
-                    title="Payout Received!",
-                    description=f"You've been paid for order **{order_number}**",
-                    color=discord.Color.gold()
-                )
-                booster_embed.add_field(name="Amount", value=f"{gold_amount:,}g", inline=True)
-                booster_embed.add_field(name="Sent To", value=f"{booster_character}-{booster_realm}", inline=True)
-                booster_embed.add_field(name="Service", value=order["service_name"], inline=True)
-                await booster.send(embed=booster_embed)
-        except (ValueError, discord.Forbidden):
-            pass
-        except discord.HTTPException as e:
-            logger.warning("Failed to DM booster for payout %s: %s", order_number, e)
+        # The backend tells the booster
 
     @admin_group.command(name="summary", description="View weekly performance summary")
     @is_admin()

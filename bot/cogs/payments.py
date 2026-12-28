@@ -54,13 +54,10 @@ class PaymentsCog(BaseCog):
                 except Exception as again:
                     logger.error("[Payout] %s confirmed a payout and could not be told: %s", interaction.user.id, again)
         else:
-            # Without `success` it is not about the code: the API refused, and trying again later changes nothing
-            reason = ("Invalid or expired payment code. Please check your code and try again." if "success" in result
-                      else result["error"])
             await interaction.followup.send(
                 embed=discord.Embed(
                     title="Confirmation Failed",
-                    description=reason,
+                    description=result["error"],
                     color=discord.Color.red(),
                 ),
                 ephemeral=True,

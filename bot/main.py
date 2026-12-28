@@ -7,7 +7,7 @@ import math
 from config import Config
 from api_client import BackendAPIClient
 from error_handler import setup_error_handler
-from views import PayoutConfirmButton, PayoutShowButton, set_bot as set_views_bot
+from views import PayoutConfirmButton, PayoutFlagButton, PayoutShowButton, set_bot as set_views_bot
 from webhook_handlers import set_bot as set_handlers_bot
 from webhook_server import start_webhook_server
 
@@ -58,6 +58,7 @@ class WoWBoostBot(commands.Bot):
         self.add_dynamic_items(InvitationButton)
         self.add_dynamic_items(PayoutConfirmButton)
         self.add_dynamic_items(PayoutShowButton)
+        self.add_dynamic_items(PayoutFlagButton)
         self.add_dynamic_items(AppReviewButton)
         self.add_dynamic_items(AdvAppReviewButton)
 

@@ -157,10 +157,11 @@ export const adminApi = {
   listUsers: (role?: string) => api.get('/admin/users', { params: { role } }),
   updateUser: (id: string, data: { role?: string; roles?: string[]; is_available?: boolean; is_banned?: boolean; ban_reason?: string; advertiser_tier?: string }) =>
     api.patch(`/admin/users/${id}`, data),
+  // `discord`: whether Discord did it too. Here it is done in any case.
   banUser: (id: string, ban: boolean, reason?: string) =>
-    api.post(`/admin/users/${id}/ban`, null, { params: { ban, reason } }),
+    api.post<{ message: string; discord: boolean }>(`/admin/users/${id}/ban`, null, { params: { ban, reason } }),
   deleteUser: (id: string) =>
-    api.delete(`/admin/users/${id}`),
+    api.delete<{ message: string; discord: boolean }>(`/admin/users/${id}`),
   overrideTier: (userId: string, newTier: string, reason?: string) =>
     api.post(`/admin/tiers/override/${userId}`, { new_tier: newTier, reason }),
   updatePermissions: (userId: string, permissions: string[]) =>
