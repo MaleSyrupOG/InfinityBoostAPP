@@ -75,6 +75,8 @@ export interface UpdateReviewData {
 /** The reward for bringing a friend. The API writes the rule in words. */
 export interface ReferralInfo {
   referral_code: string
+  /** Whoever opens it has no code to write. Null while the reward is off. */
+  link: string | null
   /** What a code gives now. Null while it is off. */
   reward: string | null
   how_it_works: string

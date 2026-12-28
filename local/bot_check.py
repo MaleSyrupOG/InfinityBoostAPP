@@ -1545,16 +1545,18 @@ async def check_friend_reward():
         try:
             await set_reward(is_active=False)
             off = await shown("referral")
-            assert "Your Code" not in off and off["How It Works"].startswith("There is no reward"), off
+            assert not {"Your Code", "Your Link"} & off.keys() and off["How It Works"].startswith("There is no reward"), off
             if not saved["is_active"]:
                 settings["rate_bp"] = 100  # the saved one can lose gold, and then nobody can turn it on
             await set_reward(**settings, is_active=True)
 
-            rule = (await call(owner, "GET", "/customer/referral"))["reward"]
+            on_the_web = await call(owner, "GET", "/customer/referral")
+            rule = on_the_web["reward"]
             yours = rule.replace("they make themselves", "you make yourself")
             assert yours != rule, rule
             mine = await shown("referral")
             code = mine["Your Code"].strip("*`")
+            assert mine["Your Link"] == on_the_web["link"] == f"{Config.FRONTEND_URL}/?ref={code}", mine
             assert rule in mine["How It Works"] and rule == (await call(boss, "GET", "/config"))["friend_reward"], mine
             assert "your own code" in await shown("apply-referral", code)
 

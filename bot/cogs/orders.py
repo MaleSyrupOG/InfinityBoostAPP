@@ -574,7 +574,7 @@ class OrdersCog(BaseCog):
 
         await interaction.followup.send(embed=embed, ephemeral=True)
 
-    @app_commands.command(name="referral", description="Get your referral code to share with friends")
+    @app_commands.command(name="referral", description="Get your referral code and link to share with friends")
     @app_commands.checks.cooldown(2, 15.0)
     async def get_referral_code(self, interaction: discord.Interaction):
         """The code of whoever asks, and what it gives. The API says the rule: an admin changes it in the panel."""
@@ -587,10 +587,12 @@ class OrdersCog(BaseCog):
         embed = discord.Embed(title="🎁 Bring a Friend", color=discord.Color.gold())
         if referral["reward"]:
             code = referral["referral_code"]
+            embed.add_field(name="Your Link", value=referral["link"], inline=False)
             embed.add_field(name="Your Code", value=f"**`{code}`**", inline=False)
             rule = (
-                "1. Share your code with a friend\n"
-                f"2. They use `/apply-referral {code}`, or write it on the website, before their first order\n"
+                "1. Share your link or your code with a friend\n"
+                "2. Before their first order, they sign in on the website with your link, and have nothing to write. With the "
+                f"code, they use `/apply-referral {code}` or write it on the website\n"
                 f"3. The reward: **{referral['reward']}**\n\n"
             )
         else:

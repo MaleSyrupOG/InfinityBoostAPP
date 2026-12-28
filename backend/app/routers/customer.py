@@ -225,6 +225,7 @@ class UsedCode(BaseModel):
 
 class ReferralResponse(BaseModel):
     referral_code: str
+    link: str | None  # whoever opens it has no code to write. None while the reward is off
     reward: str | None  # what a code gives now. None while it is off
     how_it_works: str
     total_referrals: int

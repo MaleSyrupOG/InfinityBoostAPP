@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Copy } from 'lucide-react'
+import { Copy, Link } from 'lucide-react'
 import { toast } from 'sonner'
 import { customerApi } from '../../services/api'
 import { QUERY_KEYS } from '../../constants/queryKeys'
@@ -8,16 +8,16 @@ import { apiReason } from '../../utils/apiError'
 import { formatGold } from '../../utils/format'
 import QueryError from '../ui/QueryError'
 
-async function copy(code: string) {
+async function copy(what: 'Link' | 'Code', text: string) {
   try {
-    await navigator.clipboard.writeText(code) // there is no clipboard at all without https
-    toast.success('Code copied')
+    await navigator.clipboard.writeText(text) // there is no clipboard at all without https
+    toast.success(`${what} copied`)
   } catch {
     toast.error('Your browser does not let the page copy it')
   }
 }
 
-/** The code of a customer and the one of whoever brought them. The API says the rule: an admin can change it. */
+/** The code of a customer, with its link, and the one of whoever brought them. The API says the rule: an admin can change it. */
 export default function FriendRewardCard() {
   const { data, isLoading, isError, error, refetch, isFetching } = useQuery({
     queryKey: QUERY_KEYS.referral,
@@ -44,22 +44,28 @@ export default function FriendRewardCard() {
         <QueryError error={error} onRetry={() => refetch()} what="your code" retrying={isFetching} />
       ) : (
         <>
-          {info.reward && (
-            <div className="flex flex-col md:flex-row md:items-center gap-4">
-              <div className="flex items-center gap-2">
-                <code className="bg-midnight-deep border border-midnight-purple/30 rounded-lg px-4 py-2.5 text-wow-gold font-bold tracking-wider">
-                  {info.referral_code}
-                </code>
-                <button
-                  type="button"
-                  className="btn-secondary inline-flex items-center gap-2"
-                  onClick={() => copy(info.referral_code)}
-                >
-                  <Copy size={16} aria-hidden="true" /> Copy
-                </button>
-              </div>
+          {info.reward && info.link && (
+            <>
               <p className="text-white font-medium">{info.reward}</p>
-            </div>
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+                <button type="button" className="btn-primary inline-flex items-center gap-2" onClick={() => copy('Link', info.link!)}>
+                  <Link size={16} aria-hidden="true" /> Copy link
+                </button>
+                <div className="flex items-center gap-2">
+                  <code className="bg-midnight-deep border border-midnight-purple/30 rounded-lg px-4 py-2.5 text-wow-gold font-bold tracking-wider">
+                    {info.referral_code}
+                  </code>
+                  <button
+                    type="button"
+                    className="btn-secondary inline-flex items-center gap-2"
+                    onClick={() => copy('Code', info.referral_code)}
+                  >
+                    <Copy size={16} aria-hidden="true" /> Copy code
+                  </button>
+                </div>
+              </div>
+              <p className="text-sm text-gray-300">Whoever opens your link has no code to write.</p>
+            </>
           )}
           <p className="text-sm text-gray-400">{info.how_it_works}</p>
 

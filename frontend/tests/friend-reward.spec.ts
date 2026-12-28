@@ -1,19 +1,20 @@
 import { expect, test, type Page, type WebSocketRoute } from '@playwright/test';
 
-/** The code of a friend on the web: the dashboard shows it and takes one, and so does the order window. The API is mocked,
- *  with the answers of services/referral_service.py. The rule comes from there: no text here has the numbers. */
+/** The code of a friend on the web: the dashboard shows it, with its link, and takes one, and so does the order window. The API
+ *  is mocked, with the answers of services/referral_service.py. The rule comes from there: no text here has the numbers. */
 
 const THEIRS = '7.5% of the first order that they make themselves, for each of you, up to 30,000g';
 const YOURS = '7.5% of the first order that you make yourself, for each of you, up to 30,000g';
 const HOW = 'It counts the gold paid for that order. The reward goes to your milestone balance, and it is not taken back.';
 const NOT_VALID = 'This code is not valid. Check it with whoever gave it to you';
+const LINK = 'https://boost.test/?ref=ANASCODE';
 const SERVICE = {
   id: 's1', name: 'Mythic+ 10', category: 'MYTHIC_PLUS', description: 'A key', plain_description: null, price_eu: 50000,
   price_us: 50000, price_kr: 0, price_tw: 0, is_active: true, sort_order: 1, estimated_minutes: 30, image_url: null,
   default_boosters_required: 1, role_template: null, options: [], game: null, created_at: '2026-12-01T10:00:00',
 };
 const INFO = {
-  referral_code: 'ANASCODE', reward: THEIRS as string | null, how_it_works: HOW, total_referrals: 0, total_reward: 0,
+  referral_code: 'ANASCODE', link: LINK as string | null, reward: THEIRS as string | null, how_it_works: HOW, total_referrals: 0, total_reward: 0,
   referrals: [] as object[], used: null as object | null, can_use_code: true,
 };
 
@@ -72,7 +73,7 @@ async function open(page: Page, path: string, changes: Partial<typeof INFO> = {}
 const card = (page: Page) => page.getByRole('region', { name: 'Bring a friend' });
 
 for (const width of [390, 1440]) {
-  test(`a customer finds their code and what it gives, at ${width} px`, async ({ page, context }) => {
+  test(`a customer finds their code, its link and what they give, at ${width} px`, async ({ page, context }) => {
     await context.grantPermissions(['clipboard-read', 'clipboard-write']);
     await page.setViewportSize({ width, height: 900 });
     await open(page, '/dashboard', {
@@ -91,22 +92,27 @@ for (const width of [390, 1440]) {
     await expect(card(page).getByRole('listitem').filter({ hasText: 'Somebody' })).toContainText('You got 30,000g');
     await expect(card(page)).toContainText('You used the code of a friend, and you got 1,200g');
     await expect(card(page).getByRole('textbox')).toHaveCount(0);
-    await card(page).getByRole('button', { name: 'Copy' }).click();
-    await expect(page.getByText('Code copied')).toBeVisible();
-    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe('ANASCODE');
+    await expect(card(page)).toContainText('Whoever opens your link has no code to write.');
+    for (const [button, said, copied] of [['Copy link', 'Link copied', LINK], ['Copy code', 'Code copied', 'ANASCODE']]) {
+      await card(page).getByRole('button', { name: button }).click();
+      await expect(page.getByText(said)).toBeVisible();
+      expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(copied);
+    }
     expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
   });
 }
 
-test('a browser that does not let the page copy the code says so', async ({ page }) => {
-  // Without https there is no clipboard at all.
-  await page.addInitScript(() => Object.defineProperty(navigator, 'clipboard', { value: undefined }));
-  await open(page, '/dashboard');
+for (const button of ['Copy link', 'Copy code']) {
+  test(`a browser that does not let the page copy says so: ${button}`, async ({ page }) => {
+    // Without https there is no clipboard at all.
+    await page.addInitScript(() => Object.defineProperty(navigator, 'clipboard', { value: undefined }));
+    await open(page, '/dashboard');
 
-  await card(page).getByRole('button', { name: 'Copy' }).click();
+    await card(page).getByRole('button', { name: button }).click();
 
-  await expect(page.getByText('Your browser does not let the page copy it')).toBeVisible();
-});
+    await expect(page.getByText('Your browser does not let the page copy it')).toBeVisible();
+  });
+}
 
 test('a new customer uses the code of a friend, and reads why one is not valid', async ({ page }) => {
   const server = await open(page, '/dashboard');
@@ -145,7 +151,7 @@ test('an open dashboard hears that the friend completed their order', async ({ p
 
 test('while the reward is off the dashboard offers none, and keeps the ones that were promised', async ({ page }) => {
   const how = 'There is no reward for bringing a friend now. Whoever used a code before still gets what they were promised.';
-  const off = { reward: null, how_it_works: how, can_use_code: false };
+  const off = { reward: null, link: null, how_it_works: how, can_use_code: false };
   const server = await open(page, '/dashboard', off);
   await expect(page.getByRole('region', { name: 'Your milestone progress' })).toBeVisible();
   await expect(card(page)).toHaveCount(0); // nothing of theirs to show
@@ -156,6 +162,7 @@ test('while the reward is off the dashboard offers none, and keeps the ones that
   await expect(card(page)).toContainText(how);
   await expect(card(page).getByRole('listitem')).toContainText(THEIRS);
   await expect(card(page).getByText('ANASCODE')).toHaveCount(0);
+  await expect(card(page).getByRole('button', { name: /copy/i })).toHaveCount(0);
 });
 
 test('a code that could not be read is not an empty card', async ({ page }) => {
@@ -179,7 +186,7 @@ async function fill(page: Page) {
   await page.locator('#order-realm').fill('Silvermoon');
 }
 const send = (page: Page) => page.getByRole('button', { name: /^order for/i }).click();
-const lastOrder = ({ sent }: Server) => sent[sent.length - 1].body!;
+const lastOrder = ({ sent }: Server) => sent.filter(({ path }) => path === '/orders/').slice(-1)[0].body!; // the check of a code can come later
 
 test('the order window says what a code gives, and sends it', async ({ page }) => {
   const server = await open(page, '/service/s1?order=true');
@@ -192,6 +199,55 @@ test('the order window says what a code gives, and sends it', async ({ page }) =
 
   await expect(page.getByText('Order Created!')).toBeVisible();
   expect(lastOrder(server)).toMatchObject({ referral_code: 'FRIENDLY' });
+});
+
+/** The part of a link that is of the page: the tests have their own address. */
+const pathOf = (link: string) => new URL(link).pathname + new URL(link).search;
+
+test('whoever opens the link of a friend finds the code written in their order', async ({ page }) => {
+  const server = await open(page, pathOf(LINK));
+  server.codes.ANASCODE = { json: { kind: 'friend', message: `The code of a friend: ${YOURS}` } };
+  await expect(page).toHaveURL('/'); // the page keeps the code
+  await page.goto('/service/s1?order=true');
+  await expect(code(page)).toHaveValue('ANASCODE');
+  await expect(page.getByText(`The code of a friend: ${YOURS}`)).toBeVisible();
+  await fill(page);
+
+  await send(page);
+
+  await expect(page.getByText('Order Created!')).toBeVisible();
+  expect(lastOrder(server)).toMatchObject({ referral_code: 'ANASCODE' });
+});
+
+test('whoever opens the link of a friend and then signs in has used the code', async ({ page }) => {
+  const tracked: object[] = [];
+  await page.routeWebSocket('**/ws/orders', () => {});
+  await page.route((url) => url.origin === 'http://localhost:8000', (route) => {
+    const { pathname } = new URL(route.request().url());
+    const user = {
+      id: 'u1', discord_id: '1', discord_username: 'Leo', discord_avatar: null, role: 'customer', roles: ['customer'],
+      is_guild_member: true, has_seen_walkthrough: true,
+    };
+    if (pathname === '/marketing/affiliate/track-referral') {
+      tracked.push(route.request().postDataJSON());
+      return route.fulfill({ json: { success: true } });
+    }
+    if (pathname === '/auth/discord') return route.fulfill({ json: { access_token: 'token', refresh_token: 'again', user } });
+    if (pathname === '/auth/me') return route.fulfill({ json: user });
+    return route.fulfill({ status: 404, json: { detail: 'Not mocked' } });
+  });
+  await page.goto(pathOf(LINK));
+  await expect(page).toHaveURL('/');
+  await page.evaluate(() => {
+    sessionStorage.setItem('oauth_nonce', 'nonce');
+    sessionStorage.setItem('oauth_return_url', '/services');
+  });
+
+  await page.goto('/auth/callback?code=code&state=nonce');
+
+  await expect(page).toHaveURL('/services');
+  expect(tracked).toEqual([expect.objectContaining({ code: 'ANASCODE' })]);
+  expect(await page.evaluate(() => localStorage.getItem('infinity_referral_code'))).toBeNull(); // it is not asked for again
 });
 
 test('a code that is not valid says so in its field, and nothing is ordered with it', async ({ page }) => {

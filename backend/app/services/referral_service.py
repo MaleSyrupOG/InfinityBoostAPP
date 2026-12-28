@@ -15,6 +15,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
+from app.config import get_settings
 from app.models.audit import AuditAction
 from app.models.customer import Referral, ReferralRewardConfig
 from app.models.marketing import Affiliate, AffiliateReferral
@@ -175,6 +176,8 @@ async def referral_info(db: AsyncSession, user: User) -> dict:
         how += f" {OLD_CODES}"
     return {
         "referral_code": user.referral_code,
+        # The web keeps the code of ?ref= until they sign in or order (useReferral.ts). While it is off, nobody can use it.
+        "link": f"{get_settings().frontend_url.rstrip('/')}/?ref={user.referral_code}" if reward else None,
         "reward": reward,
         "how_it_works": how if reward else f"{NO_REWARD}. Whoever used a code before still gets what they were promised.",
         "total_referrals": len(brought),

@@ -152,7 +152,7 @@ async def help_command(interaction: discord.Interaction):
             "`/my-status` - Check your order status\n"
             "`/my-orders` - View your order history\n"
             "`/profile` - View your loyalty status & stats\n"
-            "`/referral` - Get your referral code\n"
+            "`/referral` - Get your referral code and link\n"
             "`/apply-referral` - Apply a referral code\n"
             "`/apply-booster` - Apply to join our boosting team\n"
             "`/apply-advertiser` - Apply to become an advertiser"

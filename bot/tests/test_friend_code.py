@@ -13,6 +13,7 @@ from tests.fakes import FakeMember, FakeReply, embed_fields
 USER = "/bot/users/222"
 RULE = "7.5% of the first order that they make themselves, for each of you, up to 30,000g"
 HOW = "It counts the gold paid for that order."
+LINK = "https://boost.test/?ref=ANASCODE"
 OFF = "There is no reward for bringing a friend now. Whoever used a code before still gets what they were promised."
 PROFILE = {
     "total_orders": 9, "completed_orders": 7, "total_gold_spent": 90_000_000, "tier": "Moon", "color": "#C0C0C0", "discount": 4,
@@ -92,8 +93,8 @@ async def test_a_profile_that_cannot_be_read_says_so(use):
 
 def _code(**changes) -> dict:
     return {
-        "referral_code": "ANASCODE", "reward": RULE, "how_it_works": HOW, "total_referrals": 2, "total_reward": 30_000,
-        "referrals": [], "used": None, "can_use_code": True, **changes,
+        "referral_code": "ANASCODE", "link": LINK, "reward": RULE, "how_it_works": HOW, "total_referrals": 2,
+        "total_reward": 30_000, "referrals": [], "used": None, "can_use_code": True, **changes,
     }
 
 
@@ -103,6 +104,8 @@ async def test_the_code_is_shown_with_the_rule_of_the_api(use, fake_bot):
     assert fake_bot.asked == [("post", f"{USER}/referral", WHO)]
     fields = embed_fields(shown)
     assert "ANASCODE" in fields["Your Code"] and RULE in fields["How It Works"] and HOW in fields["How It Works"]
+    # The link is the easy way: whoever opens it has nothing to write.
+    assert fields["Your Link"] == LINK and "with your link" in fields["How It Works"]
     assert "`/apply-referral ANASCODE`" in fields["How It Works"]
     # The API says which order counts: it can be another one than their first.
     assert f"3. The reward: **{RULE}**" in fields["How It Works"]
@@ -120,7 +123,7 @@ async def test_what_was_promised_can_be_read_again(use):
     promise = "2% of the first order that you make yourself, for each of you, up to 900g"
     mine = {"promise": promise, "claimed": False, "reward": 0}
     fields = embed_fields(await use(OrdersCog.get_referral_code, (200, _code(
-        reward=None, how_it_works=OFF, total_referrals=8, total_reward=900, referrals=friends, used=mine,
+        reward=None, link=None, how_it_works=OFF, total_referrals=8, total_reward=900, referrals=friends, used=mine,
     ))))
 
     assert fields["The Code You Used"] == f"Waiting for your order: {promise}"
@@ -141,10 +144,10 @@ async def test_the_longest_names_fit(use):
 
 
 async def test_while_it_is_off_it_promises_nothing(use):
-    shown = await use(OrdersCog.get_referral_code, (200, _code(reward=None, how_it_works=OFF, total_referrals=0)))
+    shown = await use(OrdersCog.get_referral_code, (200, _code(reward=None, link=None, how_it_works=OFF, total_referrals=0)))
 
     fields = embed_fields(shown)
-    assert fields == {"How It Works": OFF}  # and no code: nobody can use it now
+    assert fields == {"How It Works": OFF}  # and no code, nor link: nobody can use them now
 
 
 async def test_whoever_uses_a_code_reads_what_they_were_promised(use, fake_bot):

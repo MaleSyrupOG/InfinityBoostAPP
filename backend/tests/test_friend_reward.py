@@ -539,6 +539,8 @@ async def test_the_history_of_the_admins_says_who_got_it(friends, bought, admin_
 async def test_the_promise_is_the_same_text_everywhere(side, ana, leo, use, read, db_session):
     theirs = await read(side, ana)
     assert (theirs["referral_code"], theirs["reward"]) == (ana.referral_code, THEIRS)
+    # The web keeps the code of ?ref= (useReferral.ts), so whoever opens it has nothing to write.
+    assert theirs["link"] == f"{get_settings().frontend_url.rstrip('/')}/?ref={ana.referral_code}"
     assert "milestone balance" in theirs["how_it_works"] and "not taken back" in theirs["how_it_works"]
     assert (await read(side, leo))["can_use_code"] is True
 
@@ -812,7 +814,7 @@ async def test_a_change_does_not_break_a_promise(friends, account, use, bought, 
 
     for side in SIDES:
         shown = await read(side, friends[0])
-        assert shown["reward"] is None and shown["how_it_works"].startswith(NO_REWARD)
+        assert (shown["reward"], shown["link"]) == (None, None) and shown["how_it_works"].startswith(NO_REWARD)
         assert {(one["username"], one["promise"]) for one in shown["referrals"]} == {
             ("Leo", THEIRS), ("Late", "2% of the first order that they make themselves, for each of you, up to 5,000g"),
         }
