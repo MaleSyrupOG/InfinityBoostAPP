@@ -260,7 +260,7 @@ async def test_only_the_bot_reads_what_is_owed(admin_client, admin_user):
     (["admin"], {"admin_permissions": ["MANAGE_ORDERS"]}, "Your admin account has no permission to manage payments"),
     (["admin"], {"admin_permissions": None}, "Your admin account has no permission to manage payments"),
     # A permission without the role is nothing, and neither is the one of a suspended account: as on the web.
-    (["booster"], {"admin_permissions": ["MANAGE_PAYMENTS"]}, "Only an admin who manages payments can do this"),
+    (["booster"], {"admin_permissions": ["MANAGE_PAYMENTS"]}, "Only an admin with permission to manage payments can do this"),
     (["admin"], {"admin_permissions": ["*"], "is_banned": True}, "Your account has been suspended"),
 ], ids=["all of them", "payments", "only orders", "none", "not an admin", "suspended"])
 async def test_the_export_needs_the_permission_of_booster_pays(roles, values, reason, person, bot_client, as_user):  # noqa: F811

@@ -24,7 +24,7 @@ from app.schemas.booster_application import (
     BoosterApplicationMessageUpdate
 )
 from app.services.auth import get_admin_user, has_role
-from app.permissions import require_permission, MANAGE_RECRUITMENT
+from app.permissions import discord_admin, require_permission, MANAGE_RECRUITMENT
 
 
 router = APIRouter(tags=["Booster Applications"])
@@ -417,7 +417,9 @@ async def review_bot_application(
     db: AsyncSession = Depends(get_db),
     _: bool = Depends(verify_bot_key)
 ):
-    """Review an application from Discord bot."""
+    """Review an application from Discord bot, by an admin who could do it on the web."""
+    admin = await discord_admin(db, admin_discord_id, MANAGE_RECRUITMENT)
+
     # Another admin can be answering it at this moment, here or on the web: only the first answer counts
     result = await db.execute(
         select(BoosterApplication).where(BoosterApplication.id == app_id).with_for_update()
@@ -430,15 +432,9 @@ async def review_bot_application(
     if application.status in [BoosterApplicationStatus.APPROVED, BoosterApplicationStatus.REJECTED]:
         raise HTTPException(status_code=400, detail="Application has already been reviewed")
 
-    # Find admin user
-    admin_result = await db.execute(
-        select(User).where(User.discord_id == admin_discord_id)
-    )
-    admin = admin_result.scalar_one_or_none()
-
     # Update application status
     application.status = BoosterApplicationStatus.APPROVED if data.approved else BoosterApplicationStatus.REJECTED
-    application.reviewed_by = admin.id if admin else None
+    application.reviewed_by = admin.id
     application.reviewed_at = datetime.now(timezone.utc).replace(tzinfo=None)
     application.admin_notes = data.admin_notes
 

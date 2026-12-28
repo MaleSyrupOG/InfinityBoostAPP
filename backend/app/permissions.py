@@ -9,8 +9,9 @@ from __future__ import annotations
 
 import logging
 from fastapi import Depends, HTTPException
+from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.services.auth import get_admin_user, has_role
+from app.services.auth import discord_account, get_admin_user, has_role
 from app.models.user import User
 
 logger = logging.getLogger(__name__)
@@ -50,6 +51,19 @@ def has_permission(user: User, permission: str) -> bool:
     """Is this account an admin with *permission*?"""
     granted = user.admin_permissions or []
     return has_role(user, "admin") and (SUPERADMIN in granted or permission in granted)
+
+
+async def discord_admin(db: AsyncSession, discord_id: str, permission: str) -> User:
+    """The admin who uses a command or a button of the bot that needs *permission* on the web. It is their account that
+    says it: the role of Discord knows nothing of permissions."""
+    admin = await discord_account(db, discord_id)
+    if admin.is_banned:
+        raise HTTPException(403, "Your account has been suspended")
+    if not has_permission(admin, permission):
+        what = permission.replace("_", " ").lower()
+        raise HTTPException(403, f"Your admin account has no permission to {what}" if has_role(admin, "admin")
+                            else f"Only an admin with permission to {what} can do this")
+    return admin
 
 
 def require_permission(permission: str):

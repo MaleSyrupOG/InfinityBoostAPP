@@ -20,8 +20,8 @@ from app.services.booster_payouts import (
     OWED, open_payout_filter, open_payouts, owed_places, paid_orders, payout_order_ids, payouts_to_send, reservations,
 )
 from app.middleware import rate_limit_payment_mutations
-from app.services.auth import discord_account, get_current_user, get_admin_user, has_role
-from app.permissions import has_permission, require_permission, MANAGE_PAYMENTS
+from app.services.auth import get_current_user, get_admin_user, has_role
+from app.permissions import discord_admin, require_permission, MANAGE_PAYMENTS
 from app.services.audit_service import log_audit_event
 from app.models.audit import AuditAction, AuditLog
 from app.models.user import User, UserRole
@@ -1229,12 +1229,7 @@ async def bot_payouts_to_send(
 
     For the admins who open Booster Pays on the web: the role of Discord says nothing about their permissions.
     """
-    admin = await discord_account(db, admin_discord_id)
-    if admin.is_banned:
-        raise HTTPException(403, "Your account has been suspended")
-    if not has_permission(admin, MANAGE_PAYMENTS):
-        raise HTTPException(403, "Your admin account has no permission to manage payments" if has_role(admin, "admin")
-                            else "Only an admin who manages payments can do this")
+    await discord_admin(db, admin_discord_id, MANAGE_PAYMENTS)
     return await payouts_to_send(db, orders)
 
 

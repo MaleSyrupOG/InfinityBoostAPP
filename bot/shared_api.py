@@ -733,6 +733,7 @@ class ApplicationsAPIClient:
         return await self._review(f"/bot/advertiser-applications/{app_id}/review", approved, admin_discord_id, admin_notes)
 
     async def _review(self, path: str, approved: bool, admin_discord_id: str, admin_notes: str = None) -> dict | None:
+        """{"error": reason} if the API refuses the answer: the admin has no permission, or somebody answered before."""
         try:
             data = {"approved": approved}
             if admin_notes:
@@ -740,11 +741,7 @@ class ApplicationsAPIClient:
             async with self._session.patch(
                 path, json=data, params={"admin_discord_id": admin_discord_id}
             ) as resp:
-                if resp.status == 200:
-                    return await resp.json()
-                else:
-                    logger.error("Review API Error: %s - %s", resp.status, await resp.text())
-                    return None
+                return await SharedAPIClient._answer_or_reason(resp)
         except (aiohttp.ClientError, asyncio.TimeoutError) as e:
             logger.warning("API connection error (review): %s", e)
             return None

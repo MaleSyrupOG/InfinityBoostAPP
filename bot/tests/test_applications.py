@@ -1,6 +1,7 @@
 """An application to be a booster or an advertiser, sent from the web or with its command, reaches the staff."""
 import json
 from types import SimpleNamespace
+from unittest.mock import AsyncMock
 
 import aiohttp
 import pytest
@@ -187,6 +188,26 @@ async def test_long_notes_of_the_web_are_cut_and_not_lost(of_an_advertiser, fake
     assert await answered_on_the_web(fake_bot, request, of_an_advertiser, customer_member, "x" * 2000) == 200
 
     assert embed_fields(customer_member.dms[0]["embed"])["Feedback"] == "x" * 1023 + "…"
+
+
+@pytest.mark.parametrize("button", [0, 1], ids=["approve", "reject"])
+@pytest.mark.parametrize("status, detail, said", [
+    (403, "Your admin account has no permission to manage recruitment", "Your admin account has no permission to manage recruitment"),
+    (400, "Application has already been reviewed", "Application has already been reviewed"),
+    (500, "Internal Server Error", "Failed to process review."),
+], ids=["no permission", "answered", "it fails"])
+@pytest.mark.parametrize("entrance", ["from_discord", "an_advertiser_from_discord"])
+async def test_an_answer_that_is_refused_says_why_and_does_nothing(
+    entrance, status, detail, said, button, request, fake_bot, customer_member, saved, staff_channel, answer,
+):
+    """The message stays for whoever can answer it, and the applicant gets neither the role nor a message."""
+    given = customer_member.add_roles = AsyncMock()
+    await request.getfixturevalue(entrance)()
+    (message,) = staff_channel.sent
+    fake_bot.api_client.session.patch = lambda url, **kwargs: FakeReply(status, {"detail": detail})
+
+    assert await answer(message, button) == [said]
+    assert not message.deleted and not customer_member.dms and not given.called
 
 
 @pytest.fixture

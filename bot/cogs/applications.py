@@ -282,7 +282,7 @@ class ReviewNotesModal(ui.Modal, title="Review Application"):
             self.admin_notes.value if self.admin_notes.value else None
         )
 
-        if result:
+        if result and "error" not in result:
             status = "approved" if self.approved else "rejected"
 
             # Get applicant info from the original embed before deleting
@@ -372,7 +372,7 @@ class ReviewNotesModal(ui.Modal, title="Review Application"):
                 ephemeral=False
             )
         else:
-            await interaction.followup.send("Failed to process review.", ephemeral=True)
+            await interaction.followup.send(result["error"] if result else "Failed to process review.", ephemeral=True)
 
 
 class SpecialtySelectView(ui.View):
@@ -779,7 +779,7 @@ class AdvertiserReviewNotesModal(ui.Modal, title="Review Advertiser Application"
             self.admin_notes.value if self.admin_notes.value else None
         )
 
-        if result:
+        if result and "error" not in result:
             status = "approved" if self.approved else "rejected"
 
             original_embed = interaction.message.embeds[0] if interaction.message.embeds else None
@@ -863,7 +863,7 @@ class AdvertiserReviewNotesModal(ui.Modal, title="Review Advertiser Application"
                 ephemeral=False
             )
         else:
-            await interaction.followup.send("Failed to process review.", ephemeral=True)
+            await interaction.followup.send(result["error"] if result else "Failed to process review.", ephemeral=True)
 
 
 class AdvertiserSelectView(ui.View):

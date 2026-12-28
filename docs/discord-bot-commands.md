@@ -21,8 +21,8 @@ All commands are Discord slash commands. Type `/` in any server channel to see a
 | `/my-character` | Show your linked character and verification status | Displays current link info |
 | `/set-payment-alt` | Set a different character for gold payouts | For receiving gold on an alt |
 | `/ticket` | Create a support ticket | Opens a private support channel. If the staff has answered and nobody writes for 48 hours (`TICKET_INACTIVE_HOURS`), it closes by itself with its transcript, and whoever asked is mentioned 24 hours before. While they wait for an answer it stays open, and the admins are called after 24 hours. The ticket of an order or of a dispute never closes for being quiet: it ends when the order is cancelled, when it is completed and everybody in it is paid (at once if there is nothing to pay), or when the dispute is resolved |
-| `/apply-booster` | Apply to become a booster | Submit a booster application. The staff gets it in their channel with Approve and Reject, like the ones sent from the web. The result is a private message, with the notes of the staff if it is a no |
-| `/apply-advertiser` | Apply to become an advertiser | Submit an advertiser application. The staff gets it in their channel with Approve and Reject, like the ones sent from the web. The result is a private message, with the notes of the staff if it is a no |
+| `/apply-booster` | Apply to become a booster | Submit a booster application. The staff gets it in their channel with Approve and Reject, like the ones sent from the web. Those buttons need the permission to manage recruitment of the account on the web, as the panel does. The result is a private message, with the notes of the staff if it is a no |
+| `/apply-advertiser` | Apply to become an advertiser | Submit an advertiser application. The staff gets it in their channel with Approve and Reject, like the ones sent from the web. Those buttons need the permission to manage recruitment of the account on the web, as the panel does. The result is a private message, with the notes of the staff if it is a no |
 
 ---
 

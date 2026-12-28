@@ -11,7 +11,9 @@ from sqlalchemy import delete, select
 
 from app.models.advertiser_application import AdvertiserApplication
 from app.models.booster_application import BoosterApplication
+from app.models.user import User
 from app.routers import advertiser_applications, booster_applications
+from tests.test_team_invitations import as_user, person  # noqa: F401  fixtures
 
 pytestmark = pytest.mark.asyncio(loop_scope="session")
 
@@ -72,3 +74,72 @@ async def test_a_second_answer_waits_for_the_first_one_and_is_refused(where, app
         assert refused.value.detail == "Application has already been reviewed"
         await second.rollback()
         assert await first.scalar(select(model.status).where(model.id == app_id)) == approved
+
+
+SENT = {
+    "booster": {
+        "experience_description": "Ten years of keys and raids", "specialties": ["raid"], "hours_per_week": 10,
+        "payment_preference": "mail",
+    },
+    "advertiser": {
+        "experience_level": "some", "languages": ["English"], "availability": "10-20",
+        "why_join": "I know a lot of people who buy",
+    },
+}
+
+
+@pytest.fixture(params=SENT)
+def kind(request):
+    return request.param
+
+
+@pytest.fixture
+def applied(kind, bot_client):
+    """An application that waits for its answer, and what the buttons of Discord do with it."""
+    async def send(name: str) -> str:
+        sent = await bot_client.post(f"/bot/{kind}-applications", json={
+            **{key: value for key, value in WHO.items() if key != "status"}, "discord_id": name, **SENT[kind],
+        })
+        assert sent.status_code == 200, sent.text
+        return sent.json()["id"]
+    return send
+
+
+@pytest.mark.parametrize("roles, values, reason", [
+    (["admin"], {"admin_permissions": ["*"]}, None),
+    (["admin"], {"admin_permissions": ["MANAGE_RECRUITMENT"]}, None),
+    (["admin"], {"admin_permissions": ["MANAGE_ORDERS"]}, "Your admin account has no permission to manage recruitment"),
+    (["admin"], {"admin_permissions": None}, "Your admin account has no permission to manage recruitment"),
+    (["booster"], {"admin_permissions": ["MANAGE_RECRUITMENT"]}, "Only an admin with permission to manage recruitment can do this"),
+    (["admin"], {"admin_permissions": ["*"], "is_banned": True}, "Your account has been suspended"),
+], ids=["all of them", "recruitment", "only orders", "none", "not an admin", "suspended"])
+async def test_the_buttons_need_the_permission_of_the_web(
+    roles, values, reason, kind, applied, person, bot_client, as_user, db_session,  # noqa: F811
+):
+    who = await person("Boss", *roles, **values)
+    here, there = await applied("900000000000100078"), await applied("900000000000100079")
+
+    in_discord = await bot_client.patch(
+        f"/bot/{kind}-applications/{here}/review", params={"admin_discord_id": who.discord_id}, json={"approved": True},
+    )
+    on_the_web = await as_user(who).patch(f"/admin/{kind}-applications/{there}/review", json={"approved": True})
+
+    assert (in_discord.status_code, in_discord.json().get("detail")) == ((403, reason) if reason else (200, None))
+    assert (on_the_web.status_code == 200) is (reason is None)
+    model = BoosterApplication if kind == "booster" else AdvertiserApplication
+    saved = await db_session.get(model, uuid.UUID(here), populate_existing=True)
+    given = await db_session.scalar(select(User).where(User.discord_id == "900000000000100078"))
+    if reason:
+        assert (saved.status, saved.reviewed_by, given) == ("pending", None, None)
+    else:
+        assert (saved.status, saved.reviewed_by) == ("approved", who.id) and kind in given.roles
+
+
+async def test_an_answer_needs_an_account_on_the_web(kind, applied, bot_client):
+    """The role of Discord is not enough: nobody would know who answered."""
+    path, answer = f"/bot/{kind}-applications/{await applied('900000000000100080')}/review", {"approved": True}
+
+    refused = await bot_client.patch(path, params={"admin_discord_id": "900000000000999999"}, json=answer)
+
+    assert refused.status_code == 403 and "has no profile on the website" in refused.json()["detail"]
+    assert (await bot_client.patch(path, json=answer)).status_code == 422  # it has to say who answers
