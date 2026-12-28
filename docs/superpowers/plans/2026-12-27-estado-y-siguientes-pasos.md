@@ -42,8 +42,8 @@ La demo local se actualiza al terminar cada bloque.
 
 ## Siguiente, en este orden
 
-1. Cabos sueltos que han salido en las revisiones (`loose-ends`).
-2. Repasar una a una las filas de la lista de coherencia que no están marcadas como hechas (`coherence-rest`), y lo que hace falta antes de vender plazas (`before-raids`).
+1. Las filas de la lista de coherencia que no están marcadas como hechas: avisos y acciones, y después palabras y cabos sueltos (`coherence-1` a `coherence-3`, `loose-3`).
+2. Lo que hace falta antes de vender plazas (`before-raids`).
 3. Runs de raid, en cinco partes: precios y calendario, boosters, plazas, la noche y el oro, y remates. Las plazas no se venden hasta la cuarta.
 4. Revisión completa de los paneles de administración, boosters y anunciantes: quitar lo repetido o innecesario y dejar la app coherente también a nivel visual. La lista se enseña antes de quitar o mover nada.
 5. Otra prueba en el servidor real de Discord con todo lo nuevo.
