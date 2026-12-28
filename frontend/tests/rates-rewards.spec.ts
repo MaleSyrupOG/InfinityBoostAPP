@@ -127,7 +127,14 @@ for (const width of [390, 1440]) {
       await expect(row(page, 'Milestones', 'Regular!')).toContainText('500g');
       const friend = row(page, 'Reward for a friend', 'Each of the two');
       await expect(friend).toContainText('10%');
-      await expect(friend).toContainText('Of the first order that the friend completes, up to 50,000g');
+      await expect(friend).toContainText('Of the first completed order that the friend makes themselves, up to 50,000g');
+      // Who is paid for bringing the customer, in each kind of order.
+      await expect(section(page, 'Advertiser rates')).toContainText('An order that an advertiser books pays nobody else for the customer');
+      await expect(section(page, 'Advertiser rates')).not.toContainText('before the commission');
+      await expect(section(page, 'Reward for a friend')).toContainText('An order that an advertiser books gives no reward');
+      for (const name of ['Advertiser rates', 'Reward for a friend']) {
+        await expect(section(page, name)).toContainText('used before this rule keeps what it said');
+      }
       await expect(friend).toContainText('Left for the platform: 100,000g of an order of 1,000,000g, and 0g of one of 25,000g');
       expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
       expect(await page.locator('main').evaluate((main) => main.scrollWidth - main.clientWidth)).toBeLessThanOrEqual(0);

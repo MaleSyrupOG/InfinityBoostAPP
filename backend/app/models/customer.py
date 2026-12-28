@@ -62,10 +62,12 @@ class Referral(Base):
         UUID(as_uuid=True), ForeignKey("users.id"), unique=True
     )
     referral_code: Mapped[str] = mapped_column(String(20), index=True)
-    # A part of what the friend pays for their first completed order, in basis points, and the most gold it can be. The
-    # settings can change later: this is what they were told.
+    # A part of what the friend pays for the first completed order that they make themselves, in basis points, and the most
+    # gold it can be. The settings can change later: this is what they were told.
     reward_rate_bp: Mapped[int] = mapped_column(Integer)
     reward_limit: Mapped[int] = mapped_column(Integer)
+    # A code that was used before migration 064 said the first completed order: one that an advertiser books counts too.
+    any_order: Mapped[bool] = mapped_column(Boolean, default=False)
     reward_claimed: Mapped[bool] = mapped_column(Boolean, default=False)  # that order was completed
     reward_amount: Mapped[int] = mapped_column(Integer, default=0)  # what each of the two got for it
     reward_order_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), ForeignKey("orders.id"), nullable=True)

@@ -47,7 +47,7 @@ async def announce_end(db: AsyncSession, order: Order, tasks: BackgroundTasks) -
 
     The customer reads that it is completed, with the message of Discord that asks for their opinion and closes the
     ticket for them. A team hears both. The pages of the customer read the balance that a cancelled order gave back.
-    If it was the first order of somebody that a friend brought, the two hear what they got.
+    If it gave the reward for a friend, the two hear what they got.
     The order is saved, so a notice that fails is only logged.
     """
     completed = order.status == OrderStatus.COMPLETED
@@ -113,8 +113,9 @@ async def settle_completion(db: AsyncSession, order: Order) -> None:
             .values(payout_amount=amount)
         )
 
-    # Process affiliate commission if customer was referred
-    if order.total_gold and order.total_gold > 0:
+    # Process affiliate commission if customer was referred. An advertiser is the one who brought them to an order that they
+    # book: the affiliate is paid for the ones that the customer makes, and so is the friend (pay_reward).
+    if order.total_gold and order.total_gold > 0 and not order.by_advertiser:
         await marketing_service.process_affiliate_commission(
             db, order.id, order.customer_id, order.total_gold
         )

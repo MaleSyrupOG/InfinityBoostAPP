@@ -25,7 +25,7 @@ function AdvertiserRates() {
   return (
     <RatesSection<AdvertiserTier, { rate: string; orders: string; completed: string }>
       title="Advertiser rates"
-      about={`What an advertiser earns of the gold paid in the orders that they bring, by their tier. The orders that they complete in 30 days decide the tier. The part of the platform is what is left of an order of ${formatGold(EXAMPLE)}, before the commission of whoever referred the customer.`}
+      about={`What an advertiser earns of the gold paid in the orders that they bring, by their tier. The orders that they complete in 30 days decide the tier. The part of the platform is what is left of an order of ${formatGold(EXAMPLE)}. An order that an advertiser books pays nobody else for the customer: neither an affiliate nor a friend. A friend's code that was used before this rule keeps what it said.`}
       effect="It is for the orders booked from now on: the ones that exist keep the rate that they saved. Nobody changes tier when you save. An advertiser goes up when they complete an order, if they have what the tier asks for."
       what="the advertiser rates"
       queryKey={QUERY_KEYS.adminAdvertiserTiers}
@@ -273,7 +273,7 @@ function FriendReward() {
   return (
     <RatesSection<ReferralReward, { rate: string; gold: string; on: boolean }>
       title="Reward for a friend"
-      about="What a customer gets for bringing somebody new, and what the new one gets too. It is a part of the gold paid for the first order that the friend completes, and it goes to their milestone balance. What is left for the platform counts with the best affiliate, who can have brought the same customer."
+      about="What a customer gets for bringing somebody new, and what the new one gets too. It is a part of the gold paid for the first completed order that the friend makes themselves, and it goes to their milestone balance. An order that an advertiser books gives no reward and does not use the code up. A code that was used before this rule keeps what it said. What is left for the platform counts with the best affiliate, who can have brought the same customer."
       effect="It is for the codes that are used from now on: whoever used a code before gets what they were promised, also if you turn it off."
       what="the reward for a friend"
       queryKey={QUERY_KEYS.adminReferralReward}
@@ -282,7 +282,7 @@ function FriendReward() {
         const [large, small] = FRIEND_EXAMPLES.map((order) => friendParts(reward, reward.rate_bp, reward.max_gold, order).platform)
         return {
           name: 'Each of the two', off: !reward.is_active, value: percent(reward.rate_bp),
-          rule: `Of the first order that the friend completes, up to ${formatGold(reward.max_gold)}`,
+          rule: `Of the first completed order that the friend makes themselves, up to ${formatGold(reward.max_gold)}`,
           meaning: `Left for the platform: ${formatGold(large)} of an order of ${formatGold(FRIEND_EXAMPLES[0])}, and ${formatGold(small)} of one of ${formatGold(FRIEND_EXAMPLES[1])}`,
         }
       }}

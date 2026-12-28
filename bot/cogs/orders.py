@@ -17,7 +17,7 @@ from validation import validate_order_number
 logger = logging.getLogger(__name__)
 
 TRY_LATER = "Failed to create order. Please try again later."
-FRIENDS_SHOWN = 5  # of the ones who have not completed an order, in /referral: Discord takes 1024 characters in a field
+FRIENDS_SHOWN = 5  # of the ones whose order has not come yet, in /referral: Discord takes 1024 characters in a field
 
 STATUS_ICONS = {
     "pending": "⏳", "confirmed": "✅", "rolling": "🎲",
@@ -568,7 +568,7 @@ class OrdersCog(BaseCog):
             rule = (
                 "1. Share your code with a friend\n"
                 f"2. They use `/apply-referral {code}`, or write it on the website, before their first order\n"
-                f"3. When that order is completed: **{referral['reward']}**\n\n"
+                f"3. The reward: **{referral['reward']}**\n\n"
             )
         else:
             rule = ""
@@ -576,14 +576,14 @@ class OrdersCog(BaseCog):
         # Each code keeps what it promised the day that it was used, also if an admin changes the reward later.
         if used := referral["used"]:
             embed.add_field(
-                name="The Code You Used", inline=False, value=f"You got {used['reward']:,}g for your first order"
-                if used["claimed"] else f"When your first order is completed: {used['promise']}",
+                name="The Code You Used", inline=False, value=f"It gave you {used['reward']:,}g"
+                if used["claimed"] else f"Waiting for your order: {used['promise']}",
             )
         if referral["total_referrals"]:
             lines = [f"{referral['total_referrals']}, and you got {referral['total_reward']:,}g for them"]
             waiting = [friend for friend in referral["referrals"] if not friend["claimed"]]  # the newest one first
             if waiting:
-                lines.append("Waiting for their first order:")
+                lines.append("Waiting for their order:")
                 lines += [f"{discord.utils.escape_markdown(one['username'])}: {one['promise']}" for one in waiting[:FRIENDS_SHOWN]]
             if len(waiting) > FRIENDS_SHOWN:
                 lines.append(f"and {len(waiting) - FRIENDS_SHOWN} more")

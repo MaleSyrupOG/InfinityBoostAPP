@@ -1222,10 +1222,24 @@ async def check_advertiser_application():
     print("OK An advertiser applies in Discord and on the web, and the staff answers in their channel")
 
 
-async def check_advertiser_rates():
-    """A rate that an admin changes is the one of the next order, in Discord and on the web, and that order keeps it."""
+async def book_order(customer_id, asked):
+    """/book-order of Local Advertiser, for 100,000g: what the answer says."""
     from cogs.advertiser import BookOrderModal
 
+    form, event = BookOrderModal(bot.get_cog("Advertiser")), interaction()
+    event.user.id, event.user.name = 900000000000000003, "Local Advertiser"
+    for field, value in (
+        ("customer_discord_id", str(customer_id)), ("service_description", asked),
+        ("character_info", "Localcheck - Silvermoon (EU/Horde)"), ("total_gold", "100000"), ("notes", ""),
+    ):
+        getattr(form, field)._value = value
+    with patch.object(bot.get_cog("OrdersCog"), "create_payment_ticket", AsyncMock(return_value=None)):
+        await form.on_submit(event)
+    return {f.name: f.value for f in event.followup.send.call_args.kwargs["embed"].fields}
+
+
+async def check_advertiser_rates():
+    """A rate that an admin changes is the one of the next order, in Discord and on the web, and that order keeps it."""
     async with web_client() as web:
         (boss, _), (seller, _) = [await sign_in(web, profile) for profile in ("admin", "advertiser")]
 
@@ -1253,16 +1267,7 @@ async def check_advertiser_rates():
             # The one of /apply-advertiser and /recruit, which leave the rates out if they do not find them
             assert f"{name} 12.34%" in await bot.shared_api.get_advertiser_rates()
             assert (await shown("ad-earnings"))["Your Rate"] == f"12.34% of the gold paid ({name})"
-            form, event = BookOrderModal(bot.get_cog("Advertiser")), interaction()
-            event.user.id, event.user.name = 900000000000000003, "Local Advertiser"
-            for field, value in (
-                ("customer_discord_id", str(interaction().user.id)), ("service_description", "Rate check"),
-                ("character_info", "Localcheck - Silvermoon (EU/Horde)"), ("total_gold", "100000"), ("notes", ""),
-            ):
-                getattr(form, field)._value = value
-            with patch.object(bot.get_cog("OrdersCog"), "create_payment_ticket", AsyncMock(return_value=None)):
-                await form.on_submit(event)
-            booked = {f.name: f.value for f in event.followup.send.call_args.kwargs["embed"].fields}
+            booked = await book_order(interaction().user.id, "Rate check")
             number = booked["Order Number"]
             assert booked["Your Cut"] == "12,340g (12.34%)", booked
         finally:
@@ -1337,18 +1342,39 @@ async def check_permissions():
 
 
 async def check_friend_reward():
-    """The code of Local Customer, used by somebody new who only has Discord. Their first order ends with /admin complete, and
-    both have their gold on the two sides. The order cannot be deleted: it stays, with its booster paid. The owner can have
+    """The code of Local Customer, used by somebody new who only has Discord. An order that Local Advertiser books for them ends
+    first, with /admin complete, and gives neither of the two anything. The first one that they make ends after it, and both
+    have their gold on the two sides. The orders cannot be deleted: they stay, with their booster paid. The owner can have
     turned the reward off: it is put back as it was."""
     api, boosts = bot.shared_api, 900000000000000002
     new = int(f"9{time.time_ns() % 10**17:017d}")
     async with web_client() as web:
-        (owner, page), (boss, _) = [await sign_in(web, profile) for profile in ("customer", "admin")]
+        (owner, page), (boss, _), (seller, _) = [await sign_in(web, one) for one in ("customer", "admin", "advertiser")]
 
         async def call(session, method, path, **sent):
             async with web.request(method, path, headers=session, **sent) as response:
                 assert response.status == 200, (path, response.status, await response.text())
                 return await response.json()
+
+        async def balance():
+            return (await call(owner, "GET", "/customer/loyalty-balance"))["balance"]
+
+        async def play(number, price):
+            """An order is paid, played and completed. If something fails, it is given back and cancelled."""
+            try:
+                with patch.object(bot, "fetch_user", AsyncMock()):
+                    await invoke_and_answer("admin confirm", number, price, "Localtest", "Silvermoon")
+                assert "error" not in await api.assign_booster(number, str(boosts), "in_progress", ADMIN)
+                await invoke("admin complete", "admin", number)
+            finally:
+                order = await api.get_order(number)
+                if order["status"] != "completed":
+                    if order["gold_paid"]:
+                        await api.create_transaction({
+                            "order_number": number, "gold_amount": price, "type": "refund", "character_received": "Localtest",
+                            "realm_received": "Silvermoon", "confirmed_by_discord_id": str(ADMIN),
+                        })
+                    await cancel(number)
 
         async def shown(name, *written, user_id=None):
             answer = (await invoke(name, None, *written, user_id=user_id)).followup.send.call_args
@@ -1360,7 +1386,7 @@ async def check_friend_reward():
                 **{name: read[name] for name in ("updated_at", "rate_bp", "max_gold", "is_active")}, **values,
             })
 
-        before = (await call(owner, "GET", "/customer/loyalty-balance"))["balance"]
+        before = await balance()
         saved = await call(boss, "GET", "/admin/referral-reward")
         settings = {name: saved[name] for name in ("rate_bp", "max_gold")}
         try:
@@ -1372,6 +1398,8 @@ async def check_friend_reward():
             await set_reward(**settings, is_active=True)
 
             rule = (await call(owner, "GET", "/customer/referral"))["reward"]
+            yours = rule.replace("they make themselves", "you make yourself")
+            assert yours != rule, rule
             mine = await shown("referral")
             code = mine["Your Code"].strip("*`")
             assert rule in mine["How It Works"] and rule == (await call(boss, "GET", "/config"))["friend_reward"], mine
@@ -1379,11 +1407,19 @@ async def check_friend_reward():
 
             assert (await shown("profile", user_id=new))["Total Orders"] == "0"
             promised = (await shown("apply-referral", code.lower(), user_id=new))["Your Reward"]
-            assert rule.replace("their", "your") in promised, promised
+            assert yours in promised and "An order that an advertiser books pays the advertiser" in promised, promised
             assert "already used" in await shown("apply-referral", code, user_id=new)
         finally:
             await set_reward(rate_bp=saved["rate_bp"], is_active=saved["is_active"])
-        assert rule.replace("their", "your") in (await shown("referral", user_id=new))["The Code You Used"]
+        waiting = f"Waiting for your order: {yours}"
+        assert (await shown("referral", user_id=new))["The Code You Used"] == waiting
+        assert rule in (await shown("referral"))["Your Friends"]
+
+        # Whoever books an order is the one who brought them to it: the code waits for the first one that they make.
+        booked = await book_order(new, "Friend check")
+        await play(booked["Order Number"], 100_000)
+        assert await balance() == before
+        assert (await shown("referral", user_id=new))["The Code You Used"] == waiting
         assert rule in (await shown("referral"))["Your Friends"]
 
         price = await price_now()
@@ -1392,29 +1428,17 @@ async def check_friend_reward():
             "total_gold": price, "character_name": "Friendcheck", "character_realm": "Silvermoon", "region": "eu",
         })
         number, order_id = order["order_number"], order["id"]
-        try:
-            with patch.object(bot, "fetch_user", AsyncMock()):
-                await invoke_and_answer("admin confirm", number, price, "Localtest", "Silvermoon")
-            assert "error" not in await api.assign_booster(number, str(boosts), "in_progress", ADMIN)
-            await invoke("admin complete", "admin", number)
-            await live_message(page, None, "balance_update")
-        finally:
-            if (await api.get_order(number))["status"] != "completed":
-                if (await api.get_order(number))["gold_paid"]:
-                    await api.create_transaction({
-                        "order_number": number, "gold_amount": price, "type": "refund", "character_received": "Localtest",
-                        "realm_received": "Silvermoon", "confirmed_by_discord_id": str(ADMIN),
-                    })
-                await cancel(number)
+        await play(number, price)
+        await live_message(page, None, "balance_update")
 
         gold = min(price * settings["rate_bp"] // 10_000, settings["max_gold"])
-        assert gold and (await call(owner, "GET", "/customer/loyalty-balance"))["balance"] == before + gold
+        assert gold and await balance() == before + gold
         friend = (await call(owner, "GET", "/customer/referral"))["referrals"][0]
         assert (friend["claimed"], friend["reward"]) == (True, gold), friend
-        assert (await shown("referral", user_id=new))["The Code You Used"] == f"You got {gold:,}g for your first order"
+        assert (await shown("referral", user_id=new))["The Code You Used"] == f"It gave you {gold:,}g"
         quote = await api.get_quote(str(new), SERVICE, "eu", loyalty=True)
         assert (quote["loyalty_balance"], quote["loyalty_balance_used"]) == (gold, min(gold, price)), quote
-        assert (await shown("profile", user_id=new))["Completed"] == "1"
+        assert (await shown("profile", user_id=new))["Completed"] == "2"
         history = await call(boss, "GET", f"/orders/{order_id}/history")
         ended = [one for one in history if one["to_value"] == "completed"]
         assert [one["transition_type"] for one in ended] == ["status", "step"] and {
@@ -1422,13 +1446,20 @@ async def check_friend_reward():
         } == {"Local Admin"}, ended
 
         booster = next(one for one in await call(boss, "GET", "/admin/boosters?page_size=100") if one["discord_id"] == str(boosts))
-        share = next(one["amount"] for one in (await api.payouts_to_send([number], str(ADMIN)))["payouts"])
+        sold = next(one for one in (await call(seller, "GET", "/advertiser/orders"))["orders"]
+                    if one["order_number"] == booked["Order Number"])
+        assert booked["Your Cut"].startswith(f"{sold['advertiser_cut']:,}g ("), booked
+        # Both orders in one payment: the API takes ten calls about payments in a minute, and the team has made six.
+        to_send = await api.payouts_to_send([number, sold["order_number"]], str(ADMIN))
+        shares = [one["amount"] for one in to_send["payouts"]]
+        assert len(shares) == 2, shares
         payment = await call(boss, "POST", "/booster-payments/initiate", json={
-            "booster_id": booster["id"], "amount": share, "order_ids": [order_id],
+            "booster_id": booster["id"], "amount": sum(shares), "order_ids": [order_id, sold["id"]],
         })
         await call(boss, "POST", f"/booster-payments/{payment['id']}/mark-sent")
         assert (await api.confirm_booster_payment(str(boosts), payment["payment_code"]))["success"]
-    print("OK /referral and /apply-referral without an account, and the gold of both when the first order ends")
+    print("OK /referral and /apply-referral without an account, the gold of both with the first order that the friend makes, and "
+          "none with the one of an advertiser")
 
 
 async def invoke_and_answer(name, *written):

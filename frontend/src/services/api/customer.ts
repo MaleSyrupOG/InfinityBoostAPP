@@ -85,7 +85,7 @@ export interface ReferralInfo {
     joined_at: string
     /** What the two were promised the day that the code was used. */
     promise: string
-    /** Their first order was completed. */
+    /** The order that gives it was completed. */
     claimed: boolean
     reward: number
   }>

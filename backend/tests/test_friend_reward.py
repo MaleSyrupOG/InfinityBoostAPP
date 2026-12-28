@@ -1,4 +1,5 @@
-"""The reward for bringing a friend: each of the two gets a part of what the friend pays for their first completed order.
+"""The reward for bringing a friend: each of the two gets a part of what the friend pays for the first completed order that
+they make themselves. The orders that an advertiser books are in test_who_brings.py.
 
 Covers:
 - How much, once, with every button that completes an order, of a team too, and never for a cancelled one
@@ -43,8 +44,8 @@ from tests.test_websocket_manager import FakeSocket
 
 pytestmark = pytest.mark.asyncio(loop_scope="session")
 
-THEIRS = "10% of their first order for each of you, up to 50,000g"
-YOURS = "10% of your first order for each of you, up to 50,000g"
+THEIRS = "10% of the first order that they make themselves, for each of you, up to 50,000g"
+YOURS = "10% of the first order that you make yourself, for each of you, up to 50,000g"
 NO_REWARD = "There is no reward for bringing a friend now"
 SIDES = ("web", "discord")
 CONFIG = "/admin/referral-reward"
@@ -405,8 +406,8 @@ async def test_both_hear_it_and_an_open_page_reads_its_balance_again(friends, bo
 
     ends = " It is in your milestone balance, which pays your next orders."
     said = {
-        friends[0].id: f"Leo completed their first order, and you got 10,000g for bringing them.{ends}",
-        friends[1].id: f"You got 10,000g for your first order, and so did the friend who gave you their code.{ends}",
+        friends[0].id: f"Leo completed an order, and you got 10,000g for bringing them.{ends}",
+        friends[1].id: f"You got 10,000g for your order, and so did the friend who gave you their code.{ends}",
     }
     for one, page in zip(friends, pages):
         kinds = [message["type"] for message in page.sent]
@@ -555,7 +556,7 @@ async def test_the_promise_is_the_same_text_everywhere(side, ana, leo, use, read
 @pytest.mark.parametrize("case, status, reason", [
     ("own", 400, "This is your own code. Share it with a friend"),
     ("twice", 400, "You already used the code of a friend"),
-    ("late", 400, "The code of a friend is for before your first order"),
+    ("late", 400, "The code of a friend is for before your first order. One that an advertiser booked for you counts too"),
     ("unknown", 400, "This code is not valid. Check it with whoever gave it to you"),
     ("suspended friend", 400, "This code is not valid. Check it with whoever gave it to you"),
     ("suspended", 403, "Your account has been suspended"),
@@ -742,7 +743,7 @@ async def test_the_owner_reads_and_changes_it(admin_client, settings, db_session
     saved = await settings(rate_bp=750, max_gold=30_000)
 
     assert saved.status_code == 200, saved.text
-    new = "7.5% of their first order for each of you, up to 30,000g"
+    new = "7.5% of the first order that they make themselves, for each of you, up to 30,000g"
     assert (saved.json()["rate_bp"], saved.json()["max_gold"]) == (750, 30_000)
     assert [(await read(side, ana))["reward"] for side in SIDES] == [new, new]
     assert (await client.get("/config")).json()["friend_reward"] == new
@@ -804,7 +805,7 @@ async def test_a_change_does_not_break_a_promise(friends, account, use, bought, 
     late = await account("Late")
     assert (await settings(rate_bp=200, max_gold=5_000)).status_code == 200
     assert (await use("web", late, friends[0].referral_code)).json()["reward"] == (
-        "2% of your first order for each of you, up to 5,000g"
+        "2% of the first order that you make yourself, for each of you, up to 5,000g"
     )
     assert (await settings(is_active=False)).status_code == 200
 
@@ -812,7 +813,7 @@ async def test_a_change_does_not_break_a_promise(friends, account, use, bought, 
         shown = await read(side, friends[0])
         assert shown["reward"] is None and shown["how_it_works"].startswith(NO_REWARD)
         assert {(one["username"], one["promise"]) for one in shown["referrals"]} == {
-            ("Leo", THEIRS), ("Late", "2% of their first order for each of you, up to 5,000g"),
+            ("Leo", THEIRS), ("Late", "2% of the first order that they make themselves, for each of you, up to 5,000g"),
         }
         assert (await read(side, friends[1]))["can_use_code"] is False
     assert (await client.get("/config")).json()["friend_reward"] is None
@@ -826,12 +827,9 @@ async def test_a_change_does_not_break_a_promise(friends, account, use, bought, 
 # ------------------------------------------------------------------------------------ the rows of before
 
 
-MIGRATION = MIGRATIONS / "063_friend_reward.py"
-
-
-def _in_migration(name: str):
+def _in_migration(name: str, revision: str = "063_friend_reward"):
     """Under pytest the ``alembic/`` folder of the project hides the package that the migration imports."""
-    for node in ast.parse(MIGRATION.read_text(encoding="utf-8")).body:
+    for node in ast.parse((MIGRATIONS / f"{revision}.py").read_text(encoding="utf-8")).body:
         if isinstance(node, ast.Assign) and any(getattr(target, "id", None) == name for target in node.targets):
             return ast.literal_eval(node.value)
     raise AssertionError(f"{name} not found in the migration")
@@ -839,9 +837,10 @@ def _in_migration(name: str):
 
 async def test_a_promise_of_before_is_kept(db_session, ana, leo, bought, balances, admin_client):
     """They said 50,000g for each one, and nothing paid it."""
-    async def run(*steps: str) -> None:
-        for step in steps:
-            for statement in _in_migration(step):
+    async def run(step: str) -> None:
+        revisions = ("063_friend_reward", "064_own_orders")  # the next one changes the same table
+        for revision in revisions if step == "UPGRADE" else reversed(revisions):
+            for statement in _in_migration(step, revision):
                 if "notificationtype" not in statement:  # it cannot be used in the transaction that adds it
                     await db_session.execute(text(statement))
 

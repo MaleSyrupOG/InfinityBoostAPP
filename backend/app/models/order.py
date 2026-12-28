@@ -381,6 +381,12 @@ class Order(Base):
         return self.total_gold + self.balance_used
 
     @property
+    def by_advertiser(self) -> bool:
+        """An advertiser booked it, so nobody else is paid for bringing the customer. An order keeps the rate of its advertiser
+        when their account is deleted, and then only the rate says so."""
+        return self.advertiser_id is not None or self.advertiser_commission_rate_bp is not None
+
+    @property
     def is_paid(self) -> bool:
         return self.gold_paid >= self.total_gold
 

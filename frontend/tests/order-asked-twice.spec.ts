@@ -113,17 +113,18 @@ for (const [name, form] of Object.entries(FORMS)) {
 
 test('an order whose answer was lost is asked for again with the code that it used up', async ({ page, context }) => {
   const names = await open(page, WINDOWS['the window of a service'].path, ['lost', 'made']);
+  const gives = 'The code of a friend: 10% of the first order that you make yourself, for each of you, up to 50,000g';
   let checks = 0;
   await page.route((url) => url.pathname === '/customer/referral/check', (route) => {
     checks += 1;
     // The order was made, so the code is of that one now.
     return route.fulfill(names.length ? { status: 400, json: { detail: 'You already used the code of a friend' } }
-      : { json: { kind: 'friend', message: 'The code of a friend: 10% of your first order' } });
+      : { json: { kind: 'friend', message: gives } });
   });
   const { fill, send } = WINDOWS['the window of a service'];
   await fill(page);
   await page.locator('#order-referral').fill('FRIENDLY');
-  await expect(page.getByText('The code of a friend: 10% of your first order')).toBeVisible();
+  await expect(page.getByText(gives)).toBeVisible();
   await send(page);
   await expect(page.getByText('Failed to create order. Please try again.')).toBeVisible();
 

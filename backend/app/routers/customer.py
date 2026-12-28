@@ -28,7 +28,7 @@ from app.services.auth import get_current_user
 from app.services.booster_stats import refresh_average_ratings, review_credits
 from app.services.customer_tier_service import get_customer_completed_count, order_totals, tier_progress
 from app.services.referral_service import (
-    HOW_IT_WORKS, read_code, referral_info, reward_text, use_friend_code, what_it_gives,
+    HOW_IT_WORKS, YOURS, promise_text, read_code, referral_info, use_friend_code, what_it_gives,
 )
 from app.services.badge_service import compute_badges, compute_trust_score, get_category_counts, get_booster_ob_stats
 from app.services.customer_milestone_service import (
@@ -216,7 +216,7 @@ class BroughtFriend(BaseModel):
     username: str
     joined_at: datetime
     promise: str
-    claimed: bool  # their first order was completed
+    claimed: bool  # the order that gives it was completed
     reward: int
 
 
@@ -1110,10 +1110,7 @@ async def apply_referral_code(
     """Use the code of a friend, before the first order."""
     referral = await use_friend_code(db, user, code)
     await db.commit()
-    return {
-        "success": True, "reward": reward_text(referral.reward_rate_bp, referral.reward_limit, "your"),
-        "how_it_works": HOW_IT_WORKS,
-    }
+    return {"success": True, "reward": promise_text(referral, YOURS), "how_it_works": HOW_IT_WORKS}
 
 
 @router.get("/referral/check")

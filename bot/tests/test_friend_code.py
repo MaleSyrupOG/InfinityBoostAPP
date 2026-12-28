@@ -11,7 +11,8 @@ from shared_api import SharedAPIClient
 from tests.fakes import FakeMember, FakeReply, embed_fields
 
 USER = "/bot/users/222"
-RULE, HOW = "7.5% of their first order for each of you, up to 30,000g", "It counts the gold paid for that order."
+RULE = "7.5% of the first order that they make themselves, for each of you, up to 30,000g"
+HOW = "It counts the gold paid for that order."
 OFF = "There is no reward for bringing a friend now. Whoever used a code before still gets what they were promised."
 PROFILE = {
     "total_orders": 9, "completed_orders": 7, "total_gold_spent": 90_000_000, "tier": "Moon", "color": "#C0C0C0", "discount": 4,
@@ -103,33 +104,37 @@ async def test_the_code_is_shown_with_the_rule_of_the_api(use, fake_bot):
     fields = embed_fields(shown)
     assert "ANASCODE" in fields["Your Code"] and RULE in fields["How It Works"] and HOW in fields["How It Works"]
     assert "`/apply-referral ANASCODE`" in fields["How It Works"]
+    # The API says which order counts: it can be another one than their first.
+    assert f"3. The reward: **{RULE}**" in fields["How It Works"]
     assert fields["Your Friends"] == "2, and you got 30,000g for them"
     assert "50,000" not in str(shown.to_dict())
 
 
-THEIRS = "10% of their first order for each of you, up to 50,000g"
+THEIRS = "10% of the first order that they make themselves, for each of you, up to 50,000g"
+OLD = "10% of their first order for each of you, up to 50,000g, also if an advertiser books it"
 
 
 async def test_what_was_promised_can_be_read_again(use):
     """Each code keeps the numbers of its day, and /apply-referral cannot be used again to read them."""
     friends = [{"username": f"friend_{n}", "promise": THEIRS, "claimed": n == 1, "reward": 900 if n == 1 else 0} for n in range(8)]
-    mine = {"promise": "2% of your first order for each of you, up to 900g", "claimed": False, "reward": 0}
+    promise = "2% of the first order that you make yourself, for each of you, up to 900g"
+    mine = {"promise": promise, "claimed": False, "reward": 0}
     fields = embed_fields(await use(OrdersCog.get_referral_code, (200, _code(
         reward=None, how_it_works=OFF, total_referrals=8, total_reward=900, referrals=friends, used=mine,
     ))))
 
-    assert fields["The Code You Used"] == "When your first order is completed: 2% of your first order for each of you, up to 900g"
+    assert fields["The Code You Used"] == f"Waiting for your order: {promise}"
     count, title, *waiting = fields["Your Friends"].split("\n")
-    assert (count, title) == ("8, and you got 900g for them", "Waiting for their first order:")
+    assert (count, title) == ("8, and you got 900g for them", "Waiting for their order:")
     assert waiting == [*(f"friend\\_{n}: {THEIRS}" for n in (0, 2, 3, 4, 5)), "and 2 more"]
 
     paid = await use(OrdersCog.get_referral_code, (200, _code(used={**mine, "claimed": True, "reward": 850}, referrals=friends[1:2])))
-    assert embed_fields(paid)["The Code You Used"] == "You got 850g for your first order"
+    assert embed_fields(paid)["The Code You Used"] == "It gave you 850g"
     assert embed_fields(paid)["Your Friends"] == "2, and you got 30,000g for them"
 
 
 async def test_the_longest_names_fit(use):
-    friends = [{"username": "_" * 32, "promise": THEIRS, "claimed": False, "reward": 0}] * 9
+    friends = [{"username": "_" * 32, "promise": OLD, "claimed": False, "reward": 0}] * 9
     shown = await use(OrdersCog.get_referral_code, (200, _code(referrals=friends)))
 
     assert len(embed_fields(shown)["Your Friends"]) <= 1024
@@ -143,7 +148,7 @@ async def test_while_it_is_off_it_promises_nothing(use):
 
 
 async def test_whoever_uses_a_code_reads_what_they_were_promised(use, fake_bot):
-    mine = "7.5% of your first order for each of you, up to 30,000g"
+    mine = "7.5% of the first order that you make yourself, for each of you, up to 30,000g"
     shown = await use(OrdersCog.apply_referral_code, (200, {"success": True, "reward": mine, "how_it_works": HOW}), "anascode")
 
     assert fake_bot.asked == [("post", f"{USER}/referral/apply", {**WHO, "code": "anascode"})]

@@ -58,7 +58,7 @@ from app.services.payment_confirmation import confirm_payment
 from app.services.operations_service import open_dispute
 from app.services.payment_deadline import cancelled_since, latest_schedule, payment_expired, restart_period, set_price
 from app.services.referral_service import (
-    HOW_IT_WORKS, announce_reward, pay_reward, referral_info, reward_text, use_friend_code,
+    HOW_IT_WORKS, YOURS, announce_reward, pay_reward, promise_text, referral_info, use_friend_code,
 )
 from app.validation import CharacterName, DiscordId, OrderNotes, RealmName, refuse_bundle_mark
 from app.websocket import manager
@@ -1325,10 +1325,7 @@ async def bot_apply_referral_code(
     """Use the code of a friend, with the rules of the web. A code that is refused makes no account."""
     referral = await use_friend_code(db, await _customer(db, discord_id, data), data.code)
     await db.commit()
-    return {
-        "success": True, "reward": reward_text(referral.reward_rate_bp, referral.reward_limit, "your"),
-        "how_it_works": HOW_IT_WORKS,
-    }
+    return {"success": True, "reward": promise_text(referral, YOURS), "how_it_works": HOW_IT_WORKS}
 
 
 class BotTransactionCreate(BaseModel):

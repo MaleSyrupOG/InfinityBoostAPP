@@ -3,8 +3,8 @@ import { expect, test, type Page, type WebSocketRoute } from '@playwright/test';
 /** The code of a friend on the web: the dashboard shows it and takes one, and so does the order window. The API is mocked,
  *  with the answers of services/referral_service.py. The rule comes from there: no text here has the numbers. */
 
-const THEIRS = '7.5% of their first order for each of you, up to 30,000g';
-const YOURS = '7.5% of your first order for each of you, up to 30,000g';
+const THEIRS = '7.5% of the first order that they make themselves, for each of you, up to 30,000g';
+const YOURS = '7.5% of the first order that you make yourself, for each of you, up to 30,000g';
 const HOW = 'It counts the gold paid for that order. The reward goes to your milestone balance, and it is not taken back.';
 const NOT_VALID = 'This code is not valid. Check it with whoever gave it to you';
 const SERVICE = {
@@ -81,13 +81,13 @@ for (const width of [390, 1440]) {
         { username: 'Leo', joined_at: '2026-12-20T10:00:00', promise: THEIRS, claimed: false, reward: 0 },
         { username: 'Somebody_with_a_very_long_name_12', joined_at: '2026-12-19T10:00:00', promise: THEIRS, claimed: true, reward: 30000 },
       ],
-      used: { promise: '10% of your first order for each of you, up to 50,000g', claimed: true, reward: 1200 },
+      used: { promise: YOURS, claimed: true, reward: 1200 },
     });
 
     await expect(card(page)).toContainText(THEIRS);
     await expect(card(page)).toContainText(HOW);
     await expect(card(page)).toContainText('Milestone balance: 2,500g');
-    await expect(card(page).getByRole('listitem').filter({ hasText: 'Leo' })).toContainText(`Waiting for their first order. ${THEIRS}`);
+    await expect(card(page).getByRole('listitem').filter({ hasText: 'Leo' })).toContainText(`Waiting for their order: ${THEIRS}`);
     await expect(card(page).getByRole('listitem').filter({ hasText: 'Somebody' })).toContainText('You got 30,000g');
     await expect(card(page)).toContainText('You used the code of a friend, and you got 1,200g');
     await expect(card(page).getByRole('textbox')).toHaveCount(0);
@@ -121,7 +121,7 @@ test('a new customer uses the code of a friend, and reads why one is not valid',
   Object.assign(server.info, { can_use_code: false, used: { promise: YOURS, claimed: false, reward: 0 } });
   await card(page).getByRole('button', { name: 'Use code' }).click();
 
-  await expect(card(page)).toContainText(`You used the code of a friend. When your first order is completed: ${YOURS}`);
+  await expect(card(page)).toContainText(`You used the code of a friend, and it waits for your order: ${YOURS}`);
   await expect(field).toHaveCount(0);
   expect(server.sent).toEqual([
     { path: '/customer/referral/apply', code: 'NOBODYS' }, { path: '/customer/referral/apply', code: 'FRIENDLY' },
@@ -131,11 +131,11 @@ test('a new customer uses the code of a friend, and reads why one is not valid',
 test('an open dashboard hears that the friend completed their order', async ({ page }) => {
   const friend = { username: 'Leo', joined_at: '2026-12-20T10:00:00', promise: THEIRS, claimed: false, reward: 0 };
   const server = await open(page, '/dashboard', { total_referrals: 1, referrals: [friend] });
-  await expect(card(page)).toContainText('Waiting for their first order');
+  await expect(card(page)).toContainText('Waiting for their order');
 
   Object.assign(server.info, { total_reward: 9000, referrals: [{ ...friend, claimed: true, reward: 9000 }] });
   server.balance = 11500;
-  server.hear('notification', { notification_type: 'referral_reward', title: 'You got 9,000g', message: 'Leo completed their first order' });
+  server.hear('notification', { notification_type: 'referral_reward', title: 'You got 9,000g', message: 'Leo completed an order, and you got 9,000g for bringing them.' });
   server.hear('balance_update');
 
   await expect(page.getByText('You got 9,000g', { exact: true }).first()).toBeVisible();

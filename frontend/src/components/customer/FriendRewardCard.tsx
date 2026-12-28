@@ -71,7 +71,7 @@ export default function FriendRewardCard() {
                   {friend.claimed ? (
                     <span className={friend.reward ? 'text-wow-gold' : 'text-gray-400'}>You got {formatGold(friend.reward)}</span>
                   ) : (
-                    <span className="text-gray-400">Waiting for their first order. {friend.promise}</span>
+                    <span className="text-gray-400">Waiting for their order: {friend.promise}</span>
                   )}
                 </li>
               ))}
@@ -80,9 +80,9 @@ export default function FriendRewardCard() {
 
           {info.used && (
             <p className="text-sm text-gray-300">
-              You used the code of a friend{info.used.claimed
-                ? `, and you got ${formatGold(info.used.reward)}.`
-                : `. When your first order is completed: ${info.used.promise}`}
+              You used the code of a friend, and {info.used.claimed
+                ? `you got ${formatGold(info.used.reward)}.`
+                : `it waits for your order: ${info.used.promise}`}
             </p>
           )}
           {info.can_use_code && <UseCode />}

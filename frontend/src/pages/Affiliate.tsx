@@ -9,10 +9,12 @@ import { Users, Link2, ShoppingCart, Coins, Wallet, Hash, BarChart3, CircleDolla
 import InfinityLoader from '../components/InfinityLoader'
 import { buildOAuthState } from '../utils/security'
 
+const OF_ADVERTISERS = 'An order that an advertiser books for them pays the advertiser for the customer, and gives you no commission.'
+
 const affiliateSEO = (
   <SEO
     title="Affiliate Program | Earn Gold Referring WoW Players"
-    description="Join Infinity Boost's affiliate program and earn gold commissions by referring new customers. Share your unique link and earn on every WoW boost purchase."
+    description="Join Infinity Boost's affiliate program and earn gold commissions by referring new customers. Share your unique link and earn on the WoW boosts that they order."
     keywords="WoW affiliate program, earn WoW gold, referral program, boost affiliate, WoW gold commission, refer friends WoW, boost referral rewards"
   />
 )
@@ -74,7 +76,7 @@ function Affiliate() {
                 Earn <span className="text-wow-gold text-glow-gold">Gold</span> by Referring Friends
               </h1>
               <p className="text-midnight-silver/80 text-base sm:text-lg max-w-2xl mx-auto mb-8">
-                Share your unique affiliate link, earn commission on every order your friends place.
+                Share your unique affiliate link, earn commission on every order that your friends make themselves.
                 No minimum payout, real-time tracking, completely free to join.
               </p>
               <a
@@ -114,7 +116,7 @@ function Affiliate() {
                 {[
                   { icon: Link2, title: 'Share Your Link', description: 'Get a unique referral link and custom code to share with friends and communities.' },
                   { icon: ShoppingCart, title: 'Friends Order', description: 'When someone uses your link and places an order, it gets tracked automatically.' },
-                  { icon: Coins, title: 'You Earn', description: 'Receive gold commission for each completed referral. Use it as discount on your orders.' },
+                  { icon: Coins, title: 'You Earn', description: 'Receive gold commission for each order that they make and complete. Use it as discount on your orders.' },
                 ].map((step, index) => {
                   const Icon = step.icon
                   return (
@@ -133,6 +135,7 @@ function Affiliate() {
                   )
                 })}
               </div>
+              <p className="text-sm text-midnight-silver/70 text-center max-w-2xl mx-auto mt-8">{OF_ADVERTISERS}</p>
             </div>
           </section>
 
@@ -145,7 +148,7 @@ function Affiliate() {
               <h2 className="text-2xl sm:text-3xl font-bold text-center mb-8 sm:mb-12">Why Join?</h2>
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-6 max-w-5xl mx-auto">
                 {[
-                  { icon: CircleDollarSign, title: 'Passive Income', description: 'Earn gold commission on every referral order without any effort after sharing.' },
+                  { icon: CircleDollarSign, title: 'Passive Income', description: 'Earn gold commission on the orders of your customers without any effort after sharing.' },
                   { icon: Wallet, title: 'No Minimum', description: 'Use your earnings as a discount immediately. No minimum balance required.' },
                   { icon: Hash, title: 'Custom Code', description: 'Set a memorable custom referral code that represents you or your community.' },
                   { icon: BarChart3, title: 'Real-time Dashboard', description: 'Track clicks, conversions, and earnings in a live dashboard after enrolling.' },
@@ -190,7 +193,7 @@ function Affiliate() {
               <div className="text-6xl mb-4">🤝</div>
               <h1 className="text-3xl font-bold mb-4">Join Our Affiliate Program</h1>
             <p className="text-gray-400 max-w-2xl mx-auto">
-              Earn gold commissions by referring new customers. Share your unique link and earn on every purchase!
+              Earn gold commissions by referring new customers. Share your unique link and earn on every order that your customers make themselves.
             </p>
           </div>
 
@@ -216,10 +219,11 @@ function Affiliate() {
                 <div className="text-3xl mb-2">💰</div>
                 <h3 className="font-bold mb-1">You Earn</h3>
                 <p className="text-gray-400 text-sm">
-                  Receive commission for each successful referral
+                  Receive commission for each order that they make and complete
                 </p>
               </div>
             </div>
+            <p className="text-gray-400 text-sm text-center mt-6">{OF_ADVERTISERS}</p>
           </div>
 
           <div className="text-center">
@@ -322,7 +326,8 @@ function Affiliate() {
 
         {/* Referral History */}
         <div className="card p-6 mb-8">
-          <h2 className="text-xl font-bold mb-4">Referral History</h2>
+          <h2 className="text-xl font-bold mb-1">Referral History</h2>
+          <p className="text-gray-400 text-sm mb-4">It counts the orders that gave you a commission.</p>
           {(affiliateData?.data?.referrals || []).length === 0 ? (
             <div className="text-center py-8">
               <div className="text-4xl mb-3">🔗</div>
@@ -361,8 +366,8 @@ function Affiliate() {
         <div className="card p-6 bg-gradient-to-r from-blue-500/10 to-purple-500/10">
           <h2 className="text-xl font-bold mb-2">How Your Balance Works</h2>
           <p className="text-gray-400">
-            When friends use your referral link and complete orders, you earn commission that's added to your balance.
-            Use your balance as a discount when ordering any service at checkout!
+            When friends use your referral link and complete orders that they make themselves, you earn commission that's added
+            to your balance. {OF_ADVERTISERS} Use your balance as a discount when ordering any service at checkout!
           </p>
         </div>
         </div>

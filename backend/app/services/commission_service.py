@@ -108,7 +108,11 @@ def platform_rate_bp(rate_bp: int) -> int:
 
 
 def refuse_rate_at_a_loss(rate_bp: int) -> None:
-    """Raise ValueError if the boosters and an advertiser with this rate would get more than the whole price."""
+    """Raise ValueError if the boosters and an advertiser with this rate would get more than the whole price.
+
+    An order that an advertiser books pays nobody else for bringing the customer. The other kind of order, the one that the
+    customer makes, is in refuse_reward_at_a_loss.
+    """
     left = platform_rate_bp(rate_bp)
     if left < 0:
         raise ValueError(
@@ -125,8 +129,8 @@ HIGHEST_AFFILIATE_RATE_BP = 100 * max(tier["commission_rate"] for tier in AFFILI
 def refuse_reward_at_a_loss(rate_bp: int) -> None:
     """Raise ValueError if the reward for a friend, which the two of them get, leaves the platform less than nothing.
 
-    It counts with the highest affiliate, who can have brought the same customer. The limit of gold does not help: a small
-    order does not reach it.
+    It is for an order that the customer makes, so no advertiser is in it. It counts with the highest affiliate, who can have
+    brought the same customer. The limit of gold does not help: a small order does not reach it.
     """
     left = platform_rate_bp(HIGHEST_AFFILIATE_RATE_BP) - 2 * rate_bp
     if left < 0:

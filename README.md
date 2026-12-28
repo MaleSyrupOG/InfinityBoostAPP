@@ -69,7 +69,7 @@ A complete Point of Sale system for World of Warcraft boosting services with Dis
 ### Marketing
 - Bundle deals with discount pricing
 - Flash sales with countdown timers
-- Affiliate program with tiered commissions (5-15%)
+- Affiliate program with tiered commissions (5-15%) on the orders that the customers make themselves
 - Gift cards / Store credit
 - Referral tracking with URL parameters
 
