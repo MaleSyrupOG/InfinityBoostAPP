@@ -41,9 +41,9 @@ async function openSignedIn(page: Page) {
   await expect(signedIn(page)).toBeVisible();
 }
 
-/** Every open tab lives these minutes, one by one. */
-async function pass(context: BrowserContext, minutes: number) {
-  for (let i = 0; i < minutes; i++) await context.clock.fastForward(60_000);
+/** Every open tab lives these minutes, one by one. In longer steps a timer still looks once in each of them. */
+async function pass(context: BrowserContext, minutes: number, step = 1) {
+  for (let left = minutes; left > 0; left -= step) await context.clock.fastForward(Math.min(step, left) * 60_000);
 }
 
 test.describe('Session timeout', () => {
@@ -72,8 +72,9 @@ test.describe('Session timeout', () => {
     await inUse.goto('/services');
     await expect(signedIn(inUse)).toBeVisible();
 
+    // Five minutes at a time: 72 steps with two tabs did not always fit in the time of a test.
     for (let i = 0; i < 4; i++) {
-      await pass(context, 10);
+      await pass(context, 10, 5);
       await inUse.keyboard.press('Shift');
     }
 
@@ -81,7 +82,7 @@ test.describe('Session timeout', () => {
     await expect(signedIn(page)).toBeVisible();
     expect(logouts).toHaveLength(0);
 
-    await pass(context, 32);
+    await pass(context, 32, 5);
     expect(await token(inUse)).toBeNull();
   });
 
