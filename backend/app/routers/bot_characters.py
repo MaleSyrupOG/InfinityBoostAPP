@@ -10,6 +10,10 @@ from datetime import datetime
 
 from app.config import get_settings
 from app.database import get_db
+from app.models.audit import AuditAction
+from app.models.user import User
+from app.permissions import MANAGE_USERS, discord_permission
+from app.services.audit_service import log_audit_event
 from app.services.character_service import (
     get_character_by_discord_id,
     link_character,
@@ -155,11 +159,11 @@ async def get_character_endpoint(
     return char
 
 
-@router.post("/admin-link", response_model=CharacterResponse)
+@router.post("/admin-link", response_model=CharacterResponse, dependencies=[Depends(_verify_bot_key)])
 async def admin_link_character_endpoint(
     data: AdminLinkRequest,
+    admin: User = discord_permission(MANAGE_USERS),
     db: AsyncSession = Depends(get_db),
-    _: bool = Depends(_verify_bot_key),
 ):
     """Admin override: link or replace a character, always verified."""
     char = await admin_link_character(
@@ -169,6 +173,10 @@ async def admin_link_character_endpoint(
         character_realm=data.character_realm,
         region=data.region,
         faction=data.faction,
+    )
+    await log_audit_event(
+        db, AuditAction.CHARACTER_LINKED, admin, resource_type="character", resource_id=char.discord_id,
+        resource_name=f"{char.character_name}-{char.character_realm}", details={"source": "discord"},
     )
     logger.info(
         "Admin-linked character: %s-%s for discord_id=%s",
@@ -200,15 +208,20 @@ async def set_payment_alt_endpoint(
     return char
 
 
-@router.delete("/{discord_id}")
+@router.delete("/{discord_id}", dependencies=[Depends(_verify_bot_key)])
 async def unlink_character_endpoint(
     discord_id: str,
+    admin: User = discord_permission(MANAGE_USERS),
     db: AsyncSession = Depends(get_db),
-    _: bool = Depends(_verify_bot_key),
 ):
     """Remove a character link (admin use)."""
-    deleted = await unlink_character(db, discord_id)
-    if not deleted:
+    char = await get_character_by_discord_id(db, discord_id)
+    if not char:
         raise HTTPException(status_code=404, detail="No character linked for this user")
+    await unlink_character(db, discord_id)
+    await log_audit_event(
+        db, AuditAction.CHARACTER_UNLINKED, admin, resource_type="character", resource_id=discord_id,
+        resource_name=f"{char.character_name}-{char.character_realm}", details={"source": "discord"},
+    )
     logger.info("Character unlinked for discord_id=%s", discord_id)
     return {"detail": "Character unlinked"}

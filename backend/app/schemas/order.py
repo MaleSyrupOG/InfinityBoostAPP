@@ -51,7 +51,7 @@ class OrderInput(OrderBase):
 class OrderCreate(OrderInput):
     model_config = ConfigDict()  # strict=True removed: FastAPI uses validate_python on parsed JSON dicts, and strict mode rejects string-to-UUID/Enum coercion
 
-    referral_code: str | None = None  # Optional referral code for affiliate tracking
+    referral_code: str | None = None  # Of an affiliate, or of a friend before the first order
     use_affiliate_balance: bool = False  # Apply affiliate balance as discount
     affiliate_balance_amount: int | None = Field(None, ge=0, le=999_999_999)  # The most to use: all of it without this
     use_loyalty_balance: bool = False  # Apply milestone loyalty balance as discount

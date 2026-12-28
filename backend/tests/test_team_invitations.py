@@ -644,7 +644,7 @@ async def test_nobody_else_invites_or_removes(
             "booster_discord_id": guest.discord_id, "removed_by_discord_id": other.discord_id,
         })
 
-    reason = "Your admin account has no permission to manage orders" if "admin" in who \
+    reason = "Your admin account has no permission to manage orders. A superadmin can give it to you in Users, on the website" if "admin" in who \
         else "Only the team leader or an admin can do this"
     for answer in (refused, remove):
         assert _refusal(answer) == (403, reason)

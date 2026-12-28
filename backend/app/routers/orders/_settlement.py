@@ -19,6 +19,7 @@ from app.services.booster_stats import refresh_completed_counts
 from app.services.customer_tier_service import get_customer_completed_count
 from app.services.marketing_service import marketing_service
 from app.services.notification_service import notify_order_status_change
+from app.services.referral_service import announce_reward, pay_reward
 from app.services.roll_service import hand_over
 from app.services.state_machine import execute_step_transition
 from app.services.team_sync import announce_team, notify_team
@@ -46,6 +47,7 @@ async def announce_end(db: AsyncSession, order: Order, tasks: BackgroundTasks) -
 
     The customer reads that it is completed, with the message of Discord that asks for their opinion and closes the
     ticket for them. A team hears both. The pages of the customer read the balance that a cancelled order gave back.
+    If it was the first order of somebody that a friend brought, the two hear what they got.
     The order is saved, so a notice that fails is only logged.
     """
     completed = order.status == OrderStatus.COMPLETED
@@ -59,6 +61,7 @@ async def announce_end(db: AsyncSession, order: Order, tasks: BackgroundTasks) -
         except Exception:
             logger.warning("Could not tell the customer that %s is completed", order.order_number, exc_info=True)
         await db.commit()
+        await announce_reward(db, order, tasks)
     else:
         await announce_balance(order)
     if order.required_boosters > 1:
@@ -116,13 +119,16 @@ async def settle_completion(db: AsyncSession, order: Order) -> None:
             db, order.id, order.customer_id, order.total_gold
         )
 
+    await pay_reward(db, order)
+
     # Pre-load users once to avoid redundant queries in tier/milestone processing
     _advertiser = None
     if order.advertiser_id:
         # Serialize simultaneous completions. Lifetime gold is separate from the
-        # rolling 30-day eligibility rules in tier_service.
+        # rolling 30-day eligibility rules in tier_service. The change of status has already locked it, with
+        # key_share too: a stronger lock would wait for an order that this advertiser is making.
         _adv_result = await db.execute(
-            select(User).where(User.id == order.advertiser_id).with_for_update()
+            select(User).where(User.id == order.advertiser_id).with_for_update(key_share=True)
             .execution_options(populate_existing=True)
         )
         _advertiser = _adv_result.scalar_one_or_none()

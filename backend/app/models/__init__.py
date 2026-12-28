@@ -9,6 +9,7 @@ from app.models.transaction import Transaction, TransactionType
 from app.models.notification import Notification, NotificationType, PushSubscription
 from app.models.booster_application import BoosterApplication, BoosterApplicationStatus, PaymentPreference
 from app.models.advertiser_application import AdvertiserApplication, AdvertiserApplicationStatus
+from app.models.customer import ReferralRewardConfig
 from app.models.customer_experience import OrderFavorite, OrderScreenshot
 from app.models.marketing import (
     Bundle, BundleItem,
@@ -45,7 +46,7 @@ __all__ = [
     "Notification", "NotificationType", "PushSubscription",
     "BoosterApplication", "BoosterApplicationStatus", "PaymentPreference",
     "AdvertiserApplication", "AdvertiserApplicationStatus",
-    "OrderFavorite", "OrderScreenshot",
+    "OrderFavorite", "OrderScreenshot", "ReferralRewardConfig",
     # Marketing
     "Bundle", "BundleItem",
     "FlashSale",

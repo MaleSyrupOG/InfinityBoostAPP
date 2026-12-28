@@ -20,6 +20,7 @@ from app.services.auth import get_current_user, get_admin_user
 from app.permissions import require_permission, MANAGE_CATALOG
 from app.services.marketing_service import marketing_service
 from app.services.order_service import team_for
+from app.services.referral_service import track_code
 from app.models.user import User
 from app.models.marketing import AFFILIATE_TIERS
 from app.validation import MAX_NUMBER, UtcDateTime
@@ -1237,15 +1238,8 @@ async def track_referral(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user)
 ):
-    """Track a referral when a user signs up with a code."""
-    referral = await marketing_service.track_referral(
-        db=db,
-        affiliate_code=data.code,
-        referred_user_id=current_user.id,
-        source=data.source
-    )
-    if not referral:
-        raise HTTPException(status_code=400, detail="Invalid referral code or already referred")
+    """Keep who brought somebody that opened a link with a code: an affiliate or a friend."""
+    await track_code(db, current_user, data.code, data.source)
     return {"message": "Referral tracked successfully"}
 
 

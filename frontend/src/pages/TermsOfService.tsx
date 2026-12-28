@@ -58,6 +58,11 @@ const sections = [
     content: <p>Spain</p>,
   },
   {
+    id: 'rewards',
+    title: '12. Rewards',
+    content: <p>A reward, for a milestone or for bringing a friend, is gold added to your balance when the order that gives it is completed. It pays your next orders, and once given it is not taken back. Whoever used the code of a friend gets what they were promised that day, also if the reward changes later.</p>,
+  },
+  {
     id: 'contact',
     title: 'Contact',
     content: (
@@ -81,7 +86,7 @@ export default function TermsOfService() {
     />
     <LegalPageLayout
       title="Terms of Service"
-      lastUpdated="December 26, 2025"
+      lastUpdated="December 28, 2026"
       sections={sections}
     />
     </>

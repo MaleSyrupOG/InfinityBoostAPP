@@ -49,7 +49,7 @@ class Review(Base):
 
 
 class Referral(Base):
-    """Referral tracking."""
+    """Somebody who used the code of a friend, and what the two were promised that day (referral_service.py)."""
     __tablename__ = "referrals"
 
     id: Mapped[uuid.UUID] = mapped_column(
@@ -62,8 +62,13 @@ class Referral(Base):
         UUID(as_uuid=True), ForeignKey("users.id"), unique=True
     )
     referral_code: Mapped[str] = mapped_column(String(20), index=True)
-    reward_claimed: Mapped[bool] = mapped_column(Boolean, default=False)
-    reward_amount: Mapped[int] = mapped_column(Integer, default=0)  # Gold reward
+    # A part of what the friend pays for their first completed order, in basis points, and the most gold it can be. The
+    # settings can change later: this is what they were told.
+    reward_rate_bp: Mapped[int] = mapped_column(Integer)
+    reward_limit: Mapped[int] = mapped_column(Integer)
+    reward_claimed: Mapped[bool] = mapped_column(Boolean, default=False)  # that order was completed
+    reward_amount: Mapped[int] = mapped_column(Integer, default=0)  # what each of the two got for it
+    reward_order_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), ForeignKey("orders.id"), nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime, default=lambda: datetime.now(timezone.utc).replace(tzinfo=None)
     )
@@ -71,6 +76,20 @@ class Referral(Base):
     # Relationships
     referrer: Mapped["User"] = relationship("User", foreign_keys=[referrer_id])
     referred: Mapped["User"] = relationship("User", foreign_keys=[referred_id])
+
+
+class ReferralRewardConfig(Base):
+    """What each of the two gets for the next code that somebody uses. One row: an admin changes it in Rates & Rewards."""
+    __tablename__ = "referral_reward_config"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    rate_bp: Mapped[int] = mapped_column(Integer)
+    max_gold: Mapped[int] = mapped_column(Integer)
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True)  # off: no code of a friend can be used
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime, default=lambda: datetime.now(timezone.utc).replace(tzinfo=None),
+        onupdate=lambda: datetime.now(timezone.utc).replace(tzinfo=None),
+    )
 
 
 class SavedCharacter(Base):

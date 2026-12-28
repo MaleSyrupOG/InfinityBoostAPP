@@ -24,6 +24,7 @@ class NotificationType(str, enum.Enum):
     SLA_BREACH = "sla_breach"
     DISPUTE_RESOLVED = "dispute_resolved"
     BOOSTER_WARNING_ISSUED = "booster_warning_issued"
+    REFERRAL_REWARD = "referral_reward"  # The first order of a friend was completed
 
 
 class Notification(Base):

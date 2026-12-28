@@ -16,7 +16,7 @@ from app.models.order import (
     _utc_now_naive,
 )
 from app.models.user import User
-from app.permissions import MANAGE_ORDERS, has_permission
+from app.permissions import MANAGE_ORDERS, has_permission, why_not
 from app.schemas.user import ROLE_LABELS
 from app.services import push_service
 from app.services.assembly_service import IN_TEAM, booster_share, filled_team_slots, free_roles
@@ -52,7 +52,7 @@ def may_build(order: Order, user: User) -> bool:
 def refuse_unless_builder(order: Order, user: User) -> None:
     refuse_unless_booster(user)
     if not may_build(order, user):
-        raise HTTPException(403, "Your admin account has no permission to manage orders" if has_role(user, "admin")
+        raise HTTPException(403, why_not(user, MANAGE_ORDERS) if has_role(user, "admin")
                             else "Only the team leader or an admin can do this")
 
 
@@ -60,7 +60,7 @@ def refuse_unless_admin(user: User) -> None:
     """Who chooses another leader, and changes a team that plays."""
     refuse_unless_booster(user)
     if not has_permission(user, MANAGE_ORDERS):
-        raise HTTPException(403, "Only an admin who manages orders can do this")
+        raise HTTPException(403, why_not(user, MANAGE_ORDERS))
 
 
 def refuse_unless_replacer(order: Order, user: User) -> None:

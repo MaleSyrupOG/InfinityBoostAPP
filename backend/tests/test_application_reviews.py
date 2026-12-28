@@ -105,12 +105,18 @@ def applied(kind, bot_client):
     return send
 
 
+NO_PERMISSION = "Your admin account has no permission to manage recruitment. A superadmin can give it to you in Users, on the website"
+NOT_AN_ADMIN = (
+    "Only an admin with permission to manage recruitment can do this. A superadmin can make you one in Users, on the website"
+)
+
+
 @pytest.mark.parametrize("roles, values, reason", [
     (["admin"], {"admin_permissions": ["*"]}, None),
     (["admin"], {"admin_permissions": ["MANAGE_RECRUITMENT"]}, None),
-    (["admin"], {"admin_permissions": ["MANAGE_ORDERS"]}, "Your admin account has no permission to manage recruitment"),
-    (["admin"], {"admin_permissions": None}, "Your admin account has no permission to manage recruitment"),
-    (["booster"], {"admin_permissions": ["MANAGE_RECRUITMENT"]}, "Only an admin with permission to manage recruitment can do this"),
+    (["admin"], {"admin_permissions": ["MANAGE_ORDERS"]}, NO_PERMISSION),
+    (["admin"], {"admin_permissions": None}, NO_PERMISSION),
+    (["booster"], {"admin_permissions": ["MANAGE_RECRUITMENT"]}, NOT_AN_ADMIN),
     (["admin"], {"admin_permissions": ["*"], "is_banned": True}, "Your account has been suspended"),
 ], ids=["all of them", "recruitment", "only orders", "none", "not an admin", "suspended"])
 async def test_the_buttons_need_the_permission_of_the_web(
@@ -135,11 +141,12 @@ async def test_the_buttons_need_the_permission_of_the_web(
         assert (saved.status, saved.reviewed_by) == ("approved", who.id) and kind in given.roles
 
 
-async def test_an_answer_needs_an_account_on_the_web(kind, applied, bot_client):
+async def test_an_answer_needs_an_account_on_the_web(kind, applied, bot_client, client):
     """The role of Discord is not enough: nobody would know who answered."""
     path, answer = f"/bot/{kind}-applications/{await applied('900000000000100080')}/review", {"approved": True}
 
     refused = await bot_client.patch(path, params={"admin_discord_id": "900000000000999999"}, json=answer)
 
     assert refused.status_code == 403 and "has no profile on the website" in refused.json()["detail"]
-    assert (await bot_client.patch(path, json=answer)).status_code == 422  # it has to say who answers
+    alone = await client.patch(path, headers={"X-Bot-Key": bot_client.headers["X-Bot-Key"]}, json=answer)
+    assert alone.status_code == 422  # it has to say who answers

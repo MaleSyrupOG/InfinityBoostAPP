@@ -901,8 +901,7 @@ def cancellation_reason(order: dict) -> str | None:
     """Why an order was cancelled, as the customer reads it. None if nobody said it."""
     if order.get("payment_expired"):
         return "The payment did not arrive in time."
-    notes = order.get("notes") or ""
-    return notes.replace("Cancelled:", "").strip() if notes.startswith("Cancelled:") else None
+    return order.get("cancel_reason")
 
 
 def order_of_ticket(name: str) -> str | None:

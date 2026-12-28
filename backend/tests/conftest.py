@@ -52,7 +52,7 @@ _test_settings.bot_api_key = "test-bot-api-key-12345"
 
 from app.database import Base, get_db
 import app.models  # noqa: F401 — import all models to register with Base.metadata
-from app.models import AdvertiserTier, TierConfig, User, UserRole, Service, ServiceCategory
+from app.models import AdvertiserTier, ReferralRewardConfig, TierConfig, User, UserRole, Service, ServiceCategory
 from app.models.game import Game
 from app.services.auth import create_access_token
 
@@ -273,8 +273,10 @@ async def _seed_data(session_factory):
         ) for number, (tier, (rate, orders, completed)) in enumerate(ADVERTISER_TIER_ROWS.items(), 1)
     ]
 
+    reward = ReferralRewardConfig(rate_bp=1000, max_gold=50_000, is_active=True, updated_at=now)
+
     async with session_factory() as session:
-        session.add_all([customer, booster, booster2, admin, advertiser, game, *tiers])
+        session.add_all([customer, booster, booster2, admin, advertiser, game, reward, *tiers])
         await session.flush()
         session.add(service)
         await session.commit()
@@ -512,12 +514,13 @@ async def advertiser_client(test_app, advertiser_token):
 
 
 @pytest_asyncio.fixture(loop_scope="session")
-async def bot_client(test_app):
-    """Async HTTP client with bot API key for /bot/ endpoints."""
+async def bot_client(test_app, admin_user):
+    """The bot, while the admin of the tests types the commands. The routes of the admins read who it is, and a test about
+    somebody else sends another `admin_discord_id` (test_discord_admins.py has the bot on its own)."""
     from app.config import get_settings
     transport = httpx.ASGITransport(app=test_app)
     headers = {"X-Bot-Key": get_settings().bot_api_key}
     async with httpx.AsyncClient(
-        transport=transport, base_url="http://localhost", headers=headers
+        transport=transport, base_url="http://localhost", headers=headers, params={"admin_discord_id": admin_user.discord_id},
     ) as c:
         yield c

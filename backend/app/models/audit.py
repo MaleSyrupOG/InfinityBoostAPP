@@ -99,6 +99,13 @@ class AuditAction(str, enum.Enum):
     # Milestone actions
     MILESTONE_ACHIEVED = "milestone_achieved"
 
+    # The reward for bringing a friend
+    REFERRAL_REWARD_PAID = "referral_reward_paid"
+
+    # An admin gave somebody their character, or took it off
+    CHARACTER_LINKED = "character_linked"
+    CHARACTER_UNLINKED = "character_unlinked"
+
     # Review actions
     REVIEW_REMINDER_SENT = "review_reminder_sent"
 

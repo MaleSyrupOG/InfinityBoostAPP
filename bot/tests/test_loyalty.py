@@ -148,4 +148,5 @@ async def test_the_exports_for_the_game_keep_the_price_of_everybody(fake_bot, se
 
     for macros in (_macros(embed), _macros(posted.embed)):
         assert "EU: 100kg | US: 90kg" in macros[0]
-    assert backend.params == [{}, {}]
+    asked = [params for (path, _), params in zip(backend.asked, backend.params) if path == "/bot/services"]
+    assert asked == [{}, {}]

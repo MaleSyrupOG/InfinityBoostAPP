@@ -311,13 +311,13 @@ async def test_setprice_answers_discord_before_it_waits_for_the_api(fake_bot, fa
 
     fake_api.responses.update(
         get_order=api("get_order", make_order(status="pending", total_gold=0, needs_price=True)),
-        update_order=api("update_order", True),
+        change_order=api("change_order", {"success": True}),
     )
     await AdminCog.set_price.callback(AdminCog(fake_bot), SimpleNamespace(
-        guild=fake_guild, response=SimpleNamespace(defer=defer), followup=SimpleNamespace(send=send),
+        guild=fake_guild, user=SimpleNamespace(id=888), response=SimpleNamespace(defer=defer), followup=SimpleNamespace(send=send),
     ), NUMBER, 90000)
 
-    assert done == [("defer", {"ephemeral": True}), "get_order", "update_order", "Price Set"]
+    assert done == [("defer", {"ephemeral": True}), "get_order", "change_order", "Price Set"]
 
 
 # ------------------------------------------------------------- the ticket of the job

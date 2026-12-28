@@ -12,9 +12,10 @@ import time
 import aiohttp
 import discord
 from discord.ext import commands
-from cogs.base import BaseCog
+from cogs.base import BaseCog, refused
 from discord import app_commands
 from config import Config
+from shared_api import SharedAPIClient
 
 logger = logging.getLogger(__name__)
 
@@ -395,7 +396,7 @@ class CharactersCog(BaseCog):
 
         try:
             async with self._session.post(
-                "/bot/characters/admin-link",
+                f"/bot/characters/admin-link?admin_discord_id={interaction.user.id}",
                 json={
                     "discord_id": str(user.id),
                     "character_name": name.strip(),
@@ -452,11 +453,8 @@ class CharactersCog(BaseCog):
                             ephemeral=True,
                         )
                 else:
-                    error = await resp.text()
-                    logger.error("Admin link failed: %s %s", resp.status, error)
-                    await interaction.followup.send(
-                        "Failed to link character.", ephemeral=True
-                    )
+                    logger.error("Admin link failed: %s %s", resp.status, await resp.text())
+                    await refused(interaction, await SharedAPIClient._answer_or_reason(resp), "Failed to link character.")
         except (aiohttp.ClientError, asyncio.TimeoutError) as e:
             logger.warning("Admin link API error: %s", e)
             await interaction.followup.send(

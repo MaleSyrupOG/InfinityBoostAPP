@@ -15,20 +15,17 @@ from app.models.order import (
 from app.models.user import User
 from app.services.assembly_service import IN_TEAM, assembly_service, share_to_lock
 from app.services.audit_service import log_audit_event
-from app.services.auth import has_role, refuse_unless_booster
+from app.services.auth import NOT_A_BOOSTER, has_role, refuse_unless_booster
 from app.services.state_machine import execute_status_transition, execute_step_transition
 
 
 # ----------------------------------------------------- an admin names the booster
 
 
-def refuse_unfit_booster(order: Order, booster: User, *, needs_role: bool = True) -> None:
-    """Who cannot be named as the booster of this order. Call it before any change.
-
-    Discord's /admin assign passes needs_role=False: it gives the role to a member who lacks it.
-    """
-    if needs_role and not (has_role(booster, "booster") or has_role(booster, "admin")):
-        raise HTTPException(status_code=400, detail="User is not a booster or admin")
+def refuse_unfit_booster(order: Order, booster: User | None) -> None:
+    """Who cannot be named as the booster of this order. Call it before any change. None: they have no account."""
+    if not booster or not (has_role(booster, "booster") or has_role(booster, "admin")):
+        raise HTTPException(status_code=400, detail=NOT_A_BOOSTER)
 
     # Self-referral prevention: booster cannot be the advertiser who sourced the order
     if order.advertiser_id == booster.id:
@@ -49,7 +46,7 @@ def refuse_unfit_booster(order: Order, booster: User, *, needs_role: bool = True
 
 
 async def log_assignment(db: AsyncSession, order: Order, booster: User, admin: User) -> None:
-    """Audit log of a booster named on the web."""
+    """Audit log of a booster named by an admin, on the web or in Discord."""
     await log_audit_event(
         db,
         action=AuditAction.ORDER_ASSIGNED,

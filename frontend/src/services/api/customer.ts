@@ -72,15 +72,26 @@ export interface UpdateReviewData {
   would_recommend?: boolean
 }
 
+/** The reward for bringing a friend. The API writes the rule in words. */
 export interface ReferralInfo {
   referral_code: string
+  /** What a code gives now. Null while it is off. */
+  reward: string | null
+  how_it_works: string
   total_referrals: number
   total_reward: number
   referrals: Array<{
     username: string
     joined_at: string
+    /** What the two were promised the day that the code was used. */
+    promise: string
+    /** Their first order was completed. */
+    claimed: boolean
     reward: number
   }>
+  /** The code that this customer used. */
+  used: { promise: string; claimed: boolean; reward: number } | null
+  can_use_code: boolean
 }
 
 export interface OrderProgress {
@@ -242,8 +253,11 @@ export const customerApi = {
   getOrderReview: (orderId: string) => api.get(`/customer/orders/${orderId}/review`),
 
   // Referrals
-  getReferralInfo: () => api.get('/customer/referral'),
+  getReferralInfo: () => api.get<ReferralInfo>('/customer/referral'),
   applyReferralCode: (code: string) => api.post('/customer/referral/apply', null, { params: { code } }),
+  /** What a code gives in the order window, which takes the ones of the affiliates too. It is refused with the reason. */
+  checkOrderCode: (code: string) =>
+    api.get<{ kind: 'affiliate' | 'friend'; message: string }>('/customer/referral/check', { params: { code } }),
 
   // Order Progress
   getOrderProgress: (orderId: string) => api.get(`/customer/orders/${orderId}/progress`),

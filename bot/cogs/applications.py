@@ -5,7 +5,7 @@ from urllib.parse import urlparse
 import discord
 from discord.ext import commands
 from addon_text import FIELD
-from cogs.base import BaseCog
+from cogs.base import BaseCog, refused
 from discord import app_commands, ui
 from config import Config
 from shared_api import ApplicationsAPIClient
@@ -525,7 +525,9 @@ class ApplicationsCog(BaseCog):
         """View booster applications (admin only)."""
         await interaction.response.defer(ephemeral=True)
 
-        applications = await self.api.list_booster_applications(status)
+        applications = await self.api.list_booster_applications(interaction.user.id, status)
+        if await refused(interaction, applications, "The applications could not be read. Please try again later."):
+            return
 
         if not applications:
             await interaction.followup.send("No applications found.", ephemeral=True)

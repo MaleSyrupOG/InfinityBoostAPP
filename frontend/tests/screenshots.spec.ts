@@ -78,10 +78,10 @@ for (const [who, role, path] of [
   });
 }
 
-/** The rest of the dashboard: the cards of the loyalty tier and the milestones are not about this. */
+/** The rest of the dashboard: the cards of the loyalty tier, the milestones and the friends are not about this. */
 const DASHBOARD = {
   '/customer/stats': { total_orders: 1, completed_orders: 0, average_rating_given: null, total_gold_spent: 0, member_since: null },
-  '/customer/tier': null, '/customer/milestones': null,
+  '/customer/tier': null, '/customer/milestones': null, '/customer/referral': null, '/customer/loyalty-balance': null,
 };
 
 test('the customer opens them from the list of their orders', async ({ page }) => {

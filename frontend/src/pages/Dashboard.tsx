@@ -12,6 +12,7 @@ import OrderFavorites from '../components/OrderFavorites'
 import ScreenshotGallery from '../components/ScreenshotGallery'
 import CustomerTierCard from '../components/customer/CustomerTierCard'
 import CustomerMilestoneCard from '../components/customer/CustomerMilestoneCard'
+import FriendRewardCard from '../components/customer/FriendRewardCard'
 import { SEO } from '../components/SEO'
 import { RefundBadge } from '../components/OrderRefund'
 
@@ -157,6 +158,7 @@ function Dashboard() {
           <div ref={milestoneRef}>
             <CustomerMilestoneCard />
           </div>
+          <FriendRewardCard />
         </div>
 
         {/* Orders List */}

@@ -200,6 +200,7 @@ export const QUERY_KEYS = {
     page !== undefined
       ? (['customer-tier-history', page] as const)
       : (['customer-tier-history'] as const),
+  referral: ['referral'] as const,
 
   // ---------------------------------------------------------------------------
   // Rates & Rewards
@@ -207,4 +208,5 @@ export const QUERY_KEYS = {
   adminAdvertiserTiers: ['admin-advertiser-tiers'] as const,
   adminLoyaltyTiers: ['admin-loyalty-tiers'] as const,
   adminMilestones: ['admin-milestones'] as const,
+  adminReferralReward: ['admin-referral-reward'] as const,
 } as const;

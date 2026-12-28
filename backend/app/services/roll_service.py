@@ -22,7 +22,7 @@ from app.services.assembly_service import (
     INVITATION_TIMEOUT_MINUTES, AssemblyRuleError, assembly_service, free_roles, no_place_for, refuse_unfit, role_names,
 )
 from app.services.audit_service import log_order_event
-from app.services.auth import has_role
+from app.services.auth import NOT_A_BOOSTER, has_role
 from app.services.booster_payouts import payout_recorded, refuse_if_paid
 from app.services.state_machine import execute_status_transition, execute_step_transition
 
@@ -151,7 +151,7 @@ async def change_leader(
         raise AssemblyRuleError("They already lead this team")
     refuse_unfit(order, leader)
     if not has_role(leader, "booster"):
-        raise AssemblyRuleError("They need the Booster role to lead a team")
+        raise AssemblyRuleError(NOT_A_BOOSTER)
     await refuse_if_paid(db, order.id)
 
     # All of it before the first change: whoever is refused leaves the team as it was.

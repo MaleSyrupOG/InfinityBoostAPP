@@ -5,7 +5,9 @@ from datetime import datetime, timedelta, timezone
 import pytest
 
 from app.models.operations import Dispute, DisputeStatus
-from app.models.order import BoosterRole, OrderBooster, OrderBoosterStatus, OrderStatus, PaymentStatus
+from app.models.order import (
+    ActorType, BoosterRole, OrderBooster, OrderBoosterStatus, OrderStatus, OrderTransitionHistory, PaymentStatus, TransitionType,
+)
 from tests.conftest import channel_id
 from tests.test_order_price import _order
 from tests.test_team_invitations import _ok
@@ -27,7 +29,7 @@ async def test_the_bot_takes_off_the_ticket_that_it_deleted(bot_client, customer
         return (await bot_client.get(path)).json()["discord_channel_id"]
 
     assert await saved({"discord_channel_id": CHANNEL}) == CHANNEL
-    assert await saved({"notes": "Another change says nothing of the ticket"}) == CHANNEL
+    assert await saved({"total_gold": 60000}) == CHANNEL  # another change says nothing of the ticket
     assert await saved({"discord_channel_id": None}) is None
 
 
@@ -180,7 +182,10 @@ async def test_old_tickets_are_found_among_the_ones_of_no_order(solo, ended, bot
 
 async def test_a_cancelled_ticket_says_why(solo, bot_client, db_session, booster_user):  # noqa: F811
     order = await solo(booster_user, order_status=OrderStatus.CANCELLED)
-    order.notes = "Cancelled: The customer asked"
+    db_session.add(OrderTransitionHistory(
+        order_id=order.id, transition_type=TransitionType.STATUS, from_value="pending", to_value="cancelled",
+        actor_type=ActorType.ADMIN, reason="The customer asked",
+    ))
     await db_session.commit()
     channel = channel_id()
 
@@ -190,7 +195,7 @@ async def test_a_cancelled_ticket_says_why(solo, bot_client, db_session, booster
 
     assert ticket == {
         "channel_id": channel, "order_number": order.order_number, "status": "cancelled",
-        "notes": "Cancelled: The customer asked", "payment_expired": False,
+        "cancel_reason": "The customer asked", "payment_expired": False,
     }
 
 

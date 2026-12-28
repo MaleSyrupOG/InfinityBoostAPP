@@ -106,7 +106,7 @@ async def test_the_bot_asks_about_the_tickets_that_it_sees(fake_guild, ticket, f
 
 
 async def test_a_cancelled_ticket_says_why(ticket, api_says, one_pass):
-    api_says(c77={**CANCELLED, "notes": "Cancelled: The customer asked"})
+    api_says(c77={**CANCELLED, "cancel_reason": "The customer asked"})
 
     await one_pass()
 

@@ -211,9 +211,9 @@ async def test_bot_cancel_returns_credit_once(bot_client, customer_user, db_sess
     db_session.add(order)
     await db_session.flush()
     start = customer_user.loyalty_balance
-    for _ in range(2):
+    for status in (200, 409):  # the second one reads that it is cancelled already
         response = await bot_client.patch(f"/bot/orders/{order.order_number}", json={"status": "cancelled"})
-        assert response.status_code == 200
+        assert response.status_code == status
     balance = await db_session.scalar(select(User.loyalty_balance).where(User.id == customer_user.id))
     assert balance == start + 5000
 

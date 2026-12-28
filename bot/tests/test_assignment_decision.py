@@ -593,13 +593,16 @@ def client():
 
         class Reply:
             async def __aenter__(self):
-                return SimpleNamespace(status=status, json=self.json)
+                return SimpleNamespace(status=status, json=self.json, text=self.text)
 
             async def __aexit__(self, *exc):
                 return False
 
             async def json(self):
                 return payload
+
+            async def text(self):
+                return str(payload)
 
         def record(method):
             def request(url, json=None):
@@ -630,10 +633,10 @@ async def test_the_client_sends_the_answer_and_brings_the_reason(answer, client)
 async def test_the_client_brings_the_reason_an_assignment_was_refused(client):
     async def ask(status, payload):
         api, requests = client(status, payload)
-        result = await api.assign_booster(NUMBER, "111", "in_progress")
-        assert requests == [
-            ("PATCH", "/bot/orders/WOW-0001", {"booster_discord_id": "111", "status": "in_progress"}),
-        ]
+        result = await api.assign_booster(NUMBER, "111", "in_progress", 888)
+        assert requests == [("PATCH", "/bot/orders/WOW-0001?admin_discord_id=888", {
+            "booster_discord_id": "111", "status": "in_progress",
+        })]
         return result
 
     assert await ask(200, {"success": True}) == {"success": True}

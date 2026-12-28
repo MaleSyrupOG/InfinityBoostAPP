@@ -54,6 +54,7 @@ async function open(page: Page, path: string, answer: object) {
       '/advertiser/earnings': { current_rate: 0.15, current_rate_display: '15.00%', current_tier: 'Bronze' }, '/orders/lookup/WOW-0042': ORDER, '/games': [GAME],
       '/marketing/affiliate/balance': { balance: 0, has_balance: false }, '/customer/loyalty-balance': { balance: 0, has_balance: false },
       '/customer/discount-preview': { discount_percentage: 0 }, '/customer/characters': [CHARACTER], '/customer/favorites': [],
+      '/customer/referral': { reward: null, referrals: [], used: null },  // off: the dashboard shows nothing of it
     };
     if (pathname.startsWith('/marketing/flash-sale')) return route.fulfill({ json: { has_sale: false, sale: null, flash_sales: [] } });
     await route.fulfill(pathname in answers ? { json: answers[pathname] } : { status: 404, json: { detail: 'Not mocked' } });

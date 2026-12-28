@@ -30,7 +30,7 @@ def backend(fake_bot):
         "/config": (200, {"booster_earnings_rate": 0.65, "schedule_max_days": 45}),
         "/games": (200, [{"id": "g-1", "name": "World of Warcraft"}]),
         "/bot/services": (200, [SERVICE]),
-        "/bot/quote": wallet(),
+        "/bot/quote": wallet(), "/bot/permission": (200, {"allowed": True}),
     }
     asked, params = [], []
 

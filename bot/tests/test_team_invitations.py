@@ -73,6 +73,8 @@ class Backend:
             return 200, {"teams": [self.state()]}
         if path == f"/bot/orders/{NUMBER}/group":
             return 200, self.state()
+        if path.startswith("/bot/permission?permission=MANAGE_ORDERS&"):
+            return 200, {"allowed": True}
         delivery = re.fullmatch(r"/bot/assembly/delivery/(.+)", path)
         if delivery:
             for each in self.places:

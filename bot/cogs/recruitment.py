@@ -14,7 +14,7 @@ from typing import Iterable, Iterator
 import discord
 from discord import app_commands
 from discord.ext import commands, tasks
-from cogs.base import BaseCog
+from cogs.base import BaseCog, refused
 from cogs.tickets import call_in_orders_channel
 
 from config import Config
@@ -1331,16 +1331,20 @@ class RecruitmentCog(BaseCog):
             await interaction.followup.send(page, ephemeral=True)
 
     async def _builds(self, interaction: discord.Interaction, order_number: str) -> bool:
-        """Is it the leader of the team, or an admin? If not, they are told. The API checks it again."""
+        """Is it the leader of the team, or an admin of the orders? If not, they are told. The API checks it again when
+        something changes."""
         group = await self.api.get_group(order_number)
         if group is None:
             await interaction.followup.send(UNREACHABLE, ephemeral=True)
             return False
         lead = _find_lead_in_group(group)
-        if (lead and lead.get("discord_id") == str(interaction.user.id)) or self._is_admin(interaction.user):
+        if lead and lead.get("discord_id") == str(interaction.user.id):
             return True
-        await interaction.followup.send(NOT_YOURS, ephemeral=True)
-        return False
+        if not self._is_admin(interaction.user):
+            await interaction.followup.send(NOT_YOURS, ephemeral=True)
+            return False
+        allowed = await self.api.check_permission(interaction.user.id, "MANAGE_ORDERS")
+        return not await refused(interaction, allowed, UNREACHABLE)
 
     @staticmethod
     def _is_admin(user: discord.Member) -> bool:

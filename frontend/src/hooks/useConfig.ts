@@ -5,6 +5,8 @@ interface PublicConfig {
   booster_earnings_rate: number
   /** What an advertiser earns in each tier, from the lowest. */
   advertiser_rates?: { tier: string; name: string; rate_display: string; how_to_reach: string }[]
+  /** What the code of a friend gives, in words. Null while the reward is off. */
+  friend_reward?: string | null
 }
 
 const FALLBACK_EARNINGS_RATE = 0.65
@@ -31,6 +33,11 @@ export function useBoosterEarningsRate(): number {
 /** Empty until the API says them: a page never guesses what somebody will earn. */
 export function useAdvertiserRates() {
   return usePublicConfig()?.advertiser_rates ?? []
+}
+
+/** Can somebody use the code of a friend now? Yes until the API says that the reward is off: it checks each code. */
+export function useFriendCodesTaken(): boolean {
+  return usePublicConfig()?.friend_reward !== null
 }
 
 export function calculatePayout(totalGold: number, rate: number, boosters: number = 1): number {

@@ -291,20 +291,6 @@ async def test_a_booster_named_before_the_payment_starts_with_the_order_check(
     await _assert_only_payable(db_session, order, booster_user, admin_client, booster_client)
 
 
-async def test_a_member_nobody_knew_gets_the_order_and_the_slot(
-    bot_client, db_session, customer_user, booster2_user, test_service,
-):
-    order = await _in_progress_with_another(db_session, bot_client, customer_user, None, booster2_user, test_service)
-
-    resp = await bot_client.patch(f"/bot/orders/{order.order_number}", json={
-        "status": "in_progress", "booster_discord_id": "555000111222333444", "booster_discord_username": "Newcomer",
-    })
-
-    assert resp.status_code == 200, resp.text
-    newcomer = await db_session.scalar(select(User).where(User.discord_id == "555000111222333444"))
-    assert await _who(db_session, order) == {newcomer.id: ACTIVE, booster2_user.id: REASSIGNED}
-
-
 # ------------------------------------------------- replacing, or naming the same one
 
 

@@ -706,24 +706,30 @@ async def test_everybody_in_a_cancelled_team_is_told_and_the_invitations_end(
 
 
 async def _command_of_an_admin(name, fake_bot, admin, fake_guild, **options) -> None:  # noqa: F811
-    async def answer(*args, **kwargs):
-        return None
+    """The API does what the command asks for."""
+    told = []
 
+    async def answer(content=None, embed=None, **kwargs):
+        told.append(content or embed and embed.title)
+
+    async def change_order(*args):
+        return {"success": True}
+
+    fake_bot.shared_api.change_order = change_order
     await getattr(AdminCog, name).callback(AdminCog(fake_bot), SimpleNamespace(
         user=admin, guild=fake_guild, response=SimpleNamespace(defer=answer), followup=SimpleNamespace(send=answer),
     ), NUMBER, **options)
+    assert told == [None, {"cancel_order": "Order Cancelled", "complete_order": "Order Completed!"}[name]]
 
 
 async def test_a_team_cancelled_with_the_command_is_told_once(
     cancelled, fake_bot, fake_guild, backend, make_order, ticket, admin, mate, booster_member, customer_member,  # noqa: F811
-    monkeypatch,
 ):
     """The check of the cancelled orders tells everybody and closes the ticket, as when it is done on the web."""
     backend.places.append(place(MATE, "444", "rdps", "accepted"))
     backend.answers[f"/bot/orders/{NUMBER}"] = (200, make_order(
         status="in_progress", required_boosters=3, booster_discord_id="111", discord_channel_id="70",
     ))
-    monkeypatch.setattr(fake_bot.shared_api, "update_order", lambda *args: _done())
 
     await _command_of_an_admin("cancel_order", fake_bot, admin, fake_guild, reason="The raid is full")
     for _ in range(2):
@@ -735,13 +741,12 @@ async def test_a_team_cancelled_with_the_command_is_told_once(
 
 
 async def test_the_command_that_completes_an_order_leaves_the_rest_to_its_notice(
-    fake_bot, fake_guild, backend, make_order, ticket, admin, customer_member, monkeypatch,  # noqa: F811
+    fake_bot, fake_guild, backend, make_order, ticket, admin, customer_member,  # noqa: F811
 ):
     """The notice asks the customer for their opinion, and keeps the ticket open for the payouts."""
     backend.answers[f"/bot/orders/{NUMBER}"] = (200, make_order(
         status="in_progress", required_boosters=3, booster_discord_id="111", discord_channel_id="70",
     ))
-    monkeypatch.setattr(fake_bot.shared_api, "update_order", lambda *args: _done())
 
     await _command_of_an_admin("complete_order", fake_bot, admin, fake_guild)
 

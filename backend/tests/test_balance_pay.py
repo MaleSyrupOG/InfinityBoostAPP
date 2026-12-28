@@ -476,8 +476,9 @@ async def test_cancelling_gives_back_what_the_customer_put_in_and_no_more(
     user, account = await _wallet(db_session, customer_user, affiliate, milestones)
     order = await _buy(customer_client, test_service)
     await _pay(customer_client, admin_client, order)
-    for _ in range(2):
-        await _ok(bot_client.patch(f"/bot/orders/{order['order_number']}", json={"status": "cancelled"}))
+    for status in (200, 409):  # the second one reads that it is cancelled already
+        answer = await bot_client.patch(f"/bot/orders/{order['order_number']}", json={"status": "cancelled"})
+        assert answer.status_code == status, answer.text
 
     await db_session.refresh(account)
     await db_session.refresh(user)

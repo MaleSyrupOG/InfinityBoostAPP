@@ -120,7 +120,7 @@ async def test_roll_invites_start_and_four_receipts(
 
     await post(bot_client, "/bot/transactions", {
         "order_number": num, "gold_amount": 32500, "type": "payout", "character_received": "Tester",
-        "realm_received": "Silvermoon", "confirmed_by_discord_id": "admin",
+        "realm_received": "Silvermoon", "confirmed_by_discord_id": "900000000000100003",
     }, 409)
     bp = "/booster-payments"
     queue = (await admin_client.get(bp + "/queue")).json()["queue"]

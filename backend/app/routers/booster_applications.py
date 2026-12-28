@@ -24,7 +24,7 @@ from app.schemas.booster_application import (
     BoosterApplicationMessageUpdate
 )
 from app.services.auth import get_admin_user, has_role
-from app.permissions import discord_admin, require_permission, MANAGE_RECRUITMENT
+from app.permissions import discord_admin, discord_permission, require_permission, MANAGE_RECRUITMENT
 
 
 router = APIRouter(tags=["Booster Applications"])
@@ -407,6 +407,18 @@ async def submit_bot_application(
     await db.refresh(application)
 
     return BoosterApplicationResponse.model_validate(application)
+
+
+@router.get(
+    "/bot/booster-applications", response_model=list[BoosterApplicationResponse], dependencies=[Depends(verify_bot_key)],
+)
+async def list_bot_applications(
+    status: BoosterApplicationStatus | None = None,
+    admin: User = discord_permission(MANAGE_RECRUITMENT),
+    db: AsyncSession = Depends(get_db),
+):
+    """The list of the panel, for /applications."""
+    return await list_applications(status, 1, 50, admin, db)
 
 
 @router.patch("/bot/booster-applications/{app_id}/review")

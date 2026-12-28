@@ -497,7 +497,7 @@ async def _by_the_override(clients, db_session, order, status="cancelled"):
 
 async def _by_discord(clients, db_session, order):
     return await clients["customer"].patch(
-        f"/bot/orders/{order.order_number}", json={"status": "cancelled"},
+        f"/bot/orders/{order.order_number}", json={"status": "cancelled"}, params={"admin_discord_id": "900000000000100003"},
         headers={"X-Bot-Key": get_settings().bot_api_key},
     )
 

@@ -3,7 +3,7 @@ import logging
 
 import discord
 from discord.ext import commands
-from cogs.base import BaseCog
+from cogs.base import BaseCog, refused
 from cogs.orders import add_custom_request, add_payment_deadline
 from service_prices import add_team
 from discord import app_commands
@@ -13,8 +13,12 @@ from validation import validate_order_number
 
 logger = logging.getLogger(__name__)
 
+NOT_READ = "The API does not answer. Please try again later."
+
 
 def is_admin():
+    """Who can open the commands of the admins. What each one can do is in their account on the web: the API looks at it
+    every time, and says what is missing."""
     async def predicate(interaction: discord.Interaction) -> bool:
         if not interaction.guild:
             return False
@@ -153,7 +157,10 @@ class AdminCog(BaseCog):
     async def view_orders(self, interaction: discord.Interaction, status: str = None):
         await interaction.response.defer(ephemeral=True)
 
-        orders = await self.api.list_orders(status=status)
+        answer = await self.api.staff_orders(interaction.user.id, status)
+        if await refused(interaction, answer, NOT_READ):
+            return
+        orders = answer["orders"]
 
         if not orders:
             await interaction.followup.send("No orders found.", ephemeral=True)
@@ -218,12 +225,10 @@ class AdminCog(BaseCog):
             # Update order with booster
             result = await self.api.assign_booster(
                 order_number, str(booster.id),
-                "in_progress" if order["status"] == "confirmed" else order["status"],
+                "in_progress" if order["status"] == "confirmed" else order["status"], interaction.user.id,
             )
 
-            if not result or "error" in result:
-                reason = result["error"] if result else "Failed to assign booster."
-                await interaction.followup.send(reason, ephemeral=True)
+            if await refused(interaction, result, "Failed to assign booster.", public=True):
                 return
 
             # Create ticket channel for booster, customer, and admins
@@ -397,9 +402,9 @@ class AdminCog(BaseCog):
         if not order_number:
             await interaction.response.send_message("Invalid order number format. Expected e.g. WOW-0001.", ephemeral=True)
             return
-        result = await self.api.get_transactions(order_number)
-        if not result:
-            await interaction.response.send_message("Order not found or no transactions.", ephemeral=True)
+        await interaction.response.defer(ephemeral=True)
+        result = await self.api.get_transactions(order_number, interaction.user.id)
+        if await refused(interaction, result, NOT_READ):
             return
 
         embed = discord.Embed(
@@ -421,7 +426,7 @@ class AdminCog(BaseCog):
                     inline=False
                 )
 
-        await interaction.response.send_message(embed=embed, ephemeral=True)
+        await interaction.followup.send(embed=embed, ephemeral=True)
 
     @admin_group.command(name="stats", description="View order statistics")
     @is_admin()
@@ -429,7 +434,9 @@ class AdminCog(BaseCog):
     async def view_stats(self, interaction: discord.Interaction):
         await interaction.response.defer(ephemeral=True)
 
-        stats = await self.api.order_stats()
+        stats = await self.api.order_stats(interaction.user.id)
+        if await refused(interaction, stats, NOT_READ):
+            return
         counts = stats["counts"]
         total_gold = stats["completed_gold"]
         total_revenue = stats["gold_received"]
@@ -469,7 +476,7 @@ class AdminCog(BaseCog):
         self,
         interaction: discord.Interaction,
         order_number: str,
-        reason: str = None
+        reason: app_commands.Range[str, 1, 1000] = None
     ):
         await interaction.response.defer()
 
@@ -483,13 +490,9 @@ class AdminCog(BaseCog):
             await interaction.followup.send("Order not found.", ephemeral=True)
             return
 
-        success = await self.api.update_order(order_number, {
-            "status": "cancelled",
-            "notes": f"Cancelled: {reason}" if reason else "Cancelled"
-        })
-
-        if not success:
-            await interaction.followup.send("Failed to cancel order.", ephemeral=True)
+        # The history of the order keeps the reason and who wrote it. Its notes are what the customer asked for.
+        result = await self.api.change_order(order_number, {"status": "cancelled", "reason": reason}, interaction.user.id)
+        if await refused(interaction, result, "Failed to cancel order. Please try again.", public=True):
             return
 
         embed = discord.Embed(
@@ -532,12 +535,8 @@ class AdminCog(BaseCog):
             )
             return
 
-        success = await self.api.update_order(order_number, {
-            "status": "completed"
-        })
-
-        if not success:
-            await interaction.followup.send("Failed to complete order.", ephemeral=True)
+        result = await self.api.change_order(order_number, {"status": "completed"}, interaction.user.id)
+        if await refused(interaction, result, "Failed to complete order. Please try again.", public=True):
             return
 
         embed = discord.Embed(
@@ -586,12 +585,8 @@ class AdminCog(BaseCog):
             return
 
         # Update order with new price
-        success = await self.api.update_order(order_number, {
-            "total_gold": gold_amount
-        })
-
-        if not success:
-            await interaction.followup.send("Failed to update price.", ephemeral=True)
+        result = await self.api.change_order(order_number, {"total_gold": gold_amount}, interaction.user.id)
+        if await refused(interaction, result, "Failed to update price."):
             return
 
         embed = discord.Embed(
@@ -757,7 +752,10 @@ class AdminCog(BaseCog):
         """Generate a performance summary with top boosters."""
         await interaction.response.defer(ephemeral=True)
 
-        orders = await self.api.list_orders(limit=500)
+        answer = await self.api.staff_orders(interaction.user.id, limit=500)
+        if await refused(interaction, answer, NOT_READ):
+            return
+        orders = answer["orders"]
 
         # Calculate stats
         total_orders = len(orders)
@@ -770,7 +768,7 @@ class AdminCog(BaseCog):
         gold_received = sum(o.get("gold_paid", 0) for o in orders)
 
         # An order names only the leader of its team, with the gold of all of it: the API knows who earned what
-        top_boosters = await self.api.top_boosters()
+        top_boosters = await self.api.top_boosters(interaction.user.id)
 
         # Create embed
         from datetime import datetime, timezone

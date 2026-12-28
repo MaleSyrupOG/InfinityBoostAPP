@@ -1,5 +1,6 @@
 """Exercise the actual slash command callbacks against the isolated API."""
 import asyncio
+import time
 import uuid
 from collections import Counter
 from datetime import datetime, timedelta, timezone
@@ -16,6 +17,7 @@ from roll_embed import ROLE_LABELS, countdown, seconds_left, won_title
 
 SERVICE = "11111111-2222-4333-8444-000000000001"
 TEAM_SERVICE = "11111111-2222-4333-8444-000000000004"
+ADMIN = 900000000000000004  # Local Admin, who has every permission
 
 
 class TestCustomer(SimpleNamespace):
@@ -25,13 +27,13 @@ class TestCustomer(SimpleNamespace):
 
 def interaction():
     customer = TestCustomer(
-        id=900000000000000001, avatar=None, display_name="Local Customer",
+        id=900000000000000001, name="Local Customer", avatar=None, display_name="Local Customer",
         display_avatar=SimpleNamespace(url="http://127.0.0.1:13000/favicon.ico"),
         guild_permissions=SimpleNamespace(administrator=False), roles=[],
     )
     return SimpleNamespace(
         guild=SimpleNamespace(get_member=lambda _: customer), user=customer,
-        response=AsyncMock(), followup=AsyncMock(), data={},
+        response=AsyncMock(), followup=AsyncMock(), delete_original_response=AsyncMock(), data={},
     )
 
 
@@ -40,19 +42,26 @@ def new_channel_id():
     return discord.utils.time_snowflake(datetime.now(timezone.utc))
 
 
-async def invoke(name, role=None):
+async def cancel(number):
+    """As /admin cancel, without its message."""
+    assert await bot.shared_api.change_order(number, {"status": "cancelled"}, ADMIN) == {
+        "success": True, "order_number": number, "status": "cancelled",
+    }
+
+
+async def invoke(name, role=None, *written, user_id=None):
     root, _, subcommand = name.partition(" ")
     command = bot.tree.get_command(root)
     if subcommand:
         command = command.get_command(subcommand)
     event = interaction()
     if role:
-        event.user.id = {"booster": 900000000000000002, "advertiser": 900000000000000003,
-                         "admin": 900000000000000004}[role]
+        event.user.id = {"booster": 900000000000000002, "advertiser": 900000000000000003, "admin": ADMIN}[role]
         event.user.roles = [SimpleNamespace(id=getattr(Config, role.upper() + "_ROLE_ID"))]
         event.user.guild_permissions.administrator = role == "admin"
+    event.user.id = user_id or event.user.id
     args = [command.binding] if command.binding else []
-    await command.callback(*args, event)
+    await command.callback(*args, event, *written)
     return event
 
 
@@ -179,7 +188,7 @@ async def checkout(name):
         print(f"OK /{name}, /my-status, /my-orders")
     finally:
         for number in created:
-            assert await api.update_order(number, {"status": "cancelled"})
+            await cancel(number)
 
 
 async def check_custom_order():
@@ -208,11 +217,10 @@ async def check_custom_order():
         status = (await invoke("my-status")).followup.send.call_args.kwargs["embed"]
         assert "Price TBD" in [field.value for field in status.fields]
         assert "no price yet" in (await api.create_transaction({**gold, "type": "payment"}))["error"]
-        assert (await api.get_transactions(number))["transactions"] == []
+        assert (await api.get_transactions(number, ADMIN))["transactions"] == []
 
-        setprice = bot.tree.get_command("admin").get_command("setprice")
         with patch.object(bot, "fetch_user", AsyncMock()) as customer:
-            await setprice.callback(setprice.binding, interaction(), number, 50000)
+            await invoke("admin setprice", "admin", number, 50000)
         customer.return_value.send.assert_awaited_once()
         order = await api.get_order(number)
         assert order["total_gold"] == 50000 and order["payment_due_at"] and order["status"] == "pending"
@@ -225,7 +233,7 @@ async def check_custom_order():
         # Cancelled like the orders of the commands, and without gold that somebody has to give back.
         if (await api.get_order(number))["gold_paid"]:
             assert (await api.create_transaction({**gold, "type": "refund"}))["success"]
-        assert await api.update_order(number, {"status": "cancelled"})
+        await cancel(number)
     print("OK Custom Order without a price, first price, payment and roll")
 
 
@@ -481,7 +489,7 @@ async def check_team_invitations():
             # Cancelled like the orders of the commands, and without gold that somebody has to give back.
             if (await api.get_order(number))["gold_paid"]:
                 assert (await api.create_transaction({**gold, "type": "refund"}))["success"]
-            assert await api.update_order(number, {"status": "cancelled"})
+            await cancel(number)
     print("OK Team invitations from the web to Discord and back, repair, closed messages, removal and ticket access")
     print("OK Another leader, fewer boosters, start, removal after the start and more time")
 
@@ -557,7 +565,7 @@ async def check_team_money():
             await call(leads, "POST", f"/orders/{order_id}/team/start")
             assert "not completed yet" in await exported()
             refused = await api.payouts_to_send([number], str(leader.id))
-            assert refused == {"error": "Only an admin with permission to manage payments can do this"}, refused
+            assert refused["error"].startswith("Only an admin with permission to manage payments can do this."), refused
             share = (await api.get_group(number))["order"]["payout_per_booster"]
             assert 3 * share <= order["total_gold"] * 65 // 100 < 3 * share + 3, share
             await call(boss, "POST", f"/orders/{order_id}/complete")
@@ -633,10 +641,10 @@ async def check_team_money():
             said = await exported()
             assert "No payouts to export." in said and "already paid" in said, said
 
-            top = {row["discord_id"]: row for row in await api.top_boosters(limit=50)}
+            top = {row["discord_id"]: row for row in await api.top_boosters(ADMIN, limit=50)}
             assert all(top[str(member.id)]["orders"] >= 1 and top[str(member.id)]["gold"] >= share for member in team), top
             summary = (await invoke("admin summary", "admin")).followup.send.call_args.kwargs["embed"]
-            first, = await api.top_boosters(limit=1)
+            first, = await api.top_boosters(ADMIN, limit=1)
             assert f"{first['gold']:,}g" in next(field.value for field in summary.fields if field.name == "Top Boosters")
 
             async with asyncio.timeout(10):  # the backend sent every notice by itself
@@ -648,7 +656,7 @@ async def check_team_money():
         finally:
             if (await api.get_order(number))["status"] != "completed":  # as in the other checks
                 assert (await api.create_transaction({**gold, "type": "refund"}))["success"]
-                assert await api.update_order(number, {"status": "cancelled"})
+                await cancel(number)
     print("OK The review, the dispute, the payouts, their export and the leaderboard of a team")
 
 
@@ -758,7 +766,7 @@ async def check_balance():
             assert order["paid_with_balance"] and order["status"] in ("confirmed", "rolling"), order
             assert "Paid with balance" in shown and not ticket.called
             assert await balance() == gold - used
-            assert await api.update_order(order["order_number"], {"status": "cancelled"})
+            await cancel(order["order_number"])
             assert await balance() == gold
 
             # Spent on the web while the message of Discord is open: it is refused, with what there is now.
@@ -770,14 +778,14 @@ async def check_balance():
             refused = await press(view, "Order for")
             assert "Nothing was ordered" in refused["content"], refused["content"]
             assert not [button.label for button in view.children if "affiliate" in button.label]
-            assert await api.update_order(order["order_number"], {"status": "cancelled"})
+            await cancel(order["order_number"])
             assert await balance() == gold
         finally:
             # Asked again, because a step can fail right after its order exists: that order keeps the gold of the
             # customer.
             for order in await mine():
                 if order["service_name"] == service["name"] and order["status"] != "cancelled":
-                    assert await api.update_order(order["order_number"], {"status": "cancelled"})
+                    await cancel(order["order_number"])
             await call(boss, "PUT", f"/services/{service['id']}", is_active=False)
         why = (await call(boss, "GET", f"/services/{service['id']}/delete-check"))["refusal"]
         async with web.delete(f"/services/{service['id']}", headers=boss) as response:
@@ -814,15 +822,18 @@ async def check_shared_rules():
         assert told["reason"] == written["reason"] == why and written["actor_display_name"], written
         assert "actor_display_name" not in told and "actor_id" not in told, told
 
-        # What /admin cancel sends says why too.
+        # /admin cancel says why too, and who did it. What the customer asked for is still in the order.
         request = {
             "discord_id": customer, "discord_username": "Local Customer", "service_name": "[CUSTOM] A raid",
             "total_gold": 0, "character_name": "Sharedrules", "character_realm": "Silvermoon", "region": "eu",
         }
         other = await api.create_order(request)
-        assert await api.update_order(other["order_number"], {"status": "cancelled", "notes": f"Cancelled: {why}"})
-        told = (await call(buyer, "GET", f"/orders/{other['id']}/history"))[-1]
-        assert (told["to_value"], told["reason"]) == ("cancelled", why), told
+        await invoke("admin cancel", "admin", other["order_number"], why)
+        told, written = [(await call(session, "GET", f"/orders/{other['id']}/history"))[-1] for session in (buyer, boss)]
+        assert (told["to_value"], told["reason"], written["actor_display_name"]) == ("cancelled", why, "Local Admin"), written
+        assert "A raid" in (await api.get_order(other["order_number"]))["notes"]
+        listed = await api.list_orders(status="cancelled")
+        assert next(one for one in listed if one["id"] == other["id"])["cancel_reason"] == why
 
         me = (await call(buyer, "GET", "/auth/me"))["id"]
         await call(boss, "POST", f"/admin/users/{me}/ban", params={"ban": "true", "reason": "Bot check"})
@@ -894,7 +905,7 @@ async def check_screenshots():
 
         try:
             assert (await api.create_transaction({**gold, "type": "payment"}))["order_status"] == "confirmed"
-            assert "error" not in await api.assign_booster(number, str(booster.id), "in_progress")
+            assert "error" not in await api.assign_booster(number, str(booster.id), "in_progress", ADMIN)
 
             with patch.object(bot, "get_guild", return_value=guild), patch.object(type(bot), "user", guild.me), \
                     patch.object(bot, "fetch_user", guild.fetch_member), \
@@ -951,7 +962,7 @@ async def check_screenshots():
                     await cog.check_stale_payout_tickets_task.coro(cog)
                     assert not ticket.deleted
                     assert (await api.create_transaction({**gold, "type": "refund"}))["success"]
-                    assert await api.update_order(number, {"status": "cancelled"})
+                    await cancel(number)
                     await cog.check_stale_payout_tickets_task.coro(cog)
                 assert ticket.deleted and ticket.sent[-1].embed.title == "Order Cancelled"
 
@@ -966,7 +977,7 @@ async def check_screenshots():
             if now["status"] != "cancelled":  # as in the other checks
                 if now["gold_paid"]:
                     assert (await api.create_transaction({**gold, "type": "refund"}))["success"]
-                assert await api.update_order(number, {"status": "cancelled"})
+                await cancel(number)
     print("OK Pictures from the web to the ticket and from /booster progress to the web, deleted on both sides")
     print("OK The ticket of a cancelled order, found by its name")
 
@@ -1117,7 +1128,7 @@ async def check_solo_discord():
             # Cancelled like the orders of the commands, and without gold that somebody has to give back.
             if (await api.get_order(number))["gold_paid"]:
                 assert (await api.create_transaction({**gold, "type": "refund"}))["success"]
-            assert await api.update_order(number, {"status": "cancelled"})
+            await cancel(number)
     print("OK Solo roll from Discord and the web, closed by the backend, accepted in Discord, one ticket")
 
 
@@ -1265,8 +1276,167 @@ async def check_advertiser_rates():
                 order = next(one for one in (await response.json())["orders"] if one["order_number"] == number)
             assert (order["advertiser_cut"], order["commission_rate_display"]) == (12340, "12.34%"), order
         finally:
-            assert await bot.shared_api.update_order(number, {"status": "cancelled"})
+            await cancel(number)
     print("OK The rate of an advertiser comes from the panel, in Discord and on the web, and an order keeps its own")
+
+
+async def check_permissions():
+    """An admin of Discord can do what their account can on the web: Local Booster 4 manages the payments for a moment."""
+    who, api = 900000000000000007, bot.shared_api
+    async with web_client() as web:
+        (boss, _), (page, _) = [await sign_in(web, profile) for profile in ("admin", "booster4")]
+
+        async def call(method, path, **sent):
+            async with web.request(method, path, headers=boss, **sent) as response:
+                assert response.status == 200, (path, response.status, await response.text())
+                return await response.json()
+
+        async def says(name, *written, user_id=who):
+            answer = (await invoke(name, "admin", *written, user_id=user_id)).followup.send.call_args
+            return answer.args[0] if answer.args else answer.kwargs["embed"].title
+
+        assert (await call("GET", "/auth/me"))["admin_permissions"] == ["*"], "Local Admin needs every permission"
+        user = next(one for one in await call("GET", "/admin/users?page_size=100") if one["discord_id"] == str(who))
+        order = await api.create_order({
+            "discord_id": str(interaction().user.id), "discord_username": "Local Customer", "service_name": "[CUSTOM] Permissions",
+            "total_gold": 0, "character_name": "Permissions", "character_realm": "Silvermoon", "region": "eu",
+        })
+        number = order["order_number"]
+        try:
+            # The role of Discord is not enough: their account is the one of a booster.
+            assert (await says("admin stats")).startswith("Only an admin with permission to manage orders can do this.")
+            await call("PATCH", f"/admin/users/{user['id']}", json={"roles": ["customer", "booster", "admin"]})
+            await call("PATCH", f"/admin/users/{user['id']}/permissions", json={"permissions": ["MANAGE_PAYMENTS"]})
+
+            for name, *written in (("admin stats",), ("admin orders",), ("report",), ("admin cancel", number, None)):
+                said = await says(name, *written)
+                assert said.startswith("Your admin account has no permission to manage orders. A superadmin"), (name, said)
+            assert "manage recruitment" in await says("applications")
+            assert (await says("admin payments", number)) == f"Payment History: {number}"
+            async with web.get("/admin/stats", headers=page) as response:  # the same as on the web
+                assert response.status == 403
+            async with web.get("/transactions", headers=page) as response:
+                assert response.status == 200
+            assert (await api.get_order(number))["status"] == "pending"
+
+            # Nobody becomes a booster because an admin names them.
+            buyer = FakeMember(interaction().user.id, "Local Customer")
+            assert "They are not a booster on the website" in await says("admin assign", number, buyer, user_id=ADMIN)
+            assert await api.get_booster_info(str(buyer.id)) is None  # the API gives it for boosters and admins
+
+            # Somebody did it a moment before: a reason that is not kept does not look kept.
+            assert await says("admin cancel", number, "Too late", user_id=ADMIN) == "Order Cancelled"
+            assert await says("admin cancel", number, "Twice", user_id=ADMIN) == "This order is already cancelled"
+        finally:
+            if (await api.get_order(number))["status"] != "cancelled":
+                await cancel(number)
+            if user["admin_permissions"]:  # only an admin can have them, so before the role
+                await call("PATCH", f"/admin/users/{user['id']}/permissions", json={"permissions": user["admin_permissions"]})
+            await call("PATCH", f"/admin/users/{user['id']}", json={"roles": user["roles"]})
+    print("OK A command of an admin needs the permission of the web, and naming somebody makes nobody a booster")
+
+
+async def check_friend_reward():
+    """The code of Local Customer, used by somebody new who only has Discord. Their first order ends with /admin complete, and
+    both have their gold on the two sides. The order cannot be deleted: it stays, with its booster paid. The owner can have
+    turned the reward off: it is put back as it was."""
+    api, boosts = bot.shared_api, 900000000000000002
+    new = int(f"9{time.time_ns() % 10**17:017d}")
+    async with web_client() as web:
+        (owner, page), (boss, _) = [await sign_in(web, profile) for profile in ("customer", "admin")]
+
+        async def call(session, method, path, **sent):
+            async with web.request(method, path, headers=session, **sent) as response:
+                assert response.status == 200, (path, response.status, await response.text())
+                return await response.json()
+
+        async def shown(name, *written, user_id=None):
+            answer = (await invoke(name, None, *written, user_id=user_id)).followup.send.call_args
+            return answer.args[0] if answer.args else {field.name: field.value for field in answer.kwargs["embed"].fields}
+
+        async def set_reward(**values):
+            read = await call(boss, "GET", "/admin/referral-reward")
+            await call(boss, "PUT", "/admin/referral-reward", json={
+                **{name: read[name] for name in ("updated_at", "rate_bp", "max_gold", "is_active")}, **values,
+            })
+
+        before = (await call(owner, "GET", "/customer/loyalty-balance"))["balance"]
+        saved = await call(boss, "GET", "/admin/referral-reward")
+        settings = {name: saved[name] for name in ("rate_bp", "max_gold")}
+        try:
+            await set_reward(is_active=False)
+            off = await shown("referral")
+            assert "Your Code" not in off and off["How It Works"].startswith("There is no reward"), off
+            if not saved["is_active"]:
+                settings["rate_bp"] = 100  # the saved one can lose gold, and then nobody can turn it on
+            await set_reward(**settings, is_active=True)
+
+            rule = (await call(owner, "GET", "/customer/referral"))["reward"]
+            mine = await shown("referral")
+            code = mine["Your Code"].strip("*`")
+            assert rule in mine["How It Works"] and rule == (await call(boss, "GET", "/config"))["friend_reward"], mine
+            assert "your own code" in await shown("apply-referral", code)
+
+            assert (await shown("profile", user_id=new))["Total Orders"] == "0"
+            promised = (await shown("apply-referral", code.lower(), user_id=new))["Your Reward"]
+            assert rule.replace("their", "your") in promised, promised
+            assert "already used" in await shown("apply-referral", code, user_id=new)
+        finally:
+            await set_reward(rate_bp=saved["rate_bp"], is_active=saved["is_active"])
+        assert rule.replace("their", "your") in (await shown("referral", user_id=new))["The Code You Used"]
+        assert rule in (await shown("referral"))["Your Friends"]
+
+        price = await price_now()
+        order = await api.create_order({
+            "discord_id": str(new), "discord_username": "Local Customer", "service_id": SERVICE, "service_name": "Mythic+ 10",
+            "total_gold": price, "character_name": "Friendcheck", "character_realm": "Silvermoon", "region": "eu",
+        })
+        number, order_id = order["order_number"], order["id"]
+        try:
+            with patch.object(bot, "fetch_user", AsyncMock()):
+                await invoke_and_answer("admin confirm", number, price, "Localtest", "Silvermoon")
+            assert "error" not in await api.assign_booster(number, str(boosts), "in_progress", ADMIN)
+            await invoke("admin complete", "admin", number)
+            await live_message(page, None, "balance_update")
+        finally:
+            if (await api.get_order(number))["status"] != "completed":
+                if (await api.get_order(number))["gold_paid"]:
+                    await api.create_transaction({
+                        "order_number": number, "gold_amount": price, "type": "refund", "character_received": "Localtest",
+                        "realm_received": "Silvermoon", "confirmed_by_discord_id": str(ADMIN),
+                    })
+                await cancel(number)
+
+        gold = min(price * settings["rate_bp"] // 10_000, settings["max_gold"])
+        assert gold and (await call(owner, "GET", "/customer/loyalty-balance"))["balance"] == before + gold
+        friend = (await call(owner, "GET", "/customer/referral"))["referrals"][0]
+        assert (friend["claimed"], friend["reward"]) == (True, gold), friend
+        assert (await shown("referral", user_id=new))["The Code You Used"] == f"You got {gold:,}g for your first order"
+        quote = await api.get_quote(str(new), SERVICE, "eu", loyalty=True)
+        assert (quote["loyalty_balance"], quote["loyalty_balance_used"]) == (gold, min(gold, price)), quote
+        assert (await shown("profile", user_id=new))["Completed"] == "1"
+        history = await call(boss, "GET", f"/orders/{order_id}/history")
+        ended = [one for one in history if one["to_value"] == "completed"]
+        assert [one["transition_type"] for one in ended] == ["status", "step"] and {
+            one["actor_display_name"] for one in ended
+        } == {"Local Admin"}, ended
+
+        booster = next(one for one in await call(boss, "GET", "/admin/boosters?page_size=100") if one["discord_id"] == str(boosts))
+        share = next(one["amount"] for one in (await api.payouts_to_send([number], str(ADMIN)))["payouts"])
+        payment = await call(boss, "POST", "/booster-payments/initiate", json={
+            "booster_id": booster["id"], "amount": share, "order_ids": [order_id],
+        })
+        await call(boss, "POST", f"/booster-payments/{payment['id']}/mark-sent")
+        assert (await api.confirm_booster_payment(str(boosts), payment["payment_code"]))["success"]
+    print("OK /referral and /apply-referral without an account, and the gold of both when the first order ends")
+
+
+async def invoke_and_answer(name, *written):
+    """A command that answers without waiting first: what it says is an embed only if it did it."""
+    event = await invoke(name, "admin", *written)
+    answer = event.response.send_message.call_args_list[0]
+    assert "embed" in answer.kwargs, answer
+    return answer.kwargs["embed"]
 
 
 async def main():
@@ -1300,6 +1470,8 @@ async def main():
         await check_team_money()
         await check_balance()
         await check_shared_rules()
+        await check_permissions()
+        await check_friend_reward()
         for role, command, title in (
             (None, "profile", "Customer Profile"),
             ("booster", "my-earnings", "Your Earnings"),

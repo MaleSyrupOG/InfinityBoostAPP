@@ -37,6 +37,7 @@ from app.models.user import User, UserRole
 from app.routers import bot
 from app.routers.admin import orders as admin_orders
 from app.services import team_sync
+from app.services.auth import NOT_A_BOOSTER
 from tests.conftest import make_token
 from tests.test_disputes import VALID_PNG
 from tests.test_payment_deadline import MIGRATIONS
@@ -197,7 +198,7 @@ async def test_a_new_leader_plays_a_role_that_is_free(side, team, lead, db_sessi
     ("the customer", "The customer cannot boost their own order"),
     ("the advertiser", "The advertiser of this order cannot boost it"),
     ("suspended", "This booster is unavailable"),
-    ("not a booster", "They need the Booster role to lead a team"),
+    ("not a booster", NOT_A_BOOSTER),
 ])
 async def test_who_cannot_lead_a_team(
     who, reason, side, team, lead, db_session, booster_user, customer_user, advertiser_user, person,  # noqa: F811
@@ -218,16 +219,20 @@ async def test_who_cannot_lead_a_team(
 
 
 @pytest.mark.parametrize("side", SIDES)
-@pytest.mark.parametrize("who", ["the leader", "a member", "an admin without that permission"])
+@pytest.mark.parametrize("who, reason", [
+    ("the leader", "Only an admin with permission to manage orders can do this. A superadmin can make you one"),
+    ("a member", "Only an admin with permission to manage orders can do this. A superadmin can make you one"),
+    ("an admin without that permission", "Your admin account has no permission to manage orders. A superadmin can give it to you"),
+])
 async def test_only_an_admin_of_the_orders_changes_the_leader(
-    who, side, team, lead, db_session, booster_user, person,  # noqa: F811
+    who, reason, side, team, lead, db_session, booster_user, person,  # noqa: F811
 ):
     order, healer, _ = await team(playing=False)
     by = {"the leader": booster_user, "a member": healer}.get(who) \
         or await person("Admin", "admin", "booster", admin_permissions=["MANAGE_CATALOG"])
     before = await _state(db_session, order)
 
-    assert _refusal(await lead(side, order, healer, by=by)) == (403, "Only an admin who manages orders can do this")
+    assert _refusal(await lead(side, order, healer, by=by)) == (403, f"{reason} in Users, on the website")
 
     assert await _state(db_session, order) == before
 

@@ -111,6 +111,32 @@ for (const [name, form] of Object.entries(FORMS)) {
   });
 }
 
+test('an order whose answer was lost is asked for again with the code that it used up', async ({ page, context }) => {
+  const names = await open(page, WINDOWS['the window of a service'].path, ['lost', 'made']);
+  let checks = 0;
+  await page.route((url) => url.pathname === '/customer/referral/check', (route) => {
+    checks += 1;
+    // The order was made, so the code is of that one now.
+    return route.fulfill(names.length ? { status: 400, json: { detail: 'You already used the code of a friend' } }
+      : { json: { kind: 'friend', message: 'The code of a friend: 10% of your first order' } });
+  });
+  const { fill, send } = WINDOWS['the window of a service'];
+  await fill(page);
+  await page.locator('#order-referral').fill('FRIENDLY');
+  await expect(page.getByText('The code of a friend: 10% of your first order')).toBeVisible();
+  await send(page);
+  await expect(page.getByText('Failed to create order. Please try again.')).toBeVisible();
+
+  await context.setOffline(true);  // what lost the answer
+  const back = page.waitForRequest((request) => request.url().endsWith('/customer/loyalty-balance'));
+  await context.setOffline(false);
+  await back;  // the page has asked again for what it shows
+  await send(page);
+
+  await expect(page.getByText('Order Created!')).toBeVisible();
+  expect([names[1], checks]).toEqual([names[0], 1]);
+});
+
 /** The API takes its time to answer the order. Returns how to let the answer come. */
 async function slowly(page: Page) {
   let answer = () => {};

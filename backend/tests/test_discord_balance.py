@@ -546,7 +546,9 @@ async def test_the_web_hears_it_when_it_can_already_read_it(apart, test_service,
 
     order = (await confirm(apart, test_service, await _quote(apart, test_service))).json()
     assert read == [0]
-    cancelled = await apart.bot.patch(f"/bot/orders/{order['order_number']}", json={"status": "cancelled"})
+    cancelled = await apart.bot.patch(
+        f"/bot/orders/{order['order_number']}", params={"admin_discord_id": "900000000000100003"}, json={"status": "cancelled"},
+    )
 
     assert cancelled.status_code == 200 and read == [0, 40000]
 

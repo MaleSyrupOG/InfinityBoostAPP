@@ -123,3 +123,65 @@ async def assign_customer_tier(
     )
 
     return history
+
+
+async def order_totals(db: AsyncSession, user_id: UUID | None) -> dict[str, int]:
+    """How many orders a customer has made and completed, and the gold of the completed ones. None: nobody yet."""
+    row = (await db.execute(
+        select(
+            func.count(Order.id).label("total_orders"),
+            func.count(Order.id).filter(Order.status == OrderStatus.COMPLETED).label("completed_orders"),
+            func.coalesce(func.sum(Order.total_gold).filter(Order.status == OrderStatus.COMPLETED), 0).label("total_gold_spent"),
+        ).where(Order.customer_id == user_id)
+    )).one()
+    return dict(row._mapping)
+
+
+async def tier_progress(db: AsyncSession, user: User | None) -> dict:
+    """The tier of a customer, what it takes off and what the next one asks for: their page and /profile show this.
+
+    None is somebody who has not ordered yet. Whoever has the orders of a higher tier gets it now, in case that the end of
+    an order did not give it.
+    """
+    configs = await get_active_loyalty_configs(db)
+    completed_count = await get_customer_completed_count(db, user.id) if user else 0
+
+    current_tier = normalize_customer_tier(user.customer_loyalty_tier) if user else CustomerLoyaltyTier.BRONZE
+    if user:
+        evaluated_tier = await evaluate_customer_loyalty(db, user.id)
+        if CUSTOMER_TIER_ORDER.index(evaluated_tier) > CUSTOMER_TIER_ORDER.index(current_tier):
+            await assign_customer_tier(
+                db=db, user_id=user.id, new_tier=evaluated_tier, trigger=TierChangeTrigger.ORDER_COMPLETION,
+                reason="Self-healing promotion on tier endpoint access",
+            )
+            current_tier = evaluated_tier
+    current_idx = CUSTOMER_TIER_ORDER.index(current_tier)
+    current_config = next((c for c in configs if c.tier_level == current_tier), None)
+
+    next_config = None
+    orders_progress_pct = 100.0
+    if current_idx + 1 < len(CUSTOMER_TIER_ORDER):
+        next_config = next((c for c in configs if c.tier_level == CUSTOMER_TIER_ORDER[current_idx + 1]), None)
+    if next_config:
+        # Progress between current tier threshold and next tier threshold
+        current_threshold = current_config.min_completed_orders if current_config else 0
+        span = next_config.min_completed_orders - current_threshold
+        if span > 0:
+            orders_progress_pct = min(100.0, max(0.0, (completed_count - current_threshold) / span * 100))
+
+    return {
+        "current_tier": current_tier.value,
+        "current_tier_display": current_config.display_name if current_config else current_tier.value.capitalize(),
+        "current_color": current_config.color if current_config else "#CD7F32",
+        "current_discount": current_config.discount_percentage if current_config else 0,
+        "completed_orders": completed_count,
+        "next_tier": next_config.tier_level.value if next_config else None,
+        "next_tier_display": next_config.display_name if next_config else None,
+        "next_tier_orders_required": next_config.min_completed_orders if next_config else None,
+        "orders_progress_pct": orders_progress_pct,
+        "tier_benefits": [{
+            "tier": config.tier_level.value, "display_name": config.display_name, "color": config.color,
+            "min_completed_orders": config.min_completed_orders, "discount_percentage": config.discount_percentage,
+            "is_current": config is current_config, "is_next": config is next_config,
+        } for config in configs],
+    }

@@ -43,6 +43,7 @@ from app.services.roll_service import (
     assign_over_roll, hand_over, lead_slot, refuse_if_assigned, reset_round,
 )
 from app.services.marketing_service import marketing_service
+from app.services.referral_service import read_code, use_friend_code
 from app.services.screenshots import count_screenshots
 from app.services.team_sync import announce_status
 from app.models.audit import AuditLog, AuditAction
@@ -412,6 +413,9 @@ async def create_order(
     if data.expected_price is not None:
         refuse_another_price(data.expected_price, total_gold)
 
+    # Refused before anything is taken: ignored, the customer would think that it counts.
+    code = await read_code(db, user, data.referral_code) if data.referral_code else None
+
     # Without an amount, as much of each balance as the price takes
     def most(used: bool, amount: int | None) -> int:
         return (total_gold if amount is None else amount) if used else 0
@@ -423,6 +427,9 @@ async def create_order(
         expected_to_pay=data.expected_to_pay,
     )
     total_gold, loyalty = payment.to_pay, payment.loyalty
+
+    if code and not code.affiliate:
+        await use_friend_code(db, user, code.text)
 
     # Generate order number
     order_number = await generate_order_number(db)
@@ -518,13 +525,9 @@ async def create_order(
     if order.paid_with_balance:
         await tell_paid_with_balance(db, order)
 
-    # Track referral if code provided (links customer to affiliate)
-    if data.referral_code:
+    if code and code.affiliate:
         await marketing_service.track_referral(
-            db=db,
-            affiliate_code=data.referral_code,
-            referred_user_id=user.id,
-            source="order_checkout"
+            db=db, affiliate_code=code.text, referred_user_id=user.id, source="order_checkout",
         )
 
     # Discord: a covered order is confirmed already, and any other one gets its payment ticket

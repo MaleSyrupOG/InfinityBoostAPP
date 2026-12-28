@@ -17,19 +17,18 @@ from app.database import get_db
 from app.validation import CharacterName, RealmName, sanitize_string, validate_wow_name
 from app.models.user import User
 from app.models.order import Order, OrderStatus
-from app.models.customer import Review, Referral, SavedCharacter, OrderProgress
+from app.models.customer import Review, SavedCharacter, OrderProgress
 from app.models.marketing import (
-    CustomerLoyaltyTier, CustomerLoyaltyTierConfig, CustomerTierHistory,
-    TierChangeTrigger, CUSTOMER_TIER_ORDER, normalize_customer_tier,
+    CustomerLoyaltyTier, CustomerLoyaltyTierConfig, CustomerTierHistory, normalize_customer_tier,
     CustomerMilestone, CustomerMilestoneConfig, CustomerMilestoneAchievement,
     normalize_milestone,
 )
 from app.services.assignment_service import refuse_unless_follows
 from app.services.auth import get_current_user
 from app.services.booster_stats import refresh_average_ratings, review_credits
-from app.services.customer_tier_service import (
-    get_active_loyalty_configs, get_customer_completed_count,
-    evaluate_customer_loyalty, assign_customer_tier,
+from app.services.customer_tier_service import get_customer_completed_count, order_totals, tier_progress
+from app.services.referral_service import (
+    HOW_IT_WORKS, read_code, referral_info, reward_text, use_friend_code, what_it_gives,
 )
 from app.services.badge_service import compute_badges, compute_trust_score, get_category_counts, get_booster_ob_stats
 from app.services.customer_milestone_service import (
@@ -213,11 +212,29 @@ class SavedCharacterUpdate(BaseModel):
         return validate_wow_name(v)
 
 
+class BroughtFriend(BaseModel):
+    username: str
+    joined_at: datetime
+    promise: str
+    claimed: bool  # their first order was completed
+    reward: int
+
+
+class UsedCode(BaseModel):
+    promise: str
+    claimed: bool
+    reward: int
+
+
 class ReferralResponse(BaseModel):
     referral_code: str
+    reward: str | None  # what a code gives now. None while it is off
+    how_it_works: str
     total_referrals: int
     total_reward: int
-    referrals: list[dict]
+    referrals: list[BroughtFriend]
+    used: UsedCode | None  # the code that this customer used
+    can_use_code: bool
 
 
 class OrderProgressCreate(BaseModel):
@@ -289,24 +306,13 @@ async def get_customer_stats(
     db: AsyncSession = Depends(get_db),
 ):
     """Get lifetime statistics for the authenticated customer."""
-    order_stats = await db.execute(
-        select(
-            func.count(Order.id).label("total_orders"),
-            func.count(Order.id).filter(Order.status == OrderStatus.COMPLETED).label("completed_orders"),
-            func.coalesce(func.sum(Order.total_gold).filter(Order.status == OrderStatus.COMPLETED), 0).label("total_gold_spent"),
-        ).where(Order.customer_id == user.id)
-    )
-    row = order_stats.one()
-
     avg_rating_result = await db.execute(
         select(func.avg(Review.rating)).where(Review.customer_id == user.id)
     )
     avg_rating = avg_rating_result.scalar()
 
     return CustomerStatsResponse(
-        total_orders=row.total_orders,
-        completed_orders=row.completed_orders,
-        total_gold_spent=row.total_gold_spent,
+        **await order_totals(db, user.id),
         average_rating_given=float(avg_rating) if avg_rating is not None else None,
         member_since=user.created_at,
     )
@@ -360,79 +366,9 @@ async def get_customer_tier(
     db: AsyncSession = Depends(get_db),
 ):
     """Get the authenticated customer's loyalty tier progress."""
-    configs = await get_active_loyalty_configs(db)
-    completed_count = await get_customer_completed_count(db, user.id)
-
-    # Self-healing: re-evaluate tier in case promotion was missed
-    stored_tier = normalize_customer_tier(user.customer_loyalty_tier)
-    evaluated_tier = await evaluate_customer_loyalty(db, user.id)
-    if CUSTOMER_TIER_ORDER.index(evaluated_tier) > CUSTOMER_TIER_ORDER.index(stored_tier):
-        await assign_customer_tier(
-            db=db,
-            user_id=user.id,
-            new_tier=evaluated_tier,
-            trigger=TierChangeTrigger.ORDER_COMPLETION,
-            reason="Self-healing promotion on tier endpoint access",
-        )
-        await db.commit()
-        current_tier = evaluated_tier
-    else:
-        current_tier = stored_tier
-    current_idx = CUSTOMER_TIER_ORDER.index(current_tier)
-
-    # Find current config
-    current_config = next((c for c in configs if c.tier_level == current_tier), None)
-    current_display = current_config.display_name if current_config else current_tier.value.capitalize()
-    current_color = current_config.color if current_config else "#CD7F32"
-    current_discount = current_config.discount_percentage if current_config else 0
-
-    # Find next tier
-    next_tier = None
-    next_display = None
-    next_orders_required = None
-    orders_progress_pct = 100.0
-
-    if current_idx + 1 < len(CUSTOMER_TIER_ORDER):
-        next_tier_enum = CUSTOMER_TIER_ORDER[current_idx + 1]
-        next_config = next((c for c in configs if c.tier_level == next_tier_enum), None)
-        if next_config:
-            next_tier = next_tier_enum.value
-            next_display = next_config.display_name
-            next_orders_required = next_config.min_completed_orders
-            # Progress between current tier threshold and next tier threshold
-            current_threshold = current_config.min_completed_orders if current_config else 0
-            span = next_orders_required - current_threshold
-            if span > 0:
-                progress_in_span = completed_count - current_threshold
-                orders_progress_pct = min(100.0, max(0.0, (progress_in_span / span) * 100))
-            else:
-                orders_progress_pct = 100.0
-
-    # Build benefits list
-    tier_benefits = []
-    for config in sorted(configs, key=lambda c: c.sort_order):
-        tier_benefits.append(CustomerTierBenefitInfo(
-            tier=config.tier_level.value if hasattr(config.tier_level, 'value') else str(config.tier_level),
-            display_name=config.display_name,
-            color=config.color,
-            min_completed_orders=config.min_completed_orders,
-            discount_percentage=config.discount_percentage,
-            is_current=config.tier_level == current_tier,
-            is_next=(next_tier is not None and config.tier_level.value == next_tier),
-        ))
-
-    return CustomerTierProgressResponse(
-        current_tier=current_tier.value,
-        current_tier_display=current_display,
-        current_color=current_color,
-        current_discount=current_discount,
-        completed_orders=completed_count,
-        next_tier=next_tier,
-        next_tier_display=next_display,
-        next_tier_orders_required=next_orders_required,
-        orders_progress_pct=orders_progress_pct,
-        tier_benefits=tier_benefits,
-    )
+    progress = await tier_progress(db, user)
+    await db.commit()
+    return CustomerTierProgressResponse(**progress)
 
 
 @router.get("/tier/history", response_model=CustomerTierHistoryPageResponse)
@@ -1159,33 +1095,10 @@ async def get_referral_info(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db)
 ):
-    """Get user's referral code and stats."""
-    # Get referrals made by this user
-    result = await db.execute(
-        select(Referral).where(Referral.referrer_id == user.id)
-    )
-    referrals = result.scalars().all()
-
-    referral_list = []
-    total_reward = 0
-    for ref in referrals:
-        referred_result = await db.execute(
-            select(User).where(User.id == ref.referred_id)
-        )
-        referred = referred_result.scalar_one()
-        referral_list.append({
-            "username": referred.discord_username,
-            "joined_at": ref.created_at.isoformat(),
-            "reward": ref.reward_amount
-        })
-        total_reward += ref.reward_amount
-
-    return ReferralResponse(
-        referral_code=user.referral_code or "",
-        total_referrals=len(referrals),
-        total_reward=total_reward,
-        referrals=referral_list
-    )
+    """The code of this customer, what it gives and who used it."""
+    info = await referral_info(db, user)
+    await db.commit()
+    return info
 
 
 @router.post("/referral/apply")
@@ -1194,45 +1107,24 @@ async def apply_referral_code(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db)
 ):
-    """Apply a referral code (for new users only)."""
-    # Check if user already has a referrer
-    if user.referred_by_code:
-        raise HTTPException(status_code=400, detail="Already used a referral code")
-
-    # Check if user has orders (not a new user)
-    order_count = await db.execute(
-        select(func.count()).where(Order.customer_id == user.id)
-    )
-    if order_count.scalar() > 0:
-        raise HTTPException(status_code=400, detail="Referral codes only for new customers")
-
-    # Find referrer
-    referrer_result = await db.execute(
-        select(User).where(User.referral_code == code.upper())
-    )
-    referrer = referrer_result.scalar_one_or_none()
-
-    if not referrer:
-        raise HTTPException(status_code=404, detail="Invalid referral code")
-
-    if referrer.id == user.id:
-        raise HTTPException(status_code=400, detail="Cannot refer yourself")
-
-    # Create referral record
-    referral = Referral(
-        referrer_id=referrer.id,
-        referred_id=user.id,
-        referral_code=code.upper(),
-        reward_amount=50000  # 50k gold reward
-    )
-    db.add(referral)
-
-    # Update user
-    user.referred_by_code = code.upper()
-
+    """Use the code of a friend, before the first order."""
+    referral = await use_friend_code(db, user, code)
     await db.commit()
+    return {
+        "success": True, "reward": reward_text(referral.reward_rate_bp, referral.reward_limit, "your"),
+        "how_it_works": HOW_IT_WORKS,
+    }
 
-    return {"success": True, "message": "Referral code applied! Both you and the referrer will receive rewards."}
+
+@router.get("/referral/check")
+async def check_order_code(
+    code: str = Query(..., max_length=20),
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db)
+):
+    """What the code that somebody writes in the order window gives, or why it is not valid. It saves nothing."""
+    found = await read_code(db, user, code)
+    return {"kind": "affiliate" if found.affiliate else "friend", "message": await what_it_gives(db, found)}
 
 
 # ==================== ORDER PROGRESS ====================

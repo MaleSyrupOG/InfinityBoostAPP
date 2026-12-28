@@ -106,16 +106,16 @@ def set_price(fake_bot, fake_api, fake_guild, make_order):
         )
         fake_api.responses["get_order"] = lambda number: order
 
-        def update_order(number, changes):
+        def change_order(number, changes, admin_id):
             order.update(changes, **saved)  # the backend starts the period with the first price
-            return True
+            return {"success": True}
 
         async def reply(*args, **kwargs):
             return None
 
-        fake_api.responses["update_order"] = update_order
+        fake_api.responses["change_order"] = change_order
         interaction = SimpleNamespace(
-            guild=fake_guild, response=SimpleNamespace(defer=reply), followup=SimpleNamespace(send=reply),
+            guild=fake_guild, user=SimpleNamespace(id=888), response=SimpleNamespace(defer=reply), followup=SimpleNamespace(send=reply),
         )
         await AdminCog.set_price.callback(AdminCog(fake_bot), interaction, NUMBER, 90000)
         return embed_fields(ticket.sent[0].embed)
@@ -192,11 +192,10 @@ async def test_a_restarted_bot_does_not_tell_it_again(cancelled, booster_cog, fa
     assert fake_api.called("mark_cancellation_dm_sent") == []
 
 
-@pytest.mark.parametrize("notes, reason", [
-    ("Please play after 20:00", None), ("Cancelled: The customer asked", "The customer asked"), (None, None),
-])
-async def test_another_cancellation_is_told_as_before(notes, reason, cancelled, customer_member):
-    ticket = await cancelled(notes=notes)
+@pytest.mark.parametrize("reason", ["The customer asked", None])
+async def test_another_cancellation_is_told_as_before(reason, cancelled, customer_member):
+    """The API reads it in the history of the order, also when it was cancelled on the web. The notes are not about it."""
+    ticket = await cancelled(notes="Please play after 20:00", cancel_reason=reason)
 
     message, = customer_member.dms
     assert embed_fields(message["embed"]).get("Reason") == reason

@@ -1,4 +1,4 @@
-"""Admin advertiser tier and customer loyalty tier management endpoints."""
+"""Admin endpoints of Rates & Rewards: advertiser tiers, customer loyalty tiers and the reward for a friend."""
 
 import logging
 from datetime import datetime
@@ -11,6 +11,7 @@ from uuid import UUID
 
 from app.database import get_db
 from app.models.user import User
+from app.models.customer import ReferralRewardConfig
 from app.models.marketing import (
     AdvertiserTier, TierChangeTrigger, TierConfig, TierHistory,
     CustomerLoyaltyTier, CustomerTierHistory,
@@ -21,7 +22,10 @@ from app.routers.admin._helpers import refuse_if_changed, save_settings
 from app.services.auth import has_role
 from app.services import tier_service
 from app.services import customer_tier_service
-from app.services.commission_service import platform_rate_bp, refuse_rate_at_a_loss
+from app.services.commission_service import (
+    HIGHEST_AFFILIATE_RATE_BP, platform_rate_bp, refuse_rate_at_a_loss, refuse_reward_at_a_loss,
+)
+from app.services.referral_service import reward_config
 from app.permissions import require_permission, MANAGE_TIERS
 from app.validation import MAX_NUMBER, UtcDateTime, refuse_out_of_order
 
@@ -111,6 +115,67 @@ class LoyaltyTierConfigUpdateRequest(BaseModel):
 class LoyaltyTierOverrideRequest(BaseModel):
     new_tier: CustomerLoyaltyTier
     reason: str = Field(..., min_length=1)
+
+
+# ==================== REWARD FOR A FRIEND ====================
+
+class ReferralRewardResponse(BaseModel):
+    """What each of the two gets, and the parts of the others: the page works out with them what is left of an order."""
+
+    id: UUID
+    rate_bp: int
+    max_gold: int
+    is_active: bool
+    booster_rate_bp: int
+    affiliate_rate_bp: int  # the highest one
+    updated_at: datetime
+
+
+class ReferralRewardUpdateRequest(BaseModel):
+    updated_at: UtcDateTime
+    rate_bp: int = Field(..., gt=0, le=10_000)
+    max_gold: int = Field(..., gt=0, le=MAX_NUMBER)
+    is_active: bool
+
+
+def _reward_response(config: ReferralRewardConfig) -> ReferralRewardResponse:
+    return ReferralRewardResponse(
+        id=config.id, rate_bp=config.rate_bp, max_gold=config.max_gold, is_active=config.is_active, updated_at=config.updated_at,
+        booster_rate_bp=get_settings().booster_earnings_rate_bp, affiliate_rate_bp=HIGHEST_AFFILIATE_RATE_BP,
+    )
+
+
+@router.get("/referral-reward", response_model=ReferralRewardResponse)
+async def get_referral_reward(
+    admin: User = require_permission(MANAGE_TIERS),
+    db: AsyncSession = Depends(get_db),
+):
+    """What the code of a friend gives now."""
+    return _reward_response(await reward_config(db))
+
+
+@router.put("/referral-reward", response_model=ReferralRewardResponse)
+async def update_referral_reward(
+    data: ReferralRewardUpdateRequest,
+    request: Request,
+    admin: User = require_permission(MANAGE_TIERS),
+    db: AsyncSession = Depends(get_db),
+):
+    """Change what the next codes give, or turn it off. Whoever used one before keeps what they were promised."""
+    config = await reward_config(db, lock=True)
+    refuse_if_changed(config, data.updated_at, "the reward for a friend")
+    if data.is_active:  # off, nobody is promised it: a rate that loses gold is why somebody turns it off
+        try:
+            refuse_reward_at_a_loss(data.rate_bp)
+        except ValueError as e:
+            raise HTTPException(status_code=422, detail=str(e))
+    await save_settings(
+        db, config, data.model_dump(exclude={"updated_at"}), admin=admin, request=request,
+        resource_type="referral_reward_config", name="Reward for a friend", about={},
+    )
+    await db.commit()
+    await db.refresh(config)
+    return _reward_response(config)
 
 
 # ==================== ADVERTISER TIER ENDPOINTS ====================

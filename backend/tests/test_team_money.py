@@ -254,13 +254,17 @@ async def test_only_the_bot_reads_what_is_owed(admin_client, admin_user):
     assert (await admin_client.get(EXPORT, params=asked)).status_code == 401
 
 
+NO_PERMISSION = "Your admin account has no permission to manage payments. A superadmin can give it to you in Users, on the website"
+NOT_AN_ADMIN = "Only an admin with permission to manage payments can do this. A superadmin can make you one in Users, on the website"
+
+
 @pytest.mark.parametrize("roles, values, reason", [
     (["admin"], {"admin_permissions": ["*"]}, None),
     (["admin"], {"admin_permissions": ["MANAGE_ORDERS", "MANAGE_PAYMENTS"]}, None),
-    (["admin"], {"admin_permissions": ["MANAGE_ORDERS"]}, "Your admin account has no permission to manage payments"),
-    (["admin"], {"admin_permissions": None}, "Your admin account has no permission to manage payments"),
+    (["admin"], {"admin_permissions": ["MANAGE_ORDERS"]}, NO_PERMISSION),
+    (["admin"], {"admin_permissions": None}, NO_PERMISSION),
     # A permission without the role is nothing, and neither is the one of a suspended account: as on the web.
-    (["booster"], {"admin_permissions": ["MANAGE_PAYMENTS"]}, "Only an admin with permission to manage payments can do this"),
+    (["booster"], {"admin_permissions": ["MANAGE_PAYMENTS"]}, NOT_AN_ADMIN),
     (["admin"], {"admin_permissions": ["*"], "is_banned": True}, "Your account has been suspended"),
 ], ids=["all of them", "payments", "only orders", "none", "not an admin", "suspended"])
 async def test_the_export_needs_the_permission_of_booster_pays(roles, values, reason, person, bot_client, as_user):  # noqa: F811
@@ -272,12 +276,13 @@ async def test_the_export_needs_the_permission_of_booster_pays(roles, values, re
     assert ((await as_user(who).get("/booster-payments/queue")).status_code == 200) is (reason is None)
 
 
-async def test_the_export_needs_an_account_on_the_web(bot_client):
+async def test_the_export_needs_an_account_on_the_web(bot_client, client):
     """The role of Discord is not enough: nobody gave that person any permission."""
     asked = {"orders": ["WOW-1"], "admin_discord_id": "900000000000999999"}
 
     assert _refusal(await bot_client.get(EXPORT, params=asked))[0] == 403
-    assert (await bot_client.get(EXPORT, params={"orders": ["WOW-1"]})).status_code == 422  # it has to say who asks
+    alone = await client.get(EXPORT, headers={"X-Bot-Key": bot_client.headers["X-Bot-Key"]}, params={"orders": ["WOW-1"]})
+    assert alone.status_code == 422  # it has to say who asks
 
 
 # ------------------------------------------------------------------- the same with real transactions

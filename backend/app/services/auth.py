@@ -223,6 +223,13 @@ async def discord_account(db: AsyncSession, discord_id: str) -> User:
     return user
 
 
+# For who names somebody as the booster of an order, on the web or in Discord.
+NOT_A_BOOSTER = (
+    "They are not a booster on the website, so they cannot have an order. They can apply (/apply-booster, or Join Team on the "
+    "website), or an admin can give them the Booster role in Users"
+)
+
+
 def refuse_unless_booster(user: User) -> None:
     """Who boosts, or manages who does. The routes of the bot call it too: no session stops the others in Discord."""
     if user.is_banned:

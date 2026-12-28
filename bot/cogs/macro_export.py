@@ -10,7 +10,7 @@ import json
 import discord
 from discord.ext import commands
 from addon_text import add_import_text
-from cogs.base import BaseCog
+from cogs.base import BaseCog, refused
 from discord import app_commands
 from config import Config
 from service_prices import sale_ends_notice, sold_in
@@ -155,6 +155,11 @@ class MacroExportCog(BaseCog):
             return
 
         await interaction.response.defer(ephemeral=True)
+
+        # Everybody can read the prices. Announcing them is for who manages the services on the web.
+        allowed = await self.bot.shared_api.check_permission(interaction.user.id, "MANAGE_CATALOG")
+        if await refused(interaction, allowed, "The API does not answer. Please try again later."):
+            return
 
         services = await self._for_sale()
         if not services:

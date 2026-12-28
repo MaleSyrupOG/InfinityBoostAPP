@@ -1,4 +1,5 @@
 import type { Service, ServiceOption, ChoiceItem, SavedCharacter } from '../services/api'
+import { useFriendCodesTaken } from '../hooks/useConfig'
 import { WOW_CLASSES } from '../utils/wow-constants'
 import { modifierLabel } from '../utils/price'
 
@@ -43,6 +44,9 @@ interface OrderFormFieldsProps {
   canSubmit: boolean
   /** Required choices that the customer has not made yet. */
   missingOptions: string[]
+  /** Why the code cannot be used, and what it gives if it can. Null until the API says it. */
+  codeProblem: string | null
+  codeGives: string | null
   apiError: string | null
   onSubmit: (e: React.FormEvent) => void
   onClose: () => void
@@ -66,12 +70,16 @@ export default function OrderFormFields({
   submitLabel,
   canSubmit,
   missingOptions,
+  codeProblem,
+  codeGives,
   apiError,
   onSubmit,
   onClose,
   isSubmitting,
   reorderData,
 }: OrderFormFieldsProps) {
+  const friendCodes = useFriendCodesTaken()
+
   return (
     <>
       <div className="flex items-center justify-between mb-4 sm:mb-6">
@@ -362,10 +370,10 @@ export default function OrderFormFields({
           />
         </div>
 
-        {/* Referral Code */}
+        {/* The code of an affiliate or of a friend */}
         <div>
           <label htmlFor="order-referral" className="block text-sm font-medium mb-1">
-            Referral Code (Optional)
+            {friendCodes ? "Affiliate or friend's code (Optional)" : 'Affiliate code (Optional)'}
           </label>
           <input
             id="order-referral"
@@ -373,11 +381,19 @@ export default function OrderFormFields({
             className="input w-full min-h-[44px]"
             value={formData.referral_code}
             onChange={(e) => onFieldChange('referral_code', e.target.value.toUpperCase())}
-            placeholder="Enter referral code if you have one"
+            placeholder="Enter a code if you have one"
             maxLength={20}
+            aria-invalid={codeProblem !== null}
+            aria-describedby="order-referral-note"
           />
-          <p className="text-xs text-gray-500 mt-1">
-            Got a referral code from a friend? Enter it here!
+          <p
+            id="order-referral-note"
+            role="status"
+            className={`text-xs mt-1 ${codeProblem ? 'text-red-400' : codeGives ? 'text-green-400' : 'text-gray-500'}`}
+          >
+            {codeProblem ?? codeGives ?? (friendCodes
+              ? 'Did a friend give you their code? It is for before your first order.'
+              : 'If somebody gave you their affiliate code, write it here.')}
           </p>
         </div>
 

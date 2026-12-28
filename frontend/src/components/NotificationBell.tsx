@@ -14,6 +14,7 @@ const notificationConfig: Record<string, { color: string; icon: string }> = {
   booster_assigned: { color: 'text-teal-400', icon: '👤' },
   progress_update: { color: 'text-blue-400', icon: '📊' },
   payment_received: { color: 'text-green-400', icon: '💵' },
+  referral_reward: { color: 'text-wow-gold', icon: '🎁' },
 }
 
 export default function NotificationBell() {

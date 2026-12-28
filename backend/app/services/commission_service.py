@@ -10,7 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import get_settings
 from app.models.advertiser_payment import AdvertiserPayment, AdvertiserPaymentStatus
-from app.models.marketing import AdvertiserTier, TierConfig
+from app.models.marketing import AFFILIATE_TIERS, AdvertiserTier, TierConfig
 from app.models.order import Order, OrderStatus
 from app.models.user import User
 
@@ -115,6 +115,26 @@ def refuse_rate_at_a_loss(rate_bp: int) -> None:
             f"The boosters get {format_rate_display(get_settings().booster_earnings_rate_bp)} of the price, so an "
             f"advertiser can get {format_rate_display(rate_bp + left)} at most: with {format_rate_display(rate_bp)} "
             f"the platform would lose {format_rate_display(-left)} of each order"
+        )
+
+
+# What the best affiliate earns of an order.
+HIGHEST_AFFILIATE_RATE_BP = 100 * max(tier["commission_rate"] for tier in AFFILIATE_TIERS.values())
+
+
+def refuse_reward_at_a_loss(rate_bp: int) -> None:
+    """Raise ValueError if the reward for a friend, which the two of them get, leaves the platform less than nothing.
+
+    It counts with the highest affiliate, who can have brought the same customer. The limit of gold does not help: a small
+    order does not reach it.
+    """
+    left = platform_rate_bp(HIGHEST_AFFILIATE_RATE_BP) - 2 * rate_bp
+    if left < 0:
+        boosters = get_settings().booster_earnings_rate_bp
+        raise ValueError(
+            f"The boosters get {boosters / 100:g}% of the price and an affiliate up to {HIGHEST_AFFILIATE_RATE_BP / 100:g}%, so "
+            f"each of the two can get {(left + 2 * rate_bp) // 2 / 100:g}% at most: with {rate_bp / 100:g}% the platform would "
+            f"lose {-left / 100:g}% of the order"
         )
 
 

@@ -18,6 +18,7 @@ pytestmark = pytest.mark.asyncio(loop_scope="session")
 
 REQUEST = "Heroic raid with loot, on two evenings.\n" + "We need a tank, a healer and all the bosses. " * 10
 NEWCOMER = "900000000000000888"
+ADMIN = "900000000000100003"
 # Key by key what CustomOrderModal sends: bot/tests/test_custom_order.py checks the same payload in the form.
 FORM = {
     "discord_id": NEWCOMER,
@@ -154,7 +155,7 @@ async def test_it_gets_a_price_is_paid_and_goes_to_the_roll(ask, clients, db_ses
     paid = (await clients.bot.post("/bot/transactions", json={
         "order_number": number, "gold_amount": 90000, "paid_by_discord_id": NEWCOMER,
         "character_received": "Bank", "realm_received": "Draenor", "payment_method": "trade",
-        "confirmed_by_discord_id": "1", "notes": "Confirmed by Admin",
+        "confirmed_by_discord_id": ADMIN, "notes": "Confirmed by Admin",
     })).json()
     assert (paid["order_status"], paid["fully_paid"]) == ("confirmed", True)
 
@@ -198,7 +199,7 @@ async def _status_changed_by_the_bot(clients, order):
 
 async def _payment_from_discord(clients, order, **price):
     return await clients.bot.post("/bot/transactions", json={
-        **TRADE, "order_number": order.order_number, "confirmed_by_discord_id": "1", **price,
+        **TRADE, "order_number": order.order_number, "confirmed_by_discord_id": ADMIN, **price,
     })
 
 

@@ -34,6 +34,8 @@ Todo está en `codex/entorno-local-aislado`. No hay PR hacia `main`. El detalle 
 - **Comisiones de los anunciantes**: 15, 20, 25, 30 y 32 %, leídas de una sola tabla en la web, en el panel, en las estadísticas y en Discord. Un pedido conserva la que guardó. El nivel lo deciden los pedidos completados en 30 días, y todas las páginas lo dicen así; Diamond lo da un administrador.
 - **Página «Rates & Rewards»** en el panel, para quien tiene `MANAGE_TIERS`: tarifas de los anunciantes, con lo que queda para la plataforma, niveles de fidelidad e hitos. Dice qué cambia antes de guardar, no deja pisar lo que otro acaba de guardar y queda en el registro.
 - **Afiliados**: suben a cualquier nivel superior y nunca bajan.
+- **Recompensa por traer a un amigo**: se paga a los dos al completarse el primer pedido, como saldo. Los números se cambian o se apagan en «Rates & Rewards» y no rompen ninguna promesa. El código se ve y se usa en Discord, en el panel del cliente y en la ventana de pedido.
+- **Comandos de administración en Discord**: cada uno pide el permiso de su botón en la web y deja el nombre de quien lo usa. `/admin assign` ya no hace booster a nadie, y `/admin cancel` respeta las notas. **`/profile`** enseña el nivel de la web.
 - **Runs de raid**: diseño aprobado, en `docs/superpowers/specs/2026-12-27-runs-de-raid-design.md`. Sin construir.
 
 La demo local se actualiza al terminar cada bloque.
@@ -66,5 +68,4 @@ Los encargos, la revisión de los grupos y los scripts están fuera del reposito
 ## Pendiente de decidir
 
 1. **Comisiones de anunciantes y referidos:** se calculan sobre el precio ya descontado el saldo. Sin cambios hasta que se decida.
-2. Sin respuesta desde antes: rangos de `/profile`, permisos y registro de los comandos de administración (R9, R10), que `/admin assign` da el rol de booster a cualquiera (R1) y la recompensa por referido que no se paga.
-3. **Diamond:** cuántos pedidos en 30 días llevan a ese nivel, o si lo sigue dando solo un administrador. Se escribe en «Rates & Rewards».
+2. **Diamond:** cuántos pedidos en 30 días llevan a ese nivel, o si lo sigue dando solo un administrador. Se escribe en «Rates & Rewards».

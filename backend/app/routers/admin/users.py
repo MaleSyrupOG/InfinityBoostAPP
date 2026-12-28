@@ -13,6 +13,7 @@ import httpx
 from app.config import get_settings
 from app.database import get_db
 from app.models.user import User, UserRole
+from app.models.customer import Referral
 from app.models.order import Order
 from app.schemas.user import UserResponse, AdminUserUpdate
 from app.services.auth import get_admin_user, has_role
@@ -275,6 +276,11 @@ async def delete_user(
             status_code=400,
             detail="Cannot delete user with order history. Ban them instead.",
         )
+    if await db.scalar(select(Referral.id).where(
+        or_(Referral.referrer_id == user_id, Referral.referred_id == user_id)
+    ).limit(1)):
+        # The other one keeps what they were promised, and it says who brought whom.
+        raise HTTPException(400, "Cannot delete a user who brought a friend or used the code of one. Ban them instead.")
 
     # Save user info before deletion for webhook
     discord_id = user.discord_id

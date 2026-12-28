@@ -136,6 +136,20 @@ export interface MilestoneConfigUpdate {
   retroactive?: boolean
 }
 
+/** What each of the two gets when somebody uses the code of a friend. Rates are in basis points. */
+export interface ReferralReward {
+  id: string
+  rate_bp: number
+  max_gold: number
+  is_active: boolean
+  booster_rate_bp: number
+  /** The highest one. */
+  affiliate_rate_bp: number
+  updated_at: string
+}
+
+export type ReferralRewardUpdate = Pick<ReferralReward, 'updated_at' | 'rate_bp' | 'max_gold' | 'is_active'>
+
 export const adminApi = {
   createOrder: (data: AdminCreateOrderData) =>
     api.post<AdminOrderResponse>('/admin/orders', data),
@@ -239,6 +253,10 @@ export const adminApi = {
     api.get<MilestoneConfig[]>('/admin/milestone-configs'),
   updateMilestoneConfig: (milestone: string, data: MilestoneConfigUpdate) =>
     api.put<MilestoneConfig>(`/admin/milestone-configs/${milestone}`, data),
+  getReferralReward: () =>
+    api.get<ReferralReward>('/admin/referral-reward'),
+  updateReferralReward: (data: ReferralRewardUpdate) =>
+    api.put<ReferralReward>('/admin/referral-reward', data),
 
   // Walkthrough
   markWalkthroughSeen: () =>

@@ -12,13 +12,13 @@ from app.models.order import (
     BoosterRole, Order, OrderBooster, OrderBoosterStatus, OrderStatus, OrderTransitionHistory,
 )
 from app.models.user import User, UserRole
+from app.services.auth import NOT_A_BOOSTER
 from tests.test_roll_assignment import _assign, _roll_count
 from tests.test_roll_expiry import _now, _roll, _rolling_order, _slots
 
 pytestmark = pytest.mark.asyncio(loop_scope="session")
 
-WEB_ROUTES = ("assign", "web_patch")
-ROUTES = (*WEB_ROUTES, "bot_patch")
+ROUTES = ("assign", "web_patch", "bot_patch")
 
 REFUSALS = {
     "customer": "Cannot assign the customer as booster on their own order",
@@ -82,9 +82,7 @@ async def _snapshot(db_session, order: Order, target: User) -> dict:
 async def test_an_unfit_booster_is_refused_and_nothing_changes(
     route, reason, was, admin_client, bot_client, db_session, customer_user, booster2_user, test_service,
 ):
-    # Discord names any member and gives them the booster role: this one does not have it yet.
-    roles = () if route == "bot_patch" else ("booster",)
-    target = await _member(db_session, *roles, is_banned=reason == "suspended")
+    target = await _member(db_session, "booster", is_banned=reason == "suspended")
     party = {f"{reason}_id": target.id} if reason != "suspended" else {}
     order = await _order(db_session, was, customer_user, test_service, booster2_user, **party)
     before = await _snapshot(db_session, order, target)
@@ -96,56 +94,42 @@ async def test_an_unfit_booster_is_refused_and_nothing_changes(
 
 
 @pytest.mark.parametrize("was", ["confirmed", "rolling"])
-@pytest.mark.parametrize("route", WEB_ROUTES)
-async def test_the_web_only_names_boosters_that_exist(
+@pytest.mark.parametrize("route", ROUTES)
+async def test_only_a_booster_that_exists_can_be_named(
     route, was, admin_client, bot_client, db_session, customer_user, booster2_user, test_service,
 ):
-    nobody = User(id=uuid.uuid4())
+    nobody = User(id=uuid.uuid4(), discord_id="900000000000000999")
     target = await _member(db_session)
     order = await _order(db_session, was, customer_user, test_service, booster2_user)
     before = await _snapshot(db_session, order, target)
 
-    unknown = await _assign(route, None, order, nobody, admin_client, bot_client)
-    not_a_booster = await _assign(route, None, order, target, admin_client, bot_client)
+    unknown = await _assign(route, _status_sent(route, was), order, nobody, admin_client, bot_client)
+    not_a_booster = await _assign(route, _status_sent(route, was), order, target, admin_client, bot_client)
 
-    assert (unknown.status_code, unknown.json()["detail"]) == (404, "Booster not found")
-    assert (not_a_booster.status_code, not_a_booster.json()["detail"]) == (
-        400, "User is not a booster or admin",
+    # The web chooses from a list, and in Discord any member of the server can be named.
+    assert (unknown.status_code, unknown.json()["detail"]) == (
+        (400, NOT_A_BOOSTER) if route == "bot_patch" else (404, "Booster not found")
     )
+    assert (not_a_booster.status_code, not_a_booster.json()["detail"]) == (400, NOT_A_BOOSTER)
     assert await _snapshot(db_session, order, target) == before
 
 
 @pytest.mark.parametrize("was", ["confirmed", "rolling"])
-async def test_discord_still_gives_the_role_to_a_member_who_may_boost(
-    was, admin_client, bot_client, db_session, customer_user, booster2_user, test_service,
-):
-    target = await _member(db_session)
-    order = await _order(db_session, was, customer_user, test_service, booster2_user)
-
-    resp = await _assign("bot_patch", _status_sent("bot_patch", was), order, target, admin_client, bot_client)
-
-    assert resp.status_code == 200, resp.text
-    await db_session.refresh(order)
-    await db_session.refresh(target)
-    assert order.status == OrderStatus.IN_PROGRESS and order.booster_id == target.id
-    assert target.role == UserRole.BOOSTER and target.roles == ["customer", "booster"]
-
-
-@pytest.mark.parametrize("was", ["confirmed", "rolling"])
-async def test_both_web_routes_leave_the_same_audit_event(
+async def test_every_route_leaves_the_same_audit_event(
     was, admin_client, bot_client, db_session, customer_user, admin_user, booster_user, booster2_user, test_service,
 ):
     events = []
-    for route in WEB_ROUTES:
+    for route in ROUTES:
         order = await _order(db_session, was, customer_user, test_service, booster2_user)
-        assert (await _assign(route, None, order, booster_user, admin_client, bot_client)).status_code == 200
+        named = await _assign(route, _status_sent(route, was), order, booster_user, admin_client, bot_client)
+        assert named.status_code == 200, named.text
         entry = (await db_session.scalars(select(AuditLog).where(
             AuditLog.action == AuditAction.ORDER_ASSIGNED, AuditLog.resource_id == str(order.id),
         ))).one()
         assert entry.resource_name == order.order_number
         events.append((entry.resource_type, entry.user_id, entry.user_name, entry.details))
 
-    assert events[0] == events[1] == (
+    assert events[0] == events[1] == events[2] == (
         "order", admin_user.id, admin_user.discord_username,
         {"booster_id": str(booster_user.id), "booster_name": booster_user.discord_username},
     )

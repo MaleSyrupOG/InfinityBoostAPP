@@ -278,7 +278,8 @@ export function useOrderWebSocket() {
             if (message.data.title && message.data.message) {
               const severity =
                 nt === 'order_cancelled' ? 'warning' :
-                nt === 'order_completed' || nt === 'payment_received' || nt === 'order_confirmed' || nt === 'booster_assigned' ? 'success' :
+                nt === 'order_completed' || nt === 'payment_received' || nt === 'order_confirmed' || nt === 'booster_assigned'
+                || nt === 'referral_reward' ? 'success' :
                 'info'
               showNotice(severity, message.data.title, message.data.message, message.data.order_id)
             }

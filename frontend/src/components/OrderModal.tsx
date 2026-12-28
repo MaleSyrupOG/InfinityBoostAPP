@@ -5,7 +5,7 @@ import { apiReason } from '../utils/apiError'
 import { useState, useEffect } from 'react'
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Service, ordersApi, servicesApi, marketingApi, customerApi, CreateOrderData, SavedCharacter, UpdateCharacterData } from '../services/api'
-import { getStoredReferralCode } from '../hooks/useReferral'
+import { clearStoredReferralCode, getStoredReferralCode } from '../hooks/useReferral'
 import { useOrderId } from '../hooks/useOrderId'
 import { useAuth } from '../context/AuthContext'
 import type { Region } from '../types/region'
@@ -115,12 +115,31 @@ function OrderModal({ service, region, isOpen, onClose, reorderData }: OrderModa
   const isCheckingPrice = isFetching || pricedOptions !== formData.selected_options
   const price = priceError ? undefined : priceData?.data
 
+  // The API says what a code gives, or why it is not valid, once it is typed.
+  const code = formData.referral_code.trim()
+  const [checkedCode, setCheckedCode] = useState('')
   useEffect(() => {
-    const storedCode = getStoredReferralCode()
-    if (storedCode) {
-      setFormData(prev => ({ ...prev, referral_code: storedCode }))
-    }
-  }, [])
+    const timer = setTimeout(() => setCheckedCode(code), 400)
+    return () => clearTimeout(timer)
+  }, [code])
+  const { data: codeData, error: codeError } = useQuery({
+    queryKey: ['order-code', checkedCode],
+    queryFn: () => customerApi.checkOrderCode(checkedCode),
+    enabled: isAuthenticated && isOpen && !orderNumber && checkedCode !== '',
+    retry: false,
+    gcTime: 0,
+    // Asked once: if the answer to an order is lost, that order has used up the code, and it has to be sent again as it was.
+    staleTime: Infinity,
+  })
+  const codeRefused = (codeError as AxiosError | null)?.response?.status === 400 && checkedCode === code
+  const codeProblem = codeRefused ? apiReason(codeError, 'This code is not valid.') : null
+
+  // The one of a link was not written by them, so it does not stop their order: whoever has ordered before cannot use it.
+  useEffect(() => {
+    if (!codeRefused || code !== getStoredReferralCode()) return
+    clearStoredReferralCode()
+    setFormData(prev => ({ ...prev, referral_code: '' }))
+  }, [codeRefused, code])
 
   useEffect(() => {
     if (!isOpen) {
@@ -144,7 +163,10 @@ function OrderModal({ service, region, isOpen, onClose, reorderData }: OrderModa
       setSelectedCharacterId(null)
       setSelectedCharacterSnapshot(null)
       setShowUpdatePrompt(false)
+      return
     }
+    const storedCode = getStoredReferralCode()
+    if (storedCode) setFormData(prev => ({ ...prev, referral_code: storedCode }))
   }, [isOpen])
 
   // Pre-fill form from reorder data when modal opens
@@ -182,6 +204,7 @@ function OrderModal({ service, region, isOpen, onClose, reorderData }: OrderModa
     // With what was sent: the window can be closed before the answer, and that empties the form.
     onSuccess: (response, sent) => {
       orderMade()
+      if (sent.referral_code === getStoredReferralCode()) clearStoredReferralCode() // the one of a link waits if they used another
       setOrderNumber(response.data.order_number)
       setVerificationCode(response.data.verification_code)
       setOrderDetails({
@@ -311,6 +334,10 @@ function OrderModal({ service, region, isOpen, onClose, reorderData }: OrderModa
     setApiError(null)
 
     if (!validateForm() || !price || isCheckingPrice) return
+    if (codeProblem) {
+      document.getElementById('order-referral')?.focus()
+      return
+    }
 
     const selectedOpts = Object.keys(formData.selected_options).length > 0
       ? formData.selected_options
@@ -325,7 +352,7 @@ function OrderModal({ service, region, isOpen, onClose, reorderData }: OrderModa
       region: region,
       selected_options: selectedOpts,
       notes: formData.notes || undefined,
-      referral_code: formData.referral_code || undefined,
+      referral_code: code || undefined,
       use_affiliate_balance: discountAmount > 0,
       affiliate_balance_amount: discountAmount,
       use_loyalty_balance: loyaltyBalanceDiscount > 0,
@@ -524,6 +551,8 @@ function OrderModal({ service, region, isOpen, onClose, reorderData }: OrderModa
                 submitLabel={isCheckingPrice ? 'Checking price...' : price ? `Order for ${formatGold(finalPrice)}` : 'Price unavailable'}
                 canSubmit={!!price && !isCheckingPrice}
                 missingOptions={missingOptions.map((option) => option.name)}
+                codeProblem={codeProblem}
+                codeGives={checkedCode === code ? codeData?.data.message ?? null : null}
                 apiError={apiError}
                 onSubmit={handleSubmit}
                 onClose={onClose}

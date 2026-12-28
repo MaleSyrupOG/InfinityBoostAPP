@@ -7,7 +7,7 @@ from functools import partial
 import aiohttp
 import discord
 from discord.ext import commands
-from cogs.base import BaseCog
+from cogs.base import BaseCog, refused
 from discord import app_commands
 from config import Config
 from roll_embed import order_price
@@ -17,6 +17,7 @@ from validation import validate_order_number
 logger = logging.getLogger(__name__)
 
 TRY_LATER = "Failed to create order. Please try again later."
+FRIENDS_SHOWN = 5  # of the ones who have not completed an order, in /referral: Discord takes 1024 characters in a field
 
 STATUS_ICONS = {
     "pending": "⏳", "confirmed": "✅", "rolling": "🎲",
@@ -517,81 +518,33 @@ class OrdersCog(BaseCog):
         """View customer profile with loyalty information."""
         await interaction.response.defer(ephemeral=True)
 
-        orders = await self.api.list_orders(customer_discord_id=str(interaction.user.id))
-
-        # Calculate statistics
-        total_orders = len(orders)
-        completed_orders = [o for o in orders if o["status"] == "completed"]
-        total_spent = sum(o["total_gold"] for o in completed_orders)
-
-        # Determine loyalty tier
-        if total_spent >= 10000000:  # 10M gold
-            tier = "Diamond"
-            tier_emoji = "💎"
-            tier_color = discord.Color.from_rgb(185, 242, 255)
-            discount = "15%"
-            next_tier = None
-        elif total_spent >= 5000000:  # 5M gold
-            tier = "Platinum"
-            tier_emoji = "🏆"
-            tier_color = discord.Color.from_rgb(229, 228, 226)
-            discount = "10%"
-            next_tier = f"{10000000 - total_spent:,}g to Diamond"
-        elif total_spent >= 1000000:  # 1M gold
-            tier = "Gold"
-            tier_emoji = "🥇"
-            tier_color = discord.Color.gold()
-            discount = "7%"
-            next_tier = f"{5000000 - total_spent:,}g to Platinum"
-        elif total_spent >= 500000:  # 500K gold
-            tier = "Silver"
-            tier_emoji = "🥈"
-            tier_color = discord.Color.light_grey()
-            discount = "5%"
-            next_tier = f"{1000000 - total_spent:,}g to Gold"
-        elif total_spent >= 100000:  # 100K gold
-            tier = "Bronze"
-            tier_emoji = "🥉"
-            tier_color = discord.Color.from_rgb(205, 127, 50)
-            discount = "3%"
-            next_tier = f"{500000 - total_spent:,}g to Silver"
-        else:
-            tier = "New Customer"
-            tier_emoji = "🌟"
-            tier_color = discord.Color.green()
-            discount = "0%"
-            next_tier = f"{100000 - total_spent:,}g to Bronze"
+        profile = await self.api.get_profile(interaction.user.id)
+        if await refused(interaction, profile, "Your profile could not be read. Please try again later."):
+            return
 
         embed = discord.Embed(
-            title=f"{tier_emoji} Customer Profile",
+            title="🏅 Customer Profile",
             description=f"Welcome back, **{interaction.user.display_name}**!",
-            color=tier_color
+            color=discord.Color.from_str(profile["color"])
         )
 
-        embed.add_field(name="Loyalty Tier", value=f"{tier_emoji} {tier}", inline=True)
-        embed.add_field(name="Current Discount", value=discount, inline=True)
+        embed.add_field(name="Loyalty Tier", value=profile["tier"], inline=True)
+        embed.add_field(name="Current Discount", value=f"{profile['discount']}%", inline=True)
         embed.add_field(name="\u200b", value="\u200b", inline=True)
 
-        embed.add_field(name="Total Orders", value=str(total_orders), inline=True)
-        embed.add_field(name="Completed", value=str(len(completed_orders)), inline=True)
-        embed.add_field(name="Total Spent", value=f"{total_spent:,}g", inline=True)
+        embed.add_field(name="Total Orders", value=str(profile["total_orders"]), inline=True)
+        embed.add_field(name="Completed", value=str(profile["completed_orders"]), inline=True)
+        embed.add_field(name="Total Spent", value=f"{profile['total_gold_spent']:,}g", inline=True)
 
-        if next_tier:
-            embed.add_field(name="Next Tier", value=next_tier, inline=False)
-
-        # Loyalty tier progress bar
-        tiers = [0, 100000, 500000, 1000000, 5000000, 10000000]
-        current_tier_idx = 0
-        for i, threshold in enumerate(tiers):
-            if total_spent >= threshold:
-                current_tier_idx = i
-
-        if current_tier_idx < len(tiers) - 1:
-            current_threshold = tiers[current_tier_idx]
-            next_threshold = tiers[current_tier_idx + 1]
-            progress = (total_spent - current_threshold) / (next_threshold - current_threshold)
-            progress_bar = "█" * int(progress * 10) + "░" * (10 - int(progress * 10))
-            embed.add_field(name="Progress", value=f"`{progress_bar}` {int(progress * 100)}%", inline=False)
+        if profile["next_tier"]:
+            left, done = profile["orders_left"], int(profile["progress"] // 10)
+            embed.add_field(
+                name="Next Tier", value=f"{left} more completed order{'' if left == 1 else 's'} to {profile['next_tier']}",
+                inline=False,
+            )
+            embed.add_field(
+                name="Progress", value=f"`{'█' * done}{'░' * (10 - done)}` {int(profile['progress'])}%", inline=False,
+            )
 
         embed.set_thumbnail(url=interaction.user.display_avatar.url)
         embed.set_footer(text="Thank you for being a valued customer!")
@@ -601,80 +554,60 @@ class OrdersCog(BaseCog):
     @app_commands.command(name="referral", description="Get your referral code to share with friends")
     @app_commands.checks.cooldown(2, 15.0)
     async def get_referral_code(self, interaction: discord.Interaction):
-        """Get user's referral code."""
+        """The code of whoever asks, and what it gives. The API says the rule: an admin changes it in the panel."""
         await interaction.response.defer(ephemeral=True)
 
-        try:
-            async with self.bot.api_client.session.get(
-                f"/bot/users/{interaction.user.id}/referral",
-            ) as resp:
-                if resp.status == 200:
-                    data = await resp.json()
-                    referral_code = data.get("referral_code")
+        referral = await self.api.get_referral(interaction.user)
+        if await refused(interaction, referral, "Could not get your referral code. Please try again."):
+            return
 
-                    embed = discord.Embed(
-                        title="🎁 Your Referral Code",
-                        description="Share this code with friends to earn rewards!",
-                        color=discord.Color.gold()
-                    )
-                    embed.add_field(name="Your Code", value=f"**`{referral_code}`**", inline=False)
-                    embed.add_field(
-                        name="How It Works",
-                        value=(
-                            "1. Share your code with a friend\n"
-                            "2. They use `/apply-referral <code>` before their first order\n"
-                            "3. You both get **50,000g** bonus when they complete their first order!"
-                        ),
-                        inline=False
-                    )
-                    embed.set_footer(text="Thank you for spreading the word!")
-                    await interaction.followup.send(embed=embed, ephemeral=True)
-                else:
-                    await interaction.followup.send("Could not get your referral code. Please try again.", ephemeral=True)
-        except (aiohttp.ClientError, asyncio.TimeoutError) as e:
-            logger.warning("Referral code API connection error: %s", e)
-            await interaction.followup.send("An error occurred. Please try again.", ephemeral=True)
-        except Exception as e:
-            logger.error("Error getting referral code: %s", e)
-            await interaction.followup.send("An error occurred. Please try again.", ephemeral=True)
+        embed = discord.Embed(title="🎁 Bring a Friend", color=discord.Color.gold())
+        if referral["reward"]:
+            code = referral["referral_code"]
+            embed.add_field(name="Your Code", value=f"**`{code}`**", inline=False)
+            rule = (
+                "1. Share your code with a friend\n"
+                f"2. They use `/apply-referral {code}`, or write it on the website, before their first order\n"
+                f"3. When that order is completed: **{referral['reward']}**\n\n"
+            )
+        else:
+            rule = ""
+        embed.add_field(name="How It Works", value=rule + referral["how_it_works"], inline=False)
+        # Each code keeps what it promised the day that it was used, also if an admin changes the reward later.
+        if used := referral["used"]:
+            embed.add_field(
+                name="The Code You Used", inline=False, value=f"You got {used['reward']:,}g for your first order"
+                if used["claimed"] else f"When your first order is completed: {used['promise']}",
+            )
+        if referral["total_referrals"]:
+            lines = [f"{referral['total_referrals']}, and you got {referral['total_reward']:,}g for them"]
+            waiting = [friend for friend in referral["referrals"] if not friend["claimed"]]  # the newest one first
+            if waiting:
+                lines.append("Waiting for their first order:")
+                lines += [f"{discord.utils.escape_markdown(one['username'])}: {one['promise']}" for one in waiting[:FRIENDS_SHOWN]]
+            if len(waiting) > FRIENDS_SHOWN:
+                lines.append(f"and {len(waiting) - FRIENDS_SHOWN} more")
+            embed.add_field(name="Your Friends", value="\n".join(lines), inline=False)
+        await interaction.followup.send(embed=embed, ephemeral=True)
 
     @app_commands.command(name="apply-referral", description="Apply a referral code from a friend")
     @app_commands.checks.cooldown(1, 60.0)
     @app_commands.describe(code="The referral code you received")
-    async def apply_referral_code(self, interaction: discord.Interaction, code: str):
-        """Apply a referral code."""
+    async def apply_referral_code(self, interaction: discord.Interaction, code: app_commands.Range[str, 1, 20]):
+        """Use the code of a friend, before the first order."""
         await interaction.response.defer(ephemeral=True)
 
-        try:
-            async with self.bot.api_client.session.post(
-                f"/bot/users/{interaction.user.id}/referral/apply",
-                params={"code": code.upper()},
-            ) as resp:
-                if resp.status == 200:
-                    embed = discord.Embed(
-                        title="✅ Referral Code Applied!",
-                        description="The referral code has been applied to your account.",
-                        color=discord.Color.green()
-                    )
-                    embed.add_field(
-                        name="Bonus",
-                        value="You and the referrer will both receive **50,000g** when you complete your first order!",
-                        inline=False
-                    )
-                    await interaction.followup.send(embed=embed, ephemeral=True)
-                elif resp.status == 400:
-                    error_data = await resp.json()
-                    await interaction.followup.send(f"Could not apply code: {error_data.get('detail', 'Unknown error')}", ephemeral=True)
-                elif resp.status == 404:
-                    await interaction.followup.send("Invalid referral code. Please check and try again.", ephemeral=True)
-                else:
-                    await interaction.followup.send("Could not apply referral code. Please try again.", ephemeral=True)
-        except (aiohttp.ClientError, asyncio.TimeoutError) as e:
-            logger.warning("Referral apply API connection error: %s", e)
-            await interaction.followup.send("An error occurred. Please try again.", ephemeral=True)
-        except Exception as e:
-            logger.error("Error applying referral code: %s", e)
-            await interaction.followup.send("An error occurred. Please try again.", ephemeral=True)
+        used = await self.api.use_friend_code(interaction.user, code)
+        if await refused(interaction, used, "Could not apply the referral code. Please try again."):
+            return
+
+        embed = discord.Embed(
+            title="✅ Referral Code Applied!",
+            description="The code of your friend is on your account.",
+            color=discord.Color.green()
+        )
+        embed.add_field(name="Your Reward", value=f"{used['reward']}\n{used['how_it_works']}", inline=False)
+        await interaction.followup.send(embed=embed, ephemeral=True)
 
     # /confirm-payout REMOVED — duplicate of /confirm-payout in payments.py (same endpoint)
 

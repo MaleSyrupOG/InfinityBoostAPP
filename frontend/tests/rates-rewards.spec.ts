@@ -1,14 +1,17 @@
 import { expect, test, type Page } from '@playwright/test';
 
-/** Rates & Rewards: what advertisers earn, the loyalty tiers and the milestones. The API is mocked, with the answers of
- *  routers/admin/tiers.py and milestones.py: a change is refused if it does not say when what it read was saved. */
+/** Rates & Rewards: what advertisers earn, the loyalty tiers, the milestones and the reward for a friend. The API is mocked,
+ *  with the answers of routers/admin/tiers.py and milestones.py: a change is refused if it does not say when what it read
+ *  was saved. */
 
 const ADMIN = {
   id: 'admin-1', discord_id: '100003', discord_username: 'Boss', role: 'admin', roles: ['customer', 'admin'],
   admin_permissions: ['*'], has_seen_walkthrough: true, is_guild_member: true,
 };
 const AT = '2026-12-28T10:00:00.123456';
-const PATHS = { tiers: '/admin/tiers', loyalty: '/admin/loyalty-tiers', milestones: '/admin/milestone-configs' };
+const PATHS = {
+  tiers: '/admin/tiers', loyalty: '/admin/loyalty-tiers', milestones: '/admin/milestone-configs', friend: '/admin/referral-reward',
+};
 type Row = Record<string, unknown> & { updated_at: string };
 
 function advertiserTiers(): Row[] {
@@ -33,6 +36,11 @@ const milestones = (): Row[] => [
     description: "You've completed 5 orders! 500 gold bonus credited to your account." },
 ].map((one) => ({ ...one, id: one.milestone, icon: null, is_active: true, retroactive: false, created_at: AT, updated_at: AT }));
 
+/** One row, and not a list: there is only one reward. */
+const friendReward = (): Row => ({
+  id: 'reward', rate_bp: 1000, max_gold: 50000, is_active: true, booster_rate_bp: 6500, affiliate_rate_bp: 1500, updated_at: AT,
+});
+
 interface Server {
   rows: Record<string, Row[]>;
   sent: { path: string; body: Record<string, unknown> }[];
@@ -46,7 +54,10 @@ interface Server {
 
 async function open(page: Page, user: object = ADMIN): Promise<Server> {
   const server: Server = {
-    rows: { [PATHS.tiers]: advertiserTiers(), [PATHS.loyalty]: loyaltyTiers(), [PATHS.milestones]: milestones() }, sent: [],
+    rows: {
+      [PATHS.tiers]: advertiserTiers(), [PATHS.loyalty]: loyaltyTiers(), [PATHS.milestones]: milestones(), [PATHS.friend]: [friendReward()],
+    },
+    sent: [],
   };
   await page.routeWebSocket('**/ws/orders', () => {});
   await page.addInitScript(() => localStorage.setItem('token', 'fake-jwt-token'));
@@ -54,9 +65,9 @@ async function open(page: Page, user: object = ADMIN): Promise<Server> {
     const { pathname } = new URL(route.request().url());
     if (pathname === '/auth/me') return route.fulfill({ json: user });
     if (route.request().method() === 'PUT') {
-      const [, path, key] = pathname.match(/^(.+)\/([^/]+)$/)!;
+      const [, path, key] = pathname === PATHS.friend ? [, pathname, undefined] : pathname.match(/^(.+)\/([^/]+)$/)!;
       const body = route.request().postDataJSON();
-      const row = server.rows[path].find((one) => (one.tier_level ?? one.milestone) === key)!;
+      const row = server.rows[path!].find((one) => (one.tier_level ?? one.milestone) === key)!;
       await server.hold;
       if (server.refuse) {
         const { status, detail } = server.refuse;
@@ -75,7 +86,8 @@ async function open(page: Page, user: object = ADMIN): Promise<Server> {
       return route.fulfill({ json: row });
     }
     if (pathname in server.rows) {
-      return server.down ? route.fulfill({ status: server.down, json: { detail: 'No' } }) : route.fulfill({ json: server.rows[pathname] });
+      const json = pathname === PATHS.friend ? server.rows[pathname][0] : server.rows[pathname];
+      return route.fulfill(server.down ? { status: server.down, json: { detail: 'No' } } : { json });
     }
     return route.fulfill({ json: pathname === '/admin/stats' ? { total_orders: 0, orders_by_status: {}, total_gold_earned: 0, orders_today: 0 } : [] });
   });
@@ -105,7 +117,7 @@ for (const width of [390, 1440]) {
       await page.getByRole('link', { name: 'Rates & Rewards' }).filter({ visible: true }).click();
       await expect(page).toHaveURL(/\/admin\/payments\/rates$/);
 
-      await expect(page.getByRole('main').getByRole('region')).toHaveCount(3);
+      await expect(page.getByRole('main').getByRole('region')).toHaveCount(4);
       const silver = row(page, 'Advertiser rates', 'Silver');
       await expect(silver).toContainText('20%');
       await expect(silver).toContainText('10 completed orders in 30 days, with a completion rate of 80%');
@@ -113,6 +125,10 @@ for (const width of [390, 1440]) {
       await expect(row(page, 'Advertiser rates', 'Diamond')).toContainText('Given by an admin');
       await expect(row(page, 'Loyalty tiers', 'Silver')).toContainText('An order of 1,000,000g costs them 970,000g');
       await expect(row(page, 'Milestones', 'Regular!')).toContainText('500g');
+      const friend = row(page, 'Reward for a friend', 'Each of the two');
+      await expect(friend).toContainText('10%');
+      await expect(friend).toContainText('Of the first order that the friend completes, up to 50,000g');
+      await expect(friend).toContainText('Left for the platform: 100,000g of an order of 1,000,000g, and 0g of one of 25,000g');
       expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
       expect(await page.locator('main').evaluate((main) => main.scrollWidth - main.clientWidth)).toBeLessThanOrEqual(0);
     });
@@ -342,3 +358,55 @@ for (const [status, says] of [[500, "We couldn't load the advertiser rates."], [
     await expect(section(page, 'Advertiser rates').getByRole('alert')).toContainText(says);
   });
 }
+
+test('the reward for a friend can be turned off with a rate that loses gold', async ({ page }) => {
+  const server = await open(page);
+  server.rows[PATHS.friend][0].booster_rate_bp = 7000; // more than when the rate was saved
+  await page.reload();
+  await edit(page, 'Reward for a friend', 'Each of the two');
+  await expect(save(page)).toBeDisabled();
+  await expect(panel(page).getByRole('alert')).toContainText('each of the two can get 7.5% at most');
+
+  await panel(page).getByLabel('On', { exact: true }).uncheck();
+  await panel(page).getByLabel('Rate for each one (%)').fill('100.01');
+  await expect(save(page)).toBeDisabled();
+  await panel(page).getByLabel('Rate for each one (%)').fill('10');
+  await save(page).click();
+
+  await expect(row(page, 'Reward for a friend', 'Each of the two')).toContainText('Off');
+  expect(server.sent.map(({ body }) => body)).toEqual([{ updated_at: AT, rate_bp: 1000, max_gold: 50000, is_active: false }]);
+});
+
+test('the reward for a friend says what is left of a large order and of a small one', async ({ page }) => {
+  const server = await open(page);
+  await edit(page, 'Reward for a friend', 'Each of the two');
+  const left = (size: string) => panel(page).getByRole('table', { name: `An order of ${size}` });
+  await expect(left('1,000,000g')).toContainText('Affiliate of the customer, up to 15%150,000g');
+  await expect(left('1,000,000g')).toContainText('The two of them, 50,000g each100,000g');
+  await expect(left('25,000g')).toContainText('Left for the platform0g');
+  await expect(panel(page)).toContainText('whoever used a code before gets what they were promised');
+
+  await panel(page).getByLabel('Rate for each one (%)').fill('10.01');
+  await expect(panel(page).getByRole('alert')).toHaveText(
+    'The boosters get 65% of the price and an affiliate up to 15%, so each of the two can get 10% at most.',
+  );
+  await expect(save(page)).toBeDisabled();
+  await panel(page).getByLabel('Rate for each one (%)').fill('7.5');
+  await panel(page).getByLabel('Most gold for each one').fill('0');
+  await expect(panel(page).getByRole('alert')).toHaveText('Write the most gold as a whole number, 1 or more.');
+  await panel(page).getByLabel('Most gold for each one').fill('30000');
+  await expect(left('1,000,000g')).toContainText('Left for the platform140,000g');
+  await expect(left('25,000g')).toContainText('The two of them, 1,875g each3,750g');
+  await expect(left('25,000g')).toContainText('Left for the platform1,250g');
+  await save(page).click();
+
+  await saved(page, 'Each of the two');
+  await edit(page, 'Reward for a friend', 'Each of the two');
+  await panel(page).getByLabel('On', { exact: true }).uncheck();
+  await save(page).click();
+  await expect(row(page, 'Reward for a friend', 'Each of the two')).toContainText('Off');
+  expect(server.sent).toEqual([
+    { path: PATHS.friend, body: { updated_at: AT, rate_bp: 750, max_gold: 30000, is_active: true } },
+    { path: PATHS.friend, body: { updated_at: '2026-12-28T11:00:00.654321', rate_bp: 750, max_gold: 30000, is_active: false } },
+  ]);
+});

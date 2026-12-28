@@ -2,7 +2,7 @@ import logging
 
 import discord
 from discord.ext import commands, tasks
-from cogs.base import BaseCog
+from cogs.base import BaseCog, refused
 from discord import app_commands
 from config import Config
 from roll_embed import order_price
@@ -140,11 +140,12 @@ class UtilitiesCog(BaseCog):
                 inline=False
             )
 
+            reward = await self.api.get_friend_reward()
             embed.add_field(
                 name="Customer Benefits",
                 value=(
                     "**Loyalty Tiers:** Earn discounts as you order more!\n"
-                    "**Referrals:** Use `/referral` to get your code and earn 50,000g for each friend!\n"
+                    + (f"**Bring a Friend:** Use `/referral` to get your code: {reward}\n" if reward else "") +
                     "**Fast Service:** Our boosters are ready to help 24/7"
                 ),
                 inline=False
@@ -352,7 +353,10 @@ class UtilitiesCog(BaseCog):
         """Manually trigger a report."""
         await interaction.response.defer()
 
-        all_orders = await self.api.list_orders(limit=500)
+        answer = await self.api.staff_orders(interaction.user.id, limit=500)
+        if await refused(interaction, answer, "The orders could not be read. Please try again later.", public=True):
+            return
+        all_orders = answer["orders"]
         completed = [o for o in all_orders if o["status"] == "completed"]
         cancelled = [o for o in all_orders if o["status"] == "cancelled"]
         pending = [o for o in all_orders if o["status"] == "pending"]

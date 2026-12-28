@@ -28,15 +28,61 @@ class SharedAPIClient:
 
     # ======================== Orders ========================
 
-    async def order_stats(self) -> dict:
-        async with self._session.get("/bot/stats/orders") as resp:
-            resp.raise_for_status()
-            return await resp.json()
+    # A command of an admin says who uses it. The API looks at their account on the web, and answers {"error": reason} if it
+    # does not have the permission of that page. None if it fails.
 
-    async def top_boosters(self, limit: int = 5) -> list[dict] | None:
+    async def order_stats(self, admin_id: int) -> dict | None:
+        """GET /bot/stats/orders"""
+        return await self._ask("get", f"/bot/stats/orders?admin_discord_id={admin_id}")
+
+    async def top_boosters(self, admin_id: int, limit: int = 5) -> list[dict] | None:
         """GET /bot/stats/boosters: who completed most orders, each one with their own share. None if it fails."""
-        answer = await self._ask("get", f"/bot/stats/boosters?limit={limit}")
+        answer = await self._ask("get", f"/bot/stats/boosters?limit={limit}&admin_discord_id={admin_id}")
         return answer.get("boosters") if answer else None
+
+    async def staff_orders(self, admin_id: int, status: str = None, limit: int = 50) -> dict | None:
+        """GET /bot/orders for an admin: {"orders": [...]}, read in pages like list_orders."""
+        orders = []
+        while len(orders) < limit:
+            size = min(200, limit - len(orders))
+            page = await self._ask("get", "/bot/orders?" + urlencode({
+                **({"status": status} if status else {}), "limit": size, "offset": len(orders), "admin_discord_id": admin_id,
+            }))
+            if not page or "error" in page:
+                return page
+            orders.extend(page["orders"])
+            if len(page["orders"]) < size:
+                break
+        return {"orders": orders}
+
+    async def change_order(self, order_number: str, changes: dict, admin_id: int) -> dict | None:
+        """PATCH /bot/orders/{order_number} by an admin. What the bot does by itself goes in update_order."""
+        return await self._ask("patch", f"/bot/orders/{order_number}?admin_discord_id={admin_id}", changes)
+
+    async def check_permission(self, admin_id: int, permission: str) -> dict | None:
+        """GET /bot/permission, for a command that asks the API for nothing else."""
+        return await self._ask("get", "/bot/permission?" + urlencode({"permission": permission, "admin_discord_id": admin_id}))
+
+    # ======================== Customers ========================
+
+    async def get_profile(self, discord_id: int) -> dict | None:
+        """GET /bot/users/{discord_id}/profile: the loyalty tier and the figures of the page of the customer."""
+        return await self._ask("get", f"/bot/users/{discord_id}/profile")
+
+    @staticmethod
+    def _person(user) -> dict:
+        """For the account that the API makes if they have none."""
+        return {"discord_username": user.name, "discord_avatar": str(user.avatar.url) if user.avatar else None}
+
+    async def get_referral(self, user) -> dict | None:
+        """POST /bot/users/{discord_id}/referral: their code, and what it gives now."""
+        return await self._ask("post", f"/bot/users/{user.id}/referral", self._person(user))
+
+    async def use_friend_code(self, user, code: str) -> dict | None:
+        """POST /bot/users/{discord_id}/referral/apply"""
+        return await self._ask("post", f"/bot/users/{user.id}/referral/apply", {**self._person(user), "code": code})
+
+    # ======================== Orders of the bot ========================
 
     async def list_orders(
         self,
@@ -110,7 +156,8 @@ class SharedAPIClient:
             return None
 
     async def update_order(self, order_number: str, update_data: dict) -> bool:
-        """PATCH /bot/orders/{order_number}"""
+        """PATCH /bot/orders/{order_number} by the bot itself: the ticket of an order, and starting one that has its
+        booster. The API takes nothing else without an admin (change_order)."""
         try:
             async with self._session.patch(
                 f"/bot/orders/{order_number}", json=update_data
@@ -141,19 +188,9 @@ class SharedAPIClient:
                 return {"error": reason}
         return None
 
-    async def assign_booster(self, order_number: str, discord_id: str, status: str) -> dict | None:
-        """PATCH /bot/orders/{order_number} naming the booster: an admin wants to read why it was refused."""
-        try:
-            async with self._session.patch(
-                f"/bot/orders/{order_number}", json={"booster_discord_id": discord_id, "status": status}
-            ) as resp:
-                return await self._answer_or_reason(resp)
-        except (aiohttp.ClientError, asyncio.TimeoutError) as e:
-            logger.warning("API connection error (assign_booster): %s", e)
-            return None
-        except Exception as e:
-            logger.error("API connection error (assign_booster): %s", e)
-            return None
+    async def assign_booster(self, order_number: str, discord_id: str, status: str, admin_id: int) -> dict | None:
+        """An admin names the booster of an order."""
+        return await self.change_order(order_number, {"booster_discord_id": discord_id, "status": status}, admin_id)
 
     async def move_stage(self, order_number: str, discord_id: str, step: str) -> dict | None:
         """PATCH /bot/orders/{order_number}/tracking. The API decides if they move the stages of this order."""
@@ -293,6 +330,10 @@ class SharedAPIClient:
         rates = (await self._get_config(timeout=aiohttp.ClientTimeout(total=1.5))).get("advertiser_rates", [])
         return ", ".join(f"{tier['name']} {tier['rate_display']}" for tier in rates)
 
+    async def get_friend_reward(self) -> str | None:
+        """What the code of a friend gives now, in the words of the API. None while it is off, or if the API does not say."""
+        return (await self._get_config()).get("friend_reward")
+
     # ======================== Boosters ========================
 
     async def toggle_booster_availability(self, discord_id: str) -> dict | None:
@@ -361,21 +402,9 @@ class SharedAPIClient:
             logger.error("API connection error (create_transaction): %s", e)
             return None
 
-    async def get_transactions(self, order_number: str) -> dict | None:
-        """GET /bot/transactions/{order_number}"""
-        try:
-            async with self._session.get(
-                f"/bot/transactions/{order_number}"
-            ) as resp:
-                if resp.status == 200:
-                    return await resp.json()
-                return None
-        except (aiohttp.ClientError, asyncio.TimeoutError) as e:
-            logger.warning("API connection error (get_transactions): %s", e)
-            return None
-        except Exception as e:
-            logger.error("API connection error (get_transactions): %s", e)
-            return None
+    async def get_transactions(self, order_number: str, admin_id: int) -> dict | None:
+        """GET /bot/transactions/{order_number}, for an admin."""
+        return await self._ask("get", f"/bot/transactions/{order_number}?admin_discord_id={admin_id}")
 
     # ======================== Payments ========================
 
@@ -713,22 +742,18 @@ class ApplicationsAPIClient:
             logger.error("API connection error: %s", e)
             return None
 
-    async def list_booster_applications(self, status: str = None) -> list:
-        """GET /admin/booster-applications"""
+    async def list_booster_applications(self, admin_id: int, status: str = None) -> list | dict | None:
+        """GET /bot/booster-applications, for an admin. {"error": reason} if they cannot see them, None if the API fails."""
+        params = {"admin_discord_id": str(admin_id), **({"status": status} if status else {})}
         try:
-            params = {}
-            if status:
-                params["status"] = status
-            async with self._session.get("/admin/booster-applications", params=params) as resp:
-                if resp.status == 200:
-                    return await resp.json()
-                return []
+            async with self._session.get("/bot/booster-applications", params=params) as resp:
+                return await SharedAPIClient._answer_or_reason(resp)
         except (aiohttp.ClientError, asyncio.TimeoutError) as e:
             logger.warning("API connection error (list_booster_applications): %s", e)
-            return []
+            return None
         except Exception as e:
             logger.error("API connection error: %s", e)
-            return []
+            return None
 
     async def review_booster_application(
         self, app_id: str, approved: bool, admin_discord_id: str, admin_notes: str = None

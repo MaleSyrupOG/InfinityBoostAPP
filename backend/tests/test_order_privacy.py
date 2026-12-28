@@ -252,16 +252,13 @@ async def test_everybody_else_reads_what_happened_and_why_it_ended(client, order
     assert not {name for name in ("admin-name", "lead-name", "invited-name", str(order.people.admin.id)) if name in answer.text}
 
 
-@pytest.mark.parametrize("notes, admin, customer", [
-    (f"Cancelled: {WHY}", WHY, WHY),
-    ("Cancelled", "Bot order update", None),
-    ("Cancelled: ", "Bot order update", None),
-    (None, "Bot order update", None),
+@pytest.mark.parametrize("wrote, admin, customer", [
+    (WHY, WHY, WHY), ("  ", "Bot order update", None), (None, "Bot order update", None),
 ])
-async def test_an_order_cancelled_in_discord_says_why_if_somebody_wrote_it(client, bot_client, order, notes, admin, customer):
-    """/admin cancel sends the reason in the notes. What the bot writes by itself only says that the change came from
-    Discord: a customer would read it as why their order was cancelled."""
-    cancelled = await bot_client.patch(f"/bot/orders/{order.number}", json={"status": "cancelled", "notes": notes})
+async def test_an_order_cancelled_in_discord_says_why_if_somebody_wrote_it(client, bot_client, order, wrote, admin, customer):
+    """What the bot writes by itself only says that the change came from Discord: a customer would read it as why their
+    order was cancelled."""
+    cancelled = await bot_client.patch(f"/bot/orders/{order.number}", json={"status": "cancelled", "reason": wrote})
     assert cancelled.status_code == 200, cancelled.text
 
     reasons = {

@@ -40,6 +40,7 @@ from app.websocket import manager
 pytestmark = pytest.mark.asyncio(loop_scope="session")
 
 MIGRATIONS = Path(__file__).resolve().parents[1] / "alembic" / "versions"
+ADMIN = "900000000000100003"
 CHARACTER = {"character_name": "Deadline", "character_realm": "Silvermoon", "region": "eu", "faction": "horde"}
 
 
@@ -226,7 +227,7 @@ REFUND = {**TRADE, "gold_amount": 40000, "type": "refund"}
 
 async def _price_with_a_bot_transaction(clients, order, total):
     return await clients.bot.post("/bot/transactions", json={
-        **TRADE, "order_number": order.order_number, "confirmed_by_discord_id": "1", "total_gold": total,
+        **TRADE, "order_number": order.order_number, "confirmed_by_discord_id": ADMIN, "total_gold": total,
     })
 
 
@@ -288,7 +289,7 @@ async def test_an_unpaid_order_back_to_pending_starts_a_full_period(with_version
 
 async def _refund_from_bot(clients, order):
     return await clients.bot.post("/bot/transactions", json={
-        **REFUND, "order_number": order.order_number, "confirmed_by_discord_id": "1",
+        **REFUND, "order_number": order.order_number, "confirmed_by_discord_id": ADMIN,
     })
 
 
@@ -300,11 +301,7 @@ async def _refund_from_the_panel(clients, order):
     return await clients.admin.post("/admin/transactions", json={**REFUND, "order_id": str(order.id)})
 
 
-async def _amount_corrected_from_bot(clients, order):
-    return await clients.bot.patch(f"/bot/orders/{order.order_number}", json={"gold_paid": 0})
-
-
-@pytest.mark.parametrize("refund", [_refund_from_bot, _refund, _refund_from_the_panel, _amount_corrected_from_bot])
+@pytest.mark.parametrize("refund", [_refund_from_bot, _refund, _refund_from_the_panel])
 async def test_a_part_payment_given_back_starts_a_full_period(refund, clients, db_session, make_order):
     """The same reason as a rejection: the customer has to pay again, and the old deadline is long gone."""
     order = await make_order(gold_paid=40000)

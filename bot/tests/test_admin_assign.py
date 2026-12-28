@@ -23,8 +23,11 @@ def assign(fake_bot, fake_guild):
             assert kwargs.get("ephemeral", False) is ("embed" not in kwargs)
             said.append(content or kwargs["embed"].description)
 
+        async def delete():  # the wait that everybody sees
+            return None
+
         interaction = SimpleNamespace(
-            guild=fake_guild,
+            guild=fake_guild, user=SimpleNamespace(id=888), delete_original_response=delete,
             response=SimpleNamespace(defer=defer),
             followup=SimpleNamespace(send=send),
         )
@@ -81,7 +84,7 @@ async def test_the_booster_is_sent_with_the_status_of_the_order(
 
     said = await assign(booster_member)
 
-    assert fake_api.called("assign_booster") == [((NUMBER, "111", sent), {})]
+    assert fake_api.called("assign_booster") == [((NUMBER, "111", sent, 888), {})]
     assert said == ["**Ana** has been assigned to order **WOW-0001**"]
     ticket = fake_guild.created[0]["channel"]
     assert fake_api.called("update_order") == [((NUMBER, {"discord_channel_id": str(ticket.id)}), {})]

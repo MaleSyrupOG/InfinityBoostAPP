@@ -1,6 +1,7 @@
 """Notification service for creating and sending notifications."""
 import logging
 
+from fastapi import BackgroundTasks
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
 from uuid import UUID
@@ -69,6 +70,31 @@ async def create_notification(
     db.add(notification)
     await db.flush()
     return notification
+
+
+async def notify_person(
+    db: AsyncSession, user: User, notification_type: NotificationType, title: str, message: str, tasks: BackgroundTasks, *,
+    order: Order | None = None,
+) -> None:
+    """Tell one person something that is not a change of their order: in the bell, in their open pages and in Discord.
+
+    Call it after the commit of what it tells: a notice that fails is only logged. Discord hears it after the answer, which
+    does not wait for it.
+    """
+    number, order_id = (order.order_number, order.id) if order else (None, None)
+    user_id, discord_id = str(user.id), user.discord_id
+    try:
+        async with db.begin_nested():
+            notification = await create_notification(db, user.id, notification_type, title, message, order_id)
+        await db.commit()
+        await manager.send_personal({"type": "notification", "data": {
+            "id": str(notification.id), "notification_type": notification_type.value, "title": title, "message": message,
+            "order_number": number, "order_id": str(order_id) if order_id else None,
+            "created_at": notification.created_at.isoformat(),
+        }}, user_id)
+    except Exception:
+        logger.warning("Could not tell somebody on the web: %s", title, exc_info=True)
+    tasks.add_task(send_discord_notification, discord_id, title, message, number, notification_type.value)
 
 
 async def notify_order_status_change(
@@ -345,7 +371,7 @@ async def send_discord_notification(
     discord_id: str,
     title: str,
     message: str,
-    order_number: str,
+    order_number: str | None,
     status: str,
     service_name: str = None
 ):

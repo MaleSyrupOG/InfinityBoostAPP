@@ -8,10 +8,12 @@ The wildcard ``"*"`` grants all permissions (superadmin).
 from __future__ import annotations
 
 import logging
-from fastapi import Depends, HTTPException
+from fastapi import Depends, HTTPException, Query
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.services.auth import discord_account, get_admin_user, has_role
+from app.database import get_db
+from app.services.auth import get_admin_user, has_role
 from app.models.user import User
 
 logger = logging.getLogger(__name__)
@@ -53,17 +55,39 @@ def has_permission(user: User, permission: str) -> bool:
     return has_role(user, "admin") and (SUPERADMIN in granted or permission in granted)
 
 
-async def discord_admin(db: AsyncSession, discord_id: str, permission: str) -> User:
+def why_not(user: User | None, permission: str) -> str:
+    """What this account needs to do what *permission* allows, and who can give it."""
+    what = permission.replace("_", " ").lower()
+    if not user:
+        return (
+            "Your Discord account has no profile on the website. Sign in there once, and a superadmin can give you permission "
+            f"to {what} in Users"
+        )
+    if user.is_banned:
+        return "Your account has been suspended"
+    if has_role(user, "admin"):
+        return f"Your admin account has no permission to {what}. A superadmin can give it to you in Users, on the website"
+    return f"Only an admin with permission to {what} can do this. A superadmin can make you one in Users, on the website"
+
+
+async def discord_admin(db: AsyncSession, discord_id: str | None, permission: str) -> User:
     """The admin who uses a command or a button of the bot that needs *permission* on the web. It is their account that
-    says it: the role of Discord knows nothing of permissions."""
-    admin = await discord_account(db, discord_id)
-    if admin.is_banned:
-        raise HTTPException(403, "Your account has been suspended")
-    if not has_permission(admin, permission):
-        what = permission.replace("_", " ").lower()
-        raise HTTPException(403, f"Your admin account has no permission to {what}" if has_role(admin, "admin")
-                            else f"Only an admin with permission to {what} can do this")
+    says it: the role of Discord, or being the owner or an administrator of the server, knows nothing of permissions."""
+    admin = await db.scalar(select(User).where(User.discord_id == discord_id)) if discord_id else None
+    if not admin or admin.is_banned or not has_permission(admin, permission):
+        raise HTTPException(403, why_not(admin, permission))
     return admin
+
+
+def discord_permission(permission: str):
+    """The same as require_permission for a route of the bot that only a command of an admin uses. The key of the bot has to
+    be in the `dependencies` of the route, which are looked at before."""
+    async def _check(
+        admin_discord_id: str = Query(..., max_length=50), db: AsyncSession = Depends(get_db),
+    ) -> User:
+        return await discord_admin(db, admin_discord_id, permission)
+
+    return Depends(_check)
 
 
 def require_permission(permission: str):

@@ -1,6 +1,6 @@
 import { Link } from 'react-router'
 import { useAuth } from '../../../context/AuthContext'
-import { adminApi, type AdvertiserTier, type LoyaltyTier, type MilestoneConfig } from '../../../services/api'
+import { adminApi, type AdvertiserTier, type LoyaltyTier, type MilestoneConfig, type ReferralReward } from '../../../services/api'
 import { hasPermission } from '../../../services/api/auth'
 import { QUERY_KEYS } from '../../../constants/queryKeys'
 import { ROUTES } from '../../../constants/routes'
@@ -257,6 +257,92 @@ function Milestones() {
   )
 }
 
+/** A large order, where the limit counts, and a small one, where it does not. */
+const FRIEND_EXAMPLES = [EXAMPLE, 25_000]
+
+/** Who gets what of an order, as the API works it out: each part without its decimals. */
+function friendParts(reward: ReferralReward, rateBp: number, most: number, order: number) {
+  const of = (bp: number) => Math.floor((order * bp) / 10_000)
+  const boosters = of(reward.booster_rate_bp)
+  const affiliate = of(reward.affiliate_rate_bp)
+  const each = Math.min(of(rateBp), most)
+  return { boosters, affiliate, each, platform: order - boosters - affiliate - 2 * each }
+}
+
+function FriendReward() {
+  return (
+    <RatesSection<ReferralReward, { rate: string; gold: string; on: boolean }>
+      title="Reward for a friend"
+      about="What a customer gets for bringing somebody new, and what the new one gets too. It is a part of the gold paid for the first order that the friend completes, and it goes to their milestone balance. What is left for the platform counts with the best affiliate, who can have brought the same customer."
+      effect="It is for the codes that are used from now on: whoever used a code before gets what they were promised, also if you turn it off."
+      what="the reward for a friend"
+      queryKey={QUERY_KEYS.adminReferralReward}
+      load={() => adminApi.getReferralReward().then(({ data }) => ({ data: [data] }))}
+      summary={(reward) => {
+        const [large, small] = FRIEND_EXAMPLES.map((order) => friendParts(reward, reward.rate_bp, reward.max_gold, order).platform)
+        return {
+          name: 'Each of the two', off: !reward.is_active, value: percent(reward.rate_bp),
+          rule: `Of the first order that the friend completes, up to ${formatGold(reward.max_gold)}`,
+          meaning: `Left for the platform: ${formatGold(large)} of an order of ${formatGold(FRIEND_EXAMPLES[0])}, and ${formatGold(small)} of one of ${formatGold(FRIEND_EXAMPLES[1])}`,
+        }
+      }}
+      draftOf={(reward) => ({ rate: String(reward.rate_bp / 100), gold: String(reward.max_gold), on: reward.is_active })}
+      problem={(draft, reward) => {
+        const rate = basisPoints(draft.rate)
+        const most = Math.floor((10_000 - reward.booster_rate_bp - reward.affiliate_rate_bp) / 2)
+        if (!rate || rate > 10_000) return 'Write the rate as a percentage, with two decimals at most.'
+        // Off, nobody is promised it: a rate that loses gold is why somebody turns it off.
+        if (draft.on && rate > most) return `The boosters get ${percent(reward.booster_rate_bp)} of the price and an affiliate up to ${percent(reward.affiliate_rate_bp)}, so each of the two can get ${percent(most)} at most.`
+        if (!whole(draft.gold)) return 'Write the most gold as a whole number, 1 or more.'
+        return null
+      }}
+      save={(reward, draft) => adminApi.updateReferralReward({
+        updated_at: reward.updated_at, rate_bp: basisPoints(draft.rate)!, max_gold: whole(draft.gold)!, is_active: draft.on,
+      })}
+    >
+      {(draft, change, reward) => (
+        <>
+          <Field label="Rate for each one (%)" hint="Of the gold that the friend pays, after discounts and without the balance that they use.">
+            {(control) => (
+              <input {...control} className="input" inputMode="decimal" value={draft.rate} onChange={(e) => change({ rate: e.target.value })} />
+            )}
+          </Field>
+          <Field label="Most gold for each one">
+            {(control) => (
+              <input {...control} className="input" inputMode="numeric" value={draft.gold} onChange={(e) => change({ gold: e.target.value })} />
+            )}
+          </Field>
+          {FRIEND_EXAMPLES.map((order) => {
+            const parts = friendParts(reward, basisPoints(draft.rate) ?? 0, whole(draft.gold) ?? 0, order)
+            return (
+              <table key={order} className="w-full text-sm" aria-label={`An order of ${formatGold(order)}`}>
+                <caption className="text-left text-gray-400 pb-2">Of an order of {formatGold(order)}</caption>
+                <tbody>
+                  {([
+                    [`Boosters, ${percent(reward.booster_rate_bp)}`, parts.boosters, 'text-gray-300'],
+                    [`Affiliate of the customer, up to ${percent(reward.affiliate_rate_bp)}`, parts.affiliate, 'text-gray-300'],
+                    [`The two of them, ${formatGold(parts.each)} each`, 2 * parts.each, 'text-gray-300'],
+                    ['Left for the platform', parts.platform, parts.platform < 0 ? 'text-red-400' : 'text-green-400'],
+                  ] as const).map(([who, gold, color]) => (
+                    <tr key={who} className="border-t border-gray-800">
+                      <th scope="row" className="text-left font-normal text-gray-400 py-2 pr-4">{who}</th>
+                      <td className={`text-right font-medium py-2 ${color}`}>{formatGold(gold)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )
+          })}
+          <Check
+            label="On" hint="Off, nobody can use the code of a friend, and the pages and Discord offer none."
+            checked={draft.on} onChange={(on) => change({ on })}
+          />
+        </>
+      )}
+    </RatesSection>
+  )
+}
+
 export default function RatesTab() {
   const { user } = useAuth()
 
@@ -283,7 +369,7 @@ export default function RatesTab() {
       <AdvertiserRates />
       <LoyaltyTiers />
       <Milestones />
-      {/* The reward for a friend goes here, with a RatesSection too. */}
+      <FriendReward />
     </div>
   )
 }

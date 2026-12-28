@@ -29,6 +29,7 @@ from app.services.marketing_service import marketing_service
 from app.services.notification_service import notify_gift_card_delivered
 from app.services.commission_service import calculate_commission, order_rate_bp, tier_rates
 from app.services.payment_deadline import restart_period
+from app.services.referral_service import announce_reward, pay_reward
 from app.services.assembly_service import booster_share, estimate_payout_per_booster
 from app.services.team_sync import announce_status
 from app.routers.admin._helpers import BOT_WEBHOOK_URL
@@ -79,8 +80,10 @@ async def record_transaction(
     # Update order gold_paid
     old_status = order.status
     gift_card_created = None
+    given = 0
     if data.type == TransactionType.PAYMENT:
         order.gold_paid += data.gold_amount
+        given = await pay_reward(db, order)  # the order can be completed already
         # Auto-confirm if fully paid
         if order.gold_paid >= order.total_gold and order.status == OrderStatus.PENDING:
             await execute_status_transition(db, order, OrderStatus.CONFIRMED, ActorType.ADMIN, admin.id)
@@ -101,6 +104,7 @@ async def record_transaction(
     await db.commit()
     await db.refresh(transaction)
     await announce_status(db, order, old_status, background_tasks)
+    await announce_reward(db, order, background_tasks, given)
 
     # Send gift card notification if one was created
     if gift_card_created:

@@ -684,6 +684,9 @@ class MarketingService:
         )
         if existing.scalar_one_or_none():
             return False
+        # The order window takes the codes of the friends too, and one code is of one person.
+        if await db.scalar(select(User.id).where(User.referral_code == code_upper)):
+            return False
 
         affiliate.custom_code = code_upper
         await db.commit()
