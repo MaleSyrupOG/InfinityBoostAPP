@@ -557,7 +557,7 @@ async def check_team_money():
             await call(leads, "POST", f"/orders/{order_id}/team/start")
             assert "not completed yet" in await exported()
             refused = await api.payouts_to_send([number], str(leader.id))
-            assert refused == {"error": "Only an admin who manages payments can do this"}, refused
+            assert refused == {"error": "Only an admin with permission to manage payments can do this"}, refused
             share = (await api.get_group(number))["order"]["payout_per_booster"]
             assert 3 * share <= order["total_gold"] * 65 // 100 < 3 * share + 3, share
             await call(boss, "POST", f"/orders/{order_id}/complete")
