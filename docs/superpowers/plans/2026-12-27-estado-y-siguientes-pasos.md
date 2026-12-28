@@ -38,10 +38,11 @@ La demo local se actualiza al terminar cada bloque.
 ## Siguiente, en este orden
 
 1. Cabos sueltos que han salido en las revisiones (`loose-ends`), y comisiones de los anunciantes del 15 al 32 % (`advertiser-rates`).
-2. Runs de raid, en cinco partes: precios y calendario, boosters, plazas, la noche y el oro, y remates. Las plazas no se venden hasta la cuarta.
-3. Revisión completa de los paneles de administración, boosters y anunciantes: quitar lo repetido o innecesario y dejar la app coherente también a nivel visual. La lista se enseña antes de quitar o mover nada.
-4. Otra prueba en el servidor real de Discord con todo lo nuevo.
-5. Preparar la vuelta a producción, cuando todo lo anterior esté terminado.
+2. Repasar una a una las filas de la lista de coherencia que no están marcadas como hechas (`coherence-rest`), y lo que hace falta antes de vender plazas (`before-raids`).
+3. Runs de raid, en cinco partes: precios y calendario, boosters, plazas, la noche y el oro, y remates. Las plazas no se venden hasta la cuarta.
+4. Revisión completa de los paneles de administración, boosters y anunciantes: quitar lo repetido o innecesario y dejar la app coherente también a nivel visual. La lista se enseña antes de quitar o mover nada.
+5. Otra prueba en el servidor real de Discord con todo lo nuevo.
+6. Preparar la vuelta a producción, cuando todo lo anterior esté terminado.
 
 Los encargos, la revisión de los grupos y los scripts están fuera del repositorio, en `work/claude-estado/`.
 
