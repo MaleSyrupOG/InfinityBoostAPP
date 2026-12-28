@@ -42,14 +42,18 @@ Todo está en `codex/entorno-local-aislado`. No hay PR hacia `main`. El detalle 
 - **A quién se paga**: los administradores de pagos escriben qué personajes reciben el oro, por región y facción («Gold Receivers»). El cliente lee el mismo personaje y los mismos pasos en su página y en su ticket, y cada pedido conserva el que enseñó.
 - **Las mismas palabras, colores, iconos y horas** en la web y en Discord, con pruebas que comparan las dos tablas. `/order`, `/schedule` y «Custom Order» preguntan la región y la facción. Las cifras de los administradores cuentan todos los pedidos, y una página que no puede cargar lo dice.
 - **Un solo ajuste para la invitación de Discord** (`DISCORD_INVITE_URL`), para la web, el bot y los correos.
+- **El oro, contado una vez**: un pedido entra en un solo pago a su anunciante y nadie recibe más de lo que ganó. Lo que gana la plataforma descuenta también afiliados, amigos e hitos, con la misma cifra en la web y en Discord. Bajar un precio a lo ya pagado confirma el pedido.
+- **Reservar para un cliente**: nadie reserva para sí mismo. Un administrador reserva para la plataforma, con su permiso y sin comisión. Cada cliente tiene como mucho tres «Custom Order» sin precio a la vez.
+- **Permisos del panel**: cada página pide el suyo, el menú enseña solo lo que la cuenta puede hacer y un rechazo dice por qué. Una prueba recorre todas las rutas.
+- **Pedidos y cuentas**: repetir un formulario cuya respuesta se perdió no crea otro pedido, y borrar una cuenta dice en qué sigue apareciendo. El ticket de un pedido nunca es más antiguo que él.
 - **Runs de raid**: diseño aprobado, en `docs/superpowers/specs/2026-12-27-runs-de-raid-design.md`. Sin construir.
 
 La demo local se actualiza al terminar cada bloque.
 
 ## Siguiente, en este orden
 
-1. Cabos sueltos que encontraron las revisiones, en dos partes (`loose-3`, `loose-4`).
-2. Lo que hace falta antes de vender plazas (`before-raids`).
+1. Segunda parte de los cabos sueltos de las revisiones: avisos, páginas y Discord (`loose-4`). La primera ya está.
+2. El dueño como único superadministrador (`owner`) y lo que hace falta antes de vender plazas (`before-raids`).
 3. Runs de raid, en cinco partes: precios y calendario, boosters, plazas, la noche y el oro, y remates. Las plazas no se venden hasta la cuarta.
 4. Revisión completa de los paneles de administración, boosters y anunciantes: quitar lo repetido o innecesario y dejar la app coherente también a nivel visual. La lista se enseña antes de quitar o mover nada.
 5. Otra prueba en el servidor real de Discord con todo lo nuevo.
