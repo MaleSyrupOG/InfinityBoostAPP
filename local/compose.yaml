@@ -84,6 +84,7 @@ services:
     environment:
       API_URL: http://backend:8000
       BOT_API_KEY: ${IB_LOCAL_BOT}
+      FRONTEND_URL: http://127.0.0.1:13000
       PYTHONDONTWRITEBYTECODE: "1"
     volumes:
       - ./offline_bot.py:/app/offline_bot.py:ro

@@ -49,6 +49,9 @@ services:
       - ../bot/webhook_server.py:/bot/webhook_server.py:ro
       - ../bot/webhook_handlers.py:/bot/webhook_handlers.py:ro
       - ../frontend/src/App.tsx:/frontend/src/App.tsx:ro
+      # What a real server gives to the backend and to the bot, and what the bot reads
+      - ../docker-compose.yml:/docker-compose.yml:ro
+      - ../bot/config.py:/bot/config.py:ro
     command: ["python", "-m", "pytest", "-p", "no:cacheprovider", "--tb=short", "-q"]
   bot-test:
     # Pure unit tests: no database, no Redis, no Discord. The image is rebuilt
