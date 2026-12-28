@@ -2,13 +2,14 @@ from contextlib import nullcontext
 import logging
 
 import discord
+import looks
 from discord.ext import commands
 from cogs.base import BaseCog, refused
 from cogs.orders import add_how_to_pay, add_payment_deadline
 from service_prices import add_team
 from discord import app_commands
 from config import Config
-from roll_embed import order_price
+from roll_embed import local_time, order_price
 from ticket_access import kind_of_ticket
 from validation import validate_order_number
 
@@ -35,18 +36,20 @@ def is_admin():
     return app_commands.check(predicate)
 
 
-def is_staff():
-    async def predicate(interaction: discord.Interaction) -> bool:
-        if not interaction.guild:
-            return False
-        member = interaction.guild.get_member(interaction.user.id)
-        if not member:
-            return False
-        if member.guild_permissions.administrator:
-            return True
-        staff_roles = [Config.ADMIN_ROLE_ID, Config.BOOSTER_ROLE_ID]
-        return any(role.id in staff_roles for role in member.roles)
-    return app_commands.check(predicate)
+def add_orders(embed: discord.Embed, stats: dict) -> None:
+    """How many orders there are, as /admin stats, /admin summary and /report say it. With every status, or they would not
+    add up."""
+    embed.add_field(name="Total Orders", value=f"{sum(stats['counts'].values()):,}", inline=True)
+    for status, look in looks.ORDER.items():
+        embed.add_field(name=look.name, value=f"{look.icon} {stats['counts'][status]:,}", inline=True)
+    embed.add_field(name="Value of Completed Orders", value=f"{stats['completed_gold']:,}g", inline=True)
+
+
+def add_earnings(embed: discord.Embed, stats: dict) -> None:
+    """What came in, and what the platform keeps of the completed orders: the figure of the web. Only for the admins, and not
+    for /report, which the whole channel reads."""
+    embed.add_field(name="Gold Received", value=f"{stats['gold_received']:,}g", inline=True)
+    embed.add_field(name="Platform Earnings", value=f"{stats['platform_earnings']:,}g", inline=True)
 
 
 class AdminCog(BaseCog):
@@ -65,13 +68,7 @@ class AdminCog(BaseCog):
     @is_admin()
     @app_commands.checks.cooldown(3, 30.0)
     @app_commands.describe(status="Filter by status")
-    @app_commands.choices(status=[
-        app_commands.Choice(name="Pending", value="pending"),
-        app_commands.Choice(name="Confirmed", value="confirmed"),
-        app_commands.Choice(name="In Progress", value="in_progress"),
-        app_commands.Choice(name="Completed", value="completed"),
-        app_commands.Choice(name="Cancelled", value="cancelled"),
-    ])
+    @app_commands.choices(status=[app_commands.Choice(name=look.name, value=status) for status, look in looks.ORDER.items()])
     async def view_orders(self, interaction: discord.Interaction, status: str = None):
         await interaction.response.defer(ephemeral=True)
 
@@ -85,23 +82,14 @@ class AdminCog(BaseCog):
             return
 
         embed = discord.Embed(
-            title="Orders" + (f" ({status})" if status else ""),
+            title="Orders" + (f" ({looks.of(status).name})" if status else ""),
             color=discord.Color.blue()
         )
 
-        status_emoji = {
-            "pending": "\u23f3",
-            "confirmed": "\u2705",
-            "in_progress": "\U0001f504",
-            "completed": "\U0001f389",
-            "cancelled": "\u274c"
-        }
-
         for order in orders[:15]:
-            emoji = status_emoji.get(order["status"], "\u2753")
             booster = "Unassigned" if not order.get("booster_id") else "Assigned"
             embed.add_field(
-                name=f"{emoji} {order['order_number']}",
+                name=f"{looks.of(order['status']).icon} {order['order_number']}",
                 value=(
                     f"**{order['service_name']}**\n"
                     f"Customer: {order['customer_name']}\n"
@@ -287,9 +275,9 @@ class AdminCog(BaseCog):
         else:
             for i, t in enumerate(result["transactions"][:10], 1):
                 method = t.get("payment_method", "unknown").title()
-                confirmed_at = t.get("confirmed_at", "Unknown")[:10] if t.get("confirmed_at") else "Unknown"
+                confirmed_at = local_time(t["confirmed_at"], "D") if t.get("confirmed_at") else "Unknown"
                 embed.add_field(
-                    name=f"#{i} - {t['gold_amount']:,}g ({t['type']})",
+                    name=f"#{i} - {t['gold_amount']:,}g ({t['type'].title()})",
                     value=f"To: {t['character_received']}-{t['realm_received']}\n"
                           f"Method: {method} | Date: {confirmed_at}",
                     inline=False
@@ -306,34 +294,10 @@ class AdminCog(BaseCog):
         stats = await self.api.order_stats(interaction.user.id)
         if await refused(interaction, stats, NOT_READ):
             return
-        counts = stats["counts"]
-        total_gold = stats["completed_gold"]
-        total_revenue = stats["gold_received"]
 
-        embed = discord.Embed(
-            title="Order Statistics",
-            color=discord.Color.gold()
-        )
-
-        embed.add_field(name="Total Orders", value=str(sum(counts.values())), inline=True)
-        for state, icon in (
-            ("pending", "⏳"), ("confirmed", "✅"), ("rolling", "🎲"),
-            ("in_progress", "🔄"), ("completed", "🎉"), ("cancelled", "❌"),
-        ):
-            embed.add_field(
-                name=state.replace("_", " ").title(), value=f"{icon} {counts[state]}", inline=True,
-            )
-
-        embed.add_field(
-            name="Total Gold Earned",
-            value=f"\U0001f4b0 {total_gold:,}g",
-            inline=True
-        )
-        embed.add_field(
-            name="Gold Received",
-            value=f"\U0001f4b0 {total_revenue:,}g",
-            inline=True
-        )
+        embed = discord.Embed(title="Order Statistics", color=discord.Color.gold())
+        add_orders(embed, stats)
+        add_earnings(embed, stats)
 
         await interaction.followup.send(embed=embed, ephemeral=True)
 
@@ -367,7 +331,7 @@ class AdminCog(BaseCog):
         embed = discord.Embed(
             title="Order Cancelled",
             description=f"Order **{order_number}** has been cancelled.",
-            color=discord.Color.red()
+            color=looks.ORDER["cancelled"].color
         )
         if reason:
             embed.add_field(name="Reason", value=reason, inline=False)
@@ -411,7 +375,7 @@ class AdminCog(BaseCog):
         embed = discord.Embed(
             title="Order Completed!",
             description=f"Order **{order_number}** has been marked as completed.",
-            color=discord.Color.gold()
+            color=looks.ORDER["completed"].color
         )
         embed.add_field(name="Service", value=order["service_name"], inline=True)
         if order.get("booster_discord_id"):
@@ -465,7 +429,7 @@ class AdminCog(BaseCog):
         )
         embed.add_field(name="Service", value=order["service_name"], inline=True)
         embed.add_field(name="New Price", value=f"{gold_amount:,}g", inline=True)
-        embed.add_field(name="Previous Price", value=f"{order['total_gold']:,}g", inline=True)
+        embed.add_field(name="Previous Price", value=order_price(order), inline=True)
 
         await interaction.followup.send(embed=embed, ephemeral=True)
 
@@ -541,7 +505,7 @@ class AdminCog(BaseCog):
 
         if order.get("required_boosters", 1) > 1 or (await self.api.get_group(order_number) or {}).get("boosters"):
             await interaction.response.send_message(
-                "Use Booster Pays in the admin panel. Each booster confirms their own payment code.",
+                "Use Booster Pays in the admin panel. Each booster confirms their own payout code.",
                 ephemeral=True,
             )
             return
@@ -570,7 +534,7 @@ class AdminCog(BaseCog):
             color=discord.Color.green()
         )
         embed.add_field(name="Amount Paid", value=f"{gold_amount:,}g", inline=True)
-        embed.add_field(name="Booster Earnings", value=f"{booster_earnings:,}g", inline=True)
+        embed.add_field(name="Booster Payout", value=f"{booster_earnings:,}g", inline=True)
         embed.add_field(name="Sent To", value=f"{booster_character}-{booster_realm}", inline=True)
         embed.add_field(name="Booster", value=f"<@{order['booster_discord_id']}>", inline=True)
 
@@ -578,53 +542,28 @@ class AdminCog(BaseCog):
 
         # The backend tells the booster
 
-    @admin_group.command(name="summary", description="View weekly performance summary")
+    @admin_group.command(name="summary", description="View the figures and the best boosters")
     @is_admin()
     @app_commands.checks.cooldown(3, 30.0)
     async def view_summary(self, interaction: discord.Interaction):
         """Generate a performance summary with top boosters."""
         await interaction.response.defer(ephemeral=True)
 
-        answer = await self.api.staff_orders(interaction.user.id, limit=500)
-        if await refused(interaction, answer, NOT_READ):
+        stats = await self.api.order_stats(interaction.user.id)
+        if await refused(interaction, stats, NOT_READ):
             return
-        orders = answer["orders"]
-
-        # Calculate stats
-        total_orders = len(orders)
-        pending = [o for o in orders if o["status"] == "pending"]
-        confirmed = [o for o in orders if o["status"] == "confirmed"]
-        in_progress = [o for o in orders if o["status"] == "in_progress"]
-        completed = [o for o in orders if o["status"] == "completed"]
-        cancelled = [o for o in orders if o["status"] == "cancelled"]
-        total_gold = sum(o["total_gold"] for o in completed)
-        gold_received = sum(o.get("gold_paid", 0) for o in orders)
 
         # An order names only the leader of its team, with the gold of all of it: the API knows who earned what
         top_boosters = await self.api.top_boosters(interaction.user.id)
 
-        # Create embed
-        from datetime import datetime, timezone
         embed = discord.Embed(
-            title="Performance Summary",
-            description=f"Summary as of {datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M UTC')}",
-            color=discord.Color.gold()
+            title="Performance Summary", description=f"As of {discord.utils.format_dt(discord.utils.utcnow(), 'f')}",
+            color=discord.Color.gold(),
         )
-
-        # Order counts
-        embed.add_field(name="Total Orders", value=str(total_orders), inline=True)
-        embed.add_field(name="Pending", value=f"⏳ {len(pending)}", inline=True)
-        embed.add_field(name="Confirmed", value=f"✅ {len(confirmed)}", inline=True)
-        embed.add_field(name="In Progress", value=f"🔄 {len(in_progress)}", inline=True)
-        embed.add_field(name="Completed", value=f"✨ {len(completed)}", inline=True)
-        embed.add_field(name="Cancelled", value=f"❌ {len(cancelled)}", inline=True)
-
-        # Financial stats
-        embed.add_field(name="Total Gold Earned", value=f"💰 {total_gold:,}g", inline=True)
-        embed.add_field(name="Gold Received", value=f"💵 {gold_received:,}g", inline=True)
-
-        completion_rate = (len(completed) / total_orders * 100) if total_orders > 0 else 0
-        embed.add_field(name="Completion Rate", value=f"📊 {completion_rate:.1f}%", inline=True)
+        add_orders(embed, stats)
+        add_earnings(embed, stats)
+        completed, total_orders = stats["counts"]["completed"], sum(stats["counts"].values())
+        embed.add_field(name="Completion Rate", value=f"{completed / total_orders * 100 if total_orders else 0:.1f}%", inline=True)
 
         # Top boosters leaderboard
         if top_boosters:

@@ -18,10 +18,13 @@ MAX_NAME = 32
 MAX_ROLLS_TEXT = 900
 
 
+NO_PRICE = "Price TBD"
+
+
 def order_price(order: dict) -> str:
     """What the customer sends, as the web says it. The API knows why a total is 0."""
     if order.get("needs_price"):
-        return "Price TBD"
+        return NO_PRICE
     return "Paid with balance" if order.get("paid_with_balance") else f"{order['total_gold']:,}g"
 
 
@@ -56,6 +59,16 @@ def seconds_left(naive_iso: str | None, now: datetime | None = None) -> int:
 def countdown(naive_iso: str) -> str:
     """The mark Discord turns into the time left. It works in a text or a field, not in a footer."""
     return f"<t:{int(_utc(naive_iso).timestamp())}:R>"
+
+
+def local_time(naive_iso: str, style: discord.utils.TimestampStyle = "f") -> str:
+    """A time of the API in the clock of whoever reads it, and with "D" only the day. A footer does not show it."""
+    return discord.utils.format_dt(_utc(naive_iso), style)
+
+
+def requested_time(naive_iso: str) -> str:
+    """When the customer wants the order. With UTC too: the form of /schedule asks for it like that."""
+    return f"{local_time(naive_iso)} ({_utc(naive_iso):%Y-%m-%d %H:%M} UTC)"
 
 
 def with_role(name: str, role: str | None) -> str:
@@ -150,7 +163,7 @@ def _open_embed(order: dict, state: dict) -> discord.Embed:
     elif required > 1:
         description = (
             f"Highest roll leads a team of **{required}**. "
-            "The leader chooses the rest of the group in My Orders or with /invite."
+            "The leader chooses the rest of the team in My Orders or with /invite."
         )
     else:
         description = "A new order is ready for boosters! Click your role to roll."
@@ -160,10 +173,8 @@ def _open_embed(order: dict, state: dict) -> discord.Embed:
     )
     embed.add_field(name="Service", value=order["service_name"], inline=True)
     embed.add_field(name="Region", value=order["region"].upper(), inline=True)
-    if rolls:
-        embed.add_field(name="Total", value=order_price(order), inline=True)
-    else:
-        embed.add_field(name="Your Earnings", value=f"{order['booster_earnings']:,}g", inline=True)
+    embed.add_field(name="Your Payout", value=f"{order['booster_earnings']:,}g", inline=True)
+    embed.add_field(name="Total", value=order_price(order), inline=True)
     embed.add_field(name="Character", value=f"{order['character_name']}-{order['character_realm']}", inline=True)
 
     if not rolls:

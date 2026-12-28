@@ -3,6 +3,7 @@ import logging
 import re
 
 import discord
+import looks
 from discord.ext import commands
 from cogs.base import BaseCog
 from discord import app_commands
@@ -230,20 +231,11 @@ class Advertiser(BaseCog):
         )
 
         for order in orders[:10]:  # Show last 10
-            status_emoji = {
-                "pending": "🟡",
-                "confirmed": "🔵",
-                "rolling": "🟣",
-                "in_progress": "🔄",
-                "completed": "✅",
-                "cancelled": "❌"
-            }.get(order.get("status", ""), "⚪")
-
             cut = f"{order['advertiser_cut']:,}g"
             if order["status"] != "cancelled":
                 cut += f" ({order['commission_rate_display']})"
             embed.add_field(
-                name=f"{status_emoji} {order['order_number']}",
+                name=f"{looks.of(order['status']).icon} {order['order_number']}",
                 value=f"**{order.get('service_name', '[Custom]')[:50]}**\n"
                       f"Total: {order.get('total_gold', 0):,}g | Your cut: {cut}",
                 inline=False

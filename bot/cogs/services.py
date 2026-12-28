@@ -38,24 +38,18 @@ def _add_all(embed: discord.Embed, sold: list[dict], written: Callable[[dict], t
         embed.add_field(name=name, value=value, inline=False)
 
 
+NOT_READ = "The services could not be read. Please try again later."
+BUNDLES = {"slug": "BUNDLES", "name": "Bundles", "icon": "📦"}  # they have no category, on the web either
+
+
 class ServicesCog(BaseCog):
     def __init__(self, bot):
         self.bot = bot
-        # Backend uses uppercase enum values
-        self.category_emojis = {
-            "MYTHIC_PLUS": "\U0001f511",
-            "RAID": "\u2694\ufe0f",
-            "PVP": "\U0001f3c6",
-            "LEVELING": "\U0001f4c8",
-            "BUNDLES": "\U0001f4e6",
-        }
-        self.category_names = {
-            "MYTHIC_PLUS": "Mythic+ Dungeons",
-            "RAID": "Raid Boosts",
-            "PVP": "PvP Services",
-            "LEVELING": "Leveling",
-            "BUNDLES": "Bundles & Deals",
-        }
+
+    async def category_menu(self, game_id: str | None) -> "ServiceCategoryView | None":
+        """The menu with the categories of the web. None if they could not be read."""
+        categories = await self.bot.shared_api.fetch_categories(game_id)
+        return ServiceCategoryView(self, categories, game_id=game_id) if categories is not None else None
 
     async def fetch_games(self) -> list:
         """Fetch active games from the API."""
@@ -91,14 +85,6 @@ class ServicesCog(BaseCog):
             logger.error("Error fetching bundles: %s", e)
             return []
 
-    def format_gold(self, amount: int) -> str:
-        """Format gold amount for display."""
-        if amount >= 1000000:
-            return f"{amount / 1000000:.1f}M"
-        elif amount >= 1000:
-            return f"{amount / 1000:.0f}K"
-        return str(amount)
-
     @staticmethod
     def _written_game(game: dict) -> tuple[str, str]:
         subtitle = game.get("subtitle")
@@ -112,29 +98,18 @@ class ServicesCog(BaseCog):
 
         games = await self.fetch_games()
 
-        if not games:
-            # No games configured: fall back to showing all services without game filter
+        if len(games) <= 1:
+            # Without a game to choose, straight to the categories. None configured: the services of all of them.
+            game = games[0] if games else None
+            view = await self.category_menu(game["id"] if game else None)
+            if view is None:
+                await interaction.followup.send(NOT_READ, ephemeral=True)
+                return
             embed = discord.Embed(
-                title="Available Services",
+                title=f"🎮 {self._written_game(game)[0]}" if game else "Available Services",
                 description="Select a category to view our services and pricing.",
                 color=discord.Color.gold(),
             )
-            view = ServiceCategoryView(self, game_id=None)
-            await interaction.followup.send(embed=embed, view=view, ephemeral=True)
-            return
-
-        if len(games) == 1:
-            # Only one game: skip game selection, go straight to categories
-            game = games[0]
-            label = game["name"]
-            if game.get("subtitle"):
-                label += f" - {game['subtitle']}"
-            embed = discord.Embed(
-                title=f"🎮 {label}",
-                description="Select a category to view our services and pricing.",
-                color=discord.Color.gold(),
-            )
-            view = ServiceCategoryView(self, game_id=game["id"])
             await interaction.followup.send(embed=embed, view=view, ephemeral=True)
             return
 
@@ -178,7 +153,11 @@ class GameSelectView(discord.ui.View):
         self.add_item(select)
 
     async def game_selected(self, interaction: discord.Interaction):
-        game_id = interaction.data["values"][0]
+        await interaction.response.defer()  # Discord waits three seconds, and the API can take more
+        view = await self.cog.category_menu(interaction.data["values"][0])
+        if view is None:
+            await interaction.edit_original_response(content=NOT_READ, embed=None, view=None)
+            return
 
         embed = discord.Embed(
             title="Select a Category",
@@ -187,22 +166,19 @@ class GameSelectView(discord.ui.View):
         )
         embed.set_footer(text="Use /order to place an order | Prices in WoW Gold")
 
-        view = ServiceCategoryView(self.cog, game_id=game_id)
-        await interaction.response.edit_message(embed=embed, view=view)
+        await interaction.edit_original_response(embed=embed, view=view)
 
 
 class ServiceCategoryView(discord.ui.View):
-    def __init__(self, cog: ServicesCog, game_id: str | None = None):
+    def __init__(self, cog: ServicesCog, categories: list[dict], game_id: str | None = None):
         super().__init__(timeout=300)
         self.cog = cog
         self.game_id = game_id
+        self.categories = {category["slug"]: category for category in [*categories, BUNDLES]}
 
         options = [
-            discord.SelectOption(label="Mythic+ Dungeons", value="MYTHIC_PLUS", emoji="🔑"),
-            discord.SelectOption(label="Raid Boosts", value="RAID", emoji="⚔️"),
-            discord.SelectOption(label="PvP Services", value="PVP", emoji="🏆"),
-            discord.SelectOption(label="Leveling", value="LEVELING", emoji="📈"),
-            discord.SelectOption(label="Bundles & Deals", value="BUNDLES", emoji="📦"),
+            discord.SelectOption(label=category["name"], value=slug, emoji=category["icon"])
+            for slug, category in self.categories.items()
         ]
 
         select = discord.ui.Select(placeholder="Select a category...", options=options)
@@ -211,14 +187,14 @@ class ServiceCategoryView(discord.ui.View):
 
     def _written_bundle(self, bundle: dict) -> tuple[str, str]:
         price = " / ".join(
-            f"**{self.cog.format_gold(bundle[f'price_{region}'])}g** {region.upper()}"
+            f"**{bundle[f'price_{region}']:,}g** {region.upper()}"
             for region in REGIONS if bundle.get(f"price_{region}")
         ) or NOT_SOLD
         discount = ""
         if bundle.get("discount_type") == "percentage":
             discount = f" (-{bundle.get('discount_value', 0)}%)"
         elif bundle.get("discount_type") == "flat":
-            discount = f" (-{self.cog.format_gold(bundle.get('discount_value', 0))}g)"
+            discount = f" (-{bundle.get('discount_value', 0):,}g)"
         return with_team(f"{bundle['name']}{discount}", bundle), f"{price}\n_{bundle.get('description', '')[:60]}_"
 
     @staticmethod
@@ -229,17 +205,18 @@ class ServiceCategoryView(discord.ui.View):
         return with_team(service["name"], service), f"{embed_price(service)}\n_{description}_"
 
     async def category_select(self, interaction: discord.Interaction):
-        category = interaction.data["values"][0]
+        category = self.categories[interaction.data["values"][0]]
+        title = f"{category['icon']} {category['name']}"
 
         # Handle bundles separately
-        if category == "BUNDLES":
+        if category is BUNDLES:
             bundles = await self.cog.fetch_bundles()
             embed = discord.Embed(
-                title="📦 Bundles & Deals",
+                title=title,
                 description="Save gold with our special bundle packages!",
                 color=discord.Color.purple()
             )
-            embed.set_footer(text=_footer("Visit infinityboost.me/bundles to order", bundles))
+            embed.set_footer(text=_footer(f"Order them on {Config.FRONTEND_URL}/bundles", bundles))
             if bundles:
                 _add_all(embed, bundles, self._written_bundle)
             else:
@@ -247,15 +224,9 @@ class ServiceCategoryView(discord.ui.View):
             await interaction.response.edit_message(embed=embed, view=self)
             return
 
-        services = await self.cog.bot.shared_api.fetch_services(game_id=self.game_id, category=category)
+        services = await self.cog.bot.shared_api.fetch_services(game_id=self.game_id, category=category["slug"])
 
-        emoji = self.cog.category_emojis.get(category, "🎮")
-        cat_name = self.cog.category_names.get(category, category.title())
-
-        embed = discord.Embed(
-            title=f"{emoji} {cat_name}",
-            color=discord.Color.gold()
-        )
+        embed = discord.Embed(title=title, color=discord.Color.gold())
 
         embed.set_footer(text=_footer("Use /order to place an order", services))
         if services:

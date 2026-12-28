@@ -89,10 +89,6 @@ generate_configs() {
   # Redis password (from host env, shared with Infinity Boost)
   local redis_password="${REDIS_PASSWORD:?REDIS_PASSWORD must be set in environment}"
 
-  # Discord invite path (strip https:// prefix for sed replacement)
-  local discord_invite_path
-  discord_invite_path="$(echo "$discord_invite" | sed 's|https://||')"
-
   # ── Render templates ──────────────────────────────────────────────
 
   render_template() {
@@ -105,7 +101,6 @@ generate_configs() {
       -e "s|__BRAND_TAGLINE__|${brand_tagline}|g" \
       -e "s|__SUPPORT_EMAIL__|${support_email}|g" \
       -e "s|__DISCORD_INVITE__|${discord_invite}|g" \
-      -e "s|__DISCORD_INVITE_PATH__|${discord_invite_path}|g" \
       -e "s|__FRONTEND_DOMAIN__|${frontend_domain}|g" \
       -e "s|__API_DOMAIN__|${api_domain}|g" \
       -e "s|__PRIMARY_COLOR__|${primary_color}|g" \

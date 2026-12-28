@@ -3,16 +3,18 @@ import { useQuery } from '@tanstack/react-query'
 import { useAuth } from '../../../context/AuthContext'
 import { adminApi, AdminReview } from '../../../services/api'
 import { SlidePanel } from '../../../components/admin/shared'
+import { FailedQuery } from '../../../components/ui/QueryError'
 
 export default function ReviewsTab() {
   const { user, isAuthenticated } = useAuth()
   const [selectedReview, setSelectedReview] = useState<AdminReview | null>(null)
 
-  const { data: reviewsData, isLoading: reviewsLoading } = useQuery({
+  const reviewsQuery = useQuery({
     queryKey: ['admin-reviews'],
     queryFn: () => adminApi.getReviews(),
     enabled: isAuthenticated && user?.role === 'admin',
   })
+  const { data: reviewsData, isLoading: reviewsLoading } = reviewsQuery
 
   const stats = reviewsData?.data?.stats
   const reviews: AdminReview[] = reviewsData?.data?.reviews || []
@@ -115,6 +117,8 @@ export default function ReviewsTab() {
               </div>
             ))}
           </div>
+        ) : reviewsQuery.isLoadingError ? (
+          <FailedQuery query={reviewsQuery} what="the reviews" />
         ) : reviews.length === 0 ? (
           <div className="text-center py-8 text-gray-400">
             No reviews yet

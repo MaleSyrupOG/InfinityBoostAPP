@@ -49,7 +49,7 @@ def payout_embed(description: str, amount: int, code: str, order_numbers: list[s
     """A payout with its amount and its code: only for whoever gets it, and the admins."""
     embed = discord.Embed(title="\U0001f4b0 Payout Sent", description=description, color=0xFFD700)
     embed.add_field(name="Amount", value=f"{amount:,}g", inline=True)
-    embed.add_field(name="Verification Code", value=f"`{code}`", inline=True)
+    embed.add_field(name="Payout Code", value=f"`{code}`", inline=True)
     if order_numbers:
         orders = ", ".join(order_numbers) if len(order_numbers) <= 5 else f"{len(order_numbers)} orders"
         embed.add_field(name="Orders", value=orders, inline=False)
@@ -63,7 +63,7 @@ class PayoutConfirmButton(discord.ui.DynamicItem[discord.ui.Button],
 
     def __init__(self, payment_code: str, booster_discord_id: str = "0"):
         super().__init__(discord.ui.Button(
-            label="Confirm Payment Received",
+            label="Confirm Payout Received",
             style=discord.ButtonStyle.success,
             emoji="\u2705",
             custom_id=f"payout:confirm:{payment_code}:{booster_discord_id}",
@@ -88,7 +88,7 @@ class PayoutConfirmButton(discord.ui.DynamicItem[discord.ui.Button],
         if not _PAYMENT_CODE_RE.match(self.payment_code):
             logger.warning("[Payout] Invalid payment code format: %s", self.payment_code)
             await interaction.followup.send(
-                "Invalid payment code format. Expected PAY-XXXXXX. Please try `/confirm-payout` instead.",
+                "Invalid payout code format. Expected PAY-XXXXXX. Please try `/confirm-payout` instead.",
                 ephemeral=True,
             )
             return
@@ -138,13 +138,13 @@ class PayoutConfirmButton(discord.ui.DynamicItem[discord.ui.Button],
 
         # Disable the button — reconstruct view for DynamicItem compatibility
         self.item.disabled = True
-        self.item.label = "Payment Confirmed"
+        self.item.label = "Payout Confirmed"
         self.item.emoji = None
         new_view = discord.ui.View(timeout=None)
         new_view.add_item(self.item)
 
         messages = [
-            lambda: interaction.followup.send("Payment confirmed successfully!", ephemeral=True),
+            lambda: interaction.followup.send("Payout confirmed!", ephemeral=True),
             lambda: interaction.edit_original_response(view=new_view),  # also a message that only they see
         ]
         if not result.get("already_confirmed"):  # they pressed again, and the ticket does not need another receipt

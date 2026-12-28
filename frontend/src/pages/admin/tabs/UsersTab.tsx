@@ -46,11 +46,12 @@ export default function UsersTab() {
   const [banTarget, setBanTarget] = useState<User | null>(null)
   const [banReason, setBanReason] = useState('')
 
-  const { data: usersData, isLoading } = useQuery({
+  const usersQuery = useQuery({
     queryKey: ['admin-users'],
     queryFn: () => adminApi.listUsers(),
     enabled: isAuthenticated && hasRole(user, 'admin'),
   })
+  const { data: usersData, isLoading } = usersQuery
 
   const banUserMutation = useMutation({
     mutationFn: ({ id, ban, reason }: { id: string; ban: boolean; reason?: string }) =>
@@ -307,7 +308,7 @@ export default function UsersTab() {
       <div className="card p-4 sm:p-6">
         <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 mb-4">
           <h2 className="text-lg sm:text-xl font-bold">
-            Users{!isLoading && ` (${filteredUsers.length})`}
+            Users{usersData && ` (${filteredUsers.length})`}
           </h2>
           <select
             value={roleFilter}
@@ -327,6 +328,7 @@ export default function UsersTab() {
           columns={columns}
           data={filteredUsers}
           isLoading={isLoading}
+          from={{ query: usersQuery, what: 'the users' }}
           searchPlaceholder="Search by name or Discord ID..."
           searchKeys={['discord_username', 'discord_id']}
           onRowClick={setSelectedUser}

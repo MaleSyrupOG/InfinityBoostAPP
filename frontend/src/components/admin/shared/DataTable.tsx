@@ -9,6 +9,7 @@ import {
   ChevronLeft,
   ChevronRight,
 } from 'lucide-react'
+import { FailedQuery, type Loading } from '../../ui/QueryError'
 
 export interface Column<T> {
   key: string
@@ -23,6 +24,8 @@ interface DataTableProps<T extends { id: string }> {
   columns: Column<T>[]
   data: T[]
   isLoading?: boolean
+  /** Where the rows come from, and what they are as it reads after "We couldn't load": without rows because it failed is not empty. */
+  from?: { query: Loading; what: string }
   searchPlaceholder?: string
   searchKeys?: (keyof T)[]
   onRowClick?: (row: T) => void
@@ -52,6 +55,7 @@ export function DataTable<T extends { id: string }>({
   columns,
   data,
   isLoading = false,
+  from,
   searchPlaceholder = 'Search...',
   searchKeys,
   onRowClick,
@@ -209,6 +213,8 @@ export function DataTable<T extends { id: string }>({
 
   // Skeleton row widths for visual variety
   const skeletonWidths = [100, 95, 98, 92, 97, 90, 96, 93]
+
+  if (from?.query.isLoadingError) return <FailedQuery {...from} />
 
   if (isLoading) {
     return (

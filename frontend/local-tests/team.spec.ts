@@ -86,7 +86,7 @@ test('Active Orders elects a leader who recruits three boosters', { tag: '@team'
     const created = lead.page.waitForResponse(r => r.url().endsWith('/team/invite'));
     await team.getByRole('button', { name: 'Send Invitation' }).click();
     expect((await created).status()).toBe(200);
-    await expect(team.getByRole('button', { name: 'Start Group' })).toHaveCount(0);
+    await expect(team.getByRole('button', { name: 'Start Team' })).toHaveCount(0);
     await guest.page.goto('/booster/assigned');
     await guest.page.getByText(order.order_number, { exact: true }).first().click();
     const accepted = guest.page.waitForResponse(r => r.url().endsWith('/accept'));
@@ -97,7 +97,7 @@ test('Active Orders elects a leader who recruits three boosters', { tag: '@team'
     await expect(team).toContainText((i + 2) + '/4', { timeout: 15000 });
   }
   const starting = lead.page.waitForResponse(r => r.url().endsWith('/team/start'));
-  await team.getByRole('button', { name: 'Start Group' }).click();
+  await team.getByRole('button', { name: 'Start Team' }).click();
   expect((await starting).status()).toBe(200);
   for (const stage of ['Preparing', 'In Progress', 'Final Stage', 'Wrapping Up', 'Waiting for Completion']) {
     await lead.page.getByRole('button', { name: 'Advance to: ' + stage }).click();

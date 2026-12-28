@@ -245,7 +245,7 @@ async def test_a_closed_order_keeps_its_leader(status, side, team, lead, db_sess
     order.status = status
     await db_session.commit()
 
-    assert _refusal(await lead(side, order, await person("New"))) == (409, "Group assembly is closed")
+    assert _refusal(await lead(side, order, await person("New"))) == (409, "This team is closed")
 
 
 @pytest.mark.parametrize("side", SIDES)
@@ -264,7 +264,7 @@ async def test_an_order_for_one_booster_has_no_team_to_change(
 
     refused = await (lead(side, order, new) if what == "another leader" else take_out(side, order, booster_user))
 
-    assert _refusal(refused) == (404, "Group order not found")
+    assert _refusal(refused) == (404, "Team order not found")
     assert await _state(db_session, order) == before
     assert discord == [] and await _bell(db_session, new) == []
 
@@ -834,7 +834,7 @@ async def test_a_closed_order_takes_neither(what, build, admin_client, db_sessio
 
     refused = await admin_client.post(f"/admin/orders/{order.id}/assembly/{what}", json={"minutes": 30})
 
-    assert _refusal(refused) == (400, "Order is not assembling")
+    assert _refusal(refused) == (400, "This team is not being built now")
 
 
 async def test_a_complete_team_that_loses_somebody_has_another_hour(team, take_out, db_session):  # noqa: F811

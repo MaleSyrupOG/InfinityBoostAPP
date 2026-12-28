@@ -107,8 +107,8 @@ async def test_who_has_balance_reads_how_much_and_nothing_is_ordered_yet(review,
     embed = asked.message["embed"]
     assert embed.title == "Review Your Order" and "Nothing is ordered" in embed.description
     assert embed_fields(embed) == {
-        "Service": "Mythic+ 10", "Character": "Thrall-Draenor (EU)",
-        **({"Requested time (UTC)": "2090-01-01 20:00"} if command is OrdersCog.schedule_boost else {}),
+        "Service": "Mythic+ 10", "Character": "Thrall-Draenor (EU Horde)",
+        **({"Requested Time": "<t:3786984000:f> (2090-01-01 20:00 UTC)"} if command is OrdersCog.schedule_boost else {}),
         "Price": "100,000g", "Discount": "5% Gold tier discount (-5,000g)", "Total": "95,000g",
     }
     assert (_ordered(backend), tickets) == ([], [])

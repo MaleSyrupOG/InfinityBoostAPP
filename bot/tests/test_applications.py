@@ -151,7 +151,7 @@ async def test_whoever_is_rejected_in_discord_hears_the_same_as_from_the_web(
     fields = embed_fields(told["embed"])
     assert fields["Status"] == "Unfortunately, your application was not approved at this time."
     assert fields.get("Feedback") == (notes or None)
-    assert "**REJECTED**" in said[0] and message.deleted
+    assert "**rejected**" in said[0] and message.deleted
 
     applicant.dms.clear()
     assert await answered_on_the_web(fake_bot, request, of_an_advertiser, applicant, notes or None) == 200
@@ -179,7 +179,29 @@ async def test_a_rejection_ends_though_nobody_can_be_told(
     await request.getfixturevalue(entrance)()
     (message,) = staff_channel.sent
 
-    assert "**REJECTED**" in (await answer(message, 1, NOTES))[0] and message.deleted
+    assert "**rejected**" in (await answer(message, 1, NOTES))[0] and message.deleted
+
+
+@pytest.mark.parametrize("error", [forbidden(), aiohttp.ClientConnectionError("no route"), TimeoutError()], ids=lambda one: type(one).__name__)
+@pytest.mark.parametrize("fails", ["finding them", "the role"])
+@pytest.mark.parametrize("entrance", ["from_discord", "an_advertiser_from_discord"])
+async def test_an_approval_ends_though_discord_does_not_answer(
+    entrance, fails, error, request, fake_bot, fake_guild, customer_member, saved, staff_channel, answer, monkeypatch,
+):
+    """It is saved by then: nobody can press the button again."""
+    failing = AsyncMock(side_effect=error)
+    fake_guild.roles[70] = FakeRole(70)
+    monkeypatch.setattr(Config, "ADVERTISER_ROLE_ID", 70)
+    if fails == "the role":
+        customer_member.add_roles = failing
+    else:
+        monkeypatch.setattr(fake_guild, "get_member", lambda _: None)
+        monkeypatch.setattr(fake_guild, "fetch_member", failing)
+    await request.getfixturevalue(entrance)()
+    (message,) = staff_channel.sent
+
+    assert "**approved**" in (await answer(message, 0))[0] and message.deleted
+    assert failing.await_count == 1 and len(customer_member.dms) == (fails == "the role")
 
 
 @pytest.mark.parametrize("of_an_advertiser", [False, True], ids=["booster", "advertiser"])
@@ -290,7 +312,7 @@ async def test_the_staff_answers_an_advertiser_from_their_channel(
     said = await answer(message, button)
 
     assert saved[-1] == (f"/bot/advertiser-applications/{APPLICATION}/review", {"approved": approved})
-    assert message.deleted and ("**APPROVED**" if approved else "**REJECTED**") in said[0]
+    assert message.deleted and ("**approved**" if approved else "**rejected**") in said[0]
     assert given == ([role] if approved else [])
     assert [dm["embed"].title for dm in customer_member.dms] == (
         ["Welcome to Infinity Boost Advertisers!"] if approved else ["Advertiser Application Update"]

@@ -6,39 +6,21 @@ from functools import partial
 
 import aiohttp
 import discord
+import looks
 from discord.ext import commands
 from cogs.base import BaseCog, refused
 from discord import app_commands
 from config import Config
-from roll_embed import order_price
-from service_prices import add_team, add_total, balance_used, loyalty_notice, menu_price, options_notice, with_team
+from roll_embed import NO_PRICE, local_time, order_price, requested_time
+from service_prices import (
+    REGIONS, add_team, add_total, balance_used, loyalty_notice, menu_price, options_notice, with_team,
+)
 from validation import validate_order_number
 
 logger = logging.getLogger(__name__)
 
 TRY_LATER = "Failed to create order. Please try again later."
 FRIENDS_SHOWN = 5  # of the ones whose order has not come yet, in /referral: Discord takes 1024 characters in a field
-
-STATUS_ICONS = {
-    "pending": "⏳", "confirmed": "✅", "rolling": "🎲",
-    "in_progress": "⚙️", "completed": "🏁", "cancelled": "❌",
-}
-
-# The ones of the web: frontend/src/utils/status.ts
-STATUS_COLORS = {
-    "pending": discord.Color.yellow(), "confirmed": discord.Color.blue(), "rolling": discord.Color.purple(),
-    "in_progress": discord.Color.orange(), "completed": discord.Color.green(), "cancelled": discord.Color.red(),
-}
-
-BOOST_STAGES = {
-    "waiting": "Waiting to Start",
-    "preparing": "Preparing",
-    "in_progress": "In Progress",
-    "final_stage": "Final Stage",
-    "wrapping_up": "Wrapping Up",
-    "waiting_completion": "Waiting for Completion",
-}
-
 
 REFUND_LABELS = {
     "pending": "Pending Refund",
@@ -98,16 +80,27 @@ class RefundView(discord.ui.View):
         await interaction.response.send_modal(RefundModal(self))
 
 
-def customer_status(order: dict) -> str:
-    """Show the booster's current step only while the order is active."""
-    status = order["status"]
-    if status == "cancelled" and order.get("refund"):
-        return "Cancelled · " + REFUND_LABELS[order["refund"]["status"]]
+def customer_look(order: dict) -> tuple[str, str]:
+    """The icon and the name of how an order is, for its customer: the booster's current step only while it is active."""
+    status, look = order["status"], looks.of(order["status"])
     if status == "in_progress":
-        return BOOST_STAGES.get(order.get("current_step") or "waiting", "In Progress")
-    return {"pending": "Pending Payment", "confirmed": "Payment Confirmed"}.get(
-        status, status.replace("_", " ").title()
-    )
+        name, icon = looks.STAGES.get(order.get("current_step") or "waiting", look[:2])
+        return icon, name
+    if status == "cancelled" and order.get("refund"):
+        return look.icon, f"{look.name} · {REFUND_LABELS[order['refund']['status']]}"
+    return look.icon, looks.FOR_CUSTOMERS.get(status, look.name)
+
+
+def team_reads(order: dict) -> str | None:
+    """What a customer reads of the team that builds their order, as on its page (OrderLookup.tsx). Nothing once it plays: its
+    stage says more."""
+    if order["status"] == "rolling":
+        return "Finding a team leader"
+    if order["status"] == "confirmed":
+        return {
+            "assembling": "The leader is recruiting the team.", "ready": "Team ready to start",
+        }.get(order.get("assembly_status"))
+    return None
 
 
 def add_payment_deadline(embed: discord.Embed, order: dict | None) -> None:
@@ -130,10 +123,27 @@ def add_payment_deadline(embed: discord.Embed, order: dict | None) -> None:
     )
 
 
+def region_and_faction(region: str, faction: str) -> str:
+    """Where a character plays, as the web writes it: "EU Horde"."""
+    return f"{region.upper()} {faction.capitalize()}"
+
+
+def where_they_play() -> discord.ui.Label:
+    """The region and the faction, in one list: /schedule has the five boxes that Discord takes. Nothing is chosen before, or
+    whoever does not look at it would be saved on the wrong side."""
+    return discord.ui.Label(text="Region and Faction", component=discord.ui.Select(
+        placeholder="Where does your character play?",
+        options=[
+            discord.SelectOption(label=region_and_faction(region, faction), value=f"{region}:{faction}")
+            for region in REGIONS for faction in ("alliance", "horde")
+        ],
+    ))
+
+
 def receiver(pay_to: dict) -> str:
     """The character that receives the gold of an order, as it is found in the game."""
     name = discord.utils.escape_markdown(f"{pay_to['character']}-{pay_to['realm']}")
-    return f"**{name}** ({pay_to['region'].upper()} {pay_to['faction'].capitalize()})"
+    return f"**{name}** ({region_and_faction(pay_to['region'], pay_to['faction'])})"
 
 
 def add_how_to_pay(embed: discord.Embed, order_number: str, payment: dict | None) -> None:
@@ -242,7 +252,7 @@ class OrdersCog(BaseCog):
                 embed.add_field(name="Request", value=service_name.removeprefix("[CUSTOM] "), inline=False)
                 embed.add_field(name="Character", value=f"{character_name}-{character_realm}", inline=True)
                 embed.add_field(name="Region", value=region.upper(), inline=True)
-                embed.add_field(name="Price", value="**To Be Discussed**", inline=True)
+                embed.add_field(name="Price", value=NO_PRICE, inline=True)
                 embed.add_field(
                     name="📋 What Happens Next",
                     value=(
@@ -363,7 +373,7 @@ class OrdersCog(BaseCog):
                 )
                 embed.add_field(
                     name="Popular Services",
-                    value="• Mythic+ Dungeons\n• Raid Carries\n• PvP Rating\n• Leveling\n• And more!",
+                    value="• Mythic+\n• Raids\n• PvP\n• Leveling\n• And more!",
                     inline=False
                 )
                 embed.set_footer(text="Click a button below to get started!")
@@ -385,62 +395,6 @@ class OrdersCog(BaseCog):
                 except discord.HTTPException as e:
                     logger.error("[Orders] Error sending embed: %s", e)
                 break
-
-    async def create_ticket_for_order(self, interaction: discord.Interaction, order_number: str, service: str) -> discord.TextChannel | None:
-        """Create a ticket channel for the order."""
-        if not Config.TICKET_CATEGORY_ID:
-            return None
-
-        category = interaction.guild.get_channel(Config.TICKET_CATEGORY_ID)
-        if not category:
-            return None
-
-        # Create channel permissions
-        overwrites = {
-            interaction.guild.default_role: discord.PermissionOverwrite(read_messages=False),
-            interaction.user: discord.PermissionOverwrite(
-                read_messages=True,
-                send_messages=True,
-                attach_files=True
-            ),
-            interaction.guild.me: discord.PermissionOverwrite(
-                read_messages=True,
-                send_messages=True,
-                manage_channels=True
-            )
-        }
-
-        # Add admin role permissions
-        if Config.ADMIN_ROLE_ID:
-            admin_role = interaction.guild.get_role(Config.ADMIN_ROLE_ID)
-            if admin_role:
-                overwrites[admin_role] = discord.PermissionOverwrite(
-                    read_messages=True,
-                    send_messages=True,
-                    manage_channels=True
-                )
-
-        # Add booster role permissions
-        if Config.BOOSTER_ROLE_ID:
-            booster_role = interaction.guild.get_role(Config.BOOSTER_ROLE_ID)
-            if booster_role:
-                overwrites[booster_role] = discord.PermissionOverwrite(
-                    read_messages=True,
-                    send_messages=True
-                )
-
-        channel_name = f"order-{order_number.lower()}"
-
-        try:
-            channel = await interaction.guild.create_text_channel(
-                name=channel_name,
-                category=category,
-                overwrites=overwrites,
-                reason=f"Order ticket for {order_number}"
-            )
-            return channel
-        except discord.Forbidden:
-            return None
 
     @app_commands.command(name="order", description="Create a new boost order")
     @app_commands.checks.cooldown(1, 30.0)
@@ -538,10 +492,10 @@ class OrdersCog(BaseCog):
         )
 
         for order in orders[:10]:
-            status_emoji = STATUS_ICONS.get(order["status"], "•")
+            icon, status = customer_look(order)
             embed.add_field(
-                name=f"{status_emoji} {order['order_number']}",
-                value=f"**{order['service_name']}**\n{order_price(order)} | {customer_status(order)}",
+                name=f"{icon} {order['order_number']}",
+                value=f"**{order['service_name']}**\n{order_price(order)} | {status}",
                 inline=True
             )
 
@@ -648,12 +602,12 @@ class OrdersCog(BaseCog):
 
     # /confirm-payout REMOVED — duplicate of /confirm-payout in payments.py (same endpoint)
 
-    @app_commands.command(name="my-earnings", description="View your pending and confirmed payments")
+    @app_commands.command(name="my-earnings", description="View the payouts that wait for you to confirm them")
     @app_commands.checks.cooldown(2, 15.0)
     @app_commands.guild_only()
     @app_commands.default_permissions(manage_messages=True)
     async def my_earnings(self, interaction: discord.Interaction):
-        """View booster's pending and confirmed payments (Booster only)."""
+        """The payouts that wait for a booster. Their totals are in /booster earnings."""
         # Check if user has booster role
         if Config.BOOSTER_ROLE_ID:
             member = interaction.guild.get_member(interaction.user.id)
@@ -675,33 +629,34 @@ class OrdersCog(BaseCog):
 
         pending = await self.api.get_pending_payments(str(interaction.user.id))
         if pending is None:
-            await interaction.followup.send("Your payments could not be read. Please try again later.", ephemeral=True)
+            await interaction.followup.send("Your payouts could not be read. Please try again later.", ephemeral=True)
             return
 
         embed = discord.Embed(
-            title="Your Earnings",
-            description="View your pending payments below. Use `/confirm-payout <code>` to confirm received payments.",
+            title="Payouts to Confirm",
+            description=(
+                "Confirm each payout once you have its gold. Your totals, with what is confirmed already, are in "
+                "`/booster earnings`."
+            ),
             color=discord.Color.gold()
         )
 
         if pending:
             pending_total = sum(p.get("amount", 0) for p in pending)
             embed.add_field(
-                name=f"Pending Payments ({len(pending)})",
+                name=f"Pending Payouts ({len(pending)})",
                 value=f"**Total Awaiting Confirmation: {pending_total:,}g**",
                 inline=False
             )
 
             for p in pending[:5]:  # Show max 5 pending
-                status_emoji = {
+                status = {
                     "awaiting_confirmation": "Enter Code", "expired": "Code expired. Ask an admin for a new one",
                 }.get(p.get("status"), "Pending")
-                created = p.get("created_at", "")[:10]
-                embed.add_field(
-                    name=f"{p.get('amount', 0):,}g",
-                    value=f"Status: {status_emoji}\nCreated: {created}",
-                    inline=True
-                )
+                lines = [f"Status: {status}"]
+                if p.get("created_at"):
+                    lines.append(f"Created: {local_time(p['created_at'], 'D')}")
+                embed.add_field(name=f"{p.get('amount', 0):,}g", value="\n".join(lines), inline=True)
 
             if len(pending) > 5:
                 embed.add_field(
@@ -711,18 +666,17 @@ class OrdersCog(BaseCog):
                 )
         else:
             embed.add_field(
-                name="No Pending Payments",
-                value="You have no pending payments. Keep boosting!",
+                name="No Pending Payouts",
+                value="No payout is waiting for you. Keep boosting!",
                 inline=False
             )
 
         embed.add_field(
-            name="How to Confirm Payments",
+            name="How to Confirm a Payout",
             value=(
-                "1. Admin initiates payment and receives a code\n"
-                "2. Admin sends you gold in-game\n"
-                "3. Admin shares the payment code with you\n"
-                "4. Use `/confirm-payout <code>` to verify receipt"
+                "1. An admin sends you the gold in-game\n"
+                "2. You get a message with its payout code\n"
+                "3. Once you have the gold, use `/confirm-payout <code>` or the button in the ticket of the order"
             ),
             inline=False
         )
@@ -736,23 +690,12 @@ class OrdersCog(BaseCog):
         await self.show_catalog(interaction, scheduled=True)
 
     def create_order_embed(self, order: dict) -> discord.Embed:
-        status_colors = {
-            "pending": discord.Color.yellow(),
-            "confirmed": discord.Color.green(),
-            "in_progress": discord.Color.blue(),
-            "completed": discord.Color.gold(),
-            "cancelled": discord.Color.red()
-        }
-
         status = order["status"]
-        label = customer_status(order)
-        embed = discord.Embed(
-            title=f"Order {order['order_number']}",
-            color=status_colors.get(order["status"], discord.Color.greyple())
-        )
+        icon, label = customer_look(order)
+        embed = discord.Embed(title=f"Order {order['order_number']}", color=looks.of(status).color)
 
         embed.add_field(name="Service", value=order["service_name"], inline=True)
-        embed.add_field(name="Status", value=f"{STATUS_ICONS.get(status, '•')} {label}", inline=True)
+        embed.add_field(name="Status", value=f"{icon} {label}", inline=True)
         embed.add_field(name="Total", value=order_price(order), inline=True)
         if status == "pending" and order.get("needs_price"):
             embed.add_field(
@@ -772,28 +715,18 @@ class OrdersCog(BaseCog):
         embed.add_field(name="Region", value=order["region"].upper(), inline=True)
 
         if order.get("scheduled_for"):
-            embed.add_field(name="Requested time (UTC)", value=order["scheduled_for"][:16].replace("T", " "))
+            embed.add_field(name="Requested Time", value=requested_time(order["scheduled_for"]))
         if order.get("booster_id") or order.get("booster_discord_id"):
             embed.add_field(name="Booster", value="Assigned", inline=True)
 
         required = order.get("required_boosters", 1)
         if required > 1:
-            assembly = order.get("assembly_status")
             filled = order.get("filled_slots")
-            summary = f"{filled}/{required} boosters" if filled is not None else f"{required} boosters required"
-            if status == "rolling":
-                summary += " · Finding a leader"
-            elif assembly and status != "cancelled":
-                summary += " · " + assembly.replace("_", " ").title()
-            embed.add_field(
-                name="Group",
-                value=summary,
-                inline=True,
-            )
+            lines = [f"{filled}/{required} boosters" if filled is not None else f"{required} boosters required", team_reads(order)]
+            embed.add_field(name="Team", value="\n".join(filter(None, lines)), inline=True)
 
-        created_at = order.get("created_at", "")
-        if created_at:
-            embed.set_footer(text=f"Created {created_at[:19].replace('T', ' ')} UTC")
+        if order.get("created_at"):
+            embed.add_field(name="Created", value=local_time(order["created_at"]), inline=True)
 
         return embed
 
@@ -896,17 +829,11 @@ class CustomOrderModal(discord.ui.Modal, title="Custom Order Request"):
         max_length=50
     )
 
-    region = discord.ui.TextInput(
-        label="Region",
-        placeholder="EU, US, KR, or TW",
-        required=True,
-        max_length=5,
-        default="EU"
-    )
+    place = where_they_play()
 
     additional_info = discord.ui.TextInput(
         label="Additional Info (Optional)",
-        placeholder="Faction, class, preferred times, budget, etc.",
+        placeholder="Class, preferred times, budget, etc.",
         required=False,
         style=discord.TextStyle.paragraph,
         max_length=500
@@ -915,14 +842,7 @@ class CustomOrderModal(discord.ui.Modal, title="Custom Order Request"):
     async def on_submit(self, interaction: discord.Interaction):
         await interaction.response.defer(ephemeral=True)
 
-        # Validate region
-        region = self.region.value.upper().strip()
-        if region not in ["EU", "US", "KR", "TW"]:
-            await interaction.followup.send(
-                "Invalid region. Please use EU, US, KR, or TW.",
-                ephemeral=True
-            )
-            return
+        region, faction = self.place.component.values[0].split(":")
 
         # For custom orders, use placeholder price (admin will set actual price in ticket)
         total_gold = 0  # Price TBD - will be set by admin
@@ -935,8 +855,8 @@ class CustomOrderModal(discord.ui.Modal, title="Custom Order Request"):
             "service_name": f"[CUSTOM] {self.service_description.value}",
             "character_name": self.character.value,
             "character_realm": self.realm.value,
-            "region": region.lower(),
-            "faction": "horde",  # Default
+            "region": region,
+            "faction": faction,
             "notes": self.additional_info.value if self.additional_info.value else None,
             "total_gold": total_gold
         }
@@ -962,8 +882,8 @@ class CustomOrderModal(discord.ui.Modal, title="Custom Order Request"):
 
         embed.add_field(name="Request", value=self.service_description.value, inline=False)
         embed.add_field(name="Character", value=f"{self.character.value}-{self.realm.value}", inline=True)
-        embed.add_field(name="Region", value=region.upper(), inline=True)
-        embed.add_field(name="Price", value="**To Be Discussed**", inline=True)
+        embed.add_field(name="Region", value=region_and_faction(region, faction), inline=True)
+        embed.add_field(name="Price", value=NO_PRICE, inline=True)
 
         next_steps = (
             "1. An admin will review your request and set the price\n"
@@ -1064,7 +984,7 @@ class ServiceSelectView(discord.ui.View):
                 discord.SelectOption(
                     label=with_team(service["name"], service, limit=100),
                     value=service["id"],
-                    description=f"{menu_price(service)} | {service['category'].replace('_', ' ').title()}"[:100]
+                    description=f"{menu_price(service)} | {service['category_name']}"[:100]
                 )
             )
 
@@ -1136,12 +1056,7 @@ class OrderModalWithService(discord.ui.Modal):
         max_length=50
     )
 
-    region = discord.ui.TextInput(
-        label="Region",
-        placeholder="EU, US, KR, or TW",
-        required=True,
-        max_length=2
-    )
+    place = where_they_play()
 
     notes = discord.ui.TextInput(
         label="Additional Notes",
@@ -1167,19 +1082,12 @@ class OrderModalWithService(discord.ui.Modal):
     async def on_submit(self, interaction: discord.Interaction):
         await interaction.response.defer(ephemeral=True)
 
-        # Validate region
-        region = self.region.value.upper()
-        if region not in ["EU", "US", "KR", "TW"]:
-            await interaction.followup.send(
-                "Invalid region. Please use EU, US, KR, or TW.",
-                ephemeral=True
-            )
-            return
+        region, faction = self.place.component.values[0].split(":")
 
         # The price of the service when the menu was opened, which can be 0 in a sale. If it is no longer that
         # one the API refuses the order and says the new price. It takes the loyalty discount off itself.
-        price = self.service[f"price_{region.lower()}"]
-        if self.service[f"full_price_{region.lower()}"] <= 0:
+        price = self.service[f"price_{region}"]
+        if self.service[f"full_price_{region}"] <= 0:
             await interaction.followup.send("This service is unavailable in your region.", ephemeral=True)
             return
 
@@ -1192,8 +1100,8 @@ class OrderModalWithService(discord.ui.Modal):
             "service_name": self.service["name"],
             "character_name": self.character.value,
             "character_realm": self.realm.value,
-            "region": region.lower(),
-            "faction": "horde",
+            "region": region,
+            "faction": faction,
             "notes": self.notes.value or None,
             "total_gold": price
         }
@@ -1225,7 +1133,7 @@ class OrderModalWithService(discord.ui.Modal):
             answer = {"content": TRY_LATER}
             if result:
                 answer = await self.refusal(
-                    result["error"], f"price_{region.lower()}", str(interaction.user.id)
+                    result["error"], f"price_{region}", str(interaction.user.id)
                 )
             await interaction.followup.send(**answer, ephemeral=True)
             return
@@ -1307,11 +1215,11 @@ class BalanceView(discord.ui.View):
         embed.add_field(name="Service", value=self.service["name"], inline=True)
         embed.add_field(
             name="Character",
-            value=f"{self.order['character_name']}-{self.order['character_realm']} ({self.order['region'].upper()})",
+            value=f"{self.order['character_name']}-{self.order['character_realm']} ({region_and_faction(self.order['region'], self.order['faction'])})",
             inline=True,
         )
         if self.order.get("scheduled_for"):
-            embed.add_field(name="Requested time (UTC)", value=self.order["scheduled_for"][:16].replace("T", " "))
+            embed.add_field(name="Requested Time", value=requested_time(self.order["scheduled_for"]))
         add_total(embed, {**self.quote, "total_gold": self.quote["to_pay"]})
         add_team(embed, self.service)
         return embed
@@ -1394,13 +1302,15 @@ async def order_made(cog, interaction: discord.Interaction, service_name: str, o
         color=discord.Color.green()
     )
 
+    look = looks.ORDER["confirmed" if paid else "pending"]
+    status = f"{look.icon} {'Paid with balance' if paid else looks.FOR_CUSTOMERS['pending']}"
     embed.add_field(name="Service", value=service_name, inline=True)
     add_total(embed, result)
-    embed.add_field(name="Status", value="✅ Paid with balance" if paid else "⏳ Pending Payment", inline=True)
+    embed.add_field(name="Status", value=status, inline=True)
     add_team(embed, result)
 
     if result.get("scheduled_for"):
-        embed.add_field(name="Requested time (UTC)", value=result["scheduled_for"][:16].replace("T", " "))
+        embed.add_field(name="Requested Time", value=requested_time(result["scheduled_for"]))
     next_steps = "Wait for payment instructions from staff."
     if paid:
         next_steps = "Your balance covers this order, so there is no gold to send. It is confirmed and goes to our boosters now."
@@ -1423,137 +1333,6 @@ async def order_made(cog, interaction: discord.Interaction, service_name: str, o
         interaction, order_number, service_name=service_name, total_gold=result["total_gold"],
         character_name=order["character_name"], character_realm=order["character_realm"], region=order["region"].upper(),
     )
-
-
-class OrderModal(discord.ui.Modal, title="Create New Order"):
-    def __init__(self, cog):
-        super().__init__()
-        self.cog = cog
-
-    service = discord.ui.TextInput(
-        label="Service",
-        placeholder="e.g., M+ 15 Key, Heroic Raid, 2100 PvP Rating",
-        required=True,
-        max_length=100
-    )
-
-    character = discord.ui.TextInput(
-        label="Character Name",
-        placeholder="Your character name",
-        required=True,
-        max_length=50
-    )
-
-    realm = discord.ui.TextInput(
-        label="Realm",
-        placeholder="e.g., Illidan, Ragnaros, Kazzak",
-        required=True,
-        max_length=50
-    )
-
-    region = discord.ui.TextInput(
-        label="Region",
-        placeholder="EU or US",
-        required=True,
-        max_length=2
-    )
-
-    notes = discord.ui.TextInput(
-        label="Additional Notes",
-        placeholder="Any special requests or information...",
-        required=False,
-        style=discord.TextStyle.paragraph,
-        max_length=500
-    )
-
-    async def on_submit(self, interaction: discord.Interaction):
-        await interaction.response.defer(ephemeral=True)
-
-        # Validate region
-        region = self.region.value.upper()
-        if region not in ["EU", "US", "KR", "TW"]:
-            await interaction.followup.send(
-                "Invalid region. Please use EU, US, KR, or TW.",
-                ephemeral=True
-            )
-            return
-
-        # Calculate price (simplified)
-        service_prices = {
-            "m+ 10": {"eu": 150000, "us": 120000},
-            "m+ 15": {"eu": 300000, "us": 250000},
-            "m+ 20": {"eu": 500000, "us": 400000},
-            "heroic": {"eu": 800000, "us": 700000},
-            "normal": {"eu": 200000, "us": 180000},
-            "1800": {"eu": 500000, "us": 400000},
-            "2100": {"eu": 1200000, "us": 1000000},
-        }
-
-        # Find matching price
-        total_gold = 100000  # Default
-        service_lower = self.service.value.lower()
-        for key, prices in service_prices.items():
-            if key in service_lower:
-                total_gold = prices.get(region.lower(), prices["eu"])
-                break
-
-        # Prepare order data for API
-        order_data = {
-            "discord_id": str(interaction.user.id),
-            "discord_username": str(interaction.user),
-            "discord_avatar": str(interaction.user.avatar.url) if interaction.user.avatar else None,
-            "service_name": self.service.value,
-            "character_name": self.character.value,
-            "character_realm": self.realm.value,
-            "region": region.lower(),
-            "faction": "horde",  # Default, could add to modal
-            "notes": self.notes.value or None,
-            "total_gold": total_gold
-        }
-
-        # Create order via API
-        result = await self.cog.api.create_order(order_data)
-
-        if not result or "error" in result:
-            await interaction.followup.send(
-                result["error"] if result else "Failed to create order. Please try again later.",
-                ephemeral=True
-            )
-            return
-
-        order_number = result["order_number"]
-
-        # Create confirmation embed
-        embed = discord.Embed(
-            title="Order Created!",
-            description=f"Your order **{order_number}** has been created.",
-            color=discord.Color.green()
-        )
-
-        embed.add_field(name="Service", value=self.service.value, inline=True)
-        embed.add_field(name="Total", value=f"{total_gold:,}g", inline=True)
-        embed.add_field(name="Status", value="⏳ Pending Payment", inline=True)
-
-        next_steps = (
-            "1. A staff member will contact you shortly\n"
-            "2. Trade gold to our designated character\n"
-            "3. Once payment is confirmed and a booster is assigned, a ticket will be created\n\n"
-            f"Use `/my-status {order_number}` to check your order."
-        )
-
-        embed.add_field(
-            name="Next Steps",
-            value=next_steps,
-            inline=False
-        )
-
-        await interaction.followup.send(embed=embed, ephemeral=True)
-
-        # Create payment ticket for the order
-        await self.cog.give_payment_ticket(
-            interaction, order_number, service_name=self.service.value, total_gold=total_gold,
-            character_name=self.character.value, character_realm=self.realm.value, region=region,
-        )
 
 
 async def setup(bot):

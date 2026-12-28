@@ -106,10 +106,10 @@ test('order lookup shows confirmed team places without booster payouts', async (
     assembly_status: 'assembling', gold_paid: MOCK_PENDING_ORDER.total_gold };
   await setupOrderLookup(page, order);
   await lookupOrder(page);
-  const group = page.getByRole('region', { name: 'Group Composition' });
-  await expect(group).toContainText('2/4 boosters');
-  await expect(group).toContainText('The leader is recruiting the team.');
-  await expect(group).not.toContainText('Payout');
+  const team = page.getByRole('region', { name: 'Team', exact: true });
+  await expect(team).toContainText('2/4 boosters');
+  await expect(team).toContainText('The leader is recruiting the team.');
+  await expect(team).not.toContainText('Payout');
 });
 
 for (const [name, reason, shown] of [

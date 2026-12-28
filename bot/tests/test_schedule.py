@@ -6,9 +6,9 @@ import aiohttp
 import pytest
 
 from cogs.advertiser import BookOrderModal
-from cogs.orders import CustomOrderModal, OrderModal, OrdersCog
+from cogs.orders import CustomOrderModal, OrdersCog
 from shared_api import SharedAPIClient
-from tests.fakes import FakeReply, listed_service, wallet
+from tests.fakes import FakeReply, embed_fields, fill, listed_service, wallet
 
 SERVICE = listed_service()
 REASON = "Provide a time within the next 45 days"
@@ -98,8 +98,7 @@ def open_form(fake_bot, backend, interact):
 
 
 async def send_form(form, event, **values):
-    for name, value in values.items():
-        getattr(form, name)._value = value
+    fill(form, **values)
     await form.on_submit(event)
     return event.said
 
@@ -151,7 +150,7 @@ async def test_an_order_for_now_asks_for_no_time(open_form, backend):
 # ------------------------------------------------------------------ the answer
 
 
-THRALL = {"character": "Thrall", "realm": "Draenor", "region": "EU"}
+THRALL = {"character": "Thrall", "realm": "Draenor", "place": "eu:horde"}
 
 
 @pytest.mark.parametrize("answer, said", [
@@ -182,18 +181,17 @@ async def test_an_accepted_time_is_confirmed_as_before(open_form, backend, inter
     (message,) = await send_form(form, interact(), schedule_time="2090-01-01 20:00", **THRALL)
 
     assert message["embed"].title == "Order Created!"
-    assert "2090-01-01 20:00" in [field.value for field in message["embed"].fields]
+    assert embed_fields(message["embed"])["Requested Time"].endswith(" (2090-01-01 20:00 UTC)")
     assert tickets_opened == ["WOW-0001"]
 
 
 @pytest.mark.parametrize("form, values, general", [
     (CustomOrderModal, {"service_description": "A raid", **THRALL}, TRY_LATER),
-    (OrderModal, {"service": "Heroic raid", **THRALL}, TRY_LATER),
     (BookOrderModal, {
         "customer_discord_id": "222", "service_description": "A raid", "total_gold": "50000",
         "character_info": "Thrall - Draenor (EU/Horde)",
     }, ASK_AN_ADMIN),
-], ids=["custom order", "order", "booked by an advertiser"])
+], ids=["custom order", "booked by an advertiser"])
 @pytest.mark.parametrize("answer", [
     (400, {"detail": "Service not found"}), BROKEN, MALFORMED, UNREACHABLE,
 ], ids=["refused", "error", "malformed", "no connection"])

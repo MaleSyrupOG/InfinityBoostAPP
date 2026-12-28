@@ -8,6 +8,7 @@ from addon_text import FIELD
 from cogs.base import BaseCog, refused
 from discord import app_commands, ui
 from config import Config
+from roll_embed import local_time
 from shared_api import ApplicationsAPIClient
 
 logger = logging.getLogger(__name__)
@@ -42,6 +43,109 @@ async def tell_rejected(client: discord.Client, discord_id: str, notes: str | No
     except Exception as e:
         logger.warning("[Applications] Could not tell %s that they were rejected: %s", discord_id, e)
         return False
+
+
+async def _booster_guide(api) -> discord.Embed:
+    """What a new booster does, with what they earn as the API says it."""
+    rate = await api.get_booster_rate()
+    embed = discord.Embed(
+        title="Welcome to the Infinity Boost Team!", description="Congratulations! Your booster application has been approved.",
+        color=discord.Color.gold(),
+    )
+    embed.add_field(name="Getting Started", inline=False, value=(
+        "1. **Toggle availability**: `/booster available`\n"
+        "2. **Watch for orders**: Check the orders channel\n"
+        "3. **Roll for orders**: Click your role on orders you want\n"
+        "4. **Complete orders**: A ticket is created for you and the customer\n"
+        "5. **Get paid**: You earn " + (f"{rate} of the price" if rate else "a part of the price")
+        + " of every order you complete. A team shares it"
+    ))
+    embed.add_field(name="Useful Commands", inline=False, value=(
+        "`/booster my-orders` - View your assigned orders\n"
+        "`/booster track` - Say which stage your order is at\n"
+        "`/booster progress` - Tell the customer how it goes\n"
+        "`/booster earnings` - Check your earnings\n"
+        "`/my-earnings` - The payouts that wait for you to confirm them\n"
+        "`/ticket` - Ask us anything"
+    ))
+    embed.add_field(
+        name="Web Dashboard", value=f"[Open Booster Dashboard]({Config.FRONTEND_URL}/booster/queue)", inline=False,
+    )
+    embed.set_footer(text="Happy boosting!")
+    return embed
+
+
+async def _advertiser_guide(api, discord_id: str) -> discord.Embed:
+    """What a new advertiser does. The API says what they earn now and what comes next, as in /ad-earnings."""
+    earns = await api.get_advertiser_earnings(discord_id)
+    embed = discord.Embed(
+        title="Welcome to Infinity Boost Advertisers!", description="Congratulations! Your advertiser application has been approved.",
+        color=discord.Color.purple(),
+    )
+    embed.add_field(name="Getting Started", inline=False, value=(
+        "1. **Find customers**: Advertise in Trade chat, Discord, forums. They have to join this server\n"
+        "2. **Book orders**: Use `/book-order` to create orders\n"
+        "3. **Track earnings**: Use `/ad-earnings` to check commissions\n"
+        "4. **Get paid**: Gold commission on completed orders"
+    ))
+    share = f"**{earns['current_rate_display']}** ({earns['current_tier']} tier)" if earns else "A part"
+    lines = [f"{share} of the gold paid for each order that you book, once it is completed. The ones that a customer makes do not count"]
+    if above := (earns or {}).get("next_tier"):
+        lines.append(f"Next tier: {above['name']} ({above['rate_display']}): {above['how_to_reach']}")
+    embed.add_field(name="Your Commission", value="\n".join(lines), inline=False)
+    embed.add_field(name="Useful Commands", inline=False, value=(
+        "`/book-order` - Book an order for a customer\n"
+        "`/my-ad-orders` - View orders you've booked\n"
+        "`/ad-earnings` - Check your earnings\n"
+        "`/ticket` - Ask us anything"
+    ))
+    embed.add_field(
+        name="Web Dashboard", value=f"[Open Advertiser Dashboard]({Config.FRONTEND_URL}/advertiser/orders)", inline=False,
+    )
+    embed.set_footer(text="Happy advertising!")
+    return embed
+
+
+async def welcome(client: discord.Client, guild: discord.Guild, discord_id: str, *, advertiser: bool) -> bool:
+    """The role of whoever was approved, and what they do now: the same from the web and from the buttons of the staff.
+
+    The answer is already saved, so what fails stops nothing else. False if the message did not arrive.
+    """
+    name, role_id = ("Advertiser", Config.ADVERTISER_ROLE_ID) if advertiser else ("Booster", Config.BOOSTER_ROLE_ID)
+    try:
+        member = guild.get_member(int(discord_id)) or await guild.fetch_member(int(discord_id))
+    except Exception as e:  # a lost connection is not an error of Discord's own
+        logger.warning("[Applications] Could not find %s, who was approved: %s", discord_id, e)
+        return False
+    role = guild.get_role(role_id) if role_id else None
+    if role:
+        try:
+            await member.add_roles(role, reason=f"{name} application approved")
+            logger.info("[Applications] Added the role %s to %s", name, member)
+        except Exception as e:
+            logger.error("[Applications] Could not add the role %s to %s: %s", name, member, e)
+    try:
+        api = client.shared_api
+        await member.send(embed=await (_advertiser_guide(api, discord_id) if advertiser else _booster_guide(api)))
+        logger.info("[Applications] Welcomed %s", member)
+        return True
+    except Exception as e:
+        logger.warning("[Applications] Could not welcome %s: %s", member, e)
+        return False
+
+
+# What somebody can say that they boost, with the names of the form of the web (JoinTeam.tsx)
+SPECIALTIES = {
+    "mythic_plus": ("Mythic+ Dungeons", "M+ key boosting"),
+    "raid": ("Raid Boosts", "Normal/Heroic/Mythic raids"),
+    "pvp": ("PvP Services", "Arena, RBG, Honor"),
+    "leveling": ("Leveling", "Character leveling"),
+    "achievement": ("Achievements", "Achievement hunting"),
+}
+
+
+def specialties_text(chosen: list[str] | None) -> str:
+    return ", ".join(SPECIALTIES.get(one, (one,))[0] for one in chosen or []) or "None"
 
 
 class BoosterApplicationModal(ui.Modal, title="Booster Application"):
@@ -187,7 +291,7 @@ class BoosterApplicationModal(ui.Modal, title="Booster Application"):
         embed.add_field(name="Region", value=self.region, inline=True)
         embed.add_field(name="Hours/Week", value=str(self.hours_per_week.value), inline=True)
         embed.add_field(name="Payment Pref", value=self.payment_pref.title(), inline=True)
-        embed.add_field(name="Specialties", value=", ".join(self.specialties) if self.specialties else "None", inline=True)
+        embed.add_field(name="Specialties", value=specialties_text(self.specialties), inline=True)
         embed.add_field(name="Experience", value=self.experience.value[:500] + ("..." if len(self.experience.value) > 500 else ""), inline=False)
 
         if self.profile_links.value:
@@ -304,63 +408,8 @@ class ReviewNotesModal(ui.Modal, title="Review Application"):
                             applicant_discord_id = lines[1].strip('`')
                         break
 
-            # If approved, assign booster role and send welcome DM
             if self.approved and applicant_discord_id and interaction.guild:
-                try:
-                    member = interaction.guild.get_member(int(applicant_discord_id))
-                    if not member:
-                        member = await interaction.guild.fetch_member(int(applicant_discord_id))
-
-                    if member:
-                        # Assign booster role
-                        if Config.BOOSTER_ROLE_ID:
-                            booster_role = interaction.guild.get_role(Config.BOOSTER_ROLE_ID)
-                            if booster_role:
-                                await member.add_roles(booster_role, reason="Booster application approved")
-                                logger.info("[Applications] Added booster role to %s", member)
-
-                        # Send welcome DM
-                        try:
-                            welcome_embed = discord.Embed(
-                                title="Welcome to the Infinity Boost Team!",
-                                description="Congratulations! Your booster application has been approved.",
-                                color=discord.Color.gold()
-                            )
-                            welcome_embed.add_field(
-                                name="Getting Started",
-                                value=(
-                                    "1. **Toggle availability**: `/booster available`\n"
-                                    "2. **Watch for orders**: Check the orders channel\n"
-                                    "3. **Roll for orders**: Click your role on orders you want\n"
-                                    "4. **Complete orders**: A ticket is created for you and the customer\n"
-                                    "5. **Get paid**: You earn gold for every order you complete"
-                                ),
-                                inline=False
-                            )
-                            welcome_embed.add_field(
-                                name="Useful Commands",
-                                value=(
-                                    "`/booster my-orders` - View your assigned orders\n"
-                                    "`/my-earnings` - Check your earnings\n"
-                                    "`/booster available` - Toggle availability"
-                                ),
-                                inline=False
-                            )
-                            welcome_embed.add_field(
-                                name="Web Dashboard",
-                                value=f"[Open Booster Dashboard]({Config.FRONTEND_URL}/booster/queue)",
-                                inline=False,
-                            )
-                            await member.send(embed=welcome_embed)
-                            logger.info("[Applications] Sent welcome DM to %s", member)
-                        except discord.Forbidden:
-                            logger.warning("[Applications] Could not DM %s - DMs disabled", member)
-                except discord.Forbidden:
-                    logger.error("[Applications] No permission to assign role")
-                except discord.HTTPException as e:
-                    logger.error("[Applications] Discord error assigning role/sending DM: %s", e)
-                except Exception as e:
-                    logger.error("[Applications] Error assigning role/sending DM: %s", e)
+                await welcome(interaction.client, interaction.guild, applicant_discord_id, advertiser=False)
             elif not self.approved and applicant_discord_id:
                 await tell_rejected(interaction.client, applicant_discord_id, self.admin_notes.value, advertiser=False)
 
@@ -372,7 +421,7 @@ class ReviewNotesModal(ui.Modal, title="Review Application"):
 
             # Send confirmation
             await interaction.followup.send(
-                f"Application from **{applicant_name}** has been **{status.upper()}** by {interaction.user.mention}",
+                f"Application from **{applicant_name}** has been **{status}** by {interaction.user.mention}",
                 ephemeral=False
             )
         else:
@@ -394,11 +443,7 @@ class SpecialtySelectView(ui.View):
         min_values=1,
         max_values=5,
         options=[
-            discord.SelectOption(label="Mythic+ Dungeons", value="mythic_plus", description="M+ key boosting"),
-            discord.SelectOption(label="Raid Boosts", value="raid", description="Normal/Heroic/Mythic raids"),
-            discord.SelectOption(label="PvP Services", value="pvp", description="Arena, RBG, Honor"),
-            discord.SelectOption(label="Leveling", value="leveling", description="Character leveling"),
-            discord.SelectOption(label="Achievements", value="achievement", description="Achievement hunting"),
+            discord.SelectOption(label=label, value=value, description=about) for value, (label, about) in SPECIALTIES.items()
         ]
     )
     async def specialty_select(self, interaction: discord.Interaction, select: ui.Select):
@@ -481,9 +526,9 @@ class ApplicationsCog(BaseCog):
                 description="You have already submitted a booster application.",
                 color=status_colors.get(current_status, discord.Color.greyple())
             )
-            embed.add_field(name="Current Status", value=current_status.upper(), inline=True)
+            embed.add_field(name="Current Status", value=current_status.title(), inline=True)
             if status.get("applied_at"):
-                embed.add_field(name="Applied On", value=status["applied_at"][:10], inline=True)
+                embed.add_field(name="Applied On", value=local_time(status["applied_at"], "D"), inline=True)
 
             if current_status == "approved":
                 embed.add_field(name="Congratulations!", value="Check your DMs for next steps.", inline=False)
@@ -537,7 +582,7 @@ class ApplicationsCog(BaseCog):
             return
 
         embed = discord.Embed(
-            title="Booster Applications" + (f" ({status})" if status else ""),
+            title="Booster Applications" + (f" ({status.title()})" if status else ""),
             color=discord.Color.blue()
         )
 
@@ -550,7 +595,7 @@ class ApplicationsCog(BaseCog):
 
         for app in applications[:10]:
             emoji = status_emoji.get(app["status"], "❓")
-            specialties = ", ".join(app.get("specialties", [])[:2])
+            specialties = specialties_text(app.get("specialties", [])[:2])
             embed.add_field(
                 name=f"{emoji} {app['discord_username']}",
                 value=(
@@ -800,62 +845,8 @@ class AdvertiserReviewNotesModal(ui.Modal, title="Review Advertiser Application"
                             applicant_discord_id = lines[1].strip('`')
                         break
 
-            # If approved, assign advertiser role and send welcome DM
             if self.approved and applicant_discord_id and interaction.guild:
-                try:
-                    member = interaction.guild.get_member(int(applicant_discord_id))
-                    if not member:
-                        member = await interaction.guild.fetch_member(int(applicant_discord_id))
-
-                    if member:
-                        # Assign advertiser role
-                        if Config.ADVERTISER_ROLE_ID:
-                            advertiser_role = interaction.guild.get_role(Config.ADVERTISER_ROLE_ID)
-                            if advertiser_role:
-                                await member.add_roles(advertiser_role, reason="Advertiser application approved")
-                                logger.info("[AdvertiserApplications] Added advertiser role to %s", member)
-
-                        # Send welcome DM
-                        try:
-                            welcome_embed = discord.Embed(
-                                title="Welcome to Infinity Boost Advertisers!",
-                                description="Congratulations! Your advertiser application has been approved.",
-                                color=discord.Color.purple()
-                            )
-                            welcome_embed.add_field(
-                                name="Getting Started",
-                                value=(
-                                    "1. **Find customers**: Advertise in Trade chat, Discord, forums\n"
-                                    "2. **Book orders**: Use `/book-order` to create orders\n"
-                                    "3. **Track earnings**: Use `/ad-earnings` to check commissions\n"
-                                    "4. **Get paid**: Gold commission on completed orders"
-                                ),
-                                inline=False
-                            )
-                            welcome_embed.add_field(
-                                name="Useful Commands",
-                                value=(
-                                    "`/book-order` - Book an order for a customer\n"
-                                    "`/my-ad-orders` - View orders you've booked\n"
-                                    "`/ad-earnings` - Check your earnings"
-                                ),
-                                inline=False
-                            )
-                            welcome_embed.add_field(
-                                name="Web Dashboard",
-                                value=f"[Open Advertiser Dashboard]({Config.FRONTEND_URL}/advertiser/orders)",
-                                inline=False,
-                            )
-                            await member.send(embed=welcome_embed)
-                            logger.info("[AdvertiserApplications] Sent welcome DM to %s", member)
-                        except discord.Forbidden:
-                            logger.warning("[AdvertiserApplications] Could not DM %s - DMs disabled", member)
-                except discord.Forbidden:
-                    logger.error("[AdvertiserApplications] No permission to assign role")
-                except discord.HTTPException as e:
-                    logger.error("[AdvertiserApplications] Discord error assigning role/sending DM: %s", e)
-                except Exception as e:
-                    logger.error("[AdvertiserApplications] Error assigning role/sending DM: %s", e)
+                await welcome(interaction.client, interaction.guild, applicant_discord_id, advertiser=True)
             elif not self.approved and applicant_discord_id:
                 await tell_rejected(interaction.client, applicant_discord_id, self.admin_notes.value, advertiser=True)
 
@@ -865,7 +856,7 @@ class AdvertiserReviewNotesModal(ui.Modal, title="Review Advertiser Application"
                 pass
 
             await interaction.followup.send(
-                f"Advertiser application from **{applicant_name}** has been **{status.upper()}** by {interaction.user.mention}",
+                f"Advertiser application from **{applicant_name}** has been **{status}** by {interaction.user.mention}",
                 ephemeral=False
             )
         else:
@@ -969,9 +960,9 @@ class AdvertiserApplicationsCog(BaseCog):
                 description="You have already submitted an advertiser application.",
                 color=status_colors.get(current_status, discord.Color.greyple())
             )
-            embed.add_field(name="Current Status", value=current_status.upper(), inline=True)
+            embed.add_field(name="Current Status", value=current_status.title(), inline=True)
             if status.get("applied_at"):
-                embed.add_field(name="Applied On", value=status["applied_at"][:10], inline=True)
+                embed.add_field(name="Applied On", value=local_time(status["applied_at"], "D"), inline=True)
 
             if current_status == "approved":
                 embed.add_field(name="Congratulations!", value="Check your DMs for next steps.", inline=False)

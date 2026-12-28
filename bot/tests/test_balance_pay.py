@@ -26,7 +26,7 @@ async def test_the_booster_named_before_the_payment_is_told_the_whole_pay(
     fake_api.responses["get_order"] = {**order, "status": "in_progress"}
     await booster_cog.check_orders_task.coro(booster_cog)
     ready = next(m["embed"] for m in booster_member.dms if m["embed"].title.endswith("Order Ready to Start!"))
-    assert _field(ready, "Your Earnings") == "65,000g"
+    assert _field(ready, "Your Payout") == "65,000g"
 
 
 async def test_the_payout_list_takes_each_share_from_the_api(monkeypatch, fake_api):
@@ -103,7 +103,7 @@ async def test_the_status_board_says_the_price(
 ):
     monkeypatch.setattr("discord.ext.tasks.Loop.start", lambda self: None)
     monkeypatch.setattr(Config, "ORDER_STATUS_CHANNEL_ID", orders_channel.id)
-    fake_api.responses["list_orders"] = [make_order(status=status, **order)]
+    fake_api.responses["newest_orders"] = [make_order(status=status, **order)], 1
     board = []
 
     async def edit(embed):
@@ -123,12 +123,12 @@ async def test_the_status_board_says_the_price(
 def test_the_invitation_to_a_team_says_the_price(order, text):
     team = {"order_number": "WOW-0001", "order": {**order, "payout_per_booster": 16250}}
     embed = _build_invite_embed(team, {"plays": "healer", "invitation_expires_at": None})
-    assert _field(embed, "Total") == text and _field(embed, "Estimated Payout") == "16,250 gold"
+    assert _field(embed, "Total") == text and _field(embed, "Your Payout") == "16,250g"
 
 
 def test_the_roll_message_of_an_order_paid_with_balance(make_order):
     order = make_order(total_gold=0, gold_paid=0, needs_price=False, paid_with_balance=True)
     state = empty_roll_state(order)
-    assert _field(build_roll_embed(order, state), "Your Earnings") == "65,000g"
+    assert _field(build_roll_embed(order, state), "Your Payout") == "65,000g"
     state["rolls"] = [{"discord_id": "111", "username": "Ana", "role": "tank", "roll_value": 90}]
     assert _field(build_roll_embed(order, state), "Total") == "Paid with balance"

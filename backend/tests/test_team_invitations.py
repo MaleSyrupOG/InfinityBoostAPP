@@ -741,7 +741,7 @@ async def test_only_the_leader_starts_the_team(side, do, build, invited, bot_cli
     await _ok(bot_client.post(f"/bot/assembly/accept/{slot.id}"))
 
     for other in (mate, admin_user):
-        assert _refusal(await do("start", side, order, other)) == (403, "Only the group leader can do this")
+        assert _refusal(await do("start", side, order, other)) == (403, "Only the team leader can do this")
 
     await _ok(do("start", side, order, booster_user))
 
@@ -863,7 +863,7 @@ async def test_an_admin_sees_the_team_and_who_can_be_invited(build, admin_client
     assert (team["leader"], team["manager"]) == (False, True)
     assert str(guest.id) in [c["id"] for c in team["candidates"]]
     # The leader starts the team, not whoever helps to build it.
-    assert _refusal(await admin_client.post(f"/orders/{order.id}/team/start")) == (403, "Only the group leader can do this")
+    assert _refusal(await admin_client.post(f"/orders/{order.id}/team/start")) == (403, "Only the team leader can do this")
     outsider = await as_user(guest).get(f"/orders/{order.id}/team")
     assert _refusal(outsider) == (403, "Not a member of this team")
     # Without the permission of the orders, an admin reads the page of the order and changes nothing.
@@ -998,7 +998,7 @@ async def test_the_team_of_a_cancelled_order_takes_nobody(side, build, invite, d
     order.status = OrderStatus.CANCELLED
     await db_session.commit()
 
-    assert _refusal(await invite(side, order, await person("Guest"))) == (409, "Group assembly is closed")
+    assert _refusal(await invite(side, order, await person("Guest"))) == (409, "This team is closed")
 
 
 async def test_whoever_finds_their_role_taken_reads_which_ones_are_free(build, invited, bot_client, db_session, person):

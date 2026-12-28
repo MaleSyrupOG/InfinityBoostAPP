@@ -14,6 +14,7 @@ import { ServicePopularityChart } from '../../../components/admin/charts/Service
 import { PeakHoursHeatmap } from '../../../components/admin/charts/PeakHoursHeatmap'
 import { DataTable, type Column } from '../../../components/admin/shared/DataTable'
 import { SlidePanel } from '../../../components/admin/shared/SlidePanel'
+import { FailedQuery } from '../../../components/ui/QueryError'
 import { BoosterTrendsPanel } from '../../../components/admin/charts/BoosterTrendsPanel'
 
 function ChartSkeleton({ height = 'h-[200px]' }: { height?: string }) {
@@ -80,53 +81,61 @@ export default function AnalyticsTab() {
   const { user, isAuthenticated } = useAuth()
   const [analyticsDays, setAnalyticsDays] = useState(30)
 
-  const { data: orderVolumeData, isLoading: volumeLoading, isError: volumeError } = useQuery({
+  const volumeQuery = useQuery({
     queryKey: ['analytics-orders', analyticsDays],
     queryFn: () => analyticsApi.getOrderVolume(analyticsDays),
     enabled: isAuthenticated && user?.role === 'admin',
   })
+  const { data: orderVolumeData, isLoading: volumeLoading } = volumeQuery
 
-  const { data: revenueData, isLoading: revenueLoading } = useQuery({
+  const revenueQuery = useQuery({
     queryKey: ['analytics-revenue', analyticsDays],
     queryFn: () => analyticsApi.getRevenue(analyticsDays),
     enabled: isAuthenticated && user?.role === 'admin',
   })
+  const { data: revenueData, isLoading: revenueLoading } = revenueQuery
 
-  const { data: servicePopularityData, isLoading: popularityLoading } = useQuery({
+  const popularityQuery = useQuery({
     queryKey: ['analytics-services', analyticsDays],
     queryFn: () => analyticsApi.getServicePopularity(analyticsDays),
     enabled: isAuthenticated && user?.role === 'admin',
   })
+  const { data: servicePopularityData, isLoading: popularityLoading } = popularityQuery
 
-  const { data: peakHoursData, isLoading: peakHoursLoading } = useQuery({
+  const peakHoursQuery = useQuery({
     queryKey: ['analytics-peak-hours', analyticsDays],
     queryFn: () => analyticsApi.getPeakHours(analyticsDays),
     enabled: isAuthenticated && user?.role === 'admin',
   })
+  const { data: peakHoursData, isLoading: peakHoursLoading } = peakHoursQuery
 
-  const { data: retentionData, isLoading: retentionLoading } = useQuery({
+  const retentionQuery = useQuery({
     queryKey: ['analytics-retention', analyticsDays],
     queryFn: () => analyticsApi.getCustomerRetention(analyticsDays > 90 ? analyticsDays : 90),
     enabled: isAuthenticated && user?.role === 'admin',
   })
+  const { data: retentionData, isLoading: retentionLoading } = retentionQuery
 
-  const { data: customerLtvData, isLoading: ltvLoading } = useQuery({
+  const ltvQuery = useQuery({
     queryKey: ['analytics-customer-ltv', analyticsDays],
     queryFn: () => analyticsApi.getCustomerLTV(analyticsDays > 90 ? analyticsDays : 90),
     enabled: isAuthenticated && user?.role === 'admin',
   })
+  const { data: customerLtvData, isLoading: ltvLoading } = ltvQuery
 
-  const { data: advertiserData, isLoading: advertiserLoading } = useQuery({
+  const advertiserQuery = useQuery({
     queryKey: ['analytics-advertiser', analyticsDays],
     queryFn: () => analyticsApi.getAdvertiserAnalytics(analyticsDays),
     enabled: isAuthenticated && user?.role === 'admin',
   })
+  const { data: advertiserData, isLoading: advertiserLoading } = advertiserQuery
 
-  const { data: boosterPerfData, isLoading: boosterPerfLoading } = useQuery({
+  const boosterPerfQuery = useQuery({
     queryKey: ['analytics-booster-performance'],
     queryFn: () => analyticsApi.getBoosterPerformance(),
     enabled: isAuthenticated && user?.role === 'admin',
   })
+  const { data: boosterPerfData, isLoading: boosterPerfLoading } = boosterPerfQuery
 
   const [selectedBooster, setSelectedBooster] = useState<BoosterPerformanceEntry | null>(null)
 
@@ -253,8 +262,8 @@ export default function AnalyticsTab() {
       {/* Order Volume */}
       {volumeLoading ? (
         <ChartSkeleton height="h-40" />
-      ) : volumeError ? (
-        <div className="card p-6 text-center text-red-400">Failed to load order volume data</div>
+      ) : volumeQuery.isLoadingError ? (
+        <FailedQuery query={volumeQuery} what="the order volume" />
       ) : orderVolumeData?.data ? (
         <div className="card p-6">
           <h3 className="text-lg font-bold mb-4">Order Volume</h3>
@@ -301,6 +310,8 @@ export default function AnalyticsTab() {
       {/* Revenue Overview */}
       {revenueLoading ? (
         <ChartSkeleton height="h-40" />
+      ) : revenueQuery.isLoadingError ? (
+        <FailedQuery query={revenueQuery} what="the revenue" />
       ) : revenueData?.data ? (
         <div className="card p-6">
           <h3 className="text-lg font-bold mb-4">Revenue Overview</h3>
@@ -342,6 +353,8 @@ export default function AnalyticsTab() {
       {/* Service Popularity */}
       {popularityLoading ? (
         <ServiceSkeleton />
+      ) : popularityQuery.isLoadingError ? (
+        <FailedQuery query={popularityQuery} what="the services by revenue" />
       ) : servicePopularityData?.data ? (
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
           {/* Top Services */}
@@ -396,6 +409,8 @@ export default function AnalyticsTab() {
           <div className="h-32 bg-wow-accent/20 animate-pulse rounded mb-6" />
           <div className="h-24 bg-wow-accent/20 animate-pulse rounded" />
         </div>
+      ) : peakHoursQuery.isLoadingError ? (
+        <FailedQuery query={peakHoursQuery} what="the peak hours" />
       ) : peakHoursData?.data ? (
         <div className="card p-6">
           <h3 className="text-lg font-bold mb-4">Peak Hours Analysis</h3>
@@ -440,6 +455,8 @@ export default function AnalyticsTab() {
           </div>
           <div className="h-32 bg-wow-accent/20 animate-pulse rounded" />
         </div>
+      ) : retentionQuery.isLoadingError ? (
+        <FailedQuery query={retentionQuery} what="the customer retention" />
       ) : retentionData?.data ? (
         <div className="card p-6">
           <h3 className="text-lg font-bold mb-4">Customer Retention</h3>
@@ -537,6 +554,8 @@ export default function AnalyticsTab() {
       {/* Customer LTV & Retention Curve */}
       {ltvLoading ? (
         <ChartSkeleton height="h-40" />
+      ) : ltvQuery.isLoadingError ? (
+        <FailedQuery query={ltvQuery} what="the customer lifetime value" />
       ) : customerLtvData?.data ? (
         <div className="card p-6">
           <h3 className="text-lg font-bold mb-4">Customer Lifetime Value</h3>
@@ -631,6 +650,8 @@ export default function AnalyticsTab() {
       {/* Advertiser Analytics */}
       {advertiserLoading ? (
         <ChartSkeleton height="h-40" />
+      ) : advertiserQuery.isLoadingError ? (
+        <FailedQuery query={advertiserQuery} what="the advertiser analytics" />
       ) : advertiserData?.data ? (
         <div className="card p-6">
           <h3 className="text-lg font-bold mb-4">Advertiser Conversion Analytics</h3>
@@ -697,6 +718,7 @@ export default function AnalyticsTab() {
           columns={boosterColumns}
           data={boosterPerfData?.data ?? []}
           isLoading={boosterPerfLoading}
+          from={{ query: boosterPerfQuery, what: 'the booster performance' }}
           searchPlaceholder="Search boosters..."
           searchKeys={['name']}
           onRowClick={(row) => setSelectedBooster(row)}

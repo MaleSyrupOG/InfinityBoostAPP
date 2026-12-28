@@ -11,7 +11,7 @@ import aiohttp
 import discord
 
 from config import Config
-from fakes import FakeBot, FakeChannel, FakeGuild, FakeMember, forbidden
+from fakes import FakeBot, FakeChannel, FakeGuild, FakeMember, fill, forbidden
 from main import bot
 from roll_embed import ROLE_LABELS, countdown, seconds_left, won_title
 
@@ -40,6 +40,13 @@ def interaction():
 def new_channel_id():
     """As Discord makes it: the id says when. The API takes no channel older than the order for its ticket."""
     return discord.utils.time_snowflake(datetime.now(timezone.utc))
+
+
+async def end_roll(number):
+    """End a round now: the backend ends it by itself, and this check does not wait for it."""
+    async with bot.api_client.session.post(f"/bot/orders/{number}/end-roll") as response:
+        response.raise_for_status()
+        return await response.json()
 
 
 async def cancel(number):
@@ -147,9 +154,7 @@ async def checkout(name):
     event.data = {"values": [SERVICE]}
     await view.children[0].callback(event)
     modal = event.response.send_modal.call_args.args[0]
-    modal.character._value = "Localcheck"
-    modal.realm._value = "Silvermoon"
-    modal.region._value = "EU"
+    fill(modal, character="Localcheck", realm="Silvermoon", place="eu:alliance")
     if name == "schedule":
         when = datetime.now(timezone.utc) + timedelta(days=2)
         modal.schedule_time._value = when.strftime("%Y-%m-%d %H:%M")
@@ -177,6 +182,11 @@ async def checkout(name):
         item = await api.get_order(created[0])
         assert item["total_gold"] == price and item["status"] == "pending"
         assert item["customer_discord_id"] == str(event.user.id)
+        async with web_client() as web:  # the page of the customer has the side that they chose here
+            buyer, _ = await sign_in(web, "customer")
+            async with web.get(f"/orders/lookup/{created[0]}", headers=buyer) as response:
+                page = await response.json()
+        assert (page["region"], page["faction"]) == ("eu", "alliance"), page
         if name == "schedule":
             assert item["scheduled_for"].startswith(when.strftime("%Y-%m-%dT%H:%M"))
         status = await invoke("my-status")
@@ -197,11 +207,10 @@ async def check_custom_order():
 
     api, request = bot.shared_api, "Heroic raid with loot. " * 21
     modal, event = CustomOrderModal(bot.get_cog("OrdersCog")), interaction()
-    for name, value in {
-        "service_description": request, "character": "Customcheck", "realm": "Silvermoon", "region": "EU",
-        "additional_info": "Evenings",
-    }.items():
-        getattr(modal, name)._value = value
+    fill(
+        modal, service_description=request, character="Customcheck", realm="Silvermoon", place="eu:horde",
+        additional_info="Evenings",
+    )
     await modal.on_submit(event)
     embed = event.followup.send.call_args.kwargs["embed"]
     assert embed.title == "Custom Order Created!", embed.title
@@ -263,7 +272,7 @@ async def check_team_discord():
         event = await invoke("my-status")
         status = event.followup.send.call_args.kwargs
         fields = {f.name: f.value for f in status["embed"].fields}
-        assert status["ephemeral"] and "1/4" in fields["Group"]
+        assert status["ephemeral"] and fields["Team"] == "1/4 boosters\nThe leader is recruiting the team.", fields
         assert "8,125" not in str(fields)
     message = SimpleNamespace(edit=AsyncMock())
     channel = SimpleNamespace(send=AsyncMock(return_value=message))
@@ -425,7 +434,7 @@ async def check_team_invitations():
             assert (await api.create_transaction({**gold, "type": "payment"}))["order_status"] == "confirmed"
             await live_message(lead_page, order_id, "rolling_update")  # offline_bot.py opens the round
             assert (await api.roll_on_order(number, str(leader.id), "mdps"))["your_roll"]
-            assert (await api.end_roll(number))["winner"]["discord_id"] == str(leader.id)
+            assert (await end_roll(number))["winner"]["discord_id"] == str(leader.id)
             # The web tells whoever won that they lead, and their role takes one of the places.
             await live_message(lead_page, order_id, "team_lead")
             assert (await seen(leader))["plays"] == "mdps"
@@ -441,7 +450,7 @@ async def check_team_invitations():
                 await told("invite", first, healer)
                 (question,) = healer.dm_channel
                 text = str(question.embed.to_dict())
-                assert "**Local Booster** invites you" in text and "8,125 gold" in text, text
+                assert "**Local Booster** invites you" in text and "'8,125g'" in text, text
                 assert (await seen(healer))["delivery"] == "sent"
 
                 # They accept with the button of Discord: the web knows it and the ticket opens for them.
@@ -481,7 +490,7 @@ async def check_team_invitations():
                 place = (await api.change_leader(number, str(healer.id), "mdps", str(admin.id)))["order_booster_id"]
                 await cog.sync_team(number, {place: "lead"}, by=str(admin.id))
                 assert ticket.overwrites_for(healer).read_messages and leader not in ticket.overwrites
-                assert "You lead the group" in healer.dm_channel[-1].content, healer.dm_channel[-1].content
+                assert "You lead the team" in healer.dm_channel[-1].content, healer.dm_channel[-1].content
                 assert "not paid for it" in leader.dm_channel[-1].content, leader.dm_channel[-1].content
 
                 # With one more it starts with fewer, and the new leader starts it on the web.
@@ -578,7 +587,7 @@ async def check_team_money():
                 while (await api.get_order(number))["status"] != "rolling":
                     await asyncio.sleep(0.5)
             assert (await api.roll_on_order(number, str(leader.id), "mdps"))["your_roll"]
-            assert (await api.end_roll(number))["winner"]["discord_id"] == str(leader.id)
+            assert (await end_roll(number))["winner"]["discord_id"] == str(leader.id)
             view = await call(boss, "GET", f"/orders/{order_id}/team")
             people = {person["name"]: person["id"] for person in view["candidates"]}
             for member, role in ((healer, "healer"), (tank, "tank")):
@@ -648,7 +657,7 @@ async def check_team_money():
                 assert (await press(posted.view.children[0], tank)).args[0] == "This payout is not yours."
                 shown = (await press(posted.view.children[0], healer)).kwargs
                 assert shown["ephemeral"] and code in str(shown["embed"].to_dict()) and f"{share:,}g" in str(shown["embed"].to_dict())
-                assert (await press(shown["view"].children[0], healer)).args[0] == "Payment confirmed successfully!"
+                assert (await press(shown["view"].children[0], healer)).args[0] == "Payout confirmed!"
             assert ticket.sent[-1].embed.description == f"{healer.mention} confirmed their payout."
             written = str([(line.content, line.embed.to_dict(), [b.custom_id for b in line.view.children] if line.view else [])
                            for line in ticket.sent])
@@ -793,7 +802,7 @@ async def check_notices():
                 assert len(sent) == 1
                 await show(webhook_handlers.handle_payment_initiated, sent, "payment-initiated")
                 buttons = ticket.sent[-1].view.children
-                assert [button.item.label for button in buttons] == ["Confirm Payment Received", "Amount Is Wrong"]
+                assert [button.item.label for button in buttons] == ["Confirm Payout Received", "Amount Is Wrong"]
                 click = interaction()
                 click.user, click.channel, click.edit_original_response = second, ticket, AsyncMock()
                 await buttons[1].callback(click)
@@ -805,7 +814,7 @@ async def check_notices():
                           if row["id"] == payout["id"]]
                 assert marked == ["I got less"], marked
                 await buttons[0].callback(click)
-                assert click.followup.send.call_args.args[0] == "Payment confirmed successfully!", click.followup.send.call_args
+                assert click.followup.send.call_args.args[0] == "Payout confirmed!", click.followup.send.call_args
         finally:
             if (await api.get_order(number))["status"] != "completed":
                 if (await api.get_order(number))["gold_paid"]:
@@ -1020,7 +1029,7 @@ async def check_balance():
             event.data = {"values": [service["id"]]}
             await menu.children[0].callback(event)
             modal, event = event.response.send_modal.call_args.args[0], interaction()
-            modal.character._value, modal.realm._value, modal.region._value = "Balancecheck", "Silvermoon", region
+            fill(modal, character="Balancecheck", realm="Silvermoon", place=f"{region.lower()}:horde")
             await modal.on_submit(event)
             reply = event.followup.send.call_args.kwargs
             assert reply["ephemeral"] and reply["embed"].title == "Review Your Order", reply
@@ -1465,7 +1474,7 @@ async def check_advertiser_application():
                 await form.on_submit(click)
             found.assert_awaited_once_with(told.id)
             assert "Come back with more customers" in str(told.dms[0]["embed"].to_dict())
-            assert "REJECTED" in click.followup.send.call_args.args[0] and message.deleted
+            assert "**rejected**" in click.followup.send.call_args.args[0] and message.deleted
             assert [one["status"] for one in await applications()] == ["rejected"]
             await delete_them()
 
@@ -1531,6 +1540,8 @@ async def book_order(customer_id, asked):
 
 async def check_advertiser_rates():
     """A rate that an admin changes is the one of the next order, in Discord and on the web, and that order keeps it."""
+    from cogs.applications import welcome
+
     async with web_client() as web:
         (boss, _), (seller, _) = [await sign_in(web, profile) for profile in ("admin", "advertiser")]
 
@@ -1558,6 +1569,10 @@ async def check_advertiser_rates():
             # The one of /apply-advertiser and /recruit, which leave the rates out if they do not find them
             assert f"{name} 12.34%" in await bot.shared_api.get_advertiser_rates()
             assert (await shown("ad-earnings"))["Your Rate"] == f"12.34% of the gold paid ({name})"
+            approved = FakeMember(900000000000000003, "Local Advertiser")
+            assert await welcome(bot, FakeGuild([], [approved]), str(approved.id), advertiser=True)
+            guide = {field.name: field.value for field in approved.dms[0]["embed"].fields}
+            assert guide["Your Commission"].startswith(f"**12.34%** ({name} tier) of the gold paid"), guide
             booked = await book_order(interaction().user.id, "Rate check")
             number = booked["Order Number"]
             assert booked["Your Cut"] == "12,340g (12.34%)", booked
@@ -1791,6 +1806,9 @@ async def main():
         assert "/schedule" in help_text
         services = await invoke("services")
         view = services.followup.send.call_args.kwargs["view"]
+        async with web_client() as web, web.get("/services/categories") as response:  # the menu of the web, and the bundles
+            names = [category["name"] for category in await response.json()]
+        assert [option.label for option in view.children[0].options] == [*names, "Bundles"] and "Achievements" in names, names
         services.data = {"values": ["MYTHIC_PLUS"]}
         await view.children[0].callback(services)
         result = services.response.edit_message.call_args.kwargs["embed"]
@@ -1809,7 +1827,7 @@ async def main():
         await check_friend_reward()
         for role, command, title in (
             (None, "profile", "Customer Profile"),
-            ("booster", "my-earnings", "Your Earnings"),
+            ("booster", "my-earnings", "Payouts to Confirm"),
             ("advertiser", "ad-earnings", "Your Advertiser Earnings"),
             ("admin", "admin stats", "Order Statistics"),
         ):
@@ -1817,9 +1835,18 @@ async def main():
             reply = event.followup.send.call_args.kwargs
             assert reply["ephemeral"] and title in reply["embed"].title
             if command == "admin stats":
-                totals = {field.name: int(field.value.split()[-1]) for field in reply["embed"].fields[:7]}
+                shown = {field.name: field.value for field in reply["embed"].fields}
+                async with web_client() as web:
+                    boss, _ = await sign_in(web, "admin")
+                    async with web.get("/admin/stats", headers=boss) as response:
+                        panel = await response.json()
+                assert shown["Platform Earnings"] == f"{panel['total_gold_earned']:,}g", (shown, panel)
+                totals = {field.name: int(field.value.split()[-1].replace(",", "")) for field in reply["embed"].fields[:7]}
                 assert totals["Cancelled"] >= 2
                 assert totals.pop("Total Orders") == sum(totals.values())
+                # The board of the orders channel lists a few of each status and counts all of them
+                listed, total = await bot.shared_api.newest_orders("cancelled", 1)
+                assert (len(listed), total) == (1, totals["Cancelled"])
             print(f"OK /{command}")
 
 

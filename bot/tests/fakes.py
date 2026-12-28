@@ -10,10 +10,21 @@ import json
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 
+import aiohttp
 import discord
 
 _message_ids = itertools.count(5001)
 _channel_ids = itertools.count(9001)
+
+
+def fill(form: discord.ui.Modal, **values) -> None:
+    """Write in a form, and choose in its lists, as Discord gives it back."""
+    for name, value in values.items():
+        field = getattr(form, name)
+        if isinstance(field, discord.ui.Label):
+            field.component._values = [value]
+        else:
+            field._value = value
 
 
 def embed_fields(embed: discord.Embed) -> dict[str, str]:
@@ -27,13 +38,21 @@ def iso_in(seconds: float) -> str:
     return moment.replace(tzinfo=None).isoformat()
 
 
+# GET /services/categories, as the web reads it too
+CATEGORIES = [
+    {"name": name, "slug": slug, "icon": icon, "service_count": count} for name, slug, icon, count in (
+        ("Mythic+", "MYTHIC_PLUS", "🔑", 3), ("Raids", "RAID", "⚔️", 1), ("Achievements", "ACHIEVEMENT", "🎖️", 1), ("Gold", "GOLD", "💰", 0),
+    )
+]
+
+
 def listed_service(**changes) -> dict:
     """A service as GET /bot/services lists it (backend/tests/test_sales_everywhere.py), without a sale.
 
     A customer without a loyalty discount pays its price.
     """
     service = {
-        "id": "s-1", "name": "Mythic+ 10", "category": "MYTHIC_PLUS", "description": "A key in time",
+        "id": "s-1", "name": "Mythic+ 10", "category": "MYTHIC_PLUS", "category_name": "Mythic+", "description": "A key in time",
         "price_eu": 100000, "price_us": 90000, "price_kr": 0, "price_tw": 0,
         "full_price_eu": 100000, "full_price_us": 90000, "full_price_kr": 0, "full_price_tw": 0,
         "sale": None, "loyalty": None, "required_options": [], "required_boosters": 1, **changes,
@@ -112,6 +131,10 @@ class FakeReply:
     def __await__(self):
         """aiohttp lets a request be awaited too, not only entered."""
         return self.__aenter__().__await__()
+
+    def raise_for_status(self) -> None:
+        if self.status >= 400:
+            raise aiohttp.ClientResponseError(None, (), status=self.status)
 
     async def json(self):
         return self.payload

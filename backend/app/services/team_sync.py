@@ -73,7 +73,7 @@ def refuse_unless_leader(order: Order, user: User) -> None:
     """Who starts the team. An admin builds it, but does not start it. The order has its places loaded."""
     refuse_unless_booster(user)
     if not is_leader(order, user):
-        raise HTTPException(403, "Only the group leader can do this")
+        raise HTTPException(403, "Only the team leader can do this")
 
 
 def building_until(order: Order) -> str | None:

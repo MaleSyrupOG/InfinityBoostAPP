@@ -158,6 +158,12 @@ CATEGORY_DISPLAY = {
 }
 
 
+def category_name(category: ServiceCategory) -> str:
+    """The name of a category, also of one that is not sold any more."""
+    known = CATEGORY_DISPLAY.get(category)
+    return known["name"] if known else category.value.replace("_", " ").title()
+
+
 @router.get("/categories", response_model=list[CategoryResponse])
 async def list_categories(
     game_id: UUID | None = None,

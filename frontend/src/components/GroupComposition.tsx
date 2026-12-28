@@ -2,6 +2,7 @@ import { formatGold } from '../utils/format'
 import { OrderBooster } from '../services/api'
 import { isCurrentBooster } from '../utils/orderBoosters'
 import { GAME_ROLE_LABELS } from '../utils/wow-constants'
+import StatusBadge from './ui/StatusBadge'
 
 interface GroupCompositionProps {
   orderBoosters: OrderBooster[]
@@ -14,11 +15,11 @@ interface GroupCompositionProps {
 }
 
 const ROLE_STYLES: Record<string, { label: string; bg: string; text: string }> = {
-  lead: { label: 'Lead', bg: 'bg-yellow-500/20', text: 'text-yellow-400' },
-  tank: { label: 'Tank', bg: 'bg-blue-500/20', text: 'text-blue-400' },
-  healer: { label: 'Healer', bg: 'bg-green-500/20', text: 'text-green-400' },
-  mdps: { label: 'MDPS', bg: 'bg-red-500/20', text: 'text-red-400' },
-  rdps: { label: 'RDPS', bg: 'bg-orange-500/20', text: 'text-orange-400' },
+  lead: { label: 'Leader', bg: 'bg-yellow-500/20', text: 'text-yellow-400' },
+  tank: { label: GAME_ROLE_LABELS.tank, bg: 'bg-blue-500/20', text: 'text-blue-400' },
+  healer: { label: GAME_ROLE_LABELS.healer, bg: 'bg-green-500/20', text: 'text-green-400' },
+  mdps: { label: GAME_ROLE_LABELS.mdps, bg: 'bg-red-500/20', text: 'text-red-400' },
+  rdps: { label: GAME_ROLE_LABELS.rdps, bg: 'bg-orange-500/20', text: 'text-orange-400' },
 }
 
 function getRoleStyle(role: string) {
@@ -79,51 +80,26 @@ function StatusIndicator({ status }: { status: string }) {
   }
 }
 
+/** How far the team is, by the name and the colour of the badge of the order. */
 function AssemblyHeader({ status, filled, total }: { status: string | null; filled: number; total: number }) {
   if (!status) return null
 
-  const lower = status.toLowerCase()
-  switch (lower) {
-    case 'assembling':
-      return (
-        <div className="flex items-center justify-between mb-3 px-1">
-          <span className="text-sm font-medium text-yellow-400">
-            Assembling Group: {filled}/{total}
-          </span>
-          <div className="flex-1 mx-3 h-1.5 bg-gray-700 rounded-full overflow-hidden">
+  return (
+    <div className="flex items-center gap-3 mb-3 px-1">
+      <StatusBadge kind="assembly" status={status} />
+      {status === 'assembling' && (
+        <>
+          <div className="flex-1 h-1.5 bg-gray-700 rounded-full overflow-hidden">
             <div
               className="h-full bg-yellow-400 transition-all duration-300"
               style={{ width: `${total > 0 ? (filled / total) * 100 : 0}%` }}
             />
           </div>
-        </div>
-      )
-    case 'ready':
-      return (
-        <div className="flex items-center gap-2 mb-3 px-1">
-          <span className="inline-block w-2 h-2 rounded-full bg-green-400" />
-          <span className="text-sm font-medium text-green-400">Group Ready</span>
-        </div>
-      )
-    case 'in_progress':
-      return (
-        <div className="flex items-center gap-2 mb-3 px-1">
-          <span className="inline-block w-2 h-2 rounded-full bg-blue-400 animate-pulse" />
-          <span className="text-sm font-medium text-blue-400">In Progress</span>
-        </div>
-      )
-    case 'completed':
-      return (
-        <div className="flex items-center gap-2 mb-3 px-1">
-          <svg className="w-4 h-4 text-gray-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-            <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
-          </svg>
-          <span className="text-sm font-medium text-gray-400">Completed</span>
-        </div>
-      )
-    default:
-      return null
-  }
+          <span className="text-sm text-gray-400">{filled}/{total}</span>
+        </>
+      )}
+    </div>
+  )
 }
 
 interface SlotData {
@@ -176,6 +152,7 @@ export default function GroupComposition({
   showPayouts = false,
 }: GroupCompositionProps) {
   const slots = buildSlots(orderBoosters, requiredBoosters, fallbackBoosterName)
+  const isTeam = requiredBoosters > 1
   const filledCount = slots.filter((s) => s.type === 'filled' && s.booster?.status !== 'invited').length
 
   // Determine grid columns based on slot count
@@ -186,7 +163,7 @@ export default function GroupComposition({
 
   return (
     <div className="mt-4">
-      <h3 className="text-base font-bold mb-2">Group Composition</h3>
+      <h3 className="text-base font-bold mb-2">{isTeam ? 'Team' : 'Booster'}</h3>
       <AssemblyHeader status={assemblyStatus} filled={filledCount} total={requiredBoosters} />
       <div className={`grid ${gridClass} gap-3`}>
         {slots.map((slot) =>
@@ -194,6 +171,7 @@ export default function GroupComposition({
             <FilledSlot
               key={slot.booster?.id ?? `fallback-${slot.slotNumber}`}
               slot={slot}
+              isTeam={isTeam}
               showPayouts={showPayouts}
             />
           ) : (
@@ -207,16 +185,20 @@ export default function GroupComposition({
 
 function FilledSlot({
   slot,
+  isTeam,
   showPayouts,
 }: {
   slot: SlotData
+  isTeam: boolean
   showPayouts: boolean
 }) {
   const booster = slot.booster
   const displayName = booster?.booster_discord_username ?? slot.fallbackName ?? 'Unknown Booster'
-  const role = booster?.role ? getRoleStyle(booster.role) : null
+  // The API calls whoever does an order alone its leader too, and they lead nobody.
+  const played = booster?.role === 'lead' && !isTeam ? booster.plays : booster?.role
+  const role = played ? getRoleStyle(played) : null
   const status = booster?.status ?? 'active'
-  const leadPlays = booster?.role === 'lead' && booster.plays
+  const leadPlays = isTeam && booster?.role === 'lead' && booster.plays
 
   return (
     <div className="bg-gray-800 border border-gray-700 rounded-lg p-3 flex flex-col gap-2">

@@ -31,11 +31,11 @@ export default function PartnersTab() {
   const [editingPartner, setEditingPartner] = useState<Partner | null>(null)
   const [newApiKey, setNewApiKey] = useState<string | null>(null)
 
-  const { data, isLoading } = useQuery({
+  const partnersQuery = useQuery({
     queryKey: ['admin-partners'],
     queryFn: () => api.get<Partner[]>('/admin/partners'),
   })
-  const partners = data?.data ?? []
+  const partners = partnersQuery.data?.data ?? []
 
   const createMutation = useMutation({
     mutationFn: (body: { name: string; permissions: string[]; rate_limit_per_minute: number }) =>
@@ -144,7 +144,8 @@ export default function PartnersTab() {
       <DataTable<Partner>
         columns={columns}
         data={partners}
-        isLoading={isLoading}
+        isLoading={partnersQuery.isLoading}
+        from={{ query: partnersQuery, what: 'the API partners' }}
         searchPlaceholder="Search partners..."
         searchKeys={['name']}
         onRowClick={(row) => setEditingPartner(row)}

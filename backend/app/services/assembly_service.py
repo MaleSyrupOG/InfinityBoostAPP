@@ -265,7 +265,7 @@ class AssemblyService:
         if the requested transition is not in ``VALID_TRANSITIONS``.
         """
         if order.assembly_status is None:
-            raise ValueError("Order does not use group assembly")
+            raise ValueError("Order does not use a team")
 
         valid_targets = self.VALID_TRANSITIONS.get(order.assembly_status, [])
         if new_status not in valid_targets:
@@ -602,7 +602,7 @@ class AssemblyService:
             )
 
         if role is BoosterRole.LEAD:
-            raise ValueError("Cannot invite as LEAD; leads are assigned during assembly start")
+            raise ValueError("Cannot invite a leader: the leader is chosen when the team starts to be built")
         refuse_unfit(order, booster)
 
         places = await self.places(db, order)
@@ -691,7 +691,7 @@ class AssemblyService:
             order = order_result.scalar_one()
 
         if order.assembly_status != AssemblyStatus.ASSEMBLING or order.status != OrderStatus.CONFIRMED:
-            raise AssemblyRuleError("This group is not accepting invitations")
+            raise AssemblyRuleError("This team is not accepting invitations")
         # Role capacity check: prevent over-filling a specific role
         if order.role_template_override:
             role = order_booster.plays
@@ -778,11 +778,11 @@ class AssemblyService:
             )
         )
         if lead_result.scalar_one_or_none() is None:
-            raise AssemblyRuleError("Only the lead booster can start the order")
+            raise AssemblyRuleError("Only the leader can start the order")
 
         # Defense-in-depth: verify group readiness
         if not await self.check_group_ready(db, order):
-            raise AssemblyRuleError("Group is not ready: insufficient accepted boosters")
+            raise AssemblyRuleError("The team is not ready: insufficient accepted boosters")
         self._refuse_who_cannot_play(await self._team(db, order))
 
         # Transition all ACCEPTED boosters to ACTIVE

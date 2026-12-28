@@ -1,0 +1,74 @@
+"""The one table of the bot: how each status, each stage and each notice is called, its colour and its icon.
+
+The names, the colours and the icons are the ones of the web, frontend/src/utils/status.ts and boostSteps.ts:
+tests/test_looks.py compares both sides. A message that shows a status takes it from here.
+"""
+from typing import NamedTuple
+
+import discord
+
+
+class Look(NamedTuple):
+    name: str
+    icon: str
+    color: discord.Color
+
+
+ORDER = {
+    "pending": Look("Pending", "⏳", discord.Color.yellow()),
+    "confirmed": Look("Confirmed", "✅", discord.Color.blue()),
+    "rolling": Look("Rolling", "🎲", discord.Color.purple()),
+    "in_progress": Look("In Progress", "🎮", discord.Color.orange()),
+    "completed": Look("Completed", "🏆", discord.Color.green()),
+    "cancelled": Look("Cancelled", "❌", discord.Color.red()),
+}
+
+# The staff reads the names above, and a customer what the status means for them
+FOR_CUSTOMERS = {"pending": "Pending Payment", "confirmed": "Payment Confirmed", "rolling": "Finding Booster"}
+
+# How far a team is. An order that takes nobody has its own status instead
+TEAM = {
+    "assembling": Look("Assembling", "👥", discord.Color.yellow()),
+    "ready": Look("Ready", "👥", discord.Color.blue()),
+    "in_progress": ORDER["in_progress"],
+    "completed": ORDER["completed"],
+}
+
+# Where the booster is while the order is in progress
+STAGES = {
+    "waiting": ("Waiting to Start", "⏳"),
+    "preparing": ("Preparing", "⚙️"),
+    "in_progress": ("In Progress", "🎮"),
+    "final_stage": ("Final Stage", "🏁"),
+    "wrapping_up": ("Wrapping Up", "✨"),
+    "waiting_completion": ("Waiting for Completion", "🛎️"),
+}
+
+# The private messages of the backend that are not a change of the status of an order: `status` in send_discord_notification
+NOTICES = {
+    "price_set": ("💰", discord.Color.gold()),
+    "payment_received": ("💰", discord.Color.green()),
+    "payment_rejected": ("⚠️", discord.Color.red()),
+    "no_ticket": ("⚠️", discord.Color.red()),
+    "booster_assigned": ("👤", discord.Color.teal()),
+    "assigned": ("🎯", discord.Color.teal()),
+    "reassigned": ("🔁", discord.Color.greyple()),
+    "progress_update": ("📊", discord.Color.blue()),
+    "milestone_achieved": ("🏅", discord.Color.gold()),
+    "referral_reward": ("🎁", discord.Color.gold()),
+    "payout_started": ("💰", discord.Color.gold()),
+    "payout_confirmed": ("✅", discord.Color.green()),
+    "payout_cancelled": ("❌", discord.Color.red()),
+    "receivers_changed": ("⚠️", discord.Color.gold()),
+}
+
+
+def of(status: str) -> Look:
+    """How an order in this status looks. One that the bot does not know stays readable."""
+    return ORDER.get(status) or TEAM.get(status) or Look(status.replace("_", " ").title(), "•", discord.Color.greyple())
+
+
+def of_notice(status: str | None) -> tuple[str, discord.Color]:
+    """The icon and the colour of a private message of the backend."""
+    look = ORDER.get(status)
+    return (look.icon, look.color) if look else NOTICES.get(status, ("🔔", discord.Color.blue()))

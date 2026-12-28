@@ -1,3 +1,4 @@
+import { BOOST_STEPS } from '../utils/boostSteps'
 import { orderStatus } from '../utils/status'
 import type { Order, OrderTransitionHistory } from '../services/api'
 import { formatUtcTime } from '../utils/orderTime'
@@ -15,11 +16,7 @@ const STAGES: { key: string; label: string; matchStatus?: string; matchStep?: st
   { key: 'confirmed', label: orderStatus('confirmed', 'customer').label, matchStatus: 'confirmed' },
   { key: 'rolling', label: orderStatus('rolling', 'customer').label, matchStatus: 'rolling' },
   { key: 'assigned', label: 'Booster Assigned', matchStep: 'waiting' },
-  { key: 'preparing', label: 'Preparing', matchStep: 'preparing' },
-  { key: 'active', label: 'In Progress', matchStep: 'in_progress' },
-  { key: 'final', label: 'Final Stage', matchStep: 'final_stage' },
-  { key: 'wrapping', label: 'Wrapping Up', matchStep: 'wrapping_up' },
-  { key: 'waiting_completion', label: 'Awaiting Completion', matchStep: 'waiting_completion' },
+  ...BOOST_STEPS.slice(1, -1).map(({ value, label }) => ({ key: value, label, matchStep: value })),
   { key: 'completed', label: orderStatus('completed', 'customer').label, matchStatus: 'completed' },
 ]
 

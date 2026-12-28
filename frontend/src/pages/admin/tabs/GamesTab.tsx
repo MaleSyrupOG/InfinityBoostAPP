@@ -3,6 +3,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { useAuth } from '../../../context/AuthContext'
 import { gamesApi, Game, CreateGameData, API_URL } from '../../../services/api'
 import { SlidePanel, ConfirmAction, useToast } from '../../../components/admin/shared'
+import { FailedQuery } from '../../../components/ui/QueryError'
 import { apiReason } from '../../../utils/apiError'
 
 function CardGridSkeleton({ count }: { count: number }) {
@@ -35,12 +36,13 @@ export default function GamesTab() {
   const [isCreating, setIsCreating] = useState(false)
   const [deleteTarget, setDeleteTarget] = useState<string | null>(null)
 
-  const { data: gamesData, isLoading } = useQuery({
+  const gamesQuery = useQuery({
     queryKey: ['admin-games'],
     queryFn: () => gamesApi.listAll(),
     enabled: isAuthenticated && user?.role === 'admin',
     staleTime: 30_000,
   })
+  const { data: gamesData, isLoading } = gamesQuery
 
   const createMutation = useMutation({
     mutationFn: (data: CreateGameData) => gamesApi.create(data),
@@ -131,6 +133,8 @@ export default function GamesTab() {
 
         {isLoading ? (
           <CardGridSkeleton count={3} />
+        ) : gamesQuery.isLoadingError ? (
+          <FailedQuery query={gamesQuery} what="the games" />
         ) : games.length === 0 ? (
           <div className="text-center py-12 text-gray-400">
             No games yet. Add your first game to start organizing services.

@@ -3,13 +3,20 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { notificationsApi, Notification } from '../services/api'
 import { Link } from 'react-router'
 import { deadline } from '../pages/booster/shared/RollCountdown'
+import { orderStatus } from '../utils/status'
+
+/** A notice of a change of an order looks like its status, as its message of Discord does. */
+const ofStatus = (status: string) => {
+  const { className, icon = '🔔' } = orderStatus(status)
+  return { color: className.split(' ')[1], icon }
+}
 
 const notificationConfig: Record<string, { color: string; icon: string }> = {
   order_created: { color: 'text-blue-400', icon: '📦' },
-  order_confirmed: { color: 'text-green-400', icon: '✅' },
-  order_in_progress: { color: 'text-blue-400', icon: '🔄' },
-  order_completed: { color: 'text-wow-gold', icon: '🎉' },
-  order_cancelled: { color: 'text-red-400', icon: '❌' },
+  order_confirmed: ofStatus('confirmed'),
+  order_in_progress: ofStatus('in_progress'),
+  order_completed: ofStatus('completed'),
+  order_cancelled: ofStatus('cancelled'),
   price_set: { color: 'text-purple-400', icon: '💰' },
   booster_assigned: { color: 'text-teal-400', icon: '👤' },
   progress_update: { color: 'text-blue-400', icon: '📊' },

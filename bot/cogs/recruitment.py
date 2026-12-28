@@ -1,4 +1,4 @@
-"""Recruitment cog for multi-booster order group management.
+"""Recruitment cog for the teams of the orders that need several boosters.
 
 Provides /invite, /remove, /leader, /start, /leave slash commands and DynamicItem-based
 DM Accept/Decline buttons that survive bot restarts. The teams live in the backend:
@@ -12,6 +12,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Iterable, Iterator
 
 import discord
+import looks
 from discord import app_commands
 from discord.ext import commands, tasks
 from cogs.base import BaseCog, refused
@@ -36,7 +37,7 @@ ENDED_BY = {
     "decline": "↩️ You declined this invitation on the website.",
     "remove": "🚫 This invitation was withdrawn.",
     "expire": "⌛ Your time to answer this invitation ran out.",
-    "lead": "👑 You lead this group now. The order is in My Orders.",
+    "lead": "👑 You lead this team now. The order is in My Orders.",
     "cancel": "🚫 This order was cancelled.",
 }
 # The same when no notice said it, by the state of the place
@@ -50,42 +51,42 @@ SETTLED = ("sent", "dm_closed", "not_mentioned")
 # What the ticket reads of each change of a team, wherever it was made. The customer reads it too.
 # With " ready" at the end, what is read if every place is taken: then there is nobody to wait for.
 TICKET_READS = {
-    "accept": "{mention} has accepted the invitation and joined the group!",
+    "accept": "{mention} has accepted the invitation and joined the team!",
     "decline": "{name} has declined the invitation.",
-    "leave": "{name} has left the group.",
-    "remove": "{name} was removed from the group.",
-    "gone": "{name} is not in the group any more.",
+    "leave": "{name} has left the team.",
+    "remove": "{name} was removed from the team.",
+    "gone": "{name} is not in the team any more.",
     "withdraw": "The invitation of {name} was withdrawn.",
-    "lead": "{mention} leads this group now.",
-    "back": "This order is back to building its group. It starts again when every place is taken.",
-    "back ready": "This order is back to its group, and every place is taken. The lead booster can now use `/start` "
+    "lead": "{mention} leads this team now.",
+    "back": "This order is back to building its team. It starts again when every place is taken.",
+    "back ready": "This order is back to its team, and every place is taken. The leader can now use `/start` "
                   "to begin the boost.",
-    "waits": "This order waits for its payment. Its group goes on when it is paid.",
-    "fewer": "The group can start with {required} boosters. The lead booster can now use `/start` to begin the boost.",
-    "time": "The group has more time to be complete. It ends {until}.",
+    "waits": "This order waits for its payment. Its team goes on when it is paid.",
+    "fewer": "The team can start with {required} boosters. The leader can now use `/start` to begin the boost.",
+    "time": "The team has more time to be complete. It ends {until}.",
 }
 REPLACE = "You can invite a replacement with `/invite`."
 # What the leader reads in private of what somebody else did
 LEADER_READS = {
     "accept": "{name} accepted the invitation for order **{number}**.",
     "decline": f"{{name}} declined the invitation for order **{{number}}**. {REPLACE}",
-    "leave": f"{{name}} has left the group for order **{{number}}**. {REPLACE}",
-    "remove": f"An admin took {{name}} out of the group for order **{{number}}**. {REPLACE}",
-    "gone": f"{{name}} is not in the group for order **{{number}}** any more. {REPLACE}",
-    "back": "Order **{number}** is back to building its group. When every place is taken, start it again with `/start`.",
-    "back ready": "Order **{number}** is back to its group, and every place is taken: use `/start` in its ticket.",
-    "waits": "Order **{number}** waits for its payment. Its group goes on when it is paid.",
-    "fewer": "The group for order **{number}** can start with {required} boosters, and the gold is split among them. "
+    "leave": f"{{name}} has left the team for order **{{number}}**. {REPLACE}",
+    "remove": f"An admin took {{name}} out of the team for order **{{number}}**. {REPLACE}",
+    "gone": f"{{name}} is not in the team for order **{{number}}** any more. {REPLACE}",
+    "back": "Order **{number}** is back to building its team. When every place is taken, start it again with `/start`.",
+    "back ready": "Order **{number}** is back to its team, and every place is taken: use `/start` in its ticket.",
+    "waits": "Order **{number}** waits for its payment. Its team goes on when it is paid.",
+    "fewer": "The team for order **{number}** can start with {required} boosters, and the gold is split among them. "
              "Use `/start` in its ticket.",
-    "time": "The group for order **{number}** has more time to be complete. It ends {until}.",
+    "time": "The team for order **{number}** has more time to be complete. It ends {until}.",
 }
 # What somebody reads in private of what was done with them
 THEY_READ = {
-    "lead": "You lead the group for order **{number}** now. Use `/invite` in its ticket to complete it, and `/start` "
+    "lead": "You lead the team for order **{number}** now. Use `/invite` in its ticket to complete it, and `/start` "
             "when every place is taken.",
-    "lead ready": "You lead the group for order **{number}** now, and every place is taken: use `/start` in its ticket.",
+    "lead ready": "You lead the team for order **{number}** now, and every place is taken: use `/start` in its ticket.",
     **dict.fromkeys(
-        ("remove", "gone", "replaced"), "You are out of the group for order **{number}**, so you are not paid for it.",
+        ("remove", "gone", "replaced"), "You are out of the team for order **{number}**, so you are not paid for it.",
     ),
 }
 
@@ -226,7 +227,7 @@ class InvitationButton(
         if not await self._was_answered(interaction, result):
             return
 
-        # Parse role from the embed title (format: "Group Invitation — {Role}")
+        # Parse role from the embed title (format: "Team Invitation — {Role}")
         role_display = "Unknown"
         embed = (
             interaction.message.embeds[0]
@@ -452,11 +453,16 @@ def _build_member_line(number: int, place: dict) -> str:
     in_team = place["status"] in ("accepted", "active", "completed")
     name = f"<@{place['discord_id']}>" if in_team and place.get("discord_id") \
         else discord.utils.escape_markdown(place.get("discord_username") or "Unknown")
-    roles = ["Lead"] if place["role"] == "lead" else []
+    roles = ["Leader"] if place["role"] == "lead" else []
     if place.get("plays"):
         roles.append(_role_label(place["plays"]))
-    status = "Invited (pending)" if place["status"] == "invited" else place["status"].title()
+    status = place["status"].title()
     return " · ".join([f"**{number}.** {name}", *roles, status])
+
+
+def team_title(order_number: str) -> str:
+    """Of the message of a team in its ticket. The bot finds it by this."""
+    return f"Team - {order_number}"
 
 
 def _who_invites(place: dict) -> str | None:
@@ -472,7 +478,7 @@ def _build_invite_embed(team: dict, place: dict) -> discord.Embed:
     order_number, sender = team["order_number"], _who_invites(place)
 
     embed = discord.Embed(
-        title=f"Group Invitation \u2014 {role_display}",
+        title=f"Team Invitation \u2014 {role_display}",
         description=(
             f"**{sender}** invites you to join order **{order_number}**." if sender
             else f"You have been invited to join order **{order_number}**."
@@ -499,8 +505,8 @@ def _build_invite_embed(team: dict, place: dict) -> discord.Embed:
     embed.add_field(name="Your Role", value=f"{emoji} {role_display}", inline=True)
     payout = order_context["payout_per_booster"]
     embed.add_field(
-        name="Estimated Payout",
-        value=f"{payout:,} gold",
+        name="Your Payout",
+        value=f"{payout:,}g",
         inline=True,
     )
     # What the customer sends: with a balance it is less than what the team shares
@@ -521,14 +527,14 @@ def _build_invite_embed(team: dict, place: dict) -> discord.Embed:
             duration_str = f"{estimated_minutes}m"
         embed.add_field(name="Expected Duration", value=duration_str, inline=True)
 
-    # Group composition (full-width field)
+    # The roles of the team (full-width field)
     role_breakdown = order_context.get("role_breakdown")
     if role_breakdown:
         comp_parts: list[str] = []
         for rname, rdata in role_breakdown.items():
             comp_parts.append(f"{_role_label(rname)}: {rdata['filled']}/{rdata['required']}")
         embed.add_field(
-            name="Group Composition",
+            name="Team",
             value=" | ".join(comp_parts),
             inline=False,
         )
@@ -609,17 +615,17 @@ class RecruitmentCog(BaseCog):
         member_id = data.get("member_id")
         why = {member_id: action} if member_id else None
         if await self.sync_team(number, why, action=action, by=data.get("by")) is None:
-            raise RuntimeError("Group not available")
+            raise RuntimeError("Team not available")
 
     async def sync_team(
         self, number: str, why: dict[str, str] | None = None, *, action: str | None = None, by: str | None = None,
         repost: bool = True,
     ) -> dict[str, str | None] | None:
-        """Make Discord show a team: its invitations, who reads the ticket and the message of the group. Then say
+        """Make Discord show a team: its invitations, who reads the ticket and the message of the team. Then say
         what changed since the last time.
 
         `why` is what happened to each place and `action` to the whole team, when somebody told, and `by` who
-        did it. `repost` writes the message of the group again if it is not among the last ones of the ticket.
+        did it. `repost` writes the message of the team again if it is not among the last ones of the ticket.
         Returns how the message of each open invitation ended, or None if the team could not be read.
         """
         why = why or {}
@@ -705,13 +711,13 @@ class RecruitmentCog(BaseCog):
                 await self._write(channel, embed=discord.Embed(
                     title="Boost Started",
                     description=f"Order **{number}** is now **in progress**!",
-                    color=discord.Color.green(),
+                    color=looks.ORDER["in_progress"].color,
                 ))
             elif happened == "ready":
                 await self._write(channel, embed=discord.Embed(
-                    title="Group Ready",
-                    description="All slots are filled! The lead booster can now use `/start` to begin the boost.",
-                    color=discord.Color.green(),
+                    title="Team Ready",
+                    description="All slots are filled! The leader can now use `/start` to begin the boost.",
+                    color=looks.TEAM["ready"].color,
                 ))
             if happened in THEY_READ:
                 await self._dm(guild, place["discord_id"], read(THEY_READ, happened).format(**words))
@@ -720,7 +726,7 @@ class RecruitmentCog(BaseCog):
             if happened in LEADER_READS and not known and not (happened == "back" and len(news) > 1):
                 text = read(LEADER_READS, happened).format(**words)
                 if happened == "accept" and complete:
-                    text += " The group is complete: use `/start` in its ticket."
+                    text += " The team is complete: use `/start` in its ticket."
                 await self._dm(guild, lead["discord_id"], text)
 
     async def _write(self, channel: discord.TextChannel | None, text: str | None = None, **what) -> None:
@@ -1006,15 +1012,8 @@ class RecruitmentCog(BaseCog):
         filled = team["filled_slots"]
         # Once the order takes nobody, its own state says more
         building = team["status"] in ("confirmed", "in_progress")
-        assembly_status = ((team["assembly_status"] or "assembling") if building else team["status"]).upper()
-
-        # Status color
-        if assembly_status == "READY":
-            color = discord.Color.green()
-        elif assembly_status == "IN_PROGRESS":
-            color = discord.Color.blue()
-        else:
-            color = discord.Color.gold()
+        assembly = (team["assembly_status"] or "assembling") if building else team["status"]
+        look = looks.of(assembly)
 
         roster = sorted(filter(_holds_place, team["boosters"]), key=lambda place: place["role"] != "lead")
         lines = [_build_member_line(i, place) for i, place in enumerate(roster, 1)]
@@ -1025,13 +1024,13 @@ class RecruitmentCog(BaseCog):
 
         limit = [f"Time limit: {countdown(team['assembly_timeout_at'])}"] if team["assembly_timeout_at"] else []
         embed = discord.Embed(
-            title=f"Group Assembly - {team['order_number']}",
-            description="\n".join([f"Status: **{assembly_status.replace('_', ' ').title()}**", *limit, "", *lines]),
-            color=color,
+            title=team_title(team["order_number"]),
+            description="\n".join([f"Status: **{look.name}**", *limit, "", *lines]),
+            color=look.color,
         )
 
-        if assembly_status == "READY":
-            embed.set_footer(text=f"{filled}/{required} slots filled | Lead: use /start to begin")
+        if assembly == "ready":
+            embed.set_footer(text=f"{filled}/{required} slots filled | Leader: use /start to begin")
         else:
             embed.set_footer(text=f"{filled}/{required} slots filled")
 
@@ -1062,11 +1061,12 @@ class RecruitmentCog(BaseCog):
         # After restart the dict is empty — scan channel for existing group embed
         # to avoid posting duplicates
         if order_number not in self.group_embed_messages:
-            title_prefix = f"Group Assembly - {order_number}"
+            # The second one is from before, and it goes on being the message of its team
+            titles = (team_title(order_number), f"Group Assembly - {order_number}")
             try:
                 async for msg in channel.history(limit=50):
                     if msg.author == self.bot.user and msg.embeds:
-                        if any(e.title and e.title.startswith(title_prefix) for e in msg.embeds):
+                        if any(e.title in titles for e in msg.embeds):
                             await msg.edit(embed=embed)
                             self.group_embed_messages[order_number] = msg.id
                             return
@@ -1103,8 +1103,8 @@ class RecruitmentCog(BaseCog):
         ticket = self.find_ticket(number)
         channel = ticket or guild.get_channel(Config.SLA_ALERT_CHANNEL_ID or Config.AUDIT_LOG_CHANNEL_ID)
         embed = discord.Embed(
-            title="The group is not complete",
-            description=f"The time to build the group for order **{number}** ({item['service_name']}) ran out.",
+            title="The team is not complete",
+            description=f"The time to build the team for order **{number}** ({item['service_name']}) ran out.",
             color=discord.Color.orange(),
         )
         embed.add_field(name="Fill Status", value=f"{filled}/{required} slots filled", inline=True)
@@ -1140,7 +1140,7 @@ class RecruitmentCog(BaseCog):
                     return False
         await self._dm(
             guild, item["leader_discord_id"],
-            f"The time to complete the group for order **{number}** ran out with {filled} of {required} boosters. "
+            f"The time to complete the team for order **{number}** ran out with {filled} of {required} boosters. "
             "An admin decides how it goes on.",
         )
         return True
@@ -1184,7 +1184,7 @@ class RecruitmentCog(BaseCog):
 
         if not available:
             await interaction.followup.send(
-                "No available boosters found outside the current group.\n"
+                "No available boosters found outside the current team.\n"
                 "Only members with the Booster role can be invited.",
                 ephemeral=True,
             )
@@ -1203,7 +1203,7 @@ class RecruitmentCog(BaseCog):
         embed = discord.Embed(
             title=f"Available Boosters for {order_number}",
             description=(
-                "These guild members have the **Booster** role and are not in this group.\n"
+                "These guild members have the **Booster** role and are not in this team.\n"
                 "Copy-paste their mentions into `/invite` to invite them."
             ),
             color=discord.Color.blue(),
@@ -1242,7 +1242,7 @@ class RecruitmentCog(BaseCog):
 
     @app_commands.command(
         name="invite",
-        description="Invite boosters to this order's group (no args = show available boosters)",
+        description="Invite boosters to this order's team (no args = show available boosters)",
     )
     @app_commands.describe(
         mentions="Mention boosters with optional roles: @user1 tank @user2 healer @user3. Omit to see recommendations.",
@@ -1355,9 +1355,9 @@ class RecruitmentCog(BaseCog):
 
     @app_commands.command(
         name="remove",
-        description="Take a booster out of this order's group, or withdraw their invitation",
+        description="Take a booster out of this order's team, or withdraw their invitation",
     )
-    @app_commands.describe(booster="Who leaves the group")
+    @app_commands.describe(booster="Who leaves the team")
     @app_commands.guild_only()
     @app_commands.checks.cooldown(2, 15.0)
     async def remove(self, interaction: discord.Interaction, booster: discord.User) -> None:
@@ -1387,11 +1387,11 @@ class RecruitmentCog(BaseCog):
 
     @app_commands.command(
         name="leader",
-        description="Choose another leader for this order's group (admins)",
+        description="Choose another leader for this order's team (admins)",
     )
     @app_commands.describe(
-        booster="Who leads the group from now on",
-        role="What they play, if they are not in the group. Without it, the role of the old leader",
+        booster="Who leads the team from now on",
+        role="What they play, if they are not in the team. Without it, the role of the old leader",
     )
     @app_commands.choices(role=[app_commands.Choice(name=label, value=role) for role, label in ROLE_LABELS.items()])
     @app_commands.guild_only()
@@ -1419,13 +1419,13 @@ class RecruitmentCog(BaseCog):
             return
 
         await self.sync_team(order_number, {result["order_booster_id"]: "lead"}, by=by)
-        await interaction.followup.send(f"{booster.display_name} leads the group now.", ephemeral=True)
+        await interaction.followup.send(f"{booster.display_name} leads the team now.", ephemeral=True)
 
     # -- /start ---------------------------------------------------------------
 
     @app_commands.command(
         name="start",
-        description="Confirm group is ready and start the boost",
+        description="Confirm that the team is ready and start the boost",
     )
     @app_commands.guild_only()
     @app_commands.checks.cooldown(1, 30.0)
@@ -1444,7 +1444,7 @@ class RecruitmentCog(BaseCog):
         group = await self.api.get_group(order_number)
         lead = _find_lead_in_group(group or {})
         if not lead or lead.get("discord_id") != caller_id:
-            await interaction.followup.send("Only the group leader can start the boost.", ephemeral=True)
+            await interaction.followup.send("Only the team leader can start the boost.", ephemeral=True)
             return
 
         result = await self.api.start_order(order_number, caller_id)
@@ -1459,7 +1459,7 @@ class RecruitmentCog(BaseCog):
 
     @app_commands.command(
         name="leave",
-        description="Leave the current order group",
+        description="Leave the team of this order",
     )
     @app_commands.guild_only()
     @app_commands.checks.cooldown(1, 30.0)
@@ -1478,14 +1478,14 @@ class RecruitmentCog(BaseCog):
         group = await self.api.get_group(order_number)
         if not group:
             await interaction.followup.send(
-                "Could not retrieve group information.", ephemeral=True,
+                "The team could not be read. Please try again later.", ephemeral=True,
             )
             return
 
         caller_booster = _find_caller_in_group(group, caller_id)
         if not caller_booster:
             await interaction.followup.send(
-                "You are not in this group.", ephemeral=True,
+                "You are not in this team.", ephemeral=True,
             )
             return
 
@@ -1499,7 +1499,7 @@ class RecruitmentCog(BaseCog):
         await self.sync_team(order_number, {order_booster_id: "leave"}, by=caller_id)
 
         await interaction.followup.send(
-            "You have left the group.", ephemeral=True,
+            "You have left the team.", ephemeral=True,
         )
 
 

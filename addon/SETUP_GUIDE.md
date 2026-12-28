@@ -67,7 +67,7 @@ This guide walks you through setting up the addon and linking your WoW character
 
 ---
 
-## Step 5: Set Your Payment Alt (Optional)
+## Step 5: Set Your Payout Character (Optional)
 
 If you want gold payouts sent to a **different character** than your main:
 
@@ -77,14 +77,14 @@ If you want gold payouts sent to a **different character** than your main:
    ```
 2. The bot confirms:
    ```
-   Payment Alt Set
+   Payout Character Set
    Main Character: YourName-YourRealm
    Payouts Go To: BankAlt-YourRealm
    ```
 
 Now when an admin runs `/payout-export`, your gold goes to `BankAlt-YourRealm` instead of your main.
 
-**To clear the payment alt** (payouts go back to main):
+**To clear it** (payouts go back to main):
 ```
 /set-payment-alt
 ```
@@ -94,7 +94,7 @@ Leave both fields empty.
 ```
 /my-character
 ```
-Shows your main character, verification status, and payment alt.
+Shows your main character, verification status, and payout character.
 
 ---
 
@@ -111,7 +111,7 @@ This lets the system know your character name for:
 - Gold payouts (`/payout-export`)
 - Order assignments (`/order-export`)
 
-You can still set a payment alt with `/set-payment-alt`.
+You can still set a payout character with `/set-payment-alt`.
 
 ---
 

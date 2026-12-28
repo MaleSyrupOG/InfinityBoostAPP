@@ -1,15 +1,16 @@
-export interface StatusStyle { label: string; className: string }
+/** The names, the colours and the icons of the bot too: bot/tests/test_looks.py reads this file. */
+export interface StatusStyle { label: string; className: string; icon?: string }
 
 /** Staff read the queue names. Customers read what the status means for them. */
 export type StatusAudience = 'staff' | 'customer'
 
 const ORDER: Record<string, StatusStyle> = {
-  pending: { label: 'Pending', className: 'bg-yellow-500/20 text-yellow-400' },
-  confirmed: { label: 'Confirmed', className: 'bg-blue-500/20 text-blue-400' },
-  rolling: { label: 'Rolling', className: 'bg-purple-500/20 text-purple-400' },
-  in_progress: { label: 'In Progress', className: 'bg-orange-500/20 text-orange-400' },
-  completed: { label: 'Completed', className: 'bg-green-500/20 text-green-400' },
-  cancelled: { label: 'Cancelled', className: 'bg-red-500/20 text-red-400' },
+  pending: { label: 'Pending', className: 'bg-yellow-500/20 text-yellow-400', icon: '⏳' },
+  confirmed: { label: 'Confirmed', className: 'bg-blue-500/20 text-blue-400', icon: '✅' },
+  rolling: { label: 'Rolling', className: 'bg-purple-500/20 text-purple-400', icon: '🎲' },
+  in_progress: { label: 'In Progress', className: 'bg-orange-500/20 text-orange-400', icon: '🎮' },
+  completed: { label: 'Completed', className: 'bg-green-500/20 text-green-400', icon: '🏆' },
+  cancelled: { label: 'Cancelled', className: 'bg-red-500/20 text-red-400', icon: '❌' },
 }
 
 const CUSTOMER_LABELS: Record<string, string> = {

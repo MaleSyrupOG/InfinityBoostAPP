@@ -54,7 +54,7 @@ async def test_bot_history_never_falls_back_to_all_customers(
     for customer_id in ("999999999999999999", "", " "):
         response = await bot_client.get("/bot/orders", params={"customer_discord_id": customer_id})
         assert response.status_code == 200
-        assert response.json() == {"orders": []}
+        assert response.json() == {"orders": [], "total": 0}
     filtered = await bot_client.get("/bot/orders", params={"customer_discord_id": customer_user.discord_id})
     assert [row["order_number"] for row in filtered.json()["orders"]] == [mine.order_number]
     all_orders = await bot_client.get("/bot/orders")

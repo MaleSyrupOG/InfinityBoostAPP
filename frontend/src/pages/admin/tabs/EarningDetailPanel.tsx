@@ -1,6 +1,7 @@
 import { formatDateTime, formatGold } from '../../../utils/format'
 import { SlidePanel } from '../../../components/admin/shared'
-import { DetailRow, orderStatusBadge, paymentStatusBadge } from './BoosterPaysHelpers'
+import StatusBadge from '../../../components/ui/StatusBadge'
+import { DetailRow, paymentStatusBadge } from './BoosterPaysHelpers'
 
 interface EarningRow {
   id: string
@@ -42,7 +43,7 @@ export default function EarningDetailPanel({ selectedEarning, onClose }: Earning
             <DetailRow label="Service" value={selectedEarning.service_name} />
             <DetailRow label="Booster" value={selectedEarning.booster_name} />
             <DetailRow label="Order Status">
-              {orderStatusBadge(selectedEarning.status)}
+              <StatusBadge status={selectedEarning.status} />
             </DetailRow>
             <DetailRow label="Payment Status">
               {paymentStatusBadge(selectedEarning.payment_status, selectedEarning.payout_status)}

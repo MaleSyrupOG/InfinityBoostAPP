@@ -29,7 +29,7 @@ def test_open_round_without_rolls_invites_to_roll(make_order, state):
     assert embed.title == "Order Available: WOW-0001"
     assert embed.description == "A new order is ready for boosters! Click your role to roll."
     assert embed_fields(embed) == {
-        "Service": "Mythic+ 10", "Region": "EU", "Your Earnings": "65,000g", "Character": "Thrall-Draenor",
+        "Service": "Mythic+ 10", "Region": "EU", "Your Payout": "65,000g", "Total": "100,000g", "Character": "Thrall-Draenor",
     }
     assert embed.footer.text == "Click your role below to roll for this order!"
 
@@ -42,7 +42,7 @@ def test_open_team_round_says_what_the_roll_decides(make_order, state):
 
     assert waiting.description == (
         "Highest roll leads a team of **4**. "
-        "The leader chooses the rest of the group in My Orders or with /invite."
+        "The leader chooses the rest of the team in My Orders or with /invite."
     )
     assert embed_fields(rolled)["Leader roll"] == "4 boosters · 16,250g each"
 

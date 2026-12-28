@@ -5,6 +5,7 @@ import { Crown, Users, Check, Clock3 } from 'lucide-react'
 import { Order, adminApi, ordersApi } from '../../../services/api'
 import { api } from '../../../services/api/client'
 import { ConfirmAction } from '../../../components/admin/shared'
+import StatusBadge from '../../../components/ui/StatusBadge'
 import { GAME_ROLES, GAME_ROLE_LABELS } from '../../../utils/wow-constants'
 import { rolesText } from '../../../utils/team'
 import RollCountdown, { deadline } from './RollCountdown'
@@ -120,7 +121,7 @@ export default function TeamPanel({ order }: { order: Order }) {
   const askToLeave = (m: Team['members'][number]) => {
     const isInvited = m.status === 'invited'
     setQuestion({
-      title: m.mine ? 'Leave Group' : isInvited ? 'Revoke Invitation' : 'Remove Booster',
+      title: m.mine ? 'Leave Team' : isInvited ? 'Revoke Invitation' : 'Remove Booster',
       label: m.mine ? 'Leave' : isInvited ? 'Revoke' : 'Remove',
       message: m.mine ? 'Your place will be free for another booster.'
         : playing ? `Remove ${m.name}? They are not paid for this order. It goes back to building its team, and starts again when somebody takes their place.`
@@ -148,9 +149,7 @@ export default function TeamPanel({ order }: { order: Order }) {
     <section aria-label="Order team" className="space-y-4">
       <div className="flex items-center justify-between gap-2">
         <h3 className="font-bold flex items-center gap-2"><Users size={18} /> Team · {count}/{team.required}</h3>
-        <span className={ready ? 'text-green-400' : 'text-wow-gold'}>
-          {ready ? 'Ready to start' : status?.replace('_', ' ')}
-        </span>
+        {status && <StatusBadge kind={order.status === 'confirmed' ? 'assembly' : 'order'} status={status} />}
       </div>
       {isLate && (
         <p className="rounded-lg border border-amber-500/50 bg-amber-900/40 p-3 text-sm text-amber-300">
@@ -223,7 +222,7 @@ export default function TeamPanel({ order }: { order: Order }) {
       {editing && !ready && <p className="text-sm text-gray-400">Invited boosters can accept in Assigned or Discord. All places must be confirmed before the leader starts.</p>}
       {ready && team.leader && (
         <button className="btn-primary w-full disabled:opacity-50" disabled={busy || team.members.some(m => m.problem)}
-          onClick={() => mutate({ send: act('start'), said: 'Team started' })}>Start Group</button>
+          onClick={() => mutate({ send: act('start'), said: 'Team started' })}>Start Team</button>
       )}
       {ready && !team.leader && <p className="text-sm text-gray-400">Waiting for the leader to start.</p>}
       {team.admin && (editing || playing) && (

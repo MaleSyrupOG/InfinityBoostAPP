@@ -271,7 +271,7 @@ local PREDEFINED_VARIABLES = {
     {
         category = "IB Custom",
         label = "IB Discord",
-        localvars = 'local disc = "discord.gg/infinityboost"',
+        localvars = 'local disc = "discord.gg/sNNhdhGRXB"',
         placeholder = "..disc..",
     },
 }

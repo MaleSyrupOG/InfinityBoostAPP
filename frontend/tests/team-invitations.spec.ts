@@ -164,7 +164,7 @@ test.describe('The panel of the team', () => {
     }, team: { members: [{ ...LEADER, mine: true }, member('place-2', 'Bea', 'healer')] } });
     const section = await panel(page);
 
-    await expect(section).toContainText('in progress');
+    await expect(section).toContainText('In Progress');
     await expect(section).toContainText('Bea');
     await expect(section.getByRole('button')).toHaveCount(0);
   });
@@ -213,7 +213,7 @@ test.describe('An admin, from the page of the order', () => {
     await page.getByRole('alertdialog', { name: 'Remove Booster' }).getByRole('button', { name: 'Remove' }).click();
     await expect.poll(() => sent[sent.length - 1]?.path).toBe(`${TEAM_PATH}/place-2/remove`);
     // One list of the team, not two.
-    await expect(page.getByRole('heading', { name: 'Group Composition' })).toHaveCount(0);
+    await expect(page.getByRole('heading', { name: 'Team', exact: true })).toHaveCount(0);
   });
 
   test('does not start the team for its leader', async ({ page }) => {
@@ -221,7 +221,7 @@ test.describe('An admin, from the page of the order', () => {
     const section = page.getByRole('region', { name: 'Order team' });
 
     await expect(section).toContainText('Waiting for the leader to start.');
-    await expect(section.getByRole('button', { name: 'Start Group' })).toHaveCount(0);
+    await expect(section.getByRole('button', { name: 'Start Team' })).toHaveCount(0);
   });
 
   for (const [status, assembly_status] of [
@@ -230,8 +230,8 @@ test.describe('An admin, from the page of the order', () => {
     test(`only reads the team of an order that takes nobody: ${status}, ${assembly_status}`, async ({ page }) => {
       await open(page, 'admin', PAGE, { answers: { [`/orders/${ORDER.id}`]: { ...ORDER, status, assembly_status } } });
 
-      await expect(page.getByRole('heading', { name: 'Group Composition' })).toBeVisible();
-      await expect(page.getByText('Lead · Tank')).toBeVisible();
+      await expect(page.getByRole('heading', { name: 'Team', exact: true })).toBeVisible();
+      await expect(page.getByText('Leader · Tank')).toBeVisible();
       await expect(page.getByRole('region', { name: 'Order team' })).toHaveCount(0);
     });
   }

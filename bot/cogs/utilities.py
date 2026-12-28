@@ -1,7 +1,9 @@
 import logging
 
 import discord
+import looks
 from discord.ext import commands, tasks
+from cogs.admin import add_orders
 from cogs.base import BaseCog, refused
 from discord import app_commands
 from config import Config
@@ -133,7 +135,7 @@ class UtilitiesCog(BaseCog):
                 name="Getting Started",
                 value=(
                     "**1.** Browse our services with `/services`\n"
-                    "**2.** Use `/order` or click the **Create Order** button to place an order\n"
+                    "**2.** Use `/order`, or click **Browse Services** or **Custom Order**, to place an order\n"
                     "**3.** Check your order status with `/my-status`\n"
                     "**4.** View your loyalty profile with `/profile`"
                 ),
@@ -224,14 +226,8 @@ class UtilitiesCog(BaseCog):
             if not channel:
                 return
 
-            # Get all orders
-            all_orders = await self.api.list_orders(limit=100)
-
-            # Categorize orders
-            pending = [o for o in all_orders if o["status"] == "pending"]
-            confirmed = [o for o in all_orders if o["status"] == "confirmed"]
-            in_progress = [o for o in all_orders if o["status"] == "in_progress"]
-            completed_today = [o for o in all_orders if o["status"] == "completed"][:5]
+            # Each status on its own: in one list of the newest orders, the ones that have waited longest are not there
+            listed = {status: await self.api.newest_orders(status, 5) for status in looks.ORDER if status != "cancelled"}
 
             # Create embed
             embed = discord.Embed(
@@ -241,51 +237,18 @@ class UtilitiesCog(BaseCog):
                 timestamp=datetime.now(timezone.utc)
             )
 
-            # Pending orders
-            if pending:
-                pending_text = "\n".join([
-                    f"`{o['order_number']}` - {o['service_name'][:30]} ({order_price(o)})"
-                    for o in pending[:5]
-                ])
-                if len(pending) > 5:
-                    pending_text += f"\n*...and {len(pending) - 5} more*"
-            else:
-                pending_text = "*No pending orders*"
-            embed.add_field(name=f"Awaiting Payment ({len(pending)})", value=pending_text, inline=False)
-
-            # Confirmed orders (ready for boosters)
-            if confirmed:
-                confirmed_text = "\n".join([
-                    f"`{o['order_number']}` - {o['service_name'][:30]} ({order_price(o)})"
-                    for o in confirmed[:5]
-                ])
-                if len(confirmed) > 5:
-                    confirmed_text += f"\n*...and {len(confirmed) - 5} more*"
-            else:
-                confirmed_text = "*No orders waiting for boosters*"
-            embed.add_field(name=f"Ready for Boosters ({len(confirmed)})", value=confirmed_text, inline=False)
-
-            # In progress
-            if in_progress:
-                progress_text = "\n".join([
+            for status, (orders, total) in listed.items():
+                look, is_open = looks.ORDER[status], status != "completed"
+                lines = [
                     f"`{o['order_number']}` - {o['service_name'][:30]}"
-                    for o in in_progress[:5]
-                ])
-                if len(in_progress) > 5:
-                    progress_text += f"\n*...and {len(in_progress) - 5} more*"
-            else:
-                progress_text = "*No orders in progress*"
-            embed.add_field(name=f"In Progress ({len(in_progress)})", value=progress_text, inline=False)
-
-            # Recently completed
-            if completed_today:
-                completed_text = "\n".join([
-                    f"`{o['order_number']}` - {o['service_name'][:30]}"
-                    for o in completed_today
-                ])
-            else:
-                completed_text = "*No recent completions*"
-            embed.add_field(name="Recently Completed", value=completed_text, inline=False)
+                    + (f" ({order_price(o)})" if status in ("pending", "confirmed") else "") for o in orders
+                ]
+                if is_open and total > len(orders):
+                    lines.append(f"*...and {total - len(orders):,} more*")
+                embed.add_field(
+                    name=f"{look.icon} " + (f"{look.name} ({total:,})" if is_open else f"Recently {look.name}"),
+                    value="\n".join(lines) or "*None*", inline=False,
+                )
 
             embed.set_footer(text="Updates every 30 seconds")
 
@@ -353,28 +316,16 @@ class UtilitiesCog(BaseCog):
         """Manually trigger a report."""
         await interaction.response.defer()
 
-        answer = await self.api.staff_orders(interaction.user.id, limit=500)
-        if await refused(interaction, answer, "The orders could not be read. Please try again later.", public=True):
+        stats = await self.api.order_stats(interaction.user.id)
+        if await refused(interaction, stats, "The orders could not be read. Please try again later.", public=True):
             return
-        all_orders = answer["orders"]
-        completed = [o for o in all_orders if o["status"] == "completed"]
-        cancelled = [o for o in all_orders if o["status"] == "cancelled"]
-        pending = [o for o in all_orders if o["status"] == "pending"]
-        in_progress = [o for o in all_orders if o["status"] == "in_progress"]
-        total_gold = sum(o["total_gold"] for o in completed)
 
         embed = discord.Embed(
             title="Performance Report",
             color=discord.Color.gold(),
             timestamp=datetime.now(timezone.utc)
         )
-
-        embed.add_field(name="Total Orders", value=str(len(all_orders)), inline=True)
-        embed.add_field(name="Pending", value=str(len(pending)), inline=True)
-        embed.add_field(name="In Progress", value=str(len(in_progress)), inline=True)
-        embed.add_field(name="Completed", value=str(len(completed)), inline=True)
-        embed.add_field(name="Cancelled", value=str(len(cancelled)), inline=True)
-        embed.add_field(name="Total Gold", value=f"{total_gold:,}g", inline=True)
+        add_orders(embed, stats)
 
         await interaction.followup.send(embed=embed)
 
@@ -400,16 +351,20 @@ class UtilitiesCog(BaseCog):
         """Generate a copyable recruitment message for pasting in other servers/DMs."""
         await interaction.response.defer(ephemeral=True)
         rates = await self.api.get_advertiser_rates() if target.value == "advertiser" else ""
+        share = await self.api.get_booster_rate() if target.value == "booster" else ""
+
+        def links(page: str) -> str:
+            return f"{Config.FRONTEND_URL}/{page}\nDiscord: {Config.DISCORD_INVITE_URL}"
+
         messages = {
             "booster": (
                 "**Infinity Boost — Recruiting Boosters**\n\n"
                 "Gold-only boosting community looking for skilled players.\n\n"
-                "- **65% cut** on every order\n"
-                "- Tracked orders, verified payouts (payment codes, no trust trading)\n"
+                f"- **{share or 'A part'} of the price** of every order\n"
+                "- Tracked orders, verified payouts (payout codes, no trust trading)\n"
                 "- Set your own hours, pick from a queue\n"
                 "- M+, PvP, Leveling, Achievements\n\n"
-                "Apply: https://infinityboost.me/join-team\n"
-                "Discord: https://discord.gg/sNNhdhGRXB"
+                f"Apply: {links('join-team')}"
             ),
             "advertiser": (
                 "**Infinity Boost — Earn Gold Without Boosting**\n\n"
@@ -418,8 +373,7 @@ class UtilitiesCog(BaseCog):
                 "- Tiered commission" + (f": {rates}" if rates else "") + "\n"
                 "- The more orders you complete in 30 days, the higher your tier\n"
                 "- Professional platform with tracked orders\n\n"
-                "Apply: https://infinityboost.me/become-advertiser\n"
-                "Discord: https://discord.gg/sNNhdhGRXB"
+                f"Apply: {links('become-advertiser')}"
             ),
             "customer": (
                 "**Infinity Boost — WoW Boosting, Gold Only**\n\n"
@@ -428,8 +382,7 @@ class UtilitiesCog(BaseCog):
                 "- Tracked orders with live progress\n"
                 "- Verified boosters with ratings\n"
                 "- Dispute protection if anything goes wrong\n\n"
-                "Browse: https://infinityboost.me/services\n"
-                "Discord: https://discord.gg/sNNhdhGRXB"
+                f"Browse: {links('services')}"
             ),
         }
         text = messages[target.value]

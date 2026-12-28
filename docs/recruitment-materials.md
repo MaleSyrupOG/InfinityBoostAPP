@@ -1,5 +1,8 @@
 # Recruitment Materials — Ready to Copy-Paste
 
+> The 65% of the boosters and the tiers of the advertisers are the ones of the day that this was written. `/recruit` writes a message
+> with the ones of now: check them there before pasting any of these.
+
 ## Discord Recruitment Post (for WoW boosting/community servers)
 
 ### Booster Recruitment

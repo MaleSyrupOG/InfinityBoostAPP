@@ -35,7 +35,7 @@ test.describe('The time to complete a team', () => {
     await open(page, 'booster', '/booster/orders', { team: { status: 'ready', deadline: null, members: TEAM, required: 2 } });
     const section = await panel(page);
 
-    await expect(section).toContainText('Ready to start');
+    await expect(section.getByText('Ready', { exact: true })).toBeVisible();
     await expect(section.getByRole('timer')).toHaveCount(0);
   });
 
@@ -216,7 +216,7 @@ test('Whoever cannot play any more is on the panel, and the team does not start'
   const section = await panel(page);
 
   await expect(section.getByText(problem)).toBeVisible();
-  await expect(section.getByRole('button', { name: 'Start Group' })).toBeDisabled();
+  await expect(section.getByRole('button', { name: 'Start Team' })).toBeDisabled();
   await expect(section.getByRole('button', { name: 'Remove' })).toBeEnabled();
 });
 

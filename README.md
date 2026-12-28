@@ -150,6 +150,7 @@ For production with a custom domain (e.g., using Cloudflare Tunnel):
 1. Set production URLs in `.env`:
 ```env
 FRONTEND_URL=https://yourdomain.com
+DISCORD_INVITE_URL=https://discord.gg/your-invitation
 DISCORD_REDIRECT_URI=https://yourdomain.com/auth/callback
 VITE_API_URL=https://api.yourdomain.com
 ```
@@ -258,6 +259,7 @@ See `.env.example` for all available configuration options.
 ### Optional
 - `AUDIT_LOG_CHANNEL_ID` - Admin audit logs
 - `ORDER_STATUS_CHANNEL_ID` - Live order dashboard
+- `DISCORD_INVITE_URL` - Invitation to your Discord server, for the website, the bot and the e-mails. Use one that never expires
 - `TRANSCRIPT_CHANNEL_ID` - Ticket transcripts
 - `WFPAYMENT_CATEGORY_ID` - Payment tickets
 - `BOOSTER_APPLICATIONS_CHANNEL_ID` - Application embeds

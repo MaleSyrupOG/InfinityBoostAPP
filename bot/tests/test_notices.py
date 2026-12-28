@@ -18,13 +18,14 @@ from unittest.mock import AsyncMock
 import discord
 import pytest
 
+import looks
 import webhook_handlers
 from cogs.admin import AdminCog
 from cogs.advertiser import BookOrderModal
-from cogs.orders import STATUS_COLORS, STATUS_ICONS, CustomOrderModal, OrderModal, OrdersCog
+from cogs.orders import CustomOrderModal, OrdersCog
 from cogs.payments import PaymentsCog
 from cogs.tickets import BoosterCog
-from tests.fakes import FakeChannel, embed_fields, forbidden
+from tests.fakes import FakeChannel, embed_fields, fill, forbidden
 from tests.test_admin_commands import COMMANDS, boss, run  # noqa: F401  fixtures
 from tests.test_admin_commands import api as admin_api  # noqa: F401
 from tests.test_check_orders import listing
@@ -145,16 +146,7 @@ async def test_a_change_of_the_order_has_the_look_of_its_status(status, api, cus
     assert await notify(status) == (200, {"success": True, "delivered": True})
 
     embed = customer_member.dms[0]["embed"]
-    assert (embed.title, embed.color) == (f"{STATUS_ICONS[status]} Something", STATUS_COLORS[status])
-
-
-def test_the_colours_are_the_ones_of_the_web():
-    """frontend/src/utils/status.ts"""
-    assert STATUS_COLORS.keys() == STATUS_ICONS.keys()
-    assert STATUS_COLORS == {
-        "pending": discord.Color.yellow(), "confirmed": discord.Color.blue(), "rolling": discord.Color.purple(),
-        "in_progress": discord.Color.orange(), "completed": discord.Color.green(), "cancelled": discord.Color.red(),
-    }
+    assert (embed.title, embed.color) == (f"{looks.ORDER[status].icon} Something", looks.ORDER[status].color)
 
 
 async def test_a_refused_payment_stands_out(api, customer_member):  # noqa: F811
@@ -163,11 +155,11 @@ async def test_a_refused_payment_stands_out(api, customer_member):  # noqa: F811
     assert customer_member.dms[0]["embed"].color == discord.Color.red()
 
 
-@pytest.mark.parametrize("status", sorted(webhook_handlers.NOTICE_LOOKS))
+@pytest.mark.parametrize("status", sorted(looks.NOTICES))
 async def test_every_other_notice_has_its_own_icon(status, api, customer_member):  # noqa: F811
     await notify(status)
 
-    icon, color = webhook_handlers.NOTICE_LOOKS[status]
+    icon, color = looks.NOTICES[status]
     embed = customer_member.dms[0]["embed"]
     assert (embed.title, embed.color) == (f"{icon} Something", color) and icon != "\U0001f514"
 
@@ -242,7 +234,7 @@ def ordered(open_form, backend, interact, fake_bot, fake_guild):  # noqa: F811
         })
         backend.answers[f"/bot/orders/{NUMBER}/no-ticket"] = (200, {"success": True})
         event, texts = interact(), {
-            "character": "Thrall", "realm": "Draenor", "region": "EU", "service": "A raid", "price": "50000",
+            "character": "Thrall", "realm": "Draenor", "place": "eu:horde",
             "service_description": "A raid", "additional_info": "", "customer_discord_id": "222",
             "character_info": "Thrall - Draenor (EU/Horde)", "total_gold": "50000", "notes": "",
         }
@@ -252,10 +244,8 @@ def ordered(open_form, backend, interact, fake_bot, fake_guild):  # noqa: F811
             form = BookOrderModal(SimpleNamespace(api=fake_bot.shared_api, bot=fake_bot))
             fake_bot.cogs["OrdersCog"] = OrdersCog(fake_bot)
         else:
-            form = {"a custom request": CustomOrderModal, "the old form": OrderModal}[how](OrdersCog(fake_bot))
-        for name, value in texts.items():
-            if isinstance(getattr(form, name, None), discord.ui.TextInput):
-                getattr(form, name)._value = value
+            form = CustomOrderModal(OrdersCog(fake_bot))
+        fill(form, **{name: value for name, value in texts.items() if isinstance(getattr(form, name, None), discord.ui.Item)})
         await form.on_submit(event)
         paths = [path for path, _ in backend.asked]
         assert "/bot/orders" in paths, event.said
@@ -264,7 +254,7 @@ def ordered(open_form, backend, interact, fake_bot, fake_guild):  # noqa: F811
 
 
 @pytest.mark.parametrize("why", ["Discord refuses it", "it breaks", "it opens"])
-@pytest.mark.parametrize("how", ["/order", "/book-order", "a custom request", "the old form"])
+@pytest.mark.parametrize("how", ["/order", "/book-order", "a custom request"])
 async def test_an_order_of_discord_without_its_ticket_is_told_to_the_backend(how, why, ordered, monkeypatch):
     """The backend asks for the ticket of an order of the web, and knows it. Here it was only in the log of the bot."""
     async def create_payment_ticket(self, **order):
@@ -297,7 +287,7 @@ async def test_the_ticket_shows_the_stage(moved_by, footer, api, tickets, custom
     written, = tickets[0].sent
     assert embed_fields(written.embed) == {"Order": NUMBER, "Current Step": "Preparing"}
     assert written.embed.footer.text == footer
-    assert embed_fields(customer_member.dms[0]["embed"])["Current Step"] == "Preparing"
+    assert embed_fields(customer_member.dms[0]["embed"])["Current Step"] == "**Preparing**\nGetting ready"
 
 
 @pytest.mark.parametrize("why", ["closed messages", "nobody to tell"])

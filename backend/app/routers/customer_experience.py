@@ -16,7 +16,7 @@ from app.database import get_db
 from app.models.user import User, UserRole
 from app.models.order import Order, OrderStatus, BoostStep, ActorType, Faction, Region
 from app.models.service import Service
-from app.models.customer_experience import OrderFavorite, OrderScreenshot
+from app.models.customer_experience import STEP_INFO, OrderFavorite, OrderScreenshot
 from app.routers.orders._helpers import announce_new_order
 from app.services.assignment_service import refuse_unless_doing, refuse_unless_follows
 from app.services.auth import get_current_user, has_role
@@ -132,19 +132,6 @@ class ETAResponse(BaseModel):
     elapsed_minutes: int | None
     remaining_minutes: int | None
     progress_percent: int | None
-
-
-# Step information
-STEP_INFO = {
-    "waiting": {"name": "Waiting to Start", "description": "Your booster will begin shortly", "order": 1},
-    "preparing": {"name": "Preparing", "description": "Booster is getting ready", "order": 2},
-    "in_progress": {"name": "In Progress", "description": "Your boost is underway", "order": 3},
-    "final_stage": {"name": "Final Stage", "description": "Almost there!", "order": 4},
-    "wrapping_up": {"name": "Wrapping Up", "description": "Finishing final details", "order": 5},
-    "waiting_completion": {"name": "Waiting for Completion", "description": "Ready for admin to mark complete", "order": 6},
-    "completed": {"name": "Completed", "description": "Your boost is complete!", "order": 7},
-}
-TOTAL_STEPS = len(STEP_INFO)
 
 
 # ==================== ORDER FAVORITES ====================
@@ -448,7 +435,7 @@ async def get_order_tracking(
         step_name=step_info["name"],
         step_description=step_info["description"],
         step_order=step_info["order"],
-        total_steps=TOTAL_STEPS,
+        total_steps=len(STEP_INFO),
         step_updated_at=order.step_updated_at,
         started_at=order.started_at,
         estimated_completion=estimated_completion,
@@ -523,7 +510,7 @@ async def update_order_tracking(
     except Exception:
         logger.warning("WebSocket step notification failed for order %s", ws_order_id, exc_info=True)
 
-    await announce_stage(db, order, user, STEP_INFO, background_tasks)
+    await announce_stage(db, order, user, background_tasks)
 
     # If step is "waiting_completion", notify all admins
     if data.step == "waiting_completion":

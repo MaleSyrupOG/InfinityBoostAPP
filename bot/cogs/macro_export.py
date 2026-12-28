@@ -17,13 +17,14 @@ from service_prices import sale_ends_notice, sold_in
 
 
 def _format_gold(amount: int) -> str:
-    """As short as it can be without announcing another price: a sale leaves amounts like 46,500."""
+    """As short as it can be without announcing another price: a sale leaves amounts like 46,500. In the chat of the game
+    everybody reads "k" as gold, and "80kg" as a weight."""
     if amount >= 1_000_000:
         millions = f"{amount / 1_000_000:.6f}".rstrip("0")
         return f"{millions}0M" if millions.endswith(".") else f"{millions}M"
     elif amount >= 1_000:
         return f"{amount / 1_000:.3f}".rstrip("0").rstrip(".") + "k"
-    return str(amount)
+    return f"{amount}g"
 
 
 def _encode_payload(payload: dict) -> str:
@@ -68,12 +69,12 @@ class MacroExportCog(BaseCog):
         for svc in services:
             name = svc.get("name", "Unknown Service")
             category = svc.get("category", "OTHER")
-            prices = "".join(f"{region.upper()}: {_format_gold(svc[f'price_{region}'])}g | " for region in sold_in(svc))
+            prices = "".join(f"{region.upper()}: {_format_gold(svc[f'price_{region}'])} | " for region in sold_in(svc))
             cat_label = _CATEGORY_LABELS.get(category, category.title())
 
             macrotext = (
                 f"WTS [{cat_label}] {name}! {prices}"
-                "Fast & Safe! discord.gg/infinityboost "
+                f"Fast & Safe! {Config.DISCORD_INVITE_URL.removeprefix('https://')} "
                 "Whisper ..pname.. on ..realm..!"
             )
 

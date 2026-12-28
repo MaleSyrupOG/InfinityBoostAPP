@@ -15,6 +15,8 @@ from email.mime.multipart import MIMEMultipart
 from datetime import datetime
 from typing import Callable, Optional
 
+from app.config import get_settings
+
 logger = logging.getLogger(__name__)
 
 # SMTP Configuration
@@ -161,7 +163,7 @@ def get_base_template(content: str, preview_text: str = "") -> str:
                         <td style="padding: 24px 32px; border-top: 1px solid #2d2d44; text-align: center;">
                             <p style="margin: 0; font-size: 12px; color: #6b7280;">
                                 This email was sent by Infinity Boost.<br>
-                                <a href="{FRONTEND_URL}" style="color: #d4a017; text-decoration: none;">infinityboost.me</a>
+                                <a href="{FRONTEND_URL}" style="color: #d4a017; text-decoration: none;">{FRONTEND_URL.split("://")[-1]}</a>
                             </p>
                         </td>
                     </tr>
@@ -507,7 +509,7 @@ def send_welcome_email(
         <h2 style="margin: 0 0 16px; font-size: 16px; font-weight: 600; color: #d4a017;">What's Next?</h2>
         <ul style="margin: 0; padding: 0 0 0 20px; color: #9ca3af; font-size: 14px; line-height: 1.8;">
             <li>Browse our <a href="{FRONTEND_URL}/services" style="color: #a78bfa; text-decoration: none;">services</a></li>
-            <li>Join our <a href="https://discord.gg/infinityboost" style="color: #a78bfa; text-decoration: none;">Discord community</a></li>
+            <li>Join our <a href="{get_settings().discord_invite_url}" style="color: #a78bfa; text-decoration: none;">Discord community</a></li>
             <li>Check out the <a href="{FRONTEND_URL}/rewards" style="color: #a78bfa; text-decoration: none;">rewards program</a></li>
         </ul>
     </div>

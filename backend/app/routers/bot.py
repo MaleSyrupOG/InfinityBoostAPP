@@ -17,6 +17,7 @@ from app.routers.orders.booster import answer_assignment, booster_earnings
 from app.services.booster_payouts import guard_manual_payout, paid_orders, refuse_if_paid
 from app.routers.orders.completion import complete
 from app.routers.orders.refunds import BotReceipt, confirm_discord
+from app.routers.services import category_name
 from app.schemas.order import PayTo, RefundSummary
 from app.schemas.user import GameRole
 from app.routers.orders._settlement import announce_end, finish_order, settle_cancellation
@@ -50,7 +51,7 @@ from app.services.auth import (
 )
 from app.models.service import Service, ServiceCategory
 from app.models.customer import OrderProgress
-from app.models.customer_experience import OrderScreenshot
+from app.models.customer_experience import STEP_INFO, OrderScreenshot
 from app.models.transaction import Transaction, TransactionType, PaymentMethod
 from app.services.notification_service import notify_admins_order_ready_for_completion, notify_price_set
 from app.services.order_notices import (
@@ -62,8 +63,8 @@ from app.services.customer_tier_service import order_totals, tier_progress
 from app.services.marketing_service import marketing_service
 from app.services.order_service import (
     balances_of, calculate_order_total, charge_order_total, generate_order_number, loyalty_tier_of, made_before,
-    pay_with_balance, refuse_another_price, refuse_options_to_choose, refuse_suspended, required_options, service_price,
-    team_for,
+    pay_with_balance, platform_earnings, refuse_another_price, refuse_options_to_choose, refuse_suspended, required_options,
+    service_price, team_for,
 )
 from app.services.payment_confirmation import confirm_payment
 from app.services.operations_service import open_dispute
@@ -143,6 +144,7 @@ class BotService(BaseModel):
     id: str
     name: str
     category: str
+    category_name: str  # as the web calls it
     description: str
     price_eu: int
     price_us: int
@@ -187,6 +189,7 @@ async def list_bot_services(
         prices = {region.value: service_price(service, region.value, sales[service.id]) for region in Region}
         return BotService(
             id=str(service.id), name=service.name, category=service.category.value, description=service.description,
+            category_name=category_name(service.category),
             **{f"price_{region}": price for region, price in prices.items()},
             **{f"full_price_{region}": service.get_price(region) for region in prices},
             **{
@@ -781,7 +784,10 @@ async def bot_order_stats(
         gold_received += int(paid or 0)
         if status == OrderStatus.COMPLETED:
             completed_gold = int(value or 0)
-    return {"counts": counts, "completed_gold": completed_gold, "gold_received": gold_received}
+    return {
+        "counts": counts, "completed_gold": completed_gold, "gold_received": gold_received,
+        "platform_earnings": await platform_earnings(db),
+    }
 
 
 @router.get("/stats/boosters", dependencies=[Depends(verify_bot_key)])
@@ -814,9 +820,10 @@ async def list_bot_orders(
         selectinload(Order.customer), selectinload(Order.service), selectinload(Order.booster),
     )
 
+    wanted = []
     if status:
         status_enum = validate_enum(status.lower(), OrderStatus, "status")
-        query = query.where(Order.status == status_enum)
+        wanted.append(Order.status == status_enum)
         if status_enum == OrderStatus.CANCELLED:
             # Only the bot tells the customer and the boosters about these, and it reads the first page: an
             # old order must be on it until it is told. Not one from before this rule, weeks later.
@@ -828,12 +835,12 @@ async def list_bot_orders(
         # A first-time Discord user may have no local account yet. Only an
         # omitted filter denotes the staff listing.
         if not customer_discord_id.strip():
-            return {"orders": []}
-        query = query.where(Order.customer_id.in_(
+            return {"orders": [], "total": 0}
+        wanted.append(Order.customer_id.in_(
             select(User.id).where(User.discord_id == customer_discord_id)
         ))
 
-    query = query.order_by(Order.created_at.desc(), Order.id.desc()).offset(offset).limit(limit)
+    query = query.where(*wanted).order_by(Order.created_at.desc(), Order.id.desc()).offset(offset).limit(limit)
     result = await db.execute(query)
 
     response = []
@@ -882,7 +889,7 @@ async def list_bot_orders(
             "sent_back": back,  # an admin took it back from in progress: only its booster starts it again
         })
 
-    return {"orders": response}
+    return {"orders": response, "total": await db.scalar(select(func.count(Order.id)).where(*wanted))}
 
 
 class OpenTicket(BaseModel):
@@ -997,7 +1004,7 @@ async def update_bot_order(
     )
     if new_status and new_status != order.status and not starts:
         if order.required_boosters > 1 and new_status == OrderStatus.IN_PROGRESS:
-            raise HTTPException(409, "Start a group through the team endpoint")
+            raise HTTPException(409, "Start a team through the team endpoint")
         if new_status == OrderStatus.IN_PROGRESS and not data.booster_discord_id:
             if unanswered:
                 raise HTTPException(409, "No booster has accepted this order yet")
@@ -1122,40 +1129,6 @@ async def bot_without_a_ticket(
     if not order.discord_channel_id:
         await announce_no_ticket(db, order, background_tasks)
     return {"success": True}
-
-
-@router.post("/users/get-or-create")
-async def get_or_create_user(
-    discord_id: str = Query(..., max_length=50),
-    discord_username: str = Query(..., max_length=100),
-    discord_avatar: str | None = Query(None, max_length=255),
-    db: AsyncSession = Depends(get_db),
-    _: bool = Depends(verify_bot_key)
-):
-    """Get or create a user by Discord ID."""
-    result = await db.execute(
-        select(User).where(User.discord_id == discord_id)
-    )
-    user = result.scalar_one_or_none()
-
-    if not user:
-        user = User(
-            discord_id=discord_id,
-            discord_username=discord_username,
-            discord_avatar=discord_avatar,
-            role=UserRole.CUSTOMER,
-            roles=["customer"],
-        )
-        db.add(user)
-        await db.commit()
-        await db.refresh(user)
-
-    return {
-        "id": str(user.id),
-        "discord_id": user.discord_id,
-        "discord_username": user.discord_username,
-        "role": user.role.value
-    }
 
 
 class BotProgressCreate(BaseModel):
@@ -1599,17 +1572,6 @@ class BotTrackingUpdate(BaseModel):
     discord_id: str = Field(..., max_length=50)  # who moves it
 
 
-STEP_INFO = {
-    "waiting": {"name": "Waiting to Start", "description": "Order received, preparing to begin", "order": 1},
-    "preparing": {"name": "Preparing", "description": "Getting character/account ready", "order": 2},
-    "in_progress": {"name": "In Progress", "description": "Actively working on the boost", "order": 3},
-    "final_stage": {"name": "Final Stage", "description": "Almost done, finishing up objectives", "order": 4},
-    "wrapping_up": {"name": "Wrapping Up", "description": "Final checks and cleanup", "order": 5},
-    "waiting_completion": {"name": "Waiting for Completion", "description": "Ready for admin to mark complete", "order": 6},
-    "completed": {"name": "Completed", "description": "Boost finished successfully", "order": 7},
-}
-
-
 @router.patch("/orders/{order_number}/tracking")
 async def update_bot_order_tracking(
     order_number: str,
@@ -1681,7 +1643,7 @@ async def update_bot_order_tracking(
     except Exception:
         logger.warning("WebSocket step notification failed for order %s", ws_order_id, exc_info=True)
 
-    await announce_stage(db, order, user, STEP_INFO, background_tasks)
+    await announce_stage(db, order, user, background_tasks)
 
     # If step is "waiting_completion", notify all admins
     if data.step == "waiting_completion":
@@ -2297,11 +2259,11 @@ async def _team_for(
     )
     # The booster of a solo order is changed in another way: what they were paid counts there.
     if not order or order.required_boosters < 2:
-        raise HTTPException(status_code=404, detail="Group order not found")
+        raise HTTPException(status_code=404, detail="Team order not found")
     user = await discord_account(db, discord_id)
     refuse_unless(order, user)
     if order.status not in statuses:
-        raise HTTPException(409, "Group assembly is closed")
+        raise HTTPException(409, "This team is closed")
     return order, user
 
 
@@ -2322,10 +2284,7 @@ async def bot_invite_boosters(
     order, sender = await _team_for(db, order_number, data.invited_by_discord_id, refuse_unless_builder)
 
     if order.assembly_status is not AssemblyStatus.ASSEMBLING:
-        raise HTTPException(
-            status_code=400,
-            detail=f"Order is not assembling (current: {order.assembly_status.value if order.assembly_status else 'none'})",
-        )
+        raise HTTPException(status_code=400, detail="This team is not accepting invitations")
 
     # Validate explicit role assignments if provided
     valid_invite_roles = {r for r in BoosterRole if r is not BoosterRole.LEAD}
@@ -2340,10 +2299,7 @@ async def bot_invite_boosters(
                            f"Valid roles: {[r.value for r in valid_invite_roles]}",
                 )
             if role_enum is BoosterRole.LEAD:
-                raise HTTPException(
-                    status_code=422,
-                    detail=f"Cannot assign LEAD role to invited booster {did}",
-                )
+                raise HTTPException(status_code=422, detail="An invited booster cannot be the leader")
 
     # Without a time of its own, the service leaves the default one
     timeout_minutes = order.service.invitation_timeout_minutes if order.service else None
@@ -2668,7 +2624,7 @@ async def bot_leave_group(
         await assembly_service.leave_group(db, order, ob.booster_id)
     except ValueError as exc:
         logger.warning("Leave group for booster %s failed: %s", ob.booster_id, exc)
-        raise HTTPException(status_code=400, detail=str(exc) if isinstance(exc, AssemblyRuleError) else "Cannot leave group")
+        raise HTTPException(status_code=400, detail=str(exc) if isinstance(exc, AssemblyRuleError) else "Cannot leave the team")
 
     # Save IDs before commit to avoid MissingGreenlet on lazy-load
     ws_order_id = str(order.id)
@@ -2886,7 +2842,7 @@ async def bot_mark_timeout_notified(
         raise HTTPException(status_code=404, detail="Order not found")
 
     if order.assembly_status != AssemblyStatus.ASSEMBLING:
-        raise HTTPException(status_code=400, detail="Order is not assembling")
+        raise HTTPException(status_code=400, detail="This team is not being built now")
 
     if order.assembly_timeout_at and order.assembly_timeout_at < _utc_now_naive():
         order.timeout_notified_at = _utc_now_naive()

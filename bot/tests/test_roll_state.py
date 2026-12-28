@@ -244,8 +244,8 @@ async def test_a_team_leader_gets_the_ticket_once(
     leader_dm, = booster_member.dms
     assert leader_dm["embed"].title == "🎉 You won the roll!"
     assert leader_dm["embed"].description == "You have been assigned to order **WOW-0001**"
-    assert embed_fields(leader_dm["embed"])["Your Earnings"] == "16,250g"
-    assert "requires **4** boosters" in embed_fields(leader_dm["embed"])["Group Order"]
+    assert embed_fields(leader_dm["embed"])["Your Payout"] == "16,250g"
+    assert "requires **4** boosters" in embed_fields(leader_dm["embed"])["Team"]
     assert embed_fields(leader_dm["embed"])["Ticket"] == f"Go to {ticket.mention}"
     assert customer_member.dms == []  # the backend tells the customer, also when the leader is not in the server
 
@@ -266,7 +266,7 @@ async def test_the_boosters_corrected_before_the_roll_are_the_ones_that_count(
     # A leader gets the ticket to build the team. One booster has to accept first.
     assert [created["name"] for created in fake_guild.created] == (["order-wow-0001"] if now > 1 else [])
     dm, = booster_member.dms
-    assert ("Group Order" in embed_fields(dm["embed"])) is (now > 1) and bool(dm.get("view")) is (now == 1)
+    assert ("Team" in embed_fields(dm["embed"])) is (now > 1) and bool(dm.get("view")) is (now == 1)
 
 
 async def test_the_group_is_presented_in_the_leader_ticket(booster_cog, fake_bot, fake_guild, offered):
@@ -282,7 +282,7 @@ async def test_the_group_is_presented_in_the_leader_ticket(booster_cog, fake_bot
 
     assert (NUMBER, "order-wow-0001") in shown
     ticket = fake_guild.created[0]["channel"]
-    assert ticket.sent[-1].content.startswith("<@111> You are the lead booster for this group order.")
+    assert ticket.sent[-1].content.startswith("<@111> You lead the team of this order.")
 
 
 async def test_an_order_assigned_by_hand_ends_its_roll(

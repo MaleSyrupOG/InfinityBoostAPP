@@ -439,6 +439,25 @@ def _add_options(total: int, service: Service, selected_options: dict | None) ->
     return total
 
 
+async def platform_earnings(db: AsyncSession) -> int:
+    """What the platform keeps of the completed orders: the gold paid, less what their boosters and advertisers earn.
+
+    The panel and the commands of the admins show this one figure.
+    """
+    share = estimated_share()  # of an order older than the shares that are saved
+    places = (
+        select(func.sum(func.coalesce(OrderBooster.payout_amount, share)))
+        .where(OrderBooster.order_id == Order.id, OrderBooster.status == OrderBoosterStatus.COMPLETED)
+        .correlate(Order).scalar_subquery()
+    )
+    boosters = func.coalesce(places, share * func.greatest(Order.required_boosters, 1))
+    advertiser = func.coalesce(func.floor(Order.gold_paid * order_rate_column() / 10000), 0)  # none without one
+    return int(await db.scalar(
+        select(func.coalesce(func.sum(Order.gold_paid - boosters - advertiser), 0))
+        .where(Order.status == OrderStatus.COMPLETED)
+    ))
+
+
 async def get_order_stats(db: AsyncSession) -> dict:
     """Get order statistics for admin dashboard."""
     from sqlalchemy import text
@@ -462,20 +481,6 @@ async def get_order_stats(db: AsyncSession) -> dict:
         if status_name not in status_counts:
             status_counts[status_name] = 0
 
-    # What the platform keeps of the completed orders: the gold paid, less what their boosters and advertisers earn.
-    share = estimated_share()  # of an order older than the shares that are saved
-    places = (
-        select(func.sum(func.coalesce(OrderBooster.payout_amount, share)))
-        .where(OrderBooster.order_id == Order.id, OrderBooster.status == OrderBoosterStatus.COMPLETED)
-        .correlate(Order).scalar_subquery()
-    )
-    boosters = func.coalesce(places, share * func.greatest(Order.required_boosters, 1))
-    advertiser = func.coalesce(func.floor(Order.gold_paid * order_rate_column() / 10000), 0)  # none without one
-    net_gold = int(await db.scalar(
-        select(func.coalesce(func.sum(Order.gold_paid - boosters - advertiser), 0))
-        .where(Order.status == OrderStatus.COMPLETED)
-    ))
-
     # Orders today (using date comparison)
     # Use naive UTC datetimes because created_at is TIMESTAMP WITHOUT TIME ZONE
     # and asyncpg rejects tz-aware values against naive columns.
@@ -492,6 +497,6 @@ async def get_order_stats(db: AsyncSession) -> dict:
     return {
         "total_orders": total_orders,
         "orders_by_status": status_counts,
-        "total_gold_earned": net_gold,
+        "total_gold_earned": await platform_earnings(db),
         "orders_today": orders_today
     }

@@ -177,7 +177,7 @@ test('the boosters read their pay from the API', async ({ page }) => {
   await open(page, 'booster', '/booster/rolling', { '/orders/rolling/active': [rolling], '/orders/order-001/rolls': [] });
   await page.getByText('Heroic Raid Carry').click();
   await expect(page.locator('.text-2xl.font-bold.text-green-400')).toContainText('65,000g');
-  await expect(page.getByText('65,000g')).toHaveCount(3); // list, "Your Cut" and "Your Payout"
+  await expect(page.getByText('65,000g')).toHaveCount(3); // list, and "Your Payout" twice
   await expect(page.getByText('39,000g')).toHaveCount(0);
 
   for (const status of ['confirmed', 'in_progress', 'completed']) {

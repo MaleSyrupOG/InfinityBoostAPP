@@ -104,8 +104,8 @@ COMMANDS = {
     AdminCog.complete_order: ((NUMBER,), "patch", "/bot/orders/WOW-0001"),
     AdminCog.set_price: ((NUMBER, 5000), "patch", "/bot/orders/WOW-0001"),
     AdminCog.record_payout: ((NUMBER, 5000, "Alt", "Draenor"), "post", "/bot/transactions"),
-    AdminCog.view_summary: ((), "get", "/bot/orders"),
-    UtilitiesCog.manual_report: ((), "get", "/bot/orders"),
+    AdminCog.view_summary: ((), "get", "/bot/stats/orders"),
+    UtilitiesCog.manual_report: ((), "get", "/bot/stats/orders"),
     ApplicationsCog.view_applications: ((), "get", "/bot/booster-applications"),
     CharactersCog.admin_link: ((SOMEBODY, "Thrall", "Draenor"), "post", "/bot/characters/admin-link"),
     MacroExportCog.announce_prices: ((), "get", "/bot/permission"),
@@ -167,6 +167,12 @@ async def test_a_cancellation_sends_the_reason_and_not_the_notes(run, api):
     assert len(run.seen) == 1  # what was done is for the channel
 
 
+STATS = (200, {
+    "counts": dict.fromkeys(("pending", "confirmed", "rolling", "in_progress", "completed", "cancelled"), 1),
+    "completed_gold": 70000, "gold_received": 75000, "platform_earnings": 9000,
+})
+
+
 async def test_the_orders_and_the_figures_are_shown_to_whoever_can_read_them(run, api, make_order):
     listed = [
         make_order(status="completed", total_gold=70000, customer_name="Leo"),
@@ -174,25 +180,18 @@ async def test_the_orders_and_the_figures_are_shown_to_whoever_can_read_them(run
     ]
     api.answers["get", "/bot/orders"] = lambda sent: (200, {"orders": listed[int(sent.query["offset"]):]})
     api.answers["get", "/bot/stats/boosters"] = (200, {"boosters": [{"discord_username": "Ana", "orders": 2, "gold": 900}]})
-    api.answers["get", "/bot/stats/orders"] = (200, {
-        "counts": dict.fromkeys(("pending", "confirmed", "rolling", "in_progress", "completed", "cancelled"), 1),
-        "completed_gold": 70000, "gold_received": 75000,
-    })
+    api.answers["get", "/bot/stats/orders"] = STATS
 
     (orders,), _ = await run(AdminCog.view_orders, "completed")
     (summary,), _ = await run(AdminCog.view_summary)
-    (report,), _ = await run(UtilitiesCog.manual_report)
-    (stats,), _ = await run(AdminCog.view_stats)
 
     assert "Customer: Leo" in next(value for name, value in embed_fields(orders).items() if NUMBER in name)
     assert api.asked[0].query == {"status": "completed", "limit": "50", "offset": "0", "admin_discord_id": BOSS}
     assert "**Ana** - 2 orders (900g)" in embed_fields(summary)["Top Boosters"]
-    assert (embed_fields(report)["Total Orders"], embed_fields(report)["Total Gold"]) == ("2", "70,000g")
-    assert embed_fields(stats)["Total Orders"] == "6"
 
 
-async def test_the_summary_is_shown_if_only_the_boosters_fail(run, api, make_order):
-    api.answers["get", "/bot/orders"] = (200, {"orders": [make_order(status="completed")]})
+async def test_the_summary_is_shown_if_only_the_boosters_fail(run, api):
+    api.answers["get", "/bot/stats/orders"] = STATS
     api.answers["get", "/bot/stats/boosters"] = (500, {})
 
     (summary,), _ = await run(AdminCog.view_summary)

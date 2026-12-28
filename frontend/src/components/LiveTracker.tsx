@@ -1,19 +1,11 @@
 import { useQuery } from '@tanstack/react-query'
 import { customerExperienceApi, LiveTracking } from '../services/api'
+import { BOOST_STEPS } from '../utils/boostSteps'
 
 interface LiveTrackerProps {
   orderId: string
   orderStatus: string
   isWsConnected?: boolean
-}
-
-const STEP_ICONS: Record<string, string> = {
-  waiting: '⏳',
-  preparing: '⚙️',
-  in_progress: '🎮',
-  final_stage: '🏁',
-  wrapping_up: '✨',
-  completed: '🏆',
 }
 
 export default function LiveTracker({ orderId, orderStatus, isWsConnected = false }: LiveTrackerProps) {
@@ -46,8 +38,7 @@ export default function LiveTracker({ orderId, orderStatus, isWsConnected = fals
 
   if (!tracking) return null
 
-  const steps = ['waiting', 'preparing', 'in_progress', 'final_stage', 'wrapping_up', 'completed']
-  const currentStepIndex = steps.indexOf(tracking.current_step || 'waiting')
+  const currentStepIndex = BOOST_STEPS.findIndex(step => step.value === (tracking.current_step || 'waiting'))
 
   const formatTime = (dateString: string | null) => {
     if (!dateString) return 'N/A'
@@ -61,7 +52,7 @@ export default function LiveTracker({ orderId, orderStatus, isWsConnected = fals
     <div className="card p-6">
       <div className="flex items-center justify-between mb-6">
         <h3 className="text-lg font-bold flex items-center gap-2">
-          <span className="text-2xl">{STEP_ICONS[tracking.current_step || 'waiting']}</span>
+          <span className="text-2xl">{BOOST_STEPS[currentStepIndex]?.icon}</span>
           Live Tracking
           <span className={`w-2 h-2 rounded-full ${isWsConnected ? 'bg-green-400' : 'bg-yellow-400 animate-pulse'}`} />
           {!isWsConnected && (
@@ -87,11 +78,11 @@ export default function LiveTracker({ orderId, orderStatus, isWsConnected = fals
       {/* Step Progress */}
       <div className="mb-6">
         <div className="flex justify-between items-center mb-2">
-          {steps.slice(0, -1).map((step, index) => {
+          {BOOST_STEPS.slice(0, -1).map((step, index) => {
             const isActive = index <= currentStepIndex
             const isCurrent = index === currentStepIndex
             return (
-              <div key={step} className="flex flex-col items-center flex-1">
+              <div key={step.value} className="flex flex-col items-center flex-1">
                 <div
                   className={`w-8 h-8 rounded-full flex items-center justify-center text-sm transition-all ${
                     isActive
@@ -99,7 +90,7 @@ export default function LiveTracker({ orderId, orderStatus, isWsConnected = fals
                       : 'bg-gray-700 text-gray-500'
                   } ${isCurrent ? 'ring-2 ring-wow-gold ring-offset-2 ring-offset-wow-card scale-110' : ''}`}
                 >
-                  {STEP_ICONS[step]}
+                  {step.icon}
                 </div>
               </div>
             )
@@ -108,7 +99,7 @@ export default function LiveTracker({ orderId, orderStatus, isWsConnected = fals
         <div className="h-2 bg-gray-700 rounded-full overflow-hidden">
           <div
             className="h-full bg-gradient-to-r from-wow-gold to-yellow-400 transition-all duration-500"
-            style={{ width: `${((currentStepIndex + 1) / steps.length) * 100}%` }}
+            style={{ width: `${((currentStepIndex + 1) / BOOST_STEPS.length) * 100}%` }}
           />
         </div>
       </div>

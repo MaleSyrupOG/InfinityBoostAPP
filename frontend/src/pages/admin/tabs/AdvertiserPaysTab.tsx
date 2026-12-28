@@ -7,6 +7,7 @@ import type { AdvertiserBulkInitiateResult } from '../../../services/api'
 import { DataTable, type Column, SlidePanel, DateRangePicker, type DateRange, useToast } from '../../../components/admin/shared'
 import { Copy, Check, Eye, Send } from 'lucide-react'
 import { deadline } from '../../booster/shared/RollCountdown'
+import { FailedQuery } from '../../../components/ui/QueryError'
 import { apiReason } from '../../../utils/apiError'
 
 // ---------------------------------------------------------------------------
@@ -84,17 +85,19 @@ export default function AdvertiserPaysTab() {
   // Queries
   // -------------------------------------------------------------------------
 
-  const { data: advertiserEarningsData, isLoading: earningsLoading } = useQuery({
+  const earningsQuery = useQuery({
     queryKey: ['admin-advertiser-earnings'],
     queryFn: () => adminApi.getAdvertiserEarnings(),
     enabled: isAuthenticated && user?.role === 'admin',
   })
 
-  const { data: advertiserPaymentsData, isLoading: paymentsLoading } = useQuery({
+  const paymentsQuery = useQuery({
     queryKey: ['admin-advertiser-payments'],
     queryFn: () => advertiserPaymentsApi.list({ page_size: 50 }),
     enabled: isAuthenticated && user?.role === 'admin',
   })
+  const { data: advertiserEarningsData, isLoading: earningsLoading } = earningsQuery
+  const { data: advertiserPaymentsData, isLoading: paymentsLoading } = paymentsQuery
 
   // -------------------------------------------------------------------------
   // Mutations
@@ -436,15 +439,15 @@ export default function AdvertiserPaysTab() {
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
           <div className="bg-wow-accent/40 border border-gray-700/50 rounded-lg px-4 py-3">
             <div className="text-xs text-gray-400 uppercase tracking-wider">Total Unpaid</div>
-            <div className="text-xl font-bold text-red-400 mt-1">{formatGold(totalUnpaid)}</div>
+            <div className="text-xl font-bold text-red-400 mt-1">{earningsQuery.isLoadingError ? '—' : formatGold(totalUnpaid)}</div>
           </div>
           <div className="bg-wow-accent/40 border border-gray-700/50 rounded-lg px-4 py-3">
             <div className="text-xs text-gray-400 uppercase tracking-wider">Total Paid</div>
-            <div className="text-xl font-bold text-green-400 mt-1">{formatGold(totalPaid)}</div>
+            <div className="text-xl font-bold text-green-400 mt-1">{earningsQuery.isLoadingError ? '—' : formatGold(totalPaid)}</div>
           </div>
           <div className="bg-wow-accent/40 border border-gray-700/50 rounded-lg px-4 py-3">
             <div className="text-xs text-gray-400 uppercase tracking-wider">Pending Payouts</div>
-            <div className="text-xl font-bold text-yellow-400 mt-1">{pendingPayments}</div>
+            <div className="text-xl font-bold text-yellow-400 mt-1">{paymentsQuery.isLoadingError ? '—' : pendingPayments}</div>
           </div>
         </div>
 
@@ -479,6 +482,8 @@ export default function AdvertiserPaysTab() {
                 <div key={i} className="h-12 bg-wow-accent/50 rounded" />
               ))}
             </div>
+          ) : earningsQuery.isLoadingError ? (
+            <FailedQuery query={earningsQuery} what="the advertiser earnings" />
           ) : payoutQueue.length === 0 ? (
             <p className="text-gray-400 text-center py-6">No unpaid advertisers in the queue</p>
           ) : (
@@ -584,6 +589,7 @@ export default function AdvertiserPaysTab() {
             columns={earningsColumns}
             data={earningRows}
             isLoading={earningsLoading}
+            from={{ query: earningsQuery, what: 'the advertiser earnings' }}
             searchPlaceholder="Search by advertiser..."
             searchKeys={['discord_username']}
             onRowClick={setSelectedEarning}
@@ -601,6 +607,7 @@ export default function AdvertiserPaysTab() {
             columns={paymentColumns}
             data={paymentRows}
             isLoading={paymentsLoading}
+            from={{ query: paymentsQuery, what: 'the advertiser payments' }}
             searchPlaceholder="Search by advertiser..."
             searchKeys={['advertiser_name']}
             onRowClick={setSelectedPayment}

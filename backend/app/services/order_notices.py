@@ -12,6 +12,7 @@ from fastapi import BackgroundTasks
 from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.models.customer_experience import STEP_INFO
 from app.models.notification import NotificationType
 from app.models.order import Order, OrderBooster, OrderBoosterStatus, OrderStatus
 from app.models.service import Service
@@ -180,14 +181,14 @@ async def announce_no_ticket(db: AsyncSession, order: Order, tasks: BackgroundTa
 # --------------------------------------------------------------------------------------------- how it goes
 
 
-async def announce_stage(db: AsyncSession, order: Order, by: User, steps: dict, tasks: BackgroundTasks) -> None:
-    """An order moved to another stage: the customer reads it in Discord, and so does its ticket. `steps` is STEP_INFO."""
-    step = steps[order.current_step.value]
+async def announce_stage(db: AsyncSession, order: Order, by: User, tasks: BackgroundTasks) -> None:
+    """An order moved to another stage: the customer reads it in Discord, and so does its ticket."""
+    step = STEP_INFO[order.current_step.value]
     customer, booster = await db.get(User, order.customer_id), await db.get(User, order.booster_id) if order.booster_id else None
     body = {
         "customer_discord_id": customer.discord_id, "order_number": order.order_number,
         "service_name": await _name_of(db, order) or "Unknown", "step_name": step["name"],
-        "step_description": step["description"], "step_order": step["order"], "total_steps": len(steps),
+        "step_description": step["description"], "step_order": step["order"], "total_steps": len(STEP_INFO),
         "booster_name": booster.discord_username if booster else None, "channel_id": order.discord_channel_id,
         # None: an admin moved it, and which one is only in the history of the admins
         "moved_by": booster.discord_username if booster and by.id == booster.id else None,

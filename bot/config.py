@@ -17,6 +17,8 @@ class Config:
     # REQUIRED - must match backend BOT_API_KEY (generate with: openssl rand -hex 32)
     BOT_API_KEY = os.getenv("BOT_API_KEY", "")
     FRONTEND_URL = (os.getenv("FRONTEND_URL") or "https://infinityboost.me").rstrip("/")
+    # The same one as in the e-mails and on the web: one that never expires
+    DISCORD_INVITE_URL = os.getenv("DISCORD_INVITE_URL") or "https://discord.gg/sNNhdhGRXB"
     SLA_ALERT_CHANNEL_ID = int(os.getenv("SLA_ALERT_CHANNEL_ID", "0"))
 
     # Channel IDs (REQUIRED - set these in your .env)

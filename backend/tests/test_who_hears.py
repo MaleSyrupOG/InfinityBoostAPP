@@ -70,7 +70,8 @@ PAYING = {"character_received": "Bank", "realm_received": "Draenor"}
 
 # The notices that the bot knows how to show: the statuses of an order, and its list of the others.
 LOOKS = {status.value for status in OrderStatus} | set(re.findall(
-    r'^    "(\w+)": \("', (REPOSITORY / "bot" / "webhook_handlers.py").read_text(encoding="utf-8"), re.M,
+    r'^    "(\w+)": \("',
+    re.search(r"^NOTICES = \{$(.*?)^\}$", (REPOSITORY / "bot" / "looks.py").read_text(encoding="utf-8"), re.S | re.M)[1], re.M,
 ))
 
 
@@ -1534,6 +1535,12 @@ async def test_a_bot_that_is_off_breaks_nothing(monkeypatch, caplog):
 
 def _source() -> dict[str, str]:
     return {path.relative_to(APP).as_posix(): path.read_text(encoding="utf-8") for path in APP.rglob("*.py")}
+
+
+async def test_a_stage_of_an_order_is_not_a_notice():
+    """The stages are in the same file of the bot, written like the notices: one sent with a stage would get the bell of the
+    ones that nobody knows."""
+    assert len(LOOKS) > len(OrderStatus) and LOOKS & {step.value for step in BoostStep} <= {status.value for status in OrderStatus}
 
 
 async def test_everything_that_the_backend_asks_the_bot_goes_through_one_door():

@@ -3,6 +3,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { adminApi } from '../../../services/api'
 import { SlidePanel, ConfirmAction, useToast } from '../../../components/admin/shared'
 import { useAuth } from '../../../context/AuthContext'
+import { FailedQuery } from '../../../components/ui/QueryError'
 import { apiReason } from '../../../utils/apiError'
 
 export default function WebhooksTab() {
@@ -15,11 +16,12 @@ export default function WebhooksTab() {
 
   const isAdmin = isAuthenticated && user?.role === 'admin'
 
-  const { data: webhooksData, isLoading } = useQuery({
+  const webhooksQuery = useQuery({
     queryKey: ['webhooks'],
     queryFn: () => adminApi.getWebhooks(),
     enabled: isAdmin,
   })
+  const { data: webhooksData, isLoading } = webhooksQuery
 
   const { data: eventTypesData } = useQuery({
     queryKey: ['webhook-event-types'],
@@ -27,11 +29,12 @@ export default function WebhooksTab() {
     enabled: isAdmin,
   })
 
-  const { data: deliveriesData } = useQuery({
+  const deliveriesQuery = useQuery({
     queryKey: ['webhook-deliveries', selectedWebhook?.id],
     queryFn: () => adminApi.getWebhookDeliveries(selectedWebhook!.id, { limit: 20 }),
     enabled: webhookPanel === 'deliveries' && !!selectedWebhook,
   })
+  const deliveriesData = deliveriesQuery.data
 
   const createMutation = useMutation({
     mutationFn: (data: any) => adminApi.createWebhook(data),
@@ -164,6 +167,8 @@ export default function WebhooksTab() {
               </div>
             ))}
           </div>
+        ) : webhooksQuery.isLoadingError ? (
+          <FailedQuery query={webhooksQuery} what="the webhooks" />
         ) : webhooks.length === 0 ? (
           <div className="text-center py-8 text-gray-400">
             No webhooks configured. Create one to receive real-time events.
@@ -395,7 +400,9 @@ export default function WebhooksTab() {
         title="Delivery Logs"
         width="lg"
       >
-        {deliveries.length === 0 ? (
+        {deliveriesQuery.isLoadingError ? (
+          <FailedQuery query={deliveriesQuery} what="the deliveries" />
+        ) : deliveries.length === 0 ? (
           <div className="text-center py-8 text-gray-400">No deliveries yet</div>
         ) : (
           <div className="space-y-2">

@@ -49,7 +49,7 @@ const NAV_SECTIONS: NavSection[] = [
   {
     title: 'EARNINGS',
     items: [
-      { label: 'Payments', to: '/booster/earnings', icon: Wallet },
+      { label: 'Earnings', to: '/booster/earnings', icon: Wallet },
     ],
   },
   {

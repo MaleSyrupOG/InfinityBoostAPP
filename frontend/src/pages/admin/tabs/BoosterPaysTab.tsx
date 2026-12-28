@@ -6,7 +6,8 @@ import { useAuth } from '../../../context/AuthContext'
 import { adminApi, boosterPaymentsApi } from '../../../services/api'
 import { DataTable, type Column, DateRangePicker, type DateRange, useToast } from '../../../components/admin/shared'
 import type { PayoutQueueItem, BulkInitiateResult } from '../../../services/api'
-import { paymentStatusBadge, orderStatusBadge, payoutBadges } from './BoosterPaysHelpers'
+import StatusBadge from '../../../components/ui/StatusBadge'
+import { paymentStatusBadge, payoutBadges } from './BoosterPaysHelpers'
 import BoosterPaysSummaryBar from './BoosterPaysSummaryBar'
 import PayoutQueue from './PayoutQueue'
 import BoosterEarningsSummary from './BoosterEarningsSummary'
@@ -270,7 +271,7 @@ export default function BoosterPaysTab() {
         key: 'status',
         header: 'Status',
         sortable: true,
-        render: (row) => orderStatusBadge(row.status),
+        render: (row) => <StatusBadge status={row.status} />,
         csvValue: (row) => row.status,
       },
       {

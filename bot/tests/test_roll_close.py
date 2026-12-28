@@ -91,7 +91,7 @@ def test_pending_dm_tells_the_winner_to_accept(make_order):
     )
     assert embed_fields(embed) == {
         "Service": "Mythic+ 10",
-        "Your Earnings": "65,000g",
+        "Your Payout": "65,000g",
         "Character": "Thrall-Draenor",
         "Accept or decline": "[Open your assigned orders](https://app.test/booster/assigned)",
     }
@@ -188,7 +188,7 @@ async def test_accepted_assignment_opens_the_ticket_once(
     assert [dm["embed"].title for dm in booster_member.dms] == ["🎯 Order Ready to Start!"]
     dm = booster_member.dms[0]["embed"]
     assert dm.description == "You accepted order **WOW-0001**. It is now in progress."
-    assert embed_fields(dm)["Your Earnings"] == "65,000g"
+    assert embed_fields(dm)["Your Payout"] == "65,000g"
     assert embed_fields(dm)["Ticket"] == f"Go to {ticket.mention}"
     # The backend already writes to the customer when a booster accepts. The bot
     # only calls them into the ticket.

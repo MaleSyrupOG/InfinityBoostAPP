@@ -37,18 +37,6 @@ export function payoutBadges({ status, wrong_amount }: { status: string; wrong_a
   )
 }
 
-export function orderStatusBadge(status: string) {
-  const map: Record<string, string> = {
-    completed: 'bg-wow-gold/20 text-wow-gold',
-    in_progress: 'bg-blue-400/20 text-blue-400',
-  }
-  return (
-    <span className={`px-2 py-1 rounded text-xs ${map[status] ?? 'bg-gray-600/20 text-gray-400'}`}>
-      {status.replace('_', ' ')}
-    </span>
-  )
-}
-
 // ---------------------------------------------------------------------------
 // Detail row helper
 // ---------------------------------------------------------------------------

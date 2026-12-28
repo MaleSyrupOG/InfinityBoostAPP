@@ -341,19 +341,19 @@ function OrderLookup() {
               </div>
             </div>
 
-            {/* Group Composition */}
+            {/* The team, or the booster */}
             <div className="mt-6 pt-6 border-t border-gray-700">
               {order.required_boosters > 1 && order.filled_slots != null ? (
-                <section aria-label="Group Composition" aria-live="polite">
+                <section aria-label="Team" aria-live="polite">
                   <div className="flex items-center justify-between gap-2">
-                    <h3 className="font-bold">Group Composition</h3>
+                    <h3 className="font-bold">Team</h3>
                     <span className="text-wow-gold">{order.filled_slots}/{order.required_boosters} boosters</span>
                   </div>
                   <progress className="mt-2 w-full accent-yellow-400" max={order.required_boosters}
                     value={order.filled_slots} aria-label="Confirmed boosters" />
-                  {order.status === 'rolling' && <p>Finding a group leader</p>}
+                  {order.status === 'rolling' && <p>Finding a team leader</p>}
                   {order.status === 'confirmed' && order.assembly_status === 'assembling' && <p>The leader is recruiting the team.</p>}
-                  {order.status === 'confirmed' && order.assembly_status === 'ready' && <p>Group ready to start</p>}
+                  {order.status === 'confirmed' && order.assembly_status === 'ready' && <p>Team ready to start</p>}
                 </section>
               ) : (
                 <GroupComposition

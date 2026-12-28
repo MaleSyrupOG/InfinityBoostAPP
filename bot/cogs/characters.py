@@ -15,6 +15,7 @@ from discord.ext import commands
 from cogs.base import BaseCog, refused
 from discord import app_commands
 from config import Config
+from roll_embed import local_time
 from shared_api import SharedAPIClient
 
 logger = logging.getLogger(__name__)
@@ -313,18 +314,18 @@ class CharactersCog(BaseCog):
                     if body.get("verified_at"):
                         embed.add_field(
                             name="Verified At",
-                            value=body["verified_at"][:19].replace("T", " "),
+                            value=local_time(body["verified_at"]),
                             inline=True,
                         )
                     if body.get("payment_character_name"):
                         embed.add_field(
-                            name="Payment Alt",
+                            name="Payout Character",
                             value=f"**{body['payment_character_name']}-{body['payment_character_realm']}**",
                             inline=True,
                         )
                     else:
                         embed.add_field(
-                            name="Payment Alt",
+                            name="Payout Character",
                             value="Same as main",
                             inline=True,
                         )
@@ -513,7 +514,7 @@ class CharactersCog(BaseCog):
                     body = await resp.json()
                     if char_name:
                         embed = discord.Embed(
-                            title="Payment Alt Set",
+                            title="Payout Character Set",
                             color=discord.Color.green(),
                         )
                         embed.add_field(
@@ -528,7 +529,7 @@ class CharactersCog(BaseCog):
                         )
                     else:
                         embed = discord.Embed(
-                            title="Payment Alt Cleared",
+                            title="Payout Character Cleared",
                             description=f"Payouts will go to your main character: **{body['character_name']}-{body['character_realm']}**",
                             color=discord.Color.yellow(),
                         )
@@ -539,12 +540,12 @@ class CharactersCog(BaseCog):
         except (aiohttp.ClientError, asyncio.TimeoutError) as e:
             logger.warning("Set payment alt API error: %s", e)
             await interaction.followup.send(
-                "Failed to set payment alt.", ephemeral=True
+                "Failed to set your payout character.", ephemeral=True
             )
         except Exception as e:
             logger.error("Set payment alt error: %s", e)
             await interaction.followup.send(
-                "Failed to set payment alt.", ephemeral=True
+                "Failed to set your payout character.", ephemeral=True
             )
 
     # ------------------------------------------------------------------

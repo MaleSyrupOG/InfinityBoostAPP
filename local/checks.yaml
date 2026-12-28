@@ -47,11 +47,16 @@ services:
       - ../backend/alembic.ini:/app/alembic.ini:ro
       # What the notices of the backend need on the other sides: the routes and the looks of the bot, and the pages of the web
       - ../bot/webhook_server.py:/bot/webhook_server.py:ro
-      - ../bot/webhook_handlers.py:/bot/webhook_handlers.py:ro
+      - ../bot/looks.py:/bot/looks.py:ro
       - ../frontend/src/App.tsx:/frontend/src/App.tsx:ro
+      # The stages of an order, which have the same words on both sides
+      - ../frontend/src/utils/boostSteps.ts:/frontend/src/utils/boostSteps.ts:ro
       # What a real server gives to the backend and to the bot, and what the bot reads
       - ../docker-compose.yml:/docker-compose.yml:ro
       - ../bot/config.py:/bot/config.py:ro
+      - ../frontend/vite.config.ts:/frontend/vite.config.ts:ro
+      # What the copy of the app for a client gets
+      - ../whitelabel/templates:/whitelabel/templates:ro
     command: ["python", "-m", "pytest", "-p", "no:cacheprovider", "--tb=short", "-q"]
   bot-test:
     # Pure unit tests: no database, no Redis, no Discord. The image is rebuilt
@@ -64,6 +69,10 @@ services:
     volumes:
       - ../bot/tests:/app/tests:ro
       - ../bot/pytest.ini:/app/pytest.ini:ro
+      # The names and the colours of the web, which are the ones of the bot, and the list of its commands
+      - ../frontend/src/utils/status.ts:/frontend/src/utils/status.ts:ro
+      - ../frontend/src/utils/boostSteps.ts:/frontend/src/utils/boostSteps.ts:ro
+      - ../docs/discord-bot-commands.md:/docs/discord-bot-commands.md:ro
     command: ["python", "-m", "pytest", "-p", "no:cacheprovider", "--tb=short", "-q"]
 
 networks:

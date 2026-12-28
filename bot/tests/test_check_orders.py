@@ -39,7 +39,7 @@ async def test_confirmed_solo_order_with_booster_is_moved_to_in_progress(
         (("WOW-0001", {"status": "in_progress"}), {}), (("WOW-0001", {"discord_channel_id": str(ticket.id)}), {}),
     ]
     assert booster_member.dms[0]["embed"].title == "🎯 Order Ready to Start!"
-    assert embed_fields(booster_member.dms[0]["embed"])["Your Earnings"] == "65,000g"
+    assert embed_fields(booster_member.dms[0]["embed"])["Your Payout"] == "65,000g"
     assert customer_member.dms == []  # the backend tells the customer
     assert "WOW-0001" in booster_cog.posted_orders
     assert fake_api.called("start_roll") == []
@@ -78,7 +78,7 @@ async def test_unassigned_confirmed_order_is_posted_for_roll(
     message = orders_channel.sent[0]
     assert message.content == "<@&50>"
     assert message.embeds[0].title == "Order Available: WOW-0001"
-    assert embed_fields(message.embeds[0])["Your Earnings"] == "65,000g"
+    assert embed_fields(message.embeds[0])["Your Payout"] == "65,000g"
     assert message.embeds[0].footer.text == "Click your role below to roll for this order!"
     view = booster_cog._active_roll_views["WOW-0001"]
     assert view.message is message

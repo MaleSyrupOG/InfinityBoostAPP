@@ -112,7 +112,7 @@ export default function OrderDetailPanel({
             <div className="font-medium text-wow-gold">{orderPrice(selectedOrder)}</div>
           </div>
           <div>
-            <span className="text-gray-500">Your Cut:</span>
+            <span className="text-gray-500">Your Payout:</span>
             <div className="font-medium text-green-400">
               {(() => {
                 const myBoosterRecord = selectedOrder.order_boosters?.find(
@@ -147,7 +147,7 @@ export default function OrderDetailPanel({
           )}
         </div>
 
-        {/* Group Composition */}
+        {/* The team, or the booster */}
         <div className="mt-6 pt-4 border-t border-gray-700">
           {selectedOrder.required_boosters > 1 && selectedOrder.status !== 'rolling' ? (
             <TeamPanel key={selectedOrder.id} order={selectedOrder} />

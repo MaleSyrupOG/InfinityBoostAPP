@@ -34,7 +34,7 @@ export default function TeamFields({ value, onChange }: TeamFieldsProps) {
           value={value.boosters || ''}
           onChange={(e) => onChange({ ...value, boosters: parseInt(e.target.value) || 0 })}
         />
-        <p className="text-xs text-gray-500 mt-1">1 = solo, 5 = full party, the leader included</p>
+        <p className="text-xs text-gray-500 mt-1">1 = solo, 5 = a full team for a dungeon, the leader included</p>
       </div>
 
       {value.boosters > 1 && (

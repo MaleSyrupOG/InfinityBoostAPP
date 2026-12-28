@@ -6,6 +6,7 @@ import { deadline } from '../../booster/shared/RollCountdown'
 import { DataTable, type Column, SlidePanel, ConfirmAction, useToast } from '../../../components/admin/shared'
 import { GAME_ROLE_LABELS } from '../../../utils/wow-constants'
 import DisputeEvidence from '../../../components/DisputeEvidence'
+import { FailedQuery } from '../../../components/ui/QueryError'
 import { apiReason } from '../../../utils/apiError'
 
 const TEAM_STATES = { leader: 'Leader', member: null, former: 'Former member' }
@@ -32,25 +33,27 @@ export default function OperationsTab() {
   const whoIsWarned = selectedDispute?.team && selectedDispute.booster_name ? ` (${selectedDispute.booster_name})` : ''
 
   // Operations queries
-  const { data: slaStatsData, isLoading: slaStatsLoading } = useQuery({
+  const slaStatsQuery = useQuery({
     queryKey: ['sla-stats', slaDays],
     queryFn: () => operationsApi.getSLAStats(slaDays),
     enabled: isAuthenticated && user?.role === 'admin',
   })
+  const { data: slaStatsData, isLoading: slaStatsLoading } = slaStatsQuery
 
-  const { data: slaConfigsData } = useQuery({
+  const slaConfigsQuery = useQuery({
     queryKey: ['sla-configs'],
     queryFn: () => operationsApi.getSLAConfigs(),
     enabled: isAuthenticated && user?.role === 'admin',
   })
+  const slaConfigsData = slaConfigsQuery.data
 
-  const { data: slaBreachesData, isLoading: slaBreachesLoading } = useQuery({
+  const slaBreachesQuery = useQuery({
     queryKey: ['sla-breaches'],
     queryFn: () => operationsApi.getSLABreaches({ limit: 50 }),
     enabled: isAuthenticated && user?.role === 'admin',
   })
 
-  const { data: disputesData, isLoading: disputesLoading } = useQuery({
+  const disputesQuery = useQuery({
     queryKey: ['disputes', disputeStatusFilter],
     queryFn: () => operationsApi.getDisputes({ status: disputeStatusFilter || undefined, limit: 50 }),
     enabled: isAuthenticated && user?.role === 'admin',
@@ -62,17 +65,18 @@ export default function OperationsTab() {
     enabled: isAuthenticated && user?.role === 'admin',
   })
 
-  const { data: shiftsData, isLoading: shiftsLoading } = useQuery({
+  const shiftsQuery = useQuery({
     queryKey: ['shifts'],
     queryFn: () => operationsApi.getShifts(),
     enabled: isAuthenticated && user?.role === 'admin',
   })
 
-  const { data: autoAssignData } = useQuery({
+  const autoAssignQuery = useQuery({
     queryKey: ['auto-assign-config'],
     queryFn: () => operationsApi.getAutoAssignConfig(),
     enabled: isAuthenticated && user?.role === 'admin',
   })
+  const autoAssignData = autoAssignQuery.data
 
   // Mutations
   const createSLAConfigMutation = useMutation({
@@ -297,9 +301,9 @@ export default function OperationsTab() {
     },
   ]
 
-  const breaches: SLABreach[] = slaBreachesData?.data?.breaches || []
-  const disputes: Dispute[] = disputesData?.data?.disputes || []
-  const shifts: BoosterShift[] = shiftsData?.data?.shifts || []
+  const breaches: SLABreach[] = slaBreachesQuery.data?.data?.breaches || []
+  const disputes: Dispute[] = disputesQuery.data?.data?.disputes || []
+  const shifts: BoosterShift[] = shiftsQuery.data?.data?.shifts || []
 
   return (
     <>
@@ -340,6 +344,8 @@ export default function OperationsTab() {
                 </div>
               ))}
             </div>
+          ) : slaStatsQuery.isLoadingError ? (
+            <div className="mb-6"><FailedQuery query={slaStatsQuery} what="the SLA figures" /></div>
           ) : slaStatsData?.data ? (
             <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-6">
               <div className="bg-midnight-deep rounded-lg p-4 text-center">
@@ -367,7 +373,9 @@ export default function OperationsTab() {
 
           {/* SLA Configs */}
           <h4 className="text-sm font-bold text-gray-400 mb-3">Active SLA Rules</h4>
-          {slaConfigsData?.data?.configs && slaConfigsData.data.configs.length > 0 ? (
+          {slaConfigsQuery.isLoadingError ? (
+            <div className="mb-6"><FailedQuery query={slaConfigsQuery} what="the SLA rules" /></div>
+          ) : slaConfigsData?.data?.configs && slaConfigsData.data.configs.length > 0 ? (
             <div className="space-y-2 mb-6">
               {slaConfigsData.data.configs.map((config: SLAConfig) => (
                 <div key={config.id} className="bg-midnight-deep rounded-lg p-3 flex items-center justify-between">
@@ -417,7 +425,8 @@ export default function OperationsTab() {
           <DataTable
             columns={breachColumns}
             data={breaches}
-            isLoading={slaBreachesLoading}
+            isLoading={slaBreachesQuery.isLoading}
+            from={{ query: slaBreachesQuery, what: 'the SLA breaches' }}
             searchPlaceholder="Search breaches..."
             searchKeys={['order_number' as keyof SLABreach]}
             emptyMessage="No SLA breaches"
@@ -431,6 +440,7 @@ export default function OperationsTab() {
           <p className="text-sm text-gray-400 mb-4">
             When assigning orders, boosters are ranked using these weighted factors. Click &ldquo;Assign&rdquo; on any order to see recommendations.
           </p>
+          {autoAssignQuery.isLoadingError && <FailedQuery query={autoAssignQuery} what="the weights of the algorithm" />}
           {autoAssignData?.data && (
             <div>
               <div className="grid grid-cols-2 md:grid-cols-5 gap-4 mb-4">
@@ -509,7 +519,8 @@ export default function OperationsTab() {
           <DataTable
             columns={disputeColumns}
             data={disputes}
-            isLoading={disputesLoading}
+            isLoading={disputesQuery.isLoading}
+            from={{ query: disputesQuery, what: 'the disputes' }}
             searchPlaceholder="Search disputes..."
             searchKeys={['order_number' as keyof Dispute, 'customer_name' as keyof Dispute, 'subject' as keyof Dispute]}
             onRowClick={(dispute) => setSelectedDispute(dispute)}
@@ -524,7 +535,8 @@ export default function OperationsTab() {
           <DataTable
             columns={shiftColumns}
             data={shifts}
-            isLoading={shiftsLoading}
+            isLoading={shiftsQuery.isLoading}
+            from={{ query: shiftsQuery, what: 'the booster shifts' }}
             searchPlaceholder="Search shifts..."
             searchKeys={['booster_name' as keyof BoosterShift]}
             emptyMessage="No shifts scheduled"

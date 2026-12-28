@@ -1,5 +1,6 @@
 import StatusBadge, { TeamStatusBadge } from '../../../components/ui/StatusBadge'
 import { formatDateTime, formatGold, isPaidWithBalance, orderPrice } from '../../../utils/format'
+import { orderStatus, teamStatusToShow } from '../../../utils/status'
 import { useState, useEffect, useMemo } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from 'react-router'
@@ -149,12 +150,13 @@ export default function OrdersTab() {
   // Queries
   // -------------------------------------------------------------------------
 
-  const { data: ordersData, isLoading: ordersLoading } = useQuery({
+  const ordersQuery = useQuery({
     queryKey: ['admin-orders', statusFilter],
     queryFn: () => ordersApi.list({ status: statusFilter || undefined, page_size: 100 }),
     enabled: isAuthenticated && user?.role === 'admin',
     refetchInterval: panelOrder?.refund?.status === 'awaiting_confirmation' ? 5000 : false,
   })
+  const { data: ordersData, isLoading: ordersLoading } = ordersQuery
 
   const { data: boostersData } = useQuery({
     queryKey: ['admin-boosters'],
@@ -499,11 +501,9 @@ export default function OrdersTab() {
               className="select w-full sm:w-40"
             >
               <option value="">All Status</option>
-              <option value="pending">Pending</option>
-              <option value="confirmed">Confirmed</option>
-              <option value="in_progress">In Progress</option>
-              <option value="completed">Completed</option>
-              <option value="cancelled">Cancelled</option>
+              {['pending', 'confirmed', 'rolling', 'in_progress', 'completed', 'cancelled'].map((status) => (
+                <option key={status} value={status}>{orderStatus(status).label}</option>
+              ))}
             </select>
           </div>
         </div>
@@ -512,6 +512,7 @@ export default function OrdersTab() {
           columns={columns}
           data={orders}
           isLoading={ordersLoading}
+          from={{ query: ordersQuery, what: 'the orders' }}
           searchPlaceholder="Search by order, customer, or service..."
           searchKeys={['order_number', 'customer_discord_username', 'service_name']}
           onRowClick={setPanelOrder}
@@ -633,7 +634,7 @@ export default function OrdersTab() {
               <GroupComposition
                 orderBoosters={panelOrder.order_boosters || []}
                 requiredBoosters={panelOrder.required_boosters || 1}
-                assemblyStatus={panelOrder.assembly_status}
+                assemblyStatus={teamStatusToShow(panelOrder)}
                 showPayouts={true}
               />
             )}

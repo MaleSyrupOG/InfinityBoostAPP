@@ -1,4 +1,4 @@
-import { orderStatus } from '../../utils/status'
+import { orderStatus, teamStatusToShow } from '../../utils/status'
 import StatusBadge, { TeamStatusBadge } from '../../components/ui/StatusBadge'
 import { formatGold, isPaidWithBalance, orderPrice, receiverName, regionAndFaction } from '../../utils/format'
 import { ROUTES } from '../../constants/routes'
@@ -16,6 +16,7 @@ import OrderProgressTracker from '../../components/OrderProgressTracker'
 import CurrentStage from '../../components/admin/CurrentStage'
 import OrderRefund from '../../components/OrderRefund'
 import ScreenshotGallery from '../../components/ScreenshotGallery'
+import { FailedQuery } from '../../components/ui/QueryError'
 import { ConfirmAction, useToast } from '../../components/admin/shared'
 import CancelOrderDialog from '../../components/admin/CancelOrderDialog'
 import { formatUtcTime } from '../../utils/orderTime'
@@ -101,12 +102,13 @@ export default function OrderDetail() {
   // Queries
   // -------------------------------------------------------------------------
 
-  const { data: orderData, isLoading: ordersLoading } = useQuery({
+  const orderQuery = useQuery({
     queryKey: ['order', id],
     queryFn: () => ordersApi.get(id!),
     enabled: isAuthenticated && user?.role === 'admin' && !!id,
     refetchInterval: query => query.state.data?.data.refund?.status === 'awaiting_confirmation' ? 5000 : false,
   })
+  const { data: orderData, isLoading: ordersLoading } = orderQuery
 
   const { data: boostersData } = useQuery({
     queryKey: ['admin-boosters'],
@@ -176,6 +178,9 @@ export default function OrderDetail() {
   }
 
   if (!order) {
+    // There is no such order, or its address is wrong. Any other failure says nothing about it.
+    const status = (orderQuery.error as { response?: { status?: number } } | null)?.response?.status
+    const isMissing = status === 404 || status === 422 || !orderQuery.isError
     return (
       <div className="space-y-4">
         <button
@@ -185,10 +190,14 @@ export default function OrderDetail() {
           <ArrowLeft size={18} />
           <span className="text-sm">Back to Orders</span>
         </button>
-        <div className="card p-8 text-center">
-          <p className="text-gray-400 text-lg">Order not found</p>
-          <p className="text-gray-500 text-sm mt-1">The order may have been deleted or the ID is invalid.</p>
-        </div>
+        {isMissing ? (
+          <div className="card p-8 text-center">
+            <p className="text-gray-400 text-lg">Order not found</p>
+            <p className="text-gray-500 text-sm mt-1">The order may have been deleted or the ID is invalid.</p>
+          </div>
+        ) : (
+          <FailedQuery query={orderQuery} what="this order" />
+        )}
       </div>
     )
   }
@@ -378,7 +387,7 @@ export default function OrderDetail() {
             </div>
           </div>
 
-          {/* Right column: Group Composition + Booster Payments */}
+          {/* Right column: the team + Booster Payments */}
           <div className="space-y-6">
             {/* The admins build a team with the panel of its leader, and change it once it plays */}
             {isMultiBoosterOrder(order) && (
@@ -389,7 +398,7 @@ export default function OrderDetail() {
                   <GroupComposition
                     orderBoosters={order.order_boosters || []}
                     requiredBoosters={order.required_boosters || 1}
-                    assemblyStatus={order.assembly_status}
+                    assemblyStatus={teamStatusToShow(order)}
                     showPayouts={true}
                   />
                 )}

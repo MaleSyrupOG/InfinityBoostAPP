@@ -42,9 +42,9 @@ async def _order(db, order_id, *, lock_if=None):
     query = select(Order).where(Order.id == order_id).options(*TEAM)
     order = await db.scalar(query.with_for_update() if lock_if else query)
     if not order or order.required_boosters < 2:
-        raise HTTPException(404, "Group order not found")
+        raise HTTPException(404, "Team order not found")
     if lock_if and order.status not in lock_if:
-        raise HTTPException(409, "Group assembly is closed")
+        raise HTTPException(409, "This team is closed")
     return order
 
 

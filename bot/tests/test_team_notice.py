@@ -5,7 +5,7 @@ import pytest
 
 from cogs.orders import OrdersCog
 from cogs.services import ServiceCategoryView, ServicesCog
-from tests.fakes import embed_fields, listed_service
+from tests.fakes import CATEGORIES, embed_fields, listed_service
 from tests.test_sales import LONG_NAME, ON_SALE, WEEKEND, open_menu, sells  # noqa: F401  fixtures
 from tests.test_schedule import THRALL, backend, interact, open_form, send_form, tickets_opened  # noqa: F401  fixtures
 
@@ -24,7 +24,7 @@ def catalogue(fake_bot):
         async def edit_message(*, embed, view):
             shown.append(embed)
 
-        await ServiceCategoryView(ServicesCog(fake_bot)).children[0].callback(
+        await ServiceCategoryView(ServicesCog(fake_bot), CATEGORIES).children[0].callback(
             SimpleNamespace(data={"values": [category]}, response=SimpleNamespace(edit_message=edit_message))
         )
         return shown[0]

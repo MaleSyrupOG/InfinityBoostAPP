@@ -576,7 +576,7 @@ async def override_order_status(
         data.status in (OrderStatus.ROLLING, OrderStatus.IN_PROGRESS) or
         (data.status == OrderStatus.COMPLETED and order.status != OrderStatus.IN_PROGRESS)
     ):
-        raise HTTPException(409, "Use the team roll and assembly flow before completing this order")
+        raise HTTPException(409, "This order is for a team. Roll for its leader and start the team first")
     if data.status == OrderStatus.ROLLING:
         refuse_if_assigned(order)
     elif data.status == OrderStatus.IN_PROGRESS:
@@ -820,7 +820,7 @@ async def get_order_boosters(
 
 def _refuse_unless_assembling(order: Order) -> None:
     if order.assembly_status != AssemblyStatus.ASSEMBLING or order.status != OrderStatus.CONFIRMED:
-        raise HTTPException(status_code=400, detail="Order is not assembling")
+        raise HTTPException(status_code=400, detail="This team is not being built now")
 
 
 @router.post("/orders/{order_id}/assembly/extend-timeout")

@@ -35,3 +35,17 @@ export default function QueryError({ error, onRetry, what, retrying = false }: Q
     </div>
   )
 }
+
+/** What the message above needs of a query. */
+export interface Loading {
+  /** With nothing to show. When a refresh fails, what was read before stays. */
+  isLoadingError: boolean
+  error: unknown
+  isFetching: boolean
+  refetch: () => unknown
+}
+
+/** The same, from the query that failed. */
+export function FailedQuery({ query, what }: { query: Loading; what: string }) {
+  return <QueryError error={query.error} onRetry={() => query.refetch()} what={what} retrying={query.isFetching} />
+}

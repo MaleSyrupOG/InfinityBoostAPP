@@ -1,5 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import { customerApi, OrderProgress } from '../services/api'
+import { orderStatus } from '../utils/status'
 
 interface OrderTimelineProps {
   orderId: string
@@ -10,9 +11,7 @@ interface OrderTimelineProps {
 
 const statusSteps = [
   { key: 'pending', label: 'Order Created', icon: '📝' },
-  { key: 'confirmed', label: 'Payment Confirmed', icon: '✅' },
-  { key: 'in_progress', label: 'In Progress', icon: '🔄' },
-  { key: 'completed', label: 'Completed', icon: '🎉' },
+  ...['confirmed', 'in_progress', 'completed'].map((key) => ({ key, ...orderStatus(key, 'customer') })),
 ]
 
 function OrderTimeline({ orderId, orderStatus, createdAt, completedAt }: OrderTimelineProps) {

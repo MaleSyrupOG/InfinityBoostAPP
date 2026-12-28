@@ -111,6 +111,13 @@ class SharedAPIClient:
                 break
         return orders
 
+    async def newest_orders(self, status: str, limit: int) -> tuple[list[dict], int]:
+        """The newest orders with this status, and how many there are with it."""
+        async with self._session.get("/bot/orders", params={"status": status, "limit": limit}) as resp:
+            resp.raise_for_status()
+            page = await resp.json()
+        return page["orders"], page["total"]
+
     async def get_order(self, order_number: str) -> dict | None:
         """GET /bot/orders/{order_number}"""
         try:
@@ -320,6 +327,11 @@ class SharedAPIClient:
             logger.error("API connection error (fetch_services): %s", e)
             return []
 
+    async def fetch_categories(self, game_id: str | None = None) -> list[dict] | None:
+        """GET /services/categories: the ones of the web, each with its name, its icon and its slug. None if the API fails."""
+        answer = await self._ask("get", "/services/categories" + (f"?{urlencode({'game_id': game_id})}" if game_id else ""))
+        return answer if isinstance(answer, list) else None
+
     async def _get_config(self, **limits) -> dict:
         """GET /config: the settings that the web shows too. Empty if the API does not say them."""
         try:
@@ -343,6 +355,11 @@ class SharedAPIClient:
         """
         rates = (await self._get_config(timeout=aiohttp.ClientTimeout(total=1.5))).get("advertiser_rates", [])
         return ", ".join(f"{tier['name']} {tier['rate_display']}" for tier in rates)
+
+    async def get_booster_rate(self) -> str:
+        """What the boosters of an order earn of its price: "65%". Empty if the API does not say it."""
+        rate = (await self._get_config()).get("booster_earnings_rate")
+        return f"{rate * 100:g}%" if rate else ""
 
     async def get_friend_reward(self) -> str | None:
         """What the code of a friend gives now, in the words of the API. None while it is off, or if the API does not say."""
@@ -512,22 +529,6 @@ class SharedAPIClient:
             return None
         except Exception as e:
             logger.error("API connection error (get_order_rolls): %s", e)
-            return None
-
-    async def end_roll(self, order_number: str) -> dict | None:
-        """POST /bot/orders/{order_number}/end-roll"""
-        try:
-            async with self._session.post(
-                f"/bot/orders/{order_number}/end-roll"
-            ) as resp:
-                if resp.status == 200:
-                    return await resp.json()
-                return None
-        except (aiohttp.ClientError, asyncio.TimeoutError) as e:
-            logger.warning("API connection error (end_roll): %s", e)
-            return None
-        except Exception as e:
-            logger.error("API connection error (end_roll): %s", e)
             return None
 
     async def _answer_assignment(self, order_number: str, discord_id: str, answer: str) -> dict | None:

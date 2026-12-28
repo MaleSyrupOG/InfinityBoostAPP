@@ -165,10 +165,10 @@ async def test_whoever_never_signed_in_is_sent_to_the_website(
 ):
     """They have the role in the Discord server. Here they have no account, or the one that the bot opened for an order."""
     order = await _rolling_order(db_session, customer_user.id, test_service.id, ends_in_seconds=3600)
-    who = {"discord_id": "987654321"}
+    who = {"discord_id": "987654321098765432"}
     if bought_in_discord:
-        opened = await bot_client.post("/bot/users/get-or-create", params={**who, "discord_username": "Newcomer"})
-        assert opened.json()["role"] == "customer", opened.text
+        opened = await bot_client.post(f"/bot/users/{who['discord_id']}/referral", json={"discord_username": "Newcomer"})
+        assert opened.status_code == 200, opened.text
 
     resp = await bot_client.post(f"/bot/orders/{order.order_number}/roll", json={**who, "role": "tank"})
 

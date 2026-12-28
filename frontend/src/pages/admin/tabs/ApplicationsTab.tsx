@@ -74,11 +74,12 @@ export default function ApplicationsTab() {
   const enabled = isAuthenticated && user?.role === 'admin'
 
   // -- Queries --
-  const { data: boosterAppsData, isLoading: boosterAppsLoading } = useQuery({
+  const boosterAppsQuery = useQuery({
     queryKey: ['admin-applications', boosterStatusFilter],
     queryFn: () => boosterApplicationsApi.list(boosterStatusFilter || undefined),
     enabled,
   })
+  const { data: boosterAppsData, isLoading: boosterAppsLoading } = boosterAppsQuery
 
   const { data: boosterStatsData, isLoading: boosterStatsLoading } = useQuery({
     queryKey: ['admin-application-stats'],
@@ -86,11 +87,12 @@ export default function ApplicationsTab() {
     enabled,
   })
 
-  const { data: advertiserAppsData, isLoading: advertiserAppsLoading } = useQuery({
+  const advertiserAppsQuery = useQuery({
     queryKey: ['admin-advertiser-applications', advertiserStatusFilter],
     queryFn: () => advertiserApplicationsApi.list(advertiserStatusFilter || undefined),
     enabled,
   })
+  const { data: advertiserAppsData, isLoading: advertiserAppsLoading } = advertiserAppsQuery
 
   const { data: advertiserStatsData, isLoading: advertiserStatsLoading } = useQuery({
     queryKey: ['admin-advertiser-application-stats'],
@@ -458,6 +460,7 @@ export default function ApplicationsTab() {
             columns={boosterColumns}
             data={boosterApps}
             isLoading={boosterAppsLoading}
+            from={{ query: boosterAppsQuery, what: 'the booster applications' }}
             searchPlaceholder="Search booster applications..."
             searchKeys={['discord_username', 'discord_id', 'character_name']}
             onRowClick={(app) => {
@@ -499,6 +502,7 @@ export default function ApplicationsTab() {
             columns={advertiserColumns}
             data={advertiserApps}
             isLoading={advertiserAppsLoading}
+            from={{ query: advertiserAppsQuery, what: 'the advertiser applications' }}
             searchPlaceholder="Search advertiser applications..."
             searchKeys={['discord_username', 'discord_id', 'character_name']}
             onRowClick={(app) => {

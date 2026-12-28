@@ -21,16 +21,36 @@ import {
 import HelpTooltip from '../../components/admin/shared/HelpTooltip'
 import { deadline } from '../booster/shared/RollCountdown'
 
+interface Counted { loading: boolean; failed: boolean; value: number }
+
+/** How many there are. A dash if it could not be read: a zero says that there is nothing to do. When only a refresh fails, the
+ *  figures of before stay, as in the lists under them. */
+function Count({ loading, failed, value }: Counted) {
+  if (loading) return <div className="h-9 w-12 bg-wow-accent animate-pulse rounded" />
+  return failed ? '—' : value
+}
+
+/** Under a card with nothing to do, or that could not know it. */
+function Clear({ loading, failed, value, says = 'All clear' }: Counted & { says?: string }) {
+  if (failed) return <div className="mt-2 text-xs text-red-400">Could not be loaded</div>
+  if (loading || value > 0) return null
+  return (
+    <div className="mt-2 flex items-center gap-1 text-xs text-green-500/70">
+      <CheckCircle size={12} /><span>{says}</span>
+    </div>
+  )
+}
+
 export default function CommandCenter() {
   // --- Data queries ---
-  const { data: pendingOrdersData, isLoading: ordersLoading } = useQuery({
+  const { data: pendingOrdersData, isLoading: ordersLoading, isLoadingError: ordersFailed } = useQuery({
     queryKey: ['admin-pending-orders'],
     queryFn: () => ordersApi.list({ status: 'pending' }),
     staleTime: 30_000,
   })
   const pendingOrders = pendingOrdersData?.data?.orders ?? []
 
-  const { data: earningsData, isLoading: earningsLoading } = useQuery({
+  const { data: earningsData, isLoading: earningsLoading, isLoadingError: earningsFailed } = useQuery({
     queryKey: ['admin-booster-earnings'],
     queryFn: () => adminApi.getBoosterEarnings(),
     staleTime: 30_000,
@@ -38,13 +58,13 @@ export default function CommandCenter() {
   const unpaidBoosters = (earningsData?.data?.booster_totals ?? [])
     .filter((b: { total_unpaid: number; pending_payout?: number }) => b.total_unpaid > 0 || (b.pending_payout ?? 0) > 0)
 
-  const { data: appStatsData, isLoading: appsLoading } = useQuery({
+  const { data: appStatsData, isLoading: appsLoading, isLoadingError: appsFailed } = useQuery({
     queryKey: ['admin-application-stats'],
     queryFn: () => boosterApplicationsApi.getStats(),
     staleTime: 30_000,
   })
 
-  const { data: slaActiveData, isLoading: slaLoading } = useQuery({
+  const { data: slaActiveData, isLoading: slaLoading, isLoadingError: slaFailed } = useQuery({
     queryKey: ['sla-active', 'warning,critical,breached'],
     queryFn: () => operationsApi.getActiveSLA({ status_filter: 'warning,critical,breached' }),
     staleTime: 30_000,
@@ -54,7 +74,7 @@ export default function CommandCenter() {
   const slaCritical = slaOrders.filter((o: any) => o.sla_status === 'critical').length
   const slaBreached = slaOrders.filter((o: any) => o.sla_status === 'breached').length
 
-  const { data: payoutQueueData, isLoading: payoutLoading } = useQuery({
+  const { data: payoutQueueData, isLoading: payoutLoading, isLoadingError: payoutFailed } = useQuery({
     queryKey: ['admin-payout-queue'],
     queryFn: () => boosterPaymentsApi.getPayoutQueue(),
     refetchInterval: 10000,
@@ -63,7 +83,7 @@ export default function CommandCenter() {
   const payoutQueue = payoutQueueData?.data?.queue ?? []
   const totalUnpaidGold = payoutQueue.reduce((sum: number, b: any) => sum + (b.total_unpaid_gold || 0), 0)
 
-  const { data: disputeStatsData, isLoading: disputesLoading } = useQuery({
+  const { data: disputeStatsData, isLoading: disputesLoading, isLoadingError: disputesFailed } = useQuery({
     queryKey: ['admin-dispute-stats'],
     queryFn: () => operationsApi.getDisputeStats(),
     staleTime: 30_000,
@@ -97,7 +117,7 @@ export default function CommandCenter() {
               <div>
                 <div className="text-sm text-gray-400 flex items-center gap-1">Pending Orders <HelpTooltip content="Orders awaiting payment confirmation. Click to view and process them." /></div>
                 <div className={`text-3xl font-bold ${pendingOrders.length > 0 ? 'text-yellow-400' : 'text-gray-500'}`}>
-                  {ordersLoading ? <div className="h-9 w-12 bg-wow-accent animate-pulse rounded" /> : pendingOrders.length}
+                  <Count loading={ordersLoading} failed={ordersFailed} value={pendingOrders.length} />
                 </div>
               </div>
             </div>
@@ -117,11 +137,7 @@ export default function CommandCenter() {
               ))}
             </div>
           )}
-          {pendingOrders.length === 0 && !ordersLoading && (
-            <div className="mt-2 flex items-center gap-1 text-xs text-green-500/70">
-              <CheckCircle size={12} /><span>All clear</span>
-            </div>
-          )}
+          <Clear loading={ordersLoading} failed={ordersFailed} value={pendingOrders.length} />
         </Link>
 
         {/* Payment Queue */}
@@ -137,7 +153,7 @@ export default function CommandCenter() {
               <div>
                 <div className="text-sm text-gray-400 flex items-center gap-1">Payment Queue <HelpTooltip content="Boosters with completed orders awaiting gold payout. Initiate payouts from this section." /></div>
                 <div className={`text-3xl font-bold ${payoutQueue.length > 0 ? 'text-red-400' : 'text-gray-500'}`}>
-                  {payoutLoading ? <div className="h-9 w-12 bg-wow-accent animate-pulse rounded" /> : payoutQueue.length}
+                  <Count loading={payoutLoading} failed={payoutFailed} value={payoutQueue.length} />
                 </div>
               </div>
             </div>
@@ -156,11 +172,7 @@ export default function CommandCenter() {
               ))}
             </div>
           )}
-          {payoutQueue.length === 0 && !payoutLoading && (
-            <div className="mt-2 flex items-center gap-1 text-xs text-green-500/70">
-              <CheckCircle size={12} /><span>No new payouts to initiate</span>
-            </div>
-          )}
+          <Clear loading={payoutLoading} failed={payoutFailed} value={payoutQueue.length} says="No new payouts to initiate" />
         </Link>
 
         {/* SLA Alerts */}
@@ -180,7 +192,7 @@ export default function CommandCenter() {
               <div>
                 <div className="text-sm text-gray-400 flex items-center gap-1">SLA Alerts <HelpTooltip content="Orders at risk of missing their expected completion time. Red pulsing = breached SLA." /></div>
                 <div className={`text-3xl font-bold ${slaOrders.length > 0 ? (slaBreached > 0 ? 'text-red-400' : 'text-orange-400') : 'text-gray-500'}`}>
-                  {slaLoading ? <div className="h-9 w-12 bg-wow-accent animate-pulse rounded" /> : slaOrders.length}
+                  <Count loading={slaLoading} failed={slaFailed} value={slaOrders.length} />
                 </div>
               </div>
             </div>
@@ -199,11 +211,7 @@ export default function CommandCenter() {
               )}
             </div>
           )}
-          {slaOrders.length === 0 && !slaLoading && (
-            <div className="mt-2 flex items-center gap-1 text-xs text-green-500/70">
-              <CheckCircle size={12} /><span>All clear</span>
-            </div>
-          )}
+          <Clear loading={slaLoading} failed={slaFailed} value={slaOrders.length} />
         </Link>
 
         {/* Active Disputes */}
@@ -219,7 +227,7 @@ export default function CommandCenter() {
               <div>
                 <div className="text-sm text-gray-400 flex items-center gap-1">Active Disputes <HelpTooltip content="Customer-opened disputes that need admin review and resolution." /></div>
                 <div className={`text-3xl font-bold ${disputeStats.open > 0 ? 'text-purple-400' : 'text-gray-500'}`}>
-                  {disputesLoading ? <div className="h-9 w-12 bg-wow-accent animate-pulse rounded" /> : disputeStats.open}
+                  <Count loading={disputesLoading} failed={disputesFailed} value={disputeStats.open} />
                 </div>
               </div>
             </div>
@@ -230,11 +238,7 @@ export default function CommandCenter() {
               {disputeStats.resolved} resolved ({disputeStats.resolution_rate}% rate)
             </div>
           )}
-          {disputeStats.open === 0 && !disputesLoading && (
-            <div className="mt-2 flex items-center gap-1 text-xs text-green-500/70">
-              <CheckCircle size={12} /><span>All clear</span>
-            </div>
-          )}
+          <Clear loading={disputesLoading} failed={disputesFailed} value={disputeStats.open} />
         </Link>
 
         {/* Unpaid Boosters */}
@@ -250,18 +254,14 @@ export default function CommandCenter() {
               <div>
                 <div className="text-sm text-gray-400 flex items-center gap-1">Unpaid Boosters <HelpTooltip content="Boosters who have completed work but haven't received gold yet." /></div>
                 <div className={`text-3xl font-bold ${unpaidBoosters.length > 0 ? 'text-amber-400' : 'text-gray-500'}`}>
-                  {earningsLoading ? <div className="h-9 w-12 bg-wow-accent animate-pulse rounded" /> : unpaidBoosters.length}
+                  <Count loading={earningsLoading} failed={earningsFailed} value={unpaidBoosters.length} />
                 </div>
               </div>
             </div>
             <ArrowRight className="text-gray-500" size={20} />
           </div>
           <div className="mt-2 text-xs text-gray-500">Boosters with outstanding earnings</div>
-          {unpaidBoosters.length === 0 && !earningsLoading && (
-            <div className="mt-2 flex items-center gap-1 text-xs text-green-500/70">
-              <CheckCircle size={12} /><span>All clear</span>
-            </div>
-          )}
+          <Clear loading={earningsLoading} failed={earningsFailed} value={unpaidBoosters.length} />
         </Link>
 
         {/* Open Applications */}
@@ -277,18 +277,14 @@ export default function CommandCenter() {
               <div>
                 <div className="text-sm text-gray-400 flex items-center gap-1">Open Applications <HelpTooltip content="Booster and advertiser applications pending your review." /></div>
                 <div className={`text-3xl font-bold ${(appStatsData?.data?.pending ?? 0) > 0 ? 'text-blue-400' : 'text-gray-500'}`}>
-                  {appsLoading ? <div className="h-9 w-12 bg-wow-accent animate-pulse rounded" /> : (appStatsData?.data?.pending ?? 0)}
+                  <Count loading={appsLoading} failed={appsFailed} value={appStatsData?.data?.pending ?? 0} />
                 </div>
               </div>
             </div>
             <ArrowRight className="text-gray-500" size={20} />
           </div>
           <div className="mt-2 text-xs text-gray-500">Applications pending review</div>
-          {(appStatsData?.data?.pending ?? 0) === 0 && !appsLoading && (
-            <div className="mt-2 flex items-center gap-1 text-xs text-green-500/70">
-              <CheckCircle size={12} /><span>All clear</span>
-            </div>
-          )}
+          <Clear loading={appsLoading} failed={appsFailed} value={appStatsData?.data?.pending ?? 0} />
         </Link>
 
       </div>

@@ -940,9 +940,9 @@ async def _locked_payout_rows(
             raise ValueError
         ids = [UUID(v) for v in order_ids]
     except (ValueError, TypeError):
-        raise HTTPException(422, "Invalid payment order identifiers")
+        raise HTTPException(422, "Invalid payout order identifiers")
     if not ids or len(ids) != len(set(ids)):
-        raise HTTPException(422, "Payment must cover distinct orders")
+        raise HTTPException(422, "A payout must cover distinct orders")
 
     result = await db.execute(
         select(OrderBooster, Order.order_number, Order.required_boosters)
@@ -954,7 +954,7 @@ async def _locked_payout_rows(
     )
     rows = result.all()
     if len(rows) != len(ids) or sum(ob.payout_amount for ob, *_ in rows) != amount:
-        raise HTTPException(409, "Payment no longer matches unpaid completed participations")
+        raise HTTPException(409, "This payout no longer matches what is owed for its orders. An admin has to check it")
     return rows
 
 
@@ -977,7 +977,7 @@ async def _process_payment_confirmation(
         try:
             order_ids = json.loads(payment.order_ids)
         except (json.JSONDecodeError, TypeError):
-            raise HTTPException(422, "Invalid payment order list")
+            raise HTTPException(422, "Invalid payout order list")
         rows = await _locked_payout_rows(db, payment.booster_id, payment.amount, order_ids)
         for ob, number, boosters in rows:
             order_numbers.append(number)

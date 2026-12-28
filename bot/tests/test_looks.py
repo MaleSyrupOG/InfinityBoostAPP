@@ -1,0 +1,138 @@
+"""One table for the bot (looks.py) with the names, the colours and the icons of the web, read here from its own files.
+
+Covers:
+- Each status, each state of a team and each stage is the one of the web, for the staff and for the customers
+- Nobody keeps another table: each message had its own, and the same tick was "paid" in one and "finished" in the next
+- The words that both sides use for the same thing, in every text of the bot
+"""
+import ast
+import json
+import re
+from pathlib import Path
+
+import discord
+import pytest
+
+import looks
+
+BOT = Path(__file__).resolve().parents[1]
+WEB = BOT.parent / "frontend" / "src" / "utils"  # in the container, two files that checks.yaml puts there
+STATUS, STAGES = [(WEB / name).read_text(encoding="utf-8") for name in ("status.ts", "boostSteps.ts")]
+
+
+def _table(name: str) -> str:
+    """The body of a table of status.ts."""
+    return re.search(rf"^const {name}\b.*?\{{$(.*?)^\}}$", STATUS, re.S | re.M)[1]
+
+
+def _on_the_web(name: str) -> dict[str, tuple]:
+    """Each status with its name, its colour and its icon, if it has one."""
+    rows = re.findall(
+        r"(\w+): \{ label: '([^']+)', className: 'bg-(\w+)-500/20 text-\3-400'(?:, icon: '([^']+)')? \}", _table(name),
+    )
+    return {status: (label, getattr(discord.Color, color)(), icon) for status, label, color, icon in rows}
+
+
+def test_each_status_has_the_name_the_colour_and_the_icon_of_the_web():
+    web = _on_the_web("ORDER")
+
+    assert len(web) == 6 and {status: (look.name, look.color, look.icon) for status, look in looks.ORDER.items()} == web
+    assert len({look.icon for look in looks.ORDER.values()}) == 6
+
+
+def test_a_customer_reads_what_a_status_means_for_them_as_on_the_web():
+    web = dict(re.findall(r"(\w+): '([^']+)'", _table("CUSTOMER_LABELS")))
+
+    assert looks.FOR_CUSTOMERS == web and "rolling" in web
+
+
+def test_a_team_has_the_names_and_the_colours_of_the_web():
+    web = _on_the_web("ASSEMBLY")
+    shared = re.findall(r"(\w+): ORDER\.(\w+),", _table("ASSEMBLY"))
+
+    assert {status: (look.name, look.color) for status, look in looks.TEAM.items() if status in web} == {
+        status: row[:2] for status, row in web.items()
+    }
+    assert shared and all(looks.TEAM[status] is looks.ORDER[same] for status, same in shared)
+    assert looks.TEAM.keys() == {*web, *dict(shared)}
+
+
+def test_each_stage_has_the_name_and_the_icon_of_the_web():
+    web = {
+        value: (label, json.loads(f'"{icon}"'))
+        for value, label, icon in re.findall(r"value: '(\w+)', label: '([^']+)', icon: '([^']+)'", STAGES)
+    }
+    completed = web.pop("completed")  # the order has that status then
+
+    assert len(web) == 6 and looks.STAGES == web
+    assert completed == (looks.ORDER["completed"].name, looks.ORDER["completed"].icon)
+    # The tick is of the payment alone: it was the last stage too, and an order that had ended
+    assert [name for name, icon in [*web.values(), completed] if icon == looks.ORDER["confirmed"].icon] == []
+    assert looks.STAGES["in_progress"] == (looks.ORDER["in_progress"].name, looks.ORDER["in_progress"].icon)
+
+
+def test_a_status_that_the_bot_does_not_know_stays_readable():
+    assert looks.of("on_hold")[:2] == ("On Hold", "•")
+
+
+# --------------------------------------------------------------------------------------------- every text of the bot
+
+SOURCES = sorted(path for path in BOT.rglob("*.py") if "tests" not in path.parts)
+
+
+def _texts(path: Path) -> list[str]:
+    """What people can read of a file: neither its comments and docstrings, nor what goes to the log."""
+    tree = ast.parse(path.read_text(encoding="utf-8"))
+    hidden = set()
+    for node in ast.walk(tree):
+        body = getattr(node, "body", None)
+        if isinstance(body, list) and body and isinstance(body[0], ast.Expr) and isinstance(body[0].value, ast.Constant):
+            hidden.add(body[0].value)
+        if isinstance(node, ast.Call) and getattr(getattr(node.func, "value", None), "id", None) == "logger":
+            hidden |= set(ast.walk(node))
+    return [
+        node.value for node in ast.walk(tree)
+        if isinstance(node, ast.Constant) and isinstance(node.value, str) and node not in hidden
+    ]
+
+
+def test_nobody_keeps_another_table():
+    own = {
+        path.name: found for path in SOURCES if path.name != "looks.py"
+        and (found := re.findall(r"""["'](?:in_progress|confirmed)["']: ["'(d]\S*""", path.read_text(encoding="utf-8")))
+    }
+
+    assert own == {}
+
+
+@pytest.mark.parametrize("instead_of, says", [
+    # A team and its leader, never a group, a party nor a lead. "Group" is a word of the game too: the addon and /invite there
+    (r"\b[Gg]roups?\b(?! invite)(?! Inviter)|\bparty\b|\bLead\b|\blead booster", "Team and Leader"),
+    (r"\bPayment Alt\b|\bpayment alt\b", "Payout Character"),
+    (r"admin dashboard|Command Center", "admin panel"),
+    (r"Your Earnings|Your share|Estimated Payout|Booster Earnings", "Your Payout"),
+    (r"Verification Code|verification code", "Payout Code"),
+    (r"Total Gold Earned", "Value of Completed Orders"),
+    (r"To Be Discussed", "Price TBD"),
+    (r"\d ?% cut", "the rate that the API gives"),
+    (r"Create Order\b", "Browse Services or Custom Order"),
+], ids=lambda value: value if len(value) < 40 else "")
+def test_a_thing_has_one_name(instead_of, says):
+    """Each name is the one of the web. What is not for people has no space and is in lower case: a path, a key."""
+    found = [
+        (path.name, text) for path in SOURCES for text in _texts(path)
+        if re.search(instead_of, text) and (re.search(r"\s", text) or text != text.lower())
+        and "Group Assembly" not in text  # the title of before, to find the messages that have it
+    ]
+
+    assert found == [], says
+
+
+def test_the_links_are_the_ones_of_the_settings():
+    """In a copy of the app they led to the real site, and one invitation to nowhere."""
+    found = [
+        (path.name, text) for path in SOURCES if path.name != "config.py" for text in _texts(path)
+        if re.search(r"infinityboost\.me|discord\.gg", text)
+    ]
+
+    assert found == []

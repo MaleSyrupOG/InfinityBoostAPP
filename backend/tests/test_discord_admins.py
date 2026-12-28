@@ -65,7 +65,7 @@ ASKS = {
 OF_OTHERS = {
     "GET /bot/services", "GET /bot/quote", "POST /bot/orders", "POST /bot/orders/{order_number}/no-ticket",
     "POST /bot/orders/{order_number}/refund/confirm",
-    "POST /bot/users/get-or-create", "GET /bot/users/{discord_id}/profile", "POST /bot/users/{discord_id}/referral",
+    "GET /bot/users/{discord_id}/profile", "POST /bot/users/{discord_id}/referral",
     "POST /bot/users/{discord_id}/referral/apply",
     "POST /bot/booster-applications", "POST /bot/advertiser-applications",
     "GET /bot/booster-applications/check/{discord_id}", "GET /bot/advertiser-applications/check/{discord_id}",

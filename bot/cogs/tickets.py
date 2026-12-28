@@ -8,10 +8,11 @@ import re
 from weakref import WeakValueDictionary
 
 import discord
+import looks
 from discord.ext import commands, tasks
 from discord import app_commands
 from cogs.base import BaseCog
-from cogs.orders import BOOST_STAGES, add_custom_request, receiver
+from cogs.orders import add_custom_request, receiver
 from config import Config
 from ticket_access import kind_of_ticket, take_out
 from roll_embed import (
@@ -62,7 +63,7 @@ def build_pending_dm_embed(order: dict) -> discord.Embed:
         color=discord.Color.green()
     )
     embed.add_field(name="Service", value=order["service_name"], inline=True)
-    embed.add_field(name="Your Earnings", value=f"{order['booster_earnings']:,}g", inline=True)
+    embed.add_field(name="Your Payout", value=f"{order['booster_earnings']:,}g", inline=True)
     embed.add_field(name="Character", value=f"{order['character_name']}-{order['character_realm']}", inline=False)
     embed.add_field(
         name="Accept or decline",
@@ -624,7 +625,7 @@ class CannedResponsesView(discord.ui.View):
         },
         "completed": {
             "label": "Completed",
-            "emoji": "✅",
+            "emoji": looks.ORDER["completed"].icon,
             "message": "**Your boost has been completed!**\n\n"
                        "Thank you for using our services!\n\n"
                        "If you're satisfied, we'd appreciate:\n"
@@ -951,7 +952,7 @@ def _ended_embed(order: dict) -> tuple[discord.Embed, int, str]:
         return discord.Embed(
             title="\U0001f512 Order Completed",  # everybody was paid, or the order had nothing to pay
             description=f"Order **{number}** is completed, and nothing is left to pay. This ticket will be deleted in 30 seconds.",
-            color=discord.Color.blue(),
+            color=looks.ORDER["completed"].color,
         ), 30, f"Order {number} completed, with nothing left to pay"
     embed = discord.Embed(
         title="Order Cancelled",
@@ -964,10 +965,8 @@ def _ended_embed(order: dict) -> tuple[discord.Embed, int, str]:
     return embed, 60, f"Order {number} cancelled"
 
 
-# The stages of the web, for the choices of /booster track
-STAGES = {
-    value: f"{icon} {name}" for (value, name), icon in zip(BOOST_STAGES.items(), ("⏳", "⚙️", "🎮", "🏁", "✨", "🛎️"), strict=True)
-}
+# For the choices of /booster track
+STAGES = {value: f"{icon} {name}" for value, (name, icon) in looks.STAGES.items()}
 
 # How long ago an order can have started for the bot to open a ticket that it does not have. An older one comes from a file
 # or from before the bot opened them, or somebody closed it.
@@ -1138,7 +1137,7 @@ class BoosterCog(BaseCog):
         """Tell a booster that their order plays, with what it is and where its ticket is."""
         embed = discord.Embed(title="🎯 Order Ready to Start!", description=text, color=discord.Color.green())
         embed.add_field(name="Service", value=order["service_name"], inline=True)
-        embed.add_field(name="Your Earnings", value=f"{order['booster_earnings']:,}g", inline=True)
+        embed.add_field(name="Your Payout", value=f"{order['booster_earnings']:,}g", inline=True)
         embed.add_field(name="Character", value=f"{order['character_name']}-{order['character_realm']}", inline=False)
         embed.add_field(
             name="Dashboard", value=f"[View on website]({Config.FRONTEND_URL}/booster/assigned)", inline=False,
@@ -1485,7 +1484,7 @@ class BoosterCog(BaseCog):
         embed = discord.Embed(
             title=f"Order {order['order_number']}",
             description=(
-                f"Booster {booster.mention} has been assigned as **Lead** for this order."
+                f"Booster {booster.mention} has been assigned as **Leader** of its team."
                 if is_multi
                 else f"Booster {booster.mention} has been assigned to this order."
             ),
@@ -1501,8 +1500,8 @@ class BoosterCog(BaseCog):
 
         if is_multi:
             embed.add_field(
-                name="Group Size",
-                value=f"**1/{required}** boosters in party",
+                name="Team",
+                value=f"**1/{required}** boosters",
                 inline=False,
             )
             embed.add_field(
@@ -1510,7 +1509,7 @@ class BoosterCog(BaseCog):
                 value=(
                     f"Use `/invite @booster1 @booster2` to invite {required - 1} more booster(s).\n"
                     "Use `/invite` (no mentions) to see available boosters.\n"
-                    "Use `/start` when the group is ready."
+                    "Use `/start` when the team is ready."
                 ),
                 inline=False,
             )
@@ -1518,7 +1517,7 @@ class BoosterCog(BaseCog):
         await channel.send(embed=embed)
         await channel.send(f"{booster.mention} {customer_mention} - Your order ticket is ready!")
 
-        # Post group composition embed for multi-booster orders
+        # Post the message of the team
         if is_multi:
             recruitment_cog = self.bot.get_cog("RecruitmentCog")
             if recruitment_cog:
@@ -2120,7 +2119,7 @@ class BoosterCog(BaseCog):
             try:
                 await recruitment_cog.update_group_embed(order["order_number"], ticket_channel)
                 await ticket_channel.send(
-                    f"{leader.mention} You are the lead booster for this group order. "
+                    f"{leader.mention} You lead the team of this order. "
                     f"This order requires **{order['required_boosters']}** boosters. "
                     f"Use `/invite @user1 @user2` to invite boosters to fill the remaining slots, "
                     f"and `/remove @user` to take somebody out."
@@ -2142,13 +2141,13 @@ class BoosterCog(BaseCog):
                 color=discord.Color.green()
             )
             leader_embed.add_field(name="Service", value=order["service_name"], inline=True)
-            leader_embed.add_field(name="Your Earnings", value=f"{order['booster_earnings']:,}g", inline=True)
+            leader_embed.add_field(name="Your Payout", value=f"{order['booster_earnings']:,}g", inline=True)
             leader_embed.add_field(name="Character", value=f"{order['character_name']}-{order['character_realm']}", inline=False)
             leader_embed.add_field(
-                name="Group Order",
+                name="Team",
                 value=(
-                    f"This order requires **{order['required_boosters']}** boosters. "
-                    f"You are the lead. Use `/invite` in the ticket channel to recruit your team."
+                    f"This order requires **{order['required_boosters']}** boosters, and you lead them. "
+                    f"Use `/invite` in the ticket channel to recruit your team."
                 ),
                 inline=False,
             )
@@ -2294,21 +2293,15 @@ class BoosterCog(BaseCog):
             color=discord.Color.blue()
         )
 
-        status_emoji = {
-            "confirmed": "🛠️",
-            "in_progress": "🔄",
-            "completed": "✨"
-        }
-
         for order in my_orders[:10]:
-            emoji = status_emoji.get(order["status"], "❓")
+            look = looks.of(order["status"])
             embed.add_field(
-                name=f"{emoji} {order['order_number']}",
+                name=f"{look.icon} {order['order_number']}",
                 value=(
                     f"**{order['service_name']}**\n"
                     f"{order['character_name']}-{order['character_realm']}\n"
-                    f"Your share: {order['booster_earnings']:,}g\n"
-                    f"Status: {order['status'].replace('_', ' ').title()}"
+                    f"Your Payout: {order['booster_earnings']:,}g\n"
+                    f"Status: {look.name}"
                 ),
                 inline=True
             )
@@ -2495,11 +2488,11 @@ class BoosterCog(BaseCog):
         embed.add_field(name="Pending", value=f"{info['pending_earnings']:,}g")
         if info["recent_entries"]:
             recent = "\n".join(
-                f"{e['order_number']} · {e['service_name'][:25]} · {e['gold_amount']:,}g ({e['status']})"
+                f"{e['order_number']} · {e['service_name'][:25]} · {e['gold_amount']:,}g ({e['status'].title()})"
                 for e in info["recent_entries"]
             )
             embed.add_field(name="Recent Completions", value=recent, inline=False)
-        embed.set_footer(text="Your share of completed orders")
+        embed.set_footer(text="What you earn of each completed order")
 
         await interaction.followup.send(embed=embed, ephemeral=True)
 

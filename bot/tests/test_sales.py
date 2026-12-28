@@ -10,7 +10,7 @@ from cogs.macro_export import MacroExportCog, _format_gold
 from cogs.orders import CreateOrderView, OrdersCog
 from cogs.services import ServiceCategoryView, ServicesCog
 from config import Config
-from tests.fakes import FakeChannel, FakeMember, embed_fields, listed_service
+from tests.fakes import CATEGORIES, FakeChannel, FakeMember, embed_fields, listed_service
 from tests.test_schedule import (  # noqa: F401
     THRALL, asked_for, backend, interact, open_form, send_form, tickets_opened,
 )
@@ -45,15 +45,15 @@ def open_menu(fake_bot, interact):  # noqa: F811
 
 
 @pytest.mark.parametrize("service, shown", [
-    ({}, "100,000g EU / 90,000g US | Mythic Plus"),
-    (ON_SALE, "80,000g EU / 72,000g US, was 100,000g / 90,000g until 28 Dec 10:00 UTC | Mythic Plus"),
+    ({}, "100,000g EU / 90,000g US | Mythic+"),
+    (ON_SALE, "80,000g EU / 72,000g US, was 100,000g / 90,000g until 28 Dec 10:00 UTC | Mythic+"),
     # Not "0g": it is not sold there.
-    ({**ON_SALE, "price_us": 0, "full_price_us": 0}, "80,000g EU, was 100,000g until 28 Dec 10:00 UTC | Mythic Plus"),
-    ({**ON_SALE, "price_eu": 0, "price_us": 0}, "0g EU / 0g US, was 100,000g / 90,000g until 28 Dec 10:00 UTC | Mythic Plus"),
-    ({"price_eu": 0, "full_price_eu": 0, "price_us": 0, "full_price_us": 0}, "Not sold in any region | Mythic Plus"),
-    ({"price_eu": 1234567, "full_price_eu": 1234567}, "1,234,567g EU / 90,000g US | Mythic Plus"),  # it is what they pay
-    ({"price_eu": 0, "full_price_eu": 0, "price_us": 0, "full_price_us": 0, **IN_ASIA}, "70,000g KR / 60,000g TW | Mythic Plus"),
-    (IN_ASIA, "100,000g EU / 90,000g US / 70,000g KR / 60,000g TW | Mythic Plus"),
+    ({**ON_SALE, "price_us": 0, "full_price_us": 0}, "80,000g EU, was 100,000g until 28 Dec 10:00 UTC | Mythic+"),
+    ({**ON_SALE, "price_eu": 0, "price_us": 0}, "0g EU / 0g US, was 100,000g / 90,000g until 28 Dec 10:00 UTC | Mythic+"),
+    ({"price_eu": 0, "full_price_eu": 0, "price_us": 0, "full_price_us": 0}, "Not sold in any region | Mythic+"),
+    ({"price_eu": 1234567, "full_price_eu": 1234567}, "1,234,567g EU / 90,000g US | Mythic+"),  # it is what they pay
+    ({"price_eu": 0, "full_price_eu": 0, "price_us": 0, "full_price_us": 0, **IN_ASIA}, "70,000g KR / 60,000g TW | Mythic+"),
+    (IN_ASIA, "100,000g EU / 90,000g US / 70,000g KR / 60,000g TW | Mythic+"),
 ], ids=["no sale", "sale", "one region", "the whole price off", "nowhere", "over a million", "only in Asia", "everywhere"])
 @pytest.mark.parametrize("command", [OrdersCog.create_order, OrdersCog.schedule_boost])
 async def test_the_menu_says_the_old_price_the_new_one_and_until_when(sells, open_menu, command, service, shown):
@@ -80,10 +80,9 @@ async def test_the_longest_prices_fit_in_the_menu(sells, open_menu, regions):
 async def test_somebody_in_asia_orders_what_the_web_sells_there(sells, open_form, backend, interact, tickets_opened):  # noqa: F811
     sells(listed_service(**IN_ASIA))
     form = await open_form(OrdersCog.create_order)
-    assert form.region.placeholder == "EU, US, KR, or TW"
     backend.answers["/bot/orders"] = (200, {"order_number": "WOW-0001", "total_gold": 70000})
 
-    await send_form(form, interact(), **{**THRALL, "region": "KR"})
+    await send_form(form, interact(), **{**THRALL, "place": "kr:horde"})
 
     order = asked_for(backend)
     assert (order["region"], order["total_gold"]) == ("kr", 70000)
@@ -171,7 +170,7 @@ async def test_the_bot_sends_the_price_it_showed(
     backend.answers["/bot/orders"] = (200, {"order_number": "WOW-0001", "total_gold": price})
     when = {"schedule_time": "2090-01-01 20:00"} if form.schedule_time else {}
 
-    (message,) = await send_form(form, interact(), **{**THRALL, "region": region}, **when)
+    (message,) = await send_form(form, interact(), **{**THRALL, "place": f"{region.lower()}:horde"}, **when)
 
     order = asked_for(backend)
     assert (order["service_id"], order["total_gold"]) == ("s-1", price)
@@ -196,7 +195,7 @@ async def test_a_sale_that_ended_is_told_and_the_customer_can_order_at_the_new_p
     assert tickets_opened == []
 
     (menu,) = refused.menus
-    assert [option.description for option in menu.children[0].options] == ["100,000g EU / 90,000g US | Mythic Plus"]
+    assert [option.description for option in menu.children[0].options] == ["100,000g EU / 90,000g US | Mythic+"]
     backend.answers["/bot/orders"] = (200, {"order_number": "WOW-0001", "total_gold": 100000})
     again = interact(data={"values": ["s-1"]})
     await menu.children[0].callback(again)
@@ -224,7 +223,7 @@ async def test_a_region_where_it_is_not_sold(sells, open_form, backend, interact
     sells(listed_service(**ON_SALE))
     form = await open_form(OrdersCog.create_order)
 
-    assert await send_form(form, interact(), **{**THRALL, "region": "KR"}) == [
+    assert await send_form(form, interact(), **{**THRALL, "place": "kr:horde"}) == [
         "This service is unavailable in your region."
     ]
     assert "/bot/orders" not in [path for path, _ in backend.asked]
@@ -260,7 +259,7 @@ async def test_the_catalogue_crosses_out_the_old_price(fake_bot, sells, backend)
     async def edit_message(*, embed, view):
         shown.append(embed)
 
-    await ServiceCategoryView(ServicesCog(fake_bot), game_id="g-1").children[0].callback(
+    await ServiceCategoryView(ServicesCog(fake_bot), CATEGORIES, game_id="g-1").children[0].callback(
         SimpleNamespace(data={"values": ["MYTHIC_PLUS"]}, response=SimpleNamespace(edit_message=edit_message))
     )
 
@@ -291,15 +290,15 @@ async def test_a_bundle_shows_no_price_where_it_is_not_sold(fake_bot, backend): 
     async def edit_message(*, embed, view):
         shown.append(embed)
 
-    await ServiceCategoryView(ServicesCog(fake_bot)).children[0].callback(
+    await ServiceCategoryView(ServicesCog(fake_bot), CATEGORIES).children[0].callback(
         SimpleNamespace(data={"values": ["BUNDLES"]}, response=SimpleNamespace(edit_message=edit_message))
     )
 
     assert embed_fields(shown[0]) == {
-        "Both (-10%)": "**80Kg** EU / **1.2Mg** US\n_Two keys_",
-        "One (-10%)": "**72Kg** US\n_Two keys_",
+        "Both (-10%)": "**80,000g** EU / **1,200,000g** US\n_Two keys_",
+        "One (-10%)": "**72,000g** US\n_Two keys_",
         "Neither (-10%)": "Not sold in any region\n_Two keys_",
-        "Asia (-10%)": "**70Kg** KR / **60Kg** TW\n_Two keys_",
+        "Asia (-10%)": "**70,000g** KR / **60,000g** TW\n_Two keys_",
     }
 
 
@@ -318,7 +317,7 @@ def bundles_page(fake_bot, backend):  # noqa: F811
         async def edit_message(*, embed, view):
             shown.append(embed)
 
-        await ServiceCategoryView(ServicesCog(fake_bot)).children[0].callback(
+        await ServiceCategoryView(ServicesCog(fake_bot), CATEGORIES).children[0].callback(
             SimpleNamespace(data={"values": ["BUNDLES"]}, response=SimpleNamespace(edit_message=edit_message))
         )
         return shown[0]
@@ -330,7 +329,7 @@ async def test_a_bundle_says_its_discount_in_gold_or_in_percentage(bundles_page)
         {"name": "Gold", "discount_type": "flat", "discount_value": 20000}, {"name": "Percentage"},
     )
 
-    assert list(embed_fields(page)) == ["Gold (-20Kg)", "Percentage (-10%)"]
+    assert list(embed_fields(page)) == ["Gold (-20,000g)", "Percentage (-10%)"]
 
 
 @pytest.mark.parametrize("sold, bundle, shown", [
@@ -360,7 +359,7 @@ def services_page(fake_bot, sells):
         async def edit_message(*, embed, view):
             shown.append(embed)
 
-        await ServiceCategoryView(ServicesCog(fake_bot)).children[0].callback(
+        await ServiceCategoryView(ServicesCog(fake_bot), CATEGORIES).children[0].callback(
             SimpleNamespace(data={"values": ["MYTHIC_PLUS"]}, response=SimpleNamespace(edit_message=edit_message))
         )
         return shown[0]
@@ -460,7 +459,7 @@ async def test_the_export_says_when_its_sales_end(fake_bot, sells, staff):
 
     first, _ = _macros(embed)
     assert first == (
-        "WTS [M+] Mythic+ 10! EU: 80kg | US: 72kg | Fast & Safe! discord.gg/infinityboost Whisper ..pname.. on ..realm..!"
+        "WTS [M+] Mythic+ 10! EU: 80k | US: 72k | Fast & Safe! discord.gg/sNNhdhGRXB Whisper ..pname.. on ..realm..!"
     )
     assert embed_fields(embed)["Sales in These Prices"] == NOTICE  # once, though two services have it
 
@@ -470,11 +469,11 @@ NOWHERE = {"price_eu": 0, "full_price_eu": 0, "price_us": 0, "full_price_us": 0}
 
 @pytest.mark.parametrize("command", [MacroExportCog.macro_export, MacroExportCog.announce_prices], ids=lambda command: command.name)
 @pytest.mark.parametrize("service, prices", [
-    ({}, "EU: 100kg | US: 90kg"),
-    ({"price_us": 0, "full_price_us": 0}, "EU: 100kg"),
-    ({"price_eu": 0, "full_price_eu": 0}, "US: 90kg"),
-    ({**NOWHERE, **IN_ASIA}, "KR: 70kg | TW: 60kg"),
-    ({**ON_SALE, "price_eu": 0}, "EU: 0g | US: 72kg"),  # it is sold there, and the sale takes the whole price off
+    ({}, "EU: 100k | US: 90k"),
+    ({"price_us": 0, "full_price_us": 0}, "EU: 100k"),
+    ({"price_eu": 0, "full_price_eu": 0}, "US: 90k"),
+    ({**NOWHERE, **IN_ASIA}, "KR: 70k | TW: 60k"),
+    ({**ON_SALE, "price_eu": 0}, "EU: 0g | US: 72k"),  # it is sold there, and the sale takes the whole price off
 ], ids=["everywhere", "only in Europe", "only in America", "only in Asia", "free in a sale"])
 async def test_a_region_where_it_is_not_sold_has_no_price(fake_bot, sells, staff, command, service, prices):
     """It said "EU: 0g", and somebody pasted it in the chat of the game."""
@@ -484,7 +483,7 @@ async def test_a_region_where_it_is_not_sold_has_no_price(fake_bot, sells, staff
 
     (macro,) = _macros(channel[0].embed if channel else private[0])
     assert macro == (
-        f"WTS [M+] Mythic+ 10! {prices} | Fast & Safe! discord.gg/infinityboost Whisper ..pname.. on ..realm..!"
+        f"WTS [M+] Mythic+ 10! {prices} | Fast & Safe! discord.gg/sNNhdhGRXB Whisper ..pname.. on ..realm..!"
     )
 
 
@@ -555,7 +554,7 @@ async def test_the_announcement_says_it_only_to_who_posts_it(fake_bot, sells, st
 
     assert private == [f"Price announcement posted.\n\n{NOTICE}"]
     assert "Weekend" not in str(posted.embed.to_dict())
-    assert "EU: 80kg" in _macros(posted.embed)[0]
+    assert "EU: 80k" in _macros(posted.embed)[0]
 
 
 async def test_without_sales_both_say_what_they_did_before(fake_bot, sells, staff):
@@ -569,7 +568,7 @@ async def test_without_sales_both_say_what_they_did_before(fake_bot, sells, staf
 
 
 @pytest.mark.parametrize("gold, text", [
-    (500, "500"), (50000, "50k"), (46500, "46.5k"), (46555, "46.555k"), (999999, "999.999k"),
+    (500, "500g"), (50000, "50k"), (46500, "46.5k"), (46555, "46.555k"), (999999, "999.999k"),
     (1000000, "1.0M"), (1200000, "1.2M"), (2115000, "2.115M"), (12000000, "12.0M"),
 ])
 def test_the_macros_never_announce_another_price(gold, text):

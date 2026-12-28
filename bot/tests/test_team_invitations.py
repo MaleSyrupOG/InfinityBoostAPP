@@ -182,15 +182,15 @@ async def test_an_invitation_of_the_web_arrives(web, backend, guest, ticket):
     assert await web("invite") == 200
 
     message, = guest.dm_channel
-    assert message.embed.title == "Group Invitation — Healer"
+    assert message.embed.title == "Team Invitation — Healer"
     expires = backend.places[1]["invitation_expires_at"]
     assert message.embed.description == (
         f"**Ana** invites you to join order **WOW-0001**.\nExpires {countdown(expires)}"
     )
     assert embed_fields(message.embed) == {
         "Service": "Heroic Raid", "Character": "Thrall-Draenor", "Region": "EU", "Your Role": "⚕️ Healer",
-        "Estimated Payout": "13,000 gold", "Total": "100,000g", "Expected Duration": "1h 30m",
-        "Group Composition": "Tank: 1/1 | Healer: 0/1", "On the website": f"[Accept or decline in Assigned]({ASSIGNED})",
+        "Your Payout": "13,000g", "Total": "100,000g", "Expected Duration": "1h 30m",
+        "Team": "Tank: 1/1 | Healer: 0/1", "On the website": f"[Accept or decline in Assigned]({ASSIGNED})",
     }
     assert buttons(message) == [f"invite:accept:{GUEST}:333", f"invite:decline:{GUEST}:333"]
     assert backend.deliveries == [(GUEST, "sent")]
@@ -730,7 +730,7 @@ async def test_accepting_in_discord_opens_the_ticket(press, message, backend, gu
     assert message.content is None  # they accepted here, not on the website
     assert ticket.overwrites_for(guest).read_messages
     posted = [m.content or m.embed.title for m in ticket.sent]
-    assert "<@333> has accepted the invitation and joined the group!" in posted and "Group Ready" in posted
+    assert "<@333> has accepted the invitation and joined the team!" in posted and "Team Ready" in posted
 
 
 @pytest.mark.parametrize("action, status", [("accept", "accepted"), ("decline", "declined")])
@@ -877,7 +877,7 @@ async def test_nobody_else_builds_the_team(name, args, command, backend, guest):
 
 
 @pytest.mark.parametrize("answer, reason", [
-    ((400, {"detail": "Order is not assembling (current: ready)"}), "Order is not assembling (current: ready)"),
+    ((400, {"detail": "This team is not accepting invitations"}), "This team is not accepting invitations"),
     (DOWN, "Could not reach the server. Try again or use the website."),
 ])
 @pytest.mark.parametrize("name", ["invite", "remove"])
@@ -918,7 +918,7 @@ async def test_a_removal_takes_the_ticket_or_the_buttons(
     asked = next(body for _, path, body in backend.asked if path.endswith("/remove"))
     assert asked == {"booster_discord_id": "333", "removed_by_discord_id": str(by.id)}
     assert guest not in ticket.overwrites and guest.dm_channel[0].view is None
-    line = "Bea was removed from the group." if was_member else "The invitation of Bea was withdrawn."
+    line = "Bea was removed from the team." if was_member else "The invitation of Bea was withdrawn."
     assert said == [line] and line in [m.content for m in ticket.sent]
 
 
@@ -936,7 +936,7 @@ async def test_the_list_of_boosters_offers_who_is_free(command, backend, booster
     fake_guild.get_role(50).members = []
     said, = await command("invite", booster_member)
     assert said == (
-        "No available boosters found outside the current group.\n"
+        "No available boosters found outside the current team.\n"
         "Only members with the Booster role can be invited."
     )
 
@@ -953,16 +953,26 @@ async def test_the_team_message_names_the_roles_that_are_missing(cog, backend, t
     await follow(cog)
 
     page = ticket.sent[-1].embed
-    assert page.title == "Group Assembly - WOW-0001"
+    assert page.title == "Team - WOW-0001"
     assert page.description.split("\n") == [
         "Status: **Assembling**",
         "",
-        "**1.** <@111> · Lead · Tank · Active",
+        "**1.** <@111> · Leader · Tank · Active",
         "**2.** <@333> · Healer · Accepted",
-        "**3.** user-444 · Melee DPS · Invited (pending)",
+        "**3.** user-444 · Melee DPS · Invited",
         "**4.** Free · Melee DPS",
         "**5.** Free · Ranged DPS",
     ]
+
+
+@pytest.mark.parametrize("title", ["Team - WOW-0001", "Group Assembly - WOW-0001"], ids=["now", "from before"])
+async def test_the_message_of_a_team_is_found_by_its_title(title, start, ticket):
+    """The messages that were there when it was called a group go on being the one of their team."""
+    message = await ticket.send(embed=discord.Embed(title=title))
+
+    await follow(start())
+
+    assert ticket.sent == [message] and message.embed.title == "Team - WOW-0001"
 
 
 @pytest.mark.parametrize("team, posted", [("in_progress", 0), ("assembling", 1)])
@@ -1043,7 +1053,7 @@ async def test_start_says_the_reason_of_the_api(answer, reason, command, backend
 async def test_only_the_leader_is_asked_about(command, backend, guest):
     backend.places.append(place(GUEST, "333", "healer", "accepted"))
 
-    assert await command("start", guest) == ["Only the group leader can start the boost."]
+    assert await command("start", guest) == ["Only the team leader can start the boost."]
 
 
 async def test_whoever_leaves_loses_the_ticket(command, web, backend, guest, booster_member, ticket):
@@ -1057,11 +1067,11 @@ async def test_whoever_leaves_loses_the_ticket(command, web, backend, guest, boo
 
     backend.answers[f"/bot/assembly/leave/{GUEST}"] = left
 
-    assert await command("leave", guest) == ["You have left the group."]
+    assert await command("leave", guest) == ["You have left the team."]
 
     assert guest not in ticket.overwrites
-    assert "Bea has left the group." in [m.content for m in ticket.sent]
-    assert "Bea has left the group for order **WOW-0001**" in booster_member.dms[-1]["content"]
+    assert "Bea has left the team." in [m.content for m in ticket.sent]
+    assert "Bea has left the team for order **WOW-0001**" in booster_member.dms[-1]["content"]
 
 
 @pytest.mark.parametrize("answer, reason", [

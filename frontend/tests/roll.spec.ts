@@ -330,7 +330,7 @@ test.describe('RollingPage — Roll UI', () => {
     await page.getByText('Mythic+ 10 Carry').click();
 
     // Payout should be visible: the API sends it
-    await expect(page.getByText('Your Payout')).toBeVisible();
+    await expect(page.getByText('Your Payout', { exact: true })).toBeVisible();
     // Use the roll section's payout display (text-2xl font-bold)
     await expect(page.locator('.text-2xl.font-bold.text-green-400')).toContainText('65,000g');
 

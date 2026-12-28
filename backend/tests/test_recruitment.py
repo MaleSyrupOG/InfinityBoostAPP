@@ -314,7 +314,7 @@ class TestInviteEndpoint:
             json={"booster_discord_ids": [extra.discord_id], "invited_by_discord_id": "900000000000100003"},
         )
         assert resp.status_code == 400
-        assert "not assembling" in resp.json()["detail"].lower()
+        assert resp.json()["detail"] == "This team is not accepting invitations"
 
 
 # ---------------------------------------------------------------------------
@@ -633,7 +633,7 @@ class TestStartEndpoint:
             json={"lead_discord_id": extra.discord_id},
         )
         assert resp.status_code == 403  # as on the web
-        assert resp.json()["detail"] == "Only the group leader can do this"
+        assert resp.json()["detail"] == "Only the team leader can do this"
 
     async def test_start_not_ready_rejected(
         self, bot_client, db_session, customer_user, booster_user, test_service

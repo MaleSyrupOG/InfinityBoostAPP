@@ -7,7 +7,7 @@ from cogs.admin import AdminCog
 from cogs.orders import CustomOrderModal, OrdersCog
 from config import Config
 from shared_api import SharedAPIClient
-from tests.fakes import FakeChannel, FakeMember, FakeReply, embed_fields
+from tests.fakes import FakeChannel, FakeMember, FakeReply, embed_fields, fill
 
 NUMBER = "WOW-0001"
 ORDER = f"/bot/orders/{NUMBER}"
@@ -56,11 +56,10 @@ def send_form(fake_bot, backend, fake_guild):
             said.append(kwargs.get("embed") or content)
 
         form = CustomOrderModal(OrdersCog(fake_bot))
-        for name, value in {
-            "service_description": REQUEST, "character": "Thrall", "realm": "Draenor", "region": "EU",
+        fill(form, **{
+            "service_description": REQUEST, "character": "Thrall", "realm": "Draenor", "place": "eu:horde",
             "additional_info": "After 20:00, please", **values,
-        }.items():
-            getattr(form, name)._value = value
+        })
         await form.on_submit(SimpleNamespace(
             guild=fake_guild, user=Customer(222, "newcomer"),
             response=SimpleNamespace(defer=defer), followup=SimpleNamespace(send=send),
@@ -90,7 +89,7 @@ async def test_the_form_creates_the_order_and_opens_its_ticket(send_form, backen
     })
     fields = embed_fields(confirmation)
     assert confirmation.title == "Custom Order Created!" and NUMBER in confirmation.description
-    assert fields["Request"] == REQUEST and fields["Price"] == "**To Be Discussed**"
+    assert fields["Request"] == REQUEST and fields["Price"] == "Price TBD"
     assert fields["Next Steps"] == (
         "1. An admin will review your request and set the price\n"
         "2. Your time to pay starts when the price is set\n"

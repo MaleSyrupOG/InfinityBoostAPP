@@ -73,7 +73,7 @@ async function open(page: Page, path: string, order: { status: string }) {
       '/advertiser-payments/my-payments': { pending: [], confirmed: [], total_earned: 0 }, '/admin/partners': [],
       [`/orders/${ORDER.id}/rolls`]: [], [`/orders/${ORDER.id}/history`]: [], [`/orders/${ORDER.id}/screenshots`]: [],
       [`/orders/${ORDER.id}/tracking`]: {
-        order_id: ORDER.id, order_number: 'WOW-7', current_step: 'waiting_completion', step_name: 'Awaiting Completion',
+        order_id: ORDER.id, order_number: 'WOW-7', current_step: 'waiting_completion', step_name: 'Waiting for Completion',
         step_description: '', step_order: 6, total_steps: 7, step_updated_at: null, started_at: null, estimated_completion: null,
         service_name: 'Heroic Raid',
       },

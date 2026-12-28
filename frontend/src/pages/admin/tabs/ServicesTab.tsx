@@ -12,6 +12,7 @@ import BundleForm from './BundleForm'
 import FlashSaleForm from './FlashSaleForm'
 import { deadline } from '../../booster/shared/RollCountdown'
 import { rolesText } from '../../../utils/team'
+import { FailedQuery } from '../../../components/ui/QueryError'
 import { apiReason } from '../../../utils/apiError'
 
 const DEFAULT_CATEGORIES = [
@@ -83,26 +84,30 @@ export default function ServicesTab() {
     staleTime: 30_000,
   })
 
-  const { data: servicesData, isLoading: servicesLoading, refetch: refetchServices } = useQuery({
+  const servicesQuery = useQuery({
     queryKey: ['admin-services'],
     queryFn: () => servicesApi.listAll(),
     enabled: isAuthenticated && user?.role === 'admin',
     staleTime: 30_000,
   })
 
-  const { data: bundlesData, isLoading: bundlesLoading, refetch: refetchBundles } = useQuery({
+  const bundlesQuery = useQuery({
     queryKey: ['admin-bundles'],
     queryFn: () => marketingApi.getAllBundles(),
     enabled: isAuthenticated && user?.role === 'admin',
     staleTime: 30_000,
   })
 
-  const { data: flashSalesData, isLoading: flashSalesLoading, refetch: refetchFlashSales } = useQuery({
+  const flashSalesQuery = useQuery({
     queryKey: ['admin-flash-sales'],
     queryFn: () => marketingApi.getAllFlashSales(),
     enabled: isAuthenticated && user?.role === 'admin',
     staleTime: 30_000,
   })
+
+  const { data: servicesData, isLoading: servicesLoading, refetch: refetchServices } = servicesQuery
+  const { data: bundlesData, isLoading: bundlesLoading, refetch: refetchBundles } = bundlesQuery
+  const { data: flashSalesData, isLoading: flashSalesLoading, refetch: refetchFlashSales } = flashSalesQuery
 
   const mutations = useServicesTabMutations({
     addToast,
@@ -216,6 +221,8 @@ export default function ServicesTab() {
 
         {servicesLoading ? (
           <CardGridSkeleton count={3} />
+        ) : servicesQuery.isLoadingError ? (
+          <FailedQuery query={servicesQuery} what="the services" />
         ) : (
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
             {services.map((service) => (
@@ -381,6 +388,8 @@ export default function ServicesTab() {
 
           {bundlesLoading ? (
             <CardGridSkeleton count={2} />
+          ) : bundlesQuery.isLoadingError ? (
+            <FailedQuery query={bundlesQuery} what="the bundles" />
           ) : bundles.length === 0 ? (
             <div className="text-center py-8 text-gray-400">No bundles created yet</div>
           ) : (
@@ -481,6 +490,8 @@ export default function ServicesTab() {
 
           {flashSalesLoading ? (
             <CardGridSkeleton count={2} />
+          ) : flashSalesQuery.isLoadingError ? (
+            <FailedQuery query={flashSalesQuery} what="the flash sales" />
           ) : flashSales.length === 0 ? (
             <div className="text-center py-8 text-gray-400">No flash sales created yet</div>
           ) : (

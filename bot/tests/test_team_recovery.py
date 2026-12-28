@@ -18,15 +18,15 @@ from tests.test_team_invitations import (  # noqa: F401  most of them are fixtur
 )
 from tests.test_who_does_what import _interaction
 
-READY = "All slots are filled! The lead booster can now use `/start` to begin the boost."
-OUT = "You are out of the group for order **WOW-0001**, so you are not paid for it."
+READY = "All slots are filled! The leader can now use `/start` to begin the boost."
+OUT = "You are out of the team for order **WOW-0001**, so you are not paid for it."
 
 
 def said(ticket) -> list[str]:  # noqa: F811
     """What was written in the ticket, without the message of the team."""
     return [
         message.content or message.embed.title for message in ticket.sent
-        if not (message.embed and message.embed.title.startswith("Group Assembly"))
+        if not (message.embed and message.embed.title.startswith("Team - "))
     ]
 
 
@@ -54,7 +54,7 @@ async def known(web, backend, guest, mate, ticket, booster_member):  # noqa: F81
 
 
 ANSWERS = [
-    ("accept", "accepted", "<@444> has accepted the invitation and joined the group!",
+    ("accept", "accepted", "<@444> has accepted the invitation and joined the team!",
      "Cid accepted the invitation for order **WOW-0001**."),
     ("decline", "declined", "Cid has declined the invitation.",
      "Cid declined the invitation for order **WOW-0001**. You can invite a replacement with `/invite`."),
@@ -86,9 +86,9 @@ async def test_a_departure_of_the_web_is_said_too(known, web, backend, ticket, g
 
     await web("leave", by="333")
 
-    assert said(ticket) == ["Bea has left the group."]
+    assert said(ticket) == ["Bea has left the team."]
     assert told(booster_member) == [
-        "Bea has left the group for order **WOW-0001**. You can invite a replacement with `/invite`."
+        "Bea has left the team for order **WOW-0001**. You can invite a replacement with `/invite`."
     ]
     assert told(guest) == []  # they did it
     assert guest not in ticket.overwrites
@@ -96,7 +96,7 @@ async def test_a_departure_of_the_web_is_said_too(known, web, backend, ticket, g
 
 @pytest.mark.parametrize("by, leader_reads", [
     ("111", []),  # the leader did it
-    ("888", ["An admin took Bea out of the group for order **WOW-0001**. You can invite a replacement with `/invite`."]),
+    ("888", ["An admin took Bea out of the team for order **WOW-0001**. You can invite a replacement with `/invite`."]),
 ])
 async def test_whoever_is_taken_out_on_the_web_is_told(
     by, leader_reads, known, web, backend, ticket, guest, booster_member,  # noqa: F811
@@ -105,7 +105,7 @@ async def test_whoever_is_taken_out_on_the_web_is_told(
 
     await web("remove", by=by)
 
-    assert said(ticket) == ["Bea was removed from the group."]
+    assert said(ticket) == ["Bea was removed from the team."]
     assert told(guest) == [OUT]
     assert told(booster_member) == leader_reads
 
@@ -129,10 +129,10 @@ async def test_somebody_who_is_out_without_a_notice_is_said(known, cog, backend,
     for _ in range(2):
         await follow(cog)
 
-    assert said(ticket) == ["Bea is not in the group any more."]
+    assert said(ticket) == ["Bea is not in the team any more."]
     assert told(guest) == [OUT]
     assert told(booster_member) == [
-        "Bea is not in the group for order **WOW-0001** any more. You can invite a replacement with `/invite`."
+        "Bea is not in the team for order **WOW-0001** any more. You can invite a replacement with `/invite`."
     ]
 
 
@@ -148,7 +148,7 @@ async def test_a_notice_that_comes_after_the_check_says_who_did_it(
     for _ in range(3):
         await follow(cog)
 
-    assert said(ticket) == ["Bea was removed from the group."]
+    assert said(ticket) == ["Bea was removed from the team."]
     assert told(guest) == [OUT] and len(told(booster_member)) == leader_reads
 
 
@@ -166,10 +166,10 @@ async def test_the_last_answer_says_that_the_group_is_ready(known, web, backend,
 
     await web("accept", "444", MATE)
 
-    assert said(ticket) == [ANSWERS[0][2], "Group Ready"]
+    assert said(ticket) == [ANSWERS[0][2], "Team Ready"]
     assert ticket.sent[-1].embed.description == READY
     assert told(booster_member) == [
-        "Cid accepted the invitation for order **WOW-0001**. The group is complete: use `/start` in its ticket."
+        "Cid accepted the invitation for order **WOW-0001**. The team is complete: use `/start` in its ticket."
     ]
 
 
@@ -230,14 +230,14 @@ async def test_the_ticket_changes_hands_with_the_leader(
 
     assert ticket.overwrites_for(mate).read_messages and booster_member not in ticket.overwrites
     assert guest in ticket.overwrites
-    assert said(ticket) == ["<@444> leads this group now."]
+    assert said(ticket) == ["<@444> leads this team now."]
     assert told(mate) == [
-        "You lead the group for order **WOW-0001** now. Use `/invite` in its ticket to complete it, and `/start` when "
+        "You lead the team for order **WOW-0001** now. Use `/invite` in its ticket to complete it, and `/start` when "
         "every place is taken."
     ]
     assert told(booster_member) == [OUT]
     # They have nothing to accept any more.
-    assert (question.content, question.view) == ("👑 You lead this group now. The order is in My Orders.", None)
+    assert (question.content, question.view) == ("👑 You lead this team now. The order is in My Orders.", None)
 
 
 async def test_the_new_leader_is_the_one_who_hears_the_answers(
@@ -270,7 +270,7 @@ async def test_a_leader_without_a_ticket_gets_one(
 
     opened, = fake_guild.created
     assert opened["name"] == "order-wow-0001" and mate in opened["overwrites"]
-    assert "Booster <@444> has been assigned as **Lead** for this order." in str(opened["channel"].sent[0].embed.to_dict())
+    assert "Booster <@444> has been assigned as **Leader** of its team." in str(opened["channel"].sent[0].embed.to_dict())
 
 
 async def _done():
@@ -384,11 +384,11 @@ async def test_an_admin_changes_the_leader_in_discord(
     backend.answers[f"/bot/orders/{NUMBER}/leader"] = answer
     choice = SimpleNamespace(value=role) if role else None
 
-    assert await command("leader", admin, mate, choice) == ["Cid leads the group now."]
+    assert await command("leader", admin, mate, choice) == ["Cid leads the team now."]
 
     asked = next(body for _, path, body in backend.asked if path.endswith("/leader"))
     assert asked == {"booster_discord_id": "444", "role": role, "changed_by_discord_id": "888"}
-    assert said(ticket) == ["<@444> leads this group now."]
+    assert said(ticket) == ["<@444> leads this team now."]
     assert booster_member not in ticket.overwrites
 
 
@@ -426,8 +426,8 @@ async def test_an_order_that_goes_back_to_its_team_says_so(
     await web("remove", by="888")
 
     assert said(ticket) == [
-        "Bea was removed from the group.",
-        "This order is back to building its group. It starts again when every place is taken.",
+        "Bea was removed from the team.",
+        "This order is back to building its team. It starts again when every place is taken.",
     ]
     assert told(guest) == [OUT]
     assert len(told(booster_member)) == 1  # one message, not one for each line
@@ -444,10 +444,10 @@ async def test_a_team_that_goes_back_complete_tells_its_leader(known, web, backe
     await web("back", member_id=None)
 
     assert said(ticket) == [
-        "This order is back to its group, and every place is taken. The lead booster can now use `/start` to begin the boost."
+        "This order is back to its team, and every place is taken. The leader can now use `/start` to begin the boost."
     ]
     assert told(booster_member) == [
-        "Order **WOW-0001** is back to its group, and every place is taken: use `/start` in its ticket."
+        "Order **WOW-0001** is back to its team, and every place is taken: use `/start` in its ticket."
     ]
 
 
@@ -466,11 +466,11 @@ async def test_a_complete_team_that_changes_hands_waits_for_nobody(
     await web("lead", "444", MATE, by="888")
 
     assert said(ticket) == [
-        "<@444> leads this group now.",
-        "This order is back to its group, and every place is taken. The lead booster can now use `/start` to begin the boost.",
+        "<@444> leads this team now.",
+        "This order is back to its team, and every place is taken. The leader can now use `/start` to begin the boost.",
     ]
     assert told(mate) == [
-        "You lead the group for order **WOW-0001** now, and every place is taken: use `/start` in its ticket."
+        "You lead the team for order **WOW-0001** now, and every place is taken: use `/start` in its ticket."
     ]
 
 
@@ -493,8 +493,8 @@ async def test_a_team_hears_that_its_order_waits_for_a_payment_and_that_it_came(
         cog = start()
     await pass_by()
 
-    assert said(ticket) == ["This order waits for its payment. Its group goes on when it is paid."]
-    assert told(booster_member) == ["Order **WOW-0001** waits for its payment. Its group goes on when it is paid."]
+    assert said(ticket) == ["This order waits for its payment. Its team goes on when it is paid."]
+    assert told(booster_member) == ["Order **WOW-0001** waits for its payment. Its team goes on when it is paid."]
     ticket.sent.clear()
     booster_member.dms.clear()
     backend.team |= {"status": "confirmed", "assembly_timeout_at": iso_in(3600)}
@@ -502,7 +502,7 @@ async def test_a_team_hears_that_its_order_waits_for_a_payment_and_that_it_came(
 
     await pass_by()
 
-    assert said(ticket) == ["This order is back to building its group. It starts again when every place is taken."]
+    assert said(ticket) == ["This order is back to building its team. It starts again when every place is taken."]
     assert len(told(booster_member)) == 1
 
 
@@ -523,9 +523,9 @@ async def test_more_time_is_said(known, web, backend, ticket, booster_member):  
 
     await web("time", member_id=None)
 
-    assert said(ticket) == [f"The group has more time to be complete. It ends {countdown(until)}."]
+    assert said(ticket) == [f"The team has more time to be complete. It ends {countdown(until)}."]
     assert told(booster_member) == [
-        f"The group for order **WOW-0001** has more time to be complete. It ends {countdown(until)}."
+        f"The team for order **WOW-0001** has more time to be complete. It ends {countdown(until)}."
     ]
 
 
@@ -537,10 +537,10 @@ async def test_starting_with_fewer_is_said(known, web, backend, ticket, mate, bo
 
     assert said(ticket) == [
         "The invitation of Cid was withdrawn.",
-        "The group can start with 2 boosters. The lead booster can now use `/start` to begin the boost.",
+        "The team can start with 2 boosters. The leader can now use `/start` to begin the boost.",
     ]
     assert told(booster_member) == [
-        "The group for order **WOW-0001** can start with 2 boosters, and the gold is split among them. "
+        "The team for order **WOW-0001** can start with 2 boosters, and the gold is split among them. "
         "Use `/start` in its ticket."
     ]
 
@@ -580,7 +580,7 @@ async def test_the_leader_and_the_admins_are_called_when_the_time_runs_out(
 
     call, = ticket.sent
     assert call.content == "<@111> <@&40>"
-    assert call.embed.title == "The group is not complete"
+    assert call.embed.title == "The team is not complete"
     fields = embed_fields(call.embed)
     assert fields["Fill Status"] == f"{filled}/5 slots filled" and fields["Role Breakdown"] == "**Melee DPS**: 1/2"
     assert fields["What an admin can do"] == (
@@ -588,7 +588,7 @@ async def test_the_leader_and_the_admins_are_called_when_the_time_runs_out(
         "`/leader` also changes the leader from here."
     )
     assert told(booster_member) == [
-        f"The time to complete the group for order **WOW-0001** ran out with {filled} of 5 boosters. "
+        f"The time to complete the team for order **WOW-0001** ran out with {filled} of 5 boosters. "
         "An admin decides how it goes on."
     ]
 

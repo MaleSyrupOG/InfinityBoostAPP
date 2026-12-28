@@ -366,7 +366,7 @@ class TestAssemblyService:
         await db_session.commit()
 
         svc = AssemblyService()
-        with pytest.raises(ValueError, match="Order does not use group assembly"):
+        with pytest.raises(ValueError, match="Order does not use a team"):
             await svc.transition_assembly(db_session, order, AssemblyStatus.READY)
 
     async def test_check_group_ready_true(
@@ -1554,7 +1554,7 @@ class TestEnrichedInviteEndpoint:
             test_app, order.order_number, [b1.discord_id], roles=roles,
         )
         assert status == 422
-        assert "LEAD" in body["detail"] or "Cannot assign LEAD" in body["detail"]
+        assert body["detail"] == "An invited booster cannot be the leader"
 
     async def test_invite_invalid_role_rejected(
         self, test_app, db_session, customer_user, test_service,
@@ -2577,7 +2577,7 @@ class TestPartialApprove:
             f"/admin/orders/{order.id}/assembly/partial-approve",
         )
         assert resp.status_code == 400
-        assert "not assembling" in resp.json()["detail"].lower()
+        assert resp.json()["detail"] == "This team is not being built now"
 
 
 # ---------------------------------------------------------------------------

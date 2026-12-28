@@ -159,7 +159,7 @@ export default function Settings() {
         <div className="bg-wow-card border border-midnight-purple/30 rounded-lg p-6 mb-6">
           <h2 className="text-lg font-semibold text-white mb-4">WoW Roles</h2>
           <p className="text-sm text-gray-400 mb-4">
-            Select your preferred WoW roles. This helps match you with group content orders.
+            Select your preferred WoW roles. This helps match you with the orders of a team.
           </p>
 
           <div className="grid grid-cols-2 gap-3">

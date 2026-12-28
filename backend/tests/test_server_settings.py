@@ -12,7 +12,7 @@ import pytest
 
 from app.config import Settings
 
-REPOSITORY = Path(__file__).resolve().parents[2]  # in the container it is `/`, with these two files (checks.yaml)
+REPOSITORY = Path(__file__).resolve().parents[2]  # in the container it is `/`, with these files (checks.yaml)
 COMPOSE = (REPOSITORY / "docker-compose.yml").read_text(encoding="utf-8")
 
 # Whoever deploys does not choose these: the value of the code is the right one, or nothing reads it.
@@ -45,5 +45,33 @@ def test_a_server_gives_each_piece_the_settings_that_it_reads(service):
 
 def test_the_two_have_the_same_address_and_the_same_roles():
     backend, bot = _given("backend"), _given("bot")
-    for name in ("FRONTEND_URL", "ADMIN_ROLE_ID", "BOOSTER_ROLE_ID", "ADVERTISER_ROLE_ID", "BOT_API_KEY"):
+    for name in ("FRONTEND_URL", "DISCORD_INVITE_URL", "ADMIN_ROLE_ID", "BOOSTER_ROLE_ID", "ADVERTISER_ROLE_ID", "BOT_API_KEY"):
         assert backend[name] == bot[name], name
+
+
+def test_the_invitation_to_the_server_is_one_everywhere():
+    """Some places led to one that does not exist. Without the setting, each piece has the good one in its code."""
+    given = {
+        _given("backend")["DISCORD_INVITE_URL"], _given("bot")["DISCORD_INVITE_URL"],
+        re.search(r"- VITE_DISCORD_INVITE_URL=(.+)$", COMPOSE, re.M)[1],
+    }
+    in_the_code = {Settings.model_fields["discord_invite_url"].default} | {
+        re.search(r"https://discord\.gg/\w+", (REPOSITORY / path).read_text(encoding="utf-8"))[0]
+        for path in ("bot/config.py", "frontend/vite.config.ts")
+    }
+
+    assert given == {f"${{DISCORD_INVITE_URL:-{only}}}" for only in in_the_code} and len(in_the_code) == 1
+
+
+def test_the_copy_of_a_client_invites_to_their_own_server():
+    """It was put over a link written in the code of the bot. The backend and the bot read env.template, and the web its own list."""
+    env, compose, image = [
+        (REPOSITORY / "whitelabel" / "templates" / name).read_text(encoding="utf-8")
+        for name in ("env.template", "docker-compose.tenant.yml", "Dockerfile.frontend")
+    ]
+
+    assert "\nDISCORD_INVITE_URL=__DISCORD_INVITE__\n" in env
+    given = set(re.findall(r"- (VITE_\w+)=", compose))
+    assert "- VITE_DISCORD_INVITE_URL=__DISCORD_INVITE__\n" in compose
+    # What the image does not name does not reach the pages
+    assert given == set(re.findall(r"^ARG (\w+)$", image, re.M)) == set(re.findall(r"^ENV (\w+)=\$\1$", image, re.M))

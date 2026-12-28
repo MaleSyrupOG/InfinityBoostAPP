@@ -21,6 +21,7 @@ from cogs.payout_export import PayoutExportCog
 from config import Config
 from shared_api import SharedAPIClient
 from tests.fakes import FakeChannel, FakeMember, FakeReply, embed_fields, forbidden
+from tests.test_admin_commands import STATS
 from tests.test_team_invitations import (  # noqa: F401  most of them are fixtures
     GUEST, MATE, backend, cog, discord_down, follow, guest, place, start, ticket, web,
 )
@@ -224,9 +225,9 @@ async def _summary(fake_bot, fake_guild):
     return embed_fields(click.said[0]["embed"])["Top Boosters"]
 
 
-async def test_the_leaderboard_is_the_one_of_the_api(api, fake_bot, fake_guild, make_order):
+async def test_the_leaderboard_is_the_one_of_the_api(api, fake_bot, fake_guild):
     """The order of the list names only the leader, with all the gold of the order."""
-    api.answers["/bot/orders"] = (200, {"orders": [make_order(status="completed", booster_discord_id="111")]})
+    api.answers["/bot/stats/orders"] = STATS
     api.answers["/bot/stats/boosters"] = (200, {"boosters": [
         {"discord_id": "333", "discord_username": "Bea_", "orders": 2, "gold": 86666},
         {"discord_id": "111", "discord_username": "Ana", "orders": 1, "gold": 21666},
@@ -241,7 +242,7 @@ async def test_the_leaderboard_is_the_one_of_the_api(api, fake_bot, fake_guild, 
     ((200, {"boosters": []}), "*No completed orders yet*"), (DOWN, "*Could not read it. Try again later*"),
 ])
 async def test_an_empty_leaderboard_is_not_one_that_failed(answer, text, api, fake_bot, fake_guild):
-    api.answers |= {"/bot/orders": (200, {"orders": []}), "/bot/stats/boosters": answer}
+    api.answers |= {"/bot/stats/orders": STATS, "/bot/stats/boosters": answer}
 
     assert await _summary(fake_bot, fake_guild) == text
 
@@ -441,7 +442,7 @@ async def test_the_button_shows_the_payout_only_to_who_gets_it(api, tickets, boo
     assert [said["content"] for said in other.said] == ["This payout is not yours."]
     shown, = mine.said
     fields = embed_fields(shown["embed"])
-    assert (fields["Amount"], fields["Verification Code"], fields["Orders"]) == ("86,666g", f"`{CODE}`", "WOW-0001, WOW-0002")
+    assert (fields["Amount"], fields["Payout Code"], fields["Orders"]) == ("86,666g", f"`{CODE}`", "WOW-0001, WOW-0002")
     assert len(group.sent) == 1  # nothing else for the rest
 
 
@@ -484,7 +485,7 @@ async def test_my_earnings_does_not_say_that_there_are_none_when_it_could_not_re
     await OrdersCog.my_earnings.callback(OrdersCog(fake_bot), click)
 
     assert [(said["content"], "embed" in said) for said in click.said] == [
-        ("Your payments could not be read. Please try again later.", False),
+        ("Your payouts could not be read. Please try again later.", False),
     ]
 
 
@@ -494,7 +495,7 @@ async def test_my_earnings_says_that_there_are_none(api, fake_bot, fake_guild, b
 
     await OrdersCog.my_earnings.callback(OrdersCog(fake_bot), click)
 
-    assert "No Pending Payments" in embed_fields(click.said[0]["embed"])
+    assert "No Pending Payouts" in embed_fields(click.said[0]["embed"])
 
 
 PAID = (200, {"success": True, "amount": 86666, "orders_updated": 1, "all_confirmed": True, "team_orders": []})
@@ -530,11 +531,11 @@ async def test_a_confirmed_payout_is_told_whatever_discord_refuses(
     await solo.sent[0].components[0].children[0].callback(click)
 
     told = [said["content"] for said in click.said]
-    assert told == ([] if broken == "the private answer" else ["Payment confirmed successfully!"])
+    assert told == ([] if broken == "the private answer" else ["Payout confirmed!"])
     receipts = [message.embed.title for message in solo.sent[1:]]
     assert receipts == ([] if broken == "the ticket" else ["✅ Payout Confirmed"])
     assert [edit["view"].children[0].label for edit in click.edits] == (
-        [] if broken == "the button" else ["Payment Confirmed"]
+        [] if broken == "the button" else ["Payout Confirmed"]
     )
     assert closing == [fake_guild]  # it was the last payout of the order: its ticket ends all the same
 
@@ -551,7 +552,7 @@ async def test_pressing_again_says_that_it_is_confirmed_and_repeats_nothing_in_t
 
     await solo.sent[0].components[0].children[0].callback(click)
 
-    assert [said["content"] for said in click.said] == ["Payment confirmed successfully!"]
+    assert [said["content"] for said in click.said] == ["Payout confirmed!"]
     assert click.edits[0]["view"].children[0].disabled and len(solo.sent) == 1
     assert closing == [fake_guild]
 
@@ -581,7 +582,7 @@ async def test_the_command_says_that_it_is_confirmed_when_discord_refuses_the_fi
 
     click = await confirm_payout(1, error)
 
-    assert [said["content"] for said in click.said] == ["Payment confirmed successfully! 86,666g"]
+    assert [said["content"] for said in click.said] == ["Payout confirmed! 86,666g"]
 
 
 @REFUSALS
@@ -592,7 +593,7 @@ async def test_the_command_does_not_ask_to_try_again_what_is_done(error, api, co
     assert (await confirm_payout(2, error)).said == []
 
 
-MISMATCH = "Payment no longer matches unpaid completed participations"
+MISMATCH = "This payout no longer matches what is owed for its orders. An admin has to check it"
 
 
 @pytest.mark.parametrize("answer, title, text", [
@@ -600,7 +601,7 @@ MISMATCH = "Payment no longer matches unpaid completed participations"
     ((500, {"detail": "Internal error"}), "Error", "Could not reach the server. Please try again later."),
     ((200, {"success": False, "error": "No payout has this code"}), "Confirmation Failed", "No payout has this code"),
     ((409, {"detail": MISMATCH}), "Confirmation Failed", MISMATCH),  # trying again later changes nothing
-    (PAID, "Payment Confirmed!", "Your payout has been verified and recorded."),
+    (PAID, "Payout Confirmed!", "Your payout has been verified and recorded."),
 ], ids=["no connection", "error", "a wrong code", "refused with a reason", "confirmed"])
 async def test_the_command_says_what_went_wrong(answer, title, text, api, confirm_payout):
     api.answers["/booster-payments/bot/confirm"] = answer
@@ -630,7 +631,7 @@ async def test_the_receipt_does_not_tell_the_rest_of_the_team_how_much(where, sa
         click = await press(solo.sent[0], booster_member, solo)
 
     assert channel.sent[-1].embed.description == says
-    assert click.said[-1]["content"] == "Payment confirmed successfully!"
+    assert click.said[-1]["content"] == "Payout confirmed!"
     assert click.edits[-1]["view"].children[0].disabled  # also where only they see the button
     assert not any(secret in everything(group) for secret in ("86,666", CODE))
 

@@ -51,10 +51,10 @@ async def _after_the_game(cog, event):
     OrdersCog.create_order.callback, OrdersCog.schedule_boost.callback, _from_the_button, _after_the_game,
 ], ids=["/order", "/schedule", "the button of the channel", "after the game"])
 @pytest.mark.parametrize("service, shown, said", [
-    (GOLD, "95,000g EU / 85,500g US | Mythic Plus", ALREADY),
+    (GOLD, "95,000g EU / 85,500g US | Mythic+", ALREADY),
     ({**ON_SALE, **GOLD, "customer_price_eu": 76000, "customer_price_us": 68400},
-     "76,000g EU / 68,400g US, was 100,000g / 90,000g until 28 Dec 10:00 UTC | Mythic Plus", ALREADY),
-    ({}, "100,000g EU / 90,000g US | Mythic Plus", None),
+     "76,000g EU / 68,400g US, was 100,000g / 90,000g until 28 Dec 10:00 UTC | Mythic+", ALREADY),
+    ({}, "100,000g EU / 90,000g US | Mythic+", None),
 ], ids=["discount", "discount and sale", "no discount"])
 async def test_the_menu_shows_what_this_customer_pays(
     open_it, service, shown, said, sells, fake_bot, backend, interact,  # noqa: F811
@@ -114,7 +114,7 @@ async def test_the_menu_of_a_new_price_says_the_discount_too(sells, open_form, b
     assert await send_form(form, refused, **THRALL) == [f"{new_price}\n{ALREADY}"]
 
     (menu,) = refused.menus
-    assert menu.children[0].options[0].description == "95,000g EU / 85,500g US | Mythic Plus"
+    assert menu.children[0].options[0].description == "95,000g EU / 85,500g US | Mythic+"
     assert backend.params[-1] == {"customer_discord_id": "222"}  # without it the API gives the prices of everybody
     assert tickets == []
 
@@ -147,6 +147,6 @@ async def test_the_exports_for_the_game_keep_the_price_of_everybody(fake_bot, se
     _, (posted,) = await staff(MacroExportCog.announce_prices, fake_bot)
 
     for macros in (_macros(embed), _macros(posted.embed)):
-        assert "EU: 100kg | US: 90kg" in macros[0]
+        assert "EU: 100k | US: 90k" in macros[0]
     asked = [params for (path, _), params in zip(backend.asked, backend.params) if path == "/bot/services"]
     assert asked == [{}, {}]

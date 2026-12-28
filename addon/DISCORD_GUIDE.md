@@ -21,7 +21,7 @@ Bot gives you an unlock code.
 **Step 3** — In WoW, type: `/ib unlock IBOK-xxxxxxxxxx-1234567890`
 ✅ Addon unlocked permanently!
 
-**💰 Payment Alt (Optional)**
+**💰 Payout Character (Optional)**
 Set a different character for gold payouts:
 `/set-payment-alt name:BankAlt realm:YourRealm`
 Clear it: `/set-payment-alt` (empty)

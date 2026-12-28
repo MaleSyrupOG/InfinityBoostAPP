@@ -67,6 +67,7 @@ services:
         - VITE_DISCORD_REDIRECT_URI=https://__FRONTEND_DOMAIN__/auth/callback
         - VITE_VAPID_PUBLIC_KEY=__VAPID_PUBLIC_KEY__
         - VITE_ADVERTISER_ROLE_ID=__ADVERTISER_ROLE_ID__
+        - VITE_DISCORD_INVITE_URL=__DISCORD_INVITE__
     container_name: __TENANT_ID___frontend
     restart: unless-stopped
     ports:

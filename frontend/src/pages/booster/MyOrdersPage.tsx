@@ -10,6 +10,7 @@ import { useScreenshots, useUploadScreenshot } from '../../hooks/useScreenshots'
 import OrderDetailPanel from './shared/OrderDetailPanel'
 import EmptyState from '../../components/EmptyState'
 import { SEO } from '../../components/SEO'
+import { orderStatus } from '../../utils/status'
 import { apiReason } from '../../utils/apiError'
 
 export default function MyOrdersPage() {
@@ -133,7 +134,7 @@ export default function MyOrdersPage() {
                           {formatQuotedGold(order.my_payout ?? 0)}
                         </div>
                         <span className="text-xs px-2 py-0.5 rounded bg-blue-500/20 text-blue-400">
-                          {order.required_boosters > 1 ? (order.assembly_status === 'ready' ? 'group ready' : 'assembling') : 'ready to start'}
+                          {order.required_boosters > 1 ? (order.assembly_status === 'ready' ? 'team ready' : 'assembling') : 'ready to start'}
                         </span>
                       </div>
                     </div>
@@ -146,7 +147,7 @@ export default function MyOrdersPage() {
             {myOrdersInProgress.length > 0 && (
               <div className="mb-4">
                 <div className="text-xs text-orange-400 font-bold uppercase tracking-wide mb-2">
-                  {'\uD83D\uDD04'} In Progress ({myOrdersInProgress.length})
+                  {orderStatus('in_progress').icon} In Progress ({myOrdersInProgress.length})
                 </div>
                 {myOrdersInProgress.map((order) => (
                   <div
@@ -170,7 +171,7 @@ export default function MyOrdersPage() {
                         <div className="text-sm font-medium text-green-400">
                           {formatQuotedGold(order.my_payout ?? 0)}
                         </div>
-                        <div className="text-xs text-gray-500">your cut</div>
+                        <div className="text-xs text-gray-500">your payout</div>
                       </div>
                     </div>
                   </div>
@@ -182,7 +183,7 @@ export default function MyOrdersPage() {
             {myOrdersCompleted.length > 0 && (
               <div>
                 <div className="text-xs text-green-400 font-bold uppercase tracking-wide mb-2">
-                  {'\u2705'} Completed ({myOrdersCompleted.length})
+                  {orderStatus('completed').icon} Completed ({myOrdersCompleted.length})
                 </div>
                 {myOrdersCompleted.slice(0, 10).map((order) => (
                   <div

@@ -15,12 +15,13 @@ from types import SimpleNamespace
 import discord
 import pytest
 
+import looks
 import webhook_handlers
 from cogs.admin import AdminCog
 from cogs.advertiser import BookOrderModal
 from cogs.applications import AdvertiserApplicationsCog, ApplicationsCog
 from cogs.order_export import OrderExportCog
-from cogs.orders import BOOST_STAGES, OrdersCog
+from cogs.orders import OrdersCog
 from cogs.tickets import BoosterCog, CannedResponsesView, TicketsCog
 from config import Config
 from tests.fakes import FakeChannel, FakeMember, FakeReply, FakeRole, embed_fields, forbidden
@@ -62,8 +63,10 @@ def click(fake_guild):
 def test_a_booster_can_choose_every_stage_of_the_web():
     choices = BoosterCog.booster_group.get_command("track").get_parameter("step").choices
 
-    assert {choice.value: choice.name.split(" ", 1)[1] for choice in choices} == BOOST_STAGES
-    assert "waiting_completion" in BOOST_STAGES
+    assert {choice.value: choice.name for choice in choices} == {
+        value: f"{icon} {name}" for value, (name, icon) in looks.STAGES.items()
+    }
+    assert "waiting_completion" in looks.STAGES
 
 
 async def test_the_last_stage_says_what_comes_next(booster_cog, fake_api, booster_member, click, make_order):

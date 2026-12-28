@@ -658,7 +658,7 @@ async def update_order(
         raise HTTPException(status_code=409, detail="A booster is already assigned. Use reassign instead.")
 
     if order.required_boosters > 1 and (data.booster_id or data.status == OrderStatus.IN_PROGRESS):
-        raise HTTPException(409, "Group orders must use the roll and team start flow.")
+        raise HTTPException(409, "The orders of a team must use the roll and team start flow.")
 
     names_booster = data.booster_id is not None
     if names_booster:
