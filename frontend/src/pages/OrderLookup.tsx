@@ -15,6 +15,7 @@ import LiveTracker from '../components/LiveTracker'
 import ScreenshotGallery from '../components/ScreenshotGallery'
 import FeedbackSurvey from '../components/FeedbackSurvey'
 import SaveAsFavorite from '../components/SaveAsFavorite'
+import TradeStep from '../components/TradeStep'
 import { useAuth } from '../context/AuthContext'
 import OrderRefund from '../components/OrderRefund'
 import { useWsStatus } from '../context/WebSocketContext'
@@ -403,15 +404,20 @@ function OrderLookup() {
                   </p>
                 </div>
               )}
-              {order.status === 'pending' && hasPayment(order) && !order.payment_submitted_at && (
+              {/* The API gives the code to whoever pays, and to the admins. The others are not told how to pay */}
+              {order.status === 'pending' && hasPayment(order) && !order.payment_submitted_at && !order.verification_code && (
+                <div className="bg-yellow-500/10 border border-yellow-500/50 rounded p-4">
+                  <p className="text-yellow-400">This order waits for the payment of its customer.</p>
+                </div>
+              )}
+              {order.status === 'pending' && hasPayment(order) && !order.payment_submitted_at && order.verification_code && (
                 <div className="bg-yellow-500/10 border border-yellow-500/50 rounded p-4">
                   <h4 className="text-yellow-400 font-bold mb-3">How to Pay:</h4>
                   <ol className="list-decimal list-inside text-gray-300 space-y-2 text-sm">
                     <li>Open World of Warcraft and log into your character</li>
-                    <li>Check your Discord payment ticket for the designated trade character</li>
-                    <li>Trade <span className="text-wow-gold font-bold">{formatGold(order.total_gold - order.gold_paid)}</span> to our designated character</li>
+                    <TradeStep gold={order.total_gold - order.gold_paid} payTo={order.pay_to} />
                     <li>Whisper your verification code <span className="font-mono text-wow-gold">{order.verification_code}</span> during the trade</li>
-                    <li>Return here and click the button below to notify us</li>
+                    <li>Return here and click the button below to notify us. A screenshot is optional</li>
                   </ol>
                   <div className="mt-4 pt-3 border-t border-yellow-500/30">
                     {/* A partly paid order is never cancelled for this */}

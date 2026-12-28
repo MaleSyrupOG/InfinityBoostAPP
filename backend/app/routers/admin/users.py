@@ -1,7 +1,7 @@
 """Admin user management endpoints."""
 
 from pydantic import BaseModel, Field
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, or_
 from uuid import UUID
@@ -12,7 +12,7 @@ from app.models.customer import Referral
 from app.models.order import Order
 from app.schemas.user import UserResponse, AdminUserUpdate
 from app.services.auth import get_admin_user, has_role
-from app.services.bot_webhook import tell_bot
+from app.services.bot_webhook import has_bot, tell_bot
 from app.permissions import require_permission, MANAGE_USERS, MANAGE_ORDERS
 
 router = APIRouter()
@@ -39,15 +39,20 @@ async def list_users(
     return [UserResponse.model_validate(u) for u in users]
 
 
-@router.patch("/users/{user_id}", response_model=UserResponse)
+class UpdatedUser(UserResponse):
+    # Whether Discord has the new roles too: if it does not, they go back to what it says in some minutes. None: there was
+    # nothing to change there.
+    roles_in_discord: bool | None = None
+
+
+@router.patch("/users/{user_id}", response_model=UpdatedUser)
 async def update_user(
     user_id: UUID,
     data: AdminUserUpdate,
-    background_tasks: BackgroundTasks,
     admin: User = require_permission(MANAGE_USERS),
     db: AsyncSession = Depends(get_db),
 ):
-    """Update user role or details (admin only)."""
+    """Update user role or details (admin only). Who is an admin is decided in the Discord server, and is not changed here."""
     result = await db.execute(select(User).where(User.id == user_id))
     user = result.scalar_one_or_none()
 
@@ -61,30 +66,33 @@ async def update_user(
     }  # advertiser_tier excluded: use /admin/tiers/override/{user_id} for audited tier changes
     update_data = data.model_dump(exclude_unset=True)
 
+    # Handle roles update: accept `roles` array (preferred) or legacy `role` string
+    from app.models.user import compute_primary_role, build_roles_from_single
     old_roles = list(user.roles or [])
+    new_roles = update_data.get("roles") or (build_roles_from_single(update_data["role"]) if "role" in update_data else old_roles)
+    if ("admin" in new_roles) != has_role(user, "admin"):
+        raise HTTPException(400, "The admin role is given and taken away in the Discord server. The website follows it")
+
     for field, value in update_data.items():
         if field in _ADMIN_USER_ALLOWED_FIELDS:
             setattr(user, field, value)
-
-    # Handle roles update: accept `roles` array (preferred) or legacy `role` string
-    from app.models.user import compute_primary_role, build_roles_from_single
-    if "roles" in update_data:
-        user.roles = update_data["roles"]
-        user.role = compute_primary_role(user.roles)
-    elif "role" in update_data:
-        user.roles = build_roles_from_single(update_data["role"])
+    changes_roles = set(new_roles) != set(old_roles)
+    if changes_roles:
+        user.roles = new_roles
         user.role = compute_primary_role(user.roles)
 
     await db.commit()
     await db.refresh(user)
 
-    new_roles = list(user.roles or [])
-    if set(new_roles) != set(old_roles):
-        background_tasks.add_task(
-            tell_bot, "role-change", {"discord_id": user.discord_id, "old_roles": old_roles, "new_roles": new_roles},
-        )
-
-    return UserResponse.model_validate(user)
+    updated = UpdatedUser.model_validate(user)
+    if changes_roles and has_bot():
+        await db.commit()  # it only read: the bot can take seconds, and needs no connection
+        # Here it is saved, and the server decides: the admin reads if they have to do it there by hand.
+        answer = await tell_bot("role-change", {
+            "discord_id": user.discord_id, "old_roles": old_roles, "new_roles": new_roles,
+        })
+        updated.roles_in_discord = bool(answer and answer.get("success"))
+    return updated
 
 
 class UpdatePermissionsRequest(BaseModel):

@@ -5,7 +5,6 @@ import pytest
 
 from cogs.admin import AdminCog
 from cogs.orders import CustomOrderModal, OrdersCog
-from cogs.tickets import BoosterCog
 from config import Config
 from shared_api import SharedAPIClient
 from tests.fakes import FakeChannel, FakeMember, FakeReply, embed_fields
@@ -143,7 +142,7 @@ def ticket_of(fake_bot, fake_api, fake_guild, customer_member):
 async def test_a_ticket_with_a_price_still_calls_for_the_payment(ticket_of, make_order):
     details, ping = await ticket_of(make_order(status="pending", needs_price=False), "Mythic+ 10", 100000)
 
-    assert details.title == f"💰 Payment Required: {NUMBER}" and "📋 Payment Instructions" in embed_fields(details)
+    assert details.title == f"💰 Payment Required: {NUMBER}" and "📋 How to Pay" in embed_fields(details)
     assert ping == "<@&40> New order awaiting payment!"
 
 
@@ -157,7 +156,7 @@ async def test_an_order_that_costs_nothing_asks_for_no_price_and_no_gold(read, t
     assert details.title == f"📦 Order Created: {NUMBER}" and details.footer.text is None
     fields = embed_fields(details)
     assert (fields["Service"], fields["Total"]) == ("Mythic+ 10", "0g") and "Price" not in fields
-    assert "📋 Payment Instructions" not in fields
+    assert "📋 How to Pay" not in fields
     assert fields["📋 What Happens Next"] == (
         "The total is 0g: there is no gold to trade now. An admin will review your order."
     )
@@ -323,20 +322,17 @@ async def test_setprice_answers_discord_before_it_waits_for_the_api(fake_bot, fa
 # ------------------------------------------------------------- the ticket of the job
 
 
-@pytest.mark.parametrize("cog", [BoosterCog, AdminCog], ids=["after a roll", "/admin assign"])
 @pytest.mark.parametrize("notes, shown", [
     (f"Custom Request: {REQUEST}\n\nAfter 20:00, please", f"{REQUEST}\n\nAfter 20:00, please"),
     ("Please play after 20:00", None),
     (None, None),
 ], ids=["custom", "notes", "no notes"])
 async def test_the_booster_reads_the_whole_request(
-    cog, notes, shown, fake_bot, fake_guild, booster_cog, booster_member, make_order,
+    notes, shown, fake_guild, booster_cog, booster_member, make_order,
 ):
     """The payment ticket is gone by then, and the name of the order is only the beginning."""
     order = make_order(notes=notes, service_name="[Custom] Heroic raid with loot, on two evenings.")
-    opener = booster_cog if cog is BoosterCog else AdminCog(fake_bot)
-
-    channel = await opener.create_order_ticket(fake_guild, order, booster_member, 222)
+    channel = await booster_cog.create_order_ticket(fake_guild, order, booster_member, 222)
 
     assigned = f"Booster {booster_member.mention} has been assigned to this order."
     assert channel.sent[0].embed.description == assigned + (f"\n\n**Request**\n{shown}" if shown else "")

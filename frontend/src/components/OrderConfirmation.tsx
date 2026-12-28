@@ -1,8 +1,9 @@
 import PaymentDeadline from './PaymentDeadline'
+import TradeStep from './TradeStep'
 import StatusBadge from './ui/StatusBadge'
 import { useRef, useEffect } from 'react'
 import { useNavigate } from 'react-router'
-import type { Service, SavedCharacter } from '../services/api'
+import type { PayTo, Service, SavedCharacter } from '../services/api'
 import { isPaidWithBalance, orderPrice } from '../utils/format'
 
 interface OrderDetails {
@@ -16,6 +17,7 @@ interface OrderDetails {
   affiliate_balance_used?: number
   loyalty_discount_display?: string | null
   payment_due_at?: string | null
+  pay_to?: PayTo | null
   required_boosters?: number
 }
 
@@ -158,11 +160,10 @@ export default function OrderConfirmation({
           <h3 className="font-bold mb-2 text-sm sm:text-base">How to Pay:</h3>
           <ol className="list-decimal list-inside text-gray-300 space-y-2 text-sm sm:text-base">
             <li>Open World of Warcraft and log into your character</li>
-            <li>Check your Discord payment ticket for the designated trade character</li>
-            <li>Trade <span className="text-wow-gold">{formatGold(orderDetails.total_gold)}</span> to our designated character</li>
+            <TradeStep gold={orderDetails.total_gold} payTo={orderDetails.pay_to} />
             <li>Whisper your verification code <span className="font-mono text-wow-gold">{verificationCode}</span> during the trade</li>
             <li>Return here and mark your payment as submitted on the <a href={`/lookup?order=${orderNumber}`} className="text-blue-400 hover:underline">Order Lookup</a> page</li>
-            <li>An admin will verify and confirm your payment</li>
+            <li>An admin will verify and confirm your payment. A screenshot is optional</li>
           </ol>
           {(discountAmount > 0 || orderDetails.loyalty_discount_display) && (
             <div className="mt-3 pt-3 border-t border-gray-700 text-green-400 text-sm space-y-1">

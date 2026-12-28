@@ -124,6 +124,13 @@ def _first_payment_deadline(context) -> datetime | None:
 CUSTOM_REQUEST = "Custom Request: "
 
 
+def without_marks(name: str) -> str:
+    """What was asked for, without how the bot says that it is not of the catalogue. That is not for the customer."""
+    for mark in ("[CUSTOM] ", "[ADVERTISER] "):
+        name = name.removeprefix(mark)
+    return name
+
+
 def loyalty_discount_text(percentage: int, tier: str, gold: int) -> str:
     """The discount as the customer reads it, before and after they order."""
     return f"{percentage}% {tier.capitalize()} tier discount (-{gold:,}g)"
@@ -220,6 +227,18 @@ class Order(Base):
     # Payment submission tracking
     payment_submitted_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     payment_rejection_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+    # The character that receives its gold: the first one that its customer was shown (services/gold_receivers.py)
+    pay_to_character: Mapped[str | None] = mapped_column(String(50), nullable=True)
+    pay_to_realm: Mapped[str | None] = mapped_column(String(100), nullable=True)
+
+    @property
+    def pay_to(self) -> dict | None:
+        """None: there was none for its region and faction, and an admin says it in the ticket."""
+        return {
+            "character": self.pay_to_character, "realm": self.pay_to_realm, "region": self.region.value,
+            "faction": self.faction.value,
+        } if self.pay_to_character else None
 
     # Cancellation tracking
     cancellation_dm_sent: Mapped[bool] = mapped_column(Boolean, default=False)
@@ -353,7 +372,7 @@ class Order(Base):
         """What to call an order without a service of the catalogue, as Discord does. None: nobody wrote it."""
         if self.service_id or not (self.notes or "").startswith(CUSTOM_REQUEST):
             return None
-        asked = self.notes.removeprefix(CUSTOM_REQUEST).split("\n")[0]
+        asked = without_marks(self.notes.removeprefix(CUSTOM_REQUEST).split("\n")[0])
         return f"[Custom] {asked[:50]}"
 
     @property

@@ -12,6 +12,7 @@ const ROUTE_TITLES: Record<string, string> = {
   '/admin/payments/booster': 'Booster Pays',
   '/admin/payments/advertiser': 'Advertiser Pays',
   '/admin/payments/transactions': 'Transactions',
+  '/admin/payments/receivers': 'Gold Receivers',
   '/admin/payments/rates': 'Rates & Rewards',
   '/admin/people/users': 'Users',
   '/admin/people/applications': 'Applications',

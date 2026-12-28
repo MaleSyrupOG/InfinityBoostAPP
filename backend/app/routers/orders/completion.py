@@ -30,11 +30,15 @@ async def complete_order(
     db: AsyncSession = Depends(get_db)
 ):
     """Mark order as completed."""
-    result = await db.execute(
-        select(Order).where(Order.id == order_id).with_for_update()
-    )
-    order = result.scalar_one_or_none()
+    order = await db.scalar(select(Order).where(Order.id == order_id).with_for_update())
+    return OrderResponse.model_validate(await complete(db, order, user, tasks))
 
+
+async def complete(db: AsyncSession, order: Order | None, user: User, tasks: BackgroundTasks) -> Order:
+    """Its booster, or an admin, says that an order is done: on the web and in Discord by the same rules.
+
+    The caller has looked at who they are (refuse_unless_booster) and locked the order row. Returns the order as it was saved.
+    """
     if not order:
         raise HTTPException(status_code=404, detail="Order not found")
 
@@ -49,7 +53,7 @@ async def complete_order(
     if not has_role(user, "admin") and order.current_step != BoostStep.WAITING_COMPLETION:
         raise HTTPException(
             status_code=400,
-            detail=f"Order must be at {BoostStep.WAITING_COMPLETION.value} step to complete. Current step: {order.current_step.value if order.current_step else 'none'}"
+            detail="Move the order to its last stage first: Waiting for Completion",
         )
 
     actor_type = ActorType.ADMIN if has_role(user, "admin") else ActorType.BOOSTER
@@ -84,4 +88,4 @@ async def complete_order(
     except Exception:
         logger.warning("WebSocket notification failed for order %s", ws_order_id, exc_info=True)
 
-    return OrderResponse.model_validate(order)
+    return order

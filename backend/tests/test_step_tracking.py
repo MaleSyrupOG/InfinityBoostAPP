@@ -363,7 +363,7 @@ class TestOrderCompletion:
 
         resp = await booster_client.post(f"/orders/{order_id}/complete")
         assert resp.status_code == 400
-        assert "waiting_completion" in resp.json()["detail"]
+        assert resp.json()["detail"] == "Move the order to its last stage first: Waiting for Completion"
 
     async def test_complete_at_preparing_step_rejected(
         self, admin_client, booster_client, test_service
@@ -379,7 +379,7 @@ class TestOrderCompletion:
 
         resp = await booster_client.post(f"/orders/{order_id}/complete")
         assert resp.status_code == 400
-        assert "waiting_completion" in resp.json()["detail"]
+        assert resp.json()["detail"] == "Move the order to its last stage first: Waiting for Completion"
 
     async def test_admin_completes_at_any_step(
         self, admin_client, booster_client, test_service

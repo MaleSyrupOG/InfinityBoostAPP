@@ -3,7 +3,7 @@
 import uuid
 from fastapi import HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import or_, select, update
+from sqlalchemy import func, or_, select, update
 from sqlalchemy.orm import selectinload
 
 from app.models.customer import Referral
@@ -346,6 +346,24 @@ def cancel_reason():
         .correlate(Order)
         .scalar_subquery()
     )
+
+
+def sent_back():
+    """Column for a query on Order that is confirmed: an admin took it back from in progress.
+
+    It waits for its booster to start it again. The bot starts by itself what has just been paid, and not this.
+    """
+    return func.coalesce(
+        select(OrderTransitionHistory.from_value == OrderStatus.IN_PROGRESS.value)
+        .where(
+            OrderTransitionHistory.order_id == Order.id,
+            OrderTransitionHistory.transition_type == TransitionType.STATUS,
+        )
+        .order_by(OrderTransitionHistory.created_at.desc()).limit(1)
+        .correlate(Order)
+        .scalar_subquery(),
+        False,
+    ).label("sent_back")
 
 
 async def get_transition_history(

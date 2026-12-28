@@ -27,14 +27,14 @@ def _utc_now_naive() -> datetime:
 # ---------------------------------------------------------------------------
 
 
-async def test_categories_returns_all_enum_values(client):
-    """GET /services/categories should return one entry per ServiceCategory enum value."""
+async def test_categories_returns_what_is_sold(client):
+    """GET /services/categories should return one entry per category, except the one that is not sold any more."""
     resp = await client.get("/services/categories")
     assert resp.status_code == 200
 
     data = resp.json()
     slugs = {c["slug"] for c in data}
-    expected = {cat.value for cat in ServiceCategory}
+    expected = {cat.value for cat in ServiceCategory} - {"GIFT_CARD"}
     assert slugs == expected
 
 

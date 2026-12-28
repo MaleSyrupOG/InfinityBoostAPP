@@ -120,9 +120,9 @@ async def test_an_order_paid_after_its_booster_was_named_starts_with_one_message
     booster_cog, fake_api, make_order, booster_member, customer_member,
 ):
     """The booster gets the ticket that the bot has just opened, and the backend tells the customer that it starts."""
-    fake_api.responses["list_orders"] = listing(confirmed=[make_order(
-        status="confirmed", booster_id="b-1", booster_discord_id="111",
-    )])
+    order = make_order(status="confirmed", booster_id="b-1", booster_discord_id="111")
+    fake_api.responses["list_orders"] = listing(confirmed=[order])
+    fake_api.responses["get_order"] = {**order, "status": "in_progress"}
 
     await booster_cog.check_orders_task.coro(booster_cog)
 

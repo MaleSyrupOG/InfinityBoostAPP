@@ -7,6 +7,7 @@ from app.config import get_settings
 from app.database import engine, async_session
 from app.main import app
 from app.models import User
+from app.models.user import compute_primary_role
 from demo_profiles import PROFILES
 from app.redis import redis_client
 from app.services.auth import create_access_token, create_refresh_token
@@ -21,13 +22,29 @@ if (
     raise RuntimeError("Local profiles require the isolated Compose project")
 
 
-@app.post("/local/session/{profile}", include_in_schema=False)
-async def local_session(profile: str, request: Request):
+def _demo_account(profile: str, request: Request) -> tuple:
     if request.headers.get("origin") != ORIGIN or request.headers.get("x-local-demo") != "1":
         raise HTTPException(403, "Local browser required")
     if profile not in PROFILES:
         raise HTTPException(404, "Unknown profile")
-    subject, role, _ = PROFILES[profile]
+    return PROFILES[profile]
+
+
+@app.post("/local/server-admin/{profile}", include_in_schema=False)
+async def local_server_admin(profile: str, admin: bool, request: Request):
+    """The Discord server says who is an admin, and here there is none: this account gets the role, or loses it, as when the
+    website follows the server."""
+    subject, _, _ = _demo_account(profile, request)
+    async with async_session.begin() as db:
+        user = await db.scalar(select(User).where(User.discord_id == subject).with_for_update())
+        user.roles = [role for role in user.roles if role != "admin"] + (["admin"] if admin else [])
+        user.role = compute_primary_role(user.roles)
+    return {"roles": user.roles}
+
+
+@app.post("/local/session/{profile}", include_in_schema=False)
+async def local_session(profile: str, request: Request):
+    subject, role, _ = _demo_account(profile, request)
     async with async_session() as db:
         user = await db.scalar(select(User).where(User.discord_id == subject))
         if not user or user.is_banned or role.value not in user.roles:

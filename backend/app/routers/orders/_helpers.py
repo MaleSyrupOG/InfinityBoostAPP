@@ -26,7 +26,7 @@ from app.models.marketing import (
 )
 from app.models.notification import NotificationType
 from app.services.auth import has_role
-from app.services.bot_webhook import tell_bot
+from app.services.bot_webhook import TICKET_RETRIES, tell_bot
 from app.services.commission_service import format_rate_display, order_rate_bp, tier_rate
 from app.services.tier_service import evaluate_advertiser, assign_tier, get_active_configs
 from app.services.customer_tier_service import (
@@ -392,10 +392,6 @@ async def announce_roll_closed_by_request(db: AsyncSession, state: dict, backgro
         logger.error("Could not announce the closed roll of %s: %s", state["order_number"], e, exc_info=True)
 
 
-# Seconds before the second and the third attempt: enough for a bot that is reconnecting.
-_ACCEPTED_RETRY_DELAYS = (1, 3)
-
-
 async def notify_bot_assignment(order_number: str, action: str, booster_discord_id: str | None) -> None:
     """Tell the bot what the winner of a solo roll answered: "accepted", "declined", or "expired" if nothing.
 
@@ -404,7 +400,7 @@ async def notify_bot_assignment(order_number: str, action: str, booster_discord_
     """
     await tell_bot("assignment-update", {
         "order_number": order_number, "action": action, "booster_discord_id": booster_discord_id,
-    }, again_after=_ACCEPTED_RETRY_DELAYS if action == "accepted" else ())
+    }, again_after=TICKET_RETRIES if action == "accepted" else ())
 
 
 async def announce_assigned_over_roll(state: dict, background_tasks: BackgroundTasks) -> None:

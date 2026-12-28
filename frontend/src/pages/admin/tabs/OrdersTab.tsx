@@ -9,8 +9,8 @@ import CurrentStage from '../../../components/admin/CurrentStage'
 import OrderRefund, { RefundBadge } from '../../../components/OrderRefund'
 import type { SLAActiveOrder } from '../../../services/api'
 import GroupComposition from '../../../components/GroupComposition'
-import { DataTable, type Column, SlidePanel, ConfirmAction, useToast, SLABadge } from '../../../components/admin/shared'
-import { cancellationMessage } from '../../../utils/admin'
+import { DataTable, type Column, SlidePanel, useToast, SLABadge } from '../../../components/admin/shared'
+import CancelOrderDialog from '../../../components/admin/CancelOrderDialog'
 import { formatUtcTime } from '../../../utils/orderTime'
 import { canChangeTeam, canReassignBooster, isCurrentBooster, orderTeam } from '../../../utils/orderBoosters'
 import { sameTeam, teamProblem, teamToSave, type Team } from '../../../utils/team'
@@ -265,8 +265,8 @@ export default function OrdersTab() {
   })
 
   const cancelOrderMutation = useMutation({
-    mutationFn: (id: string) =>
-      ordersApi.update(id, { status: 'cancelled' }),
+    mutationFn: ({ orderId, reason }: { orderId: string; reason?: string }) =>
+      ordersApi.update(orderId, { status: 'cancelled', reason }),
     onSuccess: () => {
       invalidateAll()
       setCancelTarget(null)
@@ -851,21 +851,11 @@ export default function OrdersTab() {
         )}
       </SlidePanel>
 
-      {/* Cancel Confirmation */}
-      <ConfirmAction
-        isOpen={cancelTarget !== null}
-        onConfirm={() => {
-          if (cancelTarget) {
-            cancelOrderMutation.mutate(cancelTarget.id)
-          }
-        }}
-        onCancel={() => setCancelTarget(null)}
-        title="Cancel Order"
-        message={cancellationMessage(cancelTarget)}
-        confirmLabel="Cancel Order"
-        variant="danger"
-        requireConfirmText="CANCEL"
+      <CancelOrderDialog
+        order={cancelTarget}
         isPending={cancelOrderMutation.isPending}
+        onConfirm={cancelOrderMutation.mutate}
+        onClose={() => setCancelTarget(null)}
       />
 
       {/* Create Order Modal */}

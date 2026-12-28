@@ -106,6 +106,9 @@ def as_user(client):
 
             def patch(self, path, **kwargs):
                 return client.patch(path, headers=headers, **kwargs)
+
+            def delete(self, path, **kwargs):
+                return client.delete(path, headers=headers, **kwargs)
         return Client()
     return signed
 
@@ -316,7 +319,9 @@ async def test_a_full_team_misses_no_role(
         role: (places, places) for role, places in FIVE.items()
     }
     # The export for the game has no use for "lead".
-    exported = await _ok(bot_client.get(f"/bot/orders/{order.order_number}/boosters"))
+    exported = await _ok(bot_client.get(
+        f"/bot/orders/{order.order_number}/export", params={"discord_id": booster_user.discord_id},
+    ))
     assert sorted(b["role"] for b in exported["boosters"]) == ["healer", "mdps", "mdps", "rdps", "tank"]
     assert _compute_filled_roles(await _slots(db_session, order)) == FIVE
 

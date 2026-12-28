@@ -167,6 +167,7 @@ async def help_command(interaction: discord.Interaction):
                 "`/booster available` - Toggle your availability\n"
                 "`/booster my-orders` - View your assigned orders\n"
                 "`/booster track` - Update tracking step for your order\n"
+                "`/booster complete` - Complete your order at its last stage\n"
                 "`/booster progress` - Post a progress update\n"
                 "`/booster earnings` - View your earnings stats\n"
                 "`/my-earnings` - View your pending payments\n"

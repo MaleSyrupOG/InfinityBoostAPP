@@ -309,7 +309,7 @@ test.describe('Order Progress Tracker (Story 2.6)', () => {
       }
       const dialog = page.getByRole('alertdialog');
       await expect(dialog).toContainText('Cancelling does not refund in-game gold.');
-      await dialog.getByRole('textbox').fill('CANCEL');
+      await dialog.getByRole('textbox', { name: 'Type CANCEL to confirm' }).fill('CANCEL');
       await dialog.getByRole('button', { name: 'Cancel Order', exact: true }).click();
       await expect.poll(() => changes.length).toBe(1);
       expect(changes).toEqual(['PATCH /orders/' + ORDER_ID]);

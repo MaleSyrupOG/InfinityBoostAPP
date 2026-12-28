@@ -27,6 +27,13 @@ export interface Refund {
   confirmed_at: string | null
 }
 
+export interface PayTo {
+  character: string
+  realm: string
+  region: string
+  faction: string
+}
+
 export interface Order {
   my_payout?: number | null
   id: string
@@ -60,7 +67,10 @@ export interface Order {
   updated_at: string
   completed_at: string | null
   payment_submitted_at: string | null
-  payment_rejection_reason: string | null
+  // The money of the customer. Only for them and for the admins: whoever does the order, or booked it, does not get it.
+  payment_rejection_reason?: string | null
+  /** The character that receives its gold. Null: an admin says it in the ticket. */
+  pay_to?: PayTo | null
   /** When an unpaid order is cancelled. Only the checkout and the lookup send it. */
   payment_due_at?: string | null
   // Roll system fields
@@ -293,6 +303,8 @@ export interface CreateOrderData {
 
 export interface UpdateOrderData {
   status?: string
+  /** Of the change of status. Everybody in the order reads why it was cancelled. */
+  reason?: string
   booster_id?: string
   notes?: string
   discord_channel_id?: string

@@ -15,16 +15,22 @@ from app.database import get_db
 from app.middleware import rate_limit_payment_mutations
 from app.routers.orders.booster import answer_assignment, booster_earnings
 from app.services.booster_payouts import guard_manual_payout, paid_orders, refuse_if_paid
+from app.routers.orders.completion import complete
 from app.routers.orders.refunds import BotReceipt, confirm_discord
-from app.schemas.order import RefundSummary
+from app.schemas.order import PayTo, RefundSummary
 from app.schemas.user import GameRole
 from app.routers.orders._settlement import announce_end, finish_order, settle_cancellation
 from app.errors import validate_enum
 from app.models.order import CUSTOM_REQUEST, Order, OrderStatus, Faction, Region, BoostStep, ActorType
+from app.models.order import TransitionType, without_marks
 from app.models.order import FORMER_BOOSTER_STATUSES, Delivery, OrderBooster, BoosterRole, OrderBoosterStatus, AssemblyStatus
 from app.models.order import _utc_now_naive
-from app.permissions import ALL_PERMISSIONS, MANAGE_ORDERS, MANAGE_PAYMENTS, discord_admin, discord_permission
-from app.services.state_machine import FROM_DISCORD, cancel_reason, execute_step_transition, execute_status_transition
+from app.permissions import (
+    ALL_PERMISSIONS, MANAGE_ORDERS, MANAGE_PAYMENTS, discord_admin, discord_permission, has_permission,
+)
+from app.services.state_machine import (
+    FROM_DISCORD, cancel_reason, execute_status_transition, execute_step_transition, record_transition, sent_back,
+)
 from app.services.assembly_service import (
     InvalidStateError,
     AssemblyRuleError,
@@ -72,10 +78,12 @@ from app.services.team_sync import (
     TEAM, announce_status, announce_team, refresh_team, refuse_unless_builder,
     refuse_unless_leader, refuse_unless_replacer, team_state, tell_customer, tell_invited,
 )
-from app.services.assignment_service import is_in_order, log_assignment, refuse_unfit_booster, refuse_unless_doing
+from app.services.assignment_service import (
+    is_in_order, log_assignment, refuse_if_finished, refuse_unfit_booster, refuse_unless_doing,
+)
 from app.services.roll_service import (
-    add_roll, assign_over_roll, change_leader, close_roll, hand_over, load_rolls, pending_invitation,
-    refuse_if_assigned, reset_round, roll_state,
+    add_roll, change_leader, close_roll, former_boosters, give_order, hand_over, load_rolls, pending_invitation,
+    refuse_if_assigned, refuse_without_booster, reset_round, roll_state,
 )
 from app.routers.orders._helpers import (
     announce_assigned_over_roll, announce_balance, announce_new_order, announce_roll_closed_by_request,
@@ -308,6 +316,8 @@ class BotOrderResponse(BaseModel):
     scheduled_for: datetime | None = None
     pending_acceptance: bool = False
     invitation_expires_at: datetime | None = None
+    started_at: datetime | None = None
+    former_boosters: list[str] = []  # who had a place in it and has not now: they are not in its ticket
     # Of an order that an advertiser has just booked.
     advertiser_cut: int = 0
     commission_rate_display: str | None = None
@@ -511,7 +521,7 @@ async def create_bot_order(
     # For custom orders, include the service description in notes
     notes = data.notes
     if is_custom_order:
-        custom_desc = data.service_name.removeprefix("[CUSTOM] ")
+        custom_desc = without_marks(data.service_name)
         notes = CUSTOM_REQUEST + custom_desc + (f"\n\n{notes}" if notes else "")
 
     # Snapshot advertiser commission rate at creation time (basis points)
@@ -526,6 +536,7 @@ async def create_bot_order(
         verification_code=_gen_code(),
         customer_id=user.id,
         service_id=service.id if service else None,
+        game_id=service.game_id if service else None,
         required_boosters=team.boosters,
         role_template_override=team.roles,
         advertiser_id=advertiser.id if advertiser else None,
@@ -547,22 +558,26 @@ async def create_bot_order(
     )
 
     db.add(order)
-    if order.balance_used:
-        # The gold of the customer moves here, so the staff reads the same entry as for the order window.
-        await db.flush()
-        await log_audit_event(
-            db, AuditAction.ORDER_CREATED, user, resource_type="order", resource_id=order_number,
-            resource_name=f"{order_number} - {service.name}",
-            details={
-                "source": "discord", "service_id": str(service.id), "character_name": data.character_name,
-                "region": region.value, "total_gold": total_gold,
-                **({"flash_sale": sale.name} if sale else {}),
-                **({"affiliate_balance_used": payment.affiliate} if payment.affiliate else {}),
-                **({"loyalty_balance_used": payment.milestones} if payment.milestones else {}),
-                **({"loyalty_discount_percentage": loyalty.percentage, "loyalty_tier": loyalty.tier,
-                    "loyalty_discount_gold": loyalty.gold} if loyalty else {}),
-            },
-        )
+    await db.flush()
+    # The same beginning and the same entry for the staff as on the web, with whoever made it.
+    author = advertiser or user
+    await record_transition(
+        db=db, order_id=order.id, transition_type=TransitionType.STATUS, from_value=None, to_value=OrderStatus.PENDING.value,
+        actor_type=ActorType.CUSTOMER, actor_id=author.id,
+    )
+    await log_audit_event(
+        db, AuditAction.ORDER_CREATED, author, resource_type="order", resource_id=order_number,
+        resource_name=f"{order_number} - {order.sold_as(service) or data.service_name}",
+        details={
+            "source": "discord", "service_id": str(service.id) if service else None, "character_name": data.character_name,
+            "region": region.value, "total_gold": total_gold,
+            **({"flash_sale": sale.name} if sale else {}),
+            **({"affiliate_balance_used": order.affiliate_balance_used} if order.affiliate_balance_used else {}),
+            **({"loyalty_balance_used": order.loyalty_balance_used} if order.loyalty_balance_used else {}),
+            **({"loyalty_discount_percentage": loyalty.percentage, "loyalty_tier": loyalty.tier,
+                "loyalty_discount_gold": loyalty.gold} if loyalty else {}),
+        },
+    )
     if order.paid_with_balance:
         await confirm_payment(db, order, admin=None, client_ip=None)
     await db.commit()
@@ -584,13 +599,14 @@ async def get_bot_order(
 ):
     """Get order by order number."""
     result = await db.execute(
-        select(Order, *pending_invitation(), locked_share()).where(Order.order_number == order_number.upper())
+        select(Order, *pending_invitation(), locked_share(), former_boosters())
+        .where(Order.order_number == order_number.upper())
     )
     row = result.one_or_none()
 
     if not row:
         raise HTTPException(status_code=404, detail="Order not found")
-    order, pending_acceptance, invitation_expires_at, locked = row
+    order, pending_acceptance, invitation_expires_at, locked, former = row
 
     # Get customer discord_id
     customer_result = await db.execute(
@@ -649,21 +665,52 @@ async def get_bot_order(
         payment_due_at=order.payment_due_at,
         pending_acceptance=pending_acceptance,
         invitation_expires_at=invitation_expires_at,
+        started_at=order.started_at,
+        former_boosters=former,
     )
 
 
-@router.get("/orders/{order_number}/boosters")
-async def get_order_boosters(
+class BotPayment(BaseModel):
+    """What the customer reads in their ticket to pay. The code proves whose the gold is: the bot writes it there and nowhere
+    else, and asks for it only for that."""
+    order_number: str
+    left: int = 0  # nothing: it is paid, it has no price yet or the customer says that they sent it (is_sent)
+    is_sent: bool = False  # an admin has to look for it: nobody asks the customer for it again
+    pay_to: PayTo | None = None  # none: an admin says it in the ticket
+    code: str | None = None
+
+
+@router.get("/orders/{order_number}/payment", response_model=BotPayment)
+async def bot_order_payment(order_number: str, db: AsyncSession = Depends(get_db), _: bool = Depends(verify_bot_key)):
+    """How to pay an order that waits for its payment."""
+    order = await db.scalar(select(Order).where(Order.order_number == order_number.upper()))
+    if not order:
+        raise HTTPException(404, "Order not found")
+    left = order.total_gold - (order.gold_paid or 0) if order.status == OrderStatus.PENDING else 0
+    is_sent = left > 0 and order.payment_submitted_at is not None
+    if left <= 0 or is_sent:
+        return BotPayment(order_number=order.order_number, is_sent=is_sent)
+    return BotPayment(order_number=order.order_number, left=left, pay_to=order.pay_to, code=order.verification_code)
+
+
+@router.get("/orders/{order_number}/export")
+async def export_order(
     order_number: str,
+    discord_id: str = Query(..., max_length=50),
     db: AsyncSession = Depends(get_db),
     _: bool = Depends(verify_bot_key)
 ):
-    """Get assigned boosters for an order (multi-booster support)."""
-    result = await db.execute(
-        select(Order).where(Order.order_number == order_number.upper())
+    """What the addon needs of an order: the character of its customer and who does it.
+
+    For its boosters, the advertiser who booked it and the admins of the orders. For anybody else it does not exist.
+    """
+    order = await db.scalar(
+        select(Order).options(selectinload(Order.service)).where(Order.order_number == order_number.upper())
     )
-    order = result.scalar_one_or_none()
-    if not order:
+    user = await db.scalar(select(User).where(User.discord_id == discord_id))
+    if not (order and user and not user.is_banned and (
+        order.advertiser_id == user.id or has_permission(user, MANAGE_ORDERS) or await is_in_order(db, order, user)
+    )):
         raise HTTPException(status_code=404, detail="Order not found")
 
     # Not whoever declined or was replaced: the exports of the addon invite with this list.
@@ -701,7 +748,10 @@ async def get_order_boosters(
                 "status": "accepted",
             })
 
-    return {"order_number": order_number, "boosters": boosters}
+    return {
+        "order_number": order.order_number, "service_name": order.sold_as(order.service) or "[Deleted Service]",
+        "character_name": order.character_name, "character_realm": order.character_realm, "boosters": boosters,
+    }
 
 
 @router.get("/permission", dependencies=[Depends(verify_bot_key)])
@@ -759,6 +809,7 @@ async def list_bot_orders(
         await discord_admin(db, admin_discord_id, MANAGE_ORDERS)
     query = select(
         Order, *pending_invitation(), payment_expired(), locked_share(), open_dispute(), cancel_reason(),
+        former_boosters(), sent_back(),
     ).options(
         selectinload(Order.customer), selectinload(Order.service), selectinload(Order.booster),
     )
@@ -786,7 +837,7 @@ async def list_bot_orders(
     result = await db.execute(query)
 
     response = []
-    for order, pending_acceptance, invitation_expires_at, expired_unpaid, locked, disputed, why in result.all():
+    for order, pending_acceptance, invitation_expires_at, expired_unpaid, locked, disputed, why, former, back in result.all():
         customer = order.customer
         service = order.service
         booster_discord_id = order.booster.discord_id if order.booster else None
@@ -826,6 +877,9 @@ async def list_bot_orders(
             "open_dispute": disputed,  # it keeps its ticket
             "pending_acceptance": pending_acceptance,
             "invitation_expires_at": invitation_expires_at.isoformat() if invitation_expires_at else None,
+            "started_at": order.started_at.isoformat() if order.started_at else None,
+            "former_boosters": former,  # who had a place in it and has not now: they are not in its ticket
+            "sent_back": back,  # an admin took it back from in progress: only its booster starts it again
         })
 
     return {"orders": response}
@@ -916,14 +970,11 @@ async def update_bot_order(
     former = earned = None
 
     new_status = validate_enum(data.status.lower(), OrderStatus, "status") if data.status else None
-    # /admin assign sends back the status it read, so "rolling" is one of these too.
-    # "confirmed" also ends the round: with a booster in the same request, the order starts like the rest.
-    ends_round = (
-        data.booster_discord_id and order.required_boosters == 1 and order.status == OrderStatus.ROLLING
-        and new_status in (None, OrderStatus.ROLLING, OrderStatus.CONFIRMED, OrderStatus.IN_PROGRESS)
-    )
     booster = None
     changes_booster = False
+    # Without naming a booster, the bot only starts an order that has one who does not owe an answer. The order row is
+    # locked: no answer can cross.
+    unanswered = order.status == OrderStatus.CONFIRMED and await db.scalar(select(pending_invitation()[0]).where(Order.id == order.id))
     finished = order.status in (OrderStatus.COMPLETED, OrderStatus.CANCELLED)
     if data.booster_discord_id:
         booster = await db.scalar(select(User).where(User.discord_id == data.booster_discord_id))
@@ -932,67 +983,64 @@ async def update_bot_order(
             refuse_unfit_booster(order, booster)
             changes_booster = booster.id != order.booster_id
         if changes_booster:
-            # What Booster Pays has reserved or paid is always a finished order.
-            if finished:
-                raise HTTPException(400, f"Cannot change the booster of a {order.status.value} order.")
+            refuse_if_finished(order)
             await refuse_if_paid(db, order.id)
 
-    ended_round = None
-    winner_was_pending = False
     if finished and new_status == order.status and not booster:
         # Somebody did it a moment before, or the deadline: a reason that is not kept does not look kept.
         raise HTTPException(409, f"This order is already {order.status.value}")
-    if new_status and not ends_round:
-        if order.required_boosters > 1 and new_status == OrderStatus.IN_PROGRESS and new_status != order.status:
+    # Whoever has a booster and is paid starts, from any of these, and over an open roll too: /admin assign sends back the
+    # status it read, so "rolling" is one of them. "Confirmed" is the payment.
+    names = booster is not None and order.required_boosters == 1 and not finished
+    starts = names and order.status in (OrderStatus.CONFIRMED, OrderStatus.ROLLING, OrderStatus.IN_PROGRESS) and (
+        new_status in (None, OrderStatus.CONFIRMED, OrderStatus.IN_PROGRESS) or new_status == order.status
+    )
+    if new_status and new_status != order.status and not starts:
+        if order.required_boosters > 1 and new_status == OrderStatus.IN_PROGRESS:
             raise HTTPException(409, "Start a group through the team endpoint")
-        if new_status == OrderStatus.IN_PROGRESS and new_status != order.status and not data.booster_discord_id:
-            # Without naming a booster, the bot only starts an order that has one
-            # who does not owe an answer. The order row is locked: no answer can cross.
-            unanswered = await db.scalar(select(pending_invitation()[0]).where(Order.id == order.id))
-            if unanswered or not order.booster_id:
+        if new_status == OrderStatus.IN_PROGRESS and not data.booster_discord_id:
+            if unanswered:
                 raise HTTPException(409, "No booster has accepted this order yet")
-        if new_status != order.status:
-            if new_status == OrderStatus.ROLLING:
-                refuse_if_assigned(order, data.booster_discord_id)
-            await execute_status_transition(
-                db=db,
-                order=order,
-                new_status=new_status,
-                reason=reason or FROM_DISCORD,
-                **actor,
-            )
-            if new_status == OrderStatus.ROLLING:
-                await reset_round(db, order)
-
-    if data.booster_discord_id and order.required_boosters > 1:
-        raise HTTPException(409, "The highest roll leads a team. Later, /leader in its ticket chooses another leader")
-    if data.booster_discord_id:
-        if ends_round:
-            ended_round = await assign_over_roll(db, order, booster.id, **actor)
-        elif not finished:
-            order.booster_id = booster.id
-            winner_was_pending = await hand_over(db, order, booster.id)
-            if changes_booster:
-                order.version += 1
-        if changes_booster and old_booster_id:
-            former = await db.get(User, old_booster_id)
-            await log_order_event(db, AuditAction.ORDER_REASSIGNED, order, admin, details={
-                "source": "discord", "old_booster_id": str(old_booster_id), "old_booster_name": former.discord_username,
-                "new_booster_id": str(booster.id), "new_booster_name": booster.discord_username,
-                "original_status": old_status.value,
-            })
-        elif changes_booster:
-            await log_assignment(db, order, booster, admin)
-
-    if order.status == OrderStatus.IN_PROGRESS and not ended_round:
-        if changes_booster and old_status == OrderStatus.IN_PROGRESS:
-            # The new booster starts over and has the whole time, as after a reassignment on the web.
-            order.current_step = None
-            order.started_at = _utc_now_naive()
-        if order.current_step is None and (changes_booster or old_status != OrderStatus.IN_PROGRESS):
+            refuse_without_booster(order)
+            if admin is None and await db.scalar(select(sent_back()).where(Order.id == order.id)):
+                raise HTTPException(409, "An admin took this order back: its booster starts it")
+        if new_status == OrderStatus.ROLLING:
+            refuse_if_assigned(order, data.booster_discord_id)
+        await execute_status_transition(
+            db=db,
+            order=order,
+            new_status=new_status,
+            reason=reason or FROM_DISCORD,
+            **actor,
+        )
+        if new_status == OrderStatus.ROLLING:
+            await reset_round(db, order)
+        elif new_status == OrderStatus.IN_PROGRESS:
+            await hand_over(db, order, order.booster_id)
             await execute_step_transition(
                 db=db, order=order, new_step=BoostStep.WAITING, actor_type=ActorType.SYSTEM, actor_id=None,
             )
+
+    if data.booster_discord_id and order.required_boosters > 1:
+        raise HTTPException(409, "The highest roll leads a team. Later, /leader in its ticket chooses another leader")
+    ended_round = None
+    ended = old_status != order.status and order.status in (OrderStatus.COMPLETED, OrderStatus.CANCELLED)
+    if names and ended:
+        order.booster_id = booster.id  # it ends with them
+        await hand_over(db, order, booster.id)
+    elif names and (changes_booster or order.status == OrderStatus.CONFIRMED):
+        ended_round = await give_order(db, order, booster.id, **actor)
+    elif names:
+        await hand_over(db, order, booster.id)  # it is theirs already: only the place of somebody from before can be wrong
+    if changes_booster and old_booster_id:
+        former = await db.get(User, old_booster_id)
+        await log_order_event(db, AuditAction.ORDER_REASSIGNED, order, admin, details={
+            "source": "discord", "old_booster_id": str(old_booster_id), "old_booster_name": former.discord_username,
+            "new_booster_id": str(booster.id), "new_booster_name": booster.discord_username,
+            "original_status": old_status.value,
+        })
+    elif changes_booster:
+        await log_assignment(db, order, booster, admin)
 
     if data.total_gold is not None:
         gold_paid = order.gold_paid or 0
@@ -1003,7 +1051,7 @@ async def update_bot_order(
             )
         if data.total_gold != order.total_gold:
             old_total = order.total_gold
-            set_price(order, data.total_gold)
+            await set_price(db, order, data.total_gold)
             await log_order_event(
                 db=db,
                 action=AuditAction.ORDER_PRICE_SET,
@@ -1020,7 +1068,6 @@ async def update_bot_order(
     if "discord_channel_id" in data.model_fields_set and data.deleted_channel_id in (None, order.discord_channel_id):
         order.discord_channel_id = data.discord_channel_id
 
-    ended = old_status != order.status and order.status in (OrderStatus.COMPLETED, OrderStatus.CANCELLED)
     if ended and order.status == OrderStatus.COMPLETED:
         earned = await finish_order(db, order, **actor)
         await log_order_event(db, AuditAction.ORDER_COMPLETED, order, admin, details={"source": "discord"})
@@ -1037,7 +1084,7 @@ async def update_bot_order(
         await tell_customer(db, order, notify_price_set(db, order, order.total_gold, background_tasks))
         await db.commit()
     # Naming the booster that it has already changes nothing. While a roll winner had to answer, nobody heard their name.
-    names_booster = changes_booster or winner_was_pending
+    names_booster = changes_booster or bool(names and unanswered)
     if ended_round:
         await announce_assigned_over_roll(ended_round, background_tasks)
     if names_booster and order.status != OrderStatus.CANCELLED:
@@ -1045,8 +1092,10 @@ async def update_bot_order(
         await announce_booster(db, order, background_tasks, booster, former)
     if ended:
         await announce_end(db, order, background_tasks, earned)
-    elif not names_booster or order.status != OrderStatus.IN_PROGRESS:
+    elif not names_booster:
         await announce_status(db, order, old_status, background_tasks, by_the_bot=admin is None)
+    elif new_status == OrderStatus.CONFIRMED:  # it is paid too, and that is told apart
+        await announce_status(db, order, old_status, background_tasks, now=OrderStatus.CONFIRMED)
 
     # Broadcast order update to web clients (manager auto-resolves UUID → discord_id)
     try:
@@ -1426,7 +1475,7 @@ async def create_bot_transaction(
             )
         if data.total_gold != order.total_gold:
             old_total = order.total_gold
-            set_price(order, data.total_gold)
+            await set_price(db, order, data.total_gold)
             await log_order_event(
                 db=db,
                 action=AuditAction.ORDER_PRICE_SET,
@@ -1536,6 +1585,13 @@ async def get_bot_order_transactions(
     }
 
 
+class AssignmentBotRequest(BaseModel):
+    """Who answers, or completes, an order from Discord."""
+    model_config = ConfigDict(strict=True)
+
+    discord_id: str = Field(..., max_length=50)
+
+
 class BotTrackingUpdate(BaseModel):
     model_config = ConfigDict(strict=True)
 
@@ -1642,6 +1698,24 @@ async def update_bot_order_tracking(
             logger.warning("Failed to notify admins of order %s ready for completion: %s", order.order_number, e)
 
     return {"success": True, "current_step": data.step}
+
+
+@router.post("/orders/{order_number}/complete")
+async def complete_bot_order(
+    order_number: str,
+    data: AssignmentBotRequest,
+    background_tasks: BackgroundTasks,
+    db: AsyncSession = Depends(get_db),
+    _: bool = Depends(verify_bot_key),
+):
+    """A booster completes their order at its last stage, by the rules of the web. /admin complete is of the admins."""
+    user = await discord_account(db, data.discord_id)
+    refuse_unless_booster(user)
+    order = await db.scalar(select(Order).where(Order.order_number == order_number.upper()).with_for_update())
+    if order and order.booster_id != user.id and has_role(user, "admin"):
+        raise HTTPException(403, "This order is not yours. With Manage Orders, complete it with /admin complete")
+    order = await complete(db, order, user, background_tasks)
+    return {"success": True, "order_number": order.order_number, "status": order.status.value}
 
 
 @router.post("/boosters/{discord_id}/toggle-availability")
@@ -2031,12 +2105,6 @@ async def bot_end_roll(
         "pending_acceptance": state["pending_acceptance"],
         "invitation_expires_at": state["invitation_expires_at"],
     }
-
-
-class AssignmentBotRequest(BaseModel):
-    model_config = ConfigDict(strict=True)
-
-    discord_id: str = Field(..., max_length=50)
 
 
 async def _answer_from_discord(

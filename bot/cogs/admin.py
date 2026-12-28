@@ -4,11 +4,12 @@ import logging
 import discord
 from discord.ext import commands
 from cogs.base import BaseCog, refused
-from cogs.orders import add_custom_request, add_payment_deadline
+from cogs.orders import add_how_to_pay, add_payment_deadline
 from service_prices import add_team
 from discord import app_commands
 from config import Config
 from roll_embed import order_price
+from ticket_access import kind_of_ticket
 from validation import validate_order_number
 
 logger = logging.getLogger(__name__)
@@ -59,89 +60,6 @@ class AdminCog(BaseCog):
         default_permissions=discord.Permissions(administrator=True),
         guild_only=True
     )
-
-    async def create_order_ticket(
-        self,
-        guild: discord.Guild,
-        order: dict,
-        booster: discord.Member,
-        customer_id: int
-    ) -> discord.TextChannel | None:
-        """Create a ticket channel for an order with booster assigned."""
-        if not Config.TICKET_CATEGORY_ID:
-            return None
-
-        category = guild.get_channel(Config.TICKET_CATEGORY_ID)
-        if not category:
-            return None
-
-        # Get customer member
-        customer = guild.get_member(customer_id)
-
-        # Create channel permissions - only booster, admins, and customer can see
-        overwrites = {
-            guild.default_role: discord.PermissionOverwrite(read_messages=False),
-            guild.me: discord.PermissionOverwrite(
-                read_messages=True,
-                send_messages=True,
-                manage_channels=True
-            ),
-            booster: discord.PermissionOverwrite(
-                read_messages=True,
-                send_messages=True,
-                attach_files=True
-            )
-        }
-
-        # Add customer permissions if they're in the server
-        if customer:
-            overwrites[customer] = discord.PermissionOverwrite(
-                read_messages=True,
-                send_messages=True,
-                attach_files=True
-            )
-
-        # Add admin role permissions
-        if Config.ADMIN_ROLE_ID:
-            admin_role = guild.get_role(Config.ADMIN_ROLE_ID)
-            if admin_role:
-                overwrites[admin_role] = discord.PermissionOverwrite(
-                    read_messages=True,
-                    send_messages=True,
-                    manage_channels=True
-                )
-
-        channel_name = f"order-{order['order_number'].lower()}"
-
-        try:
-            channel = await guild.create_text_channel(
-                name=channel_name,
-                category=category,
-                overwrites=overwrites,
-                reason=f"Order ticket for {order['order_number']} - Booster: {booster.display_name}"
-            )
-
-            # Send welcome message
-            customer_mention = customer.mention if customer else f"Customer (ID: {customer_id})"
-            embed = discord.Embed(
-                title=f"Order {order['order_number']}",
-                description=f"Booster {booster.mention} has been assigned to this order.",
-                color=discord.Color.green()
-            )
-            add_custom_request(embed, order)
-            embed.add_field(name="Customer", value=customer_mention, inline=True)
-            embed.add_field(name="Booster", value=booster.mention, inline=True)
-            embed.add_field(name="Service", value=order["service_name"], inline=True)
-            embed.add_field(name="Character", value=f"{order['character_name']}-{order['character_realm']}", inline=True)
-            embed.add_field(name="Region", value=order["region"].upper(), inline=True)
-            embed.add_field(name="Total", value=order_price(order), inline=True)
-
-            await channel.send(embed=embed)
-            await channel.send(f"{booster.mention} {customer_mention} - Your order ticket is ready! Use this channel to communicate about the boost.")
-
-            return channel
-        except discord.Forbidden:
-            return None
 
     @admin_group.command(name="orders", description="View all orders")
     @is_admin()
@@ -215,13 +133,14 @@ class AdminCog(BaseCog):
             await interaction.followup.send("Invalid order number format. Expected e.g. WOW-0001.", ephemeral=True)
             return
 
-        order = await self.api.get_order(order_number)
-        if not order:
-            await interaction.followup.send("Order not found.", ephemeral=True)
-            return
+        booster_cog, ticket_channel = self.bot.get_cog("BoosterCog"), None
+        async with booster_cog.opening_ticket(order_number) if booster_cog else nullcontext():
+            # Read now: whoever was opening its ticket can have started it
+            order = await self.api.get_order(order_number)
+            if not order:
+                await interaction.followup.send("Order not found.", ephemeral=True)
+                return
 
-        booster_cog = self.bot.get_cog("BoosterCog")
-        with booster_cog.opening_ticket(order_number) if booster_cog else nullcontext():
             # Update order with booster
             result = await self.api.assign_booster(
                 order_number, str(booster.id),
@@ -231,19 +150,15 @@ class AdminCog(BaseCog):
             if await refused(interaction, result, "Failed to assign booster.", public=True):
                 return
 
-            # Create ticket channel for booster, customer, and admins
-            ticket_channel = await self.create_order_ticket(
-                interaction.guild,
-                order,
-                booster,
-                int(order["customer_discord_id"])
-            )
-
-            # Update order with ticket channel ID
-            if ticket_channel:
-                await self.api.update_order(order_number, {
-                    "discord_channel_id": str(ticket_channel.id)
-                })
+            # Its ticket, as from the web: opened, or with the booster who had the order out of it
+            now = await self.api.get_order(order_number)
+            if booster_cog and now:
+                try:
+                    ticket_channel = await booster_cog.match_ticket(
+                        interaction.guild, now, booster, former_id=order.get("booster_discord_id"),
+                    )
+                except discord.HTTPException as e:  # the check of the orders tries it again
+                    logger.warning("[Admin] Could not match the ticket of %s: %s", order_number, e)
 
         embed = discord.Embed(
             title="Booster Assigned",
@@ -252,6 +167,8 @@ class AdminCog(BaseCog):
         )
         if ticket_channel:
             embed.add_field(name="Ticket Channel", value=ticket_channel.mention, inline=False)
+        elif now and now["status"] == "pending":
+            embed.add_field(name="Ticket Channel", value="It opens when the order is paid, and then it starts.", inline=False)
 
         await interaction.followup.send(embed=embed)
 
@@ -564,16 +481,16 @@ class AdminCog(BaseCog):
                     )
                     price_embed.add_field(name="Service", value=order["service_name"], inline=False)
                     add_team(price_embed, order)
-                    price_embed.add_field(
-                        name="Payment Instructions",
-                        value=(
-                            "1. Trade gold to our designated character\n"
-                            "2. Take a screenshot of the trade\n"
-                            "3. Post it in this channel\n"
-                            "4. An admin will confirm your payment"
-                        ),
-                        inline=False
-                    )
+                    payment = await self.api.get_payment(order_number)
+                    # An order that is paid already, or whose payment was marked as sent, can get another price
+                    to_pay = not payment or payment["left"] > 0
+                    if to_pay and kind_of_ticket(ticket_channel, order_number) == "payment":
+                        add_how_to_pay(price_embed, order_number, payment)
+                    elif to_pay:  # its booster reads this ticket, and the code is not for them
+                        price_embed.add_field(
+                            name="📋 How to Pay", inline=False,
+                            value=f"The steps are on [your order page]({Config.FRONTEND_URL}/lookup?order={order_number})",
+                        )
                     # Read again: the first price is what starts the deadline.
                     add_payment_deadline(price_embed, await self.api.get_order(order_number))
                     await ticket_channel.send(embed=price_embed)
@@ -581,7 +498,9 @@ class AdminCog(BaseCog):
                     # Ping the customer
                     customer_id = order.get("customer_discord_id")
                     if customer_id:
-                        await ticket_channel.send(f"<@{customer_id}> The price has been set! Please proceed with payment.")
+                        await ticket_channel.send(
+                            f"<@{customer_id}> The price has been set!" + (" Please proceed with payment." if to_pay else "")
+                        )
             except discord.Forbidden:
                 logger.warning("No permission to update ticket channel for price set")
             except discord.HTTPException as e:

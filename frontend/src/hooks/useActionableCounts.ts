@@ -5,12 +5,15 @@ import {
   boosterApplicationsApi,
 } from '../services/api'
 import { useAuth } from '../context/AuthContext'
-import { hasRole } from '../services/api/auth'
+import { hasPermission, hasRole } from '../services/api/auth'
+import { QUERY_KEYS } from '../constants/queryKeys'
 
 interface ActionableCounts {
   pendingOrders: number
   openApplications: number
   unpaidBoosters: number
+  /** Unpaid orders whose customer does not know which character to pay. */
+  ordersWithoutReceiver: number
 }
 
 export function useActionableCounts(): ActionableCounts {
@@ -41,10 +44,20 @@ export function useActionableCounts(): ActionableCounts {
     enabled: !!isAdmin,
   })
 
+  const { data: receiversData } = useQuery({
+    queryKey: QUERY_KEYS.goldReceivers,
+    queryFn: () => adminApi.getGoldReceivers(),
+    staleTime: 30_000,
+    refetchInterval: 60_000,
+    enabled: !!isAdmin && hasPermission(user, 'MANAGE_PAYMENTS'),
+  })
+
   const pendingOrders = pendingOrdersData?.data?.orders?.length ?? 0
   const openApplications = appStatsData?.data?.pending ?? 0
   const unpaidBoosters = (earningsData?.data?.booster_totals ?? [])
     .filter((b: { total_unpaid: number; pending_payout?: number }) => b.total_unpaid > 0 || (b.pending_payout ?? 0) > 0).length
 
-  return { pendingOrders, openApplications, unpaidBoosters }
+  const ordersWithoutReceiver = (receiversData?.data?.missing ?? []).reduce((sum, { waiting }) => sum + waiting, 0)
+
+  return { pendingOrders, openApplications, unpaidBoosters, ordersWithoutReceiver }
 }

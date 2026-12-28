@@ -1,12 +1,14 @@
 import { orderStatus } from '../../utils/status'
 import StatusBadge, { TeamStatusBadge } from '../../components/ui/StatusBadge'
-import { formatGold, isPaidWithBalance, orderPrice } from '../../utils/format'
+import { formatGold, isPaidWithBalance, orderPrice, receiverName, regionAndFaction } from '../../utils/format'
+import { ROUTES } from '../../constants/routes'
 import { useState, useMemo } from 'react'
-import { useLocation, useParams, useNavigate } from 'react-router'
+import { Link, useLocation, useParams, useNavigate } from 'react-router'
 import { canChangeTeam, canReassignBooster, isCurrentBooster, orderTeam } from '../../utils/orderBoosters'
 import { rolesText, sameTeam, teamProblem, teamToSave, type Team } from '../../utils/team'
 import { useQuery } from '@tanstack/react-query'
 import { useAuth } from '../../context/AuthContext'
+import { hasPermission } from '../../services/api/auth'
 import { ordersApi, adminApi, operationsApi, Order, OrderPayment, OrderTransitionHistory, User } from '../../services/api'
 import GroupComposition from '../../components/GroupComposition'
 import TeamPanel from '../booster/shared/TeamPanel'
@@ -15,7 +17,7 @@ import CurrentStage from '../../components/admin/CurrentStage'
 import OrderRefund from '../../components/OrderRefund'
 import ScreenshotGallery from '../../components/ScreenshotGallery'
 import { ConfirmAction, useToast } from '../../components/admin/shared'
-import { cancellationMessage } from '../../utils/admin'
+import CancelOrderDialog from '../../components/admin/CancelOrderDialog'
 import { formatUtcTime } from '../../utils/orderTime'
 import { ArrowLeft } from 'lucide-react'
 import { useOrderDetailMutations } from './useOrderDetailMutations'
@@ -210,8 +212,9 @@ export default function OrderDetail() {
     : ''
   // While it can be changed, a team is shown with the panel that changes it.
   const hasOpenTeam = isMultiBoosterOrder(order) && !!order.booster_id && ['confirmed', 'in_progress'].includes(order.status)
-  // A team starts when its leader says so: the API refuses these.
-  const refusedTargets = !isMultiBoosterOrder(order) ? []
+  // A team starts when its leader says so, and any other order with whoever does it: the API refuses these.
+  const needsBooster = !isMultiBoosterOrder(order) && !order.booster_id && ['confirmed', 'rolling'].includes(order.status)
+  const refusedTargets = needsBooster ? ['in_progress'] : !isMultiBoosterOrder(order) ? []
     : order.status === 'in_progress' ? ['rolling'] : ['rolling', 'in_progress', 'completed']
   const canComplete = order.status === 'in_progress'
   const canCancel = order.status !== 'cancelled' && order.status !== 'completed'
@@ -351,6 +354,21 @@ export default function OrderDetail() {
                 <DetailRow label={order.refund ? 'Net Gold Paid' : 'Gold Paid'} value={`${formatGold(order.gold_paid)}`} green />
                 {order.status !== 'cancelled' && <DetailRow label="Remaining" value={`${formatGold(Math.max(0, order.total_gold - order.gold_paid))}`} className={order.total_gold - order.gold_paid > 0 ? 'text-yellow-400' : 'text-green-400'} />}
                 <OrderRefund key={order.id} order={order} admin />
+                {order.status === 'pending' && !order.needs_price && order.total_gold > order.gold_paid && (
+                  <DetailRow label="Gold goes to">
+                    {order.pay_to ? (
+                      <span className="text-sm text-white">{receiverName(order.pay_to)}</span>
+                    ) : order.payment_submitted_at ? ( // a new character is not for them: they paid somewhere already
+                      <span className="text-sm text-yellow-400">The customer was not shown any</span>
+                    ) : !hasPermission(user, 'MANAGE_PAYMENTS') ? (
+                      <span className="text-sm text-yellow-400">None for {regionAndFaction(order)}</span>
+                    ) : (
+                      <Link to={ROUTES.adminPaymentsReceivers} className="text-sm text-yellow-400 hover:underline">
+                        None for {regionAndFaction(order)}: add one
+                      </Link>
+                    )}
+                  </DetailRow>
+                )}
                 <DetailRow label="Booster" value={
                   order.booster_id
                     ? order.booster_discord_username ?? boosterMap.get(order.booster_id)?.discord_username ?? 'Unknown'
@@ -618,6 +636,9 @@ export default function OrderDetail() {
                       </option>
                     ))}
                 </select>
+                {needsBooster && (
+                  <p className="text-xs text-gray-400 mt-1">Nobody has this order yet: assign a booster to start it.</p>
+                )}
               </div>
               <div>
                 <label htmlFor="override-reason" className="block text-xs text-gray-400 mb-1">
@@ -708,21 +729,11 @@ export default function OrderDetail() {
         isPending={mutations.confirmPaymentMutation.isPending}
       />
 
-      {/* Cancel Confirmation */}
-      <ConfirmAction
-        isOpen={cancelTarget !== null}
-        onConfirm={() => {
-          if (cancelTarget) {
-            mutations.cancelOrderMutation.mutate(cancelTarget.id)
-          }
-        }}
-        onCancel={() => setCancelTarget(null)}
-        title="Cancel Order"
-        message={cancellationMessage(cancelTarget)}
-        confirmLabel="Cancel Order"
-        variant="danger"
-        requireConfirmText="CANCEL"
+      <CancelOrderDialog
+        order={cancelTarget}
         isPending={mutations.cancelOrderMutation.isPending}
+        onConfirm={mutations.cancelOrderMutation.mutate}
+        onClose={() => setCancelTarget(null)}
       />
 
       {/* Override Status Confirmation */}

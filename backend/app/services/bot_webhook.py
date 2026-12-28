@@ -49,3 +49,19 @@ async def tell_bot(what: str, body: dict, *, again_after: Sequence[float] = ()) 
         if answer.get("delivered") is False:
             logger.warning("Discord did not deliver %s of %s: the log of the bot says why", what, body.get("order_number"))
         return answer
+
+
+# Seconds before the second and the third attempt: enough for a bot that is reconnecting, or that is opening that ticket.
+TICKET_RETRIES = (1, 3)
+
+
+async def tell_ticket(order_number: str, booster_discord_id: str, former_discord_id: str | None = None) -> None:
+    """After the commit: an order for one booster is of this one now, and not of whoever had it. Its ticket follows.
+
+    The bot reads how the order is and does the rest: it has one way of doing it, whoever named them. If this is lost, it
+    finds it in its check of the orders.
+    """
+    await tell_bot("assignment-update", {
+        "order_number": order_number, "action": "assigned", "booster_discord_id": booster_discord_id,
+        "former_discord_id": former_discord_id,
+    }, again_after=TICKET_RETRIES)

@@ -1,5 +1,6 @@
 """Advertiser payment endpoints with secure code verification."""
 import json
+from typing import Sequence
 from uuid import UUID
 from datetime import datetime
 from fastapi import APIRouter, Depends, HTTPException, Query, BackgroundTasks
@@ -120,11 +121,23 @@ class BulkInitiateResponse(BaseModel):
 
 # === Admin Endpoints ===
 
-async def _tell_started(db: AsyncSession, advertiser: User, amount: int, tasks: BackgroundTasks) -> None:
-    """After the commit. Without the code: it proves that the gold arrived, and only the admin who sends it gives it."""
+# What an advertiser was told of. One that ran out does not have to be cancelled for them.
+STARTED = (AdvertiserPaymentStatus.PENDING.value, AdvertiserPaymentStatus.AWAITING_CONFIRMATION.value)
+
+
+async def _tell_started(
+    db: AsyncSession, advertiser: User, amount: int, tasks: BackgroundTasks, replaced: Sequence[int] = (),
+) -> None:
+    """After the commit. Without the code: it proves that the gold arrived, and only the admin who sends it gives it.
+
+    `replaced` are the payouts that this one takes the place of: they had been told of them.
+    """
+    others = " and ".join(f"{gold:,}g" for gold in replaced)
+    instead = f", in place of the one{'s' if len(replaced) > 1 else ''} of {others}" if replaced else ""
     await notify_person(
-        db, advertiser, NotificationType.PAYMENT_RECEIVED, "Payout Started",
-        f"An admin has started a payout of {amount:,}g for you. They give you its code: write it in Payments once you have the gold.",
+        db, advertiser, NotificationType.PAYMENT_RECEIVED, "Payout Replaced" if replaced else "Payout Started",
+        f"An admin has started a payout of {amount:,}g for you{instead}. "
+        "They give you its code: write it in Payments once you have the gold.",
         tasks, status="payout_started", url="/advertiser/earnings",
     )
 
@@ -255,13 +268,16 @@ async def get_payment_code(
 @router.post("/{payment_id}/cancel")
 async def cancel_payment(
     payment_id: UUID,
+    background_tasks: BackgroundTasks,
     admin: User = require_permission(MANAGE_PAYMENTS),
     db: AsyncSession = Depends(get_db),
     _rl=Depends(rate_limit_payment_mutations),
 ):
-    """Cancel a pending payment."""
+    """Cancel a pending payment. If the advertiser knew of it, they hear it."""
+    # Locked: two admins can cancel it at once, and the advertiser hears it once. Or they confirm it at that moment.
     result = await db.execute(
-        select(AdvertiserPayment).where(AdvertiserPayment.id == payment_id)
+        select(AdvertiserPayment).options(selectinload(AdvertiserPayment.advertiser))
+        .where(AdvertiserPayment.id == payment_id).with_for_update()
     )
     payment = result.scalar_one_or_none()
 
@@ -271,8 +287,15 @@ async def cancel_payment(
     if payment.status == AdvertiserPaymentStatus.CONFIRMED.value:
         raise HTTPException(status_code=400, detail="Cannot cancel a confirmed payment")
 
+    was_started = payment.status in STARTED and not payment.is_expired
     payment.cancel()
     await db.commit()
+    if was_started:
+        await notify_person(
+            db, payment.advertiser, NotificationType.PAYMENT_RECEIVED, "Payout Cancelled",
+            f"The payout of {payment.amount:,}g that an admin had started for you was cancelled. Its code does not work any more.",
+            background_tasks, status="payout_cancelled", url="/advertiser/earnings",
+        )
 
     return {"message": "Payment cancelled", "status": payment.status}
 
@@ -344,7 +367,7 @@ async def initiate_bulk_payments(
 ):
     """Initiate multiple advertiser payments at once. Each item succeeds or fails independently."""
     results: list[BulkInitiateResult] = []
-    started: list[tuple[User, int]] = []
+    started: list[tuple[User, int, list[int]]] = []
 
     for item in data.items:
         try:
@@ -359,13 +382,14 @@ async def initiate_bulk_payments(
                 continue
 
             # Auto-cancel stale overlapping payments
+            replaced = []
             if item.order_ids:
-                active_statuses = [AdvertiserPaymentStatus.PENDING.value, AdvertiserPaymentStatus.AWAITING_CONFIRMATION.value]
+                # Locked, as in cancel_payment: one that they confirm at this moment is not replaced.
                 stale_result = await db.execute(
                     select(AdvertiserPayment).where(
                         AdvertiserPayment.advertiser_id == item.advertiser_id,
-                        AdvertiserPayment.status.in_(active_statuses),
-                    )
+                        AdvertiserPayment.status.in_(STARTED),
+                    ).order_by(AdvertiserPayment.created_at).with_for_update().execution_options(populate_existing=True)
                 )
                 stale_payments = stale_result.scalars().all()
                 requested_ids = set(item.order_ids)
@@ -373,6 +397,8 @@ async def initiate_bulk_payments(
                     if sp.order_ids:
                         existing_ids = set(json.loads(sp.order_ids))
                         if existing_ids & requested_ids:
+                            if not sp.is_expired:
+                                replaced.append(sp.amount)
                             sp.cancel()
                             logger.info(
                                 "Auto-cancelled stale advertiser payment %s (code=%s) — "
@@ -409,7 +435,7 @@ async def initiate_bulk_payments(
                 payment_id=payment.id,
                 payment_code=payment.payment_code,
             ))
-            started.append((advertiser, payment.amount))
+            started.append((advertiser, payment.amount, replaced))
         except Exception as e:
             logger.error("Bulk initiation error for advertiser %s: %s", item.advertiser_id, e, exc_info=True)
             results.append(BulkInitiateResult(
@@ -417,8 +443,8 @@ async def initiate_bulk_payments(
             ))
 
     await db.commit()
-    for advertiser, amount in started:
-        await _tell_started(db, advertiser, amount, background_tasks)
+    for advertiser, amount, replaced in started:
+        await _tell_started(db, advertiser, amount, background_tasks, replaced)
 
     return BulkInitiateResponse(results=results)
 

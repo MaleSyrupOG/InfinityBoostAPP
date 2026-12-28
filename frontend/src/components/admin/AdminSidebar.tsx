@@ -21,6 +21,7 @@ import {
   Gamepad2,
   KeyRound,
   Percent,
+  HandCoins,
   type LucideIcon,
 } from 'lucide-react'
 import { useActionableCounts } from '../../hooks/useActionableCounts'
@@ -72,11 +73,12 @@ const NAV_SECTIONS: NavSection[] = [
   {
     title: 'PAYMENTS',
     permission: 'MANAGE_PAYMENTS',
-    helpText: 'Process booster payouts and advertiser commissions, and set the rates and rewards.',
+    helpText: 'Process booster payouts and advertiser commissions, and set who receives the gold, the rates and the rewards.',
     items: [
       { label: 'Booster Pays', to: '/admin/payments/booster', icon: Wallet },
       { label: 'Advertiser Pays', to: '/admin/payments/advertiser', icon: CreditCard },
       { label: 'Transactions', to: '/admin/payments/transactions', icon: ArrowLeftRight },
+      { label: 'Gold Receivers', to: '/admin/payments/receivers', icon: HandCoins },
       { label: 'Rates & Rewards', to: '/admin/payments/rates', icon: Percent, permission: 'MANAGE_TIERS' },
     ],
   },
@@ -124,6 +126,7 @@ const BADGE_ROUTE_MAP: Record<string, keyof ReturnType<typeof useActionableCount
   '/admin/orders': 'pendingOrders',
   '/admin/people/applications': 'openApplications',
   '/admin/payments/booster': 'unpaidBoosters',
+  '/admin/payments/receivers': 'ordersWithoutReceiver',
 }
 
 function formatBadge(count: number): string {

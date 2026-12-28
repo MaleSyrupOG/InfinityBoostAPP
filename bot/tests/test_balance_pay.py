@@ -6,7 +6,6 @@ import pytest
 from cogs.admin import AdminCog
 from cogs.payout_export import PayoutExportCog
 from cogs.recruitment import _build_invite_embed
-from cogs.tickets import BoosterCog
 from cogs.utilities import UtilitiesCog
 from config import Config
 from roll_embed import build_roll_embed, empty_roll_state, order_price
@@ -24,6 +23,7 @@ async def test_the_booster_named_before_the_payment_is_told_the_whole_pay(
         status="confirmed", booster_id="b-1", booster_discord_id="111", total_gold=total, gold_paid=total,
     )
     fake_api.responses["list_orders"] = lambda **query: [order] if query.get("status") == "confirmed" else []
+    fake_api.responses["get_order"] = {**order, "status": "in_progress"}
     await booster_cog.check_orders_task.coro(booster_cog)
     ready = next(m["embed"] for m in booster_member.dms if m["embed"].title.endswith("Order Ready to Start!"))
     assert _field(ready, "Your Earnings") == "65,000g"
@@ -77,12 +77,8 @@ def test_a_price_of_zero_says_why(order, text):
 
 
 @PRICES
-@pytest.mark.parametrize("cog", [BoosterCog, AdminCog], ids=["after a roll", "/admin assign"])
-async def test_the_ticket_of_the_job_says_the_price(
-    cog, order, text, fake_bot, fake_guild, booster_cog, booster_member, make_order,
-):
-    opener = booster_cog if cog is BoosterCog else AdminCog(fake_bot)
-    channel = await opener.create_order_ticket(fake_guild, make_order(**order), booster_member, 222)
+async def test_the_ticket_of_the_job_says_the_price(order, text, fake_guild, booster_cog, booster_member, make_order):
+    channel = await booster_cog.create_order_ticket(fake_guild, make_order(**order), booster_member, 222)
     assert _field(channel.sent[0].embed, "Total") == text
 
 

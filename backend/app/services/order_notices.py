@@ -18,7 +18,7 @@ from app.models.service import Service
 from app.models.user import User
 from app.permissions import MANAGE_ORDERS
 from app.services.assembly_service import IN_TEAM
-from app.services.bot_webhook import has_bot, tell_bot
+from app.services.bot_webhook import has_bot, tell_bot, tell_ticket
 from app.services.notification_service import notify_booster_assigned, notify_person, order_page
 from app.services.team_sync import MY_ORDERS, admins_who_can, announce_status, tell, tell_customer
 from app.websocket import manager
@@ -59,16 +59,17 @@ async def tell_followers(db: AsyncSession, order: Order, message: dict) -> None:
 async def announce_booster(
     db: AsyncSession, order: Order, tasks: BackgroundTasks, booster: User, former: User | None = None,
 ) -> None:
-    """An admin named the booster of an order, or gave it to another one. The customer, the booster and whoever had it hear it."""
+    """An admin named the booster of an order, or gave it to another one. The customer, the booster and whoever had it hear
+    it, and its ticket follows."""
     number, name = order.order_number, await _name_of(db, order) or "Custom Order"
     now = {
         OrderStatus.IN_PROGRESS: "It is in progress: follow it in My Orders.",
-        OrderStatus.CONFIRMED: "Start it in Assigned.", OrderStatus.PENDING: "It starts when it is paid.",
+        OrderStatus.PENDING: "It starts when it is paid.",
     }.get(order.status, "")
     await tell_customer(db, order, notify_booster_assigned(db, order, booster.discord_username, tasks))
     await tell(
         db, order, booster, "New Order Assigned", f"You've been assigned to order {number} ({name}). {now}".strip(),
-        "/booster/assigned" if order.status == OrderStatus.CONFIRMED else MY_ORDERS, tasks=tasks, status="assigned",
+        MY_ORDERS, tasks=tasks, status="assigned",
     )
     if former:
         await tell(
@@ -82,6 +83,7 @@ async def announce_booster(
             }}, former.discord_id)
         except Exception:
             logger.warning("Could not refresh the pages of who had %s", number, exc_info=True)
+    tasks.add_task(tell_ticket, number, booster.discord_id, former.discord_id if former else None)
     await db.commit()
 
 

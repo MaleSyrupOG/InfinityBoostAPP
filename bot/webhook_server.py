@@ -14,6 +14,7 @@ from webhook_handlers import (
     handle_screenshots_changed,
     handle_tracking_update,
     handle_ticket_message,
+    handle_payment_details,
     handle_dispute_created,
     handle_dispute_resolved,
     handle_user_ban,
@@ -107,6 +108,7 @@ def create_webhook_app(*middlewares):
     app.router.add_post("/webhook/screenshot-deleted", handle_screenshots_changed)
     app.router.add_post("/webhook/tracking-update", handle_tracking_update)
     app.router.add_post("/webhook/ticket-message", handle_ticket_message)
+    app.router.add_post("/webhook/payment-details", handle_payment_details)
     app.router.add_post("/webhook/dispute-created", handle_dispute_created)
     app.router.add_post("/webhook/dispute-resolved", handle_dispute_resolved)
     app.router.add_post("/webhook/user-ban", handle_user_ban)

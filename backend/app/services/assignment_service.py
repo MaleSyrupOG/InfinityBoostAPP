@@ -45,6 +45,12 @@ def refuse_unfit_booster(order: Order, booster: User | None) -> None:
         raise HTTPException(status_code=400, detail="Cannot assign a booster whose account is suspended")
 
 
+def refuse_if_finished(order: Order) -> None:
+    """Who did an order does not change once it ended: whoever is paid for it is the one who did it."""
+    if order.status in (OrderStatus.COMPLETED, OrderStatus.CANCELLED):
+        raise HTTPException(400, f"Cannot change the booster of a {order.status.value} order.")
+
+
 async def log_assignment(db: AsyncSession, order: Order, booster: User, admin: User) -> None:
     """Audit log of a booster named by an admin, on the web or in Discord."""
     await log_audit_event(
@@ -124,10 +130,10 @@ async def _pending_slot(
 async def accept_assignment(db: AsyncSession, order: Order, user: User) -> bool:
     """The booster accepts: their slot becomes active with its payout locked, and the order starts.
 
-    True if they answered an invitation. A reassigned booster is already active: they won nothing.
+    True if they answered an invitation. Whoever an admin named is already active: they won nothing.
     """
-    # Reassignment resets the order to CONFIRMED but gives the new lead an
-    # ACTIVE slot. Only solo orders can start here without a pending invitation.
+    # An order that an admin took back from in progress keeps the ACTIVE slot of its booster, who starts it again without an
+    # invitation. Only solo orders can start here without one.
     eligible = [OrderBoosterStatus.INVITED]
     if order.status == OrderStatus.CONFIRMED and order.required_boosters == 1:
         eligible.append(OrderBoosterStatus.ACTIVE)

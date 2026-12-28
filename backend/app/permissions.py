@@ -67,7 +67,7 @@ def why_not(user: User | None, permission: str) -> str:
         return "Your account has been suspended"
     if has_role(user, "admin"):
         return f"Your admin account has no permission to {what}. A superadmin can give it to you in Users, on the website"
-    return f"Only an admin with permission to {what} can do this. A superadmin can make you one in Users, on the website"
+    return f"Only an admin with permission to {what} can do this. The role is given in the Discord server, and the permission in Users, on the website"
 
 
 async def discord_admin(db: AsyncSession, discord_id: str | None, permission: str) -> User:

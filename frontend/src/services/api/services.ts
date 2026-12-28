@@ -88,7 +88,6 @@ export const CATEGORY_DISPLAY: Record<string, string> = {
   LEVELING: 'Leveling',
   ACHIEVEMENT: 'Achievements',
   GOLD: 'Gold',
-  GIFT_CARD: 'Gift Cards',
 }
 
 export const categoriesApi = {

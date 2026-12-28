@@ -36,8 +36,10 @@ export default function ReassignBoosterForm({
         </button>
       </div>
       <p className="text-xs text-yellow-400/80 mb-4">
-        This will reset the order to Confirmed and notify both boosters. The customer's payment stays on the order.
-        {order.required_boosters === 1 && ' The new booster can start from My Orders. Progress restarts at Waiting to Start.'}
+        {order.status === 'pending'
+          ? 'The order starts with the new booster when it is paid.'
+          : 'The order starts at once with the new booster, from its first stage.'}
+        {' '}Both boosters and the customer are told, and the Discord ticket changes hands. What the customer paid stays on the order.
       </p>
       <form
         onSubmit={(e) => {

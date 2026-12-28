@@ -125,6 +125,12 @@ class SharedAPIClient:
             logger.error("API connection error (get_order): %s", e)
             return None
 
+    async def get_payment(self, order_number: str) -> dict | None:
+        """GET /bot/orders/{order_number}/payment: what is left to pay, which character receives it and the code of the
+        payment, which is only for the ticket where its customer pays. None if the API fails."""
+        answer = await self._ask("get", f"/bot/orders/{order_number}/payment")
+        return answer if answer and "error" not in answer else None
+
     async def confirm_refund(self, number: str, discord_id: str, code: str) -> tuple[int, dict]:
         async with self._session.post(
             f"/bot/orders/{number}/refund/confirm",
@@ -199,6 +205,10 @@ class SharedAPIClient:
     async def move_stage(self, order_number: str, discord_id: str, step: str) -> dict | None:
         """PATCH /bot/orders/{order_number}/tracking. The API decides if they move the stages of this order."""
         return await self._ask("patch", f"/bot/orders/{order_number}/tracking", {"step": step, "discord_id": discord_id})
+
+    async def complete_order(self, order_number: str, discord_id: str) -> dict | None:
+        """POST /bot/orders/{order_number}/complete, for its booster at the last stage. {"error": reason} if it is not."""
+        return await self._ask("post", f"/bot/orders/{order_number}/complete", {"discord_id": discord_id})
 
     async def post_progress(
         self, order_number: str, discord_id: str, message: str, percent: int | None,
@@ -732,12 +742,12 @@ class ApplicationsAPIClient:
             return None, "An error occurred. Please try again or contact an admin."
 
     async def check_booster_status(self, discord_id: str) -> dict | None:
-        """GET /booster-applications/check/{discord_id}"""
-        return await self._check(f"/booster-applications/check/{discord_id}")
+        """GET /bot/booster-applications/check/{discord_id}"""
+        return await self._check(f"/bot/booster-applications/check/{discord_id}")
 
     async def check_advertiser_status(self, discord_id: str) -> dict | None:
-        """GET /advertiser-applications/check/{discord_id}"""
-        return await self._check(f"/advertiser-applications/check/{discord_id}")
+        """GET /bot/advertiser-applications/check/{discord_id}"""
+        return await self._check(f"/bot/advertiser-applications/check/{discord_id}")
 
     async def _check(self, path: str) -> dict | None:
         try:

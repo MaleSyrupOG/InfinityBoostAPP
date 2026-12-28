@@ -111,6 +111,7 @@ export const QUERY_KEYS = {
   adminAdvertiserEarnings: ['admin-advertiser-earnings'] as const,
   adminAdvertiserPayments: ['admin-advertiser-payments'] as const,
   adminBoosterPayments: ['admin-booster-payments'] as const,
+  goldReceivers: ['gold-receivers'] as const,
   adminSlaBreaches: ['admin-sla-breaches'] as const,
   adminReviews: ['admin-reviews'] as const,
   adminTransactions: ['admin-transactions'] as const,

@@ -342,6 +342,27 @@ def send_order_status_update(
     )
 
 
+def send_payment_again(to_email: str, customer_name: str, order_number: str, service_name: str, todo: str) -> bool:
+    """Send email when an order goes back to wait for its payment."""
+    content = f"""
+    <h1 style="margin: 0 0 16px; font-size: 20px; font-weight: 600; color: #ffffff;">
+        Payment Needed Again
+    </h1>
+    <p style="margin: 0 0 24px; font-size: 14px; color: #9ca3af; line-height: 1.6;">
+        Hi {customer_name}, your order <span style="color: #d4a017; font-weight: 600;">{order_number}</span> ({service_name})
+        waits for its payment again. {todo}
+    </p>
+
+    {get_button_html("See How to Pay", f"{FRONTEND_URL}/lookup?order={order_number}")}
+    """
+
+    return send_email(
+        to_email=to_email,
+        subject=f"Payment Needed Again - {order_number}",
+        html_content=get_base_template(content, f"Order {order_number} waits for its payment again")
+    )
+
+
 def send_booster_assigned(
     to_email: str,
     customer_name: str,

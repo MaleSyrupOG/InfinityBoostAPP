@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { AlertTriangle, Loader2 } from 'lucide-react'
 import { lockScroll, unlockScroll } from './scrollLock'
@@ -16,6 +16,8 @@ interface ConfirmActionProps {
   isPending?: boolean
   /** There is nothing to confirm: only the button that closes it. */
   isNotice?: boolean
+  /** What else it asks for, between the message and the text to confirm. */
+  children?: ReactNode
 }
 
 export function ConfirmAction({
@@ -30,6 +32,7 @@ export function ConfirmAction({
   requireConfirmText,
   isPending = false,
   isNotice = false,
+  children,
 }: ConfirmActionProps) {
   const [confirmInput, setConfirmInput] = useState('')
 
@@ -113,6 +116,8 @@ export function ConfirmAction({
             {message}
           </p>
 
+          {children}
+
           {requireConfirmText !== undefined && (
             <div className="mt-4">
               <p className="text-xs text-gray-500 text-center">
@@ -120,6 +125,7 @@ export function ConfirmAction({
               </p>
               <input
                 type="text"
+                aria-label={`Type ${requireConfirmText} to confirm`}
                 value={confirmInput}
                 onChange={(e) => setConfirmInput(e.target.value)}
                 className="input text-center mt-2"

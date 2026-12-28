@@ -206,7 +206,7 @@ async def create_transaction(
 
     # Update total_gold if provided (price negotiation)
     if data.total_gold is not None:
-        set_price(order, data.total_gold)
+        await set_price(db, order, data.total_gold)
 
     # Handle different transaction types
     old_status = order.status
@@ -269,8 +269,11 @@ async def get_order_transactions(
         has_access = is_customer or is_advertiser or is_lead or is_participant
         if not has_access:
             raise HTTPException(status_code=403, detail="Access denied")
-        # A payout does not say whose it is. Each booster has their own in the order and in their earnings.
+        # A payout does not say whose it is. Each booster has their own in the order and in their earnings. A refund is
+        # between the customer and the admins.
         query = query.where(Transaction.type != TransactionType.PAYOUT)
+        if not is_customer:
+            query = query.where(Transaction.type != TransactionType.REFUND)
 
     # Get transactions
     result = await db.execute(query.order_by(Transaction.created_at.desc()))

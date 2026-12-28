@@ -24,6 +24,7 @@ from app.models.user import User
 from app.models.marketing import Bundle, BundleItem
 from app.schemas.order import (
     OrderCreate, OrderUpdate, OrderResponse, OrderDetailResponse, OrderListResponse, OrderListEntry, OrderBoosterResponse,
+    OrderOwnerResponse,
     CheckoutOrderResponse, OrderCustomerDetail, OrderLookupResponse, OrderMemberDetail,
 )
 from app.permissions import MANAGE_ORDERS, require_permission
@@ -34,12 +35,13 @@ from app.services.order_service import (
     bundle_contents, charge_order_total, generate_order_number, made_before, pay_with_balance, refuse_another_price,
     sell_bundle, team_for,
 )
-from app.services.assignment_service import log_assignment, refuse_unfit_booster
+from app.services.assignment_service import log_assignment, refuse_if_finished, refuse_unfit_booster
+from app.services.audit_service import log_order_event
 from app.services.booster_payouts import refuse_if_paid
 from app.services.payment_confirmation import confirm_payment
 from app.services.payment_deadline import refuse_without_price
 from app.services.roll_service import (
-    assign_over_roll, hand_over, lead_slot, refuse_if_assigned, reset_round,
+    give_order, hand_over, lead_slot, refuse_if_assigned, refuse_without_booster, reset_round,
 )
 from app.services.marketing_service import marketing_service
 from app.services.referral_service import read_code, use_friend_code
@@ -170,9 +172,11 @@ async def list_orders(
     pictures = await count_screenshots(db, [o.id for o in orders]) if my_orders and orders else {}
 
     # Build response with customer/service/booster info
+    is_admin = has_role(user, "admin")
     order_responses = []
     for o in orders:
-        resp = OrderListEntry(**OrderResponse.model_validate(o).model_dump())
+        view = OrderOwnerResponse if is_admin or o.customer_id == user.id else OrderResponse
+        resp = OrderListEntry(**view.model_validate(o).model_dump())
         if include_roster and o.required_boosters > 1:
             resp.order_boosters = [OrderBoosterResponse.model_validate(ob) for ob in o.order_boosters]
         if booster_orders:
@@ -532,7 +536,7 @@ async def create_order(
     return CheckoutOrderResponse.model_validate(order)
 
 
-@router.post("/{order_id}/submit-payment", response_model=OrderResponse)
+@router.post("/{order_id}/submit-payment", response_model=OrderOwnerResponse)
 async def submit_payment(
     order_id: UUID,
     background_tasks: BackgroundTasks,
@@ -572,10 +576,10 @@ async def submit_payment(
     except Exception:
         logger.warning("WebSocket notification failed for order %s", order.id, exc_info=True)
 
-    return OrderResponse.model_validate(order)
+    return OrderOwnerResponse.model_validate(order)
 
 
-@router.post("/{order_id}/cancel", response_model=OrderResponse)
+@router.post("/{order_id}/cancel", response_model=OrderOwnerResponse)
 async def cancel_order(
     order_id: UUID,
     background_tasks: BackgroundTasks,
@@ -627,10 +631,10 @@ async def cancel_order(
         logger.debug("WebSocket notification failed for cancelled order %s", ws_order_id, exc_info=True)
 
     await db.refresh(order)
-    return OrderResponse.model_validate(order)
+    return OrderOwnerResponse.model_validate(order)
 
 
-@router.patch("/{order_id}", response_model=OrderResponse)
+@router.patch("/{order_id}", response_model=OrderOwnerResponse)
 async def update_order(
     order_id: UUID,
     data: OrderUpdate,
@@ -662,33 +666,41 @@ async def update_order(
         if not booster:
             raise HTTPException(status_code=404, detail="Booster not found")
         refuse_unfit_booster(order, booster)
+        refuse_if_finished(order)
         await refuse_if_paid(db, order.id)
-    ended_round = None
-    # "confirmed" also ends the round: with a booster in the same request, the order starts like the rest.
-    if names_booster and order.status == OrderStatus.ROLLING and data.status in (
-        None, OrderStatus.CONFIRMED, OrderStatus.IN_PROGRESS,
-    ):
-        ended_round = await assign_over_roll(db, order, data.booster_id, ActorType.ADMIN, user.id)
+    ended = data.status in (OrderStatus.COMPLETED, OrderStatus.CANCELLED)
+    if names_booster and ended:
+        # It ends with them, so they have their place before it does.
+        order.booster_id = data.booster_id
+        await lead_slot(db, order, data.booster_id, invited=False)
+    # Whoever has a booster and is paid starts, from any of these, and over an open roll too. "Confirmed" is the payment.
+    gives = names_booster and not ended and data.status != OrderStatus.ROLLING
+    starts = gives and data.status in (None, OrderStatus.CONFIRMED, OrderStatus.IN_PROGRESS) and order.status in (
+        OrderStatus.CONFIRMED, OrderStatus.ROLLING, OrderStatus.IN_PROGRESS,
+    )
 
     # Update fields
-    old_status, earned = order.status, None
-    if data.status is not None and not ended_round:
+    old_status, earned, ended_round = order.status, None, None
+    if data.status is not None and not starts:
         # Guard: prevent completing an already-completed order (would double-count gold)
         if data.status == OrderStatus.COMPLETED and order.status == OrderStatus.COMPLETED:
             raise HTTPException(status_code=400, detail="Order is already completed")
         if data.status == OrderStatus.ROLLING:
             refuse_if_assigned(order, data.booster_id)
+        elif data.status == OrderStatus.IN_PROGRESS and not names_booster:
+            refuse_without_booster(order)
         await execute_status_transition(
             db=db,
             order=order,
             new_status=data.status,
             actor_type=ActorType.ADMIN,
             actor_id=user.id,
+            reason=data.reason,
             expected_version=order.version,
         )
         if data.status == OrderStatus.ROLLING:
             await reset_round(db, order)
-        if data.status == OrderStatus.IN_PROGRESS and order.booster_id:
+        if data.status == OrderStatus.IN_PROGRESS:
             await hand_over(db, order, order.booster_id)
         # Auto-initialize tracking step when entering IN_PROGRESS
         if data.status == OrderStatus.IN_PROGRESS and order.current_step is None:
@@ -703,13 +715,12 @@ async def update_order(
             earned = await finish_order(db, order, ActorType.ADMIN, user.id)
         elif data.status == OrderStatus.CANCELLED:
             await settle_cancellation(db, order, user)
+            await log_order_event(
+                db, AuditAction.ORDER_CANCELLED, order, user, details={"source": "web", "reason": data.reason},
+            )
 
-    if names_booster and not ended_round:
-        order.booster_id = data.booster_id
-
-        # Dual-write: the OrderBooster record of the lead
-        await lead_slot(db, order, data.booster_id, invited=False)
-
+    if gives:
+        ended_round = await give_order(db, order, data.booster_id, ActorType.ADMIN, user.id)
     if names_booster:
         await log_assignment(db, order, booster, user)
 
@@ -730,14 +741,15 @@ async def update_order(
 
     if ended_round:
         await announce_assigned_over_roll(ended_round, background_tasks)
-    ended = data.status in (OrderStatus.COMPLETED, OrderStatus.CANCELLED)
     if names_booster and order.status != OrderStatus.CANCELLED:
         # It says that they have the order, and how it is now: the start is not told apart.
         await announce_booster(db, order, background_tasks, booster)
     if ended:
         await announce_end(db, order, background_tasks, earned)
-    elif not names_booster or order.status != OrderStatus.IN_PROGRESS:
+    elif not names_booster:
         await announce_status(db, order, old_status, background_tasks)
+    elif data.status == OrderStatus.CONFIRMED:  # it is paid too, and that is told apart
+        await announce_status(db, order, old_status, background_tasks, now=OrderStatus.CONFIRMED)
 
     # Fire-and-forget WebSocket notification
     try:
@@ -749,4 +761,4 @@ async def update_order(
     except Exception:
         logger.warning("WebSocket notification failed for order %s", ws_order_id, exc_info=True)
 
-    return OrderResponse.model_validate(order)
+    return OrderOwnerResponse.model_validate(order)

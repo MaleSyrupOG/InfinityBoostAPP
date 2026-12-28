@@ -11,13 +11,16 @@ from pydantic import BaseModel, ConfigDict, Field
 from app.database import get_db
 from app.middleware import rate_limit_advertiser_orders
 from app.routers.orders._helpers import announce_new_order
+from app.services.audit_service import log_audit_event
 from app.services.auth import get_advertiser_or_admin, refuse_outside_the_server
 from app.services.order_notices import open_payment_ticket
 from app.services.order_service import (
     bundle_contents, find_or_create_customer, generate_order_number, sell_bundle, team_for,
 )
+from app.services.state_machine import record_transition
+from app.models.audit import AuditAction
 from app.models.user import User
-from app.models.order import CUSTOM_REQUEST, Order, OrderStatus, Faction, Region
+from app.models.order import CUSTOM_REQUEST, ActorType, Order, OrderStatus, Faction, Region, TransitionType
 from app.models.service import Service
 from app.utils.code_generation import generate_payment_code
 from app.models.advertiser_payment import AdvertiserPayment, AdvertiserPaymentStatus
@@ -583,6 +586,7 @@ async def create_order_for_customer(
         customer_id=customer.id,
         advertiser_id=user.id,
         service_id=data.service_id,
+        game_id=service.game_id if service else None,
         bundle_id=bundle.id if bundle else None,
         status=OrderStatus.PENDING,
         total_gold=data.total_gold,
@@ -599,6 +603,19 @@ async def create_order_for_customer(
     )
 
     db.add(order)
+    await db.flush()
+    await record_transition(
+        db=db, order_id=order.id, transition_type=TransitionType.STATUS, from_value=None, to_value=OrderStatus.PENDING.value,
+        actor_type=ActorType.CUSTOMER, actor_id=user.id,
+    )
+    await log_audit_event(
+        db, AuditAction.ORDER_CREATED, user, resource_type="order", resource_id=order_number,
+        resource_name=f"{order_number} - {service_name}",
+        details={
+            "source": "web", "service_id": str(service.id) if service else None, "character_name": data.character_name,
+            "region": data.region.value, "total_gold": data.total_gold,
+        },
+    )
     await db.commit()
     await db.refresh(order)
     await announce_new_order(order)

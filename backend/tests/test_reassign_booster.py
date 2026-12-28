@@ -142,7 +142,7 @@ class TestReassignBooster:
         else:
             assert previous.status_code == 403
 
-    async def test_new_booster_can_start_reassigned_solo_order_once(
+    async def test_the_new_booster_moves_the_order_at_once_and_the_former_does_not(
         self, db_session, customer_user, booster_user, booster2_user, test_service,
         admin_client, booster_client, booster2_client,
     ):
@@ -159,12 +159,10 @@ class TestReassignBooster:
             json={"new_booster_id": target, "version": version, "reason": "Shift change"},
         )
         assert resp.status_code == 200, resp.text
-        assert resp.json()["status"] == "confirmed"
+        assert (resp.json()["status"], resp.json()["current_step"]) == ("in_progress", "waiting")
+        assert resp.json()["gold_paid"] == 50000
+        # There is nothing to accept or to start: an admin gave it to them.
         assert (await booster_client.post(f"{path}/accept-assignment")).status_code == 403
-        start = await booster2_client.post(f"{path}/accept-assignment")
-        assert start.status_code == 200, start.text
-        assert start.json()["current_step"] == "waiting"
-        assert start.json()["gold_paid"] == 50000
         assert (await booster2_client.post(f"{path}/accept-assignment")).status_code == 400
         stale = await booster_client.patch(f"{path}/tracking", json={"step": "preparing"})
         assert stale.status_code == 409
@@ -211,7 +209,7 @@ class TestReassignBooster:
         assert resp.status_code == 200
         data = resp.json()
         assert data["booster_id"] == str(new_booster.id)
-        assert data["status"] == "confirmed"
+        assert data["status"] == "in_progress"
 
         # Verify OrderBooster records
         obs = [ob for ob in data["order_boosters"] if ob["role"] == "lead"]
@@ -222,10 +220,10 @@ class TestReassignBooster:
         assert len(new_obs) == 1
         assert new_obs[0]["status"] == "active"
 
-    async def test_reassign_in_progress_order_resets_to_confirmed(
+    async def test_reassign_in_progress_order_starts_over(
         self, db_session, customer_user, booster_user, test_service, admin_client
     ):
-        """Admin reassigns IN_PROGRESS order -> 200, status reset to CONFIRMED, progress cleared."""
+        """Admin reassigns IN_PROGRESS order -> 200, it goes on with the new booster from the first stage."""
         new_booster = await _create_booster_user(db_session, "ip")
         order = await _create_order_in_db(
             db_session, customer_user.id, test_service.id,
@@ -245,14 +243,14 @@ class TestReassignBooster:
 
         assert resp.status_code == 200
         data = resp.json()
-        assert data["status"] == "confirmed"
-        assert data["current_step"] is None
+        assert data["status"] == "in_progress"
+        assert data["current_step"] == "waiting"
         assert data["booster_id"] == str(new_booster.id)
 
-    async def test_reassign_rolling_order_resets_to_confirmed(
+    async def test_reassign_rolling_order_ends_its_roll(
         self, db_session, customer_user, booster_user, test_service, admin_client
     ):
-        """Admin reassigns ROLLING order -> 200, status reset to CONFIRMED, roll state cleared."""
+        """Admin reassigns ROLLING order -> 200, it starts with the new booster and the roll state is cleared."""
         new_booster = await _create_booster_user(db_session, "roll")
         order = await _create_order_in_db(
             db_session, customer_user.id, test_service.id,
@@ -273,7 +271,7 @@ class TestReassignBooster:
 
         assert resp.status_code == 200
         data = resp.json()
-        assert data["status"] == "confirmed"
+        assert data["status"] == "in_progress"
         assert data["booster_id"] == str(new_booster.id)
         assert data["roll_ends_at"] is None
 
@@ -471,17 +469,17 @@ class TestReassignBooster:
 
         assert resp.status_code == 200
 
-        # Verify transition history (IN_PROGRESS -> CONFIRMED override)
+        # Its status is the same, and the history says that it changed hands and why
         result = await db_session.execute(
             select(OrderTransitionHistory).where(
                 OrderTransitionHistory.order_id == order_id,
-                OrderTransitionHistory.to_value == "confirmed",
+                OrderTransitionHistory.to_value == "in_progress",
                 OrderTransitionHistory.from_value == "in_progress",
             )
         )
         transition = result.scalar_one_or_none()
         assert transition is not None
-        assert transition.is_override is True
+        assert transition.reason == "Booster changed: Testing history"
         assert transition.actor_type.value == "admin"
 
     async def test_websocket_notification_sent(
@@ -512,7 +510,7 @@ class TestReassignBooster:
         # notify_order_update called for customer + new booster + admin broadcast
         mock_manager.notify_order_update.assert_called_once()
         ws_args = mock_manager.notify_order_update.call_args[0]
-        assert ws_args[0]["status"] == "confirmed"
+        assert ws_args[0]["status"] == "in_progress"
         assert ws_args[1] == customer_id_str
         assert ws_args[2] == str(new_booster.id)
 

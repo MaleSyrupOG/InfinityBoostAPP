@@ -1,4 +1,6 @@
 """Pins what the 15-second order check and the round sync it shares with the web's webhook do."""
+import asyncio
+
 import pytest
 
 from roll_embed import empty_roll_state
@@ -27,13 +29,14 @@ async def test_confirmed_solo_order_with_booster_is_moved_to_in_progress(
 ):
     order = make_order(status="confirmed", booster_id="b-1", booster_discord_id="111")
     fake_api.responses["list_orders"] = listing(confirmed=[order])
+    fake_api.responses["get_order"] = {**order, "status": "in_progress"}
 
     await booster_cog.check_orders_task.coro(booster_cog)
 
-    # Assigned by hand, so there is no answer to wait for: the bot starts the order by itself.
+    # Assigned by hand, so there is no answer to wait for: the bot starts the order by itself, and then opens its ticket.
     ticket = fake_guild.created[0]["channel"]
     assert fake_api.called("update_order") == [
-        (("WOW-0001", {"status": "in_progress", "discord_channel_id": str(ticket.id)}), {}),
+        (("WOW-0001", {"status": "in_progress"}), {}), (("WOW-0001", {"discord_channel_id": str(ticket.id)}), {}),
     ]
     assert booster_member.dms[0]["embed"].title == "🎯 Order Ready to Start!"
     assert embed_fields(booster_member.dms[0]["embed"])["Your Earnings"] == "65,000g"
@@ -90,26 +93,28 @@ async def test_a_confirmed_order_forgets_its_payment_ticket_and_no_other(
 ):
     """An admin can assign a booster while the ticket waits to be deleted, and then the order has another one."""
     payment = fake_guild.add_channel(FakeChannel(id=77, name="payment-1", category_id=30))
-    fake_api.responses["list_orders"] = listing(confirmed=[make_order(status="confirmed", discord_channel_id="77", **booster)])
+    order = make_order(status="confirmed", discord_channel_id="77", **booster)
+    fake_api.responses["list_orders"] = listing(confirmed=[order])
+    fake_api.responses["get_order"] = {**order, "status": "in_progress"} if booster else None
 
     await booster_cog.check_orders_task.coro(booster_cog)
+    await asyncio.gather(*booster_cog._cleanup_tasks)
 
     assert payment.sent[0].embed.title == "✅ Payment Confirmed!" and payment.deleted and 30 in no_sleep
     # The API leaves the ticket of the order as it is when it is not the one that was deleted.
-    assert fake_api.called("update_order")[0] == (("WOW-0001", {"discord_channel_id": None, "deleted_channel_id": "77"}), {})
+    assert (("WOW-0001", {"discord_channel_id": None, "deleted_channel_id": "77"}), {}) in fake_api.called("update_order")
 
 
-ANA_HAS_IT = {"booster_id": "b-1", "booster_discord_id": "111"}
 BEA_HAS_IT = {"booster_id": "b-2", "booster_discord_id": "333"}
 
 
 @pytest.fixture
 def meanwhile(fake_api, fake_guild, make_order):
     """A paid order whose payment ticket closes in this pass, and what the API says of it after the wait."""
-    def set_up(before: dict, now: dict | None, **others) -> FakeChannel:
+    def set_up(now: dict | None, **others) -> FakeChannel:
         fake_guild.add_member(FakeMember(333, "Bea"))
         payment = fake_guild.add_channel(FakeChannel(id=77, name="payment-1", category_id=30))
-        order = make_order(status="confirmed", discord_channel_id="77", **before)
+        order = make_order(status="confirmed", discord_channel_id="77")
         fake_api.responses["list_orders"] = listing(confirmed=[order, *others.get("after", [])])
         fake_api.responses["get_order"] = lambda number: now and {**order, "order_number": number, **now}
         fake_api.responses["start_roll"] = {
@@ -119,18 +124,17 @@ def meanwhile(fake_api, fake_guild, make_order):
     return set_up
 
 
-@pytest.mark.parametrize("before", [ANA_HAS_IT, {}], ids=["Ana had it", "for a roll"])
 @pytest.mark.parametrize("now", [
-    {"status": "in_progress", **BEA_HAS_IT},  # /admin assign, which opens its own ticket
-    BEA_HAS_IT,  # on the web: the next pass starts it with her
+    {"status": "in_progress", **BEA_HAS_IT},  # an admin gave it to her, and that opens its own ticket
     {"status": "cancelled"},
     None,
-], ids=["assigned in Discord", "assigned on the web", "cancelled", "the API does not answer"])
+], ids=["assigned", "cancelled", "the API does not answer"])
 async def test_an_order_that_changed_while_its_payment_ticket_closed_is_left_for_the_next_pass(
-    booster_cog, fake_api, fake_guild, orders_channel, booster_member, meanwhile, before, now,
+    booster_cog, fake_api, fake_guild, orders_channel, booster_member, meanwhile, now,
 ):
-    """It went on with what it had read before the wait, and opened a ticket for a booster who no longer had it."""
-    payment = meanwhile(before, now)
+    """It went on with what it had read before the wait, and offered an order that somebody had. One that has its booster
+    does not wait: the API starts it, or not, with how it is at that moment (test_one_ticket.py)."""
+    payment = meanwhile(now)
 
     await booster_cog.check_orders_task.coro(booster_cog)
 
@@ -143,13 +147,12 @@ async def test_an_order_that_changed_while_its_payment_ticket_closed_is_left_for
     assert "WOW-0001" not in booster_cog.posted_orders
 
 
-@pytest.mark.parametrize("before", [ANA_HAS_IT, {}], ids=["Ana had it", "for a roll"])
 @pytest.mark.parametrize("error", [forbidden, not_found])
 async def test_the_order_is_read_again_also_when_its_payment_ticket_cannot_be_deleted(
-    booster_cog, fake_guild, orders_channel, booster_member, meanwhile, monkeypatch, before, error,
+    booster_cog, fake_guild, orders_channel, booster_member, meanwhile, monkeypatch, error,
 ):
     """The wait was the same: somebody deleted the channel meanwhile, or Discord does not let the bot do it."""
-    payment = meanwhile(before, {"status": "in_progress", **BEA_HAS_IT})
+    payment = meanwhile({"status": "in_progress", **BEA_HAS_IT})
 
     async def delete(reason=None):
         raise error()
@@ -162,48 +165,42 @@ async def test_the_order_is_read_again_also_when_its_payment_ticket_cannot_be_de
 
 async def test_an_order_that_is_being_assigned_after_the_wait_is_left_alone(booster_cog, fake_guild, orders_channel, meanwhile):
     """/admin assign has begun, and the API does not know it yet. The command opens the ticket."""
-    meanwhile({}, {"status": "confirmed"})
-    booster_cog._accepting.add("WOW-0001")
+    meanwhile({"status": "confirmed"})
 
-    await booster_cog.check_orders_task.coro(booster_cog)
+    async with booster_cog.opening_ticket("WOW-0001"):
+        await booster_cog.check_orders_task.coro(booster_cog)
 
     assert fake_guild.created == [] and orders_channel.sent == []
 
 
-async def test_an_order_that_is_the_same_after_the_wait_goes_on(
-    booster_cog, fake_api, fake_guild, booster_member, meanwhile,
-):
-    meanwhile(ANA_HAS_IT, {"discord_channel_id": None, "booster_earnings": 70000})
+async def test_an_order_that_is_the_same_after_the_wait_goes_on(booster_cog, fake_api, orders_channel, meanwhile):
+    meanwhile({"discord_channel_id": None})
 
     await booster_cog.check_orders_task.coro(booster_cog)
 
-    (ticket,) = fake_guild.created
-    assert ticket["name"] == "order-wow-0001"
-    assert fake_api.called("update_order")[-1] == (
-        ("WOW-0001", {"status": "in_progress", "discord_channel_id": str(ticket["channel"].id)}), {},
-    )
-    assert embed_fields(booster_member.dms[0]["embed"])["Your Earnings"] == "70,000g"  # with what it says now
+    assert [message.embed.title for message in orders_channel.sent] == ["Order Available: WOW-0001"]
 
 
 async def test_the_orders_that_come_after_a_wait_are_read_again_too(
-    booster_cog, fake_api, fake_guild, booster_member, make_order, meanwhile,
+    booster_cog, fake_api, orders_channel, make_order, meanwhile,
 ):
     """The list is from before the wait for all of them."""
-    second = make_order(order_number="WOW-0002", status="confirmed", **ANA_HAS_IT)
-    meanwhile({}, {"status": "in_progress", **BEA_HAS_IT}, after=[second])
+    second = make_order(order_number="WOW-0002", status="confirmed")
+    meanwhile({"status": "in_progress", **BEA_HAS_IT}, after=[second])
 
     await booster_cog.check_orders_task.coro(booster_cog)
 
-    assert fake_guild.created == [] and booster_member.dms == []
+    assert orders_channel.sent == [] and fake_api.called("start_roll") == []
     assert fake_api.called("get_order") == [(("WOW-0001",), {}), (("WOW-0002",), {})]
 
 
-async def test_an_order_is_not_read_twice_without_a_wait(booster_cog, fake_api, fake_guild, make_order):
-    fake_api.responses["list_orders"] = listing(confirmed=[make_order(status="confirmed", **ANA_HAS_IT)])
+async def test_an_order_is_not_read_twice_without_a_wait(booster_cog, fake_api, orders_channel, make_order):
+    fake_api.responses["list_orders"] = listing(confirmed=[make_order(status="confirmed")])
+    fake_api.responses["start_roll"] = {"roll_ends_at": "2030-01-01T01:00:00", "booster_earnings": 65000, "required_boosters": 1}
 
     await booster_cog.check_orders_task.coro(booster_cog)
 
-    assert len(fake_guild.created) == 1 and fake_api.called("get_order") == []
+    assert len(orders_channel.sent) == 1 and fake_api.called("get_order") == []
 
 
 @pytest.mark.parametrize("paid", [True, False])

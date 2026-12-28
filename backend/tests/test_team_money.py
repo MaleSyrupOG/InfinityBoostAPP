@@ -255,7 +255,7 @@ async def test_only_the_bot_reads_what_is_owed(admin_client, admin_user):
 
 
 NO_PERMISSION = "Your admin account has no permission to manage payments. A superadmin can give it to you in Users, on the website"
-NOT_AN_ADMIN = "Only an admin with permission to manage payments can do this. A superadmin can make you one in Users, on the website"
+NOT_AN_ADMIN = "Only an admin with permission to manage payments can do this. The role is given in the Discord server, and the permission in Users, on the website"
 
 
 @pytest.mark.parametrize("roles, values, reason", [
@@ -978,7 +978,6 @@ async def _given_by(
         await _ok(admin_client.post(f"/admin/orders/{order.id}/reassign", json={
             "new_booster_id": str(booster.id), "reason": "Somebody else",
         }))
-        await _starts_later(order, booster, db_session, as_user)
     elif way == "assign before it is paid":
         order.status = OrderStatus.PENDING
         await db_session.commit()

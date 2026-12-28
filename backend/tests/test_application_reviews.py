@@ -107,7 +107,7 @@ def applied(kind, bot_client):
 
 NO_PERMISSION = "Your admin account has no permission to manage recruitment. A superadmin can give it to you in Users, on the website"
 NOT_AN_ADMIN = (
-    "Only an admin with permission to manage recruitment can do this. A superadmin can make you one in Users, on the website"
+    "Only an admin with permission to manage recruitment can do this. The role is given in the Discord server, and the permission in Users, on the website"
 )
 
 

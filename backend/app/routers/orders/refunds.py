@@ -62,8 +62,8 @@ async def _save(db, order, actor, action, channel):
         details={"amount": order.refund_amount, "channel": channel},
     )
     summary = order.refund
-    event = {"order_id": str(order.id), "order_number": order.order_number,
-             "status": order.status.value, "refund_status": summary["status"]}
+    # Every booster and advertiser gets it: how the refund goes is only in what the customer and the admins read.
+    event = {"order_id": str(order.id), "order_number": order.order_number, "status": order.status.value}
     customer_id = str(order.customer_id)
     await db.commit()
     try:

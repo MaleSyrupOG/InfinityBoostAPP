@@ -1,6 +1,7 @@
 import math
+from typing import Annotated
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, field_validator, model_validator
 from uuid import UUID
 from datetime import datetime
 from app.models.order import Region
@@ -85,6 +86,16 @@ class ServiceOptionResponse(ServiceOptionFields):
     service_id: UUID
 
 
+def _refuse_gift_cards(category: ServiceCategory) -> ServiceCategory:
+    if category is ServiceCategory.GIFT_CARD:
+        raise ValueError("Gift cards are not sold any more. Choose another category")
+    return category
+
+
+# What a service can be now. A service of before keeps the category that it had.
+SoldCategory = Annotated[ServiceCategory, AfterValidator(_refuse_gift_cards)]
+
+
 class ServiceBase(BaseModel):
     """No limits here, they are in ServiceCreate: a service saved before one existed must still be readable."""
     name: str
@@ -109,6 +120,7 @@ class ServiceCreate(ServiceBase):
     model_config = ConfigDict()  # strict=True removed: inherits ServiceCategory enum from ServiceBase
 
     name: Name
+    category: SoldCategory
     description: str = Field(..., max_length=5000)
     plain_description: str | None = Field(None, max_length=5000)
     price_eu: int = Field(0, ge=0, le=999_999_999)
@@ -134,7 +146,7 @@ class ServiceUpdate(BaseModel):
 
     # What is not sent stays as it was. A null is only for what a service can be without.
     name: Name = None
-    category: ServiceCategory = None
+    category: SoldCategory = None
     description: str = Field(None, max_length=5000)
     plain_description: str | None = Field(None, max_length=5000)
     price_eu: int = Field(None, ge=0, le=999_999_999)

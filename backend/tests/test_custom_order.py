@@ -228,9 +228,10 @@ async def test_an_order_without_a_price_is_not_paid(take_as_paid, ask, clients, 
     await db_session.refresh(order)
     assert (order.status, order.gold_paid) == (OrderStatus.PENDING, 0)
     assert await db_session.scalar(select(func.count(Transaction.id)).where(Transaction.order_id == order.id)) == 0
-    assert await db_session.scalar(
-        select(func.count(OrderTransitionHistory.id)).where(OrderTransitionHistory.order_id == order.id)
-    ) == 0
+    # Only that it was made
+    assert (await db_session.scalars(
+        select(OrderTransitionHistory.to_value).where(OrderTransitionHistory.order_id == order.id)
+    )).all() == ["pending"]
     if take_as_paid is _marked_as_sent:
         assert order.payment_submitted_at is None
 

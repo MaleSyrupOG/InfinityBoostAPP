@@ -21,6 +21,14 @@ export function orderPrice(order: Priced): string {
   return isPaidWithBalance(order) ? 'Paid with balance' : formatGold(order.total_gold)
 }
 
+/** Where something of the game is: "EU Horde". */
+export const regionAndFaction = ({ region, faction }: { region: string; faction: string }) =>
+  `${region.toUpperCase()} ${faction.charAt(0).toUpperCase()}${faction.slice(1)}`
+
+/** The character that receives the gold of an order, as it is found in the game. */
+export const receiverName = (to: { character: string; realm: string; region: string; faction: string }) =>
+  `${to.character}-${to.realm} (${regionAndFaction(to)})`
+
 /** A zero pay means that staff has not quoted the order yet. */
 export function formatQuotedGold(amount: number): string {
   return amount === 0 ? 'TBD' : formatGold(amount)

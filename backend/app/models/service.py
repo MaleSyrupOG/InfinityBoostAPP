@@ -14,7 +14,7 @@ class ServiceCategory(str, enum.Enum):
     LEVELING = "LEVELING"
     GOLD = "GOLD"
     ACHIEVEMENT = "ACHIEVEMENT"
-    GIFT_CARD = "GIFT_CARD"
+    GIFT_CARD = "GIFT_CARD"  # not sold any more (SoldCategory): only for the orders of before
 
 
 class OptionType(str, enum.Enum):

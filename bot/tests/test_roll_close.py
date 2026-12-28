@@ -222,7 +222,10 @@ async def test_two_notices_at_the_same_time_open_one_ticket(booster_cog, fake_ap
 async def test_a_notice_repeated_after_a_restart_opens_no_second_ticket(
     linked, booster_cog, fake_api, fake_guild, orders_channel, accepted, booster_member, customer_member,
 ):
-    ticket = await fake_guild.create_text_channel(name="order-wow-0001")
+    can_read = discord.PermissionOverwrite(read_messages=True)
+    ticket = await fake_guild.create_text_channel(
+        name="order-wow-0001", overwrites={booster_member: can_read, customer_member: can_read},
+    )
     fake_api.responses["get_order"] = {**accepted, "discord_channel_id": str(ticket.id) if linked else None}
     roll_message = await orders_channel.send(embed=discord.Embed(title="🎲 Roll Won: WOW-0001"))
 
@@ -364,8 +367,8 @@ def test_the_bot_serves_the_assignment_webhook():
 async def test_assignment_webhook_dispatches_to_the_cog(send, booster_cog):
     seen = []
 
-    async def on_assignment_update(order_number, action, booster_discord_id):
-        seen.append((order_number, action, booster_discord_id))
+    async def on_assignment_update(order_number, action, booster_discord_id, former_discord_id):
+        seen.append((order_number, action, booster_discord_id, former_discord_id))
         return True
 
     booster_cog.on_assignment_update = on_assignment_update
@@ -375,7 +378,7 @@ async def test_assignment_webhook_dispatches_to_the_cog(send, booster_cog):
     assert (await send(handler, action="promoted", booster_discord_id=WINNER))[0] == 400
     assert (await send(handler, action="accepted", booster_discord_id="Ana"))[0] == 400
     assert (await send(handler, action="accepted", booster_discord_id=WINNER, key="wrong"))[0] == 401
-    assert seen == [(NUMBER, "accepted", WINNER)]
+    assert seen == [(NUMBER, "accepted", WINNER, None)]
 
 
 @pytest.mark.parametrize("missing", ["guild", "cog", "order"])
@@ -436,8 +439,8 @@ async def test_the_order_check_opens_the_ticket_of_a_lost_acceptance(
     assert [created["name"] for created in fake_guild.created] == ["order-wow-0001"]
 
 
-async def test_the_order_check_opens_no_ticket_it_was_not_waiting_for(booster_cog, fake_api, fake_guild, accepted):
-    # Orders from before this process, or started by hand, are not the bot's to open.
+async def test_the_order_check_opens_no_ticket_for_an_order_of_before(booster_cog, fake_api, fake_guild, accepted):
+    # Nothing says that it started lately: it had its ticket, or it never had one. The rest is in test_one_ticket.py.
     fake_api.responses["list_orders"] = lambda status=None, **kwargs: [accepted] if status == "in_progress" else []
     fake_api.responses["get_order"] = accepted
 

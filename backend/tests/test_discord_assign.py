@@ -28,6 +28,7 @@ pytestmark = pytest.mark.asyncio(loop_scope="session")
 
 ACTIVE, COMPLETED = OrderBoosterStatus.ACTIVE, OrderBoosterStatus.COMPLETED
 DECLINED, REASSIGNED = OrderBoosterStatus.DECLINED, OrderBoosterStatus.REASSIGNED
+THE_ADMIN = "900000000000100003"  # of conftest.py
 FINISHERS = ("discord", "web", "override", "partial")
 
 
@@ -89,8 +90,8 @@ async def _pay_by_hand(bot_client, order: Order, admin, gold: int = 65000):
 
 
 async def _exported(bot_client, order: Order) -> list[str]:
-    """Who /payout-export shares the gold between, and /order-export and /roster-export invite."""
-    resp = await bot_client.get(f"/bot/orders/{order.order_number}/boosters")
+    """Who /order-export and /roster-export invite."""
+    resp = await bot_client.get(f"/bot/orders/{order.order_number}/export", params={"discord_id": THE_ADMIN})
     assert resp.status_code == 200, resp.text
     return [booster["discord_id"] for booster in resp.json()["boosters"]]
 
@@ -297,7 +298,7 @@ async def test_a_booster_named_before_the_payment_starts_with_the_order_check(
 async def test_the_new_booster_of_an_order_in_progress_starts_over(
     bot_client, db_session, customer_user, booster_user, booster2_user, test_service,
 ):
-    """On the web the order goes back to confirmed, and they start it. Discord starts it at once."""
+    """As on the web: test_one_booster.py goes through both."""
     order = await _in_progress_with_another(
         db_session, bot_client, customer_user, booster_user, booster2_user, test_service,
     )

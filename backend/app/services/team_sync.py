@@ -17,9 +17,10 @@ from app.permissions import MANAGE_ORDERS, has_permission, why_not
 from app.schemas.user import ROLE_LABELS
 from app.services.assembly_service import IN_TEAM, booster_share, filled_team_slots, free_roles
 from app.services.auth import has_role, refuse_unless_booster
-from app.services.bot_webhook import tell_bot
+from app.services.bot_webhook import tell_bot, tell_ticket
 from app.services.notification_service import (
-    create_notification, notify_booster_assigned, notify_order_status_change, send_discord_notification,
+    create_notification, notify_booster_assigned, notify_order_status_change, notify_payment_again,
+    send_discord_notification,
 )
 from app.services.push_service import push_soon
 from app.websocket import manager
@@ -335,23 +336,38 @@ async def announce_team(
 
 async def announce_status(
     db: AsyncSession, order: Order, before: OrderStatus, tasks: BackgroundTasks, *, by_the_bot: bool = False,
+    now: OrderStatus | None = None,
 ) -> None:
     """After the commit: the payment came, somebody started the order by hand, or it went back to its team.
 
     Every route that changes the status of an order calls it, unless the order ends (announce_end) or the change names its
-    booster (announce_booster). The customer hears that they paid and that it starts, and nothing when it only goes back to
-    look for a booster. `by_the_bot`: it starts what is paid, and writes to the booster in Discord with the ticket.
+    booster (announce_booster). The customer hears that they paid, that it starts and that it waits for its payment again, and
+    nothing when it only goes back before the start: its booster does. `by_the_bot`: it starts what is paid, opens the ticket
+    and writes to the booster in Discord with it. `now`: what is told, if the order has gone on since.
     """
-    if order.status == before:
+    now = now or order.status
+    if now == before:
         return
-    if (before, order.status) == (OrderStatus.PENDING, OrderStatus.CONFIRMED):
+    if (before, now) == (OrderStatus.PENDING, OrderStatus.CONFIRMED):
+        await tell_customer(db, order, notify_order_status_change(db, order, before, now, tasks=tasks))
+    elif now == OrderStatus.PENDING:
+        await tell_customer(db, order, notify_payment_again(db, order, tasks))
+    elif now == OrderStatus.IN_PROGRESS and order.booster_id:
         await tell_customer(db, order, notify_order_status_change(db, order, before, order.status, tasks=tasks))
-    elif order.status == OrderStatus.IN_PROGRESS and order.booster_id:
-        await tell_customer(db, order, notify_order_status_change(db, order, before, order.status, tasks=tasks))
+        booster = await db.get(User, order.booster_id)
         await tell(
-            db, order, await db.get(User, order.booster_id), "Order Started",
+            db, order, booster, "Order Started",
             f"Order {order.order_number} is in progress now. Follow it in My Orders.", MY_ORDERS,
             kind=NotificationType.ORDER_IN_PROGRESS, tasks=None if by_the_bot else tasks, status=OrderStatus.IN_PROGRESS.value,
+        )
+        if not by_the_bot and order.required_boosters == 1:
+            tasks.add_task(tell_ticket, order.order_number, booster.discord_id)
+    elif (before, now) == (OrderStatus.IN_PROGRESS, OrderStatus.CONFIRMED) and order.booster_id and order.required_boosters == 1:
+        await tell(  # nobody else starts it (state_machine.sent_back)
+            db, order, await db.get(User, order.booster_id), "Order Taken Back",
+            f"An admin took order {order.order_number} back: it is not in progress any more. It is still yours: start it again in "
+            "My Orders.",
+            MY_ORDERS, kind=NotificationType.PROGRESS_UPDATE, tasks=tasks, status="progress_update",
         )
     await db.commit()
     # The hour of the leader runs from when it is confirmed. Before the roll there is no team to tell.

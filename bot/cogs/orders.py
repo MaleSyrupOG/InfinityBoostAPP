@@ -130,6 +130,27 @@ def add_payment_deadline(embed: discord.Embed, order: dict | None) -> None:
     )
 
 
+def receiver(pay_to: dict) -> str:
+    """The character that receives the gold of an order, as it is found in the game."""
+    name = discord.utils.escape_markdown(f"{pay_to['character']}-{pay_to['realm']}")
+    return f"**{name}** ({pay_to['region'].upper()} {pay_to['faction'].capitalize()})"
+
+
+def add_how_to_pay(embed: discord.Embed, order_number: str, payment: dict | None) -> None:
+    """The steps of the web to pay an order. Only for the ticket where its customer pays: `payment` (shared_api.get_payment)
+    has the code that proves that the gold is theirs. None: the API does not say."""
+    payment = payment or {}
+    pay_to, code = payment.get("pay_to"), payment.get("code")
+    steps = [
+        f"Trade **{payment['left']:,}g** to {receiver(pay_to)}" if pay_to
+        else "Wait here: an admin will tell you which character receives the gold",
+        f"Whisper your code `{code}` during the trade" if code else "Whisper the code of your order during the trade",
+        f"Mark the payment as sent on [your order page]({Config.FRONTEND_URL}/lookup?order={order_number})",
+        "An admin will confirm it. You can post a screenshot of the trade here, but you do not need one",
+    ]
+    embed.add_field(name="📋 How to Pay", value="\n".join(f"{n}. {step}" for n, step in enumerate(steps, 1)), inline=False)
+
+
 def add_custom_request(embed: discord.Embed, order: dict) -> None:
     """Show the whole request of a custom order: its name is only the beginning, and there is no other description."""
     notes = order.get("notes") or ""
@@ -250,16 +271,7 @@ class OrdersCog(BaseCog):
                 embed.add_field(name="Character", value=f"{character_name}-{character_realm}", inline=False)
                 add_team(embed, order)
                 if total_gold:
-                    embed.add_field(
-                        name="📋 Payment Instructions",
-                        value=(
-                            "1. Trade gold to our designated character\n"
-                            "2. Take a screenshot of the trade\n"
-                            "3. Post it in this channel\n"
-                            "4. An admin will confirm your payment"
-                        ),
-                        inline=False
-                    )
+                    add_how_to_pay(embed, order_number, await self.api.get_payment(order_number))
                     add_payment_deadline(embed, order)
                 else:
                     embed.add_field(

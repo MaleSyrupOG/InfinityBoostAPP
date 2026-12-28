@@ -131,8 +131,8 @@ export function useOrderDetailMutations({
   })
 
   const cancelOrderMutation = useMutation({
-    mutationFn: (oid: string) =>
-      ordersApi.update(oid, { status: 'cancelled' }),
+    mutationFn: ({ orderId, reason }: { orderId: string; reason?: string }) =>
+      ordersApi.update(orderId, { status: 'cancelled', reason }),
     onSuccess: () => {
       invalidateAll()
       setCancelTarget(null)

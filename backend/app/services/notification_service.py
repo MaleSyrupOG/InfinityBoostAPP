@@ -210,6 +210,28 @@ async def notify_price_set(db: AsyncSession, order: Order, new_price: int, tasks
         )
 
 
+async def notify_payment_again(db: AsyncSession, order: Order, tasks: BackgroundTasks | None = None):
+    """Tell the customer that an admin sent their order back to wait for its payment, and until when they have."""
+    left, due = order.total_gold - (order.gold_paid or 0), order.payment_due_at
+    if left <= 0:
+        todo = "An admin is looking at its payment."
+    elif due:
+        todo = f"{left:,}g is left to pay before {due:%d %b %Y, %H:%M} UTC. If it does not arrive by then, the order is cancelled."
+    else:
+        todo = f"{left:,}g is left to pay."
+    title, message = "Payment Needed Again", f"Order {order.order_number} waits for its payment again. {todo}"
+    customer, service_name = await _tell_customer(
+        db, order, NotificationType.PROGRESS_UPDATE, title, message, tag="payment", data={"type": "order_update", "status": "pending"},
+        send_mail=email_service.send_payment_again, todo=todo,
+    )
+    if customer and customer.discord_id:
+        await _in_discord(
+            tasks, send_discord_notification, discord_id=customer.discord_id, title=title, message=message,
+            order_number=order.order_number, status=OrderStatus.PENDING.value, service_name=service_name,
+            url=order_page(order.order_number),
+        )
+
+
 async def notify_booster_assigned(
     db: AsyncSession, order: Order, booster_name: str, tasks: BackgroundTasks | None = None,
 ):

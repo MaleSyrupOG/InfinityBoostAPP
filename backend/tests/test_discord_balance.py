@@ -235,9 +235,9 @@ async def test_an_order_that_the_balance_covers_is_confirmed_on_its_own(clients,
     order_id = uuid.UUID(created["id"])
     steps = (await clients.db.execute(
         select(OrderTransitionHistory.from_value, OrderTransitionHistory.to_value, OrderTransitionHistory.reason)
-        .where(OrderTransitionHistory.order_id == order_id)
+        .where(OrderTransitionHistory.order_id == order_id).order_by(OrderTransitionHistory.created_at)
     )).all()
-    assert [tuple(step) for step in steps] == [("pending", "confirmed", "Paid in full with balance")]
+    assert [tuple(step) for step in steps] == [(None, "pending", None), ("pending", "confirmed", "Paid in full with balance")]
     told = await clients.db.scalars(select(Notification.title).where(Notification.order_id == order_id))
     assert told.all() == ["Payment Confirmed"]
     # Only gold that somebody sent is in the ledger.

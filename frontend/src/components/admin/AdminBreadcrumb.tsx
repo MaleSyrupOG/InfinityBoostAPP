@@ -13,6 +13,7 @@ const ROUTE_MAP: Record<string, RouteInfo> = {
   '/admin/payments/booster': { title: 'Booster Pays', breadcrumb: ['Payments', 'Booster Pays'] },
   '/admin/payments/advertiser': { title: 'Advertiser Pays', breadcrumb: ['Payments', 'Advertiser Pays'] },
   '/admin/payments/transactions': { title: 'Transactions', breadcrumb: ['Payments', 'Transactions'] },
+  '/admin/payments/receivers': { title: 'Gold Receivers', breadcrumb: ['Payments', 'Gold Receivers'] },
   '/admin/payments/rates': { title: 'Rates & Rewards', breadcrumb: ['Payments', 'Rates & Rewards'] },
   '/admin/people/users': { title: 'Users', breadcrumb: ['People', 'Users'] },
   '/admin/people/applications': { title: 'Applications', breadcrumb: ['People', 'Applications'] },

@@ -20,7 +20,8 @@ from datetime import timedelta
 
 import httpx
 import pytest
-from sqlalchemy import delete, func, select, text
+from sqlalchemy import delete, func, select, text, update
+from sqlalchemy.ext.asyncio import async_object_session
 
 from app import main
 from app.config import get_settings
@@ -220,8 +221,8 @@ async def test_who_cannot_lead_a_team(
 
 @pytest.mark.parametrize("side", SIDES)
 @pytest.mark.parametrize("who, reason", [
-    ("the leader", "Only an admin with permission to manage orders can do this. A superadmin can make you one"),
-    ("a member", "Only an admin with permission to manage orders can do this. A superadmin can make you one"),
+    ("the leader", "Only an admin with permission to manage orders can do this. The role is given in the Discord server, and the permission"),
+    ("a member", "Only an admin with permission to manage orders can do this. The role is given in the Discord server, and the permission"),
     ("an admin without that permission", "Your admin account has no permission to manage orders. A superadmin can give it to you"),
 ])
 async def test_only_an_admin_of_the_orders_changes_the_leader(
@@ -589,7 +590,7 @@ async def test_a_team_hears_that_its_order_waits_for_a_payment_and_that_it_came(
     paid, build, invited, admin_client, bot_client, db_session, discord, admin_user, booster_user, person,  # noqa: F811
 ):
     order, mate, guest = await build(roles=THREE, boosters=3), await person("Mate"), await person("Guest")
-    order.gold_paid, order.payment_submitted_at = 0, _now()
+    order.gold_paid = 0
     await _ok(bot_client.post(f"/bot/assembly/accept/{(await invited(order, mate)).id}"))
     await invited(order, guest, "mdps")
     number = order.order_number
@@ -599,6 +600,8 @@ async def test_a_team_hears_that_its_order_waits_for_a_payment_and_that_it_came(
     for member in (booster_user, mate):
         assert (await _bell(db_session, member)).count(("Team Update", WAITS.format(number))) == 1
     assert WAITS.format(number) not in [message for _, message in await _bell(db_session, guest)]
+    order.payment_submitted_at = _now()  # the customer sends it, and marks it
+    await db_session.commit()
     discord.clear()
 
     await _ok(PAID[paid](order, admin_client, bot_client, admin_user))
@@ -932,6 +935,15 @@ async def test_the_customer_is_told_that_the_team_starts(
     assert told[0] in [notice["title"] for notice in _messages(page, "notification")]
 
 
+async def _its_booster_completes_it(order, _admin, bot):
+    """/booster complete. Whoever does the order completes it at its last stage only."""
+    db = async_object_session(order)
+    await db.execute(update(Order).where(Order.id == order.id).values(current_step=BoostStep.WAITING_COMPLETION))
+    await db.commit()
+    booster = await db.get(User, order.booster_id)
+    return await bot.post(f"/bot/orders/{order.order_number}/complete", json={"discord_id": booster.discord_id})
+
+
 ENDS = {
     "Complete": lambda order, admin, bot: admin.post(f"/orders/{order.id}/complete"),
     "Override": lambda order, admin, bot: admin.post(
@@ -944,6 +956,7 @@ ENDS = {
     "/admin complete": lambda order, admin, bot: bot.patch(
         f"/bot/orders/{order.order_number}", json={"status": "completed"},
     ),
+    "/booster complete": _its_booster_completes_it,
 }
 
 

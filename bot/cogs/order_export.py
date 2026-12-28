@@ -52,9 +52,13 @@ class OrderExportCog(BaseCog):
             for role in member.roles
         )
 
-    async def _fetch_order(self, order_number: str) -> dict | None:
+    async def _fetch_order(self, order_number: str, user: discord.Member) -> dict | None:
+        """An order with its boosters, if whoever asks is in it or manages the orders: the API decides. For anybody else it is
+        not found."""
         try:
-            async with self._session.get(f"/bot/orders/{order_number.strip().upper()}") as resp:
+            async with self._session.get(
+                f"/bot/orders/{order_number.strip().upper()}/export", params={"discord_id": str(user.id)},
+            ) as resp:
                 if resp.status == 200:
                     return await resp.json()
                 return None
@@ -64,20 +68,6 @@ class OrderExportCog(BaseCog):
         except Exception as e:
             logger.error("Fetch order %s error: %s", order_number, e)
             return None
-
-    async def _fetch_order_boosters(self, order_number: str) -> list:
-        try:
-            async with self._session.get(f"/bot/orders/{order_number.strip().upper()}/boosters") as resp:
-                if resp.status == 200:
-                    data = await resp.json()
-                    return data if isinstance(data, list) else data.get("boosters", [])
-                return []
-        except (aiohttp.ClientError, asyncio.TimeoutError) as e:
-            logger.warning("Fetch boosters %s API error: %s", order_number, e)
-            return []
-        except Exception as e:
-            logger.error("Fetch boosters %s error: %s", order_number, e)
-            return []
 
     async def _get_character(self, discord_id: str) -> dict | None:
         try:
@@ -139,7 +129,7 @@ class OrderExportCog(BaseCog):
         not_found = []
 
         for on in order_numbers:
-            order = await self._fetch_order(on)
+            order = await self._fetch_order(on, interaction.user)
             if not order:
                 not_found.append(on)
                 continue
@@ -156,8 +146,7 @@ class OrderExportCog(BaseCog):
                 "message": f"Hi! Your {service_name} boost is ready. Please accept the group invite!",
             })
 
-            boosters = await self._fetch_order_boosters(on)
-            for b in boosters:
+            for b in order["boosters"]:
                 resolved = await self._resolve_booster_name(b)
                 if resolved:
                     key = f"{resolved['name']}-{resolved['realm']}"
@@ -236,14 +225,12 @@ class OrderExportCog(BaseCog):
         not_found = []
 
         for on in order_numbers:
-            boosters = await self._fetch_order_boosters(on)
-            if not boosters:
-                order = await self._fetch_order(on)
-                if not order:
-                    not_found.append(on)
+            order = await self._fetch_order(on, interaction.user)
+            if not order:
+                not_found.append(on)
                 continue
 
-            for b in boosters:
+            for b in order["boosters"]:
                 did = b.get("discord_id") or b.get("booster_discord_id")
                 if not did:
                     uname = b.get("discord_username", "Unknown")
@@ -337,7 +324,7 @@ class OrderExportCog(BaseCog):
         not_found = []
 
         for on in order_numbers:
-            order = await self._fetch_order(on)
+            order = await self._fetch_order(on, interaction.user)
             if not order:
                 not_found.append(on)
                 continue

@@ -50,6 +50,7 @@ const BoosterPaysTab = lazy(() => import('./pages/admin/tabs/BoosterPaysTab'))
 const AdvertiserPaysTab = lazy(() => import('./pages/admin/tabs/AdvertiserPaysTab'))
 const TransactionsTab = lazy(() => import('./pages/admin/tabs/TransactionsTab'))
 const RatesTab = lazy(() => import('./pages/admin/tabs/RatesTab'))
+const ReceiversTab = lazy(() => import('./pages/admin/tabs/ReceiversTab'))
 const UsersTab = lazy(() => import('./pages/admin/tabs/UsersTab'))
 const ApplicationsTab = lazy(() => import('./pages/admin/tabs/ApplicationsTab'))
 const ReviewsTab = lazy(() => import('./pages/admin/tabs/ReviewsTab'))
@@ -130,6 +131,7 @@ function App() {
           <Route path="payments/booster" element={<BoosterPaysTab />} />
           <Route path="payments/advertiser" element={<AdvertiserPaysTab />} />
           <Route path="payments/transactions" element={<TransactionsTab />} />
+          <Route path="payments/receivers" element={<ReceiversTab />} />
           <Route path="payments/rates" element={<RatesTab />} />
           <Route path="people/users" element={<UsersTab />} />
           <Route path="people/applications" element={<ApplicationsTab />} />

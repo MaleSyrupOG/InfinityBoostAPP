@@ -155,7 +155,6 @@ CATEGORY_DISPLAY = {
     ServiceCategory.LEVELING: {"name": "Leveling", "icon": "\U0001f4c8"},
     ServiceCategory.ACHIEVEMENT: {"name": "Achievements", "icon": "\U0001f396\ufe0f"},
     ServiceCategory.GOLD: {"name": "Gold", "icon": "\U0001f4b0"},
-    ServiceCategory.GIFT_CARD: {"name": "Gift Cards", "icon": "\U0001f381"},
 }
 
 
@@ -186,8 +185,7 @@ async def list_categories(
     counts = dict(result.all())
 
     categories = []
-    for cat in ServiceCategory:
-        display = CATEGORY_DISPLAY.get(cat, {"name": cat.value, "icon": "\U0001f3ae"})
+    for cat, display in CATEGORY_DISPLAY.items():
         categories.append(CategoryResponse(
             name=display["name"],
             slug=cat.value,
@@ -941,7 +939,7 @@ async def get_import_template(
             }
         ],
         "_documentation": {
-            "categories": ["MYTHIC_PLUS", "RAID", "PVP", "LEVELING", "ACHIEVEMENT", "GIFT_CARD"],
+            "categories": [category.value for category in CATEGORY_DISPLAY],
             "option_types": ["select", "number", "boolean"],
             "prices": "All prices are in gold (integer values)",
             "default_boosters_required": f"How many boosters do it, from 1 to {MAX_BOOSTERS}, the leader included (1 if missing)",

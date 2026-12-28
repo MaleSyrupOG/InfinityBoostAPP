@@ -68,6 +68,7 @@ OF_OTHERS = {
     "POST /bot/users/get-or-create", "GET /bot/users/{discord_id}/profile", "POST /bot/users/{discord_id}/referral",
     "POST /bot/users/{discord_id}/referral/apply",
     "POST /bot/booster-applications", "POST /bot/advertiser-applications",
+    "GET /bot/booster-applications/check/{discord_id}", "GET /bot/advertiser-applications/check/{discord_id}",
     "PATCH /bot/booster-applications/{app_id}/message", "PATCH /bot/advertiser-applications/{app_id}/message",
     "GET /bot/advertiser/orders/{discord_id}", "GET /bot/advertiser/earnings/{discord_id}",
     "POST /booster-payments/bot/confirm", "POST /booster-payments/bot/flag", "GET /booster-payments/bot/pending/{discord_id}",
@@ -77,7 +78,9 @@ OF_OTHERS = {
     "POST /bot/orders/{order_number}/progress/picture", "GET /bot/orders/{order_number}/progress",
     "POST /bot/characters/link", "POST /bot/characters/verify", "GET /bot/characters/{discord_id}",
     "POST /bot/characters/payment-alt",
-    "GET /bot/orders/{order_number}", "GET /bot/orders/{order_number}/boosters", "POST /bot/tickets/ended",
+    "GET /bot/orders/{order_number}", "GET /bot/orders/{order_number}/payment", "POST /bot/tickets/ended",
+    # Whoever is in the order, or an admin of the orders: test_same_actions
+    "GET /bot/orders/{order_number}/export", "POST /bot/orders/{order_number}/complete",
     "GET /bot/screenshots", "POST /bot/screenshots/{screenshot_id}/message", "DELETE /bot/screenshots/{screenshot_id}/message",
     "POST /bot/orders/{order_number}/start-roll", "POST /bot/orders/{order_number}/roll",
     "GET /bot/orders/{order_number}/rolls", "POST /bot/orders/{order_number}/end-roll",
@@ -127,7 +130,7 @@ def _what(permission: str) -> str:
 REFUSED = {
     "nobody": "Your Discord account has no profile on the website. Sign in there once, and a superadmin can give you "
               "permission to {} in Users",
-    "not an admin": "Only an admin with permission to {} can do this. A superadmin can make you one in Users, on the website",
+    "not an admin": "Only an admin with permission to {} can do this. The role is given in the Discord server, and the permission in Users, on the website",
     "another permission": "Your admin account has no permission to {}. A superadmin can give it to you in Users, on the website",
     "suspended": "Your account has been suspended",
 }

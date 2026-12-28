@@ -462,7 +462,7 @@ async def test_a_restarted_bot_ends_the_win_that_was_answered_meanwhile(
     assert dm.edits == [{"content": OVER, "view": None}]
     offers = ["Order Available: WOW-0001"] if answer == "declined" else []
     assert [m.embed.title for m in orders_channel.sent if not m.deleted] == offers
-    # This process did not see it waiting: the ticket may have been opened, or closed, before.
+    # Its ticket is for the check of the orders in progress, which looks if it has one (test_one_ticket.py).
     assert fake_guild.created == []
     assert len(fake_api.called("get_order")) == 2
 

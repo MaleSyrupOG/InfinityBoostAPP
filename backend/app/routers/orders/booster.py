@@ -27,6 +27,7 @@ from app.schemas.order import (
 )
 from app.services import assignment_service
 from app.services.auth import get_booster_or_admin, has_role
+from app.services.bot_webhook import tell_ticket
 from app.services.notification_service import notify_booster_assigned, notify_order_status_change
 from app.services.team_sync import tell_customer
 from app.services.assembly_service import booster_share, estimated_share
@@ -293,6 +294,7 @@ async def get_my_performance(
         .where(
             OrderBooster.booster_id == user.id,
             OrderBooster.status == OrderBoosterStatus.COMPLETED,
+            Order.status == OrderStatus.COMPLETED,  # as the total counts them
         )
         .order_by(OrderBooster.completed_at.desc())
         .limit(20)
@@ -600,10 +602,12 @@ async def answer_assignment(
         }
     })
 
-    # Discord opens the order's ticket, or offers the order again. Only a roll winner
-    # answers an invitation: a reassigned booster was already active.
+    # Discord opens the order's ticket, or offers the order again. Only a roll winner answers an invitation: whoever an
+    # admin named had the order already, and only needs its ticket.
     if was_invited:
         background_tasks.add_task(notify_bot_assignment, order.order_number, answer, booster_discord_id)
+    else:
+        background_tasks.add_task(tell_ticket, order.order_number, booster_discord_id)
 
     return order
 

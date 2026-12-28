@@ -23,7 +23,7 @@ from app.models.audit import AuditLog, AuditAction
 from app.schemas.team import OrderTeam
 from app.schemas.order import (
     OrderBoosterResponse, AssemblyStateResponse,
-    RoleSlotInfo, SlotBoosterInfo, OrderResponse, OrderDetailResponse,
+    RoleSlotInfo, SlotBoosterInfo, OrderOwnerResponse, OrderDetailResponse,
     RejectPaymentRequest, OverrideStatusRequest, ReassignBoosterRequest,
     PartialCompletionReviewRequest, AdminOrderCreate, AdminOrderResponse,
     ExtendTimeoutRequest,
@@ -33,11 +33,12 @@ from app.services.state_machine import execute_status_transition, execute_step_t
 from app.services.order_service import (
     Team, check_choices, find_or_create_customer, generate_order_number, team_for, unique_verification_code,
 )
-from app.services.assignment_service import log_assignment, refuse_unfit_booster
+from app.services.assignment_service import log_assignment, refuse_if_finished, refuse_unfit_booster
 from app.services.booster_payouts import refuse_if_paid
 from app.services.payment_confirmation import confirm_payment
 from app.services.payment_deadline import restart_period
-from app.services.roll_service import assign_over_roll, hand_over, lead_slot, refuse_if_assigned, reset_round
+from app.services.roll_service import give_order, hand_over, refuse_if_assigned, refuse_without_booster, reset_round
+from app.services.gold_receivers import show_one
 from app.services.order_notices import announce_booster, announce_refused_payment
 from app.services.audit_service import log_order_event
 from app.services.assembly_service import assembly_service as _assembly_svc, estimate_payout_per_booster
@@ -87,6 +88,7 @@ async def create_admin_order(
         verification_code=verification_code,
         customer_id=customer.id,
         service_id=data.service_id,
+        game_id=service.game_id,
         status=OrderStatus.CONFIRMED,
         total_gold=data.total_gold,
         gold_paid=data.total_gold,
@@ -150,7 +152,7 @@ async def create_admin_order(
     return response_data
 
 
-@router.put("/orders/{order_id}/team", response_model=OrderResponse)
+@router.put("/orders/{order_id}/team", response_model=OrderOwnerResponse)
 async def set_order_team(
     order_id: UUID,
     data: OrderTeam,
@@ -202,7 +204,7 @@ async def set_order_team(
     except Exception:
         logger.warning("WebSocket notification failed for order %s", order.id, exc_info=True)
 
-    return OrderResponse.model_validate(order)
+    return OrderOwnerResponse.model_validate(order)
 
 
 @router.post("/orders/{order_id}/assign", response_model=dict)
@@ -246,37 +248,10 @@ async def assign_booster(
     if not booster:
         raise HTTPException(status_code=404, detail="Booster not found")
     refuse_unfit_booster(order, booster)
+    refuse_if_finished(order)
     await refuse_if_paid(db, order.id)
 
-    ended_round = None
-    if order.status == OrderStatus.ROLLING:
-        ended_round = await assign_over_roll(db, order, booster_id, ActorType.ADMIN, admin.id)
-    else:
-        order.booster_id = booster_id
-
-        # Dual-write: the OrderBooster record of the lead booster
-        await lead_slot(db, order, booster_id, invited=False)
-
-        if order.status == OrderStatus.CONFIRMED:
-            await execute_status_transition(
-                db=db,
-                order=order,
-                new_status=OrderStatus.IN_PROGRESS,
-                actor_type=ActorType.ADMIN,
-                actor_id=admin.id,
-                expected_version=version,
-            )
-            # Initialize tracking step to WAITING (same as accept_assignment)
-            await execute_step_transition(
-                db=db,
-                order=order,
-                new_step=BoostStep.WAITING,
-                actor_type=ActorType.SYSTEM,
-                actor_id=None,
-            )
-        else:
-            # Not started yet (e.g., PENDING) — still bump version
-            order.version += 1
+    ended_round = await give_order(db, order, booster_id, ActorType.ADMIN, admin.id)
 
     # Save IDs before commit to avoid MissingGreenlet on lazy-load
     ws_order_id = str(order.id)
@@ -317,11 +292,11 @@ async def reassign_booster(
 ):
     """Reassign an order to a different booster.
 
-    - Validates order is in a reassignable state (CONFIRMED, ROLLING, IN_PROGRESS)
+    - Validates order is in a reassignable state: not finished
     - Marks old OrderBooster as REASSIGNED, creates new one as ACTIVE
-    - Resets order status to CONFIRMED if needed
+    - What is paid starts at once with the new booster, from its first stage
     - Records transition history and audit log
-    - Notifies old booster, new booster, and customer
+    - Notifies old booster, new booster, and customer, and Discord moves the ticket
     """
     # Serialize handovers with assignment, progress updates and completion.
     result = await db.execute(
@@ -330,7 +305,6 @@ async def reassign_booster(
             selectinload(Order.customer),
             selectinload(Order.booster),
             selectinload(Order.service),
-            selectinload(Order.order_boosters),
         )
         .where(Order.id == order_id)
         .with_for_update()
@@ -343,12 +317,10 @@ async def reassign_booster(
         raise HTTPException(409, "Use Change Leader in the team of this order")
 
     # 2. Validate reassignable status
-    reassignable_statuses = {OrderStatus.CONFIRMED, OrderStatus.ROLLING, OrderStatus.IN_PROGRESS}
-    if order.status not in reassignable_statuses:
+    if order.status in (OrderStatus.COMPLETED, OrderStatus.CANCELLED):
         raise HTTPException(
             status_code=400,
-            detail=f"Cannot reassign order in {order.status.value} status. "
-                   f"Only CONFIRMED, ROLLING, or IN_PROGRESS orders can be reassigned.",
+            detail=f"Cannot reassign order in {order.status.value} status.",
         )
 
     # 3. Validate booster is assigned
@@ -369,7 +341,7 @@ async def reassign_booster(
     refuse_unfit_booster(order, new_booster)
     await refuse_if_paid(db, order.id)
 
-    # 6.5 Optimistic concurrency check
+    # 7. Optimistic concurrency check
     if data.version is not None and order.version != data.version:
         raise HTTPException(
             status_code=409,
@@ -380,94 +352,17 @@ async def reassign_booster(
             ),
         )
 
-    # 7. Save old IDs before mutations (MissingGreenlet prevention)
+    # 8. Save old IDs before mutations (MissingGreenlet prevention)
     old_booster_id, old_booster = str(order.booster_id), order.booster
     ws_customer_id = str(order.customer_id)
     ws_order_id = str(order.id)
     ws_order_number = order.order_number
     original_status = order.status
 
-    # 8. Update Order.booster_id (dual-write: legacy field)
-    # Version increment handled per-path below (state machine or manual)
-    order.booster_id = data.new_booster_id
+    # 9. The handover, as in every other route
+    ended_round = await give_order(db, order, data.new_booster_id, ActorType.ADMIN, admin.id, data.reason)
 
-    # 9. Mark old OrderBooster as REASSIGNED
-    old_ob = next(
-        (ob for ob in order.order_boosters
-         if str(ob.booster_id) == old_booster_id and ob.role == BoosterRole.LEAD),
-        None,
-    )
-    if old_ob:
-        old_ob.status = OrderBoosterStatus.REASSIGNED
-
-    # 10. Create or reactivate OrderBooster for new booster
-    # Check if new booster was previously assigned (unique constraint on order_id + booster_id)
-    now = _utc_now_naive()  # the same in both dates: nobody asked them (booster_stats.minutes_to_answer)
-    existing_ob = next(
-        (ob for ob in order.order_boosters
-         if ob.booster_id == data.new_booster_id),
-        None,
-    )
-    if existing_ob:
-        existing_ob.role = BoosterRole.LEAD
-        existing_ob.status = OrderBoosterStatus.ACTIVE
-        existing_ob.invited_at = existing_ob.accepted_at = now
-        existing_ob.invitation_expires_at = None
-    else:
-        new_ob = OrderBooster(
-            order_id=order.id,
-            booster_id=data.new_booster_id,
-            role=BoosterRole.LEAD,
-            status=OrderBoosterStatus.ACTIVE,
-            invited_at=now,
-            accepted_at=now,
-        )
-        order.order_boosters.append(new_ob)
-
-    # 11. Handle status reset based on original status
-    if original_status == OrderStatus.ROLLING:
-        # ROLLING -> CONFIRMED is a valid transition
-        await execute_status_transition(
-            db=db,
-            order=order,
-            new_status=OrderStatus.CONFIRMED,
-            actor_type=ActorType.ADMIN,
-            actor_id=admin.id,
-            reason=f"Reassigned booster: {data.reason}",
-            expected_version=data.version,
-        )
-        order.roll_ends_at = None
-        order.roll_winner_id = None
-    elif original_status == OrderStatus.IN_PROGRESS:
-        # IN_PROGRESS -> CONFIRMED requires override
-        await execute_status_transition(
-            db=db,
-            order=order,
-            new_status=OrderStatus.CONFIRMED,
-            actor_type=ActorType.ADMIN,
-            actor_id=admin.id,
-            reason=f"Reassigned booster: {data.reason}",
-            is_override=True,
-            expected_version=data.version,
-        )
-        # current_step and started_at already cleared by execute_status_transition(is_override=True)
-        order.step_updated_at = None
-    elif original_status == OrderStatus.CONFIRMED:
-        # No status change — manually increment version for the booster_id mutation
-        order.version += 1
-        # Record a manual transition so reassignment appears in history
-        await record_transition(
-            db=db,
-            order_id=order.id,
-            transition_type=TransitionType.STATUS,
-            from_value="confirmed",
-            to_value="confirmed",
-            actor_type=ActorType.ADMIN,
-            actor_id=admin.id,
-            reason=f"Booster reassigned: {data.reason}",
-        )
-
-    # 12. Create audit log
+    # 10. Create audit log
     await log_order_event(
         db=db,
         action=AuditAction.ORDER_REASSIGNED,
@@ -483,7 +378,7 @@ async def reassign_booster(
         ip_address=request.client.host if request.client else None,
     )
 
-    # 13. Validate the complete response before committing the handover.
+    # 11. Validate the complete response before committing the handover.
     await db.flush()
     result = await db.execute(
         select(Order)
@@ -496,16 +391,18 @@ async def reassign_booster(
     response.booster_discord_username = new_booster.discord_username
     response.booster_discord_avatar = new_booster.discord_avatar
 
-    # 14. Commit, and then tell it
+    # 12. Commit, and then tell it
     await db.commit()
+    if ended_round:
+        await announce_assigned_over_roll(ended_round, background_tasks)
     await announce_booster(db, refreshed_order, background_tasks, new_booster, old_booster)
 
-    # 15. WebSocket fire-and-forget after commit
+    # 13. WebSocket fire-and-forget after commit
     try:
         order_data = {
             "id": ws_order_id,
             "order_number": ws_order_number,
-            "status": "confirmed",
+            "status": response.status.value,
             "booster_id": str(data.new_booster_id),
         }
         await manager.notify_order_update(order_data, ws_customer_id, str(data.new_booster_id))
@@ -515,7 +412,7 @@ async def reassign_booster(
     return response
 
 
-@router.post("/orders/{order_id}/confirm-payment", response_model=OrderResponse)
+@router.post("/orders/{order_id}/confirm-payment", response_model=OrderOwnerResponse)
 async def confirm_order_payment(
     order_id: UUID,
     request: Request,
@@ -557,7 +454,7 @@ async def confirm_order_payment(
 
     await db.flush()
     await db.refresh(order)
-    response = OrderResponse.model_validate(order)
+    response = OrderOwnerResponse.model_validate(order)
 
     await db.commit()
     await announce_status(db, order, OrderStatus.PENDING, background_tasks)
@@ -575,7 +472,7 @@ async def confirm_order_payment(
     return response
 
 
-@router.post("/orders/{order_id}/reject-payment", response_model=OrderResponse)
+@router.post("/orders/{order_id}/reject-payment", response_model=OrderOwnerResponse)
 async def reject_order_payment(
     order_id: UUID,
     data: RejectPaymentRequest,
@@ -633,7 +530,7 @@ async def reject_order_payment(
 
     await db.flush()
     await db.refresh(order)
-    response = OrderResponse.model_validate(order)
+    response = OrderOwnerResponse.model_validate(order)
 
     await db.commit()
     await announce_refused_payment(db, order, background_tasks)
@@ -647,7 +544,7 @@ async def reject_order_payment(
     return response
 
 
-@router.post("/orders/{order_id}/override-status", response_model=OrderResponse)
+@router.post("/orders/{order_id}/override-status", response_model=OrderOwnerResponse)
 async def override_order_status(
     order_id: UUID,
     data: OverrideStatusRequest,
@@ -682,6 +579,8 @@ async def override_order_status(
         raise HTTPException(409, "Use the team roll and assembly flow before completing this order")
     if data.status == OrderStatus.ROLLING:
         refuse_if_assigned(order)
+    elif data.status == OrderStatus.IN_PROGRESS:
+        refuse_without_booster(order)
 
     old_status, earned = order.status, None
 
@@ -698,14 +597,20 @@ async def override_order_status(
 
     if order.status == OrderStatus.ROLLING:
         await reset_round(db, order)
-    elif order.status == OrderStatus.IN_PROGRESS and order.booster_id:
+    elif order.status == OrderStatus.IN_PROGRESS:
         await hand_over(db, order, order.booster_id)
+        await execute_step_transition(
+            db=db, order=order, new_step=BoostStep.WAITING, actor_type=ActorType.SYSTEM, actor_id=None,
+        )
     elif order.status == OrderStatus.COMPLETED:
         earned = await finish_order(db, order, ActorType.ADMIN, admin.id)
     elif order.status == OrderStatus.CANCELLED:
         await settle_cancellation(db, order, admin)
     elif order.status == OrderStatus.PENDING:
+        if order.total_gold > (order.gold_paid or 0):
+            order.payment_submitted_at = None  # of the payment of before: they have to send it and mark it again
         restart_period(order)
+        await show_one(db, order)
 
     await log_order_event(
         db=db,
@@ -729,7 +634,7 @@ async def override_order_status(
 
     await db.flush()
     await db.refresh(order)
-    response = OrderResponse.model_validate(order)
+    response = OrderOwnerResponse.model_validate(order)
 
     await db.commit()
     if order.status in (OrderStatus.COMPLETED, OrderStatus.CANCELLED):

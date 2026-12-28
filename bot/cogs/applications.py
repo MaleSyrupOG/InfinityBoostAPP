@@ -467,7 +467,7 @@ class ApplicationsCog(BaseCog):
         # Check if already applied
         status = await self.api.check_booster_status(str(interaction.user.id))
 
-        if status and status.get("has_applied"):
+        if status and status.get("has_applied") and not status.get("can_reapply"):
             current_status = status.get("status", "pending")
             status_colors = {
                 "pending": discord.Color.yellow(),
@@ -479,7 +479,7 @@ class ApplicationsCog(BaseCog):
             embed = discord.Embed(
                 title="Application Already Submitted",
                 description="You have already submitted a booster application.",
-                color=status_colors.get(current_status, discord.Color.gray())
+                color=status_colors.get(current_status, discord.Color.greyple())
             )
             embed.add_field(name="Current Status", value=current_status.upper(), inline=True)
             if status.get("applied_at"):
@@ -967,7 +967,7 @@ class AdvertiserApplicationsCog(BaseCog):
             embed = discord.Embed(
                 title="Application Already Submitted",
                 description="You have already submitted an advertiser application.",
-                color=status_colors.get(current_status, discord.Color.gray())
+                color=status_colors.get(current_status, discord.Color.greyple())
             )
             embed.add_field(name="Current Status", value=current_status.upper(), inline=True)
             if status.get("applied_at"):

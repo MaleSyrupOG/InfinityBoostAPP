@@ -296,7 +296,7 @@ test.describe('Admin Reassign Booster (Story 2.9)', () => {
     await page.getByRole('button', { name: /reassign booster/i }).click();
 
     // Verify the reassign form appears with warning text
-    await expect(page.getByText(/reset the order to CONFIRMED/i)).toBeVisible();
+    await expect(page.getByText(/starts at once with the new booster/i)).toBeVisible();
 
     // Verify booster selection dropdown exists and fill form
     const boosterSelect = page.locator('#reassign-booster');

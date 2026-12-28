@@ -91,7 +91,7 @@ async def test_the_ticket_opens_if_the_order_cannot_be_read(open_ticket, fake_ap
 
     embed = await open_ticket()
 
-    assert "Pay Before" not in embed_fields(embed) and "📋 Payment Instructions" in embed_fields(embed)
+    assert "Pay Before" not in embed_fields(embed) and "📋 How to Pay" in embed_fields(embed)
 
 
 @pytest.fixture
@@ -126,7 +126,7 @@ async def test_the_first_price_tells_the_ticket_until_when(set_price):
     """The ticket of a custom order opened without a deadline: it starts here."""
     fields = await set_price(payment_due_at=DUE)
 
-    assert "Payment Instructions" in fields and fields["Pay Before"] == PAY_BEFORE
+    assert "📋 How to Pay" in fields and fields["Pay Before"] == PAY_BEFORE
 
 
 @pytest.mark.parametrize("saved", [
@@ -137,7 +137,7 @@ async def test_the_first_price_tells_the_ticket_until_when(set_price):
 async def test_a_price_promises_nothing_to_who_is_not_cancelled(saved, set_price):
     fields = await set_price(**saved)
 
-    assert "Payment Instructions" in fields and "Pay Before" not in fields
+    assert "📋 How to Pay" in fields and "Pay Before" not in fields
 
 
 @pytest.mark.parametrize("boosters, team", [(5, "5 boosters · the total is for the whole team"), (1, None)])

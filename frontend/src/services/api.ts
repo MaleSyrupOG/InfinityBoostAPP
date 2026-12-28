@@ -18,11 +18,11 @@ export type { Service, ServiceOption, ChoiceItem, ServicePrice, GameBrief, Categ
 
 // Orders
 export { ordersApi } from './api/orders'
-export type { Order, OrderBooster, OrderRoll, RollResult, QueueOrder, AssignedOrder, CreateOrderData, UpdateOrderData, TransitionType, ActorType, OrderTransitionHistory, EarningsEntry, BoosterEarnings, BoosterPerformance, RecentCompletion, PerformanceTrendPoint, PeriodComparison, PerformanceTrendsResponse, BoosterPercentiles, RecommendedOrder } from './api/orders'
+export type { Order, PayTo, OrderBooster, OrderRoll, RollResult, QueueOrder, AssignedOrder, CreateOrderData, UpdateOrderData, TransitionType, ActorType, OrderTransitionHistory, EarningsEntry, BoosterEarnings, BoosterPerformance, RecentCompletion, PerformanceTrendPoint, PeriodComparison, PerformanceTrendsResponse, BoosterPercentiles, RecommendedOrder } from './api/orders'
 
 // Admin
 export { adminApi } from './api/admin'
-export type { CreateTransactionData, OrderPayment, AdminReview, AdminReviewStats, AdminCreateOrderData, AdminOrderResponse, AdvertiserTier, LoyaltyTier, MilestoneConfig, MilestoneConfigUpdate, ReferralReward } from './api/admin'
+export type { CreateTransactionData, OrderPayment, AdminReview, AdminReviewStats, AdminCreateOrderData, AdminOrderResponse, AdvertiserTier, LoyaltyTier, MilestoneConfig, MilestoneConfigUpdate, ReferralReward, GoldReceiver, GoldReceivers } from './api/admin'
 
 // Customer
 export { customerApi } from './api/customer'

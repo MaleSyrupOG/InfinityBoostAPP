@@ -96,17 +96,22 @@ export default function UsersTab() {
   const updateUserRolesMutation = useMutation({
     mutationFn: ({ id, roles }: { id: string; roles: string[] }) =>
       adminApi.updateUser(id, { roles }),
-    onSuccess: (_data, variables) => {
+    onSuccess: ({ data }, variables) => {
       queryClient.invalidateQueries({ queryKey: ['admin-users'] })
-      addToast({ type: 'success', title: 'Roles updated', message: `User roles updated.` })
+      addToast(data.roles_in_discord === false
+        ? {
+            type: 'warning', title: 'Roles updated here',
+            message: 'Discord did not change it, and the website follows the server: change it there, or it goes back in some minutes.',
+          }
+        : { type: 'success', title: 'Roles updated', message: `User roles updated.` })
       if (selectedUser && selectedUser.id === variables.id) {
         setSelectedUser((prev) =>
           prev ? { ...prev, roles: variables.roles } : null,
         )
       }
     },
-    onError: () => {
-      addToast({ type: 'error', title: 'Update failed', message: 'Could not update user roles. Try again.' })
+    onError: (err: unknown) => {
+      addToast({ type: 'error', title: 'Update failed', message: apiReason(err, 'Could not update user roles. Try again.') })
     },
   })
 
@@ -253,7 +258,20 @@ export default function UsersTab() {
             {role.charAt(0).toUpperCase() + role.slice(1)}
           </label>
         ))}
+        <label className="flex items-center gap-1.5 text-sm text-gray-500 cursor-not-allowed">
+          <input
+            type="checkbox"
+            checked={selectedUserRoles.includes('admin')}
+            disabled
+            aria-describedby="admin-role-hint"
+            className="accent-wow-gold"
+          />
+          Admin
+        </label>
       </div>
+      <p id="admin-role-hint" className="w-full text-xs text-gray-500">
+        The Admin role is given and taken away in the Discord server. The website follows it.
+      </p>
 
       <button
         type="button"

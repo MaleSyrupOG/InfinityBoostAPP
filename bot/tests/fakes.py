@@ -323,6 +323,7 @@ class FakeGuild:
             name=kwargs.get("name", "channel"),
             category_id=getattr(kwargs.get("category"), "id", None),
         )
+        channel.overwrites = dict(kwargs.get("overwrites") or {})
         self.add_channel(channel)
         self.created.append({**kwargs, "channel": channel})
         return channel

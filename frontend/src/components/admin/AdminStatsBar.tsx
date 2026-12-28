@@ -185,13 +185,6 @@ function AdminStatsBar() {
             icon={Clock}
             color="text-yellow-400"
             helpText="Orders awaiting payment confirmation. Lower is better."
-            trend={
-              <TrendIndicator
-                currentValue={currentOrders}
-                previousValue={previousOrders}
-                invertPolarity
-              />
-            }
           />
         </motion.div>
         <motion.div variants={itemVariants}>

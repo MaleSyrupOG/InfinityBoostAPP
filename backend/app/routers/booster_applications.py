@@ -19,7 +19,7 @@ from app.schemas.booster_application import (
     BoosterApplicationStatusCheck,
     BoosterApplicationMessageUpdate
 )
-from app.services.auth import get_admin_user, has_role
+from app.services.auth import get_admin_user, get_current_user, has_role
 from app.services.bot_webhook import tell_bot
 from app.permissions import discord_admin, discord_permission, require_permission, MANAGE_RECRUITMENT
 
@@ -112,9 +112,24 @@ async def submit_application(
 @router.get("/booster-applications/check/{discord_id}", response_model=BoosterApplicationStatusCheck)
 async def check_application_status(
     discord_id: str,
+    user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db)
 ):
-    """Check if a user has already applied and their current status."""
+    """Check if a user has already applied and their current status. Only for themselves."""
+    if discord_id != user.discord_id:
+        raise HTTPException(status_code=403, detail="You can only ask about your own application")
+    return await _application_status(db, discord_id)
+
+
+@router.get(
+    "/bot/booster-applications/check/{discord_id}", response_model=BoosterApplicationStatusCheck, dependencies=[Depends(verify_bot_key)],
+)
+async def bot_check_application_status(discord_id: str, db: AsyncSession = Depends(get_db)):
+    """The same for whoever applies in Discord."""
+    return await _application_status(db, discord_id)
+
+
+async def _application_status(db: AsyncSession, discord_id: str) -> BoosterApplicationStatusCheck:
     # Check if user already has booster role
     user_result = await db.execute(
         select(User).where(User.discord_id == discord_id)

@@ -46,7 +46,7 @@ A complete Point of Sale system for World of Warcraft boosting services with Dis
 - Rates & Rewards: advertiser rates, loyalty tiers and milestones in one page
 - Booster recommendation algorithm with weighted scoring
 - Dispute resolution with Discord integration
-- Gift card management
+- Gold receivers: which characters get the gold of the customers, by region and faction
 - Revenue and retention analytics
 - User management (ban, kick, role changes)
 - Audit trail for all admin actions
@@ -70,7 +70,6 @@ A complete Point of Sale system for World of Warcraft boosting services with Dis
 - Bundle deals with discount pricing
 - Flash sales with countdown timers
 - Affiliate program with tiered commissions (5-15%) on the orders that the customers make themselves
-- Gift cards / Store credit
 - Referral tracking with URL parameters
 
 ### Security

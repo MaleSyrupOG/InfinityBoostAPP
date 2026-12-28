@@ -99,6 +99,7 @@ class OrderUpdate(BaseModel):
     advertiser_id: UUID | None = None
     notes: str | None = None
     discord_channel_id: str | None = Field(None, max_length=50)
+    reason: str | None = Field(None, max_length=500)  # of the change of status. Everybody in the order reads why it was cancelled
 
     @field_validator('notes')
     @classmethod
@@ -106,6 +107,11 @@ class OrderUpdate(BaseModel):
         if v is None:
             return v
         return sanitize_string(v, max_length=2000)
+
+    @field_validator('reason')
+    @classmethod
+    def validate_reason(cls, v):
+        return (v or "").strip() or None
 
 
 class RejectPaymentRequest(BaseModel):
@@ -239,7 +245,30 @@ class RefundSummary(BaseModel):
     confirmed_at: datetime | None
 
 
+class PayTo(BaseModel):
+    """The character that receives the gold of an order."""
+    character: str
+    realm: str
+    region: Region
+    faction: Faction
+
+
+class CustomerMoney(BaseModel):
+    """What comes off an order for its customer, and what comes back to them. It is between them and the admins: who does
+    the order, or who booked it, reads its total and what they are paid."""
+    refund: RefundSummary | None = None
+    payment_rejection_reason: str | None = None
+    pay_to: PayTo | None = None  # none while it has to be paid: an admin says it in the ticket
+    affiliate_balance_used: int = 0
+    # Loyalty discount snapshot
+    loyalty_discount_percentage: int | None = None
+    loyalty_tier_at_creation: str | None = None
+    loyalty_discount_gold: int | None = None
+    loyalty_discount_display: str | None = None
+
+
 class OrderResponse(OrderBase):
+    """An order for anybody who is in it."""
     model_config = ConfigDict(from_attributes=True)
 
     id: UUID
@@ -255,14 +284,12 @@ class OrderResponse(OrderBase):
     needs_price: bool = False
     paid_with_balance: bool = False
     gold_paid: int
-    refund: RefundSummary | None = None
     discord_channel_id: str | None
     created_at: datetime
     scheduled_for: datetime | None = None
     updated_at: datetime
     completed_at: datetime | None
     payment_submitted_at: datetime | None = None
-    payment_rejection_reason: str | None = None
     # Roll system fields
     roll_ends_at: datetime | None = None
     roll_count: int = 0
@@ -277,13 +304,6 @@ class OrderResponse(OrderBase):
     current_step: BoostStep | None = None
     # Optimistic concurrency control
     version: int = 1
-    # Affiliate balance discount
-    affiliate_balance_used: int = 0
-    # Loyalty discount snapshot
-    loyalty_discount_percentage: int | None = None
-    loyalty_tier_at_creation: str | None = None
-    loyalty_discount_gold: int | None = None
-    loyalty_discount_display: str | None = None
     # One-click reorder tracking
     reorder_from_id: UUID | None = None
     # Customer Discord info
@@ -295,7 +315,12 @@ class OrderResponse(OrderBase):
     booster_discord_avatar: str | None = None
 
 
-class AdminOrderResponse(OrderResponse):
+class OrderOwnerResponse(CustomerMoney, OrderResponse):
+    """An order for its customer or for an admin."""
+    model_config = ConfigDict(from_attributes=True)
+
+
+class AdminOrderResponse(OrderOwnerResponse):
     """Admin order creation response with computed payout preview."""
     model_config = ConfigDict(from_attributes=True)
 
@@ -308,7 +333,7 @@ class OrderLookupResponse(OrderResponse):
     filled_slots: int | None = None
 
 
-class CheckoutOrderResponse(OrderLookupResponse):
+class CheckoutOrderResponse(CustomerMoney, OrderLookupResponse):
     """Payment instructions for the order owner. Never use as a list item."""
     verification_code: str | None = None
 
@@ -344,13 +369,13 @@ class OrderMemberDetail(OrderResponse):
     order_boosters: list[OrderPlace] = []
 
 
-class OrderCustomerDetail(OrderMemberDetail):
+class OrderCustomerDetail(CustomerMoney, OrderMemberDetail):
     """The same order for its customer, with their own data and their payment code."""
     verification_code: str | None = None
     customer: UserResponse
 
 
-class OrderDetailResponse(OrderResponse):
+class OrderDetailResponse(OrderOwnerResponse):
     """The whole order with everybody's data. Only for admins."""
     model_config = ConfigDict(from_attributes=True)
 
@@ -363,7 +388,8 @@ class OrderDetailResponse(OrderResponse):
     order_boosters: list[OrderBoosterResponse] = []
 
 
-class OrderListEntry(OrderResponse):
+class OrderListEntry(OrderOwnerResponse):
+    """The list has the orders of everybody: the money of the customer is empty for whoever is not them nor an admin."""
     order_boosters: list[OrderBoosterResponse] = []
     bundle_on_sale: bool = False  # its bundle can be bought again now, in the region of the order
     screenshot_count: int = 0  # only in the orders of a customer

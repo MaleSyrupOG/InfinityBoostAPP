@@ -766,7 +766,7 @@ class RecruitmentCog(BaseCog):
             order = await self.api.get_order(number)
             if not order or booster_cog.is_opening(number) or self.find_ticket(number):
                 return  # another pass, or the end of its roll, opens it
-            with booster_cog.opening_ticket(number):
+            async with booster_cog.opening_ticket(number):
                 await booster_cog.open_ticket(guild, order, member, lead["plays"])
             memory.attended.add(lead["id"])
         except discord.HTTPException as e:

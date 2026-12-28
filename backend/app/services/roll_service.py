@@ -6,14 +6,14 @@ from datetime import timedelta
 from typing import Iterable
 
 from fastapi import HTTPException
-from sqlalchemy import delete, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.config import get_settings
 from app.models.order import (
-    ActorType, BoosterRole, BoostStep, Order, OrderBooster, OrderBoosterStatus, OrderRoll, OrderStatus,
-    _utc_now_naive,
+    ActorType, BoosterRole, BoostStep, FORMER_BOOSTER_STATUSES, Order, OrderBooster, OrderBoosterStatus, OrderRoll,
+    OrderStatus, TransitionType, _utc_now_naive,
 )
 from app.models.audit import AuditAction
 from app.models.user import User
@@ -24,7 +24,7 @@ from app.services.assembly_service import (
 from app.services.audit_service import log_order_event
 from app.services.auth import NOT_A_BOOSTER, has_role
 from app.services.booster_payouts import payout_recorded, refuse_if_paid
-from app.services.state_machine import execute_status_transition, execute_step_transition
+from app.services.state_machine import execute_status_transition, execute_step_transition, record_transition
 
 
 def sort_rolls(rolls: Iterable[OrderRoll]) -> list[OrderRoll]:
@@ -97,14 +97,14 @@ async def lead_slot(
     return slot
 
 
-async def hand_over(db: AsyncSession, order: Order, booster_id: uuid.UUID) -> bool:
+async def hand_over(db: AsyncSession, order: Order, booster_id: uuid.UUID) -> None:
     """A solo order is this booster's: the only slot that can be paid is theirs.
 
     For an order given to them or started with them by hand, and for one that ends.
     Whoever has a slot keeps it as it is. If they were the winner who had to answer, this
     counts as their yes: an invitation left open would end as declined, and nobody could
     pay them. Anybody else's open slot ends as REASSIGNED, as on the web, or both would be
-    paid. The caller holds the order row lock. True if somebody still had to answer.
+    paid. The caller holds the order row lock.
     """
     slots = (await db.scalars(
         select(OrderBooster)
@@ -114,8 +114,6 @@ async def hand_over(db: AsyncSession, order: Order, booster_id: uuid.UUID) -> bo
         )
         .with_for_update()
     )).all()
-    was_pending = any(slot.status == OrderBoosterStatus.INVITED for slot in slots)
-
     own = None
     for slot in slots:
         if slot.booster_id == booster_id:
@@ -131,7 +129,51 @@ async def hand_over(db: AsyncSession, order: Order, booster_id: uuid.UUID) -> bo
         own.status = OrderBoosterStatus.ACTIVE
         own.invited_at = own.accepted_at = _utc_now_naive()  # an admin says it for them: it is no answer of theirs
         own.invitation_expires_at = None
-    return was_pending
+
+
+async def give_order(
+    db: AsyncSession, order: Order, booster_id: uuid.UUID, actor_type: ActorType, actor_id: uuid.UUID | None,
+    reason: str | None = None,
+) -> dict | None:
+    """An admin names the booster of a solo order, or gives it to another one. The only way, for every route.
+
+    What is paid starts at once with them, and what had started begins again: they have the whole time and the first
+    stage. What is not paid waits for its payment. Whoever had it ends as REASSIGNED and is not paid. `reason` is why it
+    changes hands, for the history. The caller has looked at who they are (refuse_unfit_booster) and that nobody was paid
+    (refuse_if_paid), holds the order row lock and commits. Returns the round to announce, if this ended one.
+    """
+    before = order.status
+    if order.booster_id and order.booster_id != booster_id:
+        reason = f"Booster changed{f': {reason}' if reason else ''}"
+    if before == OrderStatus.ROLLING:
+        return await assign_over_roll(db, order, booster_id, actor_type, actor_id, reason)
+    changes = order.booster_id is not None and order.booster_id != booster_id
+    order.booster_id = booster_id
+    await hand_over(db, order, booster_id)
+    if before == OrderStatus.CONFIRMED:
+        await execute_status_transition(
+            db=db, order=order, new_status=OrderStatus.IN_PROGRESS, actor_type=actor_type, actor_id=actor_id, reason=reason,
+        )
+    else:
+        order.version += 1
+        if changes:  # its status is the same, and the history has to say it
+            await record_transition(
+                db=db, order_id=order.id, transition_type=TransitionType.STATUS, from_value=before.value, to_value=before.value,
+                actor_type=actor_type, actor_id=actor_id, reason=reason,
+            )
+    if order.status == OrderStatus.IN_PROGRESS:
+        order.current_step = None
+        order.started_at = _utc_now_naive()
+        await execute_step_transition(
+            db=db, order=order, new_step=BoostStep.WAITING, actor_type=ActorType.SYSTEM, actor_id=None,
+        )
+    return None
+
+
+def refuse_without_booster(order: Order) -> None:
+    """An order that nobody does would leave the lists of the boosters without anybody noticing."""
+    if not order.booster_id:
+        raise HTTPException(409, "No booster has accepted this order yet")
 
 
 async def change_leader(
@@ -273,6 +315,7 @@ async def close_roll(
 
 async def assign_over_roll(
     db: AsyncSession, order: Order, booster_id: uuid.UUID, actor_type: ActorType, actor_id: uuid.UUID | None,
+    reason: str | None = None,
 ) -> dict:
     """An admin names the booster of a solo order while its roll is open.
 
@@ -285,7 +328,7 @@ async def assign_over_roll(
     order.booster_id = booster_id
     await execute_status_transition(
         db=db, order=order, new_status=OrderStatus.IN_PROGRESS, actor_type=actor_type, actor_id=actor_id,
-        reason="Assigned by hand while the roll was open",
+        reason=reason or "Assigned by hand while the roll was open",
     )
     await hand_over(db, order, booster_id)
     await execute_step_transition(
@@ -316,6 +359,20 @@ def pending_invitation():
         invitation.exists().label("pending_acceptance"),
         invitation.scalar_subquery().label("invitation_expires_at"),
     )
+
+
+def former_boosters():
+    """Column for a query on Order: the Discord ids of who had a place in it and has not now. They leave its ticket."""
+    return func.array(
+        select(User.discord_id)
+        .join(OrderBooster, OrderBooster.booster_id == User.id)
+        .where(
+            OrderBooster.order_id == Order.id, OrderBooster.status.in_(FORMER_BOOSTER_STATUSES),
+            User.id.is_distinct_from(Order.booster_id),
+        )
+        .correlate(Order)
+        .scalar_subquery()
+    ).label("former_boosters")
 
 
 async def roll_state(db: AsyncSession, order: Order) -> dict:

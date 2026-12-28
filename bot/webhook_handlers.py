@@ -6,9 +6,9 @@ import logging
 import aiohttp
 from aiohttp import web
 
-from cogs.orders import STATUS_COLORS, STATUS_ICONS
+from cogs.orders import STATUS_COLORS, STATUS_ICONS, add_how_to_pay, add_payment_deadline
 from config import Config
-from ticket_access import take_out
+from ticket_access import kind_of_ticket, take_out
 from views import FeedbackView, PayoutConfirmView, PayoutShowView, payout_embed, receipt_embed
 
 logger = logging.getLogger(__name__)
@@ -333,6 +333,8 @@ NOTICE_LOOKS = {
     "referral_reward": ("\U0001f381", discord.Color.gold()),
     "payout_started": ("\U0001f4b0", discord.Color.gold()),
     "payout_confirmed": ("\u2705", discord.Color.green()),
+    "payout_cancelled": ("\u274c", discord.Color.red()),
+    "receivers_changed": ("\u26a0\ufe0f", discord.Color.gold()),
 }
 
 
@@ -946,6 +948,35 @@ async def handle_ticket_message(request):
         await channel.send(call, embed=embed)
     except discord.HTTPException as e:
         logger.error("[Webhook] Could not write in the ticket of %s: %s", data.get("order_number"), e)
+        return web.json_response({"success": True, "delivered": False})
+    return web.json_response({"success": True, "delivered": True})
+
+
+async def handle_payment_details(request):
+    """The ticket of a payment said to wait for an admin, because no character received the gold of its region and faction.
+    Now there is one: say it, and call the customer."""
+    if not _verify_api_key(request.headers.get("X-Bot-Key")):
+        return web.json_response({"error": "Unauthorized"}, status=401)
+    try:
+        number = (await request.json())["order_number"]
+    except (json.JSONDecodeError, KeyError, TypeError) as e:
+        logger.warning("[Webhook] Payment details bad payload: %s", e)
+        return web.json_response({"error": "Invalid request payload"}, status=400)
+    order, payment = await _bot.shared_api.get_order(number), await _bot.shared_api.get_payment(number)
+    if not order or not payment:
+        return web.json_response({"error": "The order could not be read"}, status=503)
+    channel = _ticket(order.get("discord_channel_id"))
+    if not payment.get("pay_to") or channel is None or kind_of_ticket(channel, number) != "payment":
+        return web.json_response({"success": True, "delivered": False})  # it was paid, or nobody pays there any more
+    embed = discord.Embed(
+        title="Where to Send Your Gold", description=f"You can pay order **{number}** now.", color=discord.Color.gold(),
+    )
+    add_how_to_pay(embed, number, payment)
+    add_payment_deadline(embed, order)
+    try:
+        await channel.send(f"<@{order['customer_discord_id']}>", embed=embed)
+    except discord.HTTPException as e:
+        logger.error("[Webhook] Could not write how to pay in the ticket of %s: %s", number, e)
         return web.json_response({"success": True, "delivered": False})
     return web.json_response({"success": True, "delivered": True})
 
@@ -1726,7 +1757,8 @@ async def handle_roll_started(request):
 
 
 async def handle_assignment_update(request):
-    """Handle what the winner of a solo roll answered, on the web or in Discord, or that they did not."""
+    """Handle who has an order for one booster: what the winner of its roll answered, on the web or in Discord, or that they
+    did not, and whoever an admin gave it to."""
     try:
         # Verify API key
         api_key = request.headers.get("X-Bot-Key")
@@ -1736,21 +1768,24 @@ async def handle_assignment_update(request):
         data = await request.json()
         order_number = data.get("order_number")
         action = data.get("action")
-        booster_discord_id = data.get("booster_discord_id")
+        booster_discord_id, former_discord_id = data.get("booster_discord_id"), data.get("former_discord_id")
 
         logger.info("[Webhook] Assignment %s: %s", action, order_number)
 
-        if not order_number or action not in ("accepted", "declined", "expired"):
+        if not order_number or action not in ("accepted", "declined", "expired", "assigned"):
             return web.json_response({"error": "Missing order_number or unknown action"}, status=400)
 
-        if booster_discord_id and not _validate_discord_id(booster_discord_id):
-            logger.warning("[Webhook] Invalid booster_discord_id: %s", booster_discord_id)
-            return web.json_response({"error": "Invalid booster_discord_id"}, status=400)
+        for discord_id in (booster_discord_id, former_discord_id):
+            if discord_id and not _validate_discord_id(discord_id):
+                logger.warning("[Webhook] Invalid Discord id of a booster: %s", discord_id)
+                return web.json_response({"error": "Invalid booster_discord_id"}, status=400)
 
         booster_cog = _bot.get_cog("BoosterCog")
-        if not booster_cog or await booster_cog.on_assignment_update(order_number, action, booster_discord_id) is False:
-            # The backend repeats an acceptance on a 503: a 200 would leave the order without a
-            # ticket. The order check finds the rest by itself.
+        if not booster_cog or await booster_cog.on_assignment_update(
+            order_number, action, booster_discord_id, former_discord_id,
+        ) is False:
+            # The backend repeats on a 503 what opens a ticket: a 200 would leave the order without it. The order check
+            # finds the rest by itself.
             logger.warning("[Webhook] Cannot attend assignment %s of %s yet", action, order_number)
             return web.json_response({"error": "Discord is not available"}, status=503)
 
@@ -2125,29 +2160,26 @@ async def handle_role_change(request):
         # Compute roles to remove (were in old, not in new) and add (in new, not in old)
         roles_to_remove = set(old_roles) - set(new_roles) - {"customer", "admin"}
         roles_to_add = set(new_roles) - set(old_roles) - {"customer", "admin"}
+        failed = []  # the backend says it to whoever changed them: the server decides, and takes them back
 
-        for role_name in roles_to_remove:
-            role_id = role_map.get(role_name)
-            if role_id:
-                discord_role = guild.get_role(role_id)
-                if discord_role and discord_role in member.roles:
-                    try:
-                        await member.remove_roles(discord_role, reason=f"Role '{role_name}' removed via admin panel")
-                    except discord.HTTPException as e:
-                        logger.error("[Webhook] Failed to remove role %s: %s", role_name, e)
+        for role_name in sorted(roles_to_remove | roles_to_add):
+            adds = role_name in roles_to_add
+            discord_role = guild.get_role(role_map[role_name]) if role_map.get(role_name) else None
+            if not discord_role:
+                logger.error("[Webhook] The server has no role for %s", role_name)
+                failed.append(role_name)
+                continue
+            if adds == (discord_role in member.roles):
+                continue
+            try:
+                change = member.add_roles if adds else member.remove_roles
+                await change(discord_role, reason=f"Role '{role_name}' {'added' if adds else 'removed'} via admin panel")
+            except discord.HTTPException as e:
+                logger.error("[Webhook] Failed to %s role %s: %s", "add" if adds else "remove", role_name, e)
+                failed.append(role_name)
 
-        for role_name in roles_to_add:
-            role_id = role_map.get(role_name)
-            if role_id:
-                discord_role = guild.get_role(role_id)
-                if discord_role:
-                    try:
-                        await member.add_roles(discord_role, reason=f"Role '{role_name}' added via admin panel")
-                    except discord.HTTPException as e:
-                        logger.error("[Webhook] Failed to add role %s: %s", role_name, e)
-
-        logger.info("[Webhook] Discord roles synced for %s: %s \u2192 %s", discord_id, old_roles, new_roles)
-        return web.json_response({"success": True})
+        logger.info("[Webhook] Discord roles of %s: %s \u2192 %s, failed: %s", discord_id, old_roles, new_roles, failed or "none")
+        return web.json_response({"success": not failed, "failed": failed})
 
     except (json.JSONDecodeError, KeyError, ValueError) as e:
         logger.warning("[Webhook] Role change bad payload: %s", e)

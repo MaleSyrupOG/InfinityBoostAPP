@@ -150,13 +150,32 @@ export interface ReferralReward {
 
 export type ReferralRewardUpdate = Pick<ReferralReward, 'updated_at' | 'rate_bp' | 'max_gold' | 'is_active'>
 
+/** A character that receives the gold of the customers of a region and faction. */
+export interface GoldReceiver {
+  id: string
+  region: 'eu' | 'us' | 'kr' | 'tw'
+  faction: 'alliance' | 'horde'
+  character_name: string
+  character_realm: string
+  is_active: boolean
+  /** The first one that is on: what a new order says. */
+  is_shown: boolean
+}
+
+export interface GoldReceivers {
+  receivers: GoldReceiver[]
+  /** The places without one, and how many unpaid orders wait for it. */
+  missing: (Pick<GoldReceiver, 'region' | 'faction'> & { waiting: number })[]
+}
+
 export const adminApi = {
   createOrder: (data: AdminCreateOrderData) =>
     api.post<AdminOrderResponse>('/admin/orders', data),
   getStats: () => api.get('/admin/stats'),
   listUsers: (role?: string) => api.get('/admin/users', { params: { role } }),
   updateUser: (id: string, data: { role?: string; roles?: string[]; is_available?: boolean; is_banned?: boolean; ban_reason?: string; advertiser_tier?: string }) =>
-    api.patch(`/admin/users/${id}`, data),
+    // `roles_in_discord`: false if Discord did not take the new roles. Then the website goes back to what the server says.
+    api.patch<{ roles_in_discord: boolean | null }>(`/admin/users/${id}`, data),
   // `discord`: whether Discord did it too. Here it is done in any case.
   banUser: (id: string, ban: boolean, reason?: string) =>
     api.post<{ message: string; discord: boolean }>(`/admin/users/${id}/ban`, null, { params: { ban, reason } }),
@@ -240,6 +259,16 @@ export const adminApi = {
     api.post(`/admin/orders/${orderId}/assembly/extend-timeout`, { minutes }),
   partialApproveAssembly: (orderId: string) =>
     api.post(`/admin/orders/${orderId}/assembly/partial-approve`),
+
+  // Gold receivers
+  getGoldReceivers: () =>
+    api.get<GoldReceivers>('/admin/gold-receivers'),
+  addGoldReceiver: (data: Pick<GoldReceiver, 'region' | 'faction' | 'character_name' | 'character_realm'>) =>
+    api.post<GoldReceiver>('/admin/gold-receivers', data),
+  turnGoldReceiver: (id: string, isActive: boolean) =>
+    api.patch<GoldReceiver>(`/admin/gold-receivers/${id}`, { is_active: isActive }),
+  removeGoldReceiver: (id: string) =>
+    api.delete(`/admin/gold-receivers/${id}`),
 
   // Rates & Rewards
   getAdvertiserTiers: () =>

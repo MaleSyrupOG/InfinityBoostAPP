@@ -9,6 +9,7 @@ from datetime import datetime, timedelta
 
 from fastapi import HTTPException
 from sqlalchemy import or_, select
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import get_settings
 from app.models.order import Order, OrderStatus, OrderTransitionHistory, _utc_now_naive
@@ -44,12 +45,15 @@ def restart_period(order: Order) -> None:
     order.payment_due_at = full_period(order.status, order.total_gold, order.gold_paid, order.scheduled_for)
 
 
-def set_price(order: Order, total_gold: int) -> None:
-    """Change the price. Only the first one starts the period: a new amount gives no extra time."""
+async def set_price(db: AsyncSession, order: Order, total_gold: int) -> None:
+    """Change the price. Only the first one starts the period and says whom to pay: a new amount gives no extra time."""
+    from app.services.gold_receivers import show_one  # it imports what imports this module
+
     is_first = not order.total_gold
     order.total_gold = total_gold
     if is_first:
         restart_period(order)
+        await show_one(db, order)
 
 
 def refuse_without_price(order: Order) -> None:

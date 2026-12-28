@@ -11,12 +11,13 @@ import pytest_asyncio
 
 from app.models.audit import AuditAction, AuditLog
 from app.models.order import (
-    ActorType, BoosterRole, Faction, Order, OrderBooster, OrderBoosterStatus, OrderStatus, OrderTransitionHistory,
+    ActorType, BoosterRole, BoostStep, Faction, Order, OrderBooster, OrderBoosterStatus, OrderStatus, OrderTransitionHistory,
     PaymentStatus, Region, TransitionType,
 )
 from app.models.transaction import Transaction, TransactionType
 from app.models.user import User, UserRole
 from tests.conftest import make_token
+from tests.test_team_invitations import _messages, pages  # noqa: F401  a fixture
 
 CODE = "PAY-SECRET01"
 CUSTOMER_DATA = {"customer-private@example.test", "Customer#1111"}
@@ -126,9 +127,9 @@ async def test_the_team_panel_has_names_only(client, order, who):
     assert not {secret for secret in EVERYTHING if secret in answer.text}
 
 
-@pytest.mark.parametrize("path", ["", "/boosters"])
+@pytest.mark.parametrize("path", ["", "/export"])
 async def test_the_bot_gets_nothing_private(bot_client, order, path):
-    answer = await bot_client.get(f"/bot/orders/{order.number}{path}")
+    answer = await bot_client.get(f"/bot/orders/{order.number}{path}", params={"discord_id": order.people.lead.discord_id})
 
     assert answer.status_code == 200 and order.people.lead.discord_id in answer.text
     assert not {secret for secret in EVERYTHING if secret in answer.text}
@@ -152,6 +153,86 @@ async def test_what_the_customer_paid_is_still_listed(client, order):
     paid = (await _ask(client, order, "customer", *MONEY)).json()
 
     assert [(entry["type"], entry["gold_amount"]) for entry in paid] == [("payment", 100000)]
+
+
+# ----------------------------------------------------------------- the discounts, the refunds and the refused payments
+
+MONEY_OF_THE_CUSTOMER = {
+    "affiliate_balance_used": 1111, "loyalty_discount_percentage": 7, "loyalty_tier_at_creation": "gold",
+    "loyalty_discount_gold": 2222, "loyalty_discount_display": "7% Gold tier discount (-2,222g)",
+    "payment_rejection_reason": "It never arrived",
+}
+
+
+@pytest_asyncio.fixture(loop_scope="session")
+async def discounted(db_session, order):
+    """The same order, cancelled: it had discounts, a payment that nobody found and a refund on its way."""
+    for name, value in MONEY_OF_THE_CUSTOMER.items():
+        if name != "loyalty_discount_display":
+            setattr(order.row, name, value)
+    order.row.status, order.row.gold_paid = OrderStatus.CANCELLED, 100000
+    db_session.add(Transaction(
+        order_id=order.row.id, type=TransactionType.REFUND, gold_amount=5555, character_received="Privatechar", realm_received="N/A",
+    ))
+    await db_session.commit()
+    return order
+
+
+def _of_this_order(answer, order) -> dict:
+    body = answer.json()
+    return next(one for one in body["orders"] if one["id"] == order.id) if "orders" in body else body
+
+
+@pytest.mark.parametrize("route", [DETAIL, LOOKUP, LISTED], ids=["detail", "lookup", "list"])
+@pytest.mark.parametrize("who", ["customer", "admin", "lead", "advertiser"])
+async def test_only_the_customer_and_the_admins_read_the_discounts_and_the_refund(client, discounted, route, who):
+    """The others need the total of the order, and what they are paid."""
+    read = _of_this_order(await _ask(client, discounted, who, *route), discounted)
+
+    theirs = who in ("customer", "admin")
+    assert {name: read.get(name) or None for name in MONEY_OF_THE_CUSTOMER} == (
+        MONEY_OF_THE_CUSTOMER if theirs else dict.fromkeys(MONEY_OF_THE_CUSTOMER)
+    )
+    assert (read.get("refund") or {}).get("status") == ("pending" if theirs else None)
+    assert (read["total_gold"], read["status"]) == (100000, "cancelled")
+
+
+@pytest.mark.parametrize("who", ["lead", "invited", "advertiser"])
+async def test_their_answers_do_not_even_name_them(client, discounted, who):
+    answer = await _ask(client, discounted, who, *DETAIL)
+
+    assert not {*MONEY_OF_THE_CUSTOMER, "refund"} & answer.json().keys()
+
+
+@pytest.mark.parametrize("who, kinds", [("customer", {"payment", "refund"}), ("lead", {"payment"}), ("advertiser", {"payment"})])
+async def test_the_ledger_of_an_order_shows_the_refund_to_its_customer(client, discounted, who, kinds):
+    assert {entry["type"] for entry in (await _ask(client, discounted, who, *MONEY)).json()} == kinds
+
+
+async def test_an_open_page_hears_that_the_order_changed_and_not_that_it_was_a_refund(client, discounted, pages):  # noqa: F811
+    opened = {who: await pages(getattr(discounted.people, who)) for who in ("customer", "admin", "lead", "advertiser")}
+    token = make_token(discounted.people.admin.discord_id)
+
+    sent = await client.post(
+        f"/orders/{discounted.id}/refund/send", json={"amount": 100000}, headers={"Authorization": f"Bearer {token}"},
+    )
+
+    assert sent.status_code == 200, sent.text
+    for page in opened.values():
+        assert _messages(page, "order_update") == [{"order_id": discounted.id, "order_number": discounted.number, "status": "cancelled"}]
+
+
+@pytest.mark.parametrize("path, status", [("/orders/{id}/accept-assignment", OrderStatus.CONFIRMED), ("/orders/{id}/complete", OrderStatus.IN_PROGRESS)])
+async def test_what_a_booster_does_answers_without_them_too(client, db_session, discounted, path, status):
+    discounted.row.status, discounted.row.required_boosters = status, 1
+    discounted.row.current_step = BoostStep.WAITING_COMPLETION if status == OrderStatus.IN_PROGRESS else None
+    discounted.lead_place.status = OrderBoosterStatus.ACTIVE
+    await db_session.commit()
+
+    answer = await _ask(client, discounted, "lead", "POST", path)
+
+    assert answer.status_code == 200, answer.text
+    assert not {*MONEY_OF_THE_CUSTOMER, "refund"} & answer.json().keys()
 
 
 @pytest.mark.parametrize("who, status, path, private", [

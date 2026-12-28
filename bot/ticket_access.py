@@ -1,5 +1,22 @@
-"""Who reads a ticket."""
+"""Which ticket of an order a channel is, and who reads it."""
 import discord
+
+from config import Config
+
+
+def kind_of_ticket(channel: discord.TextChannel, order_number: str) -> str | None:
+    """"payment": where the customer of an order pays it. "order": the one of whoever does it. By its name, or by its
+    category if somebody changed that.
+
+    None if nobody can tell, as when the two kinds have the same category. Then the bot does not close it as the one of the
+    payment, lets no booster into it and writes no code there.
+    """
+    for kind in ("payment", "order"):
+        if channel.name == f"{kind}-{order_number.lower()}":
+            return kind
+    if Config.TICKET_CATEGORY_ID == Config.WFPAYMENT_CATEGORY_ID:
+        return None
+    return {Config.TICKET_CATEGORY_ID: "order", Config.WFPAYMENT_CATEGORY_ID: "payment"}.get(channel.category_id)
 
 
 async def take_out(bot, channel: discord.TextChannel, discord_id: int | str, reason: str | None = None) -> None:

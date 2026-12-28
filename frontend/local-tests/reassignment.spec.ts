@@ -74,7 +74,8 @@ test('Reassign an active order across open sessions and queue one payout', { tag
   await expect(first.page.getByText(order.order_number, { exact: true })).toHaveCount(0);
   await expect(first.page.getByRole('button', { name: /Advance to/ })).toHaveCount(0);
   await second.page.getByText(order.order_number, { exact: true }).first().click();
-  await second.page.getByRole('button', { name: 'Start Order', exact: true }).click();
+  // The order goes on with its new booster: there is nothing to start again.
+  await expect(second.page.getByRole('button', { name: 'Start Order', exact: true })).toHaveCount(0);
   for (const stage of ['Preparing', 'In Progress', 'Final Stage', 'Wrapping Up', 'Waiting for Completion']) {
     await second.page.getByRole('button', { name: 'Advance to: ' + stage }).click();
   }

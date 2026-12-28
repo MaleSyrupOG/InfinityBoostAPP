@@ -35,6 +35,7 @@ from app.utils.code_generation import generate_payment_code
 from app.models.advertiser_payment import AdvertiserPayment, AdvertiserPaymentStatus
 from app.models.booster_character import BoosterCharacter, LinkedBy
 from app.models.partner import ApiPartner
+from app.models.gold_receiver import GoldReceiver
 
 __all__ = [
     "User", "UserRole", "AdvertiserTier",
@@ -71,4 +72,5 @@ __all__ = [
     "BoosterCharacter", "LinkedBy",
     # API Partners
     "ApiPartner",
+    "GoldReceiver",
 ]
