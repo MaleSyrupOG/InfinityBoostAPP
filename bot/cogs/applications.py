@@ -518,6 +518,7 @@ class ApplicationsCog(BaseCog):
         # The applications whose message was sent, by kind: is it of an advertiser. With it, while the API has not heard which one it is
         self._shown: dict[bool, dict[str, discord.Message | None]] = {False: {}, True: {}}
         self._looked_in: set[int] = set()  # the channels whose messages are all in _shown
+        self._started = discord.utils.utcnow()
 
     async def cog_load(self) -> None:
         self.follow_applications_task.start()
@@ -606,14 +607,17 @@ class ApplicationsCog(BaseCog):
         await self._tell_api(app_id, advertiser)
 
     async def _tell_api(self, app_id: str, advertiser: bool) -> None:
-        """The API needs to know which message it is, to delete it when somebody answers on the web. If they have, it goes now."""
+        """The API needs to know which message it is, to delete it when somebody answers on the web. If they have, it goes now.
+
+        One from before the bot started that the API does not know stays: it can be of the database of before, and then this message
+        is all that is left of it."""
         message = self._shown[advertiser][app_id]
         if message is None:
             return
-        kept = await self.api.application_shown(advertiser, app_id, str(message.id))
-        if kept is None:
+        answer = await self.api.application_shown(advertiser, app_id, str(message.id))
+        if answer is None:
             return  # the next round says it again
-        if not kept:
+        if answer == "answered" or answer == "unknown" and message.created_at >= self._started:
             try:
                 await message.delete()
             except discord.NotFound:

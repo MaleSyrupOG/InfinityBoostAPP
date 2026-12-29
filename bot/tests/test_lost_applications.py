@@ -216,6 +216,18 @@ async def test_nor_when_the_bot_started_again(kind, cog, api, notice, channel, r
     assert _shown(channel) == [SECOND]
 
 
+async def test_the_ones_of_another_database_stay(kind, cog, api, notice, channel, restart):
+    """The server had the bot before, and the website begins again: it knows none of them, and they are all that is left."""
+    assert await notice() == 200
+    api.message.clear()
+    again = restart()
+
+    await _pass(again)
+    await _pass(again)
+
+    assert _shown(channel) == [FIRST]
+
+
 async def test_the_ones_of_the_others_stay_in_a_channel_for_both(kind, cog, api, notice, channel, restart, monkeypatch):
     """The API says of an advertiser that it is not there, if it is asked for a booster."""
     monkeypatch.setattr(Config, CHANNELS["advertiser" if kind == "booster" else "booster"][0], channel.id)

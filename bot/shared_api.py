@@ -809,15 +809,15 @@ class ApplicationsAPIClient:
         fails."""
         return await self._check(f"{self._path(advertiser)}/waiting")
 
-    async def application_shown(self, advertiser: bool, app_id: str, message_id: str) -> bool | None:
-        """PATCH /bot/{kind}-applications/{app_id}/message: where the staff answers it. False: somebody has answered or deleted it
-        meanwhile. None: the API fails, and does not know it."""
+    async def application_shown(self, advertiser: bool, app_id: str, message_id: str) -> str | None:
+        """PATCH /bot/{kind}-applications/{app_id}/message: where the staff answers it. "saved", "answered" if somebody has done it
+        meanwhile, or "unknown" if there is no such application. None: the API fails, and has to be told again."""
         try:
             async with self._session.patch(
                 f"{self._path(advertiser)}/{app_id}/message", json={"discord_message_id": message_id},
             ) as resp:
-                if resp.status in (200, 404, 409):
-                    return resp.status == 200
+                if answer := {200: "saved", 404: "unknown", 409: "answered"}.get(resp.status):
+                    return answer
                 logger.error("Message of application %s: the API answered %s", app_id, resp.status)
         except (aiohttp.ClientError, asyncio.TimeoutError) as e:
             logger.warning("API connection error (message of an application): %s", e)

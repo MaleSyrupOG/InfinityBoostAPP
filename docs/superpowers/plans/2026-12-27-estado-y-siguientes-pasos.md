@@ -56,13 +56,17 @@ Todo está en `codex/entorno-local-aislado`. No hay PR hacia `main`. El detalle 
 - **Los roles**: ninguna página ni aviso mira solo el rol principal de una cuenta.
 - **Lo que escribe la gente** se lee en Discord con la dirección de cada enlace a la vista.
 - **Un solo dueño**: la cuenta de `OWNER_DISCORD_ID` tiene todos los permisos y es la única que los da a los demás administradores. Lo es aunque el servidor no le dé el rol, y nadie más cambia sus roles, la suspende ni la borra. «Webhooks» y «Partners» piden un permiso propio.
+- **Colaboradores**: cada clave tiene su propio número de peticiones por minuto, y sus pedidos antiguos tienen el primer paso de su historial.
+- **Los textos se leen como se escribieron** en la web, en Discord y en los correos, sin códigos en lugar de los apóstrofos.
+- **Una solicitud que llega con Discord caído** aparece en el canal del equipo cuando vuelve, una sola vez y con la hora en que se envió. Los mensajes de una base de datos anterior no se tocan.
+- **Los informes del addon** (`/report-session` y `/log-trades`) son para boosters, anunciantes y administradores. `/verify-gold` y `/ib gold export` ya no existen.
 - **Runs de raid**: diseño aprobado, en `docs/superpowers/specs/2026-12-27-runs-de-raid-design.md`. Sin construir.
 
 La demo local se actualiza al terminar cada bloque.
 
 ## Siguiente, en este orden
 
-1. Lo último de las revisiones (`loose-6`).
+1. Los últimos detalles de las revisiones (`loose-7`).
 2. Lo que hace falta antes de vender plazas (`before-raids`).
 3. Runs de raid, en cinco partes: precios y calendario, boosters, plazas, la noche y el oro, y remates. Las plazas no se venden hasta la cuarta.
 4. Revisión completa de los paneles de administración, boosters y anunciantes: quitar lo repetido o innecesario y dejar la app coherente también a nivel visual. La lista se enseña antes de quitar o mover nada.
