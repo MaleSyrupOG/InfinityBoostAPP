@@ -1,4 +1,6 @@
-import { expect, test, type Page } from '@playwright/test';
+import { readdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { expect, test, type Page, type Request } from '@playwright/test';
 
 /** What each admin finds in the panel: the pages and the buttons of the permissions of their account, and nothing that the API
  *  would refuse. The API is mocked, with the permission that each route asks for in backend/app/routers. */
@@ -112,6 +114,45 @@ test('a page that the account cannot use says what it needs', async ({ page }) =
     }
   }
   expect(refused).toEqual([]);
+});
+
+// ------------------------------------------------------------------------------------------- an admin who is something else too
+
+for (const path of [...Object.values(PAGES).flatMap((pages) => Object.values(pages)), '/admin/orders/order-1']) {
+  test(`${path} reads the same for an admin whose main role is another one`, async ({ page }) => {
+    const read = async (user: object) => {
+      const tab = await page.context().newPage();
+      const asked = new Set<string>();
+      tab.on('request', (request: Request) => {
+        const { pathname } = new URL(request.url());
+        if (needs(pathname)) asked.add(pathname);
+      });
+      const first = tab.waitForRequest((request) => new URL(request.url()).pathname === '/auth/me');
+      await open(tab, path, Object.keys(ROUTES), {}, user);
+      await first;
+      await tab.waitForLoadState('networkidle');
+      return asked;
+    };
+
+    const asAdmin = await read(ADMIN);
+    const asAnother = await read({ ...ADMIN, role: 'advertiser', roles: ['customer', 'advertiser', 'admin'] });
+
+    // A slow machine can be quiet for a moment before a page asks for the rest, so both tabs stay open meanwhile.
+    await expect(() => {
+      expect(asAdmin.size).toBeGreaterThan(0);
+      expect([...asAnother].sort()).toEqual([...asAdmin].sort());
+    }).toPass({ timeout: 10_000 });
+  });
+}
+
+test('no page asks for the main role of an account: it can have others', () => {
+  const sources = readdirSync('src', { recursive: true, encoding: 'utf8' }).map((file) => join('src', file)).filter((file) => /\.tsx?$/.test(file));
+  const found = sources.flatMap((file) => readFileSync(file, 'utf8').split('\n').flatMap(
+    (line, index) => (/\.role\s*[!=]==?\s*'(?:customer|booster|advertiser|admin)'/.test(line) ? [`${file}:${index + 1} ${line.trim()}`] : []),
+  ));
+
+  expect(sources.length).toBeGreaterThan(100);
+  expect(found).toEqual([]);
 });
 
 // ------------------------------------------------------------------------------------------- the gold of an order

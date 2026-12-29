@@ -10,6 +10,7 @@ Covers:
 - An alert that did not reach the bot is sent again, once, while it is true
 - An order that fails, a slow bot or a restart in the middle of a round
 - The task and the admin panel say the same
+- Every admin who manages the orders hears it on the web, whatever else they are, and no other one
 """
 
 from __future__ import annotations
@@ -29,11 +30,13 @@ from app.models.marketing import Bundle, BundleItem
 from app.models.notification import Notification
 from app.models.operations import SLABreach
 from app.models.order import ActorType, OrderRoll, OrderStatus, OrderTransitionHistory, TransitionType
+from app.models.user import UserRole
 from app.services.assignment_service import decline_assignment
 from app.services.operations_service import operations_service
 from app.services.roll_service import close_roll
 from app.services.state_machine import execute_status_transition
 from app.websocket import manager
+from tests.test_friend_reward import account  # noqa: F401  a fixture
 from tests.test_payment_deadline import _new_order, _now
 from tests.test_sla import _ensure_single_global_sla_config
 from tests.test_websocket_manager import FakeSocket
@@ -230,11 +233,23 @@ def bot(monkeypatch):
 
 
 @pytest.fixture
-async def admin_page(admin_user):
-    socket = FakeSocket()
-    await manager.connect(socket, admin_user.discord_id, roles=["admin"], account_id=admin_user.id)
-    yield socket
-    manager.disconnect(socket, admin_user.discord_id)
+async def open_page():
+    """The web of an account, open. What it hears is in `sent`."""
+    opened = []
+
+    async def connect(user):
+        socket = FakeSocket()
+        await manager.connect(socket, user.discord_id, roles=user.roles, account_id=user.id)
+        opened.append((socket, user.discord_id))
+        return socket
+    yield connect
+    for socket, discord_id in opened:
+        manager.disconnect(socket, discord_id)
+
+
+@pytest.fixture
+async def admin_page(open_page, admin_user):
+    return await open_page(admin_user)
 
 
 @pytest.fixture
@@ -282,6 +297,34 @@ async def _payment_was(db_session, order, minutes: float) -> None:
         .where(OrderTransitionHistory.order_id == order.id, OrderTransitionHistory.to_value == "confirmed")
         .values(created_at=_ago(minutes))
     )
+
+
+async def test_the_admins_who_manage_the_orders_hear_it(  # noqa: F811
+    run, account, open_page, admin_page, admin_user, db_session, make_order,
+):
+    """The page that it opens is of whoever has the permission. The main role of an admin can be another one."""
+    pages = {"Boss": admin_page}
+
+    async def staff(name: str, permission: str, *also: str, **values):
+        person = await account(name, **{
+            "role": UserRole.ADMIN, "roles": ["customer", "admin", *also], "admin_permissions": [permission], **values,
+        })
+        pages[name] = await open_page(person)
+        return person
+    seller = await staff("Seller", "MANAGE_ORDERS", "advertiser", role=UserRole.ADVERTISER)
+    await staff("Clerk", "MANAGE_PAYMENTS")
+    await staff("Suspended", "*", is_banned=True)
+    order = await make_order(*_paid(90), status=CONFIRMED)
+
+    await run(main.sla_monitoring_task)
+
+    told = await db_session.scalars(select(Notification.user_id).where(Notification.order_id == order.id))
+    assert sorted(told) == sorted([admin_user.id, seller.id])
+    # The one that shows it, and the one for the bell.
+    both = ["sla_alert", "notification"]
+    assert {name: [message["type"] for message in page.sent] for name, page in pages.items()} == {
+        "Boss": both, "Seller": both, "Clerk": [], "Suspended": [],
+    }
 
 
 async def test_an_alert_is_sent_once_in_four_hours(run, bot, admin_page, db_session, make_order):

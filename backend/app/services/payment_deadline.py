@@ -16,7 +16,10 @@ from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import get_settings
+from app.models.audit import AuditAction
 from app.models.order import Order, OrderStatus, OrderTransitionHistory, _utc_now_naive
+from app.models.user import User
+from app.services.audit_service import log_order_event
 
 # Saved in the history of the order. It is also how the bot knows what to tell the customer.
 UNPAID_REASON = "Payment not received before the deadline"
@@ -49,15 +52,33 @@ def restart_period(order: Order) -> None:
     order.payment_due_at = full_period(order.status, order.total_gold, order.gold_paid, order.scheduled_for)
 
 
-async def set_price(db: AsyncSession, order: Order, total_gold: int) -> None:
-    """Change the price. Only the first one starts the period and says whom to pay: a new amount gives no extra time."""
+async def set_price(
+    db: AsyncSession, order: Order, total_gold: int, admin: User, source: str, *, given_back: int = 0, **details,
+) -> bool:
+    """Change the price, for every route that can. False: it is the one that the order has already.
+
+    It does not go below what the customer has paid, and the audit log says who changed it, and from where (`source`).
+    `given_back`: the gold of a refund that is written down with the price, and that the caller takes off gold_paid later.
+
+    Only the first price starts the period and says whom to pay: a new amount gives no extra time.
+    """
     from app.services.gold_receivers import show_one  # it imports what imports this module
 
-    is_first = not order.total_gold
-    order.total_gold = total_gold
-    if is_first:
+    paid = max(0, (order.gold_paid or 0) - given_back)
+    if total_gold < paid:
+        raise HTTPException(
+            400, f"The price cannot be lower than what the customer has paid: {paid:,}g{' after this refund' if given_back else ''}",
+        )
+    if total_gold == order.total_gold:
+        return False
+    before, order.total_gold = order.total_gold, total_gold
+    if not before:
         restart_period(order)
         await show_one(db, order)
+    await log_order_event(db, AuditAction.ORDER_PRICE_SET, order, admin, details={
+        "old_total_gold": before, "new_total_gold": total_gold, "source": source, **details,
+    })
+    return True
 
 
 def waits_for_receiver(order: Order) -> bool:

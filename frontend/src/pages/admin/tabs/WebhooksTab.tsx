@@ -3,6 +3,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { adminApi } from '../../../services/api'
 import { SlidePanel, ConfirmAction, useToast } from '../../../components/admin/shared'
 import { useAuth } from '../../../context/AuthContext'
+import { hasRole } from '../../../services/api/auth'
 import { FailedQuery } from '../../../components/ui/QueryError'
 import { apiReason } from '../../../utils/apiError'
 import { stateOf } from '../../../utils/status'
@@ -15,7 +16,7 @@ export default function WebhooksTab() {
   const [selectedWebhook, setSelectedWebhook] = useState<any>(null)
   const [deleteTarget, setDeleteTarget] = useState<string | null>(null)
 
-  const isAdmin = isAuthenticated && user?.role === 'admin'
+  const isAdmin = isAuthenticated && hasRole(user, 'admin')
 
   const webhooksQuery = useQuery({
     queryKey: ['webhooks'],

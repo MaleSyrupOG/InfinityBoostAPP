@@ -324,8 +324,10 @@ async def sla_monitoring_task():
     so that dedup state survives restarts.
     """
     from app.database import async_session
+    from app.permissions import MANAGE_ORDERS
     from app.services.operations_service import operations_service, _utc_now_naive
     from app.services.audit_service import log_audit_event
+    from app.services.team_sync import admins_who_can
     from app.models.operations import SLABreachStatus
     from app.models.audit import AuditLog, AuditAction
 
@@ -384,9 +386,9 @@ async def sla_monitoring_task():
         # Here and below, before every send: these rows lock the order, and a roll or a payment would wait.
         await db.commit()
 
-        # Broadcast SLA alert to admin dashboard via WebSocket
+        # The page of each admin shows this one. The one for the bell comes after.
         try:
-            await manager.broadcast({
+            shown = {
                 "type": "sla_alert",
                 "data": {
                     "order_id": order_id_str,
@@ -398,9 +400,11 @@ async def sla_monitoring_task():
                     "percentage": percentage,
                     "minutes_over": minutes_over,
                 },
-            }, audience=("admin",))
+            }
+            for admin in admins:
+                await manager.send_personal(shown, admin.discord_id)
         except Exception as e:
-            audit_logger.error(f"[SLA] Failed to broadcast WebSocket alert: {e}")
+            audit_logger.error(f"[SLA] Failed to send the WebSocket alert: {e}")
 
         # Create in-app notification records for admin users
         try:
@@ -460,9 +464,7 @@ async def sla_monitoring_task():
             await asyncio.sleep(300)  # Check every 5 minutes
 
             async with async_session() as db:
-                from app.models.user import User, UserRole
-                admin_result = await db.execute(select(User).where(User.role == UserRole.ADMIN))
-                admins = admin_result.scalars().all()
+                admins = await admins_who_can(db, MANAGE_ORDERS)
                 orders = await operations_service.get_sla_orders(db)
 
             for order, paid_at in orders:
@@ -1437,7 +1439,7 @@ async def health_check(request: Request, detail: bool = Query(False)):
             status_code=401,
         )
     # Check token blacklist (revoked tokens)
-    from app.services.auth import is_token_blacklisted
+    from app.services.auth import has_role, is_token_blacklisted
     jti = payload.get("jti")
     if jti and await is_token_blacklisted(jti):
         return JSONResponse(
@@ -1449,7 +1451,7 @@ async def health_check(request: Request, detail: bool = Query(False)):
     if not discord_id:
         return JSONResponse({"detail": "Invalid token"}, status_code=401)
     from app.database import async_session
-    from app.models.user import User, has_role
+    from app.models.user import User
     try:
         async with async_session() as session:
             result = await session.execute(
@@ -1458,7 +1460,7 @@ async def health_check(request: Request, detail: bool = Query(False)):
             user = result.scalar_one_or_none()
     except Exception:
         return JSONResponse({"detail": "Auth check failed"}, status_code=500)
-    if not user or not has_role(user, "admin"):
+    if not user or user.is_banned or not has_role(user, "admin"):
         return JSONResponse(
             {"detail": "Admin access required"},
             status_code=403,

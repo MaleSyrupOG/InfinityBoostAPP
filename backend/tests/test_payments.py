@@ -15,6 +15,7 @@ import pytest
 from app.models.order import Order, OrderStatus, Faction, Region
 from app.models.transaction import TransactionType
 from app.utils.code_generation import generate_payment_code
+from tests.test_booster_payments import owes  # noqa: F401  a fixture
 
 pytestmark = pytest.mark.asyncio(loop_scope="session")
 
@@ -30,16 +31,12 @@ def _utc_now_naive() -> datetime:
 
 
 async def test_admin_can_initiate_booster_payment(
-    admin_client, booster_user, db_session
+    admin_client, booster_user, db_session, owes,  # noqa: F811
 ):
     """Admin can initiate a booster payment, receiving a payment code."""
     resp = await admin_client.post(
         "/booster-payments/initiate",
-        json={
-            "booster_id": str(booster_user.id),
-            "amount": 100000,
-            "notes": "Test payout",
-        },
+        json={**await owes(booster_user, 100000), "notes": "Test payout"},
     )
     assert resp.status_code == 200
     body = resp.json()
@@ -50,16 +47,13 @@ async def test_admin_can_initiate_booster_payment(
 
 
 async def test_booster_can_confirm_payment_with_code(
-    admin_client, booster_client, booster_user, db_session
+    admin_client, booster_client, booster_user, db_session, owes,  # noqa: F811
 ):
     """Booster confirms a payment using the correct payment code."""
     # Admin initiates payment
     init_resp = await admin_client.post(
         "/booster-payments/initiate",
-        json={
-            "booster_id": str(booster_user.id),
-            "amount": 50000,
-        },
+        json=await owes(booster_user, 50000),
     )
     assert init_resp.status_code == 200
     payment_code = init_resp.json()["payment_code"]
@@ -78,16 +72,13 @@ async def test_booster_can_confirm_payment_with_code(
 
 
 async def test_double_confirm_rejected(
-    admin_client, booster_client, booster_user, db_session
+    admin_client, booster_client, booster_user, db_session, owes,  # noqa: F811
 ):
     """Confirming an already-confirmed payment returns 400."""
     # Initiate
     init_resp = await admin_client.post(
         "/booster-payments/initiate",
-        json={
-            "booster_id": str(booster_user.id),
-            "amount": 25000,
-        },
+        json=await owes(booster_user, 25000),
     )
     code = init_resp.json()["payment_code"]
 

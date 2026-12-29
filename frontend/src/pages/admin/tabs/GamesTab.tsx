@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { useAuth } from '../../../context/AuthContext'
+import { hasRole } from '../../../services/api/auth'
 import { gamesApi, Game, CreateGameData, API_URL } from '../../../services/api'
 import { SlidePanel, ConfirmAction, useToast } from '../../../components/admin/shared'
 import { FailedQuery } from '../../../components/ui/QueryError'
@@ -39,7 +40,7 @@ export default function GamesTab() {
   const gamesQuery = useQuery({
     queryKey: ['admin-games'],
     queryFn: () => gamesApi.listAll(),
-    enabled: isAuthenticated && user?.role === 'admin',
+    enabled: isAuthenticated && hasRole(user, 'admin'),
     staleTime: 30_000,
   })
   const { data: gamesData, isLoading } = gamesQuery

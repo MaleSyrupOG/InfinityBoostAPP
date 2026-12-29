@@ -26,7 +26,7 @@ OWED = (
 
 def payout_order_ids(payment: BoosterPayment) -> list[UUID]:
     if payment.order_ids is None:
-        return []  # Manual payment without order allocations.
+        return []  # From before a payout had to name its orders.
     try:
         values = json.loads(payment.order_ids)
         if not isinstance(values, list) or not all(isinstance(v, str) for v in values):

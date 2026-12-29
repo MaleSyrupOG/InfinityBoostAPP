@@ -5,7 +5,7 @@ import { useState, useEffect, useMemo } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from 'react-router'
 import { useAuth } from '../../../context/AuthContext'
-import { hasPermission } from '../../../services/api/auth'
+import { hasPermission, hasRole } from '../../../services/api/auth'
 import { ordersApi, adminApi, operationsApi, Order, OrderPayment, OrderTransitionHistory, User } from '../../../services/api'
 import CurrentStage from '../../../components/admin/CurrentStage'
 import OrderRefund, { RefundBadge } from '../../../components/OrderRefund'
@@ -155,7 +155,7 @@ export default function OrdersTab() {
   const ordersQuery = useQuery({
     queryKey: ['admin-orders', statusFilter],
     queryFn: () => ordersApi.list({ status: statusFilter || undefined, page_size: 100 }),
-    enabled: isAuthenticated && user?.role === 'admin',
+    enabled: isAuthenticated && hasRole(user, 'admin'),
     refetchInterval: panelOrder?.refund?.status === 'awaiting_confirmation' ? 5000 : false,
   })
   const { data: ordersData, isLoading: ordersLoading } = ordersQuery
@@ -163,7 +163,7 @@ export default function OrdersTab() {
   const { data: boostersData } = useQuery({
     queryKey: ['admin-boosters'],
     queryFn: () => adminApi.listBoosters(),
-    enabled: isAuthenticated && user?.role === 'admin',
+    enabled: isAuthenticated && hasRole(user, 'admin'),
   })
 
   const { data: recommendationsData, isLoading: recommendationsLoading } = useQuery({
@@ -175,7 +175,7 @@ export default function OrdersTab() {
   const { data: slaData } = useQuery({
     queryKey: ['sla-active'],
     queryFn: () => operationsApi.getActiveSLA(),
-    enabled: isAuthenticated && user?.role === 'admin',
+    enabled: isAuthenticated && hasRole(user, 'admin'),
     refetchInterval: 60_000,
   })
 

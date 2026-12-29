@@ -3,16 +3,20 @@
 Covers story 5.2: Admin initiate payouts with verification codes.
 Tests: payout queue aggregation, single/bulk initiation, mark-sent,
 confirm with OrderBooster linkage, cancel, audit logging, authorization.
+A payout names the orders that it pays, and what fails in a batch loses nothing of the others.
 """
 
 from __future__ import annotations
 
+import asyncio
 import json
 import uuid
 from datetime import datetime, timezone
+from types import SimpleNamespace
 
 import pytest
-from sqlalchemy import select
+from fastapi import BackgroundTasks, HTTPException
+from sqlalchemy import delete, select
 
 from app.models.audit import AuditLog, AuditAction
 from app.models.booster_payment import BoosterPayment, PaymentStatus
@@ -20,7 +24,10 @@ from app.models.order import (
     Order, OrderStatus, OrderBooster, OrderBoosterStatus,
     PaymentStatus as OrderPaymentStatus, Faction, Region, BoosterRole,
 )
+from app.models.user import User, UserRole
+from app.routers import booster_payments
 from app.utils.code_generation import generate_payment_code
+from app.websocket import manager
 from tests.conftest import channel_id
 
 pytestmark = pytest.mark.asyncio(loop_scope="session")
@@ -80,6 +87,158 @@ async def _create_completed_order_with_booster(
     await db_session.flush()
 
     return order, ob
+
+
+@pytest.fixture
+def owes(db_session, customer_user, test_service):
+    """An order that this booster finished, for this gold. Returns what the panel sends to pay it."""
+    async def add(booster: User, amount: int) -> dict:
+        order, _ = await _create_completed_order_with_booster(
+            db_session, customer_user.id, booster.id, test_service.id, payout_amount=amount,
+        )
+        await db_session.commit()
+        return {"booster_id": str(booster.id), "amount": amount, "order_ids": [str(order.id)]}
+    return add
+
+
+# ---------------------------------------------------------------------------
+# What a payout pays
+# ---------------------------------------------------------------------------
+
+UNNAMED = "A payout has to name the orders that it pays, each one once. Start it in Booster Pays"
+MISMATCH = "This payout no longer matches what is owed for its orders. An admin has to check it"
+
+
+@pytest.mark.parametrize("bulk", [False, True], ids=["one", "several"])
+@pytest.mark.parametrize("names", [{}, {"order_ids": None}, {"order_ids": []}], ids=["nothing", "null", "an empty list"])
+async def test_a_payout_names_the_orders_that_it_pays(names, bulk, admin_client, booster_user, owes, db_session):
+    """Its orders would still be owed after it, and paid again: nothing would say that they were in it."""
+    asked = await owes(booster_user, 10_000)
+    item = {"booster_id": asked["booster_id"], "amount": asked["amount"], **names}
+
+    if bulk:
+        answer = await admin_client.post("/booster-payments/initiate-bulk", json={"items": [item, asked]})
+        refused, started = answer.json()["results"]
+        assert (refused["error"], refused["payment_code"], started["success"]) == (UNNAMED, None, True)
+    else:
+        answer = await admin_client.post("/booster-payments/initiate", json=item)
+        assert (answer.status_code, answer.json()["detail"]) == (422, UNNAMED)
+
+    saved = await db_session.scalars(select(BoosterPayment.order_ids).where(BoosterPayment.booster_id == booster_user.id))
+    assert saved.all() == ([json.dumps(asked["order_ids"])] if bulk else [])
+
+
+@pytest.mark.parametrize("bulk", [False, True], ids=["one", "several"])
+@pytest.mark.parametrize("wrong", ["more gold", "less gold", "an order of somebody else", "an order that is not finished"])
+async def test_a_payout_is_what_they_earned_in_its_orders(
+    wrong, bulk, admin_client, booster_user, booster2_user, owes, db_session,
+):
+    asked = await owes(booster2_user if wrong == "an order of somebody else" else booster_user, 10_000)
+    asked["booster_id"] = str(booster_user.id)
+    if wrong == "an order that is not finished":
+        order = await db_session.get(Order, uuid.UUID(asked["order_ids"][0]))
+        order.status = OrderStatus.IN_PROGRESS
+        await db_session.commit()
+    asked["amount"] += {"more gold": 1, "less gold": -1}.get(wrong, 0)
+
+    if bulk:
+        answer = await admin_client.post("/booster-payments/initiate-bulk", json={"items": [asked]})
+        assert [(one["success"], one["error"]) for one in answer.json()["results"]] == [(False, MISMATCH)]
+    else:
+        answer = await admin_client.post("/booster-payments/initiate", json=asked)
+        assert (answer.status_code, answer.json()["detail"]) == (409, MISMATCH)
+
+    assert (await db_session.scalars(select(BoosterPayment.id).where(BoosterPayment.booster_id == booster_user.id))).all() == []
+
+
+async def test_one_from_before_that_names_none_is_not_sent(admin_client, booster_client, admin_user, booster_user, db_session):
+    """An admin cancels it and starts another one. If its gold was sent already, the booster still says that they got it."""
+    prepared, sent = [BoosterPayment(
+        booster_id=booster_user.id, admin_id=admin_user.id, amount=10_000, status=status, sent_at=sent_at,
+    ) for status, sent_at in ((PaymentStatus.PENDING, None), (PaymentStatus.AWAITING_CONFIRMATION, _utc_now_naive()))]
+    db_session.add_all([prepared, sent])
+    await db_session.commit()
+
+    refused = await admin_client.post(f"/booster-payments/{prepared.id}/mark-sent")
+
+    assert (refused.status_code, refused.json()["detail"]) == (
+        409, "This payout does not say which orders it pays, so it cannot be sent. Cancel it and start it again from the Payout Queue",
+    )
+    assert (await admin_client.post(f"/booster-payments/{prepared.id}/cancel")).status_code == 200
+    got = await booster_client.post("/booster-payments/confirm", json={"payment_code": sent.payment_code})
+    assert (got.status_code, got.json()["orders_updated"]) == (200, 0), got.text
+
+
+@pytest.fixture
+async def saved(session_factory, customer_user, test_service):
+    """A booster and what a payout of each of their two orders sends, saved for every session."""
+    booster = User(
+        id=uuid.uuid4(), discord_id=f"9{uuid.uuid4().int % 10**17:017d}", discord_username="Saved", role=UserRole.BOOSTER,
+        roles=["customer", "booster"], is_guild_member=True,
+    )
+    async with session_factory() as session:
+        session.add(booster)
+        await session.flush()
+        orders = [(await _create_completed_order_with_booster(session, customer_user.id, booster.id, test_service.id))[0].id for _ in range(2)]
+        await session.commit()
+    yield booster, [
+        booster_payments.InitiatePaymentRequest(booster_id=booster.id, amount=10_000, order_ids=[str(order)]) for order in orders
+    ]
+    async with session_factory() as session:
+        payouts = (await session.scalars(select(BoosterPayment.id).where(BoosterPayment.booster_id == booster.id))).all()
+        await session.execute(delete(AuditLog).where(AuditLog.resource_id.in_([str(payout) for payout in payouts])))
+        for table, which in (
+            (BoosterPayment, BoosterPayment.booster_id == booster.id), (OrderBooster, OrderBooster.order_id.in_(orders)),
+            (Order, Order.id.in_(orders)), (User, User.id == booster.id),
+        ):
+            await session.execute(delete(table).where(which))
+        await session.commit()
+
+
+BY_HAND = SimpleNamespace(client=None)  # the request, of which only the address is read
+
+
+async def test_what_breaks_one_of_a_batch_does_not_lose_the_ones_before(session_factory, saved, admin_user, monkeypatch):
+    """They are saved already: the admin needs their codes, and the pages of the boosters have to show them. With the session of
+    a request, and not the one that the tests share: a rollback forgets what it had read."""
+    booster, items = saved
+    codes, told = iter([generate_payment_code()]), []
+    monkeypatch.setattr(booster_payments, "generate_payment_code", lambda: next(codes))  # and then it breaks
+
+    async def record(message, account):
+        told.append((message["type"], account))
+    monkeypatch.setattr(manager, "send_personal", record)
+    tasks = BackgroundTasks()
+
+    async with session_factory() as session:
+        admin = await session.get(User, admin_user.id)
+        answer = await booster_payments.initiate_bulk_payments(
+            booster_payments.BulkInitiateRequest(items=items), BY_HAND, tasks, admin, session, None,
+        )
+    await tasks()
+
+    first, second = answer.results
+    assert (first.success, second.success, second.error) == (True, False, "Internal error")
+    async with session_factory() as session:
+        started = await session.get(BoosterPayment, first.payment_id)
+        assert (started.payment_code, started.status) == (first.payment_code, PaymentStatus.PENDING)
+    assert told == [("payout_update", booster.discord_id), ("payout_update", admin_user.discord_id)]
+
+
+async def test_two_payouts_of_an_order_that_start_at_once_leave_one(session_factory, saved, admin_user):
+    _, (item, _) = saved
+
+    async def start(session):
+        return await booster_payments.initiate_payment(item, BY_HAND, BackgroundTasks(), admin_user, session, None)
+
+    async with session_factory() as one, session_factory() as other:
+        answers = await asyncio.gather(start(one), start(other), return_exceptions=True)
+
+    refused, = [answer for answer in answers if isinstance(answer, HTTPException)]
+    assert refused.detail.endswith("already has a payout in progress. Open Active Payouts.")
+    async with session_factory() as session:
+        payouts = await session.scalars(select(BoosterPayment.status).where(BoosterPayment.booster_id == item.booster_id))
+        assert payouts.all() == [PaymentStatus.PENDING]
 
 
 # ---------------------------------------------------------------------------
@@ -326,15 +485,11 @@ async def test_payout_queue_empty_when_no_unpaid(admin_client):
 # ---------------------------------------------------------------------------
 
 
-async def test_initiate_creates_payment(admin_client, booster_user):
+async def test_initiate_creates_payment(admin_client, booster_user, owes):
     """POST /initiate creates BoosterPayment with PENDING status and PAY-XXXXXX code."""
     resp = await admin_client.post(
         "/booster-payments/initiate",
-        json={
-            "booster_id": str(booster_user.id),
-            "amount": 30000,
-            "notes": "Queue payout test",
-        },
+        json={**await owes(booster_user, 30000), "notes": "Queue payout test"},
     )
     assert resp.status_code == 200
     body = resp.json()
@@ -344,14 +499,11 @@ async def test_initiate_creates_payment(admin_client, booster_user):
     assert body["booster_name"] == booster_user.discord_username
 
 
-async def test_initiate_audit_logged(admin_client, booster_user, db_session):
+async def test_initiate_audit_logged(admin_client, booster_user, db_session, owes):
     """AuditLog entry created with PAYOUT_INITIATED action after initiate."""
     resp = await admin_client.post(
         "/booster-payments/initiate",
-        json={
-            "booster_id": str(booster_user.id),
-            "amount": 5000,
-        },
+        json=await owes(booster_user, 5000),
     )
     assert resp.status_code == 200
     payment_id = resp.json()["id"]
@@ -372,11 +524,11 @@ async def test_initiate_audit_logged(admin_client, booster_user, db_session):
 # ---------------------------------------------------------------------------
 
 
-async def test_mark_sent_transitions(admin_client, booster_user):
+async def test_mark_sent_transitions(admin_client, booster_user, owes):
     """POST /{id}/mark-sent moves to AWAITING_CONFIRMATION."""
     init_resp = await admin_client.post(
         "/booster-payments/initiate",
-        json={"booster_id": str(booster_user.id), "amount": 8000},
+        json=await owes(booster_user, 8000),
     )
     payment_id = init_resp.json()["id"]
 
@@ -385,11 +537,11 @@ async def test_mark_sent_transitions(admin_client, booster_user):
     assert resp.json()["status"] == "awaiting_confirmation"
 
 
-async def test_mark_sent_audit_logged(admin_client, booster_user, db_session):
+async def test_mark_sent_audit_logged(admin_client, booster_user, db_session, owes):
     """AuditLog entry created with PAYOUT_SENT action after mark-sent."""
     init_resp = await admin_client.post(
         "/booster-payments/initiate",
-        json={"booster_id": str(booster_user.id), "amount": 7000},
+        json=await owes(booster_user, 7000),
     )
     payment_id = init_resp.json()["id"]
 
@@ -461,13 +613,13 @@ async def test_confirm_wrong_code(booster_client):
 
 
 async def test_confirm_expired_payment(
-    admin_client, booster_client, booster_user, db_session
+    admin_client, booster_client, booster_user, db_session, owes,
 ):
     """Returns 400 for expired codes."""
     # Create payment then manually expire it
     init_resp = await admin_client.post(
         "/booster-payments/initiate",
-        json={"booster_id": str(booster_user.id), "amount": 3000},
+        json=await owes(booster_user, 3000),
     )
     code = init_resp.json()["payment_code"]
     payment_id = init_resp.json()["id"]
@@ -494,11 +646,11 @@ async def test_confirm_expired_payment(
 # ---------------------------------------------------------------------------
 
 
-async def test_cancel_transitions(admin_client, booster_user):
+async def test_cancel_transitions(admin_client, booster_user, owes):
     """POST /{id}/cancel transitions to CANCELLED."""
     init_resp = await admin_client.post(
         "/booster-payments/initiate",
-        json={"booster_id": str(booster_user.id), "amount": 6000},
+        json=await owes(booster_user, 6000),
     )
     payment_id = init_resp.json()["id"]
 
@@ -508,12 +660,12 @@ async def test_cancel_transitions(admin_client, booster_user):
 
 
 async def test_cancel_confirmed_rejected(
-    admin_client, booster_client, booster_user
+    admin_client, booster_client, booster_user, owes,
 ):
     """Cannot cancel already confirmed payment."""
     init_resp = await admin_client.post(
         "/booster-payments/initiate",
-        json={"booster_id": str(booster_user.id), "amount": 4000},
+        json=await owes(booster_user, 4000),
     )
     code = init_resp.json()["payment_code"]
     payment_id = init_resp.json()["id"]
@@ -531,11 +683,11 @@ async def test_cancel_confirmed_rejected(
     assert "confirmed" in resp.json()["detail"].lower()
 
 
-async def test_cancel_audit_logged(admin_client, booster_user, db_session):
+async def test_cancel_audit_logged(admin_client, booster_user, db_session, owes):
     """AuditLog entry created with PAYOUT_CANCELLED action after cancel."""
     init_resp = await admin_client.post(
         "/booster-payments/initiate",
-        json={"booster_id": str(booster_user.id), "amount": 2000},
+        json=await owes(booster_user, 2000),
     )
     payment_id = init_resp.json()["id"]
 
@@ -556,14 +708,14 @@ async def test_cancel_audit_logged(admin_client, booster_user, db_session):
 # ---------------------------------------------------------------------------
 
 
-async def test_bulk_initiate_multiple(admin_client, booster_user, booster2_user):
+async def test_bulk_initiate_multiple(admin_client, booster_user, booster2_user, owes):
     """POST /initiate-bulk creates multiple payments with individual results."""
     resp = await admin_client.post(
         "/booster-payments/initiate-bulk",
         json={
             "items": [
-                {"booster_id": str(booster_user.id), "amount": 11000},
-                {"booster_id": str(booster2_user.id), "amount": 12000},
+                await owes(booster_user, 11000),
+                await owes(booster2_user, 12000),
             ]
         },
     )
@@ -574,14 +726,14 @@ async def test_bulk_initiate_multiple(admin_client, booster_user, booster2_user)
     assert all(r["payment_code"].startswith("PAY-") for r in body["results"])
 
 
-async def test_bulk_initiate_partial_failure(admin_client, booster_user):
+async def test_bulk_initiate_partial_failure(admin_client, booster_user, owes):
     """One invalid booster_id doesn't block other initiations."""
     fake_id = str(uuid.uuid4())
     resp = await admin_client.post(
         "/booster-payments/initiate-bulk",
         json={
             "items": [
-                {"booster_id": str(booster_user.id), "amount": 9000},
+                await owes(booster_user, 9000),
                 {"booster_id": fake_id, "amount": 8000},
             ]
         },
@@ -629,13 +781,13 @@ async def test_admin_only_access_bulk(customer_client, booster_client, booster_u
 
 
 async def test_confirm_ownership_guard(
-    admin_client, booster_client, booster2_client, booster_user
+    admin_client, booster_client, booster2_client, booster_user, owes,
 ):
     """Booster A cannot confirm booster B's payment code — returns 403."""
     # Create payment for booster A
     init_resp = await admin_client.post(
         "/booster-payments/initiate",
-        json={"booster_id": str(booster_user.id), "amount": 15000},
+        json=await owes(booster_user, 15000),
     )
     assert init_resp.status_code == 200
     code = init_resp.json()["payment_code"]
@@ -650,12 +802,12 @@ async def test_confirm_ownership_guard(
 
 
 async def test_confirm_double_rejected(
-    admin_client, booster_client, booster_user
+    admin_client, booster_client, booster_user, owes,
 ):
     """Second confirmation of the same code returns 400 'already confirmed'."""
     init_resp = await admin_client.post(
         "/booster-payments/initiate",
-        json={"booster_id": str(booster_user.id), "amount": 12000},
+        json=await owes(booster_user, 12000),
     )
     assert init_resp.status_code == 200
     code = init_resp.json()["payment_code"]
@@ -681,7 +833,7 @@ async def test_confirm_double_rejected(
 
 
 async def test_my_payments_reflects_confirmed(
-    admin_client, booster_client, booster_user
+    admin_client, booster_client, booster_user, owes,
 ):
     """After confirming, GET /my-payments shows payment in confirmed list with updated total_earned."""
     # Get baseline total_earned
@@ -692,7 +844,7 @@ async def test_my_payments_reflects_confirmed(
     # Initiate, mark sent, and confirm a payment
     init_resp = await admin_client.post(
         "/booster-payments/initiate",
-        json={"booster_id": str(booster_user.id), "amount": 18000},
+        json=await owes(booster_user, 18000),
     )
     assert init_resp.status_code == 200
     code = init_resp.json()["payment_code"]
@@ -718,12 +870,12 @@ async def test_my_payments_reflects_confirmed(
 
 
 async def test_my_payments_pending_before_confirm(
-    admin_client, booster_client, booster_user
+    admin_client, booster_client, booster_user, owes,
 ):
     """Before confirming, initiated payment appears in pending list."""
     init_resp = await admin_client.post(
         "/booster-payments/initiate",
-        json={"booster_id": str(booster_user.id), "amount": 9500},
+        json=await owes(booster_user, 9500),
     )
     assert init_resp.status_code == 200
 
@@ -737,12 +889,12 @@ async def test_my_payments_pending_before_confirm(
 
 
 async def test_confirm_cancelled_rejected(
-    admin_client, booster_client, booster_user
+    admin_client, booster_client, booster_user, owes,
 ):
     """Confirming a cancelled payment returns 400."""
     init_resp = await admin_client.post(
         "/booster-payments/initiate",
-        json={"booster_id": str(booster_user.id), "amount": 7500},
+        json=await owes(booster_user, 7500),
     )
     assert init_resp.status_code == 200
     code = init_resp.json()["payment_code"]
@@ -767,12 +919,12 @@ async def test_confirm_cancelled_rejected(
 
 
 async def test_lifecycle_pending_to_confirmed_rejected(
-    admin_client, booster_client, booster_user
+    admin_client, booster_client, booster_user, owes,
 ):
     """Direct PENDING -> CONFIRMED is rejected (must mark-sent first)."""
     init_resp = await admin_client.post(
         "/booster-payments/initiate",
-        json={"booster_id": str(booster_user.id), "amount": 11000},
+        json=await owes(booster_user, 11000),
     )
     assert init_resp.status_code == 200
     code = init_resp.json()["payment_code"]
@@ -828,12 +980,12 @@ async def test_lifecycle_full_flow(
 
 
 async def test_lifecycle_confirmed_terminal(
-    admin_client, booster_client, booster_user
+    admin_client, booster_client, booster_user, owes,
 ):
     """CONFIRMED is a terminal state — cancel returns 400."""
     init_resp = await admin_client.post(
         "/booster-payments/initiate",
-        json={"booster_id": str(booster_user.id), "amount": 5000},
+        json=await owes(booster_user, 5000),
     )
     payment_id = init_resp.json()["id"]
     code = init_resp.json()["payment_code"]
@@ -850,12 +1002,12 @@ async def test_lifecycle_confirmed_terminal(
 
 
 async def test_lifecycle_expired_terminal(
-    admin_client, booster_client, booster_user, db_session
+    admin_client, booster_client, booster_user, db_session, owes,
 ):
     """EXPIRED is a terminal state — confirm returns 400."""
     init_resp = await admin_client.post(
         "/booster-payments/initiate",
-        json={"booster_id": str(booster_user.id), "amount": 3500},
+        json=await owes(booster_user, 3500),
     )
     code = init_resp.json()["payment_code"]
     payment_id = init_resp.json()["id"]
@@ -877,12 +1029,12 @@ async def test_lifecycle_expired_terminal(
 
 
 async def test_bot_confirm_rejects_pending(
-    admin_client, bot_client, booster_user
+    admin_client, bot_client, booster_user, owes,
 ):
     """Bot confirm on PENDING payment (not marked sent) returns success=false."""
     init_resp = await admin_client.post(
         "/booster-payments/initiate",
-        json={"booster_id": str(booster_user.id), "amount": 8500},
+        json=await owes(booster_user, 8500),
     )
     assert init_resp.status_code == 200
     code = init_resp.json()["payment_code"]
@@ -897,12 +1049,12 @@ async def test_bot_confirm_rejects_pending(
 
 
 async def test_lifecycle_timestamps_populated(
-    admin_client, booster_client, booster_user, db_session
+    admin_client, booster_client, booster_user, db_session, owes,
 ):
     """After full lifecycle, all timestamps are populated correctly."""
     init_resp = await admin_client.post(
         "/booster-payments/initiate",
-        json={"booster_id": str(booster_user.id), "amount": 6000},
+        json=await owes(booster_user, 6000),
     )
     payment_id = init_resp.json()["id"]
     code = init_resp.json()["payment_code"]
@@ -938,12 +1090,12 @@ async def test_lifecycle_timestamps_populated(
 
 
 async def test_flag_amount_success(
-    admin_client, booster_client, booster_user, db_session
+    admin_client, booster_client, booster_user, db_session, owes,
 ):
     """Booster flags AWAITING_CONFIRMATION payment amount — 200, audit entry created."""
     init_resp = await admin_client.post(
         "/booster-payments/initiate",
-        json={"booster_id": str(booster_user.id), "amount": 14000},
+        json=await owes(booster_user, 14000),
     )
     assert init_resp.status_code == 200
     payment_id = init_resp.json()["id"]
@@ -971,12 +1123,12 @@ async def test_flag_amount_success(
 
 
 async def test_flag_amount_ownership_guard(
-    admin_client, booster2_client, booster_user
+    admin_client, booster2_client, booster_user, owes,
 ):
     """Booster B cannot flag booster A's payment — returns 403."""
     init_resp = await admin_client.post(
         "/booster-payments/initiate",
-        json={"booster_id": str(booster_user.id), "amount": 10000},
+        json=await owes(booster_user, 10000),
     )
     payment_id = init_resp.json()["id"]
     await admin_client.post(f"/booster-payments/{payment_id}/mark-sent")
@@ -989,12 +1141,12 @@ async def test_flag_amount_ownership_guard(
 
 
 async def test_flag_amount_pending_rejected(
-    admin_client, booster_client, booster_user
+    admin_client, booster_client, booster_user, owes,
 ):
     """Cannot flag PENDING payment (not sent yet) — returns 400."""
     init_resp = await admin_client.post(
         "/booster-payments/initiate",
-        json={"booster_id": str(booster_user.id), "amount": 9000},
+        json=await owes(booster_user, 9000),
     )
     payment_id = init_resp.json()["id"]
 
@@ -1007,12 +1159,12 @@ async def test_flag_amount_pending_rejected(
 
 
 async def test_flag_amount_confirmed_rejected(
-    admin_client, booster_client, booster_user
+    admin_client, booster_client, booster_user, owes,
 ):
     """Cannot flag CONFIRMED payment — returns 400."""
     init_resp = await admin_client.post(
         "/booster-payments/initiate",
-        json={"booster_id": str(booster_user.id), "amount": 7000},
+        json=await owes(booster_user, 7000),
     )
     payment_id = init_resp.json()["id"]
     code = init_resp.json()["payment_code"]
@@ -1031,12 +1183,12 @@ async def test_flag_amount_confirmed_rejected(
 
 
 async def test_stale_payment_query(
-    admin_client, booster_user, db_session
+    admin_client, booster_user, db_session, owes,
 ):
     """AWAITING_CONFIRMATION payment with old sent_at is detected by stale query."""
     init_resp = await admin_client.post(
         "/booster-payments/initiate",
-        json={"booster_id": str(booster_user.id), "amount": 5500},
+        json=await owes(booster_user, 5500),
     )
     payment_id = init_resp.json()["id"]
 
@@ -1071,14 +1223,14 @@ async def test_stale_payment_query(
 
 
 async def test_my_history_paginated(
-    admin_client, booster_client, booster_user
+    admin_client, booster_client, booster_user, owes,
 ):
     """GET /my-history returns paginated results with total count."""
     # Create 3 payments
     for amount in [5000, 6000, 7000]:
         await admin_client.post(
             "/booster-payments/initiate",
-            json={"booster_id": str(booster_user.id), "amount": amount},
+            json=await owes(booster_user, amount),
         )
 
     resp = await booster_client.get(
@@ -1093,12 +1245,12 @@ async def test_my_history_paginated(
 
 
 async def test_my_history_search_by_code(
-    admin_client, booster_client, booster_user
+    admin_client, booster_client, booster_user, owes,
 ):
     """Code search filters correctly via ILIKE prefix."""
     init_resp = await admin_client.post(
         "/booster-payments/initiate",
-        json={"booster_id": str(booster_user.id), "amount": 4400},
+        json=await owes(booster_user, 4400),
     )
     code = init_resp.json()["payment_code"]
 
@@ -1113,12 +1265,12 @@ async def test_my_history_search_by_code(
 
 
 async def test_my_history_date_range(
-    admin_client, booster_client, booster_user
+    admin_client, booster_client, booster_user, owes,
 ):
     """Date range filter returns only matching payments."""
     await admin_client.post(
         "/booster-payments/initiate",
-        json={"booster_id": str(booster_user.id), "amount": 3300},
+        json=await owes(booster_user, 3300),
     )
 
     today = _utc_now_naive().strftime("%Y-%m-%d")
@@ -1140,12 +1292,12 @@ async def test_my_history_date_range(
 
 
 async def test_my_history_summary_stats(
-    admin_client, booster_client, booster_user
+    admin_client, booster_client, booster_user, owes,
 ):
     """Summary stats reflect correct totals."""
     init_resp = await admin_client.post(
         "/booster-payments/initiate",
-        json={"booster_id": str(booster_user.id), "amount": 22000},
+        json=await owes(booster_user, 22000),
     )
     payment_id = init_resp.json()["id"]
     code = init_resp.json()["payment_code"]
@@ -1165,12 +1317,12 @@ async def test_my_history_summary_stats(
 
 
 async def test_my_history_hides_code_for_pending(
-    admin_client, booster_client, booster_user
+    admin_client, booster_client, booster_user, owes,
 ):
     """payment_code is None for non-CONFIRMED payments."""
     await admin_client.post(
         "/booster-payments/initiate",
-        json={"booster_id": str(booster_user.id), "amount": 8800},
+        json=await owes(booster_user, 8800),
     )
 
     resp = await booster_client.get("/booster-payments/my-history")

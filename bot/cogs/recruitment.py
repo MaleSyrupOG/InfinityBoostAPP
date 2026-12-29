@@ -613,10 +613,10 @@ class RecruitmentCog(BaseCog):
 
     async def _team_here(self, interaction: discord.Interaction) -> dict | None:
         """The team of the ticket where a command is used. None, and it says why, if this is no ticket of an order or the API
-        does not say whose it is."""
+        does not say whose it is. A channel from another copy of the app can have a number that no order has."""
         number = resolve_order_number(interaction.channel)
-        team = await self.api.get_group(number) if number else None
-        if team and is_of(interaction.channel, team["created_at"]):
+        team = await self.api.find_group(number) if number else None
+        if team and "error" not in team and is_of(interaction.channel, team["created_at"]):
             return team
         await interaction.followup.send(
             UNREACHABLE if number and not team else "This command can only be used in an order ticket channel.", ephemeral=True,

@@ -2,6 +2,7 @@ import { formatDateTime } from '../../../utils/format'
 import { useState, useMemo } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { useAuth } from '../../../context/AuthContext'
+import { hasRole } from '../../../services/api/auth'
 import {
   boosterApplicationsApi,
   advertiserApplicationsApi,
@@ -67,7 +68,7 @@ export default function ApplicationsTab() {
   const [deleteAdvertiserTarget, setDeleteAdvertiserTarget] = useState<AdvertiserApplication | null>(null)
   const [advertiserAdminNotes, setAdvertiserAdminNotes] = useState('')
 
-  const enabled = isAuthenticated && user?.role === 'admin'
+  const enabled = isAuthenticated && hasRole(user, 'admin')
 
   // -- Queries --
   const boosterAppsQuery = useQuery({

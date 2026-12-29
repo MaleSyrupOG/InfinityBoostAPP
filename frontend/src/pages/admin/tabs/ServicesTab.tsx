@@ -2,6 +2,7 @@ import { formatGold } from '../../../utils/format'
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { useAuth } from '../../../context/AuthContext'
+import { hasRole } from '../../../services/api/auth'
 import { servicesApi, marketingApi, gamesApi, Service, Game, FlashSale, API_URL } from '../../../services/api'
 import { ConfirmAction, useToast } from '../../../components/admin/shared'
 import CountdownTimer from '../../../components/CountdownTimer'
@@ -80,28 +81,28 @@ export default function ServicesTab() {
   const { data: gamesData } = useQuery({
     queryKey: ['admin-games-list'],
     queryFn: () => gamesApi.listAll(),
-    enabled: isAuthenticated && user?.role === 'admin',
+    enabled: isAuthenticated && hasRole(user, 'admin'),
     staleTime: 30_000,
   })
 
   const servicesQuery = useQuery({
     queryKey: ['admin-services'],
     queryFn: () => servicesApi.listAll(),
-    enabled: isAuthenticated && user?.role === 'admin',
+    enabled: isAuthenticated && hasRole(user, 'admin'),
     staleTime: 30_000,
   })
 
   const bundlesQuery = useQuery({
     queryKey: ['admin-bundles'],
     queryFn: () => marketingApi.getAllBundles(),
-    enabled: isAuthenticated && user?.role === 'admin',
+    enabled: isAuthenticated && hasRole(user, 'admin'),
     staleTime: 30_000,
   })
 
   const flashSalesQuery = useQuery({
     queryKey: ['admin-flash-sales'],
     queryFn: () => marketingApi.getAllFlashSales(),
-    enabled: isAuthenticated && user?.role === 'admin',
+    enabled: isAuthenticated && hasRole(user, 'admin'),
     staleTime: 30_000,
   })
 

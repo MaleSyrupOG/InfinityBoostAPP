@@ -623,19 +623,14 @@ class SharedAPIClient:
         """POST /bot/orders/{order_number}/start. The API decides if they lead this team."""
         return await self._ask("post", f"/bot/orders/{order_number}/start", {"lead_discord_id": lead_discord_id})
 
+    async def find_group(self, order_number: str) -> dict | None:
+        """GET /bot/orders/{order_number}/group. {"error": reason} if no order has this number, or None if the API fails."""
+        return await self._ask("get", f"/bot/orders/{order_number}/group")
+
     async def get_group(self, order_number: str) -> dict | None:
-        """GET /bot/orders/{order_number}/group"""
-        try:
-            async with self._session.get(f"/bot/orders/{order_number}/group") as resp:
-                if resp.status == 200:
-                    return await resp.json()
-                return None
-        except (aiohttp.ClientError, asyncio.TimeoutError) as e:
-            logger.warning("API connection error (get_group): %s", e)
-            return None
-        except Exception as e:
-            logger.error("API connection error (get_group): %s", e)
-            return None
+        """find_group, for an order that exists: None if it could not be read."""
+        answer = await self.find_group(order_number)
+        return answer if answer and "error" not in answer else None
 
     async def get_timed_out(self) -> dict | None:
         """GET /bot/assembly/timed-out"""

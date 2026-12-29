@@ -6,7 +6,7 @@ import type { PayoutQueueItem } from '../../../services/api'
 interface PayBoosterPanelProps {
   payBooster: PayoutQueueItem | null
   onClose: () => void
-  onInitiatePayment: (data: { booster_id: string; amount: number; notes?: string; order_ids?: string[] }) => void
+  onInitiatePayment: (data: { booster_id: string; amount: number; notes?: string; order_ids: string[] }) => void
   initiatePending: boolean
 }
 

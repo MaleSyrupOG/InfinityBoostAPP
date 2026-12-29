@@ -2,6 +2,7 @@ import { formatDateTime, formatGold } from '../../../utils/format'
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { useAuth } from '../../../context/AuthContext'
+import { hasRole } from '../../../services/api/auth'
 import { adminApi } from '../../../services/api'
 import { DataTable, type Column, SlidePanel } from '../../../components/admin/shared'
 import QueryError from '../../../components/ui/QueryError'
@@ -118,13 +119,13 @@ export default function TransactionsTab() {
   const { data: transactionsData, isLoading: transactionsLoading, isLoadingError, error, refetch, isFetching } = useQuery({
     queryKey: ['admin-transactions'],
     queryFn: () => adminApi.listTransactions({ page_size: 100 }),
-    enabled: isAuthenticated && user?.role === 'admin',
+    enabled: isAuthenticated && hasRole(user, 'admin'),
   })
 
   const { data: transactionStatsData, isLoading: statsLoading } = useQuery({
     queryKey: ['admin-transaction-stats'],
     queryFn: () => adminApi.getTransactionStats(),
-    enabled: isAuthenticated && user?.role === 'admin',
+    enabled: isAuthenticated && hasRole(user, 'admin'),
   })
 
   const statsCards = [

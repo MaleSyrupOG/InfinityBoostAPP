@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { useAuth } from '../../../context/AuthContext'
+import { hasRole } from '../../../services/api/auth'
 import { operationsApi, SLAConfig, SLABreach, Dispute, BoosterShift } from '../../../services/api'
 import { deadline } from '../../booster/shared/RollCountdown'
 import { DataTable, type Column, SlidePanel, ConfirmAction, useToast } from '../../../components/admin/shared'
@@ -38,45 +39,45 @@ export default function OperationsTab() {
   const slaStatsQuery = useQuery({
     queryKey: ['sla-stats', slaDays],
     queryFn: () => operationsApi.getSLAStats(slaDays),
-    enabled: isAuthenticated && user?.role === 'admin',
+    enabled: isAuthenticated && hasRole(user, 'admin'),
   })
   const { data: slaStatsData, isLoading: slaStatsLoading } = slaStatsQuery
 
   const slaConfigsQuery = useQuery({
     queryKey: ['sla-configs'],
     queryFn: () => operationsApi.getSLAConfigs(),
-    enabled: isAuthenticated && user?.role === 'admin',
+    enabled: isAuthenticated && hasRole(user, 'admin'),
   })
   const slaConfigsData = slaConfigsQuery.data
 
   const slaBreachesQuery = useQuery({
     queryKey: ['sla-breaches'],
     queryFn: () => operationsApi.getSLABreaches({ limit: 50 }),
-    enabled: isAuthenticated && user?.role === 'admin',
+    enabled: isAuthenticated && hasRole(user, 'admin'),
   })
 
   const disputesQuery = useQuery({
     queryKey: ['disputes', disputeStatusFilter],
     queryFn: () => operationsApi.getDisputes({ status: disputeStatusFilter || undefined, limit: 50 }),
-    enabled: isAuthenticated && user?.role === 'admin',
+    enabled: isAuthenticated && hasRole(user, 'admin'),
   })
 
   const { data: disputeStatsData } = useQuery({
     queryKey: ['dispute-stats'],
     queryFn: () => operationsApi.getDisputeStats(),
-    enabled: isAuthenticated && user?.role === 'admin',
+    enabled: isAuthenticated && hasRole(user, 'admin'),
   })
 
   const shiftsQuery = useQuery({
     queryKey: ['shifts'],
     queryFn: () => operationsApi.getShifts(),
-    enabled: isAuthenticated && user?.role === 'admin',
+    enabled: isAuthenticated && hasRole(user, 'admin'),
   })
 
   const autoAssignQuery = useQuery({
     queryKey: ['auto-assign-config'],
     queryFn: () => operationsApi.getAutoAssignConfig(),
-    enabled: isAuthenticated && user?.role === 'admin',
+    enabled: isAuthenticated && hasRole(user, 'admin'),
   })
   const autoAssignData = autoAssignQuery.data
 

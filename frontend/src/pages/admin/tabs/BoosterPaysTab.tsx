@@ -3,6 +3,7 @@ import { useState, useMemo } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { refreshPayouts } from '../../../utils/payouts'
 import { useAuth } from '../../../context/AuthContext'
+import { hasRole } from '../../../services/api/auth'
 import { adminApi, boosterPaymentsApi } from '../../../services/api'
 import { DataTable, type Column, DateRangePicker, type DateRange, useToast } from '../../../components/admin/shared'
 import type { PayoutQueueItem, BulkInitiateResult } from '../../../services/api'
@@ -92,7 +93,7 @@ export default function BoosterPaysTab() {
   const { data: boosterEarningsData, isLoading: earningsLoading, isError: earningsFailed } = useQuery({
     queryKey: ['admin-booster-earnings'],
     queryFn: () => adminApi.getBoosterEarnings(),
-    enabled: isAuthenticated && user?.role === 'admin',
+    enabled: isAuthenticated && hasRole(user, 'admin'),
     refetchInterval: 10000,
     refetchOnWindowFocus: 'always',
   })
@@ -100,7 +101,7 @@ export default function BoosterPaysTab() {
   const { data: boosterPaymentsData, isLoading: paymentsLoading, isError: paymentsFailed } = useQuery({
     queryKey: ['admin-booster-payments'],
     queryFn: () => boosterPaymentsApi.list({ page_size: 50 }),
-    enabled: isAuthenticated && user?.role === 'admin',
+    enabled: isAuthenticated && hasRole(user, 'admin'),
     refetchInterval: 10000,
     refetchOnWindowFocus: 'always',
   })
@@ -108,7 +109,7 @@ export default function BoosterPaysTab() {
   const { data: payoutQueueData, isLoading: queueLoading, isError: queueFailed } = useQuery({
     queryKey: ['admin-payout-queue'],
     queryFn: () => boosterPaymentsApi.getPayoutQueue(),
-    enabled: isAuthenticated && user?.role === 'admin',
+    enabled: isAuthenticated && hasRole(user, 'admin'),
     refetchInterval: 10000,
     refetchOnWindowFocus: 'always',
   })
@@ -132,7 +133,7 @@ export default function BoosterPaysTab() {
   }
 
   const initiatePaymentMutation = useMutation({
-    mutationFn: (data: { booster_id: string; amount: number; notes?: string; order_ids?: string[] }) =>
+    mutationFn: (data: { booster_id: string; amount: number; notes?: string; order_ids: string[] }) =>
       boosterPaymentsApi.initiate(data),
     onSuccess: ({ data }) => {
       setPayBooster(null)

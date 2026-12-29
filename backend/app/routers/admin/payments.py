@@ -1,9 +1,9 @@
-"""Admin payment and transaction endpoints."""
+"""Admin payment endpoints."""
 
 import json
 import logging
 
-from fastapi import APIRouter, Body, Depends, HTTPException, Query
+from fastapi import APIRouter, Body, Depends, HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
 from sqlalchemy.orm import selectinload
@@ -18,7 +18,6 @@ from app.models.order import (
     OrderBooster, OrderBoosterStatus, PaymentStatus,
 )
 from app.models.transaction import Transaction, TransactionType
-from app.schemas.transaction import TransactionResponse
 from app.permissions import require_permission, MANAGE_PAYMENTS
 from app.services.commission_service import calculate_commission, order_rate_bp, tier_rates
 from app.services.assembly_service import booster_share, estimate_payout_per_booster
@@ -26,27 +25,6 @@ from app.services.assembly_service import booster_share, estimate_payout_per_boo
 logger = logging.getLogger(__name__)
 
 router = APIRouter()
-
-
-@router.get("/transactions", response_model=list[TransactionResponse])
-async def list_transactions(
-    order_id: UUID | None = None,
-    page: int = Query(1, ge=1),
-    page_size: int = Query(50, ge=1, le=100),
-    admin: User = require_permission(MANAGE_PAYMENTS),
-    db: AsyncSession = Depends(get_db),
-):
-    """List transactions."""
-    query = select(Transaction).order_by(Transaction.created_at.desc())
-    if order_id:
-        query = query.where(Transaction.order_id == order_id)
-
-    query = query.offset((page - 1) * page_size).limit(page_size)
-
-    result = await db.execute(query)
-    transactions = result.scalars().all()
-
-    return [TransactionResponse.model_validate(t) for t in transactions]
 
 
 @router.get("/booster-earnings")

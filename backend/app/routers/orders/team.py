@@ -4,12 +4,12 @@ from uuid import UUID
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query
 from pydantic import BaseModel
-from sqlalchemy import or_, select
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database import get_db
 from app.models.order import AssemblyStatus, BoosterRole, Order, OrderStatus
-from app.models.user import User, UserRole
+from app.models.user import User
 from app.permissions import MANAGE_ORDERS, has_permission, refuse_unless_can
 from app.schemas.user import GameRole
 from app.services.assembly_service import NotEligibleError, assembly_service, free_roles, open_orders, problem_of
@@ -67,7 +67,7 @@ async def get_team(
             excluded.append(order.advertiser_id)
         query = select(User).where(
             User.id.notin_(excluded), User.is_banned.is_(False),
-            or_(User.role == UserRole.BOOSTER, User.roles.contains(["booster"])),
+            User.roles.contains(["booster"]),
         )
         if search.strip():
             query = query.where(User.discord_username.icontains(search.strip(), autoescape=True))

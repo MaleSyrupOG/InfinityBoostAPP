@@ -59,7 +59,7 @@ class InitiatePaymentRequest(BaseModel):
     booster_id: UUID
     amount: int = Field(..., gt=0, le=999_999_999)
     notes: str | None = None
-    order_ids: list[str] | None = None  # Optional list of order IDs this covers
+    order_ids: list[str] | None = None  # The orders that it pays. Without them it is refused, with the reason
 
 
 class InitiatePaymentResponse(BaseModel):
@@ -239,7 +239,11 @@ async def _prepare_payment(
     db: AsyncSession, data: InitiatePaymentRequest, admin: User, request: Request,
     *, bulk: bool = False,
 ) -> tuple[BoosterPayment, User]:
-    """The payment and who gets it."""
+    """The payment and who gets it.
+
+    It pays the share that they have in each of its orders, whole: nobody gets more than they earned. An order goes in one
+    payout of theirs.
+    """
     booster = await db.get(User, data.booster_id)
     if not booster:
         raise HTTPException(404, "Booster not found")
@@ -247,20 +251,19 @@ async def _prepare_payment(
         raise HTTPException(400, "User is not a booster")
 
     order_ids = []
-    if data.order_ids is not None:
-        # Both endpoints take the same participation locks before checking existing
-        # reservations. A competing request sees the winner after it commits.
-        rows = await _locked_payout_rows(db, data.booster_id, data.amount, data.order_ids)
-        reserved = reservations(await open_payouts(db, data.booster_id))
-        for ob, number, _ in rows:
-            if (ob.booster_id, ob.order_id) in reserved:
-                raise HTTPException(409, f"{number} already has a payout in progress. Open Active Payouts.")
-            order_ids.append(str(ob.order_id))
+    # Both endpoints take the same participation locks before checking existing
+    # reservations. A competing request sees the winner after it commits.
+    rows = await _locked_payout_rows(db, data.booster_id, data.amount, data.order_ids or [])
+    reserved = reservations(await open_payouts(db, data.booster_id))
+    for ob, number, _ in rows:
+        if (ob.booster_id, ob.order_id) in reserved:
+            raise HTTPException(409, f"{number} already has a payout in progress. Open Active Payouts.")
+        order_ids.append(str(ob.order_id))
 
     payment = BoosterPayment(
         booster_id=booster.id, admin_id=admin.id, amount=data.amount,
         payment_code=await _new_code(db), notes=data.notes,
-        order_ids=json.dumps(order_ids) if order_ids else None, status=PaymentStatus.PENDING,
+        order_ids=json.dumps(order_ids), status=PaymentStatus.PENDING,
     )
     db.add(payment)
     await db.flush()
@@ -405,7 +408,11 @@ async def mark_payment_sent(
         await db.commit()
         raise HTTPException(status_code=400, detail="Payment code has expired")
 
-    if payment.status == PaymentStatus.PENDING and payment.order_ids is not None:
+    if payment.status == PaymentStatus.PENDING:
+        if payment.order_ids is None:  # from before a payout had to name them
+            raise HTTPException(
+                409, "This payout does not say which orders it pays, so it cannot be sent. Cancel it and start it again from the Payout Queue",
+            )
         await _locked_payout_rows(db, payment.booster_id, payment.amount, [str(i) for i in payout_order_ids(payment)])
     try:
         payment.mark_as_sent()
@@ -617,11 +624,6 @@ async def initiate_bulk_payments(
             async with db.begin_nested():
                 payment, booster = await _prepare_payment(db, item, admin, request, bulk=True)
             await db.commit()
-            background_tasks.add_task(_refresh_payout_views, booster)
-            results.append(BulkInitiateResult(
-                booster_id=item.booster_id, booster_name=booster.discord_username, success=True,
-                payment_id=payment.id, payment_code=payment.payment_code,
-            ))
         except HTTPException as error:
             results.append(BulkInitiateResult(
                 booster_id=item.booster_id, success=False, error=error.detail,
@@ -633,6 +635,13 @@ async def initiate_bulk_payments(
             results.append(BulkInitiateResult(
                 booster_id=item.booster_id, success=False, error="Internal error",
             ))
+        else:
+            results.append(BulkInitiateResult(
+                booster_id=item.booster_id, booster_name=booster.discord_username, success=True,
+                payment_id=payment.id, payment_code=payment.payment_code,
+            ))
+            # Now, and not after the last one: if one of those fails, what was read before is no longer there.
+            await _refresh_payout_views(booster)
 
     if any(item.success for item in results):
         background_tasks.add_task(_refresh_payout_views, admin)
@@ -942,7 +951,7 @@ async def _locked_payout_rows(
     except (ValueError, TypeError):
         raise HTTPException(422, "Invalid payout order identifiers")
     if not ids or len(ids) != len(set(ids)):
-        raise HTTPException(422, "A payout must cover distinct orders")
+        raise HTTPException(422, "A payout has to name the orders that it pays, each one once. Start it in Booster Pays")
 
     result = await db.execute(
         select(OrderBooster, Order.order_number, Order.required_boosters)
@@ -972,7 +981,7 @@ async def _process_payment_confirmation(
     """
     order_numbers: list[str] = []
     team_orders: list[str] = []
-    # Unallocated (manual) payments have no order IDs. Never infer allocations.
+    # One that was sent before each one had to name its orders has none. Never infer them.
     if payment.order_ids is not None:
         try:
             order_ids = json.loads(payment.order_ids)

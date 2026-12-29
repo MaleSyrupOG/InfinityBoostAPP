@@ -2,6 +2,7 @@ import { formatGold } from '../../../utils/format'
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { useAuth } from '../../../context/AuthContext'
+import { hasRole } from '../../../services/api/auth'
 import { analyticsApi } from '../../../services/api'
 import type { BoosterPerformanceEntry, AdvertiserEntry, CustomerLTVEntry } from '../../../services/api/analytics'
 import {
@@ -84,56 +85,56 @@ export default function AnalyticsTab() {
   const volumeQuery = useQuery({
     queryKey: ['analytics-orders', analyticsDays],
     queryFn: () => analyticsApi.getOrderVolume(analyticsDays),
-    enabled: isAuthenticated && user?.role === 'admin',
+    enabled: isAuthenticated && hasRole(user, 'admin'),
   })
   const { data: orderVolumeData, isLoading: volumeLoading } = volumeQuery
 
   const revenueQuery = useQuery({
     queryKey: ['analytics-revenue', analyticsDays],
     queryFn: () => analyticsApi.getRevenue(analyticsDays),
-    enabled: isAuthenticated && user?.role === 'admin',
+    enabled: isAuthenticated && hasRole(user, 'admin'),
   })
   const { data: revenueData, isLoading: revenueLoading } = revenueQuery
 
   const popularityQuery = useQuery({
     queryKey: ['analytics-services', analyticsDays],
     queryFn: () => analyticsApi.getServicePopularity(analyticsDays),
-    enabled: isAuthenticated && user?.role === 'admin',
+    enabled: isAuthenticated && hasRole(user, 'admin'),
   })
   const { data: servicePopularityData, isLoading: popularityLoading } = popularityQuery
 
   const peakHoursQuery = useQuery({
     queryKey: ['analytics-peak-hours', analyticsDays],
     queryFn: () => analyticsApi.getPeakHours(analyticsDays),
-    enabled: isAuthenticated && user?.role === 'admin',
+    enabled: isAuthenticated && hasRole(user, 'admin'),
   })
   const { data: peakHoursData, isLoading: peakHoursLoading } = peakHoursQuery
 
   const retentionQuery = useQuery({
     queryKey: ['analytics-retention', analyticsDays],
     queryFn: () => analyticsApi.getCustomerRetention(analyticsDays > 90 ? analyticsDays : 90),
-    enabled: isAuthenticated && user?.role === 'admin',
+    enabled: isAuthenticated && hasRole(user, 'admin'),
   })
   const { data: retentionData, isLoading: retentionLoading } = retentionQuery
 
   const ltvQuery = useQuery({
     queryKey: ['analytics-customer-ltv', analyticsDays],
     queryFn: () => analyticsApi.getCustomerLTV(analyticsDays > 90 ? analyticsDays : 90),
-    enabled: isAuthenticated && user?.role === 'admin',
+    enabled: isAuthenticated && hasRole(user, 'admin'),
   })
   const { data: customerLtvData, isLoading: ltvLoading } = ltvQuery
 
   const advertiserQuery = useQuery({
     queryKey: ['analytics-advertiser', analyticsDays],
     queryFn: () => analyticsApi.getAdvertiserAnalytics(analyticsDays),
-    enabled: isAuthenticated && user?.role === 'admin',
+    enabled: isAuthenticated && hasRole(user, 'admin'),
   })
   const { data: advertiserData, isLoading: advertiserLoading } = advertiserQuery
 
   const boosterPerfQuery = useQuery({
     queryKey: ['analytics-booster-performance'],
     queryFn: () => analyticsApi.getBoosterPerformance(),
-    enabled: isAuthenticated && user?.role === 'admin',
+    enabled: isAuthenticated && hasRole(user, 'admin'),
   })
   const { data: boosterPerfData, isLoading: boosterPerfLoading } = boosterPerfQuery
 

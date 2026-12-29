@@ -1072,28 +1072,8 @@ async def update_bot_order(
     elif changes_booster:
         await log_assignment(db, order, booster, admin)
 
-    if data.total_gold is not None:
-        gold_paid = order.gold_paid or 0
-        if data.total_gold < gold_paid:
-            raise HTTPException(
-                status_code=400,
-                detail=f"Cannot lower total_gold ({data.total_gold}) below gold_paid ({gold_paid})",
-            )
-        if data.total_gold != order.total_gold:
-            old_total = order.total_gold
-            await set_price(db, order, data.total_gold)
-            await log_order_event(
-                db=db,
-                action=AuditAction.ORDER_PRICE_SET,
-                order=order,
-                user=admin,
-                details={
-                    "old_total_gold": old_total,
-                    "new_total_gold": data.total_gold,
-                    "source": "bot_order_update",
-                },
-            )
-            is_paid_now = await confirm_if_paid(db, order, admin)
+    if data.total_gold is not None and await set_price(db, order, data.total_gold, admin, "bot_order_update"):
+        is_paid_now = await confirm_if_paid(db, order, admin)
 
     # Null: the bot deleted the ticket. It waits before it does, and meanwhile the order can get the one of its booster.
     if "discord_channel_id" in data.model_fields_set and data.deleted_channel_id in (None, order.discord_channel_id):
@@ -1462,30 +1442,13 @@ async def create_bot_transaction(
     # Track old status for notification
     old_status = order.status
 
-    # Update total_gold if provided (price negotiation) with strict validation
+    # Update total_gold if provided (price negotiation)
     if data.total_gold is not None:
-        gold_paid = order.gold_paid or 0
-        if data.total_gold < gold_paid:
-            raise HTTPException(
-                status_code=400,
-                detail=f"Cannot set total_gold ({data.total_gold}) below gold_paid ({gold_paid})",
-            )
-        if data.total_gold != order.total_gold:
-            old_total = order.total_gold
-            await set_price(db, order, data.total_gold)
-            await log_order_event(
-                db=db,
-                action=AuditAction.ORDER_PRICE_SET,
-                order=order,
-                user=admin,
-                details={
-                    "old_total_gold": old_total,
-                    "new_total_gold": data.total_gold,
-                    "source": "bot_transaction",
-                    "transaction_type": transaction_type.value,
-                    "confirmed_by_discord_id": data.confirmed_by_discord_id,
-                },
-            )
+        await set_price(
+            db, order, data.total_gold, admin, "bot_transaction", transaction_type=transaction_type.value,
+            confirmed_by_discord_id=data.confirmed_by_discord_id,
+            given_back=data.gold_amount if transaction_type == TransactionType.REFUND else 0,
+        )
 
     # Only update order gold_paid for payment transactions
     given = 0

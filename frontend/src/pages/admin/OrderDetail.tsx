@@ -8,7 +8,7 @@ import { canChangeTeam, canReassignBooster, isCurrentBooster, orderTeam } from '
 import { rolesText, sameTeam, teamProblem, teamToSave, type Team } from '../../utils/team'
 import { useQuery } from '@tanstack/react-query'
 import { useAuth } from '../../context/AuthContext'
-import { hasPermission } from '../../services/api/auth'
+import { hasPermission, hasRole } from '../../services/api/auth'
 import { ordersApi, adminApi, operationsApi, Order, OrderPayment, OrderTransitionHistory, User } from '../../services/api'
 import GroupComposition from '../../components/GroupComposition'
 import TeamPanel from '../booster/shared/TeamPanel'
@@ -105,7 +105,7 @@ export default function OrderDetail() {
   const orderQuery = useQuery({
     queryKey: ['order', id],
     queryFn: () => ordersApi.get(id!),
-    enabled: isAuthenticated && user?.role === 'admin' && !!id,
+    enabled: isAuthenticated && hasRole(user, 'admin') && !!id,
     refetchInterval: query => query.state.data?.data.refund?.status === 'awaiting_confirmation' ? 5000 : false,
   })
   const { data: orderData, isLoading: ordersLoading } = orderQuery
@@ -113,7 +113,7 @@ export default function OrderDetail() {
   const { data: boostersData } = useQuery({
     queryKey: ['admin-boosters'],
     queryFn: () => adminApi.listBoosters(),
-    enabled: isAuthenticated && user?.role === 'admin' && (showAssignForm || showReassignForm),
+    enabled: isAuthenticated && hasRole(user, 'admin') && (showAssignForm || showReassignForm),
   })
 
   const order: Order | null = orderData?.data || null

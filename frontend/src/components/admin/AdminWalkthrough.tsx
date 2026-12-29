@@ -116,6 +116,7 @@ export default function AdminWalkthrough({ triggerCount = 0, onComplete }: Admin
     }
   }, [user?.has_seen_walkthrough])
 
+  const isAdmin = hasRole(user, 'admin')
   // Patch #8: force-trigger via incrementing counter instead of boolean
   useEffect(() => {
     if (triggerCount > 0 && triggerCount !== lastTriggerRef.current) {
@@ -127,12 +128,12 @@ export default function AdminWalkthrough({ triggerCount = 0, onComplete }: Admin
       return
     }
     // Patch #10: narrow dependency to specific user fields
-    if (hasRole(user, 'admin') && user?.has_seen_walkthrough !== true && !dismissedRef.current) {
+    if (isAdmin && user?.has_seen_walkthrough !== true && !dismissedRef.current) {
       // Small delay to let dashboard render first
       const timer = setTimeout(() => setActive(true), 800)
       return () => clearTimeout(timer)
     }
-  }, [user?.has_seen_walkthrough, user?.role, triggerCount])
+  }, [user?.has_seen_walkthrough, isAdmin, triggerCount])
 
   const updatePosition = useCallback(() => {
     if (!active || steps.length === 0) return

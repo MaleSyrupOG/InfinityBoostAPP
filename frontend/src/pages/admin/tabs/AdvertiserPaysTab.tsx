@@ -2,6 +2,7 @@ import { formatDateTime, formatGold } from '../../../utils/format'
 import { useState, useMemo } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { useAuth } from '../../../context/AuthContext'
+import { hasRole } from '../../../services/api/auth'
 import { adminApi, advertiserPaymentsApi } from '../../../services/api'
 import type { AdvertiserBulkInitiateResult } from '../../../services/api'
 import { DataTable, type Column, SlidePanel, DateRangePicker, type DateRange, useToast } from '../../../components/admin/shared'
@@ -90,13 +91,13 @@ export default function AdvertiserPaysTab() {
   const earningsQuery = useQuery({
     queryKey: ['admin-advertiser-earnings'],
     queryFn: () => adminApi.getAdvertiserEarnings(),
-    enabled: isAuthenticated && user?.role === 'admin',
+    enabled: isAuthenticated && hasRole(user, 'admin'),
   })
 
   const paymentsQuery = useQuery({
     queryKey: ['admin-advertiser-payments'],
     queryFn: () => advertiserPaymentsApi.list({ page_size: 50 }),
-    enabled: isAuthenticated && user?.role === 'admin',
+    enabled: isAuthenticated && hasRole(user, 'admin'),
   })
   const { data: advertiserEarningsData, isLoading: earningsLoading } = earningsQuery
   const { data: advertiserPaymentsData, isLoading: paymentsLoading } = paymentsQuery

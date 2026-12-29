@@ -207,7 +207,10 @@ async def create_transaction(
 
     # Update total_gold if provided (price negotiation)
     if data.total_gold is not None:
-        await set_price(db, order, data.total_gold)
+        await set_price(
+            db, order, data.total_gold, user, "web_transaction", transaction_type=data.type.value,
+            given_back=data.gold_amount if data.type == TransactionType.REFUND else 0,
+        )
 
     # Handle different transaction types
     old_status = order.status

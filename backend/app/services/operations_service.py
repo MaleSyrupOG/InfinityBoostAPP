@@ -26,7 +26,7 @@ from app.models.operations import (
 from app.models.order import (
     BoosterRole, Order, OrderBooster, OrderBoosterStatus, OrderStatus, OrderTransitionHistory, TransitionType,
 )
-from app.models.user import User, UserRole
+from app.models.user import User
 from app.services.assembly_service import IN_TEAM, booster_order_filter
 
 
@@ -337,7 +337,7 @@ class OperationsService:
         boosters_result = await db.execute(
             select(User).where(
                 and_(
-                    User.role.in_([UserRole.BOOSTER, UserRole.ADMIN]),
+                    or_(User.roles.contains(["booster"]), User.roles.contains(["admin"])),
                     User.is_available == True
                 )
             )

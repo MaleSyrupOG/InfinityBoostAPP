@@ -1,6 +1,7 @@
 """A price that comes down to what the customer has paid already completes the payment, as the last part of the gold does.
 
-The same change of status, with the admin who did it, and the same notice.
+The same change of status, with the admin who did it, and the same notice. It never comes below that, and the audit log says
+who changed it, from each of the three places that give an order its price.
 """
 
 from __future__ import annotations
@@ -8,6 +9,7 @@ from __future__ import annotations
 import pytest
 from sqlalchemy import select
 
+from app.models.audit import AuditLog
 from app.models.order import Order, OrderStatus, OrderTransitionHistory
 from tests.test_roll_expiry import _new_order
 from tests.test_who_hears import (  # noqa: F401  most of them are fixtures
@@ -63,6 +65,77 @@ async def test_so_does_a_movement_that_brings_another_price(where, owed, bot_cli
     await db_session.refresh(order)
     assert (order.status, order.total_gold, order.gold_paid) == (OrderStatus.CONFIRMED, 60_000, 60_000)
     assert await _changes(db_session, order) == [("pending", "confirmed", "admin", admin_user.id)]
+
+
+# ----------------------------------------------------------------------------------- the rule of every price
+
+PLACES = ["/admin setprice", "a movement in Discord", "a movement on the web"]
+
+
+@pytest.fixture
+def give_price(bot_client, admin_client, admin_user):
+    async def give(place: str, order: Order, price: int, **movement):
+        sent = {**MONEY, "type": "payout", "gold_amount": 5, "total_gold": price, **movement}
+        if place == "/admin setprice":
+            return await bot_client.patch(f"/bot/orders/{order.order_number}", json={"total_gold": price})
+        if place == "a movement in Discord":
+            return await bot_client.post("/bot/transactions", json={
+                **sent, "order_number": order.order_number, "confirmed_by_discord_id": admin_user.discord_id,
+            })
+        return await admin_client.post("/transactions", json={**sent, "order_id": str(order.id)})
+    return give
+
+
+async def _prices(db_session, order: Order) -> list[tuple]:
+    rows = await db_session.scalars(select(AuditLog).where(
+        AuditLog.resource_id == str(order.id), AuditLog.action == "order_price_set",
+    ))
+    return [(row.user_name, row.details["old_total_gold"], row.details["new_total_gold"]) for row in rows]
+
+
+@pytest.mark.parametrize("place", PLACES)
+async def test_a_price_does_not_go_below_what_was_paid(place, give_price, owed, db_session):
+    order = await owed(60_000)
+    before = order.total_gold
+
+    refused = await give_price(place, order, 59_999)
+
+    assert (refused.status_code, refused.json()["detail"]) == (
+        400, "The price cannot be lower than what the customer has paid: 60,000g",
+    )
+    await db_session.refresh(order)
+    assert (order.status, order.total_gold, order.gold_paid) == (OrderStatus.PENDING, before, 60_000)
+    assert (await _changes(db_session, order), await _prices(db_session, order)) == ([], [])
+
+
+@pytest.mark.parametrize("place", PLACES)
+async def test_the_audit_log_says_who_changed_a_price(place, give_price, owed, admin_user, db_session):
+    order = await owed(60_000)
+    before = order.total_gold
+
+    await _ok(give_price(place, order, 70_000))
+    assert await _prices(db_session, order) == [(admin_user.discord_username, before, 70_000)]
+
+    await _ok(give_price(place, order, 70_000))  # the price that it has: nothing changes
+    assert len(await _prices(db_session, order)) == 1
+
+
+@pytest.mark.parametrize("place", PLACES[1:])
+async def test_the_price_of_a_refund_counts_what_is_given_back(place, give_price, owed, db_session):
+    """As when the refund is written down first and the price is changed later."""
+    order = await owed(60_000)
+    refund = {"type": "refund", "gold_amount": 20_000}
+
+    refused = await give_price(place, order, 39_999, **refund)
+    assert (refused.status_code, refused.json()["detail"]) == (
+        400, "The price cannot be lower than what the customer has paid: 40,000g after this refund",
+    )
+    await db_session.refresh(order)
+    assert order.gold_paid == 60_000
+
+    await _ok(give_price(place, order, 40_000, **refund))
+    await db_session.refresh(order)
+    assert (order.status, order.total_gold, order.gold_paid) == (OrderStatus.CONFIRMED, 40_000, 40_000)
 
 
 @pytest.mark.parametrize("paid, price", [(60_000, 70_000), (0, 70_000)], ids=["a part is left", "nothing was paid"])

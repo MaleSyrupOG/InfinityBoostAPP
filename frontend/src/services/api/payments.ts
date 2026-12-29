@@ -52,7 +52,7 @@ export interface BulkInitiateResult {
 
 export const boosterPaymentsApi = {
   // Admin endpoints
-  initiate: (data: { booster_id: string; amount: number; notes?: string; order_ids?: string[] }) =>
+  initiate: (data: { booster_id: string; amount: number; notes?: string; order_ids: string[] }) =>
     api.post('/booster-payments/initiate', data),
   markSent: (paymentId: string) =>
     api.post(`/booster-payments/${paymentId}/mark-sent`),
@@ -66,7 +66,7 @@ export const boosterPaymentsApi = {
     api.get<{ queue: PayoutQueueItem[]; active_payments: AdminPayout[] }>('/booster-payments/queue'),
   renewCode: (paymentId: string) =>
     api.post<{ payment_code: string }>(`/booster-payments/${paymentId}/renew-code`),
-  initiateBulk: (items: { booster_id: string; amount: number; notes?: string; order_ids?: string[] }[]) =>
+  initiateBulk: (items: { booster_id: string; amount: number; notes?: string; order_ids: string[] }[]) =>
     api.post<{ results: BulkInitiateResult[] }>('/booster-payments/initiate-bulk', { items }),
 
   // Booster endpoints

@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { useAuth } from '../../../context/AuthContext'
+import { hasRole } from '../../../services/api/auth'
 import { adminApi, AdminReview } from '../../../services/api'
 import { SlidePanel } from '../../../components/admin/shared'
 import { FailedQuery } from '../../../components/ui/QueryError'
@@ -12,7 +13,7 @@ export default function ReviewsTab() {
   const reviewsQuery = useQuery({
     queryKey: ['admin-reviews'],
     queryFn: () => adminApi.getReviews(),
-    enabled: isAuthenticated && user?.role === 'admin',
+    enabled: isAuthenticated && hasRole(user, 'admin'),
   })
   const { data: reviewsData, isLoading: reviewsLoading } = reviewsQuery
 
