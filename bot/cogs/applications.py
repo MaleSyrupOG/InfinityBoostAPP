@@ -10,6 +10,7 @@ from discord import app_commands, ui
 from config import Config
 from roll_embed import local_time
 from shared_api import ApplicationsAPIClient
+from validation import as_text
 
 logger = logging.getLogger(__name__)
 
@@ -27,7 +28,7 @@ async def tell_rejected(client: discord.Client, discord_id: str, notes: str | No
     )
     embed.add_field(name="Status", value="Unfortunately, your application was not approved at this time.", inline=False)
     if notes:
-        embed.add_field(name="Feedback", value=notes if len(notes) <= FIELD else f"{notes[:FIELD - 1]}…", inline=False)
+        embed.add_field(name="Feedback", value=as_text(notes, FIELD), inline=False)
     embed.add_field(
         name="Next Steps",
         value="You may reapply in the future. Feel free to "
@@ -184,9 +185,18 @@ def _application(kind: str, application: dict, text: str, face: str | None, colo
     return embed
 
 
+def _shown(application: dict) -> dict:
+    """An application as others read it: whoever sent it wrote most of it."""
+    return {
+        name: as_text(value) if isinstance(value, str) else list(map(as_text, value)) if isinstance(value, list) else value
+        for name, value in application.items()
+    }
+
+
 def booster_application(application: dict, face: str | None = None) -> discord.Embed:
     """What the staff reads of somebody who wants to be a booster, wherever they sent it from. `application` is what the API
     got, with its id."""
+    application = _shown(application)
     embed = _application(
         "Booster", application, f"**Experience**\n{application['experience_description']}", face, discord.Color.blue(),
     )
@@ -201,6 +211,7 @@ def booster_application(application: dict, face: str | None = None) -> discord.E
 
 def advertiser_application(application: dict, face: str | None = None) -> discord.Embed:
     """The same of somebody who wants to be an advertiser."""
+    application = _shown(application)
     embed = _application(
         "Advertiser", application, f"**Why They Want to Join**\n{application['why_join']}", face, discord.Color.purple(),
     )
@@ -628,7 +639,7 @@ class ApplicationsCog(BaseCog):
             "rejected": "❌"
         }
 
-        for app in applications[:10]:
+        for app in map(_shown, applications[:10]):
             emoji = status_emoji.get(app["status"], "❓")
             specialties = specialties_text(app.get("specialties", [])[:2])
             embed.add_field(

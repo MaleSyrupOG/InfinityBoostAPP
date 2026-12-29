@@ -15,7 +15,7 @@ from roll_embed import NO_PRICE, local_time, order_price, requested_time
 from service_prices import (
     REGIONS, add_team, add_total, balance_used, loyalty_notice, menu_price, options_notice, with_team,
 )
-from validation import validate_order_number
+from validation import as_text, validate_order_number
 
 logger = logging.getLogger(__name__)
 
@@ -169,7 +169,7 @@ def add_custom_request(embed: discord.Embed, order: dict) -> None:
     notes = order.get("notes") or ""
     if notes.startswith("Custom Request: "):
         # In the description because a field takes 1024 characters, and the form can send that many.
-        embed.description += f"\n\n**Request**\n{notes.removeprefix('Custom Request: ')[:1900]}"
+        embed.description += f"\n\n**Request**\n{as_text(notes.removeprefix('Custom Request: '), 1900)}"
 
 
 class OrdersCog(BaseCog):

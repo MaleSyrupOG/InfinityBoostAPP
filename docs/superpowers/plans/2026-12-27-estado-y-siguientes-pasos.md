@@ -41,19 +41,28 @@ Todo está en `codex/entorno-local-aislado`. No hay PR hacia `main`. El detalle 
 - **Las mismas acciones en los dos sitios**: dar un pedido a un booster, o cambiarlo, es una sola función. Si está pagado, empieza en el acto, y tiene un solo ticket, con su cliente, su booster y los administradores. El booster termina su pedido también desde Discord, cancelar en la web admite un motivo, y el rol de administrador se da solo en el servidor.
 - **A quién se paga**: los administradores de pagos escriben qué personajes reciben el oro, por región y facción («Gold Receivers»). El cliente lee el mismo personaje y los mismos pasos en su página y en su ticket, y cada pedido conserva el que enseñó.
 - **Las mismas palabras, colores, iconos y horas** en la web y en Discord, con pruebas que comparan las dos tablas. `/order`, `/schedule` y «Custom Order» preguntan la región y la facción. Las cifras de los administradores cuentan todos los pedidos, y una página que no puede cargar lo dice.
-- **Un solo ajuste para la invitación de Discord** (`DISCORD_INVITE_URL`), para la web, el bot y los correos.
+- **Un solo ajuste para la invitación de Discord** (`DISCORD_INVITE_URL`), para la web y el bot.
 - **El oro, contado una vez**: un pedido entra en un solo pago a su anunciante y nadie recibe más de lo que ganó. Lo que gana la plataforma descuenta también afiliados, amigos e hitos, con la misma cifra en la web y en Discord. Bajar un precio a lo ya pagado confirma el pedido.
 - **Reservar para un cliente**: nadie reserva para sí mismo. Un administrador reserva para la plataforma, con su permiso y sin comisión. Cada cliente tiene como mucho tres «Custom Order» sin precio a la vez.
 - **Permisos del panel**: cada página pide el suyo, el menú enseña solo lo que la cuenta puede hacer y un rechazo dice por qué. Una prueba recorre todas las rutas.
 - **Pedidos y cuentas**: repetir un formulario cuya respuesta se perdió no crea otro pedido, y borrar una cuenta dice en qué sigue apareciendo. El ticket de un pedido nunca es más antiguo que él.
+- **El plazo de pago** no corre mientras ningún personaje recibe el oro de esa región y facción: no se enseña ninguna fecha ni se cancela nada, y empieza entero cuando hay uno. Un pedido que vuelve a esperar su pago tiene otra vez su ticket.
+- **Los comandos de boosters y anunciantes** se ven en Discord. Cada uno mira el rol de quien lo usa y dice cuál hace falta, y todos contestan a Discord antes de preguntar a la API.
+- **Nadie baja de nivel de anunciante por sí solo**: el aviso que lo decía ya no existe.
+- **Las solicitudes** llegan a Discord enteras, y con el mismo mensaje desde la web y desde el comando.
+- **Nada se pierde en un corte**: la web lee lo que cambió cuando vuelve la conexión, una lista que no se puede actualizar conserva lo que tenía, y el bot no da por hecho lo que Discord no le dejó enseñar.
+- **El historial** dice quién hizo cada pedido: su cliente, un anunciante, un administrador o un colaborador.
+- **El precio y los pagos a boosters**: el precio de un pedido tiene una sola regla en la web y en Discord y queda en el registro, y cada pago nombra los pedidos que paga.
+- **Los roles**: ninguna página ni aviso mira solo el rol principal de una cuenta.
+- **Lo que escribe la gente** se lee en Discord con la dirección de cada enlace a la vista.
 - **Runs de raid**: diseño aprobado, en `docs/superpowers/specs/2026-12-27-runs-de-raid-design.md`. Sin construir.
 
 La demo local se actualiza al terminar cada bloque.
 
 ## Siguiente, en este orden
 
-1. Segunda parte de los cabos sueltos de las revisiones: avisos, páginas y Discord (`loose-4`). La primera ya está.
-2. El dueño como único superadministrador (`owner`) y lo que hace falta antes de vender plazas (`before-raids`).
+1. El dueño como único superadministrador (`owner`) y lo último de las revisiones (`loose-6`).
+2. Lo que hace falta antes de vender plazas (`before-raids`).
 3. Runs de raid, en cinco partes: precios y calendario, boosters, plazas, la noche y el oro, y remates. Las plazas no se venden hasta la cuarta.
 4. Revisión completa de los paneles de administración, boosters y anunciantes: quitar lo repetido o innecesario y dejar la app coherente también a nivel visual. La lista se enseña antes de quitar o mover nada.
 5. Otra prueba en el servidor real de Discord con todo lo nuevo.
@@ -75,7 +84,7 @@ Los encargos, la revisión de los grupos y los scripts están fuera del reposito
 - La reseña cuenta para todo el grupo. Las etapas las avanzan el líder y los administradores; las capturas las sube cualquiera del grupo.
 - En un pack cuenta el grupo más grande.
 
-## Pendiente de decidir
+## Decidido después (2026-12-28 y 2026-12-29)
 
-1. **Comisiones de anunciantes y referidos:** se calculan sobre el precio ya descontado el saldo. Sin cambios hasta que se decida.
-2. **Diamond:** cuántos pedidos en 30 días llevan a ese nivel, o si lo sigue dando solo un administrador. Se escribe en «Rates & Rewards».
+- Las comisiones de anunciantes y afiliados se calculan sobre el oro que se paga, sin el saldo usado.
+- Diamond lo da un administrador. Si algún día es un número de pedidos, se escribe en «Rates & Rewards».

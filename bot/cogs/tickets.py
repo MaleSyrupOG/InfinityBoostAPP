@@ -9,6 +9,7 @@ from weakref import WeakValueDictionary
 
 import discord
 import looks
+from addon_text import FIELD
 from discord.ext import commands, tasks
 from discord import app_commands
 from cogs.base import BaseCog, is_booster_or_admin, server
@@ -19,7 +20,7 @@ from roll_embed import (
     ROLE_LABELS, build_order_assigned_embed, build_released_embed, build_roll_closed_embed, build_roll_embed,
     countdown, empty_roll_state, offer_title, order_price, seconds_left, winner_in, with_role, won_title,
 )
-from validation import validate_order_number
+from validation import as_text, validate_order_number
 
 logger = logging.getLogger(__name__)
 
@@ -242,7 +243,7 @@ class TicketsCog(BaseCog):
             description=f"Welcome {interaction.user.mention}!\n\nA staff member will be with you shortly.",
             color=discord.Color.blue()
         )
-        embed.add_field(name="Reason", value=reason, inline=False)
+        embed.add_field(name="Reason", value=as_text(reason, FIELD), inline=False)
         embed.add_field(
             name="Information",
             value=(
@@ -899,7 +900,7 @@ def cancellation_reason(order: dict) -> str | None:
     """Why an order was cancelled, as the customer reads it. None if nobody said it."""
     if order.get("payment_expired"):
         return "The payment did not arrive in time."
-    return order.get("cancel_reason")
+    return as_text(order.get("cancel_reason") or "", FIELD) or None
 
 
 def order_of_ticket(name: str) -> str | None:
@@ -2421,7 +2422,7 @@ class BoosterCog(BaseCog):
                 if ticket_channel:
                     progress_embed = discord.Embed(
                         title="📊 Progress Update",
-                        description=message,
+                        description=as_text(message),
                         color=discord.Color.blue()
                     )
                     progress_embed.add_field(name="Order", value=order_number, inline=True)

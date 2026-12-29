@@ -7,6 +7,7 @@ import aiohttp
 from aiohttp import web
 
 import looks
+from addon_text import FIELD
 from cogs.applications import (
     AdvertiserApplicationReviewView, ApplicationReviewView, advertiser_application, booster_application, tell_rejected, welcome,
 )
@@ -14,6 +15,7 @@ from cogs.base import server
 from cogs.orders import add_how_to_pay, add_payment_deadline
 from config import Config
 from ticket_access import kind_of_ticket, order_ticket, saved_channel, take_out
+from validation import as_text
 from views import FeedbackView, PayoutConfirmView, PayoutShowView, payout_embed, receipt_embed
 
 logger = logging.getLogger(__name__)
@@ -112,7 +114,7 @@ def _ticket(channel_id: str | None) -> discord.TextChannel | None:
 
 def _cut(text: str | None, limit: int) -> str:
     """The text of a dispute, as much as fits: with more, Discord refuses the whole message. The rest is on the web."""
-    text = text or ""
+    text = as_text(text or "")
     more = f"\u2026\n[Read the rest on the website]({Config.FRONTEND_URL}/disputes)"
     return text if len(text) <= limit else text[:limit - len(more)] + more
 
@@ -367,7 +369,7 @@ async def handle_notification(request):
             return web.json_response({"error": "Invalid discord_id"}, status=400)
 
         icon, color = looks.of_notice(status)
-        embed = discord.Embed(title=f"{icon} {title}", description=message[:4096], color=color)
+        embed = discord.Embed(title=f"{icon} {title}", description=as_text(message, 4096), color=color)
         if order_number:
             embed.add_field(name="Order", value=order_number, inline=True)
         if service_name:
@@ -674,7 +676,7 @@ async def handle_new_review(request):
             )
 
         if comment:
-            embed.add_field(name="Comment", value=f'"{comment}"', inline=False)
+            embed.add_field(name="Comment", value=f'"{as_text(comment, FIELD - 2)}"', inline=False)
 
         embed.set_footer(text=f"From: {customer_name or 'Anonymous'}")
         return web.json_response({"success": True, "delivered": await _send_private(booster_discord_id, embed=embed)})
@@ -764,7 +766,7 @@ async def handle_ticket_message(request):
     try:
         data = await request.json()
         channel = _ticket(data["channel_id"])
-        embed = discord.Embed(title=data["title"], description=data["message"], color=discord.Color.gold())
+        embed = discord.Embed(title=data["title"], description=as_text(data["message"], 4096), color=discord.Color.gold())
         call = f"<@&{Config.ADMIN_ROLE_ID}>" if data.get("call_admins") and Config.ADMIN_ROLE_ID else None
     except (json.JSONDecodeError, KeyError, TypeError) as e:
         logger.warning("[Webhook] Ticket message bad payload: %s", e)
@@ -1504,7 +1506,7 @@ async def handle_payment_flagged(request):
             embed.add_field(name="Booster", value=booster_name, inline=True)
             embed.add_field(name="Amount", value=f"{amount:,}g", inline=True)
             embed.add_field(name="Payout Code", value=f"`{payment_code}`", inline=True)
-            embed.add_field(name="Reason", value=reason, inline=False)
+            embed.add_field(name="Reason", value=as_text(reason, FIELD), inline=False)
             embed.add_field(
                 name="Action",
                 value=(

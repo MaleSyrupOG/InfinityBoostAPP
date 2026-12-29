@@ -1,4 +1,4 @@
-"""Input validation helpers for the Discord bot."""
+"""What the bot does with what people write: is it an order number, and how do others read it."""
 import re
 
 # The orders of a partner have a number of their own (partner_create_order in the backend)
@@ -16,3 +16,13 @@ def validate_order_number(value: str) -> str | None:
     if _ORDER_NUMBER_RE.match(normalised):
         return normalised
     return None
+
+
+def as_text(written: str, limit: int | None = None) -> str:
+    """What somebody wrote, for a message that others read: whole, or as much as `limit` takes.
+
+    In an embed, [text](address) is a link that shows only the text. Like this both are read. discord.utils.escape_markdown is
+    not enough: with two in one line, it leaves the second one.
+    """
+    text = written.replace("](", r"]\(")
+    return text if limit is None or len(text) <= limit else f"{text[:limit - 1]}…"
