@@ -67,18 +67,23 @@ Todo está en `codex/entorno-local-aislado`. No hay PR hacia `main`. El detalle 
 - **Pedidos sin pagar de un colaborador**: como mucho 20 a la vez, o el número que se escriba en «Partners». Un pedido puede llevar un identificador suyo para no crearlo dos veces.
 - **Las solicitudes de la web** son de la cuenta que ha iniciado sesión.
 - **Los informes del addon** son del personaje vinculado, enseñan el oro y no el cobre, y dicen si no llegan a nadie. El oro enviado por correo cuenta.
-- **Las copias para clientes** (`whitelabel/`) se crean y se actualizan con su base de datos en un solo comando.
+- **Las copias para clientes** (`whitelabel/`) se crean y se actualizan con su base de datos en un solo comando. Cada una va por su cuenta: crear, actualizar o quitar una no toca a las demás.
+- **Los enlaces que escribe la gente** enseñan su dirección en todos los mensajes del bot, y una prueba busca en el código un sitio nuevo que lo olvide.
+- **Las devoluciones** son como mucho del oro que hay, y el dinero apuntado incluye los pedidos que un administrador creó ya pagados.
+- **Los filtros de fechas** empiezan y acaban en el día de quien mira, y el acceso directo «My Orders» de la app instalada abre los pedidos.
+- **Un líder sin ticket** lee que puede invitar y empezar en «My Orders», y su ticket se vuelve a intentar también después de reiniciar el bot.
 - **Runs de raid, parte 1 de 5, precios y calendario**: un servicio puede ser una raid, con su lista de precios por región (tipos de plaza y objetos). Un administrador programa sus runs en «Raid Runs», las copia, las edita, las mueve y las cancela, y la API dice qué ya no puede cambiar y desde cuándo. Todos las ven en `/raids` y en Discord, con `/raids` y un mensaje por run en el canal de `RAIDS_CHANNEL_ID`. Las plazas todavía no se venden («Coming soon»), y nadie más vende una raid: los catálogos dicen «desde» y llevan a sus runs. Las 13 clases y las 40 especializaciones están en una sola lista. El diseño, con las partes que faltan, está en `docs/superpowers/specs/2026-12-27-runs-de-raid-design.md`.
 
 La demo local se actualiza al terminar cada bloque.
 
 ## Siguiente, en este orden
 
-1. Los últimos detalles de las revisiones (`loose-8`).
-2. Runs de raid, las cuatro partes que faltan: boosters, plazas, la noche y el oro, y remates. Las plazas no se venden hasta la cuarta de las cinco. En el servidor real hay que crear antes el canal de las runs y escribir su `RAIDS_CHANNEL_ID`.
-3. Revisión completa de los paneles de administración, boosters y anunciantes: quitar lo repetido o innecesario y dejar la app coherente también a nivel visual. La lista se enseña antes de quitar o mover nada.
-4. Otra prueba en el servidor real de Discord con todo lo nuevo.
-5. Preparar la vuelta a producción, cuando todo lo anterior esté terminado. `OWNER_DISCORD_ID` se escribe en la misma actualización: sin él, nadie puede dar permisos.
+1. Los avisos de los administradores, también en Discord, y un recordatorio diario de los pagos pendientes.
+2. Que un anunciante con permiso pueda cobrar a su cliente y entregar el oro a un administrador, primero a mano y después con el addon.
+3. Runs de raid, las cuatro partes que faltan: boosters, plazas, la noche y el oro, y remates. Las plazas no se venden hasta la cuarta de las cinco. En el servidor real hay que crear antes el canal de las runs y escribir su `RAIDS_CHANNEL_ID`.
+4. Revisión completa de los paneles de administración, boosters y anunciantes: quitar lo repetido o innecesario y dejar la app coherente también a nivel visual. La lista se enseña antes de quitar o mover nada.
+5. Otra prueba en el servidor real de Discord con todo lo nuevo, y la del addon en el juego.
+6. Preparar la vuelta a producción, cuando todo lo anterior esté terminado. `OWNER_DISCORD_ID` se escribe en la misma actualización: sin él, nadie puede dar permisos.
 
 Los encargos, la revisión de los grupos y los scripts están fuera del repositorio, en `work/claude-estado/`.
 
