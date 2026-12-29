@@ -34,14 +34,17 @@ function OrderLookup() {
   const [showCancelConfirm, setShowCancelConfirm] = useState(false)
   const queryClient = useQueryClient()
 
+  // Until it ends, with its refund, a live message or a connection that comes back reads the order again (useWebSocket.ts).
+  const isOpen = !!order && !['completed', 'cancelled'].includes(order.status)
+  const waitsForRefund = !!order?.refund && order.refund.status !== 'refunded'
   // Team changes and refund receipts may arrive from Discord while the lookup is open. An unpaid
   // order can be cancelled at its deadline: the page must not go on asking for gold.
-  const liveTeam = order && order.required_boosters > 1 && !['completed', 'cancelled'].includes(order.status)
+  const asksByItself = waitsForRefund || (isOpen && (order.required_boosters > 1 || order.status === 'pending'))
   const { data: refreshed } = useQuery({
     queryKey: ['order-lookup', order?.id, user?.id],
     queryFn: async () => (await ordersApi.lookup(order!.order_number)).data as Order,
-    enabled: isAuthenticated && (!!liveTeam || order?.status === 'pending' || (!!order?.refund && order.refund.status !== 'refunded')),
-    refetchInterval: 15000,
+    enabled: isAuthenticated && (isOpen || waitsForRefund),
+    refetchInterval: asksByItself ? 15000 : false,
   })
   useEffect(() => {
     if (refreshed) setOrder(current => current?.id === refreshed.id && current.refund?.status !== 'refunded' ? refreshed : current)
@@ -421,7 +424,7 @@ function OrderLookup() {
                   </ol>
                   <div className="mt-4 pt-3 border-t border-yellow-500/30">
                     {/* A partly paid order is never cancelled for this */}
-                    {order.gold_paid === 0 && <PaymentDeadline dueAt={order.payment_due_at} />}
+                    {order.gold_paid === 0 && <PaymentDeadline dueAt={order.payment_due_at} payTo={order.pay_to} />}
                     <div className="flex justify-between text-sm mb-3">
                       <span className="text-gray-400">Amount Due:</span>
                       <span className="text-wow-gold font-bold">{formatGold(order.total_gold - order.gold_paid)}</span>

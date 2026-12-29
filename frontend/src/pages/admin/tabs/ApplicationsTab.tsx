@@ -11,12 +11,8 @@ import {
   AdvertiserApplicationStats,
 } from '../../../services/api'
 import { DataTable, type Column, SlidePanel, ConfirmAction, useToast } from '../../../components/admin/shared'
-const STATUS_BADGE: Record<string, string> = {
-  pending: 'bg-yellow-400/20 text-yellow-400',
-  reviewing: 'bg-blue-400/20 text-blue-400',
-  approved: 'bg-green-400/20 text-green-400',
-  rejected: 'bg-red-400/20 text-red-400',
-}
+import StatusBadge from '../../../components/ui/StatusBadge'
+import { stateOf } from '../../../utils/status'
 
 const STATUS_OPTIONS = ['pending', 'reviewing', 'approved', 'rejected'] as const
 
@@ -227,9 +223,7 @@ export default function ApplicationsTab() {
         header: 'Status',
         sortable: true,
         render: (app) => (
-          <span className={`px-2 py-1 rounded text-xs capitalize ${STATUS_BADGE[app.status] || ''}`}>
-            {app.status}
-          </span>
+          <StatusBadge kind="application" status={app.status} />
         ),
       },
       {
@@ -301,9 +295,7 @@ export default function ApplicationsTab() {
         header: 'Status',
         sortable: true,
         render: (app) => (
-          <span className={`px-2 py-1 rounded text-xs capitalize ${STATUS_BADGE[app.status] || ''}`}>
-            {app.status}
-          </span>
+          <StatusBadge kind="application" status={app.status} />
         ),
       },
       {
@@ -323,14 +315,17 @@ export default function ApplicationsTab() {
   const boosterPanelFooter = selectedBoosterApp && (
     <div className="space-y-3">
       <div>
-        <label className="block text-xs text-gray-400 mb-1">Admin Notes (optional)</label>
+        <label htmlFor="booster-notes" className="block text-xs text-gray-400 mb-1">Admin Notes (optional)</label>
         <textarea
+          id="booster-notes"
+          aria-describedby="booster-notes-hint"
           value={boosterAdminNotes}
           onChange={(e) => setBoosterAdminNotes(e.target.value)}
           className="input w-full text-sm"
           rows={2}
           placeholder="Notes about this application..."
         />
+        <p id="booster-notes-hint" className="text-xs text-gray-500 mt-1">If you reject it, the applicant reads these notes.</p>
       </div>
       <div className="flex flex-wrap gap-2">
         {selectedBoosterApp.status !== 'approved' && (
@@ -377,14 +372,17 @@ export default function ApplicationsTab() {
   const advertiserPanelFooter = selectedAdvertiserApp && (
     <div className="space-y-3">
       <div>
-        <label className="block text-xs text-gray-400 mb-1">Admin Notes (optional)</label>
+        <label htmlFor="advertiser-notes" className="block text-xs text-gray-400 mb-1">Admin Notes (optional)</label>
         <textarea
+          id="advertiser-notes"
+          aria-describedby="advertiser-notes-hint"
           value={advertiserAdminNotes}
           onChange={(e) => setAdvertiserAdminNotes(e.target.value)}
           className="input w-full text-sm"
           rows={2}
           placeholder="Notes about this application..."
         />
+        <p id="advertiser-notes-hint" className="text-xs text-gray-500 mt-1">If you reject it, the applicant reads these notes.</p>
       </div>
       <div className="flex flex-wrap gap-2">
         {selectedAdvertiserApp.status !== 'approved' && (
@@ -450,7 +448,7 @@ export default function ApplicationsTab() {
               <option value="">All Status</option>
               {STATUS_OPTIONS.map((s) => (
                 <option key={s} value={s}>
-                  {s.charAt(0).toUpperCase() + s.slice(1)}
+                  {stateOf('application', s).label}
                 </option>
               ))}
             </select>
@@ -492,7 +490,7 @@ export default function ApplicationsTab() {
               <option value="">All Status</option>
               {STATUS_OPTIONS.map((s) => (
                 <option key={s} value={s}>
-                  {s.charAt(0).toUpperCase() + s.slice(1)}
+                  {stateOf('application', s).label}
                 </option>
               ))}
             </select>
@@ -556,11 +554,7 @@ export default function ApplicationsTab() {
                 </div>
               </DetailField>
               <DetailField label="Status">
-                <span
-                  className={`px-2 py-1 rounded text-xs capitalize ${STATUS_BADGE[selectedBoosterApp.status] || ''}`}
-                >
-                  {selectedBoosterApp.status}
-                </span>
+                <StatusBadge kind="application" status={selectedBoosterApp.status} />
               </DetailField>
               {selectedBoosterApp.raiderio_url && (
                 <DetailField label="Raider.io">
@@ -652,11 +646,7 @@ export default function ApplicationsTab() {
                 </div>
               </DetailField>
               <DetailField label="Status">
-                <span
-                  className={`px-2 py-1 rounded text-xs capitalize ${STATUS_BADGE[selectedAdvertiserApp.status] || ''}`}
-                >
-                  {selectedAdvertiserApp.status}
-                </span>
+                <StatusBadge kind="application" status={selectedAdvertiserApp.status} />
               </DetailField>
               {selectedAdvertiserApp.previous_communities && (
                 <DetailField label="Previous Communities">

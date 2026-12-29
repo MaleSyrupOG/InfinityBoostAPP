@@ -1,4 +1,4 @@
-import { test, expect, type Page, type Route } from '@playwright/test';
+import { test, expect, type Page, type Response, type Route } from '@playwright/test';
 
 const MOCK_ADVERTISER = {
   id: 'adv-001',
@@ -34,11 +34,16 @@ const ORDER = {
 /** What the orders endpoint answers for a given `status` filter (null when unfiltered). */
 type OrdersReply = (statusFilter: string | null) => { code: number; orders?: unknown[] };
 
-function isApiRequest(route: Route): boolean {
-  const type = route.request().resourceType();
+function isApiRequest(of: Route | Response): boolean {
+  const type = of.request().resourceType();
   return type === 'fetch' || type === 'xhr';
 }
 
+/**
+ * Opens the page of the orders. It comes back when they have their first answer: the session, the layout and the page come one
+ * behind another, and in a browser that is still starting one assertion that also waited for all of that ran out of time
+ * (as `openTab` in admin-errors.spec.ts).
+ */
 async function openMyOrders(page: Page, reply: OrdersReply) {
   await page.routeWebSocket('**/ws/orders', () => {});
   await page.addInitScript(() => {
@@ -58,7 +63,10 @@ async function openMyOrders(page: Page, reply: OrdersReply) {
       : { detail: 'Internal Server Error' };
     await route.fulfill({ status: code, contentType: 'application/json', body: JSON.stringify(body) });
   });
-  await page.goto('/advertiser/orders');
+  await Promise.all([
+    page.waitForResponse((response) => /\/advertiser\/orders(\?.*)?$/.test(response.url()) && isApiRequest(response)),
+    page.goto('/advertiser/orders'),
+  ]);
 }
 
 const statusFilter = (page: Page) => page.locator('select').filter({ hasText: 'All Statuses' });

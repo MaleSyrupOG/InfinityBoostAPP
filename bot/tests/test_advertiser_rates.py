@@ -139,7 +139,7 @@ async def _apply(ask, fake_bot):
     cog = AdvertiserApplicationsCog(fake_bot)
 
     async def command(interaction):
-        interaction.response.send_message = _without_view(interaction.response.send_message)
+        interaction.followup.send = _without_view(interaction.followup.send)
         await AdvertiserApplicationsCog.apply_advertiser.callback(cog, interaction)
     return (await ask(command)).description
 

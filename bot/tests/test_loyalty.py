@@ -43,7 +43,7 @@ async def _after_the_game(cog, event):
     async def edit_message(**message):
         event.said.append(message)
 
-    event.data, event.response.edit_message = {"values": ["g-1"]}, edit_message
+    event.data, event.edit_original_response = {"values": ["g-1"]}, edit_message
     await GameSelectForOrderView(cog, [{"id": "g-1", "name": "World of Warcraft"}]).children[0].callback(event)
 
 

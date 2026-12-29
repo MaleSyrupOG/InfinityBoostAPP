@@ -193,9 +193,10 @@ class AdminCog(BaseCog):
         if not order_number:
             await interaction.response.send_message("Invalid order number format. Expected e.g. WOW-0001.", ephemeral=True)
             return
+        await interaction.response.defer(ephemeral=True)  # Discord waits three seconds, and the API can take more
         order = await self.api.get_order(order_number)
         if not order:
-            await interaction.response.send_message("Order not found.", ephemeral=True)
+            await interaction.followup.send("Order not found.", ephemeral=True)
             return
 
         # Create transaction record
@@ -217,7 +218,7 @@ class AdminCog(BaseCog):
         result = await self.api.create_transaction(transaction_data)
         if not result or "error" in result:
             reason = result["error"] if result else "Failed to record transaction."
-            await interaction.response.send_message(reason, ephemeral=True)
+            await interaction.followup.send(reason, ephemeral=True)
             return
 
         if result.get("fully_paid"):
@@ -242,7 +243,7 @@ class AdminCog(BaseCog):
         if total_gold is not None:
             embed.add_field(name="Price Override", value=f"Total changed to {total_gold:,}g", inline=False)
 
-        await interaction.response.send_message(embed=embed, ephemeral=True)
+        await interaction.followup.send(embed=embed, ephemeral=True)
 
         # The backend tells the customer, also when it is only a part
 
@@ -494,17 +495,18 @@ class AdminCog(BaseCog):
         if not order_number:
             await interaction.response.send_message("Invalid order number format. Expected e.g. WOW-0001.", ephemeral=True)
             return
+        await interaction.response.defer(ephemeral=True)  # Discord waits three seconds, and the API can take more
         order = await self.api.get_order(order_number)
         if not order:
-            await interaction.response.send_message("Order not found.", ephemeral=True)
+            await interaction.followup.send("Order not found.", ephemeral=True)
             return
 
         if not order.get("booster_discord_id"):
-            await interaction.response.send_message("This order has no booster assigned.", ephemeral=True)
+            await interaction.followup.send("This order has no booster assigned.", ephemeral=True)
             return
 
         if order.get("required_boosters", 1) > 1 or (await self.api.get_group(order_number) or {}).get("boosters"):
-            await interaction.response.send_message(
+            await interaction.followup.send(
                 "Use Booster Pays in the admin panel. Each booster confirms their own payout code.",
                 ephemeral=True,
             )
@@ -525,7 +527,7 @@ class AdminCog(BaseCog):
         result = await self.api.create_transaction(transaction_data)
         if not result or "error" in result:
             reason = result["error"] if result else "Failed to record payout."
-            await interaction.response.send_message(reason, ephemeral=True)
+            await interaction.followup.send(reason, ephemeral=True)
             return
 
         embed = discord.Embed(
@@ -538,7 +540,7 @@ class AdminCog(BaseCog):
         embed.add_field(name="Sent To", value=f"{booster_character}-{booster_realm}", inline=True)
         embed.add_field(name="Booster", value=f"<@{order['booster_discord_id']}>", inline=True)
 
-        await interaction.response.send_message(embed=embed, ephemeral=True)
+        await interaction.followup.send(embed=embed, ephemeral=True)
 
         # The backend tells the booster
 

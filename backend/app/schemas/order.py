@@ -1,6 +1,6 @@
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import AliasChoices, BaseModel, ConfigDict, Field, field_validator, model_validator
 from uuid import UUID
 from datetime import datetime
 from app.models.order import OrderStatus, BoostStep, Faction, Region, BoosterRole, OrderBoosterStatus, AssemblyStatus, PaymentStatus, ActorType, TransitionType
@@ -330,7 +330,8 @@ class AdminOrderResponse(OrderOwnerResponse):
 
 class OrderLookupResponse(OrderResponse):
     """An order found by its number, for anybody in it."""
-    payment_due_at: datetime | None = None
+    # Order.pay_before: what is stored is not always for the customer
+    payment_due_at: datetime | None = Field(None, validation_alias=AliasChoices("pay_before", "payment_due_at"))
     filled_slots: int | None = None
 
 

@@ -9,9 +9,9 @@ const MIN_GAP_MS = 2000
  * Refreshes what live messages say has changed. The first message shows at once; the ones that
  * follow within MIN_GAP_MS share the next refresh, where each query is fetched once.
  */
-export function createLiveRefresh(client: QueryClient) {
-  let pending: QueryKey[] = []
-  let later: QueryKey[] = []
+export function createLiveRefresh<Key extends QueryKey>(client: QueryClient) {
+  let pending: Key[] = []
+  let later: Key[] = []
   let timer: ReturnType<typeof setTimeout> | undefined
   let lastRun = -Infinity
 
@@ -31,7 +31,7 @@ export function createLiveRefresh(client: QueryClient) {
     timer ??= setTimeout(run, Math.max(MERGE_MS, lastRun + MIN_GAP_MS - performance.now()))
   }
 
-  const refresh = (...keys: QueryKey[]) => {
+  const refresh = (...keys: Key[]) => {
     pending.push(...keys)
     schedule()
   }
@@ -39,7 +39,7 @@ export function createLiveRefresh(client: QueryClient) {
   return {
     refresh,
     /** For what the server announces before it saves it: the first answer may still be the old one. */
-    refreshTwice(...keys: QueryKey[]) {
+    refreshTwice(...keys: Key[]) {
       later.push(...keys)
       refresh(...keys)
     },

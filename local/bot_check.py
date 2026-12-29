@@ -33,7 +33,8 @@ def interaction():
     )
     return SimpleNamespace(
         guild=SimpleNamespace(get_member=lambda _: customer), user=customer,
-        response=AsyncMock(), followup=AsyncMock(), delete_original_response=AsyncMock(), data={},
+        response=AsyncMock(), followup=AsyncMock(), delete_original_response=AsyncMock(),
+        edit_original_response=AsyncMock(), data={},
     )
 
 
@@ -239,8 +240,10 @@ async def check_custom_order():
             await invoke("admin setprice", "admin", number, 50000)
         customer.assert_not_awaited()  # the backend tells the customer
         await told_of(number, ("notification", "Price Set for Your Order", str(event.user.id)))
-        order = await api.get_order(number)
-        assert order["total_gold"] == 50000 and order["payment_due_at"] and order["status"] == "pending"
+        order, payment = await api.get_order(number), await api.get_payment(number)
+        assert order["total_gold"] == 50000 and order["status"] == "pending"
+        # Its time to pay runs from now, if this server has a character that receives its gold
+        assert bool(order["payment_due_at"]) == bool(payment["pay_to"]) != payment["waits"], (order, payment)
 
         assert (await api.create_transaction({**gold, "type": "payment"}))["order_status"] == "confirmed"
         async with asyncio.timeout(15):  # offline_bot.py opens the round of a paid order, as the real bot does
@@ -280,7 +283,7 @@ async def check_team_discord():
         for item in []:
             yield item
     channel.history = history
-    guild = SimpleNamespace(get_channel=lambda i: channel if i == 42 else None)
+    guild = SimpleNamespace(get_channel=lambda i: channel if i == 42 else None, unavailable=False)
     cog = bot.get_cog("BoosterCog")
 
     async def show_round(**changes):
@@ -514,6 +517,23 @@ async def check_team_invitations():
                 await told("time")
                 assert (await api.get_group(number))["assembly_timeout_at"] > team["assembly_timeout_at"]
                 assert any("has more time" in (line.content or "") for line in ticket.sent)
+
+                # Sent back to be paid, it has another ticket. Paid again, that one closes and the order has the one of its team.
+                booster_cog = bot.get_cog("BoosterCog")
+                payment = guild.add_channel(FakeChannel(new_channel_id(), f"payment-{number.lower()}", category_id=44))
+                async with web.post(f"/admin/orders/{order_id}/override-status", headers=admin_session, json={
+                    "status": "pending", "reason": "By mistake",
+                }) as response:
+                    assert response.status == 200, await response.text()
+                assert await api.update_order(number, {"discord_channel_id": str(payment.id)})  # create_payment_ticket
+                async with web.patch(f"/orders/{order_id}", headers=admin_session, json={"status": "confirmed"}) as response:
+                    assert response.status == 200, await response.text()
+                with patch.object(Config, "WFPAYMENT_CATEGORY_ID", 44), patch("cogs.tickets.asyncio.sleep", AsyncMock()):
+                    paid = next(one for one in await api.list_orders(status="confirmed", limit=200) if one["order_number"] == number)
+                    await booster_cog._attend_paid_order(paid, False)
+                    await asyncio.gather(*booster_cog._cleanup_tasks)
+                assert "Your team goes on" in payment.sent[-1].embed.description and payment.deleted and not ticket.deleted
+                assert (await api.get_order(number))["discord_channel_id"] == str(ticket.id)
 
             async with asyncio.timeout(10):  # the backend sent every notice by itself
                 while (await deliveries() - before)["/webhook/team-update"] < 10:
@@ -858,7 +878,7 @@ async def check_one_ticket():
     def text(message):
         return str(message.embed.to_dict())
 
-    shown, added, number = Counter(), None, None
+    shown, added, number, back = Counter(), None, None, None
     async with web_client() as web:
         (buys, page), (boss, _) = [await sign_in(web, profile) for profile in ("advertiser", "admin")]
 
@@ -894,12 +914,17 @@ async def check_one_ticket():
                 assert made["verification_code"] in text(payment.sent[0]), text(payment.sent[0])
                 if missing:
                     assert made.get("pay_to") is None and "Wait here: an admin will tell you" in text(payment.sent[0])
+                    # No time runs while nobody can be paid, so no side says a date
+                    assert "Your time to pay starts then" in text(payment.sent[0]) and "Pay Before" not in text(payment.sent[0])
+                    assert made.get("payment_due_at") is None and (await api.get_order(number))["payment_due_at"] is None
                     # An admin adds a character: the order that waited gets it, and says it on both sides.
                     added = await call(boss, "POST", "/admin/gold-receivers", **place, character_name="Checkbank", character_realm="Draenor")
                     await show(webhook_handlers.handle_payment_details, number, "payment-details")
                     assert payment.sent[-1].content == buyer.mention and "**Checkbank-Draenor**" in text(payment.sent[-1])
                     read = await call(buys, "GET", f"/orders/lookup/{number}")
                     assert (read["pay_to"]["character"], read["pay_to"]["realm"]) == ("Checkbank", "Draenor"), read["pay_to"]
+                    due = datetime.fromisoformat(read["payment_due_at"]).replace(tzinfo=timezone.utc)
+                    assert due > datetime.now(timezone.utc) + timedelta(hours=1) and "Pay Before" in text(payment.sent[-1]), due
                     bell = (await call(boss, "GET", "/notifications"))["notifications"]
                     assert "Gold Receivers Changed" in [entry["title"] for entry in bell], bell
                 else:
@@ -927,8 +952,8 @@ async def check_one_ticket():
                 assert (await api.get_order(number))["former_boosters"] == [str(first.id)]
 
                 # A notice that never arrives: the check of the orders finds it, and does not touch what is right.
-                back = await api.assign_booster(number, str(first.id), "in_progress", ADMIN)
-                assert back["success"], back
+                given = await api.assign_booster(number, str(first.id), "in_progress", ADMIN)
+                assert given["success"], given
                 await cog.follow_tickets(await api.list_orders(status="in_progress", limit=200))
                 assert readers(ticket) == {buyer.id, first.id} and len(guild.created) == 2, readers(ticket)
                 said = len(ticket.sent)
@@ -947,7 +972,25 @@ async def check_one_ticket():
                 assert "is completed" in done.followup.send.call_args.args[0], done.followup.send.call_args
                 await live_message(page, order_id, "order_update")
                 assert (await api.get_order(number))["status"] == "completed"
+
+                # Confirmed by mistake, and sent back to be paid: the ticket where it is paid says it, or another one opens. With
+                # its booster, nobody offers it meanwhile.
+                back = await order(place)
+                payment = guild.created[-1]["channel"]
+                await call(boss, "POST", f"/admin/orders/{back['id']}/assign", params={"booster_id": people[str(second.id)]})
+                for is_open in (True, False):
+                    said = len(payment.sent)
+                    await call(boss, "PATCH", f"/orders/{back['id']}", status="confirmed")
+                    await call(boss, "POST", f"/admin/orders/{back['id']}/override-status", status="pending", reason="By mistake")
+                    await show(webhook_handlers.handle_order_created, back["order_number"], "order-created")
+                    now = guild.created[-1]["channel"]
+                    assert (now is payment) is is_open and "waits for its payment again" in text(now.sent[said if is_open else 0])
+                    assert "How to Pay" in text(now.sent[-1 if is_open else 0]), text(now.sent[-1])
+                    assert (await api.get_order(back["order_number"]))["discord_channel_id"] == str(now.id)
+                    payment.deleted = True
         finally:
+            if back:
+                await cancel(back["order_number"])
             if added:
                 await call(boss, "DELETE", f"/admin/gold-receivers/{added['id']}")
             if number and (await api.get_order(number))["status"] != "completed":
@@ -1439,6 +1482,7 @@ async def check_advertiser_application():
 
     channel, admin = FakeChannel(44, "applications"), FakeMember(900000000000000004, "Local Admin", [Config.ADMIN_ROLE_ID])
     guild, path = FakeGuild([channel], [admin]), "/admin/advertiser-applications"
+    why = "I know a lot of people who'd buy & don't want to wait"  # the API keeps it with the codes of HTML
 
     def applicant():
         """Somebody without a profile: whoever uses the demo can have applied with one of those."""
@@ -1463,6 +1507,7 @@ async def check_advertiser_application():
             """It is in the channel, the API knows in which message, its button answers it and the applicant hears it."""
             assert len(channel.sent) == 1, "The application did not reach the channel of the staff"
             message = channel.sent.pop()
+            assert why in message.embed.description, message.embed.description
             (saved,) = await applications()
             assert (saved["status"], saved["discord_message_id"]) == ("pending", str(message.id)), saved
             click = interaction()
@@ -1482,12 +1527,12 @@ async def check_advertiser_application():
         try:
             command, event = bot.tree.get_command("apply-advertiser"), applicant()
             await command.callback(command.binding, event)
-            form = event.response.send_message.call_args.kwargs["view"]
+            form = event.followup.send.call_args.kwargs["view"]
             await form.children[-1].callback(event)
             modal = event.response.send_modal.call_args.args[0]
             for field, value in (
                 ("character_name", "Localcheck"), ("character_realm", "Silvermoon"), ("previous_communities", ""),
-                ("languages", "English, Spanish"), ("why_join", "I know a lot of people who buy"),
+                ("languages", "English, Spanish"), ("why_join", why),
             ):
                 getattr(modal, field)._value = value
             event = applicant()
@@ -1500,19 +1545,15 @@ async def check_advertiser_application():
             async with web.post("/advertiser-applications", json={
                 "discord_id": str(applicant().user.id), "discord_username": "Local Applicant", "region": "EU",
                 "character_name": "Localcheck", "character_realm": "Silvermoon", "experience_level": "some",
-                "languages": ["English"], "availability": "10-20", "why_join": "I know a lot of people who buy",
+                "languages": ["English"], "availability": "10-20", "why_join": why,
             }) as response:
                 response.raise_for_status()
                 sent = await response.json()
             assert (await deliveries() - before)["/webhook/new-advertiser-application"] == 1
-            # offline_bot.py only counts the notice: this is what it says (submit_application)
-            notice = {key: sent[key] for key in (
-                "discord_id", "discord_username", "character_name", "character_realm", "region", "experience_level",
-                "languages", "availability",
-            )}
-            request = SimpleNamespace(headers={"X-Bot-Key": Config.BOT_API_KEY}, json=AsyncMock(
-                return_value={"application_id": sent["id"], **notice},
-            ))
+            async with bot.api_client.session.get("http://127.0.0.1:8080/local/events") as response:  # what the backend sent
+                notice, = [body for route, body in (await response.json())["told"]
+                           if route == "new-advertiser-application" and body["application_id"] == sent["id"]]
+            request = SimpleNamespace(headers={"X-Bot-Key": Config.BOT_API_KEY}, json=AsyncMock(return_value=notice))
             with patch.object(Config, "ADVERTISER_APPLICATIONS_CHANNEL_ID", channel.id), \
                     patch.object(bot, "get_guild", return_value=guild):
                 assert (await handle_new_advertiser_application(request)).status == 200
@@ -1853,9 +1894,9 @@ async def check_friend_reward():
 
 
 async def invoke_and_answer(name, *written):
-    """A command that answers without waiting first: what it says is an embed only if it did it."""
+    """A command that writes something down: what it says is an embed only if it did it."""
     event = await invoke(name, "admin", *written)
-    answer = event.response.send_message.call_args_list[0]
+    answer = event.followup.send.call_args_list[0]
     assert "embed" in answer.kwargs, answer
     return answer.kwargs["embed"]
 
@@ -1884,7 +1925,7 @@ async def main():
         assert [option.label for option in view.children[0].options] == [*names, "Bundles"] and "Achievements" in names, names
         services.data = {"values": ["MYTHIC_PLUS"]}
         await view.children[0].callback(services)
-        result = services.response.edit_message.call_args.kwargs["embed"]
+        result = services.edit_original_response.call_args.kwargs["embed"]
         assert any("Mythic+ 10" in f.name and "50,000g" in f.value for f in result.fields)
         print("OK /ping, /help, /services")
         await checkout("order")

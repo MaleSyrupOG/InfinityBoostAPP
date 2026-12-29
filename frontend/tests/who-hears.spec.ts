@@ -122,6 +122,23 @@ for (const [what, discord, message] of [
   });
 }
 
+for (const [kind, title] of [['booster', 'Booster Application'], ['advertiser', 'Advertiser Application']] as const) {
+  test(`the admin knows who reads the notes of an application: ${kind}`, async ({ page }) => {
+    await open(page, 'admin', '/admin/people/applications', { [`/admin/${kind}-applications`]: [{
+      id: 'app-1', discord_id: '900000000000000009', discord_username: 'Hopeful', created_at: '2026-12-28T10:00:00', reviewed_at: null,
+      reviewed_by: null, updated_at: '2026-12-28T10:00:00', admin_notes: null, character_name: 'Thrall', character_realm: 'Illidan', region: 'eu',
+      status: 'pending', experience_description: 'Years', specialties: ['raid'], hours_per_week: 10, raiderio_url: null, warcraftlogs_url: null,
+      payment_preference: 'trade', experience_level: 'some_experience', previous_communities: null, languages: ['English'], availability: '10',
+      why_join: 'To sell',
+    }] });
+    await page.getByRole('row').filter({ hasText: 'Hopeful' }).click();
+
+    // The form of Discord says it too (bot/cogs/applications.py).
+    await expect(page.getByRole('dialog', { name: title }).getByRole('textbox', { name: 'Admin Notes (optional)' }))
+      .toHaveAccessibleDescription('If you reject it, the applicant reads these notes.');
+  });
+}
+
 for (const connection of ['open', 'lost for a moment']) {
   test(`what the booster writes shows in the open page of the order, with the live connection ${connection}`, async ({ page }) => {
     let written: object[] = [];
@@ -139,3 +156,58 @@ for (const connection of ['open', 'lost for a moment']) {
     await expect(page.getByText('Second boss down')).toBeVisible();
   });
 }
+
+/** The number of the order with its status. The stages below have words of their own, and one is Completed. */
+const statusOf = (page: Page) => page.getByRole('heading', { name: 'WOW-1', exact: true }).locator('../..');
+
+for (const [before, name, after, shown] of [
+  ['pending', 'Pending Payment', 'cancelled', 'Cancelled'], ['in_progress', 'In Progress', 'completed', 'Completed'],
+] as const) {
+  test(`a change that was made while the connection was lost shows in the page of an order: ${name}`, async ({ page }) => {
+    let now = order({ status: before, booster_id: before === 'pending' ? null : 'booster-1' });
+    const { drop } = await open(page, 'customer', '/lookup?order=WOW-1', { '/orders/lookup/WOW-1': () => now });
+    await expect(statusOf(page)).toContainText(name);
+    await page.waitForLoadState('networkidle');
+
+    now = order({ status: after, booster_id: now.booster_id });
+    await drop(); // and the message with it. An unpaid order is asked for every 15 seconds, which is later than this waits
+
+    await expect(statusOf(page)).toContainText(shown);
+  });
+}
+
+test('the page of an order that is being played shows a change as soon as its message arrives', async ({ page }) => {
+  let now = order({ status: 'in_progress', booster_id: 'booster-1' });
+  const { send } = await open(page, 'customer', '/lookup?order=WOW-1', { '/orders/lookup/WOW-1': () => now });
+  await expect(statusOf(page)).toContainText('In Progress');
+  await page.waitForLoadState('networkidle');
+
+  now = order({ status: 'completed', booster_id: 'booster-1' });
+  await send({ type: 'order_update', data: { order_id: 'order-1', order_number: 'WOW-1', status: 'completed' } });
+
+  await expect(statusOf(page)).toContainText('Completed');
+});
+
+test('a change that was made while the connection was lost shows in the panel of the team', async ({ page }) => {
+  // In progress: the panel does not ask by itself.
+  const theirs = order({ status: 'in_progress', required_boosters: 2, booster_id: 'booster-1', my_payout: 13000 });
+  const member = (id: string, name: string) => ({
+    id, name, role: 'mdps', plays: 'mdps', status: 'active', mine: false, delivery: null, problem: null,
+  });
+  let members = [{ ...member('place-1', 'Ana'), role: 'lead', mine: true }];
+  const { drop } = await open(page, 'booster', '/booster/orders', {
+    '/orders/': { orders: [theirs], total: 1, page: 1, page_size: 20 }, '/orders/order-1': theirs,
+    '/orders/order-1/team': () => ({
+      leader: true, manager: true, admin: false, deadline: null, required: 2, status: 'in_progress', free: null, candidates: [], members,
+    }),
+  });
+  await page.getByText('WOW-1', { exact: true }).first().click();
+  const team = page.getByRole('region', { name: 'Order team' });
+  await expect(team.getByText('Ana').first()).toBeVisible();
+  await page.waitForLoadState('networkidle');
+
+  members = [...members, member('place-2', 'Bea')];
+  await drop();
+
+  await expect(team.getByText('Bea').first()).toBeVisible();
+});

@@ -5,7 +5,7 @@ from typing import Annotated, Optional
 import uuid
 from pathlib import Path
 from fastapi import APIRouter, Depends, HTTPException, Query, UploadFile, File
-from pydantic import AfterValidator, BaseModel, Field, field_validator, model_validator
+from pydantic import AfterValidator, BaseModel, Field, model_validator
 from sqlalchemy import select, and_, or_
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -43,12 +43,22 @@ class BundleItemCreate(BaseModel):
     preset_options: Optional[dict] = None
 
 
+def _refuse_empty(items: list[BundleItemCreate]) -> list[BundleItemCreate]:
+    if not items:
+        raise ValueError("A bundle needs at least one service")
+    return items
+
+
+# What a bundle has inside: never nothing, when it is created and when it is changed.
+BundleItems = Annotated[list[BundleItemCreate], AfterValidator(_refuse_empty)]
+
+
 class BundleCreate(BaseModel):
     name: str = Field(..., max_length=100)
     description: str = Field(..., max_length=2000)
     discount_type: str = Field(..., pattern="^(percentage|flat)$")
     discount_value: int = Field(..., ge=0, le=MAX_NUMBER)
-    service_items: list[BundleItemCreate]
+    service_items: BundleItems
     price_eu: int = Field(0, ge=0, le=MAX_NUMBER)
     price_us: int = Field(0, ge=0, le=MAX_NUMBER)
     price_kr: int = Field(0, ge=0, le=MAX_NUMBER)
@@ -66,7 +76,7 @@ class BundleUpdate(BaseModel):
     description: Optional[str] = Field(None, max_length=2000)
     discount_type: Optional[str] = Field(None, pattern="^(percentage|flat)$")
     discount_value: Optional[int] = Field(None, ge=0, le=MAX_NUMBER)
-    service_items: Optional[list[BundleItemCreate]] = None
+    service_items: Optional[BundleItems] = None
     price_eu: Optional[int] = Field(None, ge=0, le=MAX_NUMBER)
     price_us: Optional[int] = Field(None, ge=0, le=MAX_NUMBER)
     price_kr: Optional[int] = Field(None, ge=0, le=MAX_NUMBER)
@@ -77,13 +87,6 @@ class BundleUpdate(BaseModel):
     ends_at: Optional[UtcDateTime] = None
     max_purchases: PurchaseLimit = None
     game_id: Optional[uuid.UUID] = None
-
-    @field_validator("service_items")
-    @classmethod
-    def validate_service_items(cls, items):
-        if items is not None and not items:
-            raise ValueError("A bundle needs at least one service")
-        return items
 
 
 class BundleItemResponse(BaseModel):

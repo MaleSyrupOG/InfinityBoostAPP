@@ -46,8 +46,6 @@ class Settings(BaseSettings):
 
     # Frontend
     frontend_url: str = "http://localhost:3000"
-    # The invitation to the Discord server, the same one as in the bot and on the web: one that never expires
-    discord_invite_url: str = "https://discord.gg/sNNhdhGRXB"
 
     # Bot
     bot_webhook_url: str = "http://bot:8080"

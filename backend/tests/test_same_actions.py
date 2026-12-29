@@ -2,33 +2,40 @@
 
 Covers:
 - An order made in Discord has its game, its beginning in the history and its entry in the audit log, and a name without marks
+- The history says who made each order: its customer, an advertiser, an admin or a partner. The one of a partner gets its ticket
 - A booster completes an order from Discord by the rules of the web
 - The addon exports an order for who is in it, and for the admins of the orders
 - An admin cancels on the web with a reason, or without it, and everybody reads it on both sides
 - The admin role is given and taken in Discord only, and the panel hears what Discord did not change
 - Whether somebody applied is between them and the staff
-- Gift cards are not a category any more, and a booster's last orders are the ones that their total counts
+- Gift cards are not a category any more, the ones of before are off, and a booster's last orders are the ones that their total
+  counts
 """
 
 from __future__ import annotations
 
+import hashlib
 import uuid
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import select, text
 
 from app.models.audit import AuditAction, AuditLog
 from app.models.booster_application import BoosterApplication, BoosterApplicationStatus
 from app.models.order import (
     ActorType, BoosterRole, BoostStep, Order, OrderBooster, OrderBoosterStatus, OrderStatus, OrderTransitionHistory,
+    TransitionType,
 )
+from app.models.partner import ApiPartner
 from app.models.service import Service, ServiceCategory
 from app.models.user import User, UserRole
 from app.routers.admin import users as admin_users
 from app.services import auth
 from tests.test_order_price import CHARACTER, _order
+from tests.test_payment_deadline import _migration_sql
 from tests.test_roll_expiry import _now, _rolling_order
-from tests.test_team_invitations import _ok, _refusal, as_user, person  # noqa: F401  fixtures
+from tests.test_team_invitations import _ok, _refusal, as_user, person, pushes  # noqa: F401  fixtures
+from tests.test_who_hears import told  # noqa: F401  a fixture
 
 pytestmark = pytest.mark.asyncio(loop_scope="session")
 
@@ -61,10 +68,14 @@ def from_discord(bot_client, monkeypatch):
 @pytest.mark.parametrize("who, sent", [
     ("customer", {}), ("customer", {"service_name": "[CUSTOM] A raid", "total_gold": 0}),
     ("advertiser", {"service_name": "[ADVERTISER] A raid", "total_gold": 70000}),
+    ("admin", {"service_name": "[ADVERTISER] A raid", "total_gold": 70000, "is_advertiser": False}),
 ])
-async def test_an_order_made_in_discord_has_its_beginning(who, sent, from_discord, db_session, test_service, advertiser_user):
-    if who == "advertiser":
-        sent = {**sent, "advertiser_discord_id": advertiser_user.discord_id}
+async def test_an_order_made_in_discord_has_its_beginning(
+    who, sent, from_discord, db_session, test_service, advertiser_user, admin_user,
+):
+    booker = {"advertiser": advertiser_user, "admin": admin_user}.get(who)
+    if booker:
+        sent = {**sent, "advertiser_discord_id": booker.discord_id}
 
     order = await _saved(db_session, await from_discord(**sent))
 
@@ -74,8 +85,8 @@ async def test_an_order_made_in_discord_has_its_beginning(who, sent, from_discor
     first = (await db_session.scalars(
         select(OrderTransitionHistory).where(OrderTransitionHistory.order_id == order.id)
     )).one()
-    assert (first.from_value, first.to_value, first.actor_type) == (None, "pending", ActorType.CUSTOMER)
-    author = advertiser_user if who == "advertiser" else customer
+    assert (first.from_value, first.to_value, first.actor_type) == (None, "pending", ActorType(who))
+    author = booker or customer
     assert first.actor_id == author.id  # as on the web: whoever made it
 
     entry = (await db_session.scalars(select(AuditLog).where(
@@ -85,12 +96,16 @@ async def test_an_order_made_in_discord_has_its_beginning(who, sent, from_discor
     assert (entry.details["source"], entry.details["total_gold"], entry.details["region"]) == ("discord", order.total_gold, "eu")
 
 
-async def test_an_advertiser_leaves_the_same_on_the_web(advertiser_client, db_session, advertiser_user, monkeypatch):
+@pytest.mark.parametrize("who", ["advertiser", "admin"])
+async def test_whoever_books_leaves_the_same_on_the_web(
+    who, advertiser_client, admin_client, db_session, advertiser_user, admin_user, monkeypatch,
+):
+    client, booker = {"advertiser": (advertiser_client, advertiser_user), "admin": (admin_client, admin_user)}[who]
     async def in_the_server(discord_id):
         return None
     monkeypatch.setattr("app.routers.advertiser.refuse_outside_the_server", in_the_server)
 
-    made = await _ok(advertiser_client.post("/advertiser/orders", json={
+    made = await _ok(client.post("/advertiser/orders", json={
         **CHARACTER, "service_name": "A raid", "customer_discord_id": CUSTOMER, "total_gold": 70000,
     }))
 
@@ -98,11 +113,71 @@ async def test_an_advertiser_leaves_the_same_on_the_web(advertiser_client, db_se
     first = (await db_session.scalars(
         select(OrderTransitionHistory).where(OrderTransitionHistory.order_id == order.id)
     )).one()
-    assert (first.from_value, first.to_value, first.actor_id) == (None, "pending", advertiser_user.id)
+    assert (first.from_value, first.to_value, first.actor_type, first.actor_id) == (None, "pending", ActorType(who), booker.id)
     entry = (await db_session.scalars(select(AuditLog).where(
         AuditLog.action == AuditAction.ORDER_CREATED, AuditLog.resource_id == order.order_number,
     ))).one()
-    assert (entry.user_id, entry.details["source"], entry.details["total_gold"]) == (advertiser_user.id, "web", 70000)
+    assert (entry.user_id, entry.details["source"], entry.details["total_gold"]) == (booker.id, "web", 70000)
+
+
+async def test_the_order_of_a_partner_begins_like_the_others(client, db_session, customer_user, test_service, told):  # noqa: F811
+    """It had no beginning in its history, and nobody opened the ticket where its customer pays."""
+    db_session.add(ApiPartner(
+        name="Guild", api_key_hash=hashlib.sha256(b"partner-key").hexdigest(), permissions=["orders:create"],
+    ))
+    await db_session.commit()
+
+    made = await client.post("/partner/orders", headers={"X-Partner-Key": "partner-key"}, json={
+        "service_id": str(test_service.id), "customer_discord_id": customer_user.discord_id, "character_name": "Thrall",
+        "character_realm": "Draenor", "faction": "horde", "region": "eu",
+    })
+
+    assert made.status_code == 201, made.text
+    order = await _saved(db_session, made.json()["order_number"])
+    first = (await db_session.scalars(
+        select(OrderTransitionHistory).where(OrderTransitionHistory.order_id == order.id)
+    )).one()
+    # The partner has no account: the entry of the staff has its name.
+    assert (first.from_value, first.to_value, first.actor_type, first.actor_id) == (None, "pending", ActorType.PARTNER, None)
+    entry = (await db_session.scalars(select(AuditLog).where(
+        AuditLog.action == AuditAction.ORDER_CREATED, AuditLog.resource_id == order.order_number,
+    ))).one()
+    assert (entry.user_id, entry.user_name, entry.details["source"], entry.details["total_gold"]) == (
+        None, "Guild", "partner", order.total_gold,
+    )
+    asked, = told.of("order-created")
+    assert (asked["order_number"], asked["customer_discord_id"], asked["service_name"], asked["total_gold"]) == (
+        order.order_number, customer_user.discord_id, test_service.name, order.total_gold,
+    )
+    assert told.early == []
+
+
+@pytest.mark.parametrize("who, before, now", [
+    ("customer", ActorType.CUSTOMER, ActorType.CUSTOMER), ("advertiser", ActorType.CUSTOMER, ActorType.ADVERTISER),
+    ("an admin", ActorType.CUSTOMER, ActorType.ADMIN), ("whoever imported it", ActorType.ADMIN, ActorType.ADMIN),
+])
+async def test_the_history_of_before_says_who_made_the_order(
+    who, before, now, db_session, customer_user, advertiser_user, admin_user, test_service,
+):
+    order = await _rolling_order(db_session, customer_user.id, test_service.id, ends_in_seconds=None)
+    author = {"customer": customer_user, "advertiser": advertiser_user}.get(who, admin_user)
+    order.advertiser_id = advertiser_user.id if who == "advertiser" else None
+    first = OrderTransitionHistory(
+        order_id=order.id, transition_type=TransitionType.STATUS, from_value=None, to_value="pending", actor_type=before, actor_id=author.id,
+    )
+    # The customer cancelled it themselves, whoever made it.
+    last = OrderTransitionHistory(
+        order_id=order.id, transition_type=TransitionType.STATUS, from_value="pending", to_value="cancelled", actor_type=ActorType.CUSTOMER,
+        actor_id=customer_user.id,
+    )
+    db_session.add_all([first, last])
+    await db_session.commit()
+
+    await db_session.execute(text(_migration_sql("067_first_step_gift_cards", "WHO_MADE_IT")))
+
+    await db_session.refresh(first)
+    await db_session.refresh(last)
+    assert (first.actor_type, last.actor_type) == (now, ActorType.CUSTOMER)
 
 
 @pytest.mark.parametrize("mark", ["[ADVERTISER] ", "[CUSTOM] ", "[CUSTOM] [ADVERTISER] "])
@@ -444,6 +519,32 @@ async def test_a_gift_card_of_before_can_still_be_read(client, db_session):
     await db_session.commit()
 
     assert (await _ok(client.get(f"/services/{old.id}")))["category"] == "GIFT_CARD"
+
+
+async def test_a_gift_card_that_is_off_stays_off(admin_client, db_session):
+    """It was sold, so it is not deleted. Everything else of it can still be changed."""
+    old = Service(name="An old card", category=ServiceCategory.GIFT_CARD, description="-", price_eu=1, price_us=1, is_active=False)
+    db_session.add(old)
+    await db_session.commit()
+    why = "Gift cards are not sold any more, so this service stays off"
+
+    assert _refusal(await admin_client.put(f"/services/{old.id}", json={"is_active": True})) == (409, why)
+    assert (await _ok(admin_client.put(f"/services/{old.id}", json={"name": "A very old card"})))["is_active"] is False
+    # In another category it is another thing.
+    assert (await _ok(admin_client.put(f"/services/{old.id}", json={"category": "GOLD", "is_active": True})))["is_active"] is True
+
+
+async def test_the_gift_cards_that_were_on_sale_are_turned_off(db_session, test_service):
+    """Nothing took them off the catalogue when they stopped being sold."""
+    old = Service(name="A card on sale", category=ServiceCategory.GIFT_CARD, description="-", price_eu=1, price_us=1, is_active=True)
+    db_session.add(old)
+    await db_session.commit()
+
+    await db_session.execute(text(_migration_sql("067_first_step_gift_cards", "TURN_OFF_GIFT_CARDS")))
+
+    await db_session.refresh(old)
+    assert old.is_active is False
+    assert await db_session.scalar(select(Service.is_active).where(Service.id == test_service.id)) is True
 
 
 # ------------------------------------------------------------------------------- the last orders of a booster

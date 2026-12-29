@@ -7,6 +7,7 @@ import { api } from '../../../services/api/client'
 import { ConfirmAction } from '../../../components/admin/shared'
 import StatusBadge from '../../../components/ui/StatusBadge'
 import { GAME_ROLES, GAME_ROLE_LABELS } from '../../../utils/wow-constants'
+import { stateOf } from '../../../utils/status'
 import { rolesText } from '../../../utils/team'
 import RollCountdown, { deadline } from './RollCountdown'
 import { apiReason } from '../../../utils/apiError'
@@ -172,7 +173,7 @@ export default function TeamPanel({ order }: { order: Order }) {
               <span className="font-medium truncate">{m.name}{m.mine && ' (you)'}</span>
             </div>
             <div className="flex justify-between gap-2 mt-2 text-sm text-gray-400">
-              <span>{[m.role === 'lead' && 'Leader', m.plays && GAME_ROLE_LABELS[m.plays], m.status].filter(Boolean).join(' · ')}</span>
+              <span>{[m.role === 'lead' && 'Leader', m.plays && GAME_ROLE_LABELS[m.plays], stateOf('place', m.status).label].filter(Boolean).join(' · ')}</span>
               {m.role !== 'lead' && (editing && (team.manager || m.mine) || playing && team.admin && !m.mine) && (
                 <button disabled={busy} className="text-red-300 underline" onClick={() => askToLeave(m)}>
                   {m.mine ? 'Leave' : m.status === 'invited' ? 'Revoke' : 'Remove'}

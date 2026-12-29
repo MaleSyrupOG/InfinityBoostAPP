@@ -2,15 +2,15 @@ import asyncio
 import logging
 import uuid
 from datetime import datetime, timezone
-from functools import partial
 
 import aiohttp
 import discord
 import looks
 from discord.ext import commands
-from cogs.base import BaseCog, refused
+from cogs.base import BaseCog, is_booster_or_admin, refused
 from discord import app_commands
 from config import Config
+from menus import PagedMenu, game_options
 from roll_embed import NO_PRICE, local_time, order_price, requested_time
 from service_prices import (
     REGIONS, add_team, add_total, balance_used, loyalty_notice, menu_price, options_notice, with_team,
@@ -148,12 +148,15 @@ def receiver(pay_to: dict) -> str:
 
 def add_how_to_pay(embed: discord.Embed, order_number: str, payment: dict | None) -> None:
     """The steps of the web to pay an order. Only for the ticket where its customer pays: `payment` (shared_api.get_payment)
-    has the code that proves that the gold is theirs. None: the API does not say."""
+    has the code that proves that the gold is theirs. None: the API does not say.
+
+    While no character receives that gold, no time runs: the API gives no date then (add_payment_deadline), and `waits`."""
     payment = payment or {}
     pay_to, code = payment.get("pay_to"), payment.get("code")
     steps = [
         f"Trade **{payment['left']:,}g** to {receiver(pay_to)}" if pay_to
-        else "Wait here: an admin will tell you which character receives the gold",
+        else "Wait here: an admin will tell you which character receives the gold"
+        + (". Your time to pay starts then" if payment.get("waits") else ""),
         f"Whisper your code `{code}` during the trade" if code else "Whisper the code of your order during the trade",
         f"Mark the payment as sent on [your order page]({Config.FRONTEND_URL}/lookup?order={order_number})",
         "An admin will confirm it. You can post a screenshot of the trade here, but you do not need one",
@@ -189,9 +192,10 @@ class OrdersCog(BaseCog):
         total_gold: int,
         character_name: str,
         character_realm: str,
-        region: str
+        region: str,
+        again: bool = False
     ) -> discord.TextChannel | None:
-        """Create a payment ticket for a pending order in WFPayment category."""
+        """Create a payment ticket for a pending order in WFPayment category. `again`: an admin sent it back to be paid."""
         if not Config.WFPAYMENT_CATEGORY_ID:
             return None
 
@@ -266,35 +270,18 @@ class OrdersCog(BaseCog):
                 embed.set_footer(text="There is nothing to pay until the price is set.")
             else:
                 # Standard order with fixed price
-                embed = discord.Embed(
-                    title=f"💰 Payment Required: {order_number}" if total_gold else f"📦 Order Created: {order_number}",
-                    description=(
-                        f"Hello {customer.mention}!\n\nYour order has been created and is awaiting "
-                        + ("payment." if total_gold else "review.")
-                    ),
-                    color=discord.Color.gold()
+                embed = await self._payment_embed(
+                    order_number, order, customer, service_name=service_name, total_gold=total_gold,
+                    character=f"{character_name}-{character_realm}", region=region, again=again,
                 )
-                embed.add_field(name="Service", value=service_name, inline=True)
-                # With balance, the staff has to know why less gold than the price arrives.
-                add_total(embed, order if balance_used(order) else {"total_gold": total_gold})
-                embed.add_field(name="Region", value=region.upper(), inline=True)
-                embed.add_field(name="Character", value=f"{character_name}-{character_realm}", inline=False)
-                add_team(embed, order)
-                if total_gold:
-                    add_how_to_pay(embed, order_number, await self.api.get_payment(order_number))
-                    add_payment_deadline(embed, order)
-                else:
-                    embed.add_field(
-                        name="📋 What Happens Next",
-                        value="The total is 0g: there is no gold to trade now. An admin will review your order.",
-                        inline=False
-                    )
 
             await channel.send(embed=embed)
 
             # Ping admin
             if Config.ADMIN_ROLE_ID:
-                if needs_price:
+                if again:
+                    task = "This order waits for its payment again."
+                elif needs_price:
                     task = "New custom order! Set its price with `/admin setprice`."
                 elif total_gold:
                     task = "New order awaiting payment!"
@@ -314,6 +301,42 @@ class OrdersCog(BaseCog):
         except discord.HTTPException as e:
             logger.error("[PaymentTicket] Error creating ticket: %s", e)
             return None
+
+    async def _payment_embed(
+        self, order_number: str, order: dict | None, customer: discord.Member, *, service_name: str, total_gold: int,
+        character: str, region: str, again: bool,
+    ) -> discord.Embed:
+        """What the ticket of a payment says: what was ordered, and how to pay it or why there is nothing to pay. `order` is
+        None if the API does not say how it is."""
+        is_paid = bool(again and order and (order.get("gold_paid") or 0) >= order["total_gold"])  # also one that costs nothing
+        title = "📦 Payment Under Review" if is_paid else "💰 Payment Required" if total_gold else "📦 Order Created"
+        now = "Your order waits for its payment again." if again else \
+            f"Your order has been created and is awaiting {'payment' if total_gold else 'review'}."
+        embed = discord.Embed(
+            title=f"{title}: {order_number}", description=f"Hello {customer.mention}!\n\n{now}", color=discord.Color.gold(),
+        )
+        embed.add_field(name="Service", value=service_name, inline=True)
+        # With balance, the staff has to know why less gold than the price arrives.
+        add_total(embed, order if balance_used(order) else {"total_gold": total_gold})
+        embed.add_field(name="Region", value=region.upper(), inline=True)
+        embed.add_field(name="Character", value=character, inline=False)
+        add_team(embed, order)
+        if total_gold and not is_paid:
+            add_how_to_pay(embed, order_number, await self.api.get_payment(order_number))
+            add_payment_deadline(embed, order)
+        else:
+            embed.add_field(
+                name="📋 What Happens Next", inline=False,
+                value="There is no gold to trade now. An admin is looking at its payment." if is_paid
+                else "The total is 0g: there is no gold to trade now. An admin will review your order.",
+            )
+        return embed
+
+    async def ask_to_pay_again(self, channel: discord.TextChannel, order: dict, customer: discord.Member, **about) -> None:
+        """The payment ticket of an order that waits for its payment again was still open: it says how it is now."""
+        await channel.send(customer.mention, embed=await self._payment_embed(
+            order["order_number"], order, customer, again=True, **about,
+        ))
 
     async def give_payment_ticket(self, interaction: discord.Interaction, order_number: str, **order) -> None:
         """The payment ticket of whoever has just ordered here, with its link. If it cannot be opened the backend tells the
@@ -605,26 +628,9 @@ class OrdersCog(BaseCog):
     @app_commands.command(name="my-earnings", description="View the payouts that wait for you to confirm them")
     @app_commands.checks.cooldown(2, 15.0)
     @app_commands.guild_only()
-    @app_commands.default_permissions(manage_messages=True)
+    @is_booster_or_admin()
     async def my_earnings(self, interaction: discord.Interaction):
         """The payouts that wait for a booster. Their totals are in /booster earnings."""
-        # Check if user has booster role
-        if Config.BOOSTER_ROLE_ID:
-            member = interaction.guild.get_member(interaction.user.id)
-            if member is None:
-                await interaction.response.send_message(
-                    "Could not verify your roles. Please try again.",
-                    ephemeral=True
-                )
-                return
-            if not any(role.id == Config.BOOSTER_ROLE_ID for role in member.roles):
-                if not any(role.id == Config.ADMIN_ROLE_ID for role in member.roles):
-                    await interaction.response.send_message(
-                        "You need the Booster role to use this command.",
-                        ephemeral=True
-                    )
-                    return
-
         await interaction.response.defer(ephemeral=True)
 
         pending = await self.api.get_pending_payments(str(interaction.user.id))
@@ -907,37 +913,19 @@ class CustomOrderModal(discord.ui.Modal, title="Custom Order Request"):
         )
 
 
-class GameSelectForOrderView(discord.ui.View):
+class GameSelectForOrderView(PagedMenu):
     """Dropdown to select a game before browsing services for ordering."""
 
     def __init__(self, cog, games: list, *, scheduled: bool = False):
         self.scheduled = scheduled
-        super().__init__(timeout=300)
         self.cog = cog
+        super().__init__(game_options(games), "Choose a game")
 
-        options = []
-        for game in games[:25]:
-            label = game["name"]
-            subtitle = game.get("subtitle", "")
-            if subtitle:
-                label = f"{label} - {subtitle}"
-            desc = (game.get("description") or "")[:100]
-            options.append(
-                discord.SelectOption(
-                    label=label[:100],
-                    value=game["id"],
-                    description=desc or None,
-                    emoji="🎮",
-                )
-            )
-
-        select = discord.ui.Select(placeholder="Choose a game...", options=options)
-        select.callback = self.game_selected
-        self.add_item(select)
-
-    async def game_selected(self, interaction: discord.Interaction):
-        game_id = interaction.data["values"][0]
-        services = await self.cog.api.fetch_services(game_id=game_id, customer_discord_id=str(interaction.user.id))
+    async def chosen(self, interaction: discord.Interaction):
+        await interaction.response.defer()  # Discord waits three seconds, and the API can take more
+        services = await self.cog.api.fetch_services(
+            game_id=interaction.data["values"][0], customer_discord_id=str(interaction.user.id),
+        )
 
         if not services:
             embed = discord.Embed(
@@ -945,10 +933,10 @@ class GameSelectForOrderView(discord.ui.View):
                 description="No services are available for this game at the moment.",
                 color=discord.Color.red(),
             )
-            await interaction.response.edit_message(embed=embed, view=None)
+            await interaction.edit_original_response(embed=embed, view=None)
             return
 
-        await interaction.response.edit_message(**service_menu(self.cog, services, scheduled=self.scheduled))
+        await interaction.edit_original_response(**service_menu(self.cog, services, scheduled=self.scheduled))
 
 
 def service_menu(cog, services: list, *, scheduled: bool = False) -> dict:
@@ -961,53 +949,25 @@ def service_menu(cog, services: list, *, scheduled: bool = False) -> dict:
     return {"embed": embed, "view": ServiceSelectView(cog, services, scheduled=scheduled)}
 
 
-MENU = 25  # the options that Discord takes in a menu
-
-
-class ServiceSelectView(discord.ui.View):
-    """View with service selection dropdown. With more services than it takes, two buttons show the rest."""
+class ServiceSelectView(PagedMenu):
+    """View with service selection dropdown."""
 
     def __init__(self, cog, services: list, *, scheduled: bool = False):
         self.scheduled = scheduled
-        super().__init__(timeout=300)
         self.cog = cog
         self.services = {s["id"]: s for s in services}
-        self.show_from(0)
-
-    def show_from(self, first: int) -> None:
-        self.clear_items()
-        services = list(self.services.values())
-        shown = services[first:first + MENU]
-        options = []
-        for service in shown:
-            options.append(
+        super().__init__(
+            [
                 discord.SelectOption(
-                    label=with_team(service["name"], service, limit=100),
-                    value=service["id"],
-                    description=f"{menu_price(service)} | {service['category_name']}"[:100]
+                    label=with_team(service["name"], service, limit=100), value=service["id"],
+                    description=f"{menu_price(service)} | {service['category_name']}"[:100],
                 )
-            )
-
-        several = len(services) > MENU
-        where = f" ({first + 1}-{first + len(shown)} of {len(services)})" if several else ""
-        select = discord.ui.Select(
-            placeholder=f"Choose a service...{where}",
-            options=options,
-            custom_id="scheduled_service_select" if self.scheduled else "service_select"
+                for service in self.services.values()
+            ],
+            "Choose a service", "scheduled_service_select" if scheduled else "service_select",
         )
-        select.callback = self.service_selected
-        self.add_item(select)
-        if several:
-            for label, start in (("Previous", first - MENU), ("Next", first + MENU)):
-                button = discord.ui.Button(label=label, disabled=not 0 <= start < len(services))
-                button.callback = partial(self.turn_page, start)
-                self.add_item(button)
 
-    async def turn_page(self, first: int, interaction: discord.Interaction) -> None:
-        self.show_from(first)
-        await interaction.response.edit_message(view=self)
-
-    async def service_selected(self, interaction: discord.Interaction):
+    async def chosen(self, interaction: discord.Interaction):
         service_id = interaction.data["values"][0]
         service = self.services.get(service_id)
 

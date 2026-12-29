@@ -869,7 +869,7 @@ async def _cancel_as_the_customer(order, admin_client, customer, **_):
 
 async def _cancel_at_the_deadline(order, admin_client, db_session, **_):
     await _override(admin_client, order, "pending")
-    order.payment_due_at = _now() - timedelta(minutes=1)
+    order.payment_due_at, order.pay_to_character = _now() - timedelta(minutes=1), "Bankalt"
     await db_session.commit()
     await main.run_payment_deadlines(db_session)
 

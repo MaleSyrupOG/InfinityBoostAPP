@@ -5,6 +5,7 @@ import { SlidePanel, ConfirmAction, useToast } from '../../../components/admin/s
 import { useAuth } from '../../../context/AuthContext'
 import { FailedQuery } from '../../../components/ui/QueryError'
 import { apiReason } from '../../../utils/apiError'
+import { stateOf } from '../../../utils/status'
 
 export default function WebhooksTab() {
   const queryClient = useQueryClient()
@@ -410,12 +411,8 @@ export default function WebhooksTab() {
               <div key={d.id} className="bg-wow-accent/20 rounded p-3 text-sm">
                 <div className="flex items-center justify-between">
                   <span className="font-medium">{d.event_type}</span>
-                  <span className={`px-2 py-0.5 rounded text-xs ${
-                    d.status === 'success' ? 'bg-green-500/20 text-green-400' :
-                    d.status === 'failed' ? 'bg-red-500/20 text-red-400' :
-                    'bg-yellow-500/20 text-yellow-400'
-                  }`}>
-                    {d.status} {d.response_status && `(${d.response_status})`}
+                  <span className={`px-2 py-0.5 rounded text-xs ${stateOf('delivery', d.status).className}`}>
+                    {stateOf('delivery', d.status).label} {d.response_status && `(${d.response_status})`}
                   </span>
                 </div>
                 <div className="text-gray-400 text-xs mt-1">

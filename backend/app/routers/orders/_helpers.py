@@ -103,7 +103,7 @@ async def _process_advertiser_tier(
         raw_old_tier = advertiser.advertiser_tier
         old_tier = AdvertiserTier(raw_old_tier) if isinstance(raw_old_tier, str) else raw_old_tier
 
-        # Only promote, never demote (demotion handled by background task with grace period)
+        # Only up: nobody goes down by itself, however few orders they have now. An admin can change it by hand.
         if TIER_ORDER.index(evaluated_tier) > TIER_ORDER.index(old_tier):
             history = await assign_tier(
                 db=db,

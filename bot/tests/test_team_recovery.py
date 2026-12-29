@@ -2,10 +2,12 @@
 
 As in test_team_invitations.py, the webhook, the cogs, the commands and the API client are the real ones.
 """
+import asyncio
 from types import SimpleNamespace
 
 import pytest
 
+import webhook_handlers
 from cogs.admin import AdminCog
 from cogs.recruitment import RecruitmentCog
 from cogs.tickets import BoosterCog
@@ -278,6 +280,66 @@ async def _done():
 
 
 @pytest.fixture
+def paid_again(fake_api, fake_guild, booster_cog, make_order):
+    """An admin sent the order of a team back to be paid, and it is paid now. The API keeps the last ticket that it was told, and
+    forgets it only if it is the one that was deleted (update_bot_order)."""
+    playing = fake_guild.add_channel(FakeChannel(id=70, name="order-wow-0001", category_id=20))
+    payment = fake_guild.add_channel(FakeChannel(id=77, name="payment-wow-0001", category_id=30))
+    order = make_order(required_boosters=5, booster_id="b-1", booster_discord_id="111", discord_channel_id="77")
+
+    def save(number, change):
+        assert number == NUMBER and change.keys() <= {"discord_channel_id", "deleted_channel_id"}
+        if change.get("deleted_channel_id") in (None, order["discord_channel_id"]):
+            order["discord_channel_id"] = change["discord_channel_id"]
+        return True
+
+    async def check(status):
+        order["status"] = status
+        fake_api.responses |= {"list_orders": lambda status=None, **_: [dict(order)] if status == order["status"] else [], "update_order": save}
+        for _ in range(2):
+            await booster_cog.check_orders_task.coro(booster_cog)
+        await asyncio.gather(*booster_cog._cleanup_tasks)
+        return order
+    return SimpleNamespace(check=check, playing=playing, payment=payment)
+
+
+@pytest.mark.parametrize("status", ["confirmed", "in_progress"], ids=["it builds its team", "it started at once"])
+async def test_the_payment_ticket_of_a_team_closes_when_it_is_paid_again(status, paid_again, fake_api):
+    """Its team has its own ticket, and nobody offers the order again."""
+    await paid_again.check(status)
+
+    told, = paid_again.payment.sent
+    assert told.embed.title == "✅ Payment Confirmed!" and "Your team goes on with your order." in told.embed.description
+    assert paid_again.payment.deleted and paid_again.playing.sent == [] and not paid_again.playing.deleted
+    assert fake_api.called("start_roll") == []
+
+
+@pytest.mark.parametrize("closed", [False, True], ids=["with the ticket of the payment", "somebody deleted that one"])
+async def test_a_team_that_is_paid_again_has_its_own_ticket_again(closed, paid_again, fake_bot, fake_api, customer_member, monkeypatch):
+    """The order knew only the ticket where it was paid, and then none: its customer stayed in the one of the team at the end."""
+    paid_again.payment.deleted = closed
+    order = await paid_again.check("confirmed")
+
+    assert order["discord_channel_id"] == "70"
+    calls = len(fake_api.called("update_order"))
+    await paid_again.check("in_progress")
+    assert len(fake_api.called("update_order")) == calls  # nothing is left to do
+
+    await paid_again.playing.set_permissions(customer_member, read_messages=True)
+    monkeypatch.setattr(webhook_handlers, "_bot", fake_bot)
+    monkeypatch.setattr(Config, "BOT_API_KEY", "test-key")
+    monkeypatch.setattr(fake_bot, "guilds", [fake_bot.guild], raising=False)
+
+    async def body():  # send_order_complete_notification
+        return {"order_number": NUMBER, "customer_discord_id": "222", "service_name": "A raid", "team": True,
+                "discord_channel_id": order["discord_channel_id"]}
+    answer = await webhook_handlers.handle_order_complete(SimpleNamespace(headers={"X-Bot-Key": "test-key"}, json=body))
+
+    assert answer.status == 200 and customer_member not in paid_again.playing.overwrites
+    assert "Payout Phase" in paid_again.playing.sent[-1].embed.title
+
+
+@pytest.fixture
 def no_ticket(cog, backend, fake_guild, fake_bot, mate, make_order, monkeypatch):  # noqa: F811
     """An admin gave the team to Cid. Whoever won the roll was not in the server, so it has no ticket."""
     del fake_guild.members[111]
@@ -291,7 +353,7 @@ def no_ticket(cog, backend, fake_guild, fake_bot, mate, make_order, monkeypatch)
     return change
 
 
-@pytest.mark.parametrize("what", ["the bot was off", "the API failed", "Discord failed", "they join later"])
+@pytest.mark.parametrize("what", ["the bot was off", "the API failed", "Discord failed", "an outage of Discord", "they join later"])
 async def test_the_ticket_of_a_new_leader_opens_when_it_can(
     what, no_ticket, start, web, cog, backend, fake_guild, monkeypatch,  # noqa: F811
 ):
@@ -308,15 +370,19 @@ async def test_the_ticket_of_a_new_leader_opens_when_it_can(
         backend.answers[f"/bot/orders/{NUMBER}"] = DOWN
     elif what == "Discord failed":
         monkeypatch.setattr(fake_guild, "create_text_channel", fail)
+    elif what == "an outage of Discord":
+        fake_guild.unavailable, category = True, fake_guild.channels.pop(20)
     else:
         del fake_guild.members[444]
     if what != "the bot was off":
-        assert await web("lead", "444", MATE, by="888") == 200
+        assert await web("lead", "444", MATE, by="888") == (503 if what == "an outage of Discord" else 200)
         await follow(cog)
         assert fake_guild.created == []
     backend.answers[f"/bot/orders/{NUMBER}"] = order
     monkeypatch.setattr(fake_guild, "create_text_channel", real)
     fake_guild.members[444] = member
+    if what == "an outage of Discord":
+        fake_guild.unavailable, fake_guild.channels[20] = False, category
 
     for _ in range(3):
         await follow(cog)

@@ -10,6 +10,7 @@ import { useScreenshots, useUploadScreenshot } from '../../hooks/useScreenshots'
 import OrderDetailPanel from './shared/OrderDetailPanel'
 import EmptyState from '../../components/EmptyState'
 import { SEO } from '../../components/SEO'
+import StatusBadge from '../../components/ui/StatusBadge'
 import { orderStatus } from '../../utils/status'
 import { apiReason } from '../../utils/apiError'
 
@@ -133,9 +134,9 @@ export default function MyOrdersPage() {
                         <div className="text-sm font-medium text-green-400">
                           {formatQuotedGold(order.my_payout ?? 0)}
                         </div>
-                        <span className="text-xs px-2 py-0.5 rounded bg-blue-500/20 text-blue-400">
-                          {order.required_boosters > 1 ? (order.assembly_status === 'ready' ? 'team ready' : 'assembling') : 'ready to start'}
-                        </span>
+                        {order.required_boosters > 1
+                          ? <StatusBadge kind="assembly" status={order.assembly_status ?? 'assembling'} />
+                          : <StatusBadge status={order.status} />}
                       </div>
                     </div>
                   </div>
@@ -207,9 +208,7 @@ export default function MyOrdersPage() {
                         <div className="text-sm font-medium text-green-400">
                           +{formatQuotedGold(order.my_payout ?? 0)}
                         </div>
-                        <span className="text-xs px-2 py-0.5 rounded bg-green-500/20 text-green-400">
-                          completed
-                        </span>
+                        <StatusBadge status={order.status} />
                       </div>
                     </div>
                   </div>

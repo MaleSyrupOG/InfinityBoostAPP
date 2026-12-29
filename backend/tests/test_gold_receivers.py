@@ -413,7 +413,9 @@ async def test_a_bot_that_is_starting_is_asked_again(add, waiting, told, monkeyp
 
 async def test_a_list_that_cannot_be_read_does_not_lose_the_notices_of_the_deadline(waiting, db_session, told, monkeypatch):  # noqa: F811
     """What the deadline cancels is only found once."""
-    order = await waiting(payment_due_at=_now() - timedelta(minutes=1), required_boosters=3)
+    order = await waiting(
+        payment_due_at=_now() - timedelta(minutes=1), required_boosters=3, pay_to_character="Bankalt", pay_to_realm="Draenor",
+    )
     before = []
 
     async def fail(db):
@@ -467,9 +469,20 @@ async def test_the_ticket_of_the_payment_reads_what_to_pay(add, waiting, bot_cli
 
     assert read == {
         "order_number": order.order_number, "left": 70_000, "pay_to": SHOWN, "code": order.verification_code, "is_sent": False,
+        "waits": False,
     }
     everything_else = await bot_client.get(f"/bot/orders/{order.order_number}")
     assert order.verification_code not in everything_else.text
+
+
+@pytest.mark.parametrize("paid, waits", [(0, True), (30_000, False)])
+async def test_the_ticket_reads_that_no_time_runs_without_a_character(paid, waits, waiting, bot_client):
+    """Not for who has paid a part: an admin told them whom, and nobody cancels their order."""
+    order = await waiting(gold_paid=paid)
+
+    read = await _ok(bot_client.get(f"/bot/orders/{order.order_number}/payment"))
+
+    assert (read["left"], read["pay_to"], read["waits"]) == (100_000 - paid, None, waits)
 
 
 async def test_the_bot_knows_that_a_payment_was_marked_as_sent(add, waiting, bot_client):

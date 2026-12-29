@@ -15,7 +15,7 @@ import discord
 import looks
 from discord import app_commands
 from discord.ext import commands, tasks
-from cogs.base import BaseCog, refused
+from cogs.base import BaseCog, refused, server
 from cogs.tickets import call_in_orders_channel
 
 from config import Config
@@ -608,7 +608,7 @@ class RecruitmentCog(BaseCog):
 
     def find_ticket(self, team: dict, kind: str = "order") -> discord.TextChannel | None:
         """The ticket of a team, or the channel of its dispute. `team` says its number and when its order was made."""
-        guild = self.bot.get_guild(Config.GUILD_ID)
+        guild = server(self.bot)
         return next(iter(named_channels(guild, team, kind)), None) if guild else None
 
     async def _team_here(self, interaction: discord.Interaction) -> dict | None:
@@ -646,7 +646,7 @@ class RecruitmentCog(BaseCog):
         async with memory.lock:
             # Read inside the lock, or an older answer could undo a newer one.
             team = await self.api.get_group(number)
-            guild = self.bot.get_guild(Config.GUILD_ID)
+            guild = server(self.bot)
             if not team or not guild:
                 return None
             channel = self.find_ticket(team)
@@ -933,7 +933,7 @@ class RecruitmentCog(BaseCog):
     async def tell_leader(self, team: dict | None, text: str) -> None:
         """DM the leader of a team."""
         lead = _find_lead_in_group(team or {})
-        guild = self.bot.get_guild(Config.GUILD_ID)
+        guild = server(self.bot)
         if lead and guild:
             await self._dm(guild, lead["discord_id"], text)
 
@@ -965,7 +965,7 @@ class RecruitmentCog(BaseCog):
         try:
             known = set(self._teams)
             teams = await self.api.get_teams()
-            guild = self.bot.get_guild(Config.GUILD_ID)
+            guild = server(self.bot)
             if teams is None or not guild:
                 return
             for team in teams:
@@ -1097,7 +1097,7 @@ class RecruitmentCog(BaseCog):
     async def check_assembly_timeout_task(self) -> None:
         """Call the leader and the admins when the time to build a team runs out, once each time."""
         try:
-            guild = self.bot.get_guild(Config.GUILD_ID)
+            guild = server(self.bot)
             result = await self.api.get_timed_out()
             for item in result["timed_out"] if result and guild else []:
                 told = (item["order_number"], item["assembly_timeout_at"])

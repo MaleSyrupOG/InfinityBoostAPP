@@ -259,7 +259,7 @@ See `.env.example` for all available configuration options.
 ### Optional
 - `AUDIT_LOG_CHANNEL_ID` - Admin audit logs
 - `ORDER_STATUS_CHANNEL_ID` - Live order dashboard
-- `DISCORD_INVITE_URL` - Invitation to your Discord server, for the website, the bot and the e-mails. Use one that never expires
+- `DISCORD_INVITE_URL` - Invitation to your Discord server, for the website and the bot. Use one that never expires
 - `TRANSCRIPT_CHANNEL_ID` - Ticket transcripts
 - `WFPAYMENT_CATEGORY_ID` - Payment tickets
 - `BOOSTER_APPLICATIONS_CHANNEL_ID` - Application embeds

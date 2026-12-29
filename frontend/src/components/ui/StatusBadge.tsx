@@ -1,8 +1,8 @@
-import { assemblyStatus, orderStatus, teamStatusToShow, type StatusAudience } from '../../utils/status'
+import { assemblyStatus, orderStatus, stateOf, teamStatusToShow, type StateOf, type StatusAudience } from '../../utils/status'
 
 interface StatusBadgeProps {
   status: string
-  kind?: 'order' | 'assembly'
+  kind?: 'order' | 'assembly' | StateOf
   audience?: StatusAudience
   /** `md` is for the heading of a detail view. */
   size?: 'sm' | 'md'
@@ -15,7 +15,8 @@ export function TeamStatusBadge({ order }: { order: { status: string; assembly_s
 }
 
 export default function StatusBadge({ status, kind = 'order', audience = 'staff', size = 'sm' }: StatusBadgeProps) {
-  const { label, className } = kind === 'assembly' ? assemblyStatus(status) : orderStatus(status, audience)
+  const { label, className } = kind === 'order' ? orderStatus(status, audience)
+    : kind === 'assembly' ? assemblyStatus(status) : stateOf(kind, status)
   const sizing = size === 'md' ? 'px-2.5 py-1 text-sm' : 'px-2 py-0.5 text-xs'
   return (
     <span className={`inline-flex w-fit items-center whitespace-nowrap rounded font-medium ${sizing} ${className}`}>

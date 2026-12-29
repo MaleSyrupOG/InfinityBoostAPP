@@ -21,6 +21,7 @@ from app.permissions import MANAGE_ORDERS
 from app.services.assembly_service import IN_TEAM
 from app.services.bot_webhook import has_bot, tell_bot, tell_ticket
 from app.services.notification_service import notify_booster_assigned, notify_person, order_page
+from app.services.payment_deadline import waits_for_receiver
 from app.services.team_sync import MY_ORDERS, admins_who_can, announce_status, tell, tell_customer
 from app.websocket import manager
 
@@ -107,11 +108,14 @@ async def announce_payment(db: AsyncSession, order: Order, before: OrderStatus, 
 
 async def announce_refused_payment(db: AsyncSession, order: Order, tasks: BackgroundTasks) -> None:
     """An admin did not find the payment that the customer marked as sent: they have the whole time again."""
-    due = f" before {order.payment_due_at:%d %b %Y, %H:%M} UTC" if order.payment_due_at else ""
+    if waits_for_receiver(order):
+        todo = "An admin will tell you which character receives the gold. Send it then, and mark it as sent again."
+    else:
+        due = f" before {order.pay_before:%d %b %Y, %H:%M} UTC" if order.pay_before else ""
+        todo = f"Send it and mark it as sent again{due}."
     await notify_person(
         db, await db.get(User, order.customer_id), NotificationType.PROGRESS_UPDATE, "Payment Not Confirmed",
-        f"We could not confirm your payment for order {order.order_number}: {order.payment_rejection_reason}. "
-        f"Send it and mark it as sent again{due}.",
+        f"We could not confirm your payment for order {order.order_number}: {order.payment_rejection_reason}. {todo}",
         tasks, order=order, status="payment_rejected", url=order_page(order.order_number),
     )
 
@@ -136,38 +140,48 @@ async def announce_submitted_payment(db: AsyncSession, order: Order, tasks: Back
         })
 
 
-async def open_payment_ticket(db: AsyncSession, order: Order, service_name: str) -> None:
-    """Ask the bot for the payment ticket of an order made on the web. In Discord the bot opens it by itself."""
+async def open_payment_ticket(db: AsyncSession, order: Order, service_name: str, *, again: bool = False) -> None:
+    """Ask the bot for the payment ticket of an order made on the web. In Discord the bot opens it by itself.
+
+    `again`: an admin sent the order back to wait for its payment. The bot opens one only if it has none open, and knows it.
+    """
     customer = await db.get(User, order.customer_id)
-    number = order.order_number
+    number, before = order.order_number, order.discord_channel_id
     body = {
         "order_number": number, "customer_discord_id": customer.discord_id, "service_name": service_name,
         "total_gold": order.total_gold, "character_name": order.character_name, "character_realm": order.character_realm,
-        "region": order.region.value, "verification_code": order.verification_code,
+        "region": order.region.value, "verification_code": order.verification_code, "again": again,
     }
     await db.commit()  # it only read: the bot can take seconds, and needs no connection
     if await tell_bot("order-created", body) is not None or not has_bot():
         return
     await asyncio.sleep(LATE_TICKET)
     opened = await db.scalar(select(Order.discord_channel_id).where(Order.id == order.id))
-    if opened:
+    if opened and opened != before:  # what it had can be the ticket of its booster
         await db.commit()
         return
     tasks = BackgroundTasks()
-    await announce_no_ticket(db, order, tasks)
+    await announce_no_ticket(db, order, tasks, again=again)
     await tasks()
 
 
-async def announce_no_ticket(db: AsyncSession, order: Order, tasks: BackgroundTasks) -> None:
-    """The bot did not open the payment ticket of a new order, so the customer does not know where to pay: the admins hear
-    it, and so does the advertiser who booked it."""
+async def announce_no_ticket(db: AsyncSession, order: Order, tasks: BackgroundTasks, *, again: bool = False) -> None:
+    """The bot did not open the payment ticket of an order, so the customer does not know where to pay: the admins hear it, and
+    so does the advertiser who booked it.
+
+    `again`: the order waits for its payment again, and it can have had that ticket open all the time. Only the bot knows, and it
+    did not answer.
+    """
     customer = await db.get(User, order.customer_id)
     advertiser = await db.get(User, order.advertiser_id) if order.advertiser_id else None
-    title = "No Payment Ticket"
+    title = "Check the Payment Ticket" if again else "No Payment Ticket"
     message = (
+        f"Discord did not answer about the payment ticket of order {order.order_number}, which waits for its payment again. See if "
+        f"it is open: without it, {customer.discord_username} does not know where to pay."
+        if again else
         f"Discord did not open the payment ticket of order {order.order_number}: talk to {customer.discord_username}, who does "
-        "not know where to pay. They may not be in the server, or the bot may be off or without permission."
-    )
+        "not know where to pay."
+    ) + " They may not be in the server, or the bot may be off or without permission."
     for admin in await admins_who_can(db, MANAGE_ORDERS):
         await tell(db, order, admin, title, message, f"/admin/orders/{order.id}", kind=NotificationType.PROGRESS_UPDATE)
     if advertiser:

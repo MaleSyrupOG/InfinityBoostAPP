@@ -131,6 +131,17 @@ async def test_without_a_character_the_customer_waits_for_an_admin(payment, pay)
     assert ("PAY-SECRET" in said) == bool(payment) and "None" not in said
 
 
+async def test_the_time_to_pay_starts_with_the_character(pay):
+    """The API gives no date then, and says that no time runs yet."""
+    channel = await pay({**PAYMENT, "pay_to": None, "waits": True})
+
+    fields = embed_fields(channel.sent[0].embed)
+    assert fields["📋 How to Pay"].startswith(
+        "1. Wait here: an admin will tell you which character receives the gold. Your time to pay starts then\n",
+    )
+    assert "Pay Before" not in fields
+
+
 async def test_a_custom_order_says_nothing_of_paying_until_it_has_a_price(pay, fake_api):
     channel = await pay(total_gold=0, needs_price=True)
 
@@ -170,6 +181,101 @@ def hook(monkeypatch, fake_bot):
         response = await handler(SimpleNamespace(headers={"X-Bot-Key": key}, json=read))
         return response.status, json.loads(response.body)
     return post
+
+
+@pytest.fixture
+def again(hook, fake_bot, fake_api, fake_guild, make_order, booster_cog):
+    """An admin sent an order back to wait for its payment (open_payment_ticket in the backend)."""
+    fake_bot.cogs["OrdersCog"] = OrdersCog(fake_bot)
+    fake_guild.add_channel(FakeChannel(id=Config.WFPAYMENT_CATEGORY_ID, name="Payments"))
+
+    async def send(**order):
+        order = make_order(**{"status": "pending", "gold_paid": 0, "total_gold": 70000, **order})
+        left = order["total_gold"] - order["gold_paid"]
+        fake_api.responses.setdefault("get_order", order)
+        fake_api.responses["get_payment"] = {**PAYMENT, "left": left} if left > 0 else {**SENT, "is_sent": False}
+        return await hook(
+            webhook_handlers.handle_order_created, order_number=NUMBER, customer_discord_id="222", service_name="Mythic+ 10",
+            total_gold=order["total_gold"], character_name="Thrall", character_realm="Draenor", region="eu", again=True,
+        )
+    return send
+
+
+async def test_an_order_that_has_to_be_paid_again_gets_a_payment_ticket(again, fake_api, fake_guild):
+    """The one of its booster is not where it is paid, and it stays."""
+    playing = fake_guild.add_channel(FakeChannel(id=70, name="order-wow-0001", category_id=20))
+
+    status, answer = await again(discord_channel_id="70")
+
+    opened = fake_guild.created[0]["channel"]
+    assert (status, answer["channel_id"], opened.name) == (200, str(opened.id), "payment-wow-0001")
+    first, call = opened.sent
+    assert first.embed.title == "💰 Payment Required: WOW-0001" and "waits for its payment again" in first.embed.description
+    assert embed_fields(first.embed)["📋 How to Pay"] == HOW and call.content == "<@&40> This order waits for its payment again."
+    assert fake_api.called("update_order") == [((NUMBER, {"discord_channel_id": str(opened.id)}), {})]
+    assert playing.sent == [] and not playing.deleted
+
+
+async def test_an_order_whose_payment_ticket_is_open_does_not_get_another(again, fake_api, fake_guild):
+    """It is the same one that says the new date on the page of the order. An admin can go back at once."""
+    open_now = fake_guild.add_channel(FakeChannel(id=77, name="payment-wow-0001", category_id=30))
+
+    assert await again(discord_channel_id="77") == (200, {"success": True, "channel_id": "77"})
+
+    assert fake_guild.created == [] and fake_api.called("update_order") == []
+    told, = open_now.sent
+    assert told.content == "<@222>" and "waits for its payment again" in told.embed.description
+    assert embed_fields(told.embed)["📋 How to Pay"] == HOW
+
+
+async def test_a_payment_ticket_that_the_order_did_not_know_is_its_ticket_now(again, fake_api, fake_guild):
+    """It has the one of its booster. The date, and that the payment was sent, are written in the one that the API knows."""
+    fake_guild.add_channel(FakeChannel(id=70, name="order-wow-0001", category_id=20))
+    open_now = fake_guild.add_channel(FakeChannel(id=77, name="payment-wow-0001", category_id=30))
+
+    assert await again(discord_channel_id="70") == (200, {"success": True, "channel_id": "77"})
+
+    assert fake_guild.created == [] and len(open_now.sent) == 1
+    assert fake_api.called("update_order") == [((NUMBER, {"discord_channel_id": "77"}), {})]
+
+
+@pytest.mark.parametrize("what", ["the API does not answer", "an outage of Discord"])
+async def test_nobody_opens_a_second_payment_ticket_without_knowing_if_there_is_one(what, again, fake_api, fake_guild):
+    """The backend waits a little more, and then the admins look at it."""
+    open_now = fake_guild.add_channel(FakeChannel(id=77, name="payment-wow-0001", category_id=30))
+    if what == "the API does not answer":
+        fake_api.responses["get_order"] = None
+    else:
+        fake_guild.unavailable = True
+
+    assert (await again(discord_channel_id="77"))[0] == 503
+
+    assert fake_guild.created == [] and open_now.sent == [] and fake_api.called("update_order") == []
+
+
+@pytest.mark.parametrize("why", ["_closing_payments", "_told_end"], ids=["it is closing", "Discord did not let the bot delete it"])
+async def test_a_payment_ticket_that_is_closing_is_not_open(why, again, booster_cog, fake_guild):
+    """It says that the payment is confirmed, and it is deleted in half a minute, or as soon as Discord lets."""
+    closing = fake_guild.add_channel(FakeChannel(id=77, name="payment-wow-0001", category_id=30))
+    getattr(booster_cog, why).add(closing.id)
+
+    assert (await again(discord_channel_id="77"))[0] == 200
+
+    assert [one["name"] for one in fake_guild.created] == ["payment-wow-0001"] and closing.sent == []
+
+
+@pytest.mark.parametrize("order", [
+    {"gold_paid": 70000}, {"total_gold": 0}, {"total_gold": 0, "affiliate_balance_used": 70000},
+], ids=["its gold arrived", "a sale took the whole price off", "the balance covers it"])
+async def test_an_order_with_nothing_left_to_pay_says_that_an_admin_looks_at_it(order, again, fake_guild):
+    """An admin took back the confirmation: nobody has to trade it twice. The private message of then says the same."""
+    assert (await again(**order))[0] == 200
+
+    first, call = fake_guild.created[0]["channel"].sent
+    fields = embed_fields(first.embed)
+    assert first.embed.title == "📦 Payment Under Review: WOW-0001" and "📋 How to Pay" not in fields
+    assert fields["📋 What Happens Next"] == "There is no gold to trade now. An admin is looking at its payment."
+    assert call.content == "<@&40> This order waits for its payment again."
 
 
 async def test_a_ticket_that_waited_for_a_character_says_it_when_there_is_one(pay, hook, fake_api, make_order):

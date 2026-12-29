@@ -11,6 +11,7 @@ from sqlalchemy import select
 from app.models.audit import AuditAction, AuditLog
 from app.models.marketing import Bundle, FlashSale, SeasonalEvent
 from app.models.operations import BoosterShift
+from tests.test_bundles import _create_test_service
 from tests.test_flash_sales import _flash_sale_payload
 
 # Eight in the evening in Madrid, the day before and the day of each change of hour.
@@ -37,8 +38,9 @@ async def _bundle(admin, start, edit=None):
     dates = {"starts_at": start, "ends_at": LATER[0]}
     if edit:
         return await admin.put(f"/marketing/bundles/{edit}", json=dates)
+    service = await _create_test_service(admin, name="Dated run")
     return await admin.post("/marketing/bundles", json={
-        **NAMES, "discount_type": "flat", "discount_value": 1, "service_items": [], **dates,
+        **NAMES, "discount_type": "flat", "discount_value": 1, "service_items": [{"service_id": service["id"]}], **dates,
     })
 
 

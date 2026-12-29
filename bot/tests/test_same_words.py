@@ -112,7 +112,7 @@ async def test_the_other_dates_too(fake_bot, interact, api, booster_member, fake
 
     for current, reads in (("pending", "Pending"), ("reviewing", "Reviewing")):
         event = interact()
-        event.response.send_message = send_message
+        event.followup.send = send_message
         fake_bot.applications_api = SimpleNamespace(check_booster_status=AsyncMock(return_value={
             "has_applied": True, "can_reapply": False, "status": current, "applied_at": NOON,
         }))

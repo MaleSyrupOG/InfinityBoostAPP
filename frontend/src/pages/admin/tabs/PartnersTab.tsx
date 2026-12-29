@@ -6,6 +6,7 @@ import { DataTable, type Column } from '../../../components/admin/shared/DataTab
 import { SlidePanel } from '../../../components/admin/shared/SlidePanel'
 import { Copy, ShieldAlert, ShieldCheck } from 'lucide-react'
 import { apiReason } from '../../../utils/apiError'
+import { copy } from '../../../utils/copy'
 
 interface Partner {
   id: string
@@ -172,8 +173,9 @@ export default function PartnersTab() {
               <div className="flex items-center gap-2 bg-black/50 rounded p-2">
                 <code className="text-xs text-white flex-1 break-all">{newApiKey}</code>
                 <button
-                  onClick={() => { navigator.clipboard.writeText(newApiKey); toast.success('Copied!') }}
+                  onClick={() => copy('Key', newApiKey)}
                   className="p-1 hover:bg-gray-700 rounded"
+                  title="Copy to clipboard"
                 >
                   <Copy className="w-4 h-4" />
                 </button>

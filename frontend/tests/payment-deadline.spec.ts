@@ -21,7 +21,7 @@ const ORDER = {
   region: 'eu', customer_id: 'user-001', booster_id: null, advertiser_id: null, service_id: SERVICE.id,
   selected_options: null, notes: null, discord_channel_id: null, created_at: '2026-12-26T18:30:00',
   updated_at: '2026-12-26T18:30:00', completed_at: null, payment_submitted_at: null, payment_rejection_reason: null,
-  payment_due_at: DUE, roll_ends_at: null, roll_count: 0, assembly_status: null, required_boosters: 1,
+  payment_due_at: DUE, pay_to: { character: 'Bankalt', realm: 'Draenor', region: 'eu', faction: 'alliance' }, roll_ends_at: null, roll_count: 0, assembly_status: null, required_boosters: 1,
 };
 
 /** Answer the API as a signed-in customer whose order is `order`. Returns how to send a live message. */
@@ -57,6 +57,9 @@ async function open(page: Page, path: string, order: object) {
 
 const lookup = (page: Page, order: object) => open(page, '/lookup?order=WOW-0100', order);
 const promise = (page: Page) => page.getByText(/Pay before|cancelled automatically/);
+// The API gives neither the character nor the date: nobody receives that gold yet, so no time runs.
+const NOBODY = { pay_to: null, payment_due_at: undefined };
+const later = (page: Page) => page.getByText('Your time to pay starts when an admin tells you which character receives the gold.');
 
 test('the order page says until when the order can be paid', async ({ page }) => {
   await lookup(page, ORDER);
@@ -165,3 +168,45 @@ test('the checkout promises nothing without a deadline', async ({ page }) => {
 
   await expect(promise(page)).toHaveCount(0);
 });
+
+test('without a character to pay, the order page says that no time runs, and then until when', async ({ page }) => {
+  let order: object = { ...ORDER, ...NOBODY };
+  const send = await lookup(page, order);
+  await page.route('**/orders/lookup/**', (route) => route.fulfill({ json: order }));
+  await expect(later(page)).toBeVisible();
+  await expect(promise(page)).toHaveCount(0);
+
+  order = ORDER; // an admin adds one
+  await send({ type: 'order_update', data: { order_id: ORDER.id, order_number: ORDER.order_number } });
+
+  await expect(promise(page)).toHaveText(LINE);
+  await expect(later(page)).toHaveCount(0);
+});
+
+test('without a character to pay, the checkout says that no time runs', async ({ page }) => {
+  await checkout(page, { ...ORDER, ...NOBODY });
+
+  await expect(later(page)).toBeVisible();
+  await expect(promise(page)).toHaveCount(0);
+});
+
+test('the checkout of an order that costs nothing says nothing about the time to pay', async ({ page }) => {
+  await checkout(page, { ...ORDER, ...NOBODY, total_gold: 0 }); // a sale took the whole price off
+
+  await expect(later(page)).toHaveCount(0);
+  await expect(promise(page)).toHaveCount(0);
+});
+
+for (const [name, change] of [
+  ['paid a part', { ...NOBODY, gold_paid: 40000 }], ['says that they paid', { ...NOBODY, payment_submitted_at: '2026-12-26T19:00:00' }],
+  ['has to pay an order without a deadline', { payment_due_at: undefined }],
+] as const) {
+  test(`whoever ${name} reads nothing about the time`, async ({ page }) => {
+    await lookup(page, { ...ORDER, ...change });
+
+    await expect(page.getByText('WOW-0100').first()).toBeVisible();
+    await expect(page.getByText(/How to Pay:|Payment Submitted/).first()).toBeVisible();
+    await expect(later(page)).toHaveCount(0);
+    await expect(promise(page)).toHaveCount(0);
+  });
+}

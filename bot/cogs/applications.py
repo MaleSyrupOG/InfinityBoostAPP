@@ -148,6 +148,70 @@ def specialties_text(chosen: list[str] | None) -> str:
     return ", ".join(SPECIALTIES.get(one, (one,))[0] for one in chosen or []) or "None"
 
 
+def split_links(written: str) -> tuple[str | None, str | None, list[str]]:
+    """What somebody wrote in the box of the links, one in each line: the one of Raider.io, the one of Warcraftlogs, and the
+    rest as it was written. https:// can be missing."""
+    found, rest = {"raider.io": None, "warcraftlogs.com": None}, []
+    for line in filter(None, map(str.strip, written.splitlines())):
+        link = line if "://" in line else f"https://{line}"
+        try:
+            parsed = urlparse(link)
+            host = (parsed.hostname or "").lower() if parsed.scheme in ("http", "https") and len(link.split()) == 1 else ""
+        except ValueError:
+            host = ""
+        site = next((site for site in found if host == site or host.endswith(f".{site}")), None)
+        if site and not found[site]:
+            found[site] = link
+        else:
+            rest.append(line)
+    return *found.values(), rest
+
+
+def _application(kind: str, application: dict, text: str, face: str | None, color: discord.Color) -> discord.Embed:
+    """What both have. The text is in the description, where the longest one that the API takes fits whole: a field takes half of
+    it. The answer of the staff reads the name and the second line of Discord: it says who gets the role and the welcome."""
+    embed = discord.Embed(
+        title=f"New {kind} Application", color=color, timestamp=discord.utils.utcnow(),
+        description=f"**{application['discord_username']}** has applied to become {'an' if kind[0] in 'AEIOU' else 'a'} {kind.lower()}."
+                    f"\n\n{text}"[:4096],
+    )
+    if face:
+        embed.set_thumbnail(url=face)
+    embed.add_field(name="Discord", value=f"<@{application['discord_id']}>\n`{application['discord_id']}`", inline=True)
+    embed.add_field(name="Character", value=f"{application['character_name']}-{application['character_realm']}", inline=True)
+    embed.add_field(name="Region", value=application["region"].upper(), inline=True)
+    embed.set_footer(text=f"Application ID: {application['application_id']}")
+    return embed
+
+
+def booster_application(application: dict, face: str | None = None) -> discord.Embed:
+    """What the staff reads of somebody who wants to be a booster, wherever they sent it from. `application` is what the API
+    got, with its id."""
+    embed = _application(
+        "Booster", application, f"**Experience**\n{application['experience_description']}", face, discord.Color.blue(),
+    )
+    embed.add_field(name="Hours/Week", value=str(application["hours_per_week"]), inline=True)
+    embed.add_field(name="Payment Pref", value=application["payment_preference"].title(), inline=True)
+    embed.add_field(name="Specialties", value=specialties_text(application["specialties"]), inline=True)
+    for name, link in (("Raider.io", "raiderio_url"), ("Warcraftlogs", "warcraftlogs_url")):
+        if application[link]:
+            embed.add_field(name=name, value=application[link], inline=False)
+    return embed
+
+
+def advertiser_application(application: dict, face: str | None = None) -> discord.Embed:
+    """The same of somebody who wants to be an advertiser."""
+    embed = _application(
+        "Advertiser", application, f"**Why They Want to Join**\n{application['why_join']}", face, discord.Color.purple(),
+    )
+    embed.add_field(name="Experience", value=application["experience_level"].title(), inline=True)
+    embed.add_field(name="Availability", value=f"{application['availability']} hrs/week", inline=True)
+    embed.add_field(name="Languages", value=", ".join(application["languages"]) or "Not specified", inline=True)
+    if application["previous_communities"]:
+        embed.add_field(name="Previous Communities", value=application["previous_communities"], inline=False)
+    return embed
+
+
 class BoosterApplicationModal(ui.Modal, title="Booster Application"):
     """Modal for booster application form."""
 
@@ -206,25 +270,10 @@ class BoosterApplicationModal(ui.Modal, title="Booster Application"):
             await interaction.followup.send("Invalid hours value. Please enter a number.", ephemeral=True)
             return
 
-        # Parse and validate profile links
-        raiderio_url = None
-        warcraftlogs_url = None
-        if self.profile_links.value:
-            for line in self.profile_links.value.split('\n'):
-                line = line.strip()
-                if not line:
-                    continue
-                try:
-                    parsed = urlparse(line)
-                    if parsed.scheme not in ("http", "https") or not parsed.hostname:
-                        continue
-                    hostname = parsed.hostname.lower()
-                    if hostname == "raider.io" or hostname.endswith(".raider.io"):
-                        raiderio_url = line
-                    elif hostname == "warcraftlogs.com" or hostname.endswith(".warcraftlogs.com"):
-                        warcraftlogs_url = line
-                except Exception:
-                    continue
+        raiderio_url, warcraftlogs_url, rest = split_links(self.profile_links.value)
+        experience = self.experience.value
+        if rest:  # the application has no other place for it, and the staff reads this one on the web too
+            experience += "\n\nOther links:\n" + "\n".join(rest)
 
         # Submit application
         data = {
@@ -233,7 +282,7 @@ class BoosterApplicationModal(ui.Modal, title="Booster Application"):
             "character_name": self.character_name.value,
             "character_realm": self.character_realm.value,
             "region": self.region,
-            "experience_description": self.experience.value,
+            "experience_description": experience,
             "specialties": self.specialties,
             "hours_per_week": hours,
             "raiderio_url": raiderio_url,
@@ -257,7 +306,7 @@ class BoosterApplicationModal(ui.Modal, title="Booster Application"):
             await interaction.followup.send(embed=embed, ephemeral=True)
 
             # Post to admin channel
-            await self.post_to_admin_channel(interaction, result)
+            await self.post_to_admin_channel(interaction, {**data, "application_id": result["id"]})
         else:
             embed = discord.Embed(
                 title="Application Failed",
@@ -280,32 +329,17 @@ class BoosterApplicationModal(ui.Modal, title="Booster Application"):
 
         logger.info("[Applications] Found channel: %s", channel.name)
 
-        embed = discord.Embed(
-            title="New Booster Application",
-            description=f"**{interaction.user}** has applied to become a booster.",
-            color=discord.Color.blue()
-        )
-        embed.set_thumbnail(url=interaction.user.display_avatar.url)
-        embed.add_field(name="Discord", value=f"{interaction.user.name}\n`{interaction.user.id}`", inline=True)
-        embed.add_field(name="Character", value=f"{self.character_name.value}-{self.character_realm.value}", inline=True)
-        embed.add_field(name="Region", value=self.region, inline=True)
-        embed.add_field(name="Hours/Week", value=str(self.hours_per_week.value), inline=True)
-        embed.add_field(name="Payment Pref", value=self.payment_pref.title(), inline=True)
-        embed.add_field(name="Specialties", value=specialties_text(self.specialties), inline=True)
-        embed.add_field(name="Experience", value=self.experience.value[:500] + ("..." if len(self.experience.value) > 500 else ""), inline=False)
-
-        if self.profile_links.value:
-            embed.add_field(name="Profile Links", value=self.profile_links.value[:500], inline=False)
+        embed = booster_application(application, interaction.user.display_avatar.url)
 
         # Create review buttons
         try:
-            view = ApplicationReviewView(application["id"])
+            view = ApplicationReviewView(application["application_id"])
             message = await channel.send(embed=embed, view=view)
             logger.info("[Applications] Successfully posted application to %s", channel.name)
 
             # Save the message ID for later deletion when reviewed
-            await self.api.update_booster_message_id(application["id"], str(message.id))
-            logger.info("[Applications] Saved message ID %s for application %s", message.id, application["id"])
+            await self.api.update_booster_message_id(application["application_id"], str(message.id))
+            logger.info("[Applications] Saved message ID %s for application %s", message.id, application["application_id"])
         except discord.Forbidden:
             logger.error("[Applications] No permission to post to applications channel")
         except discord.HTTPException as e:
@@ -509,6 +543,7 @@ class ApplicationsCog(BaseCog):
     @app_commands.checks.cooldown(1, 120.0)
     async def apply_booster(self, interaction: discord.Interaction):
         """Start the booster application process."""
+        await interaction.response.defer(ephemeral=True)  # Discord waits three seconds, and the API can take more
         # Check if already applied
         status = await self.api.check_booster_status(str(interaction.user.id))
 
@@ -537,7 +572,7 @@ class ApplicationsCog(BaseCog):
             else:
                 embed.add_field(name="Note", value="Our team is reviewing your application.", inline=False)
 
-            await interaction.response.send_message(embed=embed, ephemeral=True)
+            await interaction.followup.send(embed=embed, ephemeral=True)
             return
 
         # Show selection view
@@ -555,7 +590,7 @@ class ApplicationsCog(BaseCog):
         )
 
         view = SpecialtySelectView(self.api)
-        await interaction.response.send_message(embed=embed, view=view, ephemeral=True)
+        await interaction.followup.send(embed=embed, view=view, ephemeral=True)
 
     @app_commands.command(name="applications", description="View pending booster applications")
     @app_commands.guild_only()
@@ -699,7 +734,7 @@ class AdvertiserApplicationModal(ui.Modal, title="Advertiser Application"):
             await interaction.followup.send(embed=embed, ephemeral=True)
 
             # Post to admin channel
-            await self.post_to_admin_channel(interaction, result)
+            await self.post_to_admin_channel(interaction, {**data, "application_id": result["id"]})
         else:
             embed = discord.Embed(
                 title="Application Failed",
@@ -722,31 +757,15 @@ class AdvertiserApplicationModal(ui.Modal, title="Advertiser Application"):
 
         logger.info("[AdvertiserApplications] Found channel: %s", channel.name)
 
-        embed = discord.Embed(
-            title="New Advertiser Application",
-            description=f"**{interaction.user}** has applied to become an advertiser.",
-            color=discord.Color.purple()
-        )
-        embed.set_thumbnail(url=interaction.user.display_avatar.url)
-        embed.add_field(name="Discord", value=f"{interaction.user.name}\n`{interaction.user.id}`", inline=True)
-        embed.add_field(name="Character", value=f"{self.character_name.value}-{self.character_realm.value}", inline=True)
-        embed.add_field(name="Region", value=self.region, inline=True)
-        embed.add_field(name="Experience", value=self.experience_level.title(), inline=True)
-        embed.add_field(name="Availability", value=f"{self.availability} hrs/week", inline=True)
-        embed.add_field(name="Languages", value=self.languages.value[:100], inline=True)
-
-        if self.previous_communities.value:
-            embed.add_field(name="Previous Communities", value=self.previous_communities.value[:200], inline=False)
-
-        embed.add_field(name="Why Join?", value=self.why_join.value[:500] + ("..." if len(self.why_join.value) > 500 else ""), inline=False)
+        embed = advertiser_application(application, interaction.user.display_avatar.url)
 
         try:
-            view = AdvertiserApplicationReviewView(application["id"])
+            view = AdvertiserApplicationReviewView(application["application_id"])
             message = await channel.send(embed=embed, view=view)
             logger.info("[AdvertiserApplications] Successfully posted application to %s", channel.name)
 
-            await self.api.update_advertiser_message_id(application["id"], str(message.id))
-            logger.info("[AdvertiserApplications] Saved message ID %s for application %s", message.id, application["id"])
+            await self.api.update_advertiser_message_id(application["application_id"], str(message.id))
+            logger.info("[AdvertiserApplications] Saved message ID %s for application %s", message.id, application["application_id"])
         except discord.Forbidden:
             logger.error("[AdvertiserApplications] No permission to post to applications channel")
         except discord.HTTPException as e:
@@ -927,7 +946,8 @@ class AdvertiserApplicationsCog(BaseCog):
     @app_commands.checks.cooldown(1, 120.0)
     async def apply_advertiser(self, interaction: discord.Interaction):
         """Start the advertiser application process."""
-        # Check if already applied. At the same time: Discord waits three seconds for the answer.
+        await interaction.response.defer(ephemeral=True)  # Discord waits three seconds, and the API can take more
+        # Check if already applied
         status, rates = await asyncio.gather(
             self.api.check_advertiser_status(str(interaction.user.id)), self.bot.shared_api.get_advertiser_rates(),
         )
@@ -943,7 +963,7 @@ class AdvertiserApplicationsCog(BaseCog):
                 "`/my-ad-orders` - View your orders\n"
                 "`/ad-earnings` - Check your earnings"
             ), inline=False)
-            await interaction.response.send_message(embed=embed, ephemeral=True)
+            await interaction.followup.send(embed=embed, ephemeral=True)
             return
 
         if status and status.get("has_applied") and not status.get("can_reapply"):
@@ -971,7 +991,7 @@ class AdvertiserApplicationsCog(BaseCog):
             else:
                 embed.add_field(name="Note", value="Our team is reviewing your application.", inline=False)
 
-            await interaction.response.send_message(embed=embed, ephemeral=True)
+            await interaction.followup.send(embed=embed, ephemeral=True)
             return
 
         # Show selection view
@@ -990,7 +1010,7 @@ class AdvertiserApplicationsCog(BaseCog):
         )
 
         view = AdvertiserSelectView(self.api)
-        await interaction.response.send_message(embed=embed, view=view, ephemeral=True)
+        await interaction.followup.send(embed=embed, view=view, ephemeral=True)
 
 
 async def setup(bot):

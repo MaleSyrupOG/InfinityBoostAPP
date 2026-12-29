@@ -1,4 +1,5 @@
 import { formatGold } from '../../../utils/format'
+import { copy } from '../../../utils/copy'
 import { useState } from 'react'
 import { Copy, Check, Eye } from 'lucide-react'
 import { SlidePanel } from '../../../components/admin/shared'
@@ -186,8 +187,8 @@ export default function PaymentDetailPanel({
                   {viewedCode.code}
                 </span>
                 <button
-                  onClick={() => {
-                    navigator.clipboard.writeText(viewedCode.code)
+                  onClick={async () => {
+                    if (!await copy('Code', viewedCode.code)) return
                     setCodeCopied(true)
                     setTimeout(() => setCodeCopied(false), 2000)
                   }}

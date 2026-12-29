@@ -94,7 +94,7 @@ export default function ReceiversTab() {
   const [adding, setAdding] = useState<Place | null>(null)
   const [target, setTarget] = useState<{ one: GoldReceiver; what: 'off' | 'remove' } | null>(null)
   const { addToast, changed } = useChanged()
-  const { data, isLoading, isError, error, refetch, isFetching } = useQuery({
+  const { data, isLoading, isLoadingError, error, refetch, isFetching } = useQuery({
     queryKey: QUERY_KEYS.goldReceivers,
     queryFn: () => adminApi.getGoldReceivers(),
     enabled: isAuthenticated,
@@ -130,7 +130,7 @@ export default function ReceiversTab() {
         <div className="grid gap-4 sm:grid-cols-2" aria-hidden="true">
           {[...Array(4)].map((_, i) => <div key={i} className="h-32 bg-wow-accent/40 rounded animate-pulse" />)}
         </div>
-      ) : isError ? (
+      ) : isLoadingError ? (
         <QueryError error={error} onRetry={() => refetch()} what="the gold receivers" retrying={isFetching} />
       ) : (
         <div className="grid gap-4 sm:grid-cols-2">

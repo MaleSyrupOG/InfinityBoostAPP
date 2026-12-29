@@ -2,6 +2,7 @@ import { formatGold } from '../utils/format'
 import { OrderBooster } from '../services/api'
 import { isCurrentBooster } from '../utils/orderBoosters'
 import { GAME_ROLE_LABELS } from '../utils/wow-constants'
+import { orderStatus } from '../utils/status'
 import StatusBadge from './ui/StatusBadge'
 
 interface GroupCompositionProps {
@@ -74,7 +75,7 @@ function StatusIndicator({ status }: { status: string }) {
       return (
         <span className="flex items-center gap-1.5 text-xs text-gray-500">
           <span className="inline-block w-2 h-2 rounded-full bg-gray-500" />
-          {status}
+          {orderStatus(lower).label}
         </span>
       )
   }

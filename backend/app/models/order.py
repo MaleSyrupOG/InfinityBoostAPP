@@ -27,6 +27,8 @@ class ActorType(str, enum.Enum):
     BOOSTER = "booster"
     ADMIN = "admin"
     SYSTEM = "system"
+    ADVERTISER = "advertiser"  # they booked it for their customer
+    PARTNER = "partner"  # another community, with its key: it has no account
 
 
 class TransitionType(str, enum.Enum):
@@ -219,10 +221,17 @@ class Order(Base):
     started_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     completed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
 
-    # When an unpaid order is cancelled. Null: no deadline. The rules are in services/payment_deadline.py.
+    # When an unpaid order is cancelled. Null: no deadline. The rules are in services/payment_deadline.py. Whoever says it to
+    # somebody reads pay_before.
     payment_due_at: Mapped[datetime | None] = mapped_column(
         DateTime, nullable=True, default=_first_payment_deadline
     )
+
+    @property
+    def pay_before(self) -> datetime | None:
+        from app.services.payment_deadline import shown_deadline  # it imports this module
+
+        return shown_deadline(self)
 
     # Payment submission tracking
     payment_submitted_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)

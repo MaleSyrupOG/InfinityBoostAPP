@@ -9,6 +9,7 @@ import { Copy, Check, Eye, Send } from 'lucide-react'
 import { deadline } from '../../booster/shared/RollCountdown'
 import { FailedQuery } from '../../../components/ui/QueryError'
 import { apiReason } from '../../../utils/apiError'
+import { copy } from '../../../utils/copy'
 
 // ---------------------------------------------------------------------------
 // Types
@@ -672,8 +673,8 @@ export default function AdvertiserPaysTab() {
                     {viewedCode.code}
                   </span>
                   <button
-                    onClick={() => {
-                      navigator.clipboard.writeText(viewedCode.code)
+                    onClick={async () => {
+                      if (!await copy('Code', viewedCode.code)) return
                       setCodeCopied(true)
                       setTimeout(() => setCodeCopied(false), 2000)
                     }}
@@ -781,8 +782,8 @@ export default function AdvertiserPaysTab() {
                   {generatedPaymentCode}
                 </span>
                 <button
-                  onClick={() => {
-                    navigator.clipboard.writeText(generatedPaymentCode)
+                  onClick={async () => {
+                    if (!await copy('Code', generatedPaymentCode)) return
                     setPaymentCodeCopied(true)
                     setTimeout(() => setPaymentCodeCopied(false), 2000)
                   }}

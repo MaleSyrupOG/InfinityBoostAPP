@@ -5,6 +5,7 @@ import { useAuth } from '../context/AuthContext'
 import { advertiserApplicationsApi, CreateAdvertiserApplication } from '../services/api'
 import { hasRole } from '../services/api/auth'
 import { SEO } from '../components/SEO'
+import StatusBadge from '../components/ui/StatusBadge'
 import InfinityLoader from '../components/InfinityLoader'
 import { apiReason } from '../utils/apiError'
 import { buildOAuthState } from '../utils/security'
@@ -163,12 +164,6 @@ function BecomeAdvertiser() {
 
   // Already applied - show status
   if (statusCheck?.data?.has_applied && !statusCheck?.data?.can_reapply) {
-    const statusColors: Record<string, string> = {
-      pending: 'text-yellow-400',
-      reviewing: 'text-blue-400',
-      approved: 'text-green-400',
-      rejected: 'text-red-400',
-    }
     const status = statusCheck.data.status || 'pending'
 
     return (
@@ -185,7 +180,7 @@ function BecomeAdvertiser() {
               <p className="text-gray-300 mb-6">You have already submitted an advertiser application.</p>
               <div className="bg-wow-dark/50 rounded-lg p-4 mb-6">
                 <p className="text-gray-400 mb-2">Current Status:</p>
-                <p className={`text-xl font-bold capitalize ${statusColors[status]}`}>{status}</p>
+                <StatusBadge kind="application" size="md" status={status} />
                 {statusCheck.data.applied_at && (
                   <p className="text-gray-500 text-sm mt-2">
                     Applied on {new Date(statusCheck.data.applied_at).toLocaleDateString('en-US')}

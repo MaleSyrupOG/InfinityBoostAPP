@@ -4,7 +4,7 @@ from typing import Iterable
 from uuid import UUID
 
 from fastapi import HTTPException
-from sqlalchemy import and_, or_, select
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -12,6 +12,7 @@ from app.models.booster_payment import BoosterPayment, PaymentStatus, _utc_now_n
 from app.models.order import Order, OrderBooster, OrderBoosterStatus, OrderStatus
 from app.models.order import PaymentStatus as SharePaymentStatus
 from app.models.transaction import Transaction, TransactionType
+from app.services.assembly_service import estimated_share
 
 
 # What Booster Pays owes: the share that was saved for each booster who finished an order, until they confirm it.
@@ -65,12 +66,12 @@ async def paid_orders(db: AsyncSession, order_ids: Iterable[UUID]) -> set[UUID]:
     """Which of these completed orders have every payout confirmed, or none to make: a sale can take the whole price off, and the
     share of a very small one is nothing.
 
-    One that costs gold and has no places is not: nobody confirmed anything.
+    One that costs gold and has no places is not, because nobody confirmed anything, until the admins have written down that
+    they paid all of it by hand.
     """
     order_ids = list(order_ids)
-    free = await db.scalars(select(Order.id).where(
-        Order.id.in_(order_ids), Order.total_gold + Order.affiliate_balance_used + Order.loyalty_balance_used == 0,
-    ))
+    price = Order.total_gold + Order.affiliate_balance_used + Order.loyalty_balance_used  # Order.booster_pay_base
+    free = await db.scalars(select(Order.id).where(Order.id.in_(order_ids), price == 0))
     rows = (await db.execute(
         select(OrderBooster.order_id, OrderBooster.payment_status, OrderBooster.payout_amount).where(
             OrderBooster.order_id.in_(order_ids),
@@ -78,7 +79,16 @@ async def paid_orders(db: AsyncSession, order_ids: Iterable[UUID]) -> set[UUID]:
             OrderBooster.payout_amount.isnot(None),
         )
     )).all()
-    return {order_id for order_id, *_ in rows}.union(free) - {
+    by_hand = await db.scalars(
+        select(Order.id).join(Transaction, Transaction.order_id == Order.id)
+        .where(
+            Order.id.in_(order_ids), Transaction.type == TransactionType.PAYOUT,
+            ~select(OrderBooster.id).where(OrderBooster.order_id == Order.id).exists(),
+        )
+        .group_by(Order.id)
+        .having(func.sum(Transaction.gold_amount) >= estimated_share(price) * func.greatest(Order.required_boosters, 1))
+    )
+    return {order_id for order_id, *_ in rows}.union(free, by_hand) - {
         order_id for order_id, status, amount in rows if status != SharePaymentStatus.PAID and amount
     }
 

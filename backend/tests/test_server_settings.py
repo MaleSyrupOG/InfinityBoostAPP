@@ -45,17 +45,14 @@ def test_a_server_gives_each_piece_the_settings_that_it_reads(service):
 
 def test_the_two_have_the_same_address_and_the_same_roles():
     backend, bot = _given("backend"), _given("bot")
-    for name in ("FRONTEND_URL", "DISCORD_INVITE_URL", "ADMIN_ROLE_ID", "BOOSTER_ROLE_ID", "ADVERTISER_ROLE_ID", "BOT_API_KEY"):
+    for name in ("FRONTEND_URL", "ADMIN_ROLE_ID", "BOOSTER_ROLE_ID", "ADVERTISER_ROLE_ID", "BOT_API_KEY"):
         assert backend[name] == bot[name], name
 
 
 def test_the_invitation_to_the_server_is_one_everywhere():
     """Some places led to one that does not exist. Without the setting, each piece has the good one in its code."""
-    given = {
-        _given("backend")["DISCORD_INVITE_URL"], _given("bot")["DISCORD_INVITE_URL"],
-        re.search(r"- VITE_DISCORD_INVITE_URL=(.+)$", COMPOSE, re.M)[1],
-    }
-    in_the_code = {Settings.model_fields["discord_invite_url"].default} | {
+    given = {_given("bot")["DISCORD_INVITE_URL"], re.search(r"- VITE_DISCORD_INVITE_URL=(.+)$", COMPOSE, re.M)[1]}
+    in_the_code = {
         re.search(r"https://discord\.gg/\w+", (REPOSITORY / path).read_text(encoding="utf-8"))[0]
         for path in ("bot/config.py", "frontend/vite.config.ts")
     }

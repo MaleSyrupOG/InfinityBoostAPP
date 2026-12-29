@@ -12,7 +12,7 @@ from pathlib import PurePosixPath
 import discord
 from discord.ext import tasks
 
-from cogs.base import BaseCog
+from cogs.base import BaseCog, server
 from config import Config
 from ticket_access import named_channels, saved_channel
 
@@ -76,9 +76,8 @@ class ScreenshotsCog(BaseCog):
         await self.bot.wait_until_ready()
 
     def _guild(self) -> discord.Guild | None:
-        """The server, if Discord shows its channels now. Without them every picture would go to a private message."""
-        guild = self.bot.get_guild(Config.GUILD_ID)
-        return None if not guild or guild.unavailable else guild
+        """The server. Without its channels, every picture would go to a private message."""
+        return server(self.bot)
 
     def follow_soon(self) -> bool:
         """Look at what the API has, without keeping the backend waiting. False if Discord is not there."""

@@ -94,6 +94,13 @@ class TestCreateBundle:
         assert "id" in body
         assert body["message"] == "Bundle created successfully"
 
+    async def test_a_bundle_has_something_inside(self, admin_client):
+        """An empty one would be on sale. Changing a bundle refuses it too (test_admin_services.py)."""
+        refused = await admin_client.post("/marketing/bundles", json=_bundle_payload([], name="Nothing"))
+
+        assert refused.status_code == 422 and "A bundle needs at least one service" in refused.text
+        assert "Nothing" not in (await admin_client.get("/marketing/bundles/all")).text
+
     async def test_create_bundle_price_warning(self, admin_client):
         """Bundle price >= sum of services returns price_warning in response."""
         svc = await _create_test_service(admin_client, name="Cheap Svc", price_eu=30000)

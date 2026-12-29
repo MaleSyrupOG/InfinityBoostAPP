@@ -41,6 +41,7 @@ from app.websocket import manager
 from tests.conftest import make_token
 from tests.test_discord_loyalty import _facts, _window, with_tier  # noqa: F401  `with_tier` is a fixture
 from tests.test_order_price import CHARACTER
+from tests.test_payment_deadline import add_receiver  # noqa: F401  a fixture
 from tests.test_sales_everywhere import (  # noqa: F401  `clients`, `catalogue` and `running` are fixtures
     NEWCOMER, _from_discord, _saved, _scheduled, catalogue, clients, running,
 )
@@ -250,7 +251,8 @@ async def test_an_order_that_the_balance_covers_is_confirmed_on_its_own(clients,
     assert (paid["gold_amount"], paid["balance_used"]) == (0, PRICE)
 
 
-async def test_what_is_left_waits_for_its_payment(clients, catalogue):  # noqa: F811
+async def test_what_is_left_waits_for_its_payment(clients, catalogue, add_receiver):  # noqa: F811
+    await add_receiver()
     service = await catalogue(price_eu=PRICE)
     await _fill(clients, 60000)
 
@@ -660,7 +662,9 @@ async def _admin_overrides(clients, order):  # noqa: F811
 
 async def _nobody_pays(clients, order):  # noqa: F811
     await clients.db.execute(
-        update(Order).where(Order.id == uuid.UUID(order["id"])).values(payment_due_at=_utc_now_naive())
+        update(Order).where(Order.id == uuid.UUID(order["id"])).values(
+            payment_due_at=_utc_now_naive(), pay_to_character="Bankalt",
+        )
     )
     await clients.db.commit()
     await main.run_payment_deadlines(clients.db)

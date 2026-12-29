@@ -145,6 +145,35 @@ test('the description and the banner of a sale can be taken off', async ({ page 
   expect(sent[1]).toMatchObject({ description: null, banner_image_url: null });
 });
 
+test('a form that opens late does not take the keys of whoever already writes in it', async ({ page }) => {
+  // The panel moved the focus to its close button in the next frame. When that frame came late, the key that deletes went to the
+  // button, and the text that the admin thought they had deleted was saved.
+  await openCatalogue(page, { ...SALE, description: 'Two days only' });
+  await expect(card(page)).toBeVisible();
+  await page.evaluate(() => {
+    const now = window.requestAnimationFrame.bind(window);
+    window.requestAnimationFrame = (run) => window.setTimeout(() => now(run), 400);
+  });
+  await openEdit(page);
+  const description = form(page).getByLabel('Description (optional)');
+  await description.focus();
+  await description.selectText();
+  await page.waitForTimeout(700);
+  await page.keyboard.press('Delete');
+
+  await expect(description).toBeFocused();
+  await expect(description).toHaveValue('');
+});
+
+test('a panel that opens has the focus, and Escape closes it', async ({ page }) => {
+  await openCatalogue(page);
+  await openEdit(page);
+
+  await expect(form(page).getByRole('button', { name: 'Close panel' })).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(form(page)).toHaveCount(0);
+});
+
 for (const { name, reply, said } of [
   { name: 'a bad discount', said: 'Percentage discount cannot exceed 100',
     reply: { status: 422, body: { detail: [{ type: 'value_error', loc: ['body'], msg: 'Value error, Percentage discount cannot exceed 100' }] } } },

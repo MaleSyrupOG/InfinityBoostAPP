@@ -11,7 +11,7 @@ import discord
 import looks
 from discord.ext import commands, tasks
 from discord import app_commands
-from cogs.base import BaseCog
+from cogs.base import BaseCog, is_booster_or_admin, server
 from cogs.orders import add_custom_request, receiver
 from config import Config
 from ticket_access import is_of, kind_of_ticket, named_channels, order_ticket, saved_channel, take_out
@@ -92,28 +92,6 @@ def answer_text(order_number: str, action: str | None) -> str:
         "declined": f"↩️ You declined order **{order_number}**. It goes back to the queue.",
         "expired": f"⌛ Your time to accept order **{order_number}** ran out. It goes back to the queue.",
     }.get(action, f"Order **{order_number}** is no longer waiting for your answer.")
-
-
-def is_booster_or_admin():
-    """Check if user is a booster or admin."""
-    async def predicate(interaction: discord.Interaction) -> bool:
-        if not interaction.guild:
-            return False
-        member = interaction.guild.get_member(interaction.user.id)
-        if not member:
-            return False
-        # Admins can always use booster commands
-        if member.guild_permissions.administrator:
-            return True
-        if Config.ADMIN_ROLE_ID:
-            if any(role.id == Config.ADMIN_ROLE_ID for role in member.roles):
-                return True
-        # Check for booster role
-        if Config.BOOSTER_ROLE_ID:
-            if any(role.id == Config.BOOSTER_ROLE_ID for role in member.roles):
-                return True
-        return False
-    return app_commands.check(predicate)
 
 
 # What the bot writes once in each wait of a support ticket. It reads them back: they are all that it has after a restart.
@@ -303,24 +281,9 @@ class TicketsCog(BaseCog):
 
     @app_commands.command(name="close-ticket", description="Close the current ticket (Staff only)")
     @app_commands.guild_only()
-    @app_commands.default_permissions(manage_messages=True)
     @app_commands.checks.cooldown(2, 15.0)
+    @is_booster_or_admin()
     async def close_ticket(self, interaction: discord.Interaction):
-        # Check if user is staff (admin or booster)
-        member = interaction.guild.get_member(interaction.user.id)
-        is_staff = member.guild_permissions.administrator
-        if Config.ADMIN_ROLE_ID:
-            is_staff = is_staff or any(role.id == Config.ADMIN_ROLE_ID for role in member.roles)
-        if Config.BOOSTER_ROLE_ID:
-            is_staff = is_staff or any(role.id == Config.BOOSTER_ROLE_ID for role in member.roles)
-
-        if not is_staff:
-            await interaction.response.send_message(
-                "Only staff members can close tickets.",
-                ephemeral=True
-            )
-            return
-
         # After a restart, active_tickets only has the ones of whoever is still in the server
         if interaction.channel.id not in self.active_tickets.values() and not self.is_support_ticket(interaction.channel):
             await interaction.response.send_message(
@@ -1030,6 +993,8 @@ class BoosterCog(BaseCog):
     @tasks.loop(seconds=15)
     async def check_orders_task(self):
         """Background task to check for confirmed orders and post them for roll or start pre-assigned orders."""
+        if not server(self.bot):
+            return  # what this pass could not show would be taken as done: the next one that can, does it
         try:
             # An unclaimed order goes on rolling for hours. Each one the list leaves out is read on its own.
             await self.catch_up_rounds(await self.api.list_orders(status="rolling", limit=200))
@@ -1055,19 +1020,27 @@ class BoosterCog(BaseCog):
     async def _attend_paid_order(self, order: dict, waited: bool) -> bool:
         """Start a paid order that has its booster, or offer it. `waited`: something of this pass took a while since the list
         was read. Returns the same for the next order."""
-        number, guild = order["order_number"], self.bot.get_guild(Config.GUILD_ID)
+        number, guild = order["order_number"], server(self.bot)
         if not guild:
-            logger.warning("[OrderCheck] Guild not found! GUILD_ID: %s", Config.GUILD_ID)
+            logger.warning("[OrderCheck] Discord does not show the server now. GUILD_ID: %s", Config.GUILD_ID)
             return waited
 
         # Somebody has it already
         if order.get("booster_id"):
             # A roll winner on a group is recruiting, even after a bot restart.
             if order.get("required_boosters", 1) > 1:
+                self._in_the_background(self._back_to_its_team(guild, order))
                 return waited
             # A solo winner has to accept first: follow_pending_winners waits for it. And if an admin took the
             # order back, only its booster starts it again.
-            if order.get("pending_acceptance") or order.get("sent_back"):
+            if order.get("pending_acceptance"):
+                # An admin can have sent it back to be paid meanwhile, and its ticket would go on asking for the gold.
+                self._in_the_background(self._close_payment_ticket(
+                    guild, order,
+                    "The booster who won the roll has to accept your order. A new ticket will be created when a booster is assigned.",
+                ))
+                return waited
+            if order.get("sent_back"):
                 return waited
             booster_id = order.get("booster_discord_id")
             is_away = self._not_here.get(number) == booster_id and not self._in_server(guild, booster_id)
@@ -1164,6 +1137,25 @@ class BoosterCog(BaseCog):
             and kind_of_ticket(channel, order["order_number"]) == "payment"  # the one of the booster can be there too
         ), None)
 
+    def open_payment_ticket(self, guild: discord.Guild, order: dict) -> discord.TextChannel | None:
+        """The same, if it is not one that says already that it is paid and will be deleted."""
+        channel = self._payment_ticket(guild, order)
+        return channel if channel and channel.id not in self._closing_payments | self._told_end else None
+
+    async def _back_to_its_team(self, guild: discord.Guild, order: dict) -> None:
+        """An admin can have sent the order of a team back to be paid, and it is paid now. The ticket of that payment closes, and
+        the order has the one of its team again: its stages and its end are told in the one that the API knows."""
+        number, saved_id = order["order_number"], order.get("discord_channel_id")
+        payment, ticket = self._payment_ticket(guild, order), order_ticket(guild, order)
+        # Without an id, its ticket is one that is being opened now, or that nobody was called into (open_ticket)
+        if ticket and saved_id and saved_id != str(ticket.id) and not self.is_opening(number):
+            if not await self.api.update_order(number, {"discord_channel_id": str(ticket.id)}):
+                return  # the next pass tries it again
+        if payment:
+            await self._close_payment_ticket(
+                guild, {**order, "discord_channel_id": str(payment.id)}, "Your team goes on with your order.",
+            )
+
     async def _close_payment_ticket(self, guild: discord.Guild, order: dict, what_now: str) -> bool:
         """The payment is confirmed: say it in its ticket, once, wait and delete it. True if it waited, also if it failed
         then."""
@@ -1237,8 +1229,8 @@ class BoosterCog(BaseCog):
                 logger.info("[CancellationCheck] Processing cancellation for %s", order_number)
                 reason = cancellation_reason(order)
 
-                guild = self.bot.get_guild(Config.GUILD_ID)
-                if not guild or guild.unavailable:
+                guild = server(self.bot)
+                if not guild:
                     continue  # its ticket cannot be seen now: told already, the order would leave it open
 
                 boosters = [order["booster_discord_id"]] if order.get("booster_discord_id") else []
@@ -1323,11 +1315,8 @@ class BoosterCog(BaseCog):
     async def check_stale_payout_tickets_task(self):
         """Close the tickets of the orders that ended, and take off the orders the tickets that are gone."""
         try:
-            guild = self.bot.get_guild(Config.GUILD_ID)
+            guild = server(self.bot)
             if not guild:
-                logger.warning("[PayoutCleanup] Guild not found")
-                return
-            if guild.unavailable:
                 return  # Discord shows none of its channels now, and their tickets are still there
 
             for order in await self.api.list_orders(status="completed"):
@@ -1395,7 +1384,6 @@ class BoosterCog(BaseCog):
     booster_group = app_commands.Group(
         name="booster",
         description="Booster commands",
-        default_permissions=discord.Permissions(manage_messages=True),
         guild_only=True
     )
 
@@ -1530,7 +1518,7 @@ class BoosterCog(BaseCog):
         view = self._active_roll_views.get(order_number)
         if view and view.message and not title:
             return view.message
-        guild = self.bot.get_guild(Config.GUILD_ID)
+        guild = server(self.bot)
         channel = guild.get_channel(Config.ORDER_CHANNEL_ID) if guild and Config.ORDER_CHANNEL_ID else None
         if not channel:
             return None
@@ -1681,7 +1669,7 @@ class BoosterCog(BaseCog):
     async def follow_booster(self, order_number: str, former_id: str | None = None) -> bool:
         """An admin named who does an order, or somebody started it: its ticket follows. False if it has to be tried again:
         Discord or the API is not there, or somebody is at it now."""
-        guild = self.bot.get_guild(Config.GUILD_ID)
+        guild = server(self.bot)
         if not guild or self.is_opening(order_number):
             return False
         async with self.opening_ticket(order_number):
@@ -1707,13 +1695,16 @@ class BoosterCog(BaseCog):
     async def follow_tickets(self, playing: list[dict]) -> None:
         """Bring the tickets up to date when a notice did not arrive, or the bot was off: a ticket that nobody opened,
         whoever has the order and cannot read it, or whoever had it and still can. And a customer who was not in the server."""
-        guild = self.bot.get_guild(Config.GUILD_ID)
-        if not guild or guild.unavailable:
+        guild = server(self.bot)
+        if not guild:
             return
         missing = set()
         for order in playing:
             number, booster_id = order["order_number"], order.get("booster_discord_id")
-            if order.get("required_boosters", 1) > 1 or not (booster_id or "").isdigit() or self.is_opening(number):
+            if order.get("required_boosters", 1) > 1:
+                self._in_the_background(self._back_to_its_team(guild, order))  # it can start as soon as it is paid
+                continue
+            if not (booster_id or "").isdigit() or self.is_opening(number):
                 continue
             channel = order_ticket(guild, order)
             booster, customer = self._in_server(guild, booster_id), self._in_server(guild, order["customer_discord_id"])
@@ -1799,7 +1790,7 @@ class BoosterCog(BaseCog):
         """
         if order_number in self.accepted_orders:
             return True
-        guild = self.bot.get_guild(Config.GUILD_ID)
+        guild = server(self.bot)
         if not guild or self.is_opening(order_number):
             return False
 
@@ -1841,7 +1832,7 @@ class BoosterCog(BaseCog):
         self.posted_orders.discard(order_number)
         self.accepted_orders.discard(order_number)
         order = await self.api.get_order(order_number)
-        if not order or not self.bot.get_guild(Config.GUILD_ID):
+        if not order or not server(self.bot):
             return False
         if not order.get("pending_acceptance"):
             await self._stop_waiting(order, booster_discord_id, action)
@@ -1868,7 +1859,7 @@ class BoosterCog(BaseCog):
 
     async def _find_winner(self, winner_id: str | None) -> discord.Member | None:
         """The member behind an id. None if they are not in the server: they can roll on the web."""
-        guild = self.bot.get_guild(Config.GUILD_ID)
+        guild = server(self.bot)
         if not guild or not winner_id:
             return None
         try:
@@ -1931,7 +1922,7 @@ class BoosterCog(BaseCog):
 
         Those that wait for their winner go to _left_waiting.
         """
-        guild = self.bot.get_guild(Config.GUILD_ID)
+        guild = server(self.bot)
         channel = guild.get_channel(Config.ORDER_CHANNEL_ID) if guild and Config.ORDER_CHANNEL_ID else None
         if not channel:
             return None
@@ -1952,7 +1943,7 @@ class BoosterCog(BaseCog):
 
     async def sync_roll(self, number: str, order: dict | None = None) -> bool:
         """Read a round from the API and show it, open or closed. False if it has to be read again."""
-        guild = self.bot.get_guild(Config.GUILD_ID)
+        guild = server(self.bot)
         if not guild:
             return False
         async with self._publish_lock:
@@ -1968,7 +1959,7 @@ class BoosterCog(BaseCog):
 
     async def apply_roll_state(self, state: dict) -> bool:
         """Show the state of a round the backend sent. False if it could not show how it ended."""
-        guild = self.bot.get_guild(Config.GUILD_ID)
+        guild = server(self.bot)
         if not guild:
             return False
         if state["closed"]:
@@ -2453,13 +2444,6 @@ class BoosterCog(BaseCog):
     async def view_earnings(self, interaction: discord.Interaction):
         """View booster earnings and statistics."""
         await interaction.response.defer(ephemeral=True)
-
-        # Check if user is a booster
-        if Config.BOOSTER_ROLE_ID:
-            member = interaction.guild.get_member(interaction.user.id)
-            if not any(role.id == Config.BOOSTER_ROLE_ID for role in member.roles):
-                await interaction.followup.send("You are not a booster.", ephemeral=True)
-                return
 
         info = await self.api.get_booster_info(str(interaction.user.id))
         if not info:

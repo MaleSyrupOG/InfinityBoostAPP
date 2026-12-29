@@ -182,10 +182,11 @@ def booster_share(order: Order, locked: int | None = None) -> int:
     )
 
 
-def estimated_share():
-    """What booster_share gives for a finished order without a locked share. Column for a query on Order."""
+def estimated_share(price=Order.total_gold):
+    """What booster_share gives for a finished order without a locked share. Column for a query on Order. With another `price`,
+    what it would be of that."""
     rate = get_settings().booster_earnings_rate_bp
-    return func.floor(Order.total_gold * literal(rate) / literal(10000) / func.greatest(Order.required_boosters, 1))
+    return func.floor(price * literal(rate) / literal(10000) / func.greatest(Order.required_boosters, 1))
 
 
 def share_to_lock(order: Order) -> int:

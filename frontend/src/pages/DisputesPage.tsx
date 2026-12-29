@@ -7,7 +7,10 @@ import { useAuth } from '../context/AuthContext'
 import { operationsApi, ordersApi, Order } from '../services/api'
 import DisputeEvidence, { useDisputeDetail } from '../components/DisputeEvidence'
 import { SEO } from '../components/SEO'
+import StatusBadge from '../components/ui/StatusBadge'
 import { apiReason } from '../utils/apiError'
+import { BOOST_STEPS } from '../utils/boostSteps'
+import { orderStatus } from '../utils/status'
 
 const MAX_EVIDENCE_SIZE = 10 * 1024 * 1024 // 10 MB
 const ALLOWED_EVIDENCE_TYPES = ['image/jpeg', 'image/png', 'image/gif', 'image/webp', 'application/pdf']
@@ -41,14 +44,10 @@ const DISPUTE_CATEGORIES = [
   { value: 'other', label: 'Other', description: 'Other issue not listed above' },
 ]
 
-const STATUS_BADGES: Record<string, { color: string; label: string }> = {
-  open: { color: 'bg-yellow-500/20 text-yellow-400', label: 'Open' },
-  under_review: { color: 'bg-blue-500/20 text-blue-400', label: 'Under Review' },
-  awaiting_response: { color: 'bg-purple-500/20 text-purple-400', label: 'Awaiting Response' },
-  resolved: { color: 'bg-green-500/20 text-green-400', label: 'Resolved' },
-  escalated: { color: 'bg-red-500/20 text-red-400', label: 'Escalated' },
-  closed: { color: 'bg-gray-500/20 text-gray-400', label: 'Closed' },
-}
+/** The history of an order keeps its statuses and the stages of the boost. */
+const nameOfChange = (type: string, value: string) => (
+  BOOST_STEPS.find((step) => type === 'step' && step.value === value)?.label ?? orderStatus(value, 'customer').label
+)
 
 const PRIORITY_LABELS: Record<number, { color: string; label: string }> = {
   1: { color: 'text-blue-400', label: 'Low' },
@@ -280,9 +279,7 @@ export default function DisputesPage() {
               <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
                 <div className="flex-1">
                   <div className="flex items-center gap-3 mb-2">
-                    <span className={`px-2 py-1 rounded text-xs font-medium ${STATUS_BADGES[dispute.status]?.color || STATUS_BADGES.open.color}`}>
-                      {STATUS_BADGES[dispute.status]?.label || dispute.status}
-                    </span>
+                    <StatusBadge kind="dispute" status={dispute.status} />
                     <span className={`text-xs ${PRIORITY_LABELS[dispute.priority]?.color}`}>
                       {PRIORITY_LABELS[dispute.priority]?.label} Priority
                     </span>
@@ -341,7 +338,7 @@ export default function DisputesPage() {
                   <option value="">Select an order...</option>
                   {eligibleOrders.map((order: Order) => (
                     <option key={order.id} value={order.id}>
-                      {order.order_number} - {(order as any).service?.name || 'Custom Order'} ({order.status})
+                      {order.order_number} - {(order as any).service?.name || 'Custom Order'} ({orderStatus(order.status, 'customer').label})
                     </option>
                   ))}
                 </select>
@@ -506,9 +503,7 @@ export default function DisputesPage() {
             <div className="flex justify-between items-start mb-6">
               <div>
                 <div className="flex items-center gap-3 mb-2">
-                  <span className={`px-2 py-1 rounded text-xs font-medium ${STATUS_BADGES[viewingDispute.status]?.color}`}>
-                    {STATUS_BADGES[viewingDispute.status]?.label}
-                  </span>
+                  <StatusBadge kind="dispute" status={viewingDispute.status} />
                   <span className={`text-xs ${PRIORITY_LABELS[viewingDispute.priority]?.color}`}>
                     {PRIORITY_LABELS[viewingDispute.priority]?.label} Priority
                   </span>
@@ -573,9 +568,9 @@ export default function DisputesPage() {
                               </div>
                               <div className="w-2 h-2 rounded-full bg-blue-400 flex-shrink-0" />
                               <div>
-                                <span className="text-gray-300">{t.from_value || '—'}</span>
+                                <span className="text-gray-300">{t.from_value ? nameOfChange(t.type, t.from_value) : '—'}</span>
                                 <span className="text-gray-500 mx-1">→</span>
-                                <span className="text-white font-medium">{t.to_value}</span>
+                                <span className="text-white font-medium">{nameOfChange(t.type, t.to_value)}</span>
                                 {t.actor_type && (
                                   <span className="text-gray-500 ml-2 text-xs">by {t.actor_type}</span>
                                 )}
@@ -594,11 +589,7 @@ export default function DisputesPage() {
                           {ctx.sla_breaches.map((b: any, i: number) => (
                             <div key={i} className="flex items-center justify-between text-sm">
                               <div>
-                                <span className={`px-1.5 py-0.5 rounded text-xs font-medium ${
-                                  b.status?.toLowerCase() === 'breached' ? 'bg-red-500/20 text-red-400' : 'bg-yellow-500/20 text-yellow-400'
-                                }`}>
-                                  {b.status}
-                                </span>
+                                <StatusBadge kind="sla" status={String(b.status).toLowerCase()} />
                                 <span className="text-gray-300 ml-2">{b.breach_type}</span>
                               </div>
                               {b.time_over_minutes != null && (

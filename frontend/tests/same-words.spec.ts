@@ -1,7 +1,7 @@
 /// <reference path="./node.d.ts" />
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { expect, test } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 import { BOOST_STEPS } from '../src/utils/boostSteps';
 import { assemblyStatus, orderStatus } from '../src/utils/status';
 import { LEADER, ORDER, TEAM_PATH, member, open, panel } from './team-page';
@@ -34,6 +34,166 @@ test('no text calls a team a group or a party, nor its leader a lead', () => {
 
   expect(sources.length).toBeGreaterThan(100);
   expect(found).toEqual([]);
+});
+
+test('no page shows the word of the program for a state', () => {
+  const sources = readdirSync('src', { recursive: true, encoding: 'utf8' }).map((file) => join('src', file)).filter((file) => /\.tsx$/.test(file));
+  // What is written between braces as it comes: {order.status}, {status}, {a.status.replace('_', ' ')}, {names[status] || a.status}.
+  // And in a list that is joined: [name, a.status].join(' · ').
+  const words = String.raw`[\w.?!]*(?:\b|_)(?:status|(?:from|to)_value)\b[!?]?(?:\.\w+\([^{}]*\))*`;
+  const said = new RegExp(`(?<![=$\\w])\\{(?:[^{}=]*(?:\\|\\||\\?\\?)\\s*)?${words}(?:\\s*(?:\\|\\||\\?\\?)[^{}]*)?\\}|[?:] ${words}\\}|[\\[,]\\s*${words}\\s*(?:,[^\\n{}]*)?\\](?:\\.\\w+\\([^()]*\\))*\\.join\\(|\\.status[!?]?\\.(?:replace|toUpperCase|split)\\(`, 'g');
+  const found = sources.flatMap((file) => {
+    const text = readFileSync(file, 'utf8');
+    return [...text.matchAll(said)].map((match) => `${file}:${text.slice(0, match.index).split('\n').length} ${match[0].trim()}`);
+  });
+
+  // What the pages showed before, so that the search is known to find it
+  for (const raw of ["{order.status}", "{status}", "{payment.status.toUpperCase().replace('_', ' ')}", "{NAMES[dispute.status]?.label || dispute.status}",
+    "{one.status === 'cancelled' ? 'Cancelled attempt' : one.status.replace('_', ' ')}", "{t.from_value || '-'}", "{t.to_value}",
+    "{[m.role === 'lead' && 'Leader', m.plays && NAMES[m.plays], m.status].filter(Boolean).join(' · ')}", "{[m.status, NAMES[m.plays]].join(', ')}"]) {
+    expect(raw.match(said), raw).not.toBeNull();
+  }
+  expect(sources.length).toBeGreaterThan(60);
+  expect(found).toEqual([]);
+});
+
+/** A state with this name, in the colour that everybody uses for it. */
+async function reads(where: Locator, name: string, colour: string) {
+  await expect(where.getByText(name, { exact: true }).first()).toHaveClass(new RegExp(`bg-${colour}-500/20 text-${colour}-400`));
+}
+
+const APPLICATION = {
+  id: 'app-1', discord_id: '900000000000000009', discord_username: 'Hopeful', created_at: ORDER.created_at, reviewed_at: null, admin_notes: null,
+  updated_at: ORDER.created_at, reviewed_by: null, character_name: 'Thrall', character_realm: 'Illidan', region: 'eu', status: 'pending',
+  experience_description: 'Years of raids', specialties: ['raid'], hours_per_week: 10, raiderio_url: null, warcraftlogs_url: null, payment_preference: 'trade',
+  experience_level: 'some_experience', previous_communities: null, languages: ['English'], availability: '10', why_join: 'To sell',
+};
+
+for (const [kind, title] of [['booster', 'Booster Application'], ['advertiser', 'Advertiser Application']] as const) {
+  test(`the applications say their state with its name: ${kind}`, async ({ page }) => {
+    const applications = [['pending', 'Pending', 'yellow'], ['reviewing', 'Reviewing', 'blue'], ['approved', 'Approved', 'green'], ['rejected', 'Rejected', 'red']];
+    const rows = applications.map(([status]) => ({ ...APPLICATION, id: status, discord_username: `Who ${status}`, status }));
+    await open(page, 'admin', '/admin/people/applications', { answers: { [`/admin/${kind}-applications`]: rows } });
+
+    for (const [status, name, colour] of applications) {
+      const row = page.getByRole('row').filter({ hasText: `Who ${status}` });
+      await reads(row, name, colour);
+      await row.click();
+      const panel = page.getByRole('dialog', { name: title });
+      await reads(panel, name, colour);
+      await panel.getByRole('button', { name: 'Close panel' }).click();
+    }
+  });
+}
+
+test('the operations say each state with its name', async ({ page }) => {
+  const at = ORDER.created_at;
+  await open(page, 'admin', '/admin/analytics/operations', { answers: {
+    '/operations/sla/breaches': { breaches: [['b-1', 'breached'], ['b-2', 'resolved']].map(([id, status]) => ({
+      id, order_id: id, order_number: `WOW-${id}`, breach_type: 'start', expected_by: at, actual_at: null, status, time_over_minutes: 5, created_at: at,
+    })) },
+    '/operations/disputes': { disputes: [['d-1', 'under_review'], ['d-2', 'escalated']].map(([id, status]) => ({
+      id, order_id: ORDER.id, order_number: 'WOW-7', customer_id: 'user-1', customer_name: 'Eva', booster_id: null, booster_name: null,
+      category: 'behavior', subject: `About ${id}`, status, priority: 1, assigned_to: null, assigned_name: null, resolution_type: null,
+      created_at: at, resolved_at: null, evidence_count: 0, message_count: 0, team: null,
+    })) },
+    '/operations/disputes/stats': { total: 2, open: 2, resolved: 0, resolution_rate: 0, by_category: {} },
+    '/operations/shifts': { shifts: [['s-1', 'available'], ['s-2', 'completed']].map(([id, status]) => ({
+      id, booster_id: id, booster_name: `Who ${id}`, start_time: at, end_time: at, status, specialties: [], max_orders: 3, orders_taken: 0, notes: null,
+    })) },
+    '/operations/auto-assign/config': {
+      is_enabled: false, weights: { specialty: 20, rating: 20, workload: 20, availability: 20, response_time: 20 },
+      min_rating: 4, max_concurrent_orders: 5, fallback_to_roll: true, updated_at: null,
+    },
+  } });
+
+  for (const [row, name, colour] of [
+    ['WOW-b-1', 'Breached', 'red'], ['WOW-b-2', 'Resolved', 'green'], ['About d-1', 'Under Review', 'blue'], ['About d-2', 'Escalated', 'red'],
+    ['Who s-1', 'Available', 'green'], ['Who s-2', 'Completed', 'gray'],
+  ]) await reads(page.getByRole('row').filter({ hasText: row }), name, colour);
+  await page.getByText('About d-1').click();
+  await expect(page.getByRole('dialog', { name: 'About d-1' }).getByText('Under Review', { exact: true })).toBeVisible();
+});
+
+test('a booster reads the name of the state of what they earn and of what they are paid', async ({ page }) => {
+  const entry = { order_id: 'o-1', order_number: 'WOW-E1', service_name: 'Heroic Raid', gold_amount: 13000, status: 'pending', completed_at: null };
+  const payout = { amount: 5000, admin_name: 'Boss', payment_code: null, sent_at: null, confirmed_at: null, created_at: ORDER.created_at, expires_at: null };
+  const payments = [
+    ['awaiting_confirmation', 'Awaiting Confirmation', 'yellow'], ['confirmed', 'Confirmed', 'green'], ['cancelled', 'Cancelled attempt', 'red'],
+  ];
+  await open(page, 'booster', '/booster/earnings', { answers: {
+    '/orders/my-earnings': {
+      pending_earnings: 13000, confirmed_earnings: 0, lifetime_earnings: 13000,
+      recent_entries: [entry, { ...entry, order_id: 'o-2', order_number: 'WOW-E2', status: 'confirmed' }],
+    },
+    '/booster-payments/my-payments': { total_earned: 0, pending: [], confirmed: [] },
+    '/booster-payments/my-history': { payments: payments.map(([status]) => ({ ...payout, id: status, admin_name: `By ${status}`, status })), total: 3, page: 1, page_size: 20 },
+  } });
+
+  const row = (text: string) => page.getByText(text, { exact: true }).locator('../..');
+  await reads(row('WOW-E1'), 'Pending', 'yellow');
+  await reads(row('WOW-E2'), 'Confirmed', 'green');
+  for (const [status, name, colour] of payments) await reads(row(`from By ${status}`), name, colour);
+});
+
+/** The orders of a booster: the API gives those of one status each time. */
+const theirs = <T extends { status: string }>(page: Page, orders: T[]) => async () => { await page.route(/:8000\/orders\/\?/, (route) => {
+  const status = new URL(route.request().url()).searchParams.get('status');
+  const found = orders.filter((order) => order.status === status);
+  return route.fulfill({ json: { orders: found, total: found.length, page: 1, page_size: 20 } });
+}); };
+
+test('a booster reads the name of the state of their orders', async ({ page }) => {
+  await open(page, 'booster', '/booster/orders', { before: theirs(page, [
+    { ...ORDER, id: 'o-1', order_number: 'WOW-A' }, { ...ORDER, id: 'o-2', order_number: 'WOW-B', assembly_status: 'ready' },
+    { ...ORDER, id: 'o-3', order_number: 'WOW-C', assembly_status: null, required_boosters: 1 },
+    { ...ORDER, id: 'o-4', order_number: 'WOW-D', status: 'completed', assembly_status: 'completed' },
+  ]) });
+
+  for (const [number, { label }, colour] of [
+    ['WOW-A', assemblyStatus('assembling'), 'yellow'], ['WOW-B', assemblyStatus('ready'), 'blue'], ['WOW-C', orderStatus('confirmed'), 'blue'],
+    ['WOW-D', orderStatus('completed'), 'green'],
+  ] as const) await reads(page.getByText(number, { exact: true }).locator('../..'), label, colour);
+});
+
+test('a customer chooses the order of a dispute, and reads what happened to it, with the names of the states', async ({ page }) => {
+  const dispute = {
+    id: 'dispute-1', order_id: ORDER.id, order_number: 'WOW-7', category: 'behavior', subject: 'One of them was rude', description: 'Very',
+    status: 'under_review', priority: 1, created_at: ORDER.created_at, updated_at: ORDER.created_at, evidence_urls: [],
+  };
+  const change = { type: 'status', actor_type: 'admin', created_at: ORDER.created_at };
+  await open(page, 'customer', '/disputes', { answers: {
+    '/orders/': { orders: [{ ...ORDER, status: 'in_progress', service: { name: 'Heroic Raid' } }], total: 1, page: 1, page_size: 20 },
+    '/operations/disputes/my': { disputes: [dispute] },
+    '/operations/disputes/dispute-1': { ...dispute, context: {
+      timeline: [
+        { ...change, from_value: null, to_value: 'pending' }, { ...change, from_value: 'confirmed', to_value: 'in_progress' },
+        { ...change, type: 'step', from_value: 'waiting', to_value: 'final_stage' },
+      ],
+      sla_breaches: [{ breach_type: 'start', status: 'breached', time_over_minutes: 5 }],
+    } },
+  } });
+
+  await page.getByRole('button', { name: 'Open New Dispute' }).click();
+  await expect(page.locator('option').filter({ hasText: 'WOW-7' })).toHaveText('WOW-7 - Heroic Raid (In Progress)');
+  await page.reload();
+  await page.getByText('One of them was rude').click();
+  const history = page.getByText('Order Timeline', { exact: true }).locator('..');
+  await expect(history).toContainText('Pending Payment');
+  await expect(history).toContainText('Payment Confirmed→In Progress');
+  await expect(history).toContainText('Waiting to Start→Final Stage');
+  await reads(page.getByText('SLA Records', { exact: true }).locator('..'), 'Breached', 'red');
+});
+
+test('the panel of a team says how each one is with its name', async ({ page }) => {
+  await open(page, 'booster', '/booster/orders', { team: { members: [
+    { ...LEADER, mine: true }, member('place-2', 'Bea', 'healer', { status: 'invited' }), member('place-3', 'Cid', 'mdps'),
+  ] } });
+
+  const theirs = await panel(page);
+  for (const text of ['Leader · Tank · Active', 'Healer · Invited', 'Melee DPS · Accepted']) {
+    await expect(theirs.getByText(text, { exact: true })).toBeVisible();
+  }
 });
 
 const MATE = { ...ORDER.order_boosters[0], id: 'place-2', booster_id: 'booster-2', role: 'mdps', plays: 'mdps', status: 'invited', booster_discord_username: 'Bea' };

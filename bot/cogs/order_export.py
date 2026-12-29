@@ -106,7 +106,7 @@ class OrderExportCog(BaseCog):
     @app_commands.guild_only()
     async def order_export(self, interaction: discord.Interaction, orders: str):
         if not self._is_team_member(interaction.user):
-            await interaction.response.send_message("Team role required.", ephemeral=True)
+            await interaction.response.send_message("You need the Booster or the Advertiser role to use this command.", ephemeral=True)
             return
 
         await interaction.response.defer(ephemeral=True)
@@ -203,7 +203,7 @@ class OrderExportCog(BaseCog):
     @app_commands.guild_only()
     async def roster_export(self, interaction: discord.Interaction, orders: str):
         if not self._is_team_member(interaction.user):
-            await interaction.response.send_message("Team role required.", ephemeral=True)
+            await interaction.response.send_message("You need the Booster or the Advertiser role to use this command.", ephemeral=True)
             return
 
         await interaction.response.defer(ephemeral=True)
@@ -303,7 +303,7 @@ class OrderExportCog(BaseCog):
     @app_commands.guild_only()
     async def whisper_export(self, interaction: discord.Interaction, orders: str):
         if not self._is_team_member(interaction.user):
-            await interaction.response.send_message("Team role required.", ephemeral=True)
+            await interaction.response.send_message("You need the Booster or the Advertiser role to use this command.", ephemeral=True)
             return
 
         await interaction.response.defer(ephemeral=True)

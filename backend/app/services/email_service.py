@@ -15,8 +15,6 @@ from email.mime.multipart import MIMEMultipart
 from datetime import datetime
 from typing import Callable, Optional
 
-from app.config import get_settings
-
 logger = logging.getLogger(__name__)
 
 # SMTP Configuration
@@ -492,44 +490,13 @@ def send_dispute_update(
     )
 
 
-def send_welcome_email(
-    to_email: str,
-    username: str
-) -> bool:
-    """Send welcome email to new users."""
-    content = f"""
-    <h1 style="margin: 0 0 16px; font-size: 20px; font-weight: 600; color: #ffffff;">
-        Welcome to Infinity Boost!
-    </h1>
-    <p style="margin: 0 0 24px; font-size: 14px; color: #9ca3af; line-height: 1.6;">
-        Hi {username}, thanks for joining Infinity Boost! We're excited to have you.
-    </p>
-
-    <div style="background-color: #252540; border-radius: 8px; padding: 20px; margin-bottom: 24px;">
-        <h2 style="margin: 0 0 16px; font-size: 16px; font-weight: 600; color: #d4a017;">What's Next?</h2>
-        <ul style="margin: 0; padding: 0 0 0 20px; color: #9ca3af; font-size: 14px; line-height: 1.8;">
-            <li>Browse our <a href="{FRONTEND_URL}/services" style="color: #a78bfa; text-decoration: none;">services</a></li>
-            <li>Join our <a href="{get_settings().discord_invite_url}" style="color: #a78bfa; text-decoration: none;">Discord community</a></li>
-            <li>Check out the <a href="{FRONTEND_URL}/rewards" style="color: #a78bfa; text-decoration: none;">rewards program</a></li>
-        </ul>
-    </div>
-
-    {get_button_html("Start Browsing", f"{FRONTEND_URL}/services")}
-    """
-
-    return send_email(
-        to_email=to_email,
-        subject="Welcome to Infinity Boost!",
-        html_content=get_base_template(content, "Thanks for joining Infinity Boost!")
-    )
-
-
 def send_price_set_notification(
     to_email: str,
     customer_name: str,
     order_number: str,
     service_name: str,
-    total_gold: int
+    total_gold: int,
+    todo: str
 ) -> bool:
     """Send email when price is set for an order."""
     content = f"""
@@ -537,7 +504,7 @@ def send_price_set_notification(
         Price Set for Your Order
     </h1>
     <p style="margin: 0 0 24px; font-size: 14px; color: #9ca3af; line-height: 1.6;">
-        Hi {customer_name}, the price for your order has been set. Please complete the payment to proceed.
+        Hi {customer_name}, the price for your order has been set. {todo}
     </p>
 
     <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background-color: #252540; border-radius: 8px; margin-bottom: 24px;">
@@ -567,7 +534,7 @@ def send_price_set_notification(
         </tr>
     </table>
 
-    {get_button_html("Complete Payment", f"{FRONTEND_URL}/dashboard")}
+    {get_button_html("View Order", f"{FRONTEND_URL}/lookup?order={order_number}")}
     """
 
     return send_email(

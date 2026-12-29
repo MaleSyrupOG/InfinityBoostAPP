@@ -382,6 +382,9 @@ async def update_service(
     else:
         audit_action = AuditAction.SERVICE_UPDATED
 
+    if is_enable and update_data.get("category", service.category) == ServiceCategory.GIFT_CARD:
+        raise HTTPException(409, "Gift cards are not sold any more, so this service stays off")
+
     _SERVICE_ALLOWED_FIELDS = {
         "name", "category", "description", "plain_description",
         "price_eu", "price_us", "price_kr", "price_tw",

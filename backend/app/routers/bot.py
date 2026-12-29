@@ -69,7 +69,9 @@ from app.services.order_service import (
 )
 from app.services.payment_confirmation import confirm_if_paid, confirm_payment
 from app.services.operations_service import open_dispute
-from app.services.payment_deadline import cancelled_since, latest_schedule, payment_expired, restart_period, set_price
+from app.services.payment_deadline import (
+    cancelled_since, latest_schedule, payment_expired, restart_period, set_price, waits_for_receiver,
+)
 from app.services.referral_service import (
     HOW_IT_WORKS, YOURS, announce_reward, pay_reward, promise_text, referral_info, use_friend_code,
 )
@@ -378,7 +380,7 @@ def _made_order(order: Order, data: BotOrderCreate) -> BotOrderResponse:
         booster_earnings=booster_share(order),
         assembly_status=order.assembly_status.value if order.assembly_status else None,
         created_at=order.created_at,
-        payment_due_at=order.payment_due_at,
+        payment_due_at=order.pay_before,
         advertiser_cut=order_commission(order, 0) if rate_bp is not None else 0,
         commission_rate_display=format_rate_display(rate_bp) if rate_bp is not None else None,
     )
@@ -583,7 +585,7 @@ async def create_bot_order(
     author = booker or user
     await record_transition(
         db=db, order_id=order.id, transition_type=TransitionType.STATUS, from_value=None, to_value=OrderStatus.PENDING.value,
-        actor_type=ActorType.CUSTOMER, actor_id=author.id,
+        actor_type=ActorType.ADVERTISER if advertiser else ActorType.ADMIN if booker else ActorType.CUSTOMER, actor_id=author.id,
     )
     await log_audit_event(
         db, AuditAction.ORDER_CREATED, author, resource_type="order", resource_id=order_number,
@@ -682,7 +684,7 @@ async def get_bot_order(
         booster_earnings=booster_share(order, locked),
         assembly_status=order.assembly_status.value if order.assembly_status else None,
         created_at=order.created_at,
-        payment_due_at=order.payment_due_at,
+        payment_due_at=order.pay_before,
         pending_acceptance=pending_acceptance,
         invitation_expires_at=invitation_expires_at,
         started_at=order.started_at,
@@ -697,6 +699,7 @@ class BotPayment(BaseModel):
     left: int = 0  # nothing: it is paid, it has no price yet or the customer says that they sent it (is_sent)
     is_sent: bool = False  # an admin has to look for it: nobody asks the customer for it again
     pay_to: PayTo | None = None  # none: an admin says it in the ticket
+    waits: bool = False  # nobody can be paid yet, so no time runs (payment_deadline.py)
     code: str | None = None
 
 
@@ -710,7 +713,9 @@ async def bot_order_payment(order_number: str, db: AsyncSession = Depends(get_db
     is_sent = left > 0 and order.payment_submitted_at is not None
     if left <= 0 or is_sent:
         return BotPayment(order_number=order.order_number, is_sent=is_sent)
-    return BotPayment(order_number=order.order_number, left=left, pay_to=order.pay_to, code=order.verification_code)
+    return BotPayment(
+        order_number=order.order_number, left=left, pay_to=order.pay_to, waits=waits_for_receiver(order), code=order.verification_code,
+    )
 
 
 @router.get("/orders/{order_number}/export")

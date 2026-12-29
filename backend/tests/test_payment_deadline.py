@@ -21,6 +21,7 @@ from app import main
 from app.config import Settings, get_settings
 from app.models.audit import AuditAction, AuditLog
 from app.models.customer_experience import OrderFavorite
+from app.models.gold_receiver import GoldReceiver
 from app.models.marketing import Bundle, BundleItem
 from app.models.notification import Notification, NotificationType
 from app.models.order import (
@@ -54,7 +55,7 @@ def _is_a_full_period(due: datetime | None) -> bool:
 
 
 def _new_order(customer_id, service_id, **values) -> Order:
-    """A priced order nobody paid, a minute over its deadline unless a test says otherwise."""
+    """A priced order nobody paid, a minute over its deadline unless a test says otherwise. Its customer knows whom to pay."""
     return Order(**{
         "id": uuid.uuid4(),
         "order_number": f"WOW-D{uuid.uuid4().hex[:6].upper()}",
@@ -70,6 +71,8 @@ def _new_order(customer_id, service_id, **values) -> Order:
         "verification_code": generate_payment_code(),
         "notes": "Please play after 20:00",
         "payment_due_at": _now() - timedelta(minutes=1),
+        "pay_to_character": "Bankalt",
+        "pay_to_realm": "Draenor",
         **values,
     })
 
@@ -82,6 +85,17 @@ def make_order(db_session, customer_user, test_service):
         await db_session.commit()
         return order
     return build
+
+
+@pytest.fixture
+def add_receiver(db_session):
+    """The first character that receives the gold of EU Horde, as an admin adds it in the panel."""
+    async def add() -> None:
+        db_session.add(GoldReceiver(
+            region=Region.EU, faction=Faction.HORDE, character_name="Bankalt", character_realm="Draenor",
+        ))
+        await db_session.commit()
+    return add
 
 
 async def _cancellations(db_session, order: Order) -> list[OrderTransitionHistory]:
@@ -337,9 +351,10 @@ async def test_an_order_for_a_later_date_can_be_paid_until_then(ahead, make_orde
 
 @pytest.mark.parametrize("ahead, clock", [(FAR, UTC), (NEAR, UTC), (FAR, MADRID)], ids=["far", "near", "another clock"])
 async def test_the_customer_of_schedule_reads_the_same_date_everywhere(
-    ahead, clock, clients, db_session, customer_user, test_service
+    ahead, clock, clients, db_session, customer_user, test_service, add_receiver
 ):
     """The request is the one of /schedule, which always sends UTC. The route accepts any offset and saves UTC."""
+    await add_receiver()
     when = (datetime.now(clock) + ahead).replace(second=0, microsecond=0)
 
     response = await _from_discord(
@@ -450,7 +465,8 @@ async def test_a_time_over_the_limit_is_refused_and_creates_nothing(when, ask_fo
 
 
 @pytest.mark.parametrize("ahead", [timedelta(days=60), timedelta(days=20)], ids=["exactly the limit", "a normal date"])
-async def test_a_time_up_to_the_limit_is_accepted(ahead, ask_for):
+async def test_a_time_up_to_the_limit_is_accepted(ahead, ask_for, add_receiver):
+    await add_receiver()
     response = await ask_for(ahead)
 
     assert response.status_code == 200, response.text
@@ -523,6 +539,71 @@ async def test_an_order_without_a_deadline_is_never_cancelled(db_session, make_o
     await db_session.commit()
 
     assert await main.cancel_unpaid_orders(db_session) == []
+
+
+# ----------------------------------------------------------- nobody can be paid yet
+
+NOBODY = {"pay_to_character": None, "pay_to_realm": None}  # no character receives the gold of its region and faction
+
+
+@pytest.fixture
+def read_dates(clients):
+    """Until when an order can be paid, as its page and its ticket read it."""
+    async def read(order: Order) -> set[str | None]:
+        return {
+            (await clients.customer.get(f"/orders/lookup/{order.order_number}")).json().get("payment_due_at"),
+            (await clients.bot.get(f"/bot/orders/{order.order_number}")).json()["payment_due_at"],
+        }
+    return read
+
+
+@pytest.mark.parametrize("values", [{}, {"scheduled_for": _now() - timedelta(minutes=1)}], ids=["any", "its time came"])
+async def test_the_time_does_not_run_while_there_is_nobody_to_pay(values, db_session, make_order, read_dates):
+    """The customer waits for an admin. Nothing cancels it, not even the time that they asked for, and no date is shown."""
+    order = await make_order(**NOBODY, **values)
+
+    await main.run_payment_deadlines(db_session)
+
+    await db_session.refresh(order)
+    assert order.status == OrderStatus.PENDING and await read_dates(order) == {None}
+
+
+@pytest.mark.parametrize("ahead", [None, FAR, PAST], ids=["any", "for a later date", "its time came"])
+async def test_the_whole_period_starts_with_the_character(ahead, db_session, make_order, read_dates, add_receiver):
+    order = await make_order(**NOBODY, scheduled_for=ahead and _now() + ahead)
+
+    await add_receiver()
+    await main.run_payment_deadlines(db_session)
+
+    await db_session.refresh(order)
+    assert (order.status, order.pay_to_character) == (OrderStatus.PENDING, "Bankalt")
+    assert _ends_as_agreed(order, ahead or PAST)
+    assert await read_dates(order) == {order.payment_due_at.isoformat()}
+
+
+@pytest.mark.parametrize("create", [_from_web, _from_favorite, _from_discord], ids=lambda value: value.__name__)
+@pytest.mark.parametrize("can_be_paid", [True, False])
+async def test_a_new_order_says_a_date_only_if_it_can_be_paid(
+    can_be_paid, create, clients, db_session, customer_user, test_service, read_dates, add_receiver
+):
+    if can_be_paid:
+        await add_receiver()
+
+    created = (await create(clients, db_session, customer_user, test_service)).json()
+
+    order = await db_session.scalar(select(Order).where(Order.order_number == created["order_number"]))
+    said = {created["payment_due_at"]} if "payment_due_at" in created else set()  # the favourites open its page
+    said |= await read_dates(order)
+    assert said == {order.payment_due_at.isoformat() if can_be_paid else None}
+
+
+@pytest.mark.parametrize("values", [{"payment_submitted_at": datetime(2026, 1, 1)}, {"gold_paid": 1}], ids=["marked as sent", "partly paid"])
+async def test_whoever_sent_gold_was_told_whom_to_pay(values, db_session, make_order, read_dates):
+    """An admin said it in the ticket, so nothing changes for them: as always, nobody cancels it."""
+    order = await make_order(**NOBODY, **values)
+
+    assert await main.cancel_unpaid_orders(db_session) == []
+    assert await read_dates(order) == {order.payment_due_at.isoformat()}
 
 
 async def test_the_customer_gets_their_balance_back(db_session, make_order, customer_user):

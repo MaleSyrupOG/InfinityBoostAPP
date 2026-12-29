@@ -1,5 +1,6 @@
 """Before paying, the customer reads that a team does the service and that the price is for all of it."""
 from types import SimpleNamespace
+from unittest.mock import AsyncMock
 
 import pytest
 
@@ -25,7 +26,7 @@ def catalogue(fake_bot):
             shown.append(embed)
 
         await ServiceCategoryView(ServicesCog(fake_bot), CATEGORIES).children[0].callback(
-            SimpleNamespace(data={"values": [category]}, response=SimpleNamespace(edit_message=edit_message))
+            SimpleNamespace(data={"values": [category]}, response=AsyncMock(), edit_original_response=edit_message)
         )
         return shown[0]
     return show

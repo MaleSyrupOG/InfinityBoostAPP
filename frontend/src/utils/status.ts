@@ -4,6 +4,8 @@ export interface StatusStyle { label: string; className: string; icon?: string }
 /** Staff read the queue names. Customers read what the status means for them. */
 export type StatusAudience = 'staff' | 'customer'
 
+export type StateOf = 'application' | 'dispute' | 'sla' | 'shift' | 'earning' | 'payout' | 'delivery' | 'place'
+
 const ORDER: Record<string, StatusStyle> = {
   pending: { label: 'Pending', className: 'bg-yellow-500/20 text-yellow-400', icon: '⏳' },
   confirmed: { label: 'Confirmed', className: 'bg-blue-500/20 text-blue-400', icon: '✅' },
@@ -38,6 +40,63 @@ export function orderStatus(status: string, audience: StatusAudience = 'staff'):
 }
 
 export const assemblyStatus = (status: string): StatusStyle => ASSEMBLY[status] ?? fallback(status)
+
+/** What has a state and is not an order: an application, a dispute, the record of a time limit, a shift, what a booster earns, a
+ *  payout, a message to a webhook and the place of somebody in a team. */
+const OTHERS: Record<StateOf, Record<string, StatusStyle>> = {
+  application: {
+    pending: ORDER.pending,
+    reviewing: { label: 'Reviewing', className: 'bg-blue-500/20 text-blue-400' },
+    approved: { label: 'Approved', className: 'bg-green-500/20 text-green-400' },
+    rejected: { label: 'Rejected', className: 'bg-red-500/20 text-red-400' },
+  },
+  dispute: {
+    open: { label: 'Open', className: 'bg-yellow-500/20 text-yellow-400' },
+    under_review: { label: 'Under Review', className: 'bg-blue-500/20 text-blue-400' },
+    awaiting_response: { label: 'Awaiting Response', className: 'bg-purple-500/20 text-purple-400' },
+    resolved: { label: 'Resolved', className: 'bg-green-500/20 text-green-400' },
+    escalated: { label: 'Escalated', className: 'bg-red-500/20 text-red-400' },
+    closed: { label: 'Closed', className: 'bg-gray-500/20 text-gray-400' },
+  },
+  sla: {
+    warning: { label: 'Warning', className: 'bg-yellow-500/20 text-yellow-400' },
+    breached: { label: 'Breached', className: 'bg-red-500/20 text-red-400' },
+    resolved: { label: 'Resolved', className: 'bg-green-500/20 text-green-400' },
+  },
+  shift: {
+    available: { label: 'Available', className: 'bg-green-500/20 text-green-400' },
+    booked: { label: 'Booked', className: 'bg-blue-500/20 text-blue-400' },
+    completed: { label: 'Completed', className: 'bg-gray-500/20 text-gray-400' },
+    cancelled: ORDER.cancelled,
+  },
+  earning: {
+    pending: ORDER.pending,
+    confirmed: { label: 'Confirmed', className: 'bg-green-500/20 text-green-400' },
+  },
+  // As whoever is paid reads it. The admins read whom each one waits for (historyStatusBadge).
+  payout: {
+    pending: { label: 'Code ready', className: 'bg-blue-500/20 text-blue-400' },
+    awaiting_confirmation: { label: 'Awaiting Confirmation', className: 'bg-yellow-500/20 text-yellow-400' },
+    confirmed: { label: 'Confirmed', className: 'bg-green-500/20 text-green-400' },
+    expired: { label: 'Expired', className: 'bg-red-500/20 text-red-400' },
+    cancelled: { label: 'Cancelled attempt', className: 'bg-red-500/20 text-red-400' },
+  },
+  delivery: {
+    pending: ORDER.pending,
+    success: { label: 'Delivered', className: 'bg-green-500/20 text-green-400' },
+    failed: { label: 'Failed', className: 'bg-red-500/20 text-red-400' },
+    retrying: { label: 'Retrying', className: 'bg-yellow-500/20 text-yellow-400' },
+  },
+  // With the words of GroupComposition.tsx
+  place: {
+    invited: { label: 'Invited', className: 'bg-yellow-500/20 text-yellow-400' },
+    accepted: { label: 'Accepted', className: 'bg-green-500/20 text-green-400' },
+    active: { label: 'Active', className: 'bg-green-500/20 text-green-400' },
+    completed: { label: 'Completed', className: 'bg-gray-500/20 text-gray-400' },
+  },
+}
+
+export const stateOf = (kind: StateOf, status: string): StatusStyle => OTHERS[kind][status] ?? fallback(status)
 
 /** Only while the team is being built: after that, or in an order that takes nobody, the order status says it all. */
 export function teamStatusToShow(order: { status: string; assembly_status?: string | null }): string | null {

@@ -560,7 +560,6 @@ async def test_get_tier_progress_bronze_default(
     assert body["current_rate_display"] == "15.00%"
     assert body["next_tier"] == "silver"
     assert body["next_tier_display"] == "Silver"
-    assert body["grace_period_active"] is False
     assert isinstance(body["tier_benefits"], list)
     assert len(body["tier_benefits"]) >= 4
 
@@ -646,41 +645,6 @@ async def test_get_tier_progress_max_tier(
     assert body["orders_progress_pct"] == 0.0
     assert body["completion_progress_pct"] == 0.0
     assert len(body["tier_benefits"]) >= 4
-
-
-async def test_get_tier_progress_grace_period(
-    db_session, test_app
-):
-    """Advertiser below current tier threshold returns grace warning active."""
-    from app.models.user import User, UserRole
-    # Create a Silver-tier advertiser with 0 orders (below Silver threshold)
-    grace_adv = User(
-        discord_id="grace_adv_65",
-        discord_username="GraceAdv",
-        role=UserRole.ADVERTISER,
-        roles=["customer", "advertiser"],
-        is_guild_member=True,
-        advertiser_tier=AdvertiserTier.SILVER,
-    )
-    db_session.add(grace_adv)
-    await db_session.flush()
-
-    from app.services.auth import create_access_token
-    token = create_access_token({"sub": grace_adv.discord_id})
-
-    from httpx import AsyncClient, ASGITransport
-    async with AsyncClient(
-        transport=ASGITransport(app=test_app),
-        base_url="http://localhost",
-        headers={"Authorization": f"Bearer {token}"},
-    ) as client:
-        resp = await client.get("/advertiser/tier")
-    assert resp.status_code == 200
-    body = resp.json()
-    assert body["current_tier"] == "silver"
-    assert body["grace_period_active"] is True
-    assert body["grace_period_message"] is not None
-    assert "maintain Silver" in body["grace_period_message"]
 
 
 async def test_get_tier_history_empty(

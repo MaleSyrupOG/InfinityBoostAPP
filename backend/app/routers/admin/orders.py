@@ -38,7 +38,7 @@ from app.services.booster_payouts import refuse_if_paid
 from app.services.payment_confirmation import confirm_payment
 from app.services.payment_deadline import restart_period
 from app.services.roll_service import give_order, hand_over, refuse_if_assigned, refuse_without_booster, reset_round
-from app.services.gold_receivers import show_one
+from app.services.gold_receivers import announce_filled, show_one
 from app.services.order_notices import announce_booster, announce_refused_payment
 from app.services.audit_service import log_order_event
 from app.services.assembly_service import assembly_service as _assembly_svc, estimate_payout_per_booster
@@ -529,6 +529,8 @@ async def reject_order_payment(
     order.payment_submitted_at = None
     order.payment_rejection_reason = data.reason
     restart_period(order)
+    waited = not order.pay_to_character
+    await show_one(db, order)  # one can have been added while it was marked as sent, and nobody looked for it then
 
     # Audit log
     audit = AuditLog(
@@ -554,6 +556,8 @@ async def reject_order_payment(
 
     await db.commit()
     await announce_refused_payment(db, order, background_tasks)
+    if waited and order.pay_to_character:
+        await announce_filled([order], background_tasks)  # its ticket said to wait for an admin
     try:
         await manager.notify_order_update(
             {"order_id": str(order.id), "order_number": order.order_number}, str(order.customer_id),

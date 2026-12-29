@@ -16,6 +16,7 @@ import pytest
 
 import webhook_handlers
 from cogs import tickets
+from cogs.tickets import order_of_ticket
 from config import Config
 from tests.fakes import FakeChannel, FakeMember
 from tests.test_one_ticket import READS, ago, bea, check, done, order, readers  # noqa: F401  fixtures
@@ -59,6 +60,15 @@ def test_the_id_of_a_channel_says_if_it_can_be_of_the_order(made, is_its):
     channel = discord.Object(discord.utils.time_snowflake(made))
 
     assert is_of(channel, "2026-12-01T10:00:00") is is_its
+
+
+@pytest.mark.parametrize("name, number", [
+    ("order-wow-0001", "WOW-0001"), ("payment-wow-0001", "WOW-0001"), ("payment-ptr-0a1b2c3d4e", "PTR-0A1B2C3D4E"),
+    ("order-rules", None), ("payment-ptr-rules", None), ("dispute-wow-0001", None),
+])
+def test_the_name_of_a_ticket_says_its_order(name, number):
+    """The orders of a partner have letters in their number, and their tickets were of nobody."""
+    assert order_of_ticket(name) == number
 
 
 def test_an_order_that_does_not_say_when_it_was_made_has_no_channel_by_name(old, fake_guild):

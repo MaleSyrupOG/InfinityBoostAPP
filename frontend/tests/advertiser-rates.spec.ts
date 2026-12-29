@@ -19,7 +19,7 @@ function progress(current: Tier, next: Tier | null) {
     current_tier: current.toLowerCase(), current_tier_display: current, current_rate_bp: 1500, current_rate_display: RULES[current][0],
     current_color: '#CD7F32', orders_30d: 4, completion_rate: 0.5, completion_rate_display: '50.0%', next_tier: next?.toLowerCase() ?? null,
     next_tier_display: next, next_tier_orders_required: next && 10, next_tier_completion_required: next && 0.8,
-    orders_progress_pct: next ? 40 : 0, completion_progress_pct: next ? 62.5 : 0, grace_period_active: false, grace_period_message: null,
+    orders_progress_pct: next ? 40 : 0, completion_progress_pct: next ? 62.5 : 0,
     tier_benefits: (Object.keys(RULES) as Tier[]).map((name) => ({
       tier: name.toLowerCase(), display_name: name, commission_rate_display: RULES[name][0], how_to_reach: RULES[name][1], color: '#CD7F32',
       is_current: name === current, is_next: name === next,
@@ -73,6 +73,29 @@ for (const [current, says] of [
     await expect(card(page).getByRole('meter')).toHaveCount(0);
   });
 }
+
+test('nobody is told to do anything to keep a tier', async ({ page }) => {
+  // An older API can still send the warning. Nobody goes down a tier by itself: only an admin changes it.
+  await open(page, '/advertiser/orders', { '/advertiser/tier': {
+    ...progress('Silver', 'Platinum'), grace_period_active: true, grace_period_message: 'Complete 10 more orders to maintain Silver tier',
+  } });
+
+  await expect(card(page)).toContainText('Next tier: Platinum');
+  await expect(page.getByText(/maintain|keep your tier/i)).toHaveCount(0);
+  await expect(card(page).getByRole('alert')).toHaveCount(0);
+});
+
+test('an advertiser reads the name of the state of what they are paid', async ({ page }) => {
+  const payment = { amount: 5000, admin_name: 'Boss', created_at: '2026-12-26T10:00:00', confirmed_at: null, expires_at: '2126-12-27T18:30:00' };
+  await open(page, '/advertiser/earnings', { '/advertiser-payments/my-payments': {
+    total_earned: 5000, pending: [{ ...payment, id: 'p-1', status: 'awaiting_confirmation' }, { ...payment, id: 'p-2', status: 'pending' }],
+    confirmed: [{ ...payment, id: 'p-3', status: 'confirmed' }],
+  } });
+
+  for (const [name, colour] of [['Awaiting Confirmation', 'yellow'], ['Code ready', 'blue'], ['Confirmed', 'green']]) {
+    await expect(page.locator('main').getByText(name, { exact: true })).toHaveClass(new RegExp(`bg-${colour}-500/20 text-${colour}-400`));
+  }
+});
 
 test('the form of an order says what the advertiser earns with the rate of their tier', async ({ page }) => {
   await open(page, '/advertiser/create', {

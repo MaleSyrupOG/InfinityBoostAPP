@@ -1006,98 +1006,6 @@ async def review_reminder_task():
         await asyncio.sleep(900)  # 15 minutes
 
 
-async def tier_demotion_evaluation_task():
-    """Background task that evaluates all advertisers for tier demotion every 6 hours.
-
-    Uses a 7-day grace period: first detection creates a grace marker,
-    demotion only executes after the grace marker is >7 days old.
-    """
-    from app.database import async_session
-    from app.models.user import User, UserRole
-    from app.models.marketing import AdvertiserTier, TierChangeTrigger, TIER_ORDER
-    from app.services.tier_service import (
-        evaluate_advertiser, assign_tier, get_grace_period_entry, get_tier_config,
-        create_grace_marker, is_in_grace_period, _utc_now_naive,
-    )
-
-    await asyncio.sleep(300)  # Offset 5 min after startup to avoid thundering herd
-
-    while True:
-        try:
-            async with async_session() as db:
-                # Query all active advertisers
-                result = await db.execute(
-                    select(User).where(User.role == UserRole.ADVERTISER)
-                )
-                advertisers = result.scalars().all()
-
-                for advertiser in advertisers:
-                    try:
-                        raw_tier = advertiser.advertiser_tier
-                        current_tier = AdvertiserTier(raw_tier) if isinstance(raw_tier, str) else raw_tier
-
-                        # Bronze can never be demoted
-                        if current_tier == AdvertiserTier.BRONZE:
-                            continue
-                        # Nor can anybody in a tier that only an admin gives: it asks for no orders
-                        if (await get_tier_config(db, current_tier)).min_orders_30d is None:
-                            continue
-
-                        evaluated_tier = await evaluate_advertiser(db, advertiser.id)
-
-                        if TIER_ORDER.index(evaluated_tier) >= TIER_ORDER.index(current_tier):
-                            # Metrics qualify for current tier or higher — no demotion needed.
-                            # Any existing grace marker becomes stale naturally.
-                            continue
-
-                        # Metrics below current tier threshold
-                        grace_entry = await get_grace_period_entry(db, advertiser.id)
-
-                        if grace_entry is None:
-                            # First detection — create grace marker
-                            await create_grace_marker(
-                                db=db,
-                                user_id=advertiser.id,
-                                current_tier=current_tier,
-                                reason=f"Grace period started: metrics below {current_tier.value} thresholds",
-                            )
-                            await db.commit()
-                            logger.info(
-                                "[TIER] Grace period started for advertiser %s (%s)",
-                                advertiser.discord_username, current_tier.value,
-                            )
-                        else:
-                            # Grace entry exists — check if expired (>7 days)
-                            grace_age = _utc_now_naive() - grace_entry.created_at
-                            if grace_age > timedelta(days=7):
-                                # Grace expired — execute demotion
-                                await assign_tier(
-                                    db=db,
-                                    user_id=advertiser.id,
-                                    new_tier=evaluated_tier,
-                                    trigger=TierChangeTrigger.SCHEDULED_EVALUATION,
-                                    reason=f"Demoted after 7-day grace period ({current_tier.value} -> {evaluated_tier.value})",
-                                )
-                                await db.commit()
-                                logger.info(
-                                    "[TIER] Demoted advertiser %s: %s -> %s (grace expired)",
-                                    advertiser.discord_username, current_tier.value, evaluated_tier.value,
-                                )
-                            # else: grace still active, skip
-                    except Exception:
-                        logger.exception(
-                            "[TIER] Error evaluating advertiser %s", advertiser.id
-                        )
-                        await db.rollback()
-
-        except asyncio.CancelledError:
-            raise
-        except Exception:
-            logger.exception("[TIER] Background demotion task error")
-
-        await asyncio.sleep(21600)  # 6 hours
-
-
 async def sync_guild_roles(db, guild_members: dict[str, dict]) -> None:
     """Give every account the roles its owner has in the Discord server, and an account to the boosters without one.
 
@@ -1305,10 +1213,6 @@ async def lifespan(app: FastAPI):
     review_reminder_bg_task = asyncio.create_task(review_reminder_task())
     logger.info("Review reminder monitor started")
 
-    # Start tier demotion evaluation background task (6h interval, 5min offset)
-    tier_task = asyncio.create_task(tier_demotion_evaluation_task())
-    logger.info("Tier demotion monitor started")
-
     # Start Discord role sync background task (5min interval, 2min offset)
     role_sync_task = asyncio.create_task(discord_role_sync_task())
     logger.info("Discord role sync monitor started")
@@ -1338,9 +1242,8 @@ async def lifespan(app: FastAPI):
     payment_task.cancel()
     stale_payment_task.cancel()
     review_reminder_bg_task.cancel()
-    tier_task.cancel()
     role_sync_task.cancel()
-    for task in [sla_task, sla_retry_task, stuck_task, assignment_task, roll_expiry_task, payment_task, stale_payment_task, review_reminder_bg_task, tier_task, role_sync_task]:
+    for task in [sla_task, sla_retry_task, stuck_task, assignment_task, roll_expiry_task, payment_task, stale_payment_task, review_reminder_bg_task, role_sync_task]:
         try:
             await task
         except asyncio.CancelledError:

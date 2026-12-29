@@ -245,13 +245,16 @@ def command(fake_bot, backend, fake_guild, make_order):
         backend.answers["get", f"{ORDER}/group"] = (404, {"detail": "Not a group"})
         said = []
 
-        async def send_message(content=None, **kwargs):
+        async def defer(ephemeral):
+            assert ephemeral
+
+        async def send(content=None, **kwargs):
             assert kwargs["ephemeral"]
             said.append(kwargs.get("embed") or content)
 
         await getattr(AdminCog, name).callback(AdminCog(fake_bot), SimpleNamespace(
             guild=fake_guild, user=SimpleNamespace(id=333, display_name="Admin"),
-            response=SimpleNamespace(send_message=send_message),
+            response=SimpleNamespace(defer=defer), followup=SimpleNamespace(send=send),
         ), NUMBER, *args)
         return said
     return run

@@ -51,6 +51,18 @@ def sanitize_string(value: str, max_length: int = 500) -> str:
     return sanitized[:max_length]
 
 
+def as_written(value):
+    """What somebody wrote, before sanitize_string: for Discord, which shows the codes of HTML as they are. Also inside a list or
+    a dict."""
+    if isinstance(value, str):
+        return html.unescape(value)
+    if isinstance(value, list):
+        return [as_written(one) for one in value]
+    if isinstance(value, dict):
+        return {name: as_written(one) for name, one in value.items()}
+    return value
+
+
 def validate_wow_name(value: str, what: str = "name") -> str:
     """A name as the game writes it: the letters of any alphabet, because it sells in Europe, Korea and Taiwan too.
 

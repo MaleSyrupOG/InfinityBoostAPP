@@ -9,6 +9,7 @@ import { hasRole } from '../../services/api/auth'
 import type { AdvertiserPayment } from '../../services/api'
 import EmptyState from '../../components/EmptyState'
 import { SEO } from '../../components/SEO'
+import StatusBadge from '../../components/ui/StatusBadge'
 import { apiReason } from '../../utils/apiError'
 
 function PaymentsPage() {
@@ -94,13 +95,7 @@ function PaymentsPage() {
                       <div className="text-xs text-gray-400">From: {payment.admin_name}</div>
                     </div>
                     <div className="text-right">
-                      <span className={`text-xs px-2 py-1 rounded ${
-                        payment.status === 'awaiting_confirmation'
-                          ? 'bg-yellow-500/20 text-yellow-400'
-                          : 'bg-blue-500/20 text-blue-400'
-                      }`}>
-                        {payment.status.toUpperCase().replace('_', ' ')}
-                      </span>
+                      <StatusBadge kind="payout" status={payment.status} />
                       <div className="text-xs text-gray-500 mt-1">
                         Expires: {formatDateTime(payment.expires_at)}
                       </div>
@@ -123,9 +118,7 @@ function PaymentsPage() {
                       <div className="text-xs text-gray-400">From: {payment.admin_name}</div>
                     </div>
                     <div className="text-right">
-                      <span className="text-xs px-2 py-1 rounded bg-green-500/20 text-green-400">
-                        CONFIRMED
-                      </span>
+                      <StatusBadge kind="payout" status="confirmed" />
                       <div className="text-xs text-gray-500 mt-1">
                         {payment.confirmed_at ? formatDateTime(payment.confirmed_at) : ''}
                       </div>

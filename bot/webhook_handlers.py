@@ -8,8 +8,9 @@ from aiohttp import web
 
 import looks
 from cogs.applications import (
-    AdvertiserApplicationReviewView, ApplicationReviewView, specialties_text, tell_rejected, welcome,
+    AdvertiserApplicationReviewView, ApplicationReviewView, advertiser_application, booster_application, tell_rejected, welcome,
 )
+from cogs.base import server
 from cogs.orders import add_how_to_pay, add_payment_deadline
 from config import Config
 from ticket_access import kind_of_ticket, order_ticket, saved_channel, take_out
@@ -221,10 +222,10 @@ async def handle_order_created(request):
 
         logger.info("[Webhook] New order created: %s", order_number)
 
-        guild = _bot.get_guild(Config.GUILD_ID)
+        guild = server(_bot)
         if not guild:
-            logger.error("[Webhook] Guild not found: %s", Config.GUILD_ID)
-            return web.json_response({"error": "Guild not found"}, status=500)
+            logger.error("[Webhook] Discord does not show the server now: %s", Config.GUILD_ID)
+            return web.json_response({"error": "Discord is not available"}, status=503)
 
         # Get the orders cog to use its create_payment_ticket method
         orders_cog = _bot.get_cog("OrdersCog")
@@ -249,6 +250,22 @@ async def handle_order_created(request):
             logger.warning("[Webhook] Customer not found in guild: %s", customer_discord_id)
             return web.json_response({"error": "Customer not in guild"}, status=400)
 
+        again = bool(data.get("again"))
+        if again:
+            # It can have the ticket where it was going to be paid, the one of its booster, or none
+            order, booster_cog = await _bot.shared_api.get_order(order_number), _bot.get_cog("BoosterCog")
+            if not order or not booster_cog:
+                return web.json_response({"error": "The order could not be read"}, status=503)  # it would open a second one
+            channel = booster_cog.open_payment_ticket(guild, order)
+            if channel:
+                await orders_cog.ask_to_pay_again(
+                    channel, order, customer, service_name=service_name, total_gold=total_gold,
+                    character=f"{character_name}-{character_realm}", region=region,
+                )
+                if order.get("discord_channel_id") != str(channel.id):  # found by its name: what comes next is told there too
+                    await _bot.shared_api.update_order(order_number, {"discord_channel_id": str(channel.id)})
+                return web.json_response({"success": True, "channel_id": str(channel.id)})
+
         # Create payment ticket
         payment_channel = await orders_cog.create_payment_ticket(
             guild=guild,
@@ -258,7 +275,8 @@ async def handle_order_created(request):
             total_gold=total_gold,
             character_name=character_name,
             character_realm=character_realm,
-            region=region
+            region=region,
+            again=again
         )
 
         if payment_channel:
@@ -378,13 +396,6 @@ async def handle_new_application(request):
         application_id = data.get("application_id")
         discord_id = data.get("discord_id")
         discord_username = data.get("discord_username")
-        character_name = data.get("character_name")
-        character_realm = data.get("character_realm")
-        region = data.get("region")
-        specialties = data.get("specialties", [])
-        hours_per_week = data.get("hours_per_week")
-        raiderio_url = data.get("raiderio_url")
-        warcraftlogs_url = data.get("warcraftlogs_url")
 
         logger.info("[Webhook] New application: %s", discord_username)
 
@@ -402,26 +413,7 @@ async def handle_new_application(request):
                 if discord_id and _validate_discord_id(discord_id):
                     member = guild.get_member(int(discord_id))
 
-                embed = discord.Embed(
-                    title="New Booster Application",
-                    description=f"**{discord_username}** has applied to become a booster.",
-                    color=discord.Color.blue()
-                )
-                if member:
-                    embed.set_thumbnail(url=member.display_avatar.url)
-
-                embed.add_field(name="Discord", value=f"<@{discord_id}>\n`{discord_id}`", inline=True)
-                embed.add_field(name="Character", value=f"{character_name}-{character_realm}", inline=True)
-                embed.add_field(name="Region", value=region, inline=True)
-                embed.add_field(name="Hours/Week", value=str(hours_per_week), inline=True)
-                embed.add_field(name="Specialties", value=specialties_text(specialties), inline=True)
-
-                if raiderio_url:
-                    embed.add_field(name="Raider.io", value=raiderio_url, inline=False)
-                if warcraftlogs_url:
-                    embed.add_field(name="Warcraftlogs", value=warcraftlogs_url, inline=False)
-
-                embed.set_footer(text=f"Application ID: {application_id}")
+                embed = booster_application(data, member.display_avatar.url if member else None)
 
                 # Create review buttons using the applications cog
                 applications_cog = _bot.get_cog("ApplicationsCog")
@@ -516,12 +508,6 @@ async def handle_new_advertiser_application(request):
         application_id = data.get("application_id")
         discord_id = data.get("discord_id")
         discord_username = data.get("discord_username")
-        character_name = data.get("character_name")
-        character_realm = data.get("character_realm")
-        region = data.get("region")
-        experience_level = data.get("experience_level")
-        languages = data.get("languages", [])
-        availability = data.get("availability")
 
         logger.info("[Webhook] New advertiser application: %s", discord_username)
 
@@ -539,25 +525,7 @@ async def handle_new_advertiser_application(request):
                 if discord_id and _validate_discord_id(discord_id):
                     member = guild.get_member(int(discord_id))
 
-                embed = discord.Embed(
-                    title="New Advertiser Application",
-                    description=f"**{discord_username}** has applied to become an advertiser.",
-                    color=discord.Color.purple()
-                )
-                if member:
-                    embed.set_thumbnail(url=member.display_avatar.url)
-
-                # The answer of the staff reads the second line: it says who gets the role and the welcome
-                embed.add_field(name="Discord", value=f"<@{discord_id}>\n`{discord_id}`", inline=True)
-                embed.add_field(name="Character", value=f"{character_name}-{character_realm}", inline=True)
-                embed.add_field(name="Region", value=region.upper(), inline=True)
-                embed.add_field(name="Experience", value=(experience_level or "Unknown").replace('_', ' ').title(), inline=True)
-                embed.add_field(name="Availability", value=f"{availability} hrs/week", inline=True)
-                embed.add_field(name="Languages", value=", ".join(languages) if languages else "Not specified", inline=True)
-
-                embed.set_footer(text=f"Application ID: {application_id}")
-                embed.timestamp = discord.utils.utcnow()
-
+                embed = advertiser_application(data, member.display_avatar.url if member else None)
                 message = await channel.send(embed=embed, view=AdvertiserApplicationReviewView(application_id))
 
                 # Save message ID for later deletion when reviewed
@@ -824,8 +792,10 @@ async def handle_payment_details(request):
     order, payment = await _bot.shared_api.get_order(number), await _bot.shared_api.get_payment(number)
     if not order or not payment:
         return web.json_response({"error": "The order could not be read"}, status=503)
-    guild = _bot.get_guild(Config.GUILD_ID)
-    channel = saved_channel(guild, order) if guild else None
+    guild = server(_bot)
+    if not guild:
+        return web.json_response({"error": "Discord is not available"}, status=503)
+    channel = saved_channel(guild, order)
     if not payment.get("pay_to") or channel is None or kind_of_ticket(channel, number) != "payment":
         return web.json_response({"success": True, "delivered": False})  # it was paid, or nobody pays there any more
     embed = discord.Embed(
@@ -1565,7 +1535,7 @@ async def handle_team_update(request):
     if not number or not action:
         raise web.HTTPBadRequest()
     cog = _bot.get_cog("RecruitmentCog")
-    if cog is None or _bot.get_guild(Config.GUILD_ID) is None:
+    if cog is None or server(_bot) is None:
         # Nothing can be shown right now: a 200 would hide that the change was lost.
         return web.json_response({"error": "Discord is not available"}, status=503)
     await cog.apply_web_change(number, action, data)
@@ -1579,7 +1549,7 @@ async def _show_round(number: str, show) -> web.Response:
     without a message and a first roll. A later roll shows with the next state.
     """
     booster_cog = _bot.get_cog("BoosterCog")
-    if booster_cog is None or _bot.get_guild(Config.GUILD_ID) is None:
+    if booster_cog is None or server(_bot) is None:
         return web.json_response({"error": "Discord is not available"}, status=503)
     try:
         shown = await show(booster_cog)

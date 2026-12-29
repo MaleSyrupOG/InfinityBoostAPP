@@ -105,6 +105,29 @@ def applied(kind, bot_client):
     return send
 
 
+async def test_the_staff_reads_in_discord_all_that_the_applicant_wrote(kind, client, monkeypatch):
+    """Without why they want to join, or what they have done, the message of the web was not enough to answer it."""
+    wrote = {
+        **{key: value for key, value in WHO.items() if key != "status"}, **SENT[kind], "character_realm": "Mal'Ganis",
+        **({"raiderio_url": "https://raider.io/characters/eu/malganis/Thrall?a=1&b=2",
+            "experience_description": "I've led raids & keys, all <10 deaths"} if kind == "booster"
+           else {"previous_communities": "Gallywix & Dawn", "languages": ["English", "Gaeilge (it's Irish)"],
+                 "why_join": "I'm the one who sells & I don't want to stop"}),
+    }
+    told = []
+
+    async def tell_bot(what, body, **_):
+        told.append((what, body))
+    monkeypatch.setattr(booster_applications if kind == "booster" else advertiser_applications, "tell_bot", tell_bot)
+
+    made = await client.post(f"/{kind}-applications", json=wrote)
+
+    assert made.status_code == 200, made.text
+    (what, body), = told
+    assert what == ("new-application" if kind == "booster" else "new-advertiser-application")
+    assert body["application_id"] == made.json()["id"] and {key: body[key] for key in wrote} == wrote
+
+
 NO_PERMISSION = "Your admin account has no permission to manage recruitment. A superadmin can give it to you in Users, on the website"
 NOT_AN_ADMIN = (
     "Only an admin with permission to manage recruitment can do this. The role is given in the Discord server, and the permission in Users, on the website"

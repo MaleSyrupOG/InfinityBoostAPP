@@ -65,7 +65,16 @@ const MAX_RECONNECT_ATTEMPTS = 20
 const STAFF_ROLES = ['admin', 'booster', 'advertiser']
 
 /** The count and the list of the bell. */
-const BELL_KEYS = [['notifications-unread-count'], ['notifications']]
+const BELL_KEYS = [['notifications-unread-count'], ['notifications']] as const
+
+/** Everything that a message can refresh: a message cannot name a query that is not here. When a connection that was lost comes
+ *  back all of it is read again, because nobody knows which messages did not arrive. */
+const LIVE_KEYS = [
+  ...PAYOUT_KEYS, ...BALANCE_KEYS, ...BELL_KEYS,
+  ['orders'], ['my-orders'], ['admin-stats'], ['rolling-orders'], ['rolls'], ['booster-orders'], ['order-lookup'], ['order-history'],
+  ['order-progress'], ['tracking'], ['eta'], ['team'], ['screenshots'], ['customer-milestones'], ['sla-active'],
+] as const
+type LiveKey = readonly [(typeof LIVE_KEYS)[number][0], ...unknown[]]
 
 export function useOrderWebSocket() {
   const queryClient = useQueryClient()
@@ -75,7 +84,7 @@ export function useOrderWebSocket() {
   // The connection outlives many renders, and its messages need the values of the last one.
   const latest = useRef({ user, navigate })
   latest.current = { user, navigate }
-  const [live] = useState(() => createLiveRefresh(queryClient))
+  const [live] = useState(() => createLiveRefresh<LiveKey>(queryClient))
   const wsRef = useRef<WebSocket | null>(null)
   const reconnectTimeoutRef = useRef<ReturnType<typeof setTimeout>>(undefined)
   const reconnectAttemptsRef = useRef(0)
@@ -104,23 +113,7 @@ export function useOrderWebSocket() {
       // Reset reconnect counter on successful connection
       const wasReconnect = reconnectAttemptsRef.current > 0
       reconnectAttemptsRef.current = 0
-      // Reconcile missed updates on reconnect by invalidating all order-related queries
-      if (wasReconnect) {
-        live.refresh(['booster-orders'])
-        live.refresh(...PAYOUT_KEYS)
-        live.refresh(...BALANCE_KEYS)
-        live.refresh(['orders'])
-        live.refresh(['my-orders'])
-        live.refresh(['tracking'])
-        live.refresh(['eta'])
-        live.refresh(['order-history'])
-        live.refresh(['admin-orders'])
-        live.refresh(['admin-stats'])
-        live.refresh(['rolling-orders'])
-        live.refresh(['order'])
-        live.refresh(['screenshots'])
-        live.refresh(['order-progress'])
-      }
+      if (wasReconnect) live.refresh(...LIVE_KEYS)
     }
 
     ws.onmessage = (event) => {
@@ -136,7 +129,7 @@ export function useOrderWebSocket() {
               live.refresh(['orders', 'assigned'])
               break
             }
-            for (const key of ['team', 'orders', 'booster-orders', 'admin-orders', 'order', 'tracking', 'screenshots', 'booster-earnings', 'admin-payout-queue', 'admin-booster-earnings']) {
+            for (const key of ['team', 'orders', 'booster-orders', 'admin-orders', 'order', 'tracking', 'screenshots', 'booster-earnings', 'admin-payout-queue', 'admin-booster-earnings'] as const) {
               live.refresh([key])
             }
             break

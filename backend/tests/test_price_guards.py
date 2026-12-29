@@ -503,7 +503,7 @@ async def _by_discord(clients, db_session, order):
 
 
 async def _by_the_deadline(clients, db_session, order):
-    order.payment_due_at = _now() - timedelta(minutes=1)
+    order.payment_due_at, order.pay_to_character = _now() - timedelta(minutes=1), "Bankalt"
     await db_session.commit()
     assert order.order_number in [n["order_number"] for n in await main.cancel_unpaid_orders(db_session)]
 

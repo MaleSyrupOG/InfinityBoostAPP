@@ -5,7 +5,7 @@ import { adminApi } from '../../../services/api'
 import QueryError from '../../../components/ui/QueryError'
 
 export default function StatsTab() {
-  const { data: statsData, isLoading, isError, error, refetch, isFetching } = useQuery({
+  const { data: statsData, isLoading, isLoadingError, error, refetch, isFetching } = useQuery({
     queryKey: ['admin-stats'],
     queryFn: () => adminApi.getStats(),
     staleTime: 60_000,
@@ -38,8 +38,8 @@ export default function StatsTab() {
     )
   }
 
-  // Zeros would read as "no orders and no revenue", which is not what a failed request means.
-  if (isError) {
+  // Zeros would read as "no orders and no revenue", which is not what a failed request means. What was read before stays.
+  if (isLoadingError) {
     return <QueryError error={error} onRetry={() => refetch()} what="the statistics" retrying={isFetching} />
   }
 

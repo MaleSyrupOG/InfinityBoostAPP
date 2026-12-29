@@ -38,6 +38,7 @@ from app.config import get_settings
 from app.models.advertiser_payment import AdvertiserPayment, AdvertiserPaymentStatus
 from app.models.audit import AuditLog
 from app.models.booster_payment import BoosterPayment
+from app.models.gold_receiver import GoldReceiver
 from app.models.marketing import AdvertiserTier, TierConfig
 from app.models.notification import Notification
 from app.models.order import BoosterRole, BoostStep, Order, OrderBooster, OrderBoosterStatus, OrderStatus
@@ -471,6 +472,7 @@ async def world(people, as_user, bot_client, db_session, test_service, told, ema
         order = _new_order(people.customer.id, test_service.id, ends_in_seconds=None)
         order.status, order.advertiser_id, order.discord_channel_id = OrderStatus.PENDING, people.advertiser.id, "4242"
         order.advertiser_commission_rate_bp = 1500
+        order.pay_to_character, order.pay_to_realm = "Bankalt", "Draenor"  # it can be paid, so its time runs
         for name, value in values.items():
             setattr(order, name, value)
         if has:
@@ -577,6 +579,107 @@ async def test_an_order_that_waits_for_its_payment_again_says_what_is_left_and_u
     assert await _messages_of(db_session, people.customer) == [message]
     private, = told.of("notification")
     assert (private["message"], private["status"], private["url"]) == (message, "pending", order_page(w.number))
+
+
+async def test_an_order_that_waits_for_its_payment_again_gets_its_ticket(world, people, told, heard):
+    """The one where it was paid closed when it was confirmed, and what it has now can be the one of its booster."""
+    w = await world(**{**CONFIRMED, "gold_paid": 30_000}, has="booster")
+
+    await _do(_override("pending"), w)
+
+    asked, = told.of("order-created")
+    assert (asked["order_number"], asked["customer_discord_id"], asked["service_name"], asked["total_gold"], asked["again"]) == (
+        w.number, people.customer.discord_id, "Mythic+ 10 Carry", 100_000, True,
+    )
+    assert told.early == []
+    assert await heard(people.admin) == {}
+
+
+@pytest.mark.parametrize("meanwhile, missing", [("nothing", True), ("it opened late", False)])
+async def test_the_admins_check_the_ticket_of_that_payment_if_discord_does_not_answer(
+    meanwhile, missing, world, people, told, heard, db_session,
+):
+    """The id that the order has can be the one of its booster, or the one of the payment, which was open all the time: only the bot
+    knows it. So nobody reads that it did not open."""
+    w = await world(**{**CONFIRMED, "gold_paid": 0}, has="booster")
+    told.refuses["order-created"] = None
+
+    async def late():
+        if not missing:
+            await w.db.execute(update(Order).where(Order.id == w.order.id).values(discord_channel_id="777"))
+            await w.db.commit()
+    told.meanwhile = late
+
+    await _do(_override("pending"), w)
+
+    assert await heard(people.admin) == (hears("Check the Payment Ticket", discord=False) if missing else {})
+    assert await _messages_of(db_session, people.admin) == ([
+        f"Discord did not answer about the payment ticket of order {w.number}, which waits for its payment again. See if it is open: "
+        "without it, Carla does not know where to pay. They may not be in the server, or the bot may be off or without permission."
+    ] if missing else [])
+
+
+NOBODY = {"pay_to_character": None, "pay_to_realm": None}
+
+
+@pytest.mark.parametrize("event, way, order, says", [
+    ("it goes back to wait for its payment", "Override", {}, (
+        "Order {number} waits for its payment again. 100,000g is left to pay. An admin will tell you which character receives it, "
+        "and your time to pay starts then.")),
+    ("the payment is refused", "Reject Payment", {}, (
+        "We could not confirm your payment for order {number}: No trade arrived. An admin will tell you which character receives "
+        "the gold. Send it then, and mark it as sent again.")),
+    # They have paid a part, so somebody told them whom
+    ("it goes back to wait for its payment", "Override", {"gold_paid": 30_000}, (
+        "Order {number} waits for its payment again. 70,000g is left to pay.")),
+    ("the price is set", "/admin setprice", {}, (
+        "The price for your order {number} has been set to 70,000g. An admin will tell you which character receives the gold, "
+        "and your time to pay starts then.")),
+])
+async def test_nobody_reads_a_date_while_there_is_nobody_to_pay(event, way, order, says, world, people, db_session, told):
+    w = await world(**{**TABLE[event].order, **NOBODY, **order})
+
+    await _do(TABLE[event].ways[way], w)
+
+    message = says.format(number=w.number)
+    assert await _messages_of(db_session, people.customer) == [message]
+    assert [body["message"] for body in told.of("notification")] == [message]
+
+
+@pytest.mark.parametrize("can_be_paid, says", [
+    (True, "Please proceed with payment."),
+    (False, "An admin will tell you which character receives the gold, and your time to pay starts then."),
+])
+async def test_the_email_of_a_price_says_the_same(can_be_paid, says, world, monkeypatch):
+    """It asked to pay at once, also when nobody could receive the gold."""
+    w = await world(**TABLE["the price is set"].order, **({} if can_be_paid else NOBODY))
+    sent = []
+    monkeypatch.setattr(email_service, "send_email", lambda *, html_content, **_: sent.append(html_content) or True)
+
+    await _do(TABLE["the price is set"].ways["/admin setprice"], w)
+    await _on_their_way()
+
+    mail, = sent
+    assert says in " ".join(mail.split()) and "complete the payment" not in mail.lower()
+
+
+async def test_a_refused_payment_gets_the_character_that_was_added_meanwhile(world, people, db_session, told):
+    """While it was marked as sent nobody looked for one, and its customer read to wait for an admin."""
+    w = await world(**SAYS_PAID, **NOBODY)
+    db_session.add(GoldReceiver(
+        region=w.order.region, faction=w.order.faction, character_name="Bankalt", character_realm="Draenor",
+    ))
+    await db_session.commit()
+
+    await _do(TABLE["the payment is refused"].ways["Reject Payment"], w)
+
+    await db_session.refresh(w.order)
+    assert w.order.pay_to_character == "Bankalt"
+    assert await _messages_of(db_session, people.customer) == [
+        f"We could not confirm your payment for order {w.number}: No trade arrived. Send it and mark it as sent again before "
+        f"{w.order.payment_due_at:%d %b %Y, %H:%M} UTC."
+    ]
+    assert told.of("payment-details") == [{"order_number": w.number}]  # its ticket said to wait for an admin
 
 
 @pytest.mark.parametrize("paid", [0, 30_000])
@@ -694,6 +797,23 @@ async def test_the_admins_hear_that_an_order_is_ready_to_be_completed(side, worl
 
     assert await heard(people.admin) == hears("Order Ready for Completion", discord=False)
     assert await heard(people.customer) == hears("", discord="tracking-update", bell=False)
+
+
+@pytest.mark.parametrize("side", SIDES)
+async def test_only_who_can_complete_an_order_hears_that_it_is_ready(side, world, person, heard):  # noqa: F811
+    """As with everything that needs an admin: it asks for the permission, and not for their main role."""
+    async def admin(name: str, *roles: str, **values) -> User:
+        return await person(name, *roles, "admin", role=UserRole.ADMIN, **values)
+    orders = {"admin_permissions": ["MANAGE_ORDERS"]}
+    both = await person("Both", "booster", "admin", role=UserRole.BOOSTER, **orders)
+    clerk, recruiter = await admin("Clerk", **orders), await admin("Recruiter", admin_permissions=["MANAGE_RECRUITMENT"])
+    former = await admin("Former", is_banned=True, **orders)
+    w = await world(**{**PLAYING, "current_step": BoostStep.WRAPPING_UP}, has="booster")
+
+    await _do(_move(side, "waiting_completion"), w)
+
+    ready = hears("Order Ready for Completion", discord=False)
+    assert [await heard(who) for who in (both, clerk, recruiter, former)] == [ready, ready, {}, {}]
 
 
 async def test_an_open_page_shows_what_the_booster_writes(world, people, db_session, told, pages):  # noqa: F811

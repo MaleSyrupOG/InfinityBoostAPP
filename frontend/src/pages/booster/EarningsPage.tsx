@@ -7,6 +7,7 @@ import { boosterPaymentsApi, ordersApi } from '../../services/api'
 import type { EarningsEntry } from '../../services/api'
 import EmptyState from '../../components/EmptyState'
 import { SEO } from '../../components/SEO'
+import StatusBadge from '../../components/ui/StatusBadge'
 import { apiReason } from '../../utils/apiError'
 
 const HISTORY_PAGE_SIZE = 20
@@ -160,13 +161,7 @@ export default function EarningsPage() {
                     </div>
                     <div className="flex items-center gap-3">
                       <span className="text-wow-gold font-bold">{formatGold(entry.gold_amount)}</span>
-                      <span className={`px-2 py-0.5 rounded text-xs ${
-                        entry.status === 'confirmed'
-                          ? 'bg-green-500/20 text-green-400'
-                          : 'bg-yellow-500/20 text-yellow-400'
-                      }`}>
-                        {entry.status}
-                      </span>
+                      <StatusBadge kind="earning" status={entry.status} />
                     </div>
                   </div>
                 ))}
@@ -405,15 +400,7 @@ export default function EarningsPage() {
                         <span className="text-xs font-mono text-gray-500">{payment.payment_code}</span>
                       )}
                     </div>
-                    <span className={`px-2 py-0.5 rounded text-xs ${
-                      payment.status === 'confirmed' ? 'bg-green-500/20 text-green-400'
-                        : payment.status === 'awaiting_confirmation' ? 'bg-yellow-500/20 text-yellow-400'
-                        : payment.status === 'expired' ? 'bg-red-500/20 text-red-400'
-                        : payment.status === 'cancelled' ? 'bg-red-500/20 text-red-400'
-                        : 'bg-blue-500/20 text-blue-400'
-                    }`}>
-                      {payment.status === 'cancelled' ? 'Cancelled attempt' : payment.status.replace('_', ' ')}
-                    </span>
+                    <StatusBadge kind="payout" status={payment.status} />
                   </div>
                   <div className="flex items-center gap-1 text-xs text-gray-500 mt-1">
                     <span>{new Date(payment.created_at).toLocaleDateString('en-US')}</span>

@@ -3,6 +3,7 @@ import base64
 import json
 from datetime import datetime, timezone
 from types import SimpleNamespace
+from unittest.mock import AsyncMock
 
 import pytest
 
@@ -260,7 +261,7 @@ async def test_the_catalogue_crosses_out_the_old_price(fake_bot, sells, backend)
         shown.append(embed)
 
     await ServiceCategoryView(ServicesCog(fake_bot), CATEGORIES, game_id="g-1").children[0].callback(
-        SimpleNamespace(data={"values": ["MYTHIC_PLUS"]}, response=SimpleNamespace(edit_message=edit_message))
+        SimpleNamespace(data={"values": ["MYTHIC_PLUS"]}, response=AsyncMock(), edit_original_response=edit_message)
     )
 
     assert embed_fields(shown[0]) == {
@@ -291,7 +292,7 @@ async def test_a_bundle_shows_no_price_where_it_is_not_sold(fake_bot, backend): 
         shown.append(embed)
 
     await ServiceCategoryView(ServicesCog(fake_bot), CATEGORIES).children[0].callback(
-        SimpleNamespace(data={"values": ["BUNDLES"]}, response=SimpleNamespace(edit_message=edit_message))
+        SimpleNamespace(data={"values": ["BUNDLES"]}, response=AsyncMock(), edit_original_response=edit_message)
     )
 
     assert embed_fields(shown[0]) == {
@@ -318,7 +319,7 @@ def bundles_page(fake_bot, backend):  # noqa: F811
             shown.append(embed)
 
         await ServiceCategoryView(ServicesCog(fake_bot), CATEGORIES).children[0].callback(
-            SimpleNamespace(data={"values": ["BUNDLES"]}, response=SimpleNamespace(edit_message=edit_message))
+            SimpleNamespace(data={"values": ["BUNDLES"]}, response=AsyncMock(), edit_original_response=edit_message)
         )
         return shown[0]
     return show
@@ -360,7 +361,7 @@ def services_page(fake_bot, sells):
             shown.append(embed)
 
         await ServiceCategoryView(ServicesCog(fake_bot), CATEGORIES).children[0].callback(
-            SimpleNamespace(data={"values": ["MYTHIC_PLUS"]}, response=SimpleNamespace(edit_message=edit_message))
+            SimpleNamespace(data={"values": ["MYTHIC_PLUS"]}, response=AsyncMock(), edit_original_response=edit_message)
         )
         return shown[0]
     return show

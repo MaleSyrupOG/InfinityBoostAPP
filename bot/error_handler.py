@@ -16,6 +16,7 @@ from datetime import datetime, timezone
 import discord
 from discord import app_commands
 
+from cogs.base import RoleNeeded
 from config import Config
 
 logger = logging.getLogger(__name__)
@@ -115,31 +116,19 @@ def setup_error_handler(bot: discord.Client) -> None:
         error: app_commands.AppCommandError,
     ) -> None:
         # --- Known, expected errors --------------------------------
-        if isinstance(error, app_commands.CheckFailure):
-            msg = "You don't have permission to use this command."
-            try:
-                if interaction.response.is_done():
-                    await interaction.followup.send(msg, ephemeral=True)
-                else:
-                    await interaction.response.send_message(msg, ephemeral=True)
-            except discord.HTTPException:
-                pass
-            return
-
+        # All of them are kinds of CheckFailure, so that one is the last.
+        msg = None
         if isinstance(error, app_commands.CommandOnCooldown):
+            if interaction.response.is_done():
+                return  # its cog has said how long to wait
             msg = f"This command is on cooldown. Try again in {error.retry_after:.0f}s."
-            try:
-                if interaction.response.is_done():
-                    await interaction.followup.send(msg, ephemeral=True)
-                else:
-                    await interaction.response.send_message(msg, ephemeral=True)
-            except discord.HTTPException:
-                pass
-            return
-
-        if isinstance(error, app_commands.MissingPermissions):
-            missing = ", ".join(error.missing_permissions)
-            msg = f"You are missing required permissions: {missing}"
+        elif isinstance(error, app_commands.MissingPermissions):
+            msg = f"You are missing required permissions: {', '.join(error.missing_permissions)}"
+        elif isinstance(error, RoleNeeded):
+            msg = str(error)
+        elif isinstance(error, app_commands.CheckFailure):
+            msg = "You don't have permission to use this command."
+        if msg:
             try:
                 if interaction.response.is_done():
                     await interaction.followup.send(msg, ephemeral=True)

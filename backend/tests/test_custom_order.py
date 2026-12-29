@@ -13,6 +13,7 @@ from app.models.notification import Notification, NotificationType
 from app.models.order import Order, OrderStatus, OrderTransitionHistory, _utc_now_naive
 from app.models.transaction import Transaction
 from app.models.user import User
+from tests.test_payment_deadline import add_receiver  # noqa: F401  a fixture
 
 pytestmark = pytest.mark.asyncio(loop_scope="session")
 
@@ -134,7 +135,8 @@ async def test_a_custom_request_cannot_be_scheduled_without_a_price(clients, db_
 # ------------------------------------------------------------------- its life
 
 
-async def test_it_gets_a_price_is_paid_and_goes_to_the_roll(ask, clients, db_session):
+async def test_it_gets_a_price_is_paid_and_goes_to_the_roll(ask, clients, db_session, add_receiver):  # noqa: F811
+    await add_receiver()
     order = await ask()
     number = order.order_number
     start_roll = {"roll_duration_minutes": 60}

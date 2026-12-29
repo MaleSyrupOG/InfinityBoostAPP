@@ -29,7 +29,6 @@ function TierCard() {
   const [showBenefits, setShowBenefits] = useState(false)
   const [justPromoted, setJustPromoted] = useState(false)
   const prevTierRef = useRef<string | null>(null)
-  const prevGraceRef = useRef(false)
 
   const { data, isLoading, isError, refetch } = useQuery({
     queryKey: ['advertiser-tier'],
@@ -74,12 +73,6 @@ function TierCard() {
         )
       }
     }
-
-    // Detect grace period transitioning from inactive to active
-    if (prevTier !== null && tier.grace_period_active && !prevGraceRef.current && tier.grace_period_message) {
-      toast.warning(tier.grace_period_message, { duration: 8000 })
-    }
-    prevGraceRef.current = tier.grace_period_active ?? false
 
     prevTierRef.current = currentTier
   }, [tier])
@@ -139,16 +132,6 @@ function TierCard() {
           </div>
         )}
       </div>
-
-      {/* Grace period warning */}
-      {tier.grace_period_active && tier.grace_period_message && (
-        <div
-          role="alert"
-          className="border border-amber-500/50 bg-amber-500/10 text-amber-300 rounded-lg px-4 py-3 text-sm"
-        >
-          {tier.grace_period_message}
-        </div>
-      )}
 
       {/* Next tier info or max tier */}
       {isMaxTier ? (

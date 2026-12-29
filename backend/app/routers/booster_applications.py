@@ -22,6 +22,7 @@ from app.schemas.booster_application import (
 from app.services.auth import get_admin_user, get_current_user, has_role
 from app.services.bot_webhook import tell_bot
 from app.permissions import discord_admin, discord_permission, require_permission, MANAGE_RECRUITMENT
+from app.validation import as_written
 
 
 router = APIRouter(tags=["Booster Applications"])
@@ -92,19 +93,8 @@ async def submit_application(
     await db.commit()
     await db.refresh(application)
 
-    # Notify bot to post in applications channel
-    await tell_bot("new-application", {
-        "application_id": str(application.id),
-        "discord_id": application.discord_id,
-        "discord_username": application.discord_username,
-        "character_name": application.character_name,
-        "character_realm": application.character_realm,
-        "region": application.region,
-        "specialties": application.specialties,
-        "hours_per_week": application.hours_per_week,
-        "raiderio_url": application.raiderio_url,
-        "warcraftlogs_url": application.warcraftlogs_url,
-    })
+    # The staff reads in Discord all that was sent, as with the command there
+    await tell_bot("new-application", {"application_id": str(application.id), **as_written(data.model_dump(mode="json"))})
 
     return BoosterApplicationResponse.model_validate(application)
 

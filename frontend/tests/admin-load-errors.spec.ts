@@ -16,6 +16,9 @@ const EMPTY: Record<string, unknown> = {
   '/operations/disputes/stats': { total: 0, open: 0, resolved: 0, resolution_rate: 0 },
   '/admin/booster-applications/stats': { pending: 0, reviewing: 0, approved: 0, rejected: 0, total: 0 },
   '/marketing/bundles/all': { bundles: [] }, '/marketing/flash-sales/all': { flash_sales: [] }, '/admin/reviews': { reviews: [], stats: null },
+  '/admin/referral-reward': {
+    id: 'reward', rate_bp: 1000, max_gold: 50000, is_active: true, booster_rate_bp: 6500, affiliate_rate_bp: 1500, updated_at: '2026-12-28T10:00:00',
+  },
 };
 
 /** Opens a page of the panel. `state.fails` is how the API answers from then on: 200 is with nothing in it, or with `answers`.
@@ -106,6 +109,51 @@ for (const [name, path, asked, answer, shown, message] of [
 
     await expect(main.getByText(shown, { exact: true }).first()).toBeVisible();
     await expect(main.getByText(/could not be loaded|couldn't load/i)).toHaveCount(0);
+  });
+}
+
+/** What the audit log, the transactions, the statistics, the receivers and the rates say when it works. */
+const TIER = {
+  id: 'silver', tier_level: 'silver', display_name: 'Silver', min_orders_30d: 10, min_completion_rate: 0.8, how_to_reach: '10 completed orders in 30 days',
+  commission_rate_bp: 2000, commission_rate_display: '20.00%', booster_rate_bp: 6500, platform_rate_bp: 1500, color: '#C0C0C0', sort_order: 1,
+  is_active: true, updated_at: '2026-12-28T10:00:00.123456',
+};
+for (const [name, path, asked, answer, shown] of [
+  ['the audit log', '/admin/system/audit', '/admin/audit-logs', { total: 1, logs: [{
+    id: 'log-1', user_id: 'admin-1', user_name: 'Auditor', user_role: 'admin', action: 'order_updated', resource_type: 'order', resource_id: ORDER.id,
+    resource_name: 'WOW-0077', details: {}, ip_address: null, created_at: '2026-12-20T10:00:00',
+  }] }, 'WOW-0077'],
+  ['the transactions', '/admin/payments/transactions', '/transactions', { total: 1, transactions: [{
+    id: 'tx-1', order_id: ORDER.id, type: 'payment', gold_amount: 8125, payment_method: 'trade', confirmed_by_discord_username: 'Boss', notes: null,
+    paid_by_character: null, paid_by_realm: null, character_received: null, realm_received: null, confirmed_at: '2026-12-20T10:05:00',
+    created_at: '2026-12-20T10:00:00', order_number: 'WOW-0078', service_name: 'Mythic+ 10',
+  }] }, 'WOW-0078'],
+  ['the statistics', '/admin/stats', '/admin/stats', { total_orders: 3, orders_by_status: { completed: 2 }, total_gold_earned: 40625, orders_today: 1 },
+    'Platform Earnings'],
+  ['the gold receivers', '/admin/payments/receivers', '/admin/gold-receivers', { missing: [], receivers: [{
+    id: 'r-1', region: 'eu', faction: 'horde', character_name: 'Bankalt', character_realm: 'Draenor', is_active: true, is_shown: true,
+  }] }, /Bankalt/],
+  ['the rates', '/admin/payments/rates', '/admin/tiers', [TIER], /^10 completed orders in 30 days/],
+] as const) {
+  test(`${name}: what was read stays when it is read again and fails`, async ({ page }) => {
+    await page.clock.install();
+    const state = await open(page, path, 200, { [asked]: answer });
+    const main = page.locator('main');
+    await expect(main.getByText(shown).first()).toBeVisible({ timeout: 15_000 });
+    await page.waitForLoadState('networkidle');
+
+    state.fails = 500;
+    await page.clock.fastForward(61_000);  // what was read is not fresh any more
+    await page.evaluate(() => {  // the computer wakes up, and the page reads again what it shows
+      window.dispatchEvent(new Event('offline'));
+      window.dispatchEvent(new Event('online'));
+    });
+    const asks = () => state.failed.filter((path) => path === asked).length;
+    await expect.poll(async () => { await page.clock.runFor(1000); return asks(); }, { timeout: 15_000 }).toBeGreaterThan(1);  // it tries twice
+    await page.clock.runFor(2000);  // the page takes a moment to know it
+
+    await expect(main.getByText(shown).first()).toBeVisible();
+    await expect(main.getByText(/couldn't load/i)).toHaveCount(0);
   });
 }
 

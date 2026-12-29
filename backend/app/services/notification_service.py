@@ -13,9 +13,11 @@ from app.config import get_settings
 from app.models.notification import Notification, NotificationType
 from app.models.order import Order, OrderStatus
 from app.models.service import Service
-from app.models.user import User, UserRole
+from app.models.user import User
+from app.permissions import MANAGE_ORDERS
 from app.services import email_service, push_service
 from app.services.bot_webhook import tell_bot
+from app.services.payment_deadline import waits_for_receiver
 from app.websocket import manager
 
 FRONTEND_URL = get_settings().frontend_url
@@ -194,14 +196,20 @@ async def notify_price_set(db: AsyncSession, order: Order, new_price: int, tasks
     """Tell the customer that an admin set the price of their order, or changed it."""
     paid = order.gold_paid or 0
     left = new_price - paid
-    todo = "It is paid in full." if left <= 0 else \
-        f"You have paid {paid:,}g, and {left:,}g is left to pay." if paid else "Please proceed with payment."
+    if left <= 0:
+        todo = "It is paid in full."
+    elif paid:
+        todo = f"You have paid {paid:,}g, and {left:,}g is left to pay."
+    elif waits_for_receiver(order):
+        todo = "An admin will tell you which character receives the gold, and your time to pay starts then."
+    else:
+        todo = "Please proceed with payment."
     title = "Price Set for Your Order"
     team = f" It pays the whole team of {order.required_boosters} boosters." if order.required_boosters > 1 else ""
     message = f"The price for your order {order.order_number} has been set to {new_price:,}g.{team} {todo}"
     customer, service_name = await _tell_customer(
         db, order, NotificationType.PRICE_SET, title, message, tag="price-set", data={"type": "price_set"},
-        send_mail=email_service.send_price_set_notification, total_gold=new_price,
+        send_mail=email_service.send_price_set_notification, total_gold=new_price, todo=todo,
     )
     if customer and customer.discord_id:
         await _in_discord(
@@ -212,13 +220,15 @@ async def notify_price_set(db: AsyncSession, order: Order, new_price: int, tasks
 
 async def notify_payment_again(db: AsyncSession, order: Order, tasks: BackgroundTasks | None = None):
     """Tell the customer that an admin sent their order back to wait for its payment, and until when they have."""
-    left, due = order.total_gold - (order.gold_paid or 0), order.payment_due_at
+    left, due = order.total_gold - (order.gold_paid or 0), order.pay_before
     if left <= 0:
         todo = "An admin is looking at its payment."
     elif due:
         todo = f"{left:,}g is left to pay before {due:%d %b %Y, %H:%M} UTC. If it does not arrive by then, the order is cancelled."
     else:
         todo = f"{left:,}g is left to pay."
+        if waits_for_receiver(order):
+            todo += " An admin will tell you which character receives it, and your time to pay starts then."
     title, message = "Payment Needed Again", f"Order {order.order_number} waits for its payment again. {todo}"
     customer, service_name = await _tell_customer(
         db, order, NotificationType.PROGRESS_UPDATE, title, message, tag="payment", data={"type": "order_update", "status": "pending"},
@@ -298,13 +308,12 @@ async def notify_admins_order_ready_for_completion(
     booster_name: str,
     service_name: str = None
 ):
-    """Notify all admins when a booster marks an order as ready for completion."""
-    # Get all admin users
-    result = await db.execute(select(User).where(User.role == UserRole.ADMIN))
-    admins = result.scalars().all()
+    """Tell the admins who can complete it that an order is at its last stage."""
+    from app.services.team_sync import admins_who_can  # it imports this module
 
+    admins = await admins_who_can(db, MANAGE_ORDERS)
     if not admins:
-        logger.warning("No admins found to notify of order ready for completion")
+        logger.warning("Nobody can complete the orders that are ready")
         return
 
     title = "Order Ready for Completion"

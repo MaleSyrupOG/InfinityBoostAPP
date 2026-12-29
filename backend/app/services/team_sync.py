@@ -12,6 +12,7 @@ from app.models.order import (
     FORMER_BOOSTER_STATUSES, AssemblyStatus, BoosterRole, Order, OrderBooster, OrderBoosterStatus, OrderStatus,
     _utc_now_naive,
 )
+from app.models.service import Service
 from app.models.user import User
 from app.permissions import MANAGE_ORDERS, has_permission, refuse_unless_can
 from app.schemas.user import ROLE_LABELS
@@ -340,8 +341,8 @@ async def announce_status(
     """After the commit: the payment came, somebody started the order by hand, or it went back to its team.
 
     Every route that changes the status of an order calls it, unless the order ends (announce_end) or the change names its
-    booster (announce_booster). The customer hears that they paid, that it starts and that it waits for its payment again, and
-    nothing when it only goes back before the start: its booster does. `by_the_bot`: it starts what is paid, opens the ticket
+    booster (announce_booster). The customer hears that they paid, that it starts and that it waits for its payment again, with
+    its ticket, and nothing when it only goes back before the start: its booster does. `by_the_bot`: it starts what is paid, opens the ticket
     and writes to the booster in Discord with it. `now`: what is told, if the order has gone on since.
     """
     now = now or order.status
@@ -350,7 +351,11 @@ async def announce_status(
     if (before, now) == (OrderStatus.PENDING, OrderStatus.CONFIRMED):
         await tell_customer(db, order, notify_order_status_change(db, order, before, now, tasks=tasks))
     elif now == OrderStatus.PENDING:
+        from app.services.order_notices import open_payment_ticket  # it imports this module
+
         await tell_customer(db, order, notify_payment_again(db, order, tasks))
+        name = order.sold_as(await db.get(Service, order.service_id) if order.service_id else None)
+        tasks.add_task(open_payment_ticket, db, order, name or "Custom Order", again=True)
     elif now == OrderStatus.IN_PROGRESS and order.booster_id:
         await tell_customer(db, order, notify_order_status_change(db, order, before, order.status, tasks=tasks))
         booster = await db.get(User, order.booster_id)

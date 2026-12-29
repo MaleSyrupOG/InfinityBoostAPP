@@ -43,7 +43,7 @@ interface RatesSectionProps<T extends Setting, D> {
 export default function RatesSection<T extends Setting, D extends object>(props: RatesSectionProps<T, D>) {
   const { title, about, what, queryKey, load, summary } = props
   const [open, setOpen] = useState<T | null>(null)
-  const { data, isLoading, isError, error, refetch, isFetching } = useQuery({ queryKey, queryFn: load })
+  const { data, isLoading, isLoadingError, error, refetch, isFetching } = useQuery({ queryKey, queryFn: load })
   const heading = useId()
 
   return (
@@ -55,7 +55,7 @@ export default function RatesSection<T extends Setting, D extends object>(props:
         <div className="space-y-3" aria-hidden="true">
           {[...Array(5)].map((_, i) => <div key={i} className="h-14 bg-wow-accent/40 rounded animate-pulse" />)}
         </div>
-      ) : isError ? (
+      ) : isLoadingError ? (
         <QueryError error={error} onRetry={() => refetch()} what={what} retrying={isFetching} />
       ) : (
         <ul className="divide-y divide-gray-800">

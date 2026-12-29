@@ -11,24 +11,20 @@ Covers:
 from __future__ import annotations
 
 import ast
-import asyncio
 import re
 import uuid
-from contextlib import asynccontextmanager
 from pathlib import Path
-from types import SimpleNamespace
 
 import httpx
 import pytest
 from sqlalchemy import select, text, update
 
-from app import main
 from app.config import get_settings
 from app.models.audit import AuditAction, AuditLog
 from app.models.customer import Referral
 from app.models.marketing import (
-    AdvertiserTier, Affiliate, AffiliateEarning, AffiliateReferral, CustomerMilestone, CustomerMilestoneAchievement, TierConfig,
-    TierHistory,
+    AdvertiserTier, Affiliate, AffiliateEarning, AffiliateReferral, CustomerMilestone, CustomerMilestoneAchievement, TierChangeTrigger,
+    TierConfig, TierHistory,
 )
 from app.models.order import (
     BoosterRole, Faction, Order, OrderBooster, OrderBoosterStatus, OrderStatus, Region, _utc_now_naive,
@@ -350,7 +346,7 @@ async def test_only_an_admin_gives_diamond(admin_client, bot_client, db_session,
     assert await tier_service.evaluate_advertiser(db_session, seller.id) == AdvertiserTier.PLATINUM
 
     diamond, platinum = await progress_of(AdvertiserTier.DIAMOND), await progress_of(AdvertiserTier.PLATINUM)
-    assert (diamond["current_rate_display"], diamond["next_tier"], diamond["grace_period_active"]) == ("32.00%", None, False)
+    assert (diamond["current_rate_display"], diamond["next_tier"]) == ("32.00%", None)
     assert (platinum["next_tier"], platinum["next_tier_orders_required"]) == (None, None)
 
     # The owner decides how many orders lead to it, in the panel.
@@ -369,35 +365,28 @@ async def test_a_tier_that_only_an_admin_gives_is_skipped(admin_client, db_sessi
     assert await tier_service.evaluate_advertiser(db_session, seller.id) == AdvertiserTier.BRONZE
 
 
-async def test_the_history_says_nothing_of_a_tier_that_only_an_admin_gives(admin_client, db_session, monkeypatch):
-    """It asks for no orders, so nobody in it is below what it asks for."""
-    assert (await _save(admin_client, "platinum", min_orders_30d=None)).status_code == 200
-    sellers = {tier: _advertiser(tier) for tier in (AdvertiserTier.SILVER, AdvertiserTier.PLATINUM, AdvertiserTier.DIAMOND)}
-    db_session.add_all(sellers.values())
+async def test_an_advertiser_with_few_orders_is_not_told_that_they_lose_their_tier(
+    admin_client, advertiser_client, db_session, advertiser_user, progress_of,
+):
+    """Nobody goes down by itself. The page asked for more orders "to maintain" the tier, and nothing took it away."""
+    page = await progress_of(AdvertiserTier.SILVER)
+
+    assert (page["orders_30d"], page["current_tier"]) == (0, "silver")
+    assert not [said for said in [*page, *map(str, page.values())] if "maintain" in said or "grace" in said]
+    # The marks that the warning left in the history say that a time started: no change of theirs, nor of the admins, says it.
+    db_session.add_all([
+        TierHistory(user_id=advertiser_user.id, old_tier=AdvertiserTier.SILVER, new_tier=now, trigger=trigger, reason=why)
+        for now, trigger, why in (
+            (AdvertiserTier.SILVER, TierChangeTrigger.SCHEDULED_EVALUATION, "Grace period started: metrics below silver thresholds"),
+            (AdvertiserTier.GOLD, TierChangeTrigger.ADMIN_OVERRIDE, "They sell a lot"),
+        )
+    ])
     await db_session.commit()
-
-    @asynccontextmanager
-    async def session():
-        yield db_session
-    waits = iter(["the start"])  # and it is stopped when it would wait for the next time
-
-    async def sleep(seconds):
-        if not next(waits, None):
-            raise asyncio.CancelledError
-    monkeypatch.setattr("app.database.async_session", session)
-    monkeypatch.setattr(main, "asyncio", SimpleNamespace(sleep=sleep, CancelledError=asyncio.CancelledError))
-
-    with pytest.raises(asyncio.CancelledError):
-        await main.tier_demotion_evaluation_task()
-
-    written = {
-        tier: list(await db_session.scalars(select(TierHistory.reason).where(TierHistory.user_id == user.id)))
-        for tier, user in sellers.items()
-    }
-    assert written == {
-        AdvertiserTier.SILVER: ["Grace period started: metrics below silver thresholds"],
-        AdvertiserTier.PLATINUM: [], AdvertiserTier.DIAMOND: [],
-    }
+    for history in (
+        (await advertiser_client.get("/advertiser/tier/history")).json(),
+        (await admin_client.get("/admin/tiers/history", params={"user_id": str(advertiser_user.id)})).json(),
+    ):
+        assert ([row["reason"] for row in history["items"]], history["total_count"]) == (["They sell a lot"], 1)
 
 
 async def test_a_completion_rate_with_decimals_is_the_same_everywhere(admin_client, progress_of):
@@ -407,9 +396,6 @@ async def test_a_completion_rate_with_decimals_is_the_same_everywhere(admin_clie
 
     rule = next(row["how_to_reach"] for row in page["tier_benefits"] if row["is_current"])
     assert rule == "10 completed orders in 30 days, with a completion rate of 82.5%"
-    assert page["grace_period_message"] == (
-        "Complete 10 more orders and reach 82.5% completion rate in the next 30 days to maintain Silver"
-    )
 
 
 async def test_bronze_is_for_everybody(admin_client):

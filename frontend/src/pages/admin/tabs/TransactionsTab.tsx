@@ -115,7 +115,7 @@ export default function TransactionsTab() {
   const { user, isAuthenticated } = useAuth()
   const [selectedTransaction, setSelectedTransaction] = useState<Transaction | null>(null)
 
-  const { data: transactionsData, isLoading: transactionsLoading, isError, error, refetch, isFetching } = useQuery({
+  const { data: transactionsData, isLoading: transactionsLoading, isLoadingError, error, refetch, isFetching } = useQuery({
     queryKey: ['admin-transactions'],
     queryFn: () => adminApi.listTransactions({ page_size: 100 }),
     enabled: isAuthenticated && user?.role === 'admin',
@@ -173,7 +173,7 @@ export default function TransactionsTab() {
       {/* Transactions DataTable */}
       <div className="card p-4 sm:p-6">
         <h2 className="text-lg sm:text-xl font-bold mb-4">Transaction History</h2>
-        {isError ? (
+        {isLoadingError ? (
           <QueryError error={error} onRetry={() => refetch()} what="the transactions" retrying={isFetching} />
         ) : (
           <DataTable

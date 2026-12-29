@@ -28,15 +28,10 @@ export function SlidePanel({
 }: SlidePanelProps) {
   const closeButtonRef = useRef<HTMLButtonElement>(null)
 
-  // Focus close button when panel opens
+  // Focus close button when panel opens. At once and not in the next frame: whoever writes in the panel before that frame
+  // would lose the focus, and the next key would go to the button.
   useEffect(() => {
-    if (isOpen) {
-      // Defer focus to after the portal renders
-      const id = requestAnimationFrame(() => {
-        closeButtonRef.current?.focus()
-      })
-      return () => cancelAnimationFrame(id)
-    }
+    if (isOpen) closeButtonRef.current?.focus()
   }, [isOpen])
 
   // Escape key handler

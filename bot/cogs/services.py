@@ -8,6 +8,7 @@ from discord.ext import commands
 from cogs.base import BaseCog
 from discord import app_commands
 from config import Config
+from menus import PagedMenu, game_options
 from service_prices import NOT_SOLD, REGIONS, TIER_DISCOUNT, WHOLE_TEAM, embed_price, with_team
 
 logger = logging.getLogger(__name__)
@@ -125,34 +126,14 @@ class ServicesCog(BaseCog):
         await interaction.followup.send(embed=embed, view=view, ephemeral=True)
 
 
-class GameSelectView(discord.ui.View):
+class GameSelectView(PagedMenu):
     """Dropdown to select a game before browsing categories."""
 
     def __init__(self, cog: ServicesCog, games: list):
-        super().__init__(timeout=300)
         self.cog = cog
+        super().__init__(game_options(games), "Choose a game")
 
-        options = []
-        for game in games[:25]:
-            label = game["name"]
-            subtitle = game.get("subtitle", "")
-            if subtitle:
-                label = f"{label} - {subtitle}"
-            desc = (game.get("description") or "")[:100]
-            options.append(
-                discord.SelectOption(
-                    label=label[:100],
-                    value=game["id"],
-                    description=desc or None,
-                    emoji="🎮",
-                )
-            )
-
-        select = discord.ui.Select(placeholder="Choose a game...", options=options)
-        select.callback = self.game_selected
-        self.add_item(select)
-
-    async def game_selected(self, interaction: discord.Interaction):
+    async def chosen(self, interaction: discord.Interaction):
         await interaction.response.defer()  # Discord waits three seconds, and the API can take more
         view = await self.cog.category_menu(interaction.data["values"][0])
         if view is None:
@@ -205,6 +186,7 @@ class ServiceCategoryView(discord.ui.View):
         return with_team(service["name"], service), f"{embed_price(service)}\n_{description}_"
 
     async def category_select(self, interaction: discord.Interaction):
+        await interaction.response.defer()  # Discord waits three seconds, and the API can take more
         category = self.categories[interaction.data["values"][0]]
         title = f"{category['icon']} {category['name']}"
 
@@ -221,7 +203,7 @@ class ServiceCategoryView(discord.ui.View):
                 _add_all(embed, bundles, self._written_bundle)
             else:
                 embed.description = "No bundles available at the moment."
-            await interaction.response.edit_message(embed=embed, view=self)
+            await interaction.edit_original_response(embed=embed, view=self)
             return
 
         services = await self.cog.bot.shared_api.fetch_services(game_id=self.game_id, category=category["slug"])
@@ -234,7 +216,7 @@ class ServiceCategoryView(discord.ui.View):
         else:
             embed.description = "No services available in this category."
 
-        await interaction.response.edit_message(embed=embed, view=self)
+        await interaction.edit_original_response(embed=embed, view=self)
 
 
 async def setup(bot):

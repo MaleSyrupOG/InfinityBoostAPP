@@ -105,7 +105,7 @@ export interface Order {
 }
 
 export type TransitionType = 'status' | 'step'
-export type ActorType = 'customer' | 'booster' | 'admin' | 'system'
+export type ActorType = 'customer' | 'booster' | 'advertiser' | 'partner' | 'admin' | 'system'
 
 export interface OrderTransitionHistory {
   id: string

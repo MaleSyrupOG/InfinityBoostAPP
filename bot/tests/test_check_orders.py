@@ -45,6 +45,69 @@ async def test_confirmed_solo_order_with_booster_is_moved_to_in_progress(
     assert fake_api.called("start_roll") == []
 
 
+@pytest.fixture
+def outage(fake_guild):
+    """Discord shows nothing of the server for a while. With `end`, it is back."""
+    channels = dict(fake_guild.channels)
+    fake_guild.unavailable = True
+    fake_guild.channels.clear()  # as when the bot starts then: the tickets are there, and it does not see them
+
+    def end():
+        fake_guild.unavailable = False
+        fake_guild.channels.update(channels)
+    return end
+
+
+async def test_a_paid_order_waits_for_the_end_of_an_outage(
+    outage, booster_cog, fake_api, fake_guild, make_order, booster_member, orders_channel,
+):
+    """It was started, with its booster told, and its ticket had nowhere to open: nothing tried it again soon."""
+    mine = make_order(status="confirmed", booster_id="b-1", booster_discord_id="111")
+    free = make_order(status="confirmed", order_number="WOW-0002")
+    fake_api.responses["list_orders"] = listing(confirmed=[mine, free])
+    fake_api.responses["get_order"] = {**mine, "status": "in_progress"}
+    fake_api.responses["start_roll"] = {"roll_ends_at": "2030-01-01T01:00:00", "booster_earnings": 1, "required_boosters": 1}
+
+    await booster_cog.check_orders_task.coro(booster_cog)
+
+    assert booster_cog.posted_orders == set() and booster_member.dms == []
+    assert fake_api.called("update_order") == fake_api.called("start_roll") == []
+
+    outage()
+    await booster_cog.check_orders_task.coro(booster_cog)
+
+    assert [one["name"] for one in fake_guild.created] == ["order-wow-0001"] and len(booster_member.dms) == 1
+    assert booster_cog.posted_orders == {"WOW-0001", "WOW-0002"} and len(orders_channel.sent) == 1
+
+
+async def test_an_answer_that_comes_in_an_outage_is_attended_after_it(
+    outage, booster_cog, fake_api, fake_guild, make_order, booster_member,
+):
+    fake_api.responses["get_order"] = make_order(status="in_progress", booster_id="b-1", booster_discord_id="111")
+
+    assert await booster_cog.on_assignment_update("WOW-0001", "accepted", "111") is False  # the backend sends it again
+    assert booster_cog.accepted_orders == set() and booster_member.dms == []
+
+    outage()
+    assert await booster_cog.on_assignment_update("WOW-0001", "accepted", "111") is True
+    assert [one["name"] for one in fake_guild.created] == ["order-wow-0001"]
+
+
+async def test_the_leader_of_a_team_gets_the_ticket_after_an_outage(
+    outage, booster_cog, fake_api, fake_guild, make_order, open_round, booster_member,
+):
+    """The round was marked as told, and its leader never had where to build the team."""
+    fake_api.responses["get_order"] = make_order(status="confirmed", required_boosters=4, booster_id="b-1", booster_discord_id="111")
+    over = open_round(status="confirmed", closed=True, winner={**ANA, "role": "tank"}, booster=ANA, rolls=[ANA])
+    fake_api.responses["get_order_rolls"] = over
+
+    assert await booster_cog.apply_roll_state(over) is False and booster_member.dms == []
+
+    outage()
+    assert await booster_cog.apply_roll_state(over) is True
+    assert [one["name"] for one in fake_guild.created] == ["order-wow-0001"] and len(booster_member.dms) == 1
+
+
 async def test_confirmed_team_order_with_a_leader_is_left_alone(booster_cog, fake_api, fake_guild, make_order):
     order = make_order(status="confirmed", required_boosters=4, booster_id="b-1", booster_discord_id="111")
     fake_api.responses["list_orders"] = listing(confirmed=[order])

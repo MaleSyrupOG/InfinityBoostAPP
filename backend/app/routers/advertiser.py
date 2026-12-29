@@ -26,7 +26,9 @@ from app.models.service import Service
 from app.utils.code_generation import generate_payment_code
 from app.models.advertiser_payment import AdvertiserPayment, AdvertiserPaymentStatus
 from app.models.marketing import AdvertiserTier, Bundle, BundleItem, TierHistory, TierChangeTrigger
-from app.services.tier_service import get_active_configs, get_advertiser_metrics, get_tier_config, how_to_reach, next_by_orders
+from app.services.tier_service import (
+    get_active_configs, get_advertiser_metrics, get_tier_config, how_to_reach, is_a_change, next_by_orders,
+)
 from app.services.commission_service import (
     advertiser_totals, format_rate_display, order_commission, order_rate_bp, tier_rate,
 )
@@ -161,8 +163,6 @@ class TierProgressResponse(BaseModel):
     next_tier_completion_required: float | None
     orders_progress_pct: float
     completion_progress_pct: float
-    grace_period_active: bool
-    grace_period_message: str | None
     tier_benefits: list[TierBenefitInfo]
 
 
@@ -418,34 +418,6 @@ async def get_tier_progress(
         orders_progress_pct = 0.0
         completion_progress_pct = 0.0
 
-    # Grace period detection
-    grace_period_active = False
-    grace_period_message = None
-    if current_tier != AdvertiserTier.BRONZE and current_config.min_orders_30d is not None:
-        below_orders = orders_30d < current_config.min_orders_30d
-        below_completion = completion_rate < current_config.min_completion_rate
-        if below_orders or below_completion:
-            grace_period_active = True
-            rate_needed = f"{current_config.min_completion_rate * 100:g}%"  # as in how_to_reach
-            if below_orders and below_completion:
-                needed = max(0, current_config.min_orders_30d - orders_30d)
-                grace_period_message = (
-                    f"Complete {needed} more order{'s' if needed != 1 else ''} "
-                    f"and reach {rate_needed} completion rate "
-                    f"in the next 30 days to maintain {current_config.display_name}"
-                )
-            elif below_orders:
-                needed = max(0, current_config.min_orders_30d - orders_30d)
-                grace_period_message = (
-                    f"Complete {needed} more order{'s' if needed != 1 else ''} "
-                    f"in the next 30 days to maintain {current_config.display_name}"
-                )
-            else:
-                grace_period_message = (
-                    f"Reach {rate_needed} completion rate "
-                    f"in the next 30 days to maintain {current_config.display_name}"
-                )
-
     # Build tier benefits list
     tier_benefits = [
         TierBenefitInfo(
@@ -475,8 +447,6 @@ async def get_tier_progress(
         next_tier_completion_required=next_config.min_completion_rate if next_config else None,
         orders_progress_pct=round(orders_progress_pct, 1),
         completion_progress_pct=round(completion_progress_pct, 1),
-        grace_period_active=grace_period_active,
-        grace_period_message=grace_period_message,
         tier_benefits=tier_benefits,
     )
 
@@ -492,14 +462,14 @@ async def get_tier_history(
     # Count total
     count_result = await db.execute(
         select(func.count(TierHistory.id))
-        .where(TierHistory.user_id == user.id)
+        .where(TierHistory.user_id == user.id, is_a_change())
     )
     total_count = count_result.scalar() or 0
 
     # Fetch page
     result = await db.execute(
         select(TierHistory)
-        .where(TierHistory.user_id == user.id)
+        .where(TierHistory.user_id == user.id, is_a_change())
         .order_by(TierHistory.created_at.desc())
         .offset((page - 1) * page_size)
         .limit(page_size)
@@ -642,7 +612,7 @@ async def create_order_for_customer(
     await db.flush()
     await record_transition(
         db=db, order_id=order.id, transition_type=TransitionType.STATUS, from_value=None, to_value=OrderStatus.PENDING.value,
-        actor_type=ActorType.CUSTOMER, actor_id=user.id,
+        actor_type=ActorType.ADVERTISER if advertiser else ActorType.ADMIN, actor_id=user.id,
     )
     await log_audit_event(
         db, AuditAction.ORDER_CREATED, user, resource_type="order", resource_id=order_number,

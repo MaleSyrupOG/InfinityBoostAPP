@@ -7,6 +7,8 @@ import { DataTable, type Column, SlidePanel, ConfirmAction, useToast } from '../
 import { GAME_ROLE_LABELS } from '../../../utils/wow-constants'
 import DisputeEvidence from '../../../components/DisputeEvidence'
 import { FailedQuery } from '../../../components/ui/QueryError'
+import StatusBadge from '../../../components/ui/StatusBadge'
+import { stateOf } from '../../../utils/status'
 import { apiReason } from '../../../utils/apiError'
 
 const TEAM_STATES = { leader: 'Leader', member: null, former: 'Former member' }
@@ -166,13 +168,7 @@ export default function OperationsTab() {
       header: 'Status',
       sortable: true,
       render: (breach) => (
-        <span className={`px-2 py-1 rounded text-xs ${
-          breach.status === 'breached' ? 'bg-red-500/20 text-red-400' :
-          breach.status === 'warning' ? 'bg-yellow-500/20 text-yellow-400' :
-          'bg-green-500/20 text-green-400'
-        }`}>
-          {breach.status}
-        </span>
+        <StatusBadge kind="sla" status={breach.status} />
       ),
     },
     {
@@ -240,14 +236,7 @@ export default function OperationsTab() {
       header: 'Status',
       sortable: true,
       render: (dispute) => (
-        <span className={`px-2 py-1 rounded text-xs ${
-          dispute.status === 'resolved' ? 'bg-green-500/20 text-green-400' :
-          dispute.status === 'open' ? 'bg-yellow-500/20 text-yellow-400' :
-          dispute.status === 'escalated' ? 'bg-red-500/20 text-red-400' :
-          'bg-blue-500/20 text-blue-400'
-        }`}>
-          {dispute.status.replace('_', ' ')}
-        </span>
+        <StatusBadge kind="dispute" status={dispute.status} />
       ),
     },
   ]
@@ -289,14 +278,7 @@ export default function OperationsTab() {
       header: 'Status',
       sortable: true,
       render: (shift) => (
-        <span className={`px-2 py-1 rounded text-xs ${
-          shift.status === 'available' ? 'bg-green-500/20 text-green-400' :
-          shift.status === 'booked' ? 'bg-blue-500/20 text-blue-400' :
-          shift.status === 'completed' ? 'bg-gray-500/20 text-gray-400' :
-          'bg-red-500/20 text-red-400'
-        }`}>
-          {shift.status}
-        </span>
+        <StatusBadge kind="shift" status={shift.status} />
       ),
     },
   ]
@@ -485,11 +467,9 @@ export default function OperationsTab() {
               className="select text-sm w-full sm:w-40"
             >
               <option value="">All Statuses</option>
-              <option value="open">Open</option>
-              <option value="under_review">Under Review</option>
-              <option value="awaiting_response">Awaiting Response</option>
-              <option value="resolved">Resolved</option>
-              <option value="escalated">Escalated</option>
+              {['open', 'under_review', 'awaiting_response', 'resolved', 'escalated'].map((status) => (
+                <option key={status} value={status}>{stateOf('dispute', status).label}</option>
+              ))}
             </select>
           </div>
 
@@ -696,7 +676,7 @@ export default function OperationsTab() {
               </div>
               <div>
                 <span className="text-gray-400">Status:</span>
-                <span className="ml-2 capitalize">{selectedDispute.status.replace('_', ' ')}</span>
+                <span className="ml-2">{stateOf('dispute', selectedDispute.status).label}</span>
               </div>
               <div>
                 <span className="text-gray-400">Created:</span>

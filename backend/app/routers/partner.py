@@ -5,24 +5,28 @@ import secrets
 from datetime import datetime, timezone
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Request, Query
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, Query
 from pydantic import BaseModel, Field
 from sqlalchemy import select, func
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.database import get_db
+from app.models.audit import AuditAction
 from app.models.partner import ApiPartner
 from app.models.marketing import FlashSale
-from app.models.order import Order, OrderStatus
+from app.models.order import ActorType, Order, OrderStatus, TransitionType
 from app.models.service import Service
 from app.models.user import User
 from app.permissions import require_permission, MANAGE_ORDERS
 from app.routers.orders._helpers import announce_new_order
+from app.services.audit_service import log_audit_event
 from app.services.marketing_service import marketing_service
+from app.services.order_notices import open_payment_ticket
 from app.services.order_service import (
     charge_order_total, refuse_options_to_choose, refuse_suspended, service_price, team_for,
 )
+from app.services.state_machine import record_transition
 from app.validation import CharacterName, ClassName, DiscordId, OrderNotes, RealmName
 
 logger = logging.getLogger(__name__)
@@ -171,6 +175,7 @@ class PartnerOrderResponse(BaseModel):
 @router.post("/orders", response_model=PartnerOrderResponse, status_code=201)
 async def partner_create_order(
     data: PartnerCreateOrder,
+    background_tasks: BackgroundTasks,
     partner: ApiPartner = require_scope("orders:create"),
     db: AsyncSession = Depends(get_db),
 ):
@@ -228,9 +233,24 @@ async def partner_create_order(
     )
     db.add(order)
     await db.flush()
-
+    # The same beginning as any other order, with the ticket where its customer pays
+    await record_transition(
+        db=db, order_id=order.id, transition_type=TransitionType.STATUS, from_value=None, to_value=OrderStatus.PENDING.value,
+        actor_type=ActorType.PARTNER, actor_id=None,
+    )
+    await log_audit_event(
+        db, AuditAction.ORDER_CREATED, user_name=partner.name, resource_type="order", resource_id=order_number,
+        resource_name=f"{order_number} - {service.name}",
+        details={
+            "source": "partner", "partner_id": str(partner.id), "service_id": str(service.id),
+            "character_name": data.character_name, "region": data.region, "total_gold": order.total_gold,
+            **({"flash_sale": price.sale.name} if price.sale else {}),
+        },
+    )
     await db.commit()
+    await db.refresh(order)
     await announce_new_order(order)
+    background_tasks.add_task(open_payment_ticket, db, order, service.name)
 
     return PartnerOrderResponse(
         id=order.id,

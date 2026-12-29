@@ -8,6 +8,7 @@ from app.models.operations import Dispute, DisputeStatus
 from app.models.order import (
     ActorType, BoosterRole, OrderBooster, OrderBoosterStatus, OrderStatus, OrderTransitionHistory, PaymentStatus, TransitionType,
 )
+from app.models.transaction import Transaction, TransactionType
 from tests.conftest import channel_id
 from tests.test_order_price import _order
 from tests.test_team_invitations import _ok
@@ -143,6 +144,36 @@ async def test_an_order_that_owes_nothing_is_over(changes, place, over, solo, en
     order = await solo(booster_user, **place)
     for field, value in changes.items():
         setattr(order, field, value)
+    await db_session.commit()
+
+    assert await ended(c5=order.order_number) == ({"c5": "completed"} if over else {})
+
+
+WITH_BALANCE = {"total_gold": 40000, "affiliate_balance_used": 50000, "loyalty_balance_used": 10000}  # it costs the same
+
+
+@pytest.mark.parametrize("place, price, by_hand, over", [
+    ({}, {}, [65000], True),
+    ({}, {}, [30000, 35000], True),
+    ({}, {}, [30000], False),  # the rest of it is still to be paid
+    ({}, WITH_BALANCE, [26000], False),  # the share of the gold that arrived: the booster is paid for the whole price
+    ({}, WITH_BALANCE, [65000], True),
+    ({}, {"total_gold": 0, "loyalty_balance_used": 100000}, [1], False),
+    ({"payout_amount": 65000}, {}, [65000], False),  # Booster Pays owes it, and only its booster confirms it
+], ids=[
+    "paid", "paid in two times", "a part of it", "a part, with balance", "paid, with balance", "a part, only balance", "with a place",
+])
+async def test_an_order_that_was_paid_by_hand_is_over(
+    place, price, by_hand, over, solo, ended, db_session, booster_user,  # noqa: F811
+):
+    """An order of before has no places, so nobody can confirm its payout: what the admins wrote down says it."""
+    order = await solo(booster_user, **place)
+    for field, value in price.items():
+        setattr(order, field, value)
+    db_session.add_all(
+        Transaction(order_id=order.id, type=kind, gold_amount=gold, character_received="Alt", realm_received="Draenor")
+        for kind, gold in [(TransactionType.PAYMENT, 100000), *((TransactionType.PAYOUT, gold) for gold in by_hand)]
+    )
     await db_session.commit()
 
     assert await ended(c5=order.order_number) == ({"c5": "completed"} if over else {})

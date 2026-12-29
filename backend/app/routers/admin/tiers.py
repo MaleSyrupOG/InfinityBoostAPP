@@ -330,7 +330,7 @@ async def get_tier_history(
 ):
     """Paginated list of tier changes. Optionally filter by user_id."""
     # Count total matching rows
-    count_query = select(func.count(TierHistory.id))
+    count_query = select(func.count(TierHistory.id)).where(tier_service.is_a_change())
     if user_id is not None:
         count_query = count_query.where(TierHistory.user_id == user_id)
     total_count = (await db.execute(count_query)).scalar() or 0
@@ -338,6 +338,7 @@ async def get_tier_history(
     query = (
         select(TierHistory, User.discord_username.label("user_name"))
         .join(User, TierHistory.user_id == User.id)
+        .where(tier_service.is_a_change())
     )
 
     if user_id is not None:

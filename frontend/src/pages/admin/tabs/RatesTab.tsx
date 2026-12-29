@@ -26,7 +26,7 @@ function AdvertiserRates() {
     <RatesSection<AdvertiserTier, { rate: string; orders: string; completed: string }>
       title="Advertiser rates"
       about={`What an advertiser earns of the gold paid in the orders that they bring, by their tier. The orders that they complete in 30 days decide the tier. The part of the platform is what is left of an order of ${formatGold(EXAMPLE)}. An order that an advertiser books pays nobody else for the customer: neither an affiliate nor a friend. A friend's code that was used before this rule keeps what it said.`}
-      effect="It is for the orders booked from now on: the ones that exist keep the rate that they saved. Nobody changes tier when you save. An advertiser goes up when they complete an order, if they have what the tier asks for."
+      effect="It is for the orders booked from now on: the ones that exist keep the rate that they saved. Nobody changes tier when you save, and nobody goes down, whatever you ask for. An advertiser goes up when they complete an order, if they have what the tier asks for."
       what="the advertiser rates"
       queryKey={QUERY_KEYS.adminAdvertiserTiers}
       load={adminApi.getAdvertiserTiers}

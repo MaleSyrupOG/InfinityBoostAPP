@@ -51,7 +51,7 @@ def staff_channel(fake_guild, monkeypatch):
 @pytest.fixture
 def from_the_web(fake_bot, monkeypatch):
     """What the backend sends after saving it (submit_application). The applicant may not be in the server."""
-    async def send():
+    async def send(**changes):
         monkeypatch.setattr(webhook_handlers, "_bot", fake_bot)
         monkeypatch.setattr(Config, "BOT_API_KEY", "test-key")
 
@@ -59,7 +59,8 @@ def from_the_web(fake_bot, monkeypatch):
             return {
                 "application_id": APPLICATION, "discord_id": "333", "discord_username": "newbooster",
                 "character_name": "Thrall", "character_realm": "Illidan", "region": "EU", "specialties": ["raid"],
-                "hours_per_week": 10, "raiderio_url": None, "warcraftlogs_url": None,
+                "hours_per_week": 10, "raiderio_url": None, "warcraftlogs_url": None, "payment_preference": "trade",
+                "experience_description": "Ten years of keys and raids", **changes,
             }
 
         response = await webhook_handlers.handle_new_application(
@@ -71,11 +72,11 @@ def from_the_web(fake_bot, monkeypatch):
 
 @pytest.fixture
 def from_discord(fake_bot, interact):  # noqa: F811
-    async def send():
+    async def send(links=""):
         form = BoosterApplicationModal(fake_bot.applications_api, "EU", ["raid"], "trade")
         for name, value in {
             "character_name": "Thrall", "character_realm": "Illidan", "hours_per_week": "10",
-            "experience": "Ten years of keys and raids",
+            "experience": "Ten years of keys and raids", "profile_links": links,
         }.items():
             getattr(form, name)._value = value
         event = interact()
@@ -99,6 +100,71 @@ async def test_the_staff_gets_the_application_with_its_buttons(entrance, request
     ]
     # The API needs it to delete the message when somebody reviews the application on the web.
     assert saved == [(MESSAGE_PATH, {"discord_message_id": str(message.id)})]
+
+
+@pytest.mark.parametrize("of_an_advertiser", [False, True], ids=["booster", "advertiser"])
+async def test_the_staff_reads_the_same_wherever_it_was_sent_from(of_an_advertiser, request, saved, staff_channel):
+    """The one of the web did not say why they want to join, nor what they have done."""
+    ways = ("an_advertiser_from_the_web", "an_advertiser_from_discord") if of_an_advertiser else ("from_the_web", "from_discord")
+    await request.getfixturevalue(ways[1])()
+    name = staff_channel.sent[0].embed.description.split("**")[1]
+    await request.getfixturevalue(ways[0])(discord_id="222", discord_username=name)  # the same person
+
+    command, web = [message.embed.to_dict() for message in staff_channel.sent]
+    for embed in (command, web):
+        embed.pop("timestamp")
+    assert web == command
+    assert ("I know a lot of people who buy" if of_an_advertiser else "Ten years of keys and raids") in web["description"]
+    assert web["thumbnail"]["url"] == "https://cdn.test/avatar.png"
+    assert {field["name"]: field["value"] for field in web["fields"]}["Discord"] == "<@222>\n`222`"
+
+
+RIO, LOGS = "https://raider.io/characters/eu/illidan/Thrall", "https://www.warcraftlogs.com/character/id/1"
+
+
+@pytest.mark.parametrize("written, links, rest", [
+    (f"{RIO}\n{LOGS}", (RIO, LOGS), None),
+    (f" {RIO.removeprefix('https://')} \n\nwww.warcraftlogs.com/character/id/1", (RIO, LOGS), None),
+    (f"{RIO}\n{RIO}Alt\nhttps://armory.test/Thrall", (RIO, None), f"{RIO}Alt\nhttps://armory.test/Thrall"),
+    ("Search for Thrall on raider.io: it is the first one\nhttp://[", (None, None),
+     "Search for Thrall on raider.io: it is the first one\nhttp://["),
+    ("", (None, None), None),
+], ids=["both", "without https", "one more of a site, and another site", "not a link", "nothing"])
+async def test_the_staff_reads_all_that_was_written_in_the_box_of_the_links(
+    written, links, rest, from_discord, fake_bot, saved, staff_channel, monkeypatch,
+):
+    """What the bot did not know as a link of one of the two sites was lost, and nobody was told."""
+    sent, submit = [], fake_bot.applications_api.submit_booster_application
+
+    async def keep(data):
+        sent.append(data)
+        return await submit(data)
+    monkeypatch.setattr(fake_bot.applications_api, "submit_booster_application", keep)
+
+    await from_discord(written)
+
+    (message,), (data,) = staff_channel.sent, sent
+    fields = embed_fields(message.embed)
+    assert (data["raiderio_url"], data["warcraftlogs_url"]) == (fields.get("Raider.io"), fields.get("Warcraftlogs")) == links
+    # With their experience, so that the panel of the web has it too
+    text = "Ten years of keys and raids" + (f"\n\nOther links:\n{rest}" if rest else "")
+    assert data["experience_description"] == text and message.embed.description.endswith(f"**Experience**\n{text}")
+
+
+@pytest.mark.parametrize("entrance, long", [
+    ("from_the_web", {"experience_description": "x" * 2000, "raiderio_url": "https://raider.io/" + "y" * 480}),
+    ("an_advertiser_from_the_web", {
+        "why_join": "x" * 2000, "previous_communities": "y" * 500, "languages": ["z" * 50] * 10,
+    }),
+])
+async def test_the_longest_application_fits_in_its_message(entrance, long, request, saved, staff_channel):
+    """As long as the API takes it: Discord refuses the whole message over its limits, and nobody would answer it."""
+    await request.getfixturevalue(entrance)(**long)
+
+    embed, = [message.embed for message in staff_channel.sent]
+    assert "x" * 2000 in embed.description and len(embed.description) <= 4096
+    assert all(len(field.value) <= 1024 for field in embed.fields) and len(embed) <= 6000
+    assert ("y" * 480) in str(embed.to_dict())
 
 
 @pytest.fixture
@@ -235,7 +301,7 @@ async def test_an_answer_that_is_refused_says_why_and_does_nothing(
 @pytest.fixture
 def an_advertiser_from_the_web(fake_bot, monkeypatch):
     """What the backend sends after saving it (submit_application of the advertisers)."""
-    async def send():
+    async def send(**changes):
         monkeypatch.setattr(webhook_handlers, "_bot", fake_bot)
         monkeypatch.setattr(Config, "BOT_API_KEY", "test-key")
 
@@ -243,7 +309,8 @@ def an_advertiser_from_the_web(fake_bot, monkeypatch):
             return {
                 "application_id": APPLICATION, "discord_id": "222", "discord_username": "Customer",
                 "character_name": "Thrall", "character_realm": "Illidan", "region": "EU", "experience_level": "some",
-                "languages": ["English"], "availability": "10-20",
+                "languages": ["English"], "availability": "10-20", "previous_communities": None,
+                "why_join": "I know a lot of people who buy", **changes,
             }
 
         response = await webhook_handlers.handle_new_advertiser_application(

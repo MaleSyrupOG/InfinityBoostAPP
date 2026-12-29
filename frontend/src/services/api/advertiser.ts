@@ -100,8 +100,6 @@ export interface TierProgressResponse {
   next_tier_completion_required: number | null
   orders_progress_pct: number
   completion_progress_pct: number
-  grace_period_active: boolean
-  grace_period_message: string | null
   tier_benefits: TierBenefitInfo[]
 }
 

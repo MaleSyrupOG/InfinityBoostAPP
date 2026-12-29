@@ -4,6 +4,10 @@ The end of the wait is stored in the order (payment_due_at), like the end of a r
 counts from the moment the customer can pay. An order for a later date (scheduled_for) can be
 paid until that time, up to latest_schedule(), and never less than the normal hours. Null: no
 deadline. The task that cancels is in main.py.
+
+The time does not run while no character receives the gold of the region and faction of the order (Order.pay_to): its
+customer cannot pay. What is stored then is not shown to anybody and cancels nothing, not even at the time that was asked for.
+The whole period starts when there is a character (gold_receivers.fill_waiting).
 """
 from datetime import datetime, timedelta
 
@@ -56,6 +60,19 @@ async def set_price(db: AsyncSession, order: Order, total_gold: int) -> None:
         await show_one(db, order)
 
 
+def waits_for_receiver(order: Order) -> bool:
+    """Its customer cannot pay, because nobody receives that gold. Not whoever sent some: an admin told them whom to pay."""
+    return (
+        order.status == OrderStatus.PENDING and order.total_gold > 0 and not order.pay_to_character
+        and not order.gold_paid and order.payment_submitted_at is None
+    )
+
+
+def shown_deadline(order: Order) -> datetime | None:
+    """Until when it can be paid, for whatever says it: the pages, the ticket, the emails. None: no time runs."""
+    return None if waits_for_receiver(order) else order.payment_due_at
+
+
 def refuse_without_price(order: Order) -> None:
     """Nothing paid of nothing due is not a paid order: a custom request needs its price first."""
     if order.needs_price:
@@ -65,8 +82,8 @@ def refuse_without_price(order: Order) -> None:
 def overdue() -> tuple:
     """Conditions on Order: who is cancelled now. The only place that says it.
 
-    Not whoever says they paid, paid a part or waits for a price. An order for a later date
-    needs no condition here: its payment_due_at already waits for it.
+    Not whoever says they paid, paid a part, or waits for a price or for a character to pay (waits_for_receiver). An order
+    for a later date needs no condition here: its payment_due_at already waits for it.
     """
     return (
         Order.status == OrderStatus.PENDING,
@@ -74,6 +91,7 @@ def overdue() -> tuple:
         Order.payment_submitted_at.is_(None),
         or_(Order.gold_paid == 0, Order.gold_paid.is_(None)),
         Order.total_gold > 0,
+        Order.pay_to_character.is_not(None),
     )
 
 

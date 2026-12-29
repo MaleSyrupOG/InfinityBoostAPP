@@ -176,7 +176,8 @@ export default function OrderConfirmation({
             </div>
           )}
           <div className="mt-3 pt-3 border-t border-gray-700">
-            <PaymentDeadline dueAt={orderDetails.payment_due_at} />
+            {/* A sale can take the whole price off: nobody waits for its gold */}
+            {orderDetails.total_gold > 0 && <PaymentDeadline dueAt={orderDetails.payment_due_at} payTo={orderDetails.pay_to} />}
             <div className="flex justify-between text-sm">
               <span className="text-gray-400">Amount Due:</span>
               <span className="text-wow-gold font-bold">{formatGold(orderDetails.total_gold)}</span>

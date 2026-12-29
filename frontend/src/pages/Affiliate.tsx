@@ -8,6 +8,7 @@ import { SEO } from '../components/SEO'
 import { Users, Link2, ShoppingCart, Coins, Wallet, Hash, BarChart3, CircleDollarSign } from 'lucide-react'
 import InfinityLoader from '../components/InfinityLoader'
 import { buildOAuthState } from '../utils/security'
+import { copy } from '../utils/copy'
 
 const OF_ADVERTISERS = 'An order that an advertiser books for them pays the advertiser for the customer, and gives you no commission.'
 
@@ -49,10 +50,8 @@ function Affiliate() {
   const affiliate = affiliateData?.data?.affiliate as AffiliateProfile | undefined
   const enrolled = affiliateData?.data?.enrolled
 
-  const copyLink = () => {
-    if (affiliate) {
-      const link = `${window.location.origin}${affiliate.referral_link}`
-      navigator.clipboard.writeText(link)
+  const copyLink = async () => {
+    if (affiliate && await copy('Link', `${window.location.origin}${affiliate.referral_link}`)) {
       setCopied(true)
       setTimeout(() => setCopied(false), 2000)
     }

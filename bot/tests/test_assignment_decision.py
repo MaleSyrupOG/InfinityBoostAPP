@@ -11,7 +11,7 @@ from cogs.tickets import AssignmentDecisionView, order_number_from_dm
 from config import Config
 from roll_embed import build_released_embed, build_roll_embed, empty_roll_state, winner_in
 from shared_api import SharedAPIClient
-from tests.fakes import FakeMessage, iso_in
+from tests.fakes import FakeChannel, FakeMessage, iso_in
 
 NUMBER = "WOW-0001"
 ANA = {"discord_id": "111", "username": "Ana", "roll_value": 87}
@@ -529,6 +529,22 @@ async def test_an_order_sent_back_to_pending_is_offered_when_it_is_confirmed_aga
 
     assert [m.embed.title for m in orders_channel.sent if not m.deleted] == ["Order Available: WOW-0001"]
     assert len(fake_api.called("start_roll")) == 1
+
+
+async def test_an_order_paid_again_does_not_ask_for_gold_while_its_winner_answers(
+    booster_cog, fake_api, fake_guild, pending,
+):
+    """It was sent back to be paid while the winner had to answer: the ticket of that payment went on asking for it."""
+    payment = fake_guild.add_channel(FakeChannel(id=77, name="payment-wow-0001", category_id=30))
+    list_orders(fake_api, confirmed=[{**pending, "discord_channel_id": "77"}])
+
+    for _ in range(2):
+        await check_orders(booster_cog)
+    await cleaned(booster_cog)
+
+    told, = payment.sent
+    assert told.embed.title == "✅ Payment Confirmed!" and "has to accept" in told.embed.description and payment.deleted
+    assert fake_api.called("start_roll") == fake_guild.created == []
 
 
 # --------------------------------------------------------------- what the embed says

@@ -107,7 +107,7 @@ export default function AuditLogTab() {
   const [endDate, setEndDate] = useState('')
   const [selectedLog, setSelectedLog] = useState<AuditLogEntry | null>(null)
 
-  const { data: auditData, isLoading, isError, error, refetch, isFetching } = useQuery({
+  const { data: auditData, isLoading, isLoadingError, error, refetch, isFetching } = useQuery({
     queryKey: ['audit-logs', actionFilter, resourceTypeFilter, userFilter, startDate, endDate],
     queryFn: () => adminApi.getAuditLogs({
       action: actionFilter || undefined,
@@ -217,7 +217,7 @@ export default function AuditLogTab() {
           />
         </div>
 
-        {isError ? (
+        {isLoadingError ? (
           <QueryError error={error} onRetry={() => refetch()} what="the audit log" retrying={isFetching} />
         ) : (
           <DataTable

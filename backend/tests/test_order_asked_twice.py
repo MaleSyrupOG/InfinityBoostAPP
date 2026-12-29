@@ -155,7 +155,7 @@ async def test_an_order_that_was_cancelled_meanwhile_is_not_given_as_a_new_one(c
         assert (await clients.customer.post(f"/orders/{made['id']}/cancel")).status_code == 200
     else:
         order = await clients.db.get(Order, uuid.UUID(made["id"]))
-        order.payment_due_at = datetime(2026, 1, 1)
+        order.payment_due_at, order.pay_to_character = datetime(2026, 1, 1), "Bankalt"
         await clients.db.commit()
         assert len(await cancel_unpaid_orders(clients.db)) == 1
 

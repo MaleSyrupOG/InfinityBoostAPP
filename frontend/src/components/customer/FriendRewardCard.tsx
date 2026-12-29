@@ -1,21 +1,12 @@
 import { useState, type FormEvent } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Copy, Link } from 'lucide-react'
-import { toast } from 'sonner'
 import { customerApi } from '../../services/api'
 import { QUERY_KEYS } from '../../constants/queryKeys'
 import { apiReason } from '../../utils/apiError'
+import { copy } from '../../utils/copy'
 import { formatGold } from '../../utils/format'
 import QueryError from '../ui/QueryError'
-
-async function copy(what: 'Link' | 'Code', text: string) {
-  try {
-    await navigator.clipboard.writeText(text) // there is no clipboard at all without https
-    toast.success(`${what} copied`)
-  } catch {
-    toast.error('Your browser does not let the page copy it')
-  }
-}
 
 /** The code of a customer, with its link, and the one of whoever brought them. The API says the rule: an admin can change it. */
 export default function FriendRewardCard() {
