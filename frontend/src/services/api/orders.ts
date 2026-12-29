@@ -353,7 +353,7 @@ export const ordersApi = {
   getMyEarnings: () => api.get<BoosterEarnings>('/orders/my-earnings'),
   // Performance metrics
   getMyPerformance: () => api.get<BoosterPerformance>('/orders/my-performance'),
-  getMyPerformanceTrends: (params?: { start_date?: string; end_date?: string; granularity?: 'week' | 'month' }) =>
+  getMyPerformanceTrends: (params?: { start_date?: string; end_date?: string; granularity?: 'week' | 'month'; time_zone?: string }) =>
     api.get<PerformanceTrendsResponse>('/orders/my-performance/trends', { params }),
   getMyPercentiles: () => api.get<BoosterPercentiles>('/orders/my-performance/percentiles'),
 }

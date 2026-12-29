@@ -4,6 +4,9 @@ The rate of each tier is in tier_configs and nowhere else: an admin changes it i
 the day it was made, and keeps it whatever changes later.
 """
 
+import json
+from typing import Iterable
+
 import sqlalchemy as sa
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -100,6 +103,43 @@ async def advertiser_totals(db: AsyncSession, advertiser: User) -> dict[str, int
     totals["paid_out"] = int(paid_out or 0)
     totals["unpaid"] = max(0, totals["total_earnings"] - totals["paid_out"])
     return totals
+
+
+async def waiting_commissions(db: AsyncSession, advertiser: User) -> list[tuple[sa.Row, int]]:
+    """The completed orders whose whole commission nobody has sent to this advertiser, the oldest first, each one with what is left
+    of it. `done_at` is when each one was completed. All of it is what advertiser_totals gives as unpaid, without what is on its way.
+
+    A payout can name all of the orders that wait and be only a part of their gold: it is of the oldest ones that it names. What is
+    over, or all of it if it names none, is of the oldest ones that still wait.
+    """
+    sent = (await db.execute(select(AdvertiserPayment.amount, AdvertiserPayment.order_ids).where(
+        AdvertiserPayment.advertiser_id == advertiser.id, AdvertiserPayment.status != AdvertiserPaymentStatus.CANCELLED.value,
+        sa.or_(AdvertiserPayment.status == AdvertiserPaymentStatus.CONFIRMED.value, AdvertiserPayment.sent_at.is_not(None)),
+    ))).all()
+    current_rate_bp = await tier_rate(db, advertiser.advertiser_tier)
+    done_at = sa.func.coalesce(Order.completed_at, Order.created_at)
+    orders = {str(order.id): order for order in await db.execute(
+        select(
+            Order.id, Order.order_number, Order.status, Order.total_gold, Order.gold_paid, Order.advertiser_commission_rate_bp,
+            Order.commission_rate_at_completion, done_at.label("done_at"),
+        ).where(Order.advertiser_id == advertiser.id, Order.status == OrderStatus.COMPLETED).order_by(done_at, Order.id)
+    )}
+    left = {one: order_commission(order, current_rate_bp) for one, order in orders.items()}
+
+    def take(gold: int, some: Iterable[str]) -> int:
+        """The gold is of these orders. Returns what is over."""
+        for one in some:
+            part = min(gold, left[one])
+            left[one] -= part
+            gold -= part
+        return gold
+
+    over = 0
+    for gold, order_ids in sent:
+        named = set(json.loads(order_ids)) if order_ids else set()
+        over += take(gold, [one for one in orders if one in named])
+    take(over, orders)
+    return [(order, left[one]) for one, order in orders.items() if left[one] > 0]
 
 
 def platform_rate_bp(rate_bp: int) -> int:

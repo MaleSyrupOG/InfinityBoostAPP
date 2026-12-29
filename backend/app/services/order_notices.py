@@ -18,11 +18,12 @@ from app.models.order import Order, OrderBooster, OrderBoosterStatus, OrderStatu
 from app.models.service import Service
 from app.models.user import User
 from app.permissions import MANAGE_ORDERS
+from app.services.admin_notices import Discord, tell_admins
 from app.services.assembly_service import IN_TEAM
 from app.services.bot_webhook import has_bot, tell_bot, tell_ticket
 from app.services.notification_service import notify_booster_assigned, notify_person, order_page
 from app.services.payment_deadline import waits_for_receiver
-from app.services.team_sync import MY_ORDERS, admins_who_can, announce_status, tell, tell_customer
+from app.services.team_sync import MY_ORDERS, announce_status, tell, tell_customer
 from app.websocket import manager
 
 logger = logging.getLogger(__name__)
@@ -137,22 +138,14 @@ async def announce_refused_payment(db: AsyncSession, order: Order, tasks: Backgr
 
 async def announce_submitted_payment(db: AsyncSession, order: Order, tasks: BackgroundTasks) -> None:
     """The customer says that they paid: the admins who can confirm it hear it, and the payment ticket calls them."""
-    number, title = order.order_number, "Payment Marked as Sent"
-    customer = await db.get(User, order.customer_id)
+    number, customer = order.order_number, await db.get(User, order.customer_id)
     left = order.total_gold - (order.gold_paid or 0)
-    for admin in await admins_who_can(db, MANAGE_ORDERS):
-        await tell(
-            db, order, admin, title,
-            f"{customer.discord_username} says that they sent {left:,}g for order {number}. "
-            "Check it, and confirm or reject the payment.",
-            f"/admin/orders/{order.id}", kind=NotificationType.PAYMENT_RECEIVED,
-        )
-    await db.commit()
-    if order.discord_channel_id:
-        tasks.add_task(tell_bot, "ticket-message", {
-            "order_number": number, "channel_id": order.discord_channel_id, "title": title, "call_admins": True,
-            "message": f"The customer says that they sent {left:,}g for order **{number}**. An admin will check it and answer here.",
-        })
+    await tell_admins(
+        db, MANAGE_ORDERS, "Payment Marked as Sent",
+        f"{customer.discord_username} says that they sent {left:,}g for order {number}. Check it, and confirm or reject the payment.",
+        f"/admin/orders/{order.id}", kind=NotificationType.PAYMENT_RECEIVED, order=order, tasks=tasks, discord=Discord.CHANNEL, call=True,
+        in_ticket=f"The customer says that they sent {left:,}g for order **{number}**. An admin will check it and answer here.",
+    )
 
 
 async def open_payment_ticket(db: AsyncSession, order: Order, service_name: str, *, again: bool = False) -> None:
@@ -197,8 +190,9 @@ async def announce_no_ticket(db: AsyncSession, order: Order, tasks: BackgroundTa
         f"Discord did not open the payment ticket of order {order.order_number}: talk to {customer.discord_username}, who does "
         "not know where to pay."
     ) + " They may not be in the server, its category may be full (Discord takes 50 channels in each one), or the bot may be off or without permission."
-    for admin in await admins_who_can(db, MANAGE_ORDERS):
-        await tell(db, order, admin, title, message, f"/admin/orders/{order.id}", kind=NotificationType.PROGRESS_UPDATE)
+    await tell_admins(
+        db, MANAGE_ORDERS, title, message, f"/admin/orders/{order.id}", order=order, tasks=tasks, discord=Discord.CHANNEL, call=True,
+    )
     if advertiser:
         await tell(
             db, order, advertiser, title, message, "/advertiser/orders", kind=NotificationType.PROGRESS_UPDATE,
@@ -207,31 +201,27 @@ async def announce_no_ticket(db: AsyncSession, order: Order, tasks: BackgroundTa
     await db.commit()
 
 
-async def announce_no_order_ticket(db: AsyncSession, order: Order) -> None:
+async def announce_no_order_ticket(db: AsyncSession, order: Order, tasks: BackgroundTasks) -> None:
     """The bot could not open the ticket of an order for its booster, and another try would end the same: the admins hear it."""
     customer, booster = await db.get(User, order.customer_id), await db.get(User, order.booster_id)
-    for admin in await admins_who_can(db, MANAGE_ORDERS):
-        await tell(
-            db, order, admin, "No Order Ticket",
-            f"Discord did not let the bot open the ticket of order {order.order_number}: {customer.discord_username} and "
-            f"{booster.discord_username} have nowhere to talk. Its category may be full (Discord takes 50 channels in each one) or "
-            "deleted, or the bot may be without permission. When that is solved it opens by itself, in some minutes.",
-            f"/admin/orders/{order.id}", kind=NotificationType.PROGRESS_UPDATE,
-        )
-    await db.commit()
+    await tell_admins(
+        db, MANAGE_ORDERS, "No Order Ticket",
+        f"Discord did not let the bot open the ticket of order {order.order_number}: {customer.discord_username} and "
+        f"{booster.discord_username} have nowhere to talk. Its category may be full (Discord takes 50 channels in each one) or "
+        "deleted, or the bot may be without permission. When that is solved it opens by itself, in some minutes.",
+        f"/admin/orders/{order.id}", order=order, tasks=tasks, discord=Discord.CHANNEL, call=True,
+    )
 
 
-async def announce_no_dispute_ticket(db: AsyncSession, order: Order, who: User, subject: str) -> None:
+async def announce_no_dispute_ticket(db: AsyncSession, order: Order, who: User, subject: str, tasks: BackgroundTasks) -> None:
     """Somebody opened a dispute and has no channel, which is what calls the admins: they hear it here."""
-    for admin in await admins_who_can(db, MANAGE_ORDERS):
-        await tell(
-            db, order, admin, "No Dispute Ticket",
-            f"{who.discord_username} opened a dispute about order {order.order_number}: {subject}. Discord did not open its ticket, or did "
-            "not answer, so talk to them. Its category may be full (Discord takes 50 channels in each one), or the bot may be off or "
-            "without permission.",
-            "/admin/analytics/operations", kind=NotificationType.PROGRESS_UPDATE,
-        )
-    await db.commit()
+    await tell_admins(
+        db, MANAGE_ORDERS, "No Dispute Ticket",
+        f"{who.discord_username} opened a dispute about order {order.order_number}: {subject}. Discord did not open its ticket, or did "
+        "not answer, so talk to them. Its category may be full (Discord takes 50 channels in each one), or the bot may be off or "
+        "without permission.",
+        "/admin/analytics/operations", order=order, tasks=tasks, discord=Discord.CHANNEL, call=True,
+    )
 
 
 # --------------------------------------------------------------------------------------------- how it goes
@@ -251,6 +241,18 @@ async def announce_stage(db: AsyncSession, order: Order, by: User, tasks: Backgr
     }
     await db.commit()
     tasks.add_task(tell_bot, "tracking-update", body)
+
+
+async def announce_ready(db: AsyncSession, order: Order, tasks: BackgroundTasks) -> None:
+    """An order is at its last stage: the admins who can complete it hear it, with its booster also if an admin moved it."""
+    booster = await db.get(User, order.booster_id) if order.booster_id else None
+    await tell_admins(
+        db, MANAGE_ORDERS, "Order Ready for Completion",
+        f"Order {order.order_number} ({await _name_of(db, order) or 'Unknown'}) is ready to be marked complete. Booster: "
+        f"{booster.discord_username if booster else 'Unknown'}",
+        f"/admin/orders/{order.id}", kind=NotificationType.ORDER_READY_FOR_COMPLETION, order=order, tasks=tasks, discord=Discord.CHANNEL,
+        call=True,
+    )
 
 
 async def announce_progress(db: AsyncSession, order: Order, message: str, percent: int | None, tasks: BackgroundTasks) -> None:

@@ -11,6 +11,12 @@ const ofStatus = (status: string) => {
   return { color: className.split(' ')[1], icon }
 }
 
+/** The page that a notice opens, and what its link says. */
+function pageOf({ url, order_number }: Notification): [string, string] | null {
+  if (url) return [url, url.startsWith('/admin/orders/') ? 'View Order' : 'Open']
+  return order_number ? [`/lookup?order=${order_number}`, 'View Order'] : null
+}
+
 const notificationConfig: Record<string, { color: string; icon: string }> = {
   order_created: { color: 'text-blue-400', icon: '📦' },
   order_confirmed: ofStatus('confirmed'),
@@ -145,7 +151,8 @@ export default function NotificationBell() {
             )}
           </div>
 
-          <div className="max-h-96 overflow-y-auto">
+          {/* The smooth scroll of the page would take the wheel, and nothing in here would move */}
+          <div className="max-h-96 overflow-y-auto" data-lenis-prevent>
             {isLoading ? (
               <div className="p-4 text-center text-gray-400">Loading...</div>
             ) : notifications.length === 0 ? (
@@ -172,6 +179,7 @@ export default function NotificationBell() {
                   color: 'text-gray-400',
                   icon: '🔔',
                 }
+                const link = pageOf(notification)
 
                 return (
                   <div
@@ -187,17 +195,18 @@ export default function NotificationBell() {
                         <p className={`font-medium ${config.color}`}>
                           {notification.title}
                         </p>
-                        <p className="text-sm text-gray-400 line-clamp-2">
+                        {/* Whole: no other page has it, and a notice for the admins can be a list */}
+                        <p className="max-h-40 overflow-y-auto whitespace-pre-line break-words text-sm text-gray-400">
                           {notification.message}
                         </p>
                         <div className="flex items-center justify-between mt-1">
-                          {notification.order_number && (
+                          {link && (
                             <Link
-                              to={`/lookup?order=${notification.order_number}`}
+                              to={link[0]}
                               className="text-xs text-wow-gold hover:underline"
                               onClick={(e) => e.stopPropagation()}
                             >
-                              View Order
+                              {link[1]}
                             </Link>
                           )}
                           <span className="text-xs text-gray-500">

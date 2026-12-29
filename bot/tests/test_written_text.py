@@ -139,10 +139,19 @@ async def test_a_private_message_of_the_backend(api, customer_member):  # noqa: 
     assert "[View on website](https://app.test/lookup?order=WOW-0001)" in written(customer_member.dms[0]["embed"])
 
 
-async def test_a_message_of_the_backend_in_a_ticket(api, tickets):  # noqa: F811
-    await ask(webhook_handlers.handle_ticket_message, order_number=NUMBER, channel_id="70", title="T", message=HIDDEN)
+@pytest.mark.parametrize("where", ["ticket", "channel"])
+async def test_what_the_backend_tells_the_admins(where, api, tickets, fake_guild, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(Config, "SLA_ALERT_CHANNEL_ID", 60)
+    alerts = fake_guild.add_channel(FakeChannel(60, "alerts"))
 
-    assert_shown(tickets[0].sent[0].embed)
+    await ask(
+        webhook_handlers.handle_admin_notice, order_number=NUMBER, title="T", message=HIDDEN, url="/admin", call_admins=True,
+        ticket={"channel_id": "70", "message": HIDDEN} if where == "ticket" else None,
+    )
+
+    embed = (tickets[0] if where == "ticket" else alerts).sent[0].embed
+    assert_shown(embed)
+    assert "](https://app.test/admin)" in written(embed)
 
 
 async def test_how_an_order_goes(work, fake_api):  # noqa: F811

@@ -114,6 +114,32 @@ tenant_redis_db() {
     "write one over 15 in ports.redis_db"
 }
 
+# Remove what a tenant left in the shared Redis: the sessions of its people and its catalogue. The next tenant with that number would
+# show it. One that is of another tenant too stays as it is, because the keys do not say whose they are, and so does the one of
+# Infinity Boost.
+empty_redis_of() {
+  local tenant_id="$1" env_file="$TENANTS_DIR/$1/.generated/.env" url number password dir other
+  [[ -f "$env_file" ]] || return 0
+  url="$(sed -n 's|^REDIS_URL=redis://:||p' "$env_file")"
+  number="${url##*/}"
+  password="${url%@*}"
+  [[ "$number" =~ ^[1-9][0-9]*$ ]] || return 0
+  for dir in "$TENANTS_DIR"/*/; do
+    other="$(basename "$dir")"
+    [[ "$other" == "$tenant_id" ]] && continue
+    if [[ " $(redis_dbs_of "$other" | tr '\n' ' ')" == *" $number "* ]]; then
+      log_warn "Redis database $number is also of '$other', so what '$tenant_id' left there stays"
+      return 0
+    fi
+  done
+  # In the environment, because the arguments of a command are seen by everybody in the server
+  if [[ "$(REDISCLI_AUTH="$password" docker exec -e REDISCLI_AUTH wow_pos_redis redis-cli -n "$number" FLUSHDB 2>/dev/null)" == "OK" ]]; then
+    log_ok "Redis database $number emptied"
+  else
+    log_warn "Could not empty Redis database $number. Do it before another tenant gets it: redis-cli -n $number FLUSHDB"
+  fi
+}
+
 # ── Docker Helpers ─────────────────────────────────────────────────────
 ensure_network() {
   if ! docker network inspect whitelabel_net &>/dev/null; then

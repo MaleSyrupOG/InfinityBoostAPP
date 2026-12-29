@@ -43,6 +43,7 @@ def order(make_order, fake_api):
             "status": "in_progress", "booster_id": "b-1", "booster_discord_id": "111", "former_boosters": [],
             "started_at": ago(minutes=5), **changes,
         })
+        now.setdefault("first_started_at", now["started_at"])
 
         def save(number, change):
             change = dict(change)
@@ -607,6 +608,32 @@ async def test_a_ticket_that_somebody_deleted_stays_deleted(booster_cog, order, 
     await check(booster_cog, 3)
 
     assert fake_guild.created == []
+
+
+@pytest.mark.parametrize("made, first, now, opens", [(4, 5, 5, 0), (60, 20, 20, 1), (60, 61, 20, 0)], ids=[
+    "the one of its booster", "the one of its payment", "the one of its booster, and the order began again later",
+])
+async def test_a_ticket_that_somebody_deleted_stays_deleted_after_a_restart(made, first, now, opens, booster_cog, order, fake_guild):
+    """The bot did not see it open: the API has its id, so it opened once, as with the ticket of a team. The id says when Discord
+    made it, and the one where the order was paid is from before its first start: nobody has opened the other one. An order that is
+    given to another booster, or sent back, begins again with the ticket that it has."""
+    channel_id = discord.utils.time_snowflake(datetime.now(timezone.utc) - timedelta(minutes=made))
+    order(first_started_at=ago(minutes=first), started_at=ago(minutes=now), former_boosters=["333"], discord_channel_id=str(channel_id))
+
+    await check(booster_cog, 3)
+
+    assert len(fake_guild.created) == opens
+
+
+async def test_an_order_that_still_has_only_the_ticket_of_its_payment_gets_its_own(booster_cog, order, ticket, fake_guild):
+    """Its winner accepted on the web while the bot was off: the id that the order has is of the channel where it was paid."""
+    payment = ticket(name="payment-wow-0001", category_id=30)
+    order(discord_channel_id="70")
+
+    await check(booster_cog, 3)
+    await done(booster_cog)
+
+    assert [channel["name"] for channel in fake_guild.created] == ["order-wow-0001"] and payment.deleted
 
 
 async def test_the_check_asks_nothing_when_the_tickets_are_right(booster_cog, order, ticket, booster_member, fake_api):

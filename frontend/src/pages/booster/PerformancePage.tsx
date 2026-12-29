@@ -1,4 +1,4 @@
-import { dayOf, formatDateTime } from '../../utils/format'
+import { dayBegins, dayEnds, dayOf, formatDateTime } from '../../utils/format'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useSearchParams } from 'react-router'
 import { motion, type Variants } from 'framer-motion'
@@ -137,7 +137,9 @@ export default function PerformancePage() {
 
   const { data: trendsData, isLoading: trendsLoading } = useQuery({
     queryKey: ['booster-performance-trends', startDate, endDate, granularity],
-    queryFn: () => ordersApi.getMyPerformanceTrends({ start_date: startDate, end_date: endDate, granularity }),
+    queryFn: () => ordersApi.getMyPerformanceTrends({
+      start_date: dayBegins(startDate), end_date: dayEnds(endDate), granularity, time_zone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+    }),
     enabled: enabled && activeTab === 'trends',
     staleTime: 60000,
   })

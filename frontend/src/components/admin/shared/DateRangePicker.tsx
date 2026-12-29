@@ -19,6 +19,13 @@ function startOfDay(date: Date): Date {
   return d
 }
 
+/** Its last moment: what comes after a click on "Today" is of today too. */
+function endOfDay(date: Date): Date {
+  const d = new Date(date)
+  d.setHours(23, 59, 59, 999)
+  return d
+}
+
 function daysAgo(n: number): Date {
   const d = new Date()
   d.setDate(d.getDate() - n)
@@ -35,7 +42,7 @@ const PRESETS = [
     label: 'Today',
     getValue: (): DateRange => ({
       from: startOfDay(new Date()),
-      to: new Date(),
+      to: endOfDay(new Date()),
       preset: 'Today',
     }),
   },
@@ -43,7 +50,7 @@ const PRESETS = [
     label: 'Last 7 days',
     getValue: (): DateRange => ({
       from: daysAgo(7),
-      to: new Date(),
+      to: endOfDay(new Date()),
       preset: 'Last 7 days',
     }),
   },
@@ -51,7 +58,7 @@ const PRESETS = [
     label: 'Last 30 days',
     getValue: (): DateRange => ({
       from: daysAgo(30),
-      to: new Date(),
+      to: endOfDay(new Date()),
       preset: 'Last 30 days',
     }),
   },
@@ -59,7 +66,7 @@ const PRESETS = [
     label: 'This month',
     getValue: (): DateRange => ({
       from: startOfMonth(new Date()),
-      to: new Date(),
+      to: endOfDay(new Date()),
       preset: 'This month',
     }),
   },
@@ -93,7 +100,7 @@ export function DateRangePicker({ value, onChange, className }: DateRangePickerP
 
   function handleToChange(e: React.ChangeEvent<HTMLInputElement>) {
     const dateStr = e.target.value
-    const to = dateStr ? new Date(dateStr + 'T23:59:59') : null
+    const to = dateStr ? endOfDay(new Date(dateStr + 'T00:00:00')) : null
     onChange({ from: value.from, to, preset: undefined })
   }
 

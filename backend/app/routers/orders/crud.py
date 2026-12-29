@@ -6,10 +6,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import and_, func, select, or_
 from sqlalchemy.orm import selectinload
 from uuid import UUID, uuid4
-from datetime import datetime, timedelta
 
 from app.middleware import rate_limit_orders, _extract_client_ip
 from app.database import get_db
+from app.own_days import FirstDay, LastDay
 from app.routers.orders._settlement import announce_end, finish_order, settle_cancellation
 from app.websocket import manager
 
@@ -102,8 +102,8 @@ async def list_orders(
     my_orders: bool = Query(False, description="If true, only show orders where user is the customer"),
     booster_orders: bool = Query(False, description="If true, only show orders where user is the assigned booster"),
     game_id: UUID | None = Query(None, description="Filter orders by game"),
-    date_from: datetime | None = Query(None, description="Filter orders created on or after this datetime"),
-    date_to: datetime | None = Query(None, description="Filter orders created on or before this datetime"),
+    date_from: FirstDay | None = Query(None, description="Orders created since this day, or since this moment"),
+    date_to: LastDay | None = Query(None, description="Orders created until the end of this day, or before this moment"),
     page: int = Query(1, ge=1),
     page_size: int = Query(20, ge=1, le=100),
     user: User = Depends(get_current_user),
@@ -138,7 +138,7 @@ async def list_orders(
         if date_from:
             q = q.where(Order.created_at >= date_from)
         if date_to:
-            q = q.where(Order.created_at < date_to + timedelta(days=1))
+            q = q.where(Order.created_at < date_to)
         if game_id:
             q = q.where(Order.game_id == game_id)
         return q

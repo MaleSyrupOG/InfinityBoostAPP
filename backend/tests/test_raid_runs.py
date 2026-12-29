@@ -519,6 +519,8 @@ async def apart(session_factory, admin_user):
         service_id=ident, region="eu", start_at=_in(days=7), seats=10, boosters=20, sells=[{"raid_price_id": price, "price": 5}],
     )
     async with session_factory() as session:
+        # Every other test undoes what it writes. An event of the admin would stay with their account
+        await session.execute(delete(AuditLog).where(AuditLog.resource_type == "raid_run"))
         await session.execute(delete(RaidRun).where(RaidRun.service_id == ident))
         await session.execute(delete(Service).where(Service.id == ident))
         await session.commit()

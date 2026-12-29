@@ -14,7 +14,6 @@ from app.models.notification import Notification, NotificationType
 from app.models.order import Order, OrderStatus
 from app.models.service import Service
 from app.models.user import User
-from app.permissions import MANAGE_ORDERS
 from app.services import email_service, push_service
 from app.services.bot_webhook import tell_bot
 from app.services.payment_deadline import waits_for_receiver
@@ -59,15 +58,17 @@ async def create_notification(
     notification_type: NotificationType,
     title: str,
     message: str,
-    order_id: UUID | None = None
+    order_id: UUID | None = None,
+    url: str | None = None,
 ) -> Notification:
-    """Create a notification in the database."""
+    """Create a notification in the database. `url`: the page that it opens, if it is not the one of its order."""
     notification = Notification(
         user_id=user_id,
         order_id=order_id,
         type=notification_type,
         title=title,
-        message=message
+        message=message,
+        url=url,
     )
     db.add(notification)
     await db.flush()
@@ -79,28 +80,44 @@ def order_page(order_number: str) -> str:
     return f"/lookup?order={order_number}"
 
 
+async def in_the_bell(
+    db: AsyncSession, user: User, notification_type: NotificationType, title: str, message: str, *,
+    order: Order | None = None, live: dict | None = None, url: str | None = None, first: dict | None = None, short: str | None = None,
+) -> None:
+    """Tell one person something on the web: in the bell and in their open pages. After the commit of what it tells: a notice that
+    fails is only logged.
+
+    `live` is the message of a pop-up of its own, in place of the one of the bell, and `first` one that goes before it. `short` is
+    what the pop-up says of a message that is too long for one.
+    """
+    number, order_id = (order.order_number, order.id) if order else (None, None)
+    user_id = str(user.id)
+    try:
+        if first:
+            await manager.send_personal(first, user_id)
+        async with db.begin_nested():
+            notification = await create_notification(db, user.id, notification_type, title, message, order_id, url)
+        await db.commit()
+        await manager.send_personal(live or {"type": "notification", "data": {
+            "id": str(notification.id), "notification_type": notification_type.value, "title": title, "message": short or message,
+            "order_number": number, "order_id": str(order_id) if order_id else None,
+            "created_at": notification.created_at.isoformat(),
+        }}, user_id)
+    except Exception:
+        logger.warning("Could not tell somebody on the web: %s", title, exc_info=True)
+
+
 async def notify_person(
     db: AsyncSession, user: User, notification_type: NotificationType, title: str, message: str, tasks: BackgroundTasks, *,
     order: Order | None = None, live: dict | None = None, status: str | None = None, url: str | None = None,
 ) -> None:
     """Tell one person something: in the bell, in their open pages and in Discord.
 
-    Call it after the commit of what it tells: a notice that fails is only logged. Discord hears it after the answer, which
-    does not wait for it. `live` is the message of a pop-up of its own, and `status` the look of the message of Discord.
+    Call it after the commit of what it tells. Discord hears it after the answer, which does not wait for it. `live` is the message
+    of a pop-up of its own, and `status` the look of the message of Discord.
     """
-    number, order_id = (order.order_number, order.id) if order else (None, None)
-    user_id, discord_id = str(user.id), user.discord_id
-    try:
-        async with db.begin_nested():
-            notification = await create_notification(db, user.id, notification_type, title, message, order_id)
-        await db.commit()
-        await manager.send_personal(live or {"type": "notification", "data": {
-            "id": str(notification.id), "notification_type": notification_type.value, "title": title, "message": message,
-            "order_number": number, "order_id": str(order_id) if order_id else None,
-            "created_at": notification.created_at.isoformat(),
-        }}, user_id)
-    except Exception:
-        logger.warning("Could not tell somebody on the web: %s", title, exc_info=True)
+    number, discord_id = order.order_number if order else None, user.discord_id
+    await in_the_bell(db, user, notification_type, title, message, order=order, live=live)
     tasks.add_task(
         send_discord_notification, discord_id=discord_id, title=title, message=message, order_number=number,
         status=status or notification_type.value, url=url,
@@ -300,54 +317,3 @@ async def send_review_reminder(
         "customer_discord_id": discord_id, "order_number": order_number, "service_name": service_name,
         "frontend_url": FRONTEND_URL,
     })
-
-
-async def notify_admins_order_ready_for_completion(
-    db: AsyncSession,
-    order: Order,
-    booster_name: str,
-    service_name: str = None
-):
-    """Tell the admins who can complete it that an order is at its last stage."""
-    from app.services.team_sync import admins_who_can  # it imports this module
-
-    admins = await admins_who_can(db, MANAGE_ORDERS)
-    if not admins:
-        logger.warning("Nobody can complete the orders that are ready")
-        return
-
-    title = "Order Ready for Completion"
-    message = f"Order {order.order_number} ({service_name or 'Boost'}) is ready to be marked complete. Booster: {booster_name}"
-
-    for admin in admins:
-        # Create notification in database
-        notification = await create_notification(
-            db=db,
-            user_id=admin.id,
-            notification_type=NotificationType.ORDER_READY_FOR_COMPLETION,
-            title=title,
-            message=message,
-            order_id=order.id
-        )
-
-        # Send via WebSocket to connected admin clients
-        await manager.send_personal(
-            {
-                "type": "notification",
-                "data": {
-                    "id": str(notification.id),
-                    "notification_type": notification.type.value,
-                    "title": title,
-                    "message": message,
-                    "order_number": order.order_number,
-                    "order_id": str(order.id),
-                    "created_at": notification.created_at.isoformat()
-                }
-            },
-            str(admin.id)
-        )
-
-        push_service.push_soon(
-            user_id=admin.id, title=title, body=message, url="/admin", tag=f"order-ready-{order.order_number}",
-            data={"type": "order_ready_for_completion", "order_number": order.order_number},
-        )

@@ -7,6 +7,7 @@ export interface Notification {
   message: string
   is_read: boolean
   order_number: string | null
+  url: string | null  // the page that it is about, if it is another one
   created_at: string
 }
 

@@ -36,7 +36,7 @@ from app.models.user import User, UserRole
 from app.permissions import ALL_PERMISSIONS, MANAGE_ORDERS
 from app.redis import redis_client
 from app.services import auth
-from app.services.team_sync import admins_who_can
+from app.services.admin_notices import admins_who_can
 from app.websocket import manager
 from tests.conftest import make_token
 from tests.test_friend_reward import account, web  # noqa: F401  fixtures

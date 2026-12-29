@@ -52,6 +52,19 @@ export function dayOf(date: Date): string {
   return `${year}-${month}-${day}`
 }
 
+const midnight = (day: string, later: number) => {
+  const date = new Date(`${day}T00:00:00`)
+  date.setDate(date.getDate() + later)
+  date.setHours(0, 0, 0, 0)  // where the clock changes at midnight, a day can begin at one, and the next one does not
+  return Number.isNaN(date.getTime()) ? day : date.toISOString()  // the API says what is wrong with it
+}
+
+/** When a day of a date field begins for whoever looks, which is what a filter sends to the API: a date alone is a day of UTC. */
+export const dayBegins = (day: string): string => midnight(day, 0)
+
+/** And when it ends, which is when the next one begins. */
+export const dayEnds = (day: string): string => midnight(day, 1)
+
 export function formatDate(value: string): string {
   return utcDate(value).toLocaleDateString(LOCALE, { month: 'short', day: 'numeric', year: 'numeric' })
 }

@@ -5,6 +5,21 @@ set -euo pipefail
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/common.sh"
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/generate.sh"
 
+# The names are in quotes: a tenant_id can have a hyphen, and PostgreSQL would read a subtraction.
+provision_database() {
+  local tenant_id="$1" db_password="$2"
+  local db_name="${tenant_id}_db" db_user="${tenant_id}_user"
+
+  # Create database and user via the shared Postgres container
+  docker exec wow_pos_db psql -U postgres -c "CREATE DATABASE \"${db_name}\";" 2>/dev/null || log_warn "Database '${db_name}' already exists"
+  docker exec wow_pos_db psql -U postgres -c "CREATE USER \"${db_user}\" WITH PASSWORD '${db_password}';" 2>/dev/null || log_warn "User '${db_user}' already exists"
+  docker exec wow_pos_db psql -U postgres -c "GRANT ALL PRIVILEGES ON DATABASE \"${db_name}\" TO \"${db_user}\";"
+  docker exec wow_pos_db psql -U postgres -d "${db_name}" -c "GRANT ALL ON SCHEMA public TO \"${db_user}\";"
+  docker exec wow_pos_db psql -U postgres -d "${db_name}" -c "ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON TABLES TO \"${db_user}\";"
+  docker exec wow_pos_db psql -U postgres -d "${db_name}" -c "ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON SEQUENCES TO \"${db_user}\";"
+  log_ok "Database '${db_name}' provisioned"
+}
+
 create_tenant() {
   local tenant_id="$1"
 
@@ -34,17 +49,7 @@ create_tenant() {
   log_info "Provisioning database..."
   local db_password
   db_password="$(resolve_secret "$(yq eval '.secrets.db_password' "$yaml")")"
-  local db_name="${tenant_id}_db"
-  local db_user="${tenant_id}_user"
-
-  # Create database and user via the shared Postgres container
-  docker exec wow_pos_db psql -U postgres -c "CREATE DATABASE ${db_name};" 2>/dev/null || log_warn "Database '${db_name}' already exists"
-  docker exec wow_pos_db psql -U postgres -c "CREATE USER ${db_user} WITH PASSWORD '${db_password}';" 2>/dev/null || log_warn "User '${db_user}' already exists"
-  docker exec wow_pos_db psql -U postgres -c "GRANT ALL PRIVILEGES ON DATABASE ${db_name} TO ${db_user};"
-  docker exec wow_pos_db psql -U postgres -d "${db_name}" -c "GRANT ALL ON SCHEMA public TO ${db_user};"
-  docker exec wow_pos_db psql -U postgres -d "${db_name}" -c "ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON TABLES TO ${db_user};"
-  docker exec wow_pos_db psql -U postgres -d "${db_name}" -c "ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON SEQUENCES TO ${db_user};"
-  log_ok "Database '${db_name}' provisioned"
+  provision_database "$tenant_id" "$db_password"
 
   # ── Step 3: Generate Configs ────────────────────────────────────
   generate_configs "$tenant_id"
@@ -110,7 +115,7 @@ create_tenant() {
   echo "  API:        https://$(yq eval '.domain.api' "$yaml")"
   echo "  Backend:    http://localhost:${backend_port}"
   echo "  Frontend:   http://localhost:${frontend_port}"
-  echo "  Database:   ${db_name}"
+  echo "  Database:   ${tenant_id}_db"
   echo "  Containers: ${status_now}"
   echo ""
   echo "  Next steps:"

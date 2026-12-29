@@ -21,12 +21,11 @@ from app.permissions import MANAGE_ORDERS, has_permission
 from app.routers.orders._helpers import announce_new_order
 from app.services.assignment_service import refuse_unless_doing, refuse_unless_follows
 from app.services.auth import get_current_user
-from app.services.order_notices import announce_stage, open_payment_ticket
+from app.services.order_notices import announce_ready, announce_stage, open_payment_ticket
 from app.services.order_service import team_for
 from app.services.raid_prices import refuse_raids
 from app.services.state_machine import execute_step_transition, record_transition
 from app.models.order import TransitionType
-from app.services.notification_service import notify_admins_order_ready_for_completion
 from app.services.private_files import signed
 from app.services.screenshots import (
     CAPTION_LENGTH, add_screenshot, announce_screenshots, delete_screenshot, may_delete, refuse_unless_deletes, refuse_unless_sees,
@@ -528,19 +527,8 @@ async def update_order_tracking(
 
     await announce_stage(db, order, user, background_tasks)
 
-    # If step is "waiting_completion", notify all admins
     if data.step == "waiting_completion":
-        try:
-            service = await db.get(Service, order.service_id) if order.service_id else None
-            await notify_admins_order_ready_for_completion(
-                db=db,
-                order=order,
-                booster_name=user.discord_username or "Unknown",
-                service_name=order.sold_as(service) or "Unknown",
-            )
-            await db.commit()  # before the background tasks: the bot can take seconds to hear of the stage
-        except Exception as e:  # Intentionally broad: notification failures must not block tracking update
-            logger.warning("Failed to notify admins of order ready for completion: %s", e)
+        await announce_ready(db, order, background_tasks)
 
     return {"success": True, "current_step": data.step}
 

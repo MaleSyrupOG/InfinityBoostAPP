@@ -49,6 +49,8 @@ class Notification(Base):
     type: Mapped[NotificationType] = mapped_column(Enum(NotificationType))
     title: Mapped[str] = mapped_column(String(200))
     message: Mapped[str] = mapped_column(WrittenText)  # the older ones have the name of a custom order with its codes
+    # The page of the web that it opens. Null: the one of its order, if it has one
+    url: Mapped[str | None] = mapped_column(String(200), nullable=True)
 
     # Status
     is_read: Mapped[bool] = mapped_column(Boolean, default=False)

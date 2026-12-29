@@ -328,8 +328,9 @@ async def sla_monitoring_task():
     from app.database import async_session
     from app.permissions import MANAGE_ORDERS
     from app.services.operations_service import operations_service, _utc_now_naive
+    from app.services.admin_notices import Discord, tell_admins
     from app.services.audit_service import log_audit_event
-    from app.services.team_sync import admins_who_can
+    from app.models.notification import NotificationType
     from app.models.operations import SLABreachStatus
     from app.models.audit import AuditLog, AuditAction
 
@@ -349,7 +350,7 @@ async def sla_monitoring_task():
         )
         return result.scalars().first() is not None
 
-    async def send_sla_alert(db, order, breach: dict, admins: list):
+    async def send_sla_alert(db, order, breach: dict):
         """Tell the admins that an order is late, on the web and in Discord, with AuditLog dedup.
 
         The alert is saved before anybody hears about it, so a round that stops
@@ -388,11 +389,16 @@ async def sla_monitoring_task():
         # Here and below, before every send: these rows lock the order, and a roll or a payment would wait.
         await db.commit()
 
-        # The page of each admin shows this one. The one for the bell comes after.
         try:
-            shown = {
-                "type": "sla_alert",
-                "data": {
+            pct_str = f"{percentage:.0f}%" if percentage is not None else ""
+            over_str = f"{minutes_over} min over" if minutes_over is not None else ""
+            detail = pct_str or over_str
+            await tell_admins(  # Discord: the alert below, which is sent again until the bot has it
+                db, MANAGE_ORDERS, f"SLA {alert_status.title()}: Order #{order.order_number}",
+                f"Order #{order.order_number} ({breach_type}): {detail}", f"/admin/orders/{order.id}", discord=Discord.ELSEWHERE,
+                kind=NotificationType.SLA_WARNING if alert_status == "warning" else NotificationType.SLA_BREACH, order=order, push=False,
+                # Their pages show this one. The one for the bell comes after.
+                first={"type": "sla_alert", "data": {
                     "order_id": order_id_str,
                     "order_number": order.order_number,
                     "service_name": service_name,
@@ -401,60 +407,11 @@ async def sla_monitoring_task():
                     "alert_status": alert_status,
                     "percentage": percentage,
                     "minutes_over": minutes_over,
-                },
-            }
-            for admin in admins:
-                await manager.send_personal(shown, admin.discord_id)
-        except Exception as e:
-            audit_logger.error(f"[SLA] Failed to send the WebSocket alert: {e}")
-
-        # Create in-app notification records for admin users
-        try:
-            from app.services.notification_service import create_notification
-            from app.models.notification import NotificationType
-
-            pct_str = f"{percentage:.0f}%" if percentage is not None else ""
-            over_str = f"{minutes_over} min over" if minutes_over is not None else ""
-            detail = pct_str or over_str
-            notif_title = f"SLA {alert_status.title()}: Order #{order.order_number}"
-            notif_message = f"Order #{order.order_number} ({breach_type}): {detail}"
-
-            notif_type_map = {
-                "warning": NotificationType.SLA_WARNING,
-                "critical": NotificationType.SLA_BREACH,
-                "breached": NotificationType.SLA_BREACH,
-            }
-            notif_type = notif_type_map.get(alert_status, NotificationType.SLA_BREACH)
-
-            for admin in admins:
-                notification = await create_notification(
-                    db=db,
-                    user_id=admin.id,
-                    notification_type=notif_type,
-                    title=notif_title,
-                    message=notif_message,
-                    order_id=order.id,
-                )
-                await db.commit()
-                # Send personal WebSocket notification to each admin
-                await manager.send_personal(
-                    {
-                        "type": "notification",
-                        "data": {
-                            "id": str(notification.id),
-                            "notification_type": notif_type.value,
-                            "title": notif_title,
-                            "message": notif_message,
-                            "order_number": order.order_number,
-                            "order_id": order_id_str,
-                            "created_at": notification.created_at.isoformat(),
-                        },
-                    },
-                    admin.discord_id,
-                )
+                }},
+            )
         except Exception as e:
             await db.rollback()
-            audit_logger.error(f"[SLA] Failed to create admin notifications: {e}")
+            audit_logger.error(f"[SLA] Failed to tell the admins: {e}")
 
         # The last one: it can take ten seconds, and the web does not have to wait for it.
         await _send_sla_alert_to_bot(db, alert_id, details, order, breach)
@@ -466,7 +423,6 @@ async def sla_monitoring_task():
             await asyncio.sleep(300)  # Check every 5 minutes
 
             async with async_session() as db:
-                admins = await admins_who_can(db, MANAGE_ORDERS)
                 orders = await operations_service.get_sla_orders(db)
 
             for order, paid_at in orders:
@@ -488,7 +444,7 @@ async def sla_monitoring_task():
                                     f"[SLA] Breach detected for order {order.order_number}: "
                                     f"{breach['type']} - {breach['minutes_over']} minutes over"
                                 )
-                            await send_sla_alert(db, order, breach, admins)
+                            await send_sla_alert(db, order, breach)
 
                         await db.commit()
 
@@ -808,10 +764,11 @@ async def cancel_unpaid_orders(db) -> list[dict]:
 
 
 async def run_payment_deadlines(db) -> None:
-    """One pass: cancel the orders nobody paid in time and tell it, as with any cancellation."""
+    """One pass: cancel the orders nobody paid in time and tell it, as with any cancellation. And the ones that nobody can pay: they
+    get the character that there is now, or the admins hear that their hour came without one."""
     from app.models.order import Order, OrderStatus
     from app.routers.orders._settlement import announce_end
-    from app.services.gold_receivers import announce_filled, fill_waiting
+    from app.services.gold_receivers import announce_filled, fill_waiting, tell_missed_hours
 
     tasks = BackgroundTasks()
     for notice in await cancel_unpaid_orders(db):
@@ -835,6 +792,7 @@ async def run_payment_deadlines(db) -> None:
     filled = await fill_waiting(db)
     await db.commit()
     await announce_filled(filled, tasks)
+    await tell_missed_hours(db, tasks)
     await asyncio.gather(*(task() for task in tasks.tasks))
 
 
@@ -952,6 +910,27 @@ async def stale_payment_monitoring_task():
             audit_logger.error("[STALE] Error in payment monitoring: %s", e, exc_info=True)
 
         await asyncio.sleep(300)  # 5 minutes
+
+
+async def payout_reminder_task():
+    """Remind the admins, once a day, of whoever has waited for their gold for more than a day."""
+    from app.database import async_session
+    from app.services.owed_gold import remind_owed
+
+    await asyncio.sleep(210)  # Offset from other tasks
+
+    while True:
+        try:
+            tasks = BackgroundTasks()
+            async with async_session() as db:
+                await remind_owed(db, tasks)
+            await tasks()
+        except asyncio.CancelledError:
+            raise
+        except Exception as e:
+            audit_logger.error("[PAYOUT] Error in the reminder of the payouts: %s", e, exc_info=True)
+
+        await asyncio.sleep(900)  # 15 minutes
 
 
 async def review_reminder_task():
@@ -1221,6 +1200,10 @@ async def lifespan(app: FastAPI):
     stale_payment_task = asyncio.create_task(stale_payment_monitoring_task())
     logger.info("Stale payment monitor started")
 
+    # Start payout reminder background task (15min interval, once a day)
+    payout_reminder_bg_task = asyncio.create_task(payout_reminder_task())
+    logger.info("Payout reminder monitor started")
+
     # Start review reminder background task (15min interval, 4min offset)
     review_reminder_bg_task = asyncio.create_task(review_reminder_task())
     logger.info("Review reminder monitor started")
@@ -1253,9 +1236,10 @@ async def lifespan(app: FastAPI):
     roll_expiry_task.cancel()
     payment_task.cancel()
     stale_payment_task.cancel()
+    payout_reminder_bg_task.cancel()
     review_reminder_bg_task.cancel()
     role_sync_task.cancel()
-    for task in [sla_task, sla_retry_task, stuck_task, assignment_task, roll_expiry_task, payment_task, stale_payment_task, review_reminder_bg_task, role_sync_task]:
+    for task in [sla_task, sla_retry_task, stuck_task, assignment_task, roll_expiry_task, payment_task, stale_payment_task, payout_reminder_bg_task, review_reminder_bg_task, role_sync_task]:
         try:
             await task
         except asyncio.CancelledError:

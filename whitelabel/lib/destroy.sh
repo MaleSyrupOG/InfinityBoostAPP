@@ -5,6 +5,19 @@ set -euo pipefail
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/common.sh"
 require_yq
 
+drop_database() {
+  local tenant_id="$1" confirm
+  log_warn "Dropping database '${tenant_id}_db'..."
+  read -p "Are you sure? This cannot be undone. [y/N] " confirm
+  if [[ "$confirm" == "y" || "$confirm" == "Y" ]]; then
+    docker exec wow_pos_db psql -U postgres -c "DROP DATABASE IF EXISTS \"${tenant_id}_db\";"
+    docker exec wow_pos_db psql -U postgres -c "DROP USER IF EXISTS \"${tenant_id}_user\";"
+    log_ok "Database dropped"
+  else
+    log_info "Database preserved"
+  fi
+}
+
 destroy_tenant() {
   local tenant_id="$1"
   local drop_db="${2:-false}"
@@ -28,6 +41,9 @@ destroy_tenant() {
   docker volume rm "$(tenant_uploads "$tenant_id")" >/dev/null 2>&1 || true
   log_ok "Containers stopped"
 
+  # Now that its backend does not write there any more, and while its .env still says which one it is
+  empty_redis_of "$tenant_id"
+
   # Remove images
   for svc in backend bot frontend; do
     docker rmi "$(tenant_project "$tenant_id")-${svc}" 2>/dev/null || true
@@ -35,15 +51,7 @@ destroy_tenant() {
 
   # Drop database if requested
   if [[ "$drop_db" == "true" ]]; then
-    log_warn "Dropping database '${tenant_id}_db'..."
-    read -p "Are you sure? This cannot be undone. [y/N] " confirm
-    if [[ "$confirm" == "y" || "$confirm" == "Y" ]]; then
-      docker exec wow_pos_db psql -U postgres -c "DROP DATABASE IF EXISTS ${tenant_id}_db;"
-      docker exec wow_pos_db psql -U postgres -c "DROP USER IF EXISTS ${tenant_id}_user;"
-      log_ok "Database dropped"
-    else
-      log_info "Database preserved"
-    fi
+    drop_database "$tenant_id"
   fi
 
   # Clean up generated files

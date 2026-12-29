@@ -6,9 +6,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import Float, case, func, select
 from sqlalchemy.orm import selectinload
 from uuid import UUID
-from datetime import date, datetime, time, timedelta, timezone
+from datetime import timedelta
 
 from app.database import get_db
+from app.own_days import FirstDay, LastDay, days_of, so_long_before
 from app.websocket import manager
 
 from app.models.order import Order, OrderStatus
@@ -329,9 +330,10 @@ async def get_my_performance(
 
 @router.get("/my-performance/trends", response_model=PerformanceTrendsResponse)
 async def get_performance_trends(
-    start_date: date | None = None,
-    end_date: date | None = None,
+    start_date: FirstDay | None = None,
+    end_date: LastDay | None = None,
     granularity: str = Query("week"),
+    time_zone: str | None = Query(None, max_length=64),
     user: User = Depends(get_booster_or_admin),
     db: AsyncSession = Depends(get_db),
 ):
@@ -339,27 +341,22 @@ async def get_performance_trends(
 
     Returns per-period aggregates (completions, avg rating, avg response time,
     earnings) bucketed by week or month, plus comparison deltas vs the previous
-    equivalent period.
+    equivalent period. `time_zone` is the one of whoever looks: the weeks and
+    the months are theirs.
     """
     if granularity not in ("week", "month"):
         raise HTTPException(422, "granularity must be 'week' or 'month'")
 
-    if end_date is None:
-        end_date = datetime.now(timezone.utc).date()
-    if start_date is None:
-        start_date = end_date - timedelta(weeks=12)
-
-    start_dt = datetime.combine(start_date, time.min)
-    end_dt = datetime.combine(end_date + timedelta(days=1), time.min)
+    days = await days_of(db, start_date, end_date, time_zone)
+    start_dt, end_dt = days.begin, days.end
 
     # Previous equivalent period for comparison
-    duration = end_date - start_date
-    prev_start_dt = datetime.combine(start_date - duration, time.min)
+    prev_start_dt = so_long_before(start_dt, end_dt - start_dt - timedelta(days=1))
 
     # Payout expression with NULL fallback (reuse /my-earnings formula)
     payout_expr = func.coalesce(OrderBooster.payout_amount, estimated_share())
 
-    trunc_expr = func.date_trunc(granularity, OrderBooster.completed_at)
+    trunc_expr = func.date_trunc(granularity, days.at_theirs(OrderBooster.completed_at))
 
     # Query 1: Per-period trend data points
     data_result = await db.execute(
@@ -436,8 +433,8 @@ async def get_performance_trends(
     return PerformanceTrendsResponse(
         data=trend_points,
         comparison=comparison,
-        start_date=start_date.isoformat(),
-        end_date=end_date.isoformat(),
+        start_date=days.first.isoformat(),
+        end_date=days.last.isoformat(),
         granularity=granularity,
     )
 

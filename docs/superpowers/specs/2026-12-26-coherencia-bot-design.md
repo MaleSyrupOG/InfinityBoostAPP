@@ -28,7 +28,7 @@ Amplía la [coherencia funcional](2026-12-25-coherencia-funcional-design.md). El
 | S6 | **Hecho (2026-12-26)**: solo el backend caduca las invitaciones, con una regla. Antes: dos tareas caducan la misma invitación de forma distinta (backend cada 60 s, bot cada 30 s). Si gana el bot, el pedido queda `CONFIRMED` con booster rechazado y fuera de toda cola | `main.py` (`expire_assignments`), `assignment_service.py` |
 | S12 | **Hecho (2026-12-26)**: el plazo se guarda en el pedido (`payment_due_at`) y lo aplica el backend, con el bot conectado o sin él. Antes: el plazo de pago solo existe en el bot: cancela pedidos pendientes aunque el cliente ya haya marcado el pago en la web | `bot/cogs/utilities.py:418-431` |
 | S15 | **Hecho (2026-12-26)**: decisión D2. Una duración guardada en el pedido, y los dos lados ven la misma ronda. Antes: un roll de pedido individual hecho en la web no llega a Discord (`if order.required_boosters > 1`). El embed muestra «No one yet». La web cuenta 60 min y Discord cierra 10 s después del primer roll de Discord; ese temporizador vive en la memoria del bot | `roll_service.py`, `main.py` (`run_roll_expiry`), `bot/roll_embed.py` |
-| S17 | **Hecho (2026-12-28)**: al volver, el bot lee de la API las rondas y repone sus botones, y ningún pedido empieza sin que su ganador acepte. Si alguien aceptó en la web, o un administrador cambió al booster, con el bot apagado, la revisión de cada 15 segundos encuentra el pedido en curso sin su ticket y lo abre (`follow_tickets`). Solo los que empezaron en los últimos 7 días, porque los más antiguos vienen de un archivo o de antes de que hubiera tickets, y no uno que el bot vio abierto y alguien cerró. El que Discord no deja abrir se intenta una vez, y un pedido que falla no para a los demás. Antes: al reiniciar el bot se perdía el estado de los rolls individuales (`_active_roll_views`, `posted_orders`), los botones viejos no respondían y un pedido con ganador invitado pasaba a `in_progress` saltándose la aceptación | `bot/cogs/tickets.py` |
+| S17 | **Hecho (2026-12-28)**: al volver, el bot lee de la API las rondas y repone sus botones, y ningún pedido empieza sin que su ganador acepte. Si alguien aceptó en la web, o un administrador cambió al booster, con el bot apagado, la revisión de cada 15 segundos encuentra el pedido en curso sin su ticket y lo abre (`follow_tickets`). Solo los que empezaron en los últimos 7 días, porque los más antiguos vienen de un archivo o de antes de que hubiera tickets, y no uno que alguien cerró, también si fue antes de reiniciar el bot: la API tiene su canal, y cuándo empezó el pedido por primera vez, porque con otro booster vuelve a empezar en el mismo ticket. El que Discord no deja abrir se intenta una vez, y un pedido que falla no para a los demás. Antes: al reiniciar el bot se perdía el estado de los rolls individuales (`_active_roll_views`, `posted_orders`), los botones viejos no respondían y un pedido con ganador invitado pasaba a `in_progress` saltándose la aceptación | `bot/cogs/tickets.py` |
 | S32 | **Hecho (2026-12-27)**: el rol del roll se elige con un clic en los dos lados (Tank, Healer, Melee DPS, Ranged DPS), es obligatorio, se guarda con la tirada y sale junto a cada nombre, en el cierre y en el ticket. Antes: Discord lo pedía en un formulario, que hacía perder tiempo frente a la web, y la API lo descartaba; la web ni lo pedía ni lo mostraba | `order_rolls.role`, `roll_service.py`, `bot/cogs/tickets.py`, `bot/roll_embed.py`, `OrderDetailPanel.tsx` |
 
 ### A2. Cambios que no llegan al otro lado
@@ -69,15 +69,18 @@ Amplía la [coherencia funcional](2026-12-25-coherencia-funcional-design.md). El
 
 Desde el 28 de diciembre lo dice el backend, después de guardar, en un solo sitio por suceso y lo haga quien lo haga: la web, un comando de Discord, el bot por su cuenta o un plazo. `backend/tests/test_who_hears.py` recorre los pedidos, los pagos y las disputas con cada forma de hacerlo; los cambios de un equipo están en `test_team_recovery.py` y `test_team_invitations.py`, y `bot/tests/test_notices.py` comprueba que el bot no lo repite. Las invitaciones a un equipo y su hora para completarse no están en la tabla.
 
-**C**: campana, que también sale en las páginas abiertas; la de una disputa tarda hasta 30 segundos. **D**: mensaje privado de Discord. **M**: correo. **T**: el ticket. Una casilla vacía es que no oye nada. Los avisos dicen «un administrador», nunca cuál, salvo la invitación a un equipo: dice quién invita, sea el líder o un administrador.
+**C**: campana, que también sale en las páginas abiertas; la de una disputa tarda hasta 30 segundos. **D**: mensaje privado de Discord. **M**: correo. **T**: el ticket. **A**: el canal de avisos de los administradores (`SLA_ALERT_CHANNEL_ID` o, sin él, `AUDIT_LOG_CHANNEL_ID`). Una casilla vacía es que no oye nada. Los avisos dicen «un administrador», nunca cuál, salvo la invitación a un equipo: dice quién invita, sea el líder o un administrador.
+
+Desde el 29 de diciembre, todo lo que un administrador oye en la web se dice también en Discord, una vez y en un solo sitio: el ticket del pedido si allí ya se decía, y si no A, donde lo ven todos y quién se ocupa. «Con mención» llama al rol de `ADMIN_ROLE_ID`, porque alguien no puede seguir hasta que un administrador haga algo. Todo sale de una función del backend (`tell_admins`, en `services/admin_notices.py`), que exige decir dónde lo dice Discord, y de una ruta del bot (`/webhook/admin-notice`): una prueba falla si otro sitio busca a los administradores por su cuenta. La campana, el aviso del móvil y Discord abren la misma página. Si el bot está apagado o no puede escribir en ese canal, llega solo la campana. La hora de un equipo que no se completa la dice el bot, en su ticket o en A.
 
 | Suceso | Cliente | Booster | Booster anterior | Anunciante | Administradores |
 |---|---|---|---|---|---|
 | Se crea el pedido | T, el de pago | | | | mensaje en las páginas abiertas |
-| Discord no puede abrir su ticket de pago | lo lee en la respuesta, si pidió en Discord | | | C y D, si lo reservó él | C, quien gestiona pedidos |
-| Discord no deja abrir el ticket de su booster | | | | | C, quien gestiona pedidos, una vez |
+| Discord no puede abrir su ticket de pago, o no contesta cuando el pedido vuelve a esperarlo | lo lee en la respuesta, si pidió en Discord | | | C y D, si lo reservó él | C y A con mención, quien gestiona pedidos |
+| Discord no deja abrir el ticket de su booster | | | | | C y A con mención, quien gestiona pedidos, una vez |
 | Se pone o cambia el precio | C, D, M y T | | | | |
-| El cliente marca el pago como enviado, en su página o en el ticket | | | | | C, quien puede confirmarlo, y T |
+| El cliente marca el pago como enviado, en su página o en el ticket | | | | | C, quien puede confirmarlo, y T con mención; sin ticket, A con mención |
+| Llega la hora de un pedido reservado y ningún personaje recibe el oro de su región y facción | | | | | C y A con mención, quien gestiona pagos, una vez por cada hora. El pedido sigue esperando |
 | Llega una parte del pago | C y D | | | | |
 | Llega oro para un pedido cancelado | C y D: se le devolverá | | | | |
 | El pago no se encuentra | C y D, con el motivo y el plazo | | | | |
@@ -93,14 +96,16 @@ Desde el 28 de diciembre lo dice el backend, después de guardar, en un solo sit
 | Vuelve a pendiente de pago | C, D y M, con lo que queda y el plazo | el equipo: C y T | | | |
 | La lista tiene por fin un personaje que recibe su oro, y el pedido esperaba uno | T, el de pago, y la página abierta | | | | |
 | Cambia la lista de los personajes que reciben el oro | | | | | C y D, quien gestiona pagos, también quien la cambió |
-| Cambia de paso | D, T y la página abierta | T | | | C, cuando está listo para completarse |
+| Cambia de paso | D, T y la página abierta | T | | | C y A con mención, cuando está listo para completarse |
+| Un pedido va tarde (SLA) | | D, si es suyo | | | C y A con mención, quien gestiona pedidos, cada 4 horas |
 | El booster escribe cómo va | C, D y T | T | | | |
 | Se cancela, también por el plazo | C y M, y D del bot con el motivo | C, y D del bot con el motivo | | | |
-| Se completa, también si lo hace su booster en Discord | C y M, y D para dejar su opinión | T | | | |
+| Se completa, también si lo hace su booster en Discord | C y M, y D para dejar su opinión | T | | | C y A, quien gestiona pagos, si hay que pagar a alguien: a quién y cuánto, en un solo aviso |
 | Al completarse da un hito, un nivel o la recompensa por un amigo | C y D, cada cosa una vez, y también el amigo | | | C y D, si sube de nivel | |
 | Se abre una disputa | su canal | su canal | | | su canal |
-| Discord no puede abrir el canal de una disputa | lo lee al abrirla | | | | C, quien gestiona pedidos |
-| Se resuelve una disputa | C, D y su canal | C, y D si hay sanción | | | |
+| Discord no puede abrir el canal de una disputa | lo lee al abrirla | | | | C y A con mención, quien gestiona pedidos |
+| Se resuelve una disputa | C, D y su canal | C, y D si hay sanción | | | C y A, quien gestiona usuarios, si el booster llega a tres avisos |
+| Alguien espera su oro desde hace más de 24 horas | | | | | C y A con mención, quien gestiona pagos: la lista, una vez al día. No está quien solo tiene que confirmar que lo recibió |
 | Un pago al booster se prepara, o se cancela antes de enviarlo | | solo su página | | | |
 | El oro del booster se ha enviado, o cambia su código | | D y T | | | |
 | El booster confirma su pago | | D y T, si lo hace en la web | | | D, quien lo envió |

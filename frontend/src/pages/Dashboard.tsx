@@ -1,6 +1,6 @@
 import { orderStatus } from '../utils/status'
 import { CustomerStatusBadge } from '../components/ui/StatusBadge'
-import { formatGold, orderPrice, utcDate, formatDateTime } from '../utils/format'
+import { dayBegins, dayEnds, formatGold, orderPrice, utcDate, formatDateTime } from '../utils/format'
 import { isBundleOrder } from '../utils/bundle'
 import { Fragment, useState, useEffect, useRef } from 'react'
 import { useQuery } from '@tanstack/react-query'
@@ -56,8 +56,8 @@ function Dashboard() {
       page_size: pageSize,
       my_orders: true,
       ...(statusFilter ? { status: statusFilter } : {}),
-      ...(dateFrom ? { date_from: dateFrom } : {}),
-      ...(dateTo ? { date_to: dateTo } : {}),
+      ...(dateFrom ? { date_from: dayBegins(dateFrom) } : {}),
+      ...(dateTo ? { date_to: dayEnds(dateTo) } : {}),
     }),
     enabled: isAuthenticated,
   })

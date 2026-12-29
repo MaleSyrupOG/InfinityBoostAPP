@@ -300,7 +300,7 @@ class TicketsCog(BaseCog):
     @staticmethod
     async def _tell_no_ticket(interaction: discord.Interaction, reason: str) -> bool:
         """Somebody asked for help and has no ticket: the admins hear it where they read their alerts. False if nobody can."""
-        channel = interaction.guild.get_channel(Config.SLA_ALERT_CHANNEL_ID or Config.AUDIT_LOG_CHANNEL_ID)
+        channel = interaction.guild.get_channel(Config.alerts_channel_id())
         if not channel:
             logger.warning("[Tickets] Nowhere to call the admins about the ticket of %s", interaction.user)
             return False
@@ -1807,6 +1807,13 @@ class BoosterCog(BaseCog):
         winner = (await self.api.get_order_rolls(order["order_number"]) or {}).get("winner") or {}
         return winner.get("role") if winner.get("discord_id") == order.get("booster_discord_id") else None
 
+    @staticmethod
+    def _was_closed(guild: discord.Guild, order: dict) -> bool:
+        """Did somebody close the ticket of its booster, maybe before the bot was started? The API has its id and it is gone. One from
+        before the order started the first time is where it was paid: with another booster it starts again, in the same ticket."""
+        saved_id = order.get("discord_channel_id")
+        return bool(saved_id) and guild.get_channel(int(saved_id)) is None and is_of(discord.Object(int(saved_id)), order["first_started_at"])
+
     async def follow_tickets(self, playing: list[dict]) -> None:
         """Bring the tickets up to date when a notice did not arrive, or the bot was off: a ticket that nobody opened,
         whoever has the order and cannot read it, or whoever had it and still can. And a customer who was not in the server."""
@@ -1834,7 +1841,10 @@ class BoosterCog(BaseCog):
                     or is_known and self._payment_ticket(guild, order)
                 )
             else:
-                late = booster and Config.TICKET_CATEGORY_ID and number not in self._seen_tickets and started_lately(order)
+                late = (
+                    booster and Config.TICKET_CATEGORY_ID and number not in self._seen_tickets and started_lately(order)
+                    and not self._was_closed(guild, order)
+                )
                 if late:
                     missing.add(number)
                 # The notice of who got it opens it, and tells them: it has until the next check to arrive.

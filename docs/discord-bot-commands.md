@@ -127,6 +127,29 @@ commands without the role. What an admin does is in the history of the order and
 | `/report` | Generate a performance report | Manage Orders. How many orders there are in each status and the value of the completed ones, for everybody in the channel. What the platform earns is only in `/admin stats` |
 | `/close-ticket` | Close a support ticket | In the ticket. The web has no button for it, so the role of Discord is enough |
 
+### What the admins read without asking
+
+Whatever the bell of the website tells the admins is said in Discord too, once: in the ticket of the order when the customer has to
+read it there, and if not in the channel of their alerts, `SLA_ALERT_CHANNEL_ID`, or `AUDIT_LOG_CHANNEL_ID` without it. All of them
+see it there, and who takes care of it. Each one links to the page that the bell opens.
+
+| What | Where | It mentions the role of `ADMIN_ROLE_ID` |
+|------|-------|------|
+| A customer says that they sent the gold | The ticket of the payment. The channel, if the order has none | Yes |
+| The ticket of an order, of its payment or of a dispute could not be opened, or Discord did not answer | The channel | Yes |
+| An order is at Waiting for Completion | The channel | Yes |
+| The hour of a scheduled order came, and no character receives the gold of its region and faction. It goes on waiting | The channel, once for each hour | Yes |
+| An order is late, or stuck | The channel | Yes for a late one |
+| The time to complete a team ran out | The ticket of the team, or the channel | Yes |
+| Somebody asks for help with `/ticket` and it cannot be opened | The channel | Yes |
+| An order was completed and somebody has to be paid for it: who, and how much | The channel, one message for each order | No |
+| Somebody has waited for their gold for more than 24 hours: who, how much and since when | The channel, once a day | Yes |
+| A booster has three warnings | The channel | No |
+| The list of Gold Receivers changed | In private, to the ones who manage the payments | |
+
+A new dispute has a channel of its own, and a new application the one of the applications. If the bot is off, or cannot write in that
+channel, the bell of the website has it.
+
 The role of an admin is given and taken away in the server, and the website follows it: Users shows it and does not change it.
 The characters that receive the gold of the customers are in Payments, Gold Receivers. The quick reply Payment Info of a
 support ticket names the ones of the orders that whoever asks has to pay, and says which ones were marked as sent already.

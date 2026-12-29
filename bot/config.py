@@ -72,7 +72,12 @@ class Config:
                 f"Required environment variables are not set: {', '.join(missing)}. "
                 "The bot cannot start without these values."
             )
-        if not cls.SLA_ALERT_CHANNEL_ID:
+        if not cls.alerts_channel_id():
             logger.warning(
-                "SLA_ALERT_CHANNEL_ID is not set; SLA alerts will not be posted to a channel"
+                "Neither SLA_ALERT_CHANNEL_ID nor AUDIT_LOG_CHANNEL_ID is set: what needs an admin is not said in Discord"
             )
+
+    @classmethod
+    def alerts_channel_id(cls) -> int:
+        """The channel where all the admins read what needs one of them, and who takes care of it."""
+        return cls.SLA_ALERT_CHANNEL_ID or cls.AUDIT_LOG_CHANNEL_ID

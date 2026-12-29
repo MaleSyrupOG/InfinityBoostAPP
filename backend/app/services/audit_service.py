@@ -113,9 +113,9 @@ async def get_audit_logs(
         query = query.where(AuditLog.created_at >= start_date)
         count_query = count_query.where(AuditLog.created_at >= start_date)
 
-    if end_date:
-        query = query.where(AuditLog.created_at <= end_date)
-        count_query = count_query.where(AuditLog.created_at <= end_date)
+    if end_date:  # when the last day ends
+        query = query.where(AuditLog.created_at < end_date)
+        count_query = count_query.where(AuditLog.created_at < end_date)
 
     # Get total count
     total_result = await db.execute(count_query)

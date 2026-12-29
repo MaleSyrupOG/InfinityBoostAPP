@@ -21,11 +21,11 @@ from app.models.operations import (
 )
 from app.services.auth import get_current_user, has_role
 from app.permissions import MANAGE_ORDERS, MANAGE_USERS, has_permission, refuse_unless_can, require_permission
+from app.services.admin_notices import Discord, tell_admins
 from app.services.bot_webhook import has_bot, tell_bot
 from app.services.operations_service import WITH_TEAM, operations_service, takes_part, team_of
 from app.services.order_notices import announce_no_dispute_ticket
 from app.services.private_files import signed
-from app.services.team_sync import admins_who_can
 from app.validation import MAX_NUMBER, UtcDateTime
 
 router = APIRouter(prefix="/operations", tags=["Operations"])
@@ -647,6 +647,7 @@ def _filter_context(context: dict | None, is_admin: bool) -> dict | None:
 @router.post("/disputes")
 async def create_dispute(
     data: DisputeCreate,
+    background_tasks: BackgroundTasks,
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
     _rl=Depends(rate_limit_strict),
@@ -715,7 +716,7 @@ async def create_dispute(
         dispute.discord_channel_id = channel["channel_id"]
         await db.commit()
     elif has_bot():
-        await announce_no_dispute_ticket(db, order, current_user, data.subject)
+        await announce_no_dispute_ticket(db, order, current_user, data.subject, background_tasks)
     await db.refresh(dispute)
 
     return {
@@ -838,6 +839,7 @@ async def resolve_dispute(
         )
 
     # --- Booster warning tracking ---
+    WARNING_THRESHOLD, warned = 3, None
     if data.resolution_type in (DisputeResolution.BOOSTER_WARNING, DisputeResolution.BOOSTER_SUSPENDED) and dispute.booster_id:
         # Atomic SQL increment to prevent lost updates under concurrency
         from sqlalchemy import update as sa_update
@@ -850,19 +852,7 @@ async def resolve_dispute(
 
         # Re-read the updated count
         booster_q = await db.execute(select(User).where(User.id == dispute.booster_id))
-        booster_user = booster_q.scalar_one_or_none()
-
-        # Threshold alert: notify admins exactly when threshold is reached (not every time after)
-        WARNING_THRESHOLD = 3
-        if booster_user and booster_user.warning_count == WARNING_THRESHOLD:
-            for admin in await admins_who_can(db, MANAGE_USERS):  # suspending somebody is in Users
-                await create_notification(
-                    db,
-                    user_id=admin.id,
-                    notification_type=NotificationType.BOOSTER_WARNING_ISSUED,
-                    title=f"Booster Warning Threshold: {booster_user.discord_username}",
-                    message=f"Booster {booster_user.discord_username} has {booster_user.warning_count} warnings. Review for potential deactivation.",
-                )
+        warned = booster_q.scalar_one_or_none()
 
     # Always commit — resolution + audit + notifications must persist
     await db.commit()
@@ -878,6 +868,13 @@ async def resolve_dispute(
         "resolution_notes": data.resolution_notes,
         "refund_amount": dispute.refund_amount,  # what was decided: a full refund comes without an amount
     })
+    # Exactly when they reach them, and not every time after. Suspending somebody is in Users.
+    if warned and warned.warning_count == WARNING_THRESHOLD:
+        await tell_admins(
+            db, MANAGE_USERS, f"Booster Warning Threshold: {warned.discord_username}",
+            f"Booster {warned.discord_username} has {warned.warning_count} warnings. Review for potential deactivation.",
+            "/admin/people/users", kind=NotificationType.BOOSTER_WARNING_ISSUED, tasks=background_tasks, discord=Discord.CHANNEL, push=False,
+        )
     await db.commit()
 
     return {

@@ -1,5 +1,4 @@
 """Analytics API endpoints for admin dashboard."""
-from datetime import date, datetime, timedelta, time, timezone
 from typing import Literal
 from uuid import UUID
 
@@ -11,6 +10,7 @@ from app.database import get_db
 from app.models.order import Order, OrderStatus, OrderBooster, OrderBoosterStatus
 from app.models.customer import Review
 from app.models.user import User
+from app.own_days import FirstDay, LastDay, days_of
 from app.permissions import require_permission, MANAGE_ORDERS
 from app.services.analytics_service import analytics_service
 from app.services.assembly_service import estimated_share
@@ -110,25 +110,21 @@ async def get_booster_performance(
 @router.get("/booster-performance/{booster_id}/trends")
 async def get_booster_trends(
     booster_id: UUID,
-    start_date: date | None = None,
-    end_date: date | None = None,
+    start_date: FirstDay | None = None,
+    end_date: LastDay | None = None,
     granularity: Literal["week", "month"] = Query("week"),
+    time_zone: str | None = Query(None, max_length=64),
     db: AsyncSession = Depends(get_db),
     current_user: User = require_permission(MANAGE_ORDERS),
 ):
-    """Get historical trend data for a specific booster (admin view)."""
+    """Get historical trend data for a specific booster (admin view). The weeks and the months are the ones of `time_zone`."""
 
-    if end_date is None:
-        end_date = datetime.now(timezone.utc).date()
-    if start_date is None:
-        start_date = end_date - timedelta(weeks=12)
-
-    start_dt = datetime.combine(start_date, time.min)
-    end_dt = datetime.combine(end_date + timedelta(days=1), time.min)
+    days = await days_of(db, start_date, end_date, time_zone)
+    start_dt, end_dt = days.begin, days.end
 
     payout_expr = func.coalesce(OrderBooster.payout_amount, estimated_share())
 
-    trunc_expr = func.date_trunc(granularity, OrderBooster.completed_at)
+    trunc_expr = func.date_trunc(granularity, days.at_theirs(OrderBooster.completed_at))
 
     data_result = await db.execute(
         select(
@@ -163,7 +159,7 @@ async def get_booster_trends(
 
     return {
         "data": trend_points,
-        "start_date": start_date.isoformat(),
-        "end_date": end_date.isoformat(),
+        "start_date": days.first.isoformat(),
+        "end_date": days.last.isoformat(),
         "granularity": granularity,
     }

@@ -221,6 +221,6 @@ export const analyticsApi = {
     api.get<AdvertiserAnalytics>('/analytics/advertiser-performance', { params: { days } }),
   getBoosterPerformance: () =>
     api.get<BoosterPerformanceEntry[]>('/analytics/booster-performance'),
-  getBoosterTrends: (boosterId: string, params?: { start_date?: string; end_date?: string; granularity?: string }) =>
+  getBoosterTrends: (boosterId: string, params?: { start_date?: string; end_date?: string; granularity?: string; time_zone?: string }) =>
     api.get<BoosterTrendsResponse>(`/analytics/booster-performance/${boosterId}/trends`, { params }),
 }

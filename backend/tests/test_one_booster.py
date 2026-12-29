@@ -6,11 +6,12 @@ Covers:
 - Discord hears once who has it, and who had it, to have one ticket with the right people
 - Nobody starts an order that no booster has, and a start by hand has its first stage
 - An order that an admin took back waits for its booster: the bot does not start it again by itself
+- The bot reads when it started the first time, which is when its ticket opened
 """
 
 from __future__ import annotations
 
-from datetime import timedelta
+from datetime import datetime, timedelta
 
 import pytest
 from sqlalchemy import select
@@ -271,6 +272,44 @@ async def test_the_bot_reads_who_had_the_order_and_since_when_it_plays(
         assert answer["booster_discord_id"] == booster_user.discord_id
         assert answer["former_boosters"] == [booster2_user.discord_id]
         assert answer["started_at"] == order.started_at.isoformat()
+
+
+async def test_the_bot_reads_when_an_order_started_the_first_time(
+    ways, starts, order_of, admin_client, bot_client, db_session, booster_user, booster2_user,
+):
+    """Its ticket is from then, whoever has the order now: `started_at` begins again with each booster and each start."""
+    order = await order_of("confirmed", booster2_user)
+
+    async def read(status: str = "in_progress") -> list[str]:
+        listed = (await bot_client.get("/bot/orders", params={"status": status})).json()["orders"]
+        return [
+            next(one for one in listed if one["order_number"] == order.order_number)["first_started_at"],
+            (await bot_client.get(f"/bot/orders/{order.order_number}")).json()["first_started_at"],
+        ]
+
+    assert await read("confirmed") == [None, None]
+    assert (await starts["Override"](order)).status_code == 200
+    first, = set(await read())
+    started = order.started_at
+    assert abs(datetime.fromisoformat(first) - started) < timedelta(seconds=5)
+
+    await ways["Reassign"](order, booster_user)
+    await db_session.refresh(order)
+    assert order.started_at > started and await read() == [first] * 2
+
+    back = await admin_client.post(f"/admin/orders/{order.id}/override-status", json={"status": "confirmed", "reason": "By hand"})
+    assert back.status_code == 200 and await read("confirmed") == [first] * 2
+    assert (await starts["Override"](order)).status_code == 200
+    assert await read() == [first] * 2
+
+
+async def test_an_order_without_its_history_started_when_it_says(order_of, bot_client, booster_user):
+    """One that was in progress before the history was written, or that came from a file."""
+    order = await order_of("in_progress", booster_user)
+
+    read = (await bot_client.get(f"/bot/orders/{order.order_number}")).json()
+
+    assert read["first_started_at"] == read["started_at"] == order.started_at.isoformat()
 
 
 @pytest.mark.parametrize("status", ["completed", "cancelled"])

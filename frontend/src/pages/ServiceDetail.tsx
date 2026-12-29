@@ -247,13 +247,16 @@ function ServiceDetail() {
     "description": service.plain_description || service.description?.slice(0, 300) || `${service.name} boost service from Infinity Boost.`,
     "category": categoryName,
     "brand": { "@type": "Organization", "name": "Infinity Boost" },
-    "offers": {
-      ...(isRaid
-        ? { "@type": "AggregateOffer", "lowPrice": String(discountedPrice) }
-        : { "@type": "Offer", "price": String(discountedPrice) }),
-      "priceCurrency": "XAU",
-      "availability": "https://schema.org/InStock",
-    },
+    // Without a price it is not sold in this region, and it would be offered for nothing
+    ...(originalPrice > 0 ? {
+      "offers": {
+        ...(isRaid
+          ? { "@type": "AggregateOffer", "lowPrice": String(discountedPrice) }
+          : { "@type": "Offer", "price": String(discountedPrice) }),
+        "priceCurrency": "XAU",
+        "availability": "https://schema.org/InStock",
+      },
+    } : {}),
     ...(service.image_url ? { "image": `${API_URL}${service.image_url}` } : {}),
   }
 

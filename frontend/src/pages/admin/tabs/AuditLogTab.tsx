@@ -1,4 +1,4 @@
-import { formatDateTime } from '../../../utils/format'
+import { dayBegins, dayEnds, formatDateTime } from '../../../utils/format'
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { adminApi } from '../../../services/api'
@@ -113,8 +113,8 @@ export default function AuditLogTab() {
       action: actionFilter || undefined,
       resource_type: resourceTypeFilter || undefined,
       user_id: userFilter || undefined,
-      start_date: startDate || undefined,
-      end_date: endDate || undefined,
+      start_date: startDate ? dayBegins(startDate) : undefined,
+      end_date: endDate ? dayEnds(endDate) : undefined,
       limit: 200,
       offset: 0,
     }),

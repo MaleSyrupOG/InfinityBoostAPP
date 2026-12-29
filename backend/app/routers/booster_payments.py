@@ -14,6 +14,7 @@ logger = logging.getLogger(__name__)
 
 from app.config import get_settings
 from app.database import get_db
+from app.own_days import FirstDay, LastDay
 from app.websocket import manager
 from app.services.booster_payouts import (
     OWED, open_payout_filter, open_payouts, owed_places, paid_orders, payout_order_ids, payouts_to_send, reservations,
@@ -715,8 +716,8 @@ async def get_my_history(
     page: int = Query(1, ge=1),
     page_size: int = Query(20, ge=1, le=100),
     search: str | None = None,
-    from_date: str | None = None,
-    to_date: str | None = None,
+    from_date: FirstDay | None = None,
+    to_date: LastDay | None = None,
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db)
 ):
@@ -763,19 +764,9 @@ async def get_my_history(
     if search:
         filters.append(BoosterPayment.payment_code.ilike(f"{search.strip().upper()}%"))
     if from_date:
-        try:
-            from_dt = datetime.fromisoformat(from_date)
-            filters.append(BoosterPayment.created_at >= from_dt)
-        except ValueError:
-            pass
+        filters.append(BoosterPayment.created_at >= from_date)
     if to_date:
-        try:
-            to_dt = datetime.fromisoformat(to_date)
-            # Include the entire end date
-            to_dt = to_dt.replace(hour=23, minute=59, second=59)
-            filters.append(BoosterPayment.created_at <= to_dt)
-        except ValueError:
-            pass
+        filters.append(BoosterPayment.created_at < to_date)
 
     # Count
     count_result = await db.execute(

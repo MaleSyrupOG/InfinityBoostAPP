@@ -19,7 +19,9 @@ interface BoosterTrendsPanelProps {
 export function BoosterTrendsPanel({ boosterId, boosterName }: BoosterTrendsPanelProps) {
   const { data, isLoading, isError } = useQuery({
     queryKey: ['booster-trends', boosterId],
-    queryFn: () => analyticsApi.getBoosterTrends(boosterId, { granularity: 'week' }),
+    queryFn: () => analyticsApi.getBoosterTrends(boosterId, {
+      granularity: 'week', time_zone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+    }),
     enabled: !!boosterId,
   })
 

@@ -4,7 +4,8 @@ Covers:
 - No command writes in private to the customer or the booster what the backend tells them already
 - The private messages of the backend: the look of each one, where it leads, and what happens when Discord refuses it
 - An order made in Discord whose payment ticket cannot be opened is told to the backend
-- The ticket shows the stages of both sides, and calls the admins when the customer has paid
+- The ticket shows the stages of both sides
+- What the backend tells the admins is once in Discord: in the ticket where the customer paid, or in the channel of their alerts
 - A payout: its messages come when the gold was sent, say why it cannot be confirmed, and take that the amount is wrong
 - A long text of a dispute does not lose its message, nor leaves its channel for ever
 
@@ -306,25 +307,113 @@ async def test_a_ticket_that_is_gone_does_not_lose_the_message(api, customer_mem
     assert len(customer_member.dms) == 1
 
 
-async def test_the_payment_ticket_calls_the_admins(api, tickets):  # noqa: F811
-    status, answer = await ask(
-        webhook_handlers.handle_ticket_message, order_number=NUMBER, channel_id="70", title="Payment Marked as Sent",
-        message="The customer says that they sent 5,000g", call_admins=True,
+# --------------------------------------------------------------------------------------------- what the admins read
+
+
+@pytest.fixture
+def alerts(fake_guild, monkeypatch):
+    """The channel of their alerts."""
+    monkeypatch.setattr(webhook_handlers.Config, "SLA_ALERT_CHANNEL_ID", 60)
+    return fake_guild.add_channel(FakeChannel(60, "alerts"))
+
+
+async def tell_admins(**more) -> tuple[int, dict]:
+    return await ask(webhook_handlers.handle_admin_notice, **{
+        "title": "Payment Marked as Sent", "message": "Carla says that they sent 5,000g", "url": "/admin/orders/o-1",
+        "order_number": NUMBER, "call_admins": True, "ticket": None, **more,
+    })
+
+
+IN_THE_TICKET = {"channel_id": "70", "message": "The customer says that they sent 5,000g"}
+
+
+async def test_the_channel_of_the_admins_has_the_notice_and_its_page(api, alerts):  # noqa: F811
+    assert await tell_admins() == (200, {"success": True, "delivered": True})
+
+    written, = alerts.sent
+    assert (written.content, written.embed.title, written.embed.description) == (
+        "<@&40>", "Payment Marked as Sent", "Carla says that they sent 5,000g",
     )
+    assert embed_fields(written.embed) == {
+        "Order": NUMBER, "Website": "[View on website](https://app.test/admin/orders/o-1)",
+    }
+
+
+async def test_a_notice_that_nobody_waits_for_calls_nobody(api, alerts):  # noqa: F811
+    await tell_admins(call_admins=False, order_number=None)
+
+    written, = alerts.sent
+    assert written.content is None and "Order" not in embed_fields(written.embed)
+
+
+async def test_nobody_can_be_mentioned_from_inside_a_notice(api, alerts):  # noqa: F811
+    """The subject of a dispute, or a name, is what somebody wrote."""
+    await tell_admins(title="@everyone <@222>", message="@everyone <@222> <@&50>")
+
+    written, = alerts.sent
+    allowed = written.sent_with["allowed_mentions"].to_dict()
+    assert written.content == "<@&40>" and "everyone" not in allowed["parse"] and "users" not in allowed["parse"]
+
+
+async def test_the_payment_ticket_calls_the_admins(api, tickets, alerts):  # noqa: F811
+    """Its customer reads it too. And it is not said again in the channel."""
+    assert await tell_admins(ticket=IN_THE_TICKET) == (200, {"success": True, "delivered": True})
 
     written, = tickets[0].sent
-    assert (status, answer["delivered"], written.content) == (200, True, "<@&40>")
-    assert (written.embed.title, written.embed.description) == (
-        "Payment Marked as Sent", "The customer says that they sent 5,000g",
-    )
+    assert written.content == "<@&40>" and alerts.sent == []
+    assert (written.embed.title, written.embed.description) == ("Payment Marked as Sent", "The customer says that they sent 5,000g")
+    assert embed_fields(written.embed) == {
+        "Order": NUMBER, "For the Admins": "[Open it on the website](https://app.test/admin/orders/o-1)",
+    }
 
 
-async def test_a_message_for_a_ticket_that_is_gone_says_so(api):  # noqa: F811
-    status, answer = await ask(
-        webhook_handlers.handle_ticket_message, order_number=NUMBER, channel_id="999", title="T", message="M", call_admins=True,
-    )
+@pytest.mark.parametrize("why", ["it is gone", "Discord refuses it"])
+async def test_a_notice_whose_ticket_does_not_take_it_is_in_the_channel(why, api, tickets, alerts, monkeypatch):  # noqa: F811
+    async def refuse(*args, **kwargs):
+        raise forbidden()
+    if why == "it is gone":
+        tickets[0].deleted = True
+    else:
+        monkeypatch.setattr(tickets[0], "send", refuse)
 
-    assert (status, answer["delivered"]) == (200, False)
+    assert await tell_admins(ticket=IN_THE_TICKET) == (200, {"success": True, "delivered": True})
+
+    written, = alerts.sent
+    assert written.embed.description == "Carla says that they sent 5,000g"
+
+
+@pytest.mark.parametrize("why", ["no channel", "no permission"])
+async def test_a_notice_that_discord_does_not_take_says_so(why, api, alerts, monkeypatch):  # noqa: F811
+    async def refuse(*args, **kwargs):
+        raise forbidden()
+    monkeypatch.setattr(alerts, "send", refuse)
+    if why == "no channel":
+        monkeypatch.setattr(webhook_handlers.Config, "SLA_ALERT_CHANNEL_ID", 0)
+
+    assert await tell_admins() == (200, {"success": True, "delivered": False})
+
+
+async def test_a_notice_for_the_admins_waits_for_a_server_that_is_not_there(api, tickets, alerts, fake_guild):  # noqa: F811
+    """In an outage of Discord the bot sees no channel, and they are still there: it is no notice that nobody can read."""
+    fake_guild.unavailable = True
+
+    assert (await tell_admins(ticket=IN_THE_TICKET))[0] == 503
+    assert tickets[0].sent == alerts.sent == []
+
+
+async def test_every_alert_is_in_the_channel_of_the_audit_log_without_one_of_its_own(api, fake_guild, monkeypatch):  # noqa: F811
+    """As `.env.example` says. The ones of the late orders went nowhere."""
+    monkeypatch.setattr(webhook_handlers.Config, "SLA_ALERT_CHANNEL_ID", 0)
+    monkeypatch.setattr(webhook_handlers.Config, "AUDIT_LOG_CHANNEL_ID", 61)
+    audit = fake_guild.add_channel(FakeChannel(61, "audit"))
+    late = {"order_number": NUMBER, "booster_name": "Ana", "service_name": "M+"}
+
+    await tell_admins()
+    await ask(webhook_handlers.handle_sla_alert, **late, breach_type="assignment", alert_status="warning", percentage=80)
+    await ask(webhook_handlers.handle_stuck_order, **late, status="in_progress", hours_stuck=30)
+    await ask(webhook_handlers.handle_recovery_scan, flagged_count=3, breakdown={"in_progress": 3})
+
+    assert len(audit.sent) == 4
 
 
 async def test_the_ticket_says_that_it_will_be_deleted(api, tickets, fake_bot, fake_guild):  # noqa: F811

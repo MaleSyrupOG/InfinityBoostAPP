@@ -16,6 +16,7 @@ from app.errors import validate_enum
 from app.middleware import rate_limit_admin_mutations
 from app.models.user import User
 from app.models.audit import AuditAction, AuditLog, WebhookEventType, Webhook, WebhookDeliveryStatus
+from app.own_days import FirstDay, LastDay
 from app.services.auth import get_admin_user
 from app.permissions import require_permission, MANAGE_ORDERS, MANAGE_SYSTEM, VIEW_AUDIT_LOGS
 from app.routers.orders._helpers import announce_imported_orders
@@ -186,8 +187,8 @@ async def list_audit_logs(
     user_id: Optional[str] = None,
     resource_type: Optional[str] = None,
     resource_id: Optional[str] = None,
-    start_date: Optional[datetime] = None,
-    end_date: Optional[datetime] = None,
+    start_date: Optional[FirstDay] = None,
+    end_date: Optional[LastDay] = None,
     limit: int = Query(default=50, le=200),
     offset: int = Query(default=0, ge=0),
     admin: User = require_permission(VIEW_AUDIT_LOGS),
@@ -201,7 +202,7 @@ async def list_audit_logs(
     - user_id: Filter by user who performed the action
     - resource_type: Filter by resource type (e.g., "order", "user", "service")
     - resource_id: Filter by specific resource ID
-    - start_date/end_date: Filter by date range
+    - start_date/end_date: the first day and the last one, or when they begin and end
     """
     # Pass action as string — column is now varchar, not enum
     action_filter = None

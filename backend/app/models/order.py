@@ -199,6 +199,8 @@ class Order(Base):
 
     # Scheduled boost
     scheduled_for: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    # The hour of those that the admins were told about, because it came and nobody received the gold of the order
+    missed_hour_told: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
 
     # Live tracking
     current_step: Mapped[BoostStep | None] = mapped_column(

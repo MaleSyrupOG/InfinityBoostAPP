@@ -16,6 +16,7 @@ from app.models.service import Service
 from app.models.user import User
 from app.permissions import MANAGE_ORDERS, has_permission, refuse_unless_can
 from app.schemas.user import ROLE_LABELS
+from app.services.admin_notices import Discord, tell_admins
 from app.services.assembly_service import IN_TEAM, booster_share, filled_team_slots, free_roles
 from app.services.auth import refuse_unless_booster
 from app.services.bot_webhook import tell_bot, tell_ticket
@@ -410,12 +411,6 @@ async def _end_invitations(db: AsyncSession, order: Order) -> None:
             logger.warning("Team session offline for %s", order.order_number)
 
 
-async def admins_who_can(db: AsyncSession, permission: str) -> list[User]:
-    """Who hears of something that needs an admin: only the ones who can do it."""
-    admins = await db.scalars(select(User).where(User.roles.contains(["admin"]), User.is_banned.is_(False)))
-    return [user for user in admins if has_permission(user, permission)]
-
-
 async def tell_late_teams(db: AsyncSession) -> None:
     """One pass: the leader and the admins hear on the web that the time to build a team ran out. Once each time.
 
@@ -446,12 +441,14 @@ async def tell_late_teams(db: AsyncSession) -> None:
                 f"The time to build the team of order {order.order_number} ran out with {filled} of "
                 f"{order.required_boosters} boosters. An admin can {choices}."
             )
-            page = f"/admin/orders/{order.id}"
-            told = {user.id: (user, page) for user in await admins_who_can(db, MANAGE_ORDERS)} | {
-                ob.booster_id: (ob.booster, MY_ORDERS) for ob in order.order_boosters if ob.booster_id == order.booster_id
-            }
-            for user, url in told.values():
-                await tell(db, order, user, "Team Not Complete", message, url, kind=NotificationType.PROGRESS_UPDATE)
+            title, leader = "Team Not Complete", next(
+                (ob.booster for ob in order.order_boosters if ob.booster_id == order.booster_id), None,
+            )
+            if leader:
+                await tell(db, order, leader, title, message, MY_ORDERS, kind=NotificationType.PROGRESS_UPDATE)
+            await tell_admins(  # Discord: /assembly/timed-out, in the ticket of the team or in the channel of the admins
+                db, MANAGE_ORDERS, title, message, f"/admin/orders/{order.id}", discord=Discord.ELSEWHERE, order=order, but=leader,
+            )
         except Exception:
             await db.rollback()
             logger.error("Could not tell that the time of the team of %s ran out", order_id, exc_info=True)

@@ -826,10 +826,10 @@ async def test_the_same_people_move_the_stages_on_both_sides(
 
 
 @pytest.mark.parametrize("side", SIDES)
-async def test_the_admins_read_who_says_that_it_is_ready(
+async def test_the_admins_read_who_leads_the_team_that_is_ready(
     side, build, invited, as_user, bot_client, booster_user, admin_user, db_session, person, do,
 ):
-    """Whoever moved it, who is not always the leader."""
+    """Also if an admin moved it: they are not its booster, and which one it was is only in the history."""
     order, mate = await build(boosters=2), await person("Mate")
     other = await person("Boss", "admin", role=UserRole.ADMIN, admin_permissions=ALL_PERMISSIONS)
     await _ok(bot_client.post(f"/bot/assembly/accept/{(await invited(order, mate)).id}"))
@@ -846,7 +846,7 @@ async def test_the_admins_read_who_says_that_it_is_ready(
         Notification.order_id == order.id, Notification.user_id == admin_user.id,
         Notification.type == NotificationType.ORDER_READY_FOR_COMPLETION,
     ))
-    assert notice.endswith("Booster: Boss")
+    assert notice.endswith(f"Booster: {booster_user.discord_username}")
 
 
 @pytest.mark.parametrize("why", NOT_ANY_MORE)

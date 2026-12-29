@@ -88,6 +88,48 @@ test('Booster Pays shows the payout with the wrong amount, and why', async ({ pa
   await expect(page.getByText('Bruno says that they got another amount: I got 80,000g')).toBeVisible();
 });
 
+test('a notice of the bell opens the page that it is about', async ({ page }) => {
+  const notice = (id: string, title: string, more: object) => ({
+    id, title, message: 'Something happened', type: 'progress_update', is_read: true, created_at: '2026-12-28T10:00:00', order_number: null,
+    url: null, ...more,
+  });
+  await open(page, 'admin', '/admin/orders', { '/orders/': { orders: [], total: 0 }, '/notifications': { notifications: [
+    notice('n-1', 'No Gold Receiver for a Scheduled Order', { url: '/admin/payments/receivers' }),
+    notice('n-2', 'Payment Marked as Sent', { url: '/admin/orders/order-1', order_number: 'WOW-1' }),
+    notice('n-3', 'Order Completed', { order_number: 'WOW-2' }), notice('n-4', 'Gold Receivers Changed', {}),
+  ], total: 4, unread_count: 0 } });
+  await page.getByRole('button', { name: 'Notifications' }).click();
+  const links = async (title: string) => page.getByText(title, { exact: true }).locator('xpath=ancestor::div[contains(@class, "group")][1]')
+    .getByRole('link').evaluateAll((all) => all.map((link) => [link.textContent, link.getAttribute('href')]));
+
+  await expect(page.getByText('Payment Marked as Sent')).toBeVisible();
+  expect(await links('Payment Marked as Sent')).toEqual([['View Order', '/admin/orders/order-1']]);
+  expect(await links('Order Completed')).toEqual([['View Order', '/lookup?order=WOW-2']]);
+  expect(await links('Gold Receivers Changed')).toEqual([]);
+  expect(await links('No Gold Receiver for a Scheduled Order')).toEqual([['Open', '/admin/payments/receivers']]);
+
+  await page.getByRole('link', { name: 'Open', exact: true }).click();
+  await expect(page).toHaveURL('/admin/payments/receivers');
+});
+
+test('the bell has the whole list of who waits for their gold, one in each line', async ({ page }) => {
+  const people = Array.from({ length: 20 }, (_, number) => `Booster ${number + 1} · 65,000g of WOW-${number + 1} · since 27 Dec 2026, 10:00 UTC`);
+  await open(page, 'admin', '/admin/orders', { '/orders/': { orders: [], total: 0 }, '/notifications': { notifications: [{
+    id: 'n-1', title: 'Payouts Are Waiting', message: ['20 people have waited for their gold for more than 24 hours: 1,300,000g in all.', ...people].join('\n'),
+    type: 'progress_update', is_read: true, created_at: '2026-12-29T09:00:00', order_number: null, url: '/admin/payments/booster',
+  }], total: 1, unread_count: 0 } });
+  await page.getByRole('button', { name: 'Notifications' }).click();
+  const message = page.getByText('20 people have waited for their gold');
+
+  await expect(message).toHaveCSS('white-space-collapse', 'preserve-breaks');
+  // It does not cover the other notices, and the last person can be read
+  expect((await message.boundingBox())!.height).toBeLessThan(200);
+  await message.hover();
+  await page.mouse.wheel(0, 5000);
+  await expect.poll(() => message.evaluate((text) => text.scrollHeight - text.clientHeight - text.scrollTop)).toBeLessThan(2);
+  await expect(page.getByRole('link', { name: 'Open', exact: true })).toBeVisible();
+});
+
 for (const [what, discord, message] of [
   ['a ban', true, 'Bruno has been banned, here and in Discord'],
   ['a ban', false, 'Bruno has been banned here. Discord did not do it'],

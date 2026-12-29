@@ -20,12 +20,18 @@ from starlette.requests import HTTPConnection
 from app.wow_classes import class_key
 
 
-def _to_utc(value: datetime) -> datetime:
-    return value.astimezone(timezone.utc).replace(tzinfo=None) if value.tzinfo else value
+OUT_OF_THE_CALENDAR = "This date is out of the calendar"
+
+
+def to_utc(value: datetime) -> datetime:
+    try:
+        return value.astimezone(timezone.utc).replace(tzinfo=None) if value.tzinfo else value
+    except OverflowError:  # the first day of the year 1 in Kiribati is a day before it in UTC
+        raise ValueError(OUT_OF_THE_CALENDAR)
 
 
 # A time that somebody sends to be stored: it can have a zone, and the database only takes UTC without one.
-UtcDateTime = Annotated[datetime, AfterValidator(_to_utc)]
+UtcDateTime = Annotated[datetime, AfterValidator(to_utc)]
 
 
 # The largest price. It is also the limit of every other number that is saved without one of its own: a column of

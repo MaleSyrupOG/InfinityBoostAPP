@@ -1,4 +1,4 @@
-import { formatGold, utcDate } from '../../utils/format'
+import { dayBegins, dayEnds, formatGold, utcDate } from '../../utils/format'
 import { useState, useEffect } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { useAuth } from '../../context/AuthContext'
@@ -81,8 +81,8 @@ export default function EarningsPage() {
       page: historyPage,
       page_size: HISTORY_PAGE_SIZE,
       search: historySearch || undefined,
-      from_date: historyFromDate || undefined,
-      to_date: historyToDate || undefined,
+      from_date: historyFromDate ? dayBegins(historyFromDate) : undefined,
+      to_date: historyToDate ? dayEnds(historyToDate) : undefined,
     }),
     enabled,
     refetchInterval: 10000,

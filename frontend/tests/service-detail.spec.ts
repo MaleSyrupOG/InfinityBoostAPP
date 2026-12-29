@@ -62,6 +62,28 @@ async function mockServiceApi(page: Page, serviceData = MOCK_SERVICE) {
   });
 }
 
+/** What the page tells the search engines about the service: the offer, or nothing if it has none. */
+const offered = async (page: Page) => {
+  const about = (await page.locator('script[type="application/ld+json"]').allTextContents()).map((text) => JSON.parse(text));
+  return about.find((one) => one['@type'] === 'Product')?.offers;
+};
+
+for (const [what, raid, price] of [
+  ['a service', {}, { '@type': 'Offer', price: '50000' }],
+  ['a raid', { raid_max_players: 30, raid_prices: [] }, { '@type': 'AggregateOffer', lowPrice: '50000' }],
+] as const) {
+  test(`${what} is not offered for nothing in a region where it is not sold`, async ({ page }) => {
+    await mockServiceApi(page, { ...MOCK_SERVICE, price_us: 0, ...raid });
+    await page.goto(`/service/${MOCK_SERVICE.id}`);
+    await expect.poll(() => offered(page)).toMatchObject(price);
+
+    await page.getByRole('button', { name: 'US region' }).first().click();
+
+    await expect.poll(() => offered(page)).toBeUndefined();
+    await expect.poll(async () => (await page.locator('script[type="application/ld+json"]').allTextContents()).join()).toContain(MOCK_SERVICE.name);
+  });
+}
+
 test.describe('Service detail page (Story 1.2)', () => {
 
   test('service detail route loads without rendering errors', async ({ page }) => {

@@ -366,6 +366,25 @@ def sent_back():
     ).label("sent_back")
 
 
+def first_started_at():
+    """Column for a query on Order: when it started the first time, which is when its ticket opened.
+
+    `started_at` begins again each time that an admin takes it back or gives it to somebody else, and its ticket is the same.
+    An order without its history has only that.
+    """
+    return func.coalesce(
+        select(func.min(OrderTransitionHistory.created_at))
+        .where(
+            OrderTransitionHistory.order_id == Order.id,
+            OrderTransitionHistory.transition_type == TransitionType.STATUS,
+            OrderTransitionHistory.to_value == OrderStatus.IN_PROGRESS.value,
+        )
+        .correlate(Order)
+        .scalar_subquery(),
+        Order.started_at,
+    ).label("first_started_at")
+
+
 async def get_transition_history(
     db: AsyncSession,
     order_id: uuid.UUID,

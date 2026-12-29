@@ -27,6 +27,7 @@ class NotificationResponse(BaseModel):
     message: str
     is_read: bool
     order_number: str | None  # the order that they can open
+    url: str | None  # the page that it is about, if it is another one
     created_at: datetime
 
 
@@ -90,6 +91,7 @@ async def list_notifications(
             message=notif.message,
             is_read=notif.is_read,
             order_number=numbers.get(notif.order_id),
+            url=notif.url,
             created_at=notif.created_at
         ))
 

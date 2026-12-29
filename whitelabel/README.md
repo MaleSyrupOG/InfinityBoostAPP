@@ -55,7 +55,7 @@ Point `oblivionboost.gg` and `api.oblivionboost.gg` to the VPS via Cloudflare Tu
 | `./cli.sh create <id>` | Create and deploy a new tenant |
 | `./cli.sh update <id> [--migrate]` | Rebuild and redeploy a tenant. `--migrate` brings its database up to date too |
 | `./cli.sh update-all [--migrate]` | Rebuild and redeploy all tenants |
-| `./cli.sh destroy <id> [--drop-db]` | Tear down a tenant: its containers, its images and its uploads. `--drop-db` takes its database too |
+| `./cli.sh destroy <id> [--drop-db]` | Tear down a tenant: its containers, its images, its uploads and what it has in Redis. `--drop-db` takes its database too |
 | `./cli.sh list` | List all tenants |
 
 Each tenant is a Compose project of its own, `whitelabel-<id>`. To look at one by hand, say which one it is:
@@ -65,7 +65,10 @@ docker compose -p whitelabel-oblivion -f tenants/oblivion/.generated/docker-comp
 ```
 
 They share one Redis, and each one has a database of its own there, from 1 to 15. The first update or `create` gives it one that no
-other tenant has, and the next ones keep it. To choose it, write `redis_db` under `ports` in its `tenant.yaml`.
+other tenant has, and the next ones keep it. To choose it, write `redis_db` under `ports` in its `tenant.yaml`. `destroy` empties the
+one of the tenant, unless another tenant has the same number: then it says so and leaves it.
+
+The id of a tenant has lowercase letters, digits and hyphens: `my-copy` is the database `my-copy_db`.
 
 ## Tenants from before each one was a project
 

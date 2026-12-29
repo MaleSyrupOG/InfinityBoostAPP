@@ -130,6 +130,7 @@ def cli(tmp_path):
         (tmp_path / "containers").write_text("".join(f"{name} {project}\n" for name, project in (containers or {}).items()))
         (tmp_path / "docker").write_text(
             f'#!/bin/bash\necho "$*" >> {asked}\n'
+            '[[ "${@: -1}" == FLUSHDB ]] && { [[ "$REDISCLI_AUTH" == a/b ]] && echo OK || echo "NOAUTH Authentication required."; exit; }\n'
             f'if [[ "$1 $2" == "container inspect" ]]; then grep "^${{@: -1}} " {tmp_path}/containers | cut -d" " -f2 | grep . ; fi\n'
         )
         (tmp_path / "yq").write_text(
@@ -219,9 +220,35 @@ def test_destroying_a_copy_leaves_nothing_of_it_and_all_of_the_others(project, c
         *(["rm -f one_backend"] if project == "generated" else []),
         f"compose -p whitelabel-one -f {copies.folder}/one/.generated/docker-compose.yml down --remove-orphans",
         "volume rm generated_one_uploads",
+        "exec -e REDISCLI_AUTH wow_pos_redis redis-cli -n 1 FLUSHDB",  # its sessions and its catalogue. The password is not in it
         *(f"rmi whitelabel-one-{piece}" for piece in ("backend", "bot", "frontend")),
     ]
     assert [path.parent.name for path in copies.folder.glob("*/.generated")] == ["two"]
+
+
+@pytest.mark.parametrize("numbers, chosen, why", [
+    ({"one": 4, "two": 4}, {}, "two copies of before, with the same one"), ({"one": 4, "two": 5}, {"two": 4}, "the next one of another"),
+    ({"one": 0, "two": 1}, {}, "the one of Infinity Boost"), ({"one": None, "two": 1}, {}, "it was never made"),
+], ids=lambda value: value if isinstance(value, str) else "")
+def test_a_redis_database_that_is_of_somebody_else_too_is_not_emptied(numbers, chosen, why, cli, copies):
+    """The keys do not say whose they are."""
+    asked = cli(copies(numbers, **chosen) + "destroy_tenant one", script="destroy.sh")
+
+    assert [line for line in asked if "wow_pos_redis" in line] == []
+
+
+def test_the_database_of_a_copy_can_have_a_hyphen_in_its_name(cli):
+    """PostgreSQL reads `my-copy_db` as a subtraction. The error was not shown, and the next step said another one."""
+    asked = cli("provision_database my-copy secret", script="create.sh") + cli("echo y | drop_database my-copy", script="destroy.sh")
+
+    psql, name, user = "exec wow_pos_db psql -U postgres", '"my-copy_db"', '"my-copy_user"'
+    inside = f"{psql} -d my-copy_db -c"  # psql takes the name as it is: only what it runs needs the quotes
+    assert asked == [
+        f"{psql} -c CREATE DATABASE {name};", f"{psql} -c CREATE USER {user} WITH PASSWORD 'secret';",
+        f"{psql} -c GRANT ALL PRIVILEGES ON DATABASE {name} TO {user};", f"{inside} GRANT ALL ON SCHEMA public TO {user};",
+        *(f"{inside} ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON {what} TO {user};" for what in ("TABLES", "SEQUENCES")),
+        f"{psql} -c DROP DATABASE IF EXISTS {name};", f"{psql} -c DROP USER IF EXISTS {user};",
+    ]
 
 
 def test_each_copy_is_a_project_of_its_own(cli):

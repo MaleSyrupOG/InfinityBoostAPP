@@ -11,7 +11,7 @@ from webhook_handlers import _verify_api_key
 from webhook_server import create_webhook_app
 
 events = Counter()
-told = deque(maxlen=200)  # the last notices, as the backend sent them: bot_check.py gives them to the real handlers
+told = deque(maxlen=1000)  # the last notices, as the backend sent them: bot_check.py gives them to the real handlers
 
 
 @web.middleware

@@ -1143,7 +1143,7 @@ class RecruitmentCog(BaseCog):
         """In the ticket, or where the admins read their alerts, and the leader in private too. False if it can work later."""
         number, filled, required = item["order_number"], item["filled_slots"], item["required_boosters"]
         ticket = self.find_ticket(item)
-        channel = ticket or guild.get_channel(Config.SLA_ALERT_CHANNEL_ID or Config.AUDIT_LOG_CHANNEL_ID)
+        channel = ticket or guild.get_channel(Config.alerts_channel_id())
         embed = discord.Embed(
             title="The team is not complete",
             description=f"The time to build the team for order **{number}** ({as_text(item['service_name'] or 'Custom Order')}) ran out.",

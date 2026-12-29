@@ -4,6 +4,7 @@ import time
 import uuid
 from collections import Counter
 from datetime import datetime, timedelta, timezone
+from itertools import count
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
@@ -134,9 +135,9 @@ async def check_status_embed():
     print("OK /my-status, /my-orders and private refund receipt")
 
 
-async def price_now():
+async def price_now(service=SERVICE):
     """The catalog price is not enough: a sale may cover this service."""
-    return next(item for item in await bot.shared_api.fetch_services() if item["id"] == SERVICE)["price_eu"]
+    return next(item for item in await bot.shared_api.fetch_services() if item["id"] == service)["price_eu"]
 
 
 async def press(view, label):
@@ -245,7 +246,8 @@ async def check_custom_order():
         with patch.object(bot, "fetch_user", AsyncMock()) as customer:
             await invoke("admin setprice", "admin", number, 50000)
         customer.assert_not_awaited()  # the backend tells the customer
-        await told_of(number, ("notification", "Price Set for Your Order", str(event.user.id)))
+        # And the admins read in Discord too that it has no ticket
+        await told_of(number, ("admin-notice", "No Payment Ticket"), ("notification", "Price Set for Your Order", str(event.user.id)))
         order, payment = await api.get_order(number), await api.get_payment(number)
         assert order["total_gold"] == 50000 and order["status"] == "pending"
         # Its time to pay runs from now, if this server has a character that receives its gold
@@ -336,7 +338,8 @@ async def deliveries():
 
 
 async def told_of(number, *expected, timeout=10):
-    """Wait until the backend has told Discord exactly this of an order: the route, the title and who it is for. Returns what
+    """Wait until the backend has told Discord exactly this of an order: the route, the title and who it is for (the notices for the
+    admins are for all of them). Returns what
     it sent. The rounds are not here: they are repeated."""
     async with asyncio.timeout(timeout):
         while True:
@@ -344,7 +347,10 @@ async def told_of(number, *expected, timeout=10):
                 response.raise_for_status()
                 sent = [(route, body) for route, body in (await response.json())["told"]
                         if number in (body.get("order_number"), *(body.get("order_numbers") or ())) and not route.startswith("roll")]
-            said = [(route, body.get("title"), body.get("discord_id")) if route == "notification" else (route,) for route, body in sent]
+            said = [
+                (route, body.get("title"), body.get("discord_id")) if route == "notification"
+                else (route, body["title"]) if route == "admin-notice" else (route,) for route, body in sent
+            ]
             if Counter(said) == Counter(expected):
                 return sent
             assert len(said) <= len(expected), f"{number} was told more than once: {said}"
@@ -362,12 +368,19 @@ async def live_message(page, order_id, kind, status=None, timeout=10):
                 return
 
 
+addresses = count(1)
+
+
 def web_client():
     """A client of the web that opens its page on a connection of its own, as a browser does.
 
     uvicorn cuts a WebSocket after 5 seconds if it took over the connection of an answer that had not quite ended.
+    Each one comes from an address of its own, as the proxy of a server says it: the API takes a few orders a minute from each
+    address, and one check would wait for what the others have used.
     """
-    return aiohttp.ClientSession(Config.API_URL, connector=aiohttp.TCPConnector(force_close=True))
+    return aiohttp.ClientSession(
+        Config.API_URL, connector=aiohttp.TCPConnector(force_close=True), headers={"X-Forwarded-For": f"198.51.100.{next(addresses)}"},
+    )
 
 
 async def sign_in(web, profile):
@@ -430,12 +443,12 @@ async def check_team_invitations():
 
         order = await api.create_order({
             "discord_id": "900000000000000001", "discord_username": "Local Customer",
-            "service_id": TEAM_SERVICE, "service_name": "Mythic+ Team", "total_gold": 50000,
+            "service_id": TEAM_SERVICE, "service_name": "Mythic+ Team", "total_gold": await price_now(TEAM_SERVICE),
             "character_name": "Teamcheck", "character_realm": "Silvermoon", "region": "eu",
         })
         number, order_id = order["order_number"], order["id"]
-        gold = {
-            "order_number": number, "gold_amount": 50000, "character_received": "Localtest",
+        gold = {  # with a few orders behind them, a customer pays less
+            "order_number": number, "gold_amount": order["total_gold"], "character_received": "Localtest",
             "realm_received": "Silvermoon", "confirmed_by_discord_id": str(admin.id),
         }
 
@@ -472,8 +485,8 @@ async def check_team_invitations():
                 await told("invite", first, healer)
                 await told("invite", first, healer)
                 (question,) = healer.dm_channel
-                text = str(question.embed.to_dict())
-                assert "**Local Booster** invites you" in text and "'8,125g'" in text, text
+                text, share = str(question.embed.to_dict()), (await api.get_group(number))["order"]["payout_per_booster"]
+                assert "**Local Booster** invites you" in text and f"'{share:,}g'" in text and share, text
                 assert (await seen(healer))["delivery"] == "sent"
 
                 # They accept with the button of Discord: the web knows it and the ticket opens for them.
@@ -595,7 +608,7 @@ async def check_team_money():
 
         order = await api.create_order({
             "discord_id": "900000000000000003", "discord_username": "Local Advertiser",
-            "service_id": TEAM_SERVICE, "service_name": "Mythic+ Team", "total_gold": 50000,
+            "service_id": TEAM_SERVICE, "service_name": "Mythic+ Team", "total_gold": await price_now(TEAM_SERVICE),
             "character_name": "Moneycheck", "character_realm": "Silvermoon", "region": "eu",
         })
         number, order_id = order["order_number"], order["id"]
@@ -750,8 +763,8 @@ async def check_notices():
         FakeMember(int(buyer_id), "Local Advertiser"), FakeMember(900000000000000002, "Local Booster"),
         FakeMember(900000000000000005, "Local Booster 2"),
     )
-    ticket = FakeChannel(new_channel_id(), "order-notices")
-    guild = FakeGuild([ticket], [buyer, first, second, admin])
+    ticket, alerts = FakeChannel(new_channel_id(), "order-notices"), FakeChannel(60, "alerts")
+    guild = FakeGuild([ticket, alerts], [buyer, first, second, admin])
 
     async def show(handler, sent, route):
         """Give the bot the last notice of this kind, as the backend sent it."""
@@ -779,16 +792,16 @@ async def check_notices():
         }
         try:
             with patch.object(Config, "GUILD_ID", 1), patch.object(bot, "get_guild", return_value=guild), \
-                    patch.object(bot, "fetch_user", guild.fetch_member):
+                    patch.object(Config, "SLA_ALERT_CHANNEL_ID", 60), patch.object(bot, "fetch_user", guild.fetch_member):
                 heard = [("order-created",)]
                 await told_of(number, *heard)
                 assert await api.update_order(number, {"discord_channel_id": str(ticket.id)})
 
                 # The customer says that they paid: the ticket calls the admins, and their bell has it.
                 await call(buys, "POST", f"/orders/{order_id}/submit-payment")
-                heard.append(("ticket-message",))
-                await show(webhook_handlers.handle_ticket_message, await told_of(number, *heard), "ticket-message")
-                assert ticket.sent[-1].content == f"<@&{Config.ADMIN_ROLE_ID}>", ticket.sent[-1].content
+                heard.append(("admin-notice", "Payment Marked as Sent"))
+                await show(webhook_handlers.handle_admin_notice, await told_of(number, *heard), "admin-notice")
+                assert ticket.sent[-1].content == f"<@&{Config.ADMIN_ROLE_ID}>" and alerts.sent == [], ticket.sent[-1].content
                 bell = (await call(boss, "GET", "/notifications"))["notifications"]
                 assert ("Payment Marked as Sent", number) in [(entry["title"], entry.get("order_number")) for entry in bell], bell
 
@@ -823,12 +836,19 @@ async def check_notices():
                     while True:
                         async with bot.api_client.session.get("http://127.0.0.1:8080/local/events") as response:
                             told = (await response.json())["told"]
-                        if [route for route, body in told if body.get("order_number") == number].count("order-complete") == 1:
+                        about = [(route, body) for route, body in told if body.get("order_number") == number]
+                        if [route for route, _ in about].count("order-complete") == 1 and about[-1][0] == "admin-notice":
                             break
                         await asyncio.sleep(0.25)
+                # The admins of the payments read who has to be paid, in their channel and without a call: the bell opens the same page
+                await show(webhook_handlers.handle_admin_notice, about, "admin-notice")
+                owed, share = alerts.sent[-1], (await api.get_order(number))["booster_earnings"]
+                assert owed.content is None and f"Order {number} is completed. To pay: Local Booster 2 {share:,}g." == owed.embed.description, (
+                    owed.content, owed.embed.to_dict())
+                due = next(entry for entry in (await call(boss, "GET", "/notifications"))["notifications"] if entry["title"] == "Payouts to Send")
+                assert due["message"] == owed.embed.description and f"({Config.FRONTEND_URL}{due['url']})" in str(owed.embed.to_dict()), due
 
                 # The payout: nothing while an admin prepares it. Once it is sent, the booster says that it is another amount.
-                share = (await api.get_order(number))["booster_earnings"]
                 payout = await call(boss, "POST", "/booster-payments/initiate", booster_id=people[str(second.id)],
                                     amount=share, order_ids=[order_id])
                 early = await api.confirm_booster_payment(str(second.id), payout["payment_code"])
@@ -911,7 +931,7 @@ async def check_one_ticket():
                 return await response.json()
 
         async def order(place):
-            """Bought in Discord: the API takes five orders of the web in a minute, and the other checks make them."""
+            """Bought in Discord, where the bot opens the ticket of its payment by itself."""
             price = next(one for one in await api.fetch_services() if one["id"] == SERVICE)[f"price_{place['region']}"]
             made = await api.create_order({
                 "discord_id": str(buyer.id), "discord_username": buyer.name, "service_id": SERVICE, "service_name": "Mythic+ 10",
@@ -964,7 +984,7 @@ async def check_one_ticket():
                 assert "The admins know that you sent it" in click.edit_original_response.call_args.kwargs["content"], click.edit_original_response.call_args
                 await live_message(page, order_id, "order_update")
                 assert (await call(buys, "GET", f"/orders/lookup/{number}"))["payment_submitted_at"]
-                await show(webhook_handlers.handle_ticket_message, number, "ticket-message")
+                await show(webhook_handlers.handle_admin_notice, number, "admin-notice")
                 assert payment.sent[-1].embed.title == "Payment Marked as Sent"
                 confirm = f"/admin/orders/{order_id}/confirm-payment"
                 async with web.post(confirm, headers=boss, json={"payment_code": "PAY-0THER0"}) as response:
@@ -1773,10 +1793,7 @@ async def check_booking_rules():
         who = {"character_name": "Bookrules", "character_realm": "Silvermoon", "region": "eu", "faction": "horde"}
 
         async def on_the_web():
-            async with asyncio.timeout(70):  # the other checks used up the orders that the web takes in a minute
-                while (answer := await post(buyer, "/orders/", service_id=None, notes="A raid", **who))[0] == 429:
-                    await asyncio.sleep(2)
-            status, answer = answer
+            status, answer = await post(buyer, "/orders/", service_id=None, notes="A raid", **who)
             return answer["order_number"] if status == 200 else f"{status} {answer['detail']}"
 
         async def in_discord():
@@ -2172,6 +2189,54 @@ async def check_raid_runs():
     print("OK raid runs: scheduled, edited, moved and cancelled on the web, one message in Discord until it is over, /raids, and no order for a raid")
 
 
+async def order_that_nobody_receives():
+    """An order for some seconds from now, in a place where no character receives the gold: its hour comes while the other checks
+    run, and check_missed_hour looks at what was said. None if this server has a character everywhere."""
+    api, buyer = bot.shared_api, "900000000000000003"
+    async with web_client() as web:
+        boss, _ = await sign_in(web, "admin")
+        async with web.get("/admin/gold-receivers", headers=boss) as response:
+            places = (await response.json())["missing"]
+    if len(places) < 2:  # check_one_ticket needs one too
+        return None
+    place = {name: places[0][name] for name in ("region", "faction")}
+    price = next(one for one in await api.fetch_services() if one["id"] == SERVICE)[f"price_{place['region']}"]
+    made = await api.create_order({
+        "discord_id": buyer, "discord_username": "Local Advertiser", "service_id": SERVICE, "service_name": "Mythic+ 10", "total_gold": price,
+        "character_name": "Missedhour", "character_realm": "Silvermoon", **place,
+        "scheduled_for": (datetime.now(timezone.utc) + timedelta(seconds=5)).isoformat(),
+    })
+    return made["order_number"]
+
+
+async def check_missed_hour(number):
+    """The hour of that order came and nobody could be paid for it: the admins read it once, in their bell and in their channel."""
+    import webhook_handlers
+
+    if number is None:
+        print("SKIPPED The hour of a scheduled order: this server has a character that receives the gold everywhere")
+        return
+    api, title = bot.shared_api, "No Gold Receiver for a Scheduled Order"
+    alerts = FakeChannel(60, "alerts")
+    try:
+        (_, body), = await told_of(number, ("admin-notice", title), timeout=75)  # the task goes through the orders every minute
+        with patch.object(Config, "GUILD_ID", 1), patch.object(bot, "get_guild", return_value=FakeGuild([alerts])), \
+                patch.object(Config, "SLA_ALERT_CHANNEL_ID", 60):
+            request = SimpleNamespace(headers={"X-Bot-Key": Config.BOT_API_KEY}, json=AsyncMock(return_value=body))
+            assert b'"delivered": true' in (await webhook_handlers.handle_admin_notice(request)).body
+        said, = alerts.sent
+        assert said.content == f"<@&{Config.ADMIN_ROLE_ID}>" and "/admin/payments/receivers)" in str(said.embed.to_dict()), said.embed.to_dict()
+        async with web_client() as web:
+            boss, _ = await sign_in(web, "admin")
+            async with web.get("/notifications?page_size=100", headers=boss) as response:
+                bell = [(one["message"], one["url"]) for one in (await response.json())["notifications"] if one["title"] == title]
+        assert [one for one in bell if number in one[0]] == [(said.embed.description, "/admin/payments/receivers")], bell
+        assert (await api.get_order(number))["status"] == "pending"  # it goes on waiting
+    finally:
+        await cancel(number)
+    print("OK The admins read once, on both sides, that the hour of an order came and nobody receives its gold")
+
+
 async def invoke_and_answer(name, *written):
     """A command that writes something down: what it says is an embed only if it did it."""
     event = await invoke(name, "admin", *written)
@@ -2185,6 +2250,7 @@ async def main():
         raise RuntimeError("The offline local bot is required")
     async with bot:
         await bot.load_components()
+        missed = await order_that_nobody_receives()
         await check_team_discord()
         await check_team_invitations()
         await check_solo_discord()
@@ -2221,6 +2287,7 @@ async def main():
         await check_permissions()
         await check_friend_reward()
         await check_raid_runs()
+        await check_missed_hour(missed)
         for role, command, title in (
             (None, "profile", "Customer Profile"),
             ("booster", "my-earnings", "Payouts to Confirm"),

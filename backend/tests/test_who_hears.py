@@ -8,6 +8,7 @@ Covers:
 - What could not be saved is not told
 - The payouts of the boosters and of the advertisers, and a payout with the wrong amount
 - An order without a payment ticket, wherever it was made, a ban that Discord refuses, and a customer who is not in the server
+- What only the admins hear is said in Discord too, once and in one place, and by one function
 - Nothing of what the backend asks the bot is lost in silence, and no notice leads to a page that does not exist
 
 What the bot says by itself is in bot/tests/test_notices.py.
@@ -129,6 +130,8 @@ def told(monkeypatch):
         if route == "notification":  # any other status comes out blue and with a bell
             assert body["status"] in LOOKS, body
             assert not body["url"] or exists(body["url"]), body
+        if route == "admin-notice":
+            assert exists(body["url"]), body
         status = messages.refuses.get(route, 200)
         if status is None:
             raise httpx.ReadTimeout("It is still at it")
@@ -197,6 +200,11 @@ def heard(db_session, told, emails, pushes):  # noqa: F811
     return by
 
 
+def channel(told) -> list[tuple]:
+    """What the admins read in Discord, all of them in the same place: the title, where it is and if it calls them."""
+    return [(note["title"], "ticket" if note["ticket"] else "channel", note["call_admins"]) for note in told.of("admin-notice")]
+
+
 def hears(title: str, *, discord: str | bool = True, email: str | None = None, bell: bool = True) -> dict:
     said = {"bell": [title] if bell else [], "discord": [title if discord is True else discord] if discord else [],
             "email": [email] if email else []}
@@ -216,6 +224,7 @@ class Row:
     former: dict = field(default_factory=dict)
     advertiser: dict = field(default_factory=dict)
     admin: dict = field(default_factory=dict)
+    channel: tuple = ()  # what the admins read in Discord: channel(told)
 
 
 def _pay(where: str, gold: int = 100_000, **more):
@@ -275,6 +284,16 @@ def _accept(side: str):
             f"/bot/orders/{w.number}/assignment/accept", json={"discord_id": w.people.booster.discord_id},
         )
     return do
+
+
+async def _the_hour_comes(w):
+    """The pass that goes through the orders that nobody has paid."""
+    w.told.answered = True  # nobody waits for an answer
+    await main.run_payment_deadlines(w.db)
+
+
+def _ends(way: str):
+    return lambda w: ENDS[way](w.order, w.admin, w.bot)
 
 
 async def _too_late(w):
@@ -345,12 +364,23 @@ TABLE = {
     ),
     "the customer says that they paid": Row(
         order=PENDING, admin=hears("Payment Marked as Sent", discord=False),
+        channel=(("Payment Marked as Sent", "ticket", True),),
         ways={
             "I Have Paid": lambda w: w.as_user(w.people.customer).post(f"/orders/{w.id}/submit-payment"),
             "I Sent the Gold": lambda w: w.bot.post(
                 f"/bot/orders/{w.number}/submit-payment", json={"discord_id": w.people.customer.discord_id},
             ),
         },
+    ),
+    "the customer of an order without a ticket says that they paid": Row(
+        order={**PENDING, "discord_channel_id": None}, admin=hears("Payment Marked as Sent", discord=False),
+        channel=(("Payment Marked as Sent", "channel", True),),
+        ways={"I Have Paid": lambda w: w.as_user(w.people.customer).post(f"/orders/{w.id}/submit-payment")},
+    ),
+    "the hour of a scheduled order comes and nobody receives its gold": Row(
+        order={**PENDING, "pay_to_character": None, "pay_to_realm": None, "scheduled_for": _now() - timedelta(minutes=1)},
+        admin=hears("No Gold Receiver for a Scheduled Order", discord=False),
+        channel=(("No Gold Receiver for a Scheduled Order", "channel", True),), ways={"the task": _the_hour_comes},
     ),
     "the price is set": Row(
         order={**PENDING, "total_gold": 0, "service_id": None},
@@ -444,6 +474,18 @@ TABLE = {
         order={**PLAYING, "has": "booster"}, customer=hears("", discord="tracking-update", bell=False),
         ways={side: _move(side) for side in SIDES},
     ),
+    "the order is ready to be completed": Row(
+        order={**PLAYING, "has": "booster", "current_step": BoostStep.WRAPPING_UP},
+        customer=hears("", discord="tracking-update", bell=False), admin=hears("Order Ready for Completion", discord=False),
+        channel=(("Order Ready for Completion", "channel", True),),
+        ways={side: _move(side, "waiting_completion") for side in SIDES},
+    ),
+    "the order is completed": Row(  # and its booster and its advertiser have to be paid
+        order={**PLAYING, "has": "booster"},
+        customer=hears("Order Completed", discord="order-complete", email="Order Completed!"),
+        admin=hears("Payouts to Send", discord=False), channel=(("Payouts to Send", "channel", False),),
+        ways={way: _ends(way) for way in ENDS},
+    ),
     "an admin writes down a payout by hand": Row(  # of an order from before the places of the boosters
         order={"status": OrderStatus.COMPLETED, "gold_paid": 100_000, "has": "booster", "place": None},
         booster=hears("", discord="booster-payout", bell=False),
@@ -499,7 +541,7 @@ async def world(people, as_user, bot_client, db_session, test_service, told, ema
         emails.clear()
         return SimpleNamespace(
             order=order, id=str(order.id), number=order.order_number, people=people, as_user=as_user,
-            admin=as_user(people.admin), bot=bot_client, db=db_session,
+            admin=as_user(people.admin), bot=bot_client, db=db_session, told=told,
         )
     return make
 
@@ -525,6 +567,7 @@ async def test_each_one_hears_it_once_whoever_does_it(event, way, world, heard, 
         # An open page shows what the bell keeps, and nothing else.
         shown = [notice["title"] for notice in _messages(opened[name], "notification")]
         assert (name, shown) == (name, expected.get("bell", []))
+    assert tuple(channel(told)) == row.channel
     # A message of Discord can take ten seconds: nobody waits for it, nor does the row of the order.
     assert told.early == []
 
@@ -639,6 +682,7 @@ async def test_the_admins_check_the_ticket_of_that_payment_if_discord_does_not_a
     await _do(_override("pending"), w)
 
     assert await heard(people.admin) == (hears("Check the Payment Ticket", discord=False) if missing else {})
+    assert channel(told) == ([("Check the Payment Ticket", "channel", True)] if missing else [])
     assert await _messages_of(db_session, people.admin) == ([
         f"Discord did not answer about the payment ticket of order {w.number}, which waits for its payment again. See if it is open: "
         "without it, Carla does not know where to pay. They may not be in the server, its category may be full (Discord takes 50 "
@@ -780,12 +824,16 @@ async def test_the_ticket_calls_the_admins_when_the_customer_has_paid(world, tol
 
     await _do(TABLE["the customer says that they paid"].ways["I Have Paid"], w)
 
-    note, = told.of("ticket-message")
-    assert (note["channel_id"], note["order_number"], note["call_admins"]) == ("4242", w.number, True)
-    assert note["title"] == "Payment Marked as Sent"
-    assert await _messages_of(db_session, people.admin) == [
-        f"Carla says that they sent 70,000g for order {w.number}. Check it, and confirm or reject the payment.",
-    ]
+    note, = told.of("admin-notice")
+    message = f"Carla says that they sent 70,000g for order {w.number}. Check it, and confirm or reject the payment."
+    assert note == {
+        "title": "Payment Marked as Sent", "message": message, "url": f"/admin/orders/{w.id}", "order_number": w.number,
+        "call_admins": True, "ticket": {
+            "channel_id": "4242",  # the customer reads it there too
+            "message": f"The customer says that they sent 70,000g for order **{w.number}**. An admin will check it and answer here.",
+        },
+    }
+    assert await _messages_of(db_session, people.admin) == [message]
     assert await _messages_of(db_session, helper) == []  # they cannot confirm it
 
 
@@ -817,16 +865,6 @@ async def test_the_ticket_gets_the_stage_from_both_sides(side, world, told):
 
 
 @pytest.mark.parametrize("side", SIDES)
-async def test_the_admins_hear_that_an_order_is_ready_to_be_completed(side, world, people, heard):
-    w = await world(**{**PLAYING, "current_step": BoostStep.WRAPPING_UP}, has="booster")
-
-    await _do(_move(side, "waiting_completion"), w)
-
-    assert await heard(people.admin) == hears("Order Ready for Completion", discord=False)
-    assert await heard(people.customer) == hears("", discord="tracking-update", bell=False)
-
-
-@pytest.mark.parametrize("side", SIDES)
 async def test_only_who_can_complete_an_order_hears_that_it_is_ready(side, world, person, heard):  # noqa: F811
     """As with everything that needs an admin: it asks for the permission, and not for their main role."""
     async def admin(name: str, *roles: str, **values) -> User:
@@ -841,6 +879,23 @@ async def test_only_who_can_complete_an_order_hears_that_it_is_ready(side, world
 
     ready = hears("Order Ready for Completion", discord=False)
     assert [await heard(who) for who in (both, clerk, recruiter, former)] == [ready, ready, {}, {}]
+
+
+@pytest.mark.parametrize("side", SIDES)
+async def test_the_notice_of_an_order_that_is_ready_says_its_booster(side, world, told, people, db_session):
+    """Also if an admin moved it there: which one is only in the history of the admins."""
+    w = await world(**{**PLAYING, "current_step": BoostStep.WRAPPING_UP}, has="booster")
+
+    if side == "web":
+        await _ok(w.admin.patch(f"/orders/{w.id}/tracking", json={"step": "waiting_completion"}))
+    else:
+        await _ok(w.bot.patch(f"/bot/orders/{w.number}/tracking", json={
+            "step": "waiting_completion", "discord_id": people.admin.discord_id,
+        }))
+
+    note, = told.of("admin-notice")
+    assert note["message"].endswith(" is ready to be marked complete. Booster: Bruno")
+    assert await _messages_of(db_session, people.admin) == [note["message"]]
 
 
 async def test_an_open_page_shows_what_the_booster_writes(world, people, db_session, told, pages):  # noqa: F811
@@ -1506,6 +1561,7 @@ async def test_an_order_without_its_payment_ticket_is_told(who, people, as_user,
     number = (await _ok(_answered(booked)))["order_number"]
 
     assert await heard(people.admin) == hears("No Payment Ticket", discord=False)
+    assert channel(told) == [("No Payment Ticket", "channel", True)]
     assert await _messages_of(db_session, people.admin) == [_no_ticket(number)]
     assert (await heard(people.advertiser)) == (hears("No Payment Ticket") if who == "an advertiser" else {})
     assert await heard(people.customer) == {}
@@ -1543,6 +1599,7 @@ async def test_a_slow_bot_can_open_the_ticket_after_the_backend_stops_waiting(
 
     told_to_both = {} if opened else hears("No Payment Ticket", discord=False)
     assert await heard(people.admin) == told_to_both
+    assert channel(told) == ([] if opened else [("No Payment Ticket", "channel", True)])
     assert await heard(people.advertiser) == ({} if opened else hears("No Payment Ticket"))
 
 
@@ -1566,6 +1623,7 @@ async def test_an_order_made_in_discord_without_its_ticket_is_told_too(
     await _ok(bot_client.post(path))
 
     assert await heard(people.admin) == hears("No Payment Ticket", discord=False)
+    assert channel(told) == [("No Payment Ticket", "channel", True)]
     assert await _messages_of(db_session, people.admin) == [_no_ticket(number)]
     assert await heard(people.advertiser) == (hears("No Payment Ticket") if who == "an advertiser" else {})
     assert (await heard(people.customer), told.early) == ({}, [])
@@ -1582,7 +1640,7 @@ async def test_only_an_order_that_exists_and_has_no_ticket_is_told(world, people
 
 @pytest.mark.parametrize("has_the_one_of_its_payment", [True, False])
 async def test_the_ticket_of_a_booster_that_does_not_open_is_told_to_the_admins(
-    has_the_one_of_its_payment, world, people, bot_client, heard, db_session,  # noqa: F811
+    has_the_one_of_its_payment, world, people, bot_client, heard, db_session, told,  # noqa: F811
 ):
     """Its category is full, or the bot has no permission: the order goes on, and nobody knew that they had nowhere to talk."""
     w = await world(**{**PLAYING, "has": "booster", "discord_channel_id": "4242" if has_the_one_of_its_payment else None})
@@ -1590,6 +1648,7 @@ async def test_the_ticket_of_a_booster_that_does_not_open_is_told_to_the_admins(
     await _ok(bot_client.post(f"/bot/orders/{w.number}/no-ticket"))
 
     assert await heard(people.admin) == hears("No Order Ticket", discord=False)
+    assert (channel(told), told.early) == ([("No Order Ticket", "channel", True)], [])
     assert await heard(people.advertiser) == await heard(people.customer) == await heard(people.booster) == {}
     message, = await _messages_of(db_session, people.admin)
     assert message == (
@@ -1608,6 +1667,7 @@ async def test_a_dispute_without_its_ticket_is_told_to_the_admins(answer, world,
     await _dispute(w)
 
     assert await heard(people.admin) == ({} if answer == 200 else hears("No Dispute Ticket", discord=False))
+    assert channel(told) == ([] if answer == 200 else [("No Dispute Ticket", "channel", True)])
     assert await heard(people.customer) == await heard(people.booster) == {}
     if answer != 200:
         message, = await _messages_of(db_session, people.admin)
@@ -1758,6 +1818,22 @@ async def test_the_bot_has_every_route_that_the_backend_asks_for():
 
     assert asked - served == set()
     assert served - asked == set()  # and the bot keeps none that nobody uses
+
+
+async def test_only_one_function_tells_the_admins():
+    """It says it in Discord too. Whoever asks for them in another place writes a notice that Discord does not have."""
+    asks = {name for name, text in _source().items() if "admins_who_can" in text}
+
+    assert asks == {"services/admin_notices.py"}
+
+
+async def test_a_notice_for_the_admins_says_where_it_is_in_discord():
+    """The one who writes it cannot forget: without it, it is not a call."""
+    from app.permissions import MANAGE_ORDERS
+    from app.services.admin_notices import tell_admins
+
+    with pytest.raises(TypeError, match="discord"):
+        await tell_admins(None, MANAGE_ORDERS, "Title", "Message", "/admin", tasks=None)
 
 
 async def test_the_links_of_the_other_notices_lead_to_a_page_that_exists():

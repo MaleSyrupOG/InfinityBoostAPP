@@ -98,6 +98,7 @@ class AuditAction(str, enum.Enum):
     PAYOUT_CANCELLED = "payout_cancelled"
     PAYOUT_CONFIRMED = "payout_confirmed"
     PAYOUT_STALE_ALERT = "payout_stale_alert"
+    PAYOUT_REMINDER_SENT = "payout_reminder_sent"
     PAYOUT_AMOUNT_FLAGGED = "payout_amount_flagged"
 
     # Tier actions

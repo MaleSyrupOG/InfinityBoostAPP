@@ -33,7 +33,7 @@ from app.permissions import (
     ALL_PERMISSIONS, MANAGE_ORDERS, MANAGE_PAYMENTS, discord_admin, discord_permission, has_permission,
 )
 from app.services.state_machine import (
-    FROM_DISCORD, cancel_reason, execute_status_transition, execute_step_transition, record_transition, sent_back,
+    FROM_DISCORD, cancel_reason, execute_status_transition, execute_step_transition, first_started_at, record_transition, sent_back,
 )
 from app.services.assembly_service import (
     InvalidStateError,
@@ -56,10 +56,10 @@ from app.models.service import Service, ServiceCategory
 from app.models.customer import OrderProgress
 from app.models.customer_experience import STEP_INFO, OrderScreenshot
 from app.models.transaction import Transaction, TransactionType, PaymentMethod
-from app.services.notification_service import notify_admins_order_ready_for_completion, notify_price_set
+from app.services.notification_service import notify_price_set
 from app.services.order_notices import (
     announce_booster, announce_no_order_ticket, announce_no_ticket, announce_payment, announce_payout_by_hand, announce_progress,
-    announce_stage,
+    announce_ready, announce_stage,
 )
 from app.services.analytics_service import analytics_service
 from app.services.commission_service import advertiser_totals, format_rate_display, order_commission, order_rate_bp, tier_rate
@@ -345,6 +345,7 @@ class BotOrderResponse(BaseModel):
     pending_acceptance: bool = False
     invitation_expires_at: datetime | None = None
     started_at: datetime | None = None
+    first_started_at: datetime | None = None
     former_boosters: list[str] = []  # who had a place in it and has not now: they are not in its ticket
     # Of an order that an advertiser has just booked.
     advertiser_cut: int = 0
@@ -642,14 +643,14 @@ async def get_bot_order(
 ):
     """Get order by order number."""
     result = await db.execute(
-        select(Order, *pending_invitation(), locked_share(), former_boosters())
+        select(Order, *pending_invitation(), locked_share(), former_boosters(), first_started_at())
         .where(Order.order_number == order_number.upper())
     )
     row = result.one_or_none()
 
     if not row:
         raise HTTPException(status_code=404, detail="Order not found")
-    order, pending_acceptance, invitation_expires_at, locked, former = row
+    order, pending_acceptance, invitation_expires_at, locked, former, first_start = row
 
     # Get customer discord_id
     customer_result = await db.execute(
@@ -709,6 +710,7 @@ async def get_bot_order(
         pending_acceptance=pending_acceptance,
         invitation_expires_at=invitation_expires_at,
         started_at=order.started_at,
+        first_started_at=first_start,
         former_boosters=former,
     )
 
@@ -893,7 +895,7 @@ async def list_bot_orders(
         await discord_admin(db, admin_discord_id, MANAGE_ORDERS)
     query = select(
         Order, *pending_invitation(), payment_expired(), locked_share(), open_dispute(), cancel_reason(),
-        former_boosters(), sent_back(),
+        former_boosters(), sent_back(), first_started_at(),
     ).options(
         selectinload(Order.customer), selectinload(Order.service), selectinload(Order.booster),
     )
@@ -922,7 +924,7 @@ async def list_bot_orders(
     result = await db.execute(query)
 
     response = []
-    for order, pending_acceptance, invitation_expires_at, expired_unpaid, locked, disputed, why, former, back in result.all():
+    for order, pending_acceptance, invitation_expires_at, expired_unpaid, locked, disputed, why, former, back, first_start in result.all():
         customer = order.customer
         service = order.service
         booster_discord_id = order.booster.discord_id if order.booster else None
@@ -964,6 +966,7 @@ async def list_bot_orders(
             "pending_acceptance": pending_acceptance,
             "invitation_expires_at": invitation_expires_at.isoformat() if invitation_expires_at else None,
             "started_at": order.started_at.isoformat() if order.started_at else None,
+            "first_started_at": first_start.isoformat() if first_start else None,  # its ticket is from then
             "former_boosters": former,  # who had a place in it and has not now: they are not in its ticket
             "sent_back": back,  # an admin took it back from in progress: only its booster starts it again
         })
@@ -1188,7 +1191,7 @@ async def bot_without_a_ticket(
     if not order:
         raise HTTPException(404, "Order not found")
     if order.booster_id and order.status != OrderStatus.PENDING:
-        await announce_no_order_ticket(db, order)
+        await announce_no_order_ticket(db, order, background_tasks)
     elif not order.discord_channel_id:
         await announce_no_ticket(db, order, background_tasks)
     return {"success": True}
@@ -1683,19 +1686,8 @@ async def update_bot_order_tracking(
 
     await announce_stage(db, order, user, background_tasks)
 
-    # If step is "waiting_completion", notify all admins
     if data.step == "waiting_completion":
-        try:
-            service = await db.get(Service, order.service_id) if order.service_id else None
-            await notify_admins_order_ready_for_completion(
-                db=db,
-                order=order,
-                booster_name=user.discord_username or "Unknown",
-                service_name=order.sold_as(service) or "Unknown",
-            )
-            await db.commit()  # before the background tasks: the bot can take seconds to hear of the stage
-        except Exception as e:  # Intentionally broad: notification failures must not block order update
-            logger.warning("Failed to notify admins of order %s ready for completion: %s", order.order_number, e)
+        await announce_ready(db, order, background_tasks)
 
     return {"success": True, "current_step": data.step}
 

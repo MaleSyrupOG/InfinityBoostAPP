@@ -2,25 +2,27 @@
 
 An order keeps the first one that its customer was shown (Order.pay_to): a change in the list is for the next orders, or
 somebody would pay the old one without knowing. A new order gets it when it is saved (models/gold_receiver.py). If its
-region and faction have none, its customer waits for an admin in the ticket, and it gets the first one that there is.
+region and faction have none, its customer waits for an admin in the ticket, and it gets the first one that there is. The admins
+who can write one hear it when the hour of a scheduled order comes and it still waits.
 """
 import logging
 
 from fastapi import BackgroundTasks
-from sqlalchemy import func, select, update
+from sqlalchemy import func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.gold_receiver import GoldReceiver, first_on, waits_for_gold
-from app.models.notification import NotificationType
-from app.models.order import Faction, Order, OrderStatus, Region
+from app.models.order import Faction, Order, OrderStatus, Region, _utc_now_naive
+from app.models.user import User
 from app.permissions import MANAGE_PAYMENTS
+from app.services.admin_notices import Discord, tell_admins
 from app.services.bot_webhook import TICKET_RETRIES, tell_bot
-from app.services.notification_service import notify_person
 from app.services.payment_deadline import restart_period
-from app.services.team_sync import admins_who_can
 from app.websocket import manager
 
 logger = logging.getLogger(__name__)
+
+PAGE = "/admin/payments/receivers"
 
 
 def place(region: Region, faction: Faction) -> str:
@@ -73,6 +75,38 @@ async def announce_filled(orders: list[Order], tasks: BackgroundTasks) -> None:
             logger.warning("Could not refresh the pages of %s", order.order_number, exc_info=True)
 
 
+async def tell_missed_hours(db: AsyncSession, tasks: BackgroundTasks) -> None:
+    """One pass: the hour of a scheduled order came and nobody receives its gold, so its customer cannot pay it. The admins who can
+    write a character hear it once for each hour, and the order goes on waiting."""
+    missed = (  # waits_for_receiver, for a query
+        *waits_for_gold(), Order.pay_to_character.is_(None), or_(Order.gold_paid.is_(None), Order.gold_paid == 0),
+        Order.scheduled_for <= _utc_now_naive(), Order.missed_hour_told.is_distinct_from(Order.scheduled_for),
+    )
+    # Plain ids: a rollback expires every object of the session.
+    for order_id in (await db.scalars(select(Order.id).where(*missed).order_by(Order.scheduled_for))).all():
+        try:
+            # If somebody else holds the row it is being told, or it is changing: the next pass looks again.
+            order = await db.scalar(
+                select(Order).where(Order.id == order_id, *missed).with_for_update(skip_locked=True).execution_options(populate_existing=True)
+            )
+            if order is None:
+                await db.rollback()
+                continue
+            order.missed_hour_told = order.scheduled_for
+            await db.commit()
+            customer = await db.get(User, order.customer_id)
+            await tell_admins(
+                db, MANAGE_PAYMENTS, "No Gold Receiver for a Scheduled Order",
+                f"Order {order.order_number} of {customer.discord_username} was for {order.scheduled_for:%d %b %Y, %H:%M} UTC, and no "
+                f"character receives the gold of {place(order.region, order.faction)}, so it cannot be paid. Write one in Gold Receivers: "
+                "its time to pay starts then.",
+                PAGE, order=order, tasks=tasks, discord=Discord.CHANNEL, call=True,
+            )
+        except Exception:
+            await db.rollback()
+            logger.error("Could not tell that nobody receives the gold of %s", order_id, exc_info=True)
+
+
 async def missing(db: AsyncSession) -> list[dict]:
     """The regions and factions that have none on, and how many orders wait for one."""
     active = {tuple(row) for row in await db.execute(
@@ -99,9 +133,7 @@ async def announce_change(db: AsyncSession, receiver: GoldReceiver, change: str,
     row = (await db.execute(first_on(region, faction))).first()
     now = f"New orders there are paid to {row[0]}-{row[1]} now." if row else \
         "There is none now: the customers of new orders wait for an admin in their ticket."
-    for admin in await admins_who_can(db, MANAGE_PAYMENTS):
-        await notify_person(
-            db, admin, NotificationType.PROGRESS_UPDATE, "Gold Receivers Changed", f"An admin {what}. {now}", tasks,
-            status="receivers_changed", url="/admin/payments/receivers",
-        )
-    await db.commit()
+    await tell_admins(  # in private: it is about where the gold goes, and more people read the channel
+        db, MANAGE_PAYMENTS, "Gold Receivers Changed", f"An admin {what}. {now}", PAGE, tasks=tasks, discord=Discord.PRIVATE,
+        status="receivers_changed", push=False,
+    )

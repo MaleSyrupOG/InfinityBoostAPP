@@ -20,6 +20,7 @@ from app.services.booster_stats import refresh_completed_counts
 from app.services.customer_tier_service import get_customer_completed_count
 from app.services.marketing_service import marketing_service
 from app.services.notification_service import notify_order_status_change
+from app.services.owed_gold import announce_owed
 from app.services.referral_service import announce_reward, pay_reward
 from app.services.roll_service import hand_over
 from app.services.state_machine import execute_step_transition
@@ -52,7 +53,8 @@ async def announce_end(db: AsyncSession, order: Order, tasks: BackgroundTasks, e
     The customer reads that it is completed, with the message of Discord that asks for their opinion and closes the
     ticket for them, and then what the order gave them and the others: `earned`, from finish_order, and the reward for a
     friend. A cancelled order gives back its balance, and its pages read it again. The bot writes in Discord that it is
-    cancelled, to the customer and to the boosters, because it closes the ticket with the reason.
+    cancelled, to the customer and to the boosters, because it closes the ticket with the reason. And the admins of the payments
+    read who has to be paid for it.
     The order is saved, so a notice that fails is only logged.
     """
     completed = order.status == OrderStatus.COMPLETED
@@ -84,6 +86,14 @@ async def announce_end(db: AsyncSession, order: Order, tasks: BackgroundTasks, e
         action = "completed" if completed else "cancel"
         await announce_team(db, order, action)
         tasks.add_task(notify_team, order.order_number, action)
+    if completed:
+        number = order.order_number
+        try:
+            await announce_owed(db, order, tasks)
+        except Exception:
+            logger.warning("Could not tell who has to be paid for %s", number, exc_info=True)
+            await db.rollback()
+            await db.refresh(order)
 
 
 async def settle_completion(db: AsyncSession, order: Order) -> Earned:

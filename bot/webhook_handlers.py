@@ -628,26 +628,45 @@ async def handle_tracking_update(request):
         return web.json_response({"error": "Internal server error"}, status=500)
 
 
-async def handle_ticket_message(request):
-    """Write something of the backend in the ticket of an order, and call the admins into it if they have to do something."""
+async def _call_admins(channel: discord.TextChannel | None, data: dict, message: str, name: str, link: str) -> bool:
+    """Write a notice for the admins in a channel, and mention them if somebody waits for one of them. False if it is not there."""
+    if channel is None:
+        return False
+    embed = discord.Embed(title=as_text(data["title"], 256), description=as_text(message, 4096), color=discord.Color.gold())
+    if data["order_number"]:
+        embed.add_field(name="Order", value=data["order_number"], inline=True)
+    embed.add_field(name=as_text(name), value=f"[{as_text(link)}]({Config.FRONTEND_URL}{data['url']})", inline=False)
+    try:
+        await channel.send(
+            f"<@&{Config.ADMIN_ROLE_ID}>" if data["call_admins"] and Config.ADMIN_ROLE_ID else None, embed=embed,
+            allowed_mentions=discord.AllowedMentions(everyone=False, roles=True, users=False),
+        )
+    except discord.HTTPException as e:
+        logger.warning("[Webhook] Could not tell the admins in %s: %s", channel.name, e)
+        return False
+    return True
+
+
+async def handle_admin_notice(request):
+    """What the backend tells the admins (tell_admins): in the ticket of its order, if the customer reads it there too, or in the
+    channel of their alerts. Once: the channel has it when the ticket is gone or does not take it."""
     if not _verify_api_key(request.headers.get("X-Bot-Key")):
         return web.json_response({"error": "Unauthorized"}, status=401)
+    guild = server(_bot)
+    if not guild:
+        return web.json_response({"error": "Discord is not available"}, status=503)
     try:
         data = await request.json()
-        channel = _ticket(data["channel_id"])
-        embed = discord.Embed(title=as_text(data["title"]), description=as_text(data["message"], 4096), color=discord.Color.gold())
-        call = f"<@&{Config.ADMIN_ROLE_ID}>" if data.get("call_admins") and Config.ADMIN_ROLE_ID else None
+        ticket = data["ticket"]
+        told = bool(ticket) and await _call_admins(
+            _ticket(ticket["channel_id"]), data, ticket["message"], "For the Admins", "Open it on the website",
+        ) or await _call_admins(
+            guild.get_channel(Config.alerts_channel_id()), data, data["message"], "Website", "View on website",
+        )
     except (json.JSONDecodeError, KeyError, TypeError) as e:
-        logger.warning("[Webhook] Ticket message bad payload: %s", e)
+        logger.warning("[Webhook] Admin notice bad payload: %s", e)
         return web.json_response({"error": "Invalid request payload"}, status=400)
-    if channel is None:
-        return web.json_response({"success": True, "delivered": False})  # it has no ticket any more
-    try:
-        await channel.send(call, embed=embed)
-    except discord.HTTPException as e:
-        logger.error("[Webhook] Could not write in the ticket of %s: %s", data.get("order_number"), e)
-        return web.json_response({"success": True, "delivered": False})
-    return web.json_response({"success": True, "delivered": True})
+    return web.json_response({"success": True, "delivered": told})
 
 
 async def handle_payment_details(request):
@@ -1621,9 +1640,9 @@ async def handle_sla_alert(request):
                 delivered = await _send_private(booster_discord_id, embed=embed)
 
         # Post to admin SLA alert channel
-        sla_channel_id = Config.SLA_ALERT_CHANNEL_ID
+        sla_channel_id = Config.alerts_channel_id()
         if not sla_channel_id:
-            logger.warning("[SLA] SLA_ALERT_CHANNEL_ID not configured, skipping channel post")
+            logger.warning("[SLA] No channel for the alerts of the admins, skipping channel post")
         else:
             try:
                 channel = _bot.get_channel(sla_channel_id)
@@ -1721,7 +1740,7 @@ async def handle_stuck_order(request):
             embed.add_field(name="Booster", value=as_text(booster_name), inline=True)
 
         # Post to admin SLA alert channel
-        sla_channel_id = Config.SLA_ALERT_CHANNEL_ID
+        sla_channel_id = Config.alerts_channel_id()
         try:
             channel = _bot.get_channel(sla_channel_id)
             if not channel:
@@ -1783,7 +1802,7 @@ async def handle_recovery_scan(request):
                 embed.add_field(name=looks.of(status_name).name, value=str(count), inline=True)
         embed.set_footer(text="Review flagged orders in the admin panel")
 
-        sla_channel_id = Config.SLA_ALERT_CHANNEL_ID
+        sla_channel_id = Config.alerts_channel_id()
         try:
             channel = _bot.get_channel(sla_channel_id)
             if not channel:
