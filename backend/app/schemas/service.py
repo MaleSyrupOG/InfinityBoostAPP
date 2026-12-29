@@ -5,8 +5,9 @@ from pydantic import AfterValidator, BaseModel, ConfigDict, Field, field_validat
 from uuid import UUID
 from datetime import datetime
 from app.models.order import Region
-from app.models.service import MAX_QUANTITY, ServiceCategory, OptionType
+from app.models.service import MAX_QUANTITY, MAX_RAID_PLAYERS, MIN_RAID_PLAYERS, ServiceCategory, OptionType
 from app.schemas.game import GameResponse
+from app.schemas.raid import PriceList, RaidPriceResponse, check_raid
 from app.schemas.team import TeamRoles, TeamSize, check_roles
 from app.validation import Name, validate_dict_size
 
@@ -113,7 +114,12 @@ class ServiceBase(BaseModel):
     default_boosters_required: int = 1
     role_template: dict | None = None
     invitation_timeout_minutes: int | None = None
+    raid_max_players: int | None = None
     game_id: UUID | None = None
+
+
+# How many players fit in a raid. A service without it is not one.
+RaidPlayers = Annotated[int, Field(ge=MIN_RAID_PLAYERS, le=MAX_RAID_PLAYERS)]
 
 
 class ServiceCreate(ServiceBase):
@@ -134,10 +140,13 @@ class ServiceCreate(ServiceBase):
     default_boosters_required: TeamSize = 1
     role_template: TeamRoles | None = None
     options: list[ServiceOptionCreate] | None = None
+    raid_max_players: RaidPlayers | None = None
+    raid_prices: PriceList | None = None  # of a raid: the prices above are the ones of its cheapest seat
 
     @model_validator(mode='after')
     def validate_team(self):
         check_roles(self.default_boosters_required, self.role_template)
+        check_raid(self.raid_max_players, self.raid_prices, self.default_boosters_required, bool(self.options))
         return self
 
 
@@ -161,6 +170,8 @@ class ServiceUpdate(BaseModel):
     default_boosters_required: TeamSize = 1
     role_template: TeamRoles | None = None
     invitation_timeout_minutes: int | None = Field(None, ge=1, le=1440)
+    raid_max_players: RaidPlayers | None = None
+    raid_prices: PriceList = None  # the whole list: what is missing is deleted
     game_id: UUID | None = None
 
 
@@ -203,3 +214,8 @@ class ServiceResponse(ServiceBase):
     created_at: datetime
     options: list[ServiceOptionResponse] = []
     game: GameBrief | None = None
+
+
+class CatalogueService(ServiceResponse):
+    """A service in the catalogue, with the price list of a raid. An order does not carry it."""
+    raid_prices: list[RaidPriceResponse] = []  # the answers that were in Redis before this field do not have it

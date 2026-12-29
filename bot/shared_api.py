@@ -352,6 +352,15 @@ class SharedAPIClient:
         answer = await self._ask("get", "/services/categories" + (f"?{urlencode({'game_id': game_id})}" if game_id else ""))
         return answer if isinstance(answer, list) else None
 
+    async def get_raid_runs(self) -> list[dict] | None:
+        """GET /bot/raids: the runs that come (`is_listed`), and the ones whose message does not say yet how they ended. None if it fails."""
+        answer = await self._ask("get", "/bot/raids")
+        return answer if isinstance(answer, list) else None
+
+    async def save_raid_message(self, number: int, message_id: str | None) -> dict | None:
+        """PUT /bot/raids/{number}/message: where the message of a run is, or None when it needs no more changes."""
+        return await self._ask("put", f"/bot/raids/{number}/message", {"message_id": message_id})
+
     async def _get_config(self, **limits) -> dict:
         """GET /config: the settings that the web shows too. Empty if the API does not say them."""
         try:

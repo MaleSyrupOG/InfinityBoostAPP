@@ -299,7 +299,8 @@ def _what_changes(function: ast.AST) -> set[str]:
             targets = node.targets if isinstance(node, ast.Assign) else [node.target]
             found |= {
                 one.attr for target in targets for one in ast.walk(target)
-                if isinstance(one, ast.Attribute) and getattr(one.value, "id", "") != "self"  # an answer, and not an account
+                # An answer, or the run of a raid with the roles that it needs, and not an account
+                if isinstance(one, ast.Attribute) and getattr(one.value, "id", "") not in ("self", "run")
             } & SAYS_WHO
         if not isinstance(node, ast.Call):
             continue

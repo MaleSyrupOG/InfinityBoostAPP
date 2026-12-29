@@ -320,6 +320,7 @@ export default function ServicesTab() {
                       </p>
                     )}
                     <p className="text-wow-gold text-sm mt-1">
+                      {!!service.raid_max_players && 'From '}
                       {[
                         service.price_eu > 0 && `EU: ${formatGold(service.price_eu)}`,
                         service.price_us > 0 && `US: ${formatGold(service.price_us)}`,
@@ -335,6 +336,9 @@ export default function ServicesTab() {
                     <span className={`text-xs px-2 py-1 rounded ${service.is_active ? 'bg-green-500/20 text-green-400' : 'bg-red-500/20 text-red-400'}`}>
                       {service.is_active ? 'Active' : 'Inactive'}
                     </span>
+                    {!!service.raid_max_players && (
+                      <span className="text-xs px-2 py-1 rounded bg-blue-500/20 text-blue-400">Raid of {service.raid_max_players}</span>
+                    )}
                     {service.default_boosters_required > 1 && (
                       <span className="text-xs px-2 py-1 rounded bg-purple-500/20 text-purple-400">
                         {service.default_boosters_required} boosters

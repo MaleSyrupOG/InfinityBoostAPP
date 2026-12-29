@@ -33,6 +33,16 @@ with httpx.Client(base_url="http://backend:8000", timeout=12) as api:
         ws.send(json.dumps({"type": "auth", "token": token["access_token"]}))
         service = next(item for item in api.get("/services").raise_for_status().json()
                        if item["id"] == "11111111-2222-4333-8444-000000000001")
+        # A raid is only sold in its runs, and the catalogue says what its cheapest seat costs. A demo from before has none
+        for raid in [item for item in api.get("/services").raise_for_status().json() if item["raid_max_players"]][:1]:
+            prices = [row["price_eu"] for row in raid["raid_prices"] if row["kind"] == "seat" and row["is_active"]]
+            assert raid["price_eu"] == min(filter(None, prices), default=0)
+            refused = api.post("/orders/", json={
+                "service_id": raid["id"], "character_name": "Localcheck", "character_realm": "Silvermoon", "region": "eu",
+                "faction": "alliance",
+            })
+            assert refused.status_code == 400 and f"/raids?raid={raid['id']}" in refused.json()["detail"], refused.text
+        assert len(api.get("/config/classes").raise_for_status().json()) == 13
         before = received()
         # The catalog price is not enough: a sale may cover this service.
         price = api.post("/services/" + service["id"] + "/price", json={"region": "eu"}).raise_for_status().json()

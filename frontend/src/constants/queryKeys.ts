@@ -58,6 +58,12 @@ export const QUERY_KEYS = {
   categories: (gameId?: string) =>
     gameId ? (['categories', gameId] as const) : (['categories'] as const),
   services: (...args: string[]) => ['services', ...args] as const,
+  raidRuns: (raidId?: string) =>
+    raidId ? (['raid-runs', raidId] as const) : (['raid-runs'] as const),
+  raidRun: (number: string) => ['raid-run', number] as const,
+  adminRaidRuns: (ended?: boolean) =>
+    ended === undefined ? (['admin-raid-runs'] as const) : (['admin-raid-runs', ended] as const),
+  raidRunForm: ['raid-run-form'] as const,
   bundles: (gameId?: string) =>
     gameId ? (['bundles', gameId] as const) : (['bundles'] as const),
   bundle: (id: string, region?: string) =>

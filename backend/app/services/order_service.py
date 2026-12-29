@@ -198,7 +198,8 @@ class OrderPrice:
     sale: FlashSale | None
 
 
-def _sale_price(price: int, sale: FlashSale) -> int:
+def sale_price(price: int, sale: FlashSale) -> int:
+    """What is left of a price with a sale."""
     if sale.discount_type == "percentage":
         return price * (100 - sale.discount_value) // 100
     return max(0, price - sale.discount_value)
@@ -207,7 +208,7 @@ def _sale_price(price: int, sale: FlashSale) -> int:
 def service_price(service: Service, region: str, sale: FlashSale | None) -> int:
     """The service without options, at the price of its sale: what a catalogue shows."""
     price = service.get_price(region)
-    return _sale_price(price, sale) if sale else price
+    return sale_price(price, sale) if sale else price
 
 
 async def calculate_order_total(

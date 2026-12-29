@@ -15,6 +15,11 @@ WHOLE_TEAM = "Team prices are for the whole team"
 TIER_DISCOUNT = "If your loyalty tier has a discount, it comes off when you order"
 
 
+def _from(service: dict) -> str:
+    """Before the prices of a raid: they are the ones of its cheapest seat."""
+    return "From " if service["is_raid"] else ""
+
+
 def _sale_ends(service: dict) -> datetime:
     return datetime.fromisoformat(service["sale"]["ends_at"]).replace(tzinfo=timezone.utc)
 
@@ -75,21 +80,21 @@ def menu_price(service: dict) -> str:
     regions = sold_in(service)
     if not regions:
         return NOT_SOLD
-    text = " / ".join(f"{service[f'customer_price_{region}']:,}g {region.upper()}" for region in regions)
+    text = _from(service) + " / ".join(f"{service[f'customer_price_{region}']:,}g {region.upper()}" for region in regions)
     if service["sale"]:
         before = " / ".join(f"{service[f'full_price_{region}']:,}g" for region in regions)
         until = f"until {_sale_ends(service):%d %b %H:%M} UTC"
-        whole = f"{text}, was {before} {until}"
         # An option of a menu takes 100 characters. With more regions, the old prices are the ones that do not fit.
-        return whole if len(whole) <= 100 else f"{text}, sale {until}"
+        return next((said for said in (f"{text}, was {before} {until}", f"{text}, sale {until}") if len(said) <= 100), text)
     return text
 
 
 def embed_price(service: dict) -> str:
     before = {region: f"~~{service[f'full_price_{region}']:,}g~~ " if service["sale"] else "" for region in REGIONS}
-    text = " / ".join(
+    prices = " / ".join(
         f"{before[region]}**{service[f'price_{region}']:,}g** {region.upper()}" for region in sold_in(service)
-    ) or NOT_SOLD
+    )
+    text = _from(service) + prices if prices else NOT_SOLD
     if service["sale"]:
         text += f"\n🔥 {_sale_name(service)}, until {discord.utils.format_dt(_sale_ends(service), 'f')}"
     return text
@@ -107,6 +112,16 @@ def sale_ends_notice(services: list[dict]) -> str | None:
     if len(ends) > 5:
         lines.append(f"And {len(ends) - 5} more that end later.")
     return "\n".join([*lines, "The macros keep the price of the sale, so export them again after that."])
+
+
+def raid_notice(service: dict) -> str | None:
+    """A raid is not ordered like the other services, here or on the web."""
+    if not service["is_raid"]:
+        return None
+    return (
+        f"**{as_text(service['name'])}** is sold in its runs, by the seat. See their dates and what is left with `/raids`, or on "
+        f"their page: {Config.FRONTEND_URL}/raids?raid={service['id']}"
+    )
 
 
 def options_notice(service: dict) -> str | None:

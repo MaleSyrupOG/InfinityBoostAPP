@@ -23,7 +23,7 @@ from tests.test_commands_doc import GUIDES, every_command
 
 # Each one is for whoever uses it, and does or shows only what is theirs.
 EVERYBODY = {
-    "order", "schedule", "my-status", "my-orders", "profile", "referral", "apply-referral", "services", "ticket", "recruit",
+    "order", "schedule", "my-status", "my-orders", "profile", "referral", "apply-referral", "services", "raids", "ticket", "recruit",
     "apply-booster", "apply-advertiser", "help", "ping", "confirm-payout",
     "link-character", "verify-character", "my-character", "set-payment-alt",
 }

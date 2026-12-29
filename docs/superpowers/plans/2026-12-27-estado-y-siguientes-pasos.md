@@ -68,14 +68,14 @@ Todo está en `codex/entorno-local-aislado`. No hay PR hacia `main`. El detalle 
 - **Las solicitudes de la web** son de la cuenta que ha iniciado sesión.
 - **Los informes del addon** son del personaje vinculado, enseñan el oro y no el cobre, y dicen si no llegan a nadie. El oro enviado por correo cuenta.
 - **Las copias para clientes** (`whitelabel/`) se crean y se actualizan con su base de datos en un solo comando.
-- **Runs de raid**: diseño aprobado, en `docs/superpowers/specs/2026-12-27-runs-de-raid-design.md`. Sin construir.
+- **Runs de raid, parte 1 de 5, precios y calendario**: un servicio puede ser una raid, con su lista de precios por región (tipos de plaza y objetos). Un administrador programa sus runs en «Raid Runs», las copia, las edita, las mueve y las cancela, y la API dice qué ya no puede cambiar y desde cuándo. Todos las ven en `/raids` y en Discord, con `/raids` y un mensaje por run en el canal de `RAIDS_CHANNEL_ID`. Las plazas todavía no se venden («Coming soon»), y nadie más vende una raid: los catálogos dicen «desde» y llevan a sus runs. Las 13 clases y las 40 especializaciones están en una sola lista. El diseño, con las partes que faltan, está en `docs/superpowers/specs/2026-12-27-runs-de-raid-design.md`.
 
 La demo local se actualiza al terminar cada bloque.
 
 ## Siguiente, en este orden
 
 1. Los últimos detalles de las revisiones (`loose-8`).
-2. Runs de raid, en cinco partes: precios y calendario, boosters, plazas, la noche y el oro, y remates. Las plazas no se venden hasta la cuarta.
+2. Runs de raid, las cuatro partes que faltan: boosters, plazas, la noche y el oro, y remates. Las plazas no se venden hasta la cuarta de las cinco. En el servidor real hay que crear antes el canal de las runs y escribir su `RAIDS_CHANNEL_ID`.
 3. Revisión completa de los paneles de administración, boosters y anunciantes: quitar lo repetido o innecesario y dejar la app coherente también a nivel visual. La lista se enseña antes de quitar o mover nada.
 4. Otra prueba en el servidor real de Discord con todo lo nuevo.
 5. Preparar la vuelta a producción, cuando todo lo anterior esté terminado. `OWNER_DISCORD_ID` se escribe en la misma actualización: sin él, nadie puede dar permisos.

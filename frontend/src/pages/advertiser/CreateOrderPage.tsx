@@ -57,7 +57,8 @@ function CreateOrderPage() {
     enabled: hasAccess,
   })
 
-  const services: Service[] = servicesData?.data || []
+  // A raid is only sold in its runs, and the API refuses it here
+  const services: Service[] = (servicesData?.data || []).filter((service: Service) => !service.raid_max_players)
   // One without a price in the region is not sold there, and the API refuses it.
   const bundles: Bundle[] = (bundlesData?.data?.bundles || []).filter((bundle: Bundle) => bundle.price > 0)
   // The rate that the order will save. Until the API says it, no earnings are shown.

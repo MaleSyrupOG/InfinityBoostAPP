@@ -37,6 +37,7 @@ _PRIVATE_PREFIXES = (
 STATIC_PAGES = [
     ("/", "daily", "1.0"),
     ("/services", "daily", "0.95"),
+    ("/raids", "daily", "0.9"),
     ("/bundles", "weekly", "0.85"),
     ("/join-team", "monthly", "0.8"),
     ("/become-advertiser", "monthly", "0.8"),

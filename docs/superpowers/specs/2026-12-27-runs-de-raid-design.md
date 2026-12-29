@@ -1,7 +1,7 @@
 # Runs de raid: diseño
 
 **Fecha:** 27 de diciembre de 2026
-**Estado:** aprobado por el dueño. No hay nada construido todavía.
+**Estado:** aprobado por el dueño. Construida la parte 1, precios y calendario (29 de diciembre de 2026). Las plazas no se venden: el botón dice «Coming soon». Faltan las partes 2 a 5.
 **La primera parte** se lee sin saber programar. Desde «La forma del diseño» es para quien lo construye.
 
 Una run de raid es una salida con fecha en la que van varios clientes a la vez. En este documento, **plaza** es siempre el sitio de un cliente. El sitio de un booster se llama **puesto**.
@@ -125,7 +125,9 @@ Tres reglas para que encaje:
 
 ## Los datos
 
-- **`services.raid_max_players`**: cuántos jugadores caben, 40 como máximo. Un servicio con este dato es una raid y solo se vende en runs. Cada raid y dificultad es un servicio, por ejemplo «The Venomous Abyss Heroic». Así ya tiene nombre, imagen, ofertas y botón de desactivar. Si está vacío, es un servicio normal. En el catálogo, una raid enseña «desde» y el tipo más barato de cada región, y su botón lleva a las runs, en la web y en Discord.
+> **Construido en la parte 1:** las tablas de esta lista, con las columnas que ya se usan. Las del informe, los avisos con hora, el canal de la run, las devoluciones y `notifications` llegan con la parte que las escribe, y también el límite de una plaza viva por cliente. `raid_run_prices` tiene además `is_active`: un tipo que alguien compró y que la run deja de vender se queda escrito y apagado. `raid_signups` tiene `is_named`: a ese líder lo nombró un administrador y no se había apuntado, así que no cuenta como alguien que ya leyó lo que se cobra. Quien se apuntó cuenta siempre, también si después lidera la run o deja de liderarla. En ese último caso queda en `declined` y se le puede volver a aceptar.
+
+- **`services.raid_max_players`**: cuántos jugadores caben, 40 como máximo. Un servicio con este dato es una raid y solo se vende en runs. Cada raid y dificultad es un servicio, por ejemplo «The Venomous Abyss Heroic». Así ya tiene nombre, imagen, ofertas y botón de desactivar. Si está vacío, es un servicio normal. En el catálogo, una raid enseña «desde» y el tipo más barato de cada región, y su botón lleva a las runs, en la web y en Discord. Ese precio se guarda en las columnas de precio del servicio cada vez que cambia la lista, así que los filtros y las ofertas valen también para una raid, y nadie lo escribe a mano. Caben 3 jugadores como mínimo: dos boosters y un cliente.
 - **`raid_prices`**, la lista de precios de una raid: `kind` (`seat` o `item`), nombre, texto de lo que recibe el cliente, precio por región y `is_active`.
 - **`raid_runs`**: número, raid, región, `status`, `start_at`, `cancel_until`, `sales_close_at`, `seats`, `boosters`, roles, armadura (o ninguna), líder, `leader_extra_bp`, `boosters_rate_bp`, jefes muertos y totales, nota del líder y versión de su informe, qué avisos con hora ya se dieron, y los identificadores de su canal y sus mensajes en Discord.
 - **`raid_run_prices`**: lo que vende esa run, copiado de la lista al programarla. Nombre, texto, precio y `max_sold`, que es cuántas plazas de ese tipo hay. Un objeto se vende a un solo cliente por run.
@@ -134,7 +136,7 @@ Tres reglas para que encaje:
 - **`orders.raid_run_id`**. Un cliente tiene como mucho una plaza viva por run, y la base de datos lo impide aunque compre dos veces a la vez.
 - **`notifications`** gana la run y si Discord ya envió el aviso.
 
-**Clases y especializaciones** (13 y 40) están en un solo archivo del backend, que leen la web y el bot. La armadura sale de la clase y el rol de la especialización, así que nadie puede apuntarse como tanque con un Mago Fire. Se guardan clase y especialización juntas, porque hay nombres repetidos: Frost, Holy, Protection y Restoration.
+**Clases y especializaciones** (13 y 40) están en un solo archivo del backend, `app/wow_classes.py`, que la web y el bot leen con `GET /config/classes`. Los pedidos, los personajes guardados y los favoritos usan esa misma lista: guardan la clave de la clase (`death_knight`), se escriba como se escriba, y rechazan una clase que no existe. La armadura sale de la clase y el rol de la especialización, así que nadie puede apuntarse como tanque con un Mago Fire. Se guardan clase y especialización juntas, porque hay nombres repetidos: Frost, Holy, Protection y Restoration.
 
 **Las plazas ocupadas no se guardan en ningún contador.** Son los pedidos confirmados, en curso o completados de la run. Un contador podría quedarse mal. Una cuenta no.
 
@@ -194,6 +196,9 @@ Las reglas técnicas:
 - **Una run vende lo que el administrador elige de la lista:** solo VIP, solo loot compartido, o varios tipos a la vez.
 - **Cada tipo puede tener un máximo.** Con 2 plazas VIP y 6 compartidas, nadie compra una tercera VIP. Sin máximo, el límite son las plazas de la run.
 - **Los precios se copian al programar.** Cambiar la lista no cambia las runs ya anunciadas. El administrador también puede cambiar el precio de una run concreta.
+- **Dos administradores a la vez.** El formulario envía la versión de la run que tiene delante. Si otro la ha cambiado, se rechaza y lo dice.
+- **Los límites se escriben en horas antes de empezar:** 24 para cancelar y 2 para cerrar las ventas, si nadie pone otra cosa. El formulario enseña la fecha que sale. **Move run** y **Copy run** guardan esa distancia.
+- **Hasta la parte 3, una run con clientes no se mueve ni se cancela:** todavía no hay forma de devolverles su oro. Nadie puede comprar una plaza hasta entonces, así que no afecta a ninguna.
 - **Plazas y boosters juntos no pasan de los jugadores que caben.** En una raid de 30, con 20 boosters hay sitio para 10 clientes.
 - **Una run de placas solo se vende a clases que llevan placas.** Para los boosters es un aviso al líder y no un bloqueo. Se decidió «en su mayoría», y además no puede ser de otra forma: ninguna clase de placas pelea a distancia, ninguna de malla es tanque, y ninguna de tela es tanque ni melee.
 
@@ -247,7 +252,7 @@ El pedido guarda que el objeto subió el precio 190.000, que es su plus con la f
 - subir las plazas, si caben, y confirmar;
 - **Give the gold back**: anota el oro recibido, cancela el pedido y abre la devolución de siempre, con su recibo. Quien solo se quedó sin el objeto también lo recupera todo, y puede comprar otra plaza sin él.
 
-**Nadie más vende plazas.** Anunciantes, colaboradores, packs, favoritos, importación y pedidos creados a mano rechazan una raid y enlazan con sus runs. Una prueba recorre todas las vías que crean pedidos.
+**Nadie más vende plazas.** Anunciantes, colaboradores, packs, favoritos, importación y pedidos creados a mano rechazan una raid y enlazan con sus runs (`refuse_raids`). Una prueba recorre todas las vías que crean pedidos.
 
 **Las plazas no se mezclan con el trabajo normal.** No salen en la cola, las tiradas, las recomendaciones, la carga de trabajo, las alertas de retraso ni las listas generales del bot. Una sola condición lo dice (`takes_a_booster`), y otra prueba pone una plaza pagada delante de cada lista.
 
@@ -339,7 +344,7 @@ En el canal de la run no se escribe nunca un precio ni un pago.
 
 | Web | Discord |
 |---|---|
-| `/raids` y `/raids/:number`, sin iniciar sesión. Se leen otra vez cada 30 segundos. La raid del catálogo lleva ahí | Canal de runs, con un mensaje por run que se actualiza. `/raids` da la lista |
+| `/raids` y `/raids/:number`, sin iniciar sesión. Se leen otra vez cada 30 segundos. La raid del catálogo lleva ahí | Canal de runs (`RAIDS_CHANNEL_ID`), con un mensaje por run que se actualiza hasta que la run se cierra o se cancela, aunque ya no salga en la lista. `/raids` da la lista |
 | Ventana de compra | **Buy a seat**: menús de tipo, objeto, clase y facción, un formulario para el personaje, y un resumen privado con el precio antes de confirmar |
 | Página del pedido y Dashboard: plaza, fecha, límite, **Cancel seat** y resultado. Sin cola, etapas, repetir ni favorito | **My raid**: lo mismo, en privado |
 | `/booster/raids` y su página: apuntarse, retirarse y lo que cobra | **Sign up**: enseña en privado lo que cobraría, y pide clase, especialización, personaje, si ya mató jefes y una nota. **I can't come** |

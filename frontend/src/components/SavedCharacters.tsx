@@ -1,7 +1,8 @@
 import { useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { customerApi, SavedCharacter, CreateCharacterData, UpdateCharacterData } from '../services/api'
-import { WOW_CLASSES } from '../utils/wow-constants'
+import { nameOfKey } from '../utils/wow-constants'
+import ClassSelect from './ClassSelect'
 import { apiReason } from '../utils/apiError'
 
 const factionColors = {
@@ -223,18 +224,12 @@ function SavedCharacters() {
             </div>
             <div>
               <label className="block text-sm text-gray-400 mb-1">Class (Optional)</label>
-              <select
+              <ClassSelect
                 className="input"
+                aria-label="Class"
                 value={formData.character_class || ''}
-                onChange={(e) => setFormData({ ...formData, character_class: e.target.value })}
-              >
-                <option value="">Select class...</option>
-                {WOW_CLASSES.map((cls) => (
-                  <option key={cls} value={cls.toLowerCase().replace(/ /g, '_')}>
-                    {cls}
-                  </option>
-                ))}
-              </select>
+                onChange={(key) => setFormData({ ...formData, character_class: key })}
+              />
             </div>
             <div className="flex items-end">
               <label className="flex items-center space-x-2">
@@ -341,19 +336,12 @@ function SavedCharacters() {
                     </div>
                     <div>
                       <label htmlFor={`edit-class-${char.id}`} className="block text-xs text-gray-400 mb-1">Class</label>
-                      <select
+                      <ClassSelect
                         id={`edit-class-${char.id}`}
                         className="input w-full min-h-[44px] text-sm"
                         value={editFormData.character_class}
-                        onChange={(e) => setEditFormData({ ...editFormData, character_class: e.target.value })}
-                      >
-                        <option value="">Select class...</option>
-                        {WOW_CLASSES.map((cls) => (
-                          <option key={cls} value={cls.toLowerCase().replace(/ /g, '_')}>
-                            {cls}
-                          </option>
-                        ))}
-                      </select>
+                        onChange={(key) => setEditFormData({ ...editFormData, character_class: key })}
+                      />
                     </div>
                     <div className="flex items-end">
                       <label className="flex items-center space-x-2">
@@ -409,7 +397,7 @@ function SavedCharacters() {
                       </div>
                       <div className="text-sm text-gray-400">
                         {char.realm} ({char.region.toUpperCase()})
-                        {char.character_class && ` - ${char.character_class}`}
+                        {char.character_class && ` - ${nameOfKey(char.character_class)}`}
                       </div>
                     </div>
                   </div>

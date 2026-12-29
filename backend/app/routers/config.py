@@ -1,12 +1,16 @@
 """Public configuration endpoint for the frontend and the Discord bot."""
+from dataclasses import asdict
+
 from fastapi import APIRouter, Depends
 from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import get_settings
 from app.database import get_db
+from app.schemas.user import GameRole
 from app.services.referral_service import current_reward
 from app.services.tier_service import get_active_configs, how_to_reach
+from app.wow_classes import CLASSES, Armor
 
 router = APIRouter(prefix="/config", tags=["Config"])
 
@@ -44,3 +48,24 @@ async def get_public_config(db: AsyncSession = Depends(get_db)) -> PublicConfigR
         ],
         friend_reward=await current_reward(db),
     )
+
+
+class SpecResponse(BaseModel):
+    key: str
+    name: str
+    role: GameRole
+
+
+class ClassResponse(BaseModel):
+    """A class of the game. Its key is what an order or a character saves."""
+
+    key: str
+    name: str
+    armor: Armor
+    specs: list[SpecResponse]
+
+
+@router.get("/classes", response_model=list[ClassResponse])
+async def get_classes():
+    """The classes of the game with their specializations, for every menu of the web and of Discord. No authentication required."""
+    return [asdict(one) for one in CLASSES.values()]

@@ -50,6 +50,7 @@ export default function ServiceImportPanel({
             <li><span className="text-white">role_template</span> - How many tank, healer, mdps and rdps, adding up to the boosters needed (optional)</li>
             <li><span className="text-white">game</span> - Slug of its game (optional)</li>
             <li><span className="text-white">options</span> - Array of service options (optional)</li>
+            <li><span className="text-white">raid_max_players, raid_prices</span> - Only for a raid: the players that fit in it, and its types of seat and items</li>
           </ul>
           <button
             onClick={async () => {

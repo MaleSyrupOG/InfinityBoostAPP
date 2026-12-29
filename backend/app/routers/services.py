@@ -24,24 +24,31 @@ from app.upload_validation import validate_image_upload
 # Ensure uploads directory exists
 UPLOAD_DIR = Path("/app/uploads/services")
 UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
-from app.models.service import MAX_BOOSTERS, Service, ServiceOption, ServiceCategory, OptionType
+from app.models.service import MAX_BOOSTERS, MAX_RAID_PLAYERS, MIN_RAID_PLAYERS, Service, ServiceOption, ServiceCategory, OptionType
 from app.models.audit import AuditLog, AuditAction
 from app.models.game import Game
 from app.models.marketing import Bundle, BundleItem
 from app.models.order import Order
 from app.services.marketing_service import marketing_service
 from app.services.order_service import calculate_order_total
+from app.services.raid_prices import (
+    as_logged, named, new_list, price_from_list, refuse_new_size, refuse_raids, runs_of, save_price_list,
+)
 from app.schemas.service import (
-    CategoryResponse, DeleteCheck, PriceRequest, PriceResponse,
-    ServiceCreate, ServiceUpdate, ServiceResponse,
+    CatalogueService, CategoryResponse, DeleteCheck, PriceRequest, PriceResponse,
+    ServiceCreate, ServiceUpdate,
     ServiceOptionCreate, ServiceOptionResponse
 )
+from app.schemas.raid import check_raid
 from app.schemas.team import check_roles
 from app.services.auth import get_admin_user
 from app.permissions import require_permission, MANAGE_CATALOG
 from app.models.user import User
 
 router = APIRouter(prefix="/services", tags=["Services"])
+
+# What an answer with a service reads of it.
+WHOLE = (selectinload(Service.options), selectinload(Service.raid_prices), selectinload(Service.game))
 
 
 async def invalidate_services_cache():
@@ -61,7 +68,7 @@ async def invalidate_services_cache():
         logger.error("Failed to invalidate services cache: %s", e, exc_info=True)
 
 
-@router.get("", response_model=list[ServiceResponse])
+@router.get("", response_model=list[CatalogueService])
 async def list_services(
     category: ServiceCategory | None = None,
     game_id: UUID | None = None,
@@ -94,10 +101,7 @@ async def list_services(
     except Exception as e:
         logger.error("Redis cache read failed for services: %s", e, exc_info=True)
 
-    query = select(Service).options(
-        selectinload(Service.options),
-        selectinload(Service.game),
-    )
+    query = select(Service).options(*WHOLE)
 
     if category:
         query = query.where(Service.category == category)
@@ -137,7 +141,7 @@ async def list_services(
     result = await db.execute(query)
     services = result.scalars().all()
 
-    response_data = [ServiceResponse.model_validate(s).model_dump(mode="json") for s in services]
+    response_data = [CatalogueService.model_validate(s).model_dump(mode="json") for s in services]
 
     # Cache for 1 hour
     try:
@@ -209,12 +213,12 @@ async def list_categories(
     return response_data
 
 
-@router.get("/{service_id}", response_model=ServiceResponse)
+@router.get("/{service_id}", response_model=CatalogueService)
 async def get_service(service_id: UUID, db: AsyncSession = Depends(get_db)):
     """Get a specific service by ID."""
     result = await db.execute(
         select(Service)
-        .options(selectinload(Service.options), selectinload(Service.game))
+        .options(*WHOLE)
         .where(Service.id == service_id)
     )
     service = result.scalar_one_or_none()
@@ -222,7 +226,7 @@ async def get_service(service_id: UUID, db: AsyncSession = Depends(get_db)):
     if not service:
         raise HTTPException(status_code=404, detail="Service not found")
 
-    return ServiceResponse.model_validate(service)
+    return CatalogueService.model_validate(service)
 
 
 @router.post("/{service_id}/price", response_model=PriceResponse)
@@ -235,6 +239,7 @@ async def get_service_price(service_id: UUID, data: PriceRequest, db: AsyncSessi
         raise HTTPException(status_code=404, detail="Service not found")
     if not service.is_active:
         raise HTTPException(status_code=400, detail="Service is not available")
+    refuse_raids(service)
     try:
         price = await calculate_order_total(db, service, data.region.value, data.selected_options)
     except ValueError as e:
@@ -250,7 +255,7 @@ async def _refuse_without_game(db: AsyncSession, game_id: UUID | None) -> None:
         raise HTTPException(400, "The game of this service no longer exists. Load the page again to see the ones that do")
 
 
-@router.post("", response_model=ServiceResponse)
+@router.post("", response_model=CatalogueService)
 async def create_service(
     data: ServiceCreate,
     admin: User = require_permission(MANAGE_CATALOG),
@@ -274,8 +279,12 @@ async def create_service(
         default_boosters_required=data.default_boosters_required,
         role_template=data.role_template,
         invitation_timeout_minutes=data.invitation_timeout_minutes,
+        raid_max_players=data.raid_max_players,
+        raid_prices=new_list(data.raid_prices or ()),
         game_id=data.game_id,
     )
+    if service.raid_max_players:
+        price_from_list(service)
     db.add(service)
     await db.flush()
 
@@ -310,6 +319,8 @@ async def create_service(
             "is_active": service.is_active,
             "price_eu": service.price_eu,
             "price_us": service.price_us,
+            **({"raid_max_players": service.raid_max_players, "raid_prices": as_logged(service.raid_prices)}
+               if service.raid_max_players else {}),
         },
     ))
 
@@ -320,12 +331,12 @@ async def create_service(
     # Reload with options and game
     result = await db.execute(
         select(Service)
-        .options(selectinload(Service.options), selectinload(Service.game))
+        .options(*WHOLE)
         .where(Service.id == service.id)
     )
     service = result.scalar_one()
 
-    return ServiceResponse.model_validate(service)
+    return CatalogueService.model_validate(service)
 
 
 @router.put("/{service_id}")
@@ -339,7 +350,7 @@ async def update_service(
     # Locked: the roles and the number are checked together, and another edit could change one of them meanwhile.
     result = await db.execute(
         select(Service)
-        .options(selectinload(Service.options), selectinload(Service.game))
+        .options(*WHOLE)
         .where(Service.id == service_id)
         .with_for_update(key_share=True)
     )
@@ -350,7 +361,18 @@ async def update_service(
     await _refuse_without_game(db, data.game_id)
 
     # Capture changes for audit log before applying updates
-    update_data = data.model_dump(exclude_unset=True)
+    update_data = data.model_dump(exclude_unset=True, exclude={"raid_prices"})
+    players = update_data.get("raid_max_players", service.raid_max_players)
+    try:
+        check_raid(
+            players, data.raid_prices, update_data.get("default_boosters_required", service.default_boosters_required),
+            bool(service.options),
+        )
+    except ValueError as e:
+        raise HTTPException(status_code=422, detail=str(e))
+    await refuse_new_size(db, service, players)
+    if players is not None:  # its list says them
+        update_data = {field: value for field, value in update_data.items() if not field.startswith("price_")}
     # Only if one of them changes: a service with roles from before the rule can still be edited or retired.
     if {"default_boosters_required", "role_template"} & update_data.keys():
         try:
@@ -390,8 +412,18 @@ async def update_service(
         "price_eu", "price_us", "price_kr", "price_tw",
         "is_active", "image_url", "sort_order", "estimated_minutes",
         "default_boosters_required", "role_template",
-        "invitation_timeout_minutes", "game_id",
+        "invitation_timeout_minutes", "raid_max_players", "game_id",
     }
+    # The list first: it can be refused
+    listed = as_logged(service.raid_prices)
+    if players is None:
+        service.raid_prices = []
+    elif data.raid_prices is not None:
+        await save_price_list(db, service, data.raid_prices)
+    else:
+        price_from_list(service)  # it can have become a raid just now
+    if listed != (now := as_logged(service.raid_prices)):
+        changes["raid_prices"] = {"old": listed, "new": now}
     for field, value in update_data.items():
         if field in _SERVICE_ALLOWED_FIELDS:
             setattr(service, field, value)
@@ -428,12 +460,12 @@ async def update_service(
     # Reload to pick up game relationship changes
     result = await db.execute(
         select(Service)
-        .options(selectinload(Service.options), selectinload(Service.game))
+        .options(*WHOLE)
         .where(Service.id == service_id)
     )
     service = result.scalar_one()
 
-    response = ServiceResponse.model_validate(service).model_dump(mode="json")
+    response = CatalogueService.model_validate(service).model_dump(mode="json")
     if affected_bundles:
         response["affected_bundles"] = affected_bundles
     return response
@@ -451,6 +483,8 @@ async def _why_not_deleted(db: AsyncSession, service_id: UUID) -> str | None:
     sold = or_(Order.service_id == service_id, Order.bundle_id.in_([bundle.id for bundle in bundles]))
     if await db.scalar(select(Order.id).where(sold).limit(1)):
         return "This service was sold, and its orders take their name from it. Disable the service instead"
+    if runs := await runs_of(db, service_id):
+        return f"This raid has runs ({named(runs)}). Disable the service instead"
     if bundles:
         # They would go on sale with less inside, at the same price.
         names = ", ".join(bundle.name for bundle in bundles)
@@ -516,6 +550,10 @@ async def add_service_option(
 
     if not service:
         raise HTTPException(status_code=404, detail="Service not found")
+    try:
+        check_raid(service.raid_max_players, None, 1, has_options=True)
+    except ValueError as e:
+        raise HTTPException(status_code=422, detail=str(e))
 
     option = ServiceOption(
         service_id=service_id,
@@ -665,7 +703,7 @@ async def export_services(
     Returns a JSON file with all services and their options.
     Can be filtered by category.
     """
-    query = select(Service).options(selectinload(Service.options), selectinload(Service.game))
+    query = select(Service).options(*WHOLE)
 
     if category:
         query = query.where(Service.category == category)
@@ -699,8 +737,10 @@ async def export_services(
             "default_boosters_required": service.default_boosters_required,
             "role_template": service.role_template,
             "invitation_timeout_minutes": service.invitation_timeout_minutes,
+            "raid_max_players": service.raid_max_players,
             "game": service.game.slug if service.game else None,
-            "options": []
+            "options": [],
+            "raid_prices": as_logged(service.raid_prices),
         }
 
         for option in sorted(service.options, key=lambda o: o.sort_order):
@@ -731,7 +771,7 @@ async def export_services(
 _IMPORTED_FIELDS = (
     "name", "category", "description", "plain_description", "price_eu", "price_us", "price_kr", "price_tw",
     "is_active", "sort_order", "estimated_minutes", "default_boosters_required", "role_template",
-    "invitation_timeout_minutes",
+    "invitation_timeout_minutes", "raid_max_players",
 )
 
 
@@ -755,6 +795,10 @@ def _imported_service(row: dict, games: dict[str, UUID], saved: Service | None =
             for option in values["options"]:
                 if option["option_type"] not in [known.value for known in OptionType]:
                     option["option_type"] = OptionType.SELECT.value
+    elif saved:
+        check_raid(values["raid_max_players"], None, 1, has_options=bool(saved.options))
+    if row.get("raid_prices") is not None:
+        values["raid_prices"] = row["raid_prices"]
     return ServiceCreate.model_validate(values)
 
 
@@ -764,10 +808,11 @@ def _why_refused(error: ValueError, row: dict) -> str:
         return str(error)
     first = error.errors()[0]
     where, reason = [part for part in first["loc"] if part != "[key]"], first["msg"].removeprefix("Value error, ")
-    if where and where[0] == "options" and len(where) > 1:
-        number = where[1]
-        name = row["options"][number].get("name")
-        where = [f"Option '{name}'" if name else f"Option {number + 1}", *where[2:]]
+    for field, what in (("options", "Option"), ("raid_prices", "Price")):
+        if where and where[0] == field and len(where) > 1:
+            number, line = where[1], row[field][where[1]]
+            name = line.get("name") if isinstance(line, dict) else None
+            where = [f"{what} '{name}'" if name else f"{what} {number + 1}", *where[2:]]
     return f"{', '.join(map(str, where))}: {reason}" if where else reason
 
 
@@ -860,21 +905,32 @@ async def import_services(
                         # Read again: another row of the file can have changed it. Locked as in update_service.
                         saved = await db.scalar(
                             select(Service).where(Service.id == known_id).with_for_update(key_share=True)
-                            .options(selectinload(Service.options)).execution_options(populate_existing=True)
+                            .options(selectinload(Service.options), selectinload(Service.raid_prices))
+                            .execution_options(populate_existing=True)
                         )
                     imported = _imported_service(row, games, saved)
                     values = imported.model_dump(include={*_IMPORTED_FIELDS, "game_id"})
-                    service = saved or Service()
+                    service = saved or Service(raid_prices=[])
+                    if saved:
+                        await refuse_new_size(db, saved, imported.raid_max_players)
                     for field, value in values.items():
                         if not (saved and field == "name"):  # it can only differ in capital letters
                             setattr(service, field, value)
                     if imported.options is not None:
                         service.options = [ServiceOption(**option.model_dump()) for option in imported.options]
+                    if service.raid_max_players is None:
+                        service.raid_prices = []
+                    elif imported.raid_prices is not None:
+                        await save_price_list(db, service, imported.raid_prices)
+                    else:
+                        price_from_list(service)
                     db.add(service)
                 known[name.lower()] = service.id
                 results["updated" if saved else "created"] += 1
         except ValueError as e:
             problem = _why_refused(e, row)
+        except HTTPException as refusal:
+            problem = refusal.detail
         except SQLAlchemyError as e:
             # Without its text: an error of the database carries the values of the row.
             logger.warning("Row %d of an import of services could not be saved: %s", idx, type(e).__name__)
@@ -945,6 +1001,25 @@ async def get_import_template(
                 "invitation_timeout_minutes": None,
                 "game": None,
                 "options": []
+            },
+            {
+                "name": "Example Raid",
+                "category": "RAID",
+                "description": "A raid with several customers in each run",
+                "is_active": True,
+                "sort_order": 2,
+                "estimated_minutes": 180,
+                "raid_max_players": 30,
+                "raid_prices": [
+                    {
+                        "kind": "seat", "name": "VIP", "description": "All the loot of your armor that drops",
+                        "price_eu": 1200000, "price_us": 1200000, "price_kr": 0, "price_tw": 0, "is_active": True
+                    },
+                    {
+                        "kind": "item", "name": "Trinket of the last boss", "description": "On top of a seat. If it does not drop, its gold comes back",
+                        "price_eu": 200000, "price_us": 200000, "price_kr": 0, "price_tw": 0, "is_active": True
+                    }
+                ]
             }
         ],
         "_documentation": {
@@ -955,6 +1030,10 @@ async def get_import_template(
             "role_template": "Optional: how many of each role (tank, healer, mdps, rdps). They have to add up to "
                              "default_boosters_required. Without it any combination is valid",
             "invitation_timeout_minutes": "Optional: minutes that an invited booster has to answer (30 if missing)",
+            "raid_max_players": f"Only for a raid: how many players fit in it, from {MIN_RAID_PLAYERS} to {MAX_RAID_PLAYERS}. It is only "
+                                "sold in its runs, by its raid_prices: it takes no options, no team and no prices of its own",
+            "raid_prices": "Only for a raid: its types of 'seat' and its 'item's, each with a name, a description and a price in each "
+                           "region (0 where it is not sold). They replace the ones that it has",
             "game": "Optional: slug of a game of this installation",
             "select_options": "For 'select' type, provide a 'choices' array with value, label, and price_modifier",
             "number_options": "For 'number' type, provide min_value, max_value, and price_per_unit",

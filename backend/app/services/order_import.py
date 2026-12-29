@@ -26,6 +26,7 @@ from app.services.order_service import (
     charge_order_total, find_or_create_customer, generate_order_number, refuse_booking_for_oneself, required_options, team_for,
     unique_verification_code,
 )
+from app.services.raid_prices import only_in_runs
 from app.services.state_machine import record_transition
 from app.validation import refuse_bundle_mark, validate_discord_id, validate_wow_name
 
@@ -234,6 +235,8 @@ def _check_row(values: dict[str, str], services: dict[str, list[Service]], known
             raise ValueError(f"No active service is called '{name[:100]}'")
         if len(found) > 1:
             raise ValueError(f"More than one active service is called '{found[0].name}': create this order by hand")
+        if why := only_in_runs(found[0]):
+            raise ValueError(why)
         return found[0]
 
     def customer_id(value: str) -> str:

@@ -56,6 +56,20 @@ export function formatDate(value: string): string {
   return utcDate(value).toLocaleDateString(LOCALE, { month: 'short', day: 'numeric', year: 'numeric' })
 }
 
+/** The time of something that people go to, on the clock of whoever reads it and with its zone: "Sat, Jan 2, 2027, 08:00 PM GMT+1". */
+export function formatMoment(value: string): string {
+  return utcDate(value).toLocaleString(LOCALE, {
+    weekday: 'short', month: 'short', day: 'numeric', year: 'numeric', hour: '2-digit', minute: '2-digit', timeZoneName: 'short',
+  })
+}
+
+/** About how long something lasts: "~2h 30m". */
+export function formatDuration(minutes: number): string {
+  const hours = Math.floor(minutes / 60), rest = minutes % 60
+  if (!hours) return `~${minutes} min`
+  return rest ? `~${hours}h ${rest}m` : `~${hours}h`
+}
+
 export function formatDateTime(value: string, year?: 'numeric'): string {
   return utcDate(value).toLocaleDateString(LOCALE, { year, month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })
 }

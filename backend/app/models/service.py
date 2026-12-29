@@ -29,6 +29,9 @@ MAX_QUANTITY = 1_000_000
 # The most boosters one order can ask for, the leader included.
 MAX_BOOSTERS = 40
 
+# How many players fit in a raid. Fewer have no run: it needs two boosters and a customer.
+MIN_RAID_PLAYERS, MAX_RAID_PLAYERS = 3, 40
+
 
 class Service(Base):
     __tablename__ = "services"
@@ -41,7 +44,7 @@ class Service(Base):
     description: Mapped[str] = mapped_column(Text)
     plain_description: Mapped[str | None] = mapped_column(Text, nullable=True)
 
-    # Base prices per region (stored in gold)
+    # Base prices per region (stored in gold). Of a raid, what its cheapest seat costs (services/raid_prices.py).
     price_eu: Mapped[int] = mapped_column(BigInteger, default=0)
     price_us: Mapped[int] = mapped_column(BigInteger, default=0)
     price_kr: Mapped[int] = mapped_column(BigInteger, default=0)
@@ -59,6 +62,9 @@ class Service(Base):
     role_template: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
     invitation_timeout_minutes: Mapped[int | None] = mapped_column(Integer, nullable=True)
 
+    # A service with this is a raid: it is sold in its runs, by its price list, and nowhere else.
+    raid_max_players: Mapped[int | None] = mapped_column(Integer, nullable=True)
+
     # Game association
     game_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True), ForeignKey("games.id", ondelete="SET NULL"), nullable=True
@@ -73,11 +79,15 @@ class Service(Base):
     options: Mapped[list["ServiceOption"]] = relationship(
         "ServiceOption", back_populates="service", cascade="all, delete-orphan"
     )
+    raid_prices: Mapped[list["RaidPrice"]] = relationship(
+        "RaidPrice", cascade="all, delete-orphan", order_by="RaidPrice.sort_order"
+    )
     orders: Mapped[list["Order"]] = relationship("Order", back_populates="service")
 
     __table_args__ = (
         Index("idx_services_game_id", "game_id"),
         CheckConstraint(f"default_boosters_required BETWEEN 1 AND {MAX_BOOSTERS}", name="ck_services_boosters_range"),
+        CheckConstraint(f"raid_max_players BETWEEN {MIN_RAID_PLAYERS} AND {MAX_RAID_PLAYERS}", name="ck_services_raid_players"),
     )
 
     def get_price(self, region: str) -> int:

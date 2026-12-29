@@ -1,10 +1,10 @@
 import {
-  assemblyStatus, customerStatus, orderStatus, stateOf, teamStatusToShow, type StateOf, type StatusAudience, type StatusStyle,
+  assemblyStatus, customerStatus, orderStatus, runStatus, stateOf, teamStatusToShow, type StateOf, type StatusAudience, type StatusStyle,
 } from '../../utils/status'
 
 interface StatusBadgeProps {
   status: string
-  kind?: 'order' | 'assembly' | StateOf
+  kind?: 'order' | 'assembly' | 'run' | StateOf
   audience?: StatusAudience
   /** `md` is for the heading of a detail view. */
   size?: 'sm' | 'md'
@@ -23,7 +23,7 @@ export function CustomerStatusBadge({ order, size }: { order: { status: string; 
 
 export default function StatusBadge({ status, kind = 'order', audience = 'staff', size }: StatusBadgeProps) {
   const style = kind === 'order' ? orderStatus(status, audience)
-    : kind === 'assembly' ? assemblyStatus(status) : stateOf(kind, status)
+    : kind === 'assembly' ? assemblyStatus(status) : kind === 'run' ? runStatus(status) : stateOf(kind, status)
   return <Badge {...style} size={size} />
 }
 

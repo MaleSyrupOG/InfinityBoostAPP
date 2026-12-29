@@ -1,0 +1,154 @@
+"""The runs of a raid: a night with its date, its leader and its boosters, where several customers go together.
+
+A raid is a service with `raid_max_players`, and what is sold of it is its price list. Each seat of a run is an order of its own
+(Order.raid_run_id), so everything that an order has works for it. The places that are taken are not saved in any count: they
+are the orders of the run (services/raid_runs.py).
+"""
+import uuid
+from datetime import datetime
+
+from sqlalchemy import BigInteger, Boolean, CheckConstraint, DateTime, Enum, ForeignKey, Identity, Integer, String, Text
+from sqlalchemy.dialects.postgresql import JSONB, UUID
+from sqlalchemy.orm import Mapped, mapped_column, relationship
+
+from app.database import Base
+from app.models.order import OrderStatus, Region, _utc_now_naive
+
+RUN_STATUSES = ("scheduled", "in_progress", "reported", "completed", "cancelled")
+ENDED = ("completed", "cancelled")  # these are final
+SIGNUP_STATUSES = ("applied", "accepted", "declined", "withdrawn", "absent", "left", "finished")
+KINDS = ("seat", "item")
+# How a seat that is taken is: its payment is confirmed, whether the run has been played or not.
+TAKES_A_SEAT = (OrderStatus.CONFIRMED, OrderStatus.IN_PROGRESS, OrderStatus.COMPLETED)
+
+
+def _one_of(column: str, values: tuple[str, ...]) -> str:
+    return f"{column} IN ({', '.join(repr(value) for value in values)})"
+
+
+class RaidPrice(Base):
+    """A line of the price list of a raid: a type of seat, or an item that a customer can pay for on top of their seat."""
+    __tablename__ = "raid_prices"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    service_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("services.id", ondelete="CASCADE"), index=True
+    )
+    kind: Mapped[str] = mapped_column(String(10))
+    name: Mapped[str] = mapped_column(String(100))
+    description: Mapped[str] = mapped_column(Text)  # what the customer gets
+    # 0: it is not sold in that region
+    price_eu: Mapped[int] = mapped_column(BigInteger, default=0)
+    price_us: Mapped[int] = mapped_column(BigInteger, default=0)
+    price_kr: Mapped[int] = mapped_column(BigInteger, default=0)
+    price_tw: Mapped[int] = mapped_column(BigInteger, default=0)
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True)
+    sort_order: Mapped[int] = mapped_column(Integer, default=0)
+
+    __table_args__ = (CheckConstraint(_one_of("kind", KINDS), name="ck_raid_prices_kind"),)
+
+
+class RaidRun(Base):
+    """A run that an admin scheduled."""
+    __tablename__ = "raid_runs"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    number: Mapped[int] = mapped_column(Integer, Identity(), unique=True)
+    # Without ON DELETE: a raid with runs is disabled (routers/services.py)
+    service_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("services.id"), index=True)
+    region: Mapped[Region] = mapped_column(Enum(Region))
+    status: Mapped[str] = mapped_column(String(20), default="scheduled", server_default="scheduled", index=True)
+    start_at: Mapped[datetime] = mapped_column(DateTime, index=True)
+    cancel_until: Mapped[datetime] = mapped_column(DateTime)
+    sales_close_at: Mapped[datetime] = mapped_column(DateTime)
+    seats: Mapped[int] = mapped_column(Integer)
+    boosters: Mapped[int] = mapped_column(Integer)
+    roles: Mapped[dict | None] = mapped_column(JSONB, nullable=True)  # GameRole -> how many. None: any combination
+    armor: Mapped[str | None] = mapped_column(String(10), nullable=True)
+    leader_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), ForeignKey("users.id"), nullable=True, index=True)
+    leader_extra_bp: Mapped[int] = mapped_column(Integer)  # of the part of the boosters
+    boosters_rate_bp: Mapped[int] = mapped_column(Integer)  # of what the customers pay
+    # Of its message in the channel of the runs. None: it has none, or it needs no more changes
+    message_id: Mapped[str | None] = mapped_column(String(50), nullable=True)
+    version: Mapped[int] = mapped_column(Integer, default=1, server_default="1")
+    created_by_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("users.id"))
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=_utc_now_naive)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=_utc_now_naive, onupdate=_utc_now_naive)
+
+    service: Mapped["Service"] = relationship("Service")
+    prices: Mapped[list["RaidRunPrice"]] = relationship(
+        "RaidRunPrice", cascade="all, delete-orphan", order_by="RaidRunPrice.sort_order", back_populates="run",
+    )
+
+    __table_args__ = (
+        CheckConstraint(_one_of("status", RUN_STATUSES), name="ck_raid_runs_status"),
+        CheckConstraint("seats >= 1 AND boosters >= 2", name="ck_raid_runs_people"),
+        CheckConstraint("cancel_until <= sales_close_at AND sales_close_at <= start_at", name="ck_raid_runs_dates"),
+    )
+
+    @property
+    def name(self) -> str:
+        """How everybody calls it."""
+        return f"RUN-{self.number}"
+
+
+class RaidRunPrice(Base):
+    """What a run sells, copied from the list when it was scheduled: a change there is for the next runs."""
+    __tablename__ = "raid_run_prices"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    run_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("raid_runs.id", ondelete="CASCADE"), index=True)
+    raid_price_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("raid_prices.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    kind: Mapped[str] = mapped_column(String(10))
+    name: Mapped[str] = mapped_column(String(100))
+    description: Mapped[str] = mapped_column(Text)
+    price: Mapped[int] = mapped_column(BigInteger)
+    max_sold: Mapped[int | None] = mapped_column(Integer, nullable=True)  # None: as many as seats
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True)  # off: somebody bought it, and it is not sold any more
+    sort_order: Mapped[int] = mapped_column(Integer, default=0)
+
+    run: Mapped["RaidRun"] = relationship("RaidRun", back_populates="prices")
+
+    __table_args__ = (
+        CheckConstraint(_one_of("kind", KINDS), name="ck_raid_run_prices_kind"),
+        CheckConstraint("price > 0 AND (max_sold IS NULL OR max_sold > 0)", name="ck_raid_run_prices_numbers"),
+        CheckConstraint("kind = 'seat' OR max_sold = 1", name="ck_raid_run_prices_one_item"),
+    )
+
+
+class RaidSeat(Base):
+    """What an order bought in its run: the type of its seat and, if its customer wanted one, an item."""
+    __tablename__ = "raid_seats"
+
+    order_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("orders.id", ondelete="CASCADE"), primary_key=True
+    )
+    run_price_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("raid_run_prices.id"), index=True)
+    item_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("raid_run_prices.id"), nullable=True, index=True
+    )
+
+
+class RaidSignup(Base):
+    """A booster in a run: the leader that an admin named, or whoever signed up."""
+    __tablename__ = "raid_signups"
+
+    run_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("raid_runs.id", ondelete="CASCADE"), primary_key=True)
+    booster_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("users.id"), primary_key=True, index=True)
+    # None: a leader that an admin named, who has not linked a character of that region
+    character_name: Mapped[str | None] = mapped_column(String(50), nullable=True)
+    character_realm: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    character_class: Mapped[str] = mapped_column(String(20))  # keys of app/wow_classes.py
+    spec: Mapped[str] = mapped_column(String(20))
+    status: Mapped[str] = mapped_column(String(20), default="applied")
+    # An admin named them the leader and they never signed up, so they have not read what the run pays
+    is_named: Mapped[bool] = mapped_column(Boolean, default=False)
+    decided_by_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), ForeignKey("users.id"), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=_utc_now_naive)
+
+    __table_args__ = (CheckConstraint(_one_of("status", SIGNUP_STATUSES), name="ck_raid_signups_status"),)
+
+
+from app.models.service import Service  # noqa: E402  it is at the end as in the other models

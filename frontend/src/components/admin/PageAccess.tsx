@@ -9,6 +9,7 @@ import { whoGives } from '../../utils/permissions'
 const PAGES: Record<string, { permission: string; does: string }> = {
   '/admin/stats': { permission: 'MANAGE_ORDERS', does: 'view the statistics' },
   '/admin/orders': { permission: 'MANAGE_ORDERS', does: 'manage the orders' },
+  '/admin/raids': { permission: 'MANAGE_ORDERS', does: 'manage the raid runs' },
   '/admin/payments/booster': { permission: 'MANAGE_PAYMENTS', does: 'manage the payouts' },
   '/admin/payments/advertiser': { permission: 'MANAGE_PAYMENTS', does: 'manage the payouts' },
   '/admin/payments/transactions': { permission: 'MANAGE_PAYMENTS', does: 'view the transactions' },

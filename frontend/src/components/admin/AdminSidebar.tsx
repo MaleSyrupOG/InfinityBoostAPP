@@ -22,6 +22,7 @@ import {
   KeyRound,
   Percent,
   HandCoins,
+  CalendarDays,
   type LucideIcon,
 } from 'lucide-react'
 import { useActionableCounts } from '../../hooks/useActionableCounts'
@@ -62,10 +63,11 @@ const NAV_SECTIONS: NavSection[] = [
   },
   {
     title: 'ORDERS',
-    helpText: 'View, assign, and manage all customer orders.',
+    helpText: 'View, assign, and manage all customer orders, and schedule the raid runs.',
     items: [
       { label: 'All Orders', to: '/admin/orders', icon: Package, end: true },
       { label: 'Bulk Import', to: '/admin/orders/import', icon: Upload },
+      { label: 'Raid Runs', to: '/admin/raids', icon: CalendarDays },
     ],
   },
   {

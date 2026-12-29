@@ -38,6 +38,7 @@ discord:
     advertiser_applications: "000000000000000000"
     payout: "000000000000000000"
     order_status: "000000000000000000"
+    raids: "000000000000000000"
     audit_log: "000000000000000000"
     transcript: "000000000000000000"
     create_order: "000000000000000000"

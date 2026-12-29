@@ -36,6 +36,19 @@ TEAM = {
     "completed": ORDER["completed"],
 }
 
+# How the run of a raid is
+RUN = {
+    "scheduled": Look("Scheduled", "📅", discord.Color.blue()),
+    "in_progress": ORDER["in_progress"],
+    "reported": Look("Being Reviewed", "📝", discord.Color.purple()),
+    "completed": ORDER["completed"],
+    "cancelled": ORDER["cancelled"],
+}
+# What the button of a seat says when it sells none
+RUN_SALES = {"coming_soon": "Coming soon", "closed": "Sales closed"}
+# What everybody reads of a run where most boosters wear one armour. What drops is not said: it does not depend on who goes
+RUN_LOOT = "All the {armor} that drops is for the customers"
+
 # Where the booster is while the order is in progress
 STAGES = {
     "waiting": ("Waiting to Start", "⏳"),

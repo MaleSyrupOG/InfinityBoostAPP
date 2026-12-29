@@ -10,6 +10,7 @@ const ROUTE_MAP: Record<string, RouteInfo> = {
   '/admin/stats': { title: 'Stats Overview', breadcrumb: ['Dashboard', 'Stats Overview'] },
   '/admin/orders': { title: 'All Orders', breadcrumb: ['Orders'] },
   '/admin/orders/import': { title: 'Bulk Import', breadcrumb: ['Orders', 'Bulk Import'] },
+  '/admin/raids': { title: 'Raid Runs', breadcrumb: ['Orders', 'Raid Runs'] },
   '/admin/payments/booster': { title: 'Booster Pays', breadcrumb: ['Payments', 'Booster Pays'] },
   '/admin/payments/advertiser': { title: 'Advertiser Pays', breadcrumb: ['Payments', 'Advertiser Pays'] },
   '/admin/payments/transactions': { title: 'Transactions', breadcrumb: ['Payments', 'Transactions'] },

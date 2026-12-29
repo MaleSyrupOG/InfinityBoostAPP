@@ -61,6 +61,10 @@ KEEPS = {
     "flash_sales.created_by": _who("who made sales"),
     "seasonal_events.created_by": _who("who made events"),
     "webhooks.created_by": _who("who made webhooks"),
+    "raid_signups.booster_id": _who("who signed up for raid runs"),
+    "raid_signups.decided_by_id": _who("who answered boosters of raid runs"),
+    "raid_runs.leader_id": _who("who leads raid runs"),
+    "raid_runs.created_by_id": _who("who scheduled raid runs"),
 }
 # What is only theirs, and the models delete with them.
 GOES_WITH_THEM = ("notifications.user_id", "push_subscriptions.user_id")

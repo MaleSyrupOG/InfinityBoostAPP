@@ -3,6 +3,7 @@ import { Service, CreateServiceData, Game, API_URL } from '../../../services/api
 import { SlidePanel } from '../../../components/admin/shared'
 import TeamFields from '../../../components/admin/TeamFields'
 import { SOLO, teamProblem, teamToSave } from '../../../utils/team'
+import RaidPriceFields, { rowsOf, rowsToSave, sellsASeat, type PriceRow } from './RaidPriceFields'
 import type { Toast } from '../../../components/admin/shared'
 
 const DEFAULT_CATEGORIES = [
@@ -55,8 +56,12 @@ export default function ServiceForm({
   addToast,
 }: ServiceFormProps) {
   const [team, setTeam] = useState(SOLO)
+  const [isRaid, setIsRaid] = useState(false)
+  const [priceRows, setPriceRows] = useState<PriceRow[]>([])
   useEffect(() => {
     if (!isOpen) return
+    setIsRaid(!!editingService?.raid_max_players)
+    setPriceRows(rowsOf(editingService?.raid_prices ?? []))
     setTeam(editingService
       ? { boosters: editingService.default_boosters_required, roles: editingService.role_template }
       : SOLO)
@@ -79,7 +84,11 @@ export default function ServiceForm({
           const priceUs = parseInt(formData.get('price_us') as string) || 0
           const priceKr = parseInt(formData.get('price_kr') as string) || 0
           const priceTw = parseInt(formData.get('price_tw') as string) || 0
-          if (priceEu <= 0 && priceUs <= 0 && priceKr <= 0 && priceTw <= 0) {
+          if (isRaid && !sellsASeat(priceRows)) {
+            addToast({ type: 'error', title: 'A raid needs one type of seat that is on, with a price in some region' })
+            return
+          }
+          if (!isRaid && priceEu <= 0 && priceUs <= 0 && priceKr <= 0 && priceTw <= 0) {
             addToast({ type: 'error', title: 'At least one regional price must be greater than 0' })
             return
           }
@@ -89,12 +98,13 @@ export default function ServiceForm({
             addToast({ type: 'error', title: 'Expected duration must be greater than 0' })
             return
           }
-          const problem = teamProblem(team)
+          const problem = isRaid ? null : teamProblem(team)
           if (problem) {
             addToast({ type: 'error', title: problem })
             return
           }
-          const { boosters, roles } = teamToSave(team)
+          // The boosters of a raid are the ones of each run
+          const { boosters, roles } = isRaid ? SOLO : teamToSave(team)
           const serviceData = {
             name: formData.get('name') as string,
             category: formData.get('category') as string,
@@ -109,6 +119,8 @@ export default function ServiceForm({
             estimated_minutes: estMinutes,
             default_boosters_required: boosters,
             role_template: roles,
+            raid_max_players: isRaid ? parseInt(formData.get('raid_max_players') as string) : null,
+            raid_prices: isRaid ? rowsToSave(priceRows) : [],
             game_id: gameIdValue && gameIdValue !== '' ? gameIdValue : null,
           }
           if (editingService) {
@@ -218,6 +230,31 @@ export default function ServiceForm({
           <label className="block text-sm mb-1">Customer-facing description (avoid WoW jargon)</label>
           <textarea name="plain_description" className="input" rows={2} defaultValue={editingService?.plain_description ?? ''} placeholder="Plain-language description for customers unfamiliar with boosting terms" />
         </div>
+        <div>
+          <label htmlFor="service-sold" className="block text-sm mb-1">How it is sold</label>
+          <select id="service-sold" className="select" value={isRaid ? 'raid' : 'service'} onChange={(e) => setIsRaid(e.target.value === 'raid')}>
+            <option value="service">Ordered on its own</option>
+            <option value="raid">By the seat, in raid runs</option>
+          </select>
+          {isRaid && (
+            <p className="text-xs text-gray-500 mt-1">
+              It is only sold in the runs that you schedule in Raid Runs. The other pages show what its cheapest seat costs and lead there.
+            </p>
+          )}
+        </div>
+        {isRaid ? (
+          <>
+            <div>
+              <label htmlFor="service-raid-players" className="block text-sm mb-1">Players that fit in the raid</label>
+              <input
+                id="service-raid-players" type="number" name="raid_max_players" className="input" min={3} max={40} required
+                defaultValue={editingService?.raid_max_players ?? 30}
+              />
+              <p className="text-xs text-gray-500 mt-1">The seats and the boosters of a run together are not more than these. 40 at most</p>
+            </div>
+            <RaidPriceFields rows={priceRows} onChange={setPriceRows} />
+          </>
+        ) : (
         <div className="grid grid-cols-2 gap-3">
           <div>
             <label className="block text-sm mb-1">Price EU (gold)</label>
@@ -236,6 +273,7 @@ export default function ServiceForm({
             <input type="number" name="price_tw" className="input" defaultValue={editingService?.price_tw ?? 0} />
           </div>
         </div>
+        )}
         <div>
           <label className="block text-sm mb-1">Expected Duration (minutes)</label>
           <input type="number" name="estimated_minutes" className="input" min="1" defaultValue={editingService?.estimated_minutes ?? ''} placeholder="e.g. 60" />
@@ -254,7 +292,7 @@ export default function ServiceForm({
             <input type="number" name="sort_order" className="input" defaultValue={editingService?.sort_order ?? 0} />
           </div>
         </div>
-        <TeamFields value={team} onChange={setTeam} />
+        {!isRaid && <TeamFields value={team} onChange={setTeam} />}
         <div className="flex space-x-3 pt-2">
           <button type="button" onClick={onClose} className="btn-secondary flex-1">
             Cancel

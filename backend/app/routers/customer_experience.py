@@ -23,6 +23,7 @@ from app.services.assignment_service import refuse_unless_doing, refuse_unless_f
 from app.services.auth import get_current_user
 from app.services.order_notices import announce_stage, open_payment_ticket
 from app.services.order_service import team_for
+from app.services.raid_prices import refuse_raids
 from app.services.state_machine import execute_step_transition, record_transition
 from app.models.order import TransitionType
 from app.services.notification_service import notify_admins_order_ready_for_completion
@@ -206,6 +207,7 @@ async def create_favorite(
     service = service_result.scalar_one_or_none()
     if not service:
         raise HTTPException(status_code=404, detail="Service not found")
+    refuse_raids(service)
     try:
         check_options(service, data.selected_options)
     except ValueError as e:
@@ -323,6 +325,7 @@ async def reorder_from_favorite(
 
     if not service or not service.is_active:
         raise HTTPException(status_code=400, detail="Service is no longer available")
+    refuse_raids(service)
 
     try:
         check_options(service, favorite.selected_options)

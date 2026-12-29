@@ -9,6 +9,7 @@ from __future__ import annotations
 import hashlib
 import re
 import uuid
+from types import SimpleNamespace
 
 import pytest
 from sqlalchemy.exc import IntegrityError
@@ -21,6 +22,7 @@ from app.models.partner import ApiPartner
 from app.models.service import Service, ServiceCategory
 from app.models.user import User
 from tests.test_friend_reward import bought  # noqa: F401  fixture
+from tests.test_raid_prices import new_raid, raid, run_of  # noqa: F401  fixtures
 
 pytestmark = pytest.mark.asyncio(loop_scope="session")
 
@@ -31,13 +33,21 @@ BUNDLE = {
     "service_items": [{"service_id": "{service}", "quantity": 1}],
 }
 SERVICE = {"name": "A key", "category": "MYTHIC_PLUS", "description": "In time", "price_eu": 5, "price_us": 5}
+SEAT = {"kind": "seat", "name": "VIP", "price_eu": 5}
+A_RAID = {"raid_max_players": 30, "raid_prices": [SEAT]}
+RUN = {
+    "service_id": "{raid}", "region": "eu", "start_at": "2099-01-02T20:00:00", "seats": 8, "boosters": 20,
+    "sells": [{"raid_price_id": "{seat}", "price": 5}], "leader": {"user_id": "{admin}", "character_class": "mage", "spec": "fire"},
+}
 PAYOUT = {"amount": 5}
 AD_PAYOUT = {**PAYOUT, "advertiser_id": "{seller}"}
 
 # What each route needs besides the ids. {order}, {team}... are things that exist.
 BODIES = {
-    "POST /services": SERVICE,
-    "PUT /services/{service}": {},
+    "POST /services": {**SERVICE, **A_RAID},
+    "PUT /services/{raid}": A_RAID,
+    "POST /admin/raids": RUN,
+    "PUT /admin/raids/{run}": {**RUN, "version": 1},
     "POST /orders/": CHARACTER,
     "PATCH /orders/{order}": {},
     "POST /orders/{team}/team/invite": {"role": "healer"},
@@ -63,8 +73,10 @@ BODIES = {
 NO_REFERENCE = {
     ("POST /orders/", "order_id"), ("POST /admin/orders", "order_id"), ("POST /advertiser/orders", "order_id"),
     ("POST /partner/orders", "order_id"),
-    ("POST /admin/orders", "bundle_id"), ("PATCH /orders/{order}", "advertiser_id"),
+    ("POST /admin/orders", "bundle_id"), ("PATCH /orders/{order}", "advertiser_id"), ("POST /services", "id"),
 }
+# Where a body has an id that is not at its beginning: in the first one of a list, or in something of it.
+INSIDE = {"id": ("raid_prices", "sells"), "raid_price_id": ("sells",), "user_id": ("leader",)}
 IN_THE_PATH = {
     "PUT /operations/capacity/service/{missing}": {"max_daily_orders": 5},
     "PUT /operations/capacity/booster/{missing}": {"max_concurrent_orders": 5},
@@ -104,7 +116,7 @@ def test_every_route_that_takes_an_id_in_its_body_is_here():
 
 
 @pytest.fixture
-async def things(db_session, bought, customer_user, admin_user, advertiser_user, test_service):  # noqa: F811
+async def things(db_session, bought, customer_user, admin_user, advertiser_user, test_service, raid, run_of):  # noqa: F811
     """One of each thing that the paths name, and a partner."""
     order = await bought(customer_user, status=OrderStatus.CONFIRMED, booster_id=None)
     played, team = await bought(customer_user), await bought(customer_user, required_boosters=5)
@@ -121,7 +133,8 @@ async def things(db_session, bought, customer_user, admin_user, advertiser_user,
     await db_session.commit()
     return {
         "order": order, "played": played, "team": team, "bundle": bundle, "dispute": dispute, "service": test_service,
-        "seller": advertiser_user,
+        "seller": advertiser_user, "admin": admin_user, "raid": SimpleNamespace(id=raid["id"]),
+        "seat": SimpleNamespace(id=raid["raid_prices"][0]["id"]), "run": SimpleNamespace(id=(await run_of(raid)).number),
     }
 
 
@@ -135,6 +148,12 @@ def _filled(value, things: dict):
 
 def _with(body, field: str):
     """The same body, with an id of nothing where the route takes it."""
+    for inside in INSIDE.get(field, ()):
+        if inside in body:
+            one = body[inside][0] if isinstance(body[inside], list) else body[inside]
+            # A line of a run is named by one of its two ids
+            changed = {**({name: value for name, value in one.items() if name != "raid_price_id"} if field == "id" else one), field: MISSING}
+            return {**body, inside: [changed] if isinstance(body[inside], list) else changed}
     if "items" in body or "service_items" in body and field == "service_id":
         inside = "items" if "items" in body else "service_items"
         return {**body, inside: [_with(body[inside][0], field)]}

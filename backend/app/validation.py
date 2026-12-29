@@ -17,6 +17,8 @@ from pydantic import AfterValidator, Field
 from starlette.datastructures import UploadFile
 from starlette.requests import HTTPConnection
 
+from app.wow_classes import class_key
+
 
 def _to_utc(value: datetime) -> datetime:
     return value.astimezone(timezone.utc).replace(tzinfo=None) if value.tzinfo else value
@@ -108,7 +110,7 @@ def refuse_bundle_mark(value: str, what: str = "notes") -> str:
 # What every route that creates an order takes. With these types a new route has the same rules.
 CharacterName = Annotated[str, AfterValidator(partial(validate_wow_name, what="character name"))]
 RealmName = Annotated[str, AfterValidator(partial(validate_wow_name, what="realm"))]
-ClassName = Annotated[str, AfterValidator(lambda value: value and validate_wow_name(value, "class"))]  # a form sends ""
+ClassName = Annotated[str, AfterValidator(lambda value: value and class_key(value))]  # a form sends ""
 DiscordId = Annotated[str, AfterValidator(validate_discord_id)]
 OrderNotes = Annotated[str, AfterValidator(refuse_bundle_mark)]
 

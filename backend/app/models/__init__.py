@@ -36,6 +36,7 @@ from app.models.advertiser_payment import AdvertiserPayment, AdvertiserPaymentSt
 from app.models.booster_character import BoosterCharacter, LinkedBy
 from app.models.partner import ApiPartner
 from app.models.gold_receiver import GoldReceiver
+from app.models.raid import RaidPrice, RaidRun, RaidRunPrice, RaidSeat, RaidSignup
 
 __all__ = [
     "User", "UserRole", "AdvertiserTier",
@@ -73,4 +74,6 @@ __all__ = [
     # API Partners
     "ApiPartner",
     "GoldReceiver",
+    # Raid runs
+    "RaidPrice", "RaidRun", "RaidRunPrice", "RaidSeat", "RaidSignup",
 ]

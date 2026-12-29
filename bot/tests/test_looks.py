@@ -72,6 +72,17 @@ def test_a_team_has_the_names_and_the_colours_of_the_web():
     assert looks.TEAM.keys() == {*web, *dict(shared)}
 
 
+def test_the_run_of_a_raid_has_the_names_the_colours_and_the_words_of_the_web():
+    web = _on_the_web("RUN")
+    shared = re.findall(r"(\w+): ORDER\.(\w+),", _table("RUN"))
+
+    assert {status: (look.name, look.color, look.icon) for status, look in looks.RUN.items() if status in web} == web and len(web) == 2
+    assert len(shared) == 3 and all(looks.RUN[status] is looks.ORDER[same] for status, same in shared)
+    assert looks.RUN.keys() == {*web, *dict(shared)}
+    assert looks.RUN_SALES == dict(re.findall(r"(\w+): '([^']+)'", _table("RUN_SALES")))
+    assert looks.RUN_LOOT == re.search(r"^export const runLoot = .*`(.+)`$", STATUS, re.M)[1].replace("${", "{")
+
+
 def test_each_stage_has_the_name_and_the_icon_of_the_web():
     web = {
         value: (label, json.loads(f'"{icon}"'))

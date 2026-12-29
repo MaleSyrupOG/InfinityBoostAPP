@@ -78,6 +78,7 @@ from app.services.operations_service import open_dispute
 from app.services.payment_deadline import (
     asks_for_gold, cancelled_since, latest_schedule, payment_expired, restart_period, set_price, waits_for_receiver,
 )
+from app.services.raid_prices import refuse_raids
 from app.services.referral_service import (
     HOW_IT_WORKS, YOURS, announce_reward, pay_reward, promise_text, referral_info, use_friend_code,
 )
@@ -181,6 +182,7 @@ class BotService(BaseModel):
     sale: BotSale | None
     required_options: list[str]
     required_boosters: int  # the price is for all of them
+    is_raid: bool  # it is only sold in its runs, and these are the prices of its cheapest seat
 
 
 @router.get("/services", response_model=list[BotService])
@@ -219,6 +221,7 @@ async def list_bot_services(
             sale=sales[service.id],
             required_options=required_options(service),
             required_boosters=team_for(service).boosters,
+            is_raid=service.raid_max_players is not None,
         )
 
     return [listed(service) for service in services]
@@ -252,6 +255,7 @@ async def quote_bot_order(
         raise HTTPException(404, "Service not found")
     if not service.is_active:
         raise HTTPException(400, "Service is not available")
+    refuse_raids(service)
     if service.get_price(region.value) <= 0:
         raise HTTPException(400, f"This service is not available in {region.value.upper()}")
     refuse_options_to_choose(service)
@@ -475,6 +479,7 @@ async def create_bot_order(
 
         if not service.is_active:
             raise HTTPException(400, "Service is not available")
+        refuse_raids(service)
 
     # Whatever an advertiser books has the price that they agreed with the customer.
     from_catalogue = service is not None and not data.advertiser_discord_id

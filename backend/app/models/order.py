@@ -305,6 +305,11 @@ class Order(Base):
         UUID(as_uuid=True), ForeignKey("bundles.id", ondelete="SET NULL"), nullable=True
     )
 
+    # The run of a raid that this order is a seat of. What it bought there is in raid_seats.
+    raid_run_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("raid_runs.id"), nullable=True, index=True
+    )
+
     # Affiliate balance discount
     affiliate_balance_used: Mapped[int] = mapped_column(BigInteger, default=0)  # Gold discount from affiliate balance
     loyalty_balance_used: Mapped[int] = mapped_column(BigInteger, default=0)  # Gold discount from milestone loyalty balance

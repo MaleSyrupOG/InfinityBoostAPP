@@ -28,6 +28,7 @@ from app.services.order_notices import open_payment_ticket
 from app.services.order_service import (
     charge_order_total, made_before, refuse_options_to_choose, refuse_suspended, service_price, team_for,
 )
+from app.services.raid_prices import refuse_raids
 from app.services.state_machine import record_transition
 from app.validation import CharacterName, ClassName, DiscordId, OrderNotes, RealmName, as_written
 
@@ -119,6 +120,10 @@ class CatalogServiceResponse(BaseModel):
     estimated_minutes: int | None
     game_id: UUID | None
     required_boosters: int = Field(..., description="How many boosters do it. The price is for the whole team.")
+    is_raid: bool = Field(..., description=(
+        "A raid is only sold in its runs, on its page: POST /partner/orders refuses it. Its prices are the ones of its cheapest "
+        "seat, so say \"from\"."
+    ))
 
 
 def _catalog_entry(service: Service, sale: FlashSale | None) -> CatalogServiceResponse:
@@ -127,7 +132,7 @@ def _catalog_entry(service: Service, sale: FlashSale | None) -> CatalogServiceRe
         description=service.description, plain_description=service.plain_description,
         price_eu=service_price(service, "eu", sale), price_us=service_price(service, "us", sale),
         image_url=service.image_url, estimated_minutes=service.estimated_minutes,
-        game_id=service.game_id, required_boosters=team_for(service).boosters,
+        game_id=service.game_id, required_boosters=team_for(service).boosters, is_raid=service.raid_max_players is not None,
     )
 
 
@@ -140,7 +145,7 @@ async def partner_catalog(
     """List active services at the price of an order made now, with the flash sales applied.
 
     A service with options that the customer must choose is listed at its base price, and it is only sold on
-    its page: POST /partner/orders refuses it.
+    its page: POST /partner/orders refuses it. So is a raid (is_raid), whose price is the one of its cheapest seat.
     """
     query = select(Service).where(Service.is_active.is_(True))
     if game_id:
@@ -262,7 +267,7 @@ async def partner_create_order(
     """Create an order on behalf of a customer (partner-sourced), at the price of this moment.
 
     The answer says the price: a flash sale can start or end after reading the catalog. 400 if the service has
-    options that the customer must choose, or if they have an unpaid order of the same limited sale.
+    options that the customer must choose, if it is a raid, or if they have an unpaid order of the same limited sale.
 
     You can have a number of orders waiting for payment at once: 20, unless the platform gave you another one. Over it the answer is
     409, and it says how many wait and how many you can have. You can go on when one of them is paid or cancelled.
@@ -288,6 +293,7 @@ async def partner_create_order(
     service = svc_result.scalar_one_or_none()
     if not service:
         raise HTTPException(400, "Service not found or inactive")
+    refuse_raids(service)
 
     refuse_options_to_choose(service)
     try:

@@ -1,4 +1,5 @@
 import { test, expect, type ConsoleMessage, type Page } from '@playwright/test';
+import { CLASSES } from './raids-data';
 
 test.beforeEach(async ({ page }) => {
   await page.routeWebSocket('**/ws/orders', () => {});
@@ -130,6 +131,12 @@ async function mockApis(page: Page, serviceData = MOCK_SERVICE) {
       contentType: 'application/json',
       body: JSON.stringify(MOCK_USER),
     });
+  });
+
+  // The classes of the game: the only list is the one of the API
+  await page.route('**/config/classes', async (route) => {
+    if (!isApiRequest(route)) { await route.fallback(); return; }
+    await route.fulfill({ json: CLASSES });
   });
 
   // Mock affiliate balance

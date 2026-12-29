@@ -52,12 +52,13 @@ generate_configs() {
   advertiser_role="$(yq eval '.discord.advertiser_role_id' "$yaml")"
 
   # Channels
-  local ch_orders ch_tickets ch_apps ch_payout ch_status
+  local ch_orders ch_tickets ch_apps ch_payout ch_status ch_raids
   ch_orders="$(yq eval '.discord.channels.orders // "0"' "$yaml")"
   ch_tickets="$(yq eval '.discord.channels.tickets_category // "0"' "$yaml")"
   ch_apps="$(yq eval '.discord.channels.applications // "0"' "$yaml")"
   ch_payout="$(yq eval '.discord.channels.payout // "0"' "$yaml")"
   ch_status="$(yq eval '.discord.channels.order_status // "0"' "$yaml")"
+  ch_raids="$(yq eval '.discord.channels.raids // "0"' "$yaml")"
 
   # Optional channels (default to 0)
   local ch_audit ch_transcript ch_adv_apps ch_create_order ch_dispute
@@ -120,6 +121,7 @@ generate_configs() {
       -e "s|__ADVERTISER_APPLICATIONS_CHANNEL_ID__|${ch_adv_apps}|g" \
       -e "s|__WFPAYMENT_CATEGORY_ID__|${ch_payout}|g" \
       -e "s|__ORDER_STATUS_CHANNEL_ID__|${ch_status}|g" \
+      -e "s|__RAIDS_CHANNEL_ID__|${ch_raids}|g" \
       -e "s|__AUDIT_LOG_CHANNEL_ID__|${ch_audit}|g" \
       -e "s|__TRANSCRIPT_CHANNEL_ID__|${ch_transcript}|g" \
       -e "s|__CREATE_ORDER_CHANNEL_ID__|${ch_create_order}|g" \

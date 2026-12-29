@@ -14,7 +14,7 @@ from config import Config
 from menus import PagedMenu, game_options
 from roll_embed import NO_PRICE, local_time, order_price, requested_time
 from service_prices import (
-    REGIONS, add_team, add_total, balance_used, loyalty_notice, menu_price, options_notice, with_team,
+    REGIONS, add_team, add_total, balance_used, loyalty_notice, menu_price, options_notice, raid_notice, with_team,
 )
 from validation import as_text, validate_order_number
 from views import PaymentSentButton, PaymentSentView
@@ -1007,7 +1007,7 @@ class ServiceSelectView(PagedMenu):
             await interaction.response.send_message("Service not found.", ephemeral=True)
             return
 
-        notice = options_notice(service)
+        notice = raid_notice(service) or options_notice(service)
         if notice:
             await interaction.response.send_message(notice, ephemeral=True)
             return

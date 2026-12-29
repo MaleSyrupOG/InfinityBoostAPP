@@ -7,6 +7,7 @@ import { SlidePanel, useToast } from './shared'
 import { useBoosterEarningsRate, calculatePayout } from '../../hooks/useConfig'
 import { useOrderId } from '../../hooks/useOrderId'
 import TeamFields from './TeamFields'
+import ClassSelect from '../ClassSelect'
 import { SOLO, teamProblem, teamToSave } from '../../utils/team'
 import { apiReason } from '../../utils/apiError'
 
@@ -41,7 +42,8 @@ export default function CreateOrderModal({ isOpen, onClose }: CreateOrderModalPr
     enabled: isOpen,
   })
   const services: Service[] = servicesData?.data ?? []
-  const activeServices = services.filter((s) => s.is_active)
+  // A raid is only sold in its runs, and the API refuses it here
+  const activeServices = services.filter((s) => s.is_active && !s.raid_max_players)
 
   // Computed values
   const goldNum = parseInt(totalGold) || 0
@@ -105,7 +107,7 @@ export default function CreateOrderModal({ isOpen, onClose }: CreateOrderModalPr
       total_gold: goldNum,
       character_name: characterName.trim(),
       character_realm: characterRealm.trim(),
-      character_class: characterClass.trim() || null,
+      character_class: characterClass || null,
       faction,
       region,
       notes: notes.trim() || null,
@@ -217,14 +219,8 @@ export default function CreateOrderModal({ isOpen, onClose }: CreateOrderModalPr
               />
             </div>
             <div>
-              <label className="block text-xs text-gray-400 mb-1">Class</label>
-              <input
-                type="text"
-                value={characterClass}
-                onChange={(e) => setCharacterClass(e.target.value)}
-                className="input w-full"
-                placeholder="Warrior"
-              />
+              <label htmlFor="create-order-class" className="block text-xs text-gray-400 mb-1">Class</label>
+              <ClassSelect id="create-order-class" className="select w-full" value={characterClass} onChange={setCharacterClass} />
             </div>
             <div>
               <label className="block text-xs text-gray-400 mb-1">Faction *</label>

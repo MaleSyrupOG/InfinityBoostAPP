@@ -1,4 +1,4 @@
-import { formatGold } from '../utils/format'
+import { formatDuration, formatGold } from '../utils/format'
 import { useParams, Link, useNavigate, useSearchParams } from 'react-router'
 import { useQuery } from '@tanstack/react-query'
 import { useState, useEffect } from 'react'
@@ -18,6 +18,7 @@ import { getRegionPrice } from '../types/region'
 import { isBundleOrder } from '../utils/bundle'
 import { afterLoyalty, modifierLabel, salePrice } from '../utils/price'
 import { buildOAuthState } from '../utils/security'
+import { ROUTES } from '../constants/routes'
 
 const DISCORD_CLIENT_ID = import.meta.env.VITE_DISCORD_CLIENT_ID || ''
 const getDiscordRedirectUri = () => {
@@ -32,15 +33,6 @@ function getSelectChoices(choices: ServiceOption['choices']): ChoiceItem[] {
   if (Array.isArray(choices)) return choices
   if ('items' in choices && Array.isArray(choices.items)) return choices.items
   return []
-}
-
-function formatDuration(minutes: number | null): string | null {
-  if (minutes === null || minutes === undefined) return null
-  if (minutes < 60) return `~${minutes} min`
-  const hours = Math.floor(minutes / 60)
-  const remainingMins = minutes % 60
-  if (remainingMins === 0) return `~${hours}h`
-  return `~${hours}h ${remainingMins}m`
 }
 
 function ServiceDetail() {
@@ -243,7 +235,10 @@ function ServiceDetail() {
     </div>
   )
   const categoryName = CATEGORY_DISPLAY[service.category] || service.category
-  const duration = formatDuration(service.estimated_minutes)
+  const duration = service.estimated_minutes == null ? null : formatDuration(service.estimated_minutes)
+  // A raid is only sold in its runs: this page says what a seat is and what it costs, and leads there
+  const isRaid = !!service.raid_max_players
+  const soldHere = (service.raid_prices ?? []).filter((price) => price.is_active && getRegionPrice(price, region) > 0)
 
   const serviceJsonLd: Record<string, unknown> = {
     "@context": "https://schema.org",
@@ -253,8 +248,9 @@ function ServiceDetail() {
     "category": categoryName,
     "brand": { "@type": "Organization", "name": "Infinity Boost" },
     "offers": {
-      "@type": "Offer",
-      "price": String(discountedPrice),
+      ...(isRaid
+        ? { "@type": "AggregateOffer", "lowPrice": String(discountedPrice) }
+        : { "@type": "Offer", "price": String(discountedPrice) }),
       "priceCurrency": "XAU",
       "availability": "https://schema.org/InStock",
     },
@@ -341,8 +337,10 @@ function ServiceDetail() {
             <section className="card p-6 mb-6">
               <h2 className="font-bold text-lg mb-4">Pricing</h2>
               <div className="text-center mb-4">
-                <div className="text-gray-500 text-sm mb-1">{region.toUpperCase()} Server Price</div>
-                {flashSale ? (
+                <div className="text-gray-500 text-sm mb-1">{region.toUpperCase()} Server Price{isRaid && originalPrice > 0 && ', from'}</div>
+                {isRaid && originalPrice === 0 ? (
+                  <p className="text-gray-400">No seat is listed for {region.toUpperCase()}. A run there can have its own price.</p>
+                ) : flashSale ? (
                   <div className="space-y-2">
                     <div className="flex items-center justify-center gap-3">
                       <span className="text-gray-400 line-through text-2xl">{formatGold(originalPrice)}</span>
@@ -378,6 +376,27 @@ function ServiceDetail() {
               <label className="block text-sm font-semibold mb-2" id="region-label">Select Region</label>
               <RegionSelector value={region} onChange={setRegion} />
             </section>
+
+            {isRaid && soldHere.length > 0 && (
+              <section className="card p-6 mb-6" aria-label="What is sold in its runs">
+                <h2 className="font-bold text-lg mb-1">In Its Runs</h2>
+                <p className="text-sm text-gray-400 mb-4">Each run says which of these it sells, and can have another price.</p>
+                <ul className="space-y-3">
+                  {soldHere.map((price) => (
+                    <li key={price.id} className="p-3 bg-gray-800/50 rounded-lg">
+                      <div className="flex items-baseline justify-between gap-3">
+                        <span className="font-semibold min-w-0 break-words">{price.name}</span>
+                        <span className="text-wow-gold whitespace-nowrap">
+                          {price.kind === 'item' && '+ '}
+                          {formatGold(price.kind === 'seat' && flashSale ? salePrice(getRegionPrice(price, region), flashSale) : getRegionPrice(price, region))}
+                        </span>
+                      </div>
+                      {price.description && <p className="text-xs text-gray-400 mt-1 whitespace-pre-line break-words">{price.description}</p>}
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            )}
 
             {/* Service Options */}
             {service.options.length > 0 && (
@@ -433,7 +452,11 @@ function ServiceDetail() {
             )}
 
             {/* Order Button */}
-            {originalPrice === 0 ? (
+            {isRaid ? (
+              <Link to={ROUTES.raidRuns(service.id)} className="block w-full text-center btn-primary py-4 text-lg font-bold min-h-[44px]">
+                See the Runs
+              </Link>
+            ) : originalPrice === 0 ? (
               <div className="w-full text-center py-4 bg-gray-800 rounded-lg text-gray-400">
                 This service is not available in the {region.toUpperCase()} region
               </div>
@@ -466,7 +489,7 @@ function ServiceDetail() {
       </div>
 
       {/* Order Modal */}
-      {service && (
+      {!isRaid && (
         <OrderModal
           service={service}
           region={reorderData?.region || region}

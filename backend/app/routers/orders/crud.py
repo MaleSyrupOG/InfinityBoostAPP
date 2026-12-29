@@ -40,6 +40,7 @@ from app.services.audit_service import log_order_event
 from app.services.booster_payouts import refuse_if_paid
 from app.services.payment_confirmation import confirm_payment
 from app.services.payment_deadline import refuse_without_price
+from app.services.raid_prices import refuse_raids
 from app.services.roll_service import (
     give_order, hand_over, lead_slot, refuse_if_assigned, refuse_without_booster, reset_round,
 )
@@ -316,6 +317,7 @@ async def create_order(
 
         if not bundle:
             raise HTTPException(status_code=404, detail="Bundle not found")
+        refuse_raids(*(item.service for item in bundle.sorted_items))
 
         total_gold = bundle.get_price(data.region.value)
         service_name = f"[BUNDLE] {bundle.name}"
@@ -355,6 +357,7 @@ async def create_order(
 
         if not service.is_active:
             raise HTTPException(status_code=400, detail="Service is not available")
+        refuse_raids(service)
 
         # Calculate total, with the sale and the options
         try:

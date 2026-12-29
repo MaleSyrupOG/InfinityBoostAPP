@@ -14,6 +14,8 @@ const BecomeAdvertiser = lazy(() => import('./pages/BecomeAdvertiser'))
 const Bundles = lazy(() => import('./pages/Bundles'))
 const BundleDetail = lazy(() => import('./pages/BundleDetail'))
 const ServiceDetail = lazy(() => import('./pages/ServiceDetail'))
+const Raids = lazy(() => import('./pages/Raids'))
+const RaidRunPage = lazy(() => import('./pages/RaidRunPage'))
 const Affiliate = lazy(() => import('./pages/Affiliate'))
 const DisputesPage = lazy(() => import('./pages/DisputesPage'))
 const Settings = lazy(() => import('./pages/Settings'))
@@ -45,6 +47,7 @@ const PerformancePage = lazy(() => import('./pages/booster/PerformancePage'))
 const AdminLayout = lazy(() => import('./components/admin/AdminLayout'))
 const CommandCenter = lazy(() => import('./pages/admin/CommandCenter'))
 const OrdersTab = lazy(() => import('./pages/admin/tabs/OrdersTab'))
+const RaidsTab = lazy(() => import('./pages/admin/tabs/RaidsTab'))
 const BulkImportTab = lazy(() => import('./pages/admin/tabs/BulkImportTab'))
 const BoosterPaysTab = lazy(() => import('./pages/admin/tabs/BoosterPaysTab'))
 const AdvertiserPaysTab = lazy(() => import('./pages/admin/tabs/AdvertiserPaysTab'))
@@ -88,6 +91,8 @@ function App() {
           <Route path="bundles" element={<Bundles />} />
           <Route path="bundle/:id" element={<BundleDetail />} />
           <Route path="service/:id" element={<ServiceDetail />} />
+          <Route path="raids" element={<Raids />} />
+          <Route path="raids/:number" element={<RaidRunPage />} />
           <Route path="boosters/:id" element={<BoosterProfilePage />} />
           <Route path="affiliate" element={<Affiliate />} />
           <Route path="disputes" element={<DisputesPage />} />
@@ -128,6 +133,7 @@ function App() {
           <Route path="orders" element={<OrdersTab />} />
           <Route path="orders/:id" element={<OrderDetail />} />
           <Route path="orders/import" element={<BulkImportTab />} />
+          <Route path="raids" element={<RaidsTab />} />
           <Route path="payments/booster" element={<BoosterPaysTab />} />
           <Route path="payments/advertiser" element={<AdvertiserPaysTab />} />
           <Route path="payments/transactions" element={<TransactionsTab />} />

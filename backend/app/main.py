@@ -78,6 +78,7 @@ from app.routers.config import router as config_router
 from app.routers.bot_characters import router as bot_characters_router
 from app.routers.seo import router as seo_router
 from app.routers.partner import router as partner_router, admin_router as partner_admin_router, know_the_keys
+from app.routers.raids import router as raids_router, admin_router as raids_admin_router, bot_router as raids_bot_router
 from app.websocket import manager
 from app.services import private_files
 from app.services.auth import decode_token
@@ -1394,6 +1395,9 @@ app.include_router(bot_characters_router)
 app.include_router(seo_router)
 app.include_router(partner_router)
 app.include_router(partner_admin_router)
+app.include_router(raids_router)
+app.include_router(raids_admin_router)
+app.include_router(raids_bot_router)
 
 # Everybody reads the pictures of what is sold. The other uploads have a route of their own below.
 for _subdir in ("services", "games", "bundles"):

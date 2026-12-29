@@ -6,8 +6,9 @@ from uuid import UUID
 
 from sqlalchemy import select, text
 from app.database import engine, async_session
-from app.models import Service, ServiceCategory, User, UserRole
+from app.models import RaidPrice, Service, ServiceCategory, User, UserRole
 from app.models.game import Game
+from app.services.raid_prices import price_from_list
 from demo_profiles import PROFILES
 
 
@@ -39,6 +40,7 @@ async def seed():
         game_id = await db.scalar(select(Game.id).where(Game.slug == "wow-midnight"))
         if not game_id:
             raise RuntimeError("Missing game from migrations")
+        is_new = not await db.scalar(select(Service.id).limit(1))
         for i, (name, category, price) in enumerate((
             ("Mythic+ 10 · Local", ServiceCategory.MYTHIC_PLUS, 50000),
             ("Raid · Local", ServiceCategory.RAID, 100000),
@@ -53,6 +55,23 @@ async def seed():
                     price_eu=price, price_us=price, price_kr=price, price_tw=price,
                     estimated_minutes=30, sort_order=i, default_boosters_required=4 if i == 4 else 1,
                 ))
+        if is_new:  # a demo that somebody uses already gets no other service: its raids are made in the panel
+            raid = Service(
+                id=UUID("11111111-2222-4333-8444-000000000005"), game_id=game_id, name="The Venomous Abyss Heroic · Local",
+                category=ServiceCategory.RAID, description="Raid de prueba con oro ficticio. Se vende por plazas, en sus runs.",
+                is_active=True, estimated_minutes=180, sort_order=5, raid_max_players=30, raid_prices=[
+                    RaidPrice(
+                        kind=kind, name=name, description=text, price_eu=price, price_us=price, price_kr=price, price_tw=price,
+                        is_active=True, sort_order=place,
+                    ) for place, (kind, name, text, price) in enumerate((
+                        ("seat", "VIP", "All the loot of your armor that drops, before anybody else", 1_200_000),
+                        ("seat", "Shared loot", "The loot is shared among the customers", 400_000),
+                        ("item", "Trinket of the last boss", "If it does not drop, its gold comes back", 200_000),
+                    ))
+                ],
+            )
+            price_from_list(raid)
+            db.add(raid)
     await engine.dispose()
     print("Local database and demo accounts ready")
 

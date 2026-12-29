@@ -2057,6 +2057,121 @@ async def check_friend_reward():
           "none with the one of an advertiser")
 
 
+async def check_raid_runs():
+    """A run that an admin schedules on the web has one message in the channel of the runs, which follows it until it is cancelled,
+    also after its raid is turned off. /raids shows it, and every list of services leads to it. The raid is one of its own, turned off
+    at the end, and what it costs is what the API says: a sale may cover it."""
+    from webhook_handlers import handle_raid_update
+
+    api, cog = bot.shared_api, bot.get_cog("RaidsCog")
+    channel = FakeChannel(77, "raids")
+    guild = FakeGuild([channel], [], id=1)
+    start = datetime.now(timezone.utc).replace(microsecond=0) + timedelta(days=5)
+
+    async with web_client() as web:
+        boss, _ = await sign_in(web, "admin")
+
+        async def call(method, path, status=200, session=boss, **body):
+            async with web.request(method, path, headers=session, json=body or None) as response:
+                assert response.status == status, (path, response.status, await response.text())
+                return await response.json()
+
+        async def told(number, times):
+            """The backend tells the bot each time that the run changes. offline_bot.py has it: here it is given to the handler."""
+            async with asyncio.timeout(10):
+                while True:
+                    async with bot.api_client.session.get("http://127.0.0.1:8080/local/events") as response:
+                        sent = [body for route, body in (await response.json())["told"] if route == "raid-update" and body["run_number"] == number]
+                    if len(sent) == times:
+                        break
+                    assert len(sent) < times, sent
+                    await asyncio.sleep(0.25)
+            request = SimpleNamespace(headers={"X-Bot-Key": Config.BOT_API_KEY}, json=AsyncMock(return_value=sent[-1]))
+            assert (await handle_raid_update(request)).status == 200
+
+        def shows():
+            assert len(channel.sent) == 1, channel.sent
+            return {field.name: field.value for field in channel.sent[0].embed.fields}
+
+        with patch.object(Config, "RAIDS_CHANNEL_ID", channel.id), patch.object(bot, "get_guild", return_value=guild), \
+                patch.object(type(bot), "user", guild.me):
+            # A raid with runs is not deleted, so the one of an earlier check comes back
+            on_sale = {"is_active": True, "raid_max_players": 30, "raid_prices": [
+                {"kind": kind, "name": name, "price_eu": price}
+                for kind, name, price in (("seat", "VIP", 1_200_000), ("seat", "Shared loot", 400_000), ("item", "Trinket", 200_000))
+            ]}
+            made = [one for one in await call("GET", "/services?active_only=false") if one["name"] == "Raid check"]
+            raid = await call("PUT", f"/services/{made[0]['id']}", **on_sale) if made else await call(
+                "POST", "/services", name="Raid check", category="RAID", description="For the bot check",
+                game_id=(await api.fetch_games())[0]["id"], **on_sale,
+            )
+            vip, shared, trinket = raid["raid_prices"]
+            offers = await call("GET", "/admin/raids/form")
+            assert raid["id"] in [one["id"] for one in offers["raids"]], offers["raids"]
+            leader = next(one for one in offers["boosters"] if one["name"] == "Local Booster")
+            form = {
+                "service_id": raid["id"], "region": "eu", "start_at": start.isoformat(), "seats": 8, "boosters": 20, "armor": "plate",
+                "roles": {"tank": 2, "healer": 4, "mdps": 6, "rdps": 8},
+                "leader": {"user_id": leader["id"], "character_class": "paladin", "spec": "protection"}, "sells": [
+                    {"raid_price_id": vip["id"], "price": 1_300_000, "max_sold": 2}, {"raid_price_id": shared["id"], "price": shared["price_eu"]},
+                    {"raid_price_id": trinket["id"], "price": trinket["price_eu"]},
+                ],
+            }
+            await call("POST", "/admin/raids", 400, **{**form, "seats": 11})  # 31 people in a raid of 30
+            run = await call("POST", "/admin/raids", **form)
+            number = run["number"]
+            await told(number, 1)
+            async with web.get(f"/raids/{number}") as response:  # anybody, without an account
+                page = await response.json()
+            assert (page["seats_left"], page["sales"]) == (8, "coming_soon") and "Local Booster" not in str(page), page
+            sold = {one["name"]: one for one in page["sells"]}
+            assert [one["full_price"] for one in page["sells"]] == [1_300_000, 400_000, 200_000], page
+            fields = shows()
+            assert channel.sent[0].embed.title == f"RUN-{number} · {raid['name']}", channel.sent[0].embed.title
+            assert f"<t:{int(start.timestamp())}:F>" in fields["When"] and fields["Seats"] == "8 of 8 left", fields
+            assert f"{sold['VIP']['price']:,}g · 2 left" in fields["Seats for Sale"], fields
+            assert [button.label for button in channel.sent[0].view.children] == ["Coming soon", "See the Run"]
+
+            run = await call("PUT", f"/admin/raids/{number}", **{**form, "seats": 10, "version": run["version"]})
+            await told(number, 2)
+            assert shows()["Seats"] == "10 of 10 left"
+            later = start + timedelta(days=1)
+            run = await call("POST", f"/admin/raids/{number}/move", start_at=later.isoformat(), version=run["version"])
+            await told(number, 3)
+            assert f"<t:{int(later.timestamp())}:F>" in shows()["When"]
+
+            listed = {field.name: field.value for field in (await invoke("raids")).followup.send.call_args.kwargs["embed"].fields}
+            mine = next(value for name, value in listed.items() if name.startswith(f"RUN-{number} · "))
+            assert f"10 of 10 seats left · Plate · from **{sold['Shared loot']['price']:,}g**" in mine, listed
+
+            event = await invoke("services")
+            view = event.followup.send.call_args.kwargs["view"]
+            event.data = {"values": ["RAID"]}
+            await view.children[0].callback(event)
+            said = next(field.value for field in event.edit_original_response.call_args.kwargs["embed"].fields if field.name == raid["name"])
+            now = next(one["price_eu"] for one in await api.fetch_services() if one["id"] == raid["id"])
+            assert said.startswith("From ") and f"**{now:,}g** EU" in said and "`/raids`" in said, said
+            for name in ("order", "schedule"):
+                event = await invoke(name)
+                event.data = {"values": [raid["id"]]}
+                await event.followup.send.call_args.kwargs["view"].children[0].callback(event)
+                event.response.send_modal.assert_not_awaited()
+                assert f"/raids?raid={raid['id']}" in event.response.send_message.call_args.args[0]
+
+            # Turned off, its runs are in no list. This one can still be cancelled, and its message says both things
+            await call("PUT", f"/services/{raid['id']}", is_active=False)
+            await cog.follow_runs()
+            assert [button.label for button in channel.sent[0].view.children] == ["Sales closed", "See the Run"]
+            assert f"RUN-{number} · " not in str((await invoke("raids")).followup.send.call_args.kwargs["embed"].to_dict())
+            await call("POST", f"/admin/raids/{number}/cancel", version=run["version"])
+            await told(number, 4)
+            assert channel.sent[0].embed.description == "❌ Cancelled" and "Seats for Sale" not in shows()
+            assert number not in [one["number"] for one in await api.get_raid_runs()]  # it needs nothing else
+            await cog.follow_runs()
+            assert len(channel.sent) == 1
+    print("OK raid runs: scheduled, edited, moved and cancelled on the web, one message in Discord until it is over, /raids, and no order for a raid")
+
+
 async def invoke_and_answer(name, *written):
     """A command that writes something down: what it says is an embed only if it did it."""
     event = await invoke(name, "admin", *written)
@@ -2105,6 +2220,7 @@ async def main():
         await check_booking_rules()
         await check_permissions()
         await check_friend_reward()
+        await check_raid_runs()
         for role, command, title in (
             (None, "profile", "Customer Profile"),
             ("booster", "my-earnings", "Payouts to Confirm"),

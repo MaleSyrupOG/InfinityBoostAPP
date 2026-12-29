@@ -26,7 +26,7 @@ def _footer(text: str, listed: list[dict]) -> str:
 MAX_FIELDS, MAX_LISTED = 25, 6000 - 80
 
 
-def _add_all(embed: discord.Embed, sold: list[dict], written: Callable[[dict], tuple[str, str]]) -> None:
+def add_all(embed: discord.Embed, sold: list[dict], written: Callable[[dict], tuple[str, str]]) -> None:
     """The services, bundles or games that fit, and how many are left out. `written` gives the name and the text of one.
 
     The footer has to be there already: it counts too.
@@ -121,7 +121,7 @@ class ServicesCog(BaseCog):
             description="Choose the game you want to browse services for.",
             color=discord.Color.gold(),
         )
-        _add_all(embed, games, self._written_game)
+        add_all(embed, games, self._written_game)
 
         view = GameSelectView(self, games)
         await interaction.followup.send(embed=embed, view=view, ephemeral=True)
@@ -184,7 +184,8 @@ class ServiceCategoryView(discord.ui.View):
         description = service.get("description", "")
         if len(description) > 60:
             description = description[:60] + "..."
-        return with_team(as_text(service["name"]), service), f"{embed_price(service)}\n_{as_text(description)}_"
+        runs = "\nSold in its runs: `/raids`" if service["is_raid"] else ""
+        return with_team(as_text(service["name"]), service), f"{embed_price(service)}{runs}\n_{as_text(description)}_"
 
     async def category_select(self, interaction: discord.Interaction):
         await interaction.response.defer()  # Discord waits three seconds, and the API can take more
@@ -201,7 +202,7 @@ class ServiceCategoryView(discord.ui.View):
             )
             embed.set_footer(text=_footer(f"Order them on {Config.FRONTEND_URL}/bundles", bundles))
             if bundles:
-                _add_all(embed, bundles, self._written_bundle)
+                add_all(embed, bundles, self._written_bundle)
             else:
                 embed.description = "No bundles available at the moment."
             await interaction.edit_original_response(embed=embed, view=self)
@@ -213,7 +214,7 @@ class ServiceCategoryView(discord.ui.View):
 
         embed.set_footer(text=_footer("Use /order to place an order", services))
         if services:
-            _add_all(embed, services, self._written_service)
+            add_all(embed, services, self._written_service)
         else:
             embed.description = "No services available in this category."
 

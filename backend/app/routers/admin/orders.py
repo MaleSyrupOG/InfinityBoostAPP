@@ -39,6 +39,7 @@ from app.services.assignment_service import log_assignment, refuse_if_finished, 
 from app.services.booster_payouts import refuse_if_paid
 from app.services.payment_confirmation import confirm_payment
 from app.services.payment_deadline import restart_period
+from app.services.raid_prices import refuse_raids
 from app.services.roll_service import give_order, hand_over, refuse_if_assigned, refuse_without_booster, reset_round
 from app.services.gold_receivers import announce_filled, show_one
 from app.services.order_notices import announce_booster, announce_refused_payment
@@ -96,6 +97,7 @@ async def create_admin_order(
         raise HTTPException(status_code=404, detail="Service not found")
     if not service.is_active:
         raise HTTPException(status_code=400, detail="Service is not available")
+    refuse_raids(service)
     try:
         check_choices(service, data.selected_options)
     except ValueError as e:

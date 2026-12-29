@@ -8,6 +8,10 @@ export const ROUTES = {
   bundles: '/bundles',
   bundleDetail: (id: string) => `/bundle/${id}`,
   serviceDetail: (id: string) => `/service/${id}`,
+  raids: '/raids',
+  /** The runs of one raid. */
+  raidRuns: (serviceId: string) => `/raids?raid=${serviceId}`,
+  raidRun: (number: number) => `/raids/${number}`,
   boosterProfile: (id: string) => `/boosters/${id}`,
   affiliate: '/affiliate',
   disputes: '/disputes',
@@ -38,6 +42,7 @@ export const ROUTES = {
   adminOrders: '/admin/orders',
   adminOrderDetail: (id: string) => `/admin/orders/${id}`,
   adminOrdersImport: '/admin/orders/import',
+  adminRaids: '/admin/raids',
   adminPaymentsBooster: '/admin/payments/booster',
   adminPaymentsAdvertiser: '/admin/payments/advertiser',
   adminPaymentsTransactions: '/admin/payments/transactions',

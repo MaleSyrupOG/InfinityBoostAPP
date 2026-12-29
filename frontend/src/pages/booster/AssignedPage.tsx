@@ -6,7 +6,7 @@ import { useAuth } from '../../context/AuthContext'
 import { hasRole } from '../../services/api/auth'
 import { ordersApi, AssignedOrder, CATEGORY_DISPLAY } from '../../services/api'
 import { dismissAssigned, dismissInvitation } from '../../utils/liveNotices'
-import { GAME_ROLE_LABELS } from '../../utils/wow-constants'
+import { GAME_ROLE_LABELS, nameOfKey } from '../../utils/wow-constants'
 import RollCountdown, { deadline } from './shared/RollCountdown'
 import EmptyState from '../../components/EmptyState'
 import BoosterPageSkeleton from '../../components/booster/BoosterPageSkeleton'
@@ -318,7 +318,7 @@ function AssignedOrderDetail({ order, onAccept, onDecline, isAccepting, isDeclin
         {order.character_class && (
           <div>
             <span className="text-gray-500">Class:</span>
-            <div className="font-medium capitalize">{order.character_class}</div>
+            <div className="font-medium">{nameOfKey(order.character_class)}</div>
           </div>
         )}
         <div>

@@ -20,6 +20,7 @@ from app.services.auth import get_current_user, get_admin_user
 from app.permissions import require_permission, MANAGE_CATALOG
 from app.services.marketing_service import marketing_service
 from app.services.order_service import team_for
+from app.services.raid_prices import refuse_raids
 from app.services.referral_service import track_code
 from app.models.user import User
 from app.models.marketing import AFFILIATE_TIERS
@@ -276,11 +277,13 @@ class SeasonalEventResponse(BaseModel):
 # ==================== BUNDLE HELPERS ====================
 
 
-async def _refuse_what_is_gone(db: AsyncSession, data: BundleCreate | BundleUpdate) -> None:
-    """Somebody can delete a service or the game of a bundle while its form is open."""
+async def _refuse_what_it_cannot_have(db: AsyncSession, data: BundleCreate | BundleUpdate) -> None:
+    """Somebody can delete a service or the game of a bundle while its form is open. A raid is not sold in a bundle."""
     services = {item.service_id for item in data.service_items or ()}
-    if len((await db.scalars(select(Service.id).where(Service.id.in_(services)))).all()) < len(services):
+    found = (await db.scalars(select(Service).where(Service.id.in_(services)))).all()
+    if len(found) < len(services):
         raise HTTPException(400, "A service of this bundle no longer exists. Load the page again to see the ones that do")
+    refuse_raids(*found)
     if data.game_id and not await db.get(Game, data.game_id):
         raise HTTPException(400, "The game of this bundle no longer exists. Load the page again to see the ones that do")
 
@@ -502,7 +505,7 @@ async def create_bundle(
     current_user: User = require_permission(MANAGE_CATALOG)
 ):
     """Create a new bundle (admin only)."""
-    await _refuse_what_is_gone(db, data)
+    await _refuse_what_it_cannot_have(db, data)
     # Check price validation (warning, not blocking)
     service_items_for_check = [{"service_id": item.service_id, "quantity": item.quantity} for item in data.service_items]
     bundle_prices = {"eu": data.price_eu, "us": data.price_us, "kr": data.price_kr, "tw": data.price_tw}
@@ -556,7 +559,7 @@ async def update_bundle(
     existing = await marketing_service.get_bundle_by_id(db, uuid.UUID(bundle_id))
     if not existing:
         raise HTTPException(status_code=404, detail="Bundle not found")
-    await _refuse_what_is_gone(db, data)
+    await _refuse_what_it_cannot_have(db, data)
 
     update_data = data.model_dump(exclude_unset=True)
     changes: dict[str, dict] = {}

@@ -65,6 +65,7 @@ ASKS = {
 }
 # Of a customer, a booster or an advertiser, who can only do what is theirs, or of the bot itself.
 OF_OTHERS = {
+    "GET /bot/raids", "PUT /bot/raids/{number}/message",
     "GET /bot/services", "GET /bot/quote", "POST /bot/orders", "POST /bot/orders/{order_number}/no-ticket",
     "POST /bot/orders/{order_number}/refund/confirm", "POST /bot/orders/{order_number}/submit-payment",
     "GET /bot/users/{discord_id}/profile", "POST /bot/users/{discord_id}/referral",

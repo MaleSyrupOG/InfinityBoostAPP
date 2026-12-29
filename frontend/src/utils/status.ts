@@ -49,6 +49,26 @@ export function customerStatus(order: { status: string; total_gold: number }): S
   return nothingToPay(order) ? { ...style, label: CUSTOMER_LABELS.nothing_to_pay } : style
 }
 
+/** The run of a raid. */
+const RUN: Record<string, StatusStyle> = {
+  scheduled: { label: 'Scheduled', className: 'bg-blue-500/20 text-blue-400', icon: '📅' },
+  reported: { label: 'Being Reviewed', className: 'bg-purple-500/20 text-purple-400', icon: '📝' },
+  in_progress: ORDER.in_progress,
+  completed: ORDER.completed,
+  cancelled: ORDER.cancelled,
+}
+export const runStatus = (status: string): StatusStyle => RUN[status] ?? fallback(status)
+
+/** What the button of a seat says when it sells none. */
+const RUN_SALES: Record<string, string> = {
+  coming_soon: 'Coming soon',
+  closed: 'Sales closed',
+}
+export const runSales = (sales: string): string => RUN_SALES[sales] ?? RUN_SALES.closed
+
+/** Of a run where most boosters wear one armor. What drops does not depend on who goes, so it does not say what will drop. */
+export const runLoot = (armor: string) => `All the ${armor} that drops is for the customers`
+
 export const assemblyStatus = (status: string): StatusStyle => ASSEMBLY[status] ?? fallback(status)
 
 /** What has a state and is not an order: an application, a dispute, the record of a time limit, a shift, what a booster earns, a

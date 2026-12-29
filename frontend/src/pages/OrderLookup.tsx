@@ -20,6 +20,7 @@ import TradeStep from '../components/TradeStep'
 import { useAuth } from '../context/AuthContext'
 import OrderRefund from '../components/OrderRefund'
 import { useWsStatus } from '../context/WebSocketContext'
+import { nameOfKey } from '../utils/wow-constants'
 import { SEO } from '../components/SEO'
 
 function OrderLookup() {
@@ -318,7 +319,7 @@ function OrderLookup() {
                   {order.character_class && (
                     <div className="flex justify-between">
                       <dt className="text-gray-400">Class</dt>
-                      <dd className="capitalize">{order.character_class}</dd>
+                      <dd>{nameOfKey(order.character_class)}</dd>
                     </div>
                   )}
                   <div className="flex justify-between">

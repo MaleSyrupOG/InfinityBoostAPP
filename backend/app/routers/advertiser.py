@@ -18,6 +18,7 @@ from app.services.order_service import (
     bundle_contents, find_or_create_customer, generate_order_number, given_before, refuse_booking_for_oneself, sell_bundle,
     team_for, who_earns,
 )
+from app.services.raid_prices import refuse_raids
 from app.services.state_machine import record_transition
 from app.models.audit import AuditAction
 from app.models.user import User
@@ -554,6 +555,7 @@ async def create_order_for_customer(
         )
         if not bundle:
             raise HTTPException(status_code=404, detail="Bundle not found")
+    refuse_raids(*(item.service for item in bundle.sorted_items) if bundle else [service])
     if not bundle:  # the web names the bundle too, and that name is not read
         try:
             refuse_bundle_mark(asked, "name of the service")

@@ -1,4 +1,5 @@
 import { api } from './client'
+import type { RaidPrice, RaidPriceData } from './raids'
 
 export interface Service {
   id: string
@@ -15,6 +16,11 @@ export interface Service {
   sort_order: number
   default_boosters_required: number
   role_template: Record<string, number> | null
+  /** How many players fit in it. With this it is a raid: it is only sold in its runs, and its prices are the ones of its cheapest
+   *  seat. */
+  raid_max_players?: number | null
+  /** What is sold in the runs of a raid. An order does not carry it. */
+  raid_prices?: RaidPrice[]
   game_id: string | null
   created_at: string
   estimated_minutes: number | null
@@ -78,6 +84,9 @@ export interface CreateServiceData {
   estimated_minutes?: number | null
   default_boosters_required?: number
   role_template?: Record<string, number> | null
+  raid_max_players?: number | null
+  /** The whole list: what is missing is deleted. */
+  raid_prices?: RaidPriceData[]
   game_id?: string | null
 }
 

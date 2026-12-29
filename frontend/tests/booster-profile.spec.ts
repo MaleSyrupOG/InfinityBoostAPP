@@ -142,7 +142,7 @@ test.describe('Booster profile page (Story 1.4)', () => {
 
     // Verify specialties (use exact to avoid matching review service names)
     await expect(page.getByText('Mythic+', { exact: true })).toBeVisible();
-    await expect(page.getByText('Raids', { exact: true })).toBeVisible();
+    await expect(page.locator('span').getByText('Raids', { exact: true })).toBeVisible();  // not the one of the menu
     await expect(page.getByText('PvP', { exact: true })).toBeVisible();
 
     expect(errors).toEqual([]);

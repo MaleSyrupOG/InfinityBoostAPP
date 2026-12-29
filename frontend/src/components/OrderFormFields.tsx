@@ -1,6 +1,6 @@
 import type { Service, ServiceOption, ChoiceItem, SavedCharacter } from '../services/api'
 import { useFriendCodesTaken } from '../hooks/useConfig'
-import { WOW_CLASSES } from '../utils/wow-constants'
+import ClassSelect from './ClassSelect'
 import { modifierLabel } from '../utils/price'
 
 interface FormData {
@@ -184,19 +184,12 @@ export default function OrderFormFields({
           <label htmlFor="order-class" className="block text-sm font-medium mb-1">
             Class (Optional)
           </label>
-          <select
+          <ClassSelect
             id="order-class"
             className="select w-full min-h-[44px]"
             value={formData.character_class}
-            onChange={(e) => onFieldChange('character_class', e.target.value)}
-          >
-            <option value="">Select class...</option>
-            {WOW_CLASSES.map((cls) => (
-              <option key={cls} value={cls.toLowerCase().replace(/ /g, '_')}>
-                {cls}
-              </option>
-            ))}
-          </select>
+            onChange={(key) => onFieldChange('character_class', key)}
+          />
         </div>
 
         {/* Faction */}

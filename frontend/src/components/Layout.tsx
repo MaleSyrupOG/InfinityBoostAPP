@@ -69,13 +69,16 @@ function Layout() {
               </Link>
             </div>
 
-            {/* Desktop Navigation - Compact */}
-            <nav className="hidden md:flex items-center space-x-6">
+            {/* Desktop navigation. On a tablet its links do not fit next to the account, so they are in the menu of the phone */}
+            <nav className="hidden lg:flex items-center space-x-4 xl:space-x-6 whitespace-nowrap">
               <Link to="/" className="text-midnight-silver/80 hover:text-wow-gold transition-colors">
                 Home
               </Link>
               <Link to="/services" className="text-midnight-silver/80 hover:text-wow-gold transition-colors">
                 Services
+              </Link>
+              <Link to="/raids" className="text-midnight-silver/80 hover:text-wow-gold transition-colors">
+                Raids
               </Link>
               <Link to="/affiliate" className="text-midnight-silver/80 hover:text-wow-gold transition-colors">
                 Affiliate
@@ -101,7 +104,7 @@ function Layout() {
             </nav>
 
             {/* Desktop Auth & Profile */}
-            <div className="hidden md:flex items-center space-x-4">
+            <div className="hidden md:flex items-center space-x-4 ml-auto mr-2 lg:mx-0">
               {isAuthenticated ? (
                 <div className="flex items-center space-x-3">
                   <NotificationBell />
@@ -118,7 +121,7 @@ function Layout() {
                           className="w-8 h-8 rounded-full ring-2 ring-midnight-purple/50"
                         />
                       )}
-                      <span className="text-sm">{user?.discord_username}</span>
+                      <span className="text-sm truncate lg:max-w-16 xl:max-w-none">{user?.discord_username}</span>
                       <svg className={`w-4 h-4 transition-transform ${isProfileOpen ? 'rotate-180' : ''}`} fill="none" stroke="currentColor" viewBox="0 0 24 24">
                         <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
                       </svg>
@@ -179,7 +182,7 @@ function Layout() {
             {/* Mobile Menu Button */}
             <button
               onClick={() => setIsMobileMenuOpen(!isMobileMenuOpen)}
-              className="md:hidden p-2 text-gray-400 hover:text-white"
+              className="lg:hidden p-2 text-gray-400 hover:text-white"
               aria-label="Toggle menu"
             >
               {isMobileMenuOpen ? (
@@ -197,7 +200,7 @@ function Layout() {
 
         {/* Mobile Menu */}
         {isMobileMenuOpen && (
-          <div className="md:hidden bg-wow-card border-t border-midnight-purple/20">
+          <div className="lg:hidden bg-wow-card border-t border-midnight-purple/20">
             <nav className="container mx-auto px-4 py-4 space-y-1">
               {/* Main Links */}
               <Link to="/" onClick={closeMobileMenu} className="block py-2 text-midnight-silver/80 hover:text-wow-gold transition-colors">
@@ -205,6 +208,9 @@ function Layout() {
               </Link>
               <Link to="/services" onClick={closeMobileMenu} className="block py-2 text-midnight-silver/80 hover:text-wow-gold transition-colors">
                 Services
+              </Link>
+              <Link to="/raids" onClick={closeMobileMenu} className="block py-2 text-midnight-silver/80 hover:text-wow-gold transition-colors">
+                Raids
               </Link>
               <Link to="/affiliate" onClick={closeMobileMenu} className="block py-2 text-midnight-silver/80 hover:text-wow-gold transition-colors">
                 Affiliate

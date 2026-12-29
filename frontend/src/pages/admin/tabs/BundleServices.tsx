@@ -44,7 +44,8 @@ export default function BundleServices({ items, allServices, gameId }: BundleSer
   const change = (row: Row, changes: Partial<Row>) =>
     setRows((before) => before.map((other) => (other === row ? { ...other, ...changes } : other)))
 
-  const offered = allServices.filter((service) => service.is_active && (!gameId || service.game_id === gameId))
+  // Not a raid: it is only sold in its runs
+  const offered = allServices.filter((service) => service.is_active && !service.raid_max_players && (!gameId || service.game_id === gameId))
   const groups = new Map<string, string[]>()
   // What was taken off stays in the list, to put it back as it was.
   for (const id of new Set([...offered.map((service) => service.id), ...rows.map((row) => row.service_id)])) {

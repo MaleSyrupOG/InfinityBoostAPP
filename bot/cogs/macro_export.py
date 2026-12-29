@@ -66,7 +66,8 @@ class MacroExportCog(BaseCog):
         for svc in services:
             name = svc.get("name", "Unknown Service")
             category = svc.get("category", "OTHER")
-            prices = "".join(f"{region.upper()}: {_format_gold(svc[f'price_{region}'])} | " for region in sold_in(svc))
+            least = "from " if svc["is_raid"] else ""  # a raid has the price of its cheapest seat
+            prices = "".join(f"{region.upper()}: {least}{_format_gold(svc[f'price_{region}'])} | " for region in sold_in(svc))
             cat_label = _CATEGORY_LABELS.get(category, category.title())
 
             macrotext = (

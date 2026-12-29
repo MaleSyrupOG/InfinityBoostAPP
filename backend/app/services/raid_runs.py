@@ -1,0 +1,526 @@
+"""The runs of a raid: what an admin writes in one, what cannot change any more and since when, and what each one reads of it.
+
+One set of rules for the panel, the public pages and Discord. The routes commit, and announce_run tells the bot after that.
+
+Whoever changes a run locks its raid and then the run, or only the run: whoever changes a raid (routers/services.py) locks it
+first and then looks at its runs.
+"""
+import uuid
+from collections import Counter
+from collections.abc import Iterable, Sequence
+from dataclasses import dataclass, field
+from datetime import datetime, timedelta
+
+from fastapi import BackgroundTasks, HTTPException
+from sqlalchemy import and_, func, or_, select, update
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import selectinload
+
+from app.config import get_settings
+from app.models.audit import AuditAction
+from app.models.booster_character import BoosterCharacter
+from app.models.order import Order, OrderStatus, Region, _utc_now_naive
+from app.models.raid import ENDED, TAKES_A_SEAT, RaidRun, RaidRunPrice, RaidSeat, RaidSignup
+from app.models.service import Service
+from app.models.user import User
+from app.schemas.raid import (
+    AdminRun, BotRun, FormBooster, FormRaid, LeaderResponse, PublicRun, RunEdit, RunForm, RunMove, RunRaid, RunSale, RunSellsResponse,
+    RunVersion, RunWrite, SoldInRun,
+)
+from app.services.audit_service import log_audit_event
+from app.services.auth import NOT_A_BOOSTER, has_role
+from app.services.bot_webhook import tell_bot
+from app.services.marketing_service import marketing_service
+from app.services.order_service import sale_price
+
+# What an admin gets without writing anything else.
+CANCEL_BEFORE, SALES_CLOSE_BEFORE = timedelta(hours=24), timedelta(hours=2)
+LISTED = 100  # of the runs that ended, the last ones
+
+WITH_ITS_RAID = (selectinload(RaidRun.service), selectinload(RaidRun.prices))
+
+
+# ------------------------------------------------------------------------------------- who is in a run
+
+
+@dataclass
+class People:
+    """Who is in a run now. It is counted each time: a number that is saved can be wrong, and this one cannot."""
+    seats: int = 0  # with their payment confirmed
+    spots: int = 0  # boosters who are in, the leader included
+    taken: Counter = field(default_factory=Counter)  # of each line that the run sells
+    bought: set[uuid.UUID] = field(default_factory=set)  # the lines that somebody has bought at any time
+    was_bought: bool = False
+    signed_up: bool = False  # a booster read what it pays and signed up, whatever happened since. A leader that was named did not
+
+
+async def people_in(db: AsyncSession, runs: Sequence[RaidRun]) -> dict[uuid.UUID, People]:
+    found = {run.id: People() for run in runs}
+    for run_id, status, line, item, number in await db.execute(
+        select(Order.raid_run_id, Order.status, RaidSeat.run_price_id, RaidSeat.item_id, func.count())
+        .outerjoin(RaidSeat, RaidSeat.order_id == Order.id).where(Order.raid_run_id.in_(list(found)))
+        .group_by(Order.raid_run_id, Order.status, RaidSeat.run_price_id, RaidSeat.item_id)
+    ):
+        people, lines = found[run_id], [one for one in (line, item) if one]
+        people.was_bought = True
+        people.bought.update(lines)
+        if status in TAKES_A_SEAT:
+            people.seats += number
+            people.taken.update(dict.fromkeys(lines, number))
+    for run_id, status, is_named in await db.execute(
+        select(RaidSignup.run_id, RaidSignup.status, RaidSignup.is_named).where(RaidSignup.run_id.in_(list(found)))
+    ):
+        found[run_id].spots += status == "accepted"
+        found[run_id].signed_up |= not is_named
+    return found
+
+
+# ------------------------------------------------------------------------------------ writing in a run
+
+
+async def _raid(db: AsyncSession, service_id: uuid.UUID) -> Service:
+    """The raid of a run that is being written, locked: it stays a raid, with room for the run and with its list."""
+    raid = await db.scalar(
+        select(Service).where(Service.id == service_id).options(selectinload(Service.raid_prices))
+        .with_for_update(key_share=True).execution_options(populate_existing=True)
+    )
+    if not raid:
+        raise HTTPException(404, "This raid is gone. Load the page again")
+    if raid.raid_max_players is None:
+        raise HTTPException(409, f"{raid.name} is not a raid")
+    return raid
+
+
+async def _locked(db: AsyncSession, number: int, seen: RunVersion) -> RaidRun:
+    """The run that an admin has on their screen. Refused if it is not that one any more, or if nothing of it can change."""
+    run = await db.scalar(
+        select(RaidRun).where(RaidRun.number == number)
+        .options(*WITH_ITS_RAID, selectinload(RaidRun.service).selectinload(Service.raid_prices))
+        .with_for_update(of=RaidRun).execution_options(populate_existing=True)
+    )
+    if not run:
+        raise HTTPException(404, "This run does not exist")
+    if run.version != seen.version:
+        raise HTTPException(409, f"Somebody has changed {run.name} meanwhile. Load the page again to see it")
+    if run.status != "scheduled":
+        raise HTTPException(409, f"{run.name} is {run.status.replace('_', ' ')}, so it cannot change")
+    return run
+
+
+def _refuse_off(raid: Service) -> None:
+    if not raid.is_active:
+        raise HTTPException(409, f"{raid.name} is not on sale: turn it on in Services first")
+
+
+def _refuse_past(start_at: datetime) -> None:
+    """It goes before anything is worked out from the date: there is no day before the first one of the calendar."""
+    if start_at <= _utc_now_naive():
+        raise HTTPException(400, "The run has to start in the future")
+
+
+def _check_dates(start_at: datetime, cancel_until: datetime, sales_close_at: datetime) -> None:
+    _refuse_past(start_at)
+    if sales_close_at > start_at:
+        raise HTTPException(400, "The sales close before the run starts, or when it does")
+    if cancel_until > sales_close_at:
+        raise HTTPException(400, "A seat cannot be cancelled after the sales close")
+    if sales_close_at <= _utc_now_naive():
+        raise HTTPException(400, "The sales would have closed already: they close before the run starts. Write a later date for them")
+
+
+def _refuse_frozen(run: RaidRun, data: RunWrite, people: People) -> None:
+    """What somebody has read before they paid, or before they signed up, does not change under them."""
+    if people.was_bought:
+        for what, is_same in (
+            ("raid", data.service_id == run.service_id), ("region", data.region == run.region), ("armor", data.armor == run.armor),
+        ):
+            if not is_same:
+                raise HTTPException(409, f"Somebody has bought a seat in {run.name}, so its {what} cannot change")
+    if people.signed_up:
+        for what, is_same in (
+            ("the extra of its leader", data.leader_extra_bp == run.leader_extra_bp),
+            ("what its boosters earn", data.boosters_rate_bp in (None, run.boosters_rate_bp)),
+        ):
+            if not is_same:
+                raise HTTPException(409, f"A booster has signed up for {run.name} and read what it pays, so {what} cannot change")
+    if people.seats:
+        if data.start_at != run.start_at:
+            raise HTTPException(409, f"Somebody has a seat in {run.name}, so its date only changes with Move run")
+        if _dates(data)[1] < run.cancel_until:  # what would be saved: a form that leaves it out gets 24 hours before
+            raise HTTPException(409, f"Somebody has a seat in {run.name}, so its limit to cancel cannot be earlier")
+    if data.seats < people.seats:
+        raise HTTPException(409, f"{people.seats} seats of {run.name} are taken: it cannot have fewer")
+
+
+def _lines(kept: Sequence[RaidRunPrice], raid: Service, data: RunWrite, people: People) -> list[RaidRunPrice]:
+    """What the run sells for each row of the form: a line that it has, or a new one with the name and the text of the list.
+    `kept` are the lines of the run, also the ones that are off."""
+    listed = {price.id: price for price in raid.raid_prices}
+    by_id, by_list = {line.id: line for line in kept}, {line.raid_price_id: line for line in kept if line.raid_price_id}
+    lines: list[RaidRunPrice] = []
+    for row in data.sells:
+        line = by_list.get(row.raid_price_id) if row.raid_price_id else by_id.get(row.id)
+        if line is None:
+            price = listed.get(row.raid_price_id)
+            if price is None:
+                raise HTTPException(
+                    409, f"Something that this run sells is not in the price list of {raid.name} any more. Load the page again",
+                )
+            if not price.is_active:
+                raise HTTPException(409, f"“{price.name}” is off in the price list of {raid.name}")
+            line = by_list[price.id] = RaidRunPrice(
+                id=uuid.uuid4(), raid_price_id=price.id, kind=price.kind, name=price.name, description=price.description,
+            )
+        if line in lines:
+            raise HTTPException(400, "The same type is there twice")
+        if line.kind == "item" and row.max_sold not in (None, 1):
+            raise HTTPException(400, f"“{line.name}” is for one customer: an item has no maximum")
+        if row.max_sold and row.max_sold > data.seats:
+            raise HTTPException(400, f"“{line.name}” has a maximum of {row.max_sold}, and the run has {data.seats} seats")
+        if row.max_sold and row.max_sold < people.taken[line.id]:
+            raise HTTPException(
+                409, f"{people.taken[line.id]} seats of “{line.name}” are taken: its maximum cannot be lower",
+            )
+        lines.append(line)
+    if not any(line.kind == "seat" for line in lines):
+        raise HTTPException(400, "A run sells one type of seat at least")
+    return lines
+
+
+def _sell(run: RaidRun, lines: Sequence[RaidRunPrice], data: RunWrite, people: People) -> None:
+    """The run sells these lines, in this order. One that is missing goes, or stays off if somebody bought it: their order says
+    what it was."""
+    for place, (line, row) in enumerate(zip(lines, data.sells)):
+        line.price, line.sort_order, line.is_active = row.price, place, True
+        line.max_sold = 1 if line.kind == "item" else row.max_sold
+    off = [line for line in run.prices if line not in lines and line.id in people.bought]
+    for place, line in enumerate(off, len(lines)):
+        line.is_active, line.sort_order = False, place
+    run.prices = [*lines, *off]
+
+
+def why_not_play(booster: User | None) -> str | None:
+    """Why somebody has no place among the boosters of a run. None: they can."""
+    if not booster or not (has_role(booster, "booster") or has_role(booster, "admin")):
+        return NOT_A_BOOSTER
+    return "Their account is suspended" if booster.is_banned else None
+
+
+async def _signups(db: AsyncSession, run: RaidRun) -> dict[uuid.UUID, RaidSignup]:
+    return {signup.booster_id: signup for signup in await db.scalars(
+        select(RaidSignup).where(RaidSignup.run_id == run.id).execution_options(populate_existing=True)
+    )}
+
+
+async def _new_leader(db: AsyncSession, run: RaidRun, data: RunWrite, signups: dict[uuid.UUID, RaidSignup]) -> User | None:
+    """The account of the leader that the form says. Refused if they cannot lead, or if there is no place for them."""
+    who = await db.get(User, data.leader.user_id) if data.leader else None
+    if data.leader and data.leader.user_id != run.leader_id:
+        if why := why_not_play(who):
+            raise HTTPException(400, why)
+        if await db.scalar(select(Order.id).where(
+            Order.raid_run_id == run.id, Order.customer_id == who.id, Order.status != OrderStatus.CANCELLED,
+        ).limit(1)):
+            raise HTTPException(409, f"{who.discord_username} has a seat in {run.name}: they cannot be a booster of it too")
+    # The leader of before leaves their place, and the new one can have one already
+    there = {booster_id for booster_id, signup in signups.items() if signup.status == "accepted"} - {run.leader_id}
+    spots = len(there | {who.id}) if who else len(there)
+    if spots > data.boosters:
+        raise HTTPException(409, f"{spots} boosters of {run.name} are in: it cannot have fewer")
+    return who
+
+
+async def _name_leader(
+    db: AsyncSession, run: RaidRun, data: RunWrite, who: User | None, signups: dict[uuid.UUID, RaidSignup], admin: User,
+) -> None:
+    """Who leads the run has one of its places. The one of before leaves theirs, and can be accepted again if they signed up."""
+    before = signups.get(run.leader_id)
+    if before and (who is None or who.id != run.leader_id):
+        if before.is_named:
+            await db.delete(before)
+        else:
+            before.status, before.decided_by_id = "declined", admin.id
+    run.leader_id = who.id if who else None
+    if who is None:
+        return
+    signup = signups.get(who.id)
+    if signup is None:
+        character = await db.scalar(select(BoosterCharacter).where(
+            BoosterCharacter.discord_id == who.discord_id, BoosterCharacter.region == run.region.value,
+        ))
+        signup = RaidSignup(
+            run_id=run.id, booster_id=who.id, character_name=character.character_name if character else None,
+            character_realm=character.character_realm if character else None, is_named=True,
+        )
+        db.add(signup)
+    signup.character_class, signup.spec = data.leader.character_class, data.leader.spec
+    if signup.status != "accepted":
+        signup.status, signup.decided_by_id = "accepted", admin.id
+
+
+def _dates(data: RunWrite) -> tuple[datetime, datetime, datetime]:
+    """When it starts, until when a seat is cancelled and when the sales close."""
+    return (
+        data.start_at, data.cancel_until or data.start_at - CANCEL_BEFORE, data.sales_close_at or data.start_at - SALES_CLOSE_BEFORE,
+    )
+
+
+def _refuse_size(raid: Service, data: RunWrite) -> None:
+    people = data.seats + data.boosters
+    if people > raid.raid_max_players:
+        raise HTTPException(
+            400, f"{data.seats} seats and {data.boosters} boosters are {people} people, and {raid.raid_max_players} fit in {raid.name}",
+        )
+
+
+def _write(run: RaidRun, raid: Service, data: RunWrite) -> None:
+    """What the form says, but for what the run sells and who leads it."""
+    run.start_at, run.cancel_until, run.sales_close_at = _dates(data)
+    run.service, run.region, run.armor = raid, data.region, data.armor
+    run.seats, run.boosters, run.roles = data.seats, data.boosters, data.roles
+    run.leader_extra_bp = data.leader_extra_bp
+    if data.boosters_rate_bp is not None:
+        run.boosters_rate_bp = data.boosters_rate_bp
+
+
+async def _log(db: AsyncSession, action: AuditAction, run: RaidRun, admin: User, details: dict) -> None:
+    await log_audit_event(
+        db, action, admin, resource_type="raid_run", resource_id=run.name, resource_name=f"{run.name} - {run.service.name}",
+        details=details,
+    )
+
+
+def _as_logged(run: RaidRun) -> dict:
+    """What the audit log keeps of a run, to see what an edit changed."""
+    written = ("seats", "boosters", "roles", "armor", "leader_extra_bp", "boosters_rate_bp")
+    return {
+        "raid": run.service.name, "region": run.region.value, **{name: getattr(run, name) for name in written},
+        **{name: getattr(run, name).isoformat() for name in ("start_at", "cancel_until", "sales_close_at")},
+        "leader_id": str(run.leader_id) if run.leader_id else None,
+        "sells": [{"name": line.name, "price": line.price, "max_sold": line.max_sold} for line in run.prices if line.is_active],
+    }
+
+
+async def schedule_run(db: AsyncSession, data: RunWrite, admin: User) -> RaidRun:
+    """A new run. The caller commits."""
+    raid = await _raid(db, data.service_id)
+    _refuse_off(raid)
+    run = RaidRun(
+        id=uuid.uuid4(), created_by_id=admin.id, boosters_rate_bp=get_settings().booster_earnings_rate_bp, status="scheduled",
+        version=1,
+    )
+    _refuse_size(raid, data)
+    _refuse_past(data.start_at)
+    _check_dates(*_dates(data))
+    lines, leader = _lines([], raid, data, People()), await _new_leader(db, run, data, {})
+    _write(run, raid, data)
+    _sell(run, lines, data, People())
+    db.add(run)
+    await db.flush()
+    await _name_leader(db, run, data, leader, {}, admin)
+    await _log(db, AuditAction.RAID_RUN_SCHEDULED, run, admin, _as_logged(run))
+    return run
+
+
+async def edit_run(db: AsyncSession, number: int, data: RunEdit, admin: User) -> RaidRun:
+    """The form of a run, sent again. The caller commits."""
+    raid = await _raid(db, data.service_id)
+    run = await _locked(db, number, data)
+    people, signups, before = (await people_in(db, [run]))[run.id], await _signups(db, run), _as_logged(run)
+    # Everything that can refuse it goes before anything is written
+    _refuse_frozen(run, data, people)
+    if raid.id != run.service_id:  # the runs of a raid that was turned off can still change
+        _refuse_off(raid)
+    _refuse_size(raid, data)
+    if data.start_at != run.start_at:
+        _refuse_past(data.start_at)
+    if _dates(data) != (run.start_at, run.cancel_until, run.sales_close_at):
+        _check_dates(*_dates(data))
+    # Of another raid it keeps nothing: nobody has bought it
+    lines = _lines(run.prices if raid.id == run.service_id else [], raid, data, people)
+    leader = await _new_leader(db, run, data, signups)
+    _write(run, raid, data)
+    _sell(run, lines, data, people)
+    await _name_leader(db, run, data, leader, signups, admin)
+    run.version += 1
+    now = _as_logged(run)
+    if changes := {name: {"old": before[name], "new": value} for name, value in now.items() if before[name] != value}:
+        await _log(db, AuditAction.RAID_RUN_UPDATED, run, admin, {"changes": changes})
+    return run
+
+
+async def _refuse_with_customers(db: AsyncSession, run: RaidRun, what: str) -> None:
+    """Moving a run or cancelling it gives the customers their gold back, and there is no way to do that for a seat yet."""
+    if await db.scalar(
+        select(Order.id).where(Order.raid_run_id == run.id, Order.status != OrderStatus.CANCELLED).limit(1)
+    ):
+        raise HTTPException(409, f"{run.name} has customers, so it cannot be {what}")
+
+
+async def move_run(db: AsyncSession, number: int, data: RunMove, admin: User) -> RaidRun:
+    """Another date. Its limits stay at the same distance from it. The caller commits."""
+    run = await _locked(db, number, data)
+    await _refuse_with_customers(db, run, "moved")
+    _refuse_past(data.start_at)
+    before, later = run.start_at, data.start_at - run.start_at
+    dates = (data.start_at, run.cancel_until + later, run.sales_close_at + later)
+    _check_dates(*dates)
+    run.start_at, run.cancel_until, run.sales_close_at = dates
+    run.version += 1
+    await _log(db, AuditAction.RAID_RUN_MOVED, run, admin, {"from": before.isoformat(), "to": data.start_at.isoformat()})
+    return run
+
+
+async def cancel_run(db: AsyncSession, number: int, data: RunVersion, admin: User) -> RaidRun:
+    """It is final. Whoever waited for an answer to their sign-up has one. The caller commits."""
+    run = await _locked(db, number, data)
+    await _refuse_with_customers(db, run, "cancelled")
+    run.status = "cancelled"
+    run.version += 1
+    await db.execute(
+        update(RaidSignup).where(RaidSignup.run_id == run.id, RaidSignup.status == "applied")
+        .values(status="declined", decided_by_id=admin.id)
+    )
+    await _log(db, AuditAction.RAID_RUN_CANCELLED, run, admin, {"start_at": run.start_at.isoformat()})
+    return run
+
+
+def announce_run(run: RaidRun, tasks: BackgroundTasks) -> None:
+    """After the commit: its message in Discord shows how it is now. If this is lost, the bot finds it by itself."""
+    tasks.add_task(tell_bot, "raid-update", {"run_number": run.number})
+
+
+# ------------------------------------------------------------------------------------- reading the runs
+
+
+def _comes(now: datetime) -> tuple:
+    """Conditions on RaidRun and its Service: it is in the list of the runs that come, for everybody."""
+    return RaidRun.status == "scheduled", RaidRun.start_at > now, Service.is_active.is_(True)
+
+
+def _is_coming(run: RaidRun, now: datetime) -> bool:
+    """The same, for a run that has been read."""
+    return run.status == "scheduled" and run.start_at > now and run.service.is_active
+
+
+async def _runs(db: AsyncSession, *where, order_by=(RaidRun.start_at, RaidRun.number), limit: int | None = None) -> list[RaidRun]:
+    return list(await db.scalars(
+        select(RaidRun).join(RaidRun.service).where(*where).options(*WITH_ITS_RAID).order_by(*order_by).limit(limit)
+    ))
+
+
+async def _public(db: AsyncSession, runs: Sequence[RaidRun]) -> list[dict]:
+    people = await people_in(db, runs)
+    sales = await marketing_service.get_flash_sales_of(db, [run.service for run in runs])
+    now, shown = _utc_now_naive(), []
+    for run in runs:
+        there, sale = people[run.id], sales[run.service_id]
+        seats_left = max(0, run.seats - there.seats)
+
+        def left(line: RaidRunPrice) -> int:
+            return seats_left if line.max_sold is None else max(0, min(line.max_sold - there.taken[line.id], seats_left))
+
+        is_on = _is_coming(run, now) and run.sales_close_at > now
+        shown.append({
+            **{name: getattr(run, name) for name in (
+                "number", "name", "status", "region", "armor", "start_at", "cancel_until", "sales_close_at", "seats", "boosters",
+            )},
+            "service": RunRaid.model_validate(run.service), "seats_left": seats_left,
+            "sales": "coming_soon" if is_on else "closed",  # nobody can buy a seat until a run can be played to its end
+            "sale": RunSale.model_validate(sale) if sale and is_on else None,
+            "sells": [
+                SoldInRun(
+                    id=line.id, kind=line.kind, name=line.name, description=line.description, full_price=line.price, left=left(line),
+                    # An item adds its whole price: the sale is of the raid
+                    price=sale_price(line.price, sale) if sale and is_on and line.kind == "seat" else line.price,
+                ) for line in run.prices if line.is_active
+            ],
+        })
+    return shown
+
+
+async def coming_runs(db: AsyncSession, service_id: uuid.UUID | None, region: Region | None) -> list[PublicRun]:
+    where = [*_comes(_utc_now_naive())]
+    if service_id:
+        where.append(RaidRun.service_id == service_id)
+    if region:
+        where.append(RaidRun.region == region)
+    return [PublicRun(**run) for run in await _public(db, await _runs(db, *where))]
+
+
+async def one_run(db: AsyncSession, number: int) -> PublicRun:
+    runs = await _runs(db, RaidRun.number == number)
+    if not runs:
+        raise HTTPException(404, "This run does not exist")
+    return PublicRun(**(await _public(db, runs))[0])
+
+
+async def runs_for_discord(db: AsyncSession) -> list[BotRun]:
+    """The runs that come, and every other one that has a message: until it is over, an admin can still move it or cancel it."""
+    now = _utc_now_naive()
+    runs = await _runs(db, or_(and_(*_comes(now)), RaidRun.message_id.is_not(None)))
+    return [
+        BotRun(**shown, is_listed=_is_coming(run, now), is_over=run.status in ENDED, message_id=run.message_id)
+        for run, shown in zip(runs, await _public(db, runs))
+    ]
+
+
+async def admin_runs(db: AsyncSession, runs: Sequence[RaidRun]) -> list[AdminRun]:
+    people = await people_in(db, runs)
+    led = [run.id for run in runs if run.leader_id]
+    leaders = {
+        signup.run_id: LeaderResponse(
+            user_id=who.id, name=who.discord_username, character_class=signup.character_class, spec=signup.spec,
+            problem=why_not_play(who),
+        )
+        for signup, who in await db.execute(
+            select(RaidSignup, User).join(RaidRun, RaidRun.id == RaidSignup.run_id).join(User, User.id == RaidSignup.booster_id)
+            .where(RaidSignup.run_id.in_(led), RaidSignup.booster_id == RaidRun.leader_id)
+        )
+    }
+    return [
+        AdminRun(
+            **{name: getattr(run, name) for name in (
+                "number", "name", "status", "version", "region", "armor", "start_at", "cancel_until", "sales_close_at", "seats",
+                "boosters", "roles", "leader_extra_bp", "boosters_rate_bp",
+            )},
+            service=RunRaid.model_validate(run.service), leader=leaders.get(run.id),
+            sells=[
+                RunSellsResponse(
+                    **{name: getattr(line, name) for name in ("id", "raid_price_id", "kind", "name", "description", "price", "max_sold")},
+                    taken=people[run.id].taken[line.id],
+                ) for line in run.prices if line.is_active
+            ],
+            seats_taken=people[run.id].seats, spots_taken=people[run.id].spots, bought=people[run.id].was_bought,
+            signed_up=people[run.id].signed_up,
+        ) for run in runs
+    ]
+
+
+async def listed_for_admins(db: AsyncSession, *, ended: bool) -> list[AdminRun]:
+    """The ones that are not over, the next one first, or the last ones that are."""
+    if ended:
+        return await admin_runs(db, await _runs(
+            db, RaidRun.status.in_(ENDED), order_by=(RaidRun.start_at.desc(), RaidRun.number.desc()), limit=LISTED,
+        ))
+    return await admin_runs(db, await _runs(db, RaidRun.status.not_in(ENDED)))
+
+
+def _by_name(rows: Iterable) -> list:
+    return sorted(rows, key=lambda row: row.name.casefold())
+
+
+async def run_form(db: AsyncSession) -> RunForm:
+    """What the form of a run offers: the raids that are on sale, and who can lead."""
+    raids = await db.scalars(
+        select(Service).where(Service.raid_max_players.is_not(None), Service.is_active.is_(True))
+        .options(selectinload(Service.raid_prices))
+    )
+    boosters = await db.scalars(
+        select(User).where(User.is_banned.is_(False), or_(User.roles.contains(["booster"]), User.roles.contains(["admin"])))
+    )
+    return RunForm(
+        raids=_by_name(FormRaid.model_validate(raid) for raid in raids),
+        boosters=_by_name(FormBooster(id=one.id, name=one.discord_username) for one in boosters),
+        boosters_rate_bp=get_settings().booster_earnings_rate_bp,
+    )

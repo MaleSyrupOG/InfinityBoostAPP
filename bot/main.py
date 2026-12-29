@@ -65,7 +65,7 @@ class WoWBoostBot(commands.Bot):
         self.add_dynamic_items(AdvAppReviewButton)
 
         # Load cogs
-        cog_files = ["services", "orders", "admin", "tickets", "screenshots", "utilities", "applications", "advertiser", "recruitment", "payments", "characters", "macro_export", "order_export", "payout_export", "addon_imports", "presence"]
+        cog_files = ["services", "orders", "admin", "tickets", "screenshots", "utilities", "applications", "advertiser", "recruitment", "payments", "characters", "macro_export", "order_export", "payout_export", "addon_imports", "presence", "raids"]
         for cog in cog_files:
             try:
                 await self.load_extension(f"cogs.{cog}")
@@ -144,6 +144,7 @@ async def help_command(interaction: discord.Interaction):
         name="Customer Commands",
         value=(
             "`/services` - Browse available services\n"
+            "`/raids` - The raid runs that come\n"
             "`/order` - Create a new order\n"
             "`/schedule` - Request an order for a future time (UTC)\n"
             "`/my-status` - Check your order status\n"

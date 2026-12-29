@@ -47,6 +47,12 @@ class AuditAction(str, enum.Enum):
     SERVICE_ENABLED = "service_enabled"
     SERVICE_DELETED = "service_deleted"
 
+    # The runs of a raid
+    RAID_RUN_SCHEDULED = "raid_run_scheduled"
+    RAID_RUN_UPDATED = "raid_run_updated"
+    RAID_RUN_MOVED = "raid_run_moved"
+    RAID_RUN_CANCELLED = "raid_run_cancelled"
+
     # Booster actions
     BOOSTER_APPROVED = "booster_approved"
     BOOSTER_REJECTED = "booster_rejected"

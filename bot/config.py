@@ -28,6 +28,7 @@ class Config:
     CREATE_ORDER_CHANNEL_ID = int(os.getenv("CREATE_ORDER_CHANNEL_ID", "0"))
     AUDIT_LOG_CHANNEL_ID = int(os.getenv("AUDIT_LOG_CHANNEL_ID", "0"))
     ORDER_STATUS_CHANNEL_ID = int(os.getenv("ORDER_STATUS_CHANNEL_ID", "0"))
+    RAIDS_CHANNEL_ID = int(os.getenv("RAIDS_CHANNEL_ID", "0"))  # where each run of a raid has its message
     TRANSCRIPT_CHANNEL_ID = int(os.getenv("TRANSCRIPT_CHANNEL_ID", "0"))
     BOOSTER_APPLICATIONS_CHANNEL_ID = int(os.getenv("BOOSTER_APPLICATIONS_CHANNEL_ID", "0"))
     ADVERTISER_APPLICATIONS_CHANNEL_ID = int(os.getenv("ADVERTISER_APPLICATIONS_CHANNEL_ID", "0"))

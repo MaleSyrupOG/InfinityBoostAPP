@@ -2,6 +2,7 @@ import { formatGold } from '../utils/format'
 import { Link } from 'react-router'
 import { Service, FlashSale } from '../services/api'
 import TeamNotice from './TeamNotice'
+import { ROUTES } from '../constants/routes'
 
 interface ServiceCardProps {
   service: Service
@@ -57,11 +58,12 @@ export default function ServiceCard({
 }: ServiceCardProps) {
   const rarity = getRarityTier(service.price_eu)
   const glowClass = getCategoryGlow(service.category)
+  const isRaid = !!service.raid_max_players  // its price is the one of its cheapest seat
 
   return (
     <article
       className={`card service-card-glow card-interactive border transition-all duration-300 p-4 sm:p-6 hover:-translate-y-1 hover:shadow-[0_0_15px_rgba(255,215,0,0.2)] rarity-${rarity} ${glowClass} relative overflow-hidden`}
-      aria-label={`${service.name} - ${discountedPrice ?? loyaltyPrice ?? formattedPrice}`}
+      aria-label={`${service.name} - ${isRaid ? 'from ' : ''}${discountedPrice ?? loyaltyPrice ?? formattedPrice}`}
     >
       <Link to={`/service/${service.id}`} className="block">
         {/* Service Image */}
@@ -123,7 +125,7 @@ export default function ServiceCard({
       <div className="flex items-center justify-between mt-auto">
         <div className="flex flex-col">
           <div className="text-xs text-gray-400 uppercase tracking-wider mb-0.5 font-medium">
-            {regionLabel}
+            {regionLabel}{isRaid && ' · from'}
           </div>
           {discountedPrice || loyaltyPrice ? (
             <div className="flex flex-col">
@@ -145,13 +147,19 @@ export default function ServiceCard({
             </div>
           )}
         </div>
-        <button
-          onClick={() => onOrder(service)}
-          className="btn-primary text-sm sm:text-base px-3 sm:px-4 min-h-[44px]"
-          disabled={!isAuthenticated}
-        >
-          {isAuthenticated ? 'Order' : 'Login'}
-        </button>
+        {isRaid ? (
+          <Link to={ROUTES.raidRuns(service.id)} className="btn-primary text-sm sm:text-base px-3 sm:px-4 min-h-[44px] inline-flex items-center">
+            See Runs
+          </Link>
+        ) : (
+          <button
+            onClick={() => onOrder(service)}
+            className="btn-primary text-sm sm:text-base px-3 sm:px-4 min-h-[44px]"
+            disabled={!isAuthenticated}
+          >
+            {isAuthenticated ? 'Order' : 'Login'}
+          </button>
+        )}
       </div>
     </article>
   )

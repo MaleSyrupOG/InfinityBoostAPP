@@ -221,6 +221,7 @@ InfinityBoostAPP/
 | Command | Description |
 |---------|-------------|
 | `/services [category]` | Browse available services |
+| `/raids` | See the raid runs that come |
 | `/order` | Create a new order |
 | `/quickorder` | Quick order with presets |
 | `/mystatus [order]` | Check order status |
@@ -282,6 +283,7 @@ See `.env.example` for all available configuration options.
 ### Optional
 - `AUDIT_LOG_CHANNEL_ID` - Admin audit logs
 - `ORDER_STATUS_CHANNEL_ID` - Live order dashboard
+- `RAIDS_CHANNEL_ID` - Channel where each raid run has its message. Without it the runs are only on the website and in `/raids`
 - `DISCORD_INVITE_URL` - Invitation to your Discord server, for the website and the bot. Use one that never expires
 - `TRANSCRIPT_CHANNEL_ID` - Ticket transcripts
 - `WFPAYMENT_CATEGORY_ID` - Payment tickets

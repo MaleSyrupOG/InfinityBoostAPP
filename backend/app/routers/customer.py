@@ -12,7 +12,8 @@ from datetime import datetime, timezone
 logger = logging.getLogger(__name__)
 
 from app.database import get_db
-from app.validation import CharacterName, RealmName, sanitize_string, validate_wow_name
+from app.validation import CharacterName, RealmName, sanitize_string
+from app.wow_classes import class_key
 from app.models.user import User
 from app.models.order import Order, OrderStatus
 from app.models.customer import Review, SavedCharacter, OrderProgress
@@ -157,7 +158,7 @@ class SavedCharacterCreate(BaseModel):
             return v
         if isinstance(v, str) and not v.strip():
             return None
-        return validate_wow_name(v)
+        return class_key(v)
 
 
 class SavedCharacterResponse(BaseModel):
@@ -206,7 +207,7 @@ class SavedCharacterUpdate(BaseModel):
             return v
         if isinstance(v, str) and not v.strip():
             return None
-        return validate_wow_name(v)
+        return class_key(v)
 
 
 class BroughtFriend(BaseModel):

@@ -1460,6 +1460,23 @@ async def handle_roll_started(request):
     return await _show_round(number, lambda cog: cog.sync_roll(number))
 
 
+async def handle_raid_update(request):
+    """An admin scheduled the run of a raid, or changed it: read it and show it in its channel."""
+    if not _verify_api_key(request.headers.get("X-Bot-Key")):
+        return web.json_response({"error": "Unauthorized"}, status=401)
+    try:
+        data = await request.json()
+    except json.JSONDecodeError:
+        data = None
+    number = data.get("run_number") if isinstance(data, dict) else None
+    if not isinstance(number, int):
+        return web.json_response({"error": "Invalid request payload"}, status=400)
+    cog = _bot.get_cog("RaidsCog")
+    if not cog or not await cog.follow_runs(number):
+        return web.json_response({"error": "Discord is not available"}, status=503)  # the next pass of the cog does it
+    return web.json_response({"success": True})
+
+
 async def handle_assignment_update(request):
     """Handle who has an order for one booster: what the winner of its roll answered, on the web or in Discord, or that they
     did not, and whoever an admin gave it to."""

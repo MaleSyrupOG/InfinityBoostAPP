@@ -47,6 +47,8 @@ TABLES = {
     "ReassignBoosterRequest": "Order", "ReceiverCreate": "GoldReceiver", "ReceiverUpdate": "GoldReceiver",
     "ReferralRewardUpdateRequest": "ReferralRewardConfig",
     "ReviewCreate": "Review", "ReviewUpdate": "Review",
+    "RaidPriceWrite": "RaidPrice", "RunEdit": "RaidRun", "RunLeader": "RaidSignup", "RunMessage": "RaidRun", "RunMove": "RaidRun",
+    "RunSells": "RaidRunPrice", "RunVersion": "RaidRun", "RunWrite": "RaidRun",
     "SLAConfigCreate": "SLAConfig", "SLAConfigUpdate": "SLAConfig", "SavedCharacterCreate": "SavedCharacter",
     "SavedCharacterUpdate": "SavedCharacter", "ServiceCapacityUpdate": "ServiceCapacity", "ServiceCreate": "Service",
     "ServiceOptionCreate": "ServiceOption", "ServiceUpdate": "Service", "ShiftCreate": "BoosterShift",
@@ -125,7 +127,8 @@ CHECKED_BY_THE_ROUTE = {
 NULL_IS_NOT_SAVED = {
     "AdminOrderCreate", "AutoAssignConfigUpdate", "BotOrderCreate", "BotOrderUpdate", "BotTransactionCreate", "BundleUpdate",
     "FlashSaleUpdate", "LoyaltyTierConfigUpdateRequest", "MilestoneConfigUpdateRequest", "OrderCreate", "OrderUpdate",
-    "OverrideStatusRequest", "PartialCompletionReviewRequest", "PushSubscriptionUpdate", "ReassignBoosterRequest",
+    "OverrideStatusRequest", "PartialCompletionReviewRequest", "PushSubscriptionUpdate", "RaidPriceWrite", "ReassignBoosterRequest",
+    "RunEdit", "RunSells", "RunWrite",
     "ReviewUpdate", "SLAConfigUpdate", "ShiftUpdate", "TierConfigUpdateRequest", "TransactionCreate", "UpdatePartnerRequest",
     "UserSelfUpdate",
 }

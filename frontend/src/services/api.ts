@@ -16,6 +16,10 @@ export type { Game, CreateGameData } from './api/games'
 export { servicesApi, categoriesApi, CATEGORY_DISPLAY } from './api/services'
 export type { Service, ServiceOption, ChoiceItem, ServicePrice, GameBrief, Category, CreateServiceData } from './api/services'
 
+// Raid runs
+export { raidsApi } from './api/raids'
+export type { AdminRun, RaidPrice, RaidPriceData, RaidPriceKind, RaidRun, RunData, RunFormData } from './api/raids'
+
 // Orders
 export { ordersApi } from './api/orders'
 export type { Order, PayTo, OrderBooster, OrderRoll, RollResult, QueueOrder, AssignedOrder, CreateOrderData, UpdateOrderData, TransitionType, ActorType, OrderTransitionHistory, EarningsEntry, BoosterEarnings, BoosterPerformance, RecentCompletion, PerformanceTrendPoint, PeriodComparison, PerformanceTrendsResponse, BoosterPercentiles, RecommendedOrder } from './api/orders'

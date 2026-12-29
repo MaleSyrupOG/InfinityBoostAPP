@@ -24,7 +24,7 @@ async def tell_bot(what: str, body: dict, *, again_after: Sequence[float] = ()) 
     settings = get_settings()
     if not settings.bot_webhook_url:
         return None
-    waits = list(again_after)
+    waits, about = list(again_after), body.get("order_number") or body.get("run_number")
     while True:
         try:
             async with httpx.AsyncClient() as client:
@@ -36,18 +36,18 @@ async def tell_bot(what: str, body: dict, *, again_after: Sequence[float] = ()) 
         except httpx.HTTPError as e:
             # Not the body: it can have the code of a payout, or what somebody wrote.
             answered = f"answered {e.response.status_code}" if isinstance(e, httpx.HTTPStatusError) else type(e).__name__
-            logger.warning("Discord did not take %s of %s: %s", what, body.get("order_number"), answered)
+            logger.warning("Discord did not take %s of %s: %s", what, about, answered)
             if not waits or isinstance(e, httpx.HTTPStatusError) and e.response.status_code < 500:
                 return None
             await asyncio.sleep(waits.pop(0))
             continue
-        logger.info("Told Discord %s of %s", what, body.get("order_number"))
+        logger.info("Told Discord %s of %s", what, about)
         try:
             answer = response.json()
         except ValueError:
             answer = {}
         if answer.get("delivered") is False:
-            logger.warning("Discord did not deliver %s of %s: the log of the bot says why", what, body.get("order_number"))
+            logger.warning("Discord did not deliver %s of %s: the log of the bot says why", what, about)
         return answer
 
 

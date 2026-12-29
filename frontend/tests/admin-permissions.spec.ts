@@ -13,7 +13,7 @@ const ADMIN = {
 /** The only one who gives permissions. Nothing is saved in their account for it. */
 const OWNER = { ...ADMIN, id: 'owner-1', discord_id: '900000000000000801', discord_username: 'Olga', is_owner: true };
 const ROUTES: Record<string, string[]> = {
-  MANAGE_ORDERS: ['/orders/', '/admin/orders', '/admin/stats', '/admin/reviews', '/admin/boosters', '/admin/bulk-import', '/analytics', '/operations'],
+  MANAGE_ORDERS: ['/orders/', '/admin/orders', '/admin/stats', '/admin/reviews', '/admin/boosters', '/admin/bulk-import', '/admin/raids', '/analytics', '/operations'],
   MANAGE_PAYMENTS: [
     '/transactions', '/admin/booster-earnings', '/admin/advertiser-earnings', '/admin/gold-receivers', '/booster-payments', '/advertiser-payments',
   ],
@@ -51,7 +51,7 @@ async function open(page: Page, path: string, permissions: string[], known: Reco
 
 const PAGES: Record<string, Record<string, string>> = {
   MANAGE_ORDERS: {
-    'Stats Overview': '/admin/stats', 'All Orders': '/admin/orders', 'Bulk Import': '/admin/orders/import', Reviews: '/admin/people/reviews',
+    'Stats Overview': '/admin/stats', 'All Orders': '/admin/orders', 'Bulk Import': '/admin/orders/import', 'Raid Runs': '/admin/raids', Reviews: '/admin/people/reviews',
     'Revenue & Trends': '/admin/analytics/revenue', 'Operations & SLA': '/admin/analytics/operations',
   },
   MANAGE_PAYMENTS: {
