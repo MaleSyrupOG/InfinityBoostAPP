@@ -11,7 +11,7 @@
 ## Global Constraints
 
 - Se trabaja solo en la rama `codex/entorno-local-aislado`. Sin PR a `main`. Cada commit se sube a `origin/codex/entorno-local-aislado` cuando sus comprobaciones pasan.
-- Un commit por tarea. Mensajes en inglés, en imperativo, explicando el porqué, y terminados con las dos líneas de atribución (`Co-Authored-By` y `Claude-Session`) de la sesión que ejecuta la tarea, no con las que aparecen escritas en los pasos de commit.
+- Un commit por tarea. Mensajes en inglés, en imperativo, explicando el porqué, y terminados con la línea `Co-Authored-By`.
 - Las etiquetas de los enum de PostgreSQL van en mayúsculas (`'COMPLETED'`, `'ACCEPTED'`, `'ACTIVE'`). La cabeza de Alembic es `051_backfill_total_completed` y este plan no añade migraciones: `roll_ends_at` ya existe y no se crea ninguna columna.
 - Pruebas de backend, dentro del contenedor de comprobaciones, desde la raíz del repo en PowerShell:
   `wsl.exe --distribution InfinityBoost-Local --user root --exec /bin/sh local/engine.sh test [argumentos de pytest]` (por ejemplo `tests/test_roll_web.py`; sin `-q`, que `local/manage.py` ya añade: con dos no se imprime el recuento). Línea base: 899 pasan (890 más las 9 de las tareas 1 y 2).
@@ -37,8 +37,8 @@ El plan se contrastó con el código antes de ejecutarlo: 14 lectores (uno por t
 
 ### Estado de ejecución
 
-- **Tarea 3 hecha** (`8d9c26d`): 19 pruebas del bot, acción `test-bot` y trabajo `bot-tests` en el CI.
-- **Tarea 4 hecha** (`14d0cd1`): 926 pruebas de backend y 33 del bot. Diferencias con el texto de las tareas que las siguientes deben tener en cuenta:
+- **Tarea 3 hecha** (`663993b`): 19 pruebas del bot, acción `test-bot` y trabajo `bot-tests` en el CI.
+- **Tarea 4 hecha** (`18d2284`): 926 pruebas de backend y 33 del bot. Diferencias con el texto de las tareas que las siguientes deben tener en cuenta:
   - la plaza del ganador sale de `roll_service.lead_slot(db, order, booster_id, invited=...)`, que reutiliza la fila anterior; `close_roll` la usa en vez del bloque del plan;
   - `reset_round` borra también `roll_ends_at` y se llama en las dos rutas que abren un roll, en la anulación de administrador y en los dos `PATCH` que llevan a `rolling`;
   - `test_web_solo_roll_reaches_discord` se llama `test_web_roll_reaches_discord` y cubre también equipos;
@@ -157,7 +157,7 @@ El plan se contrastó con el código antes de ejecutarlo: 14 lectores (uno por t
 
 ## Reparto de tareas
 
-Las tareas 1 y 2 ya están hechas y subidas (commit `1b3c15f`, CI en verde). Este plan se apoya en sus interfaces:
+Las tareas 1 y 2 ya están hechas y subidas (commit `6fc2515`, CI en verde). Este plan se apoya en sus interfaces:
 
 ```python
 # backend/app/websocket.py

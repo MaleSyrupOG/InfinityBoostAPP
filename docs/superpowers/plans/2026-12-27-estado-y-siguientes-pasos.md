@@ -60,18 +60,25 @@ Todo está en `codex/entorno-local-aislado`. No hay PR hacia `main`. El detalle 
 - **Los textos se leen como se escribieron** en la web, en Discord y en los correos, sin códigos en lugar de los apóstrofos.
 - **Una solicitud que llega con Discord caído** aparece en el canal del equipo cuando vuelve, una sola vez y con la hora en que se envió. Los mensajes de una base de datos anterior no se tocan.
 - **Los informes del addon** (`/report-session` y `/log-trades`) son para boosters, anunciantes y administradores. `/verify-gold` y `/ib gold export` ya no existen.
+- **El oro se apunta con su código**: quien confirma un pago lee el personaje, el servicio y el código del pedido, y escribe el que llegó con el oro. El de otro pedido se rechaza, y si llegó sin código queda anotado. El cliente dice que lo ha enviado también desde su ticket, con «I Sent the Gold», y una vez por cada parte si paga en varias.
+- **Oro para un pedido cancelado**: se apunta y se devuelve con su recibo, desde la web o con `/admin refund`. El pedido sigue cancelado. Lo que se guarda para devoluciones cuenta también lo que decidieron las disputas.
+- **Tickets que Discord no deja abrir**: quien lo espera lo lee, los administradores se enteran y el del booster se abre solo cuando se arregla. Muchos tickets se cierran a la vez, y uno que falla no detiene a los demás.
+- **Las horas** de todas las páginas salen en la hora de quien mira.
+- **Pedidos sin pagar de un colaborador**: como mucho 20 a la vez, o el número que se escriba en «Partners». Un pedido puede llevar un identificador suyo para no crearlo dos veces.
+- **Las solicitudes de la web** son de la cuenta que ha iniciado sesión.
+- **Los informes del addon** son del personaje vinculado, enseñan el oro y no el cobre, y dicen si no llegan a nadie. El oro enviado por correo cuenta.
+- **Las copias para clientes** (`whitelabel/`) se crean y se actualizan con su base de datos en un solo comando.
 - **Runs de raid**: diseño aprobado, en `docs/superpowers/specs/2026-12-27-runs-de-raid-design.md`. Sin construir.
 
 La demo local se actualiza al terminar cada bloque.
 
 ## Siguiente, en este orden
 
-1. Los últimos detalles de las revisiones (`loose-7`).
-2. Lo que hace falta antes de vender plazas (`before-raids`).
-3. Runs de raid, en cinco partes: precios y calendario, boosters, plazas, la noche y el oro, y remates. Las plazas no se venden hasta la cuarta.
-4. Revisión completa de los paneles de administración, boosters y anunciantes: quitar lo repetido o innecesario y dejar la app coherente también a nivel visual. La lista se enseña antes de quitar o mover nada.
-5. Otra prueba en el servidor real de Discord con todo lo nuevo.
-6. Preparar la vuelta a producción, cuando todo lo anterior esté terminado. `OWNER_DISCORD_ID` se escribe en la misma actualización: sin él, nadie puede dar permisos.
+1. Los últimos detalles de las revisiones (`loose-8`).
+2. Runs de raid, en cinco partes: precios y calendario, boosters, plazas, la noche y el oro, y remates. Las plazas no se venden hasta la cuarta.
+3. Revisión completa de los paneles de administración, boosters y anunciantes: quitar lo repetido o innecesario y dejar la app coherente también a nivel visual. La lista se enseña antes de quitar o mover nada.
+4. Otra prueba en el servidor real de Discord con todo lo nuevo.
+5. Preparar la vuelta a producción, cuando todo lo anterior esté terminado. `OWNER_DISCORD_ID` se escribe en la misma actualización: sin él, nadie puede dar permisos.
 
 Los encargos, la revisión de los grupos y los scripts están fuera del repositorio, en `work/claude-estado/`.
 

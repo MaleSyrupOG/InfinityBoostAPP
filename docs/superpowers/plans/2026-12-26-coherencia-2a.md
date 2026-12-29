@@ -108,14 +108,14 @@
 
 ## Resultado de la verificación (2026-12-26)
 
-Tareas 1 a 6 hechas, un commit por tarea: `e0d2067`, `085a240`, `e0efa08`, `69913a8`, `a5393fa`, `910b47c`.
+Tareas 1 a 6 hechas, un commit por tarea: `726ce3f`, `6418c5b`, `67fbfe8`, `392c663`, `9cf14e8`, `50b9a7e`.
 
 - Tipos de la app y de las pruebas (como CI): 0 errores.
 - `npm run build`: correcto. `npm audit --omit=dev --audit-level=high`: 0 vulnerabilidades.
 - Batería simulada: 236 pasan (223 antes del plan).
 - Backend: 890 pasan (883 antes del plan).
 - Demo local: migración `051_backfill_total_completed` aplicada, 20 pedidos y 8 usuarios conservados, los cuatro boosters de prueba pasan a 2, 2, 1 y 1 pedidos completados y Performance deja de mostrar «No Performance Data Yet».
-- Las tres tandas con API real no se repitieron en local para no parar la demo otra vez: las ejecuta el CI de GitHub en cada push de la rama. En `085a240` pasaron los 11 trabajos; el resultado de `910b47c` debe leerse en GitHub Actions.
+- Las tres tandas con API real no se repitieron en local para no parar la demo otra vez: las ejecuta el CI de GitHub en cada push de la rama. En `6418c5b` pasaron los 11 trabajos; el resultado de `50b9a7e` debe leerse en GitHub Actions.
 
 Cambios respecto al plan: `QueryError` se creó en la tarea 4, la tarea 5 corrigió además la barra superior de administración (mostraba ceros cuando su consulta fallaba) y la tarea 6 cuenta plazas `ACCEPTED`, `ACTIVE` y `COMPLETED` y solo recuenta al entrar en `COMPLETED`, que es un estado terminal.
 
