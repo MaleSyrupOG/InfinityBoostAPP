@@ -107,7 +107,7 @@ test('Active Orders elects a leader who recruits three boosters', { tag: '@team'
   const completed = lead.page.waitForResponse(r => r.url().endsWith(path + '/complete'));
   await lead.page.getByRole('button', { name: 'Complete Order', exact: true }).click();
   expect((await completed).status()).toBe(200);
-  await expect(team).toContainText('completed');
+  await expect(team).toContainText('Completed');
   // Check a non-leader dashboard and verify every guest's own projection.
   for (const guest of guests) {
     const { orders } = await api(guest.page, '/orders/?status=completed&booster_orders=true');
