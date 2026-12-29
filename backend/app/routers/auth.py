@@ -11,6 +11,7 @@ from app.config import get_settings
 from app.middleware import rate_limit_auth, _extract_client_ip
 from app.database import get_db
 from app.models.user import User, UserRole
+from app.owner import is_owner, with_admin
 from app.schemas.user import UserResponse, TokenResponse, UserSelfUpdate
 from app.services.auth import (
     exchange_discord_code, get_discord_user, create_access_token,
@@ -98,13 +99,15 @@ async def discord_callback(
 
     # Get guild member info to check roles
     member_data = await get_discord_guild_member(discord_user["id"])
-    user_role = determine_user_role(member_data)
-    user_roles = determine_user_roles(member_data)
+    user_role = determine_user_role(discord_user["id"], member_data)
+    user_roles = determine_user_roles(discord_user["id"], member_data)
     discord_roles_json = get_discord_roles_json(member_data)
     is_guild_member = member_data is not None
+    # Neither the server nor a ban of before leaves the owner out: nobody else could let them in again
+    the_owner = is_owner(discord_user["id"])
 
     # Block login for non-guild members
-    if not is_guild_member:
+    if not is_guild_member and not the_owner:
         raise HTTPException(
             status_code=403,
             detail="DISCORD_MEMBERSHIP_REQUIRED"
@@ -136,7 +139,7 @@ async def discord_callback(
         await db.flush()
     else:
         # Check if user is banned
-        if user.is_banned:
+        if user.is_banned and not the_owner:
             raise HTTPException(
                 status_code=403,
                 detail="Your account has been banned. Contact support for details."
@@ -148,12 +151,24 @@ async def discord_callback(
             user.discord_avatar = f"https://cdn.discordapp.com/avatars/{discord_user['id']}/{discord_user['avatar']}.png"
         # Discord roles are authoritative — replace DB roles on login
         from app.models.user import compute_primary_role
-        user.roles = user_roles
-        user.role = compute_primary_role(user_roles)
+        if is_guild_member:
+            user.roles = user_roles
+            # Store all Discord roles for multi-role dashboard access
+            user.discord_roles = discord_roles_json
+        else:
+            # Only the owner gets here. A server that does not answer looks the same as one where they are not, so they keep
+            # what they had: the sync, which reads the whole list, takes away what is not true.
+            user.roles = with_admin(user.discord_id, user.roles or user_roles)
+        user.role = compute_primary_role(user.roles)
         # Update guild membership status
         user.is_guild_member = is_guild_member
-        # Store all Discord roles for multi-role dashboard access
-        user.discord_roles = discord_roles_json
+        if user.is_banned:  # the owner again: nobody else gets here with a ban
+            user.is_banned, user.ban_reason = False, None
+            from app.models.audit import AuditAction
+            from app.services.audit_service import log_user_event
+            await log_user_event(
+                db, AuditAction.USER_UNBANNED, user, user, details={"reason": "They are the owner of the website"}, ip_address=client_ip,
+            )
 
     await db.commit()
     await db.refresh(user)
@@ -208,8 +223,8 @@ async def get_me(
 
     member_data = await get_discord_guild_member(user.discord_id)
     if member_data is not None:
-        new_role = determine_user_role(member_data)
-        new_roles = determine_user_roles(member_data)
+        new_role = determine_user_role(user.discord_id, member_data)
+        new_roles = determine_user_roles(user.discord_id, member_data)
         new_roles_json = get_discord_roles_json(member_data)
         changed = False
         if user.role != new_role:

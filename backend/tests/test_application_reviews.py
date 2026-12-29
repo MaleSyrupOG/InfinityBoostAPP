@@ -12,6 +12,7 @@ from sqlalchemy import delete, select
 from app.models.advertiser_application import AdvertiserApplication
 from app.models.booster_application import BoosterApplication
 from app.models.user import User
+from app.permissions import ALL_PERMISSIONS
 from app.routers import advertiser_applications, booster_applications
 from tests.test_team_invitations import as_user, person  # noqa: F401  fixtures
 
@@ -128,19 +129,19 @@ async def test_the_staff_reads_in_discord_all_that_the_applicant_wrote(kind, cli
     assert body["application_id"] == made.json()["id"] and {key: body[key] for key in wrote} == wrote
 
 
-NO_PERMISSION = "Your admin account has no permission to manage recruitment. A superadmin can give it to you in Users, on the website"
+NO_PERMISSION = "Your admin account has no permission to manage recruitment. The owner of the website can give it to you in Users"
 NOT_AN_ADMIN = (
     "Only an admin with permission to manage recruitment can do this. The role is given in the Discord server, and the permission in Users, on the website"
 )
 
 
 @pytest.mark.parametrize("roles, values, reason", [
-    (["admin"], {"admin_permissions": ["*"]}, None),
+    (["admin"], {"admin_permissions": ALL_PERMISSIONS}, None),
     (["admin"], {"admin_permissions": ["MANAGE_RECRUITMENT"]}, None),
     (["admin"], {"admin_permissions": ["MANAGE_ORDERS"]}, NO_PERMISSION),
     (["admin"], {"admin_permissions": None}, NO_PERMISSION),
     (["booster"], {"admin_permissions": ["MANAGE_RECRUITMENT"]}, NOT_AN_ADMIN),
-    (["admin"], {"admin_permissions": ["*"], "is_banned": True}, "Your account has been suspended"),
+    (["admin"], {"admin_permissions": ALL_PERMISSIONS, "is_banned": True}, "Your account has been suspended"),
 ], ids=["all of them", "recruitment", "only orders", "none", "not an admin", "suspended"])
 async def test_the_buttons_need_the_permission_of_the_web(
     roles, values, reason, kind, applied, person, bot_client, as_user, db_session,  # noqa: F811

@@ -122,6 +122,7 @@ DISCORD_BOT_TOKEN=your_bot_token
 DISCORD_GUILD_ID=your_server_id
 ORDER_CHANNEL_ID=your_order_channel
 TICKET_CATEGORY_ID=your_ticket_category
+OWNER_DISCORD_ID=your_own_discord_id
 ADMIN_ROLE_ID=your_admin_role
 BOOSTER_ROLE_ID=your_booster_role
 SECRET_KEY=generate_a_secure_key
@@ -142,6 +143,25 @@ docker-compose up -d
 | Frontend | http://localhost:3000 |
 | API | http://localhost:8000 |
 | API Docs | http://localhost:8000/docs |
+
+### 6. The Owner and the First Admins
+
+A new installation has no admin with permissions. The account of `OWNER_DISCORD_ID` is the owner: it has every permission, and it is
+the only one that gives them to the other admins. Nobody else can change its roles, ban it or delete it.
+
+1. In Discord, turn on **Developer Mode** (User Settings > Advanced), right-click your name and choose **Copy User ID**.
+2. Write it in `.env`, as `OWNER_DISCORD_ID=123456789012345678`, and run `docker-compose up -d` again.
+3. Sign in on the website with that Discord account. You are an admin, whatever roles you have in the server.
+4. To have another admin, give them the role of `ADMIN_ROLE_ID` in your Discord server and ask them to sign in on the website.
+5. Open **Admin > Users**, choose them, and mark what they can do in **Admin Permissions**. Until then they can only open the
+   panel. Whoever is not the owner reads there and in Discord which permission is missing.
+
+Discord only shows the commands of the admins to the administrators of the server. If you or another admin are not one, allow them in
+Server Settings > Integrations. The channels of the tickets are for the role of `ADMIN_ROLE_ID`, which is also the one that they mention,
+and for the administrators of the server: without one of the two, the owner does not see them either.
+
+Without `OWNER_DISCORD_ID`, or with something that is not a Discord ID, there is no owner: the website works, the admins keep the
+permissions that they have, and the log of the backend says what to write. To change the owner, write another ID and start it again.
 
 ## Production Deployment
 
@@ -250,6 +270,7 @@ See `.env.example` for all available configuration options.
 - `DISCORD_GUILD_ID` - Your Discord server ID
 - `ORDER_CHANNEL_ID` - Channel for order roll embeds
 - `TICKET_CATEGORY_ID` - Category for ticket channels
+- `OWNER_DISCORD_ID` - Your Discord ID: the only account that gives permissions to the admins (see [The Owner and the First Admins](#6-the-owner-and-the-first-admins))
 - `ADMIN_ROLE_ID` - Admin role ID
 - `BOOSTER_ROLE_ID` - Booster role ID
 - `SECRET_KEY` - JWT secret key

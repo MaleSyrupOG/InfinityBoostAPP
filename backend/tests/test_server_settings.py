@@ -45,8 +45,14 @@ def test_a_server_gives_each_piece_the_settings_that_it_reads(service):
 
 def test_the_two_have_the_same_address_and_the_same_roles():
     backend, bot = _given("backend"), _given("bot")
-    for name in ("FRONTEND_URL", "ADMIN_ROLE_ID", "BOOSTER_ROLE_ID", "ADVERTISER_ROLE_ID", "BOT_API_KEY"):
+    for name in ("FRONTEND_URL", "OWNER_DISCORD_ID", "ADMIN_ROLE_ID", "BOOSTER_ROLE_ID", "ADVERTISER_ROLE_ID", "BOT_API_KEY"):
         assert backend[name] == bot[name], name
+
+
+def test_who_the_owner_is_is_written_once():
+    """Without it nobody is: a value written in the repository would be the owner of every copy."""
+    assert _given("backend")["OWNER_DISCORD_ID"] == "${OWNER_DISCORD_ID:-}"
+    assert Settings.model_fields["owner_discord_id"].default == ""
 
 
 def test_the_invitation_to_the_server_is_one_everywhere():
@@ -58,6 +64,19 @@ def test_the_invitation_to_the_server_is_one_everywhere():
     }
 
     assert given == {f"${{DISCORD_INVITE_URL:-{only}}}" for only in in_the_code} and len(in_the_code) == 1
+
+
+def test_the_copy_of_a_client_has_its_own_owner():
+    """The backend and the bot read env.template, where generate.sh writes what the tenant.yaml of the copy says."""
+    env, script, example = [
+        (REPOSITORY / "whitelabel" / name).read_text(encoding="utf-8")
+        for name in ("templates/env.template", "lib/generate.sh", "tenants/example/tenant.yaml")
+    ]
+
+    assert re.findall(r"^OWNER_DISCORD_ID=(.*)$", env, re.M) == ["__OWNER_DISCORD_ID__"]
+    given, = re.findall(r'-e "s\|__OWNER_DISCORD_ID__\|\$\{(\w+)\}\|g"', script)
+    assert f'''  {given}="$(yq eval '.discord.owner_id // ""' "$yaml")"\n''' in script
+    assert re.search(r"^discord:\n(?:  .*\n)*?  owner_id: ", example, re.M)
 
 
 def test_the_copy_of_a_client_invites_to_their_own_server():

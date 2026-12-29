@@ -44,7 +44,7 @@ async function mockApi(page: Page, role: string, answers: Record<string, unknown
   const all: Record<string, unknown> = {
     '/auth/me': {
       id: 'u1', discord_id: '1', discord_username: 'Someone', role, roles: ['customer', role], is_guild_member: true,
-      admin_permissions: ['*'], has_seen_walkthrough: true,
+      is_owner: true, has_seen_walkthrough: true,
     },
     ...answers,
   };

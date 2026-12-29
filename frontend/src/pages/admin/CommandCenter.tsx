@@ -303,7 +303,7 @@ export default function CommandCenter() {
 
         {!managesOrders && !managesPayments && !managesApplications && (
           <p className="text-sm text-gray-400">
-            Nothing here for the permissions of your account. What you can use is in the menu, and a superadmin can give you more in Users.
+            Nothing here for the permissions of your account. What you can use is in the menu, and the owner of the website can give you more in Users.
           </p>
         )}
 

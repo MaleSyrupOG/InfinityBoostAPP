@@ -13,6 +13,26 @@ def server(bot: discord.Client) -> discord.Guild | None:
     return None if guild is None or guild.unavailable else guild
 
 
+def is_owner(user: discord.abc.User) -> bool:
+    """The owner of the website, which is not whoever made the server."""
+    return str(user.id) == Config.OWNER_DISCORD_ID
+
+
+def has_admin_role(member: discord.Member) -> bool:
+    """Is it an admin? The owner always is: a role that they lost, or a wrong ADMIN_ROLE_ID, would leave them out. What an admin
+    can do is in their account on the web, and the API says it."""
+    return is_owner(member) or any(role.id == Config.ADMIN_ROLE_ID for role in member.roles)
+
+
+def is_administrator():
+    """The check of a command for the administrators of the server. The owner can use it too."""
+    async def predicate(interaction: discord.Interaction) -> bool:
+        if is_owner(interaction.user) or interaction.permissions.administrator:
+            return True
+        raise app_commands.MissingPermissions(["administrator"])
+    return app_commands.check(predicate)
+
+
 class RoleNeeded(app_commands.CheckFailure):
     """A command that is shown to everybody and is for the ones with a role. Whoever used it reads which one."""
 
@@ -26,8 +46,8 @@ def is_booster_or_admin():
     async def predicate(interaction: discord.Interaction) -> bool:
         # Discord says their roles in every command. The list of members of the bot can be without them after a restart.
         member = interaction.user
-        if interaction.guild and (member.guild_permissions.administrator or any(
-            role.id in (Config.ADMIN_ROLE_ID, Config.BOOSTER_ROLE_ID) for role in member.roles
+        if interaction.guild and (member.guild_permissions.administrator or has_admin_role(member) or any(
+            role.id == Config.BOOSTER_ROLE_ID for role in member.roles
         )):
             return True
         raise RoleNeeded("Booster")

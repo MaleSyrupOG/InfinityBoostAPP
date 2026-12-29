@@ -26,6 +26,7 @@ from app.models.gold_receiver import GoldReceiver
 from app.models.notification import Notification
 from app.models.order import BoosterRole, Faction, Order, OrderBooster, OrderBoosterStatus, OrderStatus, Region
 from app.models.user import UserRole
+from app.permissions import ALL_PERMISSIONS
 from app.routers.admin import gold_receivers
 from app.services import bot_webhook
 from tests.test_order_price import CHARACTER, _order
@@ -176,7 +177,7 @@ async def test_each_change_is_told_to_every_admin_of_the_payments(
     """Whoever changes the list sends the gold of every customer somewhere else."""
     clerk = await person("Clerk", "admin", role=UserRole.ADMIN, admin_permissions=["MANAGE_PAYMENTS"])
     recruiter = await person("Recruiter", "admin", role=UserRole.ADMIN, admin_permissions=["MANAGE_RECRUITMENT"])
-    former = await person("Former", "admin", role=UserRole.ADMIN, admin_permissions=["*"], is_banned=True)
+    former = await person("Former", "admin", role=UserRole.ADMIN, admin_permissions=ALL_PERMISSIONS, is_banned=True)
     if change != "add":
         one = await add()
         if change != "the last one":

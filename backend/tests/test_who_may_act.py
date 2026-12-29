@@ -7,6 +7,7 @@ Covers:
   is missing and who gives it
 - An admin who is also the booster, the leader or the customer keeps what that is, with its rules and written as that
 - The list of the orders has the ones of everybody only for who manages them
+- Everything in Webhooks and Partners is for who connects the platform to other services, and the Audit Log for who reads it
 
 What the commands of Discord ask for is in test_discord_admins.py.
 """
@@ -40,10 +41,8 @@ APP = Path(package.__file__).resolve().parent
 
 
 def _why(permission: str) -> str:
-    return (
-        f"Your admin account has no permission to {permission.replace('_', ' ').lower()}. A superadmin can give it to you in "
-        "Users, on the website"
-    )
+    what = "manage webhooks and partners" if permission == permissions.MANAGE_SYSTEM else permission.replace("_", " ").lower()
+    return f"Your admin account has no permission to {what}. The owner of the website can give it to you in Users"
 
 
 # ------------------------------------------------------------------------------------------ the three kinds
@@ -298,6 +297,37 @@ async def test_a_note_for_the_admins_is_only_for_the_ones_who_can_read_it(web, s
     assert (refused.status_code, refused.json()["detail"]) == (403, _why(ORDERS))
     assert (read.status_code, read.json()["messages"], read.json()["team"]) == (200, [], None)
     assert (await web(clerk, "POST", f"{path}/messages", json={"message": "Any news?"})).status_code == 200
+
+
+# ------------------------------------------------------------------------------------ what connects it to others
+
+NOTHING = str(uuid.uuid4())
+OUTSIDE = {
+    "/admin/webhooks": permissions.MANAGE_SYSTEM, "/admin/partners": permissions.MANAGE_SYSTEM,
+    "/admin/audit-logs": permissions.VIEW_AUDIT_LOGS,
+}
+CONNECTS = sorted(
+    (method, route.path, permission) for start, permission in OUTSIDE.items() for route in app.routes
+    if isinstance(route, APIRoute) and route.path.startswith(start) for method in route.methods
+)
+
+
+def test_the_two_pages_have_all_their_routes():
+    """The list, one, making it, changing it, turning it off, trying it and what was sent: none of them is left out."""
+    assert [sum(path.startswith(start) for _, path, _ in CONNECTS) for start in OUTSIDE] == [8, 4, 3]
+
+
+@pytest.mark.parametrize("method, path, permission", CONNECTS, ids=lambda value: value)
+async def test_what_connects_the_platform_asks_for_its_own_permission(method, path, permission, web, staff):  # noqa: F811
+    path = path.replace("{webhook_id}", NOTHING).replace("{partner_id}", NOTHING)
+    everything_else = await staff(*(one for one in permissions.ALL_PERMISSIONS if one != permission))
+
+    refused = await web(everything_else, method, path)
+    allowed = await web(await staff(permission), method, path)
+
+    assert (refused.status_code, refused.json()["detail"]) == (403, _why(permission))
+    # Without a body, or of something that is not there: whoever has the permission gets to that
+    assert allowed.status_code in (200, 404, 422), allowed.text
 
 
 # ------------------------------------------------------------------------------------------- what is theirs

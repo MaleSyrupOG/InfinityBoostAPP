@@ -22,6 +22,9 @@ class Settings(BaseSettings):
     discord_redirect_uri: str = "http://localhost:3000/auth/callback"
     companion_redirect_uri: str = "http://localhost:9847/callback"
 
+    # The Discord ID of the owner: the only superadmin, and always an admin (app/owner.py). The bot reads it too.
+    owner_discord_id: str = ""
+
     # Discord Channel/Role IDs (optional, used by bot)
     order_channel_id: str = ""
     ticket_category_id: str = ""

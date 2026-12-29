@@ -11,7 +11,7 @@ const refusal = (...reasons: string[]) => ({
 
 const USER = {
   id: 'u1', discord_id: '1', discord_username: 'Somebody', role: 'admin', roles: ['customer', 'advertiser', 'admin'],
-  admin_permissions: ['*'], is_guild_member: true, has_seen_walkthrough: true,
+  is_owner: true, is_guild_member: true, has_seen_walkthrough: true,
 };
 const SERVICE = {
   id: 's1', name: 'Mythic+ 10', category: 'MYTHIC_PLUS', description: 'A key', plain_description: null, price_eu: 50000,

@@ -18,7 +18,7 @@ from app.models.marketing import FlashSale
 from app.models.order import ActorType, Order, OrderStatus, TransitionType
 from app.models.service import Service
 from app.models.user import User
-from app.permissions import require_permission, MANAGE_ORDERS
+from app.permissions import require_permission, MANAGE_SYSTEM
 from app.routers.orders._helpers import announce_new_order
 from app.services.audit_service import log_audit_event
 from app.services.marketing_service import marketing_service
@@ -333,7 +333,7 @@ VALID_SCOPES = {"catalog:read", "orders:create", "orders:read"}
 async def create_partner(
     data: CreatePartnerRequest,
     db: AsyncSession = Depends(get_db),
-    current_user: User = require_permission(MANAGE_ORDERS),
+    current_user: User = require_permission(MANAGE_SYSTEM),
 ):
     """Create a new API partner. Returns plaintext API key ONCE."""
     # Validate scopes
@@ -371,7 +371,7 @@ async def create_partner(
 @admin_router.get("", response_model=list[PartnerResponse])
 async def list_partners(
     db: AsyncSession = Depends(get_db),
-    current_user: User = require_permission(MANAGE_ORDERS),
+    current_user: User = require_permission(MANAGE_SYSTEM),
 ):
     """List all API partners with order counts."""
     result = await db.execute(select(ApiPartner).order_by(ApiPartner.created_at.desc()))
@@ -402,7 +402,7 @@ async def update_partner(
     partner_id: UUID,
     data: UpdatePartnerRequest,
     db: AsyncSession = Depends(get_db),
-    current_user: User = require_permission(MANAGE_ORDERS),
+    current_user: User = require_permission(MANAGE_SYSTEM),
 ):
     """Update partner permissions and rate limit."""
     result = await db.execute(select(ApiPartner).where(ApiPartner.id == partner_id))
@@ -435,7 +435,7 @@ async def update_partner(
 async def revoke_partner(
     partner_id: UUID,
     db: AsyncSession = Depends(get_db),
-    current_user: User = require_permission(MANAGE_ORDERS),
+    current_user: User = require_permission(MANAGE_SYSTEM),
 ):
     """Revoke partner API access. In-flight orders continue."""
     result = await db.execute(select(ApiPartner).where(ApiPartner.id == partner_id))

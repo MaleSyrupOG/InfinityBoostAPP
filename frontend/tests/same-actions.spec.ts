@@ -5,7 +5,7 @@ import { expect, test, type Page } from '@playwright/test';
 
 const ADMIN = {
   id: 'admin-1', discord_id: '100003', discord_username: 'Boss', role: 'admin', roles: ['customer', 'admin'],
-  admin_permissions: ['*'], has_seen_walkthrough: true, is_guild_member: true,
+  is_owner: true, has_seen_walkthrough: true, is_guild_member: true,
 };
 const ORDER = {
   id: 'order-1', order_number: 'WOW-0060', verification_code: 'PAY-1', customer_id: 'c-1', booster_id: null as string | null, advertiser_id: null,

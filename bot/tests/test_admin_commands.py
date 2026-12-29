@@ -20,7 +20,7 @@ from shared_api import ApplicationsAPIClient, SharedAPIClient
 from tests.fakes import FakeChannel, FakeMember, FakeReply, embed_fields, iso_in, listed_service
 
 NUMBER, BOSS = "WOW-0001", "888"
-WHY = "Your admin account has no permission to manage orders. A superadmin can give it to you in Users, on the website"
+WHY = "Your admin account has no permission to manage orders. The owner of the website can give it to you in Users"
 TEAM = {"order_number": NUMBER, "created_at": iso_in(-3600), "boosters": [], "required_boosters": 5, "filled_slots": 0}
 LOOKS = ("/bot/orders/WOW-0001", "/bot/orders/WOW-0001/group", "/bot/services")  # what the bot reads for anybody
 

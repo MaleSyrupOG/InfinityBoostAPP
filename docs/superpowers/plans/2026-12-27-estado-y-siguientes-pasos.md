@@ -55,18 +55,19 @@ Todo está en `codex/entorno-local-aislado`. No hay PR hacia `main`. El detalle 
 - **El precio y los pagos a boosters**: el precio de un pedido tiene una sola regla en la web y en Discord y queda en el registro, y cada pago nombra los pedidos que paga.
 - **Los roles**: ninguna página ni aviso mira solo el rol principal de una cuenta.
 - **Lo que escribe la gente** se lee en Discord con la dirección de cada enlace a la vista.
+- **Un solo dueño**: la cuenta de `OWNER_DISCORD_ID` tiene todos los permisos y es la única que los da a los demás administradores. Lo es aunque el servidor no le dé el rol, y nadie más cambia sus roles, la suspende ni la borra. «Webhooks» y «Partners» piden un permiso propio.
 - **Runs de raid**: diseño aprobado, en `docs/superpowers/specs/2026-12-27-runs-de-raid-design.md`. Sin construir.
 
 La demo local se actualiza al terminar cada bloque.
 
 ## Siguiente, en este orden
 
-1. El dueño como único superadministrador (`owner`) y lo último de las revisiones (`loose-6`).
+1. Lo último de las revisiones (`loose-6`).
 2. Lo que hace falta antes de vender plazas (`before-raids`).
 3. Runs de raid, en cinco partes: precios y calendario, boosters, plazas, la noche y el oro, y remates. Las plazas no se venden hasta la cuarta.
 4. Revisión completa de los paneles de administración, boosters y anunciantes: quitar lo repetido o innecesario y dejar la app coherente también a nivel visual. La lista se enseña antes de quitar o mover nada.
 5. Otra prueba en el servidor real de Discord con todo lo nuevo.
-6. Preparar la vuelta a producción, cuando todo lo anterior esté terminado.
+6. Preparar la vuelta a producción, cuando todo lo anterior esté terminado. `OWNER_DISCORD_ID` se escribe en la misma actualización: sin él, nadie puede dar permisos.
 
 Los encargos, la revisión de los grupos y los scripts están fuera del repositorio, en `work/claude-estado/`.
 

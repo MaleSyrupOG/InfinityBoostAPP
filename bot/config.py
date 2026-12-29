@@ -33,6 +33,10 @@ class Config:
     ADVERTISER_APPLICATIONS_CHANNEL_ID = int(os.getenv("ADVERTISER_APPLICATIONS_CHANNEL_ID", "0"))
     DISPUTE_CATEGORY_ID = int(os.getenv("DISPUTE_CATEGORY_ID", "0"))
 
+    # Whoever has this Discord ID is the owner of the website: an admin whatever roles they have here (cogs/base.py). It is
+    # compared as text, so something that is not an ID is nobody's.
+    OWNER_DISCORD_ID = os.getenv("OWNER_DISCORD_ID", "").strip()
+
     # Role IDs
     ADMIN_ROLE_ID = int(os.getenv("ADMIN_ROLE_ID", "0"))
     BOOSTER_ROLE_ID = int(os.getenv("BOOSTER_ROLE_ID", "0"))

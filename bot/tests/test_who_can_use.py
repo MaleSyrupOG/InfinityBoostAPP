@@ -92,7 +92,10 @@ def use(fake_bot, fake_api, fake_guild, booster_cog, monkeypatch):
             response=SimpleNamespace(defer=defer, send_message=send, send_modal=send_modal, is_done=lambda: bool(waits or said)),
         )
         cog = getattr(importlib.import_module(command.callback.__module__), command.callback.__qualname__.partition(".")[0])(fake_bot)
-        needed = ["WOW-0001" for parameter in command.parameters if parameter.required]
+        needed = [
+            FakeMember(222, "Customer") if parameter.type is discord.AppCommandOptionType.user else "WOW-0001"
+            for parameter in command.parameters if parameter.required
+        ]
         try:
             if not await command._check_can_run(event):
                 raise app_commands.CheckFailure

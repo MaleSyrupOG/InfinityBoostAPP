@@ -29,6 +29,7 @@ from app.models.order import (
 from app.models.partner import ApiPartner
 from app.models.service import Service, ServiceCategory
 from app.models.user import User, UserRole
+from app.permissions import ALL_PERMISSIONS
 from app.routers.admin import users as admin_users
 from app.services import auth
 from tests.test_order_price import CHARACTER, _order
@@ -345,7 +346,7 @@ async def test_nobody_else_exports_it(export, playing, person, db_session, boost
     strangers = [
         former, asked, await person("Another"), await person("Seller", "advertiser", role=UserRole.ADVERTISER),
         await person("Limited", "admin", role=UserRole.ADMIN, admin_permissions=["MANAGE_USERS"]),
-        await person("Suspended", "admin", role=UserRole.ADMIN, admin_permissions=["*"], is_banned=True), customer_user,
+        await person("Suspended", "admin", role=UserRole.ADMIN, admin_permissions=ALL_PERMISSIONS, is_banned=True), customer_user,
     ]
 
     answers = [await export(order, who.discord_id) for who in strangers] + [await export(order, "900000000000000999")]

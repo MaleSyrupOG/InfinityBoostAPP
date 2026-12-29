@@ -32,6 +32,7 @@ from app.models.order import (
 )
 from app.models.transaction import Transaction, TransactionType
 from app.models.user import User, UserRole
+from app.permissions import ALL_PERMISSIONS
 from app.routers import booster_payments, customer
 from app.services import booster_payouts
 from app.services.analytics_service import analytics_service
@@ -254,18 +255,18 @@ async def test_only_the_bot_reads_what_is_owed(admin_client, admin_user):
     assert (await admin_client.get(EXPORT, params=asked)).status_code == 401
 
 
-NO_PERMISSION = "Your admin account has no permission to manage payments. A superadmin can give it to you in Users, on the website"
+NO_PERMISSION = "Your admin account has no permission to manage payments. The owner of the website can give it to you in Users"
 NOT_AN_ADMIN = "Only an admin with permission to manage payments can do this. The role is given in the Discord server, and the permission in Users, on the website"
 
 
 @pytest.mark.parametrize("roles, values, reason", [
-    (["admin"], {"admin_permissions": ["*"]}, None),
+    (["admin"], {"admin_permissions": ALL_PERMISSIONS}, None),
     (["admin"], {"admin_permissions": ["MANAGE_ORDERS", "MANAGE_PAYMENTS"]}, None),
     (["admin"], {"admin_permissions": ["MANAGE_ORDERS"]}, NO_PERMISSION),
     (["admin"], {"admin_permissions": None}, NO_PERMISSION),
     # A permission without the role is nothing, and neither is the one of a suspended account: as on the web.
     (["booster"], {"admin_permissions": ["MANAGE_PAYMENTS"]}, NOT_AN_ADMIN),
-    (["admin"], {"admin_permissions": ["*"], "is_banned": True}, "Your account has been suspended"),
+    (["admin"], {"admin_permissions": ALL_PERMISSIONS, "is_banned": True}, "Your account has been suspended"),
 ], ids=["all of them", "payments", "only orders", "none", "not an admin", "suspended"])
 async def test_the_export_needs_the_permission_of_booster_pays(roles, values, reason, person, bot_client, as_user):  # noqa: F811
     who = await person("Boss", *roles, **values)

@@ -36,6 +36,7 @@ from app.models.order import (
     OrderTransitionHistory,
 )
 from app.models.user import User, UserRole
+from app.permissions import ALL_PERMISSIONS
 from app.services import bot_webhook, push_service, roll_service
 from app.services.analytics_service import analytics_service
 from app.services.badge_service import get_booster_ob_stats
@@ -655,7 +656,7 @@ async def test_nobody_else_invites_or_removes(
             "booster_discord_id": guest.discord_id, "removed_by_discord_id": other.discord_id,
         })
 
-    reason = "Your admin account has no permission to manage orders. A superadmin can give it to you in Users, on the website" if "admin" in who \
+    reason = "Your admin account has no permission to manage orders. The owner of the website can give it to you in Users" if "admin" in who \
         else "Only the team leader or an admin can do this"
     for answer in (refused, remove):
         assert _refusal(answer) == (403, reason)
@@ -814,7 +815,7 @@ async def test_the_admins_read_who_says_that_it_is_ready(
 ):
     """Whoever moved it, who is not always the leader."""
     order, mate = await build(boosters=2), await person("Mate")
-    other = await person("Boss", "admin", role=UserRole.ADMIN, admin_permissions=["*"])
+    other = await person("Boss", "admin", role=UserRole.ADMIN, admin_permissions=ALL_PERMISSIONS)
     await _ok(bot_client.post(f"/bot/assembly/accept/{(await invited(order, mate)).id}"))
     await _ok(do("start", "web", order, booster_user))
     order.current_step = BoostStep.WRAPPING_UP
@@ -977,7 +978,7 @@ async def test_a_suspended_account_builds_no_team_from_discord(who, build, invit
     """On the web their session is over. The bot has none."""
     leader = await person("Leader")
     order, guest = await build(roles=FIVE, leader=leader), await person("Guest")
-    by = leader if who == "leader" else await person("Admin", "admin", admin_permissions=["*"])
+    by = leader if who == "leader" else await person("Admin", "admin", admin_permissions=ALL_PERMISSIONS)
     await _ok(invite("discord", order, guest, by=by))
     by.is_banned = True
     await db_session.commit()

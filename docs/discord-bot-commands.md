@@ -23,7 +23,10 @@ which role they need, nobody else sees that answer, and nothing is done.
 
 The roles are the ones of `BOOSTER_ROLE_ID`, `ADVERTISER_ROLE_ID` and `ADMIN_ROLE_ID`: one that is not set is a role that nobody has.
 `/help` lists only what each one can use. The owner of the server can hide a command, or show it to some roles only, in Server
-Settings, Integrations. `bot/tests/test_who_can_use.py` goes through all of them.
+Settings, Integrations. The bot lets the owner of the website (`OWNER_DISCORD_ID`) use all of them without any role, but Discord
+does not know who that is: without the Administrator permission, the hidden ones have to be shown to them there. The same goes for the channels of the tickets:
+they open to the role of `ADMIN_ROLE_ID`, which is the one that they mention, and to the administrators of the server.
+`bot/tests/test_who_can_use.py` goes through all of the commands.
 
 ---
 
@@ -100,8 +103,9 @@ All customer commands above are also available to advertisers.
 
 All commands from every role above are available to admins, plus the ones below. The role of Discord only shows them: each one
 needs the permission of its button or its page on the web, in the account of whoever runs it. Without it, nothing happens and
-the answer says which permission is missing: a superadmin gives it in Users. Being the owner or an administrator of the server
-gives none. What an admin does is in the history of the order and in the Audit Log with their name.
+the answer says which permission is missing: the owner of the website gives it in Users. Being an administrator of the server, or
+having made it, gives none. The owner of the website is the account of `OWNER_DISCORD_ID`: they have every permission, and use the
+commands without the role. What an admin does is in the history of the order and in the Audit Log with their name.
 
 | Command | Description | Permission and details |
 |---------|-------------|---------|

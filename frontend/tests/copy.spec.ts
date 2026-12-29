@@ -8,7 +8,7 @@ const MOCK_ADMIN = {
   discord_avatar: null,
   role: 'admin',
   roles: ['customer', 'admin'],
-  admin_permissions: ['*'],
+  is_owner: true,
   has_seen_walkthrough: true,
   is_guild_member: true,
 };

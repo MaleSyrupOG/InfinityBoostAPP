@@ -31,6 +31,7 @@ from app.models.notification import Notification
 from app.models.operations import SLABreach
 from app.models.order import ActorType, OrderRoll, OrderStatus, OrderTransitionHistory, TransitionType
 from app.models.user import UserRole
+from app.permissions import ALL_PERMISSIONS
 from app.services.assignment_service import decline_assignment
 from app.services.operations_service import operations_service
 from app.services.roll_service import close_roll
@@ -313,7 +314,7 @@ async def test_the_admins_who_manage_the_orders_hear_it(  # noqa: F811
         return person
     seller = await staff("Seller", "MANAGE_ORDERS", "advertiser", role=UserRole.ADVERTISER)
     await staff("Clerk", "MANAGE_PAYMENTS")
-    await staff("Suspended", "*", is_banned=True)
+    await staff("Suspended", *ALL_PERMISSIONS, is_banned=True)
     order = await make_order(*_paid(90), status=CONFIRMED)
 
     await run(main.sla_monitoring_task)

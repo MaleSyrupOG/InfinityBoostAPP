@@ -1,8 +1,8 @@
 """Admin permission constants and FastAPI dependency for granular access control.
 
-Permissions are stored as a JSONB array on User.admin_permissions.
-The wildcard ``"*"`` grants all permissions (superadmin).
+Permissions are stored as a JSONB array on User.admin_permissions, and only the owner gives them.
 ``None`` or ``[]`` means no admin access beyond basic dashboard view.
+The owner (app/owner.py) has all of them, and nothing is saved for it: they are the only superadmin.
 """
 
 from __future__ import annotations
@@ -13,6 +13,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database import get_db
+from app.owner import is_owner
 from app.services.auth import get_admin_user, has_role
 from app.models.user import User
 
@@ -42,7 +43,8 @@ ALL_PERMISSIONS = [
     MANAGE_CATALOG,
 ]
 
-SUPERADMIN = "*"
+# What an admin reads that one lets them do, when its name does not say it. The web has the same names (utils/permissions.ts).
+WHAT_IT_OPENS = {MANAGE_SYSTEM: "manage webhooks and partners"}
 
 
 # ---------------------------------------------------------------------------
@@ -50,23 +52,22 @@ SUPERADMIN = "*"
 # ---------------------------------------------------------------------------
 
 def has_permission(user: User, permission: str) -> bool:
-    """Is this account an admin with *permission*?"""
-    granted = user.admin_permissions or []
-    return has_role(user, "admin") and (SUPERADMIN in granted or permission in granted)
+    """Is this account an admin with *permission*? The owner has every one."""
+    return is_owner(user.discord_id) or has_role(user, "admin") and permission in (user.admin_permissions or [])
 
 
 def why_not(user: User | None, permission: str) -> str:
     """What this account needs to do what *permission* allows, and who can give it."""
-    what = permission.replace("_", " ").lower()
+    what = WHAT_IT_OPENS.get(permission) or permission.replace("_", " ").lower()
     if not user:
         return (
-            "Your Discord account has no profile on the website. Sign in there once, and a superadmin can give you permission "
-            f"to {what} in Users"
+            "Your Discord account has no profile on the website. Sign in there once, and the owner of the website can give you "
+            f"permission to {what} in Users"
         )
     if user.is_banned:
         return "Your account has been suspended"
     if has_role(user, "admin"):
-        return f"Your admin account has no permission to {what}. A superadmin can give it to you in Users, on the website"
+        return f"Your admin account has no permission to {what}. The owner of the website can give it to you in Users"
     return f"Only an admin with permission to {what} can do this. The role is given in the Discord server, and the permission in Users, on the website"
 
 
@@ -81,7 +82,7 @@ def refuse_unless_can(user: User, permission: str, otherwise: str | None = None)
 
 async def discord_admin(db: AsyncSession, discord_id: str | None, permission: str) -> User:
     """The admin who uses a command or a button of the bot that needs *permission* on the web. It is their account that
-    says it: the role of Discord, or being the owner or an administrator of the server, knows nothing of permissions."""
+    says it: the role of Discord, or being an administrator of the server or having made it, knows nothing of permissions."""
     admin = await db.scalar(select(User).where(User.discord_id == discord_id)) if discord_id else None
     if not admin or admin.is_banned or not has_permission(admin, permission):
         raise HTTPException(403, why_not(admin, permission))

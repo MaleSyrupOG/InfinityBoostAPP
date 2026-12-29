@@ -4,7 +4,7 @@ import logging
 import discord
 import looks
 from discord.ext import commands
-from cogs.base import BaseCog, refused
+from cogs.base import BaseCog, has_admin_role, is_owner, refused
 from cogs.orders import add_how_to_pay, add_payment_deadline
 from service_prices import add_team
 from discord import app_commands
@@ -24,15 +24,11 @@ def is_admin():
     async def predicate(interaction: discord.Interaction) -> bool:
         if not interaction.guild:
             return False
-        member = interaction.guild.get_member(interaction.user.id)
-        if not member:
-            return False
-        # Check for admin role or administrator permission
-        if member.guild_permissions.administrator:
+        if is_owner(interaction.user):
             return True
-        if Config.ADMIN_ROLE_ID:
-            return any(role.id == Config.ADMIN_ROLE_ID for role in member.roles)
-        return False
+        member = interaction.guild.get_member(interaction.user.id)
+        # Check for admin role or administrator permission
+        return bool(member) and (member.guild_permissions.administrator or has_admin_role(member))
     return app_commands.check(predicate)
 
 

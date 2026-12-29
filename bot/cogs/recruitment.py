@@ -15,7 +15,7 @@ import discord
 import looks
 from discord import app_commands
 from discord.ext import commands, tasks
-from cogs.base import BaseCog, refused, server
+from cogs.base import BaseCog, has_admin_role, refused, server
 from cogs.tickets import call_in_orders_channel
 
 from config import Config
@@ -1341,8 +1341,7 @@ class RecruitmentCog(BaseCog):
 
     @staticmethod
     def _is_admin(user: discord.Member) -> bool:
-        return user.guild_permissions.administrator \
-            or bool(Config.ADMIN_ROLE_ID) and any(role.id == Config.ADMIN_ROLE_ID for role in user.roles)
+        return user.guild_permissions.administrator or has_admin_role(user)
 
     # -- /remove --------------------------------------------------------------
 

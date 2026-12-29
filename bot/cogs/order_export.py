@@ -13,7 +13,7 @@ import aiohttp
 import discord
 from discord.ext import commands
 from addon_text import FIELD, add_import_text
-from cogs.base import BaseCog
+from cogs.base import BaseCog, has_admin_role
 from discord import app_commands
 from config import Config
 
@@ -47,9 +47,8 @@ class OrderExportCog(BaseCog):
         return self.bot.api_client.session
 
     def _is_team_member(self, member: discord.Member) -> bool:
-        return any(
-            role.id in (Config.ADVERTISER_ROLE_ID, Config.BOOSTER_ROLE_ID, Config.ADMIN_ROLE_ID)
-            for role in member.roles
+        return has_admin_role(member) or any(
+            role.id in (Config.ADVERTISER_ROLE_ID, Config.BOOSTER_ROLE_ID) for role in member.roles
         )
 
     async def _fetch_order(self, order_number: str, user: discord.Member) -> dict | None:

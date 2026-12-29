@@ -57,6 +57,8 @@ services:
       - ../frontend/vite.config.ts:/frontend/vite.config.ts:ro
       # What the copy of the app for a client gets
       - ../whitelabel/templates:/whitelabel/templates:ro
+      - ../whitelabel/lib:/whitelabel/lib:ro
+      - ../whitelabel/tenants/example:/whitelabel/tenants/example:ro
     command: ["python", "-m", "pytest", "-p", "no:cacheprovider", "--tb=short", "-q"]
   bot-test:
     # Pure unit tests: no database, no Redis, no Discord. The image is rebuilt

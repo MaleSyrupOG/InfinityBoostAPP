@@ -23,7 +23,7 @@ export const TEAM_PATH = `/orders/${ORDER.id}/team`;
 export const inMinutes = (minutes: number) => new Date(Date.now() + minutes * 60_000).toISOString().replace('Z', '000');
 const person = (role: string) => ({
   id: `${role}-1`, discord_id: '900000000000000002', discord_username: role === 'admin' ? 'Boss' : 'Ana', discord_avatar: null,
-  role, roles: [...new Set(['customer', role])], admin_permissions: role === 'admin' ? ['*'] : [], is_guild_member: true,
+  role, roles: [...new Set(['customer', role])], is_owner: role === 'admin', is_guild_member: true,
   is_banned: false, has_seen_walkthrough: true,
 });
 

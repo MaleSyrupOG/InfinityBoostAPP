@@ -12,7 +12,7 @@ import looks
 from addon_text import FIELD
 from discord.ext import commands, tasks
 from discord import app_commands
-from cogs.base import BaseCog, is_booster_or_admin, server
+from cogs.base import BaseCog, has_admin_role, is_booster_or_admin, server
 from cogs.orders import add_custom_request, receiver
 from config import Config
 from ticket_access import is_of, kind_of_ticket, named_channels, order_ticket, saved_channel, take_out
@@ -475,9 +475,7 @@ class TicketControlView(discord.ui.View):
     async def close_ticket(self, interaction: discord.Interaction, button: discord.ui.Button):
         # Only staff can close tickets
         member = interaction.guild.get_member(interaction.user.id)
-        is_staff = member and member.guild_permissions.administrator
-        if Config.ADMIN_ROLE_ID and member:
-            is_staff = is_staff or any(role.id == Config.ADMIN_ROLE_ID for role in member.roles)
+        is_staff = has_admin_role(member or interaction.user) or member and member.guild_permissions.administrator
         if Config.BOOSTER_ROLE_ID and member:
             is_staff = is_staff or any(role.id == Config.BOOSTER_ROLE_ID for role in member.roles)
         if not is_staff:
@@ -496,9 +494,7 @@ class TicketControlView(discord.ui.View):
     async def add_user(self, interaction: discord.Interaction, button: discord.ui.Button):
         # Only staff can add users to tickets
         member = interaction.guild.get_member(interaction.user.id)
-        is_staff = member and member.guild_permissions.administrator
-        if Config.ADMIN_ROLE_ID and member:
-            is_staff = is_staff or any(role.id == Config.ADMIN_ROLE_ID for role in member.roles)
+        is_staff = has_admin_role(member or interaction.user) or member and member.guild_permissions.administrator
         if Config.BOOSTER_ROLE_ID and member:
             is_staff = is_staff or any(role.id == Config.BOOSTER_ROLE_ID for role in member.roles)
         if not is_staff:
@@ -510,12 +506,10 @@ class TicketControlView(discord.ui.View):
     @discord.ui.button(label="Quick Replies", style=discord.ButtonStyle.primary, emoji="💬", custom_id="canned_responses_btn")
     async def canned_responses(self, interaction: discord.Interaction, button: discord.ui.Button):
         # Check if user is staff
-        is_staff = False
-        if Config.ADMIN_ROLE_ID or Config.BOOSTER_ROLE_ID:
-            member = interaction.guild.get_member(interaction.user.id)
-            if member:
-                staff_roles = [Config.ADMIN_ROLE_ID, Config.BOOSTER_ROLE_ID]
-                is_staff = any(role.id in staff_roles for role in member.roles)
+        member = interaction.guild.get_member(interaction.user.id)
+        is_staff = has_admin_role(member or interaction.user) or member and any(
+            role.id == Config.BOOSTER_ROLE_ID for role in member.roles
+        )
 
         if not is_staff and not interaction.user.guild_permissions.administrator:
             await interaction.response.send_message("Only staff can use quick replies.", ephemeral=True)
@@ -779,10 +773,8 @@ class OrderRollView(discord.ui.View):
         # Check if user has booster or admin role
         if Config.BOOSTER_ROLE_ID:
             member = interaction.user  # interaction.user is a Member in guild context with fresh roles
-            allowed_roles = {Config.BOOSTER_ROLE_ID}
-            if Config.ADMIN_ROLE_ID and self.order.get("required_boosters", 1) == 1:
-                allowed_roles.add(Config.ADMIN_ROLE_ID)
-            if not any(role.id in allowed_roles for role in member.roles):
+            is_solo = self.order.get("required_boosters", 1) == 1  # a team is only for the boosters
+            if not (any(role.id == Config.BOOSTER_ROLE_ID for role in member.roles) or is_solo and has_admin_role(member)):
                 await interaction.response.send_message(
                     "Only boosters can roll for orders.",
                     ephemeral=True

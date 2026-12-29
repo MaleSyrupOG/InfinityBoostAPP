@@ -27,6 +27,7 @@ discord:
   client_id: "000000000000000000"
   client_secret: "${EXAMPLE_CLIENT_SECRET}"
   guild_id: "000000000000000000"
+  owner_id: ""  # the Discord ID of the client, with quotes: the only one who gives permissions to the admins
   admin_role_id: "000000000000000000"
   booster_role_id: "000000000000000000"
   advertiser_role_id: "000000000000000000"

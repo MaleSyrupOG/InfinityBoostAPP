@@ -6,7 +6,7 @@ import { ORDER } from './team-page';
 
 const BOSS = {
   id: 'boss-1', discord_id: '900000000000000004', discord_username: 'Boss', discord_avatar: null, role: 'admin',
-  roles: ['customer', 'admin'], admin_permissions: ['*'], is_guild_member: true, has_seen_walkthrough: true,
+  roles: ['customer', 'admin'], is_owner: true, is_guild_member: true, has_seen_walkthrough: true,
 };
 /** What the API says when it works, for what is not a list. */
 const EMPTY: Record<string, unknown> = {

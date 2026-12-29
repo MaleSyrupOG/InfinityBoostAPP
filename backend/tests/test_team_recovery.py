@@ -219,11 +219,16 @@ async def test_who_cannot_lead_a_team(
     assert await _state(db_session, order) == before
 
 
+NO_ADMIN = (
+    "Only an admin with permission to manage orders can do this. The role is given in the Discord server, and the permission in "
+    "Users, on the website"
+)
+
+
 @pytest.mark.parametrize("side", SIDES)
 @pytest.mark.parametrize("who, reason", [
-    ("the leader", "Only an admin with permission to manage orders can do this. The role is given in the Discord server, and the permission"),
-    ("a member", "Only an admin with permission to manage orders can do this. The role is given in the Discord server, and the permission"),
-    ("an admin without that permission", "Your admin account has no permission to manage orders. A superadmin can give it to you"),
+    ("the leader", NO_ADMIN), ("a member", NO_ADMIN),
+    ("an admin without that permission", "Your admin account has no permission to manage orders. The owner of the website can give it to you in Users"),
 ])
 async def test_only_an_admin_of_the_orders_changes_the_leader(
     who, reason, side, team, lead, db_session, booster_user, person,  # noqa: F811
@@ -233,7 +238,7 @@ async def test_only_an_admin_of_the_orders_changes_the_leader(
         or await person("Admin", "admin", "booster", admin_permissions=["MANAGE_CATALOG"])
     before = await _state(db_session, order)
 
-    assert _refusal(await lead(side, order, healer, by=by)) == (403, f"{reason} in Users, on the website")
+    assert _refusal(await lead(side, order, healer, by=by)) == (403, reason)
 
     assert await _state(db_session, order) == before
 

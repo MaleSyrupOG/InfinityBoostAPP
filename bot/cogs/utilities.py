@@ -4,7 +4,7 @@ import discord
 import looks
 from discord.ext import commands, tasks
 from cogs.admin import add_orders
-from cogs.base import BaseCog, refused
+from cogs.base import BaseCog, is_administrator, refused
 from discord import app_commands
 from config import Config
 from roll_embed import order_price
@@ -310,7 +310,7 @@ class UtilitiesCog(BaseCog):
     @app_commands.command(name="report", description="Generate a performance report")
     @app_commands.guild_only()
     @app_commands.default_permissions(administrator=True)
-    @app_commands.checks.has_permissions(administrator=True)
+    @is_administrator()
     @app_commands.checks.cooldown(3, 30.0)
     async def manual_report(self, interaction: discord.Interaction):
         """Manually trigger a report."""

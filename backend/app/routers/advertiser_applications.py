@@ -12,6 +12,7 @@ from app.middleware import rate_limit_submissions
 from app.database import get_db
 from app.models.advertiser_application import AdvertiserApplication, AdvertiserApplicationStatus
 from app.models.user import User, UserRole
+from app.owner import refuse_to_touch
 from app.schemas.advertiser_application import (
     AdvertiserApplicationCreate,
     AdvertiserApplicationReview,
@@ -284,6 +285,8 @@ async def review_application(
 
     if application.status in [AdvertiserApplicationStatus.APPROVED.value, AdvertiserApplicationStatus.REJECTED.value]:
         raise HTTPException(status_code=400, detail="Application has already been reviewed")
+    if data.approved:  # it gives them a role
+        refuse_to_touch(application.discord_id, admin)
 
     # Update application status
     application.status = AdvertiserApplicationStatus.APPROVED.value if data.approved else AdvertiserApplicationStatus.REJECTED.value
@@ -409,6 +412,8 @@ async def review_bot_application(
 
     if application.status in [AdvertiserApplicationStatus.APPROVED.value, AdvertiserApplicationStatus.REJECTED.value]:
         raise HTTPException(status_code=400, detail="Application has already been reviewed")
+    if data.approved:  # it gives them a role
+        refuse_to_touch(application.discord_id, admin)
 
     # Update application status
     application.status = AdvertiserApplicationStatus.APPROVED.value if data.approved else AdvertiserApplicationStatus.REJECTED.value

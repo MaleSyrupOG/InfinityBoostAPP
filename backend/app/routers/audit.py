@@ -17,7 +17,7 @@ from app.middleware import rate_limit_admin_mutations
 from app.models.user import User
 from app.models.audit import AuditAction, AuditLog, WebhookEventType, Webhook, WebhookDeliveryStatus
 from app.services.auth import get_admin_user
-from app.permissions import require_permission, MANAGE_ORDERS, VIEW_AUDIT_LOGS
+from app.permissions import require_permission, MANAGE_ORDERS, MANAGE_SYSTEM, VIEW_AUDIT_LOGS
 from app.routers.orders._helpers import announce_imported_orders
 from app.services.audit_service import get_audit_logs, log_audit_event
 from app.services import order_import, webhook_service
@@ -280,7 +280,7 @@ async def get_resource_types(
 @router.get("/webhooks", response_model=list[WebhookResponse])
 async def list_webhooks(
     active_only: bool = False,
-    admin: User = require_permission(VIEW_AUDIT_LOGS),
+    admin: User = require_permission(MANAGE_SYSTEM),
     db: AsyncSession = Depends(get_db)
 ):
     """List all webhook configurations."""
@@ -308,7 +308,7 @@ async def list_webhooks(
 @router.post("/webhooks", response_model=WebhookResponse)
 async def create_webhook(
     data: WebhookCreate,
-    admin: User = require_permission(VIEW_AUDIT_LOGS),
+    admin: User = require_permission(MANAGE_SYSTEM),
     db: AsyncSession = Depends(get_db)
 ):
     """Create a new webhook configuration."""
@@ -360,7 +360,7 @@ async def create_webhook(
 
 @router.get("/webhooks/event-types")
 async def get_webhook_event_types(
-    admin: User = require_permission(VIEW_AUDIT_LOGS)
+    admin: User = require_permission(MANAGE_SYSTEM)
 ):
     """Get all available webhook event types."""
     return {
@@ -374,7 +374,7 @@ async def get_webhook_event_types(
 @router.get("/webhooks/{webhook_id}", response_model=WebhookResponse)
 async def get_webhook(
     webhook_id: UUID,
-    admin: User = require_permission(VIEW_AUDIT_LOGS),
+    admin: User = require_permission(MANAGE_SYSTEM),
     db: AsyncSession = Depends(get_db)
 ):
     """Get a specific webhook configuration."""
@@ -402,7 +402,7 @@ async def get_webhook(
 async def update_webhook(
     webhook_id: UUID,
     data: WebhookUpdate,
-    admin: User = require_permission(VIEW_AUDIT_LOGS),
+    admin: User = require_permission(MANAGE_SYSTEM),
     db: AsyncSession = Depends(get_db)
 ):
     """Update a webhook configuration."""
@@ -441,7 +441,7 @@ async def update_webhook(
 @router.delete("/webhooks/{webhook_id}")
 async def delete_webhook(
     webhook_id: UUID,
-    admin: User = require_permission(VIEW_AUDIT_LOGS),
+    admin: User = require_permission(MANAGE_SYSTEM),
     db: AsyncSession = Depends(get_db)
 ):
     """Delete a webhook configuration."""
@@ -472,7 +472,7 @@ async def get_webhook_deliveries(
     status: Optional[str] = None,
     limit: int = Query(default=50, le=100),
     offset: int = Query(default=0, ge=0),
-    admin: User = require_permission(VIEW_AUDIT_LOGS),
+    admin: User = require_permission(MANAGE_SYSTEM),
     db: AsyncSession = Depends(get_db)
 ):
     """Get delivery logs for a specific webhook."""
@@ -513,7 +513,7 @@ async def get_webhook_deliveries(
 @router.post("/webhooks/{webhook_id}/test")
 async def test_webhook(
     webhook_id: UUID,
-    admin: User = require_permission(VIEW_AUDIT_LOGS),
+    admin: User = require_permission(MANAGE_SYSTEM),
     db: AsyncSession = Depends(get_db)
 ):
     """Send a test event to a webhook."""

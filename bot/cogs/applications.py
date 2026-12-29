@@ -5,7 +5,7 @@ from urllib.parse import urlparse
 import discord
 from discord.ext import commands
 from addon_text import FIELD
-from cogs.base import BaseCog, refused
+from cogs.base import BaseCog, has_admin_role, is_owner, refused
 from discord import app_commands, ui
 from config import Config
 from roll_embed import local_time
@@ -380,10 +380,7 @@ class AppReviewButton(discord.ui.DynamicItem[discord.ui.Button],
 
     async def callback(self, interaction: discord.Interaction):
         # Check admin permission — deny by default if neither condition met
-        is_admin = interaction.user.guild_permissions.administrator
-        if not is_admin and Config.ADMIN_ROLE_ID:
-            is_admin = any(role.id == Config.ADMIN_ROLE_ID for role in interaction.user.roles)
-        if not is_admin:
+        if not (interaction.user.guild_permissions.administrator or has_admin_role(interaction.user)):
             await interaction.response.send_message("You don't have permission to review applications.", ephemeral=True)
             return
 
@@ -534,14 +531,10 @@ def is_admin():
     async def predicate(interaction: discord.Interaction) -> bool:
         if not interaction.guild:
             return False
-        member = interaction.guild.get_member(interaction.user.id)
-        if not member:
-            return False
-        if member.guild_permissions.administrator:
+        if is_owner(interaction.user):
             return True
-        if Config.ADMIN_ROLE_ID:
-            return any(role.id == Config.ADMIN_ROLE_ID for role in member.roles)
-        return False
+        member = interaction.guild.get_member(interaction.user.id)
+        return bool(member) and (member.guild_permissions.administrator or has_admin_role(member))
     return app_commands.check(predicate)
 
 
@@ -805,10 +798,7 @@ class AdvAppReviewButton(discord.ui.DynamicItem[discord.ui.Button],
         return cls(action=match.group("action"), application_id=match.group("app_id"))
 
     async def callback(self, interaction: discord.Interaction):
-        is_admin = interaction.user.guild_permissions.administrator
-        if not is_admin and Config.ADMIN_ROLE_ID:
-            is_admin = any(role.id == Config.ADMIN_ROLE_ID for role in interaction.user.roles)
-        if not is_admin:
+        if not (interaction.user.guild_permissions.administrator or has_admin_role(interaction.user)):
             await interaction.response.send_message("You don't have permission to review applications.", ephemeral=True)
             return
 

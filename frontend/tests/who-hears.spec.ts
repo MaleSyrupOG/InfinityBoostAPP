@@ -7,7 +7,7 @@ import { expect, test, type Page, type WebSocketRoute } from '@playwright/test';
 
 const person = (role: string) => ({
   id: `${role}-1`, discord_id: '900000000000000002', discord_username: 'Live Person', discord_avatar: null,
-  role, roles: [...new Set(['customer', role])], admin_permissions: ['*'], is_guild_member: true, is_banned: false,
+  role, roles: [...new Set(['customer', role])], is_owner: role === 'admin', is_guild_member: true, is_banned: false,
   has_seen_walkthrough: true,
 });
 

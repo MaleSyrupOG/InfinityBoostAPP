@@ -12,6 +12,7 @@ import httpx
 from app.config import get_settings
 from app.database import get_db
 from app.models.user import User, UserRole
+from app.owner import with_admin
 from app.redis import redis_client
 
 logger = logging.getLogger("app")
@@ -208,9 +209,13 @@ async def get_current_user(
     return user
 
 
+def roles_of(user: User) -> list[str]:
+    return with_admin(user.discord_id, user.roles)
+
+
 def has_role(user: User, role: str) -> bool:
-    """Check if a user has a specific role in their roles array."""
-    return role in (user.roles or [])
+    """Does this account have this role? The owner is always an admin."""
+    return role in roles_of(user)
 
 
 async def discord_account(db: AsyncSession, discord_id: str) -> User:
@@ -325,15 +330,15 @@ async def refuse_outside_the_server(discord_id: str) -> None:
         )
 
 
-def determine_user_roles(member_data: dict | None) -> list[str]:
+def determine_user_roles(discord_id: str, member_data: dict | None) -> list[str]:
     """Build the full roles array based on Discord guild roles.
 
     Customer is always present. Additional roles are additive based on
-    which Discord role IDs the member has.
+    which Discord role IDs the member has. The owner is an admin without it.
     """
     roles = ["customer"]
     if not member_data:
-        return roles
+        return with_admin(discord_id, roles)
 
     member_roles = member_data.get("roles", [])
 
@@ -346,17 +351,17 @@ def determine_user_roles(member_data: dict | None) -> list[str]:
     if settings.admin_role_id and settings.admin_role_id in member_roles:
         roles.append("admin")
 
-    return roles
+    return with_admin(discord_id, roles)
 
 
-def determine_user_role(member_data: dict | None) -> UserRole:
+def determine_user_role(discord_id: str, member_data: dict | None) -> UserRole:
     """Determine primary user role based on their Discord server roles.
 
     Priority: ADMIN > ADVERTISER > BOOSTER > CUSTOMER
     Kept for backward compatibility — use determine_user_roles() for the full list.
     """
     from app.models.user import compute_primary_role
-    return compute_primary_role(determine_user_roles(member_data))
+    return compute_primary_role(determine_user_roles(discord_id, member_data))
 
 
 def get_discord_roles_json(member_data: dict | None) -> str | None:

@@ -14,9 +14,8 @@ from io import BytesIO
 import discord
 from discord.ext import commands
 from addon_text import FIELD
-from cogs.base import BaseCog
+from cogs.base import BaseCog, has_admin_role
 from discord import app_commands
-from config import Config
 
 logger = logging.getLogger(__name__)
 
@@ -74,12 +73,8 @@ class PayoutExportCog(BaseCog):
     )
     @app_commands.guild_only()
     async def payout_export(self, interaction: discord.Interaction, orders: str):
-        member = interaction.guild.get_member(interaction.user.id) if interaction.guild else None
-        is_admin = (
-            (member and any(role.id == Config.ADMIN_ROLE_ID for role in member.roles))
-            or (member and member.guild_permissions.administrator)
-        )
-        if not is_admin:
+        member = interaction.guild.get_member(interaction.user.id) or interaction.user
+        if not (member.guild_permissions.administrator or has_admin_role(member)):
             await interaction.response.send_message(
                 "Admin role required.", ephemeral=True
             )

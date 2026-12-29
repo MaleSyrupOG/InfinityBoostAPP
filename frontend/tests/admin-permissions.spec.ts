@@ -1,6 +1,7 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, test, type Page, type Request } from '@playwright/test';
+import { PERMISSIONS } from '../src/utils/permissions';
 
 /** What each admin finds in the panel: the pages and the buttons of the permissions of their account, and nothing that the API
  *  would refuse. The API is mocked, with the permission that each route asks for in backend/app/routers. */
@@ -9,21 +10,25 @@ const ADMIN = {
   id: 'admin-1', discord_id: '1', discord_username: 'Boss', role: 'admin', roles: ['customer', 'admin'], is_guild_member: true,
   has_seen_walkthrough: true,
 };
+/** The only one who gives permissions. Nothing is saved in their account for it. */
+const OWNER = { ...ADMIN, id: 'owner-1', discord_id: '900000000000000801', discord_username: 'Olga', is_owner: true };
 const ROUTES: Record<string, string[]> = {
-  MANAGE_ORDERS: ['/orders/', '/admin/orders', '/admin/stats', '/admin/reviews', '/admin/boosters', '/admin/bulk-import', '/analytics', '/operations', '/admin/partners'],
+  MANAGE_ORDERS: ['/orders/', '/admin/orders', '/admin/stats', '/admin/reviews', '/admin/boosters', '/admin/bulk-import', '/analytics', '/operations'],
   MANAGE_PAYMENTS: [
     '/transactions', '/admin/booster-earnings', '/admin/advertiser-earnings', '/admin/gold-receivers', '/booster-payments', '/advertiser-payments',
   ],
   MANAGE_USERS: ['/admin/users'],
   MANAGE_RECRUITMENT: ['/admin/booster-applications', '/admin/advertiser-applications'],
   MANAGE_TIERS: ['/admin/tiers', '/admin/loyalty-tiers', '/admin/milestone-configs', '/admin/referral-reward'],
-  VIEW_AUDIT_LOGS: ['/admin/audit-logs', '/admin/webhooks'],
+  VIEW_AUDIT_LOGS: ['/admin/audit-logs'],
+  MANAGE_SYSTEM: ['/admin/webhooks', '/admin/partners'],
   MANAGE_CATALOG: ['/games/all', '/marketing/bundles/all', '/marketing/flash-sales/all'],
 };
 
 const needs = (path: string) => Object.keys(ROUTES).find((permission) => ROUTES[permission].some((one) => path.startsWith(one)));
 
-/** Opens a page of the panel. Returns what the page asked for and the account cannot read or do. */
+/** Opens a page of the panel. Returns what the page asked for and the account cannot read or do. The API refuses nothing to the
+ *  owner, whose account says no permission. */
 async function open(page: Page, path: string, permissions: string[], known: Record<string, unknown> = {}, user: object = ADMIN) {
   const refused: string[] = [];
   await page.setViewportSize({ width: 1440, height: 900 });
@@ -32,11 +37,11 @@ async function open(page: Page, path: string, permissions: string[], known: Reco
   await page.route((url) => url.origin === 'http://localhost:8000', async (route) => {
     const { pathname } = new URL(route.request().url());
     const permission = needs(pathname);
-    if (permission && !permissions.includes(permission)) {
+    if (permission && user !== OWNER && !permissions.includes(permission)) {
       refused.push(pathname);
       return route.fulfill({ status: 403, json: { detail: 'Your admin account has no permission' } });
     }
-    if (pathname === '/auth/me') return route.fulfill({ json: { ...user, admin_permissions: permissions } });
+    if (pathname === '/auth/me') return route.fulfill({ json: { ...user, admin_permissions: user === OWNER ? null : permissions } });
     const answer = known[`${route.request().method()} ${pathname}`] ?? known[pathname];
     await route.fulfill(answer ? { json: answer } : { status: 404, json: { detail: 'Not mocked' } });
   });
@@ -47,7 +52,7 @@ async function open(page: Page, path: string, permissions: string[], known: Reco
 const PAGES: Record<string, Record<string, string>> = {
   MANAGE_ORDERS: {
     'Stats Overview': '/admin/stats', 'All Orders': '/admin/orders', 'Bulk Import': '/admin/orders/import', Reviews: '/admin/people/reviews',
-    'Revenue & Trends': '/admin/analytics/revenue', 'Operations & SLA': '/admin/analytics/operations', Partners: '/admin/system/partners',
+    'Revenue & Trends': '/admin/analytics/revenue', 'Operations & SLA': '/admin/analytics/operations',
   },
   MANAGE_PAYMENTS: {
     'Booster Pays': '/admin/payments/booster', 'Advertiser Pays': '/admin/payments/advertiser', Transactions: '/admin/payments/transactions',
@@ -56,9 +61,9 @@ const PAGES: Record<string, Record<string, string>> = {
   MANAGE_USERS: { Users: '/admin/people/users' },
   MANAGE_RECRUITMENT: { Applications: '/admin/people/applications' },
   MANAGE_TIERS: { 'Rates & Rewards': '/admin/payments/rates' },
-  VIEW_AUDIT_LOGS: { Webhooks: '/admin/system/webhooks', 'Audit Log': '/admin/system/audit' },
+  VIEW_AUDIT_LOGS: { 'Audit Log': '/admin/system/audit' },
   MANAGE_CATALOG: { Games: '/admin/catalog/games', Services: '/admin/catalog/services' },
-  MANAGE_SYSTEM: {},
+  MANAGE_SYSTEM: { Webhooks: '/admin/system/webhooks', Partners: '/admin/system/partners' },
 };
 const CARDS: Record<string, string[]> = {
   MANAGE_ORDERS: ['Pending Orders', 'SLA Alerts', 'Active Disputes'],
@@ -99,17 +104,36 @@ for (const [permission, pages] of Object.entries(PAGES)) {
   }
 }
 
+test('the permissions have the names of the API, and each one says what it opens', () => {
+  // What the API refuses in Discord and on the web says the same word as the panel, where the owner looks for it.
+  const code = readFileSync('../backend/app/permissions.py', 'utf8');
+  const all = code.match(/^ALL_PERMISSIONS = \[([^\]]*)\]/m)![1].match(/\w+/g)!;
+  const words = Object.fromEntries([...code.match(/^WHAT_IT_OPENS = \{(.*)\}/m)![1].matchAll(/(\w+): "([^"]*)"/g)].map(([, name, says]) => [name, says]));
+
+  expect(Object.keys(PERMISSIONS)).toEqual(all);
+  for (const name of all) expect(PERMISSIONS[name].toLowerCase()).toBe(words[name] ?? name.replace(/_/g, ' ').toLowerCase());
+  expect(PERMISSIONS.MANAGE_SYSTEM).toBe('Manage Webhooks and Partners');
+});
+
+test('the owner has the whole panel without any permission in their account', async ({ page }) => {
+  await open(page, '/admin', [], {}, OWNER);
+
+  const menu = page.locator('aside').first().getByRole('link');
+  await expect(menu.first()).toHaveText('Command Center');
+  expect((await menu.allTextContents()).sort()).toEqual(['Command Center', ...Object.values(PAGES).flatMap(Object.keys)].sort());
+});
+
 test('a page that the account cannot use says what it needs', async ({ page }) => {
-  const refused = await open(page, '/admin', ['MANAGE_SYSTEM']);
+  const refused = await open(page, '/admin', []);
   await expect(page.getByText('Nothing here for the permissions of your account')).toBeVisible();
 
   for (const [permission, pages] of Object.entries(PAGES)) {
-    const name = permission.split('_').map((word) => word[0] + word.slice(1).toLowerCase()).join(' ');
+    const name = PERMISSIONS[permission];
     for (const path of [...Object.values(pages), ...(permission === 'MANAGE_ORDERS' ? ['/admin/orders/order-1'] : [])]) {
       await page.evaluate((to) => { history.pushState({}, '', to); dispatchEvent(new PopStateEvent('popstate')); }, path);
 
       const alert = page.locator('main').getByRole('alert');
-      await expect(alert, path).toContainText(`A superadmin can give you “${name}” in Users.`);
+      await expect(alert, path).toContainText(`The owner of the website can give you “${name}” in Users.`);
       await expect(alert, path).toContainText("You don't have permission to");
     }
   }
@@ -263,6 +287,93 @@ test('and why somebody cannot be banned', async ({ page }) => {
   await expect(page.getByText('Cannot ban an admin')).toBeVisible();
 });
 
+const PERSON = {
+  discord_avatar: null, is_available: true, is_banned: false, is_guild_member: true, total_completed: 0, average_rating: null,
+  advertiser_tier: 'bronze', total_advertised_gold: 0, battle_tag: null, email: null, created_at: '2026-12-01T10:00:00',
+};
+const HELPER = {
+  ...PERSON, id: 'admin-2', discord_id: '900000000000000802', discord_username: 'Hugo', role: 'admin', roles: ['customer', 'admin'],
+  is_owner: false, admin_permissions: ['MANAGE_ORDERS'],
+};
+const PEOPLE = { '/admin/users': [{ ...PERSON, ...OWNER, admin_permissions: null }, HELPER, { ...HELPER, ...ADMIN, is_owner: false }] };
+const detail = (page: Page) => page.getByRole('dialog');
+
+test('the owner gives an admin each permission by its name, or all of them', async ({ page }) => {
+  await open(page, '/admin/people/users', [], { ...PEOPLE, 'PATCH /admin/users/admin-2/permissions': { message: 'Permissions updated' } }, OWNER);
+  await page.getByRole('row').filter({ hasText: 'Hugo' }).click();
+  const given = async (press: () => Promise<void>) => {
+    const sent = page.waitForRequest((request) => request.method() === 'PATCH' && request.url().endsWith('/permissions'));
+    await press();
+    return (await sent).postDataJSON().permissions;
+  };
+  const marks = Object.values(PERMISSIONS).map((name) => detail(page).getByRole('checkbox', { name, exact: true }));
+  for (const mark of marks) await expect(mark).toBeVisible();
+  await expect(detail(page).getByText(/superadmin/i)).toHaveCount(0);
+
+  expect(await given(() => marks[6].click())).toEqual(['MANAGE_ORDERS', 'MANAGE_SYSTEM']);
+  const all = detail(page).getByRole('button', { name: 'Mark all of them' });
+  expect(await given(() => all.click())).toEqual(Object.keys(PERMISSIONS));
+  for (const mark of marks) await expect(mark).toBeChecked();
+  await expect(all).toHaveCount(0);
+});
+
+test('nobody else changes the owner, and the panel says who they are', async ({ page }) => {
+  await open(page, '/admin/people/users', Object.keys(PERMISSIONS), PEOPLE);
+  const row = page.getByRole('row').filter({ hasText: 'Olga' });
+  await expect(row.getByText('Owner', { exact: true })).toBeVisible();
+  await expect(page.getByRole('row').filter({ hasText: 'Hugo' }).getByText('Owner', { exact: true })).toHaveCount(0);
+  await row.click();
+
+  await expect(detail(page)).toContainText('The owner of the website');
+  // Only what the API refuses to the others (refuse_to_touch in backend/app/owner.py).
+  await expect(detail(page)).toContainText('Nobody else can change their roles, ban them or delete their account');
+  await expect(detail(page).getByRole('checkbox')).toHaveCount(0);
+  for (const name of ['Ban User', 'Delete User', 'Mark all of them']) await expect(detail(page).getByRole('button', { name })).toHaveCount(0);
+});
+
+test('the owner changes their own other roles, and cannot ban or delete themselves', async ({ page }) => {
+  await open(page, '/admin/people/users', [], { ...PEOPLE, 'PATCH /admin/users/owner-1': { roles_in_discord: true } }, OWNER);
+  await page.getByRole('row').filter({ hasText: 'Olga' }).click();
+  const sent = page.waitForRequest((request) => request.method() === 'PATCH');
+
+  await detail(page).getByRole('checkbox', { name: 'Booster' }).click();
+
+  expect((await sent).postDataJSON()).toEqual({ roles: ['customer', 'admin', 'booster'] });
+  await expect(detail(page).getByRole('checkbox', { name: 'Booster' })).toBeChecked();
+  await expect(detail(page)).toContainText('The owner is always an admin');
+  for (const name of ['Ban User', 'Delete User']) await expect(detail(page).getByRole('button', { name })).toHaveCount(0);
+});
+
+test('an admin reads in their own account who gives them their permissions', async ({ page }) => {
+  await open(page, '/admin/people/users', ['MANAGE_USERS'], PEOPLE);
+  await page.getByRole('row').filter({ hasText: 'Boss' }).click();
+
+  await expect(detail(page)).toContainText('Only the owner of the website can change your permissions');
+  await expect(detail(page).getByText(/superadmin/i)).toHaveCount(0);
+  await expect(detail(page).getByRole('checkbox')).toHaveCount(0);
+});
+
+const APPLICATION = {
+  id: 'app-1', discord_id: OWNER.discord_id, discord_username: 'Olga', character_name: 'Thrall', character_realm: 'Draenor', region: 'EU',
+  status: 'pending', admin_notes: null, reviewed_by: null, reviewed_at: null, created_at: '2026-12-28T10:00:00', updated_at: '2026-12-28T10:00:00',
+  experience_description: 'Years', specialties: ['raid'], hours_per_week: 10, raiderio_url: null, warcraftlogs_url: null, payment_preference: 'mail',
+  experience_level: 'some_experience', previous_communities: null, languages: ['English'], availability: '10', why_join: 'To sell',
+};
+
+for (const kind of ['booster', 'advertiser']) {
+  test(`an admin reads why an application is not approved: ${kind}`, async ({ page }) => {
+    const why = 'This is the account of the owner of the website, and only they can change it';
+    await open(page, '/admin/people/applications', ['MANAGE_RECRUITMENT'], { [`/admin/${kind}-applications`]: [APPLICATION] });
+    await page.route(`http://localhost:8000/admin/${kind}-applications/app-1/review`, (route) => route.fulfill({ status: 403, json: { detail: why } }));
+    await page.getByRole('row').filter({ hasText: 'Olga' }).click();
+
+    await detail(page).getByRole('button', { name: 'Approve' }).click();
+
+    await expect(page.getByRole('alert').filter({ hasText: 'Review failed' })).toContainText(why);
+    await expect(detail(page).getByRole('button', { name: 'Reject' })).toBeEnabled();  // which is what they can still do
+  });
+}
+
 // ------------------------------------------------------------------------------------------- the payouts of the advertisers
 
 for (const sent of [true, false]) {
@@ -306,7 +417,7 @@ test.describe('the form of the advertisers', () => {
   test('is not for an admin without the orders', async ({ page }) => {
     await open(page, '/advertiser/create', ['MANAGE_USERS'], RATE);
 
-    await expect(page.getByText("You don't have permission to manage the orders. A superadmin can give you “Manage Orders” in Users.")).toBeVisible();
+    await expect(page.getByText("You don't have permission to manage the orders. The owner of the website can give you “Manage Orders” in Users.")).toBeVisible();
     await expect(send(page)).toBeDisabled();
   });
 

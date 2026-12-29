@@ -16,6 +16,7 @@ from app.models.order import (
 )
 from app.models.transaction import Transaction, TransactionType
 from app.models.user import User, UserRole
+from app.permissions import ALL_PERMISSIONS
 from tests.conftest import make_token
 from tests.test_team_invitations import _messages, pages  # noqa: F401  a fixture
 
@@ -45,7 +46,7 @@ async def order(db_session, test_service):
                    ban_reason="lead-ban-reason"),
         invited=_user("invited", UserRole.BOOSTER, email="invited-private@example.test", battle_tag="Invited#3333"),
         advertiser=_user("advertiser", UserRole.ADVERTISER),
-        admin=_user("admin", UserRole.ADMIN, admin_permissions=["*"]),
+        admin=_user("admin", UserRole.ADMIN, admin_permissions=ALL_PERMISSIONS),
     )
     db_session.add_all(vars(people).values())
     await db_session.flush()

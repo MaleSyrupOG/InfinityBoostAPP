@@ -33,7 +33,7 @@ const ALL_WRONG = {
 const ALL_RIGHT = { total_rows: 3, successful: 3, failed: 0, errors: [] };
 
 /** `answers` are the ones of the import, in order. The list it returns has the files that arrived. */
-async function open(page: Page, answers: ((route: Route) => Promise<void>)[] = [], permissions = ['*']) {
+async function open(page: Page, answers: ((route: Route) => Promise<void>)[] = [], permissions = ['MANAGE_ORDERS']) {
   const files: string[] = [];
   await page.routeWebSocket('**/ws/orders', () => {});
   await page.addInitScript(() => localStorage.setItem('token', 'fake-jwt-token'));

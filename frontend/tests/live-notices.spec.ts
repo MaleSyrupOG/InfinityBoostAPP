@@ -11,7 +11,7 @@ test.use({ timezoneId: 'America/New_York' });
 const person = (role: string) => ({
   id: `${role}-1`, discord_id: '900000000000000002', discord_username: 'Live Person', discord_avatar: null,
   role, roles: [...new Set(['customer', role])], is_guild_member: true, is_banned: false, has_seen_walkthrough: true,
-  admin_permissions: role === 'admin' ? ['*'] : null,
+  is_owner: role === 'admin',
 });
 
 const inMinutes = (minutes: number) => new Date(Date.now() + minutes * 60_000).toISOString().replace('Z', '000');

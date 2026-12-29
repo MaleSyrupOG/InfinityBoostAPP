@@ -47,7 +47,7 @@ test('no page reads the refusal on its own', () => {
 const WHY = 'A text has a character that cannot be saved. Write it again';
 const USER = {
   id: 'booster-1', discord_id: '900000000000000002', discord_username: 'Ana', discord_avatar: null, role: 'admin',
-  roles: ['customer', 'booster', 'advertiser', 'admin'], admin_permissions: ['*'], is_guild_member: true, has_seen_walkthrough: true,
+  roles: ['customer', 'booster', 'advertiser', 'admin'], is_owner: true, is_guild_member: true, has_seen_walkthrough: true,
 };
 const SOLO = { ...ORDER, required_boosters: 1, role_template_override: null, assembly_status: null };
 const ROLLING = { ...SOLO, status: 'rolling', booster_id: null, order_boosters: [], roll_ends_at: new Date(Date.now() + 300_000).toISOString() };

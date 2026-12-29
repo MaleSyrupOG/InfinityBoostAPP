@@ -5,7 +5,7 @@ import re
 import discord
 import looks
 from discord.ext import commands
-from cogs.base import BaseCog
+from cogs.base import BaseCog, has_admin_role
 from discord import app_commands
 from datetime import datetime, timezone
 from config import Config
@@ -190,7 +190,7 @@ class Advertiser(BaseCog):
         """Can they use these commands? With the Advertiser role, or as an admin."""
         if not member:
             return False
-        return _has_advertiser_role(member) or any(role.id == Config.ADMIN_ROLE_ID for role in member.roles)
+        return _has_advertiser_role(member) or has_admin_role(member)
 
     @app_commands.command(name="book-order", description="Book an order for a customer (Advertiser only)")
     @app_commands.guild_only()

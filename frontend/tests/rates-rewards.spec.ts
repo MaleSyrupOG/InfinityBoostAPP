@@ -6,7 +6,7 @@ import { expect, test, type Page } from '@playwright/test';
 
 const ADMIN = {
   id: 'admin-1', discord_id: '100003', discord_username: 'Boss', role: 'admin', roles: ['customer', 'admin'],
-  admin_permissions: ['*'], has_seen_walkthrough: true, is_guild_member: true,
+  is_owner: true, has_seen_walkthrough: true, is_guild_member: true,
 };
 const AT = '2026-12-28T10:00:00.123456';
 const PATHS = {
@@ -162,11 +162,11 @@ for (const width of [390, 1440]) {
     });
 
     test('an admin without the permission has no link, and the page says why', async ({ page }) => {
-      const server = await open(page, { ...ADMIN, admin_permissions: ['MANAGE_PAYMENTS'] });
+      const server = await open(page, { ...ADMIN, is_owner: false, admin_permissions: ['MANAGE_PAYMENTS'] });
       server.rows = {}; // the API would refuse them, and nothing asks for them
 
       await expect(page.getByRole('alert')).toContainText("You don't have permission to manage rates and rewards.");
-      await expect(page.getByRole('alert')).toContainText('A superadmin can give you “Manage Tiers” in Users.');
+      await expect(page.getByRole('alert')).toContainText('The owner of the website can give you “Manage Tiers” in Users.');
       await expect(page.getByRole('main').getByRole('region')).toHaveCount(0);
       if (width < 768) await page.getByRole('button', { name: 'Open navigation' }).click();
       await expect(page.getByRole('link', { name: 'Transactions' }).filter({ visible: true })).toBeVisible();
@@ -176,7 +176,7 @@ for (const width of [390, 1440]) {
 }
 
 test('an admin who can only manage tiers sees that page and nothing else of the payments', async ({ page }) => {
-  await open(page, { ...ADMIN, admin_permissions: ['MANAGE_TIERS'] });
+  await open(page, { ...ADMIN, is_owner: false, admin_permissions: ['MANAGE_TIERS'] });
 
   await expect(page.getByRole('link', { name: 'Rates & Rewards' }).filter({ visible: true })).toBeVisible();
   await expect(page.getByRole('link', { name: 'Transactions' })).toHaveCount(0);

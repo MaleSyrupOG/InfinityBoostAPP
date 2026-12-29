@@ -5,6 +5,7 @@ from uuid import UUID
 from datetime import datetime
 from app.models.user import UserRole
 from app.models.marketing import AdvertiserTier
+from app.owner import is_owner, with_admin
 
 
 class UserBase(BaseModel):
@@ -137,9 +138,17 @@ class UserResponse(UserBase):
     roles: list[str] | None = None
     wow_roles: list[str] | None = None
     admin_permissions: list[str] | None = None
+    is_owner: bool = False  # the only superadmin: they have every permission, whatever admin_permissions says
     has_seen_walkthrough: bool = False
     created_at: datetime
     updated_at: datetime
+
+    @model_validator(mode="after")
+    def say_who_the_owner_is(self):
+        self.is_owner = is_owner(self.discord_id)
+        if self.is_owner:
+            self.role, self.roles = UserRole.ADMIN, with_admin(self.discord_id, self.roles)
+        return self
 
 
 class TokenResponse(BaseModel):

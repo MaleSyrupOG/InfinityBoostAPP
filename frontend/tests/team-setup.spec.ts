@@ -29,10 +29,10 @@ const ORDER = {
   order_boosters: [], version: 1, reorder_from_id: null,
 };
 const ADMIN = {
-  id: 'admin-1', discord_id: '3', discord_username: 'Admin', role: 'admin', roles: ['customer', 'admin'], admin_permissions: ['*'],
+  id: 'admin-1', discord_id: '3', discord_username: 'Admin', role: 'admin', roles: ['customer', 'admin'], is_owner: true,
   has_seen_walkthrough: true, is_guild_member: true,
 };
-const CUSTOMER = { ...ADMIN, id: 'user-1', role: 'customer', roles: ['customer'], admin_permissions: [] };
+const CUSTOMER = { ...ADMIN, id: 'user-1', role: 'customer', roles: ['customer'], is_owner: false };
 
 type Sent = { method: string; path: string; body: Record<string, unknown> };
 

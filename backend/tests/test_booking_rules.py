@@ -16,6 +16,7 @@ from sqlalchemy import func, select
 
 from app.models.order import Order, OrderStatus
 from app.models.user import User, UserRole
+from app.permissions import ALL_PERMISSIONS
 from tests.test_discord_balance import apart  # noqa: F401  fixture
 from tests.test_friend_reward import account, web  # noqa: F401  fixtures
 
@@ -59,7 +60,7 @@ def book(web, bot_client, test_service):  # noqa: F811
 async def test_nobody_books_an_order_for_themselves(how, roles, book, account, db_session):  # noqa: F811
     seller = await account(
         "Seller", role=UserRole.ADMIN if "admin" in roles else UserRole.ADVERTISER, roles=["customer", *roles],
-        admin_permissions=["*"],
+        admin_permissions=ALL_PERMISSIONS,
     )
 
     answer = await book(how, seller, seller.discord_id)
@@ -92,7 +93,7 @@ async def test_an_admin_earns_nothing_with_the_orders_that_they_book(
 ):
     seller = await account(
         "Seller", role=UserRole.ADMIN if "admin" in roles else UserRole.ADVERTISER, roles=["customer", *roles],
-        admin_permissions=["*"],
+        admin_permissions=ALL_PERMISSIONS,
     )
 
     made = await book(how, seller, customer_user.discord_id)
@@ -112,12 +113,12 @@ async def test_an_admin_without_the_permission_of_the_orders_books_nothing(book,
     for how in ("the form", "/book-order"):
         refused = await book(how, clerk, customer_user.discord_id)
         assert (refused.status_code, refused.json()["detail"]) == (403, (
-            "Your admin account has no permission to manage orders. A superadmin can give it to you in Users, on the website"
+            "Your admin account has no permission to manage orders. The owner of the website can give it to you in Users"
         )), how
 
 
 @pytest.mark.parametrize("roles, says", [
-    (None, "Your Discord account has no profile on the website. Sign in there once, and a superadmin can give you permission to "
+    (None, "Your Discord account has no profile on the website. Sign in there once, and the owner of the website can give you permission to "
            "manage orders in Users"),
     (["customer"], "Only an admin with permission to manage orders can do this. The role is given in the Discord server, and the "
                    "permission in Users, on the website"),

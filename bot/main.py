@@ -6,6 +6,7 @@ import logging
 import math
 from config import Config
 from api_client import BackendAPIClient
+from cogs.base import has_admin_role
 from error_handler import setup_error_handler
 from views import PayoutConfirmButton, PayoutFlagButton, PayoutShowButton, set_bot as set_views_bot
 from webhook_handlers import set_bot as set_handlers_bot
@@ -132,10 +133,7 @@ async def help_command(interaction: discord.Interaction):
     member = interaction.guild.get_member(interaction.user.id) if interaction.guild else None
     is_booster = member and Config.BOOSTER_ROLE_ID and any(r.id == Config.BOOSTER_ROLE_ID for r in member.roles)
     is_advertiser = member and Config.ADVERTISER_ROLE_ID and any(r.id == Config.ADVERTISER_ROLE_ID for r in member.roles)
-    is_admin = member and (
-        (Config.ADMIN_ROLE_ID and any(r.id == Config.ADMIN_ROLE_ID for r in member.roles))
-        or (member.guild_permissions.administrator)
-    )
+    is_admin = has_admin_role(member or interaction.user) or member and member.guild_permissions.administrator
 
     embed = discord.Embed(
         title="Infinity Boost Commands",

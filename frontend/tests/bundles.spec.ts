@@ -34,7 +34,7 @@ const MOCK_ADMIN_USER = {
   discord_username: 'TestAdmin',
   role: 'admin',
   roles: ['customer', 'admin'],
-  admin_permissions: ['*'],
+  is_owner: true,
   has_seen_walkthrough: true,
   is_guild_member: true,
   avatar_url: null,

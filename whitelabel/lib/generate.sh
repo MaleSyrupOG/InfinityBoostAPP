@@ -41,6 +41,11 @@ generate_configs() {
   client_secret="$(resolve_secret "$(yq eval '.discord.client_secret' "$yaml")")"
   guild_id="$(yq eval '.discord.guild_id' "$yaml")"
 
+  # The Discord ID of whoever owns this copy. Without it nobody can give permissions to its admins.
+  local owner_id
+  owner_id="$(yq eval '.discord.owner_id // ""' "$yaml")"
+  [[ -n "$owner_id" ]] || log_warn "discord.owner_id is missing in tenant.yaml: nobody will be the owner of '$tenant_id'"
+
   local admin_role booster_role advertiser_role
   admin_role="$(yq eval '.discord.admin_role_id' "$yaml")"
   booster_role="$(yq eval '.discord.booster_role_id' "$yaml")"
@@ -113,6 +118,7 @@ generate_configs() {
       -e "s|__DISCORD_CLIENT_ID__|${client_id}|g" \
       -e "s|__DISCORD_CLIENT_SECRET__|${client_secret}|g" \
       -e "s|__DISCORD_GUILD_ID__|${guild_id}|g" \
+      -e "s|__OWNER_DISCORD_ID__|${owner_id}|g" \
       -e "s|__ADMIN_ROLE_ID__|${admin_role}|g" \
       -e "s|__BOOSTER_ROLE_ID__|${booster_role}|g" \
       -e "s|__ADVERTISER_ROLE_ID__|${advertiser_role}|g" \

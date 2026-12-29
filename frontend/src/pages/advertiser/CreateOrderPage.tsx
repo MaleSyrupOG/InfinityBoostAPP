@@ -8,6 +8,7 @@ import { useOrderId } from '../../hooks/useOrderId'
 import { parseDiscordRoles } from '../../utils/discord'
 import { apiReason } from '../../utils/apiError'
 import { hasPermission, hasRole } from '../../services/api/auth'
+import { whoGives } from '../../utils/permissions'
 import type { Service, Bundle, CreateAdvertiserOrderData } from '../../services/api'
 import { SEO } from '../../components/SEO'
 
@@ -127,7 +128,7 @@ function CreateOrderPage() {
       <h2 className="text-xl font-bold mb-4">Book Order for Customer</h2>
       {asAdmin && (
         <p className={`text-sm mb-4 ${cannotBook ? 'text-red-400' : 'text-gray-400'}`}>
-          {cannotBook ? "You don't have permission to manage the orders. A superadmin can give you “Manage Orders” in Users."
+          {cannotBook ? `You don't have permission to manage the orders. ${whoGives('MANAGE_ORDERS')}`
             : 'You book it as an admin, so nobody earns a commission.'}
         </p>
       )}

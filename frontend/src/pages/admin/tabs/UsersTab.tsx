@@ -4,19 +4,9 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { useAuth } from '../../../context/AuthContext'
 import { adminApi, User } from '../../../services/api'
 import { hasPermission, hasRole } from '../../../services/api/auth'
-
-const ALL_PERMISSIONS = [
-  { key: 'MANAGE_ORDERS', label: 'Manage Orders' },
-  { key: 'MANAGE_PAYMENTS', label: 'Manage Payments' },
-  { key: 'MANAGE_USERS', label: 'Manage Users' },
-  { key: 'MANAGE_RECRUITMENT', label: 'Manage Recruitment' },
-  { key: 'MANAGE_TIERS', label: 'Manage Tiers' },
-  { key: 'VIEW_AUDIT_LOGS', label: 'View Audit Logs' },
-  { key: 'MANAGE_SYSTEM', label: 'Manage System' },
-  { key: 'MANAGE_CATALOG', label: 'Manage Catalog' },
-]
 import { DataTable, type Column, SlidePanel, ConfirmAction, useToast } from '../../../components/admin/shared'
 import { apiReason } from '../../../utils/apiError'
+import { PERMISSIONS } from '../../../utils/permissions'
 const ROLE_BADGE: Record<string, string> = {
   admin: 'bg-red-500/20 text-red-400',
   booster: 'bg-blue-500/20 text-blue-400',
@@ -191,6 +181,7 @@ export default function UsersTab() {
         sortable: true,
         render: (u) => (
           <div className="flex flex-wrap gap-1">
+            {u.is_owner && <span className="px-2 py-0.5 rounded text-xs bg-wow-gold/20 text-wow-gold">Owner</span>}
             {(u.roles || [u.role]).filter(r => r !== 'customer').map(r => (
               <span key={r} className={`px-2 py-0.5 rounded text-xs capitalize ${ROLE_BADGE[r] || ROLE_BADGE.customer}`}>
                 {r}
@@ -224,7 +215,7 @@ export default function UsersTab() {
   )
 
   // -- Panel footer actions --
-  const isSuperadmin = hasPermission(user, '*')
+  const isOwner = user?.is_owner === true
   const selectedUserRoles = selectedUser?.roles || [selectedUser?.role || 'customer']
 
   const toggleRole = (role: string) => {
@@ -240,7 +231,7 @@ export default function UsersTab() {
     updateUserRolesMutation.mutate({ id: selectedUser.id, roles: newRoles })
   }
 
-  const panelFooter = selectedUser && (isSuperadmin || !selectedUserRoles.includes('admin')) && (
+  const panelFooter = selectedUser && (isOwner || !selectedUserRoles.includes('admin')) && (
     <div className="flex flex-wrap gap-2 items-center">
       <div className="flex gap-3 items-center">
         <label className="flex items-center gap-1.5 text-sm text-gray-500 cursor-not-allowed">
@@ -271,10 +262,12 @@ export default function UsersTab() {
         </label>
       </div>
       <p id="admin-role-hint" className="w-full text-xs text-gray-500">
-        The Admin role is given and taken away in the Discord server. The website follows it.
+        {selectedUser.is_owner
+          ? 'The owner is always an admin, whatever roles they have in the Discord server.'
+          : 'The Admin role is given and taken away in the Discord server. The website follows it.'}
       </p>
 
-      <button
+      {!selectedUser.is_owner && <button
         type="button"
         onClick={() => {
           if (selectedUser.is_banned) {
@@ -291,15 +284,15 @@ export default function UsersTab() {
         }`}
       >
         {selectedUser.is_banned ? 'Unban User' : 'Ban User'}
-      </button>
+      </button>}
 
-      <button
+      {!selectedUser.is_owner && <button
         type="button"
         onClick={() => setDeleteTarget(selectedUser)}
         className="text-sm px-3 py-1.5 rounded border-2 border-red-500 text-red-400 hover:bg-red-500/20 transition-colors ml-auto"
       >
         Delete User
-      </button>
+      </button>}
     </div>
   )
 
@@ -460,75 +453,64 @@ export default function UsersTab() {
             )}
 
             {/* Admin Permissions */}
-            {hasRole(selectedUser, 'admin') && hasPermission(user, '*') && selectedUser.id !== user?.id && (
-              <div className="border border-midnight-purple/20 rounded-lg p-4 space-y-3">
-                <div className="text-sm font-semibold text-gray-300">Admin Permissions</div>
-                {selectedUser.admin_permissions?.includes('*') ? (
-                  <div className="text-xs text-green-400 bg-green-500/10 rounded p-2">
-                    Superadmin — full access to everything
-                  </div>
-                ) : (
-                  <div className="space-y-2">
-                    {ALL_PERMISSIONS.map((perm) => {
-                      const currentPerms = selectedUser.admin_permissions || []
-                      const isChecked = currentPerms.includes(perm.key)
-                      return (
-                        <label key={perm.key} className="flex items-center gap-2 cursor-pointer text-sm">
-                          <input
-                            type="checkbox"
-                            checked={isChecked}
-                            onChange={() => {
-                              const newPerms = isChecked
-                                ? currentPerms.filter((p: string) => p !== perm.key)
-                                : [...currentPerms, perm.key]
-                              if (newPerms.length === 0) {
-                                addToast({ type: 'error', title: 'Cannot remove all permissions' })
-                                return
-                              }
-                              updatePermissionsMutation.mutate({
-                                id: selectedUser.id,
-                                permissions: newPerms,
-                              })
-                            }}
-                            disabled={updatePermissionsMutation.isPending}
-                            className="form-checkbox rounded"
-                          />
-                          <span className={isChecked ? 'text-white' : 'text-gray-500'}>{perm.label}</span>
-                        </label>
-                      )
-                    })}
-                    <button
-                      onClick={() => updatePermissionsMutation.mutate({
-                        id: selectedUser.id,
-                        permissions: ['*'],
-                      })}
-                      disabled={updatePermissionsMutation.isPending}
-                      className="text-xs text-purple-400 hover:text-purple-300 mt-1"
-                    >
-                      Grant Superadmin
-                    </button>
-                  </div>
-                )}
-                {selectedUser.admin_permissions?.includes('*') && (
+            {selectedUser.is_owner ? (
+              <div className="border border-wow-gold/30 rounded-lg p-4">
+                <div className="text-sm text-wow-gold">The owner of the website</div>
+                <div className="text-xs text-gray-400 mt-1">
+                  They have every permission, and give them to the other admins. Nobody else can change their roles, ban them or delete their account.
+                </div>
+              </div>
+            ) : hasRole(selectedUser, 'admin') && (isOwner ? (
+              <div className="border border-midnight-purple/20 rounded-lg p-4 space-y-2">
+                <div className="text-sm font-semibold text-gray-300 mb-3">Admin Permissions</div>
+                {Object.entries(PERMISSIONS).map(([permission, name]) => {
+                  const currentPerms = selectedUser.admin_permissions || []
+                  const isChecked = currentPerms.includes(permission)
+                  return (
+                    <label key={permission} className="flex items-center gap-2 cursor-pointer text-sm">
+                      <input
+                        type="checkbox"
+                        checked={isChecked}
+                        onChange={() => {
+                          const newPerms = isChecked
+                            ? currentPerms.filter((p: string) => p !== permission)
+                            : [...currentPerms, permission]
+                          if (newPerms.length === 0) {
+                            addToast({ type: 'error', title: 'Cannot remove all permissions' })
+                            return
+                          }
+                          updatePermissionsMutation.mutate({
+                            id: selectedUser.id,
+                            permissions: newPerms,
+                          })
+                        }}
+                        disabled={updatePermissionsMutation.isPending}
+                        className="form-checkbox rounded"
+                      />
+                      <span className={isChecked ? 'text-white' : 'text-gray-500'}>{name}</span>
+                    </label>
+                  )
+                })}
+                {Object.keys(PERMISSIONS).some((permission) => !selectedUser.admin_permissions?.includes(permission)) && (
                   <button
+                    type="button"
                     onClick={() => updatePermissionsMutation.mutate({
                       id: selectedUser.id,
-                      permissions: ALL_PERMISSIONS.map(p => p.key),
+                      permissions: Object.keys(PERMISSIONS),
                     })}
                     disabled={updatePermissionsMutation.isPending}
-                    className="text-xs text-orange-400 hover:text-orange-300"
+                    className="text-xs text-purple-400 hover:text-purple-300 mt-1"
                   >
-                    Revoke Superadmin (keep all permissions)
+                    Mark all of them
                   </button>
                 )}
               </div>
-            )}
-            {hasRole(selectedUser, 'admin') && selectedUser.id === user?.id && (
-              <div className="border border-green-500/20 rounded-lg p-4">
-                <div className="text-sm text-green-400">Your Account — Superadmin</div>
-                <div className="text-xs text-gray-500 mt-1">You cannot modify your own permissions</div>
+            ) : selectedUser.id === user?.id && (
+              <div className="border border-midnight-purple/20 rounded-lg p-4">
+                <div className="text-sm text-gray-300">Your Account</div>
+                <div className="text-xs text-gray-500 mt-1">Only the owner of the website can change your permissions.</div>
               </div>
-            )}
+            ))}
 
             {/* Ban reason if banned */}
             {selectedUser.is_banned && selectedUser.ban_reason && (

@@ -83,6 +83,7 @@ from app.services import private_files
 from app.services.auth import decode_token
 from app.services.bot_webhook import tell_bot
 from app.models.user import User
+from app.owner import say_if_there_is_none
 
 
 # Security headers middleware
@@ -1024,7 +1025,7 @@ async def sync_guild_roles(db, guild_members: dict[str, dict]) -> None:
     updated = 0
     for user in users:
         member_data = guild_members.get(user.discord_id)
-        discord_roles = determine_user_roles(member_data)
+        discord_roles = determine_user_roles(user.discord_id, member_data)
 
         if set(discord_roles) != set(user.roles or []):
             old_roles = list(user.roles or [])
@@ -1045,7 +1046,7 @@ async def sync_guild_roles(db, guild_members: dict[str, dict]) -> None:
     created = 0
     for discord_id in guild_members.keys() - {user.discord_id for user in users}:
         member_data = guild_members[discord_id]
-        roles, profile = determine_user_roles(member_data), member_data["user"]
+        roles, profile = determine_user_roles(discord_id, member_data), member_data["user"]
         if "booster" not in roles or profile.get("bot"):
             continue
         avatar = profile.get("avatar")
@@ -1142,6 +1143,7 @@ async def lifespan(app: FastAPI):
         raise RuntimeError("BOT_API_KEY must be at least 16 characters")
     if _s.previous_secret_key and not _s.secret_key_rotated_at:
         logger.warning("[SECURITY] previous_secret_key is set but secret_key_rotated_at is empty — old key accepted indefinitely")
+    say_if_there_is_none()
 
     # Startup — verify DB connectivity without running create_all.
     # Schema management is handled exclusively by Alembic migrations.
@@ -1557,7 +1559,7 @@ async def websocket_orders(websocket: WebSocket):
         return
 
     # Check if access token has been revoked (logout)
-    from app.services.auth import is_token_blacklisted
+    from app.services.auth import is_token_blacklisted, roles_of
     jti = payload.get("jti")
     if jti:
         try:
@@ -1596,7 +1598,7 @@ async def websocket_orders(websocket: WebSocket):
 
     # Authentication passed — register with broadcast manager.
     # No data is sent to the client until this point.
-    await manager.connect(websocket, user_id, roles=user.roles or [], account_id=user.id)
+    await manager.connect(websocket, user_id, roles=roles_of(user), account_id=user.id)
     _WS_MAX_MSG_SIZE = 65536  # 64KB max per message
     try:
         while True:

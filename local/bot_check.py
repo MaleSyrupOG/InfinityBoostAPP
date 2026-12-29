@@ -17,7 +17,7 @@ from roll_embed import ROLE_LABELS, countdown, seconds_left, won_title
 
 SERVICE = "11111111-2222-4333-8444-000000000001"
 TEAM_SERVICE = "11111111-2222-4333-8444-000000000004"
-ADMIN = 900000000000000004  # Local Admin, who has every permission
+ADMIN = 900000000000000004  # Local Admin, the owner of the demo, who has every permission
 
 
 class TestCustomer(SimpleNamespace):
@@ -1706,7 +1706,8 @@ async def check_booking_rules():
 
 
 async def check_permissions():
-    """An admin of Discord can do what their account can on the web: Local Booster 4 manages the payments for a moment."""
+    """An admin of Discord can do what their account can on the web: Local Booster 4 manages the users, and then the payments, for
+    a moment. Local Admin is the owner: nobody else gives permissions, nor changes their account."""
     who, api = 900000000000000007, bot.shared_api
     async with web_client() as web:
         (boss, _), (page, _) = [await sign_in(web, profile) for profile in ("admin", "booster4")]
@@ -1726,7 +1727,25 @@ async def check_permissions():
             answer = (await invoke(name, "admin", *written, user_id=user_id)).followup.send.call_args
             return answer.args[0] if answer.args else answer.kwargs["embed"].title
 
-        assert (await call("GET", "/auth/me"))["admin_permissions"] == ["*"], "Local Admin needs every permission"
+        async def may_use(name, user_id):
+            """Its checks, for somebody without any role in the server."""
+            root, _, subcommand = name.partition(" ")
+            command = bot.tree.get_command(root)
+            event = interaction()
+            event.command = command.get_command(subcommand) if subcommand else command
+            event.user.id, event.created_at, event.permissions = user_id, datetime.now(timezone.utc), discord.Permissions.none()
+            try:
+                return await event.command._check_can_run(event)
+            except discord.app_commands.CheckFailure:
+                return False
+
+        # The setting reaches the API and the bot, and it is enough: nothing in the account nor in the server says it.
+        owner = await call("GET", "/auth/me")
+        assert (owner["is_owner"], owner["discord_id"]) == (True, str(ADMIN)), "Local Admin is not the owner"
+        for path in ("stats", "users", "webhooks", "partners", "audit-logs", "tiers", "booster-applications", "gold-receivers"):
+            await call("GET", f"/admin/{path}")
+        for name in ("admin stats", "applications", "report"):
+            assert (await may_use(name, ADMIN), await may_use(name, who)) == (True, False), name
         user = next(one for one in await call("GET", "/admin/users?page_size=100") if one["discord_id"] == str(who))
         order = await api.create_order({
             "discord_id": str(interaction().user.id), "discord_username": "Local Customer", "service_name": "[CUSTOM] Permissions",
@@ -1740,15 +1759,30 @@ async def check_permissions():
             async with web.patch(f"/admin/users/{user['id']}", headers=boss, json={"roles": ["customer", "booster", "admin"]}) as response:
                 assert response.status == 400 and "Discord server" in (await response.json())["detail"], await response.text()
             await in_the_server(admin=True)
+            await call("PATCH", f"/admin/users/{user['id']}/permissions", json={"permissions": ["MANAGE_USERS"]})
+            path, given = f"/admin/users/{owner['id']}", {"permissions": ["MANAGE_USERS", "MANAGE_ORDERS"]}
+            for method, touched, body, why in (
+                ("PATCH", f"/admin/users/{user['id']}/permissions", given, "Only the owner of the website can change"),
+                ("PATCH", f"{path}/permissions", given, "Only the owner of the website can change"),
+                ("PATCH", path, {"roles": ["customer", "admin", "booster"]}, "This is the account of the owner of the website"),
+                ("POST", f"{path}/ban", None, "This is the account of the owner of the website"),
+                ("DELETE", path, None, "This is the account of the owner of the website"),
+            ):
+                async with web.request(method, touched, headers=page, json=body) as response:
+                    said = (await response.json())["detail"]
+                    assert response.status == 403 and said.startswith(why), (method, touched, response.status, said)
             await call("PATCH", f"/admin/users/{user['id']}/permissions", json={"permissions": ["MANAGE_PAYMENTS"]})
 
             for name, *written in (("admin stats",), ("admin orders",), ("report",), ("admin cancel", number, None)):
                 said = await says(name, *written)
-                assert said.startswith("Your admin account has no permission to manage orders. A superadmin"), (name, said)
+                assert said.startswith("Your admin account has no permission to manage orders. The owner of the website"), (name, said)
             assert "manage recruitment" in await says("applications")
             assert (await says("admin payments", number)) == f"Payment History: {number}"
             async with web.get("/admin/stats", headers=page) as response:  # the same as on the web
                 assert response.status == 403
+            for path in ("/admin/webhooks", "/admin/partners"):
+                async with web.get(path, headers=page) as response:
+                    assert response.status == 403 and "manage webhooks and partners" in (await response.json())["detail"], path
             async with web.get("/transactions", headers=page) as response:
                 assert response.status == 200
             assert (await api.get_order(number))["status"] == "pending"
@@ -1767,7 +1801,7 @@ async def check_permissions():
             if user["admin_permissions"]:  # only an admin can have them, so before the role
                 await call("PATCH", f"/admin/users/{user['id']}/permissions", json={"permissions": user["admin_permissions"]})
             await in_the_server(admin=False)
-    print("OK A command of an admin needs the permission of the web, and naming somebody makes nobody a booster")
+    print("OK The owner has every permission and nobody else gives one, and naming somebody makes nobody a booster")
 
 
 async def check_friend_reward():

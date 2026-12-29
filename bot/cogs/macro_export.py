@@ -10,7 +10,7 @@ import json
 import discord
 from discord.ext import commands
 from addon_text import add_import_text
-from cogs.base import BaseCog, refused
+from cogs.base import BaseCog, has_admin_role, refused
 from discord import app_commands
 from config import Config
 from service_prices import sale_ends_notice, sold_in
@@ -54,10 +54,7 @@ class MacroExportCog(BaseCog):
         self.bot = bot
 
     def _is_advertiser_or_admin(self, member: discord.Member) -> bool:
-        return any(
-            role.id in (Config.ADVERTISER_ROLE_ID, Config.ADMIN_ROLE_ID)
-            for role in member.roles
-        )
+        return has_admin_role(member) or any(role.id == Config.ADVERTISER_ROLE_ID for role in member.roles)
 
     async def _for_sale(self) -> list:
         """The services to announce: one without a price in any region has nothing to say."""
@@ -149,7 +146,7 @@ class MacroExportCog(BaseCog):
     @app_commands.checks.cooldown(3, 30.0)
     @app_commands.guild_only()
     async def announce_prices(self, interaction: discord.Interaction):
-        if not any(role.id == Config.ADMIN_ROLE_ID for role in interaction.user.roles):
+        if not has_admin_role(interaction.user):
             await interaction.response.send_message(
                 "Admin role required.", ephemeral=True
             )

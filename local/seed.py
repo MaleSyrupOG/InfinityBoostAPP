@@ -32,7 +32,8 @@ async def seed():
                     discord_id=ident, discord_username=name,
                     role=role, roles=list(dict.fromkeys(["customer", role.value])),
                     is_guild_member=True, is_available=role == UserRole.BOOSTER,
-                    admin_permissions=["*"] if role == UserRole.ADMIN else [],
+                    # Local Admin needs none here: they are the owner (OWNER_DISCORD_ID in compose.yaml)
+                    admin_permissions=[],
                     has_seen_walkthrough=True,
                 ))
         game_id = await db.scalar(select(Game.id).where(Game.slug == "wow-midnight"))

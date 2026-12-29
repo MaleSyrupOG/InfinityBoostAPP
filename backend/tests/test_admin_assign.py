@@ -8,6 +8,7 @@ from datetime import datetime, timezone
 import pytest
 from sqlalchemy import select
 
+from app.config import get_settings
 from app.models.order import Order, OrderStatus, OrderBooster, Faction, Region
 from app.models.audit import AuditLog, AuditAction
 from app.utils.code_generation import generate_payment_code
@@ -144,18 +145,18 @@ class TestBoosterAssignment:
 class TestAdminPermissions:
     """Tests for granular admin permission system."""
 
-    async def test_superadmin_can_access_orders(
+    async def test_an_admin_with_the_permission_can_access_orders(
         self, admin_client, db_session, customer_user, booster_user, test_service
     ):
-        """Admin with ["*"] (superadmin) can access order endpoints."""
-        # admin_client fixture user has ["*"] from migration backfill
+        """Admin with every permission can access order endpoints."""
         resp = await admin_client.get("/admin/stats")
         assert resp.status_code == 200
 
-    async def test_superadmin_cannot_modify_own_permissions(
-        self, admin_client, db_session, admin_user
+    async def test_the_owner_cannot_modify_own_permissions(
+        self, admin_client, db_session, admin_user, monkeypatch
     ):
-        """Superadmin cannot modify their own permissions (safety guard)."""
+        """The owner has all of them already (safety guard). The rest cannot change any: test_owner.py."""
+        monkeypatch.setattr(get_settings(), "owner_discord_id", admin_user.discord_id)
         resp = await admin_client.patch(
             f"/admin/users/{admin_user.id}/permissions",
             json={"permissions": ["MANAGE_ORDERS"]},

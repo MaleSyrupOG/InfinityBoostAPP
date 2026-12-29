@@ -128,10 +128,10 @@ def _what(permission: str) -> str:
 
 
 REFUSED = {
-    "nobody": "Your Discord account has no profile on the website. Sign in there once, and a superadmin can give you "
+    "nobody": "Your Discord account has no profile on the website. Sign in there once, and the owner of the website can give you "
               "permission to {} in Users",
     "not an admin": "Only an admin with permission to {} can do this. The role is given in the Discord server, and the permission in Users, on the website",
-    "another permission": "Your admin account has no permission to {}. A superadmin can give it to you in Users, on the website",
+    "another permission": "Your admin account has no permission to {}. The owner of the website can give it to you in Users",
     "suspended": "Your account has been suspended",
 }
 
@@ -147,9 +147,9 @@ async def test_it_asks_for_the_permission_of_its_button_on_the_web(route, who, c
     discord_id = "900000000000000661" if who == "nobody" else (await {
         "not an admin": lambda: staff(permission, roles=("customer", "booster")),
         "another permission": lambda: staff(*others),
-        "suspended": lambda: staff("*", is_banned=True),
+        "suspended": lambda: staff(*permissions.ALL_PERMISSIONS, is_banned=True),
         "the permission": lambda: staff(permission),
-        "all of them": lambda: staff("*"),
+        "all of them": lambda: staff(*permissions.ALL_PERMISSIONS),
     }[who]()).discord_id
     body = {key: discord_id if value == "{}" else value for key, value in sent.get("json", {}).items()}
     for name, value in {"order_number": "WOW-NONE", "app_id": GONE, "discord_id": "900000000000000662"}.items():

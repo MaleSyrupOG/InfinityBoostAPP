@@ -63,6 +63,8 @@ services:
       DISCORD_BOT_TOKEN: ${DISCORD_BOT_TOKEN}
       DISCORD_GUILD_ID: ${DISCORD_GUILD_ID}
       DISCORD_REDIRECT_URI: ${DISCORD_REDIRECT_URI:-http://localhost:3000/auth/callback}
+      # Your Discord ID: the only account that gives permissions to the admins. The bot needs it too.
+      OWNER_DISCORD_ID: ${OWNER_DISCORD_ID:-}
       ADMIN_ROLE_ID: ${ADMIN_ROLE_ID:-0}
       BOOSTER_ROLE_ID: ${BOOSTER_ROLE_ID:-0}
       ADVERTISER_ROLE_ID: ${ADVERTISER_ROLE_ID:-0}
@@ -154,6 +156,7 @@ services:
       DISCORD_INVITE_URL: ${DISCORD_INVITE_URL:-https://discord.gg/sNNhdhGRXB}
       ORDER_CHANNEL_ID: ${ORDER_CHANNEL_ID:-0}
       TICKET_CATEGORY_ID: ${TICKET_CATEGORY_ID:-0}
+      OWNER_DISCORD_ID: ${OWNER_DISCORD_ID:-}
       ADMIN_ROLE_ID: ${ADMIN_ROLE_ID:-0}
       BOOSTER_ROLE_ID: ${BOOSTER_ROLE_ID:-0}
       AUDIT_LOG_CHANNEL_ID: ${AUDIT_LOG_CHANNEL_ID:-0}

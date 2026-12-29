@@ -37,7 +37,7 @@ async function open(page: Page, role: string, path: string, answers: Record<stri
     const known: Record<string, unknown> = {
       '/auth/me': {
         id: 'user-001', discord_id: '123456789', discord_username: 'TestUser', discord_avatar: null, role,
-        roles: ['customer', role], is_guild_member: true, has_seen_walkthrough: true, admin_permissions: role === 'admin' ? ['*'] : null,
+        roles: ['customer', role], is_guild_member: true, has_seen_walkthrough: true, is_owner: role === 'admin',
       },
       '/config': { booster_earnings_rate: 0.65 },
       '/orders/order-001/history': [], '/customer/characters': [],

@@ -5,7 +5,7 @@ import { expect, test, type Page } from '@playwright/test';
 
 const ADMIN = {
   id: 'admin-1', discord_id: '100003', discord_username: 'Boss', role: 'admin', roles: ['customer', 'admin'],
-  admin_permissions: ['*'], has_seen_walkthrough: true, is_guild_member: true,
+  is_owner: true, has_seen_walkthrough: true, is_guild_member: true,
 };
 const CUSTOMER = {
   id: 'user-001', discord_id: '123456789', discord_username: 'Carla', discord_avatar: null, role: 'customer', roles: ['customer'],
@@ -171,7 +171,7 @@ test('a list that does not load does not look empty', async ({ page }) => {
 
 test('an admin without the payments does not find it in the menu', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
-  await serve(page, { ...ADMIN, admin_permissions: ['MANAGE_ORDERS'] });
+  await serve(page, { ...ADMIN, is_owner: false, admin_permissions: ['MANAGE_ORDERS'] });
   await page.goto('/admin');
 
   await expect(page.getByRole('link', { name: 'All Orders' })).toBeVisible();
@@ -179,7 +179,7 @@ test('an admin without the payments does not find it in the menu', async ({ page
 });
 
 test('whoever opens its address without the payments reads why there is nothing', async ({ page }) => {
-  const server = await open(page, { ...ADMIN, admin_permissions: ['MANAGE_ORDERS'] });
+  const server = await open(page, { ...ADMIN, is_owner: false, admin_permissions: ['MANAGE_ORDERS'] });
 
   await expect(page.getByRole('alert')).toContainText("You don't have permission to manage the gold receivers");
   await expect(page.getByRole('button', { name: /Add a character/ })).toHaveCount(0);
@@ -283,7 +283,7 @@ test('a payment that was marked as sent does not ask for a character', async ({ 
 });
 
 test('an admin without the payments reads that there is none, without a link to what they cannot change', async ({ page }) => {
-  await serve(page, { ...ADMIN, admin_permissions: ['MANAGE_ORDERS'] }, {
+  await serve(page, { ...ADMIN, is_owner: false, admin_permissions: ['MANAGE_ORDERS'] }, {
     '/orders/order-001': { ...ORDER, pay_to: null, order_boosters: [] }, '/orders/order-001/history': [],
   });
   await page.goto('/admin/orders/order-001');

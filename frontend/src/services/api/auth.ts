@@ -37,6 +37,8 @@ export interface User {
   email_marketing?: boolean
   wow_roles?: string[] | null
   admin_permissions?: string[] | null
+  /** They have every permission, and nothing in `admin_permissions` says it. */
+  is_owner?: boolean
   has_seen_walkthrough?: boolean
   created_at: string
   updated_at: string
@@ -49,6 +51,5 @@ export function hasRole(user: User | null, role: string): boolean {
 
 export function hasPermission(user: User | null, permission: string): boolean {
   if (!user || !hasRole(user, 'admin')) return false
-  const perms = user.admin_permissions || []
-  return perms.includes('*') || perms.includes(permission)
+  return user.is_owner === true || (user.admin_permissions || []).includes(permission)
 }

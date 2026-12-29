@@ -103,7 +103,7 @@ export default function AdminWalkthrough({ triggerCount = 0, onComplete }: Admin
   const steps = useMemo(
     () => ALL_STEPS.filter((step) => !step.permission || hasPermission(user, step.permission)),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [permissionsKey]
+    [permissionsKey, user?.is_owner]
   )
 
   // Patch #4: clamp currentStep when steps array shrinks

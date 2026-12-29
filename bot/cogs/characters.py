@@ -12,9 +12,8 @@ import time
 import aiohttp
 import discord
 from discord.ext import commands
-from cogs.base import BaseCog, refused
+from cogs.base import BaseCog, has_admin_role, refused
 from discord import app_commands
-from config import Config
 from roll_embed import local_time
 from shared_api import SharedAPIClient
 
@@ -384,7 +383,7 @@ class CharactersCog(BaseCog):
         faction: app_commands.Choice[str] = None,
     ):
         # Admin check
-        if not any(role.id == Config.ADMIN_ROLE_ID for role in interaction.user.roles):
+        if not has_admin_role(interaction.user):
             await interaction.response.send_message(
                 "Admin role required.", ephemeral=True
             )

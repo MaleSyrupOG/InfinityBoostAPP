@@ -54,6 +54,7 @@ from app.database import Base, get_db
 import app.models  # noqa: F401 — import all models to register with Base.metadata
 from app.models import AdvertiserTier, ReferralRewardConfig, TierConfig, User, UserRole, Service, ServiceCategory
 from app.models.game import Game
+from app.permissions import ALL_PERMISSIONS
 from app.services.auth import create_access_token
 
 
@@ -236,7 +237,7 @@ async def _seed_data(session_factory):
         role=UserRole.ADMIN,
         roles=["customer", "admin"],
         is_guild_member=True,
-        admin_permissions=["*"],
+        admin_permissions=ALL_PERMISSIONS,
         created_at=now,
         updated_at=now,
     )

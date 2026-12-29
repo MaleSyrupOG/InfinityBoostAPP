@@ -23,6 +23,7 @@ from app.models.customer import SavedCharacter
 from app.models.marketing import Affiliate, AffiliateReferral
 from app.models.order import BoosterRole, Order, OrderBooster, OrderBoosterStatus, OrderStatus
 from app.models.user import User, UserRole
+from app.permissions import ALL_PERMISSIONS
 from app.routers.admin import users
 from app.services import accounts
 from tests.test_friend_reward import account, bought, web  # noqa: F401  fixtures
@@ -161,7 +162,7 @@ async def test_deleting_somebody_leaves_who_did_it(admin_client, admin_user, acc
 ], ids=str)
 async def test_nobody_is_banned_by_editing_their_account(change, admin_client, account, db_session):  # noqa: F811
     """It banned an admin, or oneself, and it told neither Discord nor the audit log."""
-    who = await account("Boss", role=UserRole.ADMIN, roles=["customer", "admin"], admin_permissions=["*"])
+    who = await account("Boss", role=UserRole.ADMIN, roles=["customer", "admin"], admin_permissions=ALL_PERMISSIONS)
 
     refused = await admin_client.patch(f"/admin/users/{who.id}", json=change)
 

@@ -12,6 +12,7 @@ from app.middleware import rate_limit_submissions
 from app.database import get_db
 from app.models.booster_application import BoosterApplication, BoosterApplicationStatus
 from app.models.user import User, UserRole
+from app.owner import refuse_to_touch
 from app.schemas.booster_application import (
     BoosterApplicationCreate,
     BoosterApplicationReview,
@@ -286,6 +287,8 @@ async def review_application(
 
     if application.status in [BoosterApplicationStatus.APPROVED, BoosterApplicationStatus.REJECTED]:
         raise HTTPException(status_code=400, detail="Application has already been reviewed")
+    if data.approved:  # it gives them a role
+        refuse_to_touch(application.discord_id, admin)
 
     # Update application status
     application.status = BoosterApplicationStatus.APPROVED if data.approved else BoosterApplicationStatus.REJECTED
@@ -424,6 +427,8 @@ async def review_bot_application(
 
     if application.status in [BoosterApplicationStatus.APPROVED, BoosterApplicationStatus.REJECTED]:
         raise HTTPException(status_code=400, detail="Application has already been reviewed")
+    if data.approved:  # it gives them a role
+        refuse_to_touch(application.discord_id, admin)
 
     # Update application status
     application.status = BoosterApplicationStatus.APPROVED if data.approved else BoosterApplicationStatus.REJECTED

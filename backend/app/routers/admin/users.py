@@ -9,12 +9,13 @@ from uuid import UUID
 from app.database import get_db
 from app.models.audit import AuditAction
 from app.models.user import User, UserRole
+from app.owner import is_owner, refuse_to_touch
 from app.schemas.user import UserResponse, AdminUserUpdate
 from app.services.accounts import delete_account, why_kept
 from app.services.audit_service import log_user_event
-from app.services.auth import has_role
+from app.services.auth import has_role, roles_of
 from app.services.bot_webhook import has_bot, tell_bot
-from app.permissions import require_permission, MANAGE_USERS, MANAGE_ORDERS
+from app.permissions import ALL_PERMISSIONS, require_permission, MANAGE_USERS, MANAGE_ORDERS
 
 router = APIRouter()
 
@@ -59,6 +60,7 @@ async def update_user(
 
     if not user:
         raise HTTPException(status_code=404, detail="User not found")
+    refuse_to_touch(user.discord_id, admin)
 
     _ADMIN_USER_ALLOWED_FIELDS = {
         "battle_tag", "email", "is_available", "email_order_updates", "email_marketing", "wow_roles",
@@ -67,7 +69,7 @@ async def update_user(
 
     # Handle roles update: accept `roles` array (preferred) or legacy `role` string
     from app.models.user import compute_primary_role, build_roles_from_single
-    old_roles = list(user.roles or [])
+    old_roles = roles_of(user)
     new_roles = update_data.get("roles") or (build_roles_from_single(update_data["role"]) if "role" in update_data else old_roles)
     if ("admin" in new_roles) != has_role(user, "admin"):
         raise HTTPException(400, "The admin role is given and taken away in the Discord server. The website follows it")
@@ -105,13 +107,9 @@ async def update_admin_permissions(
     admin: User = require_permission(MANAGE_USERS),
     db: AsyncSession = Depends(get_db),
 ):
-    """Update an admin user's granular permissions. Only superadmins can do this."""
-    from app.permissions import SUPERADMIN, ALL_PERMISSIONS
-
-    # Only superadmins can modify permissions
-    admin_perms = admin.admin_permissions or []
-    if SUPERADMIN not in admin_perms:
-        raise HTTPException(status_code=403, detail="Only superadmins can modify permissions")
+    """Update an admin user's granular permissions. Only the owner can do this."""
+    if not is_owner(admin.discord_id):
+        raise HTTPException(status_code=403, detail="Only the owner of the website can change the permissions of an admin")
 
     result = await db.execute(select(User).where(User.id == user_id))
     user = result.scalar_one_or_none()
@@ -123,9 +121,8 @@ async def update_admin_permissions(
         raise HTTPException(status_code=400, detail="Cannot modify your own permissions")
 
     # Validate all permissions are known
-    valid = set(ALL_PERMISSIONS + [SUPERADMIN])
     for p in data.permissions:
-        if p not in valid:
+        if p not in ALL_PERMISSIONS:
             raise HTTPException(status_code=400, detail=f"Unknown permission: {p}")
 
     old_permissions = list(user.admin_permissions or [])
@@ -196,6 +193,7 @@ async def ban_user(
 
     if not user:
         raise HTTPException(status_code=404, detail="User not found")
+    refuse_to_touch(user.discord_id, admin)
 
     if has_role(user, "admin"):
         raise HTTPException(status_code=400, detail="Cannot ban an admin")
@@ -238,6 +236,7 @@ async def delete_user(
 
     if not user:
         raise HTTPException(status_code=404, detail="User not found")
+    refuse_to_touch(user.discord_id, admin)
 
     if has_role(user, "admin"):
         raise HTTPException(status_code=400, detail="Cannot delete an admin")

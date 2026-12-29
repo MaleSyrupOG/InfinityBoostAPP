@@ -13,6 +13,7 @@ import {
 } from '../../../services/api'
 import { DataTable, type Column, SlidePanel, ConfirmAction, useToast } from '../../../components/admin/shared'
 import StatusBadge from '../../../components/ui/StatusBadge'
+import { apiReason } from '../../../utils/apiError'
 import { stateOf } from '../../../utils/status'
 
 const STATUS_OPTIONS = ['pending', 'reviewing', 'approved', 'rejected'] as const
@@ -114,8 +115,8 @@ export default function ApplicationsTab() {
           : 'Booster application has been rejected.',
       })
     },
-    onError: () => {
-      addToast({ type: 'error', title: 'Review failed', message: 'Could not review application. Try again.' })
+    onError: (error) => {
+      addToast({ type: 'error', title: 'Review failed', message: apiReason(error, 'Could not review application. Try again.') })
     },
   })
 
@@ -150,8 +151,8 @@ export default function ApplicationsTab() {
           : 'Advertiser application has been rejected.',
       })
     },
-    onError: () => {
-      addToast({ type: 'error', title: 'Review failed', message: 'Could not review application. Try again.' })
+    onError: (error) => {
+      addToast({ type: 'error', title: 'Review failed', message: apiReason(error, 'Could not review application. Try again.') })
     },
   })
 
