@@ -13,6 +13,8 @@ from urllib.parse import urlencode
 
 import aiohttp
 
+from validation import as_text
+
 logger = logging.getLogger(__name__)
 
 
@@ -215,7 +217,7 @@ class SharedAPIClient:
                     field["msg"].removeprefix("Value error, ") for field in reason if field.get("type") == "value_error"
                 )
             if isinstance(reason, str) and reason:
-                return {"error": reason}
+                return {"error": as_text(reason)}  # it can name somebody, or say again what was written
         return None
 
     async def assign_booster(self, order_number: str, discord_id: str, status: str, admin_id: int) -> dict | None:
@@ -372,7 +374,7 @@ class SharedAPIClient:
         Discord waits three seconds for the first answer to a command, and no message needs the rates to be sent.
         """
         rates = (await self._get_config(timeout=aiohttp.ClientTimeout(total=1.5))).get("advertiser_rates", [])
-        return ", ".join(f"{tier['name']} {tier['rate_display']}" for tier in rates)
+        return ", ".join(f"{as_text(tier['name'])} {tier['rate_display']}" for tier in rates)
 
     async def get_booster_rate(self) -> str:
         """What the boosters of an order earn of its price: "65%". Empty if the API does not say it."""
@@ -742,9 +744,9 @@ class ApplicationsAPIClient:
                         if "detail" in error_data:
                             if isinstance(error_data["detail"], list):
                                 errors = [e.get("msg", str(e)) for e in error_data["detail"]]
-                                return None, "\n".join(errors)
+                                return None, as_text("\n".join(errors))
                             else:
-                                return None, error_data["detail"]
+                                return None, as_text(error_data["detail"])
                     except Exception:
                         pass
                     return None, "Failed to submit application"

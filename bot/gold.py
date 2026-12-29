@@ -14,7 +14,7 @@ WITHOUT_CODE = "The gold came without the payment code"  # as the API writes it 
 def whose(title: str, gold: dict, text: str) -> discord.Embed:
     """`gold` is what the API says of the order (shared_api.get_gold)."""
     embed = discord.Embed(title=title, description=text, color=discord.Color.gold())
-    embed.add_field(name="Character", value=f"{gold['character_name']}-{gold['character_realm']}", inline=True)
+    embed.add_field(name="Character", value=as_text(f"{gold['character_name']}-{gold['character_realm']}"), inline=True)
     embed.add_field(name="Service", value=as_text(gold["service_name"], 1024), inline=True)
     return embed
 
@@ -100,7 +100,7 @@ async def write_down(interaction: discord.Interaction, api, gold: dict, sent: di
         embed.add_field(name="To Give Back", value=f"{result['gold_paid']:,}g", inline=True)
     else:
         embed.add_field(name="Total Paid", value=f"{result['gold_paid']:,}g / {result['total_gold']:,}g", inline=True)
-    embed.add_field(name="Received By", value=f"{sent['character_received']}-{sent['realm_received']}", inline=True)
+    embed.add_field(name="Received By", value=as_text(f"{sent['character_received']}-{sent['realm_received']}"), inline=True)
     embed.add_field(name="Method", value=sent["payment_method"].title(), inline=True)
     embed.add_field(
         name="Code", inline=True,

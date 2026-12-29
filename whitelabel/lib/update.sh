@@ -30,8 +30,9 @@ update_tenant() {
 
   # Rebuild and restart
   ensure_network
+  ensure_uploads "$tenant_id"
   log_info "Rebuilding Docker images..."
-  docker compose -f "$gen_dir/docker-compose.yml" build --no-cache
+  tenant_compose "$tenant_id" build --no-cache
 
   # Clean up injected files
   rm -rf "$inject_dir"
@@ -42,7 +43,8 @@ update_tenant() {
   fi
 
   log_info "Restarting containers..."
-  docker compose -f "$gen_dir/docker-compose.yml" up -d
+  remove_containers_of_before "$tenant_id"
+  tenant_compose "$tenant_id" up -d
 
   # Health check
   local backend_port

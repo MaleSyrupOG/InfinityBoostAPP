@@ -16,7 +16,7 @@ import looks
 from discord import app_commands
 from discord.ext import commands, tasks
 from cogs.base import BaseCog, has_admin_role, refused, server
-from cogs.tickets import call_in_orders_channel
+from cogs.tickets import call_in_orders_channel, invite_without_ticket, my_orders, started_lately
 
 from config import Config
 from roll_embed import ROLE_LABELS, countdown, order_price, seconds_left
@@ -66,26 +66,27 @@ TICKET_READS = {
     "fewer": "The team can start with {required} boosters. The leader can now use `/start` to begin the boost.",
     "time": "The team has more time to be complete. It ends {until}.",
 }
-REPLACE = "You can invite a replacement with `/invite`."
-# What the leader reads in private of what somebody else did
+REPLACE = "You can invite a replacement {invite}."  # with the command, or on the web if the ticket is not open
+# What the leader reads in private of what somebody else did. {start}: with the command, or on the web, as {invite}
 LEADER_READS = {
     "accept": "{name} accepted the invitation for order **{number}**.",
     "decline": f"{{name}} declined the invitation for order **{{number}}**. {REPLACE}",
     "leave": f"{{name}} has left the team for order **{{number}}**. {REPLACE}",
     "remove": f"An admin took {{name}} out of the team for order **{{number}}**. {REPLACE}",
     "gone": f"{{name}} is not in the team for order **{{number}}** any more. {REPLACE}",
-    "back": "Order **{number}** is back to building its team. When every place is taken, start it again with `/start`.",
-    "back ready": "Order **{number}** is back to its team, and every place is taken: use `/start` in its ticket.",
+    "back": "Order **{number}** is back to building its team. When every place is taken, start it again {start}.",
+    "back ready": "Order **{number}** is back to its team, and every place is taken: start it {start}.",
     "waits": "Order **{number}** waits for its payment. Its team goes on when it is paid.",
     "fewer": "The team for order **{number}** can start with {required} boosters, and the gold is split among them. "
-             "Use `/start` in its ticket.",
+             "Start it {start}.",
     "time": "The team for order **{number}** has more time to be complete. It ends {until}.",
 }
 # What somebody reads in private of what was done with them
 THEY_READ = {
     "lead": "You lead the team for order **{number}** now. Use `/invite` in its ticket to complete it, and `/start` "
             "when every place is taken.",
-    "lead ready": "You lead the team for order **{number}** now, and every place is taken: use `/start` in its ticket.",
+    "lead ready": "You lead the team for order **{number}** now, and every place is taken: start it {start}.",
+    "lead without a ticket": "You lead the team for order **{number}** now. {on_the_web}",
     **dict.fromkeys(
         ("remove", "gone", "replaced"), "You are out of the team for order **{number}**, so you are not paid for it.",
     ),
@@ -453,7 +454,7 @@ def _build_member_line(number: int, place: dict) -> str:
     """Who has a place of the team, with what they play."""
     in_team = place["status"] in ("accepted", "active", "completed")
     name = f"<@{place['discord_id']}>" if in_team and place.get("discord_id") \
-        else discord.utils.escape_markdown(place.get("discord_username") or "Unknown")
+        else as_text(discord.utils.escape_markdown(place.get("discord_username") or "Unknown"))
     roles = ["Leader"] if place["role"] == "lead" else []
     if place.get("plays"):
         roles.append(_role_label(place["plays"]))
@@ -467,7 +468,7 @@ def team_title(order_number: str) -> str:
 
 
 def _who_invites(place: dict) -> str | None:
-    return discord.utils.escape_markdown(place["invited_by"]) if place.get("invited_by") else None
+    return as_text(discord.utils.escape_markdown(place["invited_by"])) if place.get("invited_by") else None
 
 
 def _build_invite_embed(team: dict, place: dict) -> discord.Embed:
@@ -498,7 +499,7 @@ def _build_invite_embed(team: dict, place: dict) -> discord.Embed:
     )
     char_name = order_context.get("character_name", "?")
     char_realm = order_context.get("character_realm", "?")
-    embed.add_field(name="Character", value=f"{char_name}-{char_realm}", inline=True)
+    embed.add_field(name="Character", value=as_text(f"{char_name}-{char_realm}"), inline=True)
     region = order_context.get("region", "?")
     embed.add_field(name="Region", value=region.upper() if region else "?", inline=True)
 
@@ -597,6 +598,7 @@ class RecruitmentCog(BaseCog):
         self.api = bot.shared_api
         self.group_embed_messages: dict[str, int] = {}  # order_number -> message_id
         self._teams: dict[str, TeamMemory] = {}  # order_number -> what was done about it
+        self._without_one: set[str] = set()  # teams whose ticket nobody had opened in the last check
         self._late_told: set[tuple[str, str]] = set()  # the hours whose end was told, in case the backend did not hear it
         self.follow_teams_task.start()
         self.check_assembly_timeout_task.start()
@@ -705,7 +707,9 @@ class RecruitmentCog(BaseCog):
             return ready and texts.get(f"{happened} ready") or texts.get(happened)
 
         about = {
-            "number": number, "required": team["required_boosters"],
+            "number": number, "required": team["required_boosters"], "on_the_web": invite_without_ticket(),
+            "invite": "with `/invite`" if channel else f"in {my_orders()}",
+            "start": "with `/start` in its ticket" if channel else f"in {my_orders()}",
             "until": countdown(team["assembly_timeout_at"]) if team["assembly_timeout_at"] else "soon",
         }
         guests = [place["discord_id"] for happened, place in news if happened == "invite"]
@@ -717,7 +721,7 @@ class RecruitmentCog(BaseCog):
         for happened, place in news:
             member = guild.get_member(int(place["discord_id"])) if place and (place["discord_id"] or "").isdigit() else None
             name = member.display_name if member else place["discord_username"] or "Somebody" if place else ""
-            name = discord.utils.escape_markdown(name)
+            name = as_text(discord.utils.escape_markdown(name))
             words = {**about, "name": name, "mention": member.mention if member else name}
             if happened in TICKET_READS:
                 await self._write(channel, read(TICKET_READS, happened).format(**words))
@@ -734,13 +738,16 @@ class RecruitmentCog(BaseCog):
                     color=looks.TEAM["ready"].color,
                 ))
             if happened in THEY_READ:
-                await self._dm(guild, place["discord_id"], read(THEY_READ, happened).format(**words))
+                text = read(THEY_READ, happened)
+                if not channel and not ready:
+                    text = THEY_READ.get(f"{happened} without a ticket", text)
+                await self._dm(guild, place["discord_id"], text.format(**words))
             # They know what they did themselves, and whoever is out is why the order went back.
             known = by == lead["discord_id"] if lead else True
             if happened in LEADER_READS and not known and not (happened == "back" and len(news) > 1):
                 text = read(LEADER_READS, happened).format(**words)
                 if happened == "accept" and complete:
-                    text += " The team is complete: use `/start` in its ticket."
+                    text += f" The team is complete: start it {about['start']}."
                 await self._dm(guild, lead["discord_id"], text)
 
     async def _write(self, channel: discord.TextChannel | None, text: str | None = None, **what) -> None:
@@ -765,17 +772,29 @@ class RecruitmentCog(BaseCog):
         """The leader of a team that has no ticket yet, if it opens here: the end of the roll did not do it.
 
         An admin chose them after somebody who was not in the server, or they were not in it themselves. Or Discord did not let
-        the bot open it, and it is time to try again.
+        the bot open it, and it is time to try again: at once, if that was before the bot started.
         """
-        lead, booster_cog = _find_lead_in_group(team), self.bot.get_cog("BoosterCog")
+        number, lead, booster_cog = team["order_number"], _find_lead_in_group(team), self.bot.get_cog("BoosterCog")
         if not lead or team["status"] not in ("confirmed", "in_progress"):
             return None
-        if booster_cog and booster_cog.can_try_again(team["order_number"]):
+        if booster_cog and booster_cog.can_try_again(number):
             return lead
         if lead["id"] in memory.attended:
             return None
+        if number in self._without_one and self._nobody_opened_it(team):
+            return lead
         was_changed = any(place["role"] == "lead" and not _holds_place(place) for place in team["boosters"])
         return lead if was_changed or lead["id"] in memory.outside else None
+
+    def _nobody_opened_it(self, team: dict) -> bool:
+        """Has this team no ticket, as the API says it? Then the bot was started again after Discord refused it. The end of its
+        roll opens it, and has until the next check. A team that plays since long ago goes on without one, as any other order."""
+        number, booster_cog = team["order_number"], self.bot.get_cog("BoosterCog")
+        return (
+            team["discord_channel_id"] is None and not self.find_ticket(team)
+            and (team["status"] == "confirmed" or started_lately(team))
+            and booster_cog is not None and not booster_cog.was_refused(number) and not booster_cog.ends_its_roll(number)
+        )
 
     async def _open_ticket(self, guild: discord.Guild, team: dict, memory: TeamMemory) -> None:
         """A leader needs the ticket to invite and start. What fails is tried again on the next pass."""
@@ -949,7 +968,7 @@ class RecruitmentCog(BaseCog):
 
         The backend keeps it until it hears that they know: it is said once, even if the bot was off.
         """
-        number, name = team["order_number"], place["discord_username"]
+        number, name = team["order_number"], as_text(place["discord_username"] or "Somebody")
         if place["id"] not in memory.told:
             try:
                 if channel:
@@ -959,7 +978,8 @@ class RecruitmentCog(BaseCog):
                 if not isinstance(e, discord.Forbidden):
                     return  # the next pass tries again
             await self.tell_leader(
-                team, f"Invitation to **{name}** for order **{number}** has expired. Use `/invite` to invite a replacement.",
+                team, f"Invitation to **{name}** for order **{number}** has expired. "
+                + ("Use `/invite` to invite a replacement." if channel else f"You can invite a replacement in {my_orders()}."),
             )
             memory.told.add(place["id"])
         await self.api.expiry_told(place["id"])
@@ -973,15 +993,19 @@ class RecruitmentCog(BaseCog):
             guild = server(self.bot)
             if teams is None or not guild:
                 return
+            without_one = set()
             for team in teams:
                 number = team["order_number"]
                 known.discard(number)
                 try:
+                    if self._nobody_opened_it(team):
+                        without_one.add(number)
                     if self._is_behind(guild, team):
                         # In a long ticket, every restart would write again the message of a team that plays.
                         await self.sync_team(number, repost=team["assembly_status"] != "in_progress")
                 except Exception as e:
                     logger.error("[Recruitment] Could not follow the team of %s: %s", number, e, exc_info=True)
+            self._without_one = without_one
             for number in known:  # it ended, it was cancelled or it waits for its payment: its last state is shown
                 try:
                     memory = self._teams[number]
@@ -1230,7 +1254,7 @@ class RecruitmentCog(BaseCog):
         lines: list[str] = []
         for m in available[:20]:
             emoji = status_emoji.get(m.status, "⚫")
-            lines.append(f"{emoji} {m.mention} ({m.display_name})")
+            lines.append(f"{emoji} {m.mention} ({as_text(m.display_name)})")
 
         embed.add_field(
             name=f"Boosters ({len(available)} total)",
@@ -1372,7 +1396,7 @@ class RecruitmentCog(BaseCog):
 
         await self.sync_team(order_number, {result["order_booster_id"]: "remove"}, by=str(interaction.user.id))
         await interaction.followup.send(
-            TICKET_READS["remove" if result["was_member"] else "withdraw"].format(name=booster.display_name), ephemeral=True,
+            TICKET_READS["remove" if result["was_member"] else "withdraw"].format(name=as_text(booster.display_name)), ephemeral=True,
         )
 
     # -- /leader --------------------------------------------------------------
@@ -1407,7 +1431,7 @@ class RecruitmentCog(BaseCog):
             return
 
         await self.sync_team(order_number, {result["order_booster_id"]: "lead"}, by=by)
-        await interaction.followup.send(f"{booster.display_name} leads the team now.", ephemeral=True)
+        await interaction.followup.send(f"{as_text(booster.display_name)} leads the team now.", ephemeral=True)
 
     # -- /start ---------------------------------------------------------------
 

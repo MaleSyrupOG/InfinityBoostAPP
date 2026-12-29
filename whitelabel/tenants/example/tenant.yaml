@@ -53,3 +53,4 @@ secrets:
 ports:
   backend: 8010
   frontend: 3010
+  # redis_db: 1  # only to choose its Redis database. Without it, the tenant gets one that no other has, and keeps it

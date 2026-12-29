@@ -4,7 +4,7 @@ Covers:
 - It never confirms the order, whoever writes it down, and the customer hears that it comes back
 - It is given back with the receipt of always, sent and confirmed from any of the two sides, as many times as gold arrives
 - While a return waits for its customer no other gold is mixed with it, and nothing else is written down in the order
-- Two admins at once, and the return at the same time, with real connections
+- Two admins at once, and the return at the same time, with real connections. Two refunds of an order that goes on, too
 - What is kept for refunds is all that is owed: the cancelled orders, and what a dispute decided and nobody has given back
 """
 
@@ -16,7 +16,7 @@ from datetime import timedelta
 
 import httpx
 import pytest
-from sqlalchemy import delete, select, text
+from sqlalchemy import delete, select, text, update
 
 from app.database import get_db
 from app.models.audit import AuditLog
@@ -212,6 +212,22 @@ async def test_two_admins_at_once_do_not_lose_gold(apart, session_factory):
     assert [answer.status_code for answer in answers] == [200] * 3, [answer.text for answer in answers]
     async with session_factory() as session:
         assert await session.scalar(select(Order.gold_paid).where(Order.id == order.id)) == 42_500
+
+
+async def test_two_refunds_at_once_give_back_only_what_there_is(apart, session_factory):
+    """Of an order that goes on. The second one waits for the first, and reads how much it left."""
+    order, admin = apart
+    async with session_factory() as session:
+        await session.execute(update(Order).where(Order.id == order.id).values(status=OrderStatus.CONFIRMED, gold_paid=50_000))
+        await session.commit()
+    sent = {**PAYING, "order_id": str(order.id), "type": "refund", "gold_amount": 30_000}
+
+    answers = sorted(await asyncio.gather(*(admin.post("/transactions", json=sent) for _ in range(2))), key=lambda one: one.status_code)
+
+    assert answers[0].status_code == 200, answers[0].text
+    assert _refusal(answers[1]) == (400, "A refund cannot be of more gold than the customer has paid: 20,000g")
+    async with session_factory() as session:
+        assert await session.scalar(select(Order.gold_paid).where(Order.id == order.id)) == 20_000
 
 
 async def test_gold_that_arrives_while_it_is_given_back_is_in_one_of_the_two(apart, session_factory):

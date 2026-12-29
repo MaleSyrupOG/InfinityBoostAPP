@@ -14,21 +14,23 @@ destroy_tenant() {
 
   local gen_dir="$TENANTS_DIR/$tenant_id/.generated"
 
-  # Stop and remove containers
+  # Stop and remove its containers and its uploads, and nothing of another tenant
+  log_info "Stopping containers..."
+  remove_containers_of_before "$tenant_id"
   if [[ -f "$gen_dir/docker-compose.yml" ]]; then
-    log_info "Stopping containers..."
-    docker compose -f "$gen_dir/docker-compose.yml" down -v --remove-orphans 2>/dev/null || true
-    log_ok "Containers stopped"
+    tenant_compose "$tenant_id" down --remove-orphans 2>/dev/null || true
   else
     # Try stopping by container name
     for svc in backend bot frontend; do
       docker rm -f "${tenant_id}_${svc}" 2>/dev/null || true
     done
   fi
+  docker volume rm "$(tenant_uploads "$tenant_id")" >/dev/null 2>&1 || true
+  log_ok "Containers stopped"
 
   # Remove images
   for svc in backend bot frontend; do
-    docker rmi "${tenant_id}-${svc}" 2>/dev/null || true
+    docker rmi "$(tenant_project "$tenant_id")-${svc}" 2>/dev/null || true
   done
 
   # Drop database if requested

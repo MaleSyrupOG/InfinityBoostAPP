@@ -1,4 +1,5 @@
 import { X } from 'lucide-react'
+import { dayOf } from '../../../utils/format'
 
 export interface DateRange {
   from: Date | null
@@ -27,11 +28,6 @@ function daysAgo(n: number): Date {
 
 function startOfMonth(date: Date): Date {
   return new Date(date.getFullYear(), date.getMonth(), 1)
-}
-
-function toInputValue(date: Date | null): string {
-  if (!date) return ''
-  return date.toISOString().split('T')[0]
 }
 
 const PRESETS = [
@@ -82,11 +78,11 @@ export function DateRangePicker({ value, onChange, className }: DateRangePickerP
   const chipLabel =
     value.preset ??
     (value.from && value.to
-      ? `${toInputValue(value.from)} - ${toInputValue(value.to)}`
+      ? `${dayOf(value.from)} - ${dayOf(value.to)}`
       : value.from
-        ? `From ${toInputValue(value.from)}`
+        ? `From ${dayOf(value.from)}`
         : value.to
-          ? `Until ${toInputValue(value.to)}`
+          ? `Until ${dayOf(value.to)}`
           : null)
 
   function handleFromChange(e: React.ChangeEvent<HTMLInputElement>) {
@@ -134,7 +130,7 @@ export function DateRangePicker({ value, onChange, className }: DateRangePickerP
           From
           <input
             type="date"
-            value={toInputValue(value.from)}
+            value={value.from ? dayOf(value.from) : ''}
             onChange={handleFromChange}
             className="input text-sm py-1.5 px-3 ml-1.5 w-auto"
           />
@@ -143,7 +139,7 @@ export function DateRangePicker({ value, onChange, className }: DateRangePickerP
           To
           <input
             type="date"
-            value={toInputValue(value.to)}
+            value={value.to ? dayOf(value.to) : ''}
             onChange={handleToChange}
             className="input text-sm py-1.5 px-3 ml-1.5 w-auto"
           />

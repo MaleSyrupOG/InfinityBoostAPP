@@ -105,7 +105,7 @@ class PayoutExportCog(BaseCog):
         for row in owed["payouts"]:
             who = row["discord_id"]
             gold[who] += row["amount"]
-            names[who] = discord.utils.escape_markdown(row["discord_username"])
+            names[who] = as_text(discord.utils.escape_markdown(row["discord_username"]))
             numbers[who].append(row["order_number"])
 
         # Aggregate per character: {"name-realm": {name, realm, amount, orders}}
@@ -127,8 +127,8 @@ class PayoutExportCog(BaseCog):
             entry["orders"] += numbers[who]
 
         not_exported = [
-            f"**{discord.utils.escape_markdown(row['order_number'])}**: {row['reason']}"
-            + (f" ({', '.join(map(discord.utils.escape_markdown, row['boosters']))})" if row["boosters"] else "")
+            f"**{discord.utils.escape_markdown(row['order_number'])}**: {as_text(row['reason'])}"
+            + (f" ({', '.join(as_text(discord.utils.escape_markdown(one)) for one in row['boosters'])})" if row["boosters"] else "")
             for row in owed["left_out"]
         ] + unlinked
 

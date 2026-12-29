@@ -1,4 +1,4 @@
-import { formatDateTime } from '../../utils/format'
+import { dayOf, formatDateTime } from '../../utils/format'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useSearchParams } from 'react-router'
 import { motion, type Variants } from 'framer-motion'
@@ -87,15 +87,11 @@ const itemVariants: Variants = {
   visible: { opacity: 1, y: 0, transition: { duration: 0.4, ease: 'easeOut' } },
 }
 
-function toISODate(d: Date): string {
-  return d.toISOString().slice(0, 10)
-}
-
 function getDefaultDates(): { start: string; end: string } {
   const now = new Date()
   const start = new Date(now)
   start.setDate(start.getDate() - 84) // 12 weeks
-  return { start: toISODate(start), end: toISODate(now) }
+  return { start: dayOf(start), end: dayOf(now) }
 }
 
 interface ChartCardProps {

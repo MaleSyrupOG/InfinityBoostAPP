@@ -46,11 +46,11 @@ class AuditLogger:
             color=color,
             timestamp=datetime.now(timezone.utc)
         )
-        embed.add_field(name="Performed By", value=f"{user.mention} ({user})", inline=True)
+        embed.add_field(name="Performed By", value=f"{user.mention} ({as_text(str(user))})", inline=True)
         if target:
-            embed.add_field(name="Target", value=target, inline=True)
+            embed.add_field(name="Target", value=as_text(target), inline=True)
         if details:
-            embed.add_field(name="Details", value=details, inline=False)
+            embed.add_field(name="Details", value=as_text(details), inline=False)
         embed.set_footer(text=f"User ID: {user.id}")
 
         try:
@@ -128,7 +128,7 @@ class UtilitiesCog(BaseCog):
         try:
             embed = discord.Embed(
                 title="Welcome to Infinity Boost!",
-                description=f"Hey **{member.display_name}**, welcome to our community!",
+                description=f"Hey **{as_text(member.display_name)}**, welcome to our community!",
                 color=discord.Color.gold()
             )
 

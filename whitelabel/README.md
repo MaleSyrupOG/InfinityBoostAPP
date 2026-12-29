@@ -55,8 +55,37 @@ Point `oblivionboost.gg` and `api.oblivionboost.gg` to the VPS via Cloudflare Tu
 | `./cli.sh create <id>` | Create and deploy a new tenant |
 | `./cli.sh update <id> [--migrate]` | Rebuild and redeploy a tenant. `--migrate` brings its database up to date too |
 | `./cli.sh update-all [--migrate]` | Rebuild and redeploy all tenants |
-| `./cli.sh destroy <id> [--drop-db]` | Tear down a tenant |
+| `./cli.sh destroy <id> [--drop-db]` | Tear down a tenant: its containers, its images and its uploads. `--drop-db` takes its database too |
 | `./cli.sh list` | List all tenants |
+
+Each tenant is a Compose project of its own, `whitelabel-<id>`. To look at one by hand, say which one it is:
+
+```bash
+docker compose -p whitelabel-oblivion -f tenants/oblivion/.generated/docker-compose.yml ps
+```
+
+They share one Redis, and each one has a database of its own there, from 1 to 15. The first update or `create` gives it one that no
+other tenant has, and the next ones keep it. To choose it, write `redis_db` under `ports` in its `tenant.yaml`.
+
+## Tenants from before each one was a project
+
+All of them were the same Compose project, `generated`: creating or updating one removed the containers of the others. If you have
+several, only the last one that you created or updated is running. Update them all once.
+
+First look for `discord.owner_id` in the `tenant.yaml` of each one, and write it where it is missing. Without it the update only
+warns, and nobody can give permissions to the admins of that tenant. Then, with the secrets of step 2 in the environment:
+
+```bash
+./whitelabel/cli.sh update-all --migrate
+```
+
+The containers and the uploads need nothing by hand. The update of each tenant removes the containers that it has from then, only
+its own, and starts it as its own project. It has the same database and the same uploads: they are in the volume of always,
+`generated_<id>_uploads`, also in a new tenant. Destroying a tenant from then works too, without updating it first. The images
+`generated-backend`, `generated-bot` and `generated-frontend` are left: remove them with `docker rmi` when every tenant is updated.
+
+Some of them could have the same Redis database. The update leaves it to the last one and gives another to each of the rest, whose
+people sign in again.
 
 ## Updating All Tenants
 

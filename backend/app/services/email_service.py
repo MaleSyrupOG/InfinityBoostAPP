@@ -12,7 +12,6 @@ import smtplib
 import ssl
 from email.mime.text import MIMEText
 from email.mime.multipart import MIMEMultipart
-from datetime import datetime
 from functools import wraps
 from html import escape
 from typing import Callable, Optional

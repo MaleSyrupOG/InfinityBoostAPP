@@ -90,7 +90,7 @@ def roll_lines(state: dict) -> str:
             icon = "🏆" if winner_id and roll.get("discord_id") == winner_id else "🎲"
         else:
             icon = "🥇" if index == 0 else "🎲"
-        name = with_role((roll.get("username") or "Unknown")[:MAX_NAME], roll.get("role"))
+        name = with_role(as_text((roll.get("username") or "Unknown")[:MAX_NAME]), roll.get("role"))
         line = f"{icon} {name}: **{roll.get('roll_value', 0)}**"
         size = len(line.encode("utf-16-le")) // 2  # an emoji counts as two
         if length + size > MAX_ROLLS_TEXT:
@@ -124,7 +124,7 @@ def build_order_assigned_embed(
     """Channel embed once the winner of a solo roll accepted the order."""
     embed = discord.Embed(
         title=f"🎉 Order Assigned: {order_number}",
-        description=f"{with_role(f'**{username}**', role)} accepted the order.",
+        description=f"{with_role(f'**{as_text(username)}**', role)} accepted the order.",
         color=discord.Color.green()
     )
     if ticket_mention:
@@ -150,7 +150,7 @@ def build_released_embed(order_number: str, username: str, action: str | None) -
     }.get(action, "did not take the order")
     embed = discord.Embed(
         title=f"↩️ Back in the Queue: {order_number}",
-        description=f"**{username}** {outcome}.",
+        description=f"**{as_text(username)}** {outcome}.",
         color=discord.Color.orange()
     )
     embed.set_footer(text="The order will be posted again for a new roll.")
@@ -177,7 +177,7 @@ def _open_embed(order: dict, state: dict) -> discord.Embed:
     embed.add_field(name="Region", value=order["region"].upper(), inline=True)
     embed.add_field(name="Your Payout", value=f"{order['booster_earnings']:,}g", inline=True)
     embed.add_field(name="Total", value=order_price(order), inline=True)
-    embed.add_field(name="Character", value=f"{order['character_name']}-{order['character_realm']}", inline=True)
+    embed.add_field(name="Character", value=as_text(f"{order['character_name']}-{order['character_realm']}"), inline=True)
 
     if not rolls:
         embed.set_footer(text="Click your role below to roll for this order!")
@@ -209,7 +209,7 @@ def build_roll_embed(order: dict, state: dict) -> discord.Embed:
         if booster:
             return discord.Embed(
                 title=f"🎉 Order Assigned: {number}",
-                description=f"**{booster['username']}** has been assigned to this order.",
+                description=f"**{as_text(booster['username'])}** has been assigned to this order.",
                 color=discord.Color.green()
             )
         if state.get("status") == "confirmed" and not state.get("rolls"):
@@ -228,16 +228,16 @@ def build_roll_embed(order: dict, state: dict) -> discord.Embed:
     if is_team:
         embed = discord.Embed(
             title=f"🎉 Order Assigned: {number}",
-            description=f"**{username}** won with a roll of **{value}**!",
+            description=f"**{as_text(username)}** won with a roll of **{value}**!",
             color=discord.Color.green()
         )
     else:
         embed = discord.Embed(
             title=won_title(number),
-            description=f"**{username}** won the roll with **{value}**. Pending acceptance.",
+            description=f"**{as_text(username)}** won the roll with **{value}**. Pending acceptance.",
             color=discord.Color.blue()
         )
-    mention = f"<@{winner['discord_id']}>" if winner.get("discord_id") else username
+    mention = f"<@{winner['discord_id']}>" if winner.get("discord_id") else as_text(username)
     embed.add_field(name="Service", value=as_text(order["service_name"]), inline=True)
     embed.add_field(name="Region", value=order["region"].upper(), inline=True)
     label = ROLE_LABELS.get(winner.get("role"))

@@ -92,10 +92,10 @@ async def _advertiser_guide(api, discord_id: str) -> discord.Embed:
         "3. **Track earnings**: Use `/ad-earnings` to check commissions\n"
         "4. **Get paid**: Gold commission on completed orders"
     ))
-    share = f"**{earns['current_rate_display']}** ({earns['current_tier']} tier)" if earns else "A part"
+    share = f"**{earns['current_rate_display']}** ({as_text(earns['current_tier'])} tier)" if earns else "A part"
     lines = [f"{share} of the gold paid for each order that you book, once it is completed. The ones that a customer makes do not count"]
     if above := (earns or {}).get("next_tier"):
-        lines.append(f"Next tier: {above['name']} ({above['rate_display']}): {above['how_to_reach']}")
+        lines.append(f"Next tier: {as_text(above['name'])} ({above['rate_display']}): {above['how_to_reach']}")
     embed.add_field(name="Your Commission", value="\n".join(lines), inline=False)
     embed.add_field(name="Useful Commands", inline=False, value=(
         "`/book-order` - Book an order for a customer\n"
@@ -178,53 +178,43 @@ def _application(kind: str, application: dict, text: str, face: str | None, colo
     embed = discord.Embed(
         title=f"New {kind} Application", color=color,
         timestamp=datetime.fromisoformat(sent_at).replace(tzinfo=timezone.utc) if sent_at else discord.utils.utcnow(),
-        description=f"**{application['discord_username']}** has applied to become {'an' if kind[0] in 'AEIOU' else 'a'} {kind.lower()}."
+        description=f"**{as_text(application['discord_username'])}** has applied to become {'an' if kind[0] in 'AEIOU' else 'a'} {kind.lower()}."
                     f"\n\n{text}"[:4096],
     )
     if face:
         embed.set_thumbnail(url=face)
     embed.add_field(name="Discord", value=f"<@{application['discord_id']}>\n`{application['discord_id']}`", inline=True)
-    embed.add_field(name="Character", value=f"{application['character_name']}-{application['character_realm']}", inline=True)
+    embed.add_field(name="Character", value=as_text(f"{application['character_name']}-{application['character_realm']}"), inline=True)
     embed.add_field(name="Region", value=application["region"].upper(), inline=True)
     embed.set_footer(text=f"{FOOTER}{application['application_id']}")
     return embed
 
 
-def _shown(application: dict) -> dict:
-    """An application as others read it: whoever sent it wrote most of it."""
-    return {
-        name: as_text(value) if isinstance(value, str) else list(map(as_text, value)) if isinstance(value, list) else value
-        for name, value in application.items()
-    }
-
-
 def booster_application(application: dict, face: str | None = None) -> discord.Embed:
     """What the staff reads of somebody who wants to be a booster, wherever they sent it from. `application` is what the API
     got, with its id."""
-    application = _shown(application)
     embed = _application(
-        "Booster", application, f"**Experience**\n{application['experience_description']}", face, discord.Color.blue(),
+        "Booster", application, f"**Experience**\n{as_text(application['experience_description'])}", face, discord.Color.blue(),
     )
     embed.add_field(name="Hours/Week", value=str(application["hours_per_week"]), inline=True)
     embed.add_field(name="Payment Pref", value=application["payment_preference"].title(), inline=True)
     embed.add_field(name="Specialties", value=specialties_text(application["specialties"]), inline=True)
     for name, link in (("Raider.io", "raiderio_url"), ("Warcraftlogs", "warcraftlogs_url")):
         if application[link]:
-            embed.add_field(name=name, value=application[link], inline=False)
+            embed.add_field(name=name, value=as_text(application[link]), inline=False)
     return embed
 
 
 def advertiser_application(application: dict, face: str | None = None) -> discord.Embed:
     """The same of somebody who wants to be an advertiser."""
-    application = _shown(application)
     embed = _application(
-        "Advertiser", application, f"**Why They Want to Join**\n{application['why_join']}", face, discord.Color.purple(),
+        "Advertiser", application, f"**Why They Want to Join**\n{as_text(application['why_join'])}", face, discord.Color.purple(),
     )
     embed.add_field(name="Experience", value=application["experience_level"].title(), inline=True)
     embed.add_field(name="Availability", value=f"{application['availability']} hrs/week", inline=True)
-    embed.add_field(name="Languages", value=", ".join(application["languages"]) or "Not specified", inline=True)
+    embed.add_field(name="Languages", value=as_text(", ".join(application["languages"])) or "Not specified", inline=True)
     if application["previous_communities"]:
-        embed.add_field(name="Previous Communities", value=application["previous_communities"], inline=False)
+        embed.add_field(name="Previous Communities", value=as_text(application["previous_communities"]), inline=False)
     return embed
 
 
@@ -446,7 +436,7 @@ class ReviewNotesModal(ui.Modal, title="Review Application"):
 
             # Send confirmation
             await interaction.followup.send(
-                f"Application from **{applicant_name}** has been **{status}** by {interaction.user.mention}",
+                f"Application from **{as_text(applicant_name)}** has been **{status}** by {interaction.user.mention}",
                 ephemeral=False
             )
         else:
@@ -713,13 +703,13 @@ class ApplicationsCog(BaseCog):
             "rejected": "❌"
         }
 
-        for app in map(_shown, applications[:10]):
+        for app in applications[:10]:
             emoji = status_emoji.get(app["status"], "❓")
             specialties = specialties_text(app.get("specialties", [])[:2])
             embed.add_field(
-                name=f"{emoji} {app['discord_username']}",
+                name=f"{emoji} {as_text(app['discord_username'])}",
                 value=(
-                    f"Character: {app['character_name']}-{app['character_realm']}\n"
+                    f"Character: {as_text(app['character_name'] + '-' + app['character_realm'])}\n"
                     f"Region: {app['region']} | Hours: {app['hours_per_week']}h\n"
                     f"Specialties: {specialties}"
                 ),
@@ -926,7 +916,7 @@ class AdvertiserReviewNotesModal(ui.Modal, title="Review Advertiser Application"
                 pass
 
             await interaction.followup.send(
-                f"Advertiser application from **{applicant_name}** has been **{status}** by {interaction.user.mention}",
+                f"Advertiser application from **{as_text(applicant_name)}** has been **{status}** by {interaction.user.mention}",
                 ephemeral=False
             )
         else:

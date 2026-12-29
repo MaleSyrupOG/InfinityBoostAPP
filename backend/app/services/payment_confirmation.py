@@ -86,6 +86,12 @@ def refuse_on_cancelled(order: Order, kind: TransactionType, total_gold: int | N
         )
 
 
+def refuse_refund_of_more(order: Order, kind: TransactionType, gold: int) -> None:
+    """Only the gold of the customer can be given back: the order has no less than 0, and the ledger would keep the whole amount."""
+    if kind == TransactionType.REFUND and gold > order.gold_paid:
+        raise HTTPException(400, f"A refund cannot be of more gold than the customer has paid: {order.gold_paid:,}g")
+
+
 async def confirm_if_paid(db: AsyncSession, order: Order, admin: User, reason: str | None = None) -> bool:
     """After a payment, or another price: if what arrived is the whole price now, the order is paid.
 

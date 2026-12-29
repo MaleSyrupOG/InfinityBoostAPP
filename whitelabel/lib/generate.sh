@@ -80,16 +80,8 @@ generate_configs() {
   backend_port="$(yq eval '.ports.backend' "$yaml")"
   frontend_port="$(yq eval '.ports.frontend' "$yaml")"
 
-  # Redis DB index — auto-assign based on tenant position if not set
   local redis_db
-  redis_db="$(yq eval '.ports.redis_db // 0' "$yaml")"
-  if [[ "$redis_db" == "0" || "$redis_db" == "null" ]]; then
-    local count=1
-    for d in "$TENANTS_DIR"/*/; do
-      [[ -d "$d" ]] && count=$((count + 1))
-    done
-    redis_db="$count"
-  fi
+  redis_db="$(tenant_redis_db "$tenant_id")"
 
   # Redis password (from host env, shared with Infinity Boost)
   local redis_password="${REDIS_PASSWORD:?REDIS_PASSWORD must be set in environment}"

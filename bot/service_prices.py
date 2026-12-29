@@ -7,6 +7,7 @@ from datetime import datetime, timezone
 import discord
 
 from config import Config
+from validation import as_text
 
 REGIONS = ("eu", "us", "kr", "tw")  # the ones of the web
 NOT_SOLD = "Not sold in any region"
@@ -21,7 +22,7 @@ def _sale_ends(service: dict) -> datetime:
 def _sale_name(service: dict) -> str:
     """Cut: a page of the catalogue repeats it in each of its 25 services, and a message takes 6,000 characters."""
     name = service["sale"]["name"]
-    return name if len(name) <= 40 else f"{name[:39].rstrip()}…"
+    return as_text(name if len(name) <= 40 else f"{name[:39].rstrip()}…")
 
 
 def sold_in(service: dict) -> list[str]:
@@ -65,7 +66,7 @@ def loyalty_notice(services: list[dict]) -> str | None:
     loyalty = next((service["loyalty"] for service in services if service["loyalty"]), None)
     if not loyalty:
         return None
-    return f"Your {loyalty['tier'].title()} tier discount ({loyalty['percentage']}%) is already in these prices."
+    return f"Your {as_text(loyalty['tier'].title())} tier discount ({loyalty['percentage']}%) is already in these prices."
 
 
 def menu_price(service: dict) -> str:
@@ -113,6 +114,6 @@ def options_notice(service: dict) -> str | None:
     if not service["required_options"]:
         return None
     return (
-        f"**{service['name']}** has options to choose ({', '.join(service['required_options'])}). "
+        f"**{as_text(service['name'])}** has options to choose ({as_text(', '.join(service['required_options']))}). "
         f"Please order it on its page: {Config.FRONTEND_URL}/service/{service['id']}"
     )

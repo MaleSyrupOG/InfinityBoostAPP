@@ -34,6 +34,11 @@ def accept_in_time(expires_at: str | None) -> str:
     return "Accept it before it goes back to the queue" + (f" {countdown(expires_at)}" if expires_at else "")
 
 
+def my_orders() -> str:
+    """The page where whoever leads a team invites and starts, for a message."""
+    return f"[My Orders]({Config.FRONTEND_URL}/booster/orders)"
+
+
 async def call_in_orders_channel(
     guild: discord.Guild, member: discord.Member, text: str, expires_at: str | None
 ) -> bool | None:
@@ -56,6 +61,14 @@ async def call_in_orders_channel(
         return False if isinstance(e, discord.Forbidden) else None
 
 
+def invite_without_ticket() -> str:
+    """Where a leader builds their team while the ticket is not open. Discord can refuse it, and then the bot tries again by
+    itself. A server without a category for the tickets has none."""
+    if not Config.TICKET_CATEGORY_ID:
+        return f"Invite your team in {my_orders()}."
+    return f"Your ticket is on its way. Until then, invite your team in {my_orders()}."
+
+
 def build_pending_dm_embed(order: dict) -> discord.Embed:
     """DM for the winner of a solo roll, who still has to accept the order."""
     number = order["order_number"]
@@ -66,7 +79,7 @@ def build_pending_dm_embed(order: dict) -> discord.Embed:
     )
     embed.add_field(name="Service", value=as_text(order["service_name"]), inline=True)
     embed.add_field(name="Your Payout", value=f"{order['booster_earnings']:,}g", inline=True)
-    embed.add_field(name="Character", value=f"{order['character_name']}-{order['character_realm']}", inline=False)
+    embed.add_field(name="Character", value=as_text(f"{order['character_name']}-{order['character_realm']}"), inline=False)
     embed.add_field(
         name="Accept or decline",
         value=f"[Open your assigned orders]({Config.FRONTEND_URL}/booster/assigned)",
@@ -834,7 +847,7 @@ class OrderRollView(discord.ui.View):
         else:
             note = f"({len(all_rolls)} boosters in the roll)"
         msg = await interaction.channel.send(
-            f"🎲 {with_role(f'**{interaction.user.display_name}**', role)} rolled **{roll_value}**! {note}",
+            f"🎲 {with_role(f'**{as_text(interaction.user.display_name)}**', role)} rolled **{roll_value}**! {note}",
             # A name is free text: it must not ping anyone.
             allowed_mentions=discord.AllowedMentions.none(),
         )
@@ -1117,7 +1130,7 @@ class BoosterCog(BaseCog):
         embed = discord.Embed(title="🎯 Order Ready to Start!", description=text, color=discord.Color.green())
         embed.add_field(name="Service", value=as_text(order["service_name"]), inline=True)
         embed.add_field(name="Your Payout", value=f"{order['booster_earnings']:,}g", inline=True)
-        embed.add_field(name="Character", value=f"{order['character_name']}-{order['character_realm']}", inline=False)
+        embed.add_field(name="Character", value=as_text(f"{order['character_name']}-{order['character_realm']}"), inline=False)
         embed.add_field(
             name="Dashboard", value=f"[View on website]({Config.FRONTEND_URL}/booster/assigned)", inline=False,
         )
@@ -1533,6 +1546,15 @@ class BoosterCog(BaseCog):
         self._refused_at[order_number] = discord.utils.utcnow()
         await self._tell_no_ticket(order_number)
 
+    def was_refused(self, order_number: str) -> bool:
+        """Did Discord not let the bot open this ticket, since the bot started?"""
+        return order_number in self._refused_at
+
+    def ends_its_roll(self, order_number: str) -> bool:
+        """Does the channel of the orders still offer it? Whoever ends its round there opens the ticket of a team, and tells its
+        leader that they won."""
+        return order_number in self._active_roll_views or order_number in (self._left_open or ())
+
     def can_try_again(self, order_number: str) -> bool:
         """Discord did not let the bot open this ticket, and an admin can have solved it since then."""
         refused_at = self._refused_at.get(order_number)
@@ -1574,7 +1596,7 @@ class BoosterCog(BaseCog):
         embed.add_field(name="Customer", value=customer_mention, inline=True)
         embed.add_field(name="Booster", value=with_role(booster.mention, role), inline=True)
         embed.add_field(name="Service", value=as_text(order["service_name"]), inline=True)
-        embed.add_field(name="Character", value=f"{order['character_name']}-{order['character_realm']}", inline=True)
+        embed.add_field(name="Character", value=as_text(f"{order['character_name']}-{order['character_realm']}"), inline=True)
         embed.add_field(name="Region", value=order["region"].upper(), inline=True)
         embed.add_field(name="Total", value=order_price(order), inline=True)
 
@@ -2214,12 +2236,12 @@ class BoosterCog(BaseCog):
             )
             leader_embed.add_field(name="Service", value=as_text(order["service_name"]), inline=True)
             leader_embed.add_field(name="Your Payout", value=f"{order['booster_earnings']:,}g", inline=True)
-            leader_embed.add_field(name="Character", value=f"{order['character_name']}-{order['character_realm']}", inline=False)
+            leader_embed.add_field(name="Character", value=as_text(f"{order['character_name']}-{order['character_realm']}"), inline=False)
             leader_embed.add_field(
                 name="Team",
                 value=(
                     f"This order requires **{order['required_boosters']}** boosters, and you lead them. "
-                    f"Use `/invite` in the ticket channel to recruit your team."
+                    + ("Use `/invite` in the ticket channel to recruit your team." if ticket_channel else invite_without_ticket())
                 ),
                 inline=False,
             )
@@ -2371,7 +2393,7 @@ class BoosterCog(BaseCog):
                 name=f"{look.icon} {order['order_number']}",
                 value=(
                     f"**{as_text(order['service_name'])}**\n"
-                    f"{order['character_name']}-{order['character_realm']}\n"
+                    f"{as_text(order['character_name'] + '-' + order['character_realm'])}\n"
                     f"Your Payout: {order['booster_earnings']:,}g\n"
                     f"Status: {look.name}"
                 ),
@@ -2544,7 +2566,7 @@ class BoosterCog(BaseCog):
             return
         embed = discord.Embed(
             title="Your Booster Statistics",
-            description=f"Earnings overview for {interaction.user.display_name}",
+            description=f"Earnings overview for {as_text(interaction.user.display_name)}",
             color=discord.Color.gold(),
         )
         embed.add_field(name="Total Orders Completed", value=str(info["completed_orders"]))

@@ -11,7 +11,8 @@ from app.services.booster_payouts import guard_manual_payout
 from app.models.user import User, UserRole
 from app.models.order import Order, OrderStatus, OrderBooster, FORMER_BOOSTER_STATUSES
 from app.services.payment_confirmation import (
-    came_without_code, confirm_if_paid, refuse_on_cancelled, with_mark, write_down_gold, write_down_late_gold,
+    came_without_code, confirm_if_paid, refuse_on_cancelled, refuse_refund_of_more, with_mark, write_down_gold,
+    write_down_late_gold,
 )
 from app.services.payment_deadline import restart_period, set_price
 from app.services.order_service import owed_refunds
@@ -184,6 +185,7 @@ async def create_transaction(
         raise HTTPException(status_code=404, detail="Order not found")
 
     refuse_on_cancelled(order, data.type, data.total_gold)
+    refuse_refund_of_more(order, data.type, data.gold_amount)
     without_code = data.type == TransactionType.PAYMENT and came_without_code(order, data)
 
     if data.type == TransactionType.PAYOUT:
@@ -225,7 +227,7 @@ async def create_transaction(
         write_down_gold(order, data.gold_amount)
         given = await pay_reward(db, order)  # the order can be completed already
     elif data.type == TransactionType.REFUND:
-        order.gold_paid = max(0, (order.gold_paid or 0) - data.gold_amount)
+        order.gold_paid -= data.gold_amount  # there is as much: refuse_refund_of_more
         restart_period(order)  # what was given back has to be paid again
     # PAYOUT doesn't modify order.gold_paid
     if data.type == TransactionType.PAYMENT or data.total_gold is not None:

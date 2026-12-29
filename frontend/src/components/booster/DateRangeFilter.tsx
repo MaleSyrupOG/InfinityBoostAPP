@@ -1,4 +1,5 @@
 import { Calendar } from 'lucide-react'
+import { dayOf } from '../../utils/format'
 
 interface DateRangeFilterProps {
   startDate: string
@@ -10,13 +11,9 @@ interface DateRangeFilterProps {
   onApplyPreset: (start: string, end: string) => void
 }
 
-function toISODate(d: Date): string {
-  return d.toISOString().slice(0, 10)
-}
-
 function getPresets(): Array<{ label: string; start: string; end: string }> {
   const now = new Date()
-  const today = toISODate(now)
+  const today = dayOf(now)
 
   const weeks4 = new Date(now)
   weeks4.setDate(weeks4.getDate() - 28)
@@ -30,10 +27,10 @@ function getPresets(): Array<{ label: string; start: string; end: string }> {
   const ytdStart = new Date(now.getFullYear(), 0, 1)
 
   return [
-    { label: 'Last 4 Weeks', start: toISODate(weeks4), end: today },
-    { label: 'Last 3 Months', start: toISODate(months3), end: today },
-    { label: 'Last 6 Months', start: toISODate(months6), end: today },
-    { label: 'Year to Date', start: toISODate(ytdStart), end: today },
+    { label: 'Last 4 Weeks', start: dayOf(weeks4), end: today },
+    { label: 'Last 3 Months', start: dayOf(months3), end: today },
+    { label: 'Last 6 Months', start: dayOf(months6), end: today },
+    { label: 'Year to Date', start: dayOf(ytdStart), end: today },
   ]
 }
 

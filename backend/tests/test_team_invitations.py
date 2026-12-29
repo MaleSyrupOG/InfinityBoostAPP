@@ -599,6 +599,22 @@ async def test_discord_reads_the_whole_invitation(side, build, invite, bot_clien
     }
 
 
+async def test_discord_reads_if_a_team_has_no_ticket(build, bot_client, db_session):
+    """The bot can have been started again since Discord did not let it open the ticket. One that somebody closes by hand is still
+    the ticket of its order."""
+    order = await build(boosters=2)
+
+    async def read() -> tuple:
+        team = await _ok(bot_client.get(f"/bot/orders/{order.order_number}/group"))
+        return team["discord_channel_id"], team["started_at"]
+
+    assert await read() == (None, None)
+    await _ok(bot_client.patch(f"/bot/orders/{order.order_number}", json={"discord_channel_id": "70"}))
+    order.status, order.started_at = OrderStatus.IN_PROGRESS, order.created_at
+    await db_session.commit()
+    assert await read() == ("70", order.created_at.isoformat())
+
+
 async def test_discord_reads_every_team_that_it_has_to_keep_up_to_date(build, bot_client, db_session):
     kept = [await build(boosters=2), await build(boosters=2, assembly_status=None), await build(boosters=2)]
     kept[1].assembly_status = AssemblyStatus.READY

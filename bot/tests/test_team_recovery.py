@@ -173,7 +173,7 @@ async def test_the_last_answer_says_that_the_group_is_ready(known, web, backend,
     assert said(ticket) == [ANSWERS[0][2], "Team Ready"]
     assert ticket.sent[-1].embed.description == READY
     assert told(booster_member) == [
-        "Cid accepted the invitation for order **WOW-0001**. The team is complete: use `/start` in its ticket."
+        "Cid accepted the invitation for order **WOW-0001**. The team is complete: start it with `/start` in its ticket."
     ]
 
 
@@ -450,6 +450,180 @@ async def test_the_ticket_of_a_team_opens_when_the_bot_has_the_permission(
     assert [one["name"] for one in fake_guild.created] == ["order-wow-0001"]
 
 
+@pytest.fixture
+def refused_once(backend, booster_cog, fake_api, fake_bot, fake_guild, start, make_order, monkeypatch):  # noqa: F811
+    """Ana won the roll of a team, and Discord did not let the bot open its ticket. Then the bot starts again."""
+    world = SimpleNamespace(allowed=False, tries=0, now=discord.utils.utcnow())
+    real = fake_guild.create_text_channel
+
+    async def create_text_channel(**kwargs):
+        world.tries += 1
+        if not world.allowed:
+            raise forbidden()
+        return await real(**kwargs)
+
+    def save(number, change):
+        backend.team["discord_channel_id"] = change["discord_channel_id"]
+        return True
+
+    monkeypatch.setattr(fake_guild, "create_text_channel", create_text_channel)
+    monkeypatch.setattr(discord.utils, "utcnow", lambda: world.now)
+    order = make_order(status="confirmed", required_boosters=5, booster_id="b-1", booster_discord_id="111")
+    backend.answers[f"/bot/orders/{NUMBER}"] = (200, order)
+    backend.team["discord_channel_id"] = None
+    fake_api.responses.update(update_order=save, no_ticket={"success": True})
+    booster_cog.api = fake_api
+
+    def restart(**team):
+        backend.team |= team
+        world.booster_cog = fake_bot.cogs["BoosterCog"] = BoosterCog(fake_bot)
+        world.booster_cog.api, world.booster_cog._left_open = fake_api, set()
+        return start()
+    world.restart, world.order = restart, order
+    return world
+
+
+async def test_a_restart_does_not_forget_a_team_whose_ticket_could_not_be_opened(
+    refused_once, booster_cog, fake_guild, booster_member,
+):
+    """It was only in the memory of the bot. The API knows that its order has a booster, and no ticket."""
+    assert await booster_cog._open_lead_ticket(fake_guild, refused_once.order, booster_member, None) is None
+    cog = refused_once.restart()
+    refused_once.tries = 0
+
+    for _ in range(5):
+        await follow(cog)
+    assert refused_once.tries == 1  # it would fail in every check
+    refused_once.allowed = True
+    refused_once.now += timedelta(minutes=11)
+    for _ in range(3):
+        await follow(cog)
+
+    opened, = fake_guild.created
+    assert (opened["name"], refused_once.tries) == ("order-wow-0001", 2) and booster_member in opened["overwrites"]
+    opened["channel"].deleted = True  # an admin closes it
+    for restarted in (cog, refused_once.restart()):
+        for _ in range(3):
+            await follow(restarted)
+    assert refused_once.tries == 2
+
+
+@pytest.mark.parametrize("team, opens", [
+    ({"discord_channel_id": "70"}, False),
+    ({"status": "in_progress", "assembly_status": "in_progress", "started_at": iso_in(-3600)}, True),
+    ({"status": "in_progress", "assembly_status": "in_progress", "started_at": iso_in(-8 * 24 * 3600)}, False),
+], ids=["an admin closed it", "it plays since today", "it plays since long ago"])
+async def test_what_the_api_says_decides_if_a_ticket_is_missing(team, opens, refused_once, fake_guild):
+    refused_once.allowed = True
+    cog = refused_once.restart(**team)
+
+    for _ in range(3):
+        await follow(cog)
+
+    assert len(fake_guild.created) == opens
+
+
+async def test_the_end_of_a_roll_opens_the_ticket_and_tells_the_leader_first(refused_once, fake_guild):
+    """The message of the roll is still in the channel: whoever ends it there opens the ticket, and says that they won."""
+    refused_once.allowed = True
+    cog = refused_once.restart()
+    refused_once.booster_cog._left_open.add(NUMBER)
+
+    for _ in range(3):
+        await follow(cog)
+    assert fake_guild.created == []
+    refused_once.booster_cog._left_open.clear()  # it ended, and the bot could not open it
+    for _ in range(2):
+        await follow(cog)
+
+    assert len(fake_guild.created) == 1
+
+
+NEXT = "dddddddd-1111-4111-8111-111111111111"
+MINE = "[My Orders](https://app.test/booster/orders)"
+
+
+@pytest.mark.parametrize("what, how", [
+    ("it opens", "Use `/invite` in the ticket channel to recruit your team."),
+    ("Discord does not allow it", f"Your ticket is on its way. Until then, invite your team in {MINE}."),
+    ("this server has none", f"Invite your team in {MINE}."),
+])
+async def test_the_winner_reads_where_to_invite(what, how, refused_once, booster_cog, fake_guild, booster_member, monkeypatch):
+    """It said to use the ticket also when there was none."""
+    refused_once.allowed = what == "it opens"
+    if what == "this server has none":
+        monkeypatch.setattr(Config, "TICKET_CATEGORY_ID", 0)
+
+    await booster_cog._open_lead_ticket(fake_guild, refused_once.order, booster_member, None)
+
+    fields = embed_fields(booster_member.dms[-1]["embed"])
+    assert fields["Team"] == f"This order requires **5** boosters, and you lead them. {how}"
+    assert ("Ticket" in fields) is (what == "it opens")
+
+
+async def test_a_leader_without_a_ticket_reads_where_to_invite_too(
+    refused_once, changes_hands, web, cog, backend, mate, guest,  # noqa: F811
+):
+    """Chosen by an admin, and when somebody leaves their team."""
+    backend.places += [place(GUEST, "333", "healer", "accepted"), place(MATE, "444", "rdps", "accepted")]
+    await follow(cog)
+    mate.dms.clear()
+    changes_hands()
+    await web("lead", "444", MATE, by="888")
+    backend.places[1]["status"] = "reassigned"
+    await web("leave", by="333")
+    backend.places.append(invited(NEXT, "555", expiry_untold=True, status="declined"))
+    await follow(cog)
+
+    assert told(mate) == [
+        f"You lead the team for order **WOW-0001** now. Your ticket is on its way. Until then, invite your team in {MINE}.",
+        f"Bea has left the team for order **WOW-0001**. You can invite a replacement in {MINE}.",
+        f"Invitation to **user-555** for order **WOW-0001** has expired. You can invite a replacement in {MINE}.",
+    ]
+
+
+NOW_LEADS = "You lead the team for order **WOW-0001** now, and every place is taken: "
+
+
+@pytest.mark.parametrize("what, reads", [
+    ("the last one accepts", "Cid accepted the invitation for order **WOW-0001**. The team is complete: "),
+    ("an admin gives it to somebody", NOW_LEADS),
+    ("it can start with fewer", "The team for order **WOW-0001** can start with 2 boosters, and the gold is split among them. "),
+    ("it goes back complete", "Order **WOW-0001** is back to its team, and every place is taken: "),
+    ("it goes back", "Order **WOW-0001** is back to building its team. When every place is taken, "),
+])
+async def test_a_leader_without_a_ticket_reads_where_to_start(
+    what, reads, refused_once, changes_hands, web, cog, backend, booster_member, mate, guest,  # noqa: F811
+):
+    """Of a team that is complete, or has to be again. It said to use /start in a ticket that there was not."""
+    plays = {"status": "in_progress", "assembly_status": "in_progress"}
+    backend.team |= {"required_boosters": 3, **(plays if what.startswith("it goes back") else {})}
+    answered = {"the last one accepts": "invited", "it can start with fewer": "invited"}.get(what, "accepted")
+    backend.places += [place(GUEST, "333", "healer", "accepted"), place(MATE, "444", "rdps", answered, delivery="sent")]
+    await follow(cog)
+    for member in (booster_member, mate):
+        member.dms.clear()
+
+    ready = {"assembly_status": "ready", "filled_slots": 3}
+    if what == "the last one accepts":
+        backend.places[2]["status"] = "accepted"
+        backend.team |= ready
+        await web("accept", "444", MATE)
+    elif what == "an admin gives it to somebody":
+        changes_hands(**ready)
+        await web("lead", "444", MATE, by="888")
+    elif what == "it can start with fewer":
+        backend.places[2]["status"] = "reassigned"
+        backend.team |= {**ready, "required_boosters": 2, "filled_slots": 2}
+        await web("fewer", member_id=None)
+    else:
+        backend.team |= {"status": "confirmed", **(ready if what.endswith("complete") else {"assembly_status": "assembling"})}
+        await web("back", member_id=None)
+
+    how = {"it can start with fewer": "Start it", "it goes back": "start it again"}.get(what, "start it")
+    assert told(mate if reads == NOW_LEADS else booster_member) == [f"{reads}{how} in {MINE}."]
+
+
 @pytest.mark.parametrize("who", ["a new leader", "a member"])
 async def test_whoever_joins_the_server_later_reads_the_ticket(
     who, known, changes_hands, web, cog, backend, ticket, mate, fake_guild,  # noqa: F811
@@ -549,7 +723,7 @@ async def test_a_team_that_goes_back_complete_tells_its_leader(known, web, backe
         "This order is back to its team, and every place is taken. The leader can now use `/start` to begin the boost."
     ]
     assert told(booster_member) == [
-        "Order **WOW-0001** is back to its team, and every place is taken: use `/start` in its ticket."
+        "Order **WOW-0001** is back to its team, and every place is taken: start it with `/start` in its ticket."
     ]
 
 
@@ -572,7 +746,7 @@ async def test_a_complete_team_that_changes_hands_waits_for_nobody(
         "This order is back to its team, and every place is taken. The leader can now use `/start` to begin the boost.",
     ]
     assert told(mate) == [
-        "You lead the team for order **WOW-0001** now, and every place is taken: use `/start` in its ticket."
+        "You lead the team for order **WOW-0001** now, and every place is taken: start it with `/start` in its ticket."
     ]
 
 
@@ -643,7 +817,7 @@ async def test_starting_with_fewer_is_said(known, web, backend, ticket, mate, bo
     ]
     assert told(booster_member) == [
         "The team for order **WOW-0001** can start with 2 boosters, and the gold is split among them. "
-        "Use `/start` in its ticket."
+        "Start it with `/start` in its ticket."
     ]
 
 

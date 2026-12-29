@@ -7,7 +7,8 @@ Covers:
 - Where no gold arrives nobody asks for a code
 - Before that, the admin reads whose the gold is: only with the permission of the payments
 - The customer says in Discord that they sent it, by the rules of the web, and again when they send the rest
-- An order that an admin creates as paid has its payment in the ledger, as any other gold
+- An order that an admin creates as paid has its payment in the ledger, as any other gold, and the ones of before get theirs
+- A refund is never of more gold than the customer has in the order: the ledger would say that more came back than what there was
 """
 
 from __future__ import annotations
@@ -16,14 +17,14 @@ import uuid
 from datetime import timedelta
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import select, text, update
 
 from app.models.audit import AuditLog
-from app.models.order import Order, OrderStatus, OrderTransitionHistory
-from app.models.transaction import Transaction, TransactionType
+from app.models.order import ActorType, Order, OrderStatus, OrderTransitionHistory, TransitionType
+from app.models.transaction import PaymentMethod, Transaction, TransactionType
 from app.permissions import MANAGE_ORDERS
 from app.models.user import UserRole
-from tests.test_payment_deadline import _new_order
+from tests.test_payment_deadline import _migration_sql, _new_order
 from tests.test_roll_expiry import _now
 from tests.test_suspended_accounts import _suspend
 from tests.test_team_invitations import _messages, _ok, _refusal, as_user, pages, person, pushes  # noqa: F401  fixtures
@@ -296,6 +297,144 @@ async def test_an_order_that_is_created_as_paid_has_its_payment(admin_client, db
     ledger = (await db_session.scalars(select(Transaction).where(Transaction.order_id == uuid.UUID(made["id"])))).all()
     assert [(one.type, one.gold_amount, one.confirmed_by) for one in ledger] == [(TransactionType.PAYMENT, 70_000, admin_user.id)]
     assert made["gold_paid"] == 70_000
+
+
+LATER = "Paid before an admin created the order. Written down later, by an update of the app"
+
+
+@pytest.fixture
+def of_before(db_session, customer_user, test_service, admin_user):
+    """An order from before its payment was written down, by the first step of its history."""
+    async def make(first=(None, "confirmed", ActorType.ADMIN), *ledger: tuple, **values) -> Order:
+        made = _new_order(
+            customer_user.id, test_service.id, status=OrderStatus.CONFIRMED, created_at=_now() - timedelta(days=9),
+            **{"gold_paid": 100_000, **values},
+        )
+        db_session.add(made)
+        await db_session.flush()
+        before, after, who = first
+        db_session.add_all([
+            OrderTransitionHistory(
+                order_id=made.id, transition_type=TransitionType.STATUS, from_value=before, to_value=after, actor_type=who,
+                actor_id=admin_user.id, created_at=made.created_at,
+            ),
+            *(Transaction(order_id=made.id, type=kind, gold_amount=gold, **PAYING) for kind, gold in ledger),
+        ])
+        await db_session.commit()
+        return made
+    return make
+
+
+async def _migrate(db_session, step: str = "WRITE_THEM") -> None:
+    await db_session.execute(text(_migration_sql("071_payments_of_admin_orders", step)))
+
+
+async def test_the_orders_that_were_created_as_paid_get_their_payment_once(of_before, db_session, admin_user):
+    order = await of_before()
+
+    for _ in range(2):
+        await _migrate(db_session)
+        written = (await db_session.scalars(select(Transaction).where(Transaction.order_id == order.id))).all()
+        assert [
+            (one.type, one.gold_amount, one.confirmed_by, one.created_at, one.confirmed_at, one.notes, one.payment_method)
+            for one in written
+        ] == [(TransactionType.PAYMENT, 100_000, admin_user.id, order.created_at, order.created_at, LATER, PaymentMethod.TRADE)]
+        assert (written[0].character_received, written[0].realm_received) == ("Admin confirmation", "N/A")
+
+
+async def test_what_was_given_back_already_was_paid_too(of_before, db_session):
+    """gold_paid is what is left of it: the payment is of all that there was, or the totals would take the refund off twice."""
+    order = await of_before((None, "confirmed", ActorType.ADMIN), (TransactionType.REFUND, 30_000), gold_paid=70_000)
+
+    await _migrate(db_session)
+
+    assert sorted(await _payments(db_session, order)) == [(TransactionType.PAYMENT, 100_000), (TransactionType.REFUND, 30_000)]
+
+
+@pytest.mark.parametrize("first, ledger, values", [
+    ((None, "confirmed", ActorType.ADMIN), [(TransactionType.PAYMENT, 40_000)], {}),
+    ((None, "confirmed", ActorType.ADMIN), [], {"gold_paid": 0}),
+    ((None, "pending", ActorType.ADMIN), [], {}),
+    (("pending", "confirmed", ActorType.ADMIN), [], {}),
+    ((None, "confirmed", ActorType.SYSTEM), [], {}),
+], ids=["it has a payment", "no gold", "it was imported", "its history does not begin", "nobody knows who made it"])
+async def test_any_other_order_stays_as_it_is(first, ledger, values, of_before, db_session):
+    order = await of_before(first, *ledger, **values)
+
+    await _migrate(db_session)
+
+    assert await _payments(db_session, order) == ledger
+
+
+async def test_going_back_takes_out_only_what_the_update_wrote(of_before, db_session):
+    """A note is not enough to know it: somebody can write the same one."""
+    order = await of_before()
+    other = await of_before((None, "confirmed", ActorType.ADMIN), (TransactionType.PAYMENT, 100_000))
+    await db_session.execute(update(Transaction).where(Transaction.order_id == other.id).values(notes=LATER))
+    await _migrate(db_session)
+
+    await _migrate(db_session, "TAKE_THEM_OUT")
+
+    assert (await _payments(db_session, order), await _payments(db_session, other)) == ([], [(TransactionType.PAYMENT, 100_000)])
+
+
+async def test_the_totals_count_the_gold_of_the_orders_of_before(of_before, db_session, admin_client):
+    async def totals() -> tuple[int, int]:
+        read = await _ok(admin_client.get("/transactions/stats/summary"))
+        return read["total_payments_received"], read["net_gold"]
+
+    await _migrate(db_session)
+    received, net = await totals()
+    await of_before()
+
+    await _migrate(db_session)
+
+    assert await totals() == (received + 100_000, net + 100_000)
+
+
+async def test_the_ledger_is_migrated_after_the_partners():
+    names = [_migration_sql("071_payments_of_admin_orders", name) for name in ("revision", "down_revision")]
+    assert names == ["071_payments_of_admin_orders", "070_unpaid_orders_of_partners"]
+
+
+# --------------------------------------------------------------------------------- no more than what the customer has in it
+
+
+@pytest.mark.parametrize("paid, gold", [(80_000, 80_001), (0, 1)], ids=["a bit more", "nothing was paid"])
+@pytest.mark.parametrize("way", WAYS[1:])
+async def test_a_refund_of_more_than_there_is_is_refused(way, paid, gold, confirm, order, db_session):
+    """gold_paid stopped at 0 and the ledger kept the whole amount."""
+    order.status, order.gold_paid = OrderStatus.CONFIRMED, paid
+    await db_session.commit()
+
+    refused = await confirm(way, gold, type="refund")
+
+    assert _refusal(refused) == (400, f"A refund cannot be of more gold than the customer has paid: {paid:,}g")
+    await db_session.refresh(order)
+    assert (order.gold_paid, order.total_gold) == (paid, 100_000) and await _payments(db_session, order) == []
+    assert await db_session.scalar(select(AuditLog.id).where(AuditLog.resource_name.startswith(order.order_number))) is None
+
+
+@pytest.mark.parametrize("way", WAYS[1:])
+async def test_a_refund_of_all_of_it_leaves_nothing_in_the_order(way, confirm, order, db_session):
+    order.status, order.gold_paid = OrderStatus.CONFIRMED, 80_000
+    await db_session.commit()
+
+    await _ok(confirm(way, 80_000, type="refund"))
+    again = await confirm(way, 1, type="refund")
+
+    await db_session.refresh(order)
+    assert again.status_code == 400 and order.gold_paid == 0
+    assert await _payments(db_session, order) == [(TransactionType.REFUND, 80_000)]
+
+
+@pytest.mark.parametrize("way", WAYS[1:])
+async def test_a_payout_can_be_of_more_than_the_customer_has_in_it(way, confirm, order, db_session):
+    """It is the gold of the platform: an order paid with a balance pays its booster too."""
+    order.status, order.gold_paid = OrderStatus.COMPLETED, 0
+    await db_session.commit()
+
+    await _ok(confirm(way, 1_000, type="payout"))
 
 
 async def test_the_bot_cannot_say_how_much_is_paid(bot_client, order, db_session):

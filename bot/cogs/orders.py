@@ -159,7 +159,7 @@ def where_they_play() -> discord.ui.Label:
 
 def receiver(pay_to: dict) -> str:
     """The character that receives the gold of an order, as it is found in the game."""
-    name = discord.utils.escape_markdown(f"{pay_to['character']}-{pay_to['realm']}")
+    name = as_text(discord.utils.escape_markdown(f"{pay_to['character']}-{pay_to['realm']}"))
     return f"**{name}** ({region_and_faction(pay_to['region'], pay_to['faction'])})"
 
 
@@ -272,7 +272,7 @@ class OrdersCog(BaseCog):
                     color=discord.Color.purple()
                 )
                 embed.add_field(name="Request", value=as_text(service_name.removeprefix("[CUSTOM] "), FIELD), inline=False)
-                embed.add_field(name="Character", value=f"{character_name}-{character_realm}", inline=True)
+                embed.add_field(name="Character", value=as_text(f"{character_name}-{character_realm}"), inline=True)
                 embed.add_field(name="Region", value=region.upper(), inline=True)
                 embed.add_field(name="Price", value=NO_PRICE, inline=True)
                 embed.add_field(
@@ -338,7 +338,7 @@ class OrdersCog(BaseCog):
         # With balance, the staff has to know why less gold than the price arrives.
         add_total(embed, order if balance_used(order) else {"total_gold": total_gold})
         embed.add_field(name="Region", value=region.upper(), inline=True)
-        embed.add_field(name="Character", value=character, inline=False)
+        embed.add_field(name="Character", value=as_text(character), inline=False)
         add_team(embed, order)
         if total_gold and not is_paid:
             payment = await self.api.get_payment(order_number)
@@ -566,11 +566,11 @@ class OrdersCog(BaseCog):
 
         embed = discord.Embed(
             title="🏅 Customer Profile",
-            description=f"Welcome back, **{interaction.user.display_name}**!",
+            description=f"Welcome back, **{as_text(interaction.user.display_name)}**!",
             color=discord.Color.from_str(profile["color"])
         )
 
-        embed.add_field(name="Loyalty Tier", value=profile["tier"], inline=True)
+        embed.add_field(name="Loyalty Tier", value=as_text(profile["tier"]), inline=True)
         embed.add_field(name="Current Discount", value=f"{profile['discount']}%", inline=True)
         embed.add_field(name="\u200b", value="\u200b", inline=True)
 
@@ -581,7 +581,7 @@ class OrdersCog(BaseCog):
         if profile["next_tier"]:
             left, done = profile["orders_left"], int(profile["progress"] // 10)
             embed.add_field(
-                name="Next Tier", value=f"{left} more completed order{'' if left == 1 else 's'} to {profile['next_tier']}",
+                name="Next Tier", value=f"{left} more completed order{'' if left == 1 else 's'} to {as_text(profile['next_tier'])}",
                 inline=False,
             )
             embed.add_field(
@@ -628,7 +628,7 @@ class OrdersCog(BaseCog):
             waiting = [friend for friend in referral["referrals"] if not friend["claimed"]]  # the newest one first
             if waiting:
                 lines.append("Waiting for their order:")
-                lines += [f"{discord.utils.escape_markdown(one['username'])}: {one['promise']}" for one in waiting[:FRIENDS_SHOWN]]
+                lines += [f"{as_text(discord.utils.escape_markdown(one['username']))}: {one['promise']}" for one in waiting[:FRIENDS_SHOWN]]
             if len(waiting) > FRIENDS_SHOWN:
                 lines.append(f"and {len(waiting) - FRIENDS_SHOWN} more")
             embed.add_field(name="Your Friends", value="\n".join(lines), inline=False)
@@ -748,8 +748,8 @@ class OrdersCog(BaseCog):
                 detail += " · Only confirm after you receive the gold in-game. Use the private code."
             embed.add_field(name="Refund", value=detail, inline=False)
 
-        embed.add_field(name="Character", value=order["character_name"], inline=True)
-        embed.add_field(name="Realm", value=order["character_realm"], inline=True)
+        embed.add_field(name="Character", value=as_text(order["character_name"]), inline=True)
+        embed.add_field(name="Realm", value=as_text(order["character_realm"]), inline=True)
         embed.add_field(name="Region", value=order["region"].upper(), inline=True)
 
         if order.get("scheduled_for"):
@@ -919,7 +919,7 @@ class CustomOrderModal(discord.ui.Modal, title="Custom Order Request"):
         )
 
         embed.add_field(name="Request", value=as_text(self.service_description.value, FIELD), inline=False)
-        embed.add_field(name="Character", value=f"{self.character.value}-{self.realm.value}", inline=True)
+        embed.add_field(name="Character", value=as_text(f"{self.character.value}-{self.realm.value}"), inline=True)
         embed.add_field(name="Region", value=region_and_faction(region, faction), inline=True)
         embed.add_field(name="Price", value=NO_PRICE, inline=True)
 
@@ -1204,10 +1204,11 @@ class BalanceView(discord.ui.View):
             ),
             color=discord.Color.gold(),
         )
-        embed.add_field(name="Service", value=self.service["name"], inline=True)
+        embed.add_field(name="Service", value=as_text(self.service["name"]), inline=True)
         embed.add_field(
             name="Character",
-            value=f"{self.order['character_name']}-{self.order['character_realm']} ({region_and_faction(self.order['region'], self.order['faction'])})",
+            value=as_text(f"{self.order['character_name']}-{self.order['character_realm']}")
+            + f" ({region_and_faction(self.order['region'], self.order['faction'])})",
             inline=True,
         )
         if self.order.get("scheduled_for"):

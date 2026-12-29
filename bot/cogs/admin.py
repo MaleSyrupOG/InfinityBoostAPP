@@ -9,6 +9,7 @@ from cogs.orders import add_how_to_pay, add_payment_deadline, sent_button
 from gold import WITHOUT_CODE, CodeView, ReturnView, ask_for_code, ask_to_return, nothing_to_return, write_down
 from service_prices import add_team
 from discord import app_commands
+from addon_text import FIELD
 from config import Config
 from roll_embed import local_time, order_price
 from ticket_access import kind_of_ticket, saved_channel
@@ -75,7 +76,7 @@ class AdminCog(BaseCog):
                 name=f"{looks.of(order['status']).icon} {order['order_number']}",
                 value=(
                     f"**{as_text(order['service_name'])}**\n"
-                    f"Customer: {order['customer_name']}\n"
+                    f"Customer: {as_text(order['customer_name'])}\n"
                     f"Total: {order_price(order)}\n"
                     f"Booster: {booster}"
                 ),
@@ -133,7 +134,7 @@ class AdminCog(BaseCog):
 
         embed = discord.Embed(
             title="Booster Assigned",
-            description=f"**{booster.display_name}** has been assigned to order **{order_number}**",
+            description=f"**{as_text(booster.display_name)}** has been assigned to order **{order_number}**",
             color=discord.Color.green()
         )
         if ticket_channel:
@@ -256,7 +257,7 @@ class AdminCog(BaseCog):
                 confirmed_at = local_time(t["confirmed_at"], "D") if t.get("confirmed_at") else "Unknown"
                 embed.add_field(
                     name=f"#{i} - {t['gold_amount']:,}g ({t['type'].title()})",
-                    value=f"To: {t['character_received']}-{t['realm_received']}\n"
+                    value=f"To: {as_text(t['character_received'] + '-' + t['realm_received'])}\n"
                           f"Method: {method} | Date: {confirmed_at}" + (" | Without a code" if WITHOUT_CODE in (t.get("notes") or "") else ""),
                     inline=False
                 )
@@ -312,7 +313,7 @@ class AdminCog(BaseCog):
             color=looks.ORDER["cancelled"].color
         )
         if reason:
-            embed.add_field(name="Reason", value=reason, inline=False)
+            embed.add_field(name="Reason", value=as_text(reason, FIELD), inline=False)
 
         await interaction.followup.send(embed=embed)
 
@@ -515,7 +516,7 @@ class AdminCog(BaseCog):
         )
         embed.add_field(name="Amount Paid", value=f"{gold_amount:,}g", inline=True)
         embed.add_field(name="Booster Payout", value=f"{booster_earnings:,}g", inline=True)
-        embed.add_field(name="Sent To", value=f"{booster_character}-{booster_realm}", inline=True)
+        embed.add_field(name="Sent To", value=as_text(f"{booster_character}-{booster_realm}"), inline=True)
         embed.add_field(name="Booster", value=f"<@{order['booster_discord_id']}>", inline=True)
 
         await interaction.followup.send(embed=embed, ephemeral=True)
@@ -551,7 +552,7 @@ class AdminCog(BaseCog):
             medals = ["🥇", "🥈", "🥉"]
             for i, row in enumerate(top_boosters):
                 medal = medals[i] if i < 3 else "▫️"
-                name = discord.utils.escape_markdown(row["discord_username"])
+                name = as_text(discord.utils.escape_markdown(row["discord_username"]))
                 count = f"{row['orders']} order{'s' if row['orders'] != 1 else ''}"
                 leaderboard.append(f"{medal} **{name}** - {count} ({row['gold']:,}g)")
 

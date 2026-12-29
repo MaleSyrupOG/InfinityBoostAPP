@@ -79,6 +79,41 @@ validate_port_available() {
   done
 }
 
+# ── Redis Database ─────────────────────────────────────────────────────
+# The numbers that a tenant has: the one of its tenant.yaml, 0 if it chooses none, and the one that it was made with.
+redis_dbs_of() {
+  local dir="$TENANTS_DIR/$1"
+  [[ -f "$dir/tenant.yaml" ]] && yq eval '.ports.redis_db // 0' "$dir/tenant.yaml"
+  [[ -f "$dir/.generated/.env" ]] && sed -n 's|^REDIS_URL=.*/\([0-9]*\)$|\1|p' "$dir/.generated/.env"
+  return 0
+}
+
+# All the tenants share one Redis, and its keys do not say whose they are: with the number of another, a tenant would show its
+# catalogue. An update keeps the number, because the sessions are in it. 0 is the one of Infinity Boost, and Redis has 16.
+tenant_redis_db() {
+  local tenant_id="$1" of_others=" " dir other chosen number
+  for dir in "$TENANTS_DIR"/*/; do
+    other="$(basename "$dir")"
+    [[ "$other" == "$tenant_id" ]] || of_others+="$(redis_dbs_of "$other" | tr '\n' ' ')"
+  done
+
+  chosen="$(yaml_get "$tenant_id" '.ports.redis_db // 0')"
+  if [[ "$chosen" != "0" ]]; then
+    [[ "$of_others" != *" $chosen "* ]] \
+      || log_fatal "Redis database $chosen is of another tenant. Write another one in ports.redis_db of '$tenant_id', or none"
+    echo "$chosen"
+    return
+  fi
+  for number in $(redis_dbs_of "$tenant_id") {1..15}; do
+    if [[ "$number" -ge 1 && "$number" -le 15 && "$of_others" != *" $number "* ]]; then
+      echo "$number"
+      return
+    fi
+  done
+  log_fatal "No Redis database is left for '$tenant_id': 1 to 15 are of other tenants. Give 'databases' of Redis a bigger number, and" \
+    "write one over 15 in ports.redis_db"
+}
+
 # ── Docker Helpers ─────────────────────────────────────────────────────
 ensure_network() {
   if ! docker network inspect whitelabel_net &>/dev/null; then
@@ -90,13 +125,49 @@ ensure_network() {
   fi
 }
 
+# Each tenant is a Compose project of its own, and only here is it said which one: every script goes through tenant_compose.
+# Without a name Compose takes the one of the folder, which is .generated for all of them, and then the containers of one
+# tenant are the ones to replace, or to remove, when another is updated or destroyed.
+tenant_project() {
+  echo "whitelabel-$1"
+}
+
+tenant_compose() {
+  local tenant_id="$1"
+  shift
+  docker compose -p "$(tenant_project "$tenant_id")" -f "$TENANTS_DIR/$tenant_id/.generated/docker-compose.yml" "$@"
+}
+
+# The volume with the uploads of a tenant. templates/docker-compose.tenant.yml has the same name: the one that Compose gave it
+# when all the tenants were one project. With another one, a tenant from then would start without its files.
+tenant_uploads() {
+  echo "generated_$1_uploads"
+}
+
+# Made here and not by Compose, which removes only what it made: destroy.sh is the only one that removes it.
+ensure_uploads() {
+  docker volume create "$(tenant_uploads "$1")" >/dev/null
+}
+
+# A tenant from before tenant_project has containers of the old project with the names of the new ones, and Compose can neither
+# take them nor make others. Its uploads and its database are not in them.
+remove_containers_of_before() {
+  local tenant_id="$1" svc project
+  for svc in backend bot frontend; do
+    project="$(docker container inspect -f '{{ index .Config.Labels "com.docker.compose.project" }}' "${tenant_id}_${svc}" 2>/dev/null)" || continue
+    [[ "$project" == "$(tenant_project "$tenant_id")" ]] && continue
+    log_info "Removing ${tenant_id}_${svc}, from before each tenant was a project of its own..."
+    docker rm -f "${tenant_id}_${svc}" >/dev/null
+  done
+}
+
 # Bring the database of a tenant up to date with the backend that was just built, before it starts: it has the packages and the
 # settings that the migrations need. They are not in its image (backend/.dockerignore), so it reads the ones of the repository.
 # As postgres, because the user of the tenant does not own the tables.
 migrate_tenant() {
   local tenant_id="$1"
   log_info "Running migrations..."
-  docker compose -f "$TENANTS_DIR/$tenant_id/.generated/docker-compose.yml" run --rm --no-deps -T \
+  tenant_compose "$tenant_id" run --rm --no-deps -T \
     -v "$REPO_ROOT/backend/alembic:/app/alembic:ro" \
     -e DATABASE_URL="postgresql+asyncpg://postgres:${DB_PASSWORD:?DB_PASSWORD must be set in environment}@wow_pos_db:5432/${tenant_id}_db" \
     backend alembic upgrade head

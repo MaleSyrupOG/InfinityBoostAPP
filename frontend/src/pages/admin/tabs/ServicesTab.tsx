@@ -1,4 +1,4 @@
-import { formatGold } from '../../../utils/format'
+import { dayOf, formatGold } from '../../../utils/format'
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { useAuth } from '../../../context/AuthContext'
@@ -144,7 +144,7 @@ export default function ServicesTab() {
       const url = URL.createObjectURL(blob)
       const a = document.createElement('a')
       a.href = url
-      a.download = `services_export_${new Date().toISOString().split('T')[0]}.json`
+      a.download = `services_export_${dayOf(new Date())}.json`
       a.click()
       URL.revokeObjectURL(url)
       addToast({ type: 'success', title: 'Services exported' })

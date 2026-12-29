@@ -499,17 +499,24 @@ async def update_partner(
 @admin_router.delete("/{partner_id}")
 async def revoke_partner(
     partner_id: UUID,
+    request: Request,
     db: AsyncSession = Depends(get_db),
     current_user: User = require_permission(MANAGE_SYSTEM),
 ):
-    """Revoke partner API access. In-flight orders continue."""
-    result = await db.execute(select(ApiPartner).where(ApiPartner.id == partner_id))
+    """Revoke partner API access. In-flight orders continue. One that is revoked already stays as it is."""
+    # Locked: two admins at once are one entry in the Audit Log. key_share: see settle_cancellation.
+    result = await db.execute(select(ApiPartner).where(ApiPartner.id == partner_id).with_for_update(key_share=True))
     partner = result.scalar_one_or_none()
     if not partner:
         raise HTTPException(404, "Partner not found")
 
-    partner.is_active = False
-    partner.revoked_at = datetime.now(timezone.utc).replace(tzinfo=None)
+    if partner.is_active:
+        partner.is_active = False
+        partner.revoked_at = datetime.now(timezone.utc).replace(tzinfo=None)
+        await log_audit_event(
+            db, AuditAction.ADMIN_SETTING_CHANGED, current_user, resource_type="api_partner", resource_id=str(partner.id),
+            resource_name=partner.name, details={"change": "revoked"}, ip_address=request.client.host if request.client else None,
+        )
     await db.commit()
     good_partner_keys.discard(partner.api_key_hash)
 

@@ -163,7 +163,7 @@ class BookOrderModal(discord.ui.Modal, title="Book Order for Customer"):
                 embed.add_field(name="Your Cut", value=cut, inline=True)
             embed.add_field(name="Customer ID", value=self.customer_discord_id.value, inline=True)
             embed.add_field(name="Service", value=as_text(self.service_description.value, 100), inline=False)
-            embed.add_field(name="Character", value=f"{character_name} - {character_realm} ({region.upper()}/{faction.capitalize()})", inline=False)
+            embed.add_field(name="Character", value=as_text(f"{character_name} - {character_realm} ({region.upper()}/{faction.capitalize()})"), inline=False)
 
             if payment_channel:
                 embed.add_field(name="Payment Channel", value=payment_channel.mention, inline=False)
@@ -288,11 +288,11 @@ class Advertiser(BaseCog):
         embed.add_field(name="Unpaid", value=f"{earnings.get('unpaid', 0):,}g", inline=True)
 
         embed.add_field(
-            name="Your Rate", value=f"{earnings['current_rate_display']} of the gold paid ({earnings['current_tier']})", inline=False,
+            name="Your Rate", value=f"{earnings['current_rate_display']} of the gold paid ({as_text(earnings['current_tier'])})", inline=False,
         )
         if above := earnings["next_tier"]:
             embed.add_field(
-                name="Next Tier", value=f"{above['name']} ({above['rate_display']}): {above['how_to_reach']}", inline=False,
+                name="Next Tier", value=f"{as_text(above['name'])} ({above['rate_display']}): {above['how_to_reach']}", inline=False,
             )
 
         embed.set_footer(text="Each order keeps the rate of the day it was booked")

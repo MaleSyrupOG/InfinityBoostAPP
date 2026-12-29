@@ -15,17 +15,18 @@ from discord.ext import tasks
 from cogs.base import BaseCog, server
 from config import Config
 from ticket_access import named_channels, saved_channel
+from validation import as_text
 
 logger = logging.getLogger(__name__)
 
 
 def _build_embed(picture: dict) -> discord.Embed:
     embed = discord.Embed(
-        title="📸 New Screenshot", description=picture["caption"] or "The order has a new picture of its progress.",
+        title="📸 New Screenshot", description=as_text(picture["caption"] or "The order has a new picture of its progress."),
         color=discord.Color.blue(),
     )
     embed.add_field(name="Order", value=picture["order_number"], inline=True)
-    embed.add_field(name="Uploaded by", value=picture["booster_name"], inline=True)
+    embed.add_field(name="Uploaded by", value=as_text(picture["booster_name"]), inline=True)
     return embed
 
 

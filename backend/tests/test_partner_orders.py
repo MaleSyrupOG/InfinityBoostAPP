@@ -5,7 +5,7 @@ Covers:
 - One that is paid, goes on or is cancelled leaves its place. One of 0g has a ticket too, so it counts
 - Each partner has its own number, 20 if nobody wrote another one, and requests that come at once do not pass it
 - An order that is asked for again with the same id is the same one: one order, one ticket and one place
-- The owner reads and changes the number in Partners, and who changed what is in the Audit Log
+- The owner reads and changes the number in Partners, and who changed what is in the Audit Log. Who revokes one is there too
 """
 
 from __future__ import annotations
@@ -324,6 +324,39 @@ async def test_who_saves_at_the_same_time_is_in_the_audit_log(shared, admin_user
         await session.execute(delete(AuditLog).where(AuditLog.resource_id == str(guild.id)))
         await session.commit()
     assert [details["changes"] for *_, details in entries] == [{"max_unpaid_orders": {"before": 9, "after": 3}}]
+
+
+async def test_who_revokes_a_partner_is_in_the_audit_log_once(admin_client, db_session):
+    made = (await admin_client.post("/admin/partners", json={"name": "Guild", "permissions": SCOPES})).json()
+    path = f"/admin/partners/{made['id']}"
+
+    async def revoke() -> tuple:
+        answer = await admin_client.delete(path)
+        listed = next(one for one in (await admin_client.get("/admin/partners")).json() if one["id"] == made["id"])
+        return answer.status_code, listed["is_active"], listed["revoked_at"]
+
+    first, again = await revoke(), await revoke()
+
+    assert first[:2] == (200, False) and first[2] and again == first  # nor the time when it was
+    assert (await _changes(db_session, made["id"]))[1:] == [
+        (AuditAction.ADMIN_SETTING_CHANGED, "TestAdmin", "Guild", {"change": "revoked"}),
+    ]
+
+
+async def test_two_admins_who_revoke_it_at_once_are_one_entry(shared, admin_user):  # noqa: F811
+    guild, _, session_factory = shared
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="http://localhost",
+        headers={"Authorization": "Bearer " + make_token(admin_user.discord_id)},
+    ) as admin:
+        answers = await asyncio.gather(*(admin.delete(f"/admin/partners/{guild.id}") for _ in range(4)))
+
+    async with session_factory() as session:
+        entries = await _changes(session, str(guild.id))
+        await session.execute(delete(AuditLog).where(AuditLog.resource_id == str(guild.id)))
+        await session.commit()
+    assert [answer.status_code for answer in answers] == [200] * 4
+    assert [details for *_, details in entries] == [{"change": "revoked"}]
 
 
 async def test_the_list_says_how_many_wait(admin_client, partner, order, db_session):  # noqa: F811

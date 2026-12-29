@@ -51,6 +51,7 @@ create_tenant() {
 
   # ── Step 4: Ensure Docker network ──────────────────────────────
   ensure_network
+  ensure_uploads "$tenant_id"
 
   # ── Step 5: Build, Migrate and Start ────────────────────────────
   local gen_dir="$TENANTS_DIR/$tenant_id/.generated"
@@ -66,7 +67,7 @@ create_tenant() {
   cp "$gen_dir/brand_config.py" "$REPO_ROOT/bot/brand_config.py"
 
   log_info "Building Docker images..."
-  docker compose -f "$gen_dir/docker-compose.yml" build --no-cache
+  tenant_compose "$tenant_id" build --no-cache
 
   # Clean up injected files from build contexts
   rm -rf "$inject_dir"
@@ -75,7 +76,8 @@ create_tenant() {
   migrate_tenant "$tenant_id"
 
   log_info "Starting containers..."
-  docker compose -f "$gen_dir/docker-compose.yml" up -d
+  remove_containers_of_before "$tenant_id"
+  tenant_compose "$tenant_id" up -d
 
   # ── Step 6: Health Check ────────────────────────────────────────
   log_info "Waiting for health checks..."

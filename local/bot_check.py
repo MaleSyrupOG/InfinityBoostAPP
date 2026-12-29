@@ -438,7 +438,9 @@ async def check_team_invitations():
             "order_number": number, "gold_amount": 50000, "character_received": "Localtest",
             "realm_received": "Silvermoon", "confirmed_by_discord_id": str(admin.id),
         }
-        ticket = guild.add_channel(FakeChannel(new_channel_id(), f"order-{number.lower()}"))
+
+        async def this_team():
+            return [await api.get_group(number)]
         try:
             assert (await api.create_transaction({**gold, "type": "payment", "without_code": True}))["order_status"] == "confirmed"
             await live_message(lead_page, order_id, "rolling_update")  # offline_bot.py opens the round
@@ -447,6 +449,18 @@ async def check_team_invitations():
             # The web tells whoever won that they lead, and their role takes one of the places.
             await live_message(lead_page, order_id, "team_lead")
             assert (await seen(leader))["plays"] == "mdps"
+
+            # Discord did not let the bot open its ticket, and the bot was started again: the API says that it has none.
+            guild.add_channel(FakeChannel(45, "tickets"))
+            with patch.object(Config, "TICKET_CATEGORY_ID", 45), patch.object(bot, "get_guild", return_value=guild), \
+                    patch.object(type(bot), "user", guild.me), patch.object(api, "get_teams", this_team):
+                assert (await this_team())[0]["discord_channel_id"] is None
+                for _ in range(2):  # the end of a roll has until the second check
+                    await cog.follow_teams_task.coro(cog)
+            (opened,) = guild.created
+            ticket = opened["channel"]
+            assert ticket.overwrites_for(leader).read_messages and "Your order ticket is ready" in ticket.sent[1].content
+            assert (await this_team())[0]["discord_channel_id"] == str(ticket.id)
 
             with patch.object(Config, "ORDER_CHANNEL_ID", 42), patch.object(bot, "get_guild", return_value=guild), \
                     patch.object(type(bot), "user", guild.me):

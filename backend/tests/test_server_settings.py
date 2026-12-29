@@ -5,7 +5,10 @@ A setting that is missing there does not fail: the piece uses the value written 
 
 from __future__ import annotations
 
+import os
 import re
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -98,10 +101,10 @@ def test_the_database_of_a_copy_is_migrated_with_its_own_backend():
     scripts = {path.name: path.read_text(encoding="utf-8") for path in (REPOSITORY / "whitelabel" / "lib").glob("*.sh")}
 
     assert [name for name, script in scripts.items() if "alembic" in script or "pip install" in script] == ["common.sh"]
-    migrates = re.search(r"docker compose -f \S+ run --rm (?:.*\\\n)+\s*backend alembic upgrade head$", scripts["common.sh"], re.M)[0]
+    migrates = re.search(r"tenant_compose \S+ run --rm (?:.*\\\n)+\s*backend alembic upgrade head$", scripts["common.sh"], re.M)[0]
     assert "/backend/alembic:/app/alembic:ro" in migrates  # its image does not have them: backend/.dockerignore
     for name in ("create.sh", "update.sh"):
-        steps = [scripts[name].index(step) for step in ('.yml" build', "migrate_tenant ", '.yml" up -d')]
+        steps = [scripts[name].index(step) for step in ('tenant_compose "$tenant_id" build', "migrate_tenant ", 'tenant_compose "$tenant_id" up -d')]
         assert steps == sorted(steps), name
 
 
@@ -115,6 +118,148 @@ def test_the_backend_of_a_copy_can_write_where_it_saves_its_files():
     ours = re.search(r"install -d -o appuser -g appuser (.+)$", image, re.M)[1].split()
     of_the_volumes = re.findall(r"^      - __TENANT_ID__\w+:(\S+)$", compose, re.M)
     assert of_the_volumes == ["/app/uploads"] and {*of_the_volumes, "/app/logs"} == {*ours}
+
+
+@pytest.fixture
+def cli(tmp_path):
+    """The functions of the scripts, with a docker that only writes down what it is asked. `containers`: the ones that there are, and
+    the project of each one. `refuses`: what they say when they stop."""
+    def run(command: str, containers: dict[str, str] | None = None, script: str = "common.sh", refuses: str = "") -> list[str]:
+        asked = tmp_path / "asked"
+        asked.write_text("")
+        (tmp_path / "containers").write_text("".join(f"{name} {project}\n" for name, project in (containers or {}).items()))
+        (tmp_path / "docker").write_text(
+            f'#!/bin/bash\necho "$*" >> {asked}\n'
+            f'if [[ "$1 $2" == "container inspect" ]]; then grep "^${{@: -1}} " {tmp_path}/containers | cut -d" " -f2 | grep . ; fi\n'
+        )
+        (tmp_path / "yq").write_text(
+            f"#!{sys.executable}\nimport sys, yaml\npath, _, other = sys.argv[2].partition(' // ')\n"
+            "found = yaml.safe_load(open(sys.argv[3]))\nfor key in path.strip('.').split('.'):\n    found = (found or {}).get(key)\n"
+            "print(found if found is not None else other.strip('\"') if other else 'null')\n"
+        )
+        for program in ("docker", "yq"):
+            (tmp_path / program).chmod(0o755)
+        done = subprocess.run(
+            ["bash", "-c", f"source {REPOSITORY}/whitelabel/lib/{script}; {command}"], capture_output=True, text=True,
+            env={**os.environ, **SECRETS, "PATH": f"{tmp_path}:{os.environ['PATH']}"},
+        )
+        assert (done.returncode != 0 and refuses in done.stderr) if refuses else done.returncode == 0, done.stderr
+        return asked.read_text().splitlines()
+    return run
+
+
+EXAMPLE = (REPOSITORY / "whitelabel" / "tenants" / "example" / "tenant.yaml").read_text(encoding="utf-8")
+SECRETS = {name: "secret" for name in (*re.findall(r"\$\{(\w+)\}", EXAMPLE), "REDIS_PASSWORD")}
+
+
+@pytest.fixture
+def copies(tmp_path):
+    """The folder of the copies. `made`: the Redis database of each one, as an update left it. `chosen`: as its tenant.yaml says."""
+    folder = tmp_path / "tenants"
+
+    def make(made: dict[str, int | None], **chosen: int) -> str:
+        for copy, number in made.items():
+            (folder / copy / ".generated").mkdir(parents=True)
+            (folder / copy / "tenant.yaml").write_text(EXAMPLE + (f"  redis_db: {chosen[copy]}\n" if copy in chosen else ""))
+            if number is not None:
+                (folder / copy / ".generated" / ".env").write_text(f"REDIS_URL=redis://:a/b@wow_pos_redis:6379/{number}\nDEBUG=false\n")
+                (folder / copy / ".generated" / "docker-compose.yml").write_text("services: {}\n")
+        return f"TENANTS_DIR={folder}; "
+    make.folder = folder
+    return make
+
+
+def _redis_of(copies) -> dict[str, int]:
+    return {
+        env.parts[-3]: int(re.search(r"^REDIS_URL=\S+/(\d+)$", env.read_text(), re.M)[1])
+        for env in copies.folder.glob("*/.generated/.env")
+    }
+
+
+def test_each_copy_has_a_redis_database_of_its_own(cli, copies):
+    """The keys do not say whose they are: with the same one, a copy shows the catalogue and the prices of another. All of them had
+    the number of folders, so two that were updated had the same."""
+    make = "".join(f"generate_configs {copy}; " for copy in ("one", "two", "three"))
+    here = copies({"example": None, "one": 4, "two": 4, "three": None})
+
+    cli(here + make, script="generate.sh")
+    first = _redis_of(copies)
+    cli(here + make, script="generate.sh")
+
+    assert first == {"one": 1, "two": 4, "three": 2}  # 0 is the one of Infinity Boost
+    assert _redis_of(copies) == first  # the sessions of its people are in it
+
+
+def test_a_copy_can_choose_its_redis_database(cli, copies):
+    here = copies({"one": 3, "two": 7, "three": None, "four": None}, one=9, three=7)
+
+    cli(here + "generate_configs one; generate_configs four", script="generate.sh")
+    cli(here + "generate_configs three", script="generate.sh", refuses="Redis database 7 is of another tenant")
+
+    assert _redis_of(copies) == {"one": 9, "two": 7, "four": 1}
+
+
+def test_a_copy_without_a_free_redis_database_is_refused(cli, copies):
+    """Redis has 16, and it would answer nothing to a copy with another number."""
+    here = copies({f"copy{number}": number for number in range(1, 16)} | {"one": 16})
+
+    cli(here + "generate_configs one", script="generate.sh", refuses="No Redis database is left")
+
+    assert _redis_of(copies)["one"] == 16  # nothing was written
+
+
+@pytest.mark.parametrize("project", ["whitelabel-one", "generated"], ids=["a copy of now", "a copy of before"])
+def test_destroying_a_copy_leaves_nothing_of_it_and_all_of_the_others(project, cli, copies):
+    """Compose removes neither its uploads nor its images, and what fails there is not said."""
+    there = {"one_backend": project, "two_backend": project.replace("one", "two")}
+
+    asked = cli(copies({"one": 1, "two": 2}) + "destroy_tenant one", there, script="destroy.sh")
+
+    assert [line for line in asked if not line.startswith("container inspect")] == [
+        *(["rm -f one_backend"] if project == "generated" else []),
+        f"compose -p whitelabel-one -f {copies.folder}/one/.generated/docker-compose.yml down --remove-orphans",
+        "volume rm generated_one_uploads",
+        *(f"rmi whitelabel-one-{piece}" for piece in ("backend", "bot", "frontend")),
+    ]
+    assert [path.parent.name for path in copies.folder.glob("*/.generated")] == ["two"]
+
+
+def test_each_copy_is_a_project_of_its_own(cli):
+    """Compose takes the name of the folder, and it is .generated for all of them: updating one removed the containers of another."""
+    asked = cli("tenant_compose one up -d; tenant_compose two down")
+
+    assert asked == [
+        f"compose -p whitelabel-{copy} -f {REPOSITORY}/whitelabel/tenants/{copy}/.generated/docker-compose.yml {what}"
+        for copy, what in (("one", "up -d"), ("two", "down"))
+    ]
+    scripts = {path.name: path.read_text(encoding="utf-8") for path in (REPOSITORY / "whitelabel" / "lib").glob("*.sh")}
+    assert {name: script.count("docker compose") for name, script in scripts.items() if "docker compose" in script} == {"common.sh": 1}
+
+
+def test_a_copy_of_before_leaves_its_old_containers_and_nobody_elses(cli):
+    """They have the names of the new ones, so Compose could not make those. Before, all the copies were one project."""
+    before = {"one_backend": "generated", "one_bot": "whitelabel-one", "two_backend": "generated", "two_bot": "generated"}
+
+    asked = cli("remove_containers_of_before one", before)
+
+    assert [line for line in asked if not line.startswith("container inspect")] == ["rm -f one_backend"]
+    for name in ("create.sh", "update.sh", "destroy.sh"):
+        script = (REPOSITORY / "whitelabel" / "lib" / name).read_text(encoding="utf-8")
+        compose = 'tenant_compose "$tenant_id" down' if name == "destroy.sh" else 'tenant_compose "$tenant_id" up -d'
+        assert script.index('remove_containers_of_before "$tenant_id"') < script.index(compose), name
+
+
+def test_a_copy_of_before_keeps_its_uploads(cli):
+    """Its volume was named after the project of all of them. It keeps that name, or the copy would start with an empty one, and
+    Compose neither makes it nor removes it."""
+    compose = (REPOSITORY / "whitelabel" / "templates" / "docker-compose.tenant.yml").read_text(encoding="utf-8")
+
+    assert cli("ensure_uploads one") == ["volume create generated_one_uploads"]
+    volumes = re.sub(r" *#.*$", "", compose, flags=re.M).partition("\nvolumes:\n")[2].partition("\n\n")[0]
+    assert volumes == "  __TENANT_ID___uploads:\n    name: generated___TENANT_ID___uploads\n    external: true"
+    for name in ("create.sh", "update.sh"):
+        script = (REPOSITORY / "whitelabel" / "lib" / name).read_text(encoding="utf-8")
+        assert script.index('ensure_uploads "$tenant_id"') < script.index("migrate_tenant ") < script.index("remove_containers_of_before "), name
 
 
 def test_the_update_of_every_copy_leaves_out_the_example():

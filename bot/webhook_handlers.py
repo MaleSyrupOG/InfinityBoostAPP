@@ -318,7 +318,7 @@ async def handle_notification(request):
             return web.json_response({"error": "Invalid discord_id"}, status=400)
 
         icon, color = looks.of_notice(status)
-        embed = discord.Embed(title=f"{icon} {title}", description=as_text(message, 4096), color=color)
+        embed = discord.Embed(title=f"{icon} {as_text(title)}", description=as_text(message, 4096), color=color)
         if order_number:
             embed.add_field(name="Order", value=order_number, inline=True)
         if service_name:
@@ -611,7 +611,7 @@ async def handle_tracking_update(request):
             color=discord.Color.blue()
         )
         embed.add_field(name="Service", value=as_text(data.get("service_name") or "N/A"), inline=True)
-        embed.add_field(name="Booster", value=data.get("booster_name") or "N/A", inline=True)
+        embed.add_field(name="Booster", value=as_text(data.get("booster_name") or "N/A"), inline=True)
         embed.add_field(name="Current Step", value=f"**{step_name}**\n{data.get('step_description') or ''}".strip(), inline=False)
         embed.add_field(
             name=f"Progress ({step_order}/{total_steps})",
@@ -635,7 +635,7 @@ async def handle_ticket_message(request):
     try:
         data = await request.json()
         channel = _ticket(data["channel_id"])
-        embed = discord.Embed(title=data["title"], description=as_text(data["message"], 4096), color=discord.Color.gold())
+        embed = discord.Embed(title=as_text(data["title"]), description=as_text(data["message"], 4096), color=discord.Color.gold())
         call = f"<@&{Config.ADMIN_ROLE_ID}>" if data.get("call_admins") and Config.ADMIN_ROLE_ID else None
     except (json.JSONDecodeError, KeyError, TypeError) as e:
         logger.warning("[Webhook] Ticket message bad payload: %s", e)
@@ -796,7 +796,7 @@ async def handle_dispute_created(request):
 
             # Create welcome embed
             embed = discord.Embed(
-                title=f"\U0001f3ab Dispute: {subject}",
+                title=f"\U0001f3ab Dispute: {as_text(subject, 240)}",  # Discord takes 256
                 description=_cut(description, 4096),
                 color=p_info["color"]
             )
@@ -807,7 +807,7 @@ async def handle_dispute_created(request):
             if service_name:
                 embed.add_field(name="Service", value=as_text(service_name), inline=True)
 
-            customer_mention = customer.mention if customer else f"Customer ({customer_name})"
+            customer_mention = customer.mention if customer else f"Customer ({as_text(customer_name)})"
             embed.add_field(name="Customer", value=customer_mention, inline=True)
 
             if len(booster_discord_ids) > 1:
@@ -1267,7 +1267,7 @@ async def handle_payout_confirmed_admin(request):
             description="A booster has confirmed receipt of their payout.",
             color=discord.Color.green(),
         )
-        embed.add_field(name="Booster", value=booster_name, inline=True)
+        embed.add_field(name="Booster", value=as_text(booster_name), inline=True)
         embed.add_field(name="Amount", value=f"{amount:,}g", inline=True)
         embed.add_field(name="Payout Code", value=f"`{payment_code}`", inline=True)
         embed.add_field(name="Orders Updated", value=str(orders_updated), inline=True)
@@ -1331,7 +1331,7 @@ async def handle_payment_stale(request):
                     description="A payout has been waiting for its booster to confirm it.",
                     color=0xFFA500,
                 )
-                embed.add_field(name="Booster", value=booster_name, inline=True)
+                embed.add_field(name="Booster", value=as_text(booster_name), inline=True)
                 embed.add_field(name="Amount", value=f"{amount:,}g", inline=True)
                 embed.add_field(name="Payout Code", value=f"`{payment_code}`", inline=True)
                 embed.add_field(name="Waiting", value=f"{hours_stale:.0f} hours", inline=True)
@@ -1373,7 +1373,7 @@ async def handle_payment_flagged(request):
                 description="A booster says that the amount of a payout is wrong.",
                 color=discord.Color.red(),
             )
-            embed.add_field(name="Booster", value=booster_name, inline=True)
+            embed.add_field(name="Booster", value=as_text(booster_name), inline=True)
             embed.add_field(name="Amount", value=f"{amount:,}g", inline=True)
             embed.add_field(name="Payout Code", value=f"`{payment_code}`", inline=True)
             embed.add_field(name="Reason", value=as_text(reason, FIELD), inline=False)
@@ -1564,7 +1564,7 @@ async def handle_sla_alert(request):
             },
             "start": {
                 "booster": f"Please start working on order **{order_number}** ({service}) soon!",
-                "admin": f"Booster **{booster_name}** hasn't started order **{order_number}** yet."
+                "admin": f"Booster **{as_text(booster_name)}** hasn't started order **{order_number}** yet."
             },
             "completion": {
                 "booster": f"Order **{order_number}** ({service}) is taking longer than expected. Please complete it soon!",
@@ -1622,7 +1622,7 @@ async def handle_sla_alert(request):
                     embed.add_field(name="Service", value=service, inline=True)
 
                     if booster_name and booster_name != "Unknown":
-                        embed.add_field(name="Booster", value=booster_name, inline=True)
+                        embed.add_field(name="Booster", value=as_text(booster_name), inline=True)
                     else:
                         embed.add_field(name="Booster", value="Not assigned", inline=True)
 
@@ -1699,9 +1699,9 @@ async def handle_stuck_order(request):
         embed.add_field(name="Service", value=service, inline=True)
         embed.add_field(name="Status", value=f"{looks.of(status).icon} {looks.of(status).name}", inline=True)
         embed.add_field(name="Time Stuck", value=f"{hours_stuck:.1f} hours", inline=True)
-        embed.add_field(name="Reason", value=reason, inline=False)
+        embed.add_field(name="Reason", value=as_text(reason, FIELD), inline=False)
         if booster_name:
-            embed.add_field(name="Booster", value=booster_name, inline=True)
+            embed.add_field(name="Booster", value=as_text(booster_name), inline=True)
 
         # Post to admin SLA alert channel
         sla_channel_id = Config.SLA_ALERT_CHANNEL_ID
@@ -1757,7 +1757,7 @@ async def handle_recovery_scan(request):
 
         embed = discord.Embed(
             title="Startup Recovery Scan",
-            description=message,
+            description=as_text(message),
             color=discord.Color.dark_orange(),
         )
         embed.add_field(name="Total Flagged", value=str(flagged_count), inline=True)

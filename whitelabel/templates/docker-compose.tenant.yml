@@ -96,6 +96,8 @@ services:
 
 volumes:
   __TENANT_ID___uploads:
+    name: generated___TENANT_ID___uploads  # tenant_uploads in lib/common.sh
+    external: true
 
 networks:
   whitelabel_net:

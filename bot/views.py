@@ -6,6 +6,8 @@ import re
 import aiohttp
 
 from config import Config
+from shared_api import SharedAPIClient
+from validation import as_text
 
 _PAYMENT_CODE_RE = re.compile(r"^PAY-[A-Z0-9]{6,20}$")
 
@@ -162,12 +164,12 @@ class PayoutConfirmButton(discord.ui.DynamicItem[discord.ui.Button],
                     )
                     return
 
-                result = await resp.json()
-                if resp.status == 200 and result.get("success"):
+                result = await SharedAPIClient._answer_or_reason(resp) or {}
+                if result.get("success"):
                     await self._confirmed(interaction, result)
                 else:
-                    error_msg = result.get("error") or result.get("detail") or "Unknown error"
-                    await interaction.followup.send(f"Confirmation failed: {error_msg}", ephemeral=True)
+                    error_msg = result.get("error") or "Unknown error"
+                    await interaction.followup.send(f"Confirmation failed: {as_text(error_msg)}", ephemeral=True)
         except (aiohttp.ClientError, asyncio.TimeoutError) as e:
             logger.warning("[Payout] Confirm button API error: %s", e)
             await interaction.followup.send("Could not reach the server. Please try `/confirm-payout` instead.", ephemeral=True)

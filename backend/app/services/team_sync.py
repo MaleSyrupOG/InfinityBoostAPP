@@ -94,6 +94,9 @@ def team_state(order: Order) -> dict:
         "order_number": order.order_number,
         "created_at": order.created_at.isoformat(),  # a channel that is older is not of this order
         "status": order.status.value,
+        # Without one, nobody opened its ticket: a ticket that somebody closes by hand is still here
+        "discord_channel_id": order.discord_channel_id,
+        "started_at": order.started_at.isoformat() if order.started_at else None,
         "required_boosters": order.required_boosters,
         "assembly_status": order.assembly_status.value if order.assembly_status else None,
         "assembly_timeout_at": building_until(order),

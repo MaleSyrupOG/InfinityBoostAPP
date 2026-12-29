@@ -71,7 +71,8 @@ from app.services.order_service import (
     refuse_options_to_choose, refuse_suspended, required_options, service_price, team_for, who_earns,
 )
 from app.services.payment_confirmation import (
-    came_without_code, confirm_if_paid, confirm_payment, refuse_on_cancelled, with_mark, write_down_gold, write_down_late_gold,
+    came_without_code, confirm_if_paid, confirm_payment, refuse_on_cancelled, refuse_refund_of_more, with_mark, write_down_gold,
+    write_down_late_gold,
 )
 from app.services.operations_service import open_dispute
 from app.services.payment_deadline import (
@@ -1465,6 +1466,7 @@ async def create_bot_transaction(
     payment_method = validate_enum(data.payment_method.lower(), PaymentMethod, "payment_method")
     transaction_type = validate_enum(data.type.lower(), TransactionType, "type")
     refuse_on_cancelled(order, transaction_type, data.total_gold)
+    refuse_refund_of_more(order, transaction_type, data.gold_amount)
     without_code = transaction_type == TransactionType.PAYMENT and came_without_code(order, data)
     if transaction_type == TransactionType.PAYOUT:
         if order.required_boosters > 1:
@@ -1510,7 +1512,7 @@ async def create_bot_transaction(
         write_down_gold(order, data.gold_amount)
         given = await pay_reward(db, order)  # the order can be completed already
     elif transaction_type == TransactionType.REFUND:
-        order.gold_paid = max(0, (order.gold_paid or 0) - data.gold_amount)
+        order.gold_paid -= data.gold_amount  # there is as much: refuse_refund_of_more
         restart_period(order)  # what was given back has to be paid again
     # PAYOUT transactions don't affect order.gold_paid - they track booster payments separately
     if transaction_type == TransactionType.PAYMENT or data.total_gold is not None:

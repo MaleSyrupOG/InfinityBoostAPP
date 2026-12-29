@@ -42,6 +42,16 @@ export function utcDate(value: string): Date {
   return new Date(/(Z|[+-]\d\d:\d\d)$/i.test(value) ? value : value + 'Z')
 }
 
+/** A day as a date field and the API write it, on the calendar of whoever looks. toISOString gives the one of UTC: in Spain it is
+ *  the day before until one or two in the morning, and the 1st of January at midnight is still December. */
+export function dayOf(date: Date): string {
+  // Four figures: a year that somebody is writing is 2, 20 and 202 before it is 2026
+  const [year, month, day] = [[date.getFullYear(), 4], [date.getMonth() + 1, 2], [date.getDate(), 2]].map(
+    ([number, figures]) => String(number).padStart(figures, '0'),
+  )
+  return `${year}-${month}-${day}`
+}
+
 export function formatDate(value: string): string {
   return utcDate(value).toLocaleDateString(LOCALE, { month: 'short', day: 'numeric', year: 'numeric' })
 }

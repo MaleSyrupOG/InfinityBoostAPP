@@ -16,6 +16,7 @@ from addon_text import FIELD, add_import_text
 from cogs.base import BaseCog, has_admin_role
 from discord import app_commands
 from config import Config
+from validation import as_text
 
 logger = logging.getLogger(__name__)
 
@@ -28,7 +29,7 @@ def _encode(prefix: str, payload: dict) -> str:
 def _listed(names: list[str], limit: int = FIELD) -> str:
     """As many as Discord takes, and how many more there are. An order that does not exist comes as it was typed, and
     somebody can type anything."""
-    shown = [name[:40] for name in names]
+    shown = [as_text(name[:40]) for name in names]
     text = ", ".join(shown)
     while len(text) > limit:
         shown.pop()

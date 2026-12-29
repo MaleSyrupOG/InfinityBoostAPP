@@ -10,6 +10,7 @@ from discord import app_commands
 from config import Config
 from menus import PagedMenu, game_options
 from service_prices import NOT_SOLD, REGIONS, TIER_DISCOUNT, WHOLE_TEAM, embed_price, with_team
+from validation import as_text
 
 logger = logging.getLogger(__name__)
 
@@ -90,7 +91,7 @@ class ServicesCog(BaseCog):
     def _written_game(game: dict) -> tuple[str, str]:
         subtitle = game.get("subtitle")
         name = f"{game['name']} - {subtitle}" if subtitle else game["name"]
-        return name, (game.get("description") or "")[:80] or "Browse services"
+        return as_text(name), as_text((game.get("description") or "")[:80]) or "Browse services"
 
     @app_commands.command(name="services", description="Browse available boosting services")
     @app_commands.checks.cooldown(2, 15.0)
@@ -176,19 +177,19 @@ class ServiceCategoryView(discord.ui.View):
             discount = f" (-{bundle.get('discount_value', 0)}%)"
         elif bundle.get("discount_type") == "flat":
             discount = f" (-{bundle.get('discount_value', 0):,}g)"
-        return with_team(f"{bundle['name']}{discount}", bundle), f"{price}\n_{bundle.get('description', '')[:60]}_"
+        return with_team(as_text(f"{bundle['name']}{discount}"), bundle), f"{price}\n_{as_text(bundle.get('description', '')[:60])}_"
 
     @staticmethod
     def _written_service(service: dict) -> tuple[str, str]:
         description = service.get("description", "")
         if len(description) > 60:
             description = description[:60] + "..."
-        return with_team(service["name"], service), f"{embed_price(service)}\n_{description}_"
+        return with_team(as_text(service["name"]), service), f"{embed_price(service)}\n_{as_text(description)}_"
 
     async def category_select(self, interaction: discord.Interaction):
         await interaction.response.defer()  # Discord waits three seconds, and the API can take more
         category = self.categories[interaction.data["values"][0]]
-        title = f"{category['icon']} {category['name']}"
+        title = f"{category['icon']} {as_text(category['name'])}"
 
         # Handle bundles separately
         if category is BUNDLES:

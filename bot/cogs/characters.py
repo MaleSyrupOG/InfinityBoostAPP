@@ -126,8 +126,8 @@ class CharactersCog(BaseCog):
     async def link_character(
         self,
         interaction: discord.Interaction,
-        name: str,
-        realm: str,
+        name: app_commands.Range[str, 1, 50],  # what the API takes
+        realm: app_commands.Range[str, 1, 100],
         region: app_commands.Choice[str],
         faction: app_commands.Choice[str],
     ):
@@ -164,14 +164,10 @@ class CharactersCog(BaseCog):
                     )
                     embed.set_footer(text="Addon features are locked until verification is complete.")
                     await interaction.followup.send(embed=embed, ephemeral=True)
-                elif resp.status == 409:
-                    detail = (await resp.json()).get("detail", "Already linked.")
-                    await interaction.followup.send(detail, ephemeral=True)
                 else:
-                    error = await resp.text()
-                    logger.error("Link failed: %s %s", resp.status, error)
-                    detail = (await resp.json()).get("detail", "Failed to link character.")
-                    await interaction.followup.send(detail, ephemeral=True)
+                    if resp.status != 409:
+                        logger.error("Link failed: %s %s", resp.status, await resp.text())
+                    await refused(interaction, await SharedAPIClient._answer_or_reason(resp), "Failed to link character.")
         except (aiohttp.ClientError, asyncio.TimeoutError) as e:
             logger.warning("Link character API error: %s", e)
             await interaction.followup.send(
@@ -247,14 +243,10 @@ class CharactersCog(BaseCog):
                         text="After unlocking, all InfinityBoost addon features will be available."
                     )
                     await interaction.followup.send(embed=embed, ephemeral=True)
-                elif resp.status == 409:
-                    detail = (await resp.json()).get("detail", "Already verified.")
-                    await interaction.followup.send(detail, ephemeral=True)
                 else:
-                    error = await resp.text()
-                    logger.error("Verify failed: %s %s", resp.status, error)
-                    detail = (await resp.json()).get("detail", "Verification failed.")
-                    await interaction.followup.send(detail, ephemeral=True)
+                    if resp.status != 409:
+                        logger.error("Verify failed: %s %s", resp.status, await resp.text())
+                    await refused(interaction, await SharedAPIClient._answer_or_reason(resp), "Verification failed.")
         except (aiohttp.ClientError, asyncio.TimeoutError) as e:
             logger.warning("Verify character API error: %s", e)
             await interaction.followup.send(
@@ -484,8 +476,8 @@ class CharactersCog(BaseCog):
     async def set_payment_alt(
         self,
         interaction: discord.Interaction,
-        name: str = "",
-        realm: str = "",
+        name: app_commands.Range[str, 0, 50] = "",  # what the API takes
+        realm: app_commands.Range[str, 0, 100] = "",
     ):
         await interaction.response.defer(ephemeral=True)
 
@@ -535,8 +527,9 @@ class CharactersCog(BaseCog):
                         )
                     await interaction.followup.send(embed=embed, ephemeral=True)
                 else:
-                    detail = (await resp.json()).get("detail", "Failed.")
-                    await interaction.followup.send(detail, ephemeral=True)
+                    await refused(
+                        interaction, await SharedAPIClient._answer_or_reason(resp), "Failed to set your payout character.",
+                    )
         except (aiohttp.ClientError, asyncio.TimeoutError) as e:
             logger.warning("Set payment alt API error: %s", e)
             await interaction.followup.send(
