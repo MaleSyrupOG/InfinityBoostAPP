@@ -8,6 +8,7 @@ from cogs.orders import CustomOrderModal, OrdersCog
 from config import Config
 from shared_api import SharedAPIClient
 from tests.fakes import FakeChannel, FakeMember, FakeReply, embed_fields, fill
+from tests.test_gold_windows import GOLD
 
 NUMBER = "WOW-0001"
 ORDER = f"/bot/orders/{NUMBER}"
@@ -255,6 +256,7 @@ def command(fake_bot, backend, fake_guild, make_order):
     async def run(name, *args, **order):
         backend.answers["get", ORDER] = (200, make_order(**order))
         backend.answers["get", f"{ORDER}/group"] = (404, {"detail": "Not a group"})
+        backend.answers["get", f"{ORDER}/gold?admin_discord_id=333"] = (200, {**GOLD, **order})
         said = []
 
         async def defer(ephemeral):
@@ -272,13 +274,15 @@ def command(fake_bot, backend, fake_guild, make_order):
     return run
 
 
-CONFIRM = ("confirm_payment", 5000, "Bank", "Draenor")
+CONFIRM = ("confirm_payment", 5000, "Bank", "Draenor", "trade", None, "PAY-ABC123")
 PAYOUT = ("record_payout", 5000, "Bank", "Draenor")
 
 
 @pytest.mark.parametrize("args, order, answer, said", [
     (CONFIRM, {"status": "pending"}, (400, {"detail": NO_PRICE}), NO_PRICE),
-    (CONFIRM, {"status": "pending"}, (500, {"detail": "Internal server error"}), "Failed to record transaction."),
+    (CONFIRM, {"status": "pending"}, (500, {"detail": "Internal server error"}), (
+        f"The API did not answer, so the gold may be written down already. See `/admin payments` of order **{NUMBER}** before you try again."
+    )),
     (PAYOUT, {"booster_discord_id": "111"}, (409, {"detail": "Already paid"}), "Already paid"),
     (PAYOUT, {"booster_discord_id": "111"}, (500, {"detail": "Internal server error"}), "Failed to record payout."),
 ], ids=["payment without a price", "payment error", "payout refused", "payout error"])

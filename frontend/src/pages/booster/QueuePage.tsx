@@ -1,5 +1,5 @@
 import StatusBadge from '../../components/ui/StatusBadge'
-import { formatQuotedGold, orderPrice } from '../../utils/format'
+import { formatQuotedGold, orderPrice, formatDateTime } from '../../utils/format'
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { useAuth } from '../../context/AuthContext'
@@ -300,12 +300,7 @@ function QueueOrderDetail({ order }: { order: QueueOrder }) {
         <div className="col-span-2">
           <span className="text-gray-500">Created:</span>
           <div className="font-medium">
-            {new Date(order.created_at).toLocaleDateString('en-US', {
-              month: 'short',
-              day: 'numeric',
-              hour: '2-digit',
-              minute: '2-digit',
-            })}
+            {formatDateTime(order.created_at)}
           </div>
         </div>
       </div>

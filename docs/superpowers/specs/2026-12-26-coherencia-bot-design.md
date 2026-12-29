@@ -74,10 +74,12 @@ Desde el 28 de diciembre lo dice el backend, después de guardar, en un solo sit
 | Suceso | Cliente | Booster | Booster anterior | Anunciante | Administradores |
 |---|---|---|---|---|---|
 | Se crea el pedido | T, el de pago | | | | mensaje en las páginas abiertas |
-| Discord no puede abrir su ticket de pago | | | | C y D, si lo reservó él | C, quien gestiona pedidos |
+| Discord no puede abrir su ticket de pago | lo lee en la respuesta, si pidió en Discord | | | C y D, si lo reservó él | C, quien gestiona pedidos |
+| Discord no deja abrir el ticket de su booster | | | | | C, quien gestiona pedidos, una vez |
 | Se pone o cambia el precio | C, D, M y T | | | | |
-| El cliente marca el pago como enviado | | | | | C, quien puede confirmarlo, y T |
+| El cliente marca el pago como enviado, en su página o en el ticket | | | | | C, quien puede confirmarlo, y T |
 | Llega una parte del pago | C y D | | | | |
+| Llega oro para un pedido cancelado | C y D: se le devolverá | | | | |
 | El pago no se encuentra | C y D, con el motivo y el plazo | | | | |
 | El pago se confirma | C, D y M | | | | |
 | Un administrador nombra al booster | C, D y M | C y D, y T si el pedido está pagado | | | |
@@ -97,6 +99,7 @@ Desde el 28 de diciembre lo dice el backend, después de guardar, en un solo sit
 | Se completa, también si lo hace su booster en Discord | C y M, y D para dejar su opinión | T | | | |
 | Al completarse da un hito, un nivel o la recompensa por un amigo | C y D, cada cosa una vez, y también el amigo | | | C y D, si sube de nivel | |
 | Se abre una disputa | su canal | su canal | | | su canal |
+| Discord no puede abrir el canal de una disputa | lo lee al abrirla | | | | C, quien gestiona pedidos |
 | Se resuelve una disputa | C, D y su canal | C, y D si hay sanción | | | |
 | Un pago al booster se prepara, o se cancela antes de enviarlo | | solo su página | | | |
 | El oro del booster se ha enviado, o cambia su código | | D y T | | | |

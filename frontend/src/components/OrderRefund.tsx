@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { CheckCircle, Copy, RotateCcw } from 'lucide-react'
 import { ordersApi, type Refund, type Order } from '../services/api/orders'
@@ -29,9 +29,15 @@ export default function OrderRefund({ order, admin, onConfirmed }: Props) {
   const [busy, setBusy] = useState(false)
   const [code, setCode] = useState('')
   const [issued, setIssued] = useState<{ refund: Refund; code: string }>()
+  const [wasRead, setWasRead] = useState(false)
   const [error, setError] = useState('')
   const [copied, setCopied] = useState(false)
   const refund = order.refund
+  // The order knows of the code that was made here. From then on, a pending refund is another one: more gold arrived.
+  const isKnown = !!issued && !!refund && (refund.status === 'refunded' || issued.refund.expires_at === refund.expires_at)
+  useEffect(() => {
+    if (isKnown) setWasRead(true)
+  }, [isKnown])
   if (!refund || order.status !== 'cancelled') return null
 
   const done = refund.status === 'refunded'
@@ -40,7 +46,7 @@ export default function OrderRefund({ order, admin, onConfirmed }: Props) {
   const amount = refund.amount.toLocaleString('en-US') + 'g'
   const allowConfirm = !admin && onConfirmed && refund.status === 'awaiting_confirmation'
   const currentCode = issued && !done && !expired &&
-    (refund.status === 'pending' || issued.refund.expires_at === refund.expires_at) ? issued : undefined
+    (refund.status === 'pending' ? !wasRead : issued.refund.expires_at === refund.expires_at) ? issued : undefined
 
   async function submit() {
     if (!refund || busy || !accepted) return
@@ -50,6 +56,7 @@ export default function OrderRefund({ order, admin, onConfirmed }: Props) {
       if (admin) {
         const { data } = await ordersApi.sendRefund(order.id, refund.amount, reissue)
         setIssued(data)
+        setWasRead(false)
         setCopied(false)
       } else if (allowConfirm && code.trim()) {
         const { data } = await ordersApi.confirmRefund(order.id, code.trim())

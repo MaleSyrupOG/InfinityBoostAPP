@@ -5,7 +5,7 @@ import pytest
 
 from cogs.macro_export import MacroExportCog
 from cogs.orders import CreateOrderView, GameSelectForOrderView, OrdersCog
-from tests.fakes import embed_fields, listed_service
+from tests.fakes import FakeChannel, embed_fields, listed_service
 from tests.test_sales import ON_SALE, _macros, sells, staff  # noqa: F401  fixtures
 from tests.test_schedule import THRALL, asked_for, backend, interact, open_form, send_form  # noqa: F401  fixtures
 from tests.test_team_notice import catalogue  # noqa: F401  a fixture
@@ -22,6 +22,7 @@ def tickets(monkeypatch):
 
     async def create_payment_ticket(self, **order):
         asked.append((order["order_number"], order["total_gold"]))
+        return FakeChannel(77, "payment-wow-0001")
 
     monkeypatch.setattr(OrdersCog, "create_payment_ticket", create_payment_ticket)
     return asked
@@ -93,7 +94,7 @@ async def test_the_answer_and_the_ticket_say_what_is_left_to_pay(
     backend.answers["/bot/orders"] = (200, {"order_number": "WOW-0001", **answer})
     when = {"schedule_time": "2090-01-01 20:00"} if form.schedule_time else {}
 
-    (message,) = await send_form(form, interact(), **THRALL, **when)
+    message, _ = await send_form(form, interact(), **THRALL, **when)
 
     # The API refuses any other price than the one of the service, and takes the discount off itself.
     assert asked_for(backend)["total_gold"] == 100000

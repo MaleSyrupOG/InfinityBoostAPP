@@ -1,4 +1,4 @@
-import { formatGold } from '../../utils/format'
+import { formatGold, utcDate } from '../../utils/format'
 import { useState, useEffect } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { useAuth } from '../../context/AuthContext'
@@ -280,7 +280,7 @@ export default function EarningsPage() {
                   </span>
                 </div>
                 <div className="text-sm text-gray-400 mb-2">
-                  From {payment.admin_name} - {new Date(payment.created_at).toLocaleDateString('en-US')}
+                  From {payment.admin_name} - {utcDate(payment.created_at).toLocaleDateString('en-US')}
                 </div>
                 {/* Mini lifecycle indicator */}
                 <div className="flex items-center justify-between">
@@ -403,12 +403,12 @@ export default function EarningsPage() {
                     <StatusBadge kind="payout" status={payment.status} />
                   </div>
                   <div className="flex items-center gap-1 text-xs text-gray-500 mt-1">
-                    <span>{new Date(payment.created_at).toLocaleDateString('en-US')}</span>
+                    <span>{utcDate(payment.created_at).toLocaleDateString('en-US')}</span>
                     {payment.sent_at && (
-                      <><span className="text-gray-500">›</span><span>{new Date(payment.sent_at).toLocaleDateString('en-US')}</span></>
+                      <><span className="text-gray-500">›</span><span>{utcDate(payment.sent_at).toLocaleDateString('en-US')}</span></>
                     )}
                     {payment.confirmed_at && (
-                      <><span className="text-gray-500">›</span><span className="text-green-500">{new Date(payment.confirmed_at).toLocaleDateString('en-US')}</span></>
+                      <><span className="text-gray-500">›</span><span className="text-green-500">{utcDate(payment.confirmed_at).toLocaleDateString('en-US')}</span></>
                     )}
                   </div>
                 </div>

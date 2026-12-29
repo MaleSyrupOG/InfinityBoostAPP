@@ -152,6 +152,7 @@ async def test_admin_record_payment_transaction(
             "gold_amount": 100000,
             "character_received": "GoldChar",
             "realm_received": "Silvermoon",
+            "payment_code": order.verification_code,
         },
     )
     assert resp.status_code == 200
@@ -193,6 +194,7 @@ async def test_payment_auto_confirms_order_when_fully_paid(
             "gold_amount": 50000,
             "character_received": "PayChar",
             "realm_received": "Silvermoon",
+            "payment_code": order.verification_code,
         },
     )
     assert resp.status_code == 200

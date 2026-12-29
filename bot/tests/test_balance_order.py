@@ -89,7 +89,7 @@ async def test_who_has_no_balance_orders_as_before(open_form, backend, interact,
     when = {"schedule_time": "2090-01-01 20:00"} if form.schedule_time else {}
     backend.answers["/bot/orders"] = (200, {"order_number": "WOW-0001", "total_gold": 100000})
 
-    (message,) = await send_form(form, interact(), **THRALL, **when)
+    message, _ = await send_form(form, interact(), **THRALL, **when)
 
     assert message["embed"].title == "Order Created!" and "view" not in message
     (order,) = _ordered(backend)
@@ -335,13 +335,15 @@ async def test_a_message_that_they_dismissed_does_not_lose_the_ticket(review, ba
 
     async def send(content=None, **kwargs):
         assert kwargs["ephemeral"]
-        said.append(kwargs["embed"].title)
+        said.append(content or kwargs["embed"].title)
 
     click.edit_original_response, click.followup.send = gone, send
     confirm = next(button for button in asked.view.children if button.label.startswith("Order for"))
     await confirm.callback(click)
 
-    assert (said, tickets) == (["Order Created!"], [("WOW-0001", 95000)])
+    assert (said, tickets) == (
+        ["Order Created!", "A payment ticket has been created for you: <#77>"], [("WOW-0001", 95000)],
+    )
 
 
 @pytest.mark.parametrize("failure", [not_found(), aiohttp.ClientConnectionError("no route")], ids=["refused", "no connection"])

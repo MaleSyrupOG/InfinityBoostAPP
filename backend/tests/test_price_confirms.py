@@ -17,7 +17,7 @@ from tests.test_who_hears import (  # noqa: F401  most of them are fixtures
 )
 
 pytestmark = pytest.mark.asyncio(loop_scope="session")
-MONEY = {"character_received": "Bank", "realm_received": "Draenor"}
+MONEY = {"character_received": "Bank", "realm_received": "Draenor", "without_code": True}
 
 
 @pytest.fixture

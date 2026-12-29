@@ -802,6 +802,9 @@ class MarketingService:
             return False
 
         affiliate = await self._keep_affiliate(db, earning.affiliate_id)
+        await db.refresh(earning)  # as it is now that nobody else can change it: two admins can take it back at once
+        if earning.status == "cancelled":
+            return False
 
         # Load referral separately (no ORM relationship on AffiliateEarning)
         referral = None

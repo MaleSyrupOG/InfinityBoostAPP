@@ -4,6 +4,7 @@ import { advertiserApi } from '../../services/api'
 import { SEO } from '../../components/SEO'
 import EmptyState from '../../components/EmptyState'
 import TierBadge from '../../components/advertiser/TierBadge'
+import { formatLocalTime } from '../../utils/orderTime'
 
 const TRIGGER_LABELS: Record<string, string> = {
   order_completion: 'Order Completion',
@@ -27,16 +28,6 @@ function getBorderColor(oldTier: string, newTier: string, trigger: string): stri
   if (newOrder > oldOrder) return 'border-green-500'
   if (newOrder < oldOrder) return 'border-amber-500'
   return 'border-gray-500'
-}
-
-function formatDate(dateStr: string): string {
-  return new Date(dateStr).toLocaleDateString('en-US', {
-    year: 'numeric',
-    month: 'short',
-    day: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
-  })
 }
 
 function capitalize(str: string): string {
@@ -121,7 +112,7 @@ function TierHistoryPage() {
                         {TRIGGER_LABELS[item.trigger] ?? item.trigger}
                       </span>
                     </div>
-                    <span className="text-sm text-gray-500 shrink-0">{formatDate(item.created_at)}</span>
+                    <span className="text-sm text-gray-500 shrink-0">{formatLocalTime(item.created_at)}</span>
                   </div>
                   {item.reason && (
                     <div className="text-sm text-gray-400 mt-2">{item.reason}</div>

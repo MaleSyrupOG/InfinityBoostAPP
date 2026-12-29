@@ -78,7 +78,15 @@ async def send_refund(order_id: UUID, data: SendRefund, response: Response,
                       admin: User = require_permission(MANAGE_PAYMENTS),
                       db: AsyncSession = Depends(get_db)):
     """Record an in-game return, or replace its code without another transfer."""
-    order = await _locked_order(db, Order.id == order_id)
+    return await _send(db, await _locked_order(db, Order.id == order_id), data, admin, "web", response)
+
+
+async def send_discord(db: AsyncSession, number: str, data: SendRefund, admin: User, response: Response) -> dict:
+    """The same, with /admin refund."""
+    return await _send(db, await _locked_order(db, Order.order_number == number.upper()), data, admin, "discord", response)
+
+
+async def _send(db: AsyncSession, order: Order, data: SendRefund, admin: User, channel: str, response: Response) -> dict:
     if not order.refund or order.refund_confirmed_at or order.gold_paid != data.amount:
         raise HTTPException(409, "Check the outstanding refund amount and refresh this order.")
     if bool(order.refund_sent_at) != data.reissue:
@@ -93,7 +101,7 @@ async def send_refund(order_id: UUID, data: SendRefund, response: Response,
     order.refund_expires_at = now + timedelta(hours=24)
     order.refund_code_digest = _digest(order, code)
     action = AuditAction.REFUND_REISSUED if data.reissue else AuditAction.REFUND_SENT
-    summary = await _save(db, order, admin, action, "web")
+    summary = await _save(db, order, admin, action, channel)
     response.headers["Cache-Control"] = "no-store"
     return {"refund": summary, "code": code}
 

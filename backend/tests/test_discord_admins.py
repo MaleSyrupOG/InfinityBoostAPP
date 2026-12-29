@@ -51,6 +51,8 @@ ASKS = {
         "confirmed_by_discord_id": "{}",
     }}),
     ("GET", "/bot/transactions/{order_number}"): (PAYMENTS, {}),
+    ("GET", "/bot/orders/{order_number}/gold"): (PAYMENTS, {}),
+    ("POST", "/bot/orders/{order_number}/refund/send"): (PAYMENTS, {"json": {"amount": 5}}),
     ("GET", "/booster-payments/bot/to-send"): (PAYMENTS, {"params": {"orders": "WOW-NONE"}}),
     ("GET", "/bot/booster-applications"): (RECRUITMENT, {}),
     ("PATCH", "/bot/booster-applications/{app_id}/review"): (RECRUITMENT, {"json": {"approved": True}}),
@@ -64,7 +66,7 @@ ASKS = {
 # Of a customer, a booster or an advertiser, who can only do what is theirs, or of the bot itself.
 OF_OTHERS = {
     "GET /bot/services", "GET /bot/quote", "POST /bot/orders", "POST /bot/orders/{order_number}/no-ticket",
-    "POST /bot/orders/{order_number}/refund/confirm",
+    "POST /bot/orders/{order_number}/refund/confirm", "POST /bot/orders/{order_number}/submit-payment",
     "GET /bot/users/{discord_id}/profile", "POST /bot/users/{discord_id}/referral",
     "POST /bot/users/{discord_id}/referral/apply",
     "POST /bot/booster-applications", "POST /bot/advertiser-applications",
@@ -361,7 +363,7 @@ async def test_the_price_and_the_gold_write_who_did_it(bot_client, admin_user, b
 
     priced = await bot_client.patch(f"/bot/orders/{order.order_number}", json={"total_gold": 90_000})
     paid = await bot_client.post("/bot/transactions", json={
-        "order_number": order.order_number, "gold_amount": 90_000, "character_received": "Bank", "realm_received": "Draenor",
+        "order_number": order.order_number, "gold_amount": 90_000, "character_received": "Bank", "realm_received": "Draenor", "without_code": True,
         "confirmed_by_discord_id": admin_user.discord_id,
     })
 
@@ -385,7 +387,7 @@ async def test_a_movement_by_hand_writes_who_did_it_on_both_sides(
 
     answer = await (admin_client if source == "web" else bot_client).post(path, json={
         "order_number": order.order_number, "gold_amount": 20_000, "type": type, "character_received": "Bank",
-        "realm_received": "Draenor", **({"confirmed_by_discord_id": admin_user.discord_id} if source == "discord" else {}),
+        "realm_received": "Draenor", "payment_code": order.verification_code, **({"confirmed_by_discord_id": admin_user.discord_id} if source == "discord" else {}),
     })
 
     assert answer.status_code == 200, answer.text
@@ -403,7 +405,7 @@ async def test_a_movement_that_changes_the_price_writes_both(admin_client, bough
 
     answer = await admin_client.post("/transactions", json={
         "order_id": str(order.id), "gold_amount": 90_000, "total_gold": 90_000, "character_received": "Bank",
-        "realm_received": "Draenor",
+        "realm_received": "Draenor", "without_code": True,
     })
 
     assert answer.status_code == 200, answer.text

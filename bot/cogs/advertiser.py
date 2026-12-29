@@ -146,7 +146,7 @@ class BookOrderModal(discord.ui.Modal, title="Book Order for Customer"):
             except Exception as e:
                 logger.error("[Advertiser] Could not create payment ticket: %s", e)
             if payment_channel is None:
-                await self.cog.api.no_payment_ticket(result["order_number"])
+                await self.cog.api.no_ticket(result["order_number"])
 
             # The rate that the order saved: the tier of the advertiser can change before they are paid.
             # An admin who is no advertiser books for the platform, and has none.
@@ -169,7 +169,7 @@ class BookOrderModal(discord.ui.Modal, title="Book Order for Customer"):
                 embed.add_field(name="Payment Channel", value=payment_channel.mention, inline=False)
                 embed.set_footer(text="Payment ticket created. Customer will be contacted.")
             else:
-                embed.set_footer(text="Order is pending payment from customer")
+                embed.set_footer(text="Its payment ticket could not be opened. The admins know it, and your customer can pay from the page of the order.")
 
             await interaction.followup.send(embed=embed, ephemeral=True)
         else:

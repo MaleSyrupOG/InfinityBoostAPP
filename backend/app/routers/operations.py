@@ -21,8 +21,9 @@ from app.models.operations import (
 )
 from app.services.auth import get_current_user, has_role
 from app.permissions import MANAGE_ORDERS, MANAGE_USERS, has_permission, refuse_unless_can, require_permission
-from app.services.bot_webhook import tell_bot
+from app.services.bot_webhook import has_bot, tell_bot
 from app.services.operations_service import WITH_TEAM, operations_service, takes_part, team_of
+from app.services.order_notices import announce_no_dispute_ticket
 from app.services.private_files import signed
 from app.services.team_sync import admins_who_can
 from app.validation import MAX_NUMBER, UtcDateTime
@@ -713,6 +714,8 @@ async def create_dispute(
     if channel and channel.get("channel_id"):
         dispute.discord_channel_id = channel["channel_id"]
         await db.commit()
+    elif has_bot():
+        await announce_no_dispute_ticket(db, order, current_user, data.subject)
     await db.refresh(dispute)
 
     return {

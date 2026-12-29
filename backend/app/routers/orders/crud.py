@@ -541,13 +541,18 @@ async def submit_payment(
     and not already have payment_submitted_at set.
     Sets payment_submitted_at to current UTC time; keeps status PENDING. The admins and the payment ticket hear it.
     """
+    order = await mark_payment_sent(db, Order.id == order_id, current_user, background_tasks)
+    return OrderOwnerResponse.model_validate(order)
+
+
+async def mark_payment_sent(db: AsyncSession, which, customer: User, background_tasks: BackgroundTasks) -> Order:
+    """The customer says that they sent the gold, on the web or with the button of its ticket. `which`: a condition on Order."""
     # Locked: at the last second, either this counts or the deadline cancels the order, never both.
-    result = await db.execute(select(Order).where(Order.id == order_id).with_for_update())
-    order = result.scalar_one_or_none()
+    order = await db.scalar(select(Order).where(which).with_for_update())
 
     if not order:
         raise HTTPException(status_code=404, detail="Order not found")
-    if order.customer_id != current_user.id:
+    if order.customer_id != customer.id:
         raise HTTPException(status_code=403, detail="Not authorized")
     if order.status != OrderStatus.PENDING:
         raise HTTPException(status_code=400, detail="Order is not in pending status")
@@ -567,8 +572,7 @@ async def submit_payment(
         )
     except Exception:
         logger.warning("WebSocket notification failed for order %s", order.id, exc_info=True)
-
-    return OrderOwnerResponse.model_validate(order)
+    return order
 
 
 @router.post("/{order_id}/cancel", response_model=OrderOwnerResponse)

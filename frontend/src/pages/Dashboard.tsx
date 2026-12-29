@@ -1,6 +1,6 @@
 import { orderStatus } from '../utils/status'
 import { CustomerStatusBadge } from '../components/ui/StatusBadge'
-import { formatGold, orderPrice } from '../utils/format'
+import { formatGold, orderPrice, utcDate, formatDateTime } from '../utils/format'
 import { isBundleOrder } from '../utils/bundle'
 import { Fragment, useState, useEffect, useRef } from 'react'
 import { useQuery } from '@tanstack/react-query'
@@ -71,17 +71,8 @@ function Dashboard() {
   const totalPages = Math.ceil(totalOrders / pageSize) || 1
   const stats = statsData?.data
 
-  const formatDate = (dateString: string) => {
-    return new Date(dateString).toLocaleDateString('en-US', {
-      month: 'short',
-      day: 'numeric',
-      hour: '2-digit',
-      minute: '2-digit',
-    })
-  }
-
   const formatMemberSince = (dateString: string) => {
-    return new Date(dateString).toLocaleDateString('en-US', {
+    return utcDate(dateString).toLocaleDateString('en-US', {
       month: 'short',
       year: 'numeric',
     })
@@ -255,7 +246,7 @@ function Dashboard() {
                           )}
                         </td>
                         <td className="py-4 pr-4 text-gray-400">
-                          {formatDate(order.created_at)}
+                          {formatDateTime(order.created_at)}
                         </td>
                         <td className="py-4">
                           <div className="flex items-center gap-3">

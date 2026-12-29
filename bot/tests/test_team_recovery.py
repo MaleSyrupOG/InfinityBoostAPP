@@ -3,8 +3,10 @@
 As in test_team_invitations.py, the webhook, the cogs, the commands and the API client are the real ones.
 """
 import asyncio
+from datetime import timedelta
 from types import SimpleNamespace
 
+import discord
 import pytest
 
 import webhook_handlers
@@ -412,6 +414,40 @@ async def test_a_ticket_is_not_opened_again_and_again(why, no_ticket, web, cog, 
         await follow(cog)
 
     assert tries == ["order-wow-0001"]
+
+
+@pytest.mark.parametrize("who", ["chosen by an admin", "won the roll"])
+async def test_the_ticket_of_a_team_opens_when_the_bot_has_the_permission(
+    who, no_ticket, web, cog, backend, fake_bot, fake_guild, booster_member, monkeypatch,  # noqa: F811
+):
+    """Nobody tried again: the leader had nowhere to invite from."""
+    allowed, real, now = [], fake_guild.create_text_channel, discord.utils.utcnow()
+
+    async def create_text_channel(**kwargs):
+        if not allowed:
+            raise forbidden()
+        return await real(**kwargs)
+
+    monkeypatch.setattr(fake_guild, "create_text_channel", create_text_channel)
+    monkeypatch.setattr(discord.utils, "utcnow", lambda: now)
+    if who == "won the roll":
+        fake_guild.members[111] = booster_member
+        order = {**backend.answers[f"/bot/orders/{NUMBER}"][1], "booster_id": "b-1", "booster_discord_id": "111"}
+        assert await fake_bot.cogs["BoosterCog"]._open_lead_ticket(fake_guild, order, booster_member, None) is None
+    else:
+        no_ticket()
+        await web("lead", "444", MATE, by="888")
+    for _ in range(3):
+        await follow(cog)
+    allowed.append(True)
+    await follow(cog)
+    assert fake_guild.created == []  # it is not time yet
+
+    now += timedelta(minutes=11)
+    for _ in range(3):
+        await follow(cog)
+
+    assert [one["name"] for one in fake_guild.created] == ["order-wow-0001"]
 
 
 @pytest.mark.parametrize("who", ["a new leader", "a member"])

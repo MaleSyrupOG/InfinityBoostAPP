@@ -29,6 +29,7 @@ from tests.fakes import FakeChannel, embed_fields, fill, forbidden
 from tests.test_admin_commands import COMMANDS, boss, run  # noqa: F401  fixtures
 from tests.test_admin_commands import api as admin_api  # noqa: F401
 from tests.test_check_orders import listing
+from tests.test_gold_windows import GOLD
 from tests.test_schedule import backend, interact, open_form  # noqa: F401  fixtures
 from tests.test_team_invitations import guest  # noqa: F401
 from tests.test_team_money import (  # noqa: F401  most of them are fixtures
@@ -75,6 +76,7 @@ async def test_no_command_of_an_admin_repeats_the_message_of_the_backend(
         status=status, booster_discord_id="111", discord_channel_id="77",
     ))
     admin_api.answers[asked] = (200, answer)
+    admin_api.answers["get", "/bot/orders/WOW-0001/gold"] = (200, {**GOLD, "status": status})
     args = COMMANDS[command][0]
 
     said, in_the_ticket = await run(command, *((NUMBER, booster_member) if what == "assign" else args))

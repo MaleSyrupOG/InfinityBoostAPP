@@ -107,7 +107,8 @@ NOT_SAVED = {
     "OpenTicket.channel_id", "OpenTicket.order_number",
     # They are compared with what is saved, and another one is refused or changes nothing.
     "OrderCreate.expected_price", "OrderCreate.expected_to_pay", "BotOrderCreate.expected_to_pay", "SendRefund.amount",
-    "BotOrderUpdate.deleted_channel_id",
+    "BotOrderUpdate.deleted_channel_id", "ConfirmPayment.payment_code", "TransactionCreate.payment_code",
+    "BotTransactionCreate.payment_code",
     # A step is one of a list, which their routes look at.
     "BotTrackingUpdate.step", "LiveTrackingUpdate.step",
     # How many minutes from now.

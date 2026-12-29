@@ -123,7 +123,7 @@ test('Two boosters follow a solo roll live until its winner declines, wins again
   expect(order.required_boosters).toBe(1);
   await api(admin.page, '/transactions', {
     type: 'payment', order_id: order.id, gold_amount: 50000,
-    character_received: 'Localtest', realm_received: 'Silvermoon',
+    character_received: 'Localtest', realm_received: 'Silvermoon', without_code: true,
   });
   // The local bot opens the roll of a paid order.
   await expect.poll(async () => (await api(admin.page, path)).status, { timeout: 18_000 }).toBe('rolling');

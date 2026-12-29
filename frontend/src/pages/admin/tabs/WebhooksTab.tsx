@@ -7,6 +7,7 @@ import { hasRole } from '../../../services/api/auth'
 import { FailedQuery } from '../../../components/ui/QueryError'
 import { apiReason } from '../../../utils/apiError'
 import { stateOf } from '../../../utils/status'
+import { utcDate } from '../../../utils/format'
 
 export default function WebhooksTab() {
   const queryClient = useQueryClient()
@@ -96,7 +97,7 @@ export default function WebhooksTab() {
 
   const formatDate = (dateStr: string | null) => {
     if (!dateStr) return 'Never'
-    return new Date(dateStr).toLocaleString('en-US')
+    return utcDate(dateStr).toLocaleString('en-US')
   }
 
   const openDetail = (webhook: any) => {

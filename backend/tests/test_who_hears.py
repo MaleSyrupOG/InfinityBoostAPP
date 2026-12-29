@@ -64,7 +64,7 @@ BOT = "http://bot.test"
 APP = Path(app.__file__).resolve().parent
 REPOSITORY = Path(__file__).resolve().parents[2]  # in the container it is `/`, with these two files (checks.yaml)
 SIDES = ("web", "discord")
-PAYING = {"character_received": "Bank", "realm_received": "Draenor"}
+PAYING = {"character_received": "Bank", "realm_received": "Draenor", "without_code": True}
 
 
 # ------------------------------------------------------------------------------------------- what each one hears
@@ -320,7 +320,7 @@ TABLE = {
     "the payment is confirmed": Row(
         order=SAYS_PAID, customer=PAID,
         ways={
-            "Confirm Payment": lambda w: w.admin.post(f"/admin/orders/{w.id}/confirm-payment"),
+            "Confirm Payment": lambda w: w.admin.post(f"/admin/orders/{w.id}/confirm-payment", json={"without_code": True}),
             "Record Payment": _pay("/transactions"),
             "/admin confirm": _pay("discord"), "the status": _status("confirmed"), "Override": _override("confirmed"),
             "the status in Discord": _in_discord(status="confirmed"),
@@ -333,6 +333,10 @@ TABLE = {
             "/admin confirm": _pay("discord", 30_000), "/admin confirm with another price": _pay("discord", 30_000, total_gold=90_000),
         },
     ),
+    "gold arrives for a cancelled order": Row(
+        order={"status": OrderStatus.CANCELLED}, customer=hears("Your Gold Will Be Returned"),
+        ways={"Record Gold": _pay("/transactions", 30_000), "/admin confirm": _pay("discord", 30_000)},
+    ),
     "the payment is refused": Row(
         order=SAYS_PAID, customer=hears("Payment Not Confirmed"),
         ways={"Reject Payment": lambda w: w.admin.post(
@@ -341,7 +345,12 @@ TABLE = {
     ),
     "the customer says that they paid": Row(
         order=PENDING, admin=hears("Payment Marked as Sent", discord=False),
-        ways={"I Have Paid": lambda w: w.as_user(w.people.customer).post(f"/orders/{w.id}/submit-payment")},
+        ways={
+            "I Have Paid": lambda w: w.as_user(w.people.customer).post(f"/orders/{w.id}/submit-payment"),
+            "I Sent the Gold": lambda w: w.bot.post(
+                f"/bot/orders/{w.number}/submit-payment", json={"discord_id": w.people.customer.discord_id},
+            ),
+        },
     ),
     "the price is set": Row(
         order={**PENDING, "total_gold": 0, "service_id": None},
@@ -563,6 +572,23 @@ async def test_a_part_of_a_payment_says_what_is_left(world, people, db_session, 
     assert [body["message"] for body in told.of("notification")] == said
 
 
+async def test_gold_for_a_cancelled_order_says_that_it_comes_back(world, people, db_session, told, pages):  # noqa: F811
+    """It read that it was paid in full, or how much was left to pay."""
+    w = await world(status=OrderStatus.CANCELLED)
+    page = await pages(people.customer)
+
+    await _do(_pay("discord", 100_000), w)
+
+    message = (
+        f"100,000g arrived for order {w.number}, which is cancelled. An admin will give it back to you in the game, with a code to "
+        "confirm that you have it."
+    )
+    assert await _messages_of(db_session, people.customer) == [message]
+    private, = told.of("notification")
+    assert (private["message"], private["url"]) == (message, order_page(w.number))
+    assert w.id in [change.get("order_id") for change in _messages(page, "order_update")]  # its open page shows the refund
+
+
 @pytest.mark.parametrize("paid, says", [
     (0, "100,000g is left to pay before {due} UTC. If it does not arrive by then, the order is cancelled."),
     (30_000, "70,000g is left to pay."),  # nobody loses an order that they paid a part of
@@ -615,7 +641,8 @@ async def test_the_admins_check_the_ticket_of_that_payment_if_discord_does_not_a
     assert await heard(people.admin) == (hears("Check the Payment Ticket", discord=False) if missing else {})
     assert await _messages_of(db_session, people.admin) == ([
         f"Discord did not answer about the payment ticket of order {w.number}, which waits for its payment again. See if it is open: "
-        "without it, Carla does not know where to pay. They may not be in the server, or the bot may be off or without permission."
+        "without it, Carla does not know where to pay. They may not be in the server, its category may be full (Discord takes 50 "
+        "channels in each one), or the bot may be off or without permission."
     ] if missing else [])
 
 
@@ -1491,7 +1518,8 @@ async def _answered(response):
 def _no_ticket(number: str) -> str:
     return (
         f"Discord did not open the payment ticket of order {number}: talk to Carla, who does not know where to pay. They may "
-        "not be in the server, or the bot may be off or without permission."
+        "not be in the server, its category may be full (Discord takes 50 channels in each one), or the bot may be off or without "
+        "permission."
     )
 
 
@@ -1550,6 +1578,40 @@ async def test_only_an_order_that_exists_and_has_no_ticket_is_told(world, people
 
     assert (await bot_client.post("/bot/orders/WOW-NONE/no-ticket")).status_code == 404
     assert await heard(people.admin) == {}
+
+
+@pytest.mark.parametrize("has_the_one_of_its_payment", [True, False])
+async def test_the_ticket_of_a_booster_that_does_not_open_is_told_to_the_admins(
+    has_the_one_of_its_payment, world, people, bot_client, heard, db_session,  # noqa: F811
+):
+    """Its category is full, or the bot has no permission: the order goes on, and nobody knew that they had nowhere to talk."""
+    w = await world(**{**PLAYING, "has": "booster", "discord_channel_id": "4242" if has_the_one_of_its_payment else None})
+
+    await _ok(bot_client.post(f"/bot/orders/{w.number}/no-ticket"))
+
+    assert await heard(people.admin) == hears("No Order Ticket", discord=False)
+    assert await heard(people.advertiser) == await heard(people.customer) == await heard(people.booster) == {}
+    message, = await _messages_of(db_session, people.admin)
+    assert message == (
+        f"Discord did not let the bot open the ticket of order {w.number}: Carla and Bruno have nowhere to talk. Its category may be "
+        "full (Discord takes 50 channels in each one) or deleted, or the bot may be without permission. When that is solved it opens by "
+        "itself, in some minutes."
+    )
+
+
+@pytest.mark.parametrize("answer", [200, 500, None], ids=["it opens", "refused", "no answer"])
+async def test_a_dispute_without_its_ticket_is_told_to_the_admins(answer, world, people, heard, told, db_session):
+    """That ticket is what calls them: without it nobody knew that somebody complained."""
+    w = await world(**PLAYING)
+    told.refuses = {"dispute-created": answer}
+
+    await _dispute(w)
+
+    assert await heard(people.admin) == ({} if answer == 200 else hears("No Dispute Ticket", discord=False))
+    assert await heard(people.customer) == await heard(people.booster) == {}
+    if answer != 200:
+        message, = await _messages_of(db_session, people.admin)
+        assert message.startswith(f"Carla opened a dispute about order {w.number}: Late. Discord did not open its ticket, or did not answer")
 
 
 async def test_an_order_with_its_ticket_worries_nobody(people, as_user, heard, told, test_service):  # noqa: F811

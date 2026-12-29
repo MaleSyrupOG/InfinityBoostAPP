@@ -17,6 +17,7 @@ from service_prices import (
     REGIONS, add_team, add_total, balance_used, loyalty_notice, menu_price, options_notice, with_team,
 )
 from validation import as_text, validate_order_number
+from views import PaymentSentButton, PaymentSentView
 
 logger = logging.getLogger(__name__)
 
@@ -106,20 +107,33 @@ def team_reads(order: dict) -> str | None:
     return None
 
 
-def add_payment_deadline(embed: discord.Embed, order: dict | None) -> None:
+def asks_for_gold(payment: dict | None) -> bool:
+    """Is there gold to send now, and somebody to send it to? `payment` (shared_api.get_payment) says it: asks_for_gold of the
+    backend. Only then does a ticket have the button that says that it was sent."""
+    return bool(payment and payment.get("left") and not payment.get("waits"))
+
+
+def sent_button(order_number: str, customer_discord_id: int | str, payment: dict | None) -> PaymentSentView | None:
+    """For every message that asks for the gold of an order in the ticket where it is paid."""
+    return PaymentSentView(order_number, str(customer_discord_id)) if asks_for_gold(payment) else None
+
+
+def add_payment_deadline(embed: discord.Embed, order: dict | None, *, has_button: bool = True) -> None:
     """Say until when the order can be paid, if the backend cancels it at the time saved in it.
 
-    Nothing edits the message later, so it also says what stops the deadline and where to see a new one.
+    Nothing edits the message later, so it also says what stops the deadline and where to see a new one. `has_button`: the
+    message has the one that says that the gold was sent.
     """
     if not order or not order.get("payment_due_at") or order["status"] != "pending" or order.get("gold_paid"):
         return
     due = datetime.fromisoformat(order["payment_due_at"]).replace(tzinfo=timezone.utc)
+    how = f"Press **{PaymentSentButton.LABEL}**, or mark it" if has_button else "Mark it"
     embed.add_field(
         name="Pay Before",
         value=(
             f"{discord.utils.format_dt(due, 'f')} ({discord.utils.format_dt(due, 'R')})\n"
             "If no payment has arrived or been marked as sent by then, the order is cancelled automatically.\n"
-            f"Already paid? Mark it on [your order page]({Config.FRONTEND_URL}/lookup?order={order['order_number']}), "
+            f"Already paid? {how} on [your order page]({Config.FRONTEND_URL}/lookup?order={order['order_number']}), "
             "which always shows the current deadline."
         ),
         inline=False,
@@ -156,12 +170,13 @@ def add_how_to_pay(embed: discord.Embed, order_number: str, payment: dict | None
     While no character receives that gold, no time runs: the API gives no date then (add_payment_deadline), and `waits`."""
     payment = payment or {}
     pay_to, code = payment.get("pay_to"), payment.get("code")
+    how = f"Press **{PaymentSentButton.LABEL}** below, or mark it" if asks_for_gold(payment) else "Mark the payment as sent"
     steps = [
         f"Trade **{payment['left']:,}g** to {receiver(pay_to)}" if pay_to
         else "Wait here: an admin will tell you which character receives the gold"
         + (". Your time to pay starts then" if payment.get("waits") else ""),
         f"Whisper your code `{code}` during the trade" if code else "Whisper the code of your order during the trade",
-        f"Mark the payment as sent on [your order page]({Config.FRONTEND_URL}/lookup?order={order_number})",
+        f"{how} on [your order page]({Config.FRONTEND_URL}/lookup?order={order_number})",
         "An admin will confirm it. You can post a screenshot of the trade here, but you do not need one",
     ]
     embed.add_field(name="📋 How to Pay", value="\n".join(f"{n}. {step}" for n, step in enumerate(steps, 1)), inline=False)
@@ -244,7 +259,7 @@ class OrdersCog(BaseCog):
 
             # A total of 0 is not always a price to set: a sale can take the whole price off. The API knows.
             # If it does not answer, the name says it: the form gives one of these and the web the other.
-            order = await self.api.get_order(order_number)
+            order, view = await self.api.get_order(order_number), None
             needs_price = (
                 order.get("needs_price") if order else service_name.startswith(("[CUSTOM]", "[Custom Order]"))
             )
@@ -273,12 +288,12 @@ class OrdersCog(BaseCog):
                 embed.set_footer(text="There is nothing to pay until the price is set.")
             else:
                 # Standard order with fixed price
-                embed = await self._payment_embed(
+                embed, view = await self._ask_to_pay(
                     order_number, order, customer, service_name=service_name, total_gold=total_gold,
                     character=f"{character_name}-{character_realm}", region=region, again=again,
                 )
 
-            await channel.send(embed=embed)
+            await channel.send(embed=embed, view=view)
 
             # Ping admin
             if Config.ADMIN_ROLE_ID:
@@ -305,12 +320,13 @@ class OrdersCog(BaseCog):
             logger.error("[PaymentTicket] Error creating ticket: %s", e)
             return None
 
-    async def _payment_embed(
+    async def _ask_to_pay(
         self, order_number: str, order: dict | None, customer: discord.Member, *, service_name: str, total_gold: int,
         character: str, region: str, again: bool,
-    ) -> discord.Embed:
-        """What the ticket of a payment says: what was ordered, and how to pay it or why there is nothing to pay. `order` is
-        None if the API does not say how it is."""
+    ) -> tuple[discord.Embed, PaymentSentView | None]:
+        """What the ticket of a payment says: what was ordered, and how to pay it or why there is nothing to pay. With the button
+        to say that it was sent, if there is something to send. `order` is None if the API does not say how it is."""
+        view = None
         is_paid = bool(again and order and (order.get("gold_paid") or 0) >= order["total_gold"])  # also one that costs nothing
         title = "📦 Payment Under Review" if is_paid else "💰 Payment Required" if total_gold else "📦 Order Created"
         now = "Your order waits for its payment again." if again else \
@@ -325,25 +341,26 @@ class OrdersCog(BaseCog):
         embed.add_field(name="Character", value=character, inline=False)
         add_team(embed, order)
         if total_gold and not is_paid:
-            add_how_to_pay(embed, order_number, await self.api.get_payment(order_number))
-            add_payment_deadline(embed, order)
+            payment = await self.api.get_payment(order_number)
+            view = sent_button(order_number, customer.id, payment)
+            add_how_to_pay(embed, order_number, payment)
+            add_payment_deadline(embed, order, has_button=view is not None)
         else:
             embed.add_field(
                 name="📋 What Happens Next", inline=False,
                 value="There is no gold to trade now. An admin is looking at its payment." if is_paid
                 else COSTS_NOTHING,
             )
-        return embed
+        return embed, view
 
     async def ask_to_pay_again(self, channel: discord.TextChannel, order: dict, customer: discord.Member, **about) -> None:
         """The payment ticket of an order that waits for its payment again was still open: it says how it is now."""
-        await channel.send(customer.mention, embed=await self._payment_embed(
-            order["order_number"], order, customer, again=True, **about,
-        ))
+        embed, view = await self._ask_to_pay(order["order_number"], order, customer, again=True, **about)
+        await channel.send(customer.mention, embed=embed, view=view)
 
     async def give_payment_ticket(self, interaction: discord.Interaction, order_number: str, **order) -> None:
-        """The payment ticket of whoever has just ordered here, with its link. If it cannot be opened the backend tells the
-        admins, as with an order of the web."""
+        """The payment ticket of whoever has just ordered here, with its link. If it cannot be opened, because its category is full
+        for example, they read it, and the backend tells the admins as with an order of the web."""
         channel = None
         try:
             channel = await self.create_payment_ticket(
@@ -356,7 +373,17 @@ class OrdersCog(BaseCog):
         except Exception as e:
             logger.error("[PaymentTicket] Could not give the ticket of %s: %s", order_number, e, exc_info=True)
         if channel is None:
-            await self.api.no_payment_ticket(order_number)
+            told = await self.api.no_ticket(order_number)
+            who = "The admins know it and will write to you." if told and "error" not in told else "Please tell an admin."
+            page = f"[its page]({Config.FRONTEND_URL}/lookup?order={order_number})"
+            # A custom order waits for its price, and another can cost nothing
+            what_now = f"{page} says how to pay it." if order["total_gold"] else f"you can follow it on {page}."
+            try:
+                await interaction.followup.send(
+                    f"The ticket of your order could not be opened. {who} The order is saved, and {what_now}", ephemeral=True,
+                )
+            except Exception as e:
+                logger.warning("[PaymentTicket] Could not tell the customer of %s that it has no ticket: %s", order_number, e)
 
     @commands.Cog.listener()
     async def on_ready(self):

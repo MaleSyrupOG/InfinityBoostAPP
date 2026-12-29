@@ -1,0 +1,335 @@
+/// <reference path="./node.d.ts" />
+import { readFileSync } from 'node:fs';
+import { expect, test, type Page } from '@playwright/test';
+
+/** Whoever says that the gold of a customer arrived reads whose it is and writes the code that came with it, and the gold that
+ *  arrives for a cancelled order is written down to give it back. The API is mocked: the rules are in
+ *  backend/tests/test_payment_code.py and test_late_gold.py. */
+
+const ADMIN = {
+  id: 'admin-1', discord_id: '1', discord_username: 'Boss', role: 'admin', roles: ['customer', 'admin'], is_guild_member: true, has_seen_walkthrough: true,
+};
+const CUSTOMER = { ...ADMIN, id: 'user-1', discord_username: 'Leo', role: 'customer', roles: ['customer'] };
+const ORDER = {
+  id: 'order-1', order_number: 'WOW-0100', verification_code: 'PAY-ABC123', customer_id: 'user-1', booster_id: null, advertiser_id: null, service_id: 'service-1',
+  service_name: 'Mythic+ 10 Carry', status: 'pending', total_gold: 80000, gold_paid: 30000, needs_price: false, paid_with_balance: false, selected_options: null,
+  character_name: 'Arthas', character_realm: 'Silvermoon', character_class: null, faction: 'alliance', region: 'eu', notes: null, discord_channel_id: null,
+  created_at: '2026-12-26T18:00:00', updated_at: '2026-12-26T18:00:00', completed_at: null, scheduled_for: null, payment_submitted_at: '2026-12-26T19:00:00',
+  payment_rejection_reason: null, roll_ends_at: null, assembly_status: null, required_boosters: 1, role_template_override: null, current_step: null, version: 1,
+  order_boosters: [], customer: { id: 'user-1', discord_username: 'Leo' }, booster: null, service: null, pay_to: null,
+};
+const CANCELLED = { ...ORDER, status: 'cancelled', gold_paid: 0, payment_submitted_at: null, refund: null };
+const OTHER = 'This is not the code of order WOW-0100: the gold is of another one.';
+
+type Sent = { path: string; body: Record<string, unknown> | null };
+
+/** Opens a page. Returns what it sends. `order` is what the API says of the order: a test can change it. */
+async function open(page: Page, path: string, server: { order: Record<string, unknown>; refuse?: string; history?: { list: unknown[] } }, user: object = { ...ADMIN, is_owner: true }) {
+  const sent: Sent[] = [];
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.routeWebSocket('**/ws/orders', () => {});
+  await page.addInitScript(() => localStorage.setItem('token', 'fake-jwt-token'));
+  await page.route((url) => url.origin === 'http://localhost:8000', async (route) => {
+    const { pathname } = new URL(route.request().url());
+    if (route.request().method() === 'POST') {
+      sent.push({ path: pathname, body: route.request().postDataJSON() });
+      if (server.refuse) return route.fulfill({ status: 400, json: { detail: server.refuse } });
+      return route.fulfill({ json: { ...server.order } });
+    }
+    const { verification_code: _, ...listed } = server.order;  // the lists have no code
+    const known: Record<string, unknown> = {
+      '/auth/me': user, '/orders/order-1': server.order, '/orders/order-1/history': server.history?.list ?? [], '/admin/boosters': [],
+      '/orders/': { orders: [listed], total: 1, page: 1, page_size: 100 }, '/orders/lookup/WOW-0100': server.order,
+    };
+    await route.fulfill(known[pathname] ? { json: known[pathname] } : { status: 404, json: { detail: 'Not mocked' } });
+  });
+  await page.goto(path);
+  return sent;
+}
+
+const whose = (page: Page) => page.getByRole('group', { name: 'Whose gold it is' });
+const code = (page: Page) => page.getByLabel('Code that came with the gold');
+const none = (page: Page) => page.getByRole('checkbox', { name: /It came without a code/ });
+
+test('the window says whose the gold is, and asks for its code', async ({ page }) => {
+  const sent = await open(page, '/admin/orders/order-1', { order: ORDER });
+  await page.getByRole('button', { name: 'Confirm Payment' }).click();
+  const dialog = page.getByRole('alertdialog');
+
+  for (const said of ['Arthas-Silvermoon', 'Mythic+ 10 Carry', '50,000g', 'PAY-ABC123']) await expect(whose(page)).toContainText(said);
+  const confirm = dialog.getByRole('button', { name: 'Confirm Payment' });
+  await expect(confirm).toBeDisabled();
+  await code(page).fill('   ');
+  await expect(confirm).toBeDisabled();
+
+  await code(page).fill(' pay-abc123 ');
+  await confirm.click();
+
+  await expect(dialog).toBeHidden();
+  expect(sent).toEqual([{ path: '/admin/orders/order-1/confirm-payment', body: { payment_code: 'pay-abc123' } }]);
+});
+
+test('the code of another order is refused, and the window stays to write it again', async ({ page }) => {
+  const server = { order: ORDER, refuse: OTHER as string | undefined };
+  const sent = await open(page, '/admin/orders/order-1', server);
+  await page.getByRole('button', { name: 'Confirm Payment' }).click();
+  await code(page).fill('PAY-0THER0');
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Confirm Payment' }).click();
+
+  await expect(page.getByText(OTHER)).toBeVisible();
+  await expect(code(page)).toHaveValue('PAY-0THER0');
+
+  server.refuse = undefined;
+  await code(page).fill('PAY-ABC123');
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Confirm Payment' }).click();
+  await expect(page.getByRole('alertdialog')).toBeHidden();
+  expect(sent).toHaveLength(2);
+});
+
+test('gold without a code is confirmed only if the admin says so', async ({ page }) => {
+  const sent = await open(page, '/admin/orders/order-1', { order: ORDER });
+  await page.getByRole('button', { name: 'Confirm Payment' }).click();
+  await code(page).fill('half of it');
+  await none(page).check();
+
+  await expect(code(page)).toBeDisabled();
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Confirm Payment' }).click();
+
+  await expect(page.getByRole('alertdialog')).toBeHidden();
+  expect(sent[0].body).toEqual({ without_code: true });
+});
+
+test('the page of the order says it afterwards, and only of that payment', async ({ page }) => {
+  // The words of the API, which gives the reasons only to the admins.
+  const words = readFileSync('../backend/app/services/payment_confirmation.py', 'utf8').match(/^WITHOUT_CODE = "(.+?)"/m)![1];
+  const change = { id: 'h1', transition_type: 'status', from_value: 'pending', to_value: 'confirmed', actor_type: 'admin', actor_id: 'admin-1', is_override: false, created_at: '2026-12-26T20:00:00' };
+  const history = { list: [{ ...change, reason: words }] };
+  await open(page, '/admin/orders/order-1', { order: { ...ORDER, status: 'confirmed', gold_paid: 80000 }, history });
+  const paid = page.getByRole('listitem').filter({ hasText: 'Payment Confirmed' });
+  await expect(paid).toContainText(words);
+
+  history.list = [{ ...change, reason: 'Auto-confirmed: fully paid via bot transaction' }];
+  await page.reload();
+  await expect(paid).toBeVisible();
+  await expect(paid).not.toContainText(/code|Auto/);
+});
+
+test('a window that is opened again is empty', async ({ page }) => {
+  await open(page, '/admin/orders/order-1', { order: ORDER });
+  await page.getByRole('button', { name: 'Confirm Payment' }).click();
+  await none(page).check();
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Cancel' }).click();
+  await page.getByRole('button', { name: 'Confirm Payment' }).click();
+
+  await expect(none(page)).not.toBeChecked();
+  await expect(page.getByRole('alertdialog').getByRole('button', { name: 'Confirm Payment' })).toBeDisabled();
+});
+
+for (const [name, order] of [
+  ['the balance covers', { ...ORDER, total_gold: 0, gold_paid: 0, paid_with_balance: true, payment_submitted_at: null }],
+  ['has all of its gold already', { ...ORDER, gold_paid: 80000 }],
+] as const) {
+  test(`nobody asks for the code of an order that ${name}`, async ({ page }) => {
+    const sent = await open(page, '/admin/orders/order-1', { order });
+    await page.getByRole('button', { name: 'Confirm Payment' }).click();
+
+    await expect(whose(page)).toHaveCount(0);
+    await page.getByRole('alertdialog').getByRole('button', { name: 'Confirm Payment' }).click();
+    await expect(page.getByRole('alertdialog')).toBeHidden();
+    expect(sent.map((one) => one.path)).toEqual(['/admin/orders/order-1/confirm-payment']);
+  });
+}
+
+for (const [where, path, button] of [
+  ['page', '/admin/orders/order-1', 'Record Payment'], ['list', '/admin/orders', 'Confirm Payment'],
+] as const) {
+  test(`the payment that is written by hand asks for it too, in the ${where} of the orders`, async ({ page }) => {
+    const sent = await open(page, path, { order: { ...ORDER, payment_submitted_at: null } });
+    if (where === 'list') await page.getByRole('row').filter({ hasText: 'WOW-0100' }).click();
+    await page.getByRole('button', { name: button }).click();
+    await page.locator('input[name="character"]').fill('Bank');
+    await page.locator('input[name="realm"]').fill('Draenor');
+    const save = page.locator('form').getByRole('button', { name: 'Confirm Payment' });
+
+    for (const said of ['Arthas-Silvermoon', 'Mythic+ 10 Carry', 'PAY-ABC123']) await expect(whose(page)).toContainText(said);
+    await expect(save).toBeDisabled();
+    await code(page).fill('PAY-ABC123');
+    await save.click();
+
+    await expect(page.getByText('Payment recorded')).toBeVisible();
+    expect(sent).toEqual([{ path: '/transactions', body: {
+      order_id: 'order-1', type: 'payment', gold_amount: 50000, character_received: 'Bank', realm_received: 'Draenor', payment_code: 'PAY-ABC123',
+    } }]);
+  });
+}
+
+// ------------------------------------------------------------------------------------------- a cancelled order
+
+for (const [where, path] of [['page', '/admin/orders/order-1'], ['list', '/admin/orders']] as const) {
+  test(`gold that arrives for a cancelled order is written down and then given back, in the ${where} of the orders`, async ({ page }) => {
+    const server = { order: CANCELLED as Record<string, unknown> };
+    const sent = await open(page, path, server);
+    if (where === 'list') await page.getByRole('row').filter({ hasText: 'WOW-0100' }).click();
+    await expect(page.getByRole('region', { name: 'Order refund' })).toHaveCount(0);
+    await page.getByRole('button', { name: 'Record Gold That Arrived' }).click();
+    const form = page.getByRole('form', { name: 'Gold for a cancelled order' });
+
+    await expect(form).toContainText('This order is cancelled, and stays so.');
+    await expect(whose(page)).toContainText('PAY-ABC123');
+    await form.getByLabel('Gold that arrived').fill('45000');
+    await form.getByLabel('Character that received it').fill('Bank');
+    await form.getByLabel('Its realm').fill('Draenor');
+    await code(page).fill('PAY-ABC123');
+    server.order = { ...CANCELLED, gold_paid: 45000, refund: { status: 'pending', amount: 45000, sent_at: null, expires_at: null, confirmed_at: null } };
+    await form.getByRole('button', { name: 'Save' }).click();
+
+    await expect(form).toHaveCount(0);
+    expect(sent).toEqual([{ path: '/transactions', body: {
+      order_id: 'order-1', type: 'payment', gold_amount: 45000, character_received: 'Bank', realm_received: 'Draenor', payment_code: 'PAY-ABC123',
+    } }]);
+    const refund = page.getByRole('region', { name: 'Order refund' });
+    await expect(refund).toContainText('45,000g');
+    await expect(refund.getByRole('button', { name: 'Generate refund code' })).toBeVisible();
+  });
+}
+
+test('what the API refuses is read next to the form', async ({ page }) => {
+  await open(page, '/admin/orders/order-1', { order: CANCELLED, refuse: OTHER });
+  await page.getByRole('button', { name: 'Record Gold That Arrived' }).click();
+  const form = page.getByRole('form', { name: 'Gold for a cancelled order' });
+  for (const [label, value] of [['Gold that arrived', '5'], ['Character that received it', 'Bank'], ['Its realm', 'Draenor']]) await form.getByLabel(label).fill(value);
+  await code(page).fill('PAY-0THER0');
+  await form.getByRole('button', { name: 'Save' }).click();
+
+  await expect(form.getByRole('alert')).toHaveText(OTHER);
+  await expect(form.getByLabel('Gold that arrived')).toHaveValue('5');
+});
+
+for (const [name, order, user, shown] of [
+  ['while a return waits for its customer', { ...CANCELLED, gold_paid: 5, refund: { status: 'awaiting_confirmation', amount: 5, sent_at: '2026-12-26T19:00:00', expires_at: '2026-12-27T19:00:00', confirmed_at: null } }, { ...ADMIN, is_owner: true }, 0],
+  ['for whoever does not manage the payments', CANCELLED, { ...ADMIN, admin_permissions: ['MANAGE_ORDERS'] }, 0],
+  ['in an order that goes on', { ...ORDER, status: 'confirmed' }, { ...ADMIN, is_owner: true }, 0],
+  ['after a return that ended', { ...CANCELLED, refund: { status: 'refunded', amount: 5, sent_at: '2026-12-26T19:00:00', expires_at: '2026-12-27T19:00:00', confirmed_at: '2026-12-26T20:00:00' } }, { ...ADMIN, is_owner: true }, 1],
+] as const) {
+  test(`the button of that gold is ${shown ? '' : 'not '}there ${name}`, async ({ page }) => {
+    await open(page, '/admin/orders/order-1', { order }, user);
+    await expect(page.getByRole('heading', { name: /WOW-0100/ })).toBeVisible();
+
+    await expect(page.getByRole('button', { name: 'Record Gold That Arrived' })).toHaveCount(shown);
+  });
+}
+
+/** A return of the gold of a cancelled order, as the API says how it goes. */
+const refund = (status: string, amount: number, day = 27) => ({
+  ...CANCELLED, gold_paid: status === 'refunded' ? 0 : amount, refund: {
+    status, amount, sent_at: status === 'pending' ? null : '2026-12-26T19:00:00',
+    expires_at: status === 'pending' ? null : `2026-12-${day}T19:00:00`, confirmed_at: status === 'refunded' ? '2026-12-26T20:00:00' : null,
+  },
+});
+
+for (const [name, seen] of [['', ['refunded']], [' that it did not see end', []]] as const) {
+  test(`the code of a return is not shown for the next one${name}`, async ({ page }) => {
+    const server = { order: refund('pending', 45000) as Record<string, unknown> };
+    let tell = () => {};
+    await open(page, '/admin/orders', server);
+    await page.routeWebSocket('**/ws/orders', (socket) => {
+      tell = () => socket.send(JSON.stringify({ type: 'order_update', data: { order_id: 'order-1', order_number: 'WOW-0100' } }));
+    });
+    await page.goto('/admin/orders/order-1');
+    let made = 0;
+    await page.route('**/orders/order-1/refund/send', async (route) => {
+      made += 1;
+      server.order = refund('awaiting_confirmation', made === 1 ? 45000 : 5000, 26 + made);
+      await route.fulfill({ json: { refund: server.order.refund, code: `REF-00000000000${made}` } });
+    });
+    const shown = page.getByRole('region', { name: 'Order refund' });
+    const give = async () => {
+      await shown.getByRole('checkbox').check();
+      await shown.getByRole('button', { name: 'Generate refund code' }).click();
+    };
+    /** The order changes somewhere else, and the page reads it when it is told. */
+    const changes = async (order: Record<string, unknown>, says: string) => {
+      server.order = order;
+      await expect(async () => {
+        tell();
+        await expect(shown).toContainText(says, { timeout: 1000 });
+      }).toPass();
+    };
+    await give();
+    await expect(shown).toContainText('REF-000000000001');
+    await expect(shown).toContainText('Awaiting customer confirmation');
+
+    for (const status of seen) await changes(refund(status, 45000), 'Refunded');
+    await changes(refund('pending', 5000), 'I returned 5,000g');
+
+    await expect(shown).not.toContainText('REF-');
+    await give();
+    await expect(shown).toContainText('REF-000000000002');
+  });
+}
+
+test('the open page of its customer says that the gold comes back', async ({ page }) => {
+  const server = { order: CANCELLED as Record<string, unknown> };
+  let tell = () => {};
+  await open(page, '/lookup', server, CUSTOMER);
+  await page.routeWebSocket('**/ws/orders', (socket) => {
+    tell = () => socket.send(JSON.stringify({ type: 'order_update', data: { order_id: 'order-1', order_number: 'WOW-0100' } }));
+  });
+  await page.goto('/lookup?order=WOW-0100');
+  await expect(page.getByRole('heading', { name: 'WOW-0100' })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Order refund' })).toHaveCount(0);
+
+  // More gold can arrive when it was all given back. The connection can open again while the page loads: it is told until it
+  // has heard it.
+  for (const [order, says] of [[refund('pending', 45000), '45,000g'], [refund('refunded', 45000), 'Refunded'], [refund('pending', 5000), '5,000g']] as const) {
+    server.order = order;
+    await expect(async () => {
+      tell();
+      await expect(page.getByRole('region', { name: 'Order refund' })).toContainText(says, { timeout: 1000 });
+    }).toPass();
+  }
+  await expect(page.getByRole('region', { name: 'Order refund' })).toContainText('Pending Refund');
+});
+
+// ----------------------------------------------------------------------------- an order without a ticket in Discord
+
+for (const [name, order, withTicket, without] of [
+  [
+    'waits for a character', { ...ORDER, gold_paid: 0, payment_submitted_at: null },
+    'Wait for an admin in your Discord ticket: they will tell you which character receives the gold',
+    'Wait for an admin to write to you in Discord: they will tell you which character receives the gold',
+  ],
+  [
+    'waits for its price', { ...ORDER, gold_paid: 0, total_gold: 0, needs_price: true, payment_submitted_at: null },
+    'and provide a price quote in your Discord ticket. Please check your ticket channel.', 'and write to you in Discord with its price.',
+  ],
+] as const) {
+  test(`the page of an order that ${name} sends to its ticket only if there is one`, async ({ page }) => {
+    const server = { order: { ...order, discord_channel_id: '777' } as Record<string, unknown> };
+    await open(page, '/lookup?order=WOW-0100', server, CUSTOMER);
+    await expect(page.getByText(withTicket)).toBeVisible();
+
+    server.order = order;
+    await page.reload();
+    await expect(page.getByText(without)).toBeVisible();
+    await expect(page.getByText(/your Discord ticket|your ticket channel/)).toHaveCount(0);
+  });
+}
+
+for (const [name, channel, says] of [
+  ['with its ticket', '777', 'Dispute created'],
+  ['without its ticket', null, 'Dispute created. Its Discord ticket could not be opened, so an admin will write to you'],
+] as const) {
+  test(`whoever opens a dispute ${name} reads it`, async ({ page }) => {
+    // The mock answers with the order, which has the channel too
+    const sent = await open(page, '/disputes?order=order-1', { order: { ...ORDER, status: 'in_progress', discord_channel_id: channel } }, CUSTOMER);
+    const form = page.locator('form').filter({ hasText: 'Submit Dispute' });
+    await form.getByRole('combobox').last().selectOption('timing');
+    await form.locator('input[type="text"]').first().fill('It is late');
+    await form.locator('textarea').fill('Nobody has started and it was for yesterday');
+    await form.getByRole('button', { name: 'Submit Dispute' }).click();
+
+    await expect(page.getByText(says, { exact: true })).toBeVisible();
+    expect(sent.map((one) => one.path)).toEqual(['/operations/disputes']);
+  });
+}

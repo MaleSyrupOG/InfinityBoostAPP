@@ -5,7 +5,8 @@ import discord
 import looks
 from discord.ext import commands
 from cogs.base import BaseCog, is_admin, refused
-from cogs.orders import add_how_to_pay, add_payment_deadline
+from cogs.orders import add_how_to_pay, add_payment_deadline, sent_button
+from gold import WITHOUT_CODE, CodeView, ReturnView, ask_for_code, ask_to_return, nothing_to_return, write_down
 from service_prices import add_team
 from discord import app_commands
 from config import Config
@@ -153,7 +154,8 @@ class AdminCog(BaseCog):
         character_received="Character that received the gold",
         realm_received="Realm of the receiving character",
         payment_method="How the gold was received",
-        total_gold="Override total gold for this order (for price negotiations)"
+        total_gold="Override total gold for this order (for price negotiations)",
+        code="The code that came with the gold (PAY-...). Without it, the bot asks for it"
     )
     @app_commands.choices(payment_method=[
         app_commands.Choice(name="Trade", value="trade"),
@@ -169,65 +171,58 @@ class AdminCog(BaseCog):
         character_received: str,
         realm_received: str,
         payment_method: str = "trade",
-        total_gold: int = None
+        total_gold: int = None,
+        code: app_commands.Range[str, 1, 64] = None
     ):
         order_number = validate_order_number(order_number)
         if not order_number:
             await interaction.response.send_message("Invalid order number format. Expected e.g. WOW-0001.", ephemeral=True)
             return
         await interaction.response.defer(ephemeral=True)  # Discord waits three seconds, and the API can take more
-        order = await self.api.get_order(order_number)
-        if not order:
-            await interaction.followup.send("Order not found.", ephemeral=True)
+        gold = await self.api.get_gold(order_number, interaction.user.id)
+        if await refused(interaction, gold, NOT_READ):
             return
 
-        # Create transaction record
-        transaction_data = {
+        # What the API saves. The code says whose the gold is: with it, nothing else has to be asked.
+        sent = {
             "order_number": order_number,
             "gold_amount": gold_amount,
-            "paid_by_discord_id": order.get("customer_discord_id"),
+            "paid_by_discord_id": gold["customer_discord_id"],
             "character_received": character_received,
             "realm_received": realm_received,
             "payment_method": payment_method,
             "confirmed_by_discord_id": str(interaction.user.id),
-            "notes": f"Confirmed by {interaction.user.display_name}"
+            "notes": f"Confirmed by {interaction.user.display_name}",
+            "payment_code": code,
+            "without_code": False,
         }
-
-        # Include total_gold override if provided
         if total_gold is not None:
-            transaction_data["total_gold"] = total_gold
-
-        result = await self.api.create_transaction(transaction_data)
-        if not result or "error" in result:
-            reason = result["error"] if result else "Failed to record transaction."
-            await interaction.followup.send(reason, ephemeral=True)
-            return
-
-        if result.get("fully_paid"):
-            status_msg = "Payment fully confirmed! Order is ready for boosting."
+            sent["total_gold"] = total_gold
+        if code:
+            await write_down(interaction, self.api, gold, sent)
         else:
-            remaining = result["total_gold"] - result["gold_paid"]
-            status_msg = f"Partial payment recorded. {remaining:,}g remaining."
-
-        embed = discord.Embed(
-            title="Payment Recorded",
-            description=status_msg,
-            color=discord.Color.green()
-        )
-        embed.add_field(name="Order", value=order_number, inline=True)
-        embed.add_field(name="Received", value=f"{gold_amount:,}g", inline=True)
-        embed.add_field(name="Total Paid", value=f"{result['gold_paid']:,}g / {result['total_gold']:,}g", inline=True)
-        embed.add_field(name="Received By", value=f"{character_received}-{realm_received}", inline=True)
-        embed.add_field(name="Method", value=payment_method.title(), inline=True)
-        embed.add_field(name="Transaction ID", value=result["transaction_id"][:8], inline=True)
-
-        # Show if total gold was overridden
-        if total_gold is not None:
-            embed.add_field(name="Price Override", value=f"Total changed to {total_gold:,}g", inline=False)
-
-        await interaction.followup.send(embed=embed, ephemeral=True)
+            await interaction.followup.send(embed=ask_for_code(gold, sent), view=CodeView(self.api, gold, sent), ephemeral=True)
 
         # The backend tells the customer, also when it is only a part
+
+    @admin_group.command(name="refund", description="Give back the gold of a cancelled order")
+    @is_admin()
+    @app_commands.checks.cooldown(3, 30.0)
+    @app_commands.describe(order_number="Order number (e.g., WOW-0001)")
+    async def refund_order(self, interaction: discord.Interaction, order_number: str):
+        """The receipt of the web: the admin returns the gold in the game, and the customer confirms it with a code."""
+        order_number = validate_order_number(order_number)
+        if not order_number:
+            await interaction.response.send_message("Invalid order number format. Expected e.g. WOW-0001.", ephemeral=True)
+            return
+        await interaction.response.defer(ephemeral=True)
+        gold = await self.api.get_gold(order_number, interaction.user.id)
+        if await refused(interaction, gold, NOT_READ):
+            return
+        if why := nothing_to_return(gold):
+            await interaction.followup.send(why, ephemeral=True)
+            return
+        await interaction.followup.send(embed=ask_to_return(gold), view=ReturnView(self.api, gold), ephemeral=True)
 
     @admin_group.command(name="payments", description="View payment history for an order")
     @is_admin()
@@ -262,7 +257,7 @@ class AdminCog(BaseCog):
                 embed.add_field(
                     name=f"#{i} - {t['gold_amount']:,}g ({t['type'].title()})",
                     value=f"To: {t['character_received']}-{t['realm_received']}\n"
-                          f"Method: {method} | Date: {confirmed_at}",
+                          f"Method: {method} | Date: {confirmed_at}" + (" | Without a code" if WITHOUT_CODE in (t.get("notes") or "") else ""),
                     inline=False
                 )
 
@@ -428,10 +423,11 @@ class AdminCog(BaseCog):
                     )
                     price_embed.add_field(name="Service", value=as_text(order["service_name"]), inline=False)
                     add_team(price_embed, order)
-                    payment = await self.api.get_payment(order_number)
+                    payment, view = await self.api.get_payment(order_number), None
                     # An order that is paid already, or whose payment was marked as sent, can get another price
                     to_pay = not payment or payment["left"] > 0
                     if to_pay and kind_of_ticket(ticket_channel, order_number) == "payment":
+                        view = sent_button(order_number, order["customer_discord_id"], payment)
                         add_how_to_pay(price_embed, order_number, payment)
                     elif to_pay:  # its booster reads this ticket, and the code is not for them
                         price_embed.add_field(
@@ -439,8 +435,8 @@ class AdminCog(BaseCog):
                             value=f"The steps are on [your order page]({Config.FRONTEND_URL}/lookup?order={order_number})",
                         )
                     # Read again: the first price is what starts the deadline.
-                    add_payment_deadline(price_embed, await self.api.get_order(order_number))
-                    await ticket_channel.send(embed=price_embed)
+                    add_payment_deadline(price_embed, await self.api.get_order(order_number), has_button=view is not None)
+                    await ticket_channel.send(embed=price_embed, view=view)
 
                     # Ping the customer
                     customer_id = order.get("customer_discord_id")

@@ -467,7 +467,7 @@ async def test_every_message_and_list_until_it_is_paid_says_the_bundle(  # noqa:
     await db_session.commit()
     web = f"/orders/{order.id}"
 
-    await _ok(admin.post(f"/admin{web}/confirm-payment"))
+    await _ok(admin.post(f"/admin{web}/confirm-payment", json={"without_code": True}))
     recommended = await _ok(admin.get(f"/operations/booster-recommendations/{order.id}"))
     assert recommended["service_name"] == NAME
     await _ok(admin.post(f"/admin{web}/assign", params={"booster_id": str(booster_user.id)}))

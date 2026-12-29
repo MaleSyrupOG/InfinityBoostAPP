@@ -20,7 +20,9 @@ from app.models.order import (
 )
 from app.models.service import Service
 from app.models.audit import AuditLog, AuditAction
+from app.models.transaction import Transaction, TransactionType
 from app.schemas.team import OrderTeam
+from app.schemas.transaction import ConfirmPayment
 from app.schemas.order import (
     OrderBoosterResponse, AssemblyStateResponse,
     RoleSlotInfo, SlotBoosterInfo, OrderOwnerResponse, OrderDetailResponse,
@@ -164,6 +166,11 @@ async def create_admin_order(
         user_agent=request.headers.get("user-agent", "")[:500],
     )
     db.add(audit_entry)
+    # What an order says that was paid is always in the ledger
+    db.add(Transaction(
+        order_id=order.id, type=TransactionType.PAYMENT, gold_amount=order.gold_paid, character_received="Admin confirmation",
+        realm_received="N/A", confirmed_by=admin.id, confirmed_at=_utc_now_naive(), notes="Paid before an admin created the order",
+    ))
 
     await db.commit()
     await db.refresh(order)
@@ -437,6 +444,7 @@ async def confirm_order_payment(
     order_id: UUID,
     request: Request,
     background_tasks: BackgroundTasks,
+    data: ConfirmPayment | None = None,
     admin: User = require_permission(MANAGE_ORDERS),
     db: AsyncSession = Depends(get_db),
 ):
@@ -444,6 +452,7 @@ async def confirm_order_payment(
 
     - Order must exist and be in PENDING status
     - payment_submitted_at must be set (customer has claimed payment), unless a balance covers it all
+    - The admin says the code that came with the gold, or that it came without one
     - Sets gold_paid = total_gold, status = CONFIRMED
     - Creates audit log entry
     - The customer hears it (announce_status)
@@ -465,7 +474,7 @@ async def confirm_order_payment(
     if order.payment_submitted_at is None and not order.paid_with_balance:
         raise HTTPException(status_code=400, detail="Payment has not been submitted by customer")
 
-    await confirm_payment(db, order, admin, request.client.host if request.client else None)
+    await confirm_payment(db, order, admin, request.client.host if request.client else None, data or ConfirmPayment())
 
     order_number = order.order_number
     ws_customer_id = str(order.customer_id)

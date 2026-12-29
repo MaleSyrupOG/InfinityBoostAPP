@@ -10,8 +10,11 @@ from app.services.audit_service import log_transaction_event
 from app.services.booster_payouts import guard_manual_payout
 from app.models.user import User, UserRole
 from app.models.order import Order, OrderStatus, OrderBooster, FORMER_BOOSTER_STATUSES
-from app.services.payment_confirmation import confirm_if_paid
+from app.services.payment_confirmation import (
+    came_without_code, confirm_if_paid, refuse_on_cancelled, with_mark, write_down_gold, write_down_late_gold,
+)
 from app.services.payment_deadline import restart_period, set_price
+from app.services.order_service import owed_refunds
 from app.services.referral_service import announce_reward, pay_reward
 from app.services.order_notices import announce_payment, announce_payout_by_hand
 from app.services.team_sync import announce_status
@@ -180,8 +183,8 @@ async def create_transaction(
     if not order:
         raise HTTPException(status_code=404, detail="Order not found")
 
-    if order.status == OrderStatus.CANCELLED:
-        raise HTTPException(409, "Use the customer refund flow for cancelled orders.")
+    refuse_on_cancelled(order, data.type, data.total_gold)
+    without_code = data.type == TransactionType.PAYMENT and came_without_code(order, data)
 
     if data.type == TransactionType.PAYOUT:
         await guard_manual_payout(db, order.id)
@@ -201,7 +204,7 @@ async def create_transaction(
         confirmed_by=user.id,
         confirmed_by_discord_id=user.discord_id,
         confirmed_at=datetime.now(timezone.utc).replace(tzinfo=None),
-        notes=data.notes
+        notes=with_mark(data.notes, without_code),
     )
 
     db.add(transaction)
@@ -216,8 +219,10 @@ async def create_transaction(
     # Handle different transaction types
     old_status = order.status
     given = 0
-    if data.type == TransactionType.PAYMENT:
-        order.gold_paid = (order.gold_paid or 0) + data.gold_amount
+    if order.status == OrderStatus.CANCELLED:
+        write_down_late_gold(order, data.gold_amount)
+    elif data.type == TransactionType.PAYMENT:
+        write_down_gold(order, data.gold_amount)
         given = await pay_reward(db, order)  # the order can be completed already
     elif data.type == TransactionType.REFUND:
         order.gold_paid = max(0, (order.gold_paid or 0) - data.gold_amount)
@@ -226,7 +231,7 @@ async def create_transaction(
     if data.type == TransactionType.PAYMENT or data.total_gold is not None:
         await confirm_if_paid(db, order, user)
 
-    await log_transaction_event(db, transaction, order, user, "web")
+    await log_transaction_event(db, transaction, order, user, "web", without_code=without_code)
     await db.commit()
     await db.refresh(transaction)
     if data.type == TransactionType.PAYMENT:
@@ -259,9 +264,10 @@ async def get_order_transactions(
         raise HTTPException(status_code=404, detail="Order not found")
 
     query = select(Transaction).where(Transaction.order_id == order.id)
+    manages_payments = has_permission(user, MANAGE_PAYMENTS)
 
     # Check access - combined ownership guard
-    if not has_permission(user, MANAGE_PAYMENTS):
+    if not manages_payments:
         is_customer = order.customer_id == user.id
         is_advertiser = order.advertiser_id == user.id
         is_lead = order.booster_id == user.id
@@ -286,7 +292,10 @@ async def get_order_transactions(
     result = await db.execute(query.order_by(Transaction.created_at.desc()))
     transactions = result.scalars().all()
 
-    return [TransactionResponse.model_validate(t) for t in transactions]
+    # The notes are of the admins: who looked at it, or that its gold came without a code
+    return [
+        TransactionResponse.model_validate(t).model_copy(update={} if manages_payments else {"notes": None}) for t in transactions
+    ]
 
 
 @router.get("/stats/summary")
@@ -302,12 +311,8 @@ async def get_transaction_stats(
     )
     total_payments = payments_result.scalar() or 0
 
-    # Reserve cancelled in-game payments until the customer receipt is recorded.
-    pending_refunds = await db.scalar(
-        select(func.sum(Order.gold_paid)).where(
-            Order.status == OrderStatus.CANCELLED, Order.gold_paid > 0
-        )
-    ) or 0
+    # It is still in the hands of the platform, and it is not its own.
+    pending_refunds = await owed_refunds(db)
 
     # Total refunds
     refunds_result = await db.execute(

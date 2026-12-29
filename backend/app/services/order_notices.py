@@ -93,9 +93,24 @@ async def announce_booster(
 
 
 async def announce_payment(db: AsyncSession, order: Order, before: OrderStatus, gold: int, tasks: BackgroundTasks) -> None:
-    """An admin wrote down gold of the customer. If it completes the payment, that is what they hear (announce_status)."""
+    """An admin wrote down gold of the customer. If it completes the payment, that is what they hear (announce_status), and if the
+    order is cancelled, that it comes back."""
     if order.status != before:
         await announce_status(db, order, before, tasks)
+        return
+    if order.status == OrderStatus.CANCELLED:
+        await notify_person(
+            db, await db.get(User, order.customer_id), NotificationType.PAYMENT_RECEIVED, "Your Gold Will Be Returned",
+            f"{gold:,}g arrived for order {order.order_number}, which is cancelled. An admin will give it back to you in the game, with "
+            "a code to confirm that you have it.",
+            tasks, order=order, url=order_page(order.order_number),
+        )
+        try:  # its open page shows how the refund goes, and an order that ended reads nothing by itself
+            await manager.notify_order_update(
+                {"order_id": str(order.id), "order_number": order.order_number}, str(order.customer_id),
+            )
+        except Exception:
+            logger.warning("Could not refresh the pages of %s", order.order_number, exc_info=True)
         return
     left = order.total_gold - (order.gold_paid or 0)
     await notify_person(
@@ -181,13 +196,40 @@ async def announce_no_ticket(db: AsyncSession, order: Order, tasks: BackgroundTa
         if again else
         f"Discord did not open the payment ticket of order {order.order_number}: talk to {customer.discord_username}, who does "
         "not know where to pay."
-    ) + " They may not be in the server, or the bot may be off or without permission."
+    ) + " They may not be in the server, its category may be full (Discord takes 50 channels in each one), or the bot may be off or without permission."
     for admin in await admins_who_can(db, MANAGE_ORDERS):
         await tell(db, order, admin, title, message, f"/admin/orders/{order.id}", kind=NotificationType.PROGRESS_UPDATE)
     if advertiser:
         await tell(
             db, order, advertiser, title, message, "/advertiser/orders", kind=NotificationType.PROGRESS_UPDATE,
             tasks=tasks, status="no_ticket",
+        )
+    await db.commit()
+
+
+async def announce_no_order_ticket(db: AsyncSession, order: Order) -> None:
+    """The bot could not open the ticket of an order for its booster, and another try would end the same: the admins hear it."""
+    customer, booster = await db.get(User, order.customer_id), await db.get(User, order.booster_id)
+    for admin in await admins_who_can(db, MANAGE_ORDERS):
+        await tell(
+            db, order, admin, "No Order Ticket",
+            f"Discord did not let the bot open the ticket of order {order.order_number}: {customer.discord_username} and "
+            f"{booster.discord_username} have nowhere to talk. Its category may be full (Discord takes 50 channels in each one) or "
+            "deleted, or the bot may be without permission. When that is solved it opens by itself, in some minutes.",
+            f"/admin/orders/{order.id}", kind=NotificationType.PROGRESS_UPDATE,
+        )
+    await db.commit()
+
+
+async def announce_no_dispute_ticket(db: AsyncSession, order: Order, who: User, subject: str) -> None:
+    """Somebody opened a dispute and has no channel, which is what calls the admins: they hear it here."""
+    for admin in await admins_who_can(db, MANAGE_ORDERS):
+        await tell(
+            db, order, admin, "No Dispute Ticket",
+            f"{who.discord_username} opened a dispute about order {order.order_number}: {subject}. Discord did not open its ticket, or did "
+            "not answer, so talk to them. Its category may be full (Discord takes 50 channels in each one), or the bot may be off or "
+            "without permission.",
+            "/admin/analytics/operations", kind=NotificationType.PROGRESS_UPDATE,
         )
     await db.commit()
 

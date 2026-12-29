@@ -56,6 +56,59 @@ def payout_embed(description: str, amount: int, code: str, order_numbers: list[s
     return embed
 
 
+class PaymentSentButton(discord.ui.DynamicItem[discord.ui.Button],
+                        template=r"payment:sent:(?P<number>[A-Z0-9\-]+):(?P<uid>\d+)"):
+    """In the ticket where an order is paid: its customer says that they sent the gold, as on its page. It stays when they have
+    pressed it: an admin can refuse the payment, and then they say it again."""
+
+    LABEL = "I Sent the Gold"
+
+    def __init__(self, order_number: str, customer_discord_id: str):
+        super().__init__(discord.ui.Button(
+            label=self.LABEL, style=discord.ButtonStyle.success, custom_id=f"payment:sent:{order_number}:{customer_discord_id}",
+        ))
+        self.order_number = order_number
+        self.customer_discord_id = customer_discord_id
+
+    @classmethod
+    async def from_custom_id(cls, interaction: discord.Interaction, item: discord.ui.Button, match: re.Match):
+        return cls(match.group("number"), match.group("uid"))
+
+    async def callback(self, interaction: discord.Interaction):
+        if str(interaction.user.id) != self.customer_discord_id:
+            await interaction.response.send_message("Only the customer of this order can say it.", ephemeral=True)
+            return
+        # Its page asks too: the admins look for the gold at once, and the order is not cancelled any more if there is none.
+        await interaction.response.send_message(
+            f"Have you made the trade for order **{self.order_number}** in the game? The admins will look for the gold now.",
+            view=SureItWasSentView(self.order_number), ephemeral=True,
+        )
+
+
+class SureItWasSentView(discord.ui.View):
+    def __init__(self, order_number: str):
+        super().__init__(timeout=600)
+        self.order_number = order_number
+
+    @discord.ui.button(label="Yes, I Sent It", style=discord.ButtonStyle.success)
+    async def yes(self, interaction: discord.Interaction, button: discord.ui.Button):
+        await interaction.response.defer()
+        answer = await _bot.shared_api.submit_payment(self.order_number, str(interaction.user.id))
+        if answer is None:
+            text = "The server does not answer. Try again, or mark it on " \
+                f"[your order page]({Config.FRONTEND_URL}/lookup?order={self.order_number})."
+        else:
+            text = answer.get("error") or "\u2705 The admins know that you sent it. One of them will check it and answer in this ticket."
+        await interaction.edit_original_response(content=text, view=None)
+
+
+class PaymentSentView(discord.ui.View):
+    """Wrapper view to attach the DynamicItem PaymentSentButton."""
+    def __init__(self, order_number: str, customer_discord_id: str):
+        super().__init__(timeout=None)
+        self.add_item(PaymentSentButton(order_number, customer_discord_id))
+
+
 # Payout confirmation button for order tickets (DynamicItem survives restarts)
 class PayoutConfirmButton(discord.ui.DynamicItem[discord.ui.Button],
                           template=r"payout:confirm:(?P<payment_code>[A-Z0-9\-]+):(?P<uid>\d+)"):

@@ -118,6 +118,17 @@ async def the_orders_of_the_admins(world):
     return await world.use(AdminCog.view_orders, AdminCog(world.bot))
 
 
+@written_by("gold.py whose")
+async def the_gold_of_an_order(world):
+    """What an admin reads before and after they write it down, and to give it back."""
+    from gold import ask_for_code, ask_to_return
+
+    gold = {
+        **world.order(status="cancelled"), "left": 0, "code": "PAY-ABC123", "refund": {"status": "pending", "amount": 5},
+    }
+    return [ask_for_code(gold, {"gold_amount": 5}), ask_to_return(gold)]
+
+
 @written_by("cogs/admin.py complete_order")
 async def an_order_that_an_admin_completes(world):
     world.order(status="in_progress")
@@ -154,7 +165,7 @@ async def an_order_that_an_advertiser_books(world):
     return world.said
 
 
-@written_by("cogs/orders.py _payment_embed")
+@written_by("cogs/orders.py _ask_to_pay")
 async def the_ticket_where_it_is_paid(world):
     world.order(status="pending")
     await _book(world)
@@ -246,7 +257,7 @@ async def an_order_is_ready_to_start(world):
     return world.booster.dms
 
 
-@written_by("cogs/tickets.py check_cancellations_task")
+@written_by("cogs/tickets.py _tell_cancelled")
 async def a_cancelled_order(world):
     """Its customer and its booster."""
     world.order(status="cancelled", cancellation_dm_sent=False)

@@ -1,6 +1,6 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { ordersApi, adminApi, customerExperienceApi } from '../../services/api'
-import type { OrderPayment } from '../../services/api'
+import type { CameWith, OrderPayment } from '../../services/api'
 import type { Toast } from '../../components/admin/shared'
 import type { Team } from '../../utils/team'
 import { apiReason } from '../../utils/apiError'
@@ -144,7 +144,7 @@ export function useOrderDetailMutations({
   })
 
   const confirmPaymentMutation = useMutation({
-    mutationFn: (oid: string) => adminApi.confirmPayment(oid),
+    mutationFn: ({ orderId, came }: { orderId: string; came?: CameWith }) => adminApi.confirmPayment(orderId, came),
     onSuccess: () => {
       invalidateAll()
       setConfirmPaymentTarget(null)

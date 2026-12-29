@@ -6,13 +6,14 @@ import { SEO } from '../components/SEO'
 import StarRating from '../components/StarRating'
 import BoosterBadge from '../components/BoosterBadge'
 import TrustScoreBreakdown from '../components/TrustScoreBreakdown'
+import { utcDate } from '../utils/format'
 
 interface ReviewCardProps {
   review: Review
 }
 
 function ReviewCard({ review }: ReviewCardProps) {
-  const date = new Date(review.created_at).toLocaleDateString('en-US', {
+  const date = utcDate(review.created_at).toLocaleDateString('en-US', {
     month: 'short',
     day: 'numeric',
     year: 'numeric',

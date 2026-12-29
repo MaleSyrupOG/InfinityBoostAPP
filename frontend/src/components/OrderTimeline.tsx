@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { customerApi, OrderProgress } from '../services/api'
 import { orderStatus } from '../utils/status'
+import { formatDateTime } from '../utils/format'
 
 interface OrderTimelineProps {
   orderId: string
@@ -30,15 +31,6 @@ function OrderTimeline({ orderId, orderStatus, createdAt, completedAt }: OrderTi
   }
 
   const currentIndex = getStatusIndex(orderStatus)
-
-  const formatDate = (dateString: string) => {
-    return new Date(dateString).toLocaleDateString('en-US', {
-      month: 'short',
-      day: 'numeric',
-      hour: '2-digit',
-      minute: '2-digit',
-    })
-  }
 
   return (
     <div className="card">
@@ -77,10 +69,10 @@ function OrderTimeline({ orderId, orderStatus, createdAt, completedAt }: OrderTi
                     {step.label}
                   </div>
                   {step.key === 'pending' && (
-                    <div className="text-sm text-gray-400">{formatDate(createdAt)}</div>
+                    <div className="text-sm text-gray-400">{formatDateTime(createdAt)}</div>
                   )}
                   {step.key === 'completed' && completedAt && (
-                    <div className="text-sm text-gray-400">{formatDate(completedAt)}</div>
+                    <div className="text-sm text-gray-400">{formatDateTime(completedAt)}</div>
                   )}
                 </div>
               </div>
@@ -99,7 +91,7 @@ function OrderTimeline({ orderId, orderStatus, createdAt, completedAt }: OrderTi
                 <div className="flex items-start justify-between">
                   <div className="flex-1">
                     <div className="text-sm text-gray-400 mb-1">
-                      {update.booster_name} • {formatDate(update.created_at)}
+                      {update.booster_name} • {formatDateTime(update.created_at)}
                     </div>
                     <p className="text-white">{update.message}</p>
                   </div>

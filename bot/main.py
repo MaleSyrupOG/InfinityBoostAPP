@@ -8,7 +8,7 @@ from config import Config
 from api_client import BackendAPIClient
 from cogs.base import can_act_as
 from error_handler import setup_error_handler
-from views import PayoutConfirmButton, PayoutFlagButton, PayoutShowButton, set_bot as set_views_bot
+from views import PaymentSentButton, PayoutConfirmButton, PayoutFlagButton, PayoutShowButton, set_bot as set_views_bot
 from webhook_handlers import set_bot as set_handlers_bot
 from webhook_server import start_webhook_server
 
@@ -57,6 +57,7 @@ class WoWBoostBot(commands.Bot):
         from cogs.recruitment import InvitationButton
         from cogs.applications import AppReviewButton, AdvAppReviewButton
         self.add_dynamic_items(InvitationButton)
+        self.add_dynamic_items(PaymentSentButton)
         self.add_dynamic_items(PayoutConfirmButton)
         self.add_dynamic_items(PayoutShowButton)
         self.add_dynamic_items(PayoutFlagButton)
@@ -212,6 +213,7 @@ async def help_command(interaction: discord.Interaction):
                 "`/admin orders` - View all orders\n"
                 "`/admin assign` - Assign booster to order\n"
                 "`/admin confirm` - Confirm payment received\n"
+                "`/admin refund` - Give back the gold of a cancelled order\n"
                 "`/admin cancel` - Cancel an order\n"
                 "`/admin complete` - Mark order completed\n"
                 "`/admin setprice` - Set custom order price\n"

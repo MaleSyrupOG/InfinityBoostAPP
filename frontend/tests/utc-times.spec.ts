@@ -1,3 +1,6 @@
+/// <reference path="./node.d.ts" />
+import { readdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { test, expect, type Page } from '@playwright/test';
 
 // The API sends UTC times without a zone. In Spain the browser would read them one or two hours early.
@@ -51,7 +54,9 @@ async function mockApi(page: Page, role: string, answers: Record<string, unknown
   await page.route('http://localhost:8000/**', async (route) => {
     if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers: cors });
     const path = new URL(route.request().url()).pathname;
-    await route.fulfill({ status: 200, headers: cors, contentType: 'application/json', body: JSON.stringify(all[path] ?? []) });
+    // The cards of a customer that are not told here hide themselves: an empty list is not one of their answers
+    const status = path.startsWith('/customer/') && !all[path] ? 404 : 200;
+    await route.fulfill({ status, headers: cors, contentType: 'application/json', body: JSON.stringify(all[path] ?? []) });
   });
 }
 
@@ -147,3 +152,66 @@ for (const { name, path, answers, tab } of [
     await expect(row('1001')).toBeVisible();
   });
 }
+
+// 23:30 of the 26th in UTC. In Madrid it is the 27th already, half an hour after midnight.
+const LATE = '2026-12-26T23:30:00.123456';
+const DONE = { ...ORDER, status: 'completed', created_at: LATE, completed_at: LATE, assembly_status: null, required_boosters: 1, current_step: 'completed' };
+const TIER_CHANGE = { id: 't1', old_tier: 'bronze', new_tier: 'silver', change_type: 'auto', reason: null, created_at: LATE };
+const LEVEL = {
+  current_tier: 'gold', current_tier_display: 'Gold', current_discount: 5, current_color: '#FFD700', completed_orders: 20, next_tier: 'platinum',
+  next_tier_display: 'Platinum', next_tier_orders_required: 30, orders_progress_pct: 33.3, tier_benefits: [],
+};
+const PERSON = {
+  id: 'u9', discord_id: '9', discord_username: 'Somebody', discord_avatar: null, role: 'customer', roles: ['customer'], is_available: true, is_banned: false,
+  is_guild_member: true, total_completed: 0, average_rating: null, advertiser_tier: null, total_advertised_gold: 0, battle_tag: null, email: null,
+  created_at: LATE, admin_permissions: null,
+};
+const PAYOUT = { ...paid('1003', 0), payment_code: null, created_at: LATE, sent_at: LATE, confirmed_at: LATE };
+const DISPUTE = {
+  id: 'd1', order_id: ORDER_ID, order_number: 'WOW-0500', status: 'open', priority: 1, category: 'other', subject: 'Late', description: 'It was late',
+  created_at: LATE, updated_at: LATE, resolved_at: null, resolution_type: null, refund_amount: null,
+};
+const REVIEW = {
+  id: 'r1', order_id: ORDER_ID, order_number: 'WOW-0500', rating: 5, comment: 'Great', customer_name: 'Buyer', booster_name: 'Boo', is_public: true,
+  created_at: LATE, updated_at: null, service_name: 'Heroic Raid',
+};
+
+for (const { name, role, path, answers, says, first } of [
+  { name: 'the dashboard', role: 'customer', path: '/dashboard', answers: { '/orders/': { orders: [DONE], total: 1, page: 1, page_size: 25 }, '/customer/tier': LEVEL }, says: 'Dec 27, 12:30 AM' },
+  { name: 'the page of an order', role: 'customer', path: '/lookup?order=WOW-0500', answers: { '/orders/lookup/WOW-0500': DONE }, says: 'Dec 27, 2026, 12:30 AM' },
+  { name: 'the timeline of an order', role: 'customer', path: '/lookup?order=WOW-0500', answers: { '/orders/lookup/WOW-0500': DONE }, says: 'Dec 27, 12:30 AM' },
+  {
+    name: 'an order of the queue', role: 'booster', path: '/booster/queue', says: 'Dec 27, 12:30 AM', first: 'WOW-0500',
+    answers: { '/orders/queue': [{ ...ORDER, created_at: LATE, payout_gold: 65000, service_category: 'RAID', estimated_minutes: 60, required_roles: null, filled_roles: null }] },
+  },
+  { name: 'the payouts of a booster', role: 'booster', path: '/booster/earnings', answers: { '/booster-payments/my-history': { payments: [PAYOUT], total: 1 } }, says: '12/27/2026' },
+  { name: 'the disputes', role: 'customer', path: '/disputes', answers: { '/operations/disputes/my': { disputes: [DISPUTE] } }, says: '12/27/2026' },
+  { name: 'the levels of a customer', role: 'customer', path: '/dashboard/tier/history', answers: { '/customer/tier/history': { items: [TIER_CHANGE], total: 1, page: 1, page_size: 20 } }, says: 'Dec 27, 2026, 12:30 AM' },
+  { name: 'the levels of an advertiser', role: 'advertiser', path: '/advertiser/tier/history', answers: { '/advertiser/tier/history': { items: [TIER_CHANGE], total: 1, page: 1, page_size: 20 } }, says: 'Dec 27, 2026, 12:30 AM' },
+  { name: 'the users', role: 'admin', path: '/admin/people/users', answers: { '/admin/users': [PERSON] }, says: 'Dec 27, 12:30 AM' },
+  { name: 'the orders of the admins', role: 'admin', path: '/admin/orders', answers: { '/orders/': { orders: [DONE], total: 1, page: 1, page_size: 100 } }, says: 'Dec 27, 12:30 AM' },
+  { name: 'the reviews', role: 'admin', path: '/admin/people/reviews', answers: { '/admin/reviews': { reviews: [REVIEW] } }, says: 'Dec 27, 2026' },
+] as { name: string; role: string; path: string; answers: Record<string, unknown>; says: string; first?: string }[]) {
+  test(`${name}: a time of the API is on the clock of whoever reads it`, async ({ page }) => {
+    await mockApi(page, role, answers);
+    await page.goto(path);
+    if (first) await page.getByText(first).first().click();
+
+    await expect(page.getByText(says).first()).toBeVisible();
+    await expect(page.getByText(/Dec 26|12\/26\/2026/)).toHaveCount(0);
+  });
+}
+
+test('no page reads a time of the API by itself', () => {
+  // The browser reads a time without a zone as its own. utcDate (utils/format.ts) reads it as what it is.
+  const files = readdirSync('src', { recursive: true, encoding: 'utf8' }).filter((name) => /\.tsx?$/.test(name));
+  const alone = files.map((name) => name.replace(/\\/g, '/'))
+    .filter((name) => /new Date\(\s*[^\s)]/.test(readFileSync(join('src', name), 'utf8')));
+
+  expect(files.length).toBeGreaterThan(100);
+  // What these ones read is of the browser: what somebody chose in a field, or when they closed a notice.
+  expect(alone.sort()).toEqual([
+    'components/InstallPrompt.tsx', 'components/NotificationPrompt.tsx', 'components/admin/shared/DateRangePicker.tsx',
+    'components/booster/DateRangeFilter.tsx', 'pages/admin/tabs/fieldTime.ts', 'pages/booster/PerformancePage.tsx', 'utils/format.ts',
+  ]);
+});

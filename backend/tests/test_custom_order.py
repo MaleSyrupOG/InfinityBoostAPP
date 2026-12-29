@@ -156,7 +156,7 @@ async def test_it_gets_a_price_is_paid_and_goes_to_the_roll(ask, clients, db_ses
     # /admin confirm
     paid = (await clients.bot.post("/bot/transactions", json={
         "order_number": number, "gold_amount": 90000, "paid_by_discord_id": NEWCOMER,
-        "character_received": "Bank", "realm_received": "Draenor", "payment_method": "trade",
+        "character_received": "Bank", "realm_received": "Draenor", "without_code": True, "payment_method": "trade",
         "confirmed_by_discord_id": ADMIN, "notes": "Confirmed by Admin",
     })).json()
     assert (paid["order_status"], paid["fully_paid"]) == ("confirmed", True)
@@ -173,7 +173,7 @@ async def test_it_gets_a_price_is_paid_and_goes_to_the_roll(ask, clients, db_ses
 
 # ----------------------------------------------- nothing paid of nothing due is not paid
 
-TRADE = {"gold_amount": 5000, "character_received": "Bank", "realm_received": "Draenor"}
+TRADE = {"gold_amount": 5000, "character_received": "Bank", "realm_received": "Draenor", "without_code": True}
 
 
 async def _marked_as_sent(clients, order):
@@ -182,7 +182,7 @@ async def _marked_as_sent(clients, order):
 
 async def _confirmed_in_the_panel(clients, order):
     order.payment_submitted_at = _utc_now_naive()  # as it could be before this rule
-    return await clients.admin.post(f"/admin/orders/{order.id}/confirm-payment")
+    return await clients.admin.post(f"/admin/orders/{order.id}/confirm-payment", json={"without_code": True})
 
 
 async def _status_changed_in_the_panel(clients, order):

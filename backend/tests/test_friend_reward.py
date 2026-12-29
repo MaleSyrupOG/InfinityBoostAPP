@@ -427,7 +427,7 @@ async def test_both_hear_it_and_an_open_page_reads_its_balance_again(friends, bo
     assert order.order_number not in json.dumps(of_ana)
 
 
-PAYING = {"character_received": "Bank", "realm_received": "Draenor"}
+PAYING = {"character_received": "Bank", "realm_received": "Draenor", "without_code": True}
 
 
 async def _pay(where: str, order: Order, gold: int, admin_client, bot_client, admin_user) -> None:

@@ -319,11 +319,13 @@ test.describe('The boosters needed of an order', () => {
       if (where === 'panel') await page.getByText('WOW-0050', { exact: true }).first().click();
       await showForm(page);
     };
-    const pay = async (page: Page) => {
+    const pay = async (page: Page, code?: string) => {
       await page.locator('input[name="total_gold"]').fill('700000');
       await page.locator('input[name="amount"]').fill('700000');
       await page.locator('input[name="character"]').fill('Bank');
       await page.locator('input[name="realm"]').fill('Illidan');
+      if (code) await page.getByLabel('Code that came with the gold').fill(code);
+      else await page.getByRole('checkbox', { name: /It came without a code/ }).check();
       await page.locator('form').getByRole('button', { name: 'Confirm Payment' }).click();
     };
 
@@ -340,6 +342,22 @@ test.describe('The boosters needed of an order', () => {
       expect(sent[0].body).toEqual({ required_boosters: 3, role_template_override: null });
       expect(sent[1].body).toMatchObject({ total_gold: 700000, gold_amount: 700000, type: 'payment' });
       expect(sent[1].body).not.toHaveProperty('team');
+    });
+
+    test(`are saved only with the code of that order, in its ${where}`, async ({ page }) => {
+      const other = 'This is not the code of order WOW-0050: the gold is of another one.';
+      const sent = await open(page, path, { refuse: (call) => call.body.payment_code === 'PAY-0THER0' ? other : undefined });
+      await openPayment(page);
+      await boosters(page).fill('3');
+
+      await pay(page, 'PAY-0THER0');
+
+      await expect(page.getByText(other)).toBeVisible();
+      expect(sent.map((call) => call.path)).toEqual(['/transactions']);  // it was the wrong order: its team stays as it was
+
+      await pay(page, 'pay-abc 123');
+      await expect(page.getByText('Payment recorded')).toBeVisible();
+      expect(sent.map((call) => call.path)).toEqual(['/transactions', TEAM, '/transactions']);
     });
 
     test(`that nobody touched are not sent with the price, in its ${where}`, async ({ page }) => {

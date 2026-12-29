@@ -179,8 +179,11 @@ _MOVEMENTS = {
 }
 
 
-async def log_transaction_event(db: AsyncSession, transaction: Transaction, order: Order, admin: User, source: str) -> AuditLog:
-    """A payment, a refund or a payout by hand: who wrote it down, and from where ("web" or "discord")."""
+async def log_transaction_event(
+    db: AsyncSession, transaction: Transaction, order: Order, admin: User, source: str, *, without_code: bool = False,
+) -> AuditLog:
+    """A payment, a refund or a payout by hand: who wrote it down, from where ("web" or "discord"), and if its gold came without
+    a payment code."""
     await db.flush()  # it has its id then
     return await log_audit_event(
         db=db,
@@ -189,5 +192,5 @@ async def log_transaction_event(db: AsyncSession, transaction: Transaction, orde
         resource_type="transaction",
         resource_id=str(transaction.id),
         resource_name=f"{order.order_number} - {transaction.gold_amount}g",
-        details={"source": source, "gold_amount": transaction.gold_amount},
+        details={"source": source, "gold_amount": transaction.gold_amount, **({"without_code": True} if without_code else {})},
     )

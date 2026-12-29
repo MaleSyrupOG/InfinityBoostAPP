@@ -12,7 +12,18 @@ class TransactionBase(BaseModel):
     notes: str | None = None
 
 
-class TransactionCreate(TransactionBase):
+class CameWith(BaseModel):
+    """What whoever writes down the gold of a customer says of it: one of the two (services/payment_confirmation.py)."""
+    payment_code: str | None = Field(None, max_length=64)
+    without_code: bool = False
+
+
+class ConfirmPayment(CameWith):
+    """The payment that the customer says they sent. Without a body when no gold arrives: a balance covers the order."""
+    model_config = ConfigDict(strict=True)
+
+
+class TransactionCreate(CameWith, TransactionBase):
     model_config = ConfigDict()  # strict=True removed: has UUID and Enum fields that fail FastAPI validate_python in strict mode
 
     gold_amount: int = Field(..., gt=0, le=999_999_999)

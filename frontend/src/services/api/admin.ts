@@ -1,7 +1,13 @@
 import { api } from './client'
 import type { Team } from '../../utils/team'
 
-export interface CreateTransactionData {
+/** What came with the gold of a customer: the code of their order, or none. */
+export interface CameWith {
+  payment_code?: string
+  without_code?: boolean
+}
+
+export interface CreateTransactionData extends CameWith {
   order_id: string
   type: 'payment' | 'refund' | 'payout'
   gold_amount: number
@@ -169,6 +175,13 @@ export interface GoldReceivers {
   missing: (Pick<GoldReceiver, 'region' | 'faction'> & { waiting: number })[]
 }
 
+/** As the API compares them: neither spaces nor capitals matter. Gold without a code is of whatever order the admin says. */
+async function hasRightCode({ order_id, payment_code }: Omit<OrderPayment, 'team'>): Promise<boolean> {
+  if (!payment_code) return true
+  const { data } = await api.get<{ verification_code: string }>(`/orders/${order_id}`)
+  return payment_code.replace(/\s/g, '').toUpperCase() === data.verification_code.toUpperCase()
+}
+
 export const adminApi = {
   createOrder: (data: AdminCreateOrderData) =>
     api.post<AdminOrderResponse>('/admin/orders', data),
@@ -194,9 +207,10 @@ export const adminApi = {
     api.post('/transactions', data),
   setOrderTeam: (orderId: string, { boosters, roles }: Team) =>
     api.put(`/admin/orders/${orderId}/team`, { required_boosters: boosters, role_template_override: roles }),
-  /** The team goes first: the payment can confirm the order, and its roll opens at once. */
+  /** The team goes first: the payment can confirm the order, and its roll opens at once. Not with the code of another order: the
+   *  API refuses that payment, and says why, and the team of this order stays as it was. */
   recordPayment: async ({ team, ...payment }: OrderPayment) => {
-    if (team) await adminApi.setOrderTeam(payment.order_id, team)
+    if (team && await hasRightCode(payment)) await adminApi.setOrderTeam(payment.order_id, team)
     return adminApi.recordTransaction({ ...payment, type: 'payment' })
   },
   listTransactions: (params?: { order_id?: string; page?: number; page_size?: number }) =>
@@ -211,8 +225,8 @@ export const adminApi = {
     api.get('/admin/reviews'),
 
   // Payment confirmation/rejection
-  confirmPayment: (orderId: string) =>
-    api.post(`/admin/orders/${orderId}/confirm-payment`),
+  confirmPayment: (orderId: string, came?: CameWith) =>
+    api.post(`/admin/orders/${orderId}/confirm-payment`, came),
   rejectPayment: (orderId: string, reason: string) =>
     api.post(`/admin/orders/${orderId}/reject-payment`, { reason }),
   overrideOrderStatus: (orderId: string, status: string, reason: string, version: number) =>

@@ -2,7 +2,7 @@
 import logging
 import re
 
-from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, HTTPException, Header, Query, Request, UploadFile
+from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, HTTPException, Header, Query, Request, Response, UploadFile
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 from sqlalchemy import and_, or_, select, func
@@ -17,9 +17,11 @@ from app.middleware import rate_limit_payment_mutations
 from app.routers.orders.booster import answer_assignment, booster_earnings
 from app.services.booster_payouts import guard_manual_payout, paid_orders, refuse_if_paid
 from app.routers.orders.completion import complete
-from app.routers.orders.refunds import BotReceipt, confirm_discord
+from app.routers.orders.crud import mark_payment_sent
+from app.routers.orders.refunds import BotReceipt, SendRefund, confirm_discord, send_discord
 from app.routers.services import category_name
 from app.schemas.order import PayTo, RefundSummary
+from app.schemas.transaction import CameWith
 from app.schemas.user import GameRole
 from app.routers.orders._settlement import announce_end, finish_order, settle_cancellation
 from app.errors import validate_enum
@@ -56,7 +58,8 @@ from app.models.customer_experience import STEP_INFO, OrderScreenshot
 from app.models.transaction import Transaction, TransactionType, PaymentMethod
 from app.services.notification_service import notify_admins_order_ready_for_completion, notify_price_set
 from app.services.order_notices import (
-    announce_booster, announce_no_ticket, announce_payment, announce_payout_by_hand, announce_progress, announce_stage,
+    announce_booster, announce_no_order_ticket, announce_no_ticket, announce_payment, announce_payout_by_hand, announce_progress,
+    announce_stage,
 )
 from app.services.analytics_service import analytics_service
 from app.services.commission_service import advertiser_totals, format_rate_display, order_commission, order_rate_bp, tier_rate
@@ -67,10 +70,12 @@ from app.services.order_service import (
     pay_with_balance, platform_earnings, refuse_another_price, refuse_booking_for_oneself, refuse_more_requests,
     refuse_options_to_choose, refuse_suspended, required_options, service_price, team_for, who_earns,
 )
-from app.services.payment_confirmation import confirm_if_paid, confirm_payment
+from app.services.payment_confirmation import (
+    came_without_code, confirm_if_paid, confirm_payment, refuse_on_cancelled, with_mark, write_down_gold, write_down_late_gold,
+)
 from app.services.operations_service import open_dispute
 from app.services.payment_deadline import (
-    cancelled_since, latest_schedule, payment_expired, restart_period, set_price, waits_for_receiver,
+    asks_for_gold, cancelled_since, latest_schedule, payment_expired, restart_period, set_price, waits_for_receiver,
 )
 from app.services.referral_service import (
     HOW_IT_WORKS, YOURS, announce_reward, pay_reward, promise_text, referral_info, use_friend_code,
@@ -122,6 +127,16 @@ def verify_bot_key(request: Request):
              dependencies=[Depends(verify_bot_key), Depends(rate_limit_payment_mutations)])
 async def confirm_bot_refund(order_number: str, data: BotReceipt, db: AsyncSession = Depends(get_db)):
     return await confirm_discord(db, order_number, data)
+
+
+@router.post("/orders/{order_number}/refund/send",
+             dependencies=[Depends(verify_bot_key), Depends(rate_limit_payment_mutations)])
+async def send_bot_refund(
+    order_number: str, data: SendRefund, response: Response, db: AsyncSession = Depends(get_db),
+    admin: User = discord_permission(MANAGE_PAYMENTS),
+):
+    """/admin refund: the admin returned the gold of a cancelled order in the game, or needs another code."""
+    return await send_discord(db, order_number, data, admin, response)
 
 
 class BotSale(BaseModel):
@@ -693,8 +708,8 @@ async def get_bot_order(
 
 
 class BotPayment(BaseModel):
-    """What the customer reads in their ticket to pay. The code proves whose the gold is: the bot writes it there and nowhere
-    else, and asks for it only for that."""
+    """What the customer reads in their ticket to pay. The code proves whose the gold is: the bot writes it there, and only an
+    admin of the payments reads it anywhere else (BotGold)."""
     order_number: str
     left: int = 0  # nothing: it is paid, it has no price yet or the customer says that they sent it (is_sent)
     is_sent: bool = False  # an admin has to look for it: nobody asks the customer for it again
@@ -715,6 +730,41 @@ async def bot_order_payment(order_number: str, db: AsyncSession = Depends(get_db
         return BotPayment(order_number=order.order_number, is_sent=is_sent)
     return BotPayment(
         order_number=order.order_number, left=left, pay_to=order.pay_to, waits=waits_for_receiver(order), code=order.verification_code,
+    )
+
+
+class BotGold(BaseModel):
+    """What an admin reads before they write down the gold of an order, or give it back: whose it is. Several customers can send
+    the same amount at once."""
+    order_number: str
+    status: OrderStatus
+    service_name: str
+    character_name: str
+    character_realm: str
+    total_gold: int
+    gold_paid: int
+    left: int
+    is_sent: bool  # the customer says that they sent it
+    code: str
+    refund: RefundSummary | None
+    customer_discord_id: str
+
+
+@router.get("/orders/{order_number}/gold", response_model=BotGold, dependencies=[Depends(verify_bot_key)])
+async def bot_order_gold(order_number: str, db: AsyncSession = Depends(get_db), admin: User = discord_permission(MANAGE_PAYMENTS)):
+    """For /admin confirm and /admin refund. Only an admin of the payments reads the code here."""
+    order = await db.scalar(
+        select(Order).options(selectinload(Order.service), selectinload(Order.customer))
+        .where(Order.order_number == order_number.upper())
+    )
+    if not order:
+        raise HTTPException(404, "Order not found")
+    paid = order.gold_paid or 0
+    return BotGold(
+        order_number=order.order_number, status=order.status, service_name=order.sold_as(order.service) or "[Deleted Service]",
+        character_name=order.character_name, character_realm=order.character_realm, total_gold=order.total_gold, gold_paid=paid,
+        left=max(0, order.total_gold - paid), is_sent=order.payment_submitted_at is not None, code=order.verification_code,
+        refund=order.refund, customer_discord_id=order.customer.discord_id,
     )
 
 
@@ -880,6 +930,7 @@ async def list_bot_orders(
             "total_gold": order.total_gold,
             "needs_price": order.needs_price,
             "paid_with_balance": order.paid_with_balance,
+            "asks_for_gold": asks_for_gold(order),  # its payment ticket has the button that says that it was sent
             "gold_paid": order.gold_paid,
             "refund": order.refund,
             "customer_discord_id": customer.discord_id,
@@ -1125,12 +1176,14 @@ async def bot_without_a_ticket(
     db: AsyncSession = Depends(get_db),
     _: bool = Depends(verify_bot_key),
 ):
-    """The bot could not open the payment ticket of an order made in Discord. The ones of the web are asked from here, and
-    the backend knows it (open_payment_ticket)."""
+    """The bot could not open the ticket of the booster of an order, or the payment ticket of one made in Discord. The ones of
+    the web are asked from here, and the backend knows it (open_payment_ticket)."""
     order = await db.scalar(select(Order).where(Order.order_number == order_number.upper()))
     if not order:
         raise HTTPException(404, "Order not found")
-    if not order.discord_channel_id:
+    if order.booster_id and order.status != OrderStatus.PENDING:
+        await announce_no_order_ticket(db, order)
+    elif not order.discord_channel_id:
         await announce_no_ticket(db, order, background_tasks)
     return {"success": True}
 
@@ -1370,7 +1423,7 @@ async def bot_apply_referral_code(
     return {"success": True, "reward": promise_text(referral, YOURS), "how_it_works": HOW_IT_WORKS}
 
 
-class BotTransactionCreate(BaseModel):
+class BotTransactionCreate(CameWith):
     model_config = ConfigDict(strict=True)
 
     order_number: str = Field(..., max_length=20)
@@ -1407,13 +1460,12 @@ async def create_bot_transaction(
     if not order:
         raise HTTPException(status_code=404, detail="Order not found")
 
-    if order.status == OrderStatus.CANCELLED:
-        raise HTTPException(409, "Use the customer refund flow for cancelled orders.")
-
     # Validate payment method and transaction type -- reject invalid values
     # instead of silently defaulting to TRADE/PAYMENT.
     payment_method = validate_enum(data.payment_method.lower(), PaymentMethod, "payment_method")
     transaction_type = validate_enum(data.type.lower(), TransactionType, "type")
+    refuse_on_cancelled(order, transaction_type, data.total_gold)
+    without_code = transaction_type == TransactionType.PAYMENT and came_without_code(order, data)
     if transaction_type == TransactionType.PAYOUT:
         if order.required_boosters > 1:
             raise HTTPException(409, "Use Booster Pays to pay each team member individually")
@@ -1434,7 +1486,7 @@ async def create_bot_transaction(
         confirmed_by=admin.id,
         confirmed_by_discord_id=data.confirmed_by_discord_id,
         confirmed_at=_utc_now_naive(),
-        notes=data.notes
+        notes=with_mark(data.notes, without_code),
     )
 
     db.add(transaction)
@@ -1452,8 +1504,10 @@ async def create_bot_transaction(
 
     # Only update order gold_paid for payment transactions
     given = 0
-    if transaction_type == TransactionType.PAYMENT:
-        order.gold_paid = (order.gold_paid or 0) + data.gold_amount
+    if order.status == OrderStatus.CANCELLED:
+        write_down_late_gold(order, data.gold_amount)
+    elif transaction_type == TransactionType.PAYMENT:
+        write_down_gold(order, data.gold_amount)
         given = await pay_reward(db, order)  # the order can be completed already
     elif transaction_type == TransactionType.REFUND:
         order.gold_paid = max(0, (order.gold_paid or 0) - data.gold_amount)
@@ -1462,7 +1516,7 @@ async def create_bot_transaction(
     if transaction_type == TransactionType.PAYMENT or data.total_gold is not None:
         await confirm_if_paid(db, order, admin, "Auto-confirmed: fully paid via bot transaction")
 
-    await log_transaction_event(db, transaction, order, admin, "discord")
+    await log_transaction_event(db, transaction, order, admin, "discord", without_code=without_code)
     await db.commit()
     await db.refresh(transaction)
     if transaction_type == TransactionType.PAYMENT:
@@ -1483,7 +1537,7 @@ async def create_bot_transaction(
         "order_status": order.status.value,
         "gold_paid": order.gold_paid,
         "total_gold": order.total_gold,
-        "fully_paid": order.gold_paid >= order.total_gold
+        "fully_paid": order.status != OrderStatus.CANCELLED and order.gold_paid >= order.total_gold,
     }
 
 
@@ -1536,7 +1590,7 @@ async def get_bot_order_transactions(
 
 
 class AssignmentBotRequest(BaseModel):
-    """Who answers, or completes, an order from Discord."""
+    """Who answers, completes or pays an order from Discord."""
     model_config = ConfigDict(strict=True)
 
     discord_id: str = Field(..., max_length=50)
@@ -1655,6 +1709,17 @@ async def complete_bot_order(
         raise HTTPException(403, "This order is not yours. With Manage Orders, complete it with /admin complete")
     order = await complete(db, order, user, background_tasks)
     return {"success": True, "order_number": order.order_number, "status": order.status.value}
+
+
+@router.post("/orders/{order_number}/submit-payment", dependencies=[Depends(verify_bot_key)])
+async def submit_bot_payment(
+    order_number: str, data: AssignmentBotRequest, background_tasks: BackgroundTasks, db: AsyncSession = Depends(get_db),
+):
+    """The button of the payment ticket: its customer says that they sent the gold, by the rules of the web."""
+    customer = await discord_account(db, data.discord_id)
+    refuse_suspended(customer)
+    order = await mark_payment_sent(db, Order.order_number == order_number.upper(), customer, background_tasks)
+    return {"success": True, "order_number": order.order_number}
 
 
 @router.post("/boosters/{discord_id}/toggle-availability")

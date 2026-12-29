@@ -138,6 +138,23 @@ class SharedAPIClient:
         answer = await self._ask("get", f"/bot/orders/{order_number}/payment")
         return answer if answer and "error" not in answer else None
 
+    async def submit_payment(self, order_number: str, discord_id: str) -> dict | None:
+        """POST /bot/orders/{order_number}/submit-payment: its customer says that they sent the gold. {"error": reason} if it is
+        not theirs, or if there is nothing to send."""
+        return await self._ask("post", f"/bot/orders/{order_number}/submit-payment", {"discord_id": discord_id})
+
+    async def get_gold(self, order_number: str, admin_id: int) -> dict | None:
+        """GET /bot/orders/{order_number}/gold, for an admin who writes down its gold or gives it back: whose it is, with the code
+        of the order."""
+        return await self._ask("get", f"/bot/orders/{order_number}/gold?admin_discord_id={admin_id}")
+
+    async def send_refund(self, order_number: str, amount: int, reissue: bool, admin_id: int) -> dict | None:
+        """POST /bot/orders/{order_number}/refund/send: an admin returned the gold of a cancelled order in the game, or needs
+        another code (`reissue`). The code is only in this answer."""
+        return await self._ask("post", f"/bot/orders/{order_number}/refund/send?admin_discord_id={admin_id}", {
+            "amount": amount, "reissue": reissue,
+        })
+
     async def confirm_refund(self, number: str, discord_id: str, code: str) -> tuple[int, dict]:
         async with self._session.post(
             f"/bot/orders/{number}/refund/confirm",
@@ -205,8 +222,9 @@ class SharedAPIClient:
         """An admin names the booster of an order."""
         return await self.change_order(order_number, {"booster_discord_id": discord_id, "status": status}, admin_id)
 
-    async def no_payment_ticket(self, order_number: str) -> dict | None:
-        """POST /bot/orders/{order_number}/no-ticket: the backend tells the admins, and the advertiser who booked it."""
+    async def no_ticket(self, order_number: str) -> dict | None:
+        """POST /bot/orders/{order_number}/no-ticket: the one of its payment, or of its booster, could not be opened. The backend
+        tells the admins, and the advertiser who booked an order that nobody can pay."""
         return await self._ask("post", f"/bot/orders/{order_number}/no-ticket")
 
     async def move_stage(self, order_number: str, discord_id: str, step: str) -> dict | None:

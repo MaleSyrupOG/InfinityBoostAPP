@@ -14,6 +14,8 @@ interface ConfirmActionProps {
   variant?: 'danger' | 'warning'
   requireConfirmText?: string
   isPending?: boolean
+  /** What it asks for in `children` is complete. */
+  isReady?: boolean
   /** There is nothing to confirm: only the button that closes it. */
   isNotice?: boolean
   /** What else it asks for, between the message and the text to confirm. */
@@ -31,6 +33,7 @@ export function ConfirmAction({
   variant = 'danger',
   requireConfirmText,
   isPending = false,
+  isReady = true,
   isNotice = false,
   children,
 }: ConfirmActionProps) {
@@ -74,6 +77,7 @@ export function ConfirmAction({
 
   const confirmDisabled =
     isPending ||
+    !isReady ||
     (requireConfirmText !== undefined && confirmInput !== requireConfirmText)
 
   const confirmButtonClass = isDanger
@@ -92,7 +96,7 @@ export function ConfirmAction({
       {/* Modal */}
       <div className="fixed inset-0 z-[91] flex items-center justify-center p-4">
         <div
-          className="bg-wow-card rounded-lg shadow-xl border border-gray-700 max-w-md w-full p-6 animate-fade-in"
+          className="bg-wow-card rounded-lg shadow-xl border border-gray-700 max-w-md w-full max-h-full overflow-y-auto p-6 animate-fade-in"
           role="alertdialog"
           aria-modal="true"
           aria-labelledby="confirm-action-title"

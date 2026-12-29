@@ -99,7 +99,7 @@ async def test_the_wait_starts_with_the_payment(admin_client, make_order):
     """The route that confirms a payment, on an order that waited ten hours for it."""
     order = await make_order(CREATED, payment_submitted_at=_ago(5))
 
-    response = await admin_client.post(f"/admin/orders/{order.id}/confirm-payment")
+    response = await admin_client.post(f"/admin/orders/{order.id}/confirm-payment", json={"without_code": True})
 
     assert response.status_code == 200, response.text
     assert await _assignment(admin_client, order) is None

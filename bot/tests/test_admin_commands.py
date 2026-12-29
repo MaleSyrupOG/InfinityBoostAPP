@@ -98,7 +98,8 @@ SOMEBODY = FakeMember(111, "Ana", role_ids=(50,))
 COMMANDS = {
     AdminCog.view_orders: ((), "get", "/bot/orders"),
     AdminCog.assign_booster: ((NUMBER, SOMEBODY), "patch", "/bot/orders/WOW-0001"),
-    AdminCog.confirm_payment: ((NUMBER, 5000, "Bank", "Draenor"), "post", "/bot/transactions"),
+    AdminCog.confirm_payment: ((NUMBER, 5000, "Bank", "Draenor", "trade", None, "PAY-ABC123"), "get", "/bot/orders/WOW-0001/gold"),
+    AdminCog.refund_order: ((NUMBER,), "get", "/bot/orders/WOW-0001/gold"),
     AdminCog.view_payments: ((NUMBER,), "get", "/bot/transactions/WOW-0001"),
     AdminCog.view_stats: ((), "get", "/bot/stats/orders"),
     AdminCog.cancel_order: ((NUMBER, "Too late"), "patch", "/bot/orders/WOW-0001"),

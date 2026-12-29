@@ -32,6 +32,10 @@ def slow(fake_bot, fake_api):
         "check_booster_status": asked(None), "check_advertiser_status": asked(None), "get_advertiser_rates": asked(""),
         "get_order": asked({"booster_discord_id": "111", "customer_discord_id": "222", "booster_earnings": 65000}),
         "get_group": asked(None), "create_transaction": asked({"transaction_id": "t-1", "gold_paid": 5000, "total_gold": 9000}),
+        "get_gold": asked({
+            "order_number": "WOW-0001", "status": "pending", "service_name": "Mythic+ 10", "character_name": "Thrall",
+            "character_realm": "Draenor", "total_gold": 9000, "gold_paid": 0, "code": "PAY-ABC123", "refund": None, "customer_discord_id": "222",
+        }),
     }
     fake_bot.applications_api = fake_api
     fake_bot.api_client = SimpleNamespace(session=SimpleNamespace(

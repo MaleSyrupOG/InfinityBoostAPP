@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { customerExperienceApi, LiveTracking } from '../services/api'
 import { BOOST_STEPS } from '../utils/boostSteps'
+import { utcDate } from '../utils/format'
 
 interface LiveTrackerProps {
   orderId: string
@@ -42,7 +43,7 @@ export default function LiveTracker({ orderId, orderStatus, isWsConnected = fals
 
   const formatTime = (dateString: string | null) => {
     if (!dateString) return 'N/A'
-    return new Date(dateString).toLocaleTimeString('en-US', {
+    return utcDate(dateString).toLocaleTimeString('en-US', {
       hour: '2-digit',
       minute: '2-digit',
     })

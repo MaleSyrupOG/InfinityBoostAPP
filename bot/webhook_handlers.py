@@ -9,7 +9,7 @@ import looks
 from addon_text import FIELD
 from cogs.applications import tell_rejected, welcome
 from cogs.base import server
-from cogs.orders import add_how_to_pay, add_payment_deadline
+from cogs.orders import add_how_to_pay, add_payment_deadline, sent_button
 from config import Config
 from ticket_access import kind_of_ticket, order_ticket, saved_channel, take_out
 from validation import as_text
@@ -672,10 +672,11 @@ async def handle_payment_details(request):
     embed = discord.Embed(
         title="Where to Send Your Gold", description=f"You can pay order **{number}** now.", color=discord.Color.gold(),
     )
+    view = sent_button(number, order["customer_discord_id"], payment)
     add_how_to_pay(embed, number, payment)
-    add_payment_deadline(embed, order)
+    add_payment_deadline(embed, order, has_button=view is not None)
     try:
-        await channel.send(f"<@{order['customer_discord_id']}>", embed=embed)
+        await channel.send(f"<@{order['customer_discord_id']}>", embed=embed, view=view)
     except discord.HTTPException as e:
         logger.error("[Webhook] Could not write how to pay in the ticket of %s: %s", number, e)
         return web.json_response({"success": True, "delivered": False})

@@ -1,9 +1,7 @@
 import { useState, useEffect } from 'react'
+import { utcDate as deadline } from '../../../utils/format'
 
-// The API stores naive timestamps in UTC.
-export function deadline(value: string) {
-  return new Date(/(Z|[+-]\d\d:\d\d)$/i.test(value) ? value : value + 'Z')
-}
+export { deadline }
 
 export default function RollCountdown({ endTime, onEnd }: { endTime: string; onEnd?: () => void }) {
   const [timeLeft, setTimeLeft] = useState('')

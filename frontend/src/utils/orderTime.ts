@@ -7,5 +7,5 @@ export function formatUtcTime(value: string): string {
 
 /** The same moment on the clock of whoever reads it, for a time they have to act on. It may be next year. */
 export function formatLocalTime(value: string): string {
-  return formatDateTime(value + 'Z', 'numeric')
+  return formatDateTime(value, 'numeric')
 }

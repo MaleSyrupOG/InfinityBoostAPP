@@ -19,6 +19,9 @@ import ScreenshotGallery from '../../components/ScreenshotGallery'
 import { FailedQuery } from '../../components/ui/QueryError'
 import { ConfirmAction, useToast } from '../../components/admin/shared'
 import CancelOrderDialog from '../../components/admin/CancelOrderDialog'
+import ConfirmPaymentDialog from '../../components/admin/ConfirmPaymentDialog'
+import GoldCode, { NO_CODE, cameWith, saysCode } from '../../components/admin/GoldCode'
+import LateGold from '../../components/admin/LateGold'
 import { formatUtcTime } from '../../utils/orderTime'
 import { ArrowLeft } from 'lucide-react'
 import { useOrderDetailMutations } from './useOrderDetailMutations'
@@ -82,6 +85,7 @@ export default function OrderDetail() {
   const [cancelTarget, setCancelTarget] = useState<Order | null>(null)
   const [showPaymentForm, setShowPaymentForm] = useState(false)
   const [paymentTeam, setPaymentTeam] = useState<Team | null>(null)
+  const [goldCode, setGoldCode] = useState(NO_CODE)
   const [showTeamForm, setShowTeamForm] = useState(false)
   const [showAssignForm, setShowAssignForm] = useState(false)
   const [confirmPaymentTarget, setConfirmPaymentTarget] = useState<Order | null>(null)
@@ -273,6 +277,7 @@ export default function OrderDetail() {
             }}
             onRecordPayment={() => {
               setPaymentTeam(null)
+              setGoldCode(NO_CODE)
               setShowPaymentForm(!showPaymentForm)
             }}
             onChangeTeam={() => setShowTeamForm(!showTeamForm)}
@@ -364,6 +369,7 @@ export default function OrderDetail() {
                 <DetailRow label={order.refund ? 'Net Gold Paid' : 'Gold Paid'} value={`${formatGold(order.gold_paid)}`} green />
                 {order.status !== 'cancelled' && <DetailRow label="Remaining" value={`${formatGold(Math.max(0, order.total_gold - order.gold_paid))}`} className={order.total_gold - order.gold_paid > 0 ? 'text-yellow-400' : 'text-green-400'} />}
                 <OrderRefund key={order.id} order={order} admin={managesPayments} />
+                {managesPayments && <LateGold key={`late-${order.id}`} order={order} />}
                 {order.status === 'pending' && !order.needs_price && order.total_gold > order.gold_paid && (
                   <DetailRow label="Gold goes to">
                     {order.pay_to ? (
@@ -482,6 +488,7 @@ export default function OrderDetail() {
                   gold_amount: parseInt(formData.get('amount') as string),
                   character_received: formData.get('character') as string,
                   realm_received: formData.get('realm') as string,
+                  ...cameWith(goldCode),
                 }
                 if (totalGoldValue && parseInt(totalGoldValue) !== order.total_gold) {
                   data.total_gold = parseInt(totalGoldValue)
@@ -510,6 +517,9 @@ export default function OrderDetail() {
                 <label className="block text-xs text-gray-400 mb-1">Realm</label>
                 <input type="text" name="realm" className="input w-full" required placeholder="Realm" />
               </div>
+              <div className="sm:col-span-2">
+                <GoldCode order={order} value={goldCode} onChange={setGoldCode} />
+              </div>
               {teamWithPayment && (
                 <div className="sm:col-span-2">
                   <TeamFields value={teamWithPayment} onChange={setPaymentTeam} />
@@ -525,7 +535,7 @@ export default function OrderDetail() {
                 </button>
                 <button
                   type="submit"
-                  disabled={mutations.recordPaymentMutation.isPending || (!!teamWithPayment && !!teamProblem(teamWithPayment))}
+                  disabled={mutations.recordPaymentMutation.isPending || !saysCode(goldCode) || (!!teamWithPayment && !!teamProblem(teamWithPayment))}
                   className="text-sm bg-green-600 hover:bg-green-700 px-4 py-2 rounded font-medium disabled:opacity-50 transition-colors"
                 >
                   {mutations.recordPaymentMutation.isPending ? 'Saving...' : 'Confirm Payment'}
@@ -724,19 +734,12 @@ export default function OrderDetail() {
       </div>
 
       {/* Confirm Payment Confirmation */}
-      <ConfirmAction
-        isOpen={confirmPaymentTarget !== null}
-        onConfirm={() => {
-          if (confirmPaymentTarget) {
-            mutations.confirmPaymentMutation.mutate(confirmPaymentTarget.id)
-          }
-        }}
-        onCancel={() => setConfirmPaymentTarget(null)}
-        title="Confirm Payment"
-        message={`${isWaitingWithBalance ? 'The balance of the customer covers' : 'Confirm that gold was received for'} order ${confirmPaymentTarget?.order_number ?? ''}${isWaitingWithBalance ? '. There is no gold to receive.' : '?'} This will advance the order to Confirmed.${teamToCheck}`}
-        confirmLabel="Confirm Payment"
-        variant="warning"
+      <ConfirmPaymentDialog
+        order={confirmPaymentTarget}
+        team={teamToCheck}
         isPending={mutations.confirmPaymentMutation.isPending}
+        onConfirm={mutations.confirmPaymentMutation.mutate}
+        onClose={() => setConfirmPaymentTarget(null)}
       />
 
       <CancelOrderDialog

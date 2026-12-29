@@ -39,7 +39,7 @@ async def test_roll_invites_start_and_four_receipts(
     assert order["required_boosters"] == 4 and order["total_gold"] == 50000
     await post(admin_client, "/transactions", {
         "type": "payment", "order_id": oid, "gold_amount": 50000,
-        "character_received": "Tester", "realm_received": "Silvermoon",
+        "character_received": "Tester", "realm_received": "Silvermoon", "without_code": True,
     })
     opened = await post(bot_client, botpath + "/start-roll", {"roll_duration_minutes": 5})
     assert opened["booster_earnings"] == 8125

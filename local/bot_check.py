@@ -173,7 +173,7 @@ async def checkout(name):
     try:
         with patch.object(api, "create_order", create):
             await modal.on_submit(event)
-            reply = event.followup.send.call_args.kwargs
+            reply = event.followup.send.call_args_list[0].kwargs
             assert reply.get("ephemeral")
             if reply.get("view"):  # whoever used this demo before has balance, and it is not about that
                 reply = await press(reply["view"], "Order for")
@@ -214,8 +214,11 @@ async def check_custom_order():
         additional_info="Evenings",
     )
     await modal.on_submit(event)
-    embed = event.followup.send.call_args.kwargs["embed"]
+    first, last = event.followup.send.call_args_list
+    embed = first.kwargs["embed"]
     assert embed.title == "Custom Order Created!", embed.title
+    # Discord has no category for the tickets here: nobody is sent to one that is not there
+    assert last.args[0].startswith("The ticket of your order could not be opened. The admins know it"), last
     number = (await api.list_orders(customer_discord_id=str(event.user.id), limit=1))[0]["order_number"]
     assert number in embed.description and any(shown in field.value for field in embed.fields), embed.to_dict()
     gold = {
@@ -236,7 +239,7 @@ async def check_custom_order():
         reads = {field.name: field.value for field in status.fields}
         assert (reads["Total"], reads["Status"]) == ("Price TBD", "⏳ Pending"), reads  # there is nothing to pay yet
         assert reads["Service"].startswith(f"[Custom] {shown}"), reads
-        assert "no price yet" in (await api.create_transaction({**gold, "type": "payment"}))["error"]
+        assert "no price yet" in (await api.create_transaction({**gold, "type": "payment", "without_code": True}))["error"]
         assert (await api.get_transactions(number, ADMIN))["transactions"] == []
 
         with patch.object(bot, "fetch_user", AsyncMock()) as customer:
@@ -248,7 +251,7 @@ async def check_custom_order():
         # Its time to pay runs from now, if this server has a character that receives its gold
         assert bool(order["payment_due_at"]) == bool(payment["pay_to"]) != payment["waits"], (order, payment)
 
-        assert (await api.create_transaction({**gold, "type": "payment"}))["order_status"] == "confirmed"
+        assert (await api.create_transaction({**gold, "type": "payment", "without_code": True}))["order_status"] == "confirmed"
         async with asyncio.timeout(15):  # offline_bot.py opens the round of a paid order, as the real bot does
             while (await api.get_order(number))["status"] != "rolling":
                 await asyncio.sleep(0.5)
@@ -437,7 +440,7 @@ async def check_team_invitations():
         }
         ticket = guild.add_channel(FakeChannel(new_channel_id(), f"order-{number.lower()}"))
         try:
-            assert (await api.create_transaction({**gold, "type": "payment"}))["order_status"] == "confirmed"
+            assert (await api.create_transaction({**gold, "type": "payment", "without_code": True}))["order_status"] == "confirmed"
             await live_message(lead_page, order_id, "rolling_update")  # offline_bot.py opens the round
             assert (await api.roll_on_order(number, str(leader.id), "mdps"))["your_roll"]
             assert (await end_roll(number))["winner"]["discord_id"] == str(leader.id)
@@ -533,7 +536,7 @@ async def check_team_invitations():
                     assert response.status == 200, await response.text()
                 with patch.object(Config, "WFPAYMENT_CATEGORY_ID", 44), patch("cogs.tickets.asyncio.sleep", AsyncMock()):
                     paid = next(one for one in await api.list_orders(status="confirmed", limit=200) if one["order_number"] == number)
-                    await booster_cog._attend_paid_order(paid, False)
+                    await booster_cog._attend_paid_order(paid)
                     await asyncio.gather(*booster_cog._cleanup_tasks)
                 assert "Your team goes on" in payment.sent[-1].embed.description and payment.deleted and not ticket.deleted
                 assert (await api.get_order(number))["discord_channel_id"] == str(ticket.id)
@@ -605,7 +608,7 @@ async def check_team_money():
                               amount=share, order_ids=[order_id])
 
         try:
-            assert (await api.create_transaction({**gold, "type": "payment"}))["order_status"] == "confirmed"
+            assert (await api.create_transaction({**gold, "type": "payment", "without_code": True}))["order_status"] == "confirmed"
             async with asyncio.timeout(15):  # offline_bot.py opens the round
                 while (await api.get_order(number))["status"] != "rolling":
                     await asyncio.sleep(0.5)
@@ -637,6 +640,9 @@ async def check_team_money():
             opened = (await call(buyer, "POST", "/operations/disputes", order_id=order_id, category="behavior",
                                  subject="One of them", description="Somebody of the team was rude"))["id"]
             assert opened in [row["id"] for row in (await call(heals, "GET", "/operations/disputes/my"))["disputes"]]
+            # Discord has no channel for it here, and that channel is what calls the admins: they read it on the web
+            bell = (await call(boss, "GET", "/notifications"))["notifications"]
+            assert ("No Dispute Ticket", number) in [(entry["title"], entry.get("order_number")) for entry in bell], bell
             page = await call(boss, "GET", f"/operations/disputes/{opened}")
             assert [(row["name"], row["plays"], row["state"]) for row in page["team"]] == [
                 (leader.name, "mdps", "leader"), (healer.name, "healer", "member"), (tank.name, "tank", "member"),
@@ -772,7 +778,7 @@ async def check_notices():
                 bell = (await call(boss, "GET", "/notifications"))["notifications"]
                 assert ("Payment Marked as Sent", number) in [(entry["title"], entry.get("order_number")) for entry in bell], bell
 
-                await call(boss, "POST", f"/admin/orders/{order_id}/confirm-payment")
+                await call(boss, "POST", f"/admin/orders/{order_id}/confirm-payment", payment_code=order["verification_code"].lower())
                 heard.append(("notification", "Payment Confirmed", buyer_id))
                 await show(webhook_handlers.handle_notification, await told_of(number, *heard), "notification")
                 assert f"/lookup?order={number}" in str(buyer.dms[-1]["embed"].to_dict())
@@ -933,8 +939,23 @@ async def check_one_ticket():
                 else:
                     assert made["pay_to"]["character"] in text(payment.sent[0])
 
-                await call(buys, "POST", f"/orders/{order_id}/submit-payment")
-                await call(boss, "POST", f"/admin/orders/{order_id}/confirm-payment")
+                # The button of the ticket says that it was sent, and an open page and the ticket show it at once. Nobody confirms it
+                # with the code of another order.
+                sent, = payment.sent[-1 if missing else 0].view.children
+                click = interaction()
+                click.user = buyer
+                await sent.callback(click)
+                yes, = click.response.send_message.call_args.kwargs["view"].children
+                await yes.callback(click)
+                assert "The admins know that you sent it" in click.edit_original_response.call_args.kwargs["content"], click.edit_original_response.call_args
+                await live_message(page, order_id, "order_update")
+                assert (await call(buys, "GET", f"/orders/lookup/{number}"))["payment_submitted_at"]
+                await show(webhook_handlers.handle_ticket_message, number, "ticket-message")
+                assert payment.sent[-1].embed.title == "Payment Marked as Sent"
+                confirm = f"/admin/orders/{order_id}/confirm-payment"
+                async with web.post(confirm, headers=boss, json={"payment_code": "PAY-0THER0"}) as response:
+                    assert response.status == 400 and "is not the code of order" in (await response.json())["detail"], await response.text()
+                await call(boss, "POST", confirm, payment_code=made["verification_code"])
                 people = {person["discord_id"]: person["id"] for person in await call(boss, "GET", "/admin/boosters")}
 
                 # Named on the web: the ticket opens, and the one of the payment closes.
@@ -1011,6 +1032,56 @@ PICTURE = bytes.fromhex(
     "89504e470d0a1a0a0000000d49484452000000010000000108020000009077"
     "53de0000000c49444154789c63f80f00000101000518d84e0000000049454e44ae426082"
 )
+
+
+async def check_late_gold():
+    """The gold of an order that was cancelled, from Discord to the web and back: it is written down, given back and confirmed.
+
+    Local Advertiser buys it in Discord, as in check_one_ticket. The order ends cancelled, with nothing in it.
+    """
+    api, buyer_id = bot.shared_api, "900000000000000003"
+    price = await price_now()
+    made = await api.create_order({
+        "discord_id": buyer_id, "discord_username": "Local Advertiser", "service_id": SERVICE, "service_name": "Mythic+ 10",
+        "total_gold": price, "character_name": "Lategold", "character_realm": "Silvermoon", "region": "eu", "faction": "horde",
+    })
+    number = made["order_number"]
+    await cancel(number)
+    async with web_client() as web:
+        (buys, _), (boss, _) = [await sign_in(web, profile) for profile in ("advertiser", "admin")]
+
+        async def call(session, method, path, **body):
+            async with web.request(method, path, headers=session, json=body or None) as response:
+                assert response.status == 200, (path, response.status, await response.text())
+                return await response.json()
+
+        # The admin reads whose it is before anything is saved, and it came without a code.
+        event = await invoke("admin confirm", "admin", number, 5000, "Localtest", "Silvermoon")
+        window = event.followup.send.call_args.kwargs
+        read = {field.name: field.value for field in window["embed"].fields}
+        assert read["Character"] == "Lategold-Silvermoon" and read["Code of the Order"] == f"`{(await api.get_gold(number, ADMIN))['code']}`", read
+        assert (await api.get_order(number))["gold_paid"] == 0
+        await next(button for button in window["view"].children if button.label == "It Came Without a Code").callback(event)
+        assert event.followup.send.call_args.kwargs["embed"].title == "Gold Written Down", event.followup.send.call_args
+        order = await api.get_order(number)
+        assert (order["status"], order["gold_paid"], order["refund"]["status"]) == ("cancelled", 5000, "pending"), order
+        await told_of(number, ("notification", "Your Gold Will Be Returned", buyer_id))
+        listed = (await invoke("admin payments", "admin", number)).followup.send.call_args.kwargs["embed"]
+        assert "Without a code" in listed.fields[0].value, listed.to_dict()
+
+        # The admin gives it back in Discord, and the customer confirms it on the page of the order.
+        event = await invoke("admin refund", "admin", number)
+        await event.followup.send.call_args.kwargs["view"].children[0].callback(event)
+        said = event.followup.send.call_args.args[0]
+        code = next(word.strip("`.") for word in said.split() if "REF-" in word)
+        page = await call(buys, "GET", f"/orders/lookup/{number}")
+        assert page["refund"]["status"] == "awaiting_confirmation" and code not in str(page), page["refund"]
+        assert (await call(buys, "POST", f"/orders/{page['id']}/refund/confirm", code=code))["status"] == "refunded"
+        again = await invoke("admin refund", "admin", number)
+        assert "has confirmed already" in again.followup.send.call_args.args[0], again.followup.send.call_args
+        order = await call(boss, "GET", f"/orders/{page['id']}")
+        assert (order["status"], order["gold_paid"]) == ("cancelled", 0), order
+    print("OK Gold that arrives for a cancelled order is written down in Discord, given back there and confirmed on the web")
 
 
 async def refer_a_customer():
@@ -1250,7 +1321,7 @@ async def check_screenshots():
             return message.embed.description, message.content, file.fp.read()
 
         try:
-            assert (await api.create_transaction({**gold, "type": "payment"}))["order_status"] == "confirmed"
+            assert (await api.create_transaction({**gold, "type": "payment", "without_code": True}))["order_status"] == "confirmed"
             assert "error" not in await api.assign_booster(number, str(booster.id), "in_progress", ADMIN)
 
             with patch.object(bot, "get_guild", return_value=guild), patch.object(type(bot), "user", guild.me), \
@@ -1378,7 +1449,7 @@ async def check_solo_discord():
             "realm_received": "Silvermoon", "confirmed_by_discord_id": "900000000000000004",
         }
         try:
-            assert (await api.create_transaction({**gold, "type": "payment"}))["order_status"] == "confirmed"
+            assert (await api.create_transaction({**gold, "type": "payment", "without_code": True}))["order_status"] == "confirmed"
             # offline_bot.py opens the round of a paid order, as the real bot does.
             await live_message(page, order_id, "rolling_update")
 
@@ -1715,7 +1786,7 @@ async def check_booking_rules():
             await invoke("admin setprice", "admin", made[0], 50000)
             paid = await api.create_transaction({
                 "order_number": made[0], "type": "payment", "gold_amount": 20000, "character_received": "Localtest",
-                "realm_received": "Silvermoon", "confirmed_by_discord_id": str(ADMIN),
+                "realm_received": "Silvermoon", "confirmed_by_discord_id": str(ADMIN), "without_code": True,
             })
             assert "error" not in paid and (await api.get_order(made[0]))["status"] == "pending", paid
             await invoke("admin setprice", "admin", made[0], 20000)
@@ -1870,7 +1941,8 @@ async def check_friend_reward():
             """An order is paid, played and completed. If something fails, it is given back and cancelled."""
             try:
                 with patch.object(bot, "fetch_user", AsyncMock()):
-                    await invoke_and_answer("admin confirm", number, price, "Localtest", "Silvermoon")
+                    code = (await api.get_gold(number, ADMIN))["code"]
+                    await invoke_and_answer("admin confirm", number, price, "Localtest", "Silvermoon", "trade", None, code)
                 assert "error" not in await api.assign_booster(number, str(boosts), "in_progress", ADMIN)
                 await invoke("admin complete", "admin", number)
             finally:
@@ -2013,6 +2085,7 @@ async def main():
         await check_team_money()
         await check_notices()
         await check_one_ticket()
+        await check_late_gold()
         await check_balance()
         await check_shared_rules()
         await check_booking_rules()

@@ -761,14 +761,18 @@ class RecruitmentCog(BaseCog):
         except discord.HTTPException as e:
             logger.warning("[Recruitment] Could not write to %s: %s", discord_id, e)
 
-    @staticmethod
-    def _without_ticket(team: dict, memory: TeamMemory) -> dict | None:
+    def _without_ticket(self, team: dict, memory: TeamMemory) -> dict | None:
         """The leader of a team that has no ticket yet, if it opens here: the end of the roll did not do it.
 
-        An admin chose them after somebody who was not in the server, or they were not in it themselves.
+        An admin chose them after somebody who was not in the server, or they were not in it themselves. Or Discord did not let
+        the bot open it, and it is time to try again.
         """
-        lead = _find_lead_in_group(team)
-        if not lead or team["status"] not in ("confirmed", "in_progress") or lead["id"] in memory.attended:
+        lead, booster_cog = _find_lead_in_group(team), self.bot.get_cog("BoosterCog")
+        if not lead or team["status"] not in ("confirmed", "in_progress"):
+            return None
+        if booster_cog and booster_cog.can_try_again(team["order_number"]):
+            return lead
+        if lead["id"] in memory.attended:
             return None
         was_changed = any(place["role"] == "lead" and not _holds_place(place) for place in team["boosters"])
         return lead if was_changed or lead["id"] in memory.outside else None

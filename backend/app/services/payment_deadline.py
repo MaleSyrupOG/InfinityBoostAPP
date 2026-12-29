@@ -89,6 +89,14 @@ def waits_for_receiver(order: Order) -> bool:
     )
 
 
+def asks_for_gold(order: Order) -> bool:
+    """Its customer has something to send now, and somebody to send it to: only then can they say in its ticket that they did."""
+    return (
+        order.status == OrderStatus.PENDING and order.total_gold > (order.gold_paid or 0) and order.payment_submitted_at is None
+        and not waits_for_receiver(order)
+    )
+
+
 def shown_deadline(order: Order) -> datetime | None:
     """Until when it can be paid, for whatever says it: the pages, the ticket, the emails. None: no time runs."""
     return None if waits_for_receiver(order) else order.payment_due_at

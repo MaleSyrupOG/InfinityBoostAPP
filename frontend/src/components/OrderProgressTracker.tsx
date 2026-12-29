@@ -23,6 +23,9 @@ const STAGES: { key: string; label: string; matchStatus?: string; matchStep?: st
 // The API saves it for a change made in Discord when nobody wrote why, and an admin gets it as it is.
 const FROM_DISCORD = 'Bot order update'
 
+// Why an order was confirmed, if its gold did not say whose it was (payment_confirmation.py). Only the admins get it.
+const WITHOUT_CODE = 'The gold came without the payment code'
+
 function getTimestamp(
   stage: typeof STAGES[number],
   history: OrderTransitionHistory[],
@@ -100,6 +103,7 @@ interface OrderProgressTrackerProps {
 export default function OrderProgressTracker({ order, history, compact }: OrderProgressTrackerProps) {
   const stages = buildStages(order, history)
   const isCancelled = order.status === 'cancelled'
+  const hadNoCode = history.some((change) => change.to_value === 'confirmed' && change.reason === WITHOUT_CODE)
 
   if (isCancelled) {
     const why = history.find((change) => change.transition_type === 'status' && change.to_value === 'cancelled')?.reason
@@ -138,6 +142,7 @@ export default function OrderProgressTracker({ order, history, compact }: OrderP
               >
                 {stage.label}
               </span>
+              {stage.key === 'confirmed' && hadNoCode && <p className="text-xs text-yellow-400">{WITHOUT_CODE}</p>}
             </div>
             {stage.timestamp && (
               <time dateTime={stage.timestamp} className="text-xs text-gray-500 flex-shrink-0">

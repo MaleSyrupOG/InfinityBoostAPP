@@ -209,7 +209,7 @@ test('the page of an order says which character to pay', async ({ page }) => {
 });
 
 test('without a character, the customer waits for an admin in the ticket', async ({ page }) => {
-  await serve(page, CUSTOMER, { '/orders/lookup/WOW-0100': { ...ORDER, pay_to: null } });
+  await serve(page, CUSTOMER, { '/orders/lookup/WOW-0100': { ...ORDER, pay_to: null, discord_channel_id: '777' } });
   await page.goto('/lookup?order=WOW-0100');
 
   await expect(page.getByText('Wait for an admin in your Discord ticket: they will tell you which character receives the gold')).toBeVisible();
@@ -225,7 +225,7 @@ const SERVICE = {
 
 for (const [name, pay_to, step] of [
   ['the character of the order', PAY_TO, 'Trade 80,000g to Bankalt-Draenor (EU Alliance)'],
-  ['to wait for an admin', null, 'Wait for an admin in your Discord ticket: they will tell you which character receives the gold'],
+  ['to wait for an admin', null, 'Wait for an admin to write to you in Discord: they will tell you which character receives the gold'],
 ] as const) {
   test(`whoever has just bought reads ${name}`, async ({ page }) => {
     await serve(page, { ...CUSTOMER, has_seen_walkthrough: true }, {

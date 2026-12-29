@@ -237,6 +237,7 @@ test('an admin without the payments confirms the one that the customer says they
   await expect(page).toHaveURL(/\/admin\/orders\/order-1$/);
   await expect(page.getByText('Submitted', { exact: false }).first()).toBeVisible();
   await page.getByRole('button', { name: 'Confirm Payment' }).first().click();
+  await page.getByRole('checkbox', { name: /It came without a code/ }).check();
   const confirmed = page.waitForRequest((request) => request.url().endsWith('/admin/orders/order-1/confirm-payment'));
   await page.getByRole('alertdialog').getByRole('button', { name: /confirm/i }).click();
   await confirmed;

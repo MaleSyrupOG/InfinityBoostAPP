@@ -315,7 +315,7 @@ async def test_a_custom_order_gets_the_one_of_the_day_of_its_price(
     assert await _pays_to(db_session, order) is None
     await _ok(admin_client.delete(f"{LIST}/{first['id']}"))
     await add(character_name="Otherbank")
-    gold = {"character_received": "Bank", "realm_received": "Draenor", "gold_amount": 10, "total_gold": 70_000}
+    gold = {"character_received": "Bank", "realm_received": "Draenor", "without_code": True, "gold_amount": 10, "total_gold": 70_000}
 
     if way == "/admin setprice":
         await _ok(bot_client.patch(f"/bot/orders/{order.order_number}", json={"total_gold": 70_000}))

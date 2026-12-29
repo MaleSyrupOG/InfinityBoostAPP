@@ -171,7 +171,7 @@ async def test_the_bot_sends_the_price_it_showed(
     backend.answers["/bot/orders"] = (200, {"order_number": "WOW-0001", "total_gold": price})
     when = {"schedule_time": "2090-01-01 20:00"} if form.schedule_time else {}
 
-    (message,) = await send_form(form, interact(), **{**THRALL, "place": f"{region.lower()}:horde"}, **when)
+    message, _ = await send_form(form, interact(), **{**THRALL, "place": f"{region.lower()}:horde"}, **when)
 
     order = asked_for(backend)
     assert (order["service_id"], order["total_gold"]) == ("s-1", price)

@@ -11,6 +11,7 @@ import InfinityLoader from '../components/InfinityLoader'
 import { apiReason } from '../utils/apiError'
 import { buildOAuthState } from '../utils/security'
 import { DISCORD_INVITE_URL } from '../constants'
+import { utcDate } from '../utils/format'
 
 const DISCORD_CLIENT_ID = import.meta.env.VITE_DISCORD_CLIENT_ID || ''
 const getDiscordRedirectUri = () => {
@@ -200,7 +201,7 @@ function JoinTeam() {
               <StatusBadge kind="application" size="md" status={status} />
               {statusCheck.data.applied_at && (
                 <p className="text-gray-500 text-sm mt-2">
-                  Applied on {new Date(statusCheck.data.applied_at).toLocaleDateString('en-US')}
+                  Applied on {utcDate(statusCheck.data.applied_at).toLocaleDateString('en-US')}
                 </p>
               )}
             </div>

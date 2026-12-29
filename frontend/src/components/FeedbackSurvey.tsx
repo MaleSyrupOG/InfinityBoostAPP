@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { customerApi, CreateReviewData, UpdateReviewData, Review } from '../services/api'
 import InfinityLoader from './InfinityLoader'
+import { utcDate } from '../utils/format'
 
 interface FeedbackSurveyProps {
   orderId: string
@@ -345,7 +346,7 @@ export default function FeedbackSurvey({
         )}
         {existingReviewData.updated_at && (
           <p className="text-xs text-gray-500">
-            Edited {new Date(existingReviewData.updated_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}
+            Edited {utcDate(existingReviewData.updated_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}
           </p>
         )}
       </div>

@@ -60,7 +60,7 @@ async def test_the_confirmation_says_the_team(
     )
     when = {"schedule_time": "2090-01-01 20:00"} if form.schedule_time else {}
 
-    (message,) = await send_form(form, interact(), **THRALL, **when)
+    message, _ = await send_form(form, interact(), **THRALL, **when)
 
     assert embed_fields(message["embed"]).get("Team") == team
 

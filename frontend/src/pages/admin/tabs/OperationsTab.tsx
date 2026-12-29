@@ -11,6 +11,7 @@ import { FailedQuery } from '../../../components/ui/QueryError'
 import StatusBadge from '../../../components/ui/StatusBadge'
 import { stateOf } from '../../../utils/status'
 import { apiReason } from '../../../utils/apiError'
+import { utcDate } from '../../../utils/format'
 
 const TEAM_STATES = { leader: 'Leader', member: null, former: 'Former member' }
 
@@ -177,7 +178,7 @@ export default function OperationsTab() {
       header: 'Expected By',
       sortable: true,
       render: (breach) => (
-        <span className="text-gray-400">{new Date(breach.expected_by).toLocaleString('en-US')}</span>
+        <span className="text-gray-400">{utcDate(breach.expected_by).toLocaleString('en-US')}</span>
       ),
     },
     {
@@ -681,7 +682,7 @@ export default function OperationsTab() {
               </div>
               <div>
                 <span className="text-gray-400">Created:</span>
-                <span className="ml-2">{new Date(selectedDispute.created_at).toLocaleString('en-US')}</span>
+                <span className="ml-2">{utcDate(selectedDispute.created_at).toLocaleString('en-US')}</span>
               </div>
             </div>
 
@@ -772,7 +773,7 @@ export default function OperationsTab() {
                 <h4 className="font-bold mb-2 text-green-400">Resolved</h4>
                 <p className="text-sm"><span className="text-gray-400">Type:</span> {selectedDispute.resolution_type.replace('_', ' ')}</p>
                 {selectedDispute.resolved_at && (
-                  <p className="text-sm"><span className="text-gray-400">Resolved:</span> {new Date(selectedDispute.resolved_at).toLocaleString('en-US')}</p>
+                  <p className="text-sm"><span className="text-gray-400">Resolved:</span> {utcDate(selectedDispute.resolved_at).toLocaleString('en-US')}</p>
                 )}
               </div>
             )}

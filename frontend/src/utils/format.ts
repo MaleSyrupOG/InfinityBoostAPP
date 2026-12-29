@@ -37,10 +37,15 @@ export function formatQuotedGold(amount: number): string {
   return amount === 0 ? 'TBD' : formatGold(amount)
 }
 
+/** A time of the API. Without a zone it is UTC, and the browser would read it as its own: every date of a page goes through here. */
+export function utcDate(value: string): Date {
+  return new Date(/(Z|[+-]\d\d:\d\d)$/i.test(value) ? value : value + 'Z')
+}
+
 export function formatDate(value: string): string {
-  return new Date(value).toLocaleDateString(LOCALE, { month: 'short', day: 'numeric', year: 'numeric' })
+  return utcDate(value).toLocaleDateString(LOCALE, { month: 'short', day: 'numeric', year: 'numeric' })
 }
 
 export function formatDateTime(value: string, year?: 'numeric'): string {
-  return new Date(value).toLocaleDateString(LOCALE, { year, month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })
+  return utcDate(value).toLocaleDateString(LOCALE, { year, month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })
 }

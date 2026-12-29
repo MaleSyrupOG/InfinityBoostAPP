@@ -203,8 +203,11 @@ test.describe('Admin Payment Confirm/Reject (Story 2.5)', () => {
     // Confirmation dialog should appear
     await expect(page.getByText(/confirm that gold was received/i)).toBeVisible();
 
-    // Confirm
+    // Confirm, with the code that came with the gold
+    await page.getByLabel('Code that came with the gold').fill('PAY-ABC123');
+    const sent = page.waitForRequest('**/confirm-payment');
     await page.getByRole('button', { name: /confirm payment/i }).last().click();
+    expect((await sent).postDataJSON()).toEqual({ payment_code: 'PAY-ABC123' });
 
     expect(errors).toEqual([]);
   });

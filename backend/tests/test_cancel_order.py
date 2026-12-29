@@ -71,7 +71,7 @@ class TestCancelOrder:
         path = f"/orders/{order_id}"
         transfer = {
             "order_id": str(order_id), "gold_amount": 50000,
-            "character_received": "Localtest", "realm_received": "Silvermoon",
+            "character_received": "Localtest", "realm_received": "Silvermoon", "without_code": True,
         }
         payment = await admin_client.post("/transactions", json={**transfer, "type": "payment"})
         assert payment.status_code == 200, payment.text

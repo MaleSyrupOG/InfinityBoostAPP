@@ -1,5 +1,6 @@
 import { CustomerStatusBadge } from '../components/ui/StatusBadge'
 import { COSTS_NOTHING, formatGold, isPaidWithBalance, orderPrice } from '../utils/format'
+import { formatLocalTime } from '../utils/orderTime'
 import { isBundleOrder } from '../utils/bundle'
 import { apiReason } from '../utils/apiError'
 import { useState, useEffect } from 'react'
@@ -36,20 +37,22 @@ function OrderLookup() {
 
   // Until it ends, with its refund, a live message or a connection that comes back reads the order again (useWebSocket.ts).
   const isOpen = !!order && !['completed', 'cancelled'].includes(order.status)
-  const waitsForRefund = !!order?.refund && order.refund.status !== 'refunded'
+  // Gold can arrive for an order that was cancelled already, also after another refund, and then it is given back.
+  const isCancelled = order?.status === 'cancelled'
+  const waitsForRefund = isCancelled && !!order.refund && order.refund.status !== 'refunded'
   // Team changes and refund receipts may arrive from Discord while the lookup is open. An unpaid
   // order can be cancelled at its deadline: the page must not go on asking for gold.
   const asksByItself = waitsForRefund || (isOpen && (order.required_boosters > 1 || order.status === 'pending'))
   const { data: refreshed } = useQuery({
     queryKey: ['order-lookup', order?.id, user?.id],
     queryFn: async () => (await ordersApi.lookup(order!.order_number)).data as Order,
-    enabled: isAuthenticated && (isOpen || waitsForRefund),
+    enabled: isAuthenticated && (isOpen || isCancelled),
     refetchInterval: asksByItself ? 15000 : false,
   })
   useEffect(() => {
-    if (refreshed) setOrder(current => current?.id === refreshed.id && current.refund?.status !== 'refunded' ? refreshed : current)
+    if (refreshed) setOrder(current => current?.id === refreshed.id ? refreshed : current)
   }, [refreshed])
-  // A refresh that was on its way when the customer paid or cancelled would show the order as it was.
+  // A refresh that was on its way when the customer paid, cancelled or confirmed a refund would show the order as it was.
   const dropEarlierRead = () => queryClient.cancelQueries({ queryKey: ['order-lookup'] })
 
   const submitPaymentMutation = useMutation({
@@ -146,16 +149,6 @@ function OrderLookup() {
 
   // A custom order waits for its price, and one that a balance or a sale covers has nothing to send
   const hasPayment = (order: Order) => order.total_gold > 0
-
-  const formatDate = (dateString: string) => {
-    return new Date(dateString).toLocaleDateString('en-US', {
-      year: 'numeric',
-      month: 'short',
-      day: 'numeric',
-      hour: '2-digit',
-      minute: '2-digit',
-    })
-  }
 
   return (
     <>
@@ -300,12 +293,12 @@ function OrderLookup() {
                   </div>
                   <div className="flex justify-between">
                     <dt className="text-gray-400">Created</dt>
-                    <dd>{formatDate(order.created_at)}</dd>
+                    <dd>{formatLocalTime(order.created_at)}</dd>
                   </div>
                   {order.completed_at && (
                     <div className="flex justify-between">
                       <dt className="text-gray-400">Completed</dt>
-                      <dd>{formatDate(order.completed_at)}</dd>
+                      <dd>{formatLocalTime(order.completed_at)}</dd>
                     </div>
                   )}
                 </dl>
@@ -381,8 +374,10 @@ function OrderLookup() {
               {order.status === 'pending' && order.needs_price && (
                 <div className="bg-purple-500/10 border border-purple-500/50 rounded p-4">
                   <p className="text-purple-400">
-                    <strong>Custom Order - Awaiting Quote:</strong> An admin will review your request
-                    and provide a price quote in your Discord ticket. Please check your ticket channel.
+                    <strong>Custom Order - Awaiting Quote:</strong> An admin will review your request{' '}
+                    {order.discord_channel_id
+                      ? 'and provide a price quote in your Discord ticket. Please check your ticket channel.'
+                      : 'and write to you in Discord with its price.'}
                   </p>
                 </div>
               )}
@@ -417,7 +412,7 @@ function OrderLookup() {
                   <h4 className="text-yellow-400 font-bold mb-3">How to Pay:</h4>
                   <ol className="list-decimal list-inside text-gray-300 space-y-2 text-sm">
                     <li>Open World of Warcraft and log into your character</li>
-                    <TradeStep gold={order.total_gold - order.gold_paid} payTo={order.pay_to} />
+                    <TradeStep gold={order.total_gold - order.gold_paid} payTo={order.pay_to} hasTicket={!!order.discord_channel_id} />
                     <li>Whisper your verification code <span className="font-mono text-wow-gold">{order.verification_code}</span> during the trade</li>
                     <li>Return here and click the button below to notify us. A screenshot is optional</li>
                   </ol>
@@ -479,7 +474,7 @@ function OrderLookup() {
                     <strong>Payment Submitted</strong> — Awaiting admin confirmation.
                   </p>
                   <p className="text-gray-400 text-sm mt-2">
-                    Submitted: <time dateTime={order.payment_submitted_at}>{formatDate(order.payment_submitted_at)}</time>
+                    Submitted: <time dateTime={order.payment_submitted_at + 'Z'}>{formatLocalTime(order.payment_submitted_at)}</time>
                   </p>
                   <p className="text-gray-400 text-sm mt-1">
                     An admin will verify your gold trade and confirm the payment. You'll be notified when it's confirmed.
@@ -551,7 +546,10 @@ function OrderLookup() {
               )}
               {order.status === 'cancelled' && (
                 <OrderRefund key={order.id} order={order} onConfirmed={user?.id === order.customer_id
-                  ? refund => setOrder(current => current?.id === order.id ? { ...current, refund, gold_paid: 0 } : current)
+                  ? refund => {
+                    dropEarlierRead()
+                    setOrder(current => current?.id === order.id ? { ...current, refund, gold_paid: 0 } : current)
+                  }
                   : undefined} />
               )}
               {order.status === 'cancelled' && !order.refund && (

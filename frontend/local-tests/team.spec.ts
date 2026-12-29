@@ -48,7 +48,7 @@ test('Active Orders elects a leader who recruits three boosters', { tag: '@team'
   expect(order.required_boosters).toBe(4);
   await api(admin.page, '/transactions', {
     type: 'payment', order_id: order.id, gold_amount: 50000,
-    character_received: 'Localtest', realm_received: 'Silvermoon',
+    character_received: 'Localtest', realm_received: 'Silvermoon', without_code: true,
   });
   await expect.poll(async () => (await api(admin.page, path)).status, { timeout: 18000 }).toBe('rolling');
   // Keep the idle profiles off the dashboard, just like switching demo profiles.

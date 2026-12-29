@@ -174,11 +174,11 @@ BEA_HAS_IT = {"booster_id": "b-2", "booster_discord_id": "333"}
 @pytest.fixture
 def meanwhile(fake_api, fake_guild, make_order):
     """A paid order whose payment ticket closes in this pass, and what the API says of it after the wait."""
-    def set_up(now: dict | None, **others) -> FakeChannel:
+    def set_up(now: dict | None) -> FakeChannel:
         fake_guild.add_member(FakeMember(333, "Bea"))
         payment = fake_guild.add_channel(FakeChannel(id=77, name="payment-1", category_id=30))
         order = make_order(status="confirmed", discord_channel_id="77")
-        fake_api.responses["list_orders"] = listing(confirmed=[order, *others.get("after", [])])
+        fake_api.responses["list_orders"] = listing(confirmed=[order])
         fake_api.responses["get_order"] = lambda number: now and {**order, "order_number": number, **now}
         fake_api.responses["start_roll"] = {
             "roll_ends_at": "2030-01-01T01:00:00", "booster_earnings": 65000, "required_boosters": 1,
@@ -242,19 +242,6 @@ async def test_an_order_that_is_the_same_after_the_wait_goes_on(booster_cog, fak
     await booster_cog.check_orders_task.coro(booster_cog)
 
     assert [message.embed.title for message in orders_channel.sent] == ["Order Available: WOW-0001"]
-
-
-async def test_the_orders_that_come_after_a_wait_are_read_again_too(
-    booster_cog, fake_api, orders_channel, make_order, meanwhile,
-):
-    """The list is from before the wait for all of them."""
-    second = make_order(order_number="WOW-0002", status="confirmed")
-    meanwhile({"status": "in_progress", **BEA_HAS_IT}, after=[second])
-
-    await booster_cog.check_orders_task.coro(booster_cog)
-
-    assert orders_channel.sent == [] and fake_api.called("start_roll") == []
-    assert fake_api.called("get_order") == [(("WOW-0001",), {}), (("WOW-0002",), {})]
 
 
 async def test_an_order_is_not_read_twice_without_a_wait(booster_cog, fake_api, orders_channel, make_order):

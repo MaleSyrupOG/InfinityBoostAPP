@@ -13,6 +13,8 @@ import type { SLAActiveOrder } from '../../../services/api'
 import GroupComposition from '../../../components/GroupComposition'
 import { DataTable, type Column, SlidePanel, useToast, SLABadge } from '../../../components/admin/shared'
 import CancelOrderDialog from '../../../components/admin/CancelOrderDialog'
+import GoldCode, { NO_CODE, cameWith, saysCode } from '../../../components/admin/GoldCode'
+import LateGold from '../../../components/admin/LateGold'
 import { formatUtcTime } from '../../../utils/orderTime'
 import { canChangeTeam, canReassignBooster, isCurrentBooster, orderTeam } from '../../../utils/orderBoosters'
 import { sameTeam, teamProblem, teamToSave, type Team } from '../../../utils/team'
@@ -145,6 +147,7 @@ export default function OrdersTab() {
   const [cancelTarget, setCancelTarget] = useState<Order | null>(null)
   const [showPaymentForm, setShowPaymentForm] = useState(false)
   const [paymentTeam, setPaymentTeam] = useState<Team | null>(null)
+  const [goldCode, setGoldCode] = useState(NO_CODE)
   const [showAssignForm, setShowAssignForm] = useState(false)
   const [showCreateModal, setShowCreateModal] = useState(false)
 
@@ -419,6 +422,7 @@ export default function OrdersTab() {
               // Writing down gold is for the payments. Saying that what the customer sent is right is not, and its page shows it.
               if (!managesPayments) return navigate(`/admin/orders/${order.id}`)
               setPaymentTeam(null)
+              setGoldCode(NO_CODE)
               setShowPaymentForm(true)
             }}
             disabled={confirmPaymentMutation.isPending}
@@ -627,6 +631,7 @@ export default function OrdersTab() {
                 <DetailRow label={panelOrder.refund ? 'Net Gold Paid' : 'Gold Paid'} value={`${formatGold(panelOrder.gold_paid)}`} green />
                 {panelOrder.status !== 'cancelled' && <DetailRow label="Remaining" value={`${formatGold(Math.max(0, panelOrder.total_gold - panelOrder.gold_paid))}`} className={panelOrder.total_gold - panelOrder.gold_paid > 0 ? 'text-yellow-400' : 'text-green-400'} />}
                 <OrderRefund key={panelOrder.id} order={panelOrder} admin={managesPayments} />
+                {managesPayments && <LateGold key={`late-${panelOrder.id}`} order={panelOrder} />}
                 <DetailRow label="Booster" value={
                   panelOrder.booster_id
                     ? boosterMap.get(panelOrder.booster_id)?.discord_username ?? 'Unknown'
@@ -695,6 +700,7 @@ export default function OrdersTab() {
                       gold_amount: parseInt(formData.get('amount') as string),
                       character_received: formData.get('character') as string,
                       realm_received: formData.get('realm') as string,
+                      ...cameWith(goldCode),
                     }
                     if (totalGoldValue && parseInt(totalGoldValue) !== panelOrder.total_gold) {
                       data.total_gold = parseInt(totalGoldValue)
@@ -733,6 +739,7 @@ export default function OrdersTab() {
                     <label className="block text-xs text-gray-400 mb-1">Realm</label>
                     <input type="text" name="realm" className="input w-full" required placeholder="Realm" />
                   </div>
+                  <GoldCode order={panelOrder} value={goldCode} onChange={setGoldCode} />
                   {teamWithPayment && <TeamFields value={teamWithPayment} onChange={setPaymentTeam} />}
                   <div className="flex gap-2">
                     <button
@@ -744,7 +751,7 @@ export default function OrdersTab() {
                     </button>
                     <button
                       type="submit"
-                      disabled={recordPaymentMutation.isPending || (!!teamWithPayment && !!teamProblem(teamWithPayment))}
+                      disabled={recordPaymentMutation.isPending || !saysCode(goldCode) || (!!teamWithPayment && !!teamProblem(teamWithPayment))}
                       className="flex-1 text-sm bg-green-600 hover:bg-green-700 px-4 py-2 rounded font-medium disabled:opacity-50 transition-colors"
                     >
                       {recordPaymentMutation.isPending ? 'Saving...' : 'Confirm Payment'}

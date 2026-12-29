@@ -21,6 +21,7 @@ from roll_embed import (
     countdown, empty_roll_state, offer_title, order_price, seconds_left, winner_in, with_role, won_title,
 )
 from validation import as_text, validate_order_number
+from views import PaymentSentView
 
 logger = logging.getLogger(__name__)
 
@@ -228,9 +229,12 @@ class TicketsCog(BaseCog):
                 overwrites=overwrites,
                 reason=f"Support ticket by {interaction.user}"
             )
-        except discord.Forbidden:
+        except discord.HTTPException as e:  # its category is full, for example, or the bot has no permission
+            logger.warning("[Tickets] Could not open a support ticket for %s: %s", interaction.user, e)
+            is_told = await self._tell_no_ticket(interaction, reason)
             await interaction.followup.send(
-                "I don't have permission to create channels.",
+                "Your ticket could not be opened. "
+                + ("The admins know it and will write to you." if is_told else "Please write to an admin."),
                 ephemeral=True
             )
             return
@@ -279,6 +283,32 @@ class TicketsCog(BaseCog):
             f"Ticket created! Please continue in {channel.mention}",
             ephemeral=True
         )
+
+    @staticmethod
+    async def _tell_no_ticket(interaction: discord.Interaction, reason: str) -> bool:
+        """Somebody asked for help and has no ticket: the admins hear it where they read their alerts. False if nobody can."""
+        channel = interaction.guild.get_channel(Config.SLA_ALERT_CHANNEL_ID or Config.AUDIT_LOG_CHANNEL_ID)
+        if not channel:
+            logger.warning("[Tickets] Nowhere to call the admins about the ticket of %s", interaction.user)
+            return False
+        embed = discord.Embed(
+            title="A Support Ticket Could Not Be Opened",
+            description=(
+                f"{interaction.user.mention} asked for one and has nowhere to write: talk to them. Its category may be full (Discord "
+                "takes 50 channels in each one), or the bot may be without permission."
+            ),
+            color=discord.Color.red(),
+        )
+        embed.add_field(name="Reason", value=as_text(reason, FIELD), inline=False)
+        try:
+            await channel.send(
+                f"<@&{Config.ADMIN_ROLE_ID}>" if Config.ADMIN_ROLE_ID else None, embed=embed,
+                allowed_mentions=discord.AllowedMentions(everyone=False, roles=True, users=False),
+            )
+        except discord.HTTPException as e:
+            logger.warning("[Tickets] Could not call the admins about the ticket of %s: %s", interaction.user, e)
+            return False
+        return True
 
     @app_commands.command(name="close-ticket", description="Close the current ticket (Staff only)")
     @app_commands.guild_only()
@@ -908,6 +938,8 @@ STAGES = {value: f"{icon} {name}" for value, (name, icon) in looks.STAGES.items(
 # How long ago an order can have started for the bot to open a ticket that it does not have. An older one comes from a file
 # or from before the bot opened them, or somebody closed it.
 TICKET_MISSED = timedelta(days=7)
+# How long the bot waits to try a ticket again that Discord did not let it open: somebody has to give it the permission first.
+TRY_AGAIN = timedelta(minutes=10)
 
 
 def started_lately(order: dict) -> bool:
@@ -940,6 +972,9 @@ class BoosterCog(BaseCog):
         self._closing_payments: set[int] = set()  # Payment tickets that say that they will be deleted
         self._ending: set[int] = set()  # Tickets that wait to be deleted now
         self._told_end: set[int] = set()  # Tickets that say already that they will be deleted
+        self._with_button: set[int] = set()  # Payment tickets where the customer can say that they sent the gold
+        self._told_no_ticket: set[str] = set()  # Orders whose ticket cannot be opened, and the admins know it
+        self._refused_at: dict[str, datetime] = {}  # When Discord did not let the bot open the ticket of an order
         # (order, winner, invitation) of the rounds whose winner was already told
         self._closed_rounds: set[tuple] = set()
         # Orders the channel still offered when the bot started, and that nobody has shown again
@@ -948,6 +983,7 @@ class BoosterCog(BaseCog):
         self.check_orders_task.start()
         self.check_cancellations_task.start()
         self.check_stale_payout_tickets_task.start()
+        self.check_payment_tickets_task.start()
 
     async def cog_load(self):
         """The buttons of the DMs sent before a restart keep working."""
@@ -959,6 +995,7 @@ class BoosterCog(BaseCog):
         for task in self._cleanup_tasks:
             task.cancel()
         self.check_stale_payout_tickets_task.cancel()
+        self.check_payment_tickets_task.cancel()
         self.check_orders_task.cancel()
         self.check_cancellations_task.cancel()
 
@@ -975,34 +1012,33 @@ class BoosterCog(BaseCog):
             logger.info("[OrderCheck] Found %s confirmed orders", len(orders))
             await self.follow_pending_winners(orders)
 
-            waited = False  # for a payment ticket to close: the list is from before
-            for order in orders:
-                try:
-                    waited = await self._attend_paid_order(order, waited)
-                except Exception as e:  # the next pass tries it again, and the others go on
-                    logger.error("[OrderCheck] Could not attend %s: %s", order["order_number"], e, exc_info=True)
-                    waited = True  # it can have waited before it failed
-
+            # Together: each payment ticket waits before it is deleted
+            await asyncio.gather(*(self._attend(order) for order in orders))
             await self.follow_tickets(await self.api.list_orders(status="in_progress", limit=500))
         except discord.HTTPException as e:
             logger.error("[OrderCheck] Discord error: %s", e, exc_info=True)
         except Exception as e:
             logger.error("[OrderCheck] Error: %s", e, exc_info=True)
 
-    async def _attend_paid_order(self, order: dict, waited: bool) -> bool:
-        """Start a paid order that has its booster, or offer it. `waited`: something of this pass took a while since the list
-        was read. Returns the same for the next order."""
+    async def _attend(self, order: dict) -> None:
+        try:
+            await self._attend_paid_order(order)
+        except Exception as e:  # the next pass tries it again, and the others go on
+            logger.error("[OrderCheck] Could not attend %s: %s", order["order_number"], e, exc_info=True)
+
+    async def _attend_paid_order(self, order: dict) -> None:
+        """Start a paid order that has its booster, or offer it."""
         number, guild = order["order_number"], server(self.bot)
         if not guild:
             logger.warning("[OrderCheck] Discord does not show the server now. GUILD_ID: %s", Config.GUILD_ID)
-            return waited
+            return
 
         # Somebody has it already
         if order.get("booster_id"):
             # A roll winner on a group is recruiting, even after a bot restart.
             if order.get("required_boosters", 1) > 1:
                 self._in_the_background(self._back_to_its_team(guild, order))
-                return waited
+                return
             # A solo winner has to accept first: follow_pending_winners waits for it. And if an admin took the
             # order back, only its booster starts it again.
             if order.get("pending_acceptance"):
@@ -1011,24 +1047,22 @@ class BoosterCog(BaseCog):
                     guild, order,
                     "The booster who won the roll has to accept your order. A new ticket will be created when a booster is assigned.",
                 ))
-                return waited
+                return
             if order.get("sent_back"):
-                return waited
+                return
             booster_id = order.get("booster_discord_id")
             is_away = self._not_here.get(number) == booster_id and not self._in_server(guild, booster_id)
             if is_away or self.is_opening(number):  # /admin assign may be opening its ticket
-                return waited
+                return
             await self.start_assigned_order(guild, order)
-            return waited
+            return
 
         # No booster assigned - post for roll
         if number in self.posted_orders:
             logger.debug("[OrderCheck] Skipping %s - already posted", number)
-            return waited
+            return
         if number in (self._left_open or ()):
-            return waited  # Its last round has to end first, or the channel would offer the order twice
-        if waited and not (order := await self._read_again(order)):
-            return waited
+            return  # Its last round has to end first, or the channel would offer the order twice
 
         logger.info("[OrderCheck] Posting order %s for roll...", number)
         logger.debug("[OrderCheck] Guild found: %s, Channel ID: %s", guild.name, Config.ORDER_CHANNEL_ID)
@@ -1037,16 +1071,14 @@ class BoosterCog(BaseCog):
             guild, order,
             "Your order is now being posted for boosters. A new ticket will be created when a booster is assigned.",
         ):
-            waited = True
             order = await self._read_again(order)
             if not order:
-                return waited
+                return
 
         async with self._publish_lock:
             if await self.post_order_for_roll(guild, order):
                 self.posted_orders.add(number)
         logger.info("[OrderCheck] Successfully posted order %s for roll", number)
-        return waited
 
     async def start_assigned_order(self, guild: discord.Guild, order: dict) -> None:
         """An order that had its booster before it was paid starts as soon as it is, with its ticket."""
@@ -1186,101 +1218,163 @@ class BoosterCog(BaseCog):
             orders = await self.api.list_orders(status="cancelled")
             logger.info("[CancellationCheck] Found %s cancelled orders", len(orders))
 
-            for order in orders:
-                order_number = order["order_number"]
-                order_id = order.get("id")
-
-                # Skip if DM was already sent (persisted in database)
-                if order.get("cancellation_dm_sent"):
-                    continue
-
-                # Skip if already processed in this session (local cache)
-                if order_number in self.processed_cancellations:
-                    continue
-
-                logger.info("[CancellationCheck] Processing cancellation for %s", order_number)
-                reason = cancellation_reason(order)
-
-                guild = server(self.bot)
-                if not guild:
-                    continue  # its ticket cannot be seen now: told already, the order would leave it open
-
-                boosters = [order["booster_discord_id"]] if order.get("booster_discord_id") else []
-                if order.get("required_boosters", 1) > 1:
-                    team = await self.api.get_group(order_number)
-                    if team is None:
-                        continue  # the next pass tells everybody
-                    boosters = [
-                        place["discord_id"] for place in team["boosters"] if place["status"] in ("accepted", "active")
-                    ]
-                    recruitment_cog = self.bot.get_cog("RecruitmentCog")
-                    if recruitment_cog:  # nobody has to answer an invitation to it any more
-                        await recruitment_cog.sync_team(order_number, action="cancel", repost=False)
-
-                # Mark as processed immediately to prevent double processing in this session
-                self.processed_cancellations.add(order_number)
-
-                # Process ticket channel cleanup if exists. With an open dispute it stays until that ends
-                if not order.get("open_dispute") and (ticket_channel := saved_channel(guild, order)):
-                    await self._end_ticket(ticket_channel, order)
-
-                # Notify customer via DM
-                try:
-                    customer = await self.bot.fetch_user(int(order["customer_discord_id"]))
-                    if customer:
-                        customer_embed = discord.Embed(
-                            title="Order Cancelled",
-                            description=f"Your order **{order_number}** has been cancelled.",
-                            color=discord.Color.red()
-                        )
-                        customer_embed.add_field(name="Service", value=as_text(order["service_name"]), inline=True)
-                        if reason:
-                            customer_embed.add_field(name="Reason", value=reason, inline=False)
-                        customer_embed.add_field(
-                            name="Browse Services",
-                            value=f"[Order again]({Config.FRONTEND_URL}/services)",
-                            inline=False,
-                        )
-                        customer_embed.set_footer(text="If you have any questions, please contact support.")
-                        await customer.send(embed=customer_embed)
-                        logger.info("[CancellationCheck] Notified customer for %s", order_number)
-                except discord.Forbidden:
-                    logger.warning("[CancellationCheck] Cannot DM customer for %s - DMs disabled", order_number)
-                except discord.HTTPException as e:
-                    logger.error("[CancellationCheck] Error notifying customer for %s: %s", order_number, e)
-
-                # Notify the booster, or the whole team, via DM
-                for booster_discord_id in boosters:
-                    try:
-                        booster = await self.bot.fetch_user(int(booster_discord_id))
-                        if booster:
-                            booster_embed = discord.Embed(
-                                title="Order Cancelled",
-                                description=f"Order **{order_number}** that you were assigned to has been cancelled.",
-                                color=discord.Color.red()
-                            )
-                            booster_embed.add_field(name="Service", value=as_text(order["service_name"]), inline=True)
-                            if reason:
-                                booster_embed.add_field(name="Reason", value=reason, inline=False)
-                            await booster.send(embed=booster_embed)
-                            logger.info("[CancellationCheck] Notified booster for %s", order_number)
-                    except discord.Forbidden:
-                        logger.warning("[CancellationCheck] Cannot DM booster for %s - DMs disabled", order_number)
-                    except discord.HTTPException as e:
-                        logger.error("[CancellationCheck] Error notifying booster for %s: %s", order_number, e)
-
-                # Mark in database that cancellation DM has been sent (persists across restarts)
-                if order_id:
-                    await self.api.mark_cancellation_dm_sent(order_id)
-                    logger.info("[CancellationCheck] Marked cancellation DM as sent for %s", order_number)
+            # Together: each ticket waits before it is deleted
+            await asyncio.gather(*(self._attend_cancelled(order) for order in orders))
 
         except discord.HTTPException as e:
             logger.error("[CancellationCheck] Discord error: %s", e, exc_info=True)
         except Exception as e:
             logger.error("[CancellationCheck] Error: %s", e, exc_info=True)
 
+    async def _attend_cancelled(self, order: dict) -> None:
+        """Tell everybody in an order that it is cancelled, and close its ticket. Once: the order says that it was told."""
+        try:
+            await self._tell_cancelled(order)
+        except Exception as e:  # the others go on
+            logger.error("[CancellationCheck] Could not attend %s: %s", order["order_number"], e, exc_info=True)
+
+    async def _tell_cancelled(self, order: dict) -> None:
+        order_number = order["order_number"]
+        order_id = order.get("id")
+
+        # Skip if DM was already sent (persisted in database)
+        if order.get("cancellation_dm_sent"):
+            return
+
+        # Skip if already processed in this session (local cache)
+        if order_number in self.processed_cancellations:
+            return
+
+        logger.info("[CancellationCheck] Processing cancellation for %s", order_number)
+        reason = cancellation_reason(order)
+
+        guild = server(self.bot)
+        if not guild:
+            return  # its ticket cannot be seen now: told already, the order would leave it open
+
+        boosters = [order["booster_discord_id"]] if order.get("booster_discord_id") else []
+        if order.get("required_boosters", 1) > 1:
+            team = await self.api.get_group(order_number)
+            if team is None:
+                return  # the next pass tells everybody
+            boosters = [
+                place["discord_id"] for place in team["boosters"] if place["status"] in ("accepted", "active")
+            ]
+            recruitment_cog = self.bot.get_cog("RecruitmentCog")
+            if recruitment_cog:  # nobody has to answer an invitation to it any more
+                await recruitment_cog.sync_team(order_number, action="cancel", repost=False)
+
+        # Mark as processed immediately to prevent double processing in this session
+        self.processed_cancellations.add(order_number)
+
+        # Process ticket channel cleanup if exists. With an open dispute it stays until that ends
+        if not order.get("open_dispute") and (ticket_channel := saved_channel(guild, order)):
+            await self._end_ticket(ticket_channel, order)
+
+        # Notify customer via DM
+        try:
+            customer = await self.bot.fetch_user(int(order["customer_discord_id"]))
+            if customer:
+                customer_embed = discord.Embed(
+                    title="Order Cancelled",
+                    description=f"Your order **{order_number}** has been cancelled.",
+                    color=discord.Color.red()
+                )
+                customer_embed.add_field(name="Service", value=as_text(order["service_name"]), inline=True)
+                if reason:
+                    customer_embed.add_field(name="Reason", value=reason, inline=False)
+                customer_embed.add_field(
+                    name="Browse Services",
+                    value=f"[Order again]({Config.FRONTEND_URL}/services)",
+                    inline=False,
+                )
+                customer_embed.set_footer(text="If you have any questions, please contact support.")
+                await customer.send(embed=customer_embed)
+                logger.info("[CancellationCheck] Notified customer for %s", order_number)
+        except discord.Forbidden:
+            logger.warning("[CancellationCheck] Cannot DM customer for %s - DMs disabled", order_number)
+        except discord.HTTPException as e:
+            logger.error("[CancellationCheck] Error notifying customer for %s: %s", order_number, e)
+
+        # Notify the booster, or the whole team, via DM
+        for booster_discord_id in boosters:
+            try:
+                booster = await self.bot.fetch_user(int(booster_discord_id))
+                if booster:
+                    booster_embed = discord.Embed(
+                        title="Order Cancelled",
+                        description=f"Order **{order_number}** that you were assigned to has been cancelled.",
+                        color=discord.Color.red()
+                    )
+                    booster_embed.add_field(name="Service", value=as_text(order["service_name"]), inline=True)
+                    if reason:
+                        booster_embed.add_field(name="Reason", value=reason, inline=False)
+                    await booster.send(embed=booster_embed)
+                    logger.info("[CancellationCheck] Notified booster for %s", order_number)
+            except discord.Forbidden:
+                logger.warning("[CancellationCheck] Cannot DM booster for %s - DMs disabled", order_number)
+            except discord.HTTPException as e:
+                logger.error("[CancellationCheck] Error notifying booster for %s: %s", order_number, e)
+
+        # Mark in database that cancellation DM has been sent (persists across restarts)
+        if order_id:
+            await self.api.mark_cancellation_dm_sent(order_id)
+            logger.info("[CancellationCheck] Marked cancellation DM as sent for %s", order_number)
+
     @check_cancellations_task.before_loop
     async def before_check_cancellations(self):
+        await self.bot.wait_until_ready()
+
+    @tasks.loop(seconds=60)
+    async def check_payment_tickets_task(self):
+        """Every ticket that asks for the gold of an order has the button that says that it was sent. The messages that ask for it
+        bring it: this is for the tickets from before the bot had it, and for the orders that got their price on the web."""
+        try:
+            guild = server(self.bot)
+            if not guild:
+                return
+            for order in await self.api.list_orders(status="pending", limit=500):
+                channel = self.open_payment_ticket(guild, order) if order.get("asks_for_gold") else None
+                if not channel or channel.id in self._with_button:
+                    continue
+                if discord.utils.utcnow() - channel.created_at < timedelta(minutes=1):
+                    continue  # its first message is on its way, with the button
+                try:
+                    if not await self._has_sent_button(channel):
+                        await self._give_sent_button(channel, order)
+                    self._with_button.add(channel.id)
+                except discord.HTTPException as e:  # the next pass tries it again
+                    logger.warning("[PaymentTickets] Could not give its button to the ticket of %s: %s", order["order_number"], e)
+        except Exception as e:
+            logger.error("[PaymentTickets] Error: %s", e, exc_info=True)
+
+    @staticmethod
+    async def _has_sent_button(channel: discord.TextChannel) -> bool:
+        async for message in channel.history(limit=None):
+            if any(
+                (getattr(one, "custom_id", None) or "").startswith("payment:sent:")
+                for row in message.components for one in getattr(row, "children", ())
+            ):
+                return True
+        return False
+
+    @staticmethod
+    async def _give_sent_button(channel: discord.TextChannel, order: dict) -> None:
+        """Nobody is called: they have nothing new to do."""
+        number = order["order_number"]
+        await channel.send(
+            embed=discord.Embed(
+                title="Sent the Gold?", color=discord.Color.gold(),
+                description=(
+                    f"When you have made the trade for order **{number}**, press the button: an admin will check it. You can also mark "
+                    f"it on [your order page]({Config.FRONTEND_URL}/lookup?order={number}), which says how to pay and until when."
+                ),
+            ),
+            view=PaymentSentView(number, order["customer_discord_id"]),
+        )
+
+    @check_payment_tickets_task.before_loop
+    async def before_check_payment_tickets(self):
         await self.bot.wait_until_ready()
 
     @tasks.loop(seconds=60)
@@ -1371,8 +1465,9 @@ class BoosterCog(BaseCog):
         if not Config.TICKET_CATEGORY_ID:
             return None
 
-        category = guild.get_channel(Config.TICKET_CATEGORY_ID)
+        number, category = order["order_number"], guild.get_channel(Config.TICKET_CATEGORY_ID)
         if not category:
+            await self._cannot_open(number, "its category is not there")
             return None
 
         customer = guild.get_member(customer_id)
@@ -1407,20 +1502,46 @@ class BoosterCog(BaseCog):
                     manage_channels=True
                 )
 
-        channel_name = f"order-{order['order_number'].lower()}"
+        channel_name = f"order-{number.lower()}"
 
         try:
             channel = await guild.create_text_channel(
                 name=channel_name,
                 category=category,
                 overwrites=overwrites,
-                reason=f"Order ticket for {order['order_number']} - Booster: {booster.display_name}"
+                reason=f"Order ticket for {number} - Booster: {booster.display_name}"
             )
-            await self.introduce_order_ticket(guild, channel, order, booster, customer_id, role)
-            return channel
         except discord.Forbidden as e:
-            logger.warning("[Assignment] Discord does not let the bot open the ticket of %s: %s", order["order_number"], e)
+            await self._cannot_open(number, e)
             return None
+        except discord.HTTPException as e:
+            if e.status == 400:  # its category is full: every check tries it again, and only an admin makes room
+                await self._tell_no_ticket(number)
+            raise
+        self._told_no_ticket.discard(number)
+        self._refused_at.pop(number, None)
+        try:
+            await self.introduce_order_ticket(guild, channel, order, booster, customer_id, role)
+        except discord.Forbidden as e:  # it is open: whoever tries again finds it, and calls them into it (open_ticket)
+            logger.warning("[Assignment] Discord does not let the bot write in the ticket of %s: %s", number, e)
+            return None
+        return channel
+
+    async def _cannot_open(self, order_number: str, why) -> None:
+        """Another try ends the same until an admin does something: the bot tries again later, and not in every check."""
+        logger.warning("[Assignment] Discord does not let the bot open the ticket of %s: %s", order_number, why)
+        self._refused_at[order_number] = discord.utils.utcnow()
+        await self._tell_no_ticket(order_number)
+
+    def can_try_again(self, order_number: str) -> bool:
+        """Discord did not let the bot open this ticket, and an admin can have solved it since then."""
+        refused_at = self._refused_at.get(order_number)
+        return refused_at is not None and discord.utils.utcnow() - refused_at >= TRY_AGAIN
+
+    async def _tell_no_ticket(self, order_number: str) -> None:
+        """The admins hear it once, and not in every check that tries to open it again."""
+        if order_number not in self._told_no_ticket and await self.api.no_ticket(order_number):
+            self._told_no_ticket.add(order_number)
 
     async def introduce_order_ticket(
         self,
@@ -1697,7 +1818,7 @@ class BoosterCog(BaseCog):
                 # The notice of who got it opens it, and tells them: it has until the next check to arrive.
                 behind = late and number in self._missing_tickets
             asked = (booster_id, tuple(sorted(former)), bool(booster), bool(customer), channel and channel.id)
-            if not behind or self._no_way.get(number) == asked:
+            if not behind or self._no_way.get(number) == asked and (channel or not self.can_try_again(number)):
                 continue
             try:
                 if await self.follow_booster(number) and number not in self._seen_tickets:

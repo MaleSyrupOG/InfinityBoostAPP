@@ -252,7 +252,8 @@ InfinityBoostAPP/
 |---------|-------------|
 | `/admin orders [status]` | View all orders |
 | `/admin assign` | Assign booster to order |
-| `/admin confirm` | Confirm payment |
+| `/admin confirm` | Confirm payment, with the code that came with the gold |
+| `/admin refund` | Give back the gold of a cancelled order |
 | `/admin complete` | Mark order complete |
 | `/admin cancel` | Cancel order |
 | `/admin setprice` | Set price for custom order |

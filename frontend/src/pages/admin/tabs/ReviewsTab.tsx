@@ -5,6 +5,7 @@ import { hasRole } from '../../../services/api/auth'
 import { adminApi, AdminReview } from '../../../services/api'
 import { SlidePanel } from '../../../components/admin/shared'
 import { FailedQuery } from '../../../components/ui/QueryError'
+import { utcDate } from '../../../utils/format'
 
 export default function ReviewsTab() {
   const { user, isAuthenticated } = useAuth()
@@ -195,7 +196,7 @@ export default function ReviewsTab() {
                     )}
                   </div>
                   <div>
-                    {new Date(review.created_at).toLocaleDateString('en-US', {
+                    {utcDate(review.created_at).toLocaleDateString('en-US', {
                       month: 'short',
                       day: 'numeric',
                       year: 'numeric',
@@ -323,7 +324,7 @@ export default function ReviewsTab() {
               <div>
                 <div className="text-xs text-gray-500 uppercase mb-1">Date</div>
                 <div className="text-gray-300">
-                  {new Date(selectedReview.created_at).toLocaleDateString('en-US', {
+                  {utcDate(selectedReview.created_at).toLocaleDateString('en-US', {
                     month: 'long',
                     day: 'numeric',
                     year: 'numeric',
@@ -334,7 +335,7 @@ export default function ReviewsTab() {
                 <div>
                   <div className="text-xs text-gray-500 uppercase mb-1">Last Edited</div>
                   <div className="text-yellow-400">
-                    {new Date(selectedReview.updated_at).toLocaleDateString('en-US', {
+                    {utcDate(selectedReview.updated_at).toLocaleDateString('en-US', {
                       month: 'long',
                       day: 'numeric',
                       year: 'numeric',

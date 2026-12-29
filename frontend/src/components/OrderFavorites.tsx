@@ -1,4 +1,4 @@
-import { formatGold } from '../utils/format'
+import { formatGold, utcDate } from '../utils/format'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import { useOrderId } from '../hooks/useOrderId'
@@ -71,7 +71,7 @@ export default function OrderFavorites() {
 
   const formatDate = (dateString: string | null) => {
     if (!dateString) return 'Never used'
-    return new Date(dateString).toLocaleDateString('en-US', {
+    return utcDate(dateString).toLocaleDateString('en-US', {
       month: 'short',
       day: 'numeric',
     })

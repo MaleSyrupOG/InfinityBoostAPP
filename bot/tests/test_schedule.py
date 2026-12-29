@@ -8,7 +8,7 @@ import pytest
 from cogs.advertiser import BookOrderModal
 from cogs.orders import CustomOrderModal, OrdersCog
 from shared_api import SharedAPIClient
-from tests.fakes import FakeReply, embed_fields, fill, listed_service, wallet
+from tests.fakes import FakeChannel, FakeReply, embed_fields, fill, listed_service, wallet
 
 SERVICE = listed_service()
 REASON = "Provide a time within the next 45 days"
@@ -81,6 +81,7 @@ def tickets_opened(monkeypatch):
 
     async def create_payment_ticket(self, **order):
         opened.append(order["order_number"])
+        return FakeChannel(77, "payment-wow-0001")
 
     monkeypatch.setattr(OrdersCog, "create_payment_ticket", create_payment_ticket)
     return opened
@@ -178,7 +179,7 @@ async def test_an_accepted_time_is_confirmed_as_before(open_form, backend, inter
         200, {"order_number": "WOW-0001", "total_gold": 100000, "scheduled_for": "2090-01-01T20:00:00"},
     )
 
-    (message,) = await send_form(form, interact(), schedule_time="2090-01-01 20:00", **THRALL)
+    message, _ = await send_form(form, interact(), schedule_time="2090-01-01 20:00", **THRALL)
 
     assert message["embed"].title == "Order Created!"
     assert embed_fields(message["embed"])["Requested Time"].endswith(" (2090-01-01 20:00 UTC)")

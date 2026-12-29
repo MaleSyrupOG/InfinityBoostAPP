@@ -781,7 +781,7 @@ class TestAdminConfirmPayment:
         """POST /admin/orders/{id}/confirm-payment sets gold_paid, status=CONFIRMED."""
         order = await self._make_submitted_order(db_session, customer_user, test_service)
 
-        resp = await admin_client.post(f"/admin/orders/{order.id}/confirm-payment")
+        resp = await admin_client.post(f"/admin/orders/{order.id}/confirm-payment", json={"without_code": True})
         assert resp.status_code == 200
         body = resp.json()
         assert body["status"] == "confirmed"
@@ -844,7 +844,7 @@ class TestAdminConfirmPayment:
 
         order = await self._make_submitted_order(db_session, customer_user, test_service)
 
-        resp = await admin_client.post(f"/admin/orders/{order.id}/confirm-payment")
+        resp = await admin_client.post(f"/admin/orders/{order.id}/confirm-payment", json={"without_code": True})
         assert resp.status_code == 200
 
         result = await db_session.execute(

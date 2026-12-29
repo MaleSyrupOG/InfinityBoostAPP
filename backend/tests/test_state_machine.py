@@ -398,7 +398,7 @@ class TestConfirmPaymentIntegration:
         order_id = order.id  # Save before commit expires the object
         await db_session.commit()
 
-        resp = await admin_client.post(f"/admin/orders/{order_id}/confirm-payment")
+        resp = await admin_client.post(f"/admin/orders/{order_id}/confirm-payment", json={"without_code": True})
         assert resp.status_code == 200, resp.text
         assert resp.json()["status"] == "confirmed"
 

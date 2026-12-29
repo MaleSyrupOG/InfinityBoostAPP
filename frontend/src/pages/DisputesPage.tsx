@@ -1,4 +1,4 @@
-import { formatGold } from '../utils/format'
+import { formatGold, utcDate } from '../utils/format'
 import { useState, useEffect, useRef } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { useSearchParams } from 'react-router'
@@ -120,7 +120,9 @@ export default function DisputesPage() {
       setDescription('')
       setPriority(1)
       setCreateFiles([])
-      toast.success('Dispute created')
+      toast.success(response?.data?.discord_channel_id
+        ? 'Dispute created'
+        : 'Dispute created. Its Discord ticket could not be opened, so an admin will write to you')
     },
     onError: (error) => toast.error(apiReason(error, 'Failed to create dispute')),
   })
@@ -292,7 +294,7 @@ export default function DisputesPage() {
                 </div>
                 <div className="text-right">
                   <div className="text-sm text-gray-400">
-                    {new Date(dispute.created_at).toLocaleDateString('en-US')}
+                    {utcDate(dispute.created_at).toLocaleDateString('en-US')}
                   </div>
                   <div className="text-xs text-gray-500 mt-1">
                     {dispute.category.replace('_', ' ').toUpperCase()}
@@ -531,13 +533,13 @@ export default function DisputesPage() {
                 <div>
                   <div className="text-sm text-gray-400">Created</div>
                   <div className="font-medium">
-                    {new Date(viewingDispute.created_at).toLocaleString('en-US')}
+                    {utcDate(viewingDispute.created_at).toLocaleString('en-US')}
                   </div>
                 </div>
                 <div>
                   <div className="text-sm text-gray-400">Last Updated</div>
                   <div className="font-medium">
-                    {new Date(viewingDispute.updated_at).toLocaleString('en-US')}
+                    {utcDate(viewingDispute.updated_at).toLocaleString('en-US')}
                   </div>
                 </div>
               </div>
@@ -565,7 +567,7 @@ export default function DisputesPage() {
                           {ctx.timeline.map((t: any, i: number) => (
                             <div key={i} className="flex items-center gap-3 text-sm">
                               <div className="text-xs text-gray-500 w-28 flex-shrink-0">
-                                {t.created_at ? new Date(t.created_at).toLocaleString('en-US') : '—'}
+                                {t.created_at ? utcDate(t.created_at).toLocaleString('en-US') : '—'}
                               </div>
                               <div className="w-2 h-2 rounded-full bg-blue-400 flex-shrink-0" />
                               <div>
@@ -633,7 +635,7 @@ export default function DisputesPage() {
                           {ctx.reassignment_history.map((r: any, i: number) => (
                             <div key={i} className="text-sm">
                               <div className="text-xs text-gray-500">
-                                {r.created_at ? new Date(r.created_at).toLocaleString('en-US') : '—'}
+                                {r.created_at ? utcDate(r.created_at).toLocaleString('en-US') : '—'}
                               </div>
                               {r.old_booster_name && (
                                 <div className="text-gray-300">
@@ -695,7 +697,7 @@ export default function DisputesPage() {
                     )}
                     {viewingDispute.resolved_at && (
                       <div className="mt-2 text-xs text-gray-500">
-                        Resolved on {new Date(viewingDispute.resolved_at).toLocaleString('en-US')}
+                        Resolved on {utcDate(viewingDispute.resolved_at).toLocaleString('en-US')}
                       </div>
                     )}
                   </div>

@@ -22,7 +22,7 @@ export type { Order, PayTo, OrderBooster, OrderRoll, RollResult, QueueOrder, Ass
 
 // Admin
 export { adminApi } from './api/admin'
-export type { CreateTransactionData, OrderPayment, AdminReview, AdminReviewStats, AdminCreateOrderData, AdminOrderResponse, AdvertiserTier, LoyaltyTier, MilestoneConfig, MilestoneConfigUpdate, ReferralReward, GoldReceiver, GoldReceivers } from './api/admin'
+export type { CameWith, CreateTransactionData, OrderPayment, AdminReview, AdminReviewStats, AdminCreateOrderData, AdminOrderResponse, AdvertiserTier, LoyaltyTier, MilestoneConfig, MilestoneConfigUpdate, ReferralReward, GoldReceiver, GoldReceivers } from './api/admin'
 
 // Customer
 export { customerApi } from './api/customer'
