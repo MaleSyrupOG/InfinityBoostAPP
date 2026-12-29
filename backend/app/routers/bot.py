@@ -1462,11 +1462,7 @@ async def create_bot_transaction(
     if transaction_type == TransactionType.PAYMENT or data.total_gold is not None:
         await confirm_if_paid(db, order, admin, "Auto-confirmed: fully paid via bot transaction")
 
-    await db.flush()
-    await log_transaction_event(db, {
-        TransactionType.PAYMENT: AuditAction.PAYMENT_RECEIVED, TransactionType.REFUND: AuditAction.REFUND_ISSUED,
-        TransactionType.PAYOUT: AuditAction.PAYOUT_MADE,
-    }[transaction_type], transaction, order, admin, details={"source": "discord", "gold_amount": data.gold_amount})
+    await log_transaction_event(db, transaction, order, admin, "discord")
     await db.commit()
     await db.refresh(transaction)
     if transaction_type == TransactionType.PAYMENT:

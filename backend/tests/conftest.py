@@ -156,6 +156,7 @@ def _reset_rate_limiters():
         rate_limit_advertiser_orders,
         rate_limit_admin_mutations,
         rate_limit_payment_mutations,
+        rate_limit_partner,
     )
     global_limiter = BoundedRateLimiter.get_instance()
     if global_limiter is not None:
@@ -170,6 +171,7 @@ def _reset_rate_limiters():
         rate_limit_advertiser_orders,
         rate_limit_admin_mutations,
         rate_limit_payment_mutations,
+        rate_limit_partner,
     ):
         limiter._hits.clear()
 

@@ -1,6 +1,6 @@
 """Addon imports cog — receives data from the WoW addon via encoded strings.
 
-Handles [IBStats:1], [IBTrades:1], [IBGold:1] strings pasted by users.
+Handles [IBStats:1] and [IBTrades:1] strings pasted by boosters and advertisers.
 """
 
 import json
@@ -10,11 +10,15 @@ from datetime import datetime, timezone
 
 import discord
 from discord.ext import commands
-from cogs.base import BaseCog
+from cogs.base import BaseCog, is_booster_advertiser_or_admin
 from discord import app_commands
 from config import Config
+from validation import as_text
 
 logger = logging.getLogger(__name__)
+
+NAME = 100  # as much as it is shown of a name that comes in a pasted text
+LARGEST = 10**15  # more than there is in the game
 
 
 def _decode_payload(text: str, expected_prefix: str) -> dict | None:
@@ -25,13 +29,35 @@ def _decode_payload(text: str, expected_prefix: str) -> dict | None:
     encoded = text[len(prefix):]
     try:
         raw = base64.b64decode(encoded).decode()
-        return json.loads(raw)
+        payload = json.loads(raw)
     except Exception:
         return None
+    return payload if isinstance(payload, dict) else None
+
+
+class NotANumber(ValueError):
+    """A number of the text that is not one. Whoever pasted it reads which one it is."""
+
+
+def _number(data: dict, field: str) -> int:
+    """A number that the addon counts: 0 or more. Without it, 0. Lua writes the large ones like 1e+15."""
+    value = data.get(field, 0)
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not 0 <= value <= LARGEST:
+        raise NotANumber(field)
+    return int(value)
+
+
+def _wrong_number(error: NotANumber, export: str) -> str:
+    return f"The number in `{error}` is not right: it has to be 0 or more. Copy the text again from `{export}`."
+
+
+def _character(data: dict) -> str:
+    return "-".join(as_text(str(data.get(part, "?")), NAME) for part in ("character", "realm"))
 
 
 class AddonImportsCog(BaseCog):
-    """Commands that receive data from the WoW addon."""
+    """Commands that receive data from the WoW addon. It goes to the audit channel of the staff, so they are for whoever works
+    here."""
 
     def __init__(self, bot):
         self.bot = bot
@@ -58,6 +84,7 @@ class AddonImportsCog(BaseCog):
         description="Submit addon session stats (paste [IBStats:1] string from /ib stats export)",
     )
     @app_commands.checks.cooldown(2, 15.0)
+    @is_booster_advertiser_or_admin()
     @app_commands.describe(paste_string="The encoded string from the addon")
     @app_commands.guild_only()
     async def report_session(self, interaction: discord.Interaction, paste_string: str):
@@ -81,10 +108,17 @@ class AddonImportsCog(BaseCog):
         linked = await self._get_linked_char(str(interaction.user.id))
         if linked and data.get("character") != linked.get("character_name"):
             await interaction.followup.send(
-                f"Character mismatch: stats are from **{data.get('character')}** "
+                f"Character mismatch: stats are from **{as_text(str(data.get('character')), NAME)}** "
                 f"but your linked character is **{linked['character_name']}**.",
                 ephemeral=True,
             )
+            return
+
+        try:
+            macros_today, macros_total = _number(data, "macros_today"), _number(data, "macros_total")
+            gold_today, gold_total = _number(data, "gold_sent_today"), _number(data, "gold_sent_total")
+        except NotANumber as e:
+            await interaction.followup.send(_wrong_number(e, "/ib stats export"), ephemeral=True)
             return
 
         # Post to audit channel
@@ -96,11 +130,11 @@ class AddonImportsCog(BaseCog):
                 timestamp=datetime.now(timezone.utc),
             )
             embed.set_author(name=interaction.user.display_name, icon_url=interaction.user.display_avatar.url)
-            embed.add_field(name="Character", value=f"{data.get('character', '?')}-{data.get('realm', '?')}", inline=True)
-            embed.add_field(name="Macros Today", value=str(data.get("macros_today", 0)), inline=True)
-            embed.add_field(name="Macros Total", value=str(data.get("macros_total", 0)), inline=True)
-            embed.add_field(name="Gold Sent Today", value=f"{data.get('gold_sent_today', 0):,}g", inline=True)
-            embed.add_field(name="Gold Sent Total", value=f"{data.get('gold_sent_total', 0):,}g", inline=True)
+            embed.add_field(name="Character", value=_character(data), inline=True)
+            embed.add_field(name="Macros Today", value=str(macros_today), inline=True)
+            embed.add_field(name="Macros Total", value=str(macros_total), inline=True)
+            embed.add_field(name="Gold Sent Today", value=f"{gold_today:,}g", inline=True)
+            embed.add_field(name="Gold Sent Total", value=f"{gold_total:,}g", inline=True)
             await audit_channel.send(embed=embed)
 
         await interaction.followup.send("Session stats submitted.", ephemeral=True)
@@ -114,6 +148,7 @@ class AddonImportsCog(BaseCog):
         description="Submit addon trade log (paste [IBTrades:1] string from /ib tradelog export)",
     )
     @app_commands.checks.cooldown(2, 15.0)
+    @is_booster_advertiser_or_admin()
     @app_commands.describe(paste_string="The encoded string from the addon")
     @app_commands.guild_only()
     async def log_trades(self, interaction: discord.Interaction, paste_string: str):
@@ -126,30 +161,34 @@ class AddonImportsCog(BaseCog):
                 return
 
         data = _decode_payload(paste_string.strip(), "IBTrades")
-        if not data:
+        trades = data.get("trades", []) if data else None
+        if not isinstance(trades, list) or not all(isinstance(trade, dict) for trade in trades):
             await interaction.followup.send(
-                "Invalid format. Expected `[IBTrades:1]` string.", ephemeral=True
+                "Invalid format. Expected `[IBTrades:1]` string from `/ib tradelog export`.", ephemeral=True
             )
             return
 
-        trades = data.get("trades", [])
         if not trades:
             await interaction.followup.send("No trades in the export.", ephemeral=True)
+            return
+
+        try:
+            total_in = sum(_number(trade, "gold_in") for trade in trades)
+            total_out = sum(_number(trade, "gold_out") for trade in trades)
+        except NotANumber as e:
+            await interaction.followup.send(_wrong_number(e, "/ib tradelog export"), ephemeral=True)
             return
 
         # Post summary to audit channel
         audit_channel = self.bot.get_channel(Config.AUDIT_LOG_CHANNEL_ID)
         if audit_channel:
-            total_in = sum(t.get("gold_in", 0) for t in trades)
-            total_out = sum(t.get("gold_out", 0) for t in trades)
-
             embed = discord.Embed(
                 title="Trade Log Submission",
                 color=discord.Color.orange(),
                 timestamp=datetime.now(timezone.utc),
             )
             embed.set_author(name=interaction.user.display_name, icon_url=interaction.user.display_avatar.url)
-            embed.add_field(name="Character", value=f"{data.get('character', '?')}-{data.get('realm', '?')}", inline=True)
+            embed.add_field(name="Character", value=_character(data), inline=True)
             embed.add_field(name="Trades", value=str(len(trades)), inline=True)
             embed.add_field(name="Gold In", value=f"{total_in:,}g", inline=True)
             embed.add_field(name="Gold Out", value=f"{total_out:,}g", inline=True)
@@ -159,52 +198,6 @@ class AddonImportsCog(BaseCog):
         await interaction.followup.send(
             f"Trade log submitted: {len(trades)} trade(s).", ephemeral=True
         )
-
-    # ------------------------------------------------------------------
-    # /verify-gold — receive [IBGold:1] from addon
-    # ------------------------------------------------------------------
-
-    @app_commands.command(
-        name="verify-gold",
-        description="Verify booster gold balance (paste [IBGold:1] string from /ib gold export)",
-    )
-    @app_commands.checks.cooldown(2, 15.0)
-    @app_commands.describe(paste_string="The encoded string from the addon")
-    @app_commands.guild_only()
-    async def verify_gold(self, interaction: discord.Interaction, paste_string: str):
-        await interaction.response.defer(ephemeral=True)
-
-        characters_cog = self.bot.get_cog("CharactersCog")
-        if characters_cog:
-            char = await characters_cog._require_linked_character(interaction)
-            if not char:
-                return
-
-        data = _decode_payload(paste_string.strip(), "IBGold")
-        if not data:
-            await interaction.followup.send(
-                "Invalid format. Expected `[IBGold:1]` string.", ephemeral=True
-            )
-            return
-
-        gold_copper = data.get("gold_copper", 0)
-        gold = gold_copper // 10000
-        silver = (gold_copper % 10000) // 100
-        copper = gold_copper % 100
-
-        embed = discord.Embed(
-            title="Gold Balance Verification",
-            color=discord.Color.gold(),
-            timestamp=datetime.now(timezone.utc),
-        )
-        embed.set_author(name=interaction.user.display_name, icon_url=interaction.user.display_avatar.url)
-        embed.add_field(name="Character", value=f"{data.get('character', '?')}-{data.get('realm', '?')}", inline=True)
-        embed.add_field(name="Balance", value=f"{gold:,}g {silver}s {copper}c", inline=True)
-        await interaction.followup.send(embed=embed, ephemeral=True)
-
-    # ------------------------------------------------------------------
-    # /leaderboard — aggregate session stats
-    # /leaderboard REMOVED — was a placeholder with no backend integration
 
 
 async def setup(bot):

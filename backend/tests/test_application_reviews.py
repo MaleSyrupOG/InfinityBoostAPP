@@ -127,6 +127,44 @@ async def test_the_staff_reads_in_discord_all_that_the_applicant_wrote(kind, cli
     (what, body), = told
     assert what == ("new-application" if kind == "booster" else "new-advertiser-application")
     assert body["application_id"] == made.json()["id"] and {key: body[key] for key in wrote} == wrote
+    assert body["created_at"] == made.json()["created_at"]  # it can be shown much later
+
+
+async def test_the_bot_reads_the_ones_that_have_no_message(kind, applied, client, bot_client, admin_client, monkeypatch):
+    """Discord was out when they came, and the staff would only have them in the panel. The oldest one first."""
+    told = []
+
+    async def tell_bot(what, body, **_):
+        told.append(body)
+    monkeypatch.setattr(booster_applications if kind == "booster" else advertiser_applications, "tell_bot", tell_bot)
+    path = f"/bot/{kind}-applications"
+    lost = await client.post(f"/{kind}-applications", json={
+        **{key: value for key, value in WHO.items() if key != "status"}, **SENT[kind], "character_realm": "Mal'Ganis",
+    })
+    lost_id = lost.json()["id"]
+    shown, answered, waits = [await applied(f"90000000000010008{number}") for number in (1, 2, 3)]
+    assert (await bot_client.patch(f"{path}/{shown}/message", json={"discord_message_id": "5001"})).status_code == 200
+    assert (await admin_client.patch(f"/admin/{kind}-applications/{answered}/review", json={"approved": False})).status_code == 200
+
+    waiting = await bot_client.get(f"{path}/waiting")
+
+    assert waiting.status_code == 200, waiting.text
+    ours = [one for one in waiting.json() if one["application_id"] in (lost_id, shown, answered, waits)]
+    assert [one["application_id"] for one in ours] == [lost_id, waits]
+    assert ours[0] == told[0] and ours[0]["character_realm"] == "Mal'Ganis"  # what the notice said
+    assert (await client.get(f"{path}/waiting")).status_code == 422  # only the bot
+
+
+async def test_a_message_that_comes_after_the_answer_is_not_kept(kind, applied, bot_client, admin_client):
+    """Somebody answered it on the web while the bot was writing it: the bot takes it back."""
+    app_id = await applied("900000000000100084")
+    await admin_client.patch(f"/admin/{kind}-applications/{app_id}/review", json={"approved": False})
+
+    refused = await bot_client.patch(f"/bot/{kind}-applications/{app_id}/message", json={"discord_message_id": "5001"})
+
+    assert (refused.status_code, refused.json()["detail"]) == (409, "Application has already been reviewed")
+    seen = await admin_client.get(f"/admin/{kind}-applications/{app_id}")
+    assert seen.json()["discord_message_id"] is None
 
 
 NO_PERMISSION = "Your admin account has no permission to manage recruitment. The owner of the website can give it to you in Users"

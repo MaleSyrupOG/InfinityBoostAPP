@@ -48,6 +48,7 @@ from app.services.referral_service import read_code, use_friend_code
 from app.services.screenshots import count_screenshots
 from app.services.team_sync import announce_status
 from app.models.audit import AuditLog, AuditAction
+from app.validation import as_written
 
 from app.routers.orders._helpers import (
     ORDER_DETAIL,
@@ -280,7 +281,7 @@ def _asks_for(data: OrderCreate, order: Order) -> bool:
         all(getattr(data, field) == getattr(order, field) for field in same)
         and (data.service_id == order.service_id or (data.bundle_id is not None and data.service_id is None))
         and (data.selected_options or {}) == (order.selected_options or {})
-        and notes == (data.notes or "")
+        and notes == as_written(data.notes or "")
     )
 
 

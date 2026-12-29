@@ -51,11 +51,20 @@ def sanitize_string(value: str, max_length: int = 500) -> str:
     return sanitized[:max_length]
 
 
+# The codes that html.escape writes, with "&" the last one: its code is the beginning of the others.
+_CODES = tuple((html.escape(char), char) for char in "<>\"'&")
+
+
 def as_written(value):
-    """What somebody wrote, before sanitize_string: for Discord, which shows the codes of HTML as they are. Also inside a list or
-    a dict."""
+    """What somebody wrote, before sanitize_string: for the pages and for Discord, which show the codes of HTML as they are. Also
+    inside a list or a dict. The columns of app/models/written.py do it on their own.
+
+    Only those codes: html.unescape reads "&region=eu" as one, and the bot saves the notes of its orders as they came.
+    """
     if isinstance(value, str):
-        return html.unescape(value)
+        for code, char in _CODES:
+            value = value.replace(code, char)
+        return value
     if isinstance(value, list):
         return [as_written(one) for one in value]
     if isinstance(value, dict):

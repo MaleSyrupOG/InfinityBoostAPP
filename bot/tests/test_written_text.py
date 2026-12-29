@@ -139,3 +139,18 @@ async def test_why_somebody_opens_a_support_ticket(reason, fake_bot, fake_guild,
 
     embed = fake_guild.created[0]["channel"].sent[0].embed
     assert "](https" not in written(embed) and len(embed_fields(embed)["Reason"]) <= 1024
+
+
+TAGS = "I'd pay & wait: <script>alert('x')</script> <img src=x onerror=\"alert(1)\">"
+
+
+async def test_what_looks_like_html_is_shown_as_it_is(from_the_web, saved, staff_channel, dispute, fake_guild, api, booster_member):  # noqa: F811
+    """The API sends what somebody wrote without the codes of HTML, and Discord knows nothing of tags."""
+    await from_the_web(experience_description=TAGS)
+    assert await dispute("111", description=TAGS) == 200
+    await ask(webhook_handlers.handle_new_review, booster_discord_id="111", order_number=NUMBER, rating=4, comment=TAGS)
+    order = discord.Embed(description="A new order")
+    add_custom_request(order, {"notes": f"Custom Request: {TAGS}"})
+
+    embeds = [staff_channel.sent[0].embed, fake_guild.created[0]["channel"].sent[0].embed, booster_member.dms[-1]["embed"], order]
+    assert [TAGS in written(embed) for embed in embeds] == [True] * 4

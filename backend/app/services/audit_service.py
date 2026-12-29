@@ -6,6 +6,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
 
 from app.models.audit import AuditLog, AuditAction
+from app.models.order import Order
+from app.models.transaction import Transaction, TransactionType
 from app.models.user import User
 
 
@@ -170,23 +172,22 @@ async def log_user_event(
     )
 
 
-async def log_transaction_event(
-    db: AsyncSession,
-    action: AuditAction,
-    transaction,
-    order,
-    user: Optional[User] = None,
-    details: Optional[dict] = None,
-    ip_address: Optional[str] = None
-):
-    """Log a transaction-related event."""
+# What the Audit Log calls each movement that an admin writes down.
+_MOVEMENTS = {
+    TransactionType.PAYMENT: AuditAction.PAYMENT_RECEIVED, TransactionType.REFUND: AuditAction.REFUND_ISSUED,
+    TransactionType.PAYOUT: AuditAction.PAYOUT_MADE,
+}
+
+
+async def log_transaction_event(db: AsyncSession, transaction: Transaction, order: Order, admin: User, source: str) -> AuditLog:
+    """A payment, a refund or a payout by hand: who wrote it down, and from where ("web" or "discord")."""
+    await db.flush()  # it has its id then
     return await log_audit_event(
         db=db,
-        action=action,
-        user=user,
+        action=_MOVEMENTS[transaction.type],
+        user=admin,
         resource_type="transaction",
         resource_id=str(transaction.id),
         resource_name=f"{order.order_number} - {transaction.gold_amount}g",
-        details=details,
-        ip_address=ip_address
+        details={"source": source, "gold_amount": transaction.gold_amount},
     )

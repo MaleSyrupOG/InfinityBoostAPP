@@ -16,9 +16,10 @@ from __future__ import annotations
 
 import hashlib
 import uuid
+from datetime import timedelta
 
 import pytest
-from sqlalchemy import select, text
+from sqlalchemy import func, select, text
 
 from app.models.audit import AuditAction, AuditLog
 from app.models.booster_application import BoosterApplication, BoosterApplicationStatus
@@ -179,6 +180,46 @@ async def test_the_history_of_before_says_who_made_the_order(
     await db_session.refresh(first)
     await db_session.refresh(last)
     assert (first.actor_type, last.actor_type) == (now, ActorType.CUSTOMER)
+
+
+async def test_the_orders_of_a_partner_of_before_get_their_beginning(db_session, customer_user, test_service):
+    """Only the ones that have none, with the time when each one was made. Doing it twice changes nothing."""
+    partner = ApiPartner(name="Guild", api_key_hash=uuid.uuid4().hex, permissions=["orders:create"])
+    db_session.add(partner)
+    await db_session.flush()
+
+    async def made(days_ago: int, *steps, **values) -> Order:
+        order = await _rolling_order(db_session, customer_user.id, test_service.id, ends_in_seconds=None)
+        order.created_at = _now() - timedelta(days=days_ago)
+        for name, value in values.items():
+            setattr(order, name, value)
+        db_session.add_all(OrderTransitionHistory(
+            order_id=order.id, transition_type=TransitionType.STATUS, from_value=before, to_value=after, actor_type=actor,
+        ) for before, after, actor in steps)
+        await db_session.commit()
+        return order
+
+    paid = ("pending", "confirmed", ActorType.ADMIN)
+    never_moved = await made(9, partner_id=partner.id)
+    old = await made(8, paid, partner_id=partner.id)
+    new = await made(1, (None, "pending", ActorType.PARTNER), paid, partner_id=partner.id)
+    of_a_customer = await made(7, paid)
+
+    async def beginnings(order: Order) -> list[tuple]:
+        rows = await db_session.scalars(select(OrderTransitionHistory).where(
+            OrderTransitionHistory.order_id == order.id, OrderTransitionHistory.from_value.is_(None),
+        ))
+        return [(row.to_value, row.transition_type, row.actor_type, row.actor_id, row.is_override, row.reason) for row in rows]
+
+    for _ in range(2):
+        await db_session.execute(text(_migration_sql("069_first_step_of_partners", "BEGIN_THEM")))
+
+        first = ("pending", TransitionType.STATUS, ActorType.PARTNER, None, False, None)
+        assert [await beginnings(order) for order in (never_moved, old, new, of_a_customer)] == [[first], [first], [first], []]
+        for order in (never_moved, old):
+            assert await db_session.scalar(select(func.min(OrderTransitionHistory.created_at)).where(
+                OrderTransitionHistory.order_id == order.id,
+            )) == order.created_at
 
 
 @pytest.mark.parametrize("mark", ["[ADVERTISER] ", "[CUSTOM] ", "[CUSTOM] [ADVERTISER] "])

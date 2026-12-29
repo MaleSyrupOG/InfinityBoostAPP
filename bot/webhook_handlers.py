@@ -3,14 +3,11 @@ import asyncio
 import json
 import logging
 
-import aiohttp
 from aiohttp import web
 
 import looks
 from addon_text import FIELD
-from cogs.applications import (
-    AdvertiserApplicationReviewView, ApplicationReviewView, advertiser_application, booster_application, tell_rejected, welcome,
-)
+from cogs.applications import tell_rejected, welcome
 from cogs.base import server
 from cogs.orders import add_how_to_pay, add_payment_deadline
 from config import Config
@@ -19,54 +16,6 @@ from validation import as_text
 from views import FeedbackView, PayoutConfirmView, PayoutShowView, payout_embed, receipt_embed
 
 logger = logging.getLogger(__name__)
-
-_RETRY_MAX = 3
-_RETRY_BACKOFF_BASE = 1  # seconds: 1, 2, 4
-
-
-async def _api_call_with_retry(
-    session,
-    method: str,
-    url: str,
-    **kwargs,
-):
-    """Execute an aiohttp request with exponential-backoff retry on 5xx / connection errors.
-
-    - Max ``_RETRY_MAX`` attempts (initial + retries).
-    - Backoff: 1 s, 2 s, 4 s.
-    - 4xx responses are returned immediately (no retry).
-    - On exhaustion the last response is returned, or the last exception is raised.
-    """
-    last_exc: BaseException | None = None
-    for attempt in range(_RETRY_MAX):
-        try:
-            resp = await getattr(session, method)(url, **kwargs)
-            if resp.status < 500:
-                return resp
-            # 5xx — worth retrying
-            logger.warning(
-                "[Retry] %s %s returned %s (attempt %d/%d)",
-                method.upper(), url, resp.status, attempt + 1, _RETRY_MAX,
-            )
-            # Release the response body so the connection can be reused
-            await resp.read()
-        except (aiohttp.ClientError, asyncio.TimeoutError) as exc:
-            logger.warning(
-                "[Retry] %s %s connection error: %s (attempt %d/%d)",
-                method.upper(), url, exc, attempt + 1, _RETRY_MAX,
-            )
-            last_exc = exc
-            resp = None  # noqa: F841 — ensure resp is unset for final check
-
-        if attempt < _RETRY_MAX - 1:
-            delay = _RETRY_BACKOFF_BASE * (2 ** attempt)
-            await asyncio.sleep(delay)
-
-    # Exhausted retries
-    if last_exc is not None:
-        raise last_exc
-    return resp  # type: ignore[possibly-undefined]  # last 5xx response
-
 
 # Module-level bot reference — set via set_bot() from main.py
 _bot = None
@@ -386,8 +335,11 @@ async def handle_notification(request):
         return web.json_response({"error": "Internal server error"}, status=500)
 
 
-async def handle_new_application(request):
-    """Handle new booster application webhook from backend - posts to admin channel."""
+async def _new_application(request, *, advertiser: bool) -> web.Response:
+    """Somebody applied on the web: the staff gets it in their channel, with the buttons to answer it.
+
+    503 if Discord is out: ApplicationsCog shows it when it is back, because the API says that it has no message.
+    """
     try:
         # Verify API key
         api_key = request.headers.get("X-Bot-Key")
@@ -395,42 +347,12 @@ async def handle_new_application(request):
             return web.json_response({"error": "Unauthorized"}, status=401)
 
         data = await request.json()
-        application_id = data.get("application_id")
-        discord_id = data.get("discord_id")
-        discord_username = data.get("discord_username")
+        logger.info("[Webhook] New application: %s", data["application_id"])
 
-        logger.info("[Webhook] New application: %s", discord_username)
-
-        guild = _bot.get_guild(Config.GUILD_ID)
-        if not guild:
-            logger.error("[Webhook] Guild not found: %s", Config.GUILD_ID)
-            return web.json_response({"error": "Guild not found"}, status=500)
-
-        # Post to applications channel
-        if Config.BOOSTER_APPLICATIONS_CHANNEL_ID:
-            channel = guild.get_channel(Config.BOOSTER_APPLICATIONS_CHANNEL_ID)
-            if channel:
-                # Get member for avatar
-                member = None
-                if discord_id and _validate_discord_id(discord_id):
-                    member = guild.get_member(int(discord_id))
-
-                embed = booster_application(data, member.display_avatar.url if member else None)
-
-                # Create review buttons using the applications cog
-                applications_cog = _bot.get_cog("ApplicationsCog")
-                if applications_cog:
-                    view = ApplicationReviewView(application_id)
-                    message = await channel.send(embed=embed, view=view)
-
-                    # Save message ID for later deletion when reviewed
-                    await _bot.applications_api.update_booster_message_id(application_id, str(message.id))
-                    logger.info("[Webhook] Saved message ID %s for application %s", message.id, application_id)
-                else:
-                    await channel.send(embed=embed)
-
-                logger.info("[Webhook] Posted application to channel %s", Config.BOOSTER_APPLICATIONS_CHANNEL_ID)
-
+        guild, cog = server(_bot), _bot.get_cog("ApplicationsCog")
+        if not guild or not cog:
+            return web.json_response({"error": "Discord is not available"}, status=503)
+        await cog.show(guild, data, advertiser=advertiser)
         return web.json_response({"success": True})
     except (json.JSONDecodeError, KeyError, ValueError) as e:
         logger.warning("[Webhook] New application bad payload: %s", e)
@@ -441,6 +363,11 @@ async def handle_new_application(request):
     except Exception as e:
         logger.error("[Webhook] New application error: %s", e, exc_info=True)
         return web.json_response({"error": "Internal server error"}, status=500)
+
+
+async def handle_new_application(request):
+    """Handle new booster application webhook from backend."""
+    return await _new_application(request, advertiser=False)
 
 
 async def handle_application_result(request):
@@ -499,66 +426,8 @@ async def handle_application_result(request):
 
 
 async def handle_new_advertiser_application(request):
-    """Handle new advertiser application webhook from backend - posts to admin channel."""
-    try:
-        # Verify API key
-        api_key = request.headers.get("X-Bot-Key")
-        if not _verify_api_key(api_key):
-            return web.json_response({"error": "Unauthorized"}, status=401)
-
-        data = await request.json()
-        application_id = data.get("application_id")
-        discord_id = data.get("discord_id")
-        discord_username = data.get("discord_username")
-
-        logger.info("[Webhook] New advertiser application: %s", discord_username)
-
-        guild = _bot.get_guild(Config.GUILD_ID)
-        if not guild:
-            logger.error("[Webhook] Guild not found: %s", Config.GUILD_ID)
-            return web.json_response({"error": "Guild not found"}, status=500)
-
-        # Post to advertiser applications channel
-        if Config.ADVERTISER_APPLICATIONS_CHANNEL_ID:
-            channel = guild.get_channel(Config.ADVERTISER_APPLICATIONS_CHANNEL_ID)
-            if channel:
-                # Get member for avatar
-                member = None
-                if discord_id and _validate_discord_id(discord_id):
-                    member = guild.get_member(int(discord_id))
-
-                embed = advertiser_application(data, member.display_avatar.url if member else None)
-                message = await channel.send(embed=embed, view=AdvertiserApplicationReviewView(application_id))
-
-                # Save message ID for later deletion when reviewed
-                try:
-                    resp = await _api_call_with_retry(
-                        _bot.api_client.session,
-                        "patch",
-                        f"/bot/advertiser-applications/{application_id}/message",
-                        json={"discord_message_id": str(message.id)},
-                    )
-                    if resp.status == 200:
-                        logger.info("[Webhook] Saved message ID %s for advertiser application %s", message.id, application_id)
-                    else:
-                        logger.warning("[Webhook] Failed to save message ID: HTTP %s", resp.status)
-                except (aiohttp.ClientError, asyncio.TimeoutError) as e:
-                    logger.warning("[Webhook] Failed to save message ID (connection): %s", e)
-                except Exception as e:
-                    logger.error("[Webhook] Failed to save message ID: %s", e)
-
-                logger.info("[Webhook] Posted advertiser application to channel %s", Config.ADVERTISER_APPLICATIONS_CHANNEL_ID)
-
-        return web.json_response({"success": True})
-    except (json.JSONDecodeError, KeyError, ValueError) as e:
-        logger.warning("[Webhook] New advertiser application bad payload: %s", e)
-        return web.json_response({"error": "Invalid request payload"}, status=400)
-    except discord.HTTPException as e:
-        logger.error("[Webhook] New advertiser application Discord error: %s", e, exc_info=True)
-        return web.json_response({"error": "Discord API error"}, status=500)
-    except Exception as e:
-        logger.error("[Webhook] New advertiser application error: %s", e, exc_info=True)
-        return web.json_response({"error": "Internal server error"}, status=500)
+    """Handle new advertiser application webhook from backend."""
+    return await _new_application(request, advertiser=True)
 
 
 async def handle_advertiser_application_result(request):

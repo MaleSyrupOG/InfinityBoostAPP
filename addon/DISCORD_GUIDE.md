@@ -47,7 +47,7 @@ Create and send advertising macros with dynamic variables:
 - BNet sync to share with team
 
 **Import Prices from Discord**
-Admin runs `/macro-export` → you get a string.
+Run `/macro-export` in Discord → you get a string.
 Type `/ib pricelist` → paste → Import → macros updated with current prices.
 
 **Templates**
@@ -111,19 +111,21 @@ Opens Mail Sender with each booster's name and gold amount. Go to mailbox → Se
 ```
 /ib stats export     → paste with /report-session
 /ib tradelog export  → paste with /log-trades
-/ib gold export      → paste with /verify-gold
 ```
+Those two go to the staff. They are for boosters, advertisers and admins.
 
 ---
 # 5 — Discord Bot Commands & Troubleshooting
 
 🤖 **Discord Bot Commands**
 
-**Everyone:** `/link-character` `/verify-character` `/my-character` `/set-payment-alt` `/report-session` `/log-trades` `/verify-gold` `/leaderboard`
+**Everyone:** `/link-character` `/verify-character` `/my-character` `/set-payment-alt`
 
-**Advertiser/Admin:** `/macro-export` `/announce-prices` `/order-export` `/roster-export` `/whisper-export`
+**Boosters, advertisers and admins:** `/order-export` `/roster-export` `/whisper-export` `/report-session` `/log-trades`
 
-**Admin Only:** `/admin-link @user name realm` `/payout-export`
+**Advertisers and admins:** `/macro-export`
+
+**Admins:** `/admin-link @user name realm` `/announce-prices` `/payout-export`
 
 ❓ **Troubleshooting**
 

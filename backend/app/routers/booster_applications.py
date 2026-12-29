@@ -23,10 +23,10 @@ from app.schemas.booster_application import (
 from app.services.auth import get_admin_user, get_current_user, has_role
 from app.services.bot_webhook import tell_bot
 from app.permissions import discord_admin, discord_permission, require_permission, MANAGE_RECRUITMENT
-from app.validation import as_written
 
 
 router = APIRouter(tags=["Booster Applications"])
+WAITING = (BoosterApplicationStatus.PENDING, BoosterApplicationStatus.REVIEWING)  # for the answer of the staff
 
 
 def verify_bot_key(x_bot_key: str = Header(...)):
@@ -34,6 +34,15 @@ def verify_bot_key(x_bot_key: str = Header(...)):
     if not secrets.compare_digest(x_bot_key, get_settings().bot_api_key):
         raise HTTPException(status_code=401, detail="Invalid bot API key")
     return True
+
+
+def _for_discord(application: BoosterApplication) -> dict:
+    """What the staff reads there: all that was sent, as with the command, and when."""
+    saved = BoosterApplicationResponse.model_validate(application)
+    return {
+        "application_id": str(application.id),
+        **saved.model_dump(mode="json", include={*BoosterApplicationCreate.model_fields, "created_at"}),
+    }
 
 
 # =============================================================================
@@ -94,8 +103,8 @@ async def submit_application(
     await db.commit()
     await db.refresh(application)
 
-    # The staff reads in Discord all that was sent, as with the command there
-    await tell_bot("new-application", {"application_id": str(application.id), **as_written(data.model_dump(mode="json"))})
+    # If Discord is out, the bot finds it later: it has no message
+    await tell_bot("new-application", _for_discord(application))
 
     return BoosterApplicationResponse.model_validate(application)
 
@@ -325,7 +334,7 @@ async def review_application(
         "discord_id": application.discord_id,
         "discord_username": application.discord_username,
         "approved": data.approved,
-        "admin_notes": data.admin_notes,
+        "admin_notes": application.admin_notes,
         "discord_message_id": application.discord_message_id
     })
 
@@ -405,6 +414,17 @@ async def list_bot_applications(
     return await list_applications(status, 1, 50, admin, db)
 
 
+@router.get("/bot/booster-applications/waiting", dependencies=[Depends(verify_bot_key)])
+async def list_applications_without_message(db: AsyncSession = Depends(get_db)):
+    """The ones that the staff has not seen in Discord, which was out when they came, and that nobody has answered."""
+    waiting = await db.scalars(
+        select(BoosterApplication)
+        .where(BoosterApplication.discord_message_id.is_(None), BoosterApplication.status.in_(WAITING))
+        .order_by(BoosterApplication.created_at)
+    )
+    return [_for_discord(application) for application in waiting]
+
+
 @router.patch("/bot/booster-applications/{app_id}/review")
 async def review_bot_application(
     app_id: UUID,
@@ -475,12 +495,15 @@ async def update_application_message_id(
 ):
     """Update the Discord message ID for an application."""
     result = await db.execute(
-        select(BoosterApplication).where(BoosterApplication.id == app_id)
+        select(BoosterApplication).where(BoosterApplication.id == app_id).with_for_update()
     )
     application = result.scalar_one_or_none()
 
     if not application:
         raise HTTPException(status_code=404, detail="Application not found")
+
+    if application.status not in WAITING:  # the bot was writing it meanwhile, and takes it back
+        raise HTTPException(status_code=409, detail="Application has already been reviewed")
 
     application.discord_message_id = data.discord_message_id
     await db.commit()

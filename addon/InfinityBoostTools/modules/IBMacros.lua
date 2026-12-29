@@ -3532,19 +3532,6 @@ function Module:ExportTradeLog()
     self:ShowExportDialog("Trade Log Export", encoded)
 end
 
-function Module:ExportGold()
-    local payload = {
-        version = 1,
-        character = UnitName("player"),
-        realm = GetRealmName(),
-        gold_copper = GetMoney(),
-        timestamp = time(),
-    }
-    local json = self:JsonEncode(payload)
-    local encoded = "[IBGold:1]" .. self:Base64Encode(json)
-    self:ShowExportDialog("Gold Export", encoded)
-end
-
 ------------------------------------------------------------------------
 -- OnEnable Lifecycle
 ------------------------------------------------------------------------

@@ -30,7 +30,7 @@ from app.services.private_files import signed
 from app.services.screenshots import (
     CAPTION_LENGTH, add_screenshot, announce_screenshots, delete_screenshot, may_delete, refuse_unless_deletes, refuse_unless_sees,
 )
-from app.validation import CharacterName, ClassName, OrderNotes, RealmName, validate_dict_size, validate_wow_name
+from app.validation import CharacterName, ClassName, OrderNotes, RealmName, as_written, validate_dict_size, validate_wow_name
 from app.websocket import manager
 
 router = APIRouter(tags=["Customer Experience"])
@@ -308,7 +308,7 @@ async def reorder_from_favorite(
 
     def is_this(order: Order) -> bool:
         same = ("service_id", "character_class", "faction", "region", "selected_options")
-        return (order.character_name, order.character_realm, order.notes or "") == (name, realm, notes or "") and all(
+        return (order.character_name, order.character_realm, order.notes or "") == (name, realm, as_written(notes or "")) and all(
             (getattr(order, field) or None) == (getattr(favorite, field) or None) for field in same
         )
 

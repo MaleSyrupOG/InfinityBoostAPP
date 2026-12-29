@@ -13,6 +13,8 @@ import ssl
 from email.mime.text import MIMEText
 from email.mime.multipart import MIMEMultipart
 from datetime import datetime
+from functools import wraps
+from html import escape
 from typing import Callable, Optional
 
 logger = logging.getLogger(__name__)
@@ -193,6 +195,17 @@ def get_button_html(text: str, url: str, color: str = "#d4a017") -> str:
 # Email Content Generators
 # =============================================================================
 
+def _as_text(send: Callable[..., bool]) -> Callable[..., bool]:
+    """For every template below: what goes in it is shown as text, as React does on the web. The name of a custom order, for
+    example, is what its customer wrote. The address of the email is not part of the template."""
+    @wraps(send)
+    def escaped(*, to_email: str, **message) -> bool:
+        texts = {name: escape(value) for name, value in message.items() if isinstance(value, str)}
+        return send(to_email=to_email, **{**message, **texts})
+    return escaped
+
+
+@_as_text
 def send_order_confirmation(
     to_email: str,
     customer_name: str,
@@ -258,6 +271,7 @@ def send_order_confirmation(
     )
 
 
+@_as_text
 def send_order_status_update(
     to_email: str,
     customer_name: str,
@@ -342,6 +356,7 @@ def send_order_status_update(
     )
 
 
+@_as_text
 def send_payment_again(to_email: str, customer_name: str, order_number: str, service_name: str, todo: str) -> bool:
     """Send email when an order goes back to wait for its payment."""
     content = f"""
@@ -363,6 +378,7 @@ def send_payment_again(to_email: str, customer_name: str, order_number: str, ser
     )
 
 
+@_as_text
 def send_booster_assigned(
     to_email: str,
     customer_name: str,
@@ -420,6 +436,7 @@ def send_booster_assigned(
     )
 
 
+@_as_text
 def send_dispute_update(
     to_email: str,
     customer_name: str,
@@ -490,6 +507,7 @@ def send_dispute_update(
     )
 
 
+@_as_text
 def send_price_set_notification(
     to_email: str,
     customer_name: str,

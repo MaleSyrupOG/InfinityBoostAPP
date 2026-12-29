@@ -70,6 +70,7 @@ OF_OTHERS = {
     "POST /bot/booster-applications", "POST /bot/advertiser-applications",
     "GET /bot/booster-applications/check/{discord_id}", "GET /bot/advertiser-applications/check/{discord_id}",
     "PATCH /bot/booster-applications/{app_id}/message", "PATCH /bot/advertiser-applications/{app_id}/message",
+    "GET /bot/booster-applications/waiting", "GET /bot/advertiser-applications/waiting",
     "GET /bot/advertiser/orders/{discord_id}", "GET /bot/advertiser/earnings/{discord_id}",
     "POST /booster-payments/bot/confirm", "POST /booster-payments/bot/flag", "GET /booster-payments/bot/pending/{discord_id}",
     "GET /bot/boosters/{discord_id}", "GET /bot/boosters/{discord_id}/orders",
@@ -370,6 +371,45 @@ async def test_the_price_and_the_gold_write_who_did_it(bot_client, admin_user, b
     price, = await _audit(db_session, order, "order_price_set")
     gold, = await _audit(db_session, order, "payment_received")
     assert (price.user_name, gold.user_name, gold.details["gold_amount"]) == ("TestAdmin", "TestAdmin", 90_000)
+
+
+@pytest.mark.parametrize("source, path", [("web", "/transactions"), ("discord", "/bot/transactions")])
+@pytest.mark.parametrize("type, action", [
+    ("payment", "payment_received"), ("refund", "refund_issued"), ("payout", "payout_made"),
+])
+async def test_a_movement_by_hand_writes_who_did_it_on_both_sides(
+    type, action, source, path, bot_client, admin_client, admin_user, bought, customer_user, db_session,  # noqa: F811
+):
+    """The web wrote only the change of the price, and not the gold."""
+    order = await bought(customer_user, gold_paid=50_000)
+
+    answer = await (admin_client if source == "web" else bot_client).post(path, json={
+        "order_number": order.order_number, "gold_amount": 20_000, "type": type, "character_received": "Bank",
+        "realm_received": "Draenor", **({"confirmed_by_discord_id": admin_user.discord_id} if source == "discord" else {}),
+    })
+
+    assert answer.status_code == 200, answer.text
+    entry, = await db_session.scalars(select(AuditLog).where(AuditLog.resource_name.startswith(order.order_number)))
+    moved = await db_session.scalar(select(Transaction.id).where(Transaction.order_id == order.id))
+    assert (entry.action, entry.user_id, entry.user_name, entry.user_role) == (action, admin_user.id, "TestAdmin", "admin")
+    assert (entry.resource_type, entry.resource_id, entry.resource_name) == (
+        "transaction", str(moved), f"{order.order_number} - 20000g",
+    )
+    assert entry.details == {"source": source, "gold_amount": 20_000}
+
+
+async def test_a_movement_that_changes_the_price_writes_both(admin_client, bought, customer_user, db_session):  # noqa: F811
+    order = await bought(customer_user, gold_paid=0, status=OrderStatus.PENDING, booster_id=None, started_at=None)
+
+    answer = await admin_client.post("/transactions", json={
+        "order_id": str(order.id), "gold_amount": 90_000, "total_gold": 90_000, "character_received": "Bank",
+        "realm_received": "Draenor",
+    })
+
+    assert answer.status_code == 200, answer.text
+    gold, = await _audit(db_session, order, "payment_received")
+    price, = await _audit(db_session, order, "order_price_set")
+    assert (gold.details["gold_amount"], price.details["new_total_gold"]) == (90_000, 90_000)
 
 
 async def test_linking_the_character_of_somebody_writes_who_did_it(bot_client, db_session):

@@ -12,7 +12,7 @@ import looks
 from addon_text import FIELD
 from discord.ext import commands, tasks
 from discord import app_commands
-from cogs.base import BaseCog, has_admin_role, is_booster_or_admin, server
+from cogs.base import BaseCog, can_act_as, has_admin_role, is_booster_or_admin, server
 from cogs.orders import add_custom_request, receiver
 from config import Config
 from ticket_access import is_of, kind_of_ticket, named_channels, order_ticket, saved_channel, take_out
@@ -474,11 +474,7 @@ class TicketControlView(discord.ui.View):
     @discord.ui.button(label="Close Ticket", style=discord.ButtonStyle.danger, emoji="🔒", custom_id="close_ticket_btn")
     async def close_ticket(self, interaction: discord.Interaction, button: discord.ui.Button):
         # Only staff can close tickets
-        member = interaction.guild.get_member(interaction.user.id)
-        is_staff = has_admin_role(member or interaction.user) or member and member.guild_permissions.administrator
-        if Config.BOOSTER_ROLE_ID and member:
-            is_staff = is_staff or any(role.id == Config.BOOSTER_ROLE_ID for role in member.roles)
-        if not is_staff:
+        if not can_act_as(interaction.user, "BOOSTER_ROLE_ID"):
             await interaction.response.send_message("Only staff members can close tickets.", ephemeral=True)
             return
 
@@ -493,11 +489,7 @@ class TicketControlView(discord.ui.View):
     @discord.ui.button(label="Add User", style=discord.ButtonStyle.secondary, emoji="➕", custom_id="add_user_btn")
     async def add_user(self, interaction: discord.Interaction, button: discord.ui.Button):
         # Only staff can add users to tickets
-        member = interaction.guild.get_member(interaction.user.id)
-        is_staff = has_admin_role(member or interaction.user) or member and member.guild_permissions.administrator
-        if Config.BOOSTER_ROLE_ID and member:
-            is_staff = is_staff or any(role.id == Config.BOOSTER_ROLE_ID for role in member.roles)
-        if not is_staff:
+        if not can_act_as(interaction.user, "BOOSTER_ROLE_ID"):
             await interaction.response.send_message("Only staff members can add users to tickets.", ephemeral=True)
             return
         modal = AddUserModal(interaction.channel)
@@ -506,12 +498,7 @@ class TicketControlView(discord.ui.View):
     @discord.ui.button(label="Quick Replies", style=discord.ButtonStyle.primary, emoji="💬", custom_id="canned_responses_btn")
     async def canned_responses(self, interaction: discord.Interaction, button: discord.ui.Button):
         # Check if user is staff
-        member = interaction.guild.get_member(interaction.user.id)
-        is_staff = has_admin_role(member or interaction.user) or member and any(
-            role.id == Config.BOOSTER_ROLE_ID for role in member.roles
-        )
-
-        if not is_staff and not interaction.user.guild_permissions.administrator:
+        if not can_act_as(interaction.user, "BOOSTER_ROLE_ID"):
             await interaction.response.send_message("Only staff can use quick replies.", ephemeral=True)
             return
 

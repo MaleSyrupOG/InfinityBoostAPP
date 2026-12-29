@@ -20,10 +20,11 @@ from app.models.operations import (
     Dispute, ShiftStatus, DisputeStatus, DisputeCategory, DisputeResolution, SLABreachStatus
 )
 from app.services.auth import get_current_user, has_role
-from app.permissions import MANAGE_ORDERS, has_permission, refuse_unless_can, require_permission
+from app.permissions import MANAGE_ORDERS, MANAGE_USERS, has_permission, refuse_unless_can, require_permission
 from app.services.bot_webhook import tell_bot
 from app.services.operations_service import WITH_TEAM, operations_service, takes_part, team_of
 from app.services.private_files import signed
+from app.services.team_sync import admins_who_can
 from app.validation import MAX_NUMBER, UtcDateTime
 
 router = APIRouter(prefix="/operations", tags=["Operations"])
@@ -851,9 +852,7 @@ async def resolve_dispute(
         # Threshold alert: notify admins exactly when threshold is reached (not every time after)
         WARNING_THRESHOLD = 3
         if booster_user and booster_user.warning_count == WARNING_THRESHOLD:
-            from app.models.user import UserRole
-            admin_q = await db.execute(select(User).where(User.roles.contains(["admin"])))
-            for admin in admin_q.scalars().all():
+            for admin in await admins_who_can(db, MANAGE_USERS):  # suspending somebody is in Users
                 await create_notification(
                     db,
                     user_id=admin.id,

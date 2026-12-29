@@ -22,7 +22,7 @@ class ApiPartner(Base):
     name: Mapped[str] = mapped_column(String(100))
     api_key_hash: Mapped[str] = mapped_column(String(64), unique=True, index=True)
     permissions: Mapped[list] = mapped_column(JSONB, default=list)
-    # Per-partner rate limit (stored for future enforcement; global 200/min limit applies via middleware)
+    # The requests that its key can make in a minute (get_partner)
     rate_limit_per_minute: Mapped[int] = mapped_column(Integer, default=60)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=_utc_now_naive)

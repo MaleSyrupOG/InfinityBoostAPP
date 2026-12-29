@@ -15,7 +15,7 @@ import pytest
 from fastapi import params
 from fastapi.routing import APIRoute
 from pydantic import BaseModel, ValidationError
-from sqlalchemy import BigInteger, Column, DateTime, Enum, Integer, String, Text, Uuid
+from sqlalchemy import BigInteger, Column, DateTime, Enum, Integer, String, Text, TypeDecorator, Uuid
 
 from app.database import Base
 from app.main import app
@@ -208,19 +208,20 @@ def test_every_text_and_number_says_where_it_is_saved():
 @pytest.mark.parametrize("name", [name for name in INPUTS if name not in NOT_SAVED])
 def test_what_is_taken_fits_where_it_is_saved(name):
     column, take = _column(name), INPUTS[name]
+    kept_as = column.type.impl if isinstance(column.type, TypeDecorator) else column.type  # what the database has
 
-    if isinstance(column.type, (DateTime, Enum, Uuid)):
+    if isinstance(kept_as, (DateTime, Enum, Uuid)):
         assert take("nothing") == [] or name in CHECKED_BY_THE_ROUTE, f"{column} does not take any text"
-    elif isinstance(column.type, String) and not isinstance(column.type, Text):
-        longest = column.type.length
+    elif isinstance(kept_as, String) and not isinstance(kept_as, Text):
+        longest = kept_as.length
         kept = [text for start in STARTS for text in take(start + start[-1] * longest)]
         assert [len(text) for text in kept if len(text) > longest] == [], f"{column} takes {longest} characters"
-    elif isinstance(column.type, Integer):
-        limit = 2 ** (63 if isinstance(column.type, BigInteger) else 31)
+    elif isinstance(kept_as, Integer):
+        limit = 2 ** (63 if isinstance(kept_as, BigInteger) else 31)
         assert take(limit) == [], f"{column} takes less than {limit}"
         assert take(-limit - 1) == [] or name in CHECKED_BY_THE_ROUTE, f"{column} takes {-limit} or more"
     else:
-        assert isinstance(column.type, Text), column.type  # it has no limit
+        assert isinstance(kept_as, Text), kept_as  # it has no limit
 
 
 def test_a_null_is_refused_where_a_value_is_needed():

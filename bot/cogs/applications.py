@@ -1,11 +1,12 @@
 import asyncio
 import logging
+from datetime import datetime, timezone
 from urllib.parse import urlparse
 
 import discord
-from discord.ext import commands
+from discord.ext import commands, tasks
 from addon_text import FIELD
-from cogs.base import BaseCog, has_admin_role, is_owner, refused
+from cogs.base import BaseCog, has_admin_role, is_admin, refused, server
 from discord import app_commands, ui
 from config import Config
 from roll_embed import local_time
@@ -13,6 +14,8 @@ from shared_api import ApplicationsAPIClient
 from validation import as_text
 
 logger = logging.getLogger(__name__)
+
+FOOTER = "Application ID: "  # and the id, in the message that the staff answers
 
 
 async def tell_rejected(client: discord.Client, discord_id: str, notes: str | None, *, advertiser: bool) -> bool:
@@ -171,8 +174,10 @@ def split_links(written: str) -> tuple[str | None, str | None, list[str]]:
 def _application(kind: str, application: dict, text: str, face: str | None, color: discord.Color) -> discord.Embed:
     """What both have. The text is in the description, where the longest one that the API takes fits whole: a field takes half of
     it. The answer of the staff reads the name and the second line of Discord: it says who gets the role and the welcome."""
+    sent_at = application.get("created_at")  # in UTC. It can be shown much later, and one of a command, which is of now, does not say it
     embed = discord.Embed(
-        title=f"New {kind} Application", color=color, timestamp=discord.utils.utcnow(),
+        title=f"New {kind} Application", color=color,
+        timestamp=datetime.fromisoformat(sent_at).replace(tzinfo=timezone.utc) if sent_at else discord.utils.utcnow(),
         description=f"**{application['discord_username']}** has applied to become {'an' if kind[0] in 'AEIOU' else 'a'} {kind.lower()}."
                     f"\n\n{text}"[:4096],
     )
@@ -181,7 +186,7 @@ def _application(kind: str, application: dict, text: str, face: str | None, colo
     embed.add_field(name="Discord", value=f"<@{application['discord_id']}>\n`{application['discord_id']}`", inline=True)
     embed.add_field(name="Character", value=f"{application['character_name']}-{application['character_realm']}", inline=True)
     embed.add_field(name="Region", value=application["region"].upper(), inline=True)
-    embed.set_footer(text=f"Application ID: {application['application_id']}")
+    embed.set_footer(text=f"{FOOTER}{application['application_id']}")
     return embed
 
 
@@ -221,6 +226,17 @@ def advertiser_application(application: dict, face: str | None = None) -> discor
     if application["previous_communities"]:
         embed.add_field(name="Previous Communities", value=application["previous_communities"], inline=False)
     return embed
+
+
+async def _tell_staff(interaction: discord.Interaction, application: dict, *, advertiser: bool) -> None:
+    """After an application that was sent with its command. It is saved by then: if this fails, the next round shows it."""
+    cog, guild = interaction.client.get_cog("ApplicationsCog"), server(interaction.client)
+    if not cog or not guild:
+        return
+    try:
+        await cog.show(guild, application, advertiser=advertiser, face=interaction.user.display_avatar.url)
+    except Exception as e:
+        logger.error("[Applications] Could not show %s to the staff: %s", application["application_id"], e)
 
 
 class BoosterApplicationModal(ui.Modal, title="Booster Application"):
@@ -316,8 +332,7 @@ class BoosterApplicationModal(ui.Modal, title="Booster Application"):
             ), inline=False)
             await interaction.followup.send(embed=embed, ephemeral=True)
 
-            # Post to admin channel
-            await self.post_to_admin_channel(interaction, {**data, "application_id": result["id"]})
+            await _tell_staff(interaction, {**data, "application_id": result["id"]}, advertiser=False)
         else:
             embed = discord.Embed(
                 title="Application Failed",
@@ -325,38 +340,6 @@ class BoosterApplicationModal(ui.Modal, title="Booster Application"):
                 color=discord.Color.red()
             )
             await interaction.followup.send(embed=embed, ephemeral=True)
-
-    async def post_to_admin_channel(self, interaction: discord.Interaction, application: dict):
-        """Post application to admin review channel."""
-        logger.info("[Applications] Posting to admin channel, ID: %s", Config.BOOSTER_APPLICATIONS_CHANNEL_ID)
-        if not Config.BOOSTER_APPLICATIONS_CHANNEL_ID:
-            logger.warning("[Applications] No BOOSTER_APPLICATIONS_CHANNEL_ID configured")
-            return
-
-        channel = interaction.guild.get_channel(Config.BOOSTER_APPLICATIONS_CHANNEL_ID)
-        if not channel:
-            logger.warning("[Applications] Channel %s not found in guild", Config.BOOSTER_APPLICATIONS_CHANNEL_ID)
-            return
-
-        logger.info("[Applications] Found channel: %s", channel.name)
-
-        embed = booster_application(application, interaction.user.display_avatar.url)
-
-        # Create review buttons
-        try:
-            view = ApplicationReviewView(application["application_id"])
-            message = await channel.send(embed=embed, view=view)
-            logger.info("[Applications] Successfully posted application to %s", channel.name)
-
-            # Save the message ID for later deletion when reviewed
-            await self.api.update_booster_message_id(application["application_id"], str(message.id))
-            logger.info("[Applications] Saved message ID %s for application %s", message.id, application["application_id"])
-        except discord.Forbidden:
-            logger.error("[Applications] No permission to post to applications channel")
-        except discord.HTTPException as e:
-            logger.error("[Applications] Discord error posting to channel: %s", e)
-        except Exception as e:
-            logger.error("[Applications] Error posting to channel: %s", e)
 
 
 class AppReviewButton(discord.ui.DynamicItem[discord.ui.Button],
@@ -527,21 +510,115 @@ class SpecialtySelectView(ui.View):
         await interaction.response.send_modal(modal)
 
 
-def is_admin():
-    async def predicate(interaction: discord.Interaction) -> bool:
-        if not interaction.guild:
-            return False
-        if is_owner(interaction.user):
-            return True
-        member = interaction.guild.get_member(interaction.user.id)
-        return bool(member) and (member.guild_permissions.administrator or has_admin_role(member))
-    return app_commands.check(predicate)
-
-
 class ApplicationsCog(BaseCog):
     def __init__(self, bot):
         self.bot = bot
         self.api = bot.applications_api
+        self._lock = asyncio.Lock()  # a notice, a command and the round can come at once
+        # The applications whose message was sent, by kind: is it of an advertiser. With it, while the API has not heard which one it is
+        self._shown: dict[bool, dict[str, discord.Message | None]] = {False: {}, True: {}}
+        self._looked_in: set[int] = set()  # the channels whose messages are all in _shown
+
+    async def cog_load(self) -> None:
+        self.follow_applications_task.start()
+
+    async def cog_unload(self) -> None:
+        self.follow_applications_task.cancel()
+
+    @tasks.loop(seconds=60)
+    async def follow_applications_task(self) -> None:
+        """Show the applications that came while Discord or the bot was out. The notice of each one is the fast way."""
+        guild = server(self.bot)
+        if not guild:
+            return
+        for advertiser in (False, True):
+            try:
+                await self._show_the_waiting(guild, advertiser)
+            except Exception as e:
+                logger.error("[Applications] Error with the ones that wait: %s", e, exc_info=True)
+
+    @follow_applications_task.before_loop
+    async def before_follow_applications(self) -> None:
+        await self.bot.wait_until_ready()
+
+    @staticmethod
+    def _channel(guild: discord.Guild, advertiser: bool) -> discord.TextChannel | None:
+        return guild.get_channel(
+            Config.ADVERTISER_APPLICATIONS_CHANNEL_ID if advertiser else Config.BOOSTER_APPLICATIONS_CHANNEL_ID
+        )
+
+    async def _show_the_waiting(self, guild: discord.Guild, advertiser: bool) -> None:
+        channel = self._channel(guild, advertiser)
+        if not channel:
+            return
+        async with self._lock:  # around the question too: the message of one of them can be on its way
+            found = await self.api.applications_without_message(advertiser)
+            if found is None:
+                return
+            waiting = {application["application_id"]: application for application in found}
+            if channel.id not in self._looked_in:
+                await self._remember(channel)
+            # Also the ones that the API has not heard of and that do not wait any more: somebody answered them on the web, which
+            # did not know what message to take away
+            untold = [app_id for app_id, message in self._shown[advertiser].items() if message and app_id not in waiting]
+            for app_id in (*waiting, *untold):
+                try:
+                    if app_id in waiting:
+                        await self._show(guild, channel, waiting[app_id], advertiser)
+                    else:
+                        await self._tell_api(app_id, advertiser)
+                except Exception as e:  # the next round tries again, and the others do not wait for it
+                    logger.warning("[Applications] Discord did not take %s: %s", app_id, e)
+
+    async def _remember(self, channel: discord.TextChannel) -> None:
+        """The messages that were sent before the bot started: the API may not have heard of the last ones."""
+        async for message in channel.history(limit=500):
+            embed = message.embeds[0] if message.author == self.bot.user and message.embeds else None
+            if embed and (embed.footer.text or "").startswith(FOOTER):
+                # Both can have the same channel, and the API only knows each one among its own
+                self._shown["Advertiser" in (embed.title or "")].setdefault(embed.footer.text.removeprefix(FOOTER), message)
+        self._looked_in.add(channel.id)
+
+    async def show(self, guild: discord.Guild, application: dict, *, advertiser: bool, face: str | None = None) -> None:
+        """Put an application in the channel of the staff, with its buttons. Once, whoever asks for it."""
+        channel = self._channel(guild, advertiser)
+        if not channel:
+            logger.warning("[Applications] No channel for the applications of the %s", "advertisers" if advertiser else "boosters")
+            return
+        async with self._lock:
+            await self._show(guild, channel, application, advertiser, face)
+
+    async def _show(
+        self, guild: discord.Guild, channel: discord.TextChannel, application: dict, advertiser: bool, face: str | None = None,
+    ) -> None:
+        app_id, discord_id = application["application_id"], str(application["discord_id"])
+        if app_id not in self._shown[advertiser]:
+            if not face and discord_id.isdigit() and (member := guild.get_member(int(discord_id))):
+                face = member.display_avatar.url
+            embed = (advertiser_application if advertiser else booster_application)(application, face)
+            view = (AdvertiserApplicationReviewView if advertiser else ApplicationReviewView)(app_id)
+            try:
+                self._shown[advertiser][app_id] = await channel.send(embed=embed, view=view)
+            except Exception:
+                self._looked_in.discard(channel.id)  # it can be there, if only the answer of Discord was lost
+                raise
+            logger.info("[Applications] Showed %s in %s", app_id, channel.name)
+        await self._tell_api(app_id, advertiser)
+
+    async def _tell_api(self, app_id: str, advertiser: bool) -> None:
+        """The API needs to know which message it is, to delete it when somebody answers on the web. If they have, it goes now."""
+        message = self._shown[advertiser][app_id]
+        if message is None:
+            return
+        kept = await self.api.application_shown(advertiser, app_id, str(message.id))
+        if kept is None:
+            return  # the next round says it again
+        if not kept:
+            try:
+                await message.delete()
+            except discord.NotFound:
+                pass
+        self._shown[advertiser][app_id] = None
 
     @app_commands.command(name="apply-booster", description="Apply to become a booster")
     @app_commands.checks.cooldown(1, 120.0)
@@ -737,8 +814,7 @@ class AdvertiserApplicationModal(ui.Modal, title="Advertiser Application"):
             ), inline=False)
             await interaction.followup.send(embed=embed, ephemeral=True)
 
-            # Post to admin channel
-            await self.post_to_admin_channel(interaction, {**data, "application_id": result["id"]})
+            await _tell_staff(interaction, {**data, "application_id": result["id"]}, advertiser=True)
         else:
             embed = discord.Embed(
                 title="Application Failed",
@@ -746,36 +822,6 @@ class AdvertiserApplicationModal(ui.Modal, title="Advertiser Application"):
                 color=discord.Color.red()
             )
             await interaction.followup.send(embed=embed, ephemeral=True)
-
-    async def post_to_admin_channel(self, interaction: discord.Interaction, application: dict):
-        """Post advertiser application to admin review channel."""
-        logger.info("[AdvertiserApplications] Posting to admin channel, ID: %s", Config.ADVERTISER_APPLICATIONS_CHANNEL_ID)
-        if not Config.ADVERTISER_APPLICATIONS_CHANNEL_ID:
-            logger.warning("[AdvertiserApplications] No ADVERTISER_APPLICATIONS_CHANNEL_ID configured")
-            return
-
-        channel = interaction.guild.get_channel(Config.ADVERTISER_APPLICATIONS_CHANNEL_ID)
-        if not channel:
-            logger.warning("[AdvertiserApplications] Channel %s not found in guild", Config.ADVERTISER_APPLICATIONS_CHANNEL_ID)
-            return
-
-        logger.info("[AdvertiserApplications] Found channel: %s", channel.name)
-
-        embed = advertiser_application(application, interaction.user.display_avatar.url)
-
-        try:
-            view = AdvertiserApplicationReviewView(application["application_id"])
-            message = await channel.send(embed=embed, view=view)
-            logger.info("[AdvertiserApplications] Successfully posted application to %s", channel.name)
-
-            await self.api.update_advertiser_message_id(application["application_id"], str(message.id))
-            logger.info("[AdvertiserApplications] Saved message ID %s for application %s", message.id, application["application_id"])
-        except discord.Forbidden:
-            logger.error("[AdvertiserApplications] No permission to post to applications channel")
-        except discord.HTTPException as e:
-            logger.error("[AdvertiserApplications] Discord error posting to channel: %s", e)
-        except Exception as e:
-            logger.error("[AdvertiserApplications] Error posting to channel: %s", e)
 
 
 class AdvAppReviewButton(discord.ui.DynamicItem[discord.ui.Button],

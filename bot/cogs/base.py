@@ -40,18 +40,41 @@ class RoleNeeded(app_commands.CheckFailure):
         super().__init__(f"You need the {role} role to use this command.")
 
 
-def is_booster_or_admin():
-    """The check of the commands of the boosters. The admins can use them too. If the settings do not say which role is the one
-    of the boosters, nobody has it."""
+def can_act_as(member: discord.Member, *settings: str) -> bool:
+    """Has it one of these roles ("BOOSTER_ROLE_ID")? The admins and the administrators of the server do all that the others do.
+    A role that the settings do not say is one that nobody has.
+
+    `member` is interaction.user: Discord says their roles in every command and button. The list of members of the bot can be
+    without them after a restart or an outage."""
+    return member.guild_permissions.administrator or has_admin_role(member) or any(
+        role.id in [getattr(Config, setting) for setting in settings] for role in member.roles
+    )
+
+
+def is_admin():
+    """The check of the commands of the admins. What each one can do is in their account on the web: the API looks at it every
+    time, and says what is missing."""
     async def predicate(interaction: discord.Interaction) -> bool:
-        # Discord says their roles in every command. The list of members of the bot can be without them after a restart.
-        member = interaction.user
-        if interaction.guild and (member.guild_permissions.administrator or has_admin_role(member) or any(
-            role.id == Config.BOOSTER_ROLE_ID for role in member.roles
-        )):
-            return True
-        raise RoleNeeded("Booster")
+        return bool(interaction.guild) and can_act_as(interaction.user)
     return app_commands.check(predicate)
+
+
+def _needs(role: str, *settings: str):
+    async def predicate(interaction: discord.Interaction) -> bool:
+        if interaction.guild and can_act_as(interaction.user, *settings):
+            return True
+        raise RoleNeeded(role)
+    return app_commands.check(predicate)
+
+
+def is_booster_or_admin():
+    """The check of the commands of the boosters. The admins can use them too."""
+    return _needs("Booster", "BOOSTER_ROLE_ID")
+
+
+def is_booster_advertiser_or_admin():
+    """The check of what whoever works here sends to the staff."""
+    return _needs("Booster or the Advertiser", "BOOSTER_ROLE_ID", "ADVERTISER_ROLE_ID")
 
 
 async def refused(

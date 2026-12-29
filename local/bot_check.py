@@ -1476,8 +1476,8 @@ async def check_solo_discord():
 
 
 async def check_advertiser_application():
-    """An application, from /apply-advertiser and from the web, reaches the channel of the staff, who answer it there.
-    Nothing of it is left after."""
+    """An application, from /apply-advertiser and from the web, reaches the channel of the staff, who answer it there. One whose
+    notice was lost, because Discord was out, reaches it when it is back. Nothing of it is left after."""
     from webhook_handlers import handle_new_advertiser_application
 
     channel, admin = FakeChannel(44, "applications"), FakeMember(900000000000000004, "Local Admin", [Config.ADMIN_ROLE_ID])
@@ -1487,7 +1487,7 @@ async def check_advertiser_application():
     def applicant():
         """Somebody without a profile: whoever uses the demo can have applied with one of those."""
         event = interaction()
-        event.user.id, event.user.name, event.guild = 900000000000000090, "Local Applicant", guild
+        event.user.id, event.user.name, event.guild, event.client = 900000000000000090, "Local Applicant", guild, bot
         return event
 
     async with web_client() as web:
@@ -1536,19 +1536,22 @@ async def check_advertiser_application():
             ):
                 getattr(modal, field)._value = value
             event = applicant()
-            with patch.object(Config, "ADVERTISER_APPLICATIONS_CHANNEL_ID", channel.id):
+            with patch.object(Config, "ADVERTISER_APPLICATIONS_CHANNEL_ID", channel.id), \
+                    patch.object(bot, "get_guild", return_value=guild):
                 await modal.on_submit(event)
             assert "Submitted" in event.followup.send.call_args.kwargs["embed"].title, event.followup.send.call_args
             await reject()
 
-            before = await deliveries()
-            async with web.post("/advertiser-applications", json={
-                "discord_id": str(applicant().user.id), "discord_username": "Local Applicant", "region": "EU",
-                "character_name": "Localcheck", "character_realm": "Silvermoon", "experience_level": "some",
-                "languages": ["English"], "availability": "10-20", "why_join": why,
-            }) as response:
-                response.raise_for_status()
-                sent = await response.json()
+            async def apply_on_the_web():
+                async with web.post("/advertiser-applications", json={
+                    "discord_id": str(applicant().user.id), "discord_username": "Local Applicant", "region": "EU",
+                    "character_name": "Localcheck", "character_realm": "Silvermoon", "experience_level": "some",
+                    "languages": ["English"], "availability": "10-20", "why_join": why,
+                }) as response:
+                    response.raise_for_status()
+                    return await response.json()
+
+            before, sent = await deliveries(), await apply_on_the_web()
             assert (await deliveries() - before)["/webhook/new-advertiser-application"] == 1
             async with bot.api_client.session.get("http://127.0.0.1:8080/local/events") as response:  # what the backend sent
                 notice, = [body for route, body in (await response.json())["told"]
@@ -1558,9 +1561,22 @@ async def check_advertiser_application():
                     patch.object(bot, "get_guild", return_value=guild):
                 assert (await handle_new_advertiser_application(request)).status == 200
             await reject()
+
+            lost = await apply_on_the_web()  # nobody gives its notice to the bot
+            assert lost["why_join"] == why, lost  # the panel reads it as it was written
+            cog, waiting = bot.get_cog("ApplicationsCog"), bot.applications_api.applications_without_message
+
+            async def only_this_one(advertiser):  # whoever uses the demo can have others
+                return [one for one in await waiting(advertiser) if one["application_id"] == lost["id"]]
+            with patch.object(Config, "ADVERTISER_APPLICATIONS_CHANNEL_ID", channel.id), \
+                    patch.object(bot.applications_api, "applications_without_message", only_this_one), \
+                    patch.object(bot, "get_guild", return_value=guild), patch.object(type(bot), "user", guild.me):
+                for _ in range(2):  # the second round does not repeat it
+                    await cog.follow_applications_task.coro(cog)
+            await reject()
         finally:
             await delete_them()
-    print("OK An advertiser applies in Discord and on the web, and the staff answers in their channel")
+    print("OK An advertiser applies in Discord and on the web, and the staff answers in their channel, also after an outage")
 
 
 async def book_order(customer_id, asked, seller=(900000000000000003, "Local Advertiser")):

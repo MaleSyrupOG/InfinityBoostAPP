@@ -56,6 +56,8 @@ export default function OrderConfirmation({
   onUpdateCharacterNo,
 }: OrderConfirmationProps) {
   const paidWithBalance = isPaidWithBalance(orderDetails)
+  // A sale can take the whole price off
+  const costsNothing = !paidWithBalance && orderDetails.total_gold === 0
   const navigate = useNavigate()
   const updatePromptYesRef = useRef<HTMLButtonElement>(null)
 
@@ -77,7 +79,7 @@ export default function OrderConfirmation({
       </div>
 
       {/* Verification Code Display */}
-      {verificationCode && !paidWithBalance && (
+      {verificationCode && !paidWithBalance && !costsNothing && (
         <div className="bg-gray-800 rounded p-3 sm:p-4 mb-6" aria-label="Payment verification code">
           <p className="text-xs text-gray-400 mb-2">Payment Verification Code:</p>
           <div className="flex items-center justify-center gap-2">
@@ -145,7 +147,8 @@ export default function OrderConfirmation({
           </div>
           <div className="flex justify-between">
             <dt className="text-gray-400">Status:</dt>
-            <dd><StatusBadge status={paidWithBalance ? 'confirmed' : 'pending'} audience="customer" /></dd>
+            {/* For a customer it would say Pending Payment */}
+            <dd><StatusBadge status={paidWithBalance ? 'confirmed' : 'pending'} audience={costsNothing ? 'staff' : 'customer'} /></dd>
           </div>
         </dl>
       </div>
@@ -155,6 +158,14 @@ export default function OrderConfirmation({
         <p className="text-left bg-green-500/10 border border-green-500/50 rounded p-3 sm:p-4 mb-6 text-sm sm:text-base text-green-400">
           Your balance covers this order, so there is no gold to send. It is confirmed and goes to our boosters now.
         </p>
+      ) : costsNothing ? (
+        // The words of its ticket in Discord (_payment_embed in bot/cogs/orders.py)
+        <div className="text-left bg-gray-800 rounded p-3 sm:p-4 mb-6">
+          <h3 className="font-bold mb-2 text-sm sm:text-base">What Happens Next</h3>
+          <p className="text-gray-300 text-sm sm:text-base">
+            The total is 0g: there is no gold to trade now. An admin will review your order.
+          </p>
+        </div>
       ) : (
         <div className="text-left bg-gray-800 rounded p-3 sm:p-4 mb-6">
           <h3 className="font-bold mb-2 text-sm sm:text-base">How to Pay:</h3>
@@ -176,8 +187,7 @@ export default function OrderConfirmation({
             </div>
           )}
           <div className="mt-3 pt-3 border-t border-gray-700">
-            {/* A sale can take the whole price off: nobody waits for its gold */}
-            {orderDetails.total_gold > 0 && <PaymentDeadline dueAt={orderDetails.payment_due_at} payTo={orderDetails.pay_to} />}
+            <PaymentDeadline dueAt={orderDetails.payment_due_at} payTo={orderDetails.pay_to} />
             <div className="flex justify-between text-sm">
               <span className="text-gray-400">Amount Due:</span>
               <span className="text-wow-gold font-bold">{formatGold(orderDetails.total_gold)}</span>

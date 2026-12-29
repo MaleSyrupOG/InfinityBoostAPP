@@ -17,7 +17,7 @@ from cogs import applications, tickets
 from config import Config
 from tests.fakes import FakeChannel, FakeMember
 from tests.test_commands_doc import every_command
-from tests.test_who_can_use import PEOPLE, ROLES, use  # noqa: F401  a fixture
+from tests.test_who_can_use import PEOPLE, ROLES, SENT_AWAY, use  # noqa: F401  a fixture
 
 APPLICATION = "00000000-0000-0000-0000-000000000001"
 HIDDEN = {name for name, command in every_command().items() if (command.root_parent or command).default_permissions}
@@ -40,7 +40,7 @@ def owner(monkeypatch) -> int:
 async def test_the_owner_uses_every_command_that_asks_for_a_role(name, is_in_the_list, use, owner):  # noqa: F811
     said, _ = await use(name, FakeMember(owner, "Owner"), is_in_the_list)
 
-    assert said and not re.search(r"You need the|role required|[Oo]nly (an )?admin|permission to use|Please wait|cooldown", str(said)), said
+    assert said and not SENT_AWAY.search(str(said)), said
 
 
 @pytest.mark.parametrize("is_in_the_list", [True, False], ids=["", "and the bot has not read its members"])

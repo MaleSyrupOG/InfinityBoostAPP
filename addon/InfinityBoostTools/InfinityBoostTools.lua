@@ -547,10 +547,6 @@ function SlashCmdList.IB(input)
         local mod = addon:GetModule("IBMacros", true)
         if mod and mod.ExportTradeLog then mod:ExportTradeLog() end
         return
-    elseif cmd == "gold" and args == "export" then
-        local mod = addon:GetModule("IBMacros", true)
-        if mod and mod.ExportGold then mod:ExportGold() end
-        return
     end
 
     if cmd == "config" or cmd == "settings" then

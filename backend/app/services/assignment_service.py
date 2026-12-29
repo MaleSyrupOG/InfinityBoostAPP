@@ -23,27 +23,26 @@ from app.services.state_machine import execute_status_transition, execute_step_t
 # ----------------------------------------------------- an admin names the booster
 
 
-def refuse_unfit_booster(order: Order, booster: User | None) -> None:
-    """Who cannot be named as the booster of this order. Call it before any change. None: they have no account."""
+def why_unfit(order: Order, booster: User | None) -> str | None:
+    """Why somebody cannot be named as the booster of this order. None: they can."""
     if not booster or not (has_role(booster, "booster") or has_role(booster, "admin")):
-        raise HTTPException(status_code=400, detail=NOT_A_BOOSTER)
+        return NOT_A_BOOSTER
 
     # Self-referral prevention: booster cannot be the advertiser who sourced the order
     if order.advertiser_id == booster.id:
-        raise HTTPException(
-            status_code=400,
-            detail="Cannot assign booster who is also the advertiser on this order (self-referral)",
-        )
+        return "Cannot assign booster who is also the advertiser on this order (self-referral)"
 
     # Prevent customer from boosting their own order
     if order.customer_id == booster.id:
-        raise HTTPException(
-            status_code=400,
-            detail="Cannot assign the customer as booster on their own order",
-        )
+        return "Cannot assign the customer as booster on their own order"
 
-    if booster.is_banned:
-        raise HTTPException(status_code=400, detail="Cannot assign a booster whose account is suspended")
+    return "Cannot assign a booster whose account is suspended" if booster.is_banned else None
+
+
+def refuse_unfit_booster(order: Order, booster: User | None) -> None:
+    """Call it before any change. None: they have no account."""
+    if reason := why_unfit(order, booster):
+        raise HTTPException(status_code=400, detail=reason)
 
 
 def refuse_if_finished(order: Order) -> None:

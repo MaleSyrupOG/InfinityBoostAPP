@@ -197,6 +197,23 @@ test('the checkout of an order that costs nothing says nothing about the time to
   await expect(promise(page)).toHaveCount(0);
 });
 
+test('nor how to pay it: it says what its ticket in Discord says', async ({ page }) => {
+  await checkout(page, { ...ORDER, total_gold: 0 });
+
+  await expect(page.getByRole('heading', { name: 'What Happens Next' })).toBeVisible();
+  await expect(page.getByText('The total is 0g: there is no gold to trade now. An admin will review your order.')).toBeVisible();
+  await expect(page.getByText('0g', { exact: true })).toBeVisible(); // its total
+  await expect(page.getByText(/How to Pay|Amount Due|Verification Code|PAY-ABC123|Whisper|Trade|Pending Payment/)).toHaveCount(0);
+});
+
+test('an order with a price still says how to pay it, with its code', async ({ page }) => {
+  await checkout(page, ORDER);
+
+  await expect(page.getByText('How to Pay:')).toBeVisible();
+  await expect(page.getByText('PAY-ABC123')).toHaveCount(2);
+  await expect(page.getByText('What Happens Next')).toHaveCount(0);
+});
+
 for (const [name, change] of [
   ['paid a part', { ...NOBODY, gold_paid: 40000 }], ['says that they paid', { ...NOBODY, payment_submitted_at: '2026-12-26T19:00:00' }],
   ['has to pay an order without a deadline', { payment_due_at: undefined }],

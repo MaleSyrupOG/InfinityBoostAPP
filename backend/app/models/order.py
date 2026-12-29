@@ -10,6 +10,7 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 from sqlalchemy.dialects.postgresql import UUID, JSONB
 from app.database import Base
 from app.models.service import MAX_BOOSTERS
+from app.models.written import WrittenText
 
 
 def _utc_now_naive() -> datetime:
@@ -193,7 +194,7 @@ class Order(Base):
     region: Mapped[Region] = mapped_column(Enum(Region))
 
     # Additional info
-    notes: Mapped[str | None] = mapped_column(Text, nullable=True)
+    notes: Mapped[str | None] = mapped_column(WrittenText, nullable=True)
     discord_channel_id: Mapped[str | None] = mapped_column(String(50), nullable=True)
 
     # Scheduled boost

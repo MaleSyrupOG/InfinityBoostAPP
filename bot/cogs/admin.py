@@ -4,7 +4,7 @@ import logging
 import discord
 import looks
 from discord.ext import commands
-from cogs.base import BaseCog, has_admin_role, is_owner, refused
+from cogs.base import BaseCog, is_admin, refused
 from cogs.orders import add_how_to_pay, add_payment_deadline
 from service_prices import add_team
 from discord import app_commands
@@ -16,20 +16,6 @@ from validation import validate_order_number
 logger = logging.getLogger(__name__)
 
 NOT_READ = "The API does not answer. Please try again later."
-
-
-def is_admin():
-    """Who can open the commands of the admins. What each one can do is in their account on the web: the API looks at it
-    every time, and says what is missing."""
-    async def predicate(interaction: discord.Interaction) -> bool:
-        if not interaction.guild:
-            return False
-        if is_owner(interaction.user):
-            return True
-        member = interaction.guild.get_member(interaction.user.id)
-        # Check for admin role or administrator permission
-        return bool(member) and (member.guild_permissions.administrator or has_admin_role(member))
-    return app_commands.check(predicate)
 
 
 def add_orders(embed: discord.Embed, stats: dict) -> None:

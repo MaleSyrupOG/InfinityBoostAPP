@@ -162,7 +162,7 @@ def test_every_route_with_a_session_says_who_can_use_it():
 ONLY_THE_ROLE = {
     "services/auth.py": {"refuse_unless_booster", "get_admin_user", "get_advertiser_or_admin"},  # who enters a part of the web
     "permissions.py": {"has_permission", "why_not", "refuse_unless_can"},
-    "services/assignment_service.py": {"refuse_unfit_booster"},  # an admin can be named as the booster
+    "services/assignment_service.py": {"why_unfit"},  # an admin can be named as the booster
     "services/order_service.py": {"who_earns"},  # an admin who books earns nothing
     "routers/admin/users.py": {"update_user", "update_admin_permissions", "ban_user", "delete_user"},  # who it is done to
     "routers/advertiser_payments.py": {"_start_payout"}, "routers/booster_payments.py": {  # who gets it, or their own pages

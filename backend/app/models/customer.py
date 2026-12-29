@@ -2,10 +2,11 @@
 import uuid
 import secrets
 from datetime import datetime, timezone
-from sqlalchemy import String, Integer, DateTime, ForeignKey, Text, Boolean
+from sqlalchemy import String, Integer, DateTime, ForeignKey, Boolean
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from sqlalchemy.dialects.postgresql import UUID
 from app.database import Base
+from app.models.written import WrittenText
 
 
 class Review(Base):
@@ -31,7 +32,7 @@ class Review(Base):
     speed_rating: Mapped[int | None] = mapped_column(Integer, nullable=True)
     skill_rating: Mapped[int | None] = mapped_column(Integer, nullable=True)
 
-    comment: Mapped[str | None] = mapped_column(Text, nullable=True)
+    comment: Mapped[str | None] = mapped_column(WrittenText, nullable=True)
     is_public: Mapped[bool] = mapped_column(Boolean, default=True)
 
     # Would recommend booster?

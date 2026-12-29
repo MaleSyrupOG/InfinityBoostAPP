@@ -11,6 +11,7 @@ from __future__ import annotations
 import asyncio
 import ipaddress
 import logging
+import math
 import time
 from typing import Callable
 
@@ -73,16 +74,23 @@ class RouteRateLimiter:
 
     async def __call__(self, request: Request) -> None:
         ip = _extract_client_ip(request)
+        if self.seconds_to_wait(ip):
+            raise HTTPException(status_code=429, detail="Rate limit exceeded")
+        self.count(ip)
+
+    def seconds_to_wait(self, who: str, limit: int | None = None) -> int:
+        """0 if *who* can make one more request now. `limit`: theirs, if each one has its own."""
+        limit = limit or self.limit
+        cutoff = time.monotonic() - self._WINDOW
+        recent = [t for t in self._hits.get(who, []) if t > cutoff]
+        # With a limit that was lowered there can be more than it takes, and not only the first one has to go by.
+        return max(1, math.ceil(recent[-limit] - cutoff)) if len(recent) >= limit else 0
+
+    def count(self, who: str) -> None:
+        """One more request of *who*."""
         now = time.monotonic()
         cutoff = now - self._WINDOW
-
-        recent = [t for t in self._hits.get(ip, []) if t > cutoff]
-
-        if len(recent) >= self.limit:
-            raise HTTPException(status_code=429, detail="Rate limit exceeded")
-
-        recent.append(now)
-        self._hits[ip] = recent
+        self._hits[who] = [*(t for t in self._hits.get(who, []) if t > cutoff), now]
 
         # Proactive eviction: remove expired entries when near capacity (80%)
         if len(self._hits) > self.max_entries * 0.8:
@@ -118,6 +126,8 @@ rate_limit_advertiser_orders = RouteRateLimiter(requests_per_minute=10)  # they 
 rate_limit_admin_mutations = RouteRateLimiter(requests_per_minute=30)
 rate_limit_payment_mutations = RouteRateLimiter(requests_per_minute=10)
 rate_limit_bot_api = RouteRateLimiter(requests_per_minute=120)  # Bot API: higher limit, still bounded
+# The partners (get_partner in routers/partner.py): each one by its id, and with the number of its row.
+rate_limit_partner = RouteRateLimiter(requests_per_minute=60)
 
 # ---------------------------------------------------------------------------
 # BoundedRateLimiter
@@ -244,6 +254,12 @@ class BoundedRateLimiter(BaseHTTPMiddleware):
         if any(path.startswith(p) for p in self._EXEMPT_PREFIXES):
             return await call_next(request)
 
+        # A partner asks for all its customers from one address, and has a limit of its own. Only its route knows that the key is of
+        # somebody (get_partner), so what is asked there without one is counted here once it is answered.
+        answer = await call_next(request) if path.startswith("/partner/") else None
+        if getattr(request.state, "is_partner", False):
+            return answer
+
         client_ip = self._extract_ip(request)
         now = time.monotonic()
         cutoff = now - self._WINDOW_SECONDS
@@ -280,7 +296,7 @@ class BoundedRateLimiter(BaseHTTPMiddleware):
 
         recent.append(now)
         self.requests[client_ip] = recent
-        return await call_next(request)
+        return answer or await call_next(request)
 
     # -- helpers -------------------------------------------------------------
 

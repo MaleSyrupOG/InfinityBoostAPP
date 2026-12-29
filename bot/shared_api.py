@@ -800,27 +800,25 @@ class ApplicationsAPIClient:
             logger.error("API connection error: %s", e)
             return None
 
-    async def update_booster_message_id(self, app_id: str, message_id: str) -> bool:
-        """PATCH /bot/booster-applications/{app_id}/message"""
-        return await self._update_msg(f"/bot/booster-applications/{app_id}/message", message_id)
+    @staticmethod
+    def _path(advertiser: bool) -> str:
+        return f"/bot/{'advertiser' if advertiser else 'booster'}-applications"
 
-    async def update_advertiser_message_id(self, app_id: str, message_id: str) -> bool:
-        """PATCH /bot/advertiser-applications/{app_id}/message"""
-        return await self._update_msg(f"/bot/advertiser-applications/{app_id}/message", message_id)
+    async def applications_without_message(self, advertiser: bool) -> list[dict] | None:
+        """GET /bot/{kind}-applications/waiting: the ones that the staff has to answer and has not seen in Discord. None if the API
+        fails."""
+        return await self._check(f"{self._path(advertiser)}/waiting")
 
-    async def _update_msg(self, path: str, message_id: str) -> bool:
+    async def application_shown(self, advertiser: bool, app_id: str, message_id: str) -> bool | None:
+        """PATCH /bot/{kind}-applications/{app_id}/message: where the staff answers it. False: somebody has answered or deleted it
+        meanwhile. None: the API fails, and does not know it."""
         try:
             async with self._session.patch(
-                path, json={"discord_message_id": message_id}
+                f"{self._path(advertiser)}/{app_id}/message", json={"discord_message_id": message_id},
             ) as resp:
-                if resp.status == 200:
-                    return True
-                else:
-                    logger.error("Update message_id API Error: %s", await resp.text())
-                    return False
+                if resp.status in (200, 404, 409):
+                    return resp.status == 200
+                logger.error("Message of application %s: the API answered %s", app_id, resp.status)
         except (aiohttp.ClientError, asyncio.TimeoutError) as e:
-            logger.warning("API connection error (update_msg): %s", e)
-            return False
-        except Exception as e:
-            logger.error("API connection error: %s", e)
-            return False
+            logger.warning("API connection error (message of an application): %s", e)
+        return None

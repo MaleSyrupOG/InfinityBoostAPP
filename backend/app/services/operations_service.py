@@ -28,6 +28,7 @@ from app.models.order import (
 )
 from app.models.user import User
 from app.services.assembly_service import IN_TEAM, booster_order_filter
+from app.services.assignment_service import why_unfit
 
 
 def when_paid():
@@ -342,7 +343,8 @@ class OperationsService:
                 )
             )
         )
-        boosters = boosters_result.scalars().all()
+        # Whom the API would refuse is not offered
+        boosters = [booster for booster in boosters_result.scalars() if not why_unfit(order, booster)]
 
         if not boosters:
             return []

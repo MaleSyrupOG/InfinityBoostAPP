@@ -6,6 +6,7 @@ from uuid import UUID
 from datetime import datetime, timezone
 
 from app.database import get_db
+from app.services.audit_service import log_transaction_event
 from app.services.booster_payouts import guard_manual_payout
 from app.models.user import User, UserRole
 from app.models.order import Order, OrderStatus, OrderBooster, FORMER_BOOSTER_STATUSES
@@ -225,6 +226,7 @@ async def create_transaction(
     if data.type == TransactionType.PAYMENT or data.total_gold is not None:
         await confirm_if_paid(db, order, user)
 
+    await log_transaction_event(db, transaction, order, user, "web")
     await db.commit()
     await db.refresh(transaction)
     if data.type == TransactionType.PAYMENT:

@@ -6,7 +6,7 @@ import logging
 import math
 from config import Config
 from api_client import BackendAPIClient
-from cogs.base import has_admin_role
+from cogs.base import can_act_as
 from error_handler import setup_error_handler
 from views import PayoutConfirmButton, PayoutFlagButton, PayoutShowButton, set_bot as set_views_bot
 from webhook_handlers import set_bot as set_handlers_bot
@@ -129,11 +129,9 @@ async def ping(interaction: discord.Interaction):
 @bot.tree.command(name="help", description="Show available commands")
 @app_commands.guild_only()
 async def help_command(interaction: discord.Interaction):
-    # Determine user roles for filtering
-    member = interaction.guild.get_member(interaction.user.id) if interaction.guild else None
-    is_booster = member and Config.BOOSTER_ROLE_ID and any(r.id == Config.BOOSTER_ROLE_ID for r in member.roles)
-    is_advertiser = member and Config.ADVERTISER_ROLE_ID and any(r.id == Config.ADVERTISER_ROLE_ID for r in member.roles)
-    is_admin = has_admin_role(member or interaction.user) or member and member.guild_permissions.administrator
+    # What each one can use. The admins can use all of them.
+    is_admin = can_act_as(interaction.user)
+    is_booster, is_advertiser = (can_act_as(interaction.user, role) for role in ("BOOSTER_ROLE_ID", "ADVERTISER_ROLE_ID"))
 
     embed = discord.Embed(
         title="Infinity Boost Commands",
@@ -158,7 +156,7 @@ async def help_command(interaction: discord.Interaction):
         inline=False
     )
 
-    if is_booster or is_admin:
+    if is_booster:
         embed.add_field(
             name="Booster Commands",
             value=(
@@ -182,7 +180,7 @@ async def help_command(interaction: discord.Interaction):
             inline=False
         )
 
-    if is_booster or is_admin:
+    if is_booster or is_advertiser:
         embed.add_field(
             name="Addon Integration",
             value=(
@@ -190,13 +188,12 @@ async def help_command(interaction: discord.Interaction):
                 "`/roster-export` - Export booster roster for addon\n"
                 "`/whisper-export` - Export whisper templates\n"
                 "`/report-session` - Submit addon session stats\n"
-                "`/log-trades` - Submit addon trade log\n"
-                "`/verify-gold` - Verify booster gold balance"
+                "`/log-trades` - Submit addon trade log"
             ),
             inline=False
         )
 
-    if is_advertiser or is_admin:
+    if is_advertiser:
         embed.add_field(
             name="Advertiser Commands",
             value=(

@@ -79,7 +79,7 @@ def from_discord(fake_bot, interact):  # noqa: F811
             "experience": "Ten years of keys and raids", "profile_links": links,
         }.items():
             getattr(form, name)._value = value
-        event = interact()
+        event = interact(client=fake_bot)
         event.user.display_avatar = SimpleNamespace(url="https://cdn.test/avatar.png")
 
         await form.on_submit(event)
@@ -108,11 +108,13 @@ async def test_the_staff_reads_the_same_wherever_it_was_sent_from(of_an_advertis
     ways = ("an_advertiser_from_the_web", "an_advertiser_from_discord") if of_an_advertiser else ("from_the_web", "from_discord")
     await request.getfixturevalue(ways[1])()
     name = staff_channel.sent[0].embed.description.split("**")[1]
-    await request.getfixturevalue(ways[0])(discord_id="222", discord_username=name)  # the same person
+    another = APPLICATION[:-1] + "2"  # the same one is shown once: test_lost_applications.py
+    await request.getfixturevalue(ways[0])(application_id=another, discord_id="222", discord_username=name)  # the same person
 
     command, web = [message.embed.to_dict() for message in staff_channel.sent]
-    for embed in (command, web):
+    for embed, number in ((command, APPLICATION), (web, another)):
         embed.pop("timestamp")
+        assert embed.pop("footer")["text"] == f"Application ID: {number}"
     assert web == command
     assert ("I know a lot of people who buy" if of_an_advertiser else "Ten years of keys and raids") in web["description"]
     assert web["thumbnail"]["url"] == "https://cdn.test/avatar.png"
@@ -329,7 +331,7 @@ def an_advertiser_from_discord(fake_bot, interact):  # noqa: F811
             "why_join": "I know a lot of people who buy",
         }.items():
             getattr(form, name)._value = value
-        event = interact()
+        event = interact(client=fake_bot)
         event.user.display_avatar = SimpleNamespace(url="https://cdn.test/avatar.png")
 
         await form.on_submit(event)

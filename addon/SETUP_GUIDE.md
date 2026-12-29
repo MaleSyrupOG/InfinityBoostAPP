@@ -137,7 +137,6 @@ You can still set a payout character with `/set-payment-alt`.
 | `/ib roster` | Import boost roster |
 | `/ib stats export` | Export session stats to Discord |
 | `/ib tradelog export` | Export trade log to Discord |
-| `/ib gold export` | Export gold balance to Discord |
 | `/ib settings` | Open Settings panel |
 | `/ib version` | Show addon version |
 
@@ -149,17 +148,15 @@ You can still set a payout character with `/set-payment-alt`.
 | `/verify-character <token>` | Everyone | Verify character from addon token |
 | `/my-character` | Everyone | Show linked character and status |
 | `/set-payment-alt name realm` | Everyone | Set alt character for gold payouts |
-| `/admin-link @user name realm` | Admin | Override a user's linked character |
-| `/macro-export` | Advertiser/Admin | Generate macro templates with live prices |
-| `/announce-prices` | Admin | Post price macros in a channel |
-| `/order-export <orders>` | Team | Export order data for Group Inviter |
-| `/roster-export <orders>` | Team | Export booster roster for Group Inviter |
-| `/payout-export <orders>` | Advertiser/Admin | Export gold payout list for Mail Sender |
-| `/whisper-export <orders>` | Team | Export whisper templates for Buyer Whisperer |
-| `/report-session <string>` | Everyone | Submit addon session stats |
-| `/log-trades <string>` | Everyone | Submit addon trade log |
-| `/verify-gold <string>` | Everyone | Verify gold balance |
-| `/leaderboard` | Everyone | Show top advertisers |
+| `/admin-link @user name realm` | Admins | Override a user's linked character |
+| `/macro-export` | Advertisers and admins | Generate macro templates with live prices |
+| `/announce-prices` | Admins | Post price macros in a channel |
+| `/order-export <orders>` | Boosters, advertisers and admins | Export order data for Group Inviter |
+| `/roster-export <orders>` | Boosters, advertisers and admins | Export booster roster for Group Inviter |
+| `/payout-export <orders>` | Admins | Export gold payout list for Mail Sender |
+| `/whisper-export <orders>` | Boosters, advertisers and admins | Export whisper templates for Buyer Whisperer |
+| `/report-session <string>` | Boosters, advertisers and admins | Submit addon session stats to the staff |
+| `/log-trades <string>` | Boosters, advertisers and admins | Submit addon trade log to the staff |
 
 > **Multi-order support:** `/order-export`, `/roster-export`, `/payout-export`, and `/whisper-export` accept comma-separated order numbers:
 > ```

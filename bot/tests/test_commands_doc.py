@@ -1,4 +1,5 @@
-"""docs/discord-bot-commands.md and /help name every command that there is, and none that there is not."""
+"""docs/discord-bot-commands.md and /help name every command that there is, and none that there is not. The two guides of the
+addon name some of them."""
 import importlib
 import inspect
 import re
@@ -13,6 +14,10 @@ from tests.fakes import FakeGuild, FakeMember
 
 BOT = Path(__file__).resolve().parents[1]
 DOCUMENT = (BOT.parent / "docs" / "discord-bot-commands.md").read_text(encoding="utf-8")  # checks.yaml puts it there
+
+# checks.yaml puts them there too
+ADDON = BOT.parent / "addon"
+GUIDES = {name: (ADDON / name).read_text(encoding="utf-8") for name in ("DISCORD_GUIDE.md", "SETUP_GUIDE.md")}
 
 
 def every_command() -> dict[str, discord.app_commands.Command]:
@@ -54,3 +59,20 @@ def test_the_document_has_the_commands_that_there_are():
 
 async def test_help_has_them_too(helped):
     assert _named(helped) == every_command().keys() - {"help"}
+
+
+@pytest.mark.parametrize("guide", GUIDES)
+def test_a_guide_of_the_addon_names_no_command_that_is_gone(guide):
+    named = set(re.findall(r"(?<![\w/._])/([a-z]+(?:-[a-z]+)*)\b(?!/)", GUIDES[guide])) - {"ib", "reload"}  # those are of the game
+
+    assert named - every_command().keys() == set() and len(named) > 10
+
+
+def test_what_the_addon_exports_is_what_the_bot_takes():
+    """Somebody copies the text with one of those commands and pastes it here."""
+    addon = (ADDON / "InfinityBoostTools" / "InfinityBoostTools.lua").read_text(encoding="utf-8")
+    exports = set(re.findall(r'cmd == "(\w+)" and args == "export"', addon))
+
+    assert exports == {"stats", "tradelog"}
+    for text in (*GUIDES.values(), " ".join(command.description for command in every_command().values())):
+        assert set(re.findall(r"/ib (\w+) export", text)) == exports

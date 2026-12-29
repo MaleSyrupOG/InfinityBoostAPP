@@ -12,6 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.database import get_db
+from app.middleware import rate_limit_partner
 from app.models.audit import AuditAction
 from app.models.partner import ApiPartner
 from app.models.marketing import FlashSale
@@ -37,7 +38,12 @@ logger = logging.getLogger(__name__)
 # ---------------------------------------------------------------------------
 
 async def get_partner(request: Request, db: AsyncSession = Depends(get_db)) -> ApiPartner:
-    """Authenticate partner via X-Partner-Key header."""
+    """Authenticate partner via X-Partner-Key header, and count the request against the number that an admin wrote in Partners,
+    whatever its route answers.
+
+    What does not get past here counts against its address, as with any other page (BoundedRateLimiter): a key that is of nobody,
+    and what is refused before this, such as broken JSON.
+    """
     key = request.headers.get("X-Partner-Key")
     if not key:
         raise HTTPException(401, "Missing X-Partner-Key header")
@@ -52,6 +58,15 @@ async def get_partner(request: Request, db: AsyncSession = Depends(get_db)) -> A
     partner = result.scalar_one_or_none()
     if not partner:
         raise HTTPException(401, "Invalid or revoked API key")
+
+    request.state.is_partner = True
+    limit = partner.rate_limit_per_minute
+    if wait := rate_limit_partner.seconds_to_wait(str(partner.id), limit):
+        raise HTTPException(
+            429, f"Too many requests: this key can make {limit} a minute. Try again in {wait} second{'' if wait == 1 else 's'}",
+            headers={"Retry-After": str(wait)},
+        )
+    rate_limit_partner.count(str(partner.id))
 
     # Update last_used_at (fire-and-forget, don't block response)
     partner.last_used_at = datetime.now(timezone.utc).replace(tzinfo=None)
@@ -73,7 +88,9 @@ def require_scope(scope: str):
 # Partner-facing router
 # ---------------------------------------------------------------------------
 
-router = APIRouter(prefix="/partner", tags=["Partner API"])
+router = APIRouter(prefix="/partner", tags=["Partner API"], responses={
+    429: {"description": "More requests in a minute than this key can make. Retry-After says how many seconds to wait."},
+})
 
 
 # --- Catalog ---

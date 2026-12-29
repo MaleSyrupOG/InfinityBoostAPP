@@ -43,7 +43,7 @@ from app.services.order_notices import announce_booster, announce_refused_paymen
 from app.services.audit_service import log_order_event
 from app.services.assembly_service import assembly_service as _assembly_svc, estimate_payout_per_booster
 from app.services.team_sync import announce_status, announce_team, notify_team
-from app.validation import OrderVersion
+from app.validation import OrderVersion, as_written
 from app.websocket import manager
 from app.routers.orders._helpers import ORDER_DETAIL, announce_assigned_over_roll, announce_new_order
 
@@ -59,7 +59,7 @@ def _asks_for(data: AdminOrderCreate, order: Order) -> bool:
         *(("required_boosters", "role_template_override") if data.required_boosters is not None else ()),
     )
     return all((getattr(data, field) or None) == (getattr(order, field) or None) for field in same) and (
-        (order.notes or "") == (data.notes or "")
+        (order.notes or "") == as_written(data.notes or "")
     )
 
 

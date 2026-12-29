@@ -51,9 +51,8 @@ async def test_the_payout_list_takes_each_share_from_the_api(monkeypatch, fake_a
         {"character_name": f"Char{discord_id}", "character_realm": "Draenor"}
     ))
     monkeypatch.setattr("cogs.payout_export._encode", lambda prefix, payload: exported.append(payload) or "code")
-    member = SimpleNamespace(roles=[], guild_permissions=SimpleNamespace(administrator=True))
     interaction = SimpleNamespace(
-        guild=SimpleNamespace(get_member=lambda _: member), user=SimpleNamespace(id=1),
+        user=SimpleNamespace(id=1, roles=[], guild_permissions=SimpleNamespace(administrator=True)),
         response=SimpleNamespace(defer=send), followup=SimpleNamespace(send=send),
     )
     await cog.payout_export.callback(cog, interaction, "WOW-0001")

@@ -119,7 +119,7 @@ def register_exception_handlers(app: FastAPI) -> None:
         # Preserve original detail for complex (non-string) details used by
         # validation-style HTTPExceptions raised manually in routers.
         body["detail"] = exc.detail
-        return JSONResponse(status_code=exc.status_code, content=body)
+        return JSONResponse(status_code=exc.status_code, content=body, headers=exc.headers)
 
     @app.exception_handler(IntegrityError)
     async def missing_id_handler(request: Request, exc: IntegrityError) -> JSONResponse:

@@ -23,10 +23,10 @@ from app.schemas.advertiser_application import (
 from app.services.auth import get_admin_user, get_current_user, has_role
 from app.services.bot_webhook import tell_bot
 from app.permissions import discord_admin, require_permission, MANAGE_RECRUITMENT
-from app.validation import as_written
 
 
 router = APIRouter(tags=["Advertiser Applications"])
+WAITING = (AdvertiserApplicationStatus.PENDING, AdvertiserApplicationStatus.REVIEWING)  # for the answer of the staff
 
 
 def verify_bot_key(x_bot_key: str = Header(...)):
@@ -34,6 +34,15 @@ def verify_bot_key(x_bot_key: str = Header(...)):
     if not secrets.compare_digest(x_bot_key, get_settings().bot_api_key):
         raise HTTPException(status_code=401, detail="Invalid bot API key")
     return True
+
+
+def _for_discord(application: AdvertiserApplication) -> dict:
+    """What the staff reads there: all that was sent, as with the command, and when."""
+    saved = AdvertiserApplicationResponse.model_validate(application)
+    return {
+        "application_id": str(application.id),
+        **saved.model_dump(mode="json", include={*AdvertiserApplicationCreate.model_fields, "created_at"}),
+    }
 
 
 # =============================================================================
@@ -93,8 +102,8 @@ async def submit_application(
     await db.commit()
     await db.refresh(application)
 
-    # The staff reads in Discord all that was sent, as with the command there
-    await tell_bot("new-advertiser-application", {"application_id": str(application.id), **as_written(data.model_dump(mode="json"))})
+    # If Discord is out, the bot finds it later: it has no message
+    await tell_bot("new-advertiser-application", _for_discord(application))
 
     return AdvertiserApplicationResponse.model_validate(application)
 
@@ -323,7 +332,7 @@ async def review_application(
         "discord_id": application.discord_id,
         "discord_username": application.discord_username,
         "approved": data.approved,
-        "admin_notes": data.admin_notes,
+        "admin_notes": application.admin_notes,
         "discord_message_id": application.discord_message_id
     })
 
@@ -388,6 +397,17 @@ async def submit_bot_application(
     await db.refresh(application)
 
     return AdvertiserApplicationResponse.model_validate(application)
+
+
+@router.get("/bot/advertiser-applications/waiting", dependencies=[Depends(verify_bot_key)])
+async def list_applications_without_message(db: AsyncSession = Depends(get_db)):
+    """The ones that the staff has not seen in Discord, which was out when they came, and that nobody has answered."""
+    waiting = await db.scalars(
+        select(AdvertiserApplication)
+        .where(AdvertiserApplication.discord_message_id.is_(None), AdvertiserApplication.status.in_(WAITING))
+        .order_by(AdvertiserApplication.created_at)
+    )
+    return [_for_discord(application) for application in waiting]
 
 
 @router.patch("/bot/advertiser-applications/{app_id}/review")
@@ -460,12 +480,15 @@ async def update_application_message_id(
 ):
     """Update the Discord message ID for an advertiser application."""
     result = await db.execute(
-        select(AdvertiserApplication).where(AdvertiserApplication.id == app_id)
+        select(AdvertiserApplication).where(AdvertiserApplication.id == app_id).with_for_update()
     )
     application = result.scalar_one_or_none()
 
     if not application:
         raise HTTPException(status_code=404, detail="Application not found")
+
+    if application.status not in WAITING:  # the bot was writing it meanwhile, and takes it back
+        raise HTTPException(status_code=409, detail="Application has already been reviewed")
 
     application.discord_message_id = data.discord_message_id
     await db.commit()

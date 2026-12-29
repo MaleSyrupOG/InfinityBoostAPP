@@ -238,6 +238,27 @@ async def test_who_also_sells_is_recommended_for_an_order(people, admin_client, 
     assert named & {"Both", "Only sells", "Not any more"} == {"Both"}
 
 
+async def test_nobody_is_recommended_whom_the_api_would_refuse(account, admin_client, bought, customer_user):  # noqa: F811
+    """A suspended booster who was marked as available came out first, and naming them failed."""
+    booster = {"role": UserRole.BOOSTER, "roles": ["customer", "booster"], "is_available": True}
+    fit, suspended, buyer, seller = [
+        await account(name, **booster, **values) for name, values in {
+            "Fit": {}, "Suspended": {"is_banned": True}, "Buyer": {}, "Seller": {},
+        }.items()
+    ]
+    order = await bought(buyer, status=OrderStatus.CONFIRMED, booster_id=None, started_at=None, advertiser_id=seller.id)
+
+    answer = await admin_client.get(f"/operations/booster-recommendations/{order.id}?limit=20")
+    offered = {one["booster_name"] for one in answer.json()["recommendations"]}
+    refused = {
+        one.discord_username for one in (suspended, buyer, seller, fit)
+        if (await admin_client.patch(f"/orders/{order.id}", json={"booster_id": str(one.id)})).status_code == 400
+    }
+
+    assert refused == {"Suspended", "Buyer", "Seller"}
+    assert offered & {"Fit", *refused} == {"Fit"}
+
+
 async def test_who_also_sells_can_be_invited_to_a_team(people, admin_client, bought, booster_user, customer_user, db_session):  # noqa: F811
     """Who is no booster any more is not offered: the invitation would be refused."""
     team = await bought(customer_user, required_boosters=3, status=OrderStatus.CONFIRMED, assembly_status="ASSEMBLING")

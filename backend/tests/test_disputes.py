@@ -10,13 +10,13 @@ import uuid
 from datetime import datetime, timedelta, timezone
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.orm import selectinload
 
 from app.models.notification import Notification, NotificationType
 from app.models.operations import Dispute, DisputeStatus, DisputeCategory, DisputeEvidence
 from app.models.order import Order, OrderStatus, Faction, Region
-from app.models.user import User
+from app.models.user import User, UserRole
 from app.services.operations_service import OperationsService
 from app.utils.code_generation import generate_payment_code
 
@@ -673,6 +673,33 @@ class TestResolutionNotifications:
         bq2 = await db_session.execute(select(User).where(User.id == booster_user.id))
         booster2 = bq2.scalar_one()
         assert booster2.warning_count == initial_count + 1
+
+    async def test_the_third_warning_reaches_the_admins_who_can_suspend_them(
+        self, admin_client, customer_client, db_session, customer_user, booster_user, admin_user, test_service
+    ):
+        """It went to every admin, also a suspended one or without the permission to do anything about it."""
+        admins = [
+            User(
+                discord_id=f"90000000000000088{number}", discord_username=name, role=UserRole.ADMIN, roles=["customer", "admin"],
+                is_guild_member=True, admin_permissions=permissions, is_banned=is_banned,
+            ) for number, (name, permissions, is_banned) in enumerate((
+                ("Users", ["MANAGE_USERS"], False), ("Orders", ["MANAGE_ORDERS"], False), ("None", [], False),
+                ("Suspended", ["MANAGE_USERS"], True),
+            ))
+        ]
+        db_session.add_all(admins)
+        await db_session.execute(update(User).where(User.id == booster_user.id).values(warning_count=2))
+        await db_session.commit()
+
+        await self._create_and_resolve(
+            admin_client, customer_client, db_session, customer_user, booster_user, test_service, "booster_warning",
+        )
+
+        told = await db_session.scalars(
+            select(User.discord_username).join(Notification, Notification.user_id == User.id)
+            .where(Notification.title.startswith("Booster Warning Threshold"))
+        )
+        assert sorted(told) == [admin_user.discord_username, "Users"]
 
     async def test_no_warning_increment_on_no_action(
         self, admin_client, customer_client, db_session, customer_user, booster_user, test_service

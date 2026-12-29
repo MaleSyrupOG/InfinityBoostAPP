@@ -32,7 +32,9 @@ from app.services.tier_service import (
 from app.services.commission_service import (
     advertiser_totals, format_rate_display, order_commission, order_rate_bp, tier_rate,
 )
-from app.validation import MAX_NUMBER, CharacterName, ClassName, DiscordId, OrderNotes, RealmName, refuse_bundle_mark
+from app.validation import (
+    MAX_NUMBER, CharacterName, ClassName, DiscordId, OrderNotes, RealmName, as_written, refuse_bundle_mark,
+)
 
 router = APIRouter(prefix="/advertiser", tags=["Advertiser"])
 
@@ -527,7 +529,7 @@ async def create_order_for_customer(
         sold = "" if data.service_id or data.bundle_id or not asked else f"{CUSTOM_REQUEST}{asked}\n"
         return (
             all((getattr(order, field) or None) == (getattr(data, field) or None) for field in same)
-            and order.notes.startswith(sold) and order.notes.endswith(f"{booked_by}\n{data.notes or ''}")
+            and order.notes.startswith(as_written(sold)) and order.notes.endswith(as_written(f"{booked_by}\n{data.notes or ''}"))
         )
 
     if data.order_id and (
