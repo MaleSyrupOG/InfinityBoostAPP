@@ -46,26 +46,13 @@ create_tenant() {
   docker exec wow_pos_db psql -U postgres -d "${db_name}" -c "ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON SEQUENCES TO ${db_user};"
   log_ok "Database '${db_name}' provisioned"
 
-  # Run Alembic migrations
-  log_info "Running migrations..."
-  docker exec -e DATABASE_URL="postgresql+asyncpg://postgres:${DB_PASSWORD}@localhost:5432/${db_name}" wow_pos_backend bash -c "cd /app && python -m alembic upgrade head" 2>&1 || {
-    log_warn "Running migrations via temp container..."
-    docker run --rm --network whitelabel_net \
-      -e DATABASE_URL="postgresql+asyncpg://postgres:${DB_PASSWORD}@wow_pos_db:5432/${db_name}" \
-      -v "${REPO_ROOT}/backend:/app" \
-      -w /app \
-      python:3.12-slim \
-      bash -c "pip install -q alembic asyncpg sqlalchemy psycopg2-binary && alembic upgrade head"
-  }
-  log_ok "Migrations complete"
-
   # ── Step 3: Generate Configs ────────────────────────────────────
   generate_configs "$tenant_id"
 
   # ── Step 4: Ensure Docker network ──────────────────────────────
   ensure_network
 
-  # ── Step 5: Build and Start ─────────────────────────────────────
+  # ── Step 5: Build, Migrate and Start ────────────────────────────
   local gen_dir="$TENANTS_DIR/$tenant_id/.generated"
 
   # Copy tenant assets into frontend build context (Docker COPY requires files inside context)
@@ -84,6 +71,8 @@ create_tenant() {
   # Clean up injected files from build contexts
   rm -rf "$inject_dir"
   rm -f "$REPO_ROOT/bot/brand_config.py"
+
+  migrate_tenant "$tenant_id"
 
   log_info "Starting containers..."
   docker compose -f "$gen_dir/docker-compose.yml" up -d

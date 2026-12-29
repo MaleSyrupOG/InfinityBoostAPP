@@ -13,11 +13,14 @@ interface Partner {
   name: string
   permissions: string[]
   rate_limit_per_minute: number
+  max_unpaid_orders: number
   is_active: boolean
   created_at: string
   revoked_at: string | null
   last_used_at: string | null
   order_count: number
+  /** The ones that count for max_unpaid_orders. */
+  unpaid_orders: number
 }
 
 interface CreatePartnerResponse extends Partner {
@@ -25,6 +28,22 @@ interface CreatePartnerResponse extends Partner {
 }
 
 const AVAILABLE_SCOPES = ['catalog:read', 'orders:create', 'orders:read']
+
+/** With the limits of the API, which gives 20 to who has no other number. */
+function UnpaidOrdersField({ value = 20 }: { value?: number }) {
+  return (
+    <div>
+      <label htmlFor="max-unpaid-orders" className="block text-sm mb-1">Unpaid Orders at Once</label>
+      <input
+        id="max-unpaid-orders" name="max_unpaid_orders" type="number" className="input w-full" defaultValue={value} min={1} max={500} required
+        aria-describedby="max-unpaid-orders-hint"
+      />
+      <p id="max-unpaid-orders-hint" className="text-xs text-gray-400 mt-1">
+        Each one has a payment ticket in Discord, whose category takes 50 from everybody.
+      </p>
+    </div>
+  )
+}
 
 export default function PartnersTab() {
   const queryClient = useQueryClient()
@@ -39,7 +58,7 @@ export default function PartnersTab() {
   const partners = partnersQuery.data?.data ?? []
 
   const createMutation = useMutation({
-    mutationFn: (body: { name: string; permissions: string[]; rate_limit_per_minute: number }) =>
+    mutationFn: (body: { name: string; permissions: string[]; rate_limit_per_minute: number; max_unpaid_orders: number }) =>
       api.post<CreatePartnerResponse>('/admin/partners', body),
     onSuccess: (res) => {
       setNewApiKey(res.data.api_key)
@@ -77,6 +96,7 @@ export default function PartnersTab() {
       name: fd.get('name') as string,
       permissions: scopes,
       rate_limit_per_minute: Number(fd.get('rate_limit') || 60),
+      max_unpaid_orders: Number(fd.get('max_unpaid_orders')),
     })
   }
 
@@ -84,15 +104,16 @@ export default function PartnersTab() {
     e.preventDefault()
     if (!editingPartner) return
     const fd = new FormData(e.currentTarget)
-    const scopes = AVAILABLE_SCOPES.filter((s) => fd.get(`scope-${s}`) === 'on')
-    updateMutation.mutate({
-      id: editingPartner.id,
-      body: {
-        name: fd.get('name') as string,
-        permissions: scopes,
-        rate_limit_per_minute: Number(fd.get('rate_limit') || 60),
-      },
-    })
+    const before = { ...editingPartner, permissions: AVAILABLE_SCOPES.filter((s) => editingPartner.permissions.includes(s)) }
+    const written = {
+      name: fd.get('name') as string,
+      permissions: AVAILABLE_SCOPES.filter((s) => fd.get(`scope-${s}`) === 'on'),
+      rate_limit_per_minute: Number(fd.get('rate_limit') || 60),
+      max_unpaid_orders: Number(fd.get('max_unpaid_orders')),
+    }
+    // Only what changed: another admin can have saved the rest after this form was opened, and it would be put back
+    const changed = Object.entries(written).filter(([field, value]) => String(value) !== String(before[field as keyof typeof written]))
+    updateMutation.mutate({ id: editingPartner.id, body: Object.fromEntries(changed) })
   }
 
   const columns: Column<Partner>[] = [
@@ -118,6 +139,10 @@ export default function PartnersTab() {
     {
       key: 'order_count', header: 'Orders', sortable: true,
       render: (row) => <span className="font-mono">{row.order_count}</span>,
+    },
+    {
+      key: 'unpaid_orders', header: 'Unpaid Orders', sortable: true,
+      render: (row) => <span className="font-mono">{row.unpaid_orders} / {row.max_unpaid_orders}</span>,
     },
     {
       key: 'last_used_at', header: 'Last Used', sortable: true,
@@ -204,6 +229,7 @@ export default function PartnersTab() {
               <label className="block text-sm mb-1">Rate Limit (req/min)</label>
               <input name="rate_limit" type="number" className="input w-full" defaultValue={60} min={1} max={10000} />
             </div>
+            <UnpaidOrdersField />
             <button type="submit" disabled={createMutation.isPending} className="btn-primary w-full">
               {createMutation.isPending ? 'Creating...' : 'Create Partner'}
             </button>
@@ -237,6 +263,7 @@ export default function PartnersTab() {
               <label className="block text-sm mb-1">Rate Limit (req/min)</label>
               <input name="rate_limit" type="number" className="input w-full" defaultValue={editingPartner.rate_limit_per_minute} min={1} max={10000} />
             </div>
+            <UnpaidOrdersField value={editingPartner.max_unpaid_orders} />
 
             <div className="pt-2 border-t border-gray-700 text-xs text-gray-400 space-y-1">
               <div>Created: {new Date(editingPartner.created_at).toLocaleString('en-US')}</div>

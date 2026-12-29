@@ -2,7 +2,7 @@
 Email Service
 
 Handles sending transactional emails via SMTP.
-Supports HTML templates for order confirmations, status updates, and disputes.
+Supports HTML templates for what happens to an order: its status, its price, its payment and its booster.
 """
 
 import asyncio
@@ -206,72 +206,6 @@ def _as_text(send: Callable[..., bool]) -> Callable[..., bool]:
 
 
 @_as_text
-def send_order_confirmation(
-    to_email: str,
-    customer_name: str,
-    order_number: str,
-    service_name: str,
-    total_gold: int,
-    character_name: str,
-    realm: str
-) -> bool:
-    """Send order confirmation email."""
-    content = f"""
-    <h1 style="margin: 0 0 16px; font-size: 20px; font-weight: 600; color: #ffffff;">
-        Order Confirmed!
-    </h1>
-    <p style="margin: 0 0 24px; font-size: 14px; color: #9ca3af; line-height: 1.6;">
-        Hi {customer_name}, your order has been received and is awaiting payment.
-    </p>
-
-    <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background-color: #252540; border-radius: 8px; margin-bottom: 24px;">
-        <tr>
-            <td style="padding: 20px;">
-                <table role="presentation" width="100%" cellspacing="0" cellpadding="0">
-                    <tr>
-                        <td style="padding: 8px 0; border-bottom: 1px solid #2d2d44;">
-                            <span style="font-size: 12px; color: #6b7280;">Order Number</span><br>
-                            <span style="font-size: 14px; color: #d4a017; font-weight: 600;">{order_number}</span>
-                        </td>
-                    </tr>
-                    <tr>
-                        <td style="padding: 8px 0; border-bottom: 1px solid #2d2d44;">
-                            <span style="font-size: 12px; color: #6b7280;">Service</span><br>
-                            <span style="font-size: 14px; color: #ffffff;">{service_name}</span>
-                        </td>
-                    </tr>
-                    <tr>
-                        <td style="padding: 8px 0; border-bottom: 1px solid #2d2d44;">
-                            <span style="font-size: 12px; color: #6b7280;">Character</span><br>
-                            <span style="font-size: 14px; color: #ffffff;">{character_name} - {realm}</span>
-                        </td>
-                    </tr>
-                    <tr>
-                        <td style="padding: 8px 0;">
-                            <span style="font-size: 12px; color: #6b7280;">Total</span><br>
-                            <span style="font-size: 18px; color: #d4a017; font-weight: 700;">{total_gold:,}g</span>
-                        </td>
-                    </tr>
-                </table>
-            </td>
-        </tr>
-    </table>
-
-    <p style="margin: 0 0 8px; font-size: 14px; color: #9ca3af; line-height: 1.6;">
-        Please complete your payment in-game to start your boost.
-    </p>
-
-    {get_button_html("View Order", f"{FRONTEND_URL}/dashboard")}
-    """
-
-    return send_email(
-        to_email=to_email,
-        subject=f"Order Confirmed - {order_number}",
-        html_content=get_base_template(content, f"Your order {order_number} has been confirmed.")
-    )
-
-
-@_as_text
 def send_order_status_update(
     to_email: str,
     customer_name: str,
@@ -433,77 +367,6 @@ def send_booster_assigned(
         to_email=to_email,
         subject=f"Booster Assigned - {order_number}",
         html_content=get_base_template(content, f"A booster has been assigned to order {order_number}")
-    )
-
-
-@_as_text
-def send_dispute_update(
-    to_email: str,
-    customer_name: str,
-    order_number: str,
-    dispute_status: str,
-    message: Optional[str] = None
-) -> bool:
-    """Send dispute status update email."""
-    status_info = {
-        "open": {
-            "title": "Dispute Received",
-            "description": "We've received your dispute and our team is reviewing it."
-        },
-        "investigating": {
-            "title": "Dispute Under Investigation",
-            "description": "Our team is actively investigating your dispute."
-        },
-        "resolved": {
-            "title": "Dispute Resolved",
-            "description": "Your dispute has been resolved. Please check the details below."
-        },
-        "closed": {
-            "title": "Dispute Closed",
-            "description": "Your dispute has been closed."
-        }
-    }
-
-    info = status_info.get(dispute_status, {
-        "title": f"Dispute {dispute_status.title()}",
-        "description": f"Your dispute status has been updated to {dispute_status}."
-    })
-
-    message_html = ""
-    if message:
-        message_html = f"""
-        <div style="background-color: #252540; border-left: 3px solid #d4a017; padding: 16px; border-radius: 0 8px 8px 0; margin-bottom: 24px;">
-            <p style="margin: 0; font-size: 12px; color: #6b7280; margin-bottom: 8px;">Message from support:</p>
-            <p style="margin: 0; font-size: 14px; color: #ffffff; line-height: 1.6;">{message}</p>
-        </div>
-        """
-
-    content = f"""
-    <h1 style="margin: 0 0 16px; font-size: 20px; font-weight: 600; color: #ffffff;">
-        {info['title']}
-    </h1>
-    <p style="margin: 0 0 24px; font-size: 14px; color: #9ca3af; line-height: 1.6;">
-        Hi {customer_name}, {info['description']}
-    </p>
-
-    <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background-color: #252540; border-radius: 8px; margin-bottom: 24px;">
-        <tr>
-            <td style="padding: 20px;">
-                <span style="font-size: 12px; color: #6b7280;">Related Order</span><br>
-                <span style="font-size: 14px; color: #d4a017; font-weight: 600;">{order_number}</span>
-            </td>
-        </tr>
-    </table>
-
-    {message_html}
-
-    {get_button_html("View Dispute", f"{FRONTEND_URL}/disputes")}
-    """
-
-    return send_email(
-        to_email=to_email,
-        subject=f"{info['title']} - Order {order_number}",
-        html_content=get_base_template(content, info['description'])
     )
 
 

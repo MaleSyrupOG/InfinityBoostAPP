@@ -6,6 +6,7 @@ from datetime import datetime, timezone
 import aiohttp
 import discord
 import looks
+from addon_text import FIELD
 from discord.ext import commands
 from cogs.base import BaseCog, is_booster_or_admin, refused
 from discord import app_commands
@@ -21,6 +22,8 @@ logger = logging.getLogger(__name__)
 
 TRY_LATER = "Failed to create order. Please try again later."
 FRIENDS_SHOWN = 5  # of the ones whose order has not come yet, in /referral: Discord takes 1024 characters in a field
+
+COSTS_NOTHING = "The total is 0g: there is no gold to trade now. An admin will review your order."  # a sale can take the whole price off
 
 REFUND_LABELS = {
     "pending": "Pending Refund",
@@ -88,7 +91,7 @@ def customer_look(order: dict) -> tuple[str, str]:
         return icon, name
     if status == "cancelled" and order.get("refund"):
         return look.icon, f"{look.name} · {REFUND_LABELS[order['refund']['status']]}"
-    return look.icon, looks.FOR_CUSTOMERS.get(status, look.name)
+    return look.icon, looks.FOR_CUSTOMERS.get("nothing_to_pay" if looks.nothing_to_pay(order) else status, look.name)
 
 
 def team_reads(order: dict) -> str | None:
@@ -253,7 +256,7 @@ class OrdersCog(BaseCog):
                     description=f"Hello {customer.mention}!\n\nYour custom order request has been submitted!",
                     color=discord.Color.purple()
                 )
-                embed.add_field(name="Request", value=service_name.removeprefix("[CUSTOM] "), inline=False)
+                embed.add_field(name="Request", value=as_text(service_name.removeprefix("[CUSTOM] "), FIELD), inline=False)
                 embed.add_field(name="Character", value=f"{character_name}-{character_realm}", inline=True)
                 embed.add_field(name="Region", value=region.upper(), inline=True)
                 embed.add_field(name="Price", value=NO_PRICE, inline=True)
@@ -315,7 +318,7 @@ class OrdersCog(BaseCog):
         embed = discord.Embed(
             title=f"{title}: {order_number}", description=f"Hello {customer.mention}!\n\n{now}", color=discord.Color.gold(),
         )
-        embed.add_field(name="Service", value=service_name, inline=True)
+        embed.add_field(name="Service", value=as_text(service_name or "N/A"), inline=True)
         # With balance, the staff has to know why less gold than the price arrives.
         add_total(embed, order if balance_used(order) else {"total_gold": total_gold})
         embed.add_field(name="Region", value=region.upper(), inline=True)
@@ -328,7 +331,7 @@ class OrdersCog(BaseCog):
             embed.add_field(
                 name="📋 What Happens Next", inline=False,
                 value="There is no gold to trade now. An admin is looking at its payment." if is_paid
-                else "The total is 0g: there is no gold to trade now. An admin will review your order.",
+                else COSTS_NOTHING,
             )
         return embed
 
@@ -518,7 +521,7 @@ class OrdersCog(BaseCog):
             icon, status = customer_look(order)
             embed.add_field(
                 name=f"{icon} {order['order_number']}",
-                value=f"**{order['service_name']}**\n{order_price(order)} | {status}",
+                value=f"**{as_text(order['service_name'])}**\n{order_price(order)} | {status}",
                 inline=True
             )
 
@@ -700,7 +703,7 @@ class OrdersCog(BaseCog):
         icon, label = customer_look(order)
         embed = discord.Embed(title=f"Order {order['order_number']}", color=looks.of(status).color)
 
-        embed.add_field(name="Service", value=order["service_name"], inline=True)
+        embed.add_field(name="Service", value=as_text(order["service_name"]), inline=True)
         embed.add_field(name="Status", value=f"{icon} {label}", inline=True)
         embed.add_field(name="Total", value=order_price(order), inline=True)
         if status == "pending" and order.get("needs_price"):
@@ -709,6 +712,8 @@ class OrdersCog(BaseCog):
                 value="An admin will review your request and set the price. There is nothing to pay yet.",
                 inline=False,
             )
+        elif looks.nothing_to_pay(order) and not order.get("paid_with_balance"):
+            embed.add_field(name="What Happens Next", value=COSTS_NOTHING, inline=False)
         if order.get("refund"):
             refund = order["refund"]
             detail = f"{refund['amount']:,}g"
@@ -886,7 +891,7 @@ class CustomOrderModal(discord.ui.Modal, title="Custom Order Request"):
             color=discord.Color.purple()
         )
 
-        embed.add_field(name="Request", value=self.service_description.value, inline=False)
+        embed.add_field(name="Request", value=as_text(self.service_description.value, FIELD), inline=False)
         embed.add_field(name="Character", value=f"{self.character.value}-{self.realm.value}", inline=True)
         embed.add_field(name="Region", value=region_and_faction(region, faction), inline=True)
         embed.add_field(name="Price", value=NO_PRICE, inline=True)
@@ -1262,16 +1267,17 @@ async def order_made(cog, interaction: discord.Interaction, service_name: str, o
         color=discord.Color.green()
     )
 
+    costs_nothing = not paid and not result["total_gold"]
     look = looks.ORDER["confirmed" if paid else "pending"]
-    status = f"{look.icon} {'Paid with balance' if paid else looks.FOR_CUSTOMERS['pending']}"
-    embed.add_field(name="Service", value=service_name, inline=True)
+    status = f"{look.icon} " + ("Paid with balance" if paid else looks.FOR_CUSTOMERS["nothing_to_pay" if costs_nothing else "pending"])
+    embed.add_field(name="Service", value=as_text(service_name), inline=True)
     add_total(embed, result)
     embed.add_field(name="Status", value=status, inline=True)
     add_team(embed, result)
 
     if result.get("scheduled_for"):
         embed.add_field(name="Requested Time", value=requested_time(result["scheduled_for"]))
-    next_steps = "Wait for payment instructions from staff."
+    next_steps = COSTS_NOTHING if costs_nothing else "Wait for payment instructions from staff."
     if paid:
         next_steps = "Your balance covers this order, so there is no gold to send. It is confirmed and goes to our boosters now."
     embed.add_field(

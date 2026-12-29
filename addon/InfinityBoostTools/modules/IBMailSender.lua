@@ -260,6 +260,10 @@ function Module:OnMailSuccess()
     local entry = self:GetMailEntry(self.pendingMailTarget)
     if entry then
         self:LogMail(entry)
+        -- The game said that this one was sent. Its target is cleared below, so it counts once. The amount is in gold.
+        local stats = IBTools.db.char.stats
+        stats.goldSentToday = (stats.goldSentToday or 0) + (entry.amount or 0)
+        stats.goldSentTotal = (stats.goldSentTotal or 0) + (entry.amount or 0)
     end
     
     self.pendingMailTarget = nil

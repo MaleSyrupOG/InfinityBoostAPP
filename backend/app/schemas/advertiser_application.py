@@ -5,11 +5,10 @@ from app.models.advertiser_application import AdvertiserApplicationStatus
 from app.validation import sanitize_string, validate_discord_id
 
 
-class AdvertiserApplicationCreate(BaseModel):
+class AdvertiserApplicationForm(BaseModel):
+    """What somebody writes to apply. On the web, who they are is their account."""
     model_config = ConfigDict(strict=True)
 
-    discord_id: str
-    discord_username: str
     character_name: str
     character_realm: str
     region: str
@@ -18,18 +17,6 @@ class AdvertiserApplicationCreate(BaseModel):
     languages: list[str]
     availability: str
     why_join: str
-
-    @field_validator('discord_id')
-    @classmethod
-    def validate_discord_id_field(cls, v):
-        if not v or not v.strip():
-            raise ValueError("Discord ID is required")
-        return validate_discord_id(v)
-
-    @field_validator('discord_username')
-    @classmethod
-    def validate_discord_username(cls, v):
-        return sanitize_string(v, max_length=100)
 
     @field_validator('character_name')
     @classmethod
@@ -84,6 +71,24 @@ class AdvertiserApplicationCreate(BaseModel):
         if v:
             return sanitize_string(v, max_length=500)
         return v
+
+
+class AdvertiserApplicationCreate(AdvertiserApplicationForm):
+    """In Discord, the bot says who applies."""
+    discord_id: str
+    discord_username: str
+
+    @field_validator('discord_id')
+    @classmethod
+    def validate_discord_id_field(cls, v):
+        if not v or not v.strip():
+            raise ValueError("Discord ID is required")
+        return validate_discord_id(v)
+
+    @field_validator('discord_username')
+    @classmethod
+    def validate_discord_username(cls, v):
+        return sanitize_string(v, max_length=100)
 
 
 class AdvertiserApplicationReview(BaseModel):

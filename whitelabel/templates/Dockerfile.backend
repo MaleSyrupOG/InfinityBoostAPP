@@ -5,7 +5,7 @@ WORKDIR /app
 COPY requirements.txt .
 RUN pip install --no-cache-dir --require-hashes -r requirements.txt
 
-RUN useradd -m -u 1000 appuser && mkdir -p /app/logs && chown appuser:appuser /app/logs
+RUN useradd -m -u 1000 appuser && install -d -o appuser -g appuser /app/logs /app/uploads
 
 COPY --chown=appuser:appuser . .
 

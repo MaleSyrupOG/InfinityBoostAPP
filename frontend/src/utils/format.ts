@@ -15,6 +15,9 @@ type Priced = { total_gold: number; needs_price?: boolean; paid_with_balance?: b
 /** Nothing is left to send: gold the platform owed the customer covered the whole price. */
 export const isPaidWithBalance = (order: Priced) => !!order.paid_with_balance
 
+/** Of an order whose whole price a sale took off. The words of its ticket in Discord (COSTS_NOTHING in bot/cogs/orders.py). */
+export const COSTS_NOTHING = 'The total is 0g: there is no gold to trade now. An admin will review your order.'
+
 /** What the customer sends for an order. The API says why it is zero: a sale can also take the whole price off. */
 export function orderPrice(order: Priced): string {
   if (order.needs_price) return 'Price TBD'

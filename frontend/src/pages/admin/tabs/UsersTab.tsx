@@ -429,7 +429,7 @@ export default function UsersTab() {
                 <div className="text-xs text-gray-400">
                   Gold sold: {formatGold((selectedUser.total_advertised_gold ?? 0))}. The tier depends on their orders of the last 30 days, not on it.
                 </div>
-                {hasPermission(user, 'MANAGE_TIERS') && <div className="flex items-center gap-2">
+                {hasPermission(user, 'MANAGE_TIERS') && (isOwner || !selectedUser.is_owner) && <div className="flex items-center gap-2">
                   <select
                     value={selectedUser.advertiser_tier}
                     onChange={(e) =>
@@ -457,7 +457,7 @@ export default function UsersTab() {
               <div className="border border-wow-gold/30 rounded-lg p-4">
                 <div className="text-sm text-wow-gold">The owner of the website</div>
                 <div className="text-xs text-gray-400 mt-1">
-                  They have every permission, and give them to the other admins. Nobody else can change their roles, ban them or delete their account.
+                  They have every permission, and give them to the other admins. Nobody else can change their roles, their tier or their character, ban them or delete their account.
                 </div>
               </div>
             ) : hasRole(selectedUser, 'admin') && (isOwner ? (

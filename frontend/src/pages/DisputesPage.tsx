@@ -10,7 +10,7 @@ import { SEO } from '../components/SEO'
 import StatusBadge from '../components/ui/StatusBadge'
 import { apiReason } from '../utils/apiError'
 import { BOOST_STEPS } from '../utils/boostSteps'
-import { orderStatus } from '../utils/status'
+import { customerStatus, orderStatus } from '../utils/status'
 
 const MAX_EVIDENCE_SIZE = 10 * 1024 * 1024 // 10 MB
 const ALLOWED_EVIDENCE_TYPES = ['image/jpeg', 'image/png', 'image/gif', 'image/webp', 'application/pdf']
@@ -44,9 +44,9 @@ const DISPUTE_CATEGORIES = [
   { value: 'other', label: 'Other', description: 'Other issue not listed above' },
 ]
 
-/** The history of an order keeps its statuses and the stages of the boost. */
-const nameOfChange = (type: string, value: string) => (
-  BOOST_STEPS.find((step) => type === 'step' && step.value === value)?.label ?? orderStatus(value, 'customer').label
+/** The history of an order keeps its statuses and the stages of the boost. With a total of 0g, nobody had to pay it. */
+const nameOfChange = (type: string, value: string, total_gold: number) => (
+  BOOST_STEPS.find((step) => type === 'step' && step.value === value)?.label ?? customerStatus({ status: value, total_gold }).label
 )
 
 const PRIORITY_LABELS: Record<number, { color: string; label: string }> = {
@@ -554,6 +554,7 @@ export default function DisputesPage() {
               {(() => {
                 const ctx = (disputeDetailData?.data as any)?.context
                 if (!ctx) return null
+                const total = ctx.payment_status?.total_gold
                 return (
                   <div className="space-y-3">
                     {/* Order Timeline */}
@@ -568,9 +569,9 @@ export default function DisputesPage() {
                               </div>
                               <div className="w-2 h-2 rounded-full bg-blue-400 flex-shrink-0" />
                               <div>
-                                <span className="text-gray-300">{t.from_value ? nameOfChange(t.type, t.from_value) : '—'}</span>
+                                <span className="text-gray-300">{t.from_value ? nameOfChange(t.type, t.from_value, total) : '—'}</span>
                                 <span className="text-gray-500 mx-1">→</span>
-                                <span className="text-white font-medium">{nameOfChange(t.type, t.to_value)}</span>
+                                <span className="text-white font-medium">{nameOfChange(t.type, t.to_value, total)}</span>
                                 {t.actor_type && (
                                   <span className="text-gray-500 ml-2 text-xs">by {t.actor_type}</span>
                                 )}

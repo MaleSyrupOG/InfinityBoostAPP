@@ -22,7 +22,7 @@ import webhook_handlers
 from cogs.admin import AdminCog
 from cogs.applications import ApplicationsCog, SpecialtySelectView
 from cogs.characters import CharactersCog
-from cogs.orders import CreateOrderView, CustomOrderModal, OrderModalWithService, OrdersCog, customer_look
+from cogs.orders import CreateOrderView, CustomOrderModal, OrderModalWithService, OrdersCog, customer_look, order_made
 from cogs.services import ServicesCog
 from cogs.utilities import UtilitiesCog
 from config import Config
@@ -39,6 +39,7 @@ from tests.test_schedule import THRALL, asked_for, backend, interact, open_form,
 from tests.test_team_money import CODE, NUMBER, Click, api, pending, start_payout, tickets  # noqa: F401
 
 NOON = "2099-12-28T12:00:00"
+THRALL_AS_SENT = {"character_name": "Thrall", "character_realm": "Draenor", "region": "eu"}
 NOON_AT = int(datetime(2099, 12, 28, 12, tzinfo=timezone.utc).timestamp())
 
 
@@ -73,6 +74,24 @@ async def test_the_customer_reads_the_words_of_the_web(status, step, reads, colo
 
     assert (embed_fields(embed)["Status"], embed.color) == (reads, color)
     assert " ".join(customer_look(order)) == reads
+
+
+@pytest.mark.parametrize("total_gold, reads, next_steps", [
+    (80000, "⏳ Pending Payment", "Wait for payment instructions from staff."),
+    (0, "⏳ Pending", "The total is 0g: there is no gold to trade now. An admin will review your order."),
+])
+async def test_an_order_that_was_just_made_asks_only_for_what_there_is_to_pay(total_gold, reads, next_steps):
+    """A sale can take the whole price off."""
+    made = []
+
+    async def tell(embed):
+        made.append(embed_fields(embed))
+    cog = SimpleNamespace(give_payment_ticket=AsyncMock())
+
+    await order_made(cog, None, "Mythic+ 10", THRALL_AS_SENT, {"order_number": NUMBER, "total_gold": total_gold}, tell)
+
+    assert made[0]["Status"] == reads and made[0]["Next Steps"].startswith(next_steps)
+    assert cog.give_payment_ticket.await_count == 1
 
 
 @pytest.mark.parametrize("status, assembly, reads", [

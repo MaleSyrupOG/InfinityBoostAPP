@@ -57,11 +57,12 @@ BODIES = {
     "POST /advertiser-payments/initiate": AD_PAYOUT,
     "POST /advertiser-payments/initiate-bulk": {"items": [AD_PAYOUT]},
     "POST /advertiser/orders": {**CHARACTER, "customer_discord_id": "900000000000100001", "total_gold": 5},
-    "POST /partner/orders": {**CHARACTER, "customer_discord_id": "900000000000100001"},
+    "POST /partner/orders": {**CHARACTER, "service_id": "{service}", "customer_discord_id": "900000000000100001"},
 }
 # These name nothing that has to exist: the page gives a new order its id, and nobody reads the others.
 NO_REFERENCE = {
     ("POST /orders/", "order_id"), ("POST /admin/orders", "order_id"), ("POST /advertiser/orders", "order_id"),
+    ("POST /partner/orders", "order_id"),
     ("POST /admin/orders", "bundle_id"), ("PATCH /orders/{order}", "advertiser_id"),
 }
 IN_THE_PATH = {

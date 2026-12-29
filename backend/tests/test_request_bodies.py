@@ -65,17 +65,18 @@ APPLICATION = {  # what JoinTeam.tsx and the form of Discord send
 
 
 @pytest.mark.parametrize("path", ["/booster-applications", "/bot/booster-applications"])
-async def test_somebody_can_apply_to_be_a_booster(path, client, bot_client, db_session):
-    sent = await (bot_client if path.startswith("/bot") else client).post(path, json=APPLICATION)
+async def test_somebody_can_apply_to_be_a_booster(path, customer_client, customer_user, bot_client, db_session):
+    in_discord = path.startswith("/bot")
+    sent = await (bot_client if in_discord else customer_client).post(path, json=APPLICATION)
 
     assert sent.status_code == 200, sent.text
     assert (sent.json()["payment_preference"], sent.json()["status"]) == ("mail", "pending")
     saved = await db_session.get(BoosterApplication, uuid.UUID(sent.json()["id"]))
-    assert (saved.discord_id, saved.hours_per_week) == (APPLICATION["discord_id"], 10)
+    assert (saved.discord_id, saved.hours_per_week) == (APPLICATION["discord_id"] if in_discord else customer_user.discord_id, 10)
 
 
-async def test_an_application_with_another_payment_is_refused(client):
-    sent = await client.post("/booster-applications", json={**APPLICATION, "payment_preference": "bitcoin"})
+async def test_an_application_with_another_payment_is_refused(customer_client):
+    sent = await customer_client.post("/booster-applications", json={**APPLICATION, "payment_preference": "bitcoin"})
 
     assert sent.status_code == 422
     assert sent.json()["detail"][0]["loc"] == ["body", "payment_preference"]

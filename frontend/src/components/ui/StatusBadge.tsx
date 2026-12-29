@@ -1,4 +1,6 @@
-import { assemblyStatus, orderStatus, stateOf, teamStatusToShow, type StateOf, type StatusAudience } from '../../utils/status'
+import {
+  assemblyStatus, customerStatus, orderStatus, stateOf, teamStatusToShow, type StateOf, type StatusAudience, type StatusStyle,
+} from '../../utils/status'
 
 interface StatusBadgeProps {
   status: string
@@ -14,9 +16,18 @@ export function TeamStatusBadge({ order }: { order: { status: string; assembly_s
   return status ? <StatusBadge kind="assembly" status={status} /> : null
 }
 
-export default function StatusBadge({ status, kind = 'order', audience = 'staff', size = 'sm' }: StatusBadgeProps) {
-  const { label, className } = kind === 'order' ? orderStatus(status, audience)
+/** The badge of an order for its customer. With nothing to pay yet, it does not say that a payment is pending. */
+export function CustomerStatusBadge({ order, size }: { order: { status: string; total_gold: number }; size?: 'sm' | 'md' }) {
+  return <Badge {...customerStatus(order)} size={size} />
+}
+
+export default function StatusBadge({ status, kind = 'order', audience = 'staff', size }: StatusBadgeProps) {
+  const style = kind === 'order' ? orderStatus(status, audience)
     : kind === 'assembly' ? assemblyStatus(status) : stateOf(kind, status)
+  return <Badge {...style} size={size} />
+}
+
+function Badge({ label, className, size = 'sm' }: StatusStyle & { size?: 'sm' | 'md' }) {
   const sizing = size === 'md' ? 'px-2.5 py-1 text-sm' : 'px-2 py-0.5 text-xs'
   return (
     <span className={`inline-flex w-fit items-center whitespace-nowrap rounded font-medium ${sizing} ${className}`}>

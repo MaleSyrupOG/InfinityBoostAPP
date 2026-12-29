@@ -16,6 +16,7 @@ from discord.ext import commands
 from addon_text import FIELD
 from cogs.base import BaseCog, can_act_as
 from discord import app_commands
+from validation import as_text
 
 logger = logging.getLogger(__name__)
 
@@ -134,7 +135,7 @@ class PayoutExportCog(BaseCog):
         breakdown = []
         for key, entry in aggregated.items():
             orders_str = ", ".join(entry["orders"][:3]) + ("..." if len(entry["orders"]) > 3 else "")
-            breakdown.append(f"`{key}`: **{entry['amount']:,}g** ({orders_str})")
+            breakdown.append(f"`{as_text(key)}`: **{entry['amount']:,}g** ({orders_str})")
 
         files = []
         if any(len("\n".join(lines)) > FIELD for lines in (breakdown, not_exported)):

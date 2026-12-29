@@ -1,5 +1,5 @@
-import StatusBadge from '../components/ui/StatusBadge'
-import { formatGold, isPaidWithBalance, orderPrice } from '../utils/format'
+import { CustomerStatusBadge } from '../components/ui/StatusBadge'
+import { COSTS_NOTHING, formatGold, isPaidWithBalance, orderPrice } from '../utils/format'
 import { isBundleOrder } from '../utils/bundle'
 import { apiReason } from '../utils/apiError'
 import { useState, useEffect } from 'react'
@@ -228,7 +228,7 @@ function OrderLookup() {
                   />
                 )}
               </div>
-              <StatusBadge status={order.status} audience="customer" size="md" />
+              <CustomerStatusBadge order={order} size="md" />
             </div>
 
             {/* Progress Tracker */}
@@ -390,9 +390,8 @@ function OrderLookup() {
                 <div className="bg-green-500/10 border border-green-500/50 rounded p-4">
                   <p className="text-green-400">
                     {isPaidWithBalance(order)
-                      ? <><strong>Paid with balance:</strong> Your balance covers this order, so there is no gold to send. </>
-                      : <><strong>Nothing to pay:</strong> There is no gold to send for this order. </>}
-                    An admin will review it soon.
+                      ? <><strong>Paid with balance:</strong> Your balance covers this order, so there is no gold to send. An admin will review it soon.</>
+                      : <><strong>Nothing to pay:</strong> {COSTS_NOTHING}</>}
                   </p>
                 </div>
               )}

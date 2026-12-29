@@ -24,6 +24,8 @@ class ApiPartner(Base):
     permissions: Mapped[list] = mapped_column(JSONB, default=list)
     # The requests that its key can make in a minute (get_partner)
     rate_limit_per_minute: Mapped[int] = mapped_column(Integer, default=60)
+    # Its orders that can wait for their payment at once, each one with its ticket in Discord (refuse_more_orders)
+    max_unpaid_orders: Mapped[int] = mapped_column(Integer, default=20, server_default="20")
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=_utc_now_naive)
     revoked_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)

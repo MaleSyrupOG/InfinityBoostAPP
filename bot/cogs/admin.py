@@ -11,7 +11,7 @@ from discord import app_commands
 from config import Config
 from roll_embed import local_time, order_price
 from ticket_access import kind_of_ticket, saved_channel
-from validation import validate_order_number
+from validation import as_text, validate_order_number
 
 logger = logging.getLogger(__name__)
 
@@ -73,7 +73,7 @@ class AdminCog(BaseCog):
             embed.add_field(
                 name=f"{looks.of(order['status']).icon} {order['order_number']}",
                 value=(
-                    f"**{order['service_name']}**\n"
+                    f"**{as_text(order['service_name'])}**\n"
                     f"Customer: {order['customer_name']}\n"
                     f"Total: {order_price(order)}\n"
                     f"Booster: {booster}"
@@ -360,7 +360,7 @@ class AdminCog(BaseCog):
             description=f"Order **{order_number}** has been marked as completed.",
             color=looks.ORDER["completed"].color
         )
-        embed.add_field(name="Service", value=order["service_name"], inline=True)
+        embed.add_field(name="Service", value=as_text(order["service_name"]), inline=True)
         if order.get("booster_discord_id"):
             embed.add_field(name="Booster", value=f"<@{order['booster_discord_id']}>", inline=True)
 
@@ -410,7 +410,7 @@ class AdminCog(BaseCog):
             description=f"Price for order **{order_number}** has been set.",
             color=discord.Color.green()
         )
-        embed.add_field(name="Service", value=order["service_name"], inline=True)
+        embed.add_field(name="Service", value=as_text(order["service_name"]), inline=True)
         embed.add_field(name="New Price", value=f"{gold_amount:,}g", inline=True)
         embed.add_field(name="Previous Price", value=order_price(order), inline=True)
 
@@ -426,7 +426,7 @@ class AdminCog(BaseCog):
                         description=f"The price for this order has been set to **{gold_amount:,}g**",
                         color=discord.Color.gold()
                     )
-                    price_embed.add_field(name="Service", value=order["service_name"], inline=False)
+                    price_embed.add_field(name="Service", value=as_text(order["service_name"]), inline=False)
                     add_team(price_embed, order)
                     payment = await self.api.get_payment(order_number)
                     # An order that is paid already, or whose payment was marked as sent, can get another price

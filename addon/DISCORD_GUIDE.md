@@ -112,7 +112,8 @@ Opens Mail Sender with each booster's name and gold amount. Go to mailbox → Se
 /ib stats export     → paste with /report-session
 /ib tradelog export  → paste with /log-trades
 ```
-Those two go to the staff. They are for boosters, advertisers and admins.
+Those two go to the staff. They are for boosters, advertisers and admins, and have to be of the character that you linked.
+The stats count as gold sent what you give in trades and what the Mail Sender sends. The trade log has the gold in copper, as the game counts it: the bot shows it in gold.
 
 ---
 # 5 — Discord Bot Commands & Troubleshooting

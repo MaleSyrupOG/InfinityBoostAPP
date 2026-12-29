@@ -40,7 +40,7 @@ def with_admin(discord_id: str | None, roles: list[str] | None) -> list[str]:
 
 
 def refuse_to_touch(discord_id: str, by: User) -> None:
-    """For what changes who somebody is: their roles, a ban or their account."""
+    """For what changes the account of somebody: their roles, a ban, their tiers or the character that is theirs."""
     if is_owner(discord_id) and not is_owner(by.discord_id):
         raise HTTPException(403, "This is the account of the owner of the website, and only they can change it")
 

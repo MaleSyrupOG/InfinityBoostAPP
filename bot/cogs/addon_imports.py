@@ -19,6 +19,7 @@ logger = logging.getLogger(__name__)
 
 NAME = 100  # as much as it is shown of a name that comes in a pasted text
 LARGEST = 10**15  # more than there is in the game
+COPPER = 10_000  # what 1 gold is in the game. The trades of the export are in copper, in every copy of the addon that people have
 
 
 def _decode_payload(text: str, expected_prefix: str) -> dict | None:
@@ -51,6 +52,11 @@ def _wrong_number(error: NotANumber, export: str) -> str:
     return f"The number in `{error}` is not right: it has to be 0 or more. Copy the text again from `{export}`."
 
 
+def _gold(copper: int) -> str:
+    """In whole gold: the silver is left out, also when it is negative."""
+    return f"{int(copper / COPPER):,}g"
+
+
 def _character(data: dict) -> str:
     return "-".join(as_text(str(data.get(part, "?")), NAME) for part in ("character", "realm"))
 
@@ -74,6 +80,37 @@ class AddonImportsCog(BaseCog):
                 return None
         except Exception:
             return None
+
+    async def _is_of_another(self, interaction: discord.Interaction, data: dict, what: str) -> bool:
+        """Is the text of another character than the one that they linked? Then they read it, and the staff gets nothing."""
+        linked = await self._get_linked_char(str(interaction.user.id))
+        if not linked or data.get("character") == linked.get("character_name"):
+            return False
+        await interaction.followup.send(
+            f"Character mismatch: {what} are from **{as_text(str(data.get('character')), NAME)}** "
+            f"but your linked character is **{as_text(linked['character_name'])}**.",
+            ephemeral=True,
+        )
+        return True
+
+    async def _send_to_the_staff(self, interaction: discord.Interaction, embed: discord.Embed, what: str, sent: str) -> None:
+        """To their audit channel. Whoever sent it reads `sent`, or that they did not get it."""
+        embed.timestamp = datetime.now(timezone.utc)
+        embed.set_author(name=interaction.user.display_name, icon_url=interaction.user.display_avatar.url)
+        channel = self.bot.get_channel(Config.AUDIT_LOG_CHANNEL_ID)
+        try:
+            if channel:
+                await channel.send(embed=embed)
+        except discord.HTTPException as e:
+            logger.error("[AddonImports] Could not write in the audit channel: %s", e)
+            channel = None
+        if not channel:
+            logger.warning("[AddonImports] The %s of %s did not reach the staff", what, interaction.user.id)
+        await interaction.followup.send(
+            sent if channel else f"Your {what} could not be sent to the staff: their channel is not set up, or I cannot write in it. "
+                                 "Tell an admin.",
+            ephemeral=True,
+        )
 
     # ------------------------------------------------------------------
     # /report-session — receive [IBStats:1] from addon
@@ -104,14 +141,7 @@ class AddonImportsCog(BaseCog):
             )
             return
 
-        # Validate character matches linked char
-        linked = await self._get_linked_char(str(interaction.user.id))
-        if linked and data.get("character") != linked.get("character_name"):
-            await interaction.followup.send(
-                f"Character mismatch: stats are from **{as_text(str(data.get('character')), NAME)}** "
-                f"but your linked character is **{linked['character_name']}**.",
-                ephemeral=True,
-            )
+        if await self._is_of_another(interaction, data, "stats"):
             return
 
         try:
@@ -121,23 +151,13 @@ class AddonImportsCog(BaseCog):
             await interaction.followup.send(_wrong_number(e, "/ib stats export"), ephemeral=True)
             return
 
-        # Post to audit channel
-        audit_channel = self.bot.get_channel(Config.AUDIT_LOG_CHANNEL_ID)
-        if audit_channel:
-            embed = discord.Embed(
-                title="Session Stats Report",
-                color=discord.Color.blue(),
-                timestamp=datetime.now(timezone.utc),
-            )
-            embed.set_author(name=interaction.user.display_name, icon_url=interaction.user.display_avatar.url)
-            embed.add_field(name="Character", value=_character(data), inline=True)
-            embed.add_field(name="Macros Today", value=str(macros_today), inline=True)
-            embed.add_field(name="Macros Total", value=str(macros_total), inline=True)
-            embed.add_field(name="Gold Sent Today", value=f"{gold_today:,}g", inline=True)
-            embed.add_field(name="Gold Sent Total", value=f"{gold_total:,}g", inline=True)
-            await audit_channel.send(embed=embed)
-
-        await interaction.followup.send("Session stats submitted.", ephemeral=True)
+        embed = discord.Embed(title="Session Stats Report", color=discord.Color.blue())
+        embed.add_field(name="Character", value=_character(data), inline=True)
+        embed.add_field(name="Macros Today", value=str(macros_today), inline=True)
+        embed.add_field(name="Macros Total", value=str(macros_total), inline=True)
+        embed.add_field(name="Gold Sent Today", value=f"{gold_today:,}g", inline=True)
+        embed.add_field(name="Gold Sent Total", value=f"{gold_total:,}g", inline=True)
+        await self._send_to_the_staff(interaction, embed, "session stats", "Session stats submitted.")
 
     # ------------------------------------------------------------------
     # /log-trades — receive [IBTrades:1] from addon
@@ -172,6 +192,9 @@ class AddonImportsCog(BaseCog):
             await interaction.followup.send("No trades in the export.", ephemeral=True)
             return
 
+        if await self._is_of_another(interaction, data, "trades"):
+            return
+
         try:
             total_in = sum(_number(trade, "gold_in") for trade in trades)
             total_out = sum(_number(trade, "gold_out") for trade in trades)
@@ -179,25 +202,13 @@ class AddonImportsCog(BaseCog):
             await interaction.followup.send(_wrong_number(e, "/ib tradelog export"), ephemeral=True)
             return
 
-        # Post summary to audit channel
-        audit_channel = self.bot.get_channel(Config.AUDIT_LOG_CHANNEL_ID)
-        if audit_channel:
-            embed = discord.Embed(
-                title="Trade Log Submission",
-                color=discord.Color.orange(),
-                timestamp=datetime.now(timezone.utc),
-            )
-            embed.set_author(name=interaction.user.display_name, icon_url=interaction.user.display_avatar.url)
-            embed.add_field(name="Character", value=_character(data), inline=True)
-            embed.add_field(name="Trades", value=str(len(trades)), inline=True)
-            embed.add_field(name="Gold In", value=f"{total_in:,}g", inline=True)
-            embed.add_field(name="Gold Out", value=f"{total_out:,}g", inline=True)
-            embed.add_field(name="Net", value=f"{total_in - total_out:,}g", inline=True)
-            await audit_channel.send(embed=embed)
-
-        await interaction.followup.send(
-            f"Trade log submitted: {len(trades)} trade(s).", ephemeral=True
-        )
+        embed = discord.Embed(title="Trade Log Submission", color=discord.Color.orange())
+        embed.add_field(name="Character", value=_character(data), inline=True)
+        embed.add_field(name="Trades", value=str(len(trades)), inline=True)
+        embed.add_field(name="Gold In", value=_gold(total_in), inline=True)
+        embed.add_field(name="Gold Out", value=_gold(total_out), inline=True)
+        embed.add_field(name="Net", value=_gold(total_in - total_out), inline=True)
+        await self._send_to_the_staff(interaction, embed, "trade log", f"Trade log submitted: {len(trades)} trade(s).")
 
 
 async def setup(bot):

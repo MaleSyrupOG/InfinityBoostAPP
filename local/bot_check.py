@@ -206,7 +206,8 @@ async def check_custom_order():
     """The Custom Order form against the real API: it waits for its price, then for its payment, then for a roll."""
     from cogs.orders import CustomOrderModal
 
-    api, request = bot.shared_api, "Heroic raid with loot. " * 21
+    api, request = bot.shared_api, "[Heroic raid](https://raid.test) " + "with loot. " * 42
+    shown = r"[Heroic raid]\(https://raid.test)"  # where the link goes is read, in every message with the name of the order
     modal, event = CustomOrderModal(bot.get_cog("OrdersCog")), interaction()
     fill(
         modal, service_description=request, character="Customcheck", realm="Silvermoon", place="eu:horde",
@@ -216,7 +217,7 @@ async def check_custom_order():
     embed = event.followup.send.call_args.kwargs["embed"]
     assert embed.title == "Custom Order Created!", embed.title
     number = (await api.list_orders(customer_discord_id=str(event.user.id), limit=1))[0]["order_number"]
-    assert number in embed.description
+    assert number in embed.description and any(shown in field.value for field in embed.fields), embed.to_dict()
     gold = {
         "order_number": number, "gold_amount": 50000, "character_received": "Localtest",
         "realm_received": "Silvermoon", "confirmed_by_discord_id": "900000000000000004",
@@ -232,7 +233,9 @@ async def check_custom_order():
         order = await api.get_order(number)
         assert request in order["notes"] and order["needs_price"] and order["payment_due_at"] is None
         status = (await invoke("my-status")).followup.send.call_args.kwargs["embed"]
-        assert "Price TBD" in [field.value for field in status.fields]
+        reads = {field.name: field.value for field in status.fields}
+        assert (reads["Total"], reads["Status"]) == ("Price TBD", "⏳ Pending"), reads  # there is nothing to pay yet
+        assert reads["Service"].startswith(f"[Custom] {shown}"), reads
         assert "no price yet" in (await api.create_transaction({**gold, "type": "payment"}))["error"]
         assert (await api.get_transactions(number, ADMIN))["transactions"] == []
 
@@ -1481,27 +1484,39 @@ async def check_advertiser_application():
     from webhook_handlers import handle_new_advertiser_application
 
     channel, admin = FakeChannel(44, "applications"), FakeMember(900000000000000004, "Local Admin", [Config.ADMIN_ROLE_ID])
+    # In Discord, somebody without a profile: whoever uses the demo can have applied with one of those
+    who = SimpleNamespace(id=900000000000000090, name="Local Applicant")
+    # On the web it is of the account that is signed in, whoever the page says: the first of these that has not applied by itself
+    profiles = (
+        ("booster3", 900000000000000006, "Local Booster 3"), ("booster4", 900000000000000007, "Local Booster 4"),
+        ("booster2", 900000000000000005, "Local Booster 2"), ("customer", 900000000000000001, "Local Customer"),
+    )
     guild, path = FakeGuild([channel], [admin]), "/admin/advertiser-applications"
     why = "I know a lot of people who'd buy & don't want to wait"  # the API keeps it with the codes of HTML
 
     def applicant():
-        """Somebody without a profile: whoever uses the demo can have applied with one of those."""
         event = interaction()
-        event.user.id, event.user.name, event.guild, event.client = 900000000000000090, "Local Applicant", guild, bot
+        event.user.id, event.user.name, event.guild, event.client = who.id, who.name, guild, bot
         return event
 
     async with web_client() as web:
         session, _ = await sign_in(web, "admin")
 
-        async def applications():
+        async def everybody():
             async with web.get(path, params={"page_size": 100}, headers=session) as response:
                 response.raise_for_status()
-                return [one for one in await response.json() if one["discord_id"] == str(applicant().user.id)]
+                return await response.json()
+
+        async def applications():
+            return [one for one in await everybody() if one["discord_id"] == str(who.id)]
 
         async def delete_them():
-            for one in await applications():
-                async with web.delete(f"{path}/{one['id']}", headers=session) as response:
-                    response.raise_for_status()
+            """The ones of this check, which are of its character. One that somebody made in the demo stays."""
+            ours = {str(who.id), *(str(discord_id) for _, discord_id, _ in profiles)}
+            for one in await everybody():
+                if one["character_name"] == "Localcheck" and one["discord_id"] in ours:
+                    async with web.delete(f"{path}/{one['id']}", headers=session) as response:
+                        response.raise_for_status()
 
         async def reject():
             """It is in the channel, the API knows in which message, its button answers it and the applicant hears it."""
@@ -1513,7 +1528,7 @@ async def check_advertiser_application():
             click = interaction()
             click.user, click.guild, click.message, click.client = admin, guild, message, bot
             await message.view.children[1].callback(click)
-            form, told = click.response.send_modal.call_args.args[0], FakeMember(applicant().user.id, "Local Applicant")
+            form, told = click.response.send_modal.call_args.args[0], FakeMember(who.id, who.name)
             form.admin_notes._value = "Come back with more customers"
             with patch.object(bot, "fetch_user", AsyncMock(return_value=told)) as found:
                 await form.on_submit(click)
@@ -1542,14 +1557,24 @@ async def check_advertiser_application():
             assert "Submitted" in event.followup.send.call_args.kwargs["embed"].title, event.followup.send.call_args
             await reject()
 
+            applied = {one["discord_id"] for one in await everybody()}
+            free = [one for one in profiles if str(one[1]) not in applied]
+            assert free, "Every profile has an application of its own: delete one in Applications to run this check"
+            profile, who.id, who.name = free[0]
+            theirs, _ = await sign_in(web, profile)
+            asked = {
+                "discord_id": "900000000000000090", "discord_username": "Local Applicant", "region": "EU", "character_name": "Localcheck",
+                "character_realm": "Silvermoon", "experience_level": "some", "languages": ["English"], "availability": "10-20", "why_join": why,
+            }
+            async with web.post("/advertiser-applications", json=asked) as response:
+                assert response.status == 401, response.status
+
             async def apply_on_the_web():
-                async with web.post("/advertiser-applications", json={
-                    "discord_id": str(applicant().user.id), "discord_username": "Local Applicant", "region": "EU",
-                    "character_name": "Localcheck", "character_realm": "Silvermoon", "experience_level": "some",
-                    "languages": ["English"], "availability": "10-20", "why_join": why,
-                }) as response:
+                async with web.post("/advertiser-applications", headers=theirs, json=asked) as response:
                     response.raise_for_status()
-                    return await response.json()
+                    sent = await response.json()
+                    assert (sent["discord_id"], sent["discord_username"]) == (str(who.id), who.name), sent
+                    return sent
 
             before, sent = await deliveries(), await apply_on_the_web()
             assert (await deliveries() - before)["/webhook/new-advertiser-application"] == 1
@@ -1775,7 +1800,7 @@ async def check_permissions():
             async with web.patch(f"/admin/users/{user['id']}", headers=boss, json={"roles": ["customer", "booster", "admin"]}) as response:
                 assert response.status == 400 and "Discord server" in (await response.json())["detail"], await response.text()
             await in_the_server(admin=True)
-            await call("PATCH", f"/admin/users/{user['id']}/permissions", json={"permissions": ["MANAGE_USERS"]})
+            await call("PATCH", f"/admin/users/{user['id']}/permissions", json={"permissions": ["MANAGE_USERS", "MANAGE_TIERS"]})
             path, given = f"/admin/users/{owner['id']}", {"permissions": ["MANAGE_USERS", "MANAGE_ORDERS"]}
             for method, touched, body, why in (
                 ("PATCH", f"/admin/users/{user['id']}/permissions", given, "Only the owner of the website can change"),
@@ -1783,10 +1808,13 @@ async def check_permissions():
                 ("PATCH", path, {"roles": ["customer", "admin", "booster"]}, "This is the account of the owner of the website"),
                 ("POST", f"{path}/ban", None, "This is the account of the owner of the website"),
                 ("DELETE", path, None, "This is the account of the owner of the website"),
+                ("POST", f"/admin/tiers/override/{owner['id']}", {"new_tier": "gold", "reason": "Check"}, "This is the account of the owner"),
             ):
                 async with web.request(method, touched, headers=page, json=body) as response:
                     said = (await response.json())["detail"]
                     assert response.status == 403 and said.startswith(why), (method, touched, response.status, said)
+            said = await says("admin-link", FakeMember(ADMIN, "Local Admin"), "Mine", "Illidan")
+            assert said.startswith("This is the account of the owner of the website"), said
             await call("PATCH", f"/admin/users/{user['id']}/permissions", json={"permissions": ["MANAGE_PAYMENTS"]})
 
             for name, *written in (("admin stats",), ("admin orders",), ("report",), ("admin cancel", number, None)):

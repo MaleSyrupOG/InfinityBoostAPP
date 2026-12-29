@@ -147,6 +147,7 @@ def _reset_rate_limiters():
     """Clear all in-memory rate limiter state before each test."""
     from app.middleware import (
         BoundedRateLimiter,
+        good_partner_keys,
         rate_limit_bot_api,
         rate_limit_auth,
         rate_limit_strict,
@@ -161,6 +162,7 @@ def _reset_rate_limiters():
     global_limiter = BoundedRateLimiter.get_instance()
     if global_limiter is not None:
         global_limiter.requests.clear()
+    good_partner_keys.clear()
     for limiter in (
         rate_limit_bot_api,
         rate_limit_auth,

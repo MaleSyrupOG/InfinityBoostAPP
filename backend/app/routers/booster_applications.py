@@ -15,12 +15,13 @@ from app.models.user import User, UserRole
 from app.owner import refuse_to_touch
 from app.schemas.booster_application import (
     BoosterApplicationCreate,
+    BoosterApplicationForm,
     BoosterApplicationReview,
     BoosterApplicationResponse,
     BoosterApplicationStatusCheck,
     BoosterApplicationMessageUpdate
 )
-from app.services.auth import get_admin_user, get_current_user, has_role
+from app.services.auth import TO_APPLY, get_admin_user, get_current_user, has_role, refuse_outside_the_server
 from app.services.bot_webhook import tell_bot
 from app.permissions import discord_admin, discord_permission, require_permission, MANAGE_RECRUITMENT
 
@@ -46,31 +47,28 @@ def _for_discord(application: BoosterApplication) -> dict:
 
 
 # =============================================================================
-# PUBLIC ENDPOINTS
+# WHO APPLIES
 # =============================================================================
 
 @router.post("/booster-applications", response_model=BoosterApplicationResponse)
 async def submit_application(
-    data: BoosterApplicationCreate,
+    data: BoosterApplicationForm,
+    user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
     _rl=Depends(rate_limit_submissions),
 ):
-    """Submit a booster application (public endpoint)."""
-    # Check if user already has booster role
-    user_result = await db.execute(
-        select(User).where(User.discord_id == data.discord_id)
-    )
-    user = user_result.scalar_one_or_none()
-    if user and has_role(user, "booster"):
+    """Apply to be a booster. The application is of the account that sends it, whatever else it says: a yes gives a role."""
+    if has_role(user, "booster"):
         raise HTTPException(
             status_code=400,
             detail="You are already a booster! No need to reapply."
         )
+    await refuse_outside_the_server(user.discord_id, TO_APPLY)
 
     # Check for pending/reviewing applications (block duplicates, but allow reapply after rejection)
     existing = await db.execute(
         select(BoosterApplication).where(
-            BoosterApplication.discord_id == data.discord_id,
+            BoosterApplication.discord_id == user.discord_id,
             BoosterApplication.status.in_([
                 BoosterApplicationStatus.PENDING,
                 BoosterApplicationStatus.REVIEWING
@@ -85,8 +83,8 @@ async def submit_application(
 
     # Create application
     application = BoosterApplication(
-        discord_id=data.discord_id,
-        discord_username=data.discord_username,
+        discord_id=user.discord_id,
+        discord_username=user.discord_username,
         character_name=data.character_name,
         character_realm=data.character_realm,
         region=data.region,

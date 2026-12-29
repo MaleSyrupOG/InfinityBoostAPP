@@ -24,7 +24,9 @@ ORDER = {
 }
 
 # The staff reads the names above, and a customer what the status means for them
-FOR_CUSTOMERS = {"pending": "Pending Payment", "confirmed": "Payment Confirmed", "rolling": "Finding Booster"}
+FOR_CUSTOMERS = {
+    "pending": "Pending Payment", "nothing_to_pay": "Pending", "confirmed": "Payment Confirmed", "rolling": "Finding Booster",
+}
 
 # How far a team is. An order that takes nobody has its own status instead
 TEAM = {
@@ -66,6 +68,11 @@ NOTICES = {
 def of(status: str) -> Look:
     """How an order in this status looks. One that the bot does not know stays readable."""
     return ORDER.get(status) or TEAM.get(status) or Look(status.replace("_", " ").title(), "•", discord.Color.greyple())
+
+
+def nothing_to_pay(order: dict) -> bool:
+    """It is not paid, and there is nothing to pay yet: it costs 0g, or it waits for its price. The web has this rule too."""
+    return order["status"] == "pending" and not order["total_gold"]
 
 
 def of_notice(status: str | None) -> tuple[str, discord.Color]:

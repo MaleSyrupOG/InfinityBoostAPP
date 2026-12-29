@@ -306,11 +306,22 @@ async def get_discord_guild_member(user_id: str) -> dict | None:
         return None
 
 
-async def refuse_outside_the_server(discord_id: str) -> None:
-    """An order that an advertiser books is paid in a ticket of the Discord server: its customer has to be there.
+# Why somebody has to be in the server, as they read it.
+FOR_THEIR_ORDER = (
+    "The customer must be a member of our Discord server, where their payment ticket opens. Ask them to join it, and then create "
+    "the order"
+)
+TO_APPLY = (
+    "You must be a member of our Discord server to apply: the staff answers you there. Join it, and then send your application"
+)
 
-    Only when Discord says that they are not. If it does not answer, or this copy has no server, the order goes on: whoever
-    has no ticket is told to the admins (open_payment_ticket).
+
+async def refuse_outside_the_server(discord_id: str, why: str = FOR_THEIR_ORDER) -> None:
+    """An order that an advertiser books is paid in a ticket of the Discord server: its customer has to be there. So does
+    whoever applies to work here, because their role is of the server.
+
+    Only when Discord says that they are not. If it does not answer, or this copy has no server, it goes on: whoever has no
+    ticket is told to the admins (open_payment_ticket).
     """
     if not settings.discord_bot_token or not settings.discord_guild_id:
         return
@@ -321,13 +332,10 @@ async def refuse_outside_the_server(discord_id: str) -> None:
                 headers={"Authorization": f"Bot {settings.discord_bot_token}"},
             )
     except httpx.HTTPError as e:
-        logger.warning("Discord did not say if a customer is in the server: %s", type(e).__name__)
+        logger.warning("Discord did not say if somebody is in the server: %s", type(e).__name__)
         return
     if response.status_code == 404:
-        raise HTTPException(
-            400, "The customer must be a member of our Discord server, where their payment ticket opens. Ask them to join it, "
-                 "and then create the order",
-        )
+        raise HTTPException(400, why)
 
 
 def determine_user_roles(discord_id: str, member_data: dict | None) -> list[str]:

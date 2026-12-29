@@ -14,6 +14,7 @@ from app.models.booster_application import BoosterApplication
 from app.models.user import User
 from app.permissions import ALL_PERMISSIONS
 from app.routers import advertiser_applications, booster_applications
+from tests.test_friend_reward import account, web  # noqa: F401  fixtures
 from tests.test_team_invitations import as_user, person  # noqa: F401  fixtures
 
 pytestmark = pytest.mark.asyncio(loop_scope="session")
@@ -106,10 +107,12 @@ def applied(kind, bot_client):
     return send
 
 
-async def test_the_staff_reads_in_discord_all_that_the_applicant_wrote(kind, client, monkeypatch):
+async def test_the_staff_reads_in_discord_all_that_the_applicant_wrote(kind, web, account, monkeypatch):  # noqa: F811
     """Without why they want to join, or what they have done, the message of the web was not enough to answer it."""
+    applicant = await account("Applicant")
     wrote = {
-        **{key: value for key, value in WHO.items() if key != "status"}, **SENT[kind], "character_realm": "Mal'Ganis",
+        **{key: value for key, value in WHO.items() if key != "status"}, "discord_id": applicant.discord_id, **SENT[kind],
+        "character_realm": "Mal'Ganis",
         **({"raiderio_url": "https://raider.io/characters/eu/malganis/Thrall?a=1&b=2",
             "experience_description": "I've led raids & keys, all <10 deaths"} if kind == "booster"
            else {"previous_communities": "Gallywix & Dawn", "languages": ["English", "Gaeilge (it's Irish)"],
@@ -121,7 +124,7 @@ async def test_the_staff_reads_in_discord_all_that_the_applicant_wrote(kind, cli
         told.append((what, body))
     monkeypatch.setattr(booster_applications if kind == "booster" else advertiser_applications, "tell_bot", tell_bot)
 
-    made = await client.post(f"/{kind}-applications", json=wrote)
+    made = await web(applicant, "POST", f"/{kind}-applications", json=wrote)
 
     assert made.status_code == 200, made.text
     (what, body), = told
@@ -130,7 +133,9 @@ async def test_the_staff_reads_in_discord_all_that_the_applicant_wrote(kind, cli
     assert body["created_at"] == made.json()["created_at"]  # it can be shown much later
 
 
-async def test_the_bot_reads_the_ones_that_have_no_message(kind, applied, client, bot_client, admin_client, monkeypatch):
+async def test_the_bot_reads_the_ones_that_have_no_message(
+    kind, applied, client, web, account, bot_client, admin_client, monkeypatch,  # noqa: F811
+):
     """Discord was out when they came, and the staff would only have them in the panel. The oldest one first."""
     told = []
 
@@ -138,7 +143,7 @@ async def test_the_bot_reads_the_ones_that_have_no_message(kind, applied, client
         told.append(body)
     monkeypatch.setattr(booster_applications if kind == "booster" else advertiser_applications, "tell_bot", tell_bot)
     path = f"/bot/{kind}-applications"
-    lost = await client.post(f"/{kind}-applications", json={
+    lost = await web(await account("Applicant"), "POST", f"/{kind}-applications", json={
         **{key: value for key, value in WHO.items() if key != "status"}, **SENT[kind], "character_realm": "Mal'Ganis",
     })
     lost_id = lost.json()["id"]

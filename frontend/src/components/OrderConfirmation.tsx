@@ -1,10 +1,10 @@
 import PaymentDeadline from './PaymentDeadline'
 import TradeStep from './TradeStep'
-import StatusBadge from './ui/StatusBadge'
+import StatusBadge, { CustomerStatusBadge } from './ui/StatusBadge'
 import { useRef, useEffect } from 'react'
 import { useNavigate } from 'react-router'
 import type { PayTo, Service, SavedCharacter } from '../services/api'
-import { isPaidWithBalance, orderPrice } from '../utils/format'
+import { COSTS_NOTHING, isPaidWithBalance, orderPrice } from '../utils/format'
 
 interface OrderDetails {
   character_name: string
@@ -147,8 +147,10 @@ export default function OrderConfirmation({
           </div>
           <div className="flex justify-between">
             <dt className="text-gray-400">Status:</dt>
-            {/* For a customer it would say Pending Payment */}
-            <dd><StatusBadge status={paidWithBalance ? 'confirmed' : 'pending'} audience={costsNothing ? 'staff' : 'customer'} /></dd>
+            <dd>
+              {paidWithBalance ? <StatusBadge status="confirmed" audience="customer" />
+                : <CustomerStatusBadge order={{ status: 'pending', total_gold: orderDetails.total_gold }} />}
+            </dd>
           </div>
         </dl>
       </div>
@@ -159,11 +161,10 @@ export default function OrderConfirmation({
           Your balance covers this order, so there is no gold to send. It is confirmed and goes to our boosters now.
         </p>
       ) : costsNothing ? (
-        // The words of its ticket in Discord (_payment_embed in bot/cogs/orders.py)
         <div className="text-left bg-gray-800 rounded p-3 sm:p-4 mb-6">
           <h3 className="font-bold mb-2 text-sm sm:text-base">What Happens Next</h3>
           <p className="text-gray-300 text-sm sm:text-base">
-            The total is 0g: there is no gold to trade now. An admin will review your order.
+            {COSTS_NOTHING}
           </p>
         </div>
       ) : (

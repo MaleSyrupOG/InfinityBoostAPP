@@ -95,7 +95,7 @@ async def handle_order_complete(request):
                 description=f"Your order **{order_number}** has been completed successfully!",
                 color=looks.ORDER["completed"].color
             )
-            embed.add_field(name="Service", value=service_name or "N/A", inline=True)
+            embed.add_field(name="Service", value=as_text(service_name or "N/A"), inline=True)
             embed.add_field(
                 name="Thank You!",
                 value="Thank you for using our boosting service. We hope you're satisfied with the results!",
@@ -274,9 +274,9 @@ async def handle_booster_payout(request):
             color=discord.Color.gold()
         )
         embed.add_field(name="Amount", value=f"{gold_amount:,}g", inline=True)
-        embed.add_field(name="Sent To", value=f"{character_received}-{realm_received}", inline=True)
+        embed.add_field(name="Sent To", value=as_text(f"{character_received}-{realm_received}"), inline=True)
         if service_name:
-            embed.add_field(name="Service", value=service_name, inline=True)
+            embed.add_field(name="Service", value=as_text(service_name), inline=True)
         embed.add_field(
             name="View Earnings",
             value=f"[Earnings Dashboard]({Config.FRONTEND_URL}/booster/earnings)",
@@ -322,7 +322,7 @@ async def handle_notification(request):
         if order_number:
             embed.add_field(name="Order", value=order_number, inline=True)
         if service_name:
-            embed.add_field(name="Service", value=service_name[:1024], inline=True)
+            embed.add_field(name="Service", value=as_text(service_name, FIELD), inline=True)
         if data.get("url"):
             embed.add_field(name="Website", value=f"[View on website]({Config.FRONTEND_URL}{data['url']})", inline=False)
         embed.set_footer(text="Infinity Boost")
@@ -524,7 +524,7 @@ async def handle_new_review(request):
             color=discord.Color.gold() if rating >= 4 else discord.Color.orange() if rating >= 3 else discord.Color.red()
         )
         embed.add_field(name="Overall Rating", value=stars, inline=True)
-        embed.add_field(name="Service", value=service_name or "N/A", inline=True)
+        embed.add_field(name="Service", value=as_text(service_name or "N/A"), inline=True)
 
         # Add detailed ratings if available
         if communication_rating or speed_rating or skill_rating:
@@ -610,7 +610,7 @@ async def handle_tracking_update(request):
             description=f"Your order **{order_number}** has been updated!",
             color=discord.Color.blue()
         )
-        embed.add_field(name="Service", value=data.get("service_name") or "N/A", inline=True)
+        embed.add_field(name="Service", value=as_text(data.get("service_name") or "N/A"), inline=True)
         embed.add_field(name="Booster", value=data.get("booster_name") or "N/A", inline=True)
         embed.add_field(name="Current Step", value=f"**{step_name}**\n{data.get('step_description') or ''}".strip(), inline=False)
         embed.add_field(
@@ -804,7 +804,7 @@ async def handle_dispute_created(request):
             embed.add_field(name="Priority", value=p_info["label"], inline=True)
 
             if service_name:
-                embed.add_field(name="Service", value=service_name, inline=True)
+                embed.add_field(name="Service", value=as_text(service_name), inline=True)
 
             customer_mention = customer.mention if customer else f"Customer ({customer_name})"
             embed.add_field(name="Customer", value=customer_mention, inline=True)
@@ -1514,7 +1514,7 @@ async def handle_sla_alert(request):
         order_number = data.get("order_number")
         booster_discord_id = data.get("booster_discord_id")
         booster_name = data.get("booster_name") or "Unknown"
-        service_name = data.get("service_name") or "Unknown Service"
+        service = as_text(data.get("service_name") or "Unknown Service")
         breach_type = data.get("breach_type")  # assignment, start, completion
         alert_status = data.get("alert_status")  # warning, critical, breached
         percentage = data.get("percentage")
@@ -1562,11 +1562,11 @@ async def handle_sla_alert(request):
                 "admin": f"Order **{order_number}** needs a booster assigned!"
             },
             "start": {
-                "booster": f"Please start working on order **{order_number}** ({service_name}) soon!",
+                "booster": f"Please start working on order **{order_number}** ({service}) soon!",
                 "admin": f"Booster **{booster_name}** hasn't started order **{order_number}** yet."
             },
             "completion": {
-                "booster": f"Order **{order_number}** ({service_name}) is taking longer than expected. Please complete it soon!",
+                "booster": f"Order **{order_number}** ({service}) is taking longer than expected. Please complete it soon!",
                 "admin": f"Order **{order_number}** completion is delayed."
             }
         }
@@ -1583,7 +1583,7 @@ async def handle_sla_alert(request):
                     color=color
                 )
                 embed.add_field(name="Order", value=order_number, inline=True)
-                embed.add_field(name="Service", value=service_name, inline=True)
+                embed.add_field(name="Service", value=service, inline=True)
 
                 if alert_status == "breached" and minutes_over is not None:
                     embed.add_field(name="Time Over", value=f"{minutes_over} minutes", inline=True)
@@ -1618,7 +1618,7 @@ async def handle_sla_alert(request):
                         color=color
                     )
                     embed.add_field(name="Order", value=order_number, inline=True)
-                    embed.add_field(name="Service", value=service_name, inline=True)
+                    embed.add_field(name="Service", value=service, inline=True)
 
                     if booster_name and booster_name != "Unknown":
                         embed.add_field(name="Booster", value=booster_name, inline=True)
@@ -1680,7 +1680,7 @@ async def handle_stuck_order(request):
         order_number = data.get("order_number")
         booster_discord_id = data.get("booster_discord_id")
         booster_name = data.get("booster_name")
-        service_name = data.get("service_name")
+        service = as_text(data.get("service_name") or "Unknown")
         hours_stuck = data.get("hours_stuck", 0)
         status = data.get("status")
         reason = data.get("reason", "Order stuck")
@@ -1695,7 +1695,7 @@ async def handle_stuck_order(request):
             description=f"Order **{order_number}** appears stuck in **{looks.of(status).name}**.",
             color=discord.Color.red(),
         )
-        embed.add_field(name="Service", value=service_name or "Unknown", inline=True)
+        embed.add_field(name="Service", value=service, inline=True)
         embed.add_field(name="Status", value=f"{looks.of(status).icon} {looks.of(status).name}", inline=True)
         embed.add_field(name="Time Stuck", value=f"{hours_stuck:.1f} hours", inline=True)
         embed.add_field(name="Reason", value=reason, inline=False)
@@ -1721,7 +1721,7 @@ async def handle_stuck_order(request):
                 return web.json_response({"error": "Invalid booster_discord_id"}, status=400)
             dm_embed = discord.Embed(
                 title="Order Needs Attention",
-                description=f"Your order **{order_number}** ({service_name}) hasn't had progress updates. Please check in.",
+                description=f"Your order **{order_number}** ({service}) hasn't had progress updates. Please check in.",
                 color=discord.Color.orange(),
             )
             dm_embed.add_field(name="Time Since Update", value=f"{hours_stuck:.1f} hours", inline=True)
@@ -1795,7 +1795,7 @@ async def handle_review_reminder(request):
         data = await request.json()
         customer_discord_id = data.get("customer_discord_id")
         order_number = data.get("order_number")
-        service_name = data.get("service_name", "N/A")
+        service = as_text(data.get("service_name") or "N/A")
 
         delivered = False
         if _validate_discord_id(customer_discord_id):
@@ -1804,7 +1804,7 @@ async def handle_review_reminder(request):
                 description=f"Your order **{order_number}** was completed recently. We'd love to hear your feedback!",
                 color=discord.Color.blue()
             )
-            embed.add_field(name="Service", value=service_name, inline=True)
+            embed.add_field(name="Service", value=service, inline=True)
             embed.add_field(
                 name="Share Your Experience",
                 value="Your review helps other customers and our boosters improve.",

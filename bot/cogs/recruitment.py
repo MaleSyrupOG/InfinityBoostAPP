@@ -21,6 +21,7 @@ from cogs.tickets import call_in_orders_channel
 from config import Config
 from roll_embed import ROLE_LABELS, countdown, order_price, seconds_left
 from ticket_access import is_of, named_channels, take_out
+from validation import as_text
 
 logger = logging.getLogger(__name__)
 
@@ -492,7 +493,7 @@ def _build_invite_embed(team: dict, place: dict) -> discord.Embed:
     # Service, Character, Region from order_context
     embed.add_field(
         name="Service",
-        value=order_context.get("service_name", "N/A"),
+        value=as_text(order_context.get("service_name") or "N/A"),
         inline=True,
     )
     char_name = order_context.get("character_name", "?")
@@ -1117,7 +1118,7 @@ class RecruitmentCog(BaseCog):
         channel = ticket or guild.get_channel(Config.SLA_ALERT_CHANNEL_ID or Config.AUDIT_LOG_CHANNEL_ID)
         embed = discord.Embed(
             title="The team is not complete",
-            description=f"The time to build the team for order **{number}** ({item['service_name']}) ran out.",
+            description=f"The time to build the team for order **{number}** ({as_text(item['service_name'] or 'Custom Order')}) ran out.",
             color=discord.Color.orange(),
         )
         embed.add_field(name="Fill Status", value=f"{filled}/{required} slots filled", inline=True)

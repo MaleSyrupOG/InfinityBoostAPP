@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { assemblyStatus, orderStatus, teamStatusToShow } from '../src/utils/status';
+import { assemblyStatus, customerStatus, orderStatus, teamStatusToShow } from '../src/utils/status';
 
 test('each order status has its own label and color', () => {
   const states = ['pending', 'confirmed', 'rolling', 'in_progress', 'completed', 'cancelled'];
@@ -22,6 +22,15 @@ test('customers read plain labels with the same color', () => {
   expect(['pending', 'confirmed', 'rolling', 'completed'].map(state => orderStatus(state, 'customer').label))
     .toEqual(['Pending Payment', 'Payment Confirmed', 'Finding Booster', 'Completed']);
   expect(orderStatus('rolling', 'customer').className).toBe(orderStatus('rolling').className);
+});
+
+test('a customer with nothing to pay yet does not read that a payment is pending', () => {
+  // One of 0g, and one that waits for its price: its total is 0 until then.
+  expect(customerStatus({ status: 'pending', total_gold: 0 })).toEqual(orderStatus('pending'));
+  expect(customerStatus({ status: 'pending', total_gold: 1 })).toEqual(orderStatus('pending', 'customer'));
+  for (const status of ['confirmed', 'rolling', 'in_progress', 'completed', 'cancelled']) {
+    expect(customerStatus({ status, total_gold: 0 })).toEqual(orderStatus(status, 'customer'));
+  }
 });
 
 test('the team status shows only while it adds to the order status', () => {

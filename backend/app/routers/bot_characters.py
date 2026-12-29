@@ -12,6 +12,7 @@ from app.config import get_settings
 from app.database import get_db
 from app.models.audit import AuditAction
 from app.models.user import User
+from app.owner import refuse_to_touch
 from app.permissions import MANAGE_USERS, discord_permission
 from app.services.audit_service import log_audit_event
 from app.services.character_service import (
@@ -166,6 +167,7 @@ async def admin_link_character_endpoint(
     db: AsyncSession = Depends(get_db),
 ):
     """Admin override: link or replace a character, always verified."""
+    refuse_to_touch(data.discord_id, admin)
     char = await admin_link_character(
         db,
         discord_id=data.discord_id,
@@ -215,6 +217,7 @@ async def unlink_character_endpoint(
     db: AsyncSession = Depends(get_db),
 ):
     """Remove a character link (admin use)."""
+    refuse_to_touch(discord_id, admin)
     char = await get_character_by_discord_id(db, discord_id)
     if not char:
         raise HTTPException(status_code=404, detail="No character linked for this user")

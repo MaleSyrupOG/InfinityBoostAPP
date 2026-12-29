@@ -8,6 +8,7 @@ from cogs.base import BaseCog, is_administrator, refused
 from discord import app_commands
 from config import Config
 from roll_embed import order_price
+from validation import as_text
 from datetime import datetime, timezone
 import io
 
@@ -240,7 +241,7 @@ class UtilitiesCog(BaseCog):
             for status, (orders, total) in listed.items():
                 look, is_open = looks.ORDER[status], status != "completed"
                 lines = [
-                    f"`{o['order_number']}` - {o['service_name'][:30]}"
+                    f"`{o['order_number']}` - {as_text(o['service_name'], 30)}"
                     + (f" ({order_price(o)})" if status in ("pending", "confirmed") else "") for o in orders
                 ]
                 if is_open and total > len(orders):

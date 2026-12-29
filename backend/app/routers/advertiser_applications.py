@@ -15,12 +15,13 @@ from app.models.user import User, UserRole
 from app.owner import refuse_to_touch
 from app.schemas.advertiser_application import (
     AdvertiserApplicationCreate,
+    AdvertiserApplicationForm,
     AdvertiserApplicationReview,
     AdvertiserApplicationResponse,
     AdvertiserApplicationStatusCheck,
     AdvertiserApplicationMessageUpdate
 )
-from app.services.auth import get_admin_user, get_current_user, has_role
+from app.services.auth import TO_APPLY, get_admin_user, get_current_user, has_role, refuse_outside_the_server
 from app.services.bot_webhook import tell_bot
 from app.permissions import discord_admin, require_permission, MANAGE_RECRUITMENT
 
@@ -46,31 +47,28 @@ def _for_discord(application: AdvertiserApplication) -> dict:
 
 
 # =============================================================================
-# PUBLIC ENDPOINTS
+# WHO APPLIES
 # =============================================================================
 
 @router.post("/advertiser-applications", response_model=AdvertiserApplicationResponse)
 async def submit_application(
-    data: AdvertiserApplicationCreate,
+    data: AdvertiserApplicationForm,
+    user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
     _rl=Depends(rate_limit_submissions),
 ):
-    """Submit an advertiser application (public endpoint)."""
-    # Check if user already has advertiser role
-    user_result = await db.execute(
-        select(User).where(User.discord_id == data.discord_id)
-    )
-    user = user_result.scalar_one_or_none()
-    if user and has_role(user, "advertiser"):
+    """Apply to be an advertiser. The application is of the account that sends it, whatever else it says: a yes gives a role."""
+    if has_role(user, "advertiser"):
         raise HTTPException(
             status_code=400,
             detail="You are already an advertiser! No need to reapply."
         )
+    await refuse_outside_the_server(user.discord_id, TO_APPLY)
 
     # Check for pending/reviewing applications (block duplicates, but allow reapply after rejection)
     existing = await db.execute(
         select(AdvertiserApplication).where(
-            AdvertiserApplication.discord_id == data.discord_id,
+            AdvertiserApplication.discord_id == user.discord_id,
             AdvertiserApplication.status.in_([
                 AdvertiserApplicationStatus.PENDING.value,
                 AdvertiserApplicationStatus.REVIEWING.value
@@ -85,8 +83,8 @@ async def submit_application(
 
     # Create application
     application = AdvertiserApplication(
-        discord_id=data.discord_id,
-        discord_username=data.discord_username,
+        discord_id=user.discord_id,
+        discord_username=user.discord_username,
         character_name=data.character_name,
         character_realm=data.character_realm,
         region=data.region,

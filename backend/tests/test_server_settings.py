@@ -91,3 +91,36 @@ def test_the_copy_of_a_client_invites_to_their_own_server():
     assert "- VITE_DISCORD_INVITE_URL=__DISCORD_INVITE__\n" in compose
     # What the image does not name does not reach the pages
     assert given == set(re.findall(r"^ARG (\w+)$", image, re.M)) == set(re.findall(r"^ENV (\w+)=\$\1$", image, re.M))
+
+
+def test_the_database_of_a_copy_is_migrated_with_its_own_backend():
+    """Between building it and starting it. A plain image of Python had neither its packages nor its settings, and it failed."""
+    scripts = {path.name: path.read_text(encoding="utf-8") for path in (REPOSITORY / "whitelabel" / "lib").glob("*.sh")}
+
+    assert [name for name, script in scripts.items() if "alembic" in script or "pip install" in script] == ["common.sh"]
+    migrates = re.search(r"docker compose -f \S+ run --rm (?:.*\\\n)+\s*backend alembic upgrade head$", scripts["common.sh"], re.M)[0]
+    assert "/backend/alembic:/app/alembic:ro" in migrates  # its image does not have them: backend/.dockerignore
+    for name in ("create.sh", "update.sh"):
+        steps = [scripts[name].index(step) for step in ('.yml" build', "migrate_tenant ", '.yml" up -d')]
+        assert steps == sorted(steps), name
+
+
+def test_the_backend_of_a_copy_can_write_where_it_saves_its_files():
+    """It makes its folders in there when it starts, and it is not root: a volume over a folder that the image does not have is of root."""
+    image, compose = [
+        (REPOSITORY / "whitelabel" / "templates" / name).read_text(encoding="utf-8")
+        for name in ("Dockerfile.backend", "docker-compose.tenant.yml")
+    ]
+
+    ours = re.search(r"install -d -o appuser -g appuser (.+)$", image, re.M)[1].split()
+    of_the_volumes = re.findall(r"^      - __TENANT_ID__\w+:(\S+)$", compose, re.M)
+    assert of_the_volumes == ["/app/uploads"] and {*of_the_volumes, "/app/logs"} == {*ours}
+
+
+def test_the_update_of_every_copy_leaves_out_the_example():
+    """It is a tenant without assets: the update stopped there, and the ones after it stayed as they were."""
+    script = (REPOSITORY / "whitelabel" / "lib" / "update.sh").read_text(encoding="utf-8")
+    every = script[script.index("update_all() {"):]
+
+    assert every.index('[[ "$tid" == "example" ]] && continue') < every.index('update_tenant "$tid"')
+    assert (REPOSITORY / "whitelabel" / "tenants" / "example" / "tenant.yaml").is_file()

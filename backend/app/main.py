@@ -77,7 +77,7 @@ from app.routers.advertiser_payments import router as advertiser_payments_router
 from app.routers.config import router as config_router
 from app.routers.bot_characters import router as bot_characters_router
 from app.routers.seo import router as seo_router
-from app.routers.partner import router as partner_router, admin_router as partner_admin_router
+from app.routers.partner import router as partner_router, admin_router as partner_admin_router, know_the_keys
 from app.websocket import manager
 from app.services import private_files
 from app.services.auth import decode_token
@@ -1153,8 +1153,8 @@ async def lifespan(app: FastAPI):
     logger.info("DB connected")
 
     # Recovery scan: identify orders in transitional states after startup
+    from app.database import async_session
     try:
-        from app.database import async_session
         from app.services.recovery_service import scan_transitional_orders
 
         async with async_session() as recovery_db:
@@ -1172,6 +1172,13 @@ async def lifespan(app: FastAPI):
                 })
     except Exception as e:
         logger.error("Recovery scan failed: %s", e, exc_info=True)
+
+    # Without them the API works too: it learns each key when it is used
+    try:
+        async with async_session() as partners_db:
+            await know_the_keys(partners_db)
+    except Exception as e:
+        logger.error("Could not read which keys of the partners are good: %s", e, exc_info=True)
 
     # Force-build the middleware stack so BoundedRateLimiter is instantiated
     # and its singleton reference is available for lifecycle management.

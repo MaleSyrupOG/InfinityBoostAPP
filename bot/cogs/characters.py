@@ -16,6 +16,7 @@ from cogs.base import BaseCog, has_admin_role, refused
 from discord import app_commands
 from roll_embed import local_time
 from shared_api import SharedAPIClient
+from validation import linked_character
 
 logger = logging.getLogger(__name__)
 
@@ -67,7 +68,7 @@ class CharactersCog(BaseCog):
                     char = await resp.json()
                     if not char.get("verified"):
                         await interaction.followup.send(
-                            f"Your character **{char['character_name']}-{char['character_realm']}** "
+                            f"Your character **{linked_character(char)}** "
                             "is linked but not verified. Complete verification from the addon first.",
                             ephemeral=True,
                         )
@@ -151,7 +152,7 @@ class CharactersCog(BaseCog):
                     )
                     embed.add_field(
                         name="Character",
-                        value=f"**{body['character_name']}-{body['character_realm']}** "
+                        value=f"**{linked_character(body)}** "
                               f"({body['region'].upper()}/{body['faction'].capitalize()})",
                         inline=False,
                     )
@@ -233,7 +234,7 @@ class CharactersCog(BaseCog):
                     )
                     embed.add_field(
                         name="Character",
-                        value=f"**{body['character_name']}-{body['character_realm']}** "
+                        value=f"**{linked_character(body)}** "
                               f"({body['region'].upper()}/{body['faction'].capitalize()})",
                         inline=False,
                     )
@@ -296,7 +297,7 @@ class CharactersCog(BaseCog):
                     embed = discord.Embed(title="Your Linked Character", color=color)
                     embed.add_field(
                         name="Character",
-                        value=f"**{body['character_name']}-{body['character_realm']}**",
+                        value=f"**{linked_character(body)}**",
                         inline=True,
                     )
                     embed.add_field(
@@ -319,7 +320,7 @@ class CharactersCog(BaseCog):
                     if body.get("payment_character_name"):
                         embed.add_field(
                             name="Payout Character",
-                            value=f"**{body['payment_character_name']}-{body['payment_character_realm']}**",
+                            value=f"**{linked_character(body, 'payment_character')}**",
                             inline=True,
                         )
                     else:
@@ -422,7 +423,7 @@ class CharactersCog(BaseCog):
                     )
                     embed.add_field(
                         name="Character",
-                        value=f"**{body['character_name']}-{body['character_realm']}**",
+                        value=f"**{linked_character(body)}**",
                         inline=True,
                     )
                     embed.add_field(
@@ -435,7 +436,7 @@ class CharactersCog(BaseCog):
                         dm_embed = discord.Embed(
                             title="Character Linked by Admin",
                             description=(
-                                f"An admin has linked **{body['character_name']}-{body['character_realm']}** "
+                                f"An admin has linked **{linked_character(body)}** "
                                 "to your account."
                             ),
                             color=discord.Color.blue(),
@@ -518,18 +519,18 @@ class CharactersCog(BaseCog):
                         )
                         embed.add_field(
                             name="Main Character",
-                            value=f"**{body['character_name']}-{body['character_realm']}**",
+                            value=f"**{linked_character(body)}**",
                             inline=True,
                         )
                         embed.add_field(
                             name="Payouts Go To",
-                            value=f"**{body['payment_character_name']}-{body['payment_character_realm']}**",
+                            value=f"**{linked_character(body, 'payment_character')}**",
                             inline=True,
                         )
                     else:
                         embed = discord.Embed(
                             title="Payout Character Cleared",
-                            description=f"Payouts will go to your main character: **{body['character_name']}-{body['character_realm']}**",
+                            description=f"Payouts will go to your main character: **{linked_character(body)}**",
                             color=discord.Color.yellow(),
                         )
                     await interaction.followup.send(embed=embed, ephemeral=True)

@@ -161,6 +161,11 @@ function Module:OnUIInfoMessage(_event, _errorType, message)
             stats.goldReceivedToday = (stats.goldReceivedToday or 0) + received
             stats.goldReceivedTotal = (stats.goldReceivedTotal or 0) + received
         end
+        if pending.myGold and pending.myGold > 0 then
+            local sent = math.floor(pending.myGold / 10000) -- copper to gold
+            stats.goldSentToday = (stats.goldSentToday or 0) + sent
+            stats.goldSentTotal = (stats.goldSentTotal or 0) + sent
+        end
 
         local cs = IBTools.colorString
         print(cs .. " Trade logged: " .. pending.targetName)

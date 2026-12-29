@@ -1,5 +1,5 @@
 import { BOOST_STEPS } from '../utils/boostSteps'
-import { orderStatus } from '../utils/status'
+import { customerStatus, orderStatus } from '../utils/status'
 import type { Order, OrderTransitionHistory } from '../services/api'
 import { formatUtcTime } from '../utils/orderTime'
 
@@ -78,7 +78,8 @@ function buildStages(order: Order, history: OrderTransitionHistory[]): ProgressS
     const timestamp = getTimestamp(stage, history)
     return {
       key: stage.key,
-      label: stage.label,
+      // Also once it goes on: nobody had to pay it
+      label: stage.key === 'pending' ? customerStatus({ status: 'pending', total_gold: order.total_gold }).label : stage.label,
       isCompleted: isCancelled
         ? false
         : isCompleted

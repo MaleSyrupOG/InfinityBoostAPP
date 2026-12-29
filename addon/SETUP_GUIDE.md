@@ -158,6 +158,8 @@ You can still set a payout character with `/set-payment-alt`.
 | `/report-session <string>` | Boosters, advertisers and admins | Submit addon session stats to the staff |
 | `/log-trades <string>` | Boosters, advertisers and admins | Submit addon trade log to the staff |
 
+> **The two reports to the staff** have to be of the character that you linked. `/ib stats export` counts as gold sent what you give in trades and what the Mail Sender sends. `/ib tradelog export` has the gold in copper, as the game counts it (1 gold is 10,000 copper): the bot divides it, and the staff reads it in gold.
+
 > **Multi-order support:** `/order-export`, `/roster-export`, `/payout-export`, and `/whisper-export` accept comma-separated order numbers:
 > ```
 > /payout-export WOW-0001,WOW-0002,WOW-0003

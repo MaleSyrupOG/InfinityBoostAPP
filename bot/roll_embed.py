@@ -9,6 +9,8 @@ from datetime import datetime, timezone
 
 import discord
 
+from validation import as_text
+
 # What somebody can roll with, by the names and in the order of the website: a button each.
 ROLE_LABELS = {"tank": "Tank", "healer": "Healer", "mdps": "Melee DPS", "rdps": "Ranged DPS"}
 
@@ -171,7 +173,7 @@ def _open_embed(order: dict, state: dict) -> discord.Embed:
     embed = discord.Embed(
         title=offer_title(order["order_number"]), description=description, color=discord.Color.gold()
     )
-    embed.add_field(name="Service", value=order["service_name"], inline=True)
+    embed.add_field(name="Service", value=as_text(order["service_name"]), inline=True)
     embed.add_field(name="Region", value=order["region"].upper(), inline=True)
     embed.add_field(name="Your Payout", value=f"{order['booster_earnings']:,}g", inline=True)
     embed.add_field(name="Total", value=order_price(order), inline=True)
@@ -236,7 +238,7 @@ def build_roll_embed(order: dict, state: dict) -> discord.Embed:
             color=discord.Color.blue()
         )
     mention = f"<@{winner['discord_id']}>" if winner.get("discord_id") else username
-    embed.add_field(name="Service", value=order["service_name"], inline=True)
+    embed.add_field(name="Service", value=as_text(order["service_name"]), inline=True)
     embed.add_field(name="Region", value=order["region"].upper(), inline=True)
     label = ROLE_LABELS.get(winner.get("role"))
     embed.add_field(name="Winner", value=f"{mention} (🎲 {value}{f', {label}' if label else ''})", inline=True)

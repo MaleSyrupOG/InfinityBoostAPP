@@ -53,7 +53,7 @@ Point `oblivionboost.gg` and `api.oblivionboost.gg` to the VPS via Cloudflare Tu
 | Command | Description |
 |---------|-------------|
 | `./cli.sh create <id>` | Create and deploy a new tenant |
-| `./cli.sh update <id> [--migrate]` | Rebuild and redeploy a tenant |
+| `./cli.sh update <id> [--migrate]` | Rebuild and redeploy a tenant. `--migrate` brings its database up to date too |
 | `./cli.sh update-all [--migrate]` | Rebuild and redeploy all tenants |
 | `./cli.sh destroy <id> [--drop-db]` | Tear down a tenant |
 | `./cli.sh list` | List all tenants |
@@ -70,14 +70,13 @@ cd /root/InfinityBoostAPP
 git pull origin main
 # Update Infinity Boost (existing)
 docker compose up -d --build backend bot frontend
-# Update all white-label tenants
-./whitelabel/cli.sh update-all
-# Bring the database of each copy up to date, with the backend that was just built
-docker exec -e DATABASE_URL="postgresql+asyncpg://postgres:${DB_PASSWORD}@wow_pos_db:5432/oblivion_db" oblivion_backend alembic upgrade head
+# Update all white-label tenants, and bring the database of each one up to date with the backend that was just built, before it starts
+./whitelabel/cli.sh update-all --migrate
 ```
 
-Until its database is up to date, an admin of a copy who had every permission as `"*"` has none. The migration writes the list in its
-place.
+It needs `DB_PASSWORD` and the other secrets of step 2 in the environment. Without `--migrate` the databases stay as they are, and the
+new code can ask for what they do not have: leave it out only if the update has no new file in `backend/alembic/versions`. An admin
+of a copy who had every permission as `"*"`, for example, has none until its database is up to date.
 
 ## Tenant Config
 

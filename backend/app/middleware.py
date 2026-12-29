@@ -9,6 +9,7 @@ adjustments.
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import ipaddress
 import logging
 import math
@@ -128,6 +129,15 @@ rate_limit_payment_mutations = RouteRateLimiter(requests_per_minute=10)
 rate_limit_bot_api = RouteRateLimiter(requests_per_minute=120)  # Bot API: higher limit, still bounded
 # The partners (get_partner in routers/partner.py): each one by its id, and with the number of its row.
 rate_limit_partner = RouteRateLimiter(requests_per_minute=60)
+# The keys that are good, by their hash: the ones of the database when the API starts, and what Partners and get_partner find out
+# later. An address over its limit gets in only with one of them.
+good_partner_keys: set[str] = set()
+
+
+def hash_partner_key(key: str) -> str:
+    """How the key of a partner is saved: nobody can read it again."""
+    return hashlib.sha256(key.encode()).hexdigest()
+
 
 # ---------------------------------------------------------------------------
 # BoundedRateLimiter
@@ -254,49 +264,61 @@ class BoundedRateLimiter(BaseHTTPMiddleware):
         if any(path.startswith(p) for p in self._EXEMPT_PREFIXES):
             return await call_next(request)
 
-        # A partner asks for all its customers from one address, and has a limit of its own. Only its route knows that the key is of
-        # somebody (get_partner), so what is asked there without one is counted here once it is answered.
-        answer = await call_next(request) if path.startswith("/partner/") else None
-        if getattr(request.state, "is_partner", False):
-            return answer
-
+        # A partner asks for all its customers from one address, and has a limit of its own. Only its route knows that a key is of
+        # somebody (get_partner). A good one does not wait for whoever has the same address. What it sends that does not get to that
+        # route is counted once it is answered, for its address and for the key itself, which has the limit of an address for it.
+        # Any other request is counted before anything is done for it, like every page, and not at all if its key turns out to be good.
         client_ip = self._extract_ip(request)
-        now = time.monotonic()
-        cutoff = now - self._WINDOW_SECONDS
+        key = request.headers.get("X-Partner-Key") if path.startswith("/partner/") else None
+        key_hash = hash_partner_key(key) if key else None
+        if key_hash in good_partner_keys:
+            if len(self._recent(key_hash)) >= self.requests_per_minute:
+                return self._refusal()
+            answer = await call_next(request)
+            if not getattr(request.state, "is_partner", False):
+                self._count(key_hash)
+                if not self._is_over(client_ip):
+                    self._count(client_ip)
+            return answer
+        if self._is_over(client_ip):
+            return self._refusal()
+        counted_at = self._count(client_ip)
+        answer = await call_next(request)
+        if getattr(request.state, "is_partner", False) and counted_at in self.requests.get(client_ip, []):
+            self.requests[client_ip].remove(counted_at)
+        return answer
 
-        # If this is a new IP and we are at capacity, try to evict first.
+    @staticmethod
+    def _refusal() -> Response:
+        return Response(
+            content=(
+                '{"error":{"type":"rate_limited",'
+                '"message":"Rate limit exceeded. Please try again later."},'
+                '"detail":"Rate limit exceeded. Please try again later."}'
+            ),
+            status_code=429,
+            media_type="application/json",
+            headers={"Retry-After": "60"},
+        )
+
+    def _recent(self, who: str) -> list[float]:
+        """The requests of an address, or of a key, in the last minute."""
+        cutoff = time.monotonic() - self._WINDOW_SECONDS
+        return [t for t in self.requests.get(who, []) if t > cutoff]
+
+    def _is_over(self, client_ip: str) -> bool:
+        """This address has no more requests in this minute. Neither has a new one if there is no room to count it."""
         if client_ip not in self.requests and len(self.requests) >= self.max_entries:
             self._evict_expired()
             if len(self.requests) >= self.max_entries:
-                return Response(
-                    content=(
-                        '{"error":{"type":"rate_limited",'
-                        '"message":"Rate limit exceeded. Please try again later."},'
-                        '"detail":"Rate limit exceeded. Please try again later."}'
-                    ),
-                    status_code=429,
-                    media_type="application/json",
-                    headers={"Retry-After": "60"},
-                )
+                return True
+        return len(self._recent(client_ip)) >= self.requests_per_minute
 
-        # Filter to recent timestamps for this IP.
-        recent = [t for t in self.requests.get(client_ip, []) if t > cutoff]
-
-        if len(recent) >= self.requests_per_minute:
-            return Response(
-                content=(
-                    '{"error":{"type":"rate_limited",'
-                    '"message":"Rate limit exceeded. Please try again later."},'
-                    '"detail":"Rate limit exceeded. Please try again later."}'
-                ),
-                status_code=429,
-                media_type="application/json",
-                headers={"Retry-After": "60"},
-            )
-
-        recent.append(now)
-        self.requests[client_ip] = recent
-        return answer or await call_next(request)
+    def _count(self, who: str) -> float:
+        """One more request of this address, or of this key, and when it was."""
+        now = time.monotonic()
+        self.requests[who] = [*self._recent(who), now]
+        return now
 
     # -- helpers -------------------------------------------------------------
 

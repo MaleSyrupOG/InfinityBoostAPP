@@ -203,6 +203,7 @@ test('nor how to pay it: it says what its ticket in Discord says', async ({ page
   await expect(page.getByRole('heading', { name: 'What Happens Next' })).toBeVisible();
   await expect(page.getByText('The total is 0g: there is no gold to trade now. An admin will review your order.')).toBeVisible();
   await expect(page.getByText('0g', { exact: true })).toBeVisible(); // its total
+  await expect(page.getByText('Pending', { exact: true })).toBeVisible(); // its status
   await expect(page.getByText(/How to Pay|Amount Due|Verification Code|PAY-ABC123|Whisper|Trade|Pending Payment/)).toHaveCount(0);
 });
 

@@ -207,7 +207,7 @@ async def test_my_status_says_that_the_price_comes_first(args, read, make_order)
     embed = await read(OrdersCog.check_status, make_order(status="pending", total_gold=0, needs_price=True), *args)
 
     fields = embed_fields(embed)
-    assert fields["Total"] == "Price TBD" and fields["Status"] == "⏳ Pending Payment"  # the words of the web
+    assert fields["Total"] == "Price TBD" and fields["Status"] == "⏳ Pending"  # the words of the web: there is nothing to pay
     assert fields["Awaiting Quote"] == "An admin will review your request and set the price. There is nothing to pay yet."
 
 
@@ -217,6 +217,18 @@ async def test_my_status_says_that_the_price_comes_first(args, read, make_order)
 ], ids=["with a price", "cancelled"])
 async def test_my_status_expects_no_price_otherwise(order, read, make_order):
     assert "Awaiting Quote" not in embed_fields(await read(OrdersCog.check_status, make_order(**order)))
+
+
+async def test_my_status_of_an_order_that_costs_nothing_says_what_its_ticket_says(read, ticket_of, make_order):
+    order = make_order(status="pending", total_gold=0, needs_price=False)
+    ticket, _ = await ticket_of(order, "Mythic+ 10", 0)
+
+    fields = embed_fields(await read(OrdersCog.check_status, order))
+
+    assert (fields["Status"], fields["Total"]) == ("⏳ Pending", "0g")
+    assert fields["What Happens Next"] == embed_fields(ticket)["📋 What Happens Next"]
+    for other in ({"total_gold": 90000}, {"status": "confirmed", "total_gold": 0}, {"total_gold": 0, "paid_with_balance": True}):
+        assert "What Happens Next" not in embed_fields(await read(OrdersCog.check_status, make_order(**{"status": "pending", **other})))
 
 
 @pytest.mark.parametrize("order, price", [
@@ -230,7 +242,7 @@ async def test_the_lists_say_the_price_only_when_there_is_one(order, price, read
 
     listed, = (await read(OrdersCog.my_orders, order)).fields
 
-    assert listed.value == f"**Mythic+ 10**\n{price} | Pending Payment"
+    assert listed.value == f"**Mythic+ 10**\n{price} | " + ("Pending Payment" if order["total_gold"] else "Pending")
     assert embed_fields(await read(OrdersCog.check_status, order))["Total"] == price
 
 

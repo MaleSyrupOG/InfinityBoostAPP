@@ -17,6 +17,7 @@ const ORDER: Record<string, StatusStyle> = {
 
 const CUSTOMER_LABELS: Record<string, string> = {
   pending: 'Pending Payment',
+  nothing_to_pay: 'Pending',
   confirmed: 'Payment Confirmed',
   rolling: 'Finding Booster',
 }
@@ -37,6 +38,15 @@ export function orderStatus(status: string, audience: StatusAudience = 'staff'):
   const style = ORDER[status] ?? fallback(status)
   const label = audience === 'customer' ? CUSTOMER_LABELS[status] : undefined
   return label ? { ...style, label } : style
+}
+
+/** It is not paid, and there is nothing to pay yet: it costs 0g, or it waits for its price. The bot has this rule too (looks.py). */
+export const nothingToPay = (order: { status: string; total_gold: number }) => order.status === 'pending' && order.total_gold === 0
+
+/** How an order is for its customer. */
+export function customerStatus(order: { status: string; total_gold: number }): StatusStyle {
+  const style = orderStatus(order.status, 'customer')
+  return nothingToPay(order) ? { ...style, label: CUSTOMER_LABELS.nothing_to_pay } : style
 }
 
 export const assemblyStatus = (status: string): StatusStyle => ASSEMBLY[status] ?? fallback(status)

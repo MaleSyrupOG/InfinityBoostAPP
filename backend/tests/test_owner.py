@@ -31,6 +31,7 @@ from app.config import get_settings
 from app.models.advertiser_application import AdvertiserApplication
 from app.models.audit import AuditAction, AuditLog
 from app.models.booster_application import BoosterApplication
+from app.models.booster_character import BoosterCharacter
 from app.models.user import User, UserRole
 from app.permissions import ALL_PERMISSIONS, MANAGE_ORDERS
 from app.redis import redis_client
@@ -259,7 +260,8 @@ async def test_the_owner_changes_their_own_other_roles(owner, web, db_session, t
 
 # ------------------------------------------------------------------------------------------------- the others
 
-# Every route that changes who somebody is: their roles, their permissions, a ban or whether they are there at all.
+# Every route that changes the account of somebody: their roles, their permissions, a ban or whether they are there at all, the
+# tiers that an admin gives and the character that is theirs.
 ROUTES = {
     ("PATCH", "/admin/users/{user_id}"): {"json": {"battle_tag": "Mine#1234", "roles": ["customer", "admin", "booster"]}},
     ("PATCH", "/admin/users/{user_id}/permissions"): {"json": {"permissions": [MANAGE_ORDERS]}},
@@ -269,14 +271,28 @@ ROUTES = {
     ("PATCH", "/bot/booster-applications/{app_id}/review"): {"json": {"approved": True}},
     ("PATCH", "/admin/advertiser-applications/{app_id}/review"): {"json": {"approved": True}},
     ("PATCH", "/bot/advertiser-applications/{app_id}/review"): {"json": {"approved": True}},
+    ("POST", "/admin/tiers/override/{user_id}"): {"json": {"new_tier": "gold", "reason": "They sell a lot"}},
+    ("POST", "/admin/tiers/evaluate/{user_id}"): {},
+    ("POST", "/admin/loyalty-tiers/override/{user_id}"): {"json": {"new_tier": "gold", "reason": "They buy a lot"}},
+    ("POST", "/admin/loyalty-tiers/evaluate/{user_id}"): {},
+    ("POST", "/bot/characters/admin-link"): {"json": {
+        "discord_id": OWNER, "character_name": "Mine", "character_realm": "Illidan", "region": "us", "faction": "alliance",
+    }},
+    ("DELETE", "/bot/characters/{discord_id}"): {},
 }
 # The sign in and the Discord server change it too: test_nothing_locks_the_owner_out.
 OF_DISCORD = {("routers/auth.py", "discord_callback"), ("routers/auth.py", "get_me"), ("main.py", "sync_guild_roles")}
+# Nobody asks for these: whoever has the orders of a higher tier gets it.
+BY_THEIR_ORDERS = {
+    ("routers/orders/_helpers.py", "_process_advertiser_tier"), ("routers/orders/_helpers.py", "_process_customer_loyalty_tier"),
+    ("services/customer_tier_service.py", "tier_progress"),
+}
+GIVEN_BY = {"assign_tier": "tier", "assign_customer_tier": "tier", "admin_link_character": "character", "unlink_character": "character"}
 SAYS_WHO = {"roles", "admin_permissions", "is_banned", "discord_id"}
 
 
 def _what_changes(function: ast.AST) -> set[str]:
-    """By name: `user.roles = ...`, `setattr(user, "roles", ...)` and `update(User).values(roles=...)`."""
+    """By name: `user.roles = ...`, `setattr(user, "roles", ...)`, `update(User).values(roles=...)` and what gives a tier or a character."""
     found = set()
     for node in ast.walk(function):
         if isinstance(node, (ast.Assign, ast.AugAssign)):
@@ -290,6 +306,8 @@ def _what_changes(function: ast.AST) -> set[str]:
         called = getattr(node.func, "attr", getattr(node.func, "id", ""))
         if called == "delete_account":
             found.add("deleted")
+        elif called in GIVEN_BY:
+            found.add(GIVEN_BY[called])
         elif called == "setattr" and isinstance(node.args[1], ast.Constant):
             found |= {node.args[1].value} & SAYS_WHO
         elif called == "values" and "insert(" not in ast.unparse(node.func):  # an account that is made changes nobody
@@ -306,6 +324,7 @@ def _what_changes(function: ast.AST) -> set[str]:
     ("db.execute(update(User).where(User.id == one).values(discord_id=other))", {"discord_id"}),
     ("db.execute(update(User).values({'roles': [], User.is_banned: False}))", {"roles", "is_banned"}),
     ("delete_account(db, user)", {"deleted"}),
+    ("await tier_service.assign_tier(db=db, user_id=one)", {"tier"}), ("char = await admin_link_character(db)", {"character"}),
     ("db.execute(insert(User).values(discord_id=one, roles=[]))", set()),
     ("self.roles = []; setattr(user, field, value); list(totals.values()); update(User).values(warning_count=1)", set()),
 ])
@@ -324,14 +343,14 @@ async def test_the_list_has_every_route_that_changes_who_somebody_is():
         for route in main.app.routes if isinstance(route, APIRoute) and any((method, route.path) in ROUTES for method in route.methods)
     }
 
-    assert changes.keys() == listed | OF_DISCORD
+    assert changes.keys() == listed | OF_DISCORD | BY_THEIR_ORDERS
     # The id of an account is the one that it was made with: nobody can give the one of the owner to an account that they use
     assert not any("discord_id" in what for what in changes.values())
 
 
 @pytest.fixture
 async def applied(owner, db_session) -> dict[str, str]:
-    """An application of the owner to each of the two: approving it gives a role."""
+    """An application of the owner to each of the two: approving it gives a role. And their character."""
     booster = BoosterApplication(
         discord_id=OWNER, discord_username="Owner", character_name="Thrall", character_realm="Draenor", region="EU",
         experience_description="Ten years of keys", specialties=["raid"], hours_per_week=5, payment_preference="mail",
@@ -340,7 +359,9 @@ async def applied(owner, db_session) -> dict[str, str]:
         discord_id=OWNER, discord_username="Owner", character_name="Thrall", character_realm="Draenor", region="EU",
         experience_level="some", languages=["English"], availability="5-10", why_join="I know many people",
     )
-    db_session.add_all([booster, advertiser])
+    db_session.add_all([booster, advertiser, BoosterCharacter(
+        discord_id=OWNER, character_name="Thrall", character_realm="Draenor", region="eu", faction="horde", linked_by="self",
+    )])
     await db_session.commit()
     return {"booster": str(booster.id), "advertiser": str(advertiser.id)}
 
@@ -348,7 +369,7 @@ async def applied(owner, db_session) -> dict[str, str]:
 @pytest.mark.parametrize("route", ROUTES, ids=" ".join)
 async def test_no_other_admin_touches_the_owner(route, owner, helper, applied, web, client, db_session, told):  # noqa: F811
     (method, path), body = route, ROUTES[route]
-    path = path.format(user_id=owner.id, app_id=applied["advertiser" if "advertiser" in path else "booster"])
+    path = path.format(user_id=owner.id, app_id=applied["advertiser" if "advertiser" in path else "booster"], discord_id=OWNER)
     before = {column.name: getattr(owner, column.name) for column in User.__table__.columns}
 
     async def ask(**sent):
@@ -363,7 +384,8 @@ async def test_no_other_admin_touches_the_owner(route, owner, helper, applied, w
 
     async def as_they_were() -> bool:
         after = await _saved(db_session, OWNER)
-        return bool(after) and {name: getattr(after, name) for name in before} == before
+        character = await db_session.scalar(select(BoosterCharacter.character_name).where(BoosterCharacter.discord_id == OWNER))
+        return bool(after) and character == "Thrall" and {name: getattr(after, name) for name in before} == before
 
     refused = await ask(**body)
 
@@ -376,6 +398,23 @@ async def test_no_other_admin_touches_the_owner(route, owner, helper, applied, w
         assert rejected.status_code == 200, rejected.text
         assert await answered(AdvertiserApplication if "advertiser" in path else BoosterApplication) == "rejected"
         assert await as_they_were()
+
+
+async def test_the_owner_changes_their_own_tiers_and_character(owner, web, client, db_session):  # noqa: F811
+    owner.roles = ["customer", "admin", "advertiser"]
+    await db_session.commit()
+    await db_session.refresh(owner)
+    bot = {"headers": {"X-Bot-Key": get_settings().bot_api_key}, "params": {"admin_discord_id": OWNER}}
+
+    for (method, path), body in ROUTES.items():
+        if "tiers" not in path and "characters" not in path:
+            continue
+        path = path.format(user_id=owner.id, discord_id=OWNER)
+        done = await client.request(method, path, **bot, **body) if path.startswith("/bot/") else await web(owner, method, path, **body)
+        assert done.status_code == 200, (path, done.text)
+
+    mine = await _saved(db_session, OWNER)
+    assert (mine.advertiser_tier, mine.customer_loyalty_tier) == ("bronze", "gold")  # without orders, the first one goes down when it is evaluated
 
 
 async def test_no_other_admin_becomes_one_nor_makes_one(owner, helper, account, web, db_session):  # noqa: F811

@@ -23,13 +23,14 @@ import app as package
 from app.models.advertiser_application import AdvertiserApplication
 from app.models.booster_application import BoosterApplication
 from app.models.customer import Review
+from app.models.notification import Notification, NotificationType
 from app.models.order import Order, OrderStatus
 from app.models.written import WrittenJSON, WrittenString, WrittenText
 from app.routers import advertiser_applications, booster_applications
 from app.services import email_service
 from app.validation import as_written
 from tests.test_application_reviews import SENT, WHO, applied, kind  # noqa: F401  fixtures
-from tests.test_friend_reward import account, bought  # noqa: F401  fixtures
+from tests.test_friend_reward import account, bought, web  # noqa: F401  fixtures
 from tests.test_order_price import CHARACTER
 from tests.test_team_invitations import _ok
 from tests.test_who_hears import _on_their_way, told  # noqa: F401  a fixture
@@ -61,15 +62,17 @@ def heard(monkeypatch):
     return messages
 
 
-async def test_an_application_and_its_notes(kind, client, bot_client, admin_client, heard, db_session):  # noqa: F811
+async def test_an_application_and_its_notes(kind, web, account, bot_client, admin_client, heard, db_session):  # noqa: F811
+    applicant = await account(WHO["discord_username"])
     wrote = {
-        **{name: value for name, value in WHO.items() if name != "status"}, **SENT[kind], "character_realm": "Mal'Ganis",
+        **{name: value for name, value in WHO.items() if name != "status"}, "discord_id": applicant.discord_id, **SENT[kind],
+        "character_realm": "Mal'Ganis",
         **({"experience_description": WROTE, "raiderio_url": "https://raider.io/characters/eu/malganis/Thrall?a=1&b=2"}
            if kind == "booster" else {"why_join": WROTE, "previous_communities": WROTE, "languages": ["English", "Gaeilge (it's Irish)"]}),
     }
     panel, written = f"/admin/{kind}-applications", "experience_description" if kind == "booster" else "why_join"
 
-    made = await _ok(client.post(f"/{kind}-applications", json=wrote))
+    made = await _ok(web(applicant, "POST", f"/{kind}-applications", json=wrote))
     seen = [
         made, await _ok(admin_client.get(f"{panel}/{made['id']}")), *await _ok(admin_client.get(panel)),
         *(await _ok(bot_client.get("/bot/booster-applications")) if kind == "booster" else []),
@@ -87,9 +90,9 @@ async def test_an_application_and_its_notes(kind, client, bot_client, admin_clie
         assert await _saved(db_session, f"{kind}_applications", column, made["id"]) == SAVED
 
 
-async def test_whoever_is_approved_has_their_name(client, admin_client, db_session, kind, heard):  # noqa: F811
-    """Their account was made with the codes too."""
-    made = await _ok(client.post(f"/{kind}-applications", json={
+async def test_whoever_is_approved_has_their_name(bot_client, admin_client, db_session, kind, heard):  # noqa: F811
+    """Their account was made with the codes too, for who applied in Discord without having one."""
+    made = await _ok(bot_client.post(f"/bot/{kind}-applications", json={
         **{name: value for name, value in WHO.items() if name != "status"}, **SENT[kind], "discord_id": "900000000000100091",
         "discord_username": "o'neill & co",
     }))
@@ -97,7 +100,7 @@ async def test_whoever_is_approved_has_their_name(client, admin_client, db_sessi
     await _ok(admin_client.patch(f"/admin/{kind}-applications/{made['id']}/review", json={"approved": True}))
 
     assert await db_session.scalar(text("SELECT discord_username FROM users WHERE discord_id = '900000000000100091'")) == "o'neill & co"
-    assert [body["discord_username"] for _, body in heard] == ["o'neill & co"] * 2
+    assert [body["discord_username"] for _, body in heard] == ["o'neill & co"]
 
 
 # ------------------------------------------------------------------------------------------------- the orders
@@ -197,6 +200,22 @@ async def test_a_link_that_was_saved_as_it_came(bot_client, customer_client, tol
         assert (await _ok(client.get(path + order["order_number"])))["notes"] == f"Custom Request: {LINK}"
 
 
+# -------------------------------------------------------------------------------------------------- the bell
+
+
+async def test_a_notice_that_was_saved_with_codes(customer_client, customer_user, db_session):
+    """The ones of before have the name of a custom order with them. The others have none, and are read as they are."""
+    db_session.add_all([
+        Notification(user_id=customer_user.id, type=NotificationType.PRICE_SET, title="Price Set", message=message)
+        for message in (f"Your order WOW-1 ({SAVED}) costs 5g", f"Your order WOW-2 ({LINK}) costs 5g")
+    ])
+    await db_session.commit()
+
+    read = (await _ok(customer_client.get("/notifications")))["notifications"]
+
+    assert {one["message"] for one in read} == {f"Your order WOW-1 ({WROTE}) costs 5g", f"Your order WOW-2 ({LINK}) costs 5g"}
+
+
 # ------------------------------------------------------------------------------------------------ the reviews
 
 
@@ -224,7 +243,8 @@ async def test_a_review(client, customer_client, admin_client, customer_user, bo
 # Where each body with a text of sanitize_string is saved.
 SAVED_IN = {
     "OrderInput": Order, "OrderUpdate": Order, "ReviewCreate": Review, "ReviewUpdate": Review,
-    "BoosterApplicationCreate": BoosterApplication, "BoosterApplicationReview": BoosterApplication,
+    "BoosterApplicationForm": BoosterApplication, "BoosterApplicationCreate": BoosterApplication,
+    "BoosterApplicationReview": BoosterApplication, "AdvertiserApplicationForm": AdvertiserApplication,
     "AdvertiserApplicationCreate": AdvertiserApplication, "AdvertiserApplicationReview": AdvertiserApplication,
 }
 
@@ -281,6 +301,13 @@ async def test_an_email_shows_what_people_write_as_text(send, mails):
     (address, content), = mails
     assert address == "o'neill@example.com" and SAVED in content
     assert "<script" not in content and "<img" not in content and "&amp;amp;" not in content
+
+
+async def test_every_email_is_sent_by_somebody():
+    """One that nobody sends says what the app does not do: "awaiting payment" to who has just ordered, for example."""
+    sources = [path.read_text(encoding="utf-8") for path in Path(package.__file__).parent.rglob("*.py") if path.name != "email_service.py"]
+
+    assert [send.__name__ for send in EMAILS if not any(f"email_service.{send.__name__}" in source for source in sources)] == []
 
 
 async def test_the_email_of_a_custom_order(bot_client, admin_client, customer_user, db_session, mails, told):  # noqa: F811

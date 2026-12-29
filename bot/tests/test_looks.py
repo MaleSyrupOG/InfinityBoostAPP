@@ -9,6 +9,7 @@ import ast
 import json
 import re
 from pathlib import Path
+from types import SimpleNamespace
 
 import discord
 import pytest
@@ -44,6 +45,20 @@ def test_a_customer_reads_what_a_status_means_for_them_as_on_the_web():
     web = dict(re.findall(r"(\w+): '([^']+)'", _table("CUSTOMER_LABELS")))
 
     assert looks.FOR_CUSTOMERS == web and "rolling" in web
+
+
+def test_both_sides_say_the_same_of_an_order_with_nothing_to_pay():
+    """One of 0g, or one that waits for its price. The rule of the web is read as it is written in status.ts."""
+    rule = re.search(r"^export const nothingToPay = \(order: \{[^}]+\}\) => (.+)$", STATUS, re.M)[1]
+    in_python = compile(rule.replace("===", "==").replace("&&", "and"), "status.ts", "eval")
+
+    for status in looks.ORDER:
+        for total_gold in (0, 1, 80_000):
+            order = {"status": status, "total_gold": total_gold}
+            web = eval(in_python, {"order": SimpleNamespace(**order)})
+            assert looks.nothing_to_pay(order) is web is (status == "pending" and not total_gold), order
+    # Its name is the one of the queue: with the one of the others it would ask for a payment
+    assert looks.FOR_CUSTOMERS["nothing_to_pay"] == looks.ORDER["pending"].name != looks.FOR_CUSTOMERS["pending"]
 
 
 def test_a_team_has_the_names_and_the_colours_of_the_web():

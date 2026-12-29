@@ -5,6 +5,7 @@ from sqlalchemy import String, Text, Enum, DateTime, Boolean, ForeignKey
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from sqlalchemy.dialects.postgresql import UUID
 from app.database import Base
+from app.models.written import WrittenText
 
 
 class NotificationType(str, enum.Enum):
@@ -47,7 +48,7 @@ class Notification(Base):
     # Notification details
     type: Mapped[NotificationType] = mapped_column(Enum(NotificationType))
     title: Mapped[str] = mapped_column(String(200))
-    message: Mapped[str] = mapped_column(Text)
+    message: Mapped[str] = mapped_column(WrittenText)  # the older ones have the name of a custom order with its codes
 
     # Status
     is_read: Mapped[bool] = mapped_column(Boolean, default=False)

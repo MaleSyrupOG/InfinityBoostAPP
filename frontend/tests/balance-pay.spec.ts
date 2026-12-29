@@ -68,6 +68,60 @@ for (const [name, order, shown, hidden] of [
   });
 }
 
+for (const [name, order, says] of [
+  ['that costs nothing', FREE, 'The total is 0g: there is no gold to trade now. An admin will review your order.'],
+  ['that waits for its price', CUSTOM, /Awaiting Quote/],
+  ['with a price', { ...FREE, total_gold: 5000, affiliate_balance_used: 0 }, 'How to Pay:'],
+] as const) {
+  const asksForIt = name === 'with a price';
+  test(`the status of an order ${name} ${asksForIt ? 'asks for the payment' : 'asks for no payment'}`, async ({ page }) => {
+    await open(page, 'customer', '/lookup?order=WOW-0100', { '/orders/lookup/WOW-0100': order });
+    const heading = page.getByRole('heading', { name: 'WOW-0100' }).locator('../..');
+    await expect(heading.getByText(asksForIt ? 'Pending Payment' : 'Pending', { exact: true })).toBeVisible();
+    await expect(page.getByText(says).first()).toBeVisible();
+    // The first of its stages has the same name
+    await expect(page.getByRole('listitem').first()).toHaveText(asksForIt ? 'Pending Payment' : 'Pending');
+    await expect(page.getByText('Pending Payment')).toHaveCount(asksForIt ? 2 : 0);
+
+    await page.unrouteAll();
+    await open(page, 'customer', '/dashboard', { '/orders/': page1(order) });
+    const row = page.getByRole('row').filter({ hasText: 'WOW-0100' });
+    await expect(row.getByText(asksForIt ? 'Pending Payment' : 'Pending', { exact: true })).toBeVisible();
+  });
+}
+
+for (const [name, order] of [['paid with balance', ORDER], ['that cost nothing', FREE]] as const) {
+  test(`an order ${name} that goes on does not say that somebody had to pay it`, async ({ page }) => {
+    await open(page, 'customer', '/lookup?order=WOW-0100', { '/orders/lookup/WOW-0100': { ...order, status: 'confirmed' } });
+
+    await expect(page.getByRole('listitem').first()).toHaveText('Pending');
+    await expect(page.getByRole('listitem').nth(1)).toHaveText('Payment Confirmed');
+    await expect(page.getByText('Pending Payment')).toHaveCount(0);
+  });
+}
+
+for (const [total_gold, first] of [[0, 'Pending'], [5000, 'Pending Payment']] as const) {
+  test(`the history of a dispute about an order of ${total_gold}g starts with ${first}`, async ({ page }) => {
+    const dispute = {
+      id: 'dispute-1', order_id: ORDER.id, order_number: ORDER.order_number, category: 'timing', subject: 'It is late', description: 'Very',
+      status: 'open', priority: 1, created_at: ORDER.created_at, updated_at: ORDER.created_at, evidence: [],
+    };
+    const change = { type: 'status', actor_type: 'system', created_at: ORDER.created_at };
+    await open(page, 'customer', '/disputes', {
+      '/operations/disputes/my': { disputes: [dispute] },
+      '/operations/disputes/dispute-1': { ...dispute, context: {
+        timeline: [{ ...change, from_value: null, to_value: 'pending' }, { ...change, from_value: 'pending', to_value: 'confirmed' }],
+        payment_status: { total_gold, gold_paid: total_gold, is_paid: true },
+      } },
+    });
+    await page.getByText('It is late').click();
+
+    const history = page.getByText('Order Timeline', { exact: true }).locator('..');
+    await expect(history.getByText(first, { exact: true })).toHaveCount(2);
+    await expect(history).toContainText(`${first}→Payment Confirmed`);
+  });
+}
+
 test('an order from before the rule waits for the staff and asks for no gold', async ({ page }) => {
   await open(page, 'customer', '/lookup?order=WOW-0100', { '/orders/lookup/WOW-0100': ORDER });
 

@@ -1,18 +1,18 @@
 """Partner API endpoints — external community integration."""
-import hashlib
 import logging
 import secrets
+from collections.abc import Sequence
 from datetime import datetime, timezone
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, Query
-from pydantic import BaseModel, Field
-from sqlalchemy import select, func
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.database import get_db
-from app.middleware import rate_limit_partner
+from app.middleware import good_partner_keys, hash_partner_key, rate_limit_partner
 from app.models.audit import AuditAction
 from app.models.partner import ApiPartner
 from app.models.marketing import FlashSale
@@ -20,15 +20,16 @@ from app.models.order import ActorType, Order, OrderStatus, TransitionType
 from app.models.service import Service
 from app.models.user import User
 from app.permissions import require_permission, MANAGE_SYSTEM
+from app.routers.admin._helpers import save_settings
 from app.routers.orders._helpers import announce_new_order
 from app.services.audit_service import log_audit_event
 from app.services.marketing_service import marketing_service
 from app.services.order_notices import open_payment_ticket
 from app.services.order_service import (
-    charge_order_total, refuse_options_to_choose, refuse_suspended, service_price, team_for,
+    charge_order_total, made_before, refuse_options_to_choose, refuse_suspended, service_price, team_for,
 )
 from app.services.state_machine import record_transition
-from app.validation import CharacterName, ClassName, DiscordId, OrderNotes, RealmName
+from app.validation import CharacterName, ClassName, DiscordId, OrderNotes, RealmName, as_written
 
 logger = logging.getLogger(__name__)
 
@@ -42,13 +43,14 @@ async def get_partner(request: Request, db: AsyncSession = Depends(get_db)) -> A
     whatever its route answers.
 
     What does not get past here counts against its address, as with any other page (BoundedRateLimiter): a key that is of nobody,
-    and what is refused before this, such as broken JSON.
+    and what is refused before this, such as broken JSON. A good key is known there, so nobody with the same address leaves it out,
+    and what it sends that is refused before this counts against the key too.
     """
     key = request.headers.get("X-Partner-Key")
     if not key:
         raise HTTPException(401, "Missing X-Partner-Key header")
 
-    key_hash = hashlib.sha256(key.encode()).hexdigest()
+    key_hash = hash_partner_key(key)
     result = await db.execute(
         select(ApiPartner).where(
             ApiPartner.api_key_hash == key_hash,
@@ -57,8 +59,10 @@ async def get_partner(request: Request, db: AsyncSession = Depends(get_db)) -> A
     )
     partner = result.scalar_one_or_none()
     if not partner:
+        good_partner_keys.discard(key_hash)
         raise HTTPException(401, "Invalid or revoked API key")
 
+    good_partner_keys.add(key_hash)
     request.state.is_partner = True
     limit = partner.rate_limit_per_minute
     if wait := rate_limit_partner.seconds_to_wait(str(partner.id), limit):
@@ -73,6 +77,11 @@ async def get_partner(request: Request, db: AsyncSession = Depends(get_db)) -> A
     await db.flush()
 
     return partner
+
+
+async def know_the_keys(db: AsyncSession) -> None:
+    """When the API starts: the address of a partner can be over its limit, because of somebody else, before its first request."""
+    good_partner_keys.update(await db.scalars(select(ApiPartner.api_key_hash).where(ApiPartner.is_active.is_(True))))
 
 
 def require_scope(scope: str):
@@ -168,7 +177,35 @@ async def partner_catalog_detail(
 
 # --- Orders ---
 
+# On Order: it waits for its payment, with a ticket in Discord. Also one of 0g, which an admin reviews there.
+WAITING_FOR_PAYMENT = and_(
+    Order.status == OrderStatus.PENDING, or_(Order.gold_paid < Order.total_gold, Order.total_gold == 0),
+)
+
+
+async def refuse_more_orders(db: AsyncSession, partner: ApiPartner) -> None:
+    """A partner has as many orders waiting for their payment as Partners says, and no more: together they would fill the category
+    of Discord where the others pay.
+
+    Call it before creating one. The partner is locked until the commit: of two requests at once, the second counts the first.
+    """
+    # key_share: see settle_cancellation.
+    most = await db.scalar(
+        select(ApiPartner.max_unpaid_orders).where(ApiPartner.id == partner.id).with_for_update(key_share=True)
+    )
+    waiting = await db.scalar(select(func.count(Order.id)).where(Order.partner_id == partner.id, WAITING_FOR_PAYMENT))
+    if waiting >= most:
+        raise HTTPException(
+            409, f"You already have {waiting} order{'' if waiting == 1 else 's'} waiting for payment, and you can have {most} at "
+                 "once. You can make another one when one of them is paid or cancelled",
+        )
+
+
 class PartnerCreateOrder(BaseModel):
+    order_id: UUID | None = Field(None, description=(
+        "An id of yours for this order, a UUID that you have not used before. If the answer is lost, ask for the order again with the "
+        "same id: it is the same order, as it is now, and not a second one."
+    ))
     service_id: UUID
     customer_discord_id: DiscordId = Field(..., description="Discord ID of the customer placing the order")
     character_name: CharacterName
@@ -189,7 +226,33 @@ class PartnerOrderResponse(BaseModel):
     created_at: datetime
 
 
-@router.post("/orders", response_model=PartnerOrderResponse, status_code=201)
+def _as_it_is(order: Order, service: Service | None) -> PartnerOrderResponse:
+    return PartnerOrderResponse(
+        id=order.id, order_number=order.order_number, status=order.status.value,
+        service_name=order.sold_as(service) or "Unknown", total_gold=order.total_gold,
+        verification_code=order.verification_code, created_at=order.created_at,
+    )
+
+
+async def _asked_before(db: AsyncSession, partner: ApiPartner, data: PartnerCreateOrder) -> Order | None:
+    """The order that this partner made with this id, if its answer was lost."""
+    order = await made_before(db, data.order_id, data.customer_discord_id)
+    if not order:
+        return None
+    if order.partner_id != partner.id:
+        raise HTTPException(409, "This id is the one of another order. Send another one")
+    same = ("service_id", "character_name", "character_realm", "character_class", "faction", "region")
+    if any(getattr(data, field) != getattr(order, field) for field in same) or as_written(data.notes or "") != (order.notes or ""):
+        raise HTTPException(
+            409, f"The order {order.order_number} was already made with this id, and it is not the same. To make another one, send "
+                 "another id",
+        )
+    return order
+
+
+@router.post("/orders", response_model=PartnerOrderResponse, status_code=201, responses={
+    409: {"description": "You have as many orders waiting for payment as you can, or this order_id is the one of another order."},
+})
 async def partner_create_order(
     data: PartnerCreateOrder,
     background_tasks: BackgroundTasks,
@@ -200,7 +263,14 @@ async def partner_create_order(
 
     The answer says the price: a flash sale can start or end after reading the catalog. 400 if the service has
     options that the customer must choose, or if they have an unpaid order of the same limited sale.
+
+    You can have a number of orders waiting for payment at once: 20, unless the platform gave you another one. Over it the answer is
+    409, and it says how many wait and how many you can have. You can go on when one of them is paid or cancelled.
     """
+    if data.order_id and (made := await _asked_before(db, partner, data)):
+        return _as_it_is(made, await db.get(Service, made.service_id))
+    await refuse_more_orders(db, partner)
+
     # Resolve customer by discord_id
     cust_result = await db.execute(
         select(User).where(User.discord_id == data.customer_discord_id)
@@ -231,6 +301,7 @@ async def partner_create_order(
     verification_code = f"PAY-{secrets.token_hex(3).upper()}"
 
     order = Order(
+        id=data.order_id or uuid4(),
         order_number=order_number,
         verification_code=verification_code,
         customer_id=customer.id,
@@ -269,15 +340,7 @@ async def partner_create_order(
     await announce_new_order(order)
     background_tasks.add_task(open_payment_ticket, db, order, service.name)
 
-    return PartnerOrderResponse(
-        id=order.id,
-        order_number=order.order_number,
-        status=order.status.value,
-        service_name=service.name,
-        total_gold=order.total_gold,
-        verification_code=order.verification_code,
-        created_at=order.created_at,
-    )
+    return _as_it_is(order, service)
 
 
 @router.get("/orders/{order_id}", response_model=PartnerOrderResponse)
@@ -297,15 +360,7 @@ async def partner_order_status(
     if not order:
         raise HTTPException(404, "Order not found")
 
-    return PartnerOrderResponse(
-        id=order.id,
-        order_number=order.order_number,
-        status=order.status.value,
-        service_name=order.sold_as(order.service) or "Unknown",
-        total_gold=order.total_gold,
-        verification_code=order.verification_code,
-        created_at=order.created_at,
-    )
+    return _as_it_is(order, order.service)
 
 
 # ---------------------------------------------------------------------------
@@ -315,22 +370,35 @@ async def partner_order_status(
 admin_router = APIRouter(prefix="/admin/partners", tags=["Admin - Partners"])
 
 
+MOST_UNPAID_ORDERS = 500  # the channels that a Discord server takes
+
+
 class CreatePartnerRequest(BaseModel):
     name: str = Field(..., max_length=100)
     permissions: list[str] = Field(default=["catalog:read"])
     rate_limit_per_minute: int = Field(60, ge=1, le=10000)
+    max_unpaid_orders: int = Field(20, ge=1, le=MOST_UNPAID_ORDERS)
 
 
 class PartnerResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
     id: UUID
     name: str
     permissions: list[str]
     rate_limit_per_minute: int
+    max_unpaid_orders: int
     is_active: bool
     created_at: datetime
     revoked_at: datetime | None
     last_used_at: datetime | None
     order_count: int = 0
+    unpaid_orders: int = 0  # the ones that count for max_unpaid_orders
+
+    @field_validator("permissions", mode="before")
+    @classmethod
+    def none_of_them(cls, value):
+        return value or []  # the column can be empty
 
 
 class CreatePartnerResponse(PartnerResponse):
@@ -341,6 +409,7 @@ class UpdatePartnerRequest(BaseModel):
     name: str | None = Field(None, max_length=100)
     permissions: list[str] | None = None
     rate_limit_per_minute: int | None = Field(None, ge=1, le=10000)
+    max_unpaid_orders: int | None = Field(None, ge=1, le=MOST_UNPAID_ORDERS)
 
 
 VALID_SCOPES = {"catalog:read", "orders:create", "orders:read"}
@@ -349,6 +418,7 @@ VALID_SCOPES = {"catalog:read", "orders:create", "orders:read"}
 @admin_router.post("", response_model=CreatePartnerResponse, status_code=201)
 async def create_partner(
     data: CreatePartnerRequest,
+    request: Request,
     db: AsyncSession = Depends(get_db),
     current_user: User = require_permission(MANAGE_SYSTEM),
 ):
@@ -359,30 +429,32 @@ async def create_partner(
         raise HTTPException(400, f"Invalid scopes: {invalid}")
 
     api_key = secrets.token_urlsafe(32)
-    key_hash = hashlib.sha256(api_key.encode()).hexdigest()
+    key_hash = hash_partner_key(api_key)
 
-    partner = ApiPartner(
-        name=data.name,
-        api_key_hash=key_hash,
-        permissions=data.permissions,
-        rate_limit_per_minute=data.rate_limit_per_minute,
-    )
+    partner = ApiPartner(api_key_hash=key_hash, **data.model_dump())
     db.add(partner)
+    await db.flush()
+    await log_audit_event(
+        db, AuditAction.ADMIN_SETTING_CHANGED, current_user, resource_type="api_partner", resource_id=str(partner.id),
+        resource_name=partner.name, details={"change": "created", **data.model_dump(exclude={"name"})},
+        ip_address=request.client.host if request.client else None,
+    )
     await db.commit()
     await db.refresh(partner)
+    good_partner_keys.add(key_hash)
 
-    return CreatePartnerResponse(
-        id=partner.id,
-        name=partner.name,
-        permissions=partner.permissions,
-        rate_limit_per_minute=partner.rate_limit_per_minute,
-        is_active=partner.is_active,
-        created_at=partner.created_at,
-        revoked_at=None,
-        last_used_at=None,
-        order_count=0,
-        api_key=api_key,
+    return CreatePartnerResponse(**PartnerResponse.model_validate(partner).model_dump(), api_key=api_key)
+
+
+async def _with_their_orders(db: AsyncSession, partners: Sequence[ApiPartner]) -> list[PartnerResponse]:
+    """The partners, with how many orders each one made and how many of them wait for their payment."""
+    count_result = await db.execute(
+        select(Order.partner_id, func.count(), func.count().filter(WAITING_FOR_PAYMENT)).where(
+            Order.partner_id.in_([partner.id for partner in partners])
+        ).group_by(Order.partner_id)
     )
+    counts = {partner_id: {"order_count": made, "unpaid_orders": waiting} for partner_id, made, waiting in count_result}
+    return [PartnerResponse.model_validate(p).model_copy(update=counts.get(p.id, {})) for p in partners]
 
 
 @admin_router.get("", response_model=list[PartnerResponse])
@@ -392,60 +464,36 @@ async def list_partners(
 ):
     """List all API partners with order counts."""
     result = await db.execute(select(ApiPartner).order_by(ApiPartner.created_at.desc()))
-    partners = result.scalars().all()
-
-    # Get order counts per partner
-    count_result = await db.execute(
-        select(Order.partner_id, func.count()).where(
-            Order.partner_id.isnot(None)
-        ).group_by(Order.partner_id)
-    )
-    counts = dict(count_result.all())
-
-    return [
-        PartnerResponse(
-            id=p.id, name=p.name, permissions=p.permissions or [],
-            rate_limit_per_minute=p.rate_limit_per_minute,
-            is_active=p.is_active, created_at=p.created_at,
-            revoked_at=p.revoked_at, last_used_at=p.last_used_at,
-            order_count=counts.get(p.id, 0),
-        )
-        for p in partners
-    ]
+    return await _with_their_orders(db, result.scalars().all())
 
 
 @admin_router.put("/{partner_id}", response_model=PartnerResponse)
 async def update_partner(
     partner_id: UUID,
     data: UpdatePartnerRequest,
+    request: Request,
     db: AsyncSession = Depends(get_db),
     current_user: User = require_permission(MANAGE_SYSTEM),
 ):
-    """Update partner permissions and rate limit."""
-    result = await db.execute(select(ApiPartner).where(ApiPartner.id == partner_id))
+    """Update partner permissions, rate limit and the orders that it can have waiting for their payment."""
+    # Locked: the Audit Log says what there was before, also if somebody else saves at the same time. key_share: see settle_cancellation.
+    result = await db.execute(select(ApiPartner).where(ApiPartner.id == partner_id).with_for_update(key_share=True))
     partner = result.scalar_one_or_none()
     if not partner:
         raise HTTPException(404, "Partner not found")
 
-    if data.name is not None:
-        partner.name = data.name
-    if data.permissions is not None:
-        invalid = set(data.permissions) - VALID_SCOPES
-        if invalid:
-            raise HTTPException(400, f"Invalid scopes: {invalid}")
-        partner.permissions = data.permissions
-    if data.rate_limit_per_minute is not None:
-        partner.rate_limit_per_minute = data.rate_limit_per_minute
+    invalid = set(data.permissions or []) - VALID_SCOPES
+    if invalid:
+        raise HTTPException(400, f"Invalid scopes: {invalid}")
+    await save_settings(
+        db, partner, data.model_dump(exclude_none=True), admin=current_user, request=request, resource_type="api_partner",
+        name=partner.name, about={},
+    )
 
     await db.commit()
     await db.refresh(partner)
 
-    return PartnerResponse(
-        id=partner.id, name=partner.name, permissions=partner.permissions or [],
-        rate_limit_per_minute=partner.rate_limit_per_minute,
-        is_active=partner.is_active, created_at=partner.created_at,
-        revoked_at=partner.revoked_at, last_used_at=partner.last_used_at,
-    )
+    return (await _with_their_orders(db, [partner]))[0]
 
 
 @admin_router.delete("/{partner_id}")
@@ -463,5 +511,6 @@ async def revoke_partner(
     partner.is_active = False
     partner.revoked_at = datetime.now(timezone.utc).replace(tzinfo=None)
     await db.commit()
+    good_partner_keys.discard(partner.api_key_hash)
 
     return {"detail": f"Partner '{partner.name}' revoked. In-flight orders are unaffected."}

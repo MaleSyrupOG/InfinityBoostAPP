@@ -5,11 +5,10 @@ from app.models.booster_application import BoosterApplicationStatus, PaymentPref
 from app.validation import sanitize_string, validate_discord_id, validate_url
 
 
-class BoosterApplicationCreate(BaseModel):
+class BoosterApplicationForm(BaseModel):
+    """What somebody writes to apply. On the web, who they are is their account."""
     model_config = ConfigDict()  # strict=True removed: has PaymentPreference enum that fails FastAPI validate_python in strict mode
 
-    discord_id: str
-    discord_username: str
     character_name: str
     character_realm: str
     region: str
@@ -19,18 +18,6 @@ class BoosterApplicationCreate(BaseModel):
     raiderio_url: str | None = None
     warcraftlogs_url: str | None = None
     payment_preference: PaymentPreference = PaymentPreference.TRADE
-
-    @field_validator('discord_id')
-    @classmethod
-    def validate_discord_id_field(cls, v):
-        if not v or not v.strip():
-            raise ValueError("Discord ID is required")
-        return validate_discord_id(v)
-
-    @field_validator('discord_username')
-    @classmethod
-    def validate_discord_username(cls, v):
-        return sanitize_string(v, max_length=100)
 
     @field_validator('character_name')
     @classmethod
@@ -87,6 +74,24 @@ class BoosterApplicationCreate(BaseModel):
         if v:
             v = validate_url(v, allowed_domains=["warcraftlogs.com"])
         return sanitize_string(v, max_length=500) if v else None
+
+
+class BoosterApplicationCreate(BoosterApplicationForm):
+    """In Discord, the bot says who applies."""
+    discord_id: str
+    discord_username: str
+
+    @field_validator('discord_id')
+    @classmethod
+    def validate_discord_id_field(cls, v):
+        if not v or not v.strip():
+            raise ValueError("Discord ID is required")
+        return validate_discord_id(v)
+
+    @field_validator('discord_username')
+    @classmethod
+    def validate_discord_username(cls, v):
+        return sanitize_string(v, max_length=100)
 
 
 class BoosterApplicationReview(BaseModel):

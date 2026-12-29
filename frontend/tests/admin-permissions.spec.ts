@@ -326,9 +326,34 @@ test('nobody else changes the owner, and the panel says who they are', async ({ 
 
   await expect(detail(page)).toContainText('The owner of the website');
   // Only what the API refuses to the others (refuse_to_touch in backend/app/owner.py).
-  await expect(detail(page)).toContainText('Nobody else can change their roles, ban them or delete their account');
+  await expect(detail(page)).toContainText('Nobody else can change their roles, their tier or their character, ban them or delete their account');
   await expect(detail(page).getByRole('checkbox')).toHaveCount(0);
   for (const name of ['Ban User', 'Delete User', 'Mark all of them']) await expect(detail(page).getByRole('button', { name })).toHaveCount(0);
+});
+
+test('the tier of an advertiser is chosen by the admins of the tiers, and the one of the owner only by them', async ({ page }) => {
+  const seller = { ...PERSON, id: 'user-2', discord_id: '3', discord_username: 'Sara', role: 'advertiser', roles: ['customer', 'advertiser'] };
+  const boss = { ...PERSON, ...OWNER, roles: ['customer', 'advertiser', 'admin'], admin_permissions: null };
+  const people = { '/admin/users': [boss, seller] };
+  const tiers = () => detail(page).getByRole('combobox');
+  const look = async (name: string) => {
+    await page.getByRole('row').filter({ hasText: name }).click();
+    await expect(detail(page)).toContainText('Advertiser Tier'); // everybody reads which one it is
+  };
+
+  await open(page, '/admin/people/users', Object.keys(PERMISSIONS), people);
+  await look('Sara');
+  await expect(tiers()).toHaveCount(1);
+  await page.keyboard.press('Escape');
+  await look('Olga');
+  await expect(tiers()).toHaveCount(0);
+
+  await page.unrouteAll();
+  await open(page, '/admin/people/users', [], { ...people, 'POST /admin/tiers/override/owner-1': { changed: true } }, OWNER);
+  await look('Olga');
+  const sent = page.waitForRequest((request) => request.method() === 'POST' && request.url().includes('/admin/tiers/'));
+  await tiers().selectOption('gold');
+  expect((await sent).postDataJSON()).toMatchObject({ new_tier: 'gold' });
 });
 
 test('the owner changes their own other roles, and cannot ban or delete themselves', async ({ page }) => {

@@ -9,6 +9,7 @@ from cogs.base import BaseCog, has_admin_role
 from discord import app_commands
 from datetime import datetime, timezone
 from config import Config
+from validation import as_text
 
 logger = logging.getLogger(__name__)
 
@@ -161,7 +162,7 @@ class BookOrderModal(discord.ui.Modal, title="Book Order for Customer"):
             if cut:
                 embed.add_field(name="Your Cut", value=cut, inline=True)
             embed.add_field(name="Customer ID", value=self.customer_discord_id.value, inline=True)
-            embed.add_field(name="Service", value=self.service_description.value[:100], inline=False)
+            embed.add_field(name="Service", value=as_text(self.service_description.value, 100), inline=False)
             embed.add_field(name="Character", value=f"{character_name} - {character_realm} ({region.upper()}/{faction.capitalize()})", inline=False)
 
             if payment_channel:
@@ -242,7 +243,7 @@ class Advertiser(BaseCog):
                 cut += f" ({order['commission_rate_display']})"
             embed.add_field(
                 name=f"{looks.of(order['status']).icon} {order['order_number']}",
-                value=f"**{order.get('service_name', '[Custom]')[:50]}**\n"
+                value=f"**{as_text(order.get('service_name', '[Custom]'), 50)}**\n"
                       f"Total: {order.get('total_gold', 0):,}g | Your cut: {cut}",
                 inline=False
             )

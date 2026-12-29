@@ -147,7 +147,8 @@ docker-compose up -d
 ### 6. The Owner and the First Admins
 
 A new installation has no admin with permissions. The account of `OWNER_DISCORD_ID` is the owner: it has every permission, and it is
-the only one that gives them to the other admins. Nobody else can change its roles, ban it or delete it.
+the only one that gives them to the other admins. Nobody else can change its roles, its tier or its character, ban it
+or delete it.
 
 1. In Discord, turn on **Developer Mode** (User Settings > Advanced), right-click your name and choose **Copy User ID**.
 2. Write it in `.env`, as `OWNER_DISCORD_ID=123456789012345678`, and run `docker-compose up -d` again.

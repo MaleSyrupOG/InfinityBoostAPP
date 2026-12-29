@@ -90,6 +90,19 @@ ensure_network() {
   fi
 }
 
+# Bring the database of a tenant up to date with the backend that was just built, before it starts: it has the packages and the
+# settings that the migrations need. They are not in its image (backend/.dockerignore), so it reads the ones of the repository.
+# As postgres, because the user of the tenant does not own the tables.
+migrate_tenant() {
+  local tenant_id="$1"
+  log_info "Running migrations..."
+  docker compose -f "$TENANTS_DIR/$tenant_id/.generated/docker-compose.yml" run --rm --no-deps -T \
+    -v "$REPO_ROOT/backend/alembic:/app/alembic:ro" \
+    -e DATABASE_URL="postgresql+asyncpg://postgres:${DB_PASSWORD:?DB_PASSWORD must be set in environment}@wow_pos_db:5432/${tenant_id}_db" \
+    backend alembic upgrade head
+  log_ok "Migrations complete"
+}
+
 tenant_containers_running() {
   local tenant_id="$1"
   local running=0

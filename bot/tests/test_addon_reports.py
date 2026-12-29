@@ -1,7 +1,8 @@
 """/report-session and /log-trades: what the addon exports goes to the audit channel of the staff.
 
 Who can use them is in test_who_can_use.py. The text comes from the clipboard of somebody: a number that is not one is refused
-with a message, and what is written in it is shown as text.
+with a message, and what is written in it is shown as text. Both are of the character that they linked, and whoever sends one reads
+if it did not get to the staff.
 """
 import base64
 import json
@@ -11,12 +12,13 @@ import pytest
 
 from cogs.addon_imports import AddonImportsCog
 from config import Config
-from tests.fakes import FakeChannel, FakeMember, FakeReply, embed_fields
+from tests.fakes import FakeChannel, FakeMember, FakeReply, embed_fields, forbidden
 
 STATS, TRADES = AddonImportsCog.report_session, AddonImportsCog.log_trades
 WHOSE = {"version": 1, "character": "Thrall", "realm": "Draenor"}
 NUMBERS = {"macros_today": 12, "macros_total": 340, "gold_sent_today": 5000, "gold_sent_total": 1_250_000}
-TRADE = {"partner": "Jaina", "gold_in": 7000, "gold_out": 2000, "items": [], "timestamp": 0}
+# The game counts the gold of a trade in copper, and so does the export: 7,000g and 2,000g
+TRADE = {"partner": "Jaina", "gold_in": 70_000_000, "gold_out": 20_000_000, "items": [], "timestamp": 0}
 HIDDEN = "[Draenor](https://a.test)"
 
 
@@ -66,12 +68,42 @@ async def test_the_staff_gets_the_session(paste):
 
 
 async def test_the_staff_gets_the_trades(paste):
-    said, (embed,) = await paste(TRADES, pasted(TRADES, trades=[TRADE, {**TRADE, "gold_in": 0, "gold_out": 9000}]))
+    said, (embed,) = await paste(TRADES, pasted(TRADES, trades=[TRADE, {**TRADE, "gold_in": 0, "gold_out": 90_000_000}]))
 
     assert said == "Trade log submitted: 2 trade(s)."
     assert embed_fields(embed) == {
         "Character": "Thrall-Draenor", "Trades": "2", "Gold In": "7,000g", "Gold Out": "11,000g", "Net": "-4,000g",
     }
+
+
+async def test_the_silver_of_the_trades_is_added_before_it_is_left_out(paste):
+    """Three trades of 50 silver are 1 gold, and what was given is never one gold more than it was."""
+    trade = {**TRADE, "gold_in": 0, "gold_out": 5_000}
+
+    _, (embed,) = await paste(TRADES, pasted(TRADES, trades=[trade] * 3))
+
+    fields = embed_fields(embed)
+    assert (fields["Gold In"], fields["Gold Out"], fields["Net"]) == ("0g", "1g", "-1g")
+
+
+@pytest.mark.parametrize("command, sent", [(STATS, "session stats"), (TRADES, "trade log")], ids=["session", "trades"])
+@pytest.mark.parametrize("why", ["it is not set", "it is not there", "the bot cannot write in it"])
+async def test_whoever_sends_it_reads_that_the_staff_did_not_get_it(why, command, sent, paste, fake_guild, monkeypatch):
+    """Both of them said that it was submitted, and nobody got it."""
+    if why == "it is not set":
+        monkeypatch.setattr(Config, "AUDIT_LOG_CHANNEL_ID", 0)
+    elif why == "it is not there":
+        fake_guild.channels[80].deleted = True
+    else:
+        async def refused(*args, **kwargs):
+            raise forbidden()
+        monkeypatch.setattr(fake_guild.channels[80], "send", refused)
+
+    said, there = await paste(command, pasted(command, **NUMBERS, trades=[TRADE]))
+
+    assert there == [] and said == (
+        f"Your {sent} could not be sent to the staff: their channel is not set up, or I cannot write in it. Tell an admin."
+    )
 
 
 async def test_a_number_that_the_addon_does_not_write_is_zero_and_a_large_one_has_its_exponent(paste):
@@ -139,8 +171,9 @@ async def test_what_is_written_in_it_is_shown_as_text(command, paste):
     assert shown.startswith(r"Thrall-[Draenor]\(https://a.test)") and len(shown) <= 1024
 
 
-async def test_the_session_of_another_character_is_refused(paste):
-    said, sent = await paste(STATS, pasted(STATS, character=HIDDEN + "x" * 3000))
+@pytest.mark.parametrize("command, what", [(STATS, "stats"), (TRADES, "trades")], ids=["session", "trades"])
+async def test_what_is_of_another_character_is_refused(command, what, paste):
+    said, sent = await paste(command, pasted(command, character=HIDDEN + "x" * 3000, trades=[TRADE]))
 
-    assert sent == [] and said.startswith(r"Character mismatch: stats are from **[Draenor]\(https://a.test)")
+    assert sent == [] and said.startswith(rf"Character mismatch: {what} are from **[Draenor]\(https://a.test)")
     assert said.endswith("but your linked character is **Thrall**.")

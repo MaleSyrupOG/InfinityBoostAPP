@@ -18,6 +18,7 @@ from app.models.marketing import (
     CUSTOMER_TIER_ORDER, normalize_customer_tier,
 )
 from app.config import get_settings
+from app.owner import refuse_to_touch
 from app.routers.admin._helpers import refuse_if_changed, save_settings
 from app.services.auth import has_role
 from app.services import tier_service
@@ -249,6 +250,7 @@ async def evaluate_advertiser_tier(
     user = result.scalar_one_or_none()
     if not user:
         raise HTTPException(status_code=404, detail="User not found")
+    refuse_to_touch(user.discord_id, admin)
     if not has_role(user, "advertiser"):
         raise HTTPException(status_code=400, detail="User is not an advertiser")
 
@@ -288,6 +290,7 @@ async def override_advertiser_tier(
     user = result.scalar_one_or_none()
     if not user:
         raise HTTPException(status_code=404, detail="User not found")
+    refuse_to_touch(user.discord_id, admin)
     if not has_role(user, "advertiser"):
         raise HTTPException(status_code=400, detail="User is not an advertiser")
 
@@ -442,6 +445,7 @@ async def evaluate_customer_loyalty_tier(
     user = result.scalar_one_or_none()
     if not user:
         raise HTTPException(status_code=404, detail="User not found")
+    refuse_to_touch(user.discord_id, admin)
 
     current_tier = normalize_customer_tier(user.customer_loyalty_tier)
     evaluated_tier = await customer_tier_service.evaluate_customer_loyalty(db, user_id)
@@ -479,6 +483,7 @@ async def override_customer_loyalty_tier(
     user = result.scalar_one_or_none()
     if not user:
         raise HTTPException(status_code=404, detail="User not found")
+    refuse_to_touch(user.discord_id, admin)
 
     old_tier = normalize_customer_tier(user.customer_loyalty_tier)
 

@@ -26,3 +26,9 @@ def as_text(written: str, limit: int | None = None) -> str:
     """
     text = written.replace("](", r"]\(")
     return text if limit is None or len(text) <= limit else f"{text[:limit - 1]}…"
+
+
+def linked_character(saved: dict, which: str = "character") -> str:
+    """The character that somebody linked, or the one that gets their gold ("payment_character"), for a message. The API takes any
+    text for them: only the character of an order has the rules of the game."""
+    return as_text(f"{saved[f'{which}_name']}-{saved[f'{which}_realm']}")

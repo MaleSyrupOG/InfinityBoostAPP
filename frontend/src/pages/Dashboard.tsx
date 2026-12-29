@@ -1,5 +1,5 @@
 import { orderStatus } from '../utils/status'
-import StatusBadge from '../components/ui/StatusBadge'
+import { CustomerStatusBadge } from '../components/ui/StatusBadge'
 import { formatGold, orderPrice } from '../utils/format'
 import { isBundleOrder } from '../utils/bundle'
 import { Fragment, useState, useEffect, useRef } from 'react'
@@ -236,7 +236,7 @@ function Dashboard() {
                           {order.booster_discord_username || 'Unassigned'}
                         </td>
                         <td className="py-4 pr-4">
-                          <StatusBadge status={order.status} audience="customer" />
+                          <CustomerStatusBadge order={order} />
                           {order.refund && <div><RefundBadge refund={order.refund} /></div>}
                         </td>
                         <td className="py-4 pr-4">

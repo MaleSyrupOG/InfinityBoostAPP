@@ -63,7 +63,7 @@ def build_pending_dm_embed(order: dict) -> discord.Embed:
         description=f"You won the roll for order **{number}**. {accept_in_time(order['invitation_expires_at'])}.",
         color=discord.Color.green()
     )
-    embed.add_field(name="Service", value=order["service_name"], inline=True)
+    embed.add_field(name="Service", value=as_text(order["service_name"]), inline=True)
     embed.add_field(name="Your Payout", value=f"{order['booster_earnings']:,}g", inline=True)
     embed.add_field(name="Character", value=f"{order['character_name']}-{order['character_realm']}", inline=False)
     embed.add_field(
@@ -653,44 +653,36 @@ class AddUserModal(discord.ui.Modal, title="Add User to Ticket"):
         self.channel = channel
 
     user_id = discord.ui.TextInput(
-        label="User ID or @mention",
-        placeholder="Enter user ID or @username",
+        label="User ID or mention",
+        placeholder="123456789012345678 (right-click them, Copy User ID) or <@123456789012345678>",
         required=True
     )
 
     async def on_submit(self, interaction: discord.Interaction):
+        # A form gives what was typed: @name is only text, and Discord finds nobody by it.
+        written = re.fullmatch(r"(?:<@!?)?(\d{17,20})>?", self.user_id.value.strip(), re.ASCII)
+        if not written:
+            await interaction.response.send_message(
+                "Write the ID of the user, or a mention like `<@123456789012345678>`. A name does not work.", ephemeral=True,
+            )
+            return
+        # Discord waits three seconds for the answer, and it can take longer to say who they are
+        await interaction.response.defer(ephemeral=True)
         try:
-            user_input = self.user_id.value.strip()
-            if user_input.startswith("<@") and user_input.endswith(">"):
-                user_input = user_input[2:-1].replace("!", "")
-
-            user_id = int(user_input)
-            member = interaction.guild.get_member(user_id)
-
-            if not member:
-                await interaction.response.send_message(
-                    "User not found in this server.",
-                    ephemeral=True
-                )
-                return
-
-            await self.channel.set_permissions(
-                member,
-                read_messages=True,
-                send_messages=True,
-                attach_files=True
-            )
-
-            await interaction.response.send_message(
-                f"Added {member.mention} to this ticket.",
-                ephemeral=False
-            )
-
-        except ValueError:
-            await interaction.response.send_message(
-                "Invalid user ID format.",
-                ephemeral=True
-            )
+            # The list of members of the bot can be without them after a restart
+            member = interaction.guild.get_member(int(written[1])) or await interaction.guild.fetch_member(int(written[1]))
+            await self.channel.set_permissions(member, read_messages=True, send_messages=True, attach_files=True)
+            await self.channel.send(f"Added {member.mention} to this ticket.")
+            answer = "They can read this ticket and write in it now."
+        except discord.HTTPException as e:
+            logger.warning("[Tickets] Could not add %s to %s: %s", written[1], self.channel.name, e)
+            if e.status in (400, 404):  # a number that is too big for an ID is a 400
+                answer = "User not found in this server."
+            elif e.status == 403:
+                answer = "I don't have permission to add somebody to this ticket."
+            else:
+                answer = "Discord does not answer. Please try again later."
+        await interaction.followup.send(answer, ephemeral=True)
 
 
 # Order Roll System
@@ -1091,7 +1083,7 @@ class BoosterCog(BaseCog):
     ) -> None:
         """Tell a booster that their order plays, with what it is and where its ticket is."""
         embed = discord.Embed(title="🎯 Order Ready to Start!", description=text, color=discord.Color.green())
-        embed.add_field(name="Service", value=order["service_name"], inline=True)
+        embed.add_field(name="Service", value=as_text(order["service_name"]), inline=True)
         embed.add_field(name="Your Payout", value=f"{order['booster_earnings']:,}g", inline=True)
         embed.add_field(name="Character", value=f"{order['character_name']}-{order['character_realm']}", inline=False)
         embed.add_field(
@@ -1241,7 +1233,7 @@ class BoosterCog(BaseCog):
                             description=f"Your order **{order_number}** has been cancelled.",
                             color=discord.Color.red()
                         )
-                        customer_embed.add_field(name="Service", value=order["service_name"], inline=True)
+                        customer_embed.add_field(name="Service", value=as_text(order["service_name"]), inline=True)
                         if reason:
                             customer_embed.add_field(name="Reason", value=reason, inline=False)
                         customer_embed.add_field(
@@ -1267,7 +1259,7 @@ class BoosterCog(BaseCog):
                                 description=f"Order **{order_number}** that you were assigned to has been cancelled.",
                                 color=discord.Color.red()
                             )
-                            booster_embed.add_field(name="Service", value=order["service_name"], inline=True)
+                            booster_embed.add_field(name="Service", value=as_text(order["service_name"]), inline=True)
                             if reason:
                                 booster_embed.add_field(name="Reason", value=reason, inline=False)
                             await booster.send(embed=booster_embed)
@@ -1460,7 +1452,7 @@ class BoosterCog(BaseCog):
         add_custom_request(embed, order)
         embed.add_field(name="Customer", value=customer_mention, inline=True)
         embed.add_field(name="Booster", value=with_role(booster.mention, role), inline=True)
-        embed.add_field(name="Service", value=order["service_name"], inline=True)
+        embed.add_field(name="Service", value=as_text(order["service_name"]), inline=True)
         embed.add_field(name="Character", value=f"{order['character_name']}-{order['character_realm']}", inline=True)
         embed.add_field(name="Region", value=order["region"].upper(), inline=True)
         embed.add_field(name="Total", value=order_price(order), inline=True)
@@ -2099,7 +2091,7 @@ class BoosterCog(BaseCog):
                 description=f"You have been assigned to order **{order_number}**",
                 color=discord.Color.green()
             )
-            leader_embed.add_field(name="Service", value=order["service_name"], inline=True)
+            leader_embed.add_field(name="Service", value=as_text(order["service_name"]), inline=True)
             leader_embed.add_field(name="Your Payout", value=f"{order['booster_earnings']:,}g", inline=True)
             leader_embed.add_field(name="Character", value=f"{order['character_name']}-{order['character_realm']}", inline=False)
             leader_embed.add_field(
@@ -2257,7 +2249,7 @@ class BoosterCog(BaseCog):
             embed.add_field(
                 name=f"{look.icon} {order['order_number']}",
                 value=(
-                    f"**{order['service_name']}**\n"
+                    f"**{as_text(order['service_name'])}**\n"
                     f"{order['character_name']}-{order['character_realm']}\n"
                     f"Your Payout: {order['booster_earnings']:,}g\n"
                     f"Status: {look.name}"
@@ -2440,7 +2432,7 @@ class BoosterCog(BaseCog):
         embed.add_field(name="Pending", value=f"{info['pending_earnings']:,}g")
         if info["recent_entries"]:
             recent = "\n".join(
-                f"{e['order_number']} · {e['service_name'][:25]} · {e['gold_amount']:,}g ({e['status'].title()})"
+                f"{e['order_number']} · {as_text(e['service_name'], 25)} · {e['gold_amount']:,}g ({e['status'].title()})"
                 for e in info["recent_entries"]
             )
             embed.add_field(name="Recent Completions", value=recent, inline=False)
