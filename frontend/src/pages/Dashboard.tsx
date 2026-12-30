@@ -222,7 +222,7 @@ function Dashboard() {
                           <span className="font-mono font-bold">{order.order_number}</span>
                         </td>
                         <td className="py-4 pr-4 text-sm">
-                          {order.service_name || '—'}
+                          {order.service_name || 'Custom Order'}
                           {order.seat && (
                             <div className="text-xs text-gray-400">
                               {order.seat.seat}{order.seat.item && ` with ${order.seat.item}`} · {formatMoment(order.seat.start_at)}
@@ -238,7 +238,7 @@ function Dashboard() {
                         </td>
                         <td className="py-4 pr-4 text-sm">
                           {/* A seat has the boosters of its run, and somebody leads them */}
-                          {order.seat ? order.seat.leader ?? 'No leader yet' : order.booster_discord_username || 'Unassigned'}
+                          {order.seat ? order.seat.leader ?? 'No leader yet' : order.booster_discord_username || (order.status === 'cancelled' ? '—' : 'Not assigned yet')}
                         </td>
                         <td className="py-4 pr-4">
                           <CustomerStatusBadge order={order} />

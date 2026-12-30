@@ -147,9 +147,8 @@ class UtilitiesCog(BaseCog):
             embed.add_field(
                 name="Customer Benefits",
                 value=(
-                    "**Loyalty Tiers:** Earn discounts as you order more!\n"
-                    + (f"**Bring a Friend:** Use `/referral` to get your code: {reward}\n" if reward else "") +
-                    "**Fast Service:** Our boosters are ready to help 24/7"
+                    "**Loyalty Tiers:** Earn discounts as you order more!"
+                    + (f"\n**Bring a Friend:** Use `/referral` to get your code: {reward}" if reward else "")
                 ),
                 inline=False
             )

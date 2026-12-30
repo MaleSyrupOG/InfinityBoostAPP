@@ -42,7 +42,10 @@ test('Customer receives the same payment code as the order API', async ({ page }
   try {
     expect(order.total_gold).toBe(50000);
     expect(order.verification_code).toMatch(/^PAY-[A-Z0-9]{8}$/);
-    await expect(page.getByText('Order Created!', { exact: true })).toBeVisible();
+    await expect(page).toHaveURL(new RegExp(`/lookup\\?order=${order.order_number}$`));
+    await expect(page.getByText('How to Pay:')).toBeInViewport();
+    await expect(page.getByText('Mythic+ 10 · Local', { exact: true })).toBeVisible();
+    await expect(page.getByText('Not assigned yet')).toBeVisible();
     await expect(page.getByLabel("Payment verification code").getByText(order.verification_code, { exact: true })).toBeVisible();
   } finally {
     const cancelled = await page.evaluate(async id => {

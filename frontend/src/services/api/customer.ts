@@ -248,7 +248,8 @@ export const customerApi = {
   deleteCharacter: (id: string) => api.delete(`/customer/characters/${id}`),
 
   // Reviews
-  getPublicReviews: (limit?: number) => api.get('/customer/reviews', { params: { limit } }),
+  /** `with_text`: only the ones that say something. */
+  getPublicReviews: (limit?: number, with_text?: boolean) => api.get('/customer/reviews', { params: { limit, with_text } }),
   createReview: (data: CreateReviewData) => api.post('/customer/reviews', data),
   updateReview: (reviewId: string, data: UpdateReviewData) => api.put(`/customer/reviews/${reviewId}`, data),
   checkHasReview: (orderId: string) => api.get(`/customer/orders/${orderId}/has-review`),

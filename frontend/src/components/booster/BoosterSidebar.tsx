@@ -17,6 +17,7 @@ import { crewApi, ordersApi } from '../../services/api'
 import { QUERY_KEYS } from '../../constants/queryKeys'
 import { useAuth } from '../../context/AuthContext'
 import { hasRole } from '../../services/api/auth'
+import PanelMenuEnd from '../PanelMenuEnd'
 
 interface BoosterSidebarProps {
   collapsed: boolean
@@ -240,8 +241,9 @@ function BoosterSidebar({
         />
       )}
 
-      {/* Mobile drawer */}
+      {/* Mobile drawer. Closed, it is only out of sight: the keyboard must not go through it */}
       <aside
+        inert={!mobileOpen}
         className={[
           'fixed inset-y-0 left-0 z-50 w-64 bg-wow-card transform transition-transform duration-300 ease-in-out md:hidden flex flex-col',
           mobileOpen ? 'translate-x-0' : '-translate-x-full',
@@ -263,6 +265,7 @@ function BoosterSidebar({
         </div>
 
         <NavContent collapsed={false} onItemClick={onCloseMobile} sections={sections} />
+        <PanelMenuEnd onClose={onCloseMobile} />
       </aside>
     </>
   )

@@ -143,6 +143,8 @@ export interface Order {
   current_step: 'waiting' | 'preparing' | 'in_progress' | 'final_stage' | 'wrapping_up' | 'waiting_completion' | 'completed' | null
   roll_winner_id?: string | null
   filled_slots?: number | null
+  /** The names of who does it, the leader first. Only its page has them. */
+  booster_names?: string[]
   order_boosters?: OrderBooster[]
   // Optimistic concurrency control
   version: number
@@ -369,8 +371,6 @@ export interface UpdateOrderData {
 }
 
 export const ordersApi = {
-  getRecentPurchases: () =>
-    api.get<{ name: string; service: string }[]>('/orders/recent-purchases'),
   list: (params?: { status?: string; page?: number; page_size?: number; my_orders?: boolean; booster_orders?: boolean; game_id?: string; date_from?: string; date_to?: string }) =>
     api.get('/orders/', { params }),
   get: (id: string) => api.get(`/orders/${id}`),

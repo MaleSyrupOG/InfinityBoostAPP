@@ -200,7 +200,7 @@ for (const connection of ['open', 'lost for a moment']) {
 }
 
 /** The number of the order with its status. The stages below have words of their own, and one is Completed. */
-const statusOf = (page: Page) => page.getByRole('heading', { name: 'WOW-1', exact: true }).locator('../..');
+const statusOf = (page: Page) => page.getByRole('heading', { name: 'WOW-1', exact: true }).locator('../../..');
 
 for (const [before, name, after, shown] of [
   ['pending', 'Pending Payment', 'cancelled', 'Cancelled'], ['in_progress', 'In Progress', 'completed', 'Completed'],

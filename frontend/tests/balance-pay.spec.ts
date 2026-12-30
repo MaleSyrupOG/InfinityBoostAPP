@@ -76,11 +76,12 @@ for (const [name, order, says] of [
   const asksForIt = name === 'with a price';
   test(`the status of an order ${name} ${asksForIt ? 'asks for the payment' : 'asks for no payment'}`, async ({ page }) => {
     await open(page, 'customer', '/lookup?order=WOW-0100', { '/orders/lookup/WOW-0100': order });
-    const heading = page.getByRole('heading', { name: 'WOW-0100' }).locator('../..');
+    const heading = page.getByRole('heading', { name: 'WOW-0100' }).locator('../../..');
     await expect(heading.getByText(asksForIt ? 'Pending Payment' : 'Pending', { exact: true })).toBeVisible();
     await expect(page.getByText(says).first()).toBeVisible();
     // The first of its stages has the same name
-    await expect(page.getByRole('listitem').first()).toHaveText(asksForIt ? 'Pending Payment' : 'Pending');
+    const stages = page.getByRole('list').filter({ hasText: 'Payment Confirmed' });
+    await expect(stages.getByRole('listitem').first()).toHaveText(asksForIt ? 'Pending Payment' : 'Pending');
     await expect(page.getByText('Pending Payment')).toHaveCount(asksForIt ? 2 : 0);
 
     await page.unrouteAll();
@@ -130,22 +131,23 @@ test('an order from before the rule waits for the staff and asks for no gold', a
   await expect(page.getByRole('button', { name: 'Mark payment as submitted' })).toHaveCount(0);
 });
 
-test('the order window asks for no gold when the balance pays everything', async ({ page }) => {
+test('an order that the balance pays whole asks for no gold', async ({ page }) => {
   await open(page, 'customer', `/service/${SERVICE.id}`, {
     [`/services/${SERVICE.id}`]: SERVICE,
     [`/services/${SERVICE.id}/price`]: { total_gold: 100000, full_price: 100000, sale_name: null },
     '/marketing/affiliate/balance': { balance: 100000, has_balance: true },
-    '/orders/': { ...ORDER, status: 'confirmed' },
+    '/orders/': { ...ORDER, status: 'confirmed' }, '/orders/lookup/WOW-0100': { ...ORDER, status: 'confirmed' },
   });
   await page.getByRole('button', { name: /order now/i }).click();
   await page.getByLabel(/character name/i).fill('Arthas');
   await page.getByLabel(/realm/i).fill('Silvermoon');
   await page.getByRole('button', { name: /^order for/i }).click();
 
-  await expect(page.getByText('Order Created!')).toBeVisible();
-  await expect(page.getByText(/your balance covers this order/i)).toBeVisible();
+  await expect(page).toHaveURL('/lookup?order=WOW-0100');
+  await expect(page.getByText('Paid with balance', { exact: true })).toBeVisible();
+  await expect(page.getByText('-100,000g')).toBeVisible();
   await expect(page.getByText(/How to Pay|Amount Due|PAY-ABC123/)).toHaveCount(0);
-  await expect(page.getByText('Payment Confirmed', { exact: true })).toBeVisible();
+  await expect(page.getByText('Payment Confirmed', { exact: true }).first()).toBeVisible();
 });
 
 // The loyalty discount comes off the whole price, whatever the balance: 5% of 100,000 is always 5,000.

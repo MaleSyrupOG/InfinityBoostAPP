@@ -2,7 +2,6 @@ import { formatDuration, formatGold } from '../utils/format'
 import { useParams, Link, useNavigate, useSearchParams } from 'react-router'
 import { useQuery } from '@tanstack/react-query'
 import { useState, useEffect } from 'react'
-import { toast } from 'sonner'
 import { servicesApi, marketingApi, ordersApi, CATEGORY_DISPLAY, Service, ServiceOption, ChoiceItem, FlashSale, Order, API_URL } from '../services/api'
 import { customerApi } from '../services/api/customer'
 import { useAuth } from '../context/AuthContext'
@@ -17,16 +16,8 @@ import { SEO } from '../components/SEO'
 import { getRegionPrice } from '../types/region'
 import { isBundleOrder } from '../utils/bundle'
 import { afterLoyalty, modifierLabel, salePrice } from '../utils/price'
-import { buildOAuthState } from '../utils/security'
+import { loginAndGoTo } from '../utils/discordLogin'
 import { ROUTES } from '../constants/routes'
-
-const DISCORD_CLIENT_ID = import.meta.env.VITE_DISCORD_CLIENT_ID || ''
-const getDiscordRedirectUri = () => {
-  if (import.meta.env.VITE_DISCORD_REDIRECT_URI) {
-    return import.meta.env.VITE_DISCORD_REDIRECT_URI
-  }
-  return `${window.location.origin}/auth/callback`
-}
 
 function getSelectChoices(choices: ServiceOption['choices']): ChoiceItem[] {
   if (!choices) return []
@@ -72,32 +63,18 @@ function ServiceDetail() {
 
   const reorderOrder = reorderBundle ? undefined : savedReorderOrder || fetchedReorderOrder
 
-  // Auto-open order modal when returning from auth with ?order=true
+  // Auto-open order modal when returning from auth with ?order=true, once: not again when the page is loaded again, or back from the order
   useEffect(() => {
-    if (searchParams.get('order') === 'true' && isAuthenticated) {
-      setIsOrderModalOpen(true)
-    }
-  }, [searchParams, isAuthenticated])
-
-  const handleOrderClick = async () => {
-    if (!isAuthenticated) {
-      try {
-        const returnPath = `/service/${id}?order=true`
-        const state = await buildOAuthState(returnPath)
-        const params = new URLSearchParams({
-          client_id: DISCORD_CLIENT_ID,
-          redirect_uri: getDiscordRedirectUri(),
-          response_type: 'code',
-          scope: 'identify',
-          state,
-        })
-        window.location.href = `https://discord.com/api/oauth2/authorize?${params}`
-      } catch {
-        toast.error('Unable to connect to authentication service. Please try again.')
-      }
-      return
-    }
+    if (searchParams.get('order') !== 'true' || !isAuthenticated) return
     setIsOrderModalOpen(true)
+    const next = new URLSearchParams(searchParams)
+    next.delete('order')
+    setSearchParams(next, { replace: true })
+  }, [searchParams, setSearchParams, isAuthenticated])
+
+  const handleOrderClick = () => {
+    if (isAuthenticated) setIsOrderModalOpen(true)
+    else loginAndGoTo(`/service/${id}?order=true`)
   }
 
   const { data, isLoading, error } = useQuery({
@@ -484,7 +461,7 @@ function ServiceDetail() {
               </div>
               <div className="p-3 rounded-lg bg-wow-card/50 border border-midnight-purple/10">
                 <MessageCircle className="w-6 h-6 text-blue-400 mx-auto mb-1.5" />
-                <div className="text-xs text-gray-400">24/7 Support</div>
+                <div className="text-xs text-gray-400">Support on Discord</div>
               </div>
             </div>
           </div>

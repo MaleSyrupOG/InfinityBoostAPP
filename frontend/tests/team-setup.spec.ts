@@ -417,7 +417,7 @@ test.describe('A customer reads that a team does it before paying', () => {
     await expect(page.getByRole('article', { name: /Weekly Key/ }).getByText('Team of')).toHaveCount(0);
   });
 
-  test('on the page of the service, in the order window and in the confirmation', async ({ page }) => {
+  test('on the page of the service and in the order window', async ({ page }) => {
     await open(page, `/service/${RAID.id}`, { user: CUSTOMER });
     await expect(page.getByText(NOTICE)).toBeVisible();
     await expect(page.getByText(ROLES)).toBeVisible();
@@ -429,8 +429,7 @@ test.describe('A customer reads that a team does it before paying', () => {
     await window.locator('#order-realm').fill('Illidan');
     await window.getByRole('button', { name: 'Order for 500,000g' }).click();
 
-    await expect(window.getByRole('heading', { name: 'Order Created!' })).toBeVisible();
-    await expect(window.getByText('5 boosters, one price for all')).toBeVisible();
+    await expect(page).toHaveURL(/\/lookup\?order=/);  // its page has the team (order-page.spec.ts)
   });
 
   test('nothing is said of one booster', async ({ page }) => {

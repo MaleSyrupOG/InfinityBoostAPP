@@ -109,8 +109,9 @@ export default function NotificationBell() {
     setIsOpen(false)
   }
 
+  // On a phone the list is as wide as the header that has the bell, and not as the bell
   return (
-    <div className="relative" ref={dropdownRef}>
+    <div className="sm:relative" ref={dropdownRef}>
       <button
         onClick={() => setIsOpen(!isOpen)}
         className="relative p-2 text-midnight-silver/80 hover:text-wow-gold transition-colors"
@@ -138,7 +139,7 @@ export default function NotificationBell() {
       </button>
 
       {isOpen && (
-        <div className="absolute right-0 mt-2 w-80 sm:w-96 bg-wow-card border border-midnight-purple/30 rounded-lg shadow-lg z-50 overflow-hidden">
+        <div className="absolute inset-x-2 top-full sm:left-auto sm:right-0 mt-2 sm:w-96 bg-wow-card border border-midnight-purple/30 rounded-lg shadow-lg z-50 overflow-hidden">
           <div className="flex items-center justify-between px-4 py-3 border-b border-gray-700">
             <h3 className="font-semibold">Notifications</h3>
             {unreadCount > 0 && (
@@ -153,7 +154,7 @@ export default function NotificationBell() {
           </div>
 
           {/* The smooth scroll of the page would take the wheel, and nothing in here would move */}
-          <div className="max-h-96 overflow-y-auto" data-lenis-prevent>
+          <div className="max-h-[min(24rem,calc(100dvh-13rem))] overflow-y-auto" data-lenis-prevent>
             {isLoading ? (
               <div className="p-4 text-center text-gray-400">Loading...</div>
             ) : notifications.length === 0 ? (
@@ -193,7 +194,7 @@ export default function NotificationBell() {
                     <div className="flex items-start space-x-3">
                       <span className="text-xl flex-shrink-0">{config.icon}</span>
                       <div className="flex-1 min-w-0">
-                        <p className={`font-medium ${config.color}`}>
+                        <p className={`font-medium break-words ${config.color}`}>
                           {notification.title}
                         </p>
                         {/* Whole: no other page has it, and a notice for the admins can be a list */}
@@ -224,7 +225,7 @@ export default function NotificationBell() {
                             e.stopPropagation()
                             deleteMutation.mutate(notification.id)
                           }}
-                          className="p-1 text-gray-500 hover:text-red-400 opacity-0 group-hover:opacity-100 transition-opacity"
+                          className="p-1 text-gray-500 hover:text-red-400 md:opacity-0 md:group-hover:opacity-100 focus-visible:opacity-100 transition-opacity"
                           title="Delete notification"
                         >
                           <svg

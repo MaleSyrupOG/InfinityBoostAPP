@@ -42,6 +42,7 @@ from app.services.assembly_service import (
     NotEligibleError,
     RoleCapacityError,
     assembly_service,
+    booster_names,
     booster_order_filter,
     booster_share,
     locked_share,
@@ -335,6 +336,7 @@ class BotOrderResponse(BaseModel):
     gold_paid: int = 0
     customer_discord_id: str
     booster_discord_id: str | None = None
+    booster_names: list[str] = []  # who does it, as on its page
     discord_channel_id: str | None = None
     service_name: str
     character_name: str
@@ -665,14 +667,14 @@ async def get_bot_order(
 ):
     """Get order by order number."""
     result = await db.execute(
-        select(Order, *pending_invitation(), locked_share(), former_boosters(), first_started_at())
+        select(Order, *pending_invitation(), locked_share(), former_boosters(), first_started_at(), booster_names())
         .where(Order.order_number == order_number.upper())
     )
     row = result.one_or_none()
 
     if not row:
         raise HTTPException(status_code=404, detail="Order not found")
-    order, pending_acceptance, invitation_expires_at, locked, former, first_start = row
+    order, pending_acceptance, invitation_expires_at, locked, former, first_start, names = row
 
     # Get customer discord_id
     customer_result = await db.execute(
@@ -698,7 +700,7 @@ async def get_bot_order(
         if booster:
             booster_discord_id = booster.discord_id
 
-    service_name = order.sold_as(service) or "[Deleted Service]"
+    service_name = order.sold_as(service) or "Custom Order"  # as on its page
 
     return BotOrderResponse(
         id=str(order.id),
@@ -715,6 +717,7 @@ async def get_bot_order(
         refund=order.refund,
         customer_discord_id=customer.discord_id,
         booster_discord_id=booster_discord_id,
+        booster_names=names,
         discord_channel_id=order.discord_channel_id,
         service_name=service_name,
         scheduled_for=order.scheduled_for,
@@ -967,7 +970,7 @@ async def list_bot_orders(
         await discord_admin(db, admin_discord_id, MANAGE_ORDERS)
     query = select(
         Order, *pending_invitation(), payment_expired(), locked_share(), open_dispute(), cancel_reason(),
-        former_boosters(), sent_back(), first_started_at(),
+        former_boosters(), sent_back(), first_started_at(), booster_names(),
     ).options(
         selectinload(Order.customer), selectinload(Order.service), selectinload(Order.booster),
     )
@@ -1001,12 +1004,12 @@ async def list_bot_orders(
     who_collects, seats = await collected_by(db, [row[0] for row in result]), await seats_of(db, [row[0] for row in result])
 
     response = []
-    for order, pending_acceptance, invitation_expires_at, expired_unpaid, locked, disputed, why, former, back, first_start in result:
+    for order, pending_acceptance, invitation_expires_at, expired_unpaid, locked, disputed, why, former, back, first_start, names in result:
         customer = order.customer
         service = order.service
         booster_discord_id = order.booster.discord_id if order.booster else None
 
-        service_name = order.sold_as(service) or "[Deleted Service]"
+        service_name = order.sold_as(service) or "Custom Order"
 
         response.append({
             "id": str(order.id),
@@ -1026,6 +1029,7 @@ async def list_bot_orders(
             "scheduled_for": order.scheduled_for,
             "current_step": order.current_step,
             "booster_discord_id": booster_discord_id,
+            "booster_names": names,
             "discord_channel_id": order.discord_channel_id,
             "service_name": service_name,
             "character_name": order.character_name,

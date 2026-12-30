@@ -16,7 +16,7 @@ from app.websocket import manager
 from app.models.order import Order, OrderStatus, ActorType, BoostStep
 from app.models.order import OrderBooster
 from app.models.order import _utc_now_naive
-from app.services.assembly_service import booster_order_filter, filled_team_slots
+from app.services.assembly_service import booster_order_filter, filled_team_slots, who_does_it
 from app.services.state_machine import execute_status_transition, execute_step_transition, record_transition, TransitionType
 from app.utils.code_generation import generate_payment_code
 from app.models.service import Service
@@ -67,36 +67,6 @@ from app.routers.orders._helpers import (
 logger = logging.getLogger(__name__)
 
 router = APIRouter()
-
-
-@router.get("/recent-purchases", response_model=list[dict])
-async def get_recent_purchases(
-    db: AsyncSession = Depends(get_db),
-):
-    """Public endpoint: return recent completed orders with anonymized customer names.
-
-    Returns up to 20 recent completed orders for social proof display.
-    Customer names are truncated to first 3 chars + '***' for privacy.
-    """
-    # Only what the catalogue sells: the name of a custom request is what its customer wrote.
-    result = await db.execute(
-        select(Order, Service, User.discord_username)
-        .join(Service, Order.service_id == Service.id)
-        .join(User, Order.customer_id == User.id)
-        .where(Order.status == OrderStatus.COMPLETED)
-        .order_by(Order.completed_at.desc().nullslast())
-        .limit(20)
-    )
-
-    purchases = []
-    for order, service, username in result.all():
-        username = username or "User"
-        anonymized = username[:3] + "***" if len(username) > 3 else username[0] + "***"
-        purchases.append({
-            "name": anonymized,
-            "service": order.sold_as(service),
-        })
-    return purchases
 
 
 @router.get("/", response_model=OrderListResponse)
@@ -201,6 +171,12 @@ async def list_orders(
     if not booster_orders:
         await say_who_collects(db, user, *zip(orders, order_responses), brief=True)
     await say_which_seat(db, *zip(orders, order_responses))
+    if my_orders:  # as the page of each one
+        names = await who_does_it(db, orders)
+        for resp in order_responses:
+            name = next(iter(names[resp.id]), None)
+            if name != resp.booster_discord_username:
+                resp.booster_discord_username, resp.booster_discord_avatar = name, None
 
     return OrderListResponse(
         orders=order_responses,
@@ -277,9 +253,16 @@ async def _as_looked_up(db: AsyncSession, order: Order, user: User) -> CheckoutO
     response = view.model_validate(order)
     if order.required_boosters > 1:
         response.filled_slots = filled_team_slots(order.order_boosters)
+    await _say_what_it_is(db, order, response)
+    response.booster_names = (await who_does_it(db, [order]))[order.id]
     await say_who_collects(db, user, (order, response))
     await say_which_seat(db, (order, response))
     return response
+
+
+async def _say_what_it_is(db: AsyncSession, order: Order, response: OrderResponse) -> None:
+    """The name of what was bought, as in the list."""
+    response.service_name = order.sold_as(await db.get(Service, order.service_id) if order.service_id else None)
 
 
 # The notes of a bundle say what it includes, and after this what the customer wrote.
@@ -568,6 +551,7 @@ async def submit_payment(
         await db.refresh(order, ["order_boosters"])
         return await _as_looked_up(db, order, current_user)
     response = OrderOwnerResponse.model_validate(order)
+    await _say_what_it_is(db, order, response)
     await say_who_collects(db, current_user, (order, response))
     await say_which_seat(db, (order, response))
     return response
@@ -659,6 +643,7 @@ async def cancel_order(
     """
     order = await cancel_own_order(db, order_id, current_user, background_tasks)
     response = OrderOwnerResponse.model_validate(order)
+    await _say_what_it_is(db, order, response)
     await say_who_collects(db, current_user, (order, response))
     await say_which_seat(db, (order, response))
     return response

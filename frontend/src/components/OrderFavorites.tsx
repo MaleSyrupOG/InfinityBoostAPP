@@ -1,6 +1,7 @@
-import { formatGold, utcDate } from '../utils/format'
+import { utcDate } from '../utils/format'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
+import { useGoToOrder } from '../hooks/useGoToOrder'
 import { useOrderId } from '../hooks/useOrderId'
 import { customerExperienceApi, OrderFavorite } from '../services/api'
 import { apiReason } from '../utils/apiError'
@@ -11,19 +12,22 @@ import TeamNotice from './TeamNotice'
 function ReorderButton({ favorite }: { favorite: OrderFavorite }) {
   const queryClient = useQueryClient()
   const askFor = useOrderId(`favorite/${favorite.id}`)
+  const goToOrder = useGoToOrder()
   const reorder = useMutation({
     mutationFn: () => askFor({}, (orderId) => customerExperienceApi.reorderFromFavorite(favorite.id, orderId)),
     onSuccess: (response) => {
       queryClient.invalidateQueries({ queryKey: ['favorites'] })
-      // Show success message or redirect
-      toast.success(`Order ${response.data.order_number} created! Total: ${formatGold(response.data.total_gold)}`)
+      goToOrder(response.data.order_number)
     },
     onError: (error) => toast.error(apiReason(error, 'Failed to create the order. Please try again.')),
   })
 
+  // Also until the page of the order is there: they do not order twice
+  const isOrdering = reorder.isPending || reorder.isSuccess
+
   return (
-    <button onClick={() => reorder.mutate()} disabled={reorder.isPending} className="btn-primary text-sm px-4 py-1.5">
-      {reorder.isPending ? '...' : 'Reorder'}
+    <button onClick={() => reorder.mutate()} disabled={isOrdering} className="btn-primary text-sm px-4 py-1.5">
+      {isOrdering ? '...' : 'Reorder'}
     </button>
   )
 }

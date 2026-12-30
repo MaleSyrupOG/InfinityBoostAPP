@@ -384,6 +384,7 @@ class OrderLookupResponse(OrderResponse):
     # Order.pay_before: what is stored is not always for the customer
     payment_due_at: datetime | None = Field(None, validation_alias=AliasChoices("pay_before", "payment_due_at"))
     filled_slots: int | None = None
+    booster_names: list[str] = []  # who does it, the leader first. Not in the order: assembly_service.who_does_it reads them
     hand_over: HandOver | None = None  # only for its advertiser and the admins, as collected_by for the customer
 
 

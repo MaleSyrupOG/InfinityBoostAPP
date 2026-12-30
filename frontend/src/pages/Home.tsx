@@ -1,7 +1,7 @@
-import { useState, useEffect, useRef, useCallback } from 'react'
+import { useRef } from 'react'
 import { Link } from 'react-router'
-import { KeyRound, Swords, Trophy, TrendingUp, Search, Coins, Rocket } from 'lucide-react'
-import { motion, useScroll, useTransform, useInView } from 'framer-motion'
+import { KeyRound, Swords, Trophy, Search, Coins, Rocket } from 'lucide-react'
+import { motion, useScroll, useTransform } from 'framer-motion'
 import FlashSaleBanner from '../components/FlashSaleBanner'
 import SeasonalEventBanner from '../components/SeasonalEventBanner'
 import HiringBanner from '../components/HiringBanner'
@@ -9,93 +9,9 @@ import ScrollReveal from '../components/ScrollReveal'
 import { SEO } from '../components/SEO'
 import ReviewMarquee from '../components/ReviewMarquee'
 import BoosterProfiles from '../components/BoosterProfiles'
-import { useSocialProof } from '../hooks/useSocialProof'
 import { DISCORD_INVITE_URL } from '../constants'
 
-function CountUpStat({ value, label }: { value: string; label: string }) {
-  const [display, setDisplay] = useState(value)
-  const ref = useRef<HTMLDivElement>(null)
-  const isInView = useInView(ref, { once: true, amount: 0.3 })
-  const hasAnimated = useRef(false)
-
-  const animate = useCallback(() => {
-    if (hasAnimated.current) return
-    hasAnimated.current = true
-
-    if (value === '24/7') {
-      setDisplay('24/7')
-      return
-    }
-
-    const kMatch = value.match(/^(\d+)K\+$/)
-    if (kMatch) {
-      const target = parseInt(kMatch[1], 10)
-      animateNumber(0, target, 1500, (n) => setDisplay(`${n}K+`))
-      return
-    }
-
-    const decimalMatch = value.match(/^(\d+\.\d+)$/)
-    if (decimalMatch) {
-      const target = parseFloat(decimalMatch[1])
-      animateDecimal(0, target, 1500, (n) => setDisplay(n.toFixed(1)))
-      return
-    }
-
-    const intSuffixMatch = value.match(/^(\d+)\+$/)
-    if (intSuffixMatch) {
-      const target = parseInt(intSuffixMatch[1], 10)
-      animateNumber(0, target, 1500, (n) => setDisplay(`${n}+`))
-      return
-    }
-  }, [value])
-
-  useEffect(() => {
-    if (isInView) {
-      animate()
-    }
-  }, [isInView, animate])
-
-  return (
-    <div ref={ref} className="text-center">
-      <div className="text-2xl sm:text-3xl md:text-4xl font-bold text-wow-gold mb-1 sm:mb-2">
-        {display}
-      </div>
-      <div className="text-sm sm:text-base text-midnight-silver/70">{label}</div>
-      {value !== '24/7' && (
-        <TrendingUp className="w-4 h-4 text-green-400 mx-auto mt-1" />
-      )}
-    </div>
-  )
-}
-
-function animateNumber(from: number, to: number, duration: number, onUpdate: (n: number) => void) {
-  const start = performance.now()
-  function step(now: number) {
-    const elapsed = now - start
-    const progress = Math.min(elapsed / duration, 1)
-    const eased = 1 - Math.pow(1 - progress, 3)
-    const current = Math.round(from + (to - from) * eased)
-    onUpdate(current)
-    if (progress < 1) requestAnimationFrame(step)
-  }
-  requestAnimationFrame(step)
-}
-
-function animateDecimal(from: number, to: number, duration: number, onUpdate: (n: number) => void) {
-  const start = performance.now()
-  function step(now: number) {
-    const elapsed = now - start
-    const progress = Math.min(elapsed / duration, 1)
-    const eased = 1 - Math.pow(1 - progress, 3)
-    const current = from + (to - from) * eased
-    onUpdate(current)
-    if (progress < 1) requestAnimationFrame(step)
-  }
-  requestAnimationFrame(step)
-}
-
 function Home() {
-  useSocialProof()
   const heroRef = useRef<HTMLDivElement>(null)
   const { scrollY } = useScroll()
   const parallaxY = useTransform(scrollY, [0, 1000], [0, 300])
@@ -125,13 +41,6 @@ function Home() {
       title: 'PvP Services',
       description: 'Achieve any rating from 1800 to Gladiator.',
     },
-  ]
-
-  const stats = [
-    { value: '12,450+', label: 'Orders Completed' },
-    { value: '530+', label: 'Active Boosters' },
-    { value: '4.89', label: 'Average Rating' },
-    { value: '24/7', label: 'Support' },
   ]
 
   const howItWorks = [
@@ -227,21 +136,7 @@ function Home() {
         <HiringBanner />
       </section>
 
-      {/* Stats Section */}
-      <ScrollReveal>
-        <section className="py-8 sm:py-12 bg-wow-card relative overflow-hidden">
-          <div className="absolute inset-0 bg-gradient-to-r from-midnight-void/50 via-transparent to-midnight-void/50" />
-          <div className="container mx-auto px-4 relative">
-            <div className="grid grid-cols-2 md:grid-cols-4 gap-4 sm:gap-8">
-              {stats.map((stat) => (
-                <CountUpStat key={stat.label} value={stat.value} label={stat.label} />
-              ))}
-            </div>
-          </div>
-        </section>
-      </ScrollReveal>
-
-      {/* Review Marquee */}
+      {/* What customers wrote, if any did */}
       <ReviewMarquee />
 
       {/* Divider */}
@@ -328,35 +223,14 @@ function Home() {
       {/* Divider */}
       <div className="midnight-divider" />
 
-      {/* Join Our Community Section (replaces testimonials) */}
+      {/* Join Our Community Section */}
       <ScrollReveal>
         <section className="py-12 sm:py-20 relative">
           <div className="container mx-auto px-4">
-            <h2 className="text-2xl sm:text-3xl font-bold text-center mb-3">Join Our Community</h2>
-            <p className="text-midnight-silver/60 text-center mb-8 sm:mb-12 max-w-xl mx-auto">
-              Thousands of players trust Infinity Boost for their WoW needs
-            </p>
-
-            {/* Social proof stats bar */}
-            <ScrollReveal delay={100}>
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-4 sm:gap-6 max-w-3xl mx-auto mb-8">
-                <div className="card text-center p-5 border border-midnight-purple/20">
-                  <div className="text-3xl font-bold text-wow-gold mb-1">12,450+</div>
-                  <div className="text-sm text-midnight-silver/60">Orders Delivered</div>
-                </div>
-                <div className="card text-center p-5 border border-midnight-purple/20">
-                  <div className="text-3xl font-bold text-wow-gold mb-1">3,120+</div>
-                  <div className="text-sm text-midnight-silver/60">Discord Members</div>
-                </div>
-                <div className="card text-center p-5 border border-midnight-purple/20">
-                  <div className="text-3xl font-bold text-wow-gold mb-1">4.89/5.0</div>
-                  <div className="text-sm text-midnight-silver/60">Average Rating</div>
-                </div>
-              </div>
-            </ScrollReveal>
+            <h2 className="text-2xl sm:text-3xl font-bold text-center mb-8 sm:mb-12">Join Our Community</h2>
 
             {/* Discord CTA Card */}
-            <ScrollReveal delay={200}>
+            <ScrollReveal delay={100}>
               <div className="max-w-lg mx-auto">
                 <div className="rounded-xl p-6 text-center border border-[#5865F2]/30" style={{ background: 'linear-gradient(135deg, rgba(88, 101, 242, 0.1) 0%, rgba(88, 101, 242, 0.05) 100%)' }}>
                   <svg className="w-12 h-12 mx-auto mb-4" viewBox="0 0 24 24" fill="#5865F2">
@@ -397,8 +271,8 @@ function Home() {
               Ready for <span className="text-midnight-ethereal">Midnight</span>?
             </h2>
             <p className="text-sm sm:text-base text-midnight-silver/70 mb-6 sm:mb-8 max-w-2xl mx-auto">
-              Join thousands of satisfied customers. Login with Discord to place your first order
-              or contact us on our Discord server for custom requests.
+              Login with Discord to place your first order, or contact us on our Discord server
+              for custom requests.
             </p>
             <Link to="/services" className="btn-primary text-base sm:text-lg px-6 sm:px-8 py-3 inline-block shadow-lg shadow-wow-gold/20">
               View All Services

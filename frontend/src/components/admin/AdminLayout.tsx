@@ -18,6 +18,7 @@ function AdminLayout() {
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
   const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false)
   const [walkthroughTrigger, setWalkthroughTrigger] = useState(0)
+  const startWalkthrough = () => setWalkthroughTrigger((n) => n + 1)
 
   if (isLoading) {
     return null
@@ -36,12 +37,13 @@ function AdminLayout() {
           onToggleCollapse={() => setSidebarCollapsed((prev) => !prev)}
           mobileOpen={mobileDrawerOpen}
           onCloseMobile={() => setMobileDrawerOpen(false)}
+          onStartWalkthrough={startWalkthrough}
         />
 
         <div className="flex-1 flex flex-col overflow-hidden">
           <AdminHeader
             onOpenMobile={() => setMobileDrawerOpen(true)}
-            onStartWalkthrough={() => setWalkthroughTrigger((n) => n + 1)}
+            onStartWalkthrough={startWalkthrough}
           />
           {hasPermission(user, 'MANAGE_ORDERS') && <AdminStatsBar />}
           <AdminBreadcrumb />

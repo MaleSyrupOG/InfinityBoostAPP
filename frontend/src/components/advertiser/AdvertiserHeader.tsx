@@ -50,7 +50,7 @@ function AdvertiserHeader({ onOpenMobile }: AdvertiserHeaderProps) {
 
   return (
     <header className="bg-wow-card/95 backdrop-blur-sm border-b border-midnight-purple/20 sticky top-0 z-40">
-      <div className="flex items-center justify-between h-14 px-4">
+      <div className="relative flex items-center justify-between h-14 px-4">
         {/* Left: Logo */}
         <div className="flex items-center gap-3">
           <Link to="/" className="flex items-center gap-2">
@@ -79,9 +79,9 @@ function AdvertiserHeader({ onOpenMobile }: AdvertiserHeaderProps) {
 
         {/* Right: Profile dropdown (desktop) / Hamburger (mobile) */}
         <div className="flex items-center gap-3">
+          <NotificationBell />
           {/* Desktop profile section */}
-          <div className="hidden md:flex items-center space-x-3">
-            <NotificationBell />
+          <div className="hidden md:flex items-center">
             <div className="relative" ref={profileDropdownRef}>
               <button
                 onClick={() => setIsProfileOpen(!isProfileOpen)}

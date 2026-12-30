@@ -28,7 +28,7 @@ from app.routers.orders._helpers import (  # noqa: F401
 router = APIRouter(prefix="/orders", tags=["Orders"])
 
 # Registration order matters for path matching:
-# static paths (/queue, /recommended, /rolling/active, /recent-purchases)
+# static paths (/queue, /recommended, /rolling/active)
 # must be registered BEFORE parameterized paths (/{order_id}).
 router.include_router(booster_router)
 router.include_router(rolls_router)

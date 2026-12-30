@@ -4,13 +4,14 @@ import { isCollected, isWhole, refreshHandOvers } from '../utils/handOver'
 import { formatLocalTime } from '../utils/orderTime'
 import { isBundleOrder } from '../utils/bundle'
 import { apiReason } from '../utils/apiError'
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef, type ComponentProps } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useSearchParams } from 'react-router'
+import { useLocation, useSearchParams } from 'react-router'
+import { useLenis } from 'lenis/react'
 import { toast } from 'sonner'
 import { ordersApi, customerApi, Order, OrderTransitionHistory } from '../services/api'
-import GroupComposition from '../components/GroupComposition'
 import HandOver from '../components/HandOver'
+import InfinityLoader from '../components/InfinityLoader'
 import { AlreadyPaid, GoldWithAdvertiser, PaidToAdvertiser } from '../components/PaidToAdvertiser'
 import OrderProgressTracker from '../components/OrderProgressTracker'
 import OrderTimeline from '../components/OrderTimeline'
@@ -27,10 +28,22 @@ import { useWsStatus } from '../context/WebSocketContext'
 import { nameOfKey } from '../utils/wow-constants'
 import { SEO } from '../components/SEO'
 
+// As /my-status says it (bot/cogs/orders.py)
+const NOBODY_YET = 'Not assigned yet'
+const isTeam = (order: Order) => order.required_boosters > 1
+
+/** What a button opens in its place, which needs more room than the button: all of it is on the screen. */
+function Opened(box: ComponentProps<'div'>) {
+  const ref = useRef<HTMLDivElement>(null)
+  useEffect(() => { ref.current?.scrollIntoView({ block: 'nearest' }) }, [])
+  return <div ref={ref} {...box} />
+}
+
 function OrderLookup() {
   const { isAuthenticated, user } = useAuth()
   const { isConnected } = useWsStatus()
-  const [searchParams] = useSearchParams()
+  const [searchParams, setSearchParams] = useSearchParams()
+  const { key: visit } = useLocation()
   const [orderNumber, setOrderNumber] = useState('')
   const [order, setOrder] = useState<Order | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -62,13 +75,17 @@ function OrderLookup() {
   }, [refreshed])
   // A refresh that was on its way when the customer paid, cancelled or confirmed a refund would show the order as it was.
   const dropEarlierRead = () => queryClient.cancelQueries({ queryKey: ['order-lookup'] })
+  // The answer to what they do has no team, nor the code: those stay as they are until the order is read again.
+  const showChanged = (changed: Order) => {
+    dropEarlierRead()
+    setOrder((current) => (current?.id === changed.id ? { ...current, ...changed } : current))
+  }
 
   const submitPaymentMutation = useMutation({
     // The page can be older than the order: it says whom it told them to pay
     mutationFn: ({ orderId, toAdvertiser }: { orderId: string; toAdvertiser: boolean }) => ordersApi.submitPayment(orderId, toAdvertiser),
     onSuccess: (response) => {
-      dropEarlierRead()
-      setOrder(response.data)
+      showChanged(response.data)
       setConfirming(null)
       setPaymentError(null)
       queryClient.invalidateQueries({ queryKey: ['orders'] })
@@ -92,8 +109,7 @@ function OrderLookup() {
   const cancelOrderMutation = useMutation({
     mutationFn: (orderId: string) => ordersApi.cancel(orderId),
     onSuccess: (response) => {
-      dropEarlierRead()
-      setOrder(response.data)
+      showChanged(response.data)
       setShowCancelConfirm(false)
       queryClient.invalidateQueries({ queryKey: ['orders'] })
       toast.success('Order cancelled successfully')
@@ -144,21 +160,33 @@ function OrderLookup() {
     },
   })
 
-  // Auto-load order from URL query parameter
+  // The address says which order this is. The search and the bell change it from here, and each visit reads it: also of the same
+  // number, which they press again when it could not be read
   const { mutate: doLookup } = lookupOrder
+  const orderFromUrl = searchParams.get('order')?.toUpperCase()
   useEffect(() => {
-    const orderFromUrl = searchParams.get('order')
-    if (orderFromUrl && isAuthenticated && !order) {
-      setOrderNumber(orderFromUrl.toUpperCase())
+    if (orderFromUrl && isAuthenticated) {
+      setOrderNumber(orderFromUrl)
       doLookup(orderFromUrl)
     }
-  }, [searchParams, isAuthenticated, doLookup])
+  }, [visit, orderFromUrl, isAuthenticated, doLookup])
+  // Not while they search: what they wrote stays there to correct it
+  const [openedWith] = useState(orderFromUrl)
+  const isOpening = !!orderFromUrl && orderFromUrl === openedWith && isAuthenticated && !order && !error
+
+  // An order starts at its top: whoever comes from the end of another page, or looked for it under another order, reads what to do now
+  const title = useRef<HTMLHeadingElement>(null)
+  const lenis = useLenis()
+  useEffect(() => {
+    if (!order?.id) return
+    if (lenis) lenis.scrollTo(0, { immediate: true, force: true })
+    else window.scrollTo(0, 0)
+    title.current?.focus({ preventScroll: true })
+  }, [order?.id]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault()
-    if (orderNumber.trim()) {
-      lookupOrder.mutate(orderNumber.trim())
-    }
+    if (orderNumber.trim()) setSearchParams({ order: orderNumber.trim() }, { replace: true })
   }
 
   // Their advertiser collects the gold, or did. The customer says that they had paid them, also afterwards
@@ -183,6 +211,10 @@ function OrderLookup() {
   const hasPayment = (order: Order) => order.total_gold > 0
   // Nobody sends the gold of a seat while somebody else says that they paid for the last one, nor once its sales are closed
   const canPay = (order: Order) => !order.seat || order.seat.can_pay
+  const isToPay = (order: Order) => order.status === 'pending' && hasPayment(order) && !order.payment_submitted_at
+    && !!order.verification_code && canPay(order)
+  // The API has no name for a request that somebody wrote on the web
+  const soldAs = order?.service_name || 'Custom Order'
 
   /** Why the API did not take what they said. It stays when the order that is read then has nothing to pay any more. */
   const whyNotSaid = paymentError && failedHere && (
@@ -200,7 +232,7 @@ function OrderLookup() {
       {label}
     </button>
   ) : (
-    <div
+    <Opened
       className="bg-yellow-500/10 border border-yellow-500/50 rounded p-4"
       role="alertdialog"
       aria-describedby="payment-confirm-text"
@@ -226,8 +258,112 @@ function OrderLookup() {
           Cancel
         </button>
       </div>
+    </Opened>
+  )
+
+  /** What there is to do now about an order that is not confirmed yet, or whom it waits for. */
+  const whatNow = order?.status === 'pending' && (
+    <div className="mb-6 sm:mb-8 empty:hidden">
+      {order.needs_price && (
+        <div className="bg-purple-500/10 border border-purple-500/50 rounded p-4">
+          <p className="text-purple-400">
+            <strong>Custom Order - Awaiting Quote:</strong> An admin will review your request{' '}
+            {order.discord_channel_id
+              ? 'and provide a price quote in your Discord ticket. Please check your ticket channel.'
+              : 'and write to you in Discord with its price.'}
+          </p>
+        </div>
+      )}
+      {!order.needs_price && !hasPayment(order) && (
+        <div className="bg-green-500/10 border border-green-500/50 rounded p-4">
+          <p className="text-green-400">
+            {isPaidWithBalance(order)
+              ? <><strong>Paid with balance:</strong> Your balance covers this order, so there is no gold to send. An admin will review it soon.</>
+              : <><strong>Nothing to pay:</strong> {COSTS_NOTHING}</>}
+          </p>
+        </div>
+      )}
+      {hasPayment(order) && !order.payment_submitted_at && order.payment_rejection_reason && (
+        <div className="bg-red-500/10 border border-red-500/50 rounded p-4 mb-4" role="alert">
+          <h4 className="text-red-400 font-bold mb-2">Payment Rejected</h4>
+          <p className="text-gray-300 text-sm">
+            Your payment was not verified. Reason: <span className="text-red-300 font-medium">{order.payment_rejection_reason}</span>
+          </p>
+          {canPay(order) && (
+            <p className="text-gray-400 text-sm mt-2">
+              Please resolve the issue and resubmit your payment below.
+            </p>
+          )}
+        </div>
+      )}
+      {/* The API gives the code to whoever pays, and to the admins. The others are not told how to pay */}
+      {hasPayment(order) && !order.payment_submitted_at && !order.verification_code && !order.hand_over && (
+        <div className="bg-yellow-500/10 border border-yellow-500/50 rounded p-4">
+          <p className="text-yellow-400">This order waits for the payment of its customer.</p>
+        </div>
+      )}
+      {alreadyPaid}
+      {/* They can have made the trade before they read that they had to wait. Without this, nobody would look for their gold */}
+      {order.seat?.hold && isCustomer && (
+        <div className="bg-yellow-500/10 border border-yellow-500/50 rounded p-4">
+          <p className="text-gray-300 text-sm mb-3">If you had made the trade before you read this, say it: an admin looks for your gold.</p>
+          {sayItWasSent(order, 'I had sent it already')}
+        </div>
+      )}
+      {isToPay(order) && (
+        <div className="bg-yellow-500/10 border border-yellow-500/50 rounded p-4">
+          <h4 className="text-yellow-400 font-bold mb-3">How to Pay:</h4>
+          <ol className="list-decimal list-inside text-gray-300 space-y-2 text-sm">
+            <li>Open World of Warcraft and log into your character</li>
+            <TradeStep
+              gold={order.total_gold - order.gold_paid} payTo={order.pay_to} hasTicket={!!order.discord_channel_id}
+              advertiser={isCollected(order) ? who?.name : undefined}
+            />
+            <li>Whisper your verification code <span className="font-mono text-wow-gold whitespace-nowrap">{order.verification_code}</span> during the trade</li>
+            <li>Return here and click the button below to notify us. A screenshot is optional</li>
+          </ol>
+          {who && isCollected(order) && (
+            <p className="text-gray-300 text-sm mt-3">
+              Pay only this amount, and only to this character. {who.name} hands your gold to an admin, and your order starts then.
+            </p>
+          )}
+          <div className="mt-4 pt-3 border-t border-yellow-500/30">
+            {/* A partly paid order is never cancelled for this */}
+            {order.gold_paid === 0 && <PaymentDeadline dueAt={order.payment_due_at} payTo={order.pay_to} />}
+            <div className="flex justify-between text-sm mb-3">
+              <span className="text-gray-400">Amount Due:</span>
+              <span className="text-wow-gold font-bold">{formatGold(order.total_gold - order.gold_paid)}</span>
+            </div>
+            {whyNotSaid}
+            {sayItWasSent(order, 'Mark Payment Submitted', 'Mark payment as submitted')}
+          </div>
+        </div>
+      )}
+      {who && who.has > 0 && <PaidToAdvertiser who={who} />}
+      {/* Whoever does the order, or booked it, made no trade */}
+      {order.payment_submitted_at && !order.verification_code && !isCustomer && !order.hand_over && (
+        <div className="bg-blue-500/10 border border-blue-500/50 rounded p-4">
+          <p className="text-blue-400">This order starts when an admin has its gold.</p>
+        </div>
+      )}
+      {hasPayment(order) && order.payment_submitted_at && (order.verification_code || isCustomer) && !who?.has && (
+        <div className="bg-blue-500/10 border border-blue-500/50 rounded p-4">
+          <p className="text-blue-400">
+            <strong>Payment Submitted</strong> — Awaiting admin confirmation.
+          </p>
+          <p className="text-gray-400 text-sm mt-2">
+            Submitted: <time dateTime={order.payment_submitted_at + 'Z'}>{formatLocalTime(order.payment_submitted_at)}</time>
+          </p>
+          <p className="text-gray-400 text-sm mt-1">
+            An admin will verify your gold trade and confirm the payment. You'll be notified when it's confirmed.
+          </p>
+          <span className="sr-only" aria-live="polite">Payment has been submitted and is awaiting admin confirmation</span>
+        </div>
+      )}
     </div>
   )
+  // It is the first thing. Only a seat says how it is before: they can have to wait with the gold
+  const isFirst = !!order && (!order.seat || isToPay(order))
 
   return (
     <>
@@ -238,12 +374,20 @@ function OrderLookup() {
       />
       <div className="py-8 sm:py-12">
         <div className="container mx-auto px-4 max-w-2xl">
+        {!order && !isOpening && (
           <div className="text-center mb-8 sm:mb-12">
             <h1 className="text-2xl sm:text-4xl font-bold mb-3 sm:mb-4">Order Lookup</h1>
-          <p className="text-sm sm:text-base text-gray-400">
-            Enter your order number to check the status of your boost.
-          </p>
-        </div>
+            <p className="text-sm sm:text-base text-gray-400">
+              Enter your order number to check the status of your boost.
+            </p>
+          </div>
+        )}
+        {isOpening && (
+          <div className="text-center flex flex-col items-center gap-4">
+            <InfinityLoader size="lg" color="gold" />
+            <p className="text-gray-400">Loading order...</p>
+          </div>
+        )}
 
         {/* Login Required Message */}
         {!isAuthenticated && (
@@ -252,77 +396,65 @@ function OrderLookup() {
           </div>
         )}
 
-        {/* Search Form */}
-        <form onSubmit={handleSubmit} className="card mb-6 sm:mb-8">
-          <div className="flex flex-col sm:flex-row gap-3 sm:gap-4">
-            <input
-              type="text"
-              value={orderNumber}
-              onChange={(e) => setOrderNumber(e.target.value.toUpperCase())}
-              placeholder="Enter order number (e.g., WOW-0001)"
-              className="input flex-1"
-              disabled={!isAuthenticated}
-            />
-            <button
-              type="submit"
-              disabled={lookupOrder.isPending || !isAuthenticated}
-              className="btn-primary px-6 sm:px-8 py-2"
-            >
-              {lookupOrder.isPending ? 'Searching...' : 'Search'}
-            </button>
-          </div>
-        </form>
-
-        {/* Error Message */}
-        {error && (
-          <div className="bg-red-500/20 border border-red-500 rounded-lg p-3 sm:p-4 text-red-400 text-center text-sm sm:text-base mb-6 sm:mb-8">
-            {error}
-          </div>
-        )}
-
         {/* Order Details */}
         {order && (
           <div className="card p-4 sm:p-6">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4 sm:mb-6">
-              <div className="flex items-center gap-4">
-                <h2 className="text-xl sm:text-2xl font-bold">{order.order_number}</h2>
-                {/* Not a bundle: a favorite is one service, and it would be charged at its own price. Nor a seat, which is of one run. */}
-                {order.service_id && !order.seat && !isBundleOrder(order) && (
-                  <SaveAsFavorite
-                    serviceId={order.service_id}
-                    serviceName={order.order_number}
-                    characterName={order.character_name}
-                    characterRealm={order.character_realm}
-                    characterClass={order.character_class || undefined}
-                    faction={order.faction}
-                    region={order.region}
-                    selectedOptions={order.selected_options || undefined}
-                  />
-                )}
+              <div className="min-w-0">
+                <div className="flex items-center gap-4">
+                  <h1 ref={title} tabIndex={-1} className="text-xl sm:text-2xl font-bold outline-none">{order.order_number}</h1>
+                  {/* Not a bundle: a favorite is one service, and it would be charged at its own price. Nor a seat, which is of one run. */}
+                  {order.service_id && !order.seat && !isBundleOrder(order) && (
+                    <SaveAsFavorite
+                      serviceId={order.service_id}
+                      serviceName={soldAs}
+                      characterName={order.character_name}
+                      characterRealm={order.character_realm}
+                      characterClass={order.character_class || undefined}
+                      faction={order.faction}
+                      region={order.region}
+                      selectedOptions={order.selected_options || undefined}
+                    />
+                  )}
+                </div>
+                {!order.seat && <p className="text-gray-300 mt-1 break-words">{soldAs}</p>}
               </div>
               <CustomerStatusBadge order={order} size="md" />
             </div>
 
+            {isFirst && whatNow}
+
             {/* Progress Tracker. A seat has no stages of its own: its run is played on one night */}
             <div className="mb-6 sm:mb-8">
               {order.seat ? (
-                <SeatOfOrder
-                  key={order.id} order={order} seat={order.seat} isTheirs={isCustomer}
-                  onChange={() => queryClient.invalidateQueries({ queryKey: ['order-lookup', order.id] })}
-                />
+                <>
+                  <SeatOfOrder
+                    key={order.id} order={order} seat={order.seat} isTheirs={isCustomer}
+                    onChange={() => queryClient.invalidateQueries({ queryKey: ['order-lookup', order.id] })}
+                  />
+                  {!canPay(order) && whyNotSaid && <div className="mt-4">{whyNotSaid}</div>}
+                </>
               ) : <OrderProgressTracker order={order} history={transitionHistory} />}
             </div>
+            {!isFirst && whatNow}
 
             {/* Order Info */}
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4 sm:gap-6">
               <div>
                 <h3 className="text-base sm:text-lg font-bold mb-3 sm:mb-4">Order Details</h3>
                 <dl className="space-y-2">
-                  {order.verification_code && (
+                  {/* Nobody does an order that was cancelled. A team has its own part, and the boosters of a seat are the ones of its run */}
+                  {!order.seat && !isTeam(order) && !isCancelled && (
+                    <div className="flex justify-between gap-3">
+                      <dt className="text-gray-400">Booster</dt>
+                      <dd className="min-w-0 break-words text-right">{order.booster_names?.[0] ?? NOBODY_YET}</dd>
+                    </div>
+                  )}
+                  {order.verification_code && hasPayment(order) && (
                     <div className="flex justify-between items-center" aria-label="Payment verification code">
                       <dt className="text-gray-400">Verification Code</dt>
                       <dd className="flex items-center gap-1.5">
-                        <span className="font-mono text-wow-gold tracking-wider">{order.verification_code}</span>
+                        <span className="font-mono text-wow-gold tracking-wider whitespace-nowrap">{order.verification_code}</span>
                         <button
                           onClick={async () => {
                             try {
@@ -365,6 +497,12 @@ function OrderLookup() {
                       <dd className="text-green-400">{order.loyalty_discount_display}</dd>
                     </div>
                   )}
+                  {([['Affiliate Balance', order.affiliate_balance_used], ['Milestone Balance', order.loyalty_balance_used]] as const).map(([name, used]) => !!used && (
+                    <div key={name} className="flex justify-between">
+                      <dt className="text-gray-400">{name}</dt>
+                      <dd className="text-green-400">-{formatGold(used)}</dd>
+                    </div>
+                  ))}
                   <div className="flex justify-between">
                     <dt className="text-gray-400">{order.refund ? 'Net Gold Paid' : 'Gold Paid'}</dt>
                     <dd className={order.gold_paid >= order.total_gold ? 'text-green-400' : 'text-yellow-400'}>
@@ -391,13 +529,13 @@ function OrderLookup() {
               <div>
                 <h3 className="text-base sm:text-lg font-bold mb-3 sm:mb-4">Character</h3>
                 <dl className="space-y-2 text-sm sm:text-base">
-                  <div className="flex justify-between">
+                  <div className="flex justify-between gap-3">
                     <dt className="text-gray-400">Name</dt>
-                    <dd>{order.character_name}</dd>
+                    <dd className="min-w-0 break-words text-right">{order.character_name}</dd>
                   </div>
-                  <div className="flex justify-between">
+                  <div className="flex justify-between gap-3">
                     <dt className="text-gray-400">Realm</dt>
-                    <dd>{order.character_realm}</dd>
+                    <dd className="min-w-0 break-words text-right">{order.character_realm}</dd>
                   </div>
                   {order.character_class && (
                     <div className="flex justify-between">
@@ -421,35 +559,29 @@ function OrderLookup() {
               </div>
             </div>
 
-            {/* The team, or the booster. The boosters of a seat are the ones of its run */}
-            {!order.seat && <div className="mt-6 pt-6 border-t border-gray-700">
-              {order.required_boosters > 1 && order.filled_slots != null ? (
-                <section aria-label="Team" aria-live="polite">
-                  <div className="flex items-center justify-between gap-2">
-                    <h3 className="font-bold">Team</h3>
-                    <span className="text-wow-gold">{order.filled_slots}/{order.required_boosters} boosters</span>
-                  </div>
-                  <progress className="mt-2 w-full accent-yellow-400" max={order.required_boosters}
-                    value={order.filled_slots} aria-label="Confirmed boosters" />
-                  {order.status === 'rolling' && <p>Finding a team leader</p>}
-                  {order.status === 'confirmed' && order.assembly_status === 'assembling' && <p>The leader is recruiting the team.</p>}
-                  {order.status === 'confirmed' && order.assembly_status === 'ready' && <p>Team ready to start</p>}
-                </section>
-              ) : (
-                <GroupComposition
-                  orderBoosters={order.order_boosters || []}
-                  requiredBoosters={order.required_boosters || 1}
-                  assemblyStatus={order.assembly_status}
-                  fallbackBoosterName={order.booster_id ? 'Assigned Booster' : null}
-                  showPayouts={false}
-                />
-              )}
-            </div>}
+            {isTeam(order) && !isCancelled && (
+              <section aria-label="Team" aria-live="polite" className="mt-6 pt-6 border-t border-gray-700">
+                <div className="flex items-center justify-between gap-2">
+                  <h3 className="font-bold">Team</h3>
+                  <span className="text-wow-gold">{order.filled_slots ?? 0}/{order.required_boosters} boosters</span>
+                </div>
+                <progress className="mt-2 w-full accent-yellow-400" max={order.required_boosters}
+                  value={order.filled_slots ?? 0} aria-label="Confirmed boosters" />
+                {order.booster_names?.length ? (
+                  <ul className="my-2 flex flex-wrap gap-2">
+                    {order.booster_names.map((name, place) => <li key={place} className="bg-gray-800/50 rounded-lg px-3 py-1 text-sm max-w-full break-words">{name}</li>)}
+                  </ul>
+                ) : <p>{NOBODY_YET}</p>}
+                {order.status === 'rolling' && <p>Finding a team leader</p>}
+                {order.status === 'confirmed' && order.assembly_status === 'assembling' && <p>The leader is recruiting the team.</p>}
+                {order.status === 'confirmed' && order.assembly_status === 'ready' && <p>Team ready to start</p>}
+              </section>
+            )}
 
             {order.notes && (
               <div className="mt-6 pt-6 border-t border-gray-700">
                 <h3 className="text-lg font-bold mb-2">Notes</h3>
-                <p className="text-gray-400">{order.notes}</p>
+                <p className="text-gray-400 break-words">{order.notes}</p>
               </div>
             )}
 
@@ -458,152 +590,11 @@ function OrderLookup() {
               {isWhole(order.hand_over) && user?.id === order.advertiser_id && (
                 <HandOver key={order.id} order={order} gold={order.hand_over} onChange={(changed) => { dropEarlierRead(); setOrder(changed) }} />
               )}
-              {order.status === 'pending' && order.needs_price && (
-                <div className="bg-purple-500/10 border border-purple-500/50 rounded p-4">
-                  <p className="text-purple-400">
-                    <strong>Custom Order - Awaiting Quote:</strong> An admin will review your request{' '}
-                    {order.discord_channel_id
-                      ? 'and provide a price quote in your Discord ticket. Please check your ticket channel.'
-                      : 'and write to you in Discord with its price.'}
-                  </p>
-                </div>
-              )}
-              {order.status === 'pending' && !order.needs_price && !hasPayment(order) && (
-                <div className="bg-green-500/10 border border-green-500/50 rounded p-4">
-                  <p className="text-green-400">
-                    {isPaidWithBalance(order)
-                      ? <><strong>Paid with balance:</strong> Your balance covers this order, so there is no gold to send. An admin will review it soon.</>
-                      : <><strong>Nothing to pay:</strong> {COSTS_NOTHING}</>}
-                  </p>
-                </div>
-              )}
-              {order.status === 'pending' && hasPayment(order) && !order.payment_submitted_at && order.payment_rejection_reason && (
-                <div className="bg-red-500/10 border border-red-500/50 rounded p-4 mb-4" role="alert">
-                  <h4 className="text-red-400 font-bold mb-2">Payment Rejected</h4>
-                  <p className="text-gray-300 text-sm">
-                    Your payment was not verified. Reason: <span className="text-red-300 font-medium">{order.payment_rejection_reason}</span>
-                  </p>
-                  {canPay(order) && (
-                    <p className="text-gray-400 text-sm mt-2">
-                      Please resolve the issue and resubmit your payment below.
-                    </p>
-                  )}
-                </div>
-              )}
-              {/* The API gives the code to whoever pays, and to the admins. The others are not told how to pay */}
-              {order.status === 'pending' && hasPayment(order) && !order.payment_submitted_at && !order.verification_code && !order.hand_over && (
-                <div className="bg-yellow-500/10 border border-yellow-500/50 rounded p-4">
-                  <p className="text-yellow-400">This order waits for the payment of its customer.</p>
-                </div>
-              )}
-              {order.status === 'pending' && alreadyPaid}
-              {order.seat && !canPay(order) && whyNotSaid}
-              {/* They can have made the trade before they read that they had to wait. Without this, nobody would look for their gold */}
-              {order.status === 'pending' && order.seat?.hold && isCustomer && (
-                <div className="bg-yellow-500/10 border border-yellow-500/50 rounded p-4">
-                  <p className="text-gray-300 text-sm mb-3">If you had made the trade before you read this, say it: an admin looks for your gold.</p>
-                  {sayItWasSent(order, 'I had sent it already')}
-                </div>
-              )}
-              {order.status === 'pending' && hasPayment(order) && !order.payment_submitted_at && order.verification_code && canPay(order) && (
-                <div className="bg-yellow-500/10 border border-yellow-500/50 rounded p-4">
-                  <h4 className="text-yellow-400 font-bold mb-3">How to Pay:</h4>
-                  <ol className="list-decimal list-inside text-gray-300 space-y-2 text-sm">
-                    <li>Open World of Warcraft and log into your character</li>
-                    <TradeStep
-                      gold={order.total_gold - order.gold_paid} payTo={order.pay_to} hasTicket={!!order.discord_channel_id}
-                      advertiser={isCollected(order) ? who?.name : undefined}
-                    />
-                    <li>Whisper your verification code <span className="font-mono text-wow-gold">{order.verification_code}</span> during the trade</li>
-                    <li>Return here and click the button below to notify us. A screenshot is optional</li>
-                  </ol>
-                  {who && isCollected(order) && (
-                    <p className="text-gray-300 text-sm mt-3">
-                      Pay only this amount, and only to this character. {who.name} hands your gold to an admin, and your order starts then.
-                    </p>
-                  )}
-                  <div className="mt-4 pt-3 border-t border-yellow-500/30">
-                    {/* A partly paid order is never cancelled for this */}
-                    {order.gold_paid === 0 && <PaymentDeadline dueAt={order.payment_due_at} payTo={order.pay_to} />}
-                    <div className="flex justify-between text-sm mb-3">
-                      <span className="text-gray-400">Amount Due:</span>
-                      <span className="text-wow-gold font-bold">{formatGold(order.total_gold - order.gold_paid)}</span>
-                    </div>
-                    {whyNotSaid}
-                    {sayItWasSent(order, 'Mark Payment Submitted', 'Mark payment as submitted')}
-                  </div>
-                </div>
-              )}
-              {order.status === 'pending' && who && who.has > 0 && <PaidToAdvertiser who={who} />}
-              {/* Whoever does the order, or booked it, made no trade */}
-              {order.status === 'pending' && order.payment_submitted_at && !order.verification_code && !isCustomer && !order.hand_over && (
-                <div className="bg-blue-500/10 border border-blue-500/50 rounded p-4">
-                  <p className="text-blue-400">This order starts when an admin has its gold.</p>
-                </div>
-              )}
-              {order.status === 'pending' && hasPayment(order) && order.payment_submitted_at && (order.verification_code || isCustomer) && !who?.has && (
-                <div className="bg-blue-500/10 border border-blue-500/50 rounded p-4">
-                  <p className="text-blue-400">
-                    <strong>Payment Submitted</strong> — Awaiting admin confirmation.
-                  </p>
-                  <p className="text-gray-400 text-sm mt-2">
-                    Submitted: <time dateTime={order.payment_submitted_at + 'Z'}>{formatLocalTime(order.payment_submitted_at)}</time>
-                  </p>
-                  <p className="text-gray-400 text-sm mt-1">
-                    An admin will verify your gold trade and confirm the payment. You'll be notified when it's confirmed.
-                  </p>
-                  <span className="sr-only" aria-live="polite">Payment has been submitted and is awaiting admin confirmation</span>
-                </div>
-              )}
-              {order.status === 'pending' && !order.seat && (
-                <div className="mt-4">
-                  {!showCancelConfirm ? (
-                    <button
-                      onClick={() => setShowCancelConfirm(true)}
-                      className="w-full bg-red-500/20 hover:bg-red-500/30 text-red-400 border border-red-500/50 font-medium py-2 px-4 rounded transition-colors min-h-[44px]"
-                      aria-label="Cancel this order"
-                    >
-                      Cancel Order
-                    </button>
-                  ) : (
-                    <div
-                      className="bg-red-500/10 border border-red-500/50 rounded p-4"
-                      role="alertdialog"
-                      aria-describedby="cancel-confirm-text"
-                    >
-                      <p id="cancel-confirm-text" className="text-red-300 text-sm mb-3">
-                        Are you sure you want to cancel this order? This action cannot be undone.
-                        {who && isCustomer && who.has > 0 && (
-                          ` ${who.name} has your ${formatGold(who.has)}. They hand it to an admin, who gives it back to you.`
-                        )}
-                        {who && isCustomer && !who.has && !order.payment_submitted_at && !order.gold_paid && (
-                          ` If you have already paid ${who.name}, mark the payment first, so that we know that your gold has to come back.`
-                        )}
-                      </p>
-                      <div className="flex gap-3">
-                        <button
-                          onClick={() => cancelOrderMutation.mutate(order.id)}
-                          disabled={cancelOrderMutation.isPending}
-                          className="flex-1 bg-red-500 hover:bg-red-600 text-white font-bold py-2 px-4 rounded transition-colors disabled:opacity-50 min-h-[44px]"
-                        >
-                          {cancelOrderMutation.isPending ? 'Cancelling...' : 'Yes, Cancel Order'}
-                        </button>
-                        <button
-                          onClick={() => setShowCancelConfirm(false)}
-                          className="flex-1 bg-gray-600 hover:bg-gray-700 text-white font-medium py-2 px-4 rounded transition-colors min-h-[44px]"
-                        >
-                          Keep Order
-                        </button>
-                      </div>
-                    </div>
-                  )}
-                </div>
-              )}
               {order.status === 'confirmed' && !order.seat && (
                 <div className="bg-green-500/10 border border-green-500/50 rounded p-4">
                   <p className="text-green-400">
-                    <strong>Payment Confirmed!</strong> Your order is in queue and will
-                    be assigned to a booster soon.
+                    <strong>Payment Confirmed!</strong> {order.booster_names?.length ? 'Your order starts soon.'
+                      : 'Your order is in queue and will be assigned to a booster soon.'}
                   </p>
                 </div>
               )}
@@ -647,6 +638,52 @@ function OrderLookup() {
                 </p>
               )}
             </div>
+
+            {/* At the end, away from the button that says that the gold was sent */}
+            {order.status === 'pending' && !order.seat && (
+              <div className="mt-6">
+                {!showCancelConfirm ? (
+                  <button
+                    onClick={() => setShowCancelConfirm(true)}
+                    className="text-sm text-red-400 hover:text-red-300 hover:underline min-h-[44px]"
+                    aria-label="Cancel this order"
+                  >
+                    Cancel Order
+                  </button>
+                ) : (
+                  <Opened
+                    className="bg-red-500/10 border border-red-500/50 rounded p-4"
+                    role="alertdialog"
+                    aria-describedby="cancel-confirm-text"
+                  >
+                    <p id="cancel-confirm-text" className="text-red-300 text-sm mb-3">
+                      Are you sure you want to cancel this order? This action cannot be undone.
+                      {who && isCustomer && who.has > 0 && (
+                        ` ${who.name} has your ${formatGold(who.has)}. They hand it to an admin, who gives it back to you.`
+                      )}
+                      {who && isCustomer && !who.has && !order.payment_submitted_at && !order.gold_paid && (
+                        ` If you have already paid ${who.name}, mark the payment first, so that we know that your gold has to come back.`
+                      )}
+                    </p>
+                    <div className="flex gap-3">
+                      <button
+                        onClick={() => cancelOrderMutation.mutate(order.id)}
+                        disabled={cancelOrderMutation.isPending}
+                        className="flex-1 bg-red-500 hover:bg-red-600 text-white font-bold py-2 px-4 rounded transition-colors disabled:opacity-50 min-h-[44px]"
+                      >
+                        {cancelOrderMutation.isPending ? 'Cancelling...' : 'Yes, Cancel Order'}
+                      </button>
+                      <button
+                        onClick={() => setShowCancelConfirm(false)}
+                        className="flex-1 bg-gray-600 hover:bg-gray-700 text-white font-medium py-2 px-4 rounded transition-colors min-h-[44px]"
+                      >
+                        Keep Order
+                      </button>
+                    </div>
+                  </Opened>
+                )}
+              </div>
+            )}
           </div>
         )}
 
@@ -689,6 +726,34 @@ function OrderLookup() {
               // A part of a seat can still go back: its receipt is on this page, and the window would be over it
               autoPopup={!order.refund || order.refund.status === 'refunded'}
             />
+          </div>
+        )}
+
+        {/* Search Form. Under the order, if there is one: whoever opened it did not come to look for another */}
+        {!isOpening && <form onSubmit={handleSubmit} className={order ? 'card mt-8' : 'card mb-6 sm:mb-8'}>
+          <div className="flex flex-col sm:flex-row gap-3 sm:gap-4">
+            <input
+              type="text"
+              value={orderNumber}
+              onChange={(e) => setOrderNumber(e.target.value.toUpperCase())}
+              placeholder="Enter order number (e.g., WOW-0001)"
+              className="input flex-1"
+              disabled={!isAuthenticated}
+            />
+            <button
+              type="submit"
+              disabled={lookupOrder.isPending || !isAuthenticated}
+              className="btn-primary px-6 sm:px-8 py-2"
+            >
+              {lookupOrder.isPending ? 'Searching...' : 'Search'}
+            </button>
+          </div>
+        </form>}
+
+        {/* Error Message */}
+        {error && (
+          <div className="bg-red-500/20 border border-red-500 rounded-lg p-3 sm:p-4 text-red-400 text-center text-sm sm:text-base mb-6 sm:mb-8">
+            {error}
           </div>
         )}
         </div>

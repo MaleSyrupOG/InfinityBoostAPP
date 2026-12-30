@@ -95,17 +95,44 @@ async def test_an_order_that_was_just_made_asks_only_for_what_there_is_to_pay(to
 
 
 @pytest.mark.parametrize("status, assembly, reads", [
-    ("rolling", None, "2/5 boosters\nFinding a team leader"),
-    ("confirmed", "assembling", "2/5 boosters\nThe leader is recruiting the team."),
-    ("confirmed", "ready", "2/5 boosters\nTeam ready to start"),
-    *((status, "in_progress", "2/5 boosters") for status in ("in_progress", "completed", "cancelled")),
-    ("pending", "assembling", "2/5 boosters"),  # nobody builds it before it is paid
+    ("rolling", None, "2/5 boosters\nAna, Bea\nFinding a team leader"),
+    ("confirmed", "assembling", "2/5 boosters\nAna, Bea\nThe leader is recruiting the team."),
+    ("confirmed", "ready", "2/5 boosters\nAna, Bea\nTeam ready to start"),
+    *((status, "in_progress", "2/5 boosters\nAna, Bea") for status in ("in_progress", "completed")),
+    ("pending", "assembling", "2/5 boosters\nAna, Bea"),  # nobody builds it before it is paid
 ])
 async def test_a_team_says_the_sentences_of_the_web(status, assembly, reads, status_of, make_order):
     """OrderLookup.tsx. It said "Assembling", and it went on after the start."""
-    fields = embed_fields(status_of(make_order(status=status, required_boosters=5, filled_slots=2, assembly_status=assembly)))
+    fields = embed_fields(status_of(make_order(
+        status=status, required_boosters=5, filled_slots=2, assembly_status=assembly, booster_names=["Ana", "Bea"],
+    )))
 
-    assert fields["Team"] == reads and "Group" not in fields
+    assert fields["Team"] == reads and not {"Group", "Booster"} & fields.keys()
+
+
+@pytest.mark.parametrize("order, booster, team", [
+    ({"booster_names": ["Ana"], "booster_id": "b-1", "booster_discord_id": "111"}, "Ana", None),
+    ({"booster_names": []}, "Not assigned yet", None),
+    # The winner of a roll can still say no: the API does not name them, and the page of the order does not either
+    ({"booster_names": [], "booster_id": "b-1", "booster_discord_id": "111", "pending_acceptance": True}, "Not assigned yet", None),
+    ({"booster_names": [], "required_boosters": 5, "filled_slots": 0}, None, "0/5 boosters\nNot assigned yet\nThe leader is recruiting the team."),
+    # Nobody does an order that was cancelled
+    ({"booster_names": [], "status": "cancelled", "booster_id": "b-1", "booster_discord_id": "111"}, None, None),
+    ({"booster_names": [], "status": "cancelled", "required_boosters": 5, "filled_slots": 2}, None, None),
+], ids=["a booster", "nobody yet", "a winner who has not answered", "a team without anybody", "cancelled", "a cancelled team"])
+async def test_it_names_who_does_the_order_as_its_page_does(order, booster, team, status_of, make_order):
+    """It said "Assigned", also of a cancelled order and of who had not accepted it."""
+    fields = embed_fields(status_of(make_order(**{"status": "confirmed", "assembly_status": "assembling", **order})))
+
+    assert (fields.get("Booster"), fields.get("Team")) == (booster, team)
+
+
+async def test_the_names_of_a_big_team_fit_in_the_message(status_of, make_order):
+    team = [f"[{number:02d}](https://bad.test)-ÁñÁñÁñ" for number in range(40)]
+
+    shown = embed_fields(status_of(make_order(status="in_progress", required_boosters=40, filled_slots=40, booster_names=team)))["Team"]
+
+    assert len(shown) <= 1024 and shown.startswith("40/40 boosters\n[00]") and "](https" not in shown
 
 
 async def test_the_times_are_in_the_clock_of_the_reader(status_of, make_order, fake_bot, admin_api, run, monkeypatch):  # noqa: F811
@@ -169,6 +196,8 @@ async def test_the_welcome_names_the_buttons_that_there_are(fake_bot, fake_guild
 
     text = embed_fields(new.dms[0]["embed"])["Getting Started"]
     assert all(f"**{button.label}**" in text for button in CreateOrderView(OrdersCog(fake_bot)).children)
+    # Nobody keeps those hours, and an order waits for an admin to confirm its payment. The web does not promise it either
+    assert not re.search("24/7|fast|as soon as", str(new.dms[0]["embed"].to_dict()), re.IGNORECASE)
 
 
 # ------------------------------------------------------------------------------------------------ a booster

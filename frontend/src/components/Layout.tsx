@@ -53,7 +53,7 @@ function Layout() {
       {/* Header */}
       <header className="bg-black/50 backdrop-blur-md border-b border-midnight-purple/20 sticky top-0 z-40 shadow-lg shadow-midnight-purple/5">
         <div className="container mx-auto px-4">
-          <div className="flex items-center justify-between h-16">
+          <div className="relative flex items-center justify-between h-16">
             {/* Logo */}
             <div className="flex items-center gap-3">
               <Link to="/" className="flex items-center gap-2">
@@ -103,11 +103,13 @@ function Layout() {
               )}
             </nav>
 
+            <div className="flex items-center gap-2 md:gap-3 ml-auto lg:ml-0">
+            {isAuthenticated && <NotificationBell />}
+
             {/* Desktop Auth & Profile */}
-            <div className="hidden md:flex items-center space-x-4 ml-auto mr-2 lg:mx-0">
+            <div className="hidden md:flex items-center space-x-4">
               {isAuthenticated ? (
                 <div className="flex items-center space-x-3">
-                  <NotificationBell />
                   {/* Profile Dropdown */}
                   <div className="relative" ref={profileDropdownRef}>
                     <button
@@ -195,6 +197,7 @@ function Layout() {
                 </svg>
               )}
             </button>
+            </div>
           </div>
         </div>
 

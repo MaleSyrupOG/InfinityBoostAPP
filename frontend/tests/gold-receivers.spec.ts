@@ -228,9 +228,10 @@ for (const [name, pay_to, step] of [
   ['to wait for an admin', null, 'Wait for an admin to write to you in Discord: they will tell you which character receives the gold'],
 ] as const) {
   test(`whoever has just bought reads ${name}`, async ({ page }) => {
+    const made = { ...ORDER, needs_price: false, paid_with_balance: false, affiliate_balance_used: 0, loyalty_discount_display: null, pay_to };
     await serve(page, { ...CUSTOMER, has_seen_walkthrough: true }, {
       [`/services/${SERVICE.id}`]: SERVICE, [`/services/${SERVICE.id}/price`]: { total_gold: 80000, full_price: 80000, sale_name: null },
-      '/orders/': { ...ORDER, needs_price: false, paid_with_balance: false, affiliate_balance_used: 0, loyalty_discount_display: null, pay_to },
+      '/orders/': made, '/orders/lookup/WOW-0100': made,
     });
     await page.goto(`/service/${SERVICE.id}`);
     await page.getByRole('button', { name: /order now/i }).click();

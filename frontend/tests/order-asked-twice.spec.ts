@@ -20,7 +20,8 @@ const GAME = { id: 'game-1', name: 'Retail', slug: 'retail', subtitle: null, is_
 const MADE = {
   id: 'order-1', order_number: 'WOW-0100', verification_code: 'PAY-ABC123', status: 'pending', total_gold: 100000,
   needs_price: false, paid_with_balance: false, gold_paid: 0, affiliate_balance_used: 0, loyalty_discount_display: null,
-  payment_due_at: null, required_boosters: 1,
+  payment_due_at: null, required_boosters: 1, customer_id: 'user-1', service_name: 'Heroic Raid Carry', character_name: 'Arthas',
+  character_realm: 'Silvermoon', faction: 'alliance', region: 'eu', created_at: '2026-12-28T10:00:00', booster_names: [],
 };
 const BUYER = {
   id: 'user-1', discord_id: '1', discord_username: 'Eva', role: 'customer', roles: ['customer'], is_guild_member: true,
@@ -54,7 +55,7 @@ async function open(page: Page, path: string, answers: ('lost' | 'refused' | 'ma
     const since = names.length;
     const known: Record<string, unknown> = {
       '/auth/me': user, '/customer/favorites': [{ ...FAVOURITE, times_used: 1 + since }], '/customer/referral': { reward: null, referrals: [], used: null },
-      '/services/all': [SERVICE, OTHER], '/orders/': { orders: [], total: 0, page: 1, page_size: 20 },
+      '/orders/lookup/WOW-0100': MADE, '/services/all': [SERVICE, OTHER], '/orders/': { orders: [], total: 0, page: 1, page_size: 20 },
       '/services': [SERVICE, OTHER], [`/services/${SERVICE.id}`]: SERVICE, '/games': [GAME], '/marketing/bundles/bundle-1': BUNDLE,
       [`/services/${SERVICE.id}/price`]: { total_gold: 100000 - since, full_price: 100000, sale_name: null }, '/customer/characters': [],
       [`/services/${OTHER.id}/price`]: { total_gold: 100000, full_price: 100000, sale_name: null },
@@ -68,6 +69,12 @@ async function open(page: Page, path: string, answers: ('lost' | 'refused' | 'ma
 const orderCard = (page: Page, name: string) => (
   page.getByRole('article').filter({ hasText: name }).getByRole('button', { name: 'Order', exact: true }).click()
 );
+
+/** The API made it: they are at its page. */
+async function isMade(page: Page) {
+  await expect(page.getByRole('heading', { name: 'WOW-0100' })).toBeVisible();
+  await expect(page).toHaveURL('/lookup?order=WOW-0100');
+}
 
 /** The same window, which two pages open. */
 const orderWindow = (path: string, show: (page: Page) => Promise<void>) => ({
@@ -226,15 +233,18 @@ test('the order of a service keeps its name while the customer orders another on
   const { path, send } = WINDOWS['the window of the catalogue'];
   const names = await open(page, path, ['lost', 'made', 'made']);
 
-  for (const [service, answer] of [
-    [SERVICE, 'Failed to create order. Please try again.'], [OTHER, 'Order Created!'], [SERVICE, 'Order Created!'],
-  ] as const) {
+  for (const [service, isLost] of [[SERVICE, true], [OTHER, false], [SERVICE, false]] as const) {
     await orderCard(page, service.name);
     await page.getByLabel(/character name/i).fill('Arthas');
     await page.getByLabel(/realm/i).fill('Silvermoon');
     await send(page);
-    await expect(page.getByText(answer)).toBeVisible();
-    await page.getByRole('dialog').getByRole('button', { name: /cancel|close|done/i }).first().click();
+    if (isLost) {
+      await expect(page.getByText('Failed to create order. Please try again.')).toBeVisible();
+      await page.getByRole('dialog').getByRole('button', { name: 'Cancel' }).click();
+    } else {
+      await isMade(page);
+      await page.goBack();
+    }
   }
 
   expect(names.map((one) => names.indexOf(one))).toEqual([0, 1, 0]);
@@ -252,7 +262,7 @@ test('the name of an order is not used by another account of the same browser', 
   await fill(page);
   await send(page);
 
-  await expect(page.getByText('Order Created!')).toBeVisible();
+  await isMade(page);
   expect(names[1]).toMatch(UUID);
   expect(names[1]).not.toBe(names[0]);
 });
@@ -280,7 +290,7 @@ test('an order whose answer was lost is asked for again with the code that it us
   await back;  // the page has asked again for what it shows
   await send(page);
 
-  await expect(page.getByText('Order Created!')).toBeVisible();
+  await isMade(page);
   expect([names[1], checks]).toEqual([names[0], 1]);
 });
 
@@ -300,7 +310,7 @@ async function slowly(page: Page) {
   };
 }
 
-for (const [name, { path, show, fill, send }] of Object.entries(WINDOWS)) {
+for (const [name, { path, fill, send }] of Object.entries(WINDOWS)) {
   test(`${name} that is closed after a lost answer asks for the same order, and then for another one`, async ({ page }) => {
     const names = await open(page, path, ['lost', 'made', 'made']);
     await fill(page);
@@ -310,16 +320,16 @@ for (const [name, { path, show, fill, send }] of Object.entries(WINDOWS)) {
 
     await fill(page);
     await send(page);
-    await expect(page.getByText('Order Created!')).toBeVisible();
-    await page.getByRole('dialog').getByRole('button', { name: /close|done/i }).first().click();
+    await isMade(page);
+    await page.goBack();
     await fill(page);
     await send(page);
-    await expect(page.getByText('Order Created!')).toBeVisible();
+    await isMade(page);
 
     expect(names.map((one) => names.indexOf(one))).toEqual([0, 0, 2]);
   });
 
-  test(`${name} that is closed before the answer shows the order when it opens again`, async ({ page }) => {
+  test(`${name} that is closed before the answer goes to the order when it comes`, async ({ page }) => {
     await open(page, path, []);
     const answer = await slowly(page);
     const saved = page.waitForRequest((request) => request.url().endsWith('/customer/characters') && request.method() === 'POST');
@@ -330,25 +340,6 @@ for (const [name, { path, show, fill, send }] of Object.entries(WINDOWS)) {
 
     // Closing it empties the form, and the order is the one that was sent.
     expect((await saved).postDataJSON()).toMatchObject({ name: 'Arthas', realm: 'Silvermoon' });
-    await show(page);
-    const dialog = page.getByRole('dialog');
-    await expect(dialog.getByText('Order Created!')).toBeVisible();
-    await expect(dialog.getByText('Arthas', { exact: true })).toBeVisible();
-    await expect(dialog.getByText('Silvermoon', { exact: true })).toBeVisible();
+    await isMade(page);
   });
 }
-
-test('the order of a service is not shown as the one of another', async ({ page }) => {
-  const { path, fill, send } = WINDOWS['the window of the catalogue'];
-  await open(page, path, []);
-  const answer = await slowly(page);
-  await fill(page);
-  await send(page);
-  await page.getByRole('dialog').getByRole('button', { name: 'Cancel' }).click();
-  await answer();
-
-  await orderCard(page, OTHER.name);
-
-  await expect(page.getByRole('dialog').getByRole('heading', { name: 'Place Order' })).toBeVisible();
-  await expect(page.getByText('Order Created!')).toHaveCount(0);
-});

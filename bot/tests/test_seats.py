@@ -678,7 +678,7 @@ def test_an_order_that_is_a_seat_says_it_in_my_status(fake_bot):
     assert "Team" not in embed_fields(OrdersCog(fake_bot).create_order_embed({**order, "status": "completed", "required_boosters": 19}))
 
     assert fields["Status"].endswith("Seat Reserved") and fields["Your Seat"].startswith("VIP with Voidheart")
-    assert "**My raid**" in fields["Your Seat"]
+    assert "**My raid**" in fields["Your Seat"] and "Booster" not in fields  # the ones of its run do it
 
 
 @pytest.mark.parametrize("status, more, says", [

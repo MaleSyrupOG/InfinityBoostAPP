@@ -197,7 +197,7 @@ test('the order window says what a code gives, and sends it', async ({ page }) =
   await expect(page.getByText(`The code of a friend: ${YOURS}`)).toBeVisible();
   await send(page);
 
-  await expect(page.getByText('Order Created!')).toBeVisible();
+  await expect(page).toHaveURL(/\/lookup\?order=/);
   expect(lastOrder(server)).toMatchObject({ referral_code: 'FRIENDLY' });
 });
 
@@ -215,7 +215,7 @@ test('whoever opens the link of a friend finds the code written in their order',
 
   await send(page);
 
-  await expect(page.getByText('Order Created!')).toBeVisible();
+  await expect(page).toHaveURL(/\/lookup\?order=/);
   expect(lastOrder(server)).toMatchObject({ referral_code: 'ANASCODE' });
 });
 
@@ -264,7 +264,7 @@ test('a code that is not valid says so in its field, and nothing is ordered with
   await code(page).fill('');
   await expect(page.getByText(NOT_VALID)).toHaveCount(0);
   await send(page);
-  await expect(page.getByText('Order Created!')).toBeVisible();
+  await expect(page).toHaveURL(/\/lookup\?order=/);
   expect(lastOrder(server).referral_code).toBeUndefined();
 });
 
@@ -280,7 +280,7 @@ test('while the reward is off the order window asks for no friend, and takes the
 
   await send(page);
 
-  await expect(page.getByText('Order Created!')).toBeVisible();
+  await expect(page).toHaveURL(/\/lookup\?order=/);
   expect(lastOrder(server)).toMatchObject({ referral_code: 'PARTNER' });
 });
 
@@ -301,7 +301,7 @@ for (const [used, kept] of [['FRIENDLY', 'PARTNER'], ['PARTNER', null]] as const
 
     await send(page);
 
-    await expect(page.getByText('Order Created!')).toBeVisible();
+    await expect(page).toHaveURL(/\/lookup\?order=/);
     expect(lastOrder(server)).toMatchObject({ referral_code: used });
     expect(await page.evaluate(() => localStorage.getItem('infinity_referral_code'))).toBe(kept);
   });
@@ -326,7 +326,7 @@ test('the code of a link that they cannot use does not stop their order', async 
 
   await send(page);
 
-  await expect(page.getByText('Order Created!')).toBeVisible();
+  await expect(page).toHaveURL(/\/lookup\?order=/);
   expect(lastOrder(server).referral_code).toBeUndefined();
   expect(await page.evaluate(() => localStorage.getItem('infinity_referral_code'))).toBeNull();
 });

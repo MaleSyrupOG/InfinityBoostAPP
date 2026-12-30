@@ -52,6 +52,8 @@ interface OrderFormFieldsProps {
   onClose: () => void
   isSubmitting: boolean
   reorderData?: { order_number: string } | null
+  /** The saved character that they changed here, and if the change is for its next orders too. Null: it is as it was. */
+  characterUpdate: { name: string; isWanted: boolean; onChange: (isWanted: boolean) => void } | null
 }
 
 export default function OrderFormFields({
@@ -77,6 +79,7 @@ export default function OrderFormFields({
   onClose,
   isSubmitting,
   reorderData,
+  characterUpdate,
 }: OrderFormFieldsProps) {
   const friendCodes = useFriendCodesTaken()
 
@@ -233,6 +236,18 @@ export default function OrderFormFields({
             </span>
           )}
         </fieldset>
+
+        {characterUpdate && (
+          <label className="flex items-center space-x-3 cursor-pointer min-h-[44px]">
+            <input
+              type="checkbox"
+              className="w-5 h-5 accent-wow-gold shrink-0"
+              checked={characterUpdate.isWanted}
+              onChange={(e) => characterUpdate.onChange(e.target.checked)}
+            />
+            <span className="text-sm min-w-0 break-words">Save these changes in {characterUpdate.name} too</span>
+          </label>
+        )}
 
         {/* Service-Specific Options */}
         {service.options.length > 0 && (

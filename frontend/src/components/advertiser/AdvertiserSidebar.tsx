@@ -15,6 +15,7 @@ import { advertiserPaymentsApi } from '../../services/api'
 import { useAuth } from '../../context/AuthContext'
 import { parseDiscordRoles } from '../../utils/discord'
 import { hasRole } from '../../services/api/auth'
+import PanelMenuEnd from '../PanelMenuEnd'
 
 interface AdvertiserSidebarProps {
   collapsed: boolean
@@ -203,8 +204,9 @@ function AdvertiserSidebar({
         />
       )}
 
-      {/* Mobile drawer */}
+      {/* Mobile drawer. Closed, it is only out of sight: the keyboard must not go through it */}
       <aside
+        inert={!mobileOpen}
         className={[
           'fixed inset-y-0 left-0 z-50 w-64 bg-wow-card transform transition-transform duration-300 ease-in-out md:hidden flex flex-col',
           mobileOpen ? 'translate-x-0' : '-translate-x-full',
@@ -226,6 +228,7 @@ function AdvertiserSidebar({
         </div>
 
         <NavContent collapsed={false} onItemClick={onCloseMobile} sections={sections} />
+        <PanelMenuEnd onClose={onCloseMobile} />
       </aside>
     </>
   )

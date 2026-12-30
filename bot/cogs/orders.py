@@ -837,14 +837,16 @@ class OrdersCog(BaseCog):
             embed.add_field(name="Your Seat", value=about_a_seat(order), inline=False)
         if order.get("scheduled_for"):
             embed.add_field(name="Requested Time", value=requested_time(order["scheduled_for"]))
-        if order.get("booster_id") or order.get("booster_discord_id"):
-            embed.add_field(name="Booster", value="Assigned", inline=True)
-
-        required = order.get("required_boosters", 1)
-        if required > 1 and not order.get("seat"):  # a seat has the boosters of its run, and no team
-            filled = order.get("filled_slots")
-            lines = [f"{filled}/{required} boosters" if filled is not None else f"{required} boosters required", team_reads(order)]
-            embed.add_field(name="Team", value="\n".join(filter(None, lines)), inline=True)
+        # Who does it, as on its page. Nobody does an order that was cancelled, and the boosters of a seat are the ones of its run.
+        if status != "cancelled" and not order.get("seat"):
+            required = order.get("required_boosters", 1)
+            who = as_text(", ".join(order.get("booster_names") or []), 900) or "Not assigned yet"
+            if required > 1:
+                filled = order.get("filled_slots")
+                lines = [f"{filled}/{required} boosters" if filled is not None else f"{required} boosters required", who, team_reads(order)]
+                embed.add_field(name="Team", value="\n".join(filter(None, lines)), inline=True)
+            else:
+                embed.add_field(name="Booster", value=who, inline=True)
 
         if order.get("created_at"):
             embed.add_field(name="Created", value=local_time(order["created_at"]), inline=True)

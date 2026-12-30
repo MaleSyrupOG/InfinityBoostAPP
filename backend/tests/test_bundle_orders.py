@@ -11,7 +11,7 @@ import json
 import re
 import uuid
 from contextlib import asynccontextmanager
-from datetime import datetime, timedelta
+from datetime import timedelta
 from pathlib import Path
 
 import httpx
@@ -552,25 +552,6 @@ async def test_so_does_the_notice_of_an_order_that_stopped(  # noqa: F811
 
     assert {order.order_number: NAME for order in orders[:3]}.items() <= stuck.items()
     assert await read(bot_client, "/bot/assembly/timed-out", orders[3], "timed_out") == NAME
-
-
-async def test_the_home_page_says_that_a_bundle_was_bought(clients, client, db_session, on_sale, test_service):  # noqa: F811
-    """ "Tes*** just bought a ...". Everybody reads it, so what a customer wrote in a custom request is never there."""
-    bundle = await _bought(clients["customer"], db_session, await on_sale())
-    service = await db_session.get(Order, uuid.UUID((await _order(clients["customer"], test_service)).json()["id"]))
-    custom = Order(**{
-        column.name: getattr(service, column.name) for column in Order.__table__.columns
-        if column.name not in ("id", "order_number", "verification_code", "service_id", "notes")
-    }, id=uuid.uuid4(), order_number="WOW-CUSTOM", verification_code="custom-1", notes="Custom Request: My own secret")
-    db_session.add(custom)
-    for minutes, order in enumerate((bundle, custom, service)):
-        order.status, order.completed_at = OrderStatus.COMPLETED, datetime(2099, 1, 1, 12, minutes)
-    await db_session.commit()
-
-    latest = await _ok(client.get("/orders/recent-purchases"))
-
-    assert latest[:2] == [{"name": "Tes***", "service": test_service.name}, {"name": "Tes***", "service": NAME}]
-    assert "secret" not in str(latest)
 
 
 def test_nothing_else_names_an_order_after_its_service():

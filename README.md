@@ -65,7 +65,7 @@ their status. Each key has its own permissions, requests per minute and limit of
 for the macros. It also takes a list of gold to send, mails it one order at a time, and gives back one code that says what was sent.
 
 <p>
-  <img src="docs/images/order.png" width="49%" alt="The page of an order in progress, with its stages and the gold paid">
+  <img src="docs/images/order.png" width="49%" alt="The page of an order in progress, with its booster, its stages and the gold paid">
   <img src="docs/images/admin.png" width="49%" alt="The orders of the last 30 days in the admin panel">
 </p>
 <p>

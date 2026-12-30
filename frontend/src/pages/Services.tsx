@@ -12,6 +12,7 @@ import { SEO } from '../components/SEO'
 import { useSearchParams } from 'react-router'
 import { getRegionPrice } from '../types/region'
 import { afterLoyalty, salePrice } from '../utils/price'
+import { loginAndGoTo } from '../utils/discordLogin'
 import { deadline } from './booster/shared/RollCountdown'
 
 import GameSelector from './GameSelector'
@@ -285,9 +286,27 @@ function Services() {
     afterLoyalty(salePrice(getPrice(service), sale), loyaltyDiscount)
 
   const handleOrder = (service: Service) => {
+    if (!isAuthenticated) {
+      const here = new URLSearchParams(searchParams)
+      here.set('order', service.id)
+      loginAndGoTo(`/services?${here}`)
+      return
+    }
     setSelectedService(service)
     setIsOrderModalOpen(true)
   }
+
+  // Who signed in to order a service goes on with it, once: after that the address is the one of the catalogue
+  const wanted = isAuthenticated ? services.find((service) => service.id === searchParams.get('order')) : undefined
+  useEffect(() => {
+    if (!wanted) return
+    handleOrder(wanted)
+    setSearchParams((prev) => {
+      const next = new URLSearchParams(prev)
+      next.delete('order')
+      return next
+    }, { replace: true })
+  }, [wanted]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // Game Selection View
   if (!selectedGameId) {
@@ -570,8 +589,9 @@ function Services() {
       </div>
 
       {/* Order Modal. Closed, it stays: opened again, it asks for the same order until the API answers. Each service has
-          its own, or one would show the order of another. */}
-      {selectedService && (
+          its own, or what was written for one would be in another. It goes where a Custom Order is written: an answer that comes
+          late would take them away from it (useGoToOrder.ts). */}
+      {selectedService && selectedCategory !== 'custom_order' && (
         <OrderModal
           key={selectedService.id}
           service={selectedService}

@@ -10,6 +10,7 @@ interface ServiceCardProps {
   categoryIcon?: string
   formattedPrice: string
   regionLabel: string
+  /** Also of who is not signed in: they sign in first. */
   onOrder: (service: Service) => void
   isAuthenticated: boolean
   apiUrl?: string
@@ -155,7 +156,6 @@ export default function ServiceCard({
           <button
             onClick={() => onOrder(service)}
             className="btn-primary text-sm sm:text-base px-3 sm:px-4 min-h-[44px]"
-            disabled={!isAuthenticated}
           >
             {isAuthenticated ? 'Order' : 'Login'}
           </button>

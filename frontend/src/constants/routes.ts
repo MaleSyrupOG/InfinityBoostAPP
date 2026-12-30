@@ -3,6 +3,8 @@ export const ROUTES = {
   home: '/',
   services: '/services',
   lookup: '/lookup',
+  /** The page of an order, for whoever is in it. */
+  order: (number: string) => `/lookup?order=${number}`,
   joinTeam: '/join-team',
   becomeAdvertiser: '/become-advertiser',
   bundles: '/bundles',

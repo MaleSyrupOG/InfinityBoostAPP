@@ -154,16 +154,17 @@ async function checkout(page: Page, order: object) {
   await page.getByLabel(/character name/i).fill('Arthas');
   await page.getByLabel(/realm/i).fill('Silvermoon');
   await page.getByRole('button', { name: /^order for/i }).click();
-  await expect(page.getByText('Order Created!')).toBeVisible();
+  await expect(page).toHaveURL('/lookup?order=WOW-0100');
+  await expect(page.getByRole('heading', { name: 'WOW-0100' })).toBeVisible();
 }
 
-test('the checkout says it too', async ({ page }) => {
+test('it says it to who has just ordered too', async ({ page }) => {
   await checkout(page, ORDER);
 
   await expect(promise(page)).toHaveText(LINE);
 });
 
-test('the checkout promises nothing without a deadline', async ({ page }) => {
+test('and promises them nothing without a deadline', async ({ page }) => {
   await checkout(page, { ...ORDER, payment_due_at: null });
 
   await expect(promise(page)).toHaveCount(0);
@@ -183,14 +184,14 @@ test('without a character to pay, the order page says that no time runs, and the
   await expect(later(page)).toHaveCount(0);
 });
 
-test('without a character to pay, the checkout says that no time runs', async ({ page }) => {
+test('without a character to pay, who has just ordered reads that no time runs', async ({ page }) => {
   await checkout(page, { ...ORDER, ...NOBODY });
 
   await expect(later(page)).toBeVisible();
   await expect(promise(page)).toHaveCount(0);
 });
 
-test('the checkout of an order that costs nothing says nothing about the time to pay', async ({ page }) => {
+test('an order that costs nothing says nothing about the time to pay', async ({ page }) => {
   await checkout(page, { ...ORDER, ...NOBODY, total_gold: 0 }); // a sale took the whole price off
 
   await expect(later(page)).toHaveCount(0);
@@ -200,10 +201,9 @@ test('the checkout of an order that costs nothing says nothing about the time to
 test('nor how to pay it: it says what its ticket in Discord says', async ({ page }) => {
   await checkout(page, { ...ORDER, total_gold: 0 });
 
-  await expect(page.getByRole('heading', { name: 'What Happens Next' })).toBeVisible();
   await expect(page.getByText('The total is 0g: there is no gold to trade now. An admin will review your order.')).toBeVisible();
-  await expect(page.getByText('0g', { exact: true })).toBeVisible(); // its total
-  await expect(page.getByText('Pending', { exact: true })).toBeVisible(); // its status
+  await expect(page.getByText('0g', { exact: true }).first()).toBeVisible(); // its total
+  await expect(page.getByText('Pending', { exact: true }).first()).toBeVisible(); // its status
   await expect(page.getByText(/How to Pay|Amount Due|Verification Code|PAY-ABC123|Whisper|Trade|Pending Payment/)).toHaveCount(0);
 });
 
@@ -212,7 +212,7 @@ test('an order with a price still says how to pay it, with its code', async ({ p
 
   await expect(page.getByText('How to Pay:')).toBeVisible();
   await expect(page.getByText('PAY-ABC123')).toHaveCount(2);
-  await expect(page.getByText('What Happens Next')).toHaveCount(0);
+  await expect(page.getByText('Nothing to pay:')).toHaveCount(0);
 });
 
 for (const [name, change] of [

@@ -8,7 +8,7 @@ const USER = {
 };
 const ORDER = {
   id: 'order-1', order_number: 'WOW-0042', customer_id: 'u1', booster_id: null, advertiser_id: null, service_id: '00000000-0000-0000-0000-000000000099',
-  bundle_id: null, status: 'completed', total_gold: 3200, needs_price: false, paid_with_balance: false, gold_paid: 3200,
+  service_name: 'Mythic+ 10', bundle_id: null, status: 'completed', total_gold: 3200, needs_price: false, paid_with_balance: false, gold_paid: 3200,
   character_name: 'Peón', character_realm: "Quel'Thalas", character_class: 'Druid', faction: 'horde', region: 'us',
   selected_options: { 'Key Level': '12', 'Extra Runs': 2 }, notes: null, required_boosters: 1, created_at: '2026-12-20T10:00:00', updated_at: '2026-12-20T10:00:00',
 };
@@ -47,7 +47,7 @@ const star = (page: Page) => page.getByRole('button', { name: 'Save as Favorite'
 
 async function save(page: Page, name: string) {
   await star(page).click();
-  await page.getByPlaceholder(/WOW-0042/).fill(name);
+  await page.getByPlaceholder('Mythic+ 10 - Peón').fill(name);
   await page.getByRole('button', { name: 'Save', exact: true }).click();
 }
 
@@ -67,7 +67,8 @@ test('an order is saved as a favourite and ordered again', async ({ page }) => {
   await expect(page.getByText('My weekly key')).toBeVisible();
   await page.getByRole('button', { name: 'Reorder', exact: true }).click();
 
-  await expect(page.getByText('Order WOW-0043 created! Total: 3,200g')).toBeVisible();
+  await expect(page).toHaveURL('/lookup?order=WOW-0043');
+  await expect(page.getByText('Order WOW-0043 created')).toBeVisible();
   expect(reordered).toHaveLength(1);
 });
 

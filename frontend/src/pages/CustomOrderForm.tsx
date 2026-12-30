@@ -1,10 +1,10 @@
 import { loginWithDiscord } from '../utils/discordLogin'
 import { useState } from 'react'
 import { useMutation } from '@tanstack/react-query'
-import { useNavigate } from 'react-router'
 import { toast } from 'sonner'
 import { useAuth } from '../context/AuthContext'
 import { ordersApi } from '../services/api'
+import { useGoToOrder } from '../hooks/useGoToOrder'
 import { useOrderId } from '../hooks/useOrderId'
 import RegionSelector from '../components/RegionSelector'
 import InfinityLoader from '../components/InfinityLoader'
@@ -18,7 +18,6 @@ interface CustomOrderFormProps {
 
 export default function CustomOrderForm({ selectedRegion, onRegionChange }: CustomOrderFormProps) {
   const { isAuthenticated } = useAuth()
-  const navigate = useNavigate()
 
   const [customOrderForm, setCustomOrderForm] = useState({
     title: '',
@@ -29,10 +28,9 @@ export default function CustomOrderForm({ selectedRegion, onRegionChange }: Cust
     faction: 'alliance' as 'alliance' | 'horde',
     budget: '',
   })
-  const [customOrderSubmitting, setCustomOrderSubmitting] = useState(false)
-  const [customOrderSuccess, setCustomOrderSuccess] = useState(false)
 
   const askFor = useOrderId('custom')
+  const goToOrder = useGoToOrder()
   const createCustomOrder = useMutation({
     mutationFn: (data: {
       service_id: null
@@ -42,33 +40,16 @@ export default function CustomOrderForm({ selectedRegion, onRegionChange }: Cust
       region: Region
       notes: string
     }) => askFor(data, (order_id) => ordersApi.create({ ...data, order_id })),
-    onSuccess: () => {
-      setCustomOrderSuccess(true)
-      setCustomOrderForm({
-        title: '',
-        description: '',
-        category: 'MYTHIC_PLUS',
-        characterName: '',
-        realm: '',
-        faction: 'alliance',
-        budget: '',
-      })
-      setTimeout(() => {
-        setCustomOrderSuccess(false)
-        navigate('/dashboard')
-      }, 2000)
-    },
+    onSuccess: (response) => goToOrder(response.data.order_number),
     onError: (error) => toast.error(apiReason(error, 'Failed to send your request. Please try again.')),
-    onSettled: () => {
-      setCustomOrderSubmitting(false)
-    },
   })
+  // Also until the page of the order is there: they do not order twice
+  const customOrderSubmitting = createCustomOrder.isPending || createCustomOrder.isSuccess
 
   const handleCustomOrderSubmit = (e: React.FormEvent) => {
     e.preventDefault()
     if (!isAuthenticated) return
 
-    setCustomOrderSubmitting(true)
     const notes = `
 🎯 CUSTOM ORDER REQUEST
 ━━━━━━━━━━━━━━━━━━━━━━━
@@ -137,12 +118,6 @@ ${customOrderForm.description}
           >
             Login to Continue
           </button>
-        </div>
-      ) : customOrderSuccess ? (
-        <div className="bg-gradient-to-br from-green-900/30 to-wow-card border border-green-500/30 rounded-2xl p-8 text-center">
-          <div className="text-5xl mb-4">🎉</div>
-          <h3 className="text-xl font-bold text-green-400 mb-2">Order Submitted!</h3>
-          <p className="text-gray-400">Redirecting you to your dashboard...</p>
         </div>
       ) : (
         <form onSubmit={handleCustomOrderSubmit} className="bg-gradient-to-br from-wow-card to-wow-accent/10 border border-wow-accent/30 rounded-2xl p-6 sm:p-8">

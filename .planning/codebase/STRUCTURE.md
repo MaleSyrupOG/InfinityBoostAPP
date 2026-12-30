@@ -69,7 +69,7 @@
 **Files:**
 - React Components/Pages: PascalCase (e.g., `OrderModal.tsx`, `AdminDashboard.tsx`)
 - Python Modules: snake_case (e.g., `logging_config.py`, `api_client.py`)
-- React Hooks: camelCase with `use` prefix (e.g., `useSocialProof.ts`)
+- React Hooks: camelCase with `use` prefix (e.g., `useOrderId.ts`)
 
 **Directories:**
 - Role-based Domains: snake_case/kebab-case or just lower case representing the role (e.g., `admin`, `booster`, `advertiser`).

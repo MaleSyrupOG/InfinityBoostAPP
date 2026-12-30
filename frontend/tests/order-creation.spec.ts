@@ -194,13 +194,13 @@ test.describe('Order creation form (Story 2.1)', () => {
     expect(errors).toEqual([]);
   });
 
-  test('form submission with valid data shows confirmation', async ({ page }) => {
+  test('form submission with valid data opens the page of the order', async ({ page }) => {
     await setupAuth(page);
     await mockApis(page);
 
-    // Mock order creation endpoint
-    await page.route('**/orders/', async (route) => {
-      if (route.request().method() === 'POST') {
+    // Mock order creation endpoint, and the page of the order
+    await page.route(/\/orders\/(lookup\/WOW-0042)?$/, async (route) => {
+      if (route.request().method() === 'POST' || route.request().url().endsWith('WOW-0042')) {
         await route.fulfill({
           status: 200,
           contentType: 'application/json',
@@ -251,17 +251,12 @@ test.describe('Order creation form (Story 2.1)', () => {
     // Submit the form
     await page.getByRole('button', { name: /^order for/i }).click();
 
-    // Verify confirmation shown
-    await expect(page.getByText('Order Created!')).toBeVisible();
-    await expect(page.getByText('WOW-0042')).toBeVisible();
-
-    // Verify character details summary in confirmation
+    // Verify that they are at the page of their order
+    await expect(page).toHaveURL('/lookup?order=WOW-0042');
+    await expect(page.getByRole('heading', { name: 'WOW-0042' })).toBeVisible();
     await expect(page.getByText('Arthas')).toBeVisible();
     await expect(page.getByText('Silvermoon')).toBeVisible();
-    await expect(page.getByText('Pending Payment')).toBeVisible();
-
-    // Verify "View My Orders" button exists
-    await expect(page.getByRole('button', { name: /view my orders/i })).toBeVisible();
+    await expect(page.getByText('Pending Payment').first()).toBeVisible();
   });
 
   test('inline validation errors display for empty required fields', async ({ page }) => {
@@ -372,8 +367,8 @@ test.describe('Order creation form (Story 2.1)', () => {
     // Verify loading state shown
     await expect(page.getByText('Creating...')).toBeVisible();
 
-    // Wait for order confirmation
-    await expect(page.getByText('Order Created!')).toBeVisible({ timeout: 5000 });
+    // Wait for the page of the order
+    await expect(page).toHaveURL('/lookup?order=WOW-0043');
   });
 });
 
@@ -406,72 +401,8 @@ test.describe('Payment verification code display (Story 2.3)', () => {
     required_boosters: 1,
   };
 
-  async function submitOrder(page: Page) {
-    await setupAuth(page);
-    await mockApis(page);
-
-    await page.route('**/orders/', async (route) => {
-      if (route.request().method() === 'POST') {
-        await route.fulfill({
-          status: 200,
-          contentType: 'application/json',
-          body: JSON.stringify(MOCK_ORDER_RESPONSE),
-        });
-      } else {
-        await route.fallback();
-      }
-    });
-
-    await page.goto(`/service/${MOCK_SERVICE.id}`);
-    await page.waitForLoadState('networkidle');
-
-    await page.getByRole('button', { name: /order now/i }).click();
-    await page.getByLabel(/character name/i).fill('Arthas');
-    await page.getByLabel(/realm/i).fill('Silvermoon');
-    await page.getByLabel(/class/i).selectOption('paladin');
-    await page.getByRole('button', { name: /^order for/i }).click();
-
-    await expect(page.getByText('Order Created!')).toBeVisible();
-  }
-
-  test('order confirmation displays verification code', async ({ page }) => {
-    await submitOrder(page);
-
-    // Verify the verification code section is visible
-    const codeSection = page.getByLabel('Payment verification code');
-    await expect(codeSection).toBeVisible();
-
-    // Verify the code text is displayed
-    await expect(codeSection.getByText('PAY-TK7HW3')).toBeVisible();
-
-    // Verify the label text
-    await expect(codeSection.getByText('Payment Verification Code:')).toBeVisible();
-
-    // Verify copy button exists with correct aria-label
-    await expect(codeSection.getByRole('button', { name: 'Copy verification code' })).toBeVisible();
-  });
-
-  test('copy button copies verification code to clipboard', async ({ page, context }) => {
-    // Grant clipboard permission
+  test('order lookup page displays verification code, and copies it', async ({ page, context }) => {
     await context.grantPermissions(['clipboard-read', 'clipboard-write']);
-
-    await submitOrder(page);
-
-    const codeSection = page.getByLabel('Payment verification code');
-    const copyButton = codeSection.getByRole('button', { name: 'Copy verification code' });
-
-    // Click copy button
-    await copyButton.click();
-
-    // Verify clipboard content
-    const clipboardText = await page.evaluate(() => navigator.clipboard.readText());
-    expect(clipboardText).toBe('PAY-TK7HW3');
-
-    // Verify the button title changed to "Copied!"
-    await expect(copyButton).toHaveAttribute('title', 'Copied!');
-  });
-
-  test('order lookup page displays verification code', async ({ page }) => {
     await setupAuth(page);
 
     // Mock auth /me endpoint
@@ -519,8 +450,11 @@ test.describe('Payment verification code display (Story 2.3)', () => {
     await expect(codeSection).toBeVisible();
     await expect(codeSection.getByText('PAY-TK7HW3')).toBeVisible();
 
-    // Verify copy button exists
-    await expect(codeSection.getByRole('button', { name: 'Copy verification code' })).toBeVisible();
+    // Click copy button and verify clipboard content
+    const copyButton = codeSection.getByRole('button', { name: 'Copy verification code' });
+    await copyButton.click();
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe('PAY-TK7HW3');
+    await expect(copyButton).toHaveAttribute('title', 'Copied!');
   });
 });
 

@@ -297,12 +297,12 @@ async def check_team_discord():
     lead = {"role": "lead", "status": "active", "discord_id": "900000000000000002"}
     group = {"boosters": [lead], "required_boosters": 4, "filled_slots": 1, "assembly_status": "assembling"}
     with patch.object(bot.shared_api, "list_orders", AsyncMock(return_value=[dict(
-        order, customer_discord_id=str(interaction().user.id), status="confirmed", assembly_status="assembling",
+        order, customer_discord_id=str(interaction().user.id), status="confirmed", assembly_status="assembling", booster_names=["Local Booster"],
     )])), patch.object(bot.shared_api, "get_group", AsyncMock(return_value=group)):
         event = await invoke("my-status")
         status = event.followup.send.call_args.kwargs
         fields = {f.name: f.value for f in status["embed"].fields}
-        assert status["ephemeral"] and fields["Team"] == "1/4 boosters\nThe leader is recruiting the team.", fields
+        assert status["ephemeral"] and fields["Team"] == "1/4 boosters\nLocal Booster\nThe leader is recruiting the team.", fields
         assert "8,125" not in str(fields)
     message = SimpleNamespace(edit=AsyncMock())
     channel = SimpleNamespace(send=AsyncMock(return_value=message))
@@ -1498,8 +1498,16 @@ async def check_solo_discord():
             response.raise_for_status()
             return {roll["booster_username"]: (roll["role"], roll["roll_value"]) for roll in await response.json()}
 
+    async def who_does_it():
+        """What its customer reads: the page of the order, and /my-status."""
+        async with web.get(f"/orders/lookup/{number}", headers=buyer) as response:
+            page = (await response.json())["booster_names"]
+        shown = bot.get_cog("OrdersCog").create_order_embed(await api.get_order(number))
+        return page, next(field.value for field in shown.fields if field.name == "Booster")
+
     async with web_client() as web:
         session, page = await sign_in(web, "booster2")
+        buyer, _ = await sign_in(web, "customer")
 
         price = await price_now()
         order = await api.create_order({
@@ -1570,6 +1578,7 @@ async def check_solo_discord():
                 saved = await api.get_order(number)
                 assert saved["status"] == "confirmed" and saved["pending_acceptance"]
                 assert not guild.created, "The ticket opened before the winner answered"
+                assert await who_does_it() == ([], "Not assigned yet")  # they can still say no
 
                 # The winner accepts in Discord: the order starts, the web hears it and one ticket opens.
                 click = interaction()
@@ -1579,6 +1588,7 @@ async def check_solo_discord():
                 await live_message(page, order_id, "order_update", "in_progress")
                 saved = await api.get_order(number)
                 assert saved["status"] == "in_progress" and saved["booster_discord_id"] == str(winner.id)
+                assert await who_does_it() == ([winner.name], winner.name)
                 for _ in range(2):  # The backend repeats this notice when an attempt fails
                     await notify(handle_assignment_update, {
                         "order_number": number, "action": "accepted", "booster_discord_id": str(winner.id),

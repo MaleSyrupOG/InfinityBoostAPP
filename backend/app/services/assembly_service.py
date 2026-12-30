@@ -4,7 +4,7 @@ from collections import Counter
 from datetime import datetime, timedelta, timezone
 from typing import Iterable, TypedDict
 
-from sqlalchemy import and_, func, literal, select, update
+from sqlalchemy import and_, func, literal, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -30,12 +30,45 @@ from app.services.booster_stats import refresh_completed_counts
 
 # Who is in a team that is being built or plays. Who was invited is not yet.
 IN_TEAM = (OrderBoosterStatus.ACCEPTED, OrderBoosterStatus.ACTIVE)
+# The same, and who was in it when it ended.
+SAID_YES = (*IN_TEAM, OrderBoosterStatus.COMPLETED)
 
 
 def filled_team_slots(boosters) -> int:
     """Keep accepted places visible after completion. Invitations are not confirmations."""
-    return sum(ob.status in (OrderBoosterStatus.ACCEPTED, OrderBoosterStatus.ACTIVE, OrderBoosterStatus.COMPLETED)
-               for ob in boosters)
+    return sum(ob.status in SAID_YES for ob in boosters)
+
+
+def booster_names():
+    """Column for a query on Order: who does it, by the name that its customer reads, the leader first. On its page, in My Orders and
+    in /my-status.
+
+    Only who said yes. The winner of a roll can still say no, and until then the order looks for somebody. Nobody does an
+    order that was cancelled. The bot reads it in the statement that reads the order, as pending_invitation: an answer can
+    arrive in between.
+    """
+    has_a_place = select(OrderBooster.id).where(OrderBooster.order_id == Order.id, OrderBooster.booster_id == Order.booster_id)
+    # Discord used to name a booster without giving them a place.
+    named = select(User.discord_username).where(
+        User.id == Order.booster_id, Order.status != OrderStatus.CANCELLED, ~has_a_place.correlate(Order).exists(),
+    )
+    said_yes = (
+        select(User.discord_username).join(OrderBooster, OrderBooster.booster_id == User.id)
+        .where(
+            OrderBooster.order_id == Order.id, OrderBooster.status.in_(SAID_YES), Order.status != OrderStatus.CANCELLED,
+            # Of one booster, only the place of who has it: Discord used to give it to another one and leave the first place open.
+            or_(Order.required_boosters > 1, OrderBooster.booster_id == Order.booster_id),
+        )
+        .order_by((OrderBooster.role == BoosterRole.LEAD).desc(), OrderBooster.accepted_at, User.discord_username)
+    )
+    return func.array_cat(*(
+        func.array(names.correlate(Order).scalar_subquery()) for names in (named, said_yes)
+    )).label("booster_names")
+
+
+async def who_does_it(db: AsyncSession, orders: Iterable[Order]) -> dict[uuid.UUID, list[str]]:
+    """The same, of orders that were read already. An answer can arrive in between, and then a live message reads the page again."""
+    return dict((await db.execute(select(Order.id, booster_names()).where(Order.id.in_([order.id for order in orders])))).tuples().all())
 
 
 def booster_order_filter(user_id: uuid.UUID):

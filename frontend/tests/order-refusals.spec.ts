@@ -25,7 +25,7 @@ const BUNDLE = {
   game_id: null, required_boosters: 1, role_template: null, items: [],
 };
 const ORDER = {
-  id: 'o1', order_number: 'WOW-0042', verification_code: 'PAY-1', customer_id: 'u1', booster_id: null, service_id: 's1',
+  id: 'o1', order_number: 'WOW-0042', verification_code: 'PAY-1', customer_id: 'u1', booster_id: null, service_id: 's1', service_name: 'Mythic+ 10',
   bundle_id: null, status: 'completed', total_gold: 50000, needs_price: false, paid_with_balance: false, gold_paid: 50000,
   selected_options: null, character_name: 'Thr@ll', character_realm: 'Draenor', character_class: null, faction: 'horde',
   region: 'eu', notes: null, created_at: '2026-12-01T10:00:00', updated_at: '2026-12-01T10:00:00', completed_at: '2026-12-01T12:00:00',
@@ -129,7 +129,7 @@ test('and a custom request', async ({ page }) => {
 test('a favourite of an older order says why it cannot be saved', async ({ page }) => {
   const broken = await open(page, '/lookup?order=WOW-0042', refusal(NAME));
   await page.getByRole('button', { name: 'Save as Favorite' }).click();
-  await page.getByPlaceholder(/WOW-0042/).fill('Mine');
+  await page.getByPlaceholder(/^Mythic\+ 10 - /).fill('Mine');
 
   await page.getByRole('button', { name: 'Save', exact: true }).click();
 

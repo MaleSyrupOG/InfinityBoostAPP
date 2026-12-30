@@ -67,7 +67,7 @@ function AdminHeader({ onOpenMobile, onStartWalkthrough }: AdminHeaderProps) {
 
   return (
     <header className="bg-wow-card/95 backdrop-blur-sm border-b border-midnight-purple/20 sticky top-0 z-40">
-      <div className="flex items-center justify-between h-14 px-4">
+      <div className="relative flex items-center justify-between h-14 px-4">
         {/* Left: Logo */}
         <div className="flex items-center gap-3">
           <Link to="/" className="flex items-center gap-2">
@@ -95,10 +95,10 @@ function AdminHeader({ onOpenMobile, onStartWalkthrough }: AdminHeaderProps) {
         </nav>
 
         {/* Right: Profile dropdown (desktop) / Hamburger (mobile) */}
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-3" data-walkthrough="header-profile">
+          <NotificationBell />
           {/* Desktop profile section */}
-          <div className="hidden md:flex items-center space-x-3" data-walkthrough="header-profile">
-            <NotificationBell />
+          <div className="hidden md:flex items-center">
             <div className="relative" ref={profileDropdownRef}>
               <button
                 onClick={() => setIsProfileOpen(!isProfileOpen)}
@@ -174,6 +174,7 @@ function AdminHeader({ onOpenMobile, onStartWalkthrough }: AdminHeaderProps) {
             onClick={onOpenMobile}
             className="md:hidden p-1.5 rounded-lg text-gray-400 hover:text-white hover:bg-wow-accent/50 transition-colors"
             aria-label="Open navigation"
+            data-walkthrough="sidebar"
           >
             <Menu size={22} />
           </button>

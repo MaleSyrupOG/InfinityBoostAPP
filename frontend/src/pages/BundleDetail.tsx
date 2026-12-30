@@ -1,14 +1,16 @@
 import { formatGold } from '../utils/format'
-import { useParams, Link, useNavigate } from 'react-router'
+import { useParams, Link, useSearchParams } from 'react-router'
 import { useQuery, useMutation } from '@tanstack/react-query'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { toast } from 'sonner'
 import { marketingApi, ordersApi, API_URL } from '../services/api'
 import { customerApi } from '../services/api/customer'
 import { useAuth } from '../context/AuthContext'
+import { useGoToOrder } from '../hooks/useGoToOrder'
 import { useOrderId } from '../hooks/useOrderId'
 import { useRegion } from '../hooks/useRegion'
 import { apiReason } from '../utils/apiError'
+import { loginAndGoTo } from '../utils/discordLogin'
 import InfinityLoader from '../components/InfinityLoader'
 import RegionSelector from '../components/RegionSelector'
 import TeamNotice from '../components/TeamNotice'
@@ -25,7 +27,7 @@ import type { Region } from '../types/region'
 
 function BundleDetail() {
   const { id } = useParams<{ id: string }>()
-  const navigate = useNavigate()
+  const [searchParams, setSearchParams] = useSearchParams()
   const { isAuthenticated } = useAuth()
   const [region, setRegion] = useRegion()
   const [characterName, setCharacterName] = useState('')
@@ -33,6 +35,15 @@ function BundleDetail() {
   const [faction, setFaction] = useState<'horde' | 'alliance'>('horde')
   const [notes, setNotes] = useState('')
   const [showOrderForm, setShowOrderForm] = useState(false)
+
+  // Who signed in to order it goes on where they were, once: not again when the page is loaded again, or back from the order
+  useEffect(() => {
+    if (searchParams.get('order') !== 'true' || !isAuthenticated) return
+    setShowOrderForm(true)
+    const next = new URLSearchParams(searchParams)
+    next.delete('order')
+    setSearchParams(next, { replace: true })
+  }, [searchParams, setSearchParams, isAuthenticated])
 
   const { data, isLoading, error, refetch } = useQuery({
     queryKey: ['bundle', id, region],
@@ -53,6 +64,7 @@ function BundleDetail() {
   const loyaltyTierColor = discountPreviewData?.data?.color || ''
 
   const askFor = useOrderId(`bundle/${id}`)
+  const goToOrder = useGoToOrder()
   const createOrderMutation = useMutation({
     mutationFn: (orderData: {
       bundle_id: string
@@ -63,15 +75,16 @@ function BundleDetail() {
       notes?: string
       expected_price: number
     }) => askFor(orderData, (order_id) => ordersApi.create({ ...orderData, order_id })),
-    onSuccess: (response) => {
-      navigate(`/dashboard?order=${response.data.order_number}`)
-    },
+    onSuccess: (response) => goToOrder(response.data.order_number),
     onError: (error: any) => {
       toast.error(`Failed to create order: ${apiReason(error, error.message || 'Unknown error')}`)
       // It may have ended, been sold out or changed its price since the page was opened.
       if ([400, 409].includes(error.response?.status)) refetch()
     },
   })
+
+  // Also until the page of the order is there: they do not order twice
+  const isOrdering = createOrderMutation.isPending || createOrderMutation.isSuccess
 
   const getOriginalPrice = () => {
     if (!bundle) return 0
@@ -80,6 +93,13 @@ function BundleDetail() {
     } else {
       return bundle.price + bundle.discount_value
     }
+  }
+
+  const openOrderForm = () => {
+    if (isAuthenticated) return setShowOrderForm(true)
+    const here = new URLSearchParams(searchParams)
+    here.set('order', 'true')
+    loginAndGoTo(`/bundle/${id}?${here}`)
   }
 
   const handleOrder = () => {
@@ -330,19 +350,13 @@ function BundleDetail() {
               <div className="w-full text-center py-4 bg-gray-800 rounded-lg text-gray-400">
                 This bundle is not available in the {region.toUpperCase()} region
               </div>
-            ) : !showOrderForm || !bundle.is_available ? (
+            ) : !showOrderForm || !isAuthenticated || !bundle.is_available ? (
               <button
-                onClick={() => {
-                  if (!isAuthenticated) {
-                    toast.error('Please login with Discord to order')
-                    return
-                  }
-                  setShowOrderForm(true)
-                }}
+                onClick={openOrderForm}
                 disabled={!bundle.is_available}
                 className="w-full btn-primary py-4 text-lg font-bold disabled:opacity-50 disabled:cursor-not-allowed"
               >
-                {bundle.is_available ? 'Order This Bundle' : 'Currently Unavailable'}
+                {!bundle.is_available ? 'Currently Unavailable' : isAuthenticated ? 'Order This Bundle' : 'Login with Discord to Order'}
               </button>
             ) : (
               <div className="card p-6">
@@ -411,10 +425,10 @@ function BundleDetail() {
                   <div className="pt-4 space-y-2">
                     <button
                       onClick={handleOrder}
-                      disabled={createOrderMutation.isPending || !characterName || !characterRealm}
+                      disabled={isOrdering || !characterName || !characterRealm}
                       className="w-full btn-primary py-3 font-bold disabled:opacity-50"
                     >
-                      {createOrderMutation.isPending ? 'Creating Order...' : `Order for ${formatGold(bundle.price)}`}
+                      {isOrdering ? 'Creating Order...' : `Order for ${formatGold(bundle.price)}`}
                     </button>
                     <button
                       onClick={() => setShowOrderForm(false)}
@@ -439,7 +453,7 @@ function BundleDetail() {
               </div>
               <div className="p-3 rounded-lg bg-wow-card/50 border border-midnight-purple/10">
                 <MessageCircle className="w-6 h-6 text-blue-400 mx-auto mb-1.5" />
-                <div className="text-xs text-gray-400">24/7 Support</div>
+                <div className="text-xs text-gray-400">Support on Discord</div>
               </div>
             </div>
           </div>

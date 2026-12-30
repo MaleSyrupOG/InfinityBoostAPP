@@ -883,6 +883,7 @@ async def update_review(
 @router.get("/reviews", response_model=list[ReviewResponse])
 async def get_public_reviews(
     limit: int = Query(20, ge=1, le=100),
+    with_text: bool = Query(False, description="Only the ones that say something, for the home page"),
     db: AsyncSession = Depends(get_db)
 ):
     """Get public reviews."""
@@ -890,7 +891,7 @@ async def get_public_reviews(
 
     result = await db.execute(
         select(Review)
-        .where(Review.is_public == True)
+        .where(Review.is_public == True, *([func.trim(Review.comment) != ""] if with_text else []))
         .order_by(Review.created_at.desc())
         .limit(limit)
     )

@@ -11,8 +11,10 @@ const SERVICE = {
   estimated_minutes: 60, options: [], game: null,
 };
 const CREATED = {
-  id: 'order-001', order_number: 'WOW-0100', verification_code: 'PAY-ABC123', status: 'pending', total_gold: 40000,
-  needs_price: false, paid_with_balance: false, affiliate_balance_used: 40000, payment_due_at: null, required_boosters: 1,
+  id: 'order-001', order_number: 'WOW-0100', verification_code: 'PAY-ABC123', status: 'pending', total_gold: 40000, gold_paid: 0,
+  needs_price: false, paid_with_balance: false, affiliate_balance_used: 40000, loyalty_balance_used: 20000, required_boosters: 1,
+  customer_id: 'user-001', service_id: SERVICE.id, service_name: SERVICE.name, character_name: 'Arthas', character_realm: 'Silvermoon',
+  faction: 'alliance', region: 'eu', created_at: '2026-12-28T10:00:00', booster_names: [],
 };
 const CHANGED = 'What is left to pay has changed: 100,000g - 20,000g milestone balance = 80,000g. '
   + 'Nothing was ordered. Please check it and order again.';
@@ -39,7 +41,7 @@ async function open(page: Page, path: string, discount = 0) {
       },
       [`/services/${SERVICE.id}`]: SERVICE,
       [`/services/${SERVICE.id}/price`]: { total_gold: 100000, full_price: 100000, sale_name: null },
-      '/customer/characters': [],
+      '/customer/characters': [], '/orders/lookup/WOW-0100': CREATED,
       '/customer/discount-preview': { discount_percentage: has.discount, tier_display: 'Gold', color: '#FFD700' },
       '/marketing/affiliate/balance': { balance: has.affiliate, has_balance: has.affiliate > 0 },
       '/customer/loyalty-balance': { balance: has.milestones, has_balance: has.milestones > 0 },
@@ -129,15 +131,13 @@ test('the gold of a milestone is in the open order window', async ({ page }) => 
   await expect(page.getByText('45,000g available')).toBeVisible();
 });
 
-test('an order sends what it showed and its confirmation keeps it', async ({ page }) => {
+test('an order sends what it showed and its page keeps it', async ({ page }) => {
   const { has, orders, hear } = await openWindow(page);
   await page.getByRole('switch', { name: /affiliate/i }).click();
   await page.getByRole('switch', { name: /milestone/i }).click();
-  const again = page.waitForRequest('**/marketing/affiliate/balance');
   await send(page);
 
-  await expect(page.getByText('Order Created!')).toBeVisible();
-  await again;  // this page knows it by itself, also without a live connection
+  await expect(page).toHaveURL('/lookup?order=WOW-0100');
   expect(orders).toHaveLength(1);
   expect(orders[0]).toMatchObject({
     expected_price: 100000, expected_to_pay: 40000, use_affiliate_balance: true, affiliate_balance_amount: 40000,
@@ -146,11 +146,9 @@ test('an order sends what it showed and its confirmation keeps it', async ({ pag
 
   // The balance is spent now. What this order took from it does not change.
   Object.assign(has, { affiliate: 0, milestones: 0 });
-  const asked = page.waitForResponse('**/marketing/affiliate/balance');
   hear('balance_update');
-  await asked;
-  await page.waitForTimeout(300);
-  await expect(page.getByText('Affiliate balance discount applied: -40,000g')).toBeVisible();
+  await expect(page.getByText('Affiliate Balance', { exact: true }).locator('..')).toContainText('-40,000g');
+  await expect(page.getByText('Milestone Balance', { exact: true }).locator('..')).toContainText('-20,000g');
 });
 
 test('an order refused because the balance changed shows the new figures', async ({ page }) => {
@@ -166,7 +164,7 @@ test('an order refused because the balance changed shows the new figures', async
 
   state.order = { json: { ...CREATED, total_gold: 80000, affiliate_balance_used: 0 } };
   await submit(page).click();
-  await expect(page.getByText('Order Created!')).toBeVisible();
+  await expect(page).toHaveURL('/lookup?order=WOW-0100');
   expect(orders[1]).toMatchObject({ expected_to_pay: 80000, use_affiliate_balance: false, loyalty_balance_amount: 20000 });
 });
 
@@ -181,6 +179,6 @@ test('an order refused because the discount is lower shows the new sum and can b
 
   state.order = { json: { ...CREATED, total_gold: 60000 } };
   await submit(page).click();
-  await expect(page.getByText('Order Created!')).toBeVisible();
+  await expect(page).toHaveURL('/lookup?order=WOW-0100');
   expect(orders.map((order) => order.expected_to_pay)).toEqual([55000, 60000]);
 });

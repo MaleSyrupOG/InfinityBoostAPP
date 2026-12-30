@@ -29,12 +29,14 @@ import { useAuth } from '../../context/AuthContext'
 import { hasPermission } from '../../services/api/auth'
 import { pageNeeds } from './PageAccess'
 import HelpTooltip from './shared/HelpTooltip'
+import PanelMenuEnd from '../PanelMenuEnd'
 
 interface AdminSidebarProps {
   collapsed: boolean
   onToggleCollapse: () => void
   mobileOpen: boolean
   onCloseMobile: () => void
+  onStartWalkthrough: () => void
 }
 
 interface NavItem {
@@ -212,6 +214,7 @@ function AdminSidebar({
   onToggleCollapse,
   mobileOpen,
   onCloseMobile,
+  onStartWalkthrough,
 }: AdminSidebarProps) {
   const counts = useActionableCounts()
   const { user } = useAuth()
@@ -262,8 +265,9 @@ function AdminSidebar({
         />
       )}
 
-      {/* Mobile drawer */}
+      {/* Mobile drawer. Closed, it is only out of sight: the keyboard must not go through it */}
       <aside
+        inert={!mobileOpen}
         className={[
           'fixed inset-y-0 left-0 z-50 w-64 bg-wow-card transform transition-transform duration-300 ease-in-out md:hidden flex flex-col',
           mobileOpen ? 'translate-x-0' : '-translate-x-full',
@@ -285,6 +289,7 @@ function AdminSidebar({
         </div>
 
         <NavContent collapsed={false} onItemClick={onCloseMobile} sections={sections} />
+        <PanelMenuEnd onClose={onCloseMobile} onStartGuide={onStartWalkthrough} />
       </aside>
     </>
   )

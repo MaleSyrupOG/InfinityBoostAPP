@@ -222,24 +222,26 @@ for (const [status, assembly, says] of [
 ] as const) {
   // The bot says the same sentences in /my-status (bot/tests/test_same_words.py).
   test(`the customer reads how the team goes: ${status}, ${assembly}`, async ({ page }) => {
-    const order = { ...ORDER, status, assembly_status: assembly, filled_slots: 2 };
+    const order = { ...ORDER, status, assembly_status: assembly, filled_slots: 2, booster_names: ['Ana', 'Bea'] };
     await open(page, 'customer', `/lookup?order=${ORDER.order_number}`, { answers: { [`/orders/lookup/${ORDER.order_number}`]: order } });
 
     const team = page.getByRole('region', { name: 'Team', exact: true });
     await expect(team).toContainText('2/5 boosters');
+    await expect(team.getByRole('listitem')).toHaveText(['Ana', 'Bea']);
     if (says) await expect(team).toContainText(says);
     else await expect(team.getByRole('paragraph')).toHaveCount(0);
   });
 }
 
 test('the order of one booster has no team, nor a leader', async ({ page }) => {
-  const order = { ...ORDER, status: 'in_progress', required_boosters: 1, assembly_status: null, current_step: 'waiting_completion' };
+  const order = { ...ORDER, status: 'in_progress', required_boosters: 1, assembly_status: null, current_step: 'waiting_completion', booster_names: ['Ana'] };
   await open(page, 'customer', `/lookup?order=${ORDER.order_number}`, { answers: {
     [`/orders/lookup/${ORDER.order_number}`]: order,
     [`/orders/${ORDER.id}/tracking`]: { ...order, step_name: 'Waiting for Completion', step_description: 'Ready to be marked complete', step_updated_at: null },
   } });
 
-  await expect(page.getByRole('heading', { name: 'Booster', exact: true })).toBeVisible();
+  await expect(page.getByText('Booster', { exact: true }).locator('..')).toHaveText('BoosterAna');
+  await expect(page.getByRole('region', { name: 'Team', exact: true })).toHaveCount(0);
   await expect(page.getByText('Leader')).toHaveCount(0);
   // The last stage was not in the list of the tracker, so it had no icon and the bar went back to nothing.
   const tracker = page.getByRole('heading', { name: /Live Tracking/ });
