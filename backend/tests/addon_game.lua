@@ -377,7 +377,14 @@ function Frame:IsResizable() return is[self].resizable or false end
 function Frame:SetResizeBounds(...) is[self].bounds = { ... } end
 function Frame:StartMoving() assert(is[self].movable, "the game says: Frame is not movable") Game.moving = self end
 function Frame:StartSizing() assert(is[self].resizable, "the game says: Frame is not resizable") Game.sizing = { self } end
-function Frame:StopMovingOrSizing() Game.moving, Game.sizing = nil, nil end
+function Frame:StopMovingOrSizing() -- it hangs from the screen then, from where it is (warcraft.wiki.gg/wiki/API_Frame_StopMovingOrSizing)
+    local sized = Game.sizing
+    Game.moving, Game.sizing = nil, nil
+    if sized and sized.left then
+        self:ClearAllPoints()
+        self:SetPoint("TOPLEFT", UIParent, "TOPLEFT", sized.left, sized.high - 1080)
+    end
+end
 function Frame:SetClampedToScreen(yes) is[self].clamped = yes and true or false Layout() end
 function Frame:SetToplevel(yes) is[self].top = yes end
 function Frame:GetFrameLevel() return is[self].level end
@@ -400,12 +407,23 @@ function Frame:SetFrameStrata(name)
     local function Follows(frame) for _, child in ipairs(is[frame].children) do is[child].strata = nil Follows(child) end end
     Follows(self)
 end
-function Frame:Raise()
-    local most, strata = is[self].level, self:GetFrameStrata()
-    for _, other in ipairs(frames) do
-        if other ~= self and is[other].top and Visible(other) and other:GetFrameStrata() == strata then most = max(most, is[other].level + 1) end
+function Frame:Raise() -- "above all other frames in its strata" (warcraft.wiki.gg/wiki/API_Frame_Raise), and what is inside goes with it
+    local most, strata, mine = is[self].level, self:GetFrameStrata(), { [self] = true }
+    for _, other in ipairs(frames) do -- a frame is made after the one that it is in
+        if mine[is[other].parent] then
+            mine[other] = true
+        elseif other ~= self and Visible(other) and other:GetFrameStrata() == strata then
+            most = max(most, is[other].level + 1)
+        end
     end
     self:SetFrameLevel(most)
+end
+-- The window that somebody touches, if it said that it is one (warcraft.wiki.gg/wiki/API_Frame_SetToplevel)
+local function Touch(frame)
+    while frame do
+        if is[frame].top then frame:Raise() end
+        frame = is[frame].parent
+    end
 end
 function Frame:SetParent(parent)
     local one = is[self]
@@ -679,14 +697,27 @@ function Game.pressAt(x, y, button)
     local frame = At(x, y, "mouse")
     Game.cursor = { x, y }
     if not frame then return end
-    local above = frame
-    while above do if is[above].top then above:Raise() end above = is[above].parent end
+    Touch(frame)
     local one = is[frame]
     Run(frame, "OnMouseDown", button)
     if one.kind == "EditBox" then frame:SetFocus() end
     if (one.kind == "Button" or one.kind == "CheckButton") and (one.clicks[button .. "Up"] or one.clicks.AnyUp) then frame:Click(button) end
     Run(frame, "OnMouseUp", button)
     return frame
+end
+-- What is seen of a window through another one that is over it: each frame that is not under all of the other one
+function Game.through(over, below)
+    local found, strata = {}, STRATA[over:GetFrameStrata()]
+    local function Look(frame)
+        if not is[frame].shown then return end
+        local its = STRATA[frame:GetFrameStrata()]
+        if its > strata or its == strata and is[frame].level >= is[over].level then
+            found[#found + 1] = is[frame].kind .. " " .. tostring(frame.GetText and frame:GetText())
+        end
+        for _, child in ipairs(is[frame].children) do Look(child) end
+    end
+    Look(below)
+    return table.concat(found, ", ")
 end
 -- `frame` is what a person wants to press: another one that covers it is an error
 function Game.click(frame, button)
@@ -702,6 +733,7 @@ function Game.wheel(frame, by)
 end
 local function Moves(frame, x, y, by, up)
     local top = assert(At(x, y, "mouse"), "nothing there listens to the mouse")
+    Touch(top)
     Run(top, "OnMouseDown", "LeftButton")
     if is[top].drags then Run(top, "OnDragStart", "LeftButton") end
     local moved, sized = Game.moving, Game.sizing
@@ -714,6 +746,8 @@ local function Moves(frame, x, y, by, up)
     elseif sized then
         local width, height = Size(sized[1])
         local bounds = is[sized[1]].bounds or { 0, 0, 9999, 9999 }
+        local left, _, _, high = Rect(sized[1])
+        sized.left, sized.high = left, high
         sized[1]:SetSize(Clamp(width + by, bounds[1], bounds[3]), Clamp(height - up, bounds[2], bounds[4]))
     end
     if is[top].drags then Run(top, "OnDragStop") end

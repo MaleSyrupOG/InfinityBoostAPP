@@ -111,7 +111,6 @@ function Module:DrawWindow()
     local WIDTH = 580
 
     local window = UI:Window(UIParent, WIDTH, 500, "|cff00d4ffInfinityBoost|r What Arrived")
-    window:SetFrameLevel(IBTools:GetNextFrameLevel())
     IBTools:RegisterWindow(window, "arrivedMail")
     _G["IBArrivedMailWindow"] = window
     tinsert(UISpecialFrames, "IBArrivedMailWindow")

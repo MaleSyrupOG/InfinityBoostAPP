@@ -91,16 +91,10 @@ function Module:BuildInviteList(parsedEntries)
                 fullName = entry.fullName,
                 status = INVITE_STATUS.WAITING,
                 invitedAt = nil,
-                statusChangedAt = nil,
             }
         end
     end
     return self.inviteList
-end
-
---- Clears the invite list.
-function Module:ClearInviteList()
-    self.inviteList = {}
 end
 
 --- Finds an invite entry by fullName (case-insensitive).
@@ -128,11 +122,9 @@ function Module:SetEntryStatus(fullName, status)
     local entry = self:GetInviteEntry(fullName)
     if not entry then return false end
 
-    local now = time()
     entry.status = status
-    entry.statusChangedAt = now
     if status == INVITE_STATUS.INVITED then
-        entry.invitedAt = now
+        entry.invitedAt = time()
     end
     return true
 end
@@ -383,7 +375,6 @@ function Module:ReinviteFailedEntries()
         -- Direct reset (bypasses SetEntryStatus intentionally — clearing timestamps, not setting them)
         entry.status = INVITE_STATUS.WAITING
         entry.invitedAt = nil
-        entry.statusChangedAt = nil
     end
     local cs = IBTools.colorString
     print(cs .. " [Group Inviter] Reset " .. #failed .. " failed entry(s) for reinvite.")
@@ -539,7 +530,6 @@ function Module:DrawInviteWindow()
     local UI = IBTools.UI
 
     local window = UI:Window(UIParent, 450, 400, "|cff00d4ffInfinityBoost|r Group Inviter")
-    window:SetFrameLevel(IBTools:GetNextFrameLevel())
     IBTools:RegisterWindow(window, "groupinviter")
     window:SetClampedToScreen(true)
 
@@ -549,7 +539,7 @@ function Module:DrawInviteWindow()
 
     -- Resizable with ScrollTable row recalculation
     IBTools:MakeWindowResizable(window, {
-        positionKey = "inviter",
+        positionKey = "groupinviter",
         minW = 450, minH = 400, maxW = 600, maxH = 600,
         onResize = function(frame, w, h)
             if Module.inviteScrollTable then

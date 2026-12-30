@@ -72,7 +72,6 @@ function Module:DrawQuickImportBar()
     local UI = IBTools.UI
 
     local window = UI:Window(UIParent, 350, 80, "|cff00d4ffIB|r Quick Import")
-    window:SetFrameLevel(IBTools:GetNextFrameLevel())
     IBTools:RegisterWindow(window, "quickimport")
     window:SetClampedToScreen(true)
 

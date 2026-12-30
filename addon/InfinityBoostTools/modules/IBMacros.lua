@@ -363,20 +363,6 @@ function Module:GetPredefinedVariables()
     return copy
 end
 
---- Returns an ordered list of unique category names preserving insertion order.
-function Module:GetVariableCategories()
-    local categories = {}
-    local seen = {}
-    for i = 1, #PREDEFINED_VARIABLES do
-        local cat = PREDEFINED_VARIABLES[i].category
-        if not seen[cat] then
-            seen[cat] = true
-            categories[#categories + 1] = cat
-        end
-    end
-    return categories
-end
-
 --- Inserts a predefined variable into existing localvars and macrotext.
 --- For parameterized variables, replaces {ID} with paramValue.
 --- Duplicate localvars lines are skipped; placeholder is always appended.
@@ -505,34 +491,6 @@ function Module:NewMacroEntry(overrides)
     entry.id = self:GenerateID()
     entry.createdAt = time()
     return entry
-end
-
---- Validates a macro entry has required fields.
---- Returns isValid (boolean), errorMessage (string or nil).
-function Module:ValidateMacroEntry(entry)
-    if type(entry) ~= "table" then
-        return false, "Macro entry must be a table"
-    end
-    if not entry.id or entry.id == "" then
-        return false, "Macro entry missing required field: id"
-    end
-    if not entry.macrotext or entry.macrotext == "" then
-        return false, "Macro entry missing required field: macrotext"
-    end
-    if not entry.channels or type(entry.channels) ~= "table" or #entry.channels == 0 then
-        return false, "Macro channels must be a non-empty array of strings"
-    end
-    local seenChannels = {}
-    for i = 1, #entry.channels do
-        if type(entry.channels[i]) ~= "string" then
-            return false, "Macro channels[" .. i .. "] must be a string"
-        end
-        if seenChannels[entry.channels[i]] then
-            return false, "Macro channels contains duplicate: " .. entry.channels[i]
-        end
-        seenChannels[entry.channels[i]] = true
-    end
-    return true, nil
 end
 
 ------------------------------------------------------------------------
@@ -731,53 +689,9 @@ end
 -- Variable Interpolation Engine
 ------------------------------------------------------------------------
 
---- Maps a single channel name to a SendChatMessage() Lua statement.
---- Building block for single and multi-channel send scripts (Story 1.7).
-function Module:BuildSendLine(channel)
-    if channel == "Say" then
-        return 'SendChatMessage(m,"SAY")'
-    elseif channel == "Print" then
-        return "print(m)"
-    else
-        -- Named public channel: "Trade", "Service", "General", etc.
-        local lookupName = channel
-        if channel == "Service" then lookupName = "Services" end
-        -- Sanitize to prevent broken Lua if channel name contains quotes
-        lookupName = lookupName:gsub('"', '')
-        return 'SendChatMessage(m,"CHANNEL",nil,GetChannelName("' .. lookupName .. '"))'
-    end
-end
-
---- Builds a send script from an array of channel names (Story 1.7).
---- Single channel: returns one send statement (no timer overhead).
---- Multiple channels: first channel sends immediately, subsequent channels
---- staggered by 0.5s via C_Timer.After() to avoid Blizzard rate-limiting.
-function Module:GetMultiChannelScript(channels)
-    if not channels or #channels == 0 then
-        channels = { "Trade" }
-    end
-    if #channels == 1 then
-        return self:BuildSendLine(channels[1])
-    end
-    local lines = {}
-    lines[1] = self:BuildSendLine(channels[1])
-    for i = 2, #channels do
-        local delay = 0.5 * (i - 1)
-        local sendLine = self:BuildSendLine(channels[i])
-        lines[#lines + 1] = "C_Timer.After(" .. delay .. ",function() " .. sendLine .. " end)"
-    end
-    return table.concat(lines, " ; ")
-end
-
---- Backward-compatible wrapper: maps a single channel name to a send statement.
-function Module:GetSendCommand(channel)
-    return self:BuildSendLine(channel)
-end
-
 --- Interpolates macrotext: cleans concat artifacts, escapes for string embedding,
 --- and converts ..name.. / ..func().. patterns into Lua concatenation.
 --- Returns the escaped string ready for embedding in a quoted Lua expression.
---- Shared by CompileMacro and DryRunPreview to avoid duplication.
 function Module:InterpolateMacroText(macrotext)
     local escaped = macrotext:gsub("\r\n", "\n")
     -- Clean user-typed concat artifacts ("..var.." → ..var..)
@@ -790,36 +704,6 @@ function Module:InterpolateMacroText(macrotext)
     -- Interpolate: ..name.. → '" .. name .. "'
     escaped = escaped:gsub("%.%.([_%a][_%w]*)%.%.", '" .. %1 .. "')
     return escaped
-end
-
---- Compiles macrotext with localvars into an executable /run script.
---- Handles variable interpolation (..name..), function interpolation (..func()..)
---- and user-typed concatenation cleanup ("..var.." → ..var..).
---- Accepts channels as an array (Story 1.7) or a single string (backward compat).
-function Module:CompileMacro(localvars, macrotext, channels)
-    -- Backward compatibility: accept single channel string
-    if type(channels) == "string" then
-        channels = { channels }
-    end
-    if not channels or #channels == 0 then
-        channels = { "Trade" }
-    end
-    -- Use " ; " as separator so compiled length matches actual /run macro length.
-    -- WoW macros treat newlines as separate commands; only the first line gets /run.
-    local sep = " ; "
-    local parts = {}
-    -- Only include localvars if non-empty
-    if localvars and localvars ~= "" then
-        parts[#parts + 1] = localvars
-    end
-    if not macrotext or macrotext == "" then
-        parts[#parts + 1] = 'local m=""'
-    else
-        local escaped = self:InterpolateMacroText(macrotext)
-        parts[#parts + 1] = 'local m="' .. escaped .. '"'
-    end
-    parts[#parts + 1] = self:GetMultiChannelScript(channels)
-    return table.concat(parts, sep)
 end
 
 --- Validates localvars syntax using loadstring (parse-only, no execution).
@@ -882,7 +766,6 @@ function Module:DryRunPreview(localvars, macrotext)
     end
 
     -- Build evaluation script WITHOUT SendChatMessage
-    -- Reuse CompileMacro's interpolation logic but replace send with capture
     local msgExpr
     if not macrotext or macrotext == "" then
         msgExpr = '""'
@@ -975,7 +858,7 @@ function Module:RecompileMacro(id)
     -- Character count is now the actual message length
     macro.charactercount = previewText and #previewText or 0
 
-    local isValid, errorMsg = self:ValidateCompilation(macro.localvars)
+    local _, errorMsg = self:ValidateCompilation(macro.localvars)
     macro.syntaxError = errorMsg or evalErr
 
     -- Sync keybind if this macro is the active one (main or rotation target)
@@ -1421,44 +1304,12 @@ function Module:AdvanceRotation()
         until newIndex ~= currentIndex
         settings.rotationIndex = newIndex
     end
-
-    settings.lastRotationMacroId = enabledMacros[settings.rotationIndex].id
-end
-
---- Enables or disables rotation and syncs the keybind button.
-function Module:SetRotationEnabled(enabled)
-    local settings = self:GetDB().global.macroSettings
-    settings.rotationEnabled = enabled
-    self:SyncKeybindButton()
-end
-
---- Sets the rotation mode ("sequential" or "random") and resets the index.
---- Returns true on success, false if mode is invalid.
-function Module:SetRotationMode(mode)
-    if mode ~= "sequential" and mode ~= "random" then
-        local cs = IBTools.colorString
-        print(cs .. " [Macros] Invalid rotation mode: " .. tostring(mode) .. ". Use 'sequential' or 'random'.")
-        return false
-    end
-    local settings = self:GetDB().global.macroSettings
-    settings.rotationMode = mode
-    settings.rotationIndex = 1
-    self:SyncKeybindButton()
-    return true
 end
 
 --- Returns rotation settings for UI consumption.
 function Module:GetRotationSettings()
     local settings = self:GetDB().global.macroSettings
     return settings.rotationEnabled, settings.rotationMode, settings.rotationIndex
-end
-
---- Resets rotation state to initial values and syncs the keybind button.
-function Module:ResetRotation()
-    local settings = self:GetDB().global.macroSettings
-    settings.rotationIndex = 1
-    settings.lastRotationMacroId = ""
-    self:SyncKeybindButton()
 end
 
 ------------------------------------------------------------------------
@@ -1468,7 +1319,7 @@ end
 --- Opens the Template Selection Window.
 function Module:OpenTemplatesWindow()
     if self.templateWindow and self.templateWindow:IsShown() then
-        self.templateWindow:Hide()
+        self.templateWindow:Show() -- behind the window of its button, which was touched: it comes as it was left
         return
     end
 
@@ -1485,8 +1336,6 @@ function Module:DrawTemplateWindow()
     local UI = IBTools.UI
     
     local window = UI:Window(UIParent, 600, 400, "Macro Templates")
-    window:SetFrameStrata("DIALOG")
-    window:SetFrameLevel(IBTools:GetNextFrameLevel())
     IBTools:RegisterWindow(window, nil)
     window:SetClampedToScreen(true)
     window:SetPoint("CENTER", UIParent, "CENTER", 0, 0)
@@ -1611,7 +1460,6 @@ end
 
 --- Selects a category and refreshes the template list.
 function Module:SelectTemplateCategory(category)
-    self.selectedTemplateCategory = category
     self.selectedTemplate = nil
     self.templateUseBtn:Disable()
     self.templatePreviewBox.editBox:SetText("")
@@ -1705,9 +1553,7 @@ local COLORS = {
     green  = { r = 0.0, g = 1.0, b = 0.0, a = 1.0 },
     yellow = { r = 1.0, g = 0.8, b = 0.0, a = 1.0 },
     red    = { r = 1.0, g = 0.2, b = 0.2, a = 1.0 },
-    gray   = { r = 0.5, g = 0.5, b = 0.5, a = 1.0 },
     white  = { r = 1.0, g = 1.0, b = 1.0, a = 1.0 },
-    brand  = { r = 0.0, g = 0.83, b = 1.0, a = 1.0 },
 }
 
 --- Returns a status icon string based on macro state.
@@ -1769,7 +1615,6 @@ end
 function Module:DrawMacroWindow()
     local UI = IBTools.UI
     local window = UI:Window(UIParent, 910, 550, "|cff00d4ffInfinityBoost Macros|r")
-    window:SetFrameLevel(IBTools:GetNextFrameLevel())
     IBTools:RegisterWindow(window, "macros")
     window:SetClampedToScreen(true)
 
@@ -1793,19 +1638,6 @@ function Module:DrawMacroWindow()
             end
         end,
     })
-
-    local savedPos = IBTools.db.char.windowPositions.macros
-    if savedPos and savedPos[5] and savedPos[6] then
-        C_Timer.After(0, function()
-            if Module.macroTable then
-                local TOP_OFFSET = 50
-                local BOTTOM_MARGIN = 75
-                local newRows = math.max(5, math.floor((savedPos[6] - TOP_OFFSET - BOTTOM_MARGIN) / 20))
-                Module.macroTable:SetDisplayRows(newRows, 20)
-                IBTools:ScaleScrollTableColumns(Module.macroTable, savedPos[5] - 20)
-            end
-        end)
-    end
 
     -- ScrollTable columns
     local columns = {
@@ -1902,16 +1734,16 @@ function Module:DrawMacroWindow()
     local deleteBtn = UI:Button(window, 110, btnHeight, "Delete Macro")
     deleteBtn:SetPoint("LEFT", editBtn, "RIGHT", btnSpacing, 0)
     deleteBtn:SetScript("OnClick", function()
-        if not self.selectedMacroId then return end
-        local macro = self:GetMacro(self.selectedMacroId)
+        local macroId = self.selectedMacroId -- the one that the question names: another one can be chosen while it is open
+        if not macroId then return end
+        local macro = self:GetMacro(macroId)
         if not macro then return end
         local confirmText = "Delete macro?\n\n" .. (macro.text ~= "" and macro.text or "(empty macro)")
         UI:Confirm("Delete Macro", confirmText, {
             ok = {
                 text = "Delete",
                 onClick = function(btn)
-                    self:DeleteMacro(self.selectedMacroId)
-                    self.selectedMacroId = nil
+                    self:DeleteMacro(macroId)
                     btn.window:Hide()
                 end,
             },
@@ -1941,7 +1773,8 @@ function Module:DrawMacroWindow()
             self:ExportMacro(self.selectedMacroId)
         end
     end)
-    exportBtn:HookScript("OnMouseDown", function(btn, mouseBtn)
+    -- When it is let go: the press brings this window to the front, maybe after what it does
+    exportBtn:HookScript("OnMouseUp", function(btn, mouseBtn)
         if mouseBtn == "RightButton" then
             self:ExportAllMacros()
         end
@@ -1968,7 +1801,7 @@ function Module:DrawMacroWindow()
             self:SyncMainMacro()
         end
     end)
-    syncBtn:HookScript("OnMouseDown", function(btn, mouseBtn)
+    syncBtn:HookScript("OnMouseUp", function(btn, mouseBtn)
         if mouseBtn == "RightButton" then
             self:ShowSyncSettings()
         end
@@ -2079,8 +1912,6 @@ function Module:DrawMacroEditor()
     local UI = IBTools.UI
 
     local window = UI:Window(UIParent, 450, 520, "Add Macro")
-    window:SetFrameStrata("DIALOG")
-    window:SetFrameLevel(IBTools:GetNextFrameLevel())
     IBTools:RegisterWindow(window, "macroeditor")
     window:SetClampedToScreen(true)
 
@@ -2513,8 +2344,6 @@ function Module:ShowParamInputDialog(entry)
     -- Reuse or create dialog
     if not self.paramDialog then
         local dialog = UI:Window(UIParent, 280, 120, "Enter ID")
-        dialog:SetFrameStrata("TOOLTIP")
-        dialog:SetFrameLevel(IBTools:GetNextFrameLevel())
         IBTools:RegisterWindow(dialog, nil)
         dialog:SetClampedToScreen(true)
         dialog:SetPoint("CENTER", UIParent, "CENTER", 0, 100)
@@ -2663,6 +2492,7 @@ function Module:RefreshMacroTable()
         for i = 1, #data do
             if data[i].macroId == self.selectedMacroId then
                 found = true
+                self.macroTable:SetSelection(i) -- one above it can have gone
                 break
             end
         end
@@ -2945,9 +2775,8 @@ end
 
 --- Shows the sync settings popup (password, interval, tag).
 function Module:ShowSyncSettings()
-    -- Toggle: hide if already shown
     if self.syncSettingsWindow and self.syncSettingsWindow:IsShown() then
-        self.syncSettingsWindow:Hide()
+        self.syncSettingsWindow:Show() -- behind the window of its button, which was touched: it comes as it was left
         return
     end
 
@@ -2955,8 +2784,6 @@ function Module:ShowSyncSettings()
     if not self.syncSettingsWindow then
         local UI = IBTools.UI
         local popup = UI:Window(UIParent, 280, 200, "Sync Settings")
-        popup:SetFrameStrata("DIALOG")
-        popup:SetFrameLevel(IBTools:GetNextFrameLevel())
         IBTools:RegisterWindow(popup, nil)
         popup:SetClampedToScreen(true)
         popup:SetPoint("CENTER", UIParent, "CENTER", 0, 100)
@@ -3269,8 +3096,6 @@ function Module:ShowExportDialog(title, exportString)
     if not self.exportDialog then
         local UI = IBTools.UI
         local dialog = UI:Window(UIParent, 420, 220, "Export")
-        dialog:SetFrameStrata("DIALOG")
-        dialog:SetFrameLevel(IBTools:GetNextFrameLevel())
         IBTools:RegisterWindow(dialog, nil)
         dialog:SetClampedToScreen(true)
         dialog:SetPoint("CENTER", UIParent, "CENTER", 0, 50)
@@ -3320,8 +3145,6 @@ function Module:ShowImportDialog(title)
     if not self.importDialog then
         local UI = IBTools.UI
         local dialog = UI:Window(UIParent, 420, 280, title or "Import")
-        dialog:SetFrameStrata("DIALOG")
-        dialog:SetFrameLevel(IBTools:GetNextFrameLevel())
         IBTools:RegisterWindow(dialog, nil)
         dialog:SetClampedToScreen(true)
         dialog:SetPoint("CENTER", UIParent, "CENTER", 0, 50)
@@ -3384,7 +3207,6 @@ function Module:BulkImportMacros(entries, replace)
     -- Temporarily hide macro window to suppress per-AddMacro refresh
     local wasShown = self.macroWindow and self.macroWindow:IsShown()
     if wasShown then
-        self.macroWindow.suppressHide = true
         self.macroWindow:SetAlpha(0.5)
     end
 
@@ -3394,7 +3216,6 @@ function Module:BulkImportMacros(entries, replace)
 
     -- Single refresh at end
     if wasShown then
-        self.macroWindow.suppressHide = nil
         self.macroWindow:SetAlpha(1.0)
         self:RefreshMacroTable()
     end

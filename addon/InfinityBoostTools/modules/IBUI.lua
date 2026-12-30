@@ -2,7 +2,8 @@
 -- Each module asks for IBTools.UI. Everything is a frame of the game, with its own methods, and this besides:
 --
 --   Window(parent, width, height, title)          It is dragged from anywhere on the screen, never out of it, and has an X.
---                                                 window.titlePanel.label is its title. window:MakeResizable(corner) puts a handle there
+--                                                 window.titlePanel.label is its title. window:MakeResizable(corner) puts a handle there,
+--                                                 and gives it. The one that is touched, or that says window:Show(), is over the others
 --   Frame(parent, width, height)                  Nothing to see
 --   Label(parent, text, size, font, width, height)  White. Without a size it keeps the font of the game, which has every alphabet
 --   Button(parent, width, height, text)           Enable and Disable change how it looks
@@ -152,7 +153,7 @@ function UI:Dropdown(parent, width, height, options)
 
     local list = Panel("Frame", dropdown, width, #options * OPTION + 4, DARK)
     list:SetPoint("TOPLEFT", dropdown, "BOTTOMLEFT", 0, 1)
-    list:SetFrameStrata("FULLSCREEN_DIALOG") -- over the ones that are below it, and over another window
+    list:SetFrameLevel(dropdown:GetFrameLevel() + 10) -- over the rest of its window, and with it below another one
     list:EnableMouse(true)
     list:Hide()
     list:SetScript("OnHide", function() list:Hide() end) -- its window closed: it is not open when that one comes back
@@ -343,11 +344,15 @@ local function MakeResizable(window, corner)
     handle:SetScript("OnMouseDown", function() window:StartSizing(corner) end)
     handle:SetScript("OnMouseUp", function() window:StopMovingOrSizing() end)
     window:SetResizable(true)
+    return handle
 end
 
 function UI:Window(parent, width, height, title)
     local window = Panel("Frame", parent, width, height, DARK)
     window:SetMovable(true)
+    window:SetToplevel(true) -- the game brings it over the others, with all that is inside, when somebody touches any part of it
+    -- And whoever asks for it sees it. One that is open already, behind the others, tells no OnShow
+    hooksecurefunc(window, "Show", function() window:Raise() end)
     window:SetClampedToScreen(true) -- also where it was left on a bigger screen
     window:EnableMouse(true)
     window:RegisterForDrag("LeftButton")
@@ -387,7 +392,7 @@ function UI:FrameTooltip(frame, text, _, corner)
     frame:HookScript("OnLeave", function() tip:Hide() end)
 end
 
-local questions = {} -- by their title: the same question is not there twice
+local questions, asked = {}, 0 -- by their title: the same question is not there twice
 
 function UI:Confirm(title, text, buttons)
     local window = questions[title]
@@ -405,6 +410,9 @@ function UI:Confirm(title, text, buttons)
             window.buttons[name] = button
         end
         questions[title] = window
+        asked = asked + 1
+        _G["IBQuestion" .. asked] = window
+        tinsert(UISpecialFrames, "IBQuestion" .. asked)
     end
     window.messageLabel:SetText(text)
     window:SetHeight(math.max(100, 75 + window.messageLabel:GetStringHeight()))

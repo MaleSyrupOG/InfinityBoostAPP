@@ -76,6 +76,22 @@ def test_each_library_is_there_for_something():
         assert re.search(rf"""["']{re.escape(name)}["']|\b{re.escape(name)}\(""", others), f"nothing asks for {name}"
 
 
+# RecordMacroSend is where Macro Performance would hear of a macro that is sent. The other two are for the tests
+FOR_SOMEBODY_ELSE = {"RecordMacroSend", "GetPredefinedVariables", "shownRows"}
+
+
+def test_nothing_of_the_modules_is_there_for_nobody():
+    """A function that nobody calls, and a field that is written and that nobody reads."""
+    ours, theirs = ("\n".join(re.sub(r"--[^\n]*", "", path.read_text(encoding="utf-8")) for path in FILES if ("libs" in path.parts) is inside)
+                    for inside in (False, True))
+    written = r"\bfunction [\w.]+[.:](\w+)\(|(?<=[\w)\]])\.(\w+) =(?!=)"
+
+    names = {one or other for one, other in re.findall(written, ours)}
+    read = set(re.findall(r"\w+", re.sub(written, "", ours) + theirs))  # the libraries call OnInitialize
+
+    assert names - read == FOR_SOMEBODY_ELSE and len(names) > 300
+
+
 def test_the_library_without_a_licence_is_not_there(unzipped):
     """The windows were made with StdUi, whose author names none, so it cannot be given to anybody. They are of modules/IBUI.lua now."""
     addon = unzipped / "InfinityBoostTools"

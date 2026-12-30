@@ -4,7 +4,8 @@ what and which methods a frame has.
 
 Covers:
 - Every window opens with its command or its button, whole on the screen, and stays there. Nothing covers what can be pressed. Its X and Escape
-  close it, and it opens where it was left, also where an older version left it
+  close it, and it opens where it was left and as big as it was left, with the rows that it takes, also as an older version left it
+- The window that somebody touched last, or asked for, is whole over the others
 - Every button that can be pressed does it without an error, and each one does what it says
 - What is written or pasted goes in and out of the boxes whole. A long text scrolls with who writes it
 - The table: 500 rows with the frames of a few, the right ones when it scrolls, sorted by a column, with the light, the colours and the
@@ -53,6 +54,12 @@ WINDOWS = {
     "IBSettingsWindow": (["/ib settings"], "settings"),
 }
 KEPT = [name for name, (_, key) in WINDOWS.items() if key]
+# The ones whose size a person changes, with their table. The height of the Gold Panel is the one of what it shows
+TABLES = {
+    MACROS: ("IBMacros", "macroTable"), "IBGroupInviterWindow": ("IBGroupInviter", "inviteScrollTable"),
+    "IBBuyerWhispererWindow": ("IBBuyerWhisperer", "whisperScrollTable"), "IBMailSenderWindow": ("IBMailSender", "scrollTable"),
+    "IBMailLogWindow": ("IBMailLog", "logScrollTable"), "IBTradeLogWindow": ("IBTradeLog", "logScrollTable"),
+}
 
 
 def _plain(text) -> str:
@@ -104,7 +111,12 @@ class Person(Addon):
     def open(self, name: str):
         if name == "IBCopyDialog":
             self.tools.db.char.verified = False
-        for step in WINDOWS[name][0]:
+        self.follow(WINDOWS[name][0])
+        return self.frame(name)
+
+    def follow(self, steps: list[str]) -> None:
+        """As they are written in WINDOWS."""
+        for step in steps:
             if step.startswith("/ib"):
                 self.do(step)
             else:
@@ -112,7 +124,6 @@ class Person(Addon):
                 text, _, right = text.partition(", with the ")
                 self.push(window, text, "RightButton" if right else "LeftButton")
             self.wait(0.1)
-        return self.frame(name)
 
     def type(self, box, text: str) -> None:
         """Press the box, or what is seen of one with several lines, and paste. What was there goes away."""
@@ -126,6 +137,17 @@ class Person(Addon):
 
     def place(self, frame) -> tuple[float, float]:
         return frame.GetLeft(frame), frame.GetTop(frame)
+
+    def size(self, frame) -> tuple[float, float]:
+        return frame.GetWidth(frame), frame.GetHeight(frame)
+
+    def table(self, name: str):
+        module, table = TABLES[name]
+        return getattr(self, module)[table]
+
+    def questions(self) -> list:
+        """The ones of the addon that are open."""
+        return [one for one in self.know(self.lua.globals().UIParent).children.values() if one.buttons and self.seen(one)]
 
 
 @pytest.fixture
@@ -205,6 +227,272 @@ def test_and_where_an_older_version_left_it():
     assert person.place(person.open("IBGoldListWindow")) == (100, 1080 - 120)
     log = person.open("IBMailLogWindow")
     assert (log.GetRight(log), log.GetBottom(log), log.GetWidth(log), log.GetHeight(log)) == (1890, 40, 900, 600)
+
+
+@pytest.mark.parametrize("moves", [False, True], ids=["it was not moved", "it was moved"])
+@pytest.mark.parametrize("name", [*TABLES, EDITOR])
+def test_it_opens_as_big_as_it_was_left(name, moves, person):
+    window = person.open(name)
+    before = person.size(window)
+    if moves:
+        assert person.game.drag(window, 60, -40)
+    assert person.game.stretch(window, 40, -30)
+
+    size, place = person.size(window), person.place(window)
+    assert size == (before[0] + 40, before[1] + 30)
+    later = Person(person.leave())
+    again = later.open(name)
+    assert (later.size(again), later.place(again)) == (size, place)
+
+
+@pytest.mark.parametrize("name", TABLES)
+def test_it_opens_with_the_rows_that_its_size_takes(name, person):
+    window, st = person.open(name), person.table(name)
+    before = st.numberOfRows
+    person.game.stretch(window, 60, -100)
+    rows, widths = st.numberOfRows, [column.width for column in st.columns.values()]
+    assert rows >= before + 4
+
+    later = Person(person.leave())
+    window, st = later.open(name), later.table(name)
+    assert (st.numberOfRows, [column.width for column in st.columns.values()]) == (rows, widths)
+    last = st.rows[rows]
+    assert last.GetBottom(last) >= st.GetBottom(st) > window.GetBottom(window)
+
+
+@pytest.mark.parametrize("name", TABLES)
+def test_who_only_moves_it_loses_no_row(name, person):
+    window = person.open(name)
+    before = person.table(name).numberOfRows
+    person.game.drag(window, 60, -40)
+
+    later = Person(person.leave())
+    later.open(name)
+    assert later.table(name).numberOfRows >= before
+
+
+@pytest.mark.parametrize("name, before", [
+    ("IBGroupInviterWindow", "inviter"), ("IBBuyerWhispererWindow", "whisper"), ("IBMailSenderWindow", "mailSender")])
+@pytest.mark.parametrize("saved, now, place, size", [
+    ("100, -120, 520, 480", None, (100, 960), (520, 480)),
+    ("100, -120, 520, 480", "300, -200, 450, 470", (300, 880), (520, 480)),  # it was moved since then. Its size was still written there
+    ("100, -120", None, (100, 960), None),
+    ("100, -120", "300, -200, 520, 480", (300, 880), (520, 480)),
+], ids=["only that", "moved since", "never resized", "moved since and never resized"])
+def test_what_was_saved_with_the_name_of_before_counts(name, before, saved, now, place, size):
+    """Until version 1.4.0 the size of these three had another name than their place."""
+    key = WINDOWS[name][1]
+    kept = f'{before} = {{ "TOPLEFT", "TOPLEFT", {saved} }},' + (f'{key} = {{ "TOPLEFT", "TOPLEFT", {now} }}' if now else "")
+    person = Person(f'InfinityBoostToolsDB = {{ char = {{ ["Brunobank - Ragnaros"] = {{ windowPositions = {{ {kept} }} }} }} }}')
+    size = size or person.size(Person().open(name))
+
+    for _ in range(2):  # and the next time too
+        window = person.open(name)
+        assert (person.place(window), person.size(window)) == (place, size)
+        assert list(person.tools.db.char.windowPositions) == [key]
+        person = Person(person.leave())
+
+
+@pytest.mark.parametrize("name, before", [
+    ("IBGroupInviterWindow", "inviter"), ("IBBuyerWhispererWindow", "whisper"), ("IBMailLogWindow", "mailLog")])
+def test_the_first_way_in_which_a_place_was_written_gives_no_error(name, before):
+    """With the name of what it hangs from in the middle. A later version wrote the size of the window over the last number of its place."""
+    def left(*numbers: int) -> Person:
+        kept = f'{before} = {{ "TOPLEFT", "UIParent", "TOPLEFT", {", ".join(map(str, numbers))} }}'
+        return Person(f'InfinityBoostToolsDB = {{ char = {{ ["Brunobank - Ragnaros"] = {{ windowPositions = {{ {kept} }} }} }} }}')
+
+    default = Person()
+    window = default.open(name)
+    (x, y), (width, height) = default.place(window), default.size(window)
+    for saved, place, size in (
+        ((100, -120), (100, 960), (width, height)),
+        ((100, width + 40, height + 30), (x - 20, y + 15), (width + 40, height + 30)),  # nobody knows where: in the middle
+    ):
+        person = left(*saved)
+        for _ in range(2):  # and the next time too
+            window = person.open(name)
+            assert (person.place(window), person.size(window)) == (place, size)
+            person = Person(person.leave())
+
+
+def _put(person: Person, window, at: int) -> None:
+    window.ClearAllPoints(window)
+    window.SetPoint(window, "TOPLEFT", at, -at)
+    window.Show(window)
+
+
+def test_the_window_that_was_touched_last_is_whole_over_the_others(person):
+    """Nothing of the one below is seen through it, whichever the two are."""
+    settings = person.open("IBSettingsWindow")
+    windows = {"IBSettingsWindow": settings}
+    for name in WINDOWS:
+        if name == "IBSettingsWindow":
+            continue
+        for other in windows.values():
+            other.Hide(other)
+        settings.Show(settings)
+        windows[name] = person.open(name)
+        person.unlock()  # /ib verify is for who did not
+        assert person.game.through(windows[name], settings) == "", name  # also the first time, when it is made
+    names = [*windows]
+    assert {window.GetFrameStrata(window) for window in windows.values()} == {"MEDIUM"}  # one in another strata would always be over
+
+    for n, name in enumerate(names):
+        for second in (names[n - 1], names[(n + 1) % len(names)]):
+            for window in windows.values():
+                window.Hide(window)
+            _put(person, windows[name], 100)
+            _put(person, windows[second], 140)
+            assert person.game.through(windows[second], windows[name]) == "", (second, name)  # it opened last
+
+            person.game.pressAt(105, 1080 - 105)  # the corner of the first one, which is still seen
+            assert person.game.through(windows[name], windows[second]) == "", (name, second)
+
+
+@pytest.mark.parametrize("touches", [
+    lambda person, window: person.game.drag(window, 5, 5),
+    lambda person, window: person.push("IBSettingsWindow", "Show minimap icon"),
+    lambda person, window: person.type(person.tools._settingsCdBox, "30"),
+    lambda person, window: person.game.click(person.tools._settingsChanDropdown),
+], ids=["it is dragged", "a box is ticked", "somebody writes in it", "a list is opened"])
+def test_it_is_touched_anywhere(touches, person):
+    settings = person.open("IBSettingsWindow")
+    _put(person, settings, 100)
+    statistics = person.open("IBStatsWindow")
+    statistics.ClearAllPoints(statistics)
+    statistics.SetPoint(statistics, "TOPLEFT", 400, -100)
+    assert person.game.through(statistics, settings) == ""
+
+    touches(person, settings)
+
+    assert person.game.through(settings, statistics) == ""
+
+
+# A small window, the one that is behind it, and how somebody asks for it again from there
+AGAIN = [
+    ("IBMacrosExportDialog", MACROS, [f"{MACROS}: Export"]),
+    ("IBMacrosExportDialog", MACROS, [f"{MACROS}: Export, with the right button"]),
+    ("IBMacrosExportDialog", "IBStatsWindow", ["/ib stats export"]),
+    ("IBMacrosImportDialog", MACROS, [f"{MACROS}: Import"]),
+    ("IBMacrosImportDialog", MACROS, ["/ib import"]),
+    ("IBMacroTemplatesWindow", MACROS, [f"{MACROS}: Templates"]),
+    ("IBMacrosSyncSettings", MACROS, [f"{MACROS}: Sync, with the right button"]),
+    ("IBMacrosParamDialog", EDITOR, WINDOWS["IBMacrosParamDialog"][0][2:]),
+    (EDITOR, MACROS, [f"{MACROS}: Add Macro"]),
+    ("IBOrderQueueAddDialog", "IBOrderQueueWindow", ["IBOrderQueueWindow: Add Order"]),
+    ("IBCopyDialog", "IBSettingsWindow", ["IBSettingsWindow: Reset & Re-verify"]),
+]
+
+
+@pytest.mark.parametrize("name, below, steps", AGAIN, ids=[f"{steps[-1]} over {below}" for _, below, steps in AGAIN])
+def test_who_asks_again_for_a_window_sees_it(name, below, steps, person):
+    """It was open all the time, behind the one that somebody touched."""
+    macros = person.IBMacros
+    macros.AddMacro(macros, person.lua.eval("{ macrotext = 'one', channels = { 'Say' }, defaultCD = 5 }"))
+    person.follow(WINDOWS[below][0])
+    if below == MACROS:
+        person.game.click(macros.macroTable.rows[1])
+    person.follow(steps)
+    window, other = person.frame(name), person.frame(below)
+    assert person.seen(window) and person.game.through(window, other) == ""
+
+    for _ in range(2):
+        person.game.pressAt(other.GetLeft(other) + 5, other.GetTop(other) - 5)
+        assert person.game.through(other, window) == "" and person.game.through(window, other)
+        person.follow(steps)
+        assert person.seen(window) and person.game.through(window, other) == ""
+
+
+def test_what_was_written_in_it_stays(person):
+    """In the two that the same button closed before."""
+    person.open("IBMacrosSyncSettings")
+    macros = person.IBMacros
+    person.type(macros.syncPwBox, "ourword")
+    person.push(MACROS, "Sync", "RightButton")
+    assert person.says(macros.syncPwBox) == "ourword"
+
+    person.push(MACROS, "Templates")
+    template = list(macros.GetMacroTemplates(macros).values())[-1]
+    person.push("IBMacroTemplatesWindow", template.category)
+    person.push("IBMacroTemplatesWindow", template.name)
+    person.push(MACROS, "Templates")
+    assert person.can_push("IBMacroTemplatesWindow", "Use Template") and macros.selectedTemplate.name == template.name
+
+
+@pytest.mark.parametrize("text, name", [("Sync", "IBMacrosSyncSettings"), ("Export", "IBMacrosExportDialog")])
+def test_the_right_button_opens_it_when_it_is_let_go(text, name, person):
+    """The game brings the window of the button to the front with the press, and nobody knows from here if that is before what the press does."""
+    _with_macros(person, "one")
+    button = person.find(MACROS, text)
+
+    button.Run(button, "OnMouseDown", "RightButton")
+    assert person.frame(name) is None
+    button.Run(button, "OnMouseUp", "RightButton")
+    assert person.seen(person.frame(name))
+
+
+def test_a_window_that_an_import_fills_is_seen(person):
+    """Also if it was open behind another one."""
+    for text, name in (
+        (_payouts(("Ana", 50)), "IBMailSenderWindow"),
+        (coded("[IBRoster:1]", {"players": [{"name": "Ana", "realm": "Draenor"}]}), "IBGroupInviterWindow"),
+        (coded("[IBWhisper:1]", {"targets": [{"name": "Ana-Draenor", "message": "Hi"}]}), "IBBuyerWhispererWindow"),
+    ):
+        window, macros = person.open(name), person.open(MACROS)
+        assert person.game.through(macros, window) == ""
+        _import(person, text)
+        assert person.game.through(window, macros) == "", name
+        macros.Hide(macros)
+
+
+def test_a_list_that_is_open_stays_with_its_window(person):
+    settings, statistics = person.open("IBSettingsWindow"), person.open("IBStatsWindow")
+    _put(person, settings, 100)
+    _put(person, statistics, 250)
+    dropdown = person.tools._settingsChanDropdown
+    person.game.click(dropdown)
+    options = [one for one in person.inside(dropdown) if person.seen(one)]
+    assert len(options) == 8
+    last = person.game.at(*person.game.middle(options[-1]), "mouse")
+    assert person.lua.globals().rawequal(last, options[-1])  # over the other window too
+
+    person.game.pressAt(statistics.GetRight(statistics) - 5, statistics.GetTop(statistics) - 5)
+
+    assert person.game.through(statistics, settings) == ""
+
+
+@pytest.mark.parametrize("name, field", [("IBSettingsWindow", "_settingsChanDropdown"), ("IBStatsWindow", "_statsMetricDropdown")])
+def test_a_list_is_over_the_rest_of_its_window(name, field, person):
+    """Two at the same level have no order in the game: the bars of the chart could be seen through it."""
+    window = person.open(name)
+    dropdown = person.tools[field]
+    person.game.click(dropdown)
+    highest = person.lua.eval("""function(window, dropdown)
+        local most = 0
+        local function Look(frame)
+            if frame == dropdown or not frame:IsVisible() then return end
+            most = math.max(most, frame:GetFrameLevel())
+            for _, child in ipairs({ frame:GetChildren() }) do Look(child) end
+        end
+        Look(window)
+        return most
+    end""")(window, dropdown)
+
+    options = [one for one in person.inside(dropdown) if person.seen(one)]
+    assert len(options) > 5 and min(one.GetFrameLevel(one) for one in options) > highest
+
+
+def test_one_question_over_another_one(person):
+    ui = person.tools.UI
+    ask = person.lua.eval("""function(ui, title)
+        return ui:Confirm(title, "Yes or no?", { ok = { text = "Yes", onClick = function() end }, cancel = { text = "No", onClick = function() end } })
+    end""")
+    first, second = ask(ui, "The first"), ask(ui, "The second")
+    assert person.game.through(second, first) == ""
+
+    ask(ui, "The first")  # again, while it is open
+
+    assert person.game.through(first, second) == ""
 
 
 @pytest.mark.parametrize("name", WINDOWS)
@@ -465,13 +753,62 @@ def test_a_macro_from_the_button_to_the_table(person):
 
     person.push(MACROS, "Delete Macro")
     person.push(MACROS, "Delete Macro")  # the same question, once
-    asks = [one for one in person.know(person.lua.globals().UIParent).children.values() if one.buttons and person.seen(one)]
+    asks = person.questions()
     assert len(asks) == 1 and person.says(asks[0].messageLabel).startswith("Delete macro?")
     person.game.click(asks[0].buttons.cancel)
     assert len(person.tools.db["global"].macro) == 1
     person.push(MACROS, "Delete Macro")
     person.game.click(asks[0].buttons.ok)
     assert len(person.tools.db["global"].macro) == 0 and _of_the_table(person, st) == [] and not person.seen(asks[0])
+
+
+def _with_macros(person: Person, *texts: str) -> None:
+    macros = person.IBMacros
+    for text in texts:
+        macros.AddMacro(macros, person.lua.eval("{ macrotext = '%s', channels = { 'Say' }, defaultCD = 5 }" % text))
+    person.do("/ib macro")
+
+
+def _texts(person: Person) -> list[str]:
+    return [macro.macrotext for macro in person.tools.db["global"].macro.values()]
+
+
+def test_a_question_deletes_the_macro_that_it_names(person):
+    """Somebody can choose another one while it is open, and that one stays, chosen."""
+    _with_macros(person, "one", "two", "three")
+    macros, st = person.IBMacros, person.IBMacros.macroTable
+    person.game.click(st.rows[1])
+    person.push(MACROS, "Delete Macro")
+    question, = person.questions()
+    assert person.says(question.messageLabel) == "Delete macro?\n\none"
+
+    person.game.click(st.rows[3])
+    person.game.click(question.buttons.ok)
+
+    assert _texts(person) == ["two", "three"] and person.questions() == []
+    assert macros.selectedMacroId == _macro(person, 2).id and _lit(person, st) == [2]
+    person.push(MACROS, "Delete Macro")
+    assert person.says(person.questions()[0].messageLabel) == "Delete macro?\n\nthree"
+    person.game.click(question.buttons.ok)
+    assert _texts(person) == ["two"] and macros.selectedMacroId is None and _lit(person, st) == []
+
+
+def test_escape_closes_a_question(person):
+    """As any other window. It is neither a yes nor a no."""
+    _with_macros(person, "one", "two")
+    macros = person.IBMacros
+    person.game.click(macros.macroTable.rows[1])
+    person.push(MACROS, "Delete Macro")
+    person.game.key("ESCAPE")
+    assert person.questions() == [] and _texts(person) == ["one", "two"]
+
+    person.do("/ib import")
+    person.type(macros.importMlBox.editBox, macros.EncodeProfileForExport(macros)[0])
+    person.push("IBMacrosImportDialog", "Import")
+    assert len(person.questions()) == 1
+    for _ in range(2):  # the box where somebody wrote hears the first one
+        person.game.key("ESCAPE")
+    assert person.questions() == [] and _texts(person) == ["one", "two"]
 
 
 def _question(person: Person, text: str):
@@ -613,6 +950,77 @@ def test_the_mail_sender_from_its_window(person):
     assert [row[2] for row in _of_the_table(person, module.scrollTable)] == ["Sent", "Sent"]
 
 
+def _payouts(*rows: tuple[str, int]) -> str:
+    return coded("[IBPayout:1]", {"payouts": [{"name": name, "realm": "Draenor", "amount": gold} for name, gold in rows]})
+
+
+def _import(person: Person, text: str) -> None:
+    person.do("/ib import")
+    person.type(person.IBMacros.importMlBox.editBox, text)
+    person.push("IBMacrosImportDialog", "Import")
+
+
+@pytest.mark.parametrize("seen_before", [False, True], ids=["it was never open", "it was open before"])
+def test_a_list_of_payouts_that_is_imported(seen_before, person):
+    window, module = "IBMailSenderWindow", person.IBMailSender
+    person.game.open()
+    if seen_before:
+        person.game.click(person.open(window).closeBtn)
+
+    _import(person, _payouts(("Ana", 50_000), ("Boris", 1_000)))
+
+    assert _of_the_table(person, module.scrollTable) == [["Ana-Draenor", "50000g", "Waiting"], ["Boris-Draenor", "1000g", "Waiting"]]
+    person.push(window, "Start Sending")
+    person.wait(30)
+    assert [(to, gold) for to, _, gold in person.sent] == [("Ana-Draenor", 50_000), ("Boris-Draenor", 1_000)]
+
+
+def test_a_list_of_payouts_that_comes_while_another_one_is_sent(person):
+    """What is left of the first one goes before it, also if somebody closes the mailbox in the middle."""
+    window, module = "IBMailSenderWindow", person.IBMailSender
+    person.game.open()
+    _import(person, _payouts(("Ana", 10), ("Boris", 20), ("Carl", 30)))
+    person.push(window, "Start Sending")
+    person.game.click(person.frame(window).closeBtn)
+
+    _import(person, _payouts(("Dora", 40)))
+    assert any("Another list is being sent" in line for line in person.said)
+    assert [row[0] for row in _of_the_table(person, module.scrollTable)] == ["Ana-Draenor", "Boris-Draenor", "Carl-Draenor"]
+    person.wait(0.3)
+    person.game.close()
+    assert [row[2] for row in _of_the_table(person, module.scrollTable)] == ["Sent", "Waiting", "Waiting"]
+    person.game.open()
+    person.push(window, "Start Sending")
+    person.wait(30)
+
+    assert [(to, gold) for to, _, gold in person.sent] == [("Ana-Draenor", 10), ("Boris-Draenor", 20), ("Carl-Draenor", 30)]
+    assert _of_the_table(person, module.scrollTable) == [["Dora-Draenor", "40g", "Waiting"]]
+    person.push(window, "Start Sending")
+    person.wait(30)
+    assert [(to, gold) for to, _, gold in person.sent][3:] == [("Dora-Draenor", 40)]
+    assert _of_the_table(person, module.scrollTable) == [["Dora-Draenor", "40g", "Sent"]] and not person.can_push(window, "Start Sending")
+
+
+def test_a_list_that_comes_does_not_hide_a_mail_that_nobody_is_sure_of(person):
+    window, module = "IBMailSenderWindow", person.IBMailSender
+    person.game.open()
+    _import(person, _payouts(("Ana", 10)))
+    person.game.answers = person.lua.table_from(["lost"])
+    person.push(window, "Start Sending")
+    _import(person, _payouts(("Dora", 40)))
+    person.wait(60)
+    assert _of_the_table(person, module.scrollTable) == [["Ana-Draenor", "10g", "Not sure"]] and not person.can_push(window, "Start Sending")
+
+    person.game.close()  # the game goes on waiting for it until then
+    person.game.open()
+    person.push(window, "Did Not")
+    person.push(window, "Start Sending")
+    person.wait(30)
+
+    assert [(to, gold) for to, _, gold in person.sent] == [("Ana-Draenor", 10)]
+    assert _of_the_table(person, module.scrollTable) == [["Dora-Draenor", "40g", "Waiting"]]
+
+
 def test_the_queue_of_orders(person):
     def order(number: str, buyer: str) -> str:
         return coded("[IBOrder:1]", {"order_number": number, "buyer": {"name": buyer, "realm": "Draenor"}, "service_name": "Mythic+"})
@@ -658,6 +1066,12 @@ def test_what_a_booster_is_paid(person):
     sender = person.IBMailSender
     assert sender.mailInput.GetValue(sender.mailInput) == "Boris-Draenor:65000" and person.seen(sender.mailWindow)
 
+    person.game.click(sender.mailWindow.closeBtn)
+    person.type(module.totalInput, "200000")
+    person.push(window, "Calculate")
+    person.push(window, "Send to Mail")  # its window was open before
+    assert _of_the_table(person, sender.scrollTable) == [["Boris-Draenor", "130000g", "Waiting"]]
+
 
 def test_the_days_of_the_chart_and_of_the_profit(person):
     person.tools.db.char.stats.dailyHistory = person.lua.eval("{ { date = '2026-12-01', goldReceived = 3000 } }")
@@ -698,6 +1112,16 @@ def test_the_gold_panel_opens_as_low_as_it_is_without_them(person):
     later = Person(person.leave())
     again = later.open("IBGoldPanelWindow")
     assert later.place(again) == (left, top) and (again.GetWidth(again), again.GetHeight(again)) == (300, 100)
+
+
+def test_the_height_that_it_gives_itself_is_nobodys(person):
+    """Only the size that a person leaves is written down."""
+    window = person.open("IBGoldPanelWindow")
+    person.game.drag(window, 60, -40)
+    person.push("IBGoldPanelWindow", "Show Alts")
+    person.wait(1)
+
+    assert person.size(window)[1] > 100 and [*person.tools.db.char.windowPositions.goldpanel.values()][4:] == [250, 100]
 
 
 def test_the_small_window_reads_what_is_pasted(person):
@@ -878,7 +1302,7 @@ def test_a_header_with_nothing_to_sort_by_does_nothing(person):
 
 def _lit(person: Person, st) -> list[int]:
     """The rows with light."""
-    return [n for n, frame in st.rows.items() if (person.know(frame.light).colour or {4: 0})[4] > 0]
+    return [n for n, frame in st.rows.items() if frame.IsShown(frame) and (person.know(frame.light).colour or {4: 0})[4] > 0]
 
 
 def test_the_row_under_the_mouse(log):

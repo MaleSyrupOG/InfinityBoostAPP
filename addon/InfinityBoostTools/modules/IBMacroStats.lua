@@ -186,7 +186,6 @@ end
 function Module:DrawStatsWindow()
     local UI = IBTools.UI
     local window = UI:Window(UIParent, 500, 400, "|cff00d4ffInfinityBoost|r Macro Performance")
-    window:SetFrameLevel(IBTools:GetNextFrameLevel())
     IBTools:RegisterWindow(window, "macrostats")
     window:SetClampedToScreen(true)
 

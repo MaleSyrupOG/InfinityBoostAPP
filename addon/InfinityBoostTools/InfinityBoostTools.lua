@@ -6,7 +6,6 @@ _G["InfinityBoostTools"] = IBTools
 
 -- Constants (NOT in AceDB — these are runtime values)
 IBTools.colorString = "|cff00d4ffIB|r"
-IBTools.FRAME_LEVEL = 0
 
 -- WoW API compatibility (renamed in modern WoW)
 local GetAddonMetadata = C_AddOns and C_AddOns.GetAddOnMetadata or GetAddOnMetadata
@@ -25,9 +24,6 @@ local defaults = {
         minimapIcon = {
             hide = false,
         },
-        config = {
-            reset_on_send = false,
-        },
         macro = {},
         macroSettings = {
             defaultCooldown = 60,
@@ -35,7 +31,6 @@ local defaults = {
             rotationEnabled = false,
             rotationMode = "sequential",
             rotationIndex = 1,
-            lastRotationMacroId = "",
         },
         syncPassword = "IBSYNC",
         syncInterval = 2.0,
@@ -49,14 +44,11 @@ local defaults = {
     },
     char = {
         windowPositions = {},
-        macroWindowPosition = nil,
-        editMacroPosition = nil,
         stats = {
             macrosSentToday = 0,
             macrosSentTotal = 0,
             lastSendTimestamp = 0,
             lastResetDate = "",
-            lastSentDate = nil,
             goldSentToday = 0,
             goldSentTotal = 0,
             goldReceivedToday = 0,
@@ -70,7 +62,6 @@ local defaults = {
             sendHistory = {},
             dailyHistory = {},
         },
-        goldHistory = {},
         mailLog = {},
         mailLogMaxEntries = 1000,
         tradeLog = {},
@@ -100,20 +91,40 @@ local defaults = {
 -- Utility Functions
 ------------------------------------------------------------------------
 
-function IBTools:GetNextFrameLevel()
-    self.FRAME_LEVEL = self.FRAME_LEVEL + 1
-    return self.FRAME_LEVEL
+-- Until version 1.4.0 these three wrote their size, and the first versions their place too, with another name than their place of now
+local OLD_NAMES = { groupinviter = "inviter", buyerwhisperer = "whisper", mailsender = "mailSender" }
+
+--- The first versions wrote "UIParent" after the point. The next ones wrote the size in the same places as now, over the last number of it:
+--- nobody knows where that window was, so it goes to the middle.
+local function AsItIsWrittenNow(place)
+    if not place or place[2] ~= "UIParent" then return place end
+    if place[6] then return { "CENTER", "CENTER", 0, 0, place[5], place[6] } end
+    return { place[1], place[3], place[4], place[5] }
 end
 
---- Hook a window so it promotes to front on every Show and saves position+size on drag.
+--- What an older version saved: with the name of now, and as it is written now.
+local function TakeWhatIsOld(places, posKey)
+    local name = OLD_NAMES[posKey]
+    local pos, old = AsItIsWrittenNow(places[posKey]), name and AsItIsWrittenNow(places[name])
+    if pos and old and old[5] and old[6] then -- the size that somebody left was written there
+        pos[5], pos[6] = old[5], old[6]
+    end
+    places[posKey] = pos or old
+    if name then places[name] = nil end
+end
+
+--- Write down where somebody left a window, and its size.
+function IBTools:SaveWindow(window, posKey)
+    local point, _, relativePoint, xOfs, yOfs = window:GetPoint()
+    self.db.char.windowPositions[posKey] = {
+        point, relativePoint, xOfs, yOfs, math.floor(window:GetWidth()), math.floor(window:GetHeight()),
+    }
+end
+
+--- Put a window where it was left, as big as it was, and save its position+size on drag.
 --- @param window Frame  The window, of IBTools.UI
 --- @param posKey string|nil  Key in db.char.windowPositions (nil = skip position persistence)
 function IBTools:RegisterWindow(window, posKey)
-    -- Promote to top on every show (fixes z-order: first-opened no longer stuck behind later windows)
-    window:HookScript("OnShow", function(frame)
-        frame:SetFrameLevel(IBTools:GetNextFrameLevel())
-    end)
-
     if not posKey then
         -- No position key — ensure window has at least a default position
         if not window:GetPoint() then
@@ -123,6 +134,7 @@ function IBTools:RegisterWindow(window, posKey)
     end
 
     -- Restore saved position (and size if available)
+    TakeWhatIsOld(self.db.char.windowPositions, posKey)
     local pos = self.db.char.windowPositions[posKey]
     if pos and pos[1] then
         window:ClearAllPoints()
@@ -135,19 +147,7 @@ function IBTools:RegisterWindow(window, posKey)
         window:SetPoint("CENTER", UIParent, "CENTER", 0, 0)
     end
 
-    -- Save position+size on drag stop (preserves any size set by MakeWindowResizable)
-    window:HookScript("OnDragStop", function(frame)
-        local point, _, relativePoint, xOfs, yOfs = frame:GetPoint()
-        local entry = IBTools.db.char.windowPositions[posKey] or {}
-        entry[1] = point
-        entry[2] = relativePoint
-        entry[3] = xOfs
-        entry[4] = yOfs
-        -- Preserve size if window has been resized
-        entry[5] = entry[5] or math.floor(frame:GetWidth())
-        entry[6] = entry[6] or math.floor(frame:GetHeight())
-        IBTools.db.char.windowPositions[posKey] = entry
-    end)
+    window:HookScript("OnDragStop", function(frame) IBTools:SaveWindow(frame, posKey) end)
 end
 
 --- The time of the game, which is the same in every computer.
@@ -348,8 +348,6 @@ function IBTools:ShowCopyDialog(title, text, instruction)
     if not self._copyDialog then
         local UI = IBTools.UI
         local dialog = UI:Window(UIParent, 500, 180, title or "Copy")
-        dialog:SetFrameStrata("DIALOG")
-        dialog:SetFrameLevel(self:GetNextFrameLevel())
         IBTools:RegisterWindow(dialog, nil)
         dialog:SetClampedToScreen(true)
         dialog:SetPoint("CENTER", UIParent, "CENTER", 0, 50)
@@ -828,7 +826,6 @@ end
 function IBTools:DrawStatsWindow()
     local UI = IBTools.UI
     local window = UI:Window(UIParent, 700, 560, "|cff00d4ffInfinityBoost|r Statistics")
-    window:SetFrameLevel(self:GetNextFrameLevel())
     IBTools:RegisterWindow(window, "stats")
     window:SetClampedToScreen(true)
     _G["IBStatsWindow"] = window
@@ -947,7 +944,6 @@ function IBTools:DrawStatsWindow()
     local detailLabel = UI:Label(detailBg, "|cff888888Click a day in the table above to see details|r", 11)
     detailLabel:SetPoint("LEFT", detailBg, "LEFT", 10, 0)
     self._statsDetailLabel = detailLabel
-    self._statsDetailBg = detailBg
     yOffset = yOffset - 35
 
     -- Bottom buttons
@@ -1253,13 +1249,11 @@ end
 function IBTools:DrawSettingsPanel()
     local UI = IBTools.UI
     local window = UI:Window(UIParent, 400, 640, "|cff00d4ffInfinityBoost|r Settings")
-    window:SetFrameLevel(IBTools:GetNextFrameLevel())
     IBTools:RegisterWindow(window, "settings")
     window:SetClampedToScreen(true)
     _G["IBSettingsWindow"] = window
     tinsert(UISpecialFrames, "IBSettingsWindow")
 
-    local contentWidth = 370
     local yOffset = -35
 
     -- Section: General
@@ -1497,7 +1491,6 @@ function IBTools:DrawSettingsPanel()
         self:RefreshSettingsPanel()
         self:HandleVerifyCommand()
     end)
-    self._settingsResetBtn = resetBtn
 
     self.settingsWindow = window
     window:Hide()

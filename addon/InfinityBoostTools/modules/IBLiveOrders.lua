@@ -286,7 +286,6 @@ end
 function Module:DrawOrderWindow()
     local UI = IBTools.UI
     local window = UI:Window(UIParent, 700, 450, "|cff00d4ffInfinityBoost|r Live Orders")
-    window:SetFrameLevel(IBTools:GetNextFrameLevel())
     IBTools:RegisterWindow(window, "liveorders")
     window:SetClampedToScreen(true)
 

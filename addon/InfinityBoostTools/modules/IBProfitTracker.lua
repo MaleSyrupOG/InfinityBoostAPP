@@ -66,12 +66,6 @@ local function DayStart(daysAgo)
     return todayMidnight - (daysAgo * 86400)
 end
 
-local function IsToday(timestamp)
-    local now = time()
-    local todayMidnight = now - (now % 86400)
-    return timestamp >= todayMidnight
-end
-
 --- The mails of the log, each one once: an old version wrote some of them twice.
 local function Mails()
     return IBTools:GetModule("IBMailLog"):EachOnce(IBTools.db.char.mailLog or {})
@@ -125,7 +119,6 @@ end
 function Module:DrawProfitWindow()
     local UI = IBTools.UI
     local window = UI:Window(UIParent, 420, 350, "|cff00d4ffInfinityBoost|r Profit Tracker")
-    window:SetFrameLevel(IBTools:GetNextFrameLevel())
     IBTools:RegisterWindow(window, "profittracker")
     window:SetClampedToScreen(true)
 

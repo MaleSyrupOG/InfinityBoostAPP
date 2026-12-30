@@ -481,18 +481,17 @@ function Module:DrawWhisperWindow()
     -- AC1: Window creation
     local window = UI:Window(UIParent, 450, 470, "|cff00d4ffInfinityBoost|r Buyer Whisperer")
     window:SetPoint("CENTER")
-    window:SetFrameLevel(IBTools:GetNextFrameLevel())
     IBTools:RegisterWindow(window, "buyerwhisperer")
     _G["IBBuyerWhispererWindow"] = window
     tinsert(UISpecialFrames, "IBBuyerWhispererWindow")
 
     -- Resizable with ScrollTable row recalculation
     IBTools:MakeWindowResizable(window, {
-        positionKey = "whisper",
+        positionKey = "buyerwhisperer",
         minW = 450, minH = 470, maxW = 600, maxH = 650,
         onResize = function(frame, w, h)
             if Module.whisperScrollTable then
-                local TOP_OFFSET = 296
+                local TOP_OFFSET = 276
                 local BOTTOM_MARGIN = 15
                 local newRows = math.max(3, math.floor((h - TOP_OFFSET - BOTTOM_MARGIN) / 20))
                 if newRows ~= Module.whisperScrollTable.numberOfRows then

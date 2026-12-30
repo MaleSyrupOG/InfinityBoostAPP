@@ -108,9 +108,11 @@ end
 
 --- Makes a window resizable with a bottom-right drag handle and size persistence.
 --- @param window Frame  A UI:Window
---- @param opts table  { positionKey, minW, minH, maxW, maxH, onResize }
+--- @param opts table  { positionKey, minW, minH, maxW, maxH, onResize }. The key is the one of RegisterWindow
 function IBTools:MakeWindowResizable(window, opts)
-    window:MakeResizable("BOTTOMRIGHT")
+    local handle = window:MakeResizable("BOTTOMRIGHT")
+    -- After the window stopped: the game moves its point then
+    handle:HookScript("OnMouseUp", function() IBTools:SaveWindow(window, opts.positionKey) end)
 
     -- SetResizeBounds (WoW 10.0+); fall back to deprecated API if unavailable
     if window.SetResizeBounds then
@@ -126,22 +128,12 @@ function IBTools:MakeWindowResizable(window, opts)
         window:SetSize(math.max(curW, opts.minW), math.max(curH, opts.minH))
     end
 
-    window:HookScript("OnSizeChanged", function(frame, width, height)
-        -- Visual update fires immediately for responsive feel
-        if opts.onResize then opts.onResize(frame, width, height) end
-        -- DB save is debounced to avoid spamming during drag
-        if frame._resizeTimer then frame._resizeTimer:Cancel() end
-        frame._resizeTimer = C_Timer.NewTimer(0.2, function()
-            frame._resizeTimer = nil
-            if not frame._skipSizeSave then
-                local pos = IBTools.db.char.windowPositions[opts.positionKey]
-                if pos then
-                    pos[5] = math.floor(frame:GetWidth())
-                    pos[6] = math.floor(frame:GetHeight())
-                end
-            end
-        end)
-    end)
+    if not opts.onResize then return end
+    window:HookScript("OnSizeChanged", opts.onResize)
+    local pos = IBTools.db.char.windowPositions[opts.positionKey]
+    if pos and pos[5] and pos[6] then -- what is inside is made after this, as it is without a saved size
+        C_Timer.After(0, function() opts.onResize(window, window:GetSize()) end)
+    end
 end
 
 ------------------------------------------------------------------------
@@ -163,7 +155,6 @@ function IBTools:CreateScrollTableViewer(module, config)
 
     -- Window (700x450)
     local window = UI:Window(UIParent, 700, 450, "|cff00d4ffInfinityBoost|r " .. config.title)
-    window:SetFrameLevel(IBTools:GetNextFrameLevel())
     IBTools:RegisterWindow(window, config.positionKey)
     window:SetClampedToScreen(true)
     _G[config.globalName] = window
@@ -185,19 +176,6 @@ function IBTools:CreateScrollTableViewer(module, config)
             end
         end,
     })
-
-    -- Fire initial resize if size was restored from saved data
-    if pos and pos[5] and pos[6] then
-        C_Timer.After(0, function()
-            if module.logScrollTable then
-                local TOP_OFFSET = 91
-                local BOTTOM_MARGIN = 40
-                local newRows = math.max(5, math.floor((pos[6] - TOP_OFFSET - BOTTOM_MARGIN) / 20))
-                module.logScrollTable:SetDisplayRows(newRows, 20)
-                IBTools:ScaleScrollTableColumns(module.logScrollTable, pos[5] - 20)
-            end
-        end)
-    end
 
     module.logWindow = window
     module.showAllCharacters = false

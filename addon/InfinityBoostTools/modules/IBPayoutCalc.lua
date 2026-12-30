@@ -33,7 +33,6 @@ end
 
 function Module:OnEnable()
     self.calcWindow = nil
-    self.breakdownPopup = nil
     local cs = IBTools.colorString
     print(cs .. " [Payout Calc] loaded.")
 end
@@ -84,7 +83,6 @@ end
 function Module:DrawCalcWindow()
     local UI = IBTools.UI
     local window = UI:Window(UIParent, 350, 320, "|cff00d4ffInfinityBoost|r Payout Calculator")
-    window:SetFrameLevel(IBTools:GetNextFrameLevel())
     IBTools:RegisterWindow(window, "payoutcalc")
     window:SetClampedToScreen(true)
 
@@ -195,7 +193,6 @@ function Module:CalculateAndShow(totalGold)
 
     -- Store for mail routing
     self._lastBoosterShare = boosterShare
-    self._lastTotalGold = totalGold
 
     -- Update breakdown display
     if self.totalResultLabel then

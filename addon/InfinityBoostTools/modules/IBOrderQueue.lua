@@ -286,7 +286,6 @@ end
 function Module:DrawQueueWindow()
     local UI = IBTools.UI
     local window = UI:Window(UIParent, 450, 400, "|cff00d4ffInfinityBoost|r Order Queue")
-    window:SetFrameLevel(IBTools:GetNextFrameLevel())
     IBTools:RegisterWindow(window, "orderqueue")
     window:SetClampedToScreen(true)
 
@@ -358,8 +357,6 @@ function Module:ShowAddOrderDialog()
     if not self.addDialog then
         local UI = IBTools.UI
         local dialog = UI:Window(UIParent, 420, 200, "Add Order to Queue")
-        dialog:SetFrameStrata("DIALOG")
-        dialog:SetFrameLevel(IBTools:GetNextFrameLevel())
         IBTools:RegisterWindow(dialog, nil)
         dialog:SetClampedToScreen(true)
         dialog:SetPoint("CENTER", UIParent, "CENTER", 0, 50)

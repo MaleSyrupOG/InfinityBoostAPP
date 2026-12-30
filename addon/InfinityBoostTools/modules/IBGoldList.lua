@@ -252,7 +252,6 @@ function Module:DrawWindow()
     local WIDTH = 560
 
     local window = UI:Window(UIParent, WIDTH, 560, "|cff00d4ffInfinityBoost|r Gold List")
-    window:SetFrameLevel(IBTools:GetNextFrameLevel())
     IBTools:RegisterWindow(window, "goldList")
     _G["IBGoldListWindow"] = window
     tinsert(UISpecialFrames, "IBGoldListWindow")

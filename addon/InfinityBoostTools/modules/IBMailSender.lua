@@ -119,6 +119,9 @@ function Module:PreFillRecipients(lines)
     if self.mailInput and self.mailInput.editBox then
         self.mailInput.editBox:SetText(table.concat(lines, "\n"))
     end
+    if self.mailInProgress then
+        print(IBTools.colorString .. " [Mail Sender] Another list is being sent. This one goes in the table when nothing is left of it, or when you press Parse.")
+    end
 end
 
 function Module:Toggle()
@@ -500,6 +503,12 @@ function Module:BuildMailList(entries)
     end
 end
 
+--- What is written in its box is the list.
+function Module:ReadInput()
+    self.isUnread = false
+    self:BuildMailList(self:ParseMailInput(self.mailInput.editBox:GetText()))
+end
+
 function Module:ClearMailList()
     self.mailList = {}
 end
@@ -512,7 +521,6 @@ function Module:DrawMailWindow()
     local UI = IBTools.UI
     
     local window = UI:Window(UIParent, 450, 350, "|cff00d4ffInfinityBoost|r Mail Sender")
-    window:SetFrameLevel(IBTools:GetNextFrameLevel())
     IBTools:RegisterWindow(window, "mailsender")
     window:SetClampedToScreen(true)
 
@@ -521,7 +529,7 @@ function Module:DrawMailWindow()
 
     -- Resizable with ScrollTable row recalculation
     IBTools:MakeWindowResizable(window, {
-        positionKey = "mailSender",
+        positionKey = "mailsender",
         minW = 450, minH = 350, maxW = 600, maxH = 500,
         onResize = function(frame, w, h)
             if Module.scrollTable then
@@ -536,6 +544,8 @@ function Module:DrawMailWindow()
         end,
     })
     
+    -- A list can come while it is closed, and somebody else can open it
+    window:HookScript("OnShow", function() Module:UpdateMailWindow() end)
     window:SetScript("OnHide", function()
         if Module.uiRefreshTimer then
             Module:CancelTimer(Module.uiRefreshTimer)
@@ -613,19 +623,17 @@ function Module:DrawMailWindow()
 
     -- Wiring
     mailInput.editBox:HookScript("OnTextChanged", function()
-        if not self.mailInProgress then
-            local text = mailInput.editBox:GetText()
-            local parsed = self:ParseMailInput(text)
-            self:BuildMailList(parsed)
+        if self.mailInProgress then
+            self.isUnread = true
+        else
+            self:ReadInput()
             self:UpdateMailWindow()
         end
     end)
     
     parseBtn:SetScript("OnClick", function()
         if self.mailInProgress then return end
-        local text = mailInput.editBox:GetText()
-        local parsed = self:ParseMailInput(text)
-        self:BuildMailList(parsed)
+        self:ReadInput()
         self:UpdateMailWindow()
     end)
 
@@ -669,6 +677,11 @@ end
 
 function Module:UpdateMailWindow()
     if not self.mailWindow or not self.mailWindow:IsShown() then return end
+
+    -- A list that came while the one of before was being sent. What is left of that one goes first
+    if self.isUnread and not self.mailInProgress and not self:Unsure(self.mailList) and self:WhatWaits(self.mailList) == 0 then
+        self:ReadInput()
+    end
 
     local numMails, _, totalCopperNeeded = self:WhatWaits(self.mailList)
     local currentCopper = GetMoney()

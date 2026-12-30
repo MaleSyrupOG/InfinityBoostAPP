@@ -11,7 +11,7 @@ This guide walks you through setting up the addon and linking your WoW character
    World of Warcraft/_retail_/Interface/AddOns/InfinityBoostTools/
    ```
 2. Restart WoW or type `/reload` in chat.
-3. You should see **IB v1.4.0 loaded** in chat and a minimap button.
+3. You should see **IB v1.4.1 loaded** in chat and a minimap button.
 
 > All features are **locked** until you complete verification (Step 2-4).
 > Only `/ib verify`, `/ib unlock`, `/ib version`, and `/ib help` work before that.
@@ -22,9 +22,9 @@ This guide walks you through setting up the addon and linking your WoW character
 
 1. Log into the character you use for boosting/advertising.
 2. Type `/ib verify` in chat.
-3. A dialog window opens with a copyable text like:
+3. The window **Character Verification** opens with a text to copy, like:
    ```
-   /verify-character IBV-YourName-YourRealm-EU-Horde-a3f9x2
+   /verify-character IBV-YourName-YourRealm-EU-Horde-3fa9c02b71
    ```
 4. Press **Ctrl+A** then **Ctrl+C** to copy the text.
 
@@ -38,7 +38,7 @@ This guide walks you through setting up the addon and linking your WoW character
 1. Go to your InfinityBoost Discord server.
 2. In any channel, type the command you copied:
    ```
-   /verify-character IBV-YourName-YourRealm-EU-Horde-a3f9x2
+   /verify-character IBV-YourName-YourRealm-EU-Horde-3fa9c02b71
    ```
 3. The bot responds with a confirmation and an **unlock code**:
    ```
@@ -47,7 +47,7 @@ This guide walks you through setting up the addon and linking your WoW character
 
    Unlock Your Addon
    Type this in WoW:
-   /ib unlock IBOK-xxxxxx-xxxxxxxxxx
+   /ib unlock IBOK-3fa9c02b71-1798600000
    ```
 4. Copy the `/ib unlock ...` line.
 
@@ -58,12 +58,12 @@ This guide walks you through setting up the addon and linking your WoW character
 1. Go back to WoW.
 2. Type the unlock command you got from Discord:
    ```
-   /ib unlock IBOK-xxxxxx-xxxxxxxxxx
+   /ib unlock IBOK-3fa9c02b71-1798600000
    ```
 3. You'll see: **Addon unlocked for YourName-YourRealm. All features enabled!**
 
-> The unlock is **permanent** — it persists across sessions and game restarts.
-> You never need to verify again unless you reset it from Settings.
+> The unlock is **permanent** — it persists across sessions and game restarts. It is of that character.
+> Discord verifies one character for each person, once. Do not press **Reset & Re-verify** in Settings to try it: nothing gives you a second code that works, and the one in the message of `/admin-link` does not unlock the addon.
 > `/ib gold-list` and `/ib arrived` work on every character of an account where one was unlocked: the gold can be with another one.
 
 ---
@@ -143,17 +143,27 @@ You can still set a payout character with `/set-payment-alt`.
 
 | Command | What It Does |
 |---------|-------------|
+| `/ib help` | List the commands in the chat |
 | `/ib verify` | Generate verification token (copyable dialog) |
 | `/ib unlock <code>` | Unlock addon with Discord verification code |
-| `/ib macro` | Open Macro Manager |
+| `/ib macro` | Open Macros |
+| `/ib macrostats` | Open Macro Performance |
 | `/ib invite` | Open Group Inviter |
 | `/ib whisper` | Open Buyer Whisperer |
-| `/ib gold-list` | Send the gold of a list by mail, and get the code that says it |
-| `/ib arrived` | What arrived in your mail with the code of an order, to copy it |
+| `/ib buyeralert` | Turn on or off the sound of a whisper that may be of a buyer |
+| `/ib gold-list` | Open Gold List: send the gold of a list by mail, and get the code that says it |
+| `/ib arrived` | Open What Arrived: the mails with gold and the code of an order, to copy them |
 | `/ib mail` | Open Mail Sender, for mails that you write yourself |
 | `/ib maillog` | Open Mail Log |
 | `/ib tradelog` | Open Trade Log |
 | `/ib gold` | Open Gold Panel |
+| `/ib goldchart` | Open Gold Chart |
+| `/ib profit` | Open Profit Tracker |
+| `/ib payoutcalc` | Open Payout Calculator |
+| `/ib orders` | Open Live Orders, with what the companion app brings |
+| `/ib queue` | Open Order Queue |
+| `/ib stats` | Open Statistics |
+| `/ib quickimport` | Open Quick Import, a small box to paste the text of an order, a roster or whispers |
 | `/ib import` | Import any encoded string (auto-detects format) |
 | `/ib pricelist` | Import price list from Discord |
 | `/ib order` | Import order data |
@@ -161,7 +171,7 @@ You can still set a payout character with `/set-payment-alt`.
 | `/ib roster` | Import boost roster |
 | `/ib stats export` | Export session stats to Discord |
 | `/ib tradelog export` | Export trade log to Discord |
-| `/ib settings` | Open Settings panel |
+| `/ib settings` | Open Settings |
 | `/ib version` | Show addon version |
 
 ### Discord Commands
@@ -202,14 +212,20 @@ You haven't completed the verification flow. Start with `/ib verify`.
 **"Invalid unlock code format"**
 Make sure you're copying the full code including `IBOK-` prefix. The addon lowercases everything so casing doesn't matter.
 
-**"You already have X linked. Contact an admin to change it."**
+**"No pending verification"**, or **"Unlock code does not match"**
+The code has to be the one that `/verify-character` gave you for the `/ib verify` of that character. The private message that you get after an `/admin-link` has a code too, and that one does not unlock the addon.
+
+**"You already have X linked"**
 Each user can only have one linked character. Ask an admin to run `/admin-link @you NewChar NewRealm`.
 
-**"These boosters have no linked character"**
-Some boosters on the order haven't run `/link-character`. They need to do that before roster/payout exports work.
+**"You already have X verified"**
+Discord verifies one character for each person, once. An admin can change where your invites and payouts go with `/admin-link @you NewChar NewRealm`, but that does not unlock the addon for the new one.
 
-**"Unknown import type: Gold"**
+**"Cannot export roster. Unlinked boosters: ..."**, or **"without a character"** in a payout
+Those boosters haven't linked their character. They need to run `/link-character` first.
+
+**"Unknown import type: [IBGold]"**
 Your addon is older than the list. Install version 1.1.0 or a newer one: nothing was sent.
 
-**Addon features stopped working after name change**
-Run `/ib verify` again to generate a new token, then re-verify in Discord.
+**The addon is locked after a name change, or on another character**
+It is unlocked for the character that you verified, once. After a name change, ask an admin to run `/admin-link @you NewChar NewRealm`: the invites and the payouts go to the new name, but the addon stays locked for it, also with the code of the private message that you get then. `/ib gold-list` and `/ib arrived` still work.

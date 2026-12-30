@@ -4,8 +4,6 @@
 local IBTools = LibStub("AceAddon-3.0"):GetAddon("InfinityBoostTools")
 local Module = IBTools:NewModule("IBGoldPanel", "AceEvent-3.0")
 
--- Max visible alt rows before overflow indicator (fits within 400px cap)
-local MAX_VISIBLE_ALTS = 13
 local ALT_ROW_HEIGHT = 20
 local ALT_LIST_TOP = -100
 local COLLAPSED_HEIGHT = 100
@@ -84,7 +82,6 @@ function Module:DrawGoldPanel()
 
     -- Task 2.1: Create the window (250x100 baseline)
     local window = UI:Window(UIParent, 250, COLLAPSED_HEIGHT, "|cff00d4ffInfinityBoost|r Gold Panel")
-    window:SetFrameLevel(IBTools:GetNextFrameLevel())
     IBTools:RegisterWindow(window, "goldpanel")
     window:SetHeight(COLLAPSED_HEIGHT) -- what was saved can be the height with the alts, which are not shown when it opens
     window:SetClampedToScreen(true)
@@ -93,7 +90,7 @@ function Module:DrawGoldPanel()
     _G["IBGoldPanelWindow"] = window
     tinsert(UISpecialFrames, "IBGoldPanelWindow")
 
-    -- Resizable with dynamic alt list (skip height save — height is programmatic)
+    -- Resizable with dynamic alt list
     IBTools:MakeWindowResizable(window, {
         positionKey = "goldpanel",
         minW = 200, minH = 100, maxW = 400, maxH = 600,
@@ -130,7 +127,6 @@ function Module:DrawGoldPanel()
     showAlts.OnValueChanged = function(_, checked)
         Module:OnShowAltsChanged(checked)
     end
-    self.showAltsCheckbox = showAlts
 
     -- Pooled UI objects for alt display (H2 fix: reuse instead of recreate)
     self.altRowPool = {}
@@ -177,9 +173,7 @@ function Module:OnShowAltsChanged(checked)
         self:RefreshAltList()
     else
         self:HideAltDisplay()
-        self.goldWindow._skipSizeSave = true
         self.goldWindow:SetHeight(COLLAPSED_HEIGHT)
-        self.goldWindow._skipSizeSave = nil
     end
 end
 
@@ -240,9 +234,7 @@ function Module:RefreshAltList(skipResize)
 
     if numAlts == 0 then
         if not skipResize then
-            self.goldWindow._skipSizeSave = true
             self.goldWindow:SetHeight(COLLAPSED_HEIGHT)
-            self.goldWindow._skipSizeSave = nil
         end
         return
     end
@@ -258,9 +250,7 @@ function Module:RefreshAltList(skipResize)
         local rowsHeight = ALT_ROW_HEIGHT * visibleAlts
         local overflowHeight = hasOverflow and 18 or 0
         local expandedHeight = math.min(COLLAPSED_HEIGHT + rowsHeight + 30 + overflowHeight, 600)
-        self.goldWindow._skipSizeSave = true
         self.goldWindow:SetHeight(expandedHeight)
-        self.goldWindow._skipSizeSave = nil
     end
 
     -- Top separator

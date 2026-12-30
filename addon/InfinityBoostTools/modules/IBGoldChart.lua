@@ -78,7 +78,6 @@ end
 function Module:DrawChartWindow()
     local UI = IBTools.UI
     local window = UI:Window(UIParent, 650, 420, "|cff00d4ffInfinityBoost|r Gold Chart")
-    window:SetFrameLevel(IBTools:GetNextFrameLevel())
     IBTools:RegisterWindow(window, "goldchart")
     window:SetClampedToScreen(true)
 
