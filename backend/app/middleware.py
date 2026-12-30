@@ -14,12 +14,15 @@ import ipaddress
 import logging
 import math
 import time
+from functools import lru_cache
 from typing import Callable
 
 from fastapi import HTTPException
 from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.requests import HTTPConnection, Request
 from starlette.responses import Response
+
+from app.config import get_settings
 
 logger = logging.getLogger("app")
 
@@ -36,13 +39,26 @@ _TRUSTED_PROXY_NETS = [
 ]
 
 
-def _is_trusted_proxy(ip_str: str) -> bool:
-    """Return True if *ip_str* belongs to a known proxy network."""
+# Where Cloudflare calls from: https://www.cloudflare.com/ips, read in December 2026.
+_CLOUDFLARE_NETS = [ipaddress.ip_network(net) for net in (
+    "173.245.48.0/20", "103.21.244.0/22", "103.22.200.0/22", "103.31.4.0/22", "141.101.64.0/18", "108.162.192.0/18", "190.93.240.0/20",
+    "188.114.96.0/20", "197.234.240.0/22", "198.41.128.0/17", "162.158.0.0/15", "104.16.0.0/13", "104.24.0.0/14", "172.64.0.0/13",
+    "131.0.72.0/22", "2400:cb00::/32", "2606:4700::/32", "2803:f800::/32", "2405:b500::/32", "2405:8100::/32", "2a06:98c0::/29",
+    "2c0f:f248::/32",
+)]
+
+
+def _is_in(ip_str: str, networks: list) -> bool:
     try:
         addr = ipaddress.ip_address(ip_str)
     except ValueError:
         return False
-    return any(addr in net for net in _TRUSTED_PROXY_NETS)
+    return any(addr in net for net in networks)
+
+
+def _is_trusted_proxy(ip_str: str) -> bool:
+    """Return True if *ip_str* belongs to a known proxy network."""
+    return _is_in(ip_str, _TRUSTED_PROXY_NETS)
 
 
 # ---------------------------------------------------------------------------
@@ -103,17 +119,37 @@ class RouteRateLimiter:
                 raise HTTPException(status_code=429, detail="Rate limit exceeded")
 
 
+@lru_cache
+def _say_that_there_may_be_another_proxy() -> None:
+    """Once, however many requests come through it."""
+    logger.warning(
+        "[PROXY] The last address in X-Forwarded-For is private, and there are others before it. If it is of a second proxy of this server, "
+        "write how many there are in TRUSTED_PROXY_COUNT in .env and run docker compose up -d backend: until then all their visitors "
+        "share one limit"
+    )
+
+
 def _extract_client_ip(request: HTTPConnection) -> str:
-    """Extract client IP, trusting CF-Connecting-IP and X-Forwarded-For from known proxies."""
-    peer_ip = request.client.host if request.client else "unknown"
-    if _is_trusted_proxy(peer_ip):
-        cf_ip = request.headers.get("CF-Connecting-IP")
-        if cf_ip:
-            return cf_ip.strip()
-        forwarded = request.headers.get("X-Forwarded-For")
-        if forwarded:
-            return forwarded.split(",")[0].strip()
-    return peer_ip
+    """The address of whoever makes this request, which every limit counts by. It is one that they cannot write themselves.
+
+    Each proxy adds to the end of X-Forwarded-For the address that called it, so the ones to believe are the last
+    `trusted_proxy_count`: what is before them came with the request. CF-Connecting-IP says who it was when the one that called our
+    proxy is Cloudflare, or its tunnel on this same server. Anybody else could have written it.
+    """
+    caller = request.client.host if request.client else "unknown"
+    if not _is_trusted_proxy(caller):
+        return caller
+    # A proxy can add a line of its own instead of following the one that came
+    written = [one.strip() for line in request.headers.getlist("X-Forwarded-For") for one in line.split(",") if one.strip()]
+    proxies = get_settings().trusted_proxy_count
+    if written:
+        caller = written[-min(proxies, len(written))]
+    cf_ip = request.headers.get("CF-Connecting-IP", "").strip()
+    if cf_ip and _is_in(caller, _TRUSTED_PROXY_NETS + _CLOUDFLARE_NETS):
+        return cf_ip
+    if len(written) > proxies and _is_trusted_proxy(caller):
+        _say_that_there_may_be_another_proxy()
+    return caller
 
 
 # Pre-configured limiters for common tiers.
@@ -268,7 +304,7 @@ class BoundedRateLimiter(BaseHTTPMiddleware):
         # somebody (get_partner). A good one does not wait for whoever has the same address. What it sends that does not get to that
         # route is counted once it is answered, for its address and for the key itself, which has the limit of an address for it.
         # Any other request is counted before anything is done for it, like every page, and not at all if its key turns out to be good.
-        client_ip = self._extract_ip(request)
+        client_ip = _extract_client_ip(request)
         key = request.headers.get("X-Partner-Key") if path.startswith("/partner/") else None
         key_hash = hash_partner_key(key) if key else None
         if key_hash in good_partner_keys:
@@ -319,21 +355,6 @@ class BoundedRateLimiter(BaseHTTPMiddleware):
         now = time.monotonic()
         self.requests[who] = [*self._recent(who), now]
         return now
-
-    # -- helpers -------------------------------------------------------------
-
-    @staticmethod
-    def _extract_ip(request: Request) -> str:
-        peer_ip = request.client.host if request.client else "unknown"
-        if _is_trusted_proxy(peer_ip):
-            # Cloudflare Tunnel sets CF-Connecting-IP with the real client IP
-            cf_ip = request.headers.get("CF-Connecting-IP")
-            if cf_ip:
-                return cf_ip.strip()
-            forwarded = request.headers.get("X-Forwarded-For")
-            if forwarded:
-                return forwarded.split(",")[0].strip()
-        return peer_ip
 
 
 # ---------------------------------------------------------------------------

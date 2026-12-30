@@ -13,6 +13,10 @@ x-settings: &settings
   OWNER_DISCORD_ID: &owner "900000000000000004"  # Local Admin (demo_profiles.py)
   GROUP_ROLL_SECONDS: "600"
   SOLO_ROLL_SECONDS: "${IB_SOLO_ROLL_SECONDS:-60}"
+  # Every page comes from the gateway, so they all have one address: five profiles with three tabs each, and the ones that are closing.
+  # The companion is one more of Local Customer
+  LIVE_PAGES_PER_ADDRESS: "20"
+  LIVE_PAGES_PER_PERSON: "5"
   PYTHONDONTWRITEBYTECODE: "1"
 
 services:

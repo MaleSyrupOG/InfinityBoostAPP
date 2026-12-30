@@ -25,7 +25,10 @@ async function open(page: Page, path: string, discount = 0) {
   const orders: Record<string, unknown>[] = [];
   const state = { order: { json: CREATED } as { json: object; status?: number } };
   const sockets: WebSocketRoute[] = [];
-  await page.routeWebSocket('**/ws/orders', (ws) => { sockets.push(ws); });
+  await page.routeWebSocket('**/ws/orders', (ws) => {
+    sockets.push(ws);
+    ws.onMessage(() => ws.send(JSON.stringify({ type: 'connected' })));
+  });
   await page.addInitScript(() => localStorage.setItem('token', 'mock-jwt-token'));
   await page.route('http://localhost:8000/**', async (route) => {
     const request = route.request();

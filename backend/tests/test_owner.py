@@ -38,8 +38,8 @@ from app.redis import redis_client
 from app.services import auth
 from app.services.admin_notices import admins_who_can
 from app.websocket import manager
-from tests.conftest import make_token
 from tests.test_friend_reward import account, web  # noqa: F401  fixtures
+from tests.test_live_connection_end import Page
 from tests.test_payment_deadline import _migration_sql
 
 pytestmark = pytest.mark.asyncio(loop_scope="session")
@@ -221,15 +221,8 @@ async def test_the_page_of_the_owner_hears_what_the_admins_hear(owner, db_sessio
         raise main.WebSocketDisconnect
     monkeypatch.setattr(manager, "connect", connect)
 
-    async def nothing(*args, **kwargs):
-        return None
-
-    async def first_words():
-        return f'{{"type": "auth", "token": "{make_token(OWNER)}"}}'
-    socket = SimpleNamespace(accept=nothing, close=nothing, receive_text=first_words, client=None, headers={}, query_params={})
-
     with pytest.raises(main.WebSocketDisconnect):
-        await main.websocket_orders(socket)
+        await main.websocket_orders(Page(OWNER).socket)
 
     assert heard == [(OWNER, {"customer", "admin"})]
 

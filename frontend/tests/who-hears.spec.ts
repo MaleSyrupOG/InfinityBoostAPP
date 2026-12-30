@@ -24,7 +24,12 @@ const order = (changes: object = {}) => ({
 async function open(page: Page, role: string, path: string, answers: Record<string, unknown>) {
   let socket: WebSocketRoute | undefined;
   // React's strict mode opens one connection that it closes at once. The page signs in on the other.
-  await page.routeWebSocket('**/ws/orders', (ws) => { ws.onMessage(() => { socket = ws; }); });
+  await page.routeWebSocket('**/ws/orders', (ws) => {
+    ws.onMessage(() => {
+      socket = ws;
+      ws.send(JSON.stringify({ type: 'connected' }));
+    });
+  });
   await page.addInitScript(() => localStorage.setItem('token', 'fake-jwt-token'));
   await page.route((url) => url.origin === 'http://localhost:8000', async (route) => {
     const { pathname } = new URL(route.request().url());

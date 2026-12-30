@@ -20,7 +20,9 @@ import uuid
 from types import SimpleNamespace
 
 import pytest
+from starlette.datastructures import Headers
 
+from app.config import get_settings
 from app.websocket import ConnectionManager
 
 pytestmark = pytest.mark.asyncio(loop_scope="session")
@@ -35,7 +37,7 @@ class FakeSocket:
         FakeSocket._hosts += 1
         # A distinct address each: the manager caps connections per IP.
         self.client = SimpleNamespace(host=host or f"10.0.{FakeSocket._hosts // 250}.{FakeSocket._hosts % 250}")
-        self.headers = headers or {}
+        self.headers = Headers(headers or {})
         self.client_state = SimpleNamespace(name="CONNECTED")
         self.fail = fail
         self.sent: list[dict] = []
@@ -174,16 +176,27 @@ async def test_an_order_update_reaches_each_connection_once():
 
 
 async def test_closing_everything_leaves_nothing_to_address():
+    """Each page takes itself out as it is closed, while the server goes on with the others. Half of them have not said who they are."""
     manager = ConnectionManager()
     account_id = uuid.uuid4()
-    socket = FakeSocket()
-    await manager.connect(socket, "111", roles=["booster"], account_id=account_id)
 
-    assert await manager.close_all() == 1
+    class Leaves(FakeSocket):
+        async def close(self, code: int = 1000) -> None:
+            await super().close(code)
+            manager.disconnect(self, "111")
+
+    pages = [Leaves() for _ in range(6)]
+    for page in pages:
+        assert await manager.open(page)
+    for page in pages[:3]:
+        assert await manager.connect(page, "111", roles=["booster"], account_id=account_id)
+
+    assert await manager.close_all() == 6
     await manager.broadcast(MESSAGE)
 
-    assert socket.sent == []
+    assert [(page.closed, page.sent) for page in pages] == [([1001], [])] * 6
     assert await manager.send_personal({"n": 1}, str(account_id)) == set()
+    assert manager._ip_connections == {} and manager._total_count() == 0
 
 
 @pytest.mark.parametrize("cap", ["MAX_CONNECTIONS_PER_IP", "MAX_CONNECTIONS_PER_USER", "MAX_TOTAL_CONNECTIONS"])
@@ -207,6 +220,19 @@ async def test_an_address_has_the_connections_that_are_open(cap):
     for one in (second, fourth):
         manager.disconnect(one, "111")
     assert manager._ip_connections == {} and manager.active_connections == {}
+
+
+async def test_how_many_an_address_and_a_person_can_have_is_a_setting(monkeypatch):
+    monkeypatch.setattr(get_settings(), "live_pages_per_address", 4)
+    monkeypatch.setattr(get_settings(), "live_pages_per_person", 2)
+    manager = ConnectionManager()
+
+    pages = [await _join(manager, person, ["booster"], host="10.8.8.8") for person in ("111", "111", "111", "222", "222")]
+
+    # The third one of 111 is refused as theirs, and until it goes it is one of the four of the address
+    assert [page.closed for page in pages] == [[], [], [1008], [], [1008]]
+    manager.disconnect(pages[2], "111")
+    assert (await _join(manager, "222", ["booster"], host="10.8.8.8")).closed == []
 
 
 async def test_each_person_has_their_own_connections():

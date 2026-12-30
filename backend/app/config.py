@@ -67,6 +67,13 @@ class Settings(BaseSettings):
     payment_stale_alert_hours: int = 12  # Hours before AWAITING_CONFIRMATION triggers stale alert
     review_reminder_delay_hours: int = 1  # Hours after completion before sending review reminder DM
 
+    # The live connections of the web (app/websocket.py): how many pages can be open at once at one address, and of one person
+    live_pages_per_address: int = Field(default=5, ge=1)
+    live_pages_per_person: int = Field(default=3, ge=1)
+
+    # How many proxies there are in front of the API. The address of a visitor is the one that the first of them wrote (app/middleware.py)
+    trusted_proxy_count: int = Field(default=1, ge=1)
+
     # ngrok domain (for public access)
     ngrok_domain: str = ""
 

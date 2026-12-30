@@ -58,6 +58,15 @@ def test_who_the_owner_is_is_written_once():
     assert Settings.model_fields["owner_discord_id"].default == ""
 
 
+def test_how_many_pages_can_be_open_and_how_many_proxies_there_are():
+    """The same numbers in a server that says nothing, in the code and in the copy of a client."""
+    env = (REPOSITORY / "whitelabel" / "templates" / "env.template").read_text(encoding="utf-8")
+    for name, number in (("LIVE_PAGES_PER_ADDRESS", 5), ("LIVE_PAGES_PER_PERSON", 3), ("TRUSTED_PROXY_COUNT", 1)):
+        assert Settings.model_fields[name.lower()].default == number
+        assert _given("backend")[name] == f"${{{name}:-{number}}}"
+        assert re.findall(rf"^{name}=(.*)$", env, re.M) == [str(number)]
+
+
 def test_the_invitation_to_the_server_is_one_everywhere():
     """Some places led to one that does not exist. Without the setting, each piece has the good one in its code."""
     given = {_given("bot")["DISCORD_INVITE_URL"], re.search(r"- VITE_DISCORD_INVITE_URL=(.+)$", COMPOSE, re.M)[1]}

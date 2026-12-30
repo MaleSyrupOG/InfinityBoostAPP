@@ -1549,42 +1549,32 @@ async def metrics(request: Request):
     return Response(content=generate_latest(), media_type=CONTENT_TYPE_LATEST)
 
 
-@app.websocket("/ws/orders")
-async def websocket_orders(websocket: WebSocket):
-    """WebSocket endpoint for real-time order updates.
+# A page says who it is as soon as it opens. That is one round trip, and a little more on a slow phone that is still loading it.
+SECONDS_TO_SAY_WHO = 5
 
-    Authentication flow: the server accepts the TCP/TLS handshake, then
-    waits for the client to send ``{"type": "auth", "token": "<JWT>"}``
-    as the first frame.  The token is validated and the DB is queried to
-    verify the user exists and is not banned.  Only after successful
-    authentication is the connection added to the broadcast manager, so
-    unauthenticated clients never receive any order data.  Failed auth
-    results in an immediate close with code 4001 (auth) or 4003 (banned).
-    """
-    # Accept the WebSocket handshake first — required by the ASGI protocol
-    # before any data frames can be exchanged.
-    await websocket.accept()
 
+async def _who_opens(websocket: WebSocket) -> User | None:
+    """Whose page this is, by the first thing that it says. None if it does not say it, or it is of nobody who can be here: it is closed."""
     # Wait for the auth message with a short timeout and size limit.
     import json as _json
     _WS_MAX_AUTH_SIZE = 8192  # 8KB max for auth frame
     try:
-        raw = await asyncio.wait_for(websocket.receive_text(), timeout=10)
+        raw = await asyncio.wait_for(websocket.receive_text(), timeout=SECONDS_TO_SAY_WHO)
         if len(raw) > _WS_MAX_AUTH_SIZE:
             await websocket.close(code=4001)
-            return
+            return None
         msg = _json.loads(raw)
         token = msg.get("token") if isinstance(msg, dict) and msg.get("type") == "auth" else None
     except WebSocketDisconnect:
-        return  # the page went first: there is nothing left to close
+        return None  # the page went first: there is nothing left to close
     except Exception as e:
         logger.debug("WS auth frame parse failed: %s: %s", type(e).__name__, e)
         await websocket.close(code=4001)
-        return
+        return None
 
     if not token:
         await websocket.close(code=4001)
-        return
+        return None
 
     try:
         payload = decode_token(token)
@@ -1592,20 +1582,20 @@ async def websocket_orders(websocket: WebSocket):
     except Exception as e:
         logger.debug("WS token decode failed: %s: %s", type(e).__name__, e)
         await websocket.close(code=4001)
-        return
+        return None
 
     if not user_id:
         await websocket.close(code=4001)
-        return
+        return None
 
     # Check if access token has been revoked (logout)
-    from app.services.auth import is_token_blacklisted, roles_of
+    from app.services.auth import is_token_blacklisted
     jti = payload.get("jti")
     if jti:
         try:
             if await is_token_blacklisted(jti):
                 await websocket.close(code=4001)
-                return
+                return None
         except Exception as e:
             # Redis down — allow connection, token expiry is the fallback.
             # Logged at WARNING so ops can detect silent fail-open windows.
@@ -1626,36 +1616,62 @@ async def websocket_orders(websocket: WebSocket):
             user = result.scalar_one_or_none()
     except Exception:
         await websocket.close(code=4001)
-        return
+        return None
 
     if user is None:
         await websocket.close(code=4001)
-        return
+        return None
 
     if getattr(user, "is_banned", False):
         await websocket.close(code=4003)
-        return
+        return None
+    return user
 
-    # Authentication passed — register with broadcast manager.
-    # No data is sent to the client until this point.
-    await manager.connect(websocket, user_id, roles=roles_of(user), account_id=user.id)
-    _WS_MAX_MSG_SIZE = 65536  # 64KB max per message
+
+@app.websocket("/ws/orders")
+async def websocket_orders(websocket: WebSocket):
+    """WebSocket endpoint for real-time order updates.
+
+    The limits of the address are looked at first: a page over them is never
+    accepted. One that is has to send ``{"type": "auth", "token": "<JWT>"}``
+    as the first frame.  The token is validated and the DB is queried to
+    verify the user exists and is not banned.  Only after successful
+    authentication is the connection added to the broadcast manager, so
+    unauthenticated clients never receive any order data.  Failed auth
+    results in an immediate close with code 4001 (auth) or 4003 (banned),
+    and too many pages of one person with 1008.  A page that is in is told
+    so with ``{"type": "connected"}``: until then it can still be refused.
+    """
+    from app.services.auth import roles_of
+
+    if not await manager.open(websocket):
+        return
+    user_id = None
     try:
-        while True:
-            data = await websocket.receive_text()
-            if len(data) > _WS_MAX_MSG_SIZE:
-                await websocket.close(code=1009)  # Message Too Big
-                break
-    except WebSocketDisconnect:
-        pass
-    except RuntimeError:
-        # Once a send has found that the page is gone, or the server closed it, Starlette raises this in place of WebSocketDisconnect.
-        if websocket.application_state != WebSocketState.DISCONNECTED:
-            raise
+        # The protocol does not carry any data before this.
+        await websocket.accept()
+        user = await _who_opens(websocket)
+        if user is None:
+            return
+        user_id = user.discord_id
+        if not await manager.connect(websocket, user_id, roles=roles_of(user), account_id=user.id):
+            return
+        _WS_MAX_MSG_SIZE = 65536  # 64KB max per message
+        try:
+            await websocket.send_json({"type": "connected"})
+            while True:
+                data = await websocket.receive_text()
+                if len(data) > _WS_MAX_MSG_SIZE:
+                    await websocket.close(code=1009)  # Message Too Big
+                    break
+        except WebSocketDisconnect:
+            pass
+        except RuntimeError:
+            # Once a send has found that the page is gone, or the server closed it, Starlette raises this in place of WebSocketDisconnect.
+            if websocket.application_state != WebSocketState.DISCONNECTED:
+                raise
     finally:
-        # Always disconnect — previously the size-limit `break` path leaked
-        # the connection in active_connections (counted toward per-user cap
-        # and caused future broadcasts to a dead socket).
+        # Always, however it ends: what is left here counts for its address and for its person.
         manager.disconnect(websocket, user_id)
 
 

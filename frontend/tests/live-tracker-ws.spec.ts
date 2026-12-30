@@ -177,6 +177,34 @@ test.describe('LiveTracker WebSocket Integration', () => {
     expect(errors).toHaveLength(0);
   });
 
+  test('says that the updates are late until the server takes the page', async ({ page }) => {
+    let takes = false;
+    let asked = 0;
+    await page.routeWebSocket('**/ws/orders', (ws) => ws.onMessage(() => {
+      asked += 1;
+      if (takes) ws.send(JSON.stringify({ type: 'connected' }));
+      else void ws.close({ code: 1008 });
+    }));
+    await setupMocksAndAuth(page);
+    await page.goto('/lookup?order=WOW-LT01');
+    const late = page.getByText('Updates may be delayed');
+    await expect(late).toBeVisible({ timeout: 10000 });
+
+    // Each time that it asks and is refused, it stays as it is
+    await page.evaluate(() => {
+      const seen = Object.assign(window, { changes: 0 });
+      new MutationObserver((all) => {
+        if (all.some((one) => [...one.removedNodes].some((node) => node.textContent?.includes('Updates may be delayed')))) seen.changes += 1;
+      }).observe(document.body, { childList: true, subtree: true });
+    });
+    const before = asked;
+    await expect.poll(() => asked, { timeout: 15000 }).toBeGreaterThan(before + 1);
+    expect(await page.evaluate(() => (window as unknown as { changes: number }).changes)).toBe(0);
+
+    takes = true;
+    await expect(late).toHaveCount(0, { timeout: 15000 });
+  });
+
   test('uses polling fallback when WS unavailable', async ({ page }) => {
     const errors = collectErrors(page);
 

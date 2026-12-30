@@ -3,6 +3,7 @@ from fastapi import WebSocket, WebSocketDisconnect
 from typing import Dict, Iterable, Set
 import json
 
+from app.config import get_settings
 from app.metrics import ACTIVE_WEBSOCKETS
 from app.middleware import _extract_client_ip
 
@@ -16,15 +17,16 @@ STAFF_ROLES = frozenset({"admin", "booster", "advertiser"})
 class ConnectionManager:
     """Manages WebSocket connections for real-time updates."""
 
-    MAX_CONNECTIONS_PER_IP: int = 5
-    MAX_CONNECTIONS_PER_USER: int = 3
     MAX_TOTAL_CONNECTIONS: int = 500
 
     def __init__(self):
+        settings = get_settings()
+        self.MAX_CONNECTIONS_PER_IP: int = settings.live_pages_per_address
+        self.MAX_CONNECTIONS_PER_USER: int = settings.live_pages_per_person
         # Map of Discord id -> set of websocket connections
         self.active_connections: Dict[str, Set[WebSocket]] = {}
-        # Connections opened without a user. They count towards the limits and
-        # receive nothing.
+        # Connections that have not said yet who they are. They count towards the
+        # limits and receive nothing.
         self.broadcast_connections: Set[WebSocket] = set()
         # Roles of each authenticated connection: this is what a broadcast is addressed by.
         self._roles: Dict[WebSocket, frozenset[str]] = {}
@@ -41,54 +43,57 @@ class ConnectionManager:
             count += len(conns)
         return count
 
-    async def connect(
-        self,
-        websocket: WebSocket,
-        user_id: str | None = None,
-        roles: Iterable[str] = (),
-        account_id=None,
-    ):
-        """Register a connection.
+    async def open(self, websocket: WebSocket) -> bool:
+        """Count a connection that opens, before anybody accepts it or knows whose it is.
 
-        `user_id` is the Discord id the token carries. `roles` decides which
-        broadcasts the connection receives, and `account_id` (the internal user
-        id) lets callers address the user by either identifier.
+        False if there is no room for it: it is closed, and one that was not
+        accepted never opens. Whoever opens one also calls `disconnect`.
         """
         # Enforce global connection cap
         if self._total_count() >= self.MAX_TOTAL_CONNECTIONS:
             await websocket.close(code=1013)  # Try Again Later
-            return
+            return False
 
         # Enforce per-IP limit, with the address that the limits of the requests use
         client_ip = _extract_client_ip(websocket)
         ip_count = self._ip_connections.get(client_ip, 0)
         if ip_count >= self.MAX_CONNECTIONS_PER_IP:
             await websocket.close(code=1008)  # Policy Violation
-            return
+            return False
 
-        # Enforce per-user limit
-        if user_id and user_id in self.active_connections:
-            if len(self.active_connections[user_id]) >= self.MAX_CONNECTIONS_PER_USER:
-                await websocket.close(code=1008)
-                return
-
-        # Only accept if not already accepted (WS auth flow accepts before calling connect)
-        if websocket.client_state.name != "CONNECTED":
-            await websocket.accept()
         self._ip_connections[client_ip] = ip_count + 1
         self._counted[websocket] = client_ip
-
-        if user_id:
-            if user_id not in self.active_connections:
-                self.active_connections[user_id] = set()
-            self.active_connections[user_id].add(websocket)
-            self._roles[websocket] = frozenset(roles)
-            if account_id:
-                self._discord_ids[str(account_id)] = user_id
-        else:
-            self.broadcast_connections.add(websocket)
-
+        self.broadcast_connections.add(websocket)
         ACTIVE_WEBSOCKETS.set(self._total_count())
+        return True
+
+    async def connect(
+        self,
+        websocket: WebSocket,
+        user_id: str,
+        roles: Iterable[str] = (),
+        account_id=None,
+    ) -> bool:
+        """Register a connection that has said whose it is. False if they have too many, and it is closed.
+
+        `user_id` is the Discord id the token carries. `roles` decides which
+        broadcasts the connection receives, and `account_id` (the internal user
+        id) lets callers address the user by either identifier.
+        """
+        if websocket not in self._counted and not await self.open(websocket):
+            return False
+
+        # Enforce per-user limit
+        if len(self.active_connections.get(user_id, ())) >= self.MAX_CONNECTIONS_PER_USER:
+            await websocket.close(code=1008)
+            return False
+
+        self.broadcast_connections.discard(websocket)
+        self.active_connections.setdefault(user_id, set()).add(websocket)
+        self._roles[websocket] = frozenset(roles)
+        if account_id:
+            self._discord_ids[str(account_id)] = user_id
+        return True
 
     def disconnect(self, websocket: WebSocket, user_id: str | None = None):
         # Decrement IP counter, once for each connection that was counted
@@ -99,14 +104,13 @@ class ConnectionManager:
                 del self._ip_connections[client_ip]
 
         self._roles.pop(websocket, None)
+        self.broadcast_connections.discard(websocket)
         if user_id and user_id in self.active_connections:
             self.active_connections[user_id].discard(websocket)
             if not self.active_connections[user_id]:
                 del self.active_connections[user_id]
                 for account_id in [a for a, d in self._discord_ids.items() if d == user_id]:
                     del self._discord_ids[account_id]
-        else:
-            self.broadcast_connections.discard(websocket)
 
         ACTIVE_WEBSOCKETS.set(self._total_count())
 
@@ -189,29 +193,21 @@ class ConnectionManager:
         Uses close code 1001 (Going Away) per WebSocket protocol spec.
         Returns the total count of connections that were tracked (closed or already disconnected).
         """
-        count = 0
-        for user_id, connections in self.active_connections.items():
-            for ws in connections:
-                count += 1
-                try:
-                    await ws.close(code=1001)
-                except Exception:  # Intentionally broad: connection may already be dead during shutdown
-                    pass
-        self.active_connections.clear()
-
-        for ws in self.broadcast_connections:
-            count += 1
+        # Closing yields, and each page that goes takes itself out of these sets meanwhile.
+        pages = [ws for those in (*self.active_connections.values(), self.broadcast_connections) for ws in those]
+        for ws in pages:
             try:
                 await ws.close(code=1001)
             except Exception:  # Intentionally broad: connection may already be dead during shutdown
                 pass
+        self.active_connections.clear()
         self.broadcast_connections.clear()
         self._ip_connections.clear()
         self._counted.clear()
         self._roles.clear()
         self._discord_ids.clear()
 
-        return count
+        return len(pages)
 
     async def notify_new_order(self, order_data: dict, audience: Iterable[str] = STAFF_ROLES):
         """Broadcast new order to staff."""

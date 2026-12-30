@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page, type WebSocketRoute } from '@playwright/test';
 
 /**
  * The live connection belongs to the page that is open and to whoever is signed in. One that
@@ -7,7 +7,7 @@ import { expect, test, type Page } from '@playwright/test';
 
 const BOOSTER = {
   id: 'booster-1', discord_id: '900000000000000002', discord_username: 'Live Booster',
-  role: 'booster', roles: ['customer', 'booster'], avatar: null, is_banned: false,
+  role: 'booster', roles: ['customer', 'booster'], avatar: null, is_banned: false, is_guild_member: true,
 };
 
 async function mockApi(page: Page) {
@@ -78,5 +78,128 @@ test.describe('Live connection', () => {
 
     await page.waitForTimeout(1500);
     expect(await connections(page)).toBe(0);
+  });
+});
+
+/**
+ * The dashboard of somebody, whose orders are only read again when the live connection says so. Its clock moves when a test says it, once
+ * the page is in. `server.takes`: if it takes the pages that ask from now on. `refuses`: when it says no.
+ */
+async function openDashboard(page: Page, refuses: 'at once' | 'once it knows who it is') {
+  const server = { takes: true, asked: 0, reads: 0, socket: undefined as WebSocketRoute | undefined };
+  await page.clock.install();
+  await mockApi(page);
+  await page.routeWebSocket('**/ws/orders', (ws) => {
+    server.asked += 1;
+    if (!server.takes && refuses === 'at once') return void ws.close({ code: 1008 });
+    ws.onMessage(() => {
+      if (!server.takes) return void ws.close({ code: 1008 });
+      server.socket = ws;
+      ws.send(JSON.stringify({ type: 'connected' }));
+    });
+  });
+  await page.route((url) => url.origin === 'http://localhost:8000' && url.pathname === '/orders/', async (route) => {
+    server.reads += 1;
+    await route.fulfill({ json: { orders: [], total: 0, page: 1, page_size: 25 } });
+  });
+  await page.route('http://localhost:8000/customer/**', (route) => route.fulfill({ status: 404, json: { detail: 'None yet' } }));  // no tier, no milestones
+  await page.addInitScript(() => localStorage.setItem('token', 'fake-booster-jwt-token'));
+  await page.goto('/dashboard');
+  await expect.poll(() => server.socket !== undefined && server.reads > 0).toBe(true);
+  await expect(page.getByRole('heading', { name: 'Dashboard' })).toBeVisible();
+  await page.waitForLoadState('networkidle');
+  await page.clock.pauseAt(await page.evaluate(() => Date.now() + 1000));
+  return server;
+}
+
+/** The server closes the page, and has no room for it when it asks again. */
+async function loseIt(page: Page, server: Awaited<ReturnType<typeof openDashboard>>) {
+  server.takes = false;
+  await server.socket!.close({ code: 1001 });
+  Object.assign(server, { asked: 0, reads: 0, socket: undefined });
+  await expect.poll(() => connections(page)).toBe(0);
+}
+
+/** This much after the last time that it was closed it asks once more, and not half a second before. */
+async function asksAgainAfter(page: Page, server: { asked: number }, seconds: number) {
+  const { asked } = server;
+  await page.clock.fastForward(seconds * 1000 - 500);
+  expect(server.asked).toBe(asked);
+  // In short steps: what is left of the last one is a part of the next wait
+  for (let step = 0; step < 6 && server.asked === asked; step++) {
+    await page.clock.runFor(100);
+    await page.waitForTimeout(20);
+  }
+  await expect.poll(() => server.asked).toBe(asked + 1);
+}
+
+test.describe('A page that the server does not take', () => {
+  for (const refuses of ['at once', 'once it knows who it is'] as const) {
+    test(`asks again later each time, up to a minute, and never gives up: refused ${refuses}`, async ({ page }) => {
+      const server = await openDashboard(page, refuses);
+      await loseIt(page, server);
+
+      for (const seconds of [1, 2, 4, 8, 16, 32, ...Array(18).fill(60)]) {
+        await asksAgainAfter(page, server, seconds);
+        await expect.poll(() => connections(page)).toBe(0);  // refused again
+      }
+    });
+  }
+
+  test('reads its data once a minute, and not each time that it asks', async ({ page }) => {
+    const server = await openDashboard(page, 'once it knows who it is');
+    await loseIt(page, server);
+
+    for (const seconds of [1, 2, 4, 8, 16]) {
+      await asksAgainAfter(page, server, seconds);
+      await expect.poll(() => connections(page)).toBe(0);
+    }
+    expect(server.reads).toBe(0);
+    for (const minute of [1, 2, 3]) {
+      await page.clock.fastForward(minute === 1 ? 30_000 : 60_000);
+      await page.clock.runFor(200);  // the messages that come together are read together
+      await expect.poll(() => server.reads).toBe(minute);
+    }
+
+    // In a tab that nobody looks at it waits until they do, and then it does not wait for the next minute.
+    const look = (state: string) => page.evaluate((visibility) => {
+      Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => visibility });
+      document.dispatchEvent(new Event('visibilitychange', { bubbles: true }));
+    }, state);
+    await look('hidden');
+    for (const _ of [1, 2, 3]) await page.clock.fastForward(60_000);
+    await page.clock.runFor(200);
+    expect(server.reads).toBe(3);
+    await look('visible');
+    await page.clock.runFor(200);
+    await expect.poll(() => server.reads).toBe(4);
+
+    // Back before a minute has gone by there is nothing to read.
+    await look('hidden');
+    await look('visible');
+    await page.clock.runFor(3000);
+    expect(server.reads).toBe(4);
+  });
+
+  test('reads what it missed once it is in, and starts from one second if it is lost again', async ({ page }) => {
+    const server = await openDashboard(page, 'once it knows who it is');
+    await loseIt(page, server);
+    for (const seconds of [1, 2, 4]) {
+      await asksAgainAfter(page, server, seconds);
+      await expect.poll(() => connections(page)).toBe(0);
+    }
+
+    server.takes = true;
+    await asksAgainAfter(page, server, 8);
+    await expect.poll(() => server.socket !== undefined).toBe(true);
+    await page.clock.runFor(1000);
+    await expect.poll(() => server.reads).toBe(1);
+    for (const _ of [1, 2, 3]) await page.clock.fastForward(60_000);  // live again: it only reads what a message says
+    await page.clock.runFor(200);
+    expect(server.reads).toBe(1);
+    expect(await connections(page)).toBe(1);
+
+    await loseIt(page, server);
+    await asksAgainAfter(page, server, 1);
   });
 });

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useCallback, useState } from 'react'
-import { useQueryClient } from '@tanstack/react-query'
+import { focusManager, useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from 'react-router'
 import { toast } from 'sonner'
 import { useAuth } from '../context/AuthContext'
@@ -12,7 +12,8 @@ import { PAYOUT_KEYS } from '../utils/payouts'
 import { showTimes } from '../utils/format'
 
 interface WebSocketMessage {
-  type: 'order_update' | 'new_order' | 'booster_assigned' | 'rolling_update'
+  /** `connected`: the server took this page. Until it says so it can still close it. */
+  type: 'connected' | 'order_update' | 'new_order' | 'booster_assigned' | 'rolling_update'
     | 'step_update' | 'notification' | 'milestone' | 'sla_alert'
     | 'payout_update' | 'balance_update' | 'team_update' | 'team_invitation' | 'team_lead' | 'screenshots_update'
     | 'progress_update' | 'raid_update'
@@ -63,7 +64,10 @@ interface WebSocketMessage {
   }
 }
 
-const MAX_RECONNECT_ATTEMPTS = 20
+/** A page that is not connected asks again after a second, then after two, four... and once a minute in the end. */
+const LONGEST_WAIT_MS = 60_000
+/** And it reads by itself this often what the messages would have refreshed. */
+const READ_ALONE_MS = 60_000
 
 /** Whoever has one of these receives the messages of every order, not only of their own. */
 const STAFF_ROLES = ['admin', 'booster', 'advertiser']
@@ -113,11 +117,6 @@ export function useOrderWebSocket() {
       if (token) {
         ws.send(JSON.stringify({ type: 'auth', token }))
       }
-      setIsConnected(true)
-      // Reset reconnect counter on successful connection
-      const wasReconnect = reconnectAttemptsRef.current > 0
-      reconnectAttemptsRef.current = 0
-      if (wasReconnect) live.refresh(...LIVE_KEYS)
     }
 
     ws.onmessage = (event) => {
@@ -125,6 +124,14 @@ export function useOrderWebSocket() {
         const message: WebSocketMessage = JSON.parse(event.data)
 
         switch (message.type) {
+          case 'connected': {
+            setIsConnected(true)
+            const wasReconnect = reconnectAttemptsRef.current > 0
+            reconnectAttemptsRef.current = 0
+            if (wasReconnect) live.refresh(...LIVE_KEYS)
+            break
+          }
+
           case 'team_update':
             if (message.data.ended_invitation) dismissInvitation(message.data.ended_invitation)
             live.refresh(['order-lookup', message.data.order_id])
@@ -307,8 +314,8 @@ export function useOrderWebSocket() {
       setIsConnected(false)
       // Only reconnect if user is still authenticated
       const currentToken = localStorage.getItem('token')
-      if (currentToken && reconnectAttemptsRef.current < MAX_RECONNECT_ATTEMPTS) {
-        const delay = Math.min(1000 * Math.pow(2, reconnectAttemptsRef.current), 30000)
+      if (currentToken) {
+        const delay = Math.min(1000 * Math.pow(2, reconnectAttemptsRef.current), LONGEST_WAIT_MS)
         reconnectAttemptsRef.current += 1
         reconnectTimeoutRef.current = setTimeout(() => {
           connectRef.current()
@@ -345,6 +352,22 @@ export function useOrderWebSocket() {
       live.stop()
     }
   }, [live, userId])
+
+  useEffect(() => {
+    if (!userId || isConnected) return
+    // Not in a tab that nobody looks at, like the queries that ask by themselves: that one reads as soon as somebody does
+    let isLate = false
+    const read = () => {
+      isLate = !focusManager.isFocused()
+      if (!isLate) live.refresh(...LIVE_KEYS)
+    }
+    const timer = setInterval(read, READ_ALONE_MS)
+    const stopWatching = focusManager.subscribe(() => { if (isLate) read() })
+    return () => {
+      clearInterval(timer)
+      stopWatching()
+    }
+  }, [live, userId, isConnected])
 
   return { isConnected }
 }

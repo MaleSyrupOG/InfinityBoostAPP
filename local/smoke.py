@@ -4,6 +4,7 @@ import os
 import time
 
 import httpx
+from websockets.exceptions import InvalidStatus
 from websockets.sync.client import connect
 
 if os.environ.get("FRONTEND_URL") != "http://127.0.0.1:13000" or os.environ.get("DISCORD_BOT_TOKEN"):
@@ -21,9 +22,8 @@ def received():
 
 with httpx.Client(base_url="http://backend:8000", timeout=12) as api:
     assert api.post("/local/session/admin").status_code == 403
-    session = api.post("/local/session/customer", headers={
-        "Origin": os.environ["FRONTEND_URL"], "X-Local-Demo": "1",
-    }).raise_for_status().json()
+    browser = {"Origin": os.environ["FRONTEND_URL"], "X-Local-Demo": "1"}
+    session = api.post("/local/session/customer", headers=browser).raise_for_status().json()
     token = api.post("/auth/refresh", json={
         "refresh_token": session["refresh_token"],
     }).raise_for_status().json()
@@ -31,6 +31,7 @@ with httpx.Client(base_url="http://backend:8000", timeout=12) as api:
     assert api.get("/auth/me").raise_for_status().json()["role"] == "customer"
     with connect("ws://backend:8000/ws/orders", open_timeout=5) as ws:
         ws.send(json.dumps({"type": "auth", "token": token["access_token"]}))
+        assert json.loads(ws.recv(timeout=8)) == {"type": "connected"}
         service = next(item for item in api.get("/services").raise_for_status().json()
                        if item["id"] == "11111111-2222-4333-8444-000000000001")
         # A raid is only sold in its runs, and the catalogue says what its cheapest seat costs. A demo from before has none
@@ -73,5 +74,24 @@ with httpx.Client(base_url="http://backend:8000", timeout=12) as api:
                     and details.get("status") == "cancelled"):
                 break
         print("OK · WebSocket de pedidos")
+    # Every page of the demo has the address of the gateway, and five profiles with three tabs each fit. One too many never opens, whatever
+    # address it says that it has. The first four are of one person, for three tabs and the companion. It is not Local Customer, whose companion
+    # is already there
+    person = api.post("/local/session/booster4", headers=browser).raise_for_status().json()["access_token"]
+    pages = []
+    try:
+        while len(pages) < 100:
+            forwarded = {"X-Forwarded-For": f"192.0.2.{len(pages)}, 198.51.100.250"}
+            pages.append(connect("ws://backend:8000/ws/orders", open_timeout=5, additional_headers=forwarded))
+            if len(pages) <= 4:
+                pages[-1].send(json.dumps({"type": "auth", "token": person}))
+                assert json.loads(pages[-1].recv(timeout=8)) == {"type": "connected"}
+    except InvalidStatus as refused:
+        assert refused.response.status_code == 403
+    finally:
+        for page in pages:
+            page.close()
+    assert 15 <= len(pages) < 100, len(pages)
+    print("OK · Páginas abiertas a la vez")
     assert api.get(path).raise_for_status().json()["status"] == "cancelled"
     print("OK · Sesión, Redis, catálogo, pedido, verificación, bot, aviso de pago y cancelación")

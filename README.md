@@ -235,10 +235,16 @@ docker compose run --rm --no-deps -v "$PWD/backend/alembic:/app/alembic:ro" \
 docker compose up -d
 ```
 
-To update later, pull the new code and repeat the four `docker compose` commands.
+To update later, pull the new code and repeat the four `docker compose` commands. If the API has more than one proxy
+in front, without counting Cloudflare, write `TRUSTED_PROXY_COUNT` before that: the next step says how.
 
 **4. Domain.** Every port listens only on the server itself. Point a reverse proxy or a tunnel from `yourdomain.com` to `localhost:3000`
 and from `api.yourdomain.com` to `localhost:8000`, with WebSocket. Grafana is at `localhost:3001/grafana/`.
+
+The API limits the requests and the live pages of each address, and reads it in what the proxy adds to `X-Forwarded-For`. A Cloudflare
+Tunnel and Caddy add it by themselves; nginx needs `proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;`. If there is another proxy
+in front of yours that is not Cloudflare, write in `TRUSTED_PROXY_COUNT` how many there are in all, with yours: 2 with a load balancer in
+front of nginx. Caddy also needs that one in its `trusted_proxies`, or it drops the address that it wrote.
 
 Before the first order, create a service in **Catalog > Services**, and write in **Payments > Gold Receivers** which character receives the
 gold. An order waits while its region and faction have none.

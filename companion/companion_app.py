@@ -400,8 +400,11 @@ class WSClient:
             except (
                 websockets.exceptions.ConnectionClosed,
                 websockets.exceptions.InvalidURI,
+                websockets.exceptions.InvalidHandshake,
                 OSError,
             ) as exc:
+                if self._connected:  # it was taken: the waits of the times before are over
+                    backoff = 1.0
                 self._connected = False
                 self._status_cb("disconnected")
                 logger.warning("WebSocket error: %s. Reconnecting in %.0fs...", exc, backoff)
@@ -424,7 +427,7 @@ class WSClient:
             auth_msg = json.dumps({"type": "auth", "token": token})
             await ws.send(auth_msg)
 
-            # Server doesn't send an auth response — if the connection stays open, auth passed.
+            # The server says {"type": "connected"} once auth passed. An older one says nothing.
             # If auth fails, the server closes the connection (caught by ConnectionClosed).
             # Wait briefly to detect immediate rejection.
             try:
