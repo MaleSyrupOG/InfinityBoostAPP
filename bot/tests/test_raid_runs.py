@@ -52,7 +52,7 @@ def run(number=12, **more) -> dict:
         "start_at": "2100-01-02T20:00:00", "cancel_until": "2100-01-01T20:00:00", "sales_close_at": "2100-01-02T18:00:00",
         "seats": 8, "seats_left": 8, "boosters": 20, "sales": "coming_soon", "sale": None,
         "sells": [sold(), sold("Shared loot", price=400_000, left=8), sold("Voidheart", "item", 200_000, 1)],
-        "is_listed": True, "is_over": False, "message_id": None, **more,
+        "is_listed": True, "is_over": False, "message_id": None, "channel": None, **more,
     }
 
 
@@ -77,7 +77,7 @@ def api(fake_api):
         for one in saved.runs:
             if one["number"] == number:
                 one["message_id"] = message_id
-        saved.runs = [one for one in saved.runs if one["is_listed"] or one["message_id"]]
+        saved.runs = [one for one in saved.runs if one["is_listed"] or one["message_id"] or one["channel"]]
         return {"success": True}
 
     fake_api.responses |= {"get_raid_runs": give, "save_raid_message": keep}
@@ -97,7 +97,8 @@ async def _pass(cog) -> None:
 
 
 def _buttons(view) -> list[tuple]:
-    return [(button.label, button.disabled, button.url) for button in view.children]
+    """The ones of the boosters are in test_raid_crew.py."""
+    return [(button.label, button.disabled, button.url) for button in view.children if isinstance(button, discord.ui.Button)]
 
 
 # -------------------------------------------------------------------------------------- what it says

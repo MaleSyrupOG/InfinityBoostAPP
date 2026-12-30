@@ -30,6 +30,8 @@ export const ROUTES = {
   boosterOrders: '/booster/orders',
   boosterEarnings: '/booster/earnings',
   boosterPerformance: '/booster/performance',
+  boosterRaids: '/booster/raids',
+  boosterRaidRun: (number: number) => `/booster/raids/${number}`,
 
   // Advertiser
   advertiser: '/advertiser',
@@ -43,6 +45,7 @@ export const ROUTES = {
   adminOrderDetail: (id: string) => `/admin/orders/${id}`,
   adminOrdersImport: '/admin/orders/import',
   adminRaids: '/admin/raids',
+  adminRaidRun: (number: number) => `/admin/raids/${number}`,
   adminPaymentsBooster: '/admin/payments/booster',
   adminPaymentsAdvertiser: '/admin/payments/advertiser',
   adminPaymentsTransactions: '/admin/payments/transactions',

@@ -20,6 +20,7 @@ from app.models.marketing import Bundle, BundleItem
 from app.models.operations import Dispute, DisputeCategory, ServiceCapacity
 from app.models.order import OrderStatus
 from app.models.partner import ApiPartner
+from app.models.raid import RaidSignup
 from app.models.service import Service, ServiceCategory
 from app.models.user import User
 from tests.test_friend_reward import bought  # noqa: F401  fixture
@@ -49,6 +50,7 @@ BODIES = {
     "PUT /services/{raid}": A_RAID,
     "POST /admin/raids": RUN,
     "PUT /admin/raids/{run}": {**RUN, "version": 1},
+    **{f"POST /{side}/raids/{{run}}/{what}": {} for side in ("booster", "bot") for what in ("boosters/{seller}/accept", "leader")},
     "POST /orders/": CHARACTER,
     "PATCH /orders/{order}": {},
     "POST /orders/{team}/team/invite": {"role": "healer"},
@@ -135,11 +137,13 @@ async def things(db_session, bought, customer_user, admin_user, advertiser_user,
     db_session.add_all([bundle, dispute, ApiPartner(
         name="Guild", api_key_hash=hashlib.sha256(b"missing-ids").hexdigest(), permissions=["orders:create"],
     )])
+    run = await run_of(raid)
+    db_session.add(RaidSignup(run_id=run.id, booster_id=advertiser_user.id, character_class="mage", spec="fire", status="applied"))
     await db_session.commit()
     return {
         "order": order, "played": played, "team": team, "bundle": bundle, "dispute": dispute, "service": test_service,
         "seller": advertiser_user, "admin": admin_user, "raid": SimpleNamespace(id=raid["id"]),
-        "seat": SimpleNamespace(id=raid["raid_prices"][0]["id"]), "run": SimpleNamespace(id=(await run_of(raid)).number),
+        "seat": SimpleNamespace(id=raid["raid_prices"][0]["id"]), "run": SimpleNamespace(id=run.number),
     }
 
 
@@ -184,7 +188,7 @@ async def test_an_id_of_nothing_is_refused_with_its_reason(route, field, things,
 
     answer = await send.request(
         method, path, json=_filled(_with(BODIES[route], field), things),
-        **({"headers": {"X-Bot-Key": get_settings().bot_api_key}, "params": {"admin_discord_id": things["admin"].discord_id}}
+        **({"headers": {"X-Bot-Key": get_settings().bot_api_key}, "params": dict.fromkeys(("admin_discord_id", "discord_id"), things["admin"].discord_id)}
            if "/bot/" in route else {"headers": {"X-Partner-Key": "missing-ids"}}),
     )
 

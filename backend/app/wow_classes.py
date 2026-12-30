@@ -71,6 +71,17 @@ def class_key(written: str) -> str:
     return key
 
 
+def role_of(character_class: str, spec: str) -> str:
+    """What somebody does in a run: a GameRole. Both are keys."""
+    return next(one.role for one in CLASSES[character_class].specs if one.key == spec)
+
+
+def plays(character_class: str, spec: str) -> str:
+    """How it is read: "Fire Mage". Both are keys."""
+    has = CLASSES[character_class]
+    return f"{next(one.name for one in has.specs if one.key == spec)} {has.name}"
+
+
 def check_spec(character_class: str, spec: str) -> None:
     """Raises ValueError unless the class has this specialization. Both are keys."""
     has = CLASSES[character_class]

@@ -2374,6 +2374,11 @@ async def check_friend_reward():
           "none with the one of an advertiser")
 
 
+def labels(view):
+    """Of its buttons, also of the ones that work after a restart."""
+    return [getattr(one, "item", one).label for one in view.children]
+
+
 async def check_raid_runs():
     """A run that an admin schedules on the web has one message in the channel of the runs, which follows it until it is cancelled,
     also after its raid is turned off. /raids shows it, and every list of services leads to it. The raid is one of its own, turned off
@@ -2447,7 +2452,7 @@ async def check_raid_runs():
             assert channel.sent[0].embed.title == f"RUN-{number} · {raid['name']}", channel.sent[0].embed.title
             assert f"<t:{int(start.timestamp())}:F>" in fields["When"] and fields["Seats"] == "8 of 8 left", fields
             assert f"{sold['VIP']['price']:,}g · 2 left" in fields["Seats for Sale"], fields
-            assert [button.label for button in channel.sent[0].view.children] == ["Coming soon", "See the Run"]
+            assert labels(channel.sent[0].view) == ["Coming soon", "Sign up", "My raid", "Manage", "See the Run"]
 
             run = await call("PUT", f"/admin/raids/{number}", **{**form, "seats": 10, "version": run["version"]})
             await told(number, 2)
@@ -2478,7 +2483,7 @@ async def check_raid_runs():
             # Turned off, its runs are in no list. This one can still be cancelled, and its message says both things
             await call("PUT", f"/services/{raid['id']}", is_active=False)
             await cog.follow_runs()
-            assert [button.label for button in channel.sent[0].view.children] == ["Sales closed", "See the Run"]
+            assert labels(channel.sent[0].view) == ["Sales closed", "Sign up", "My raid", "Manage", "See the Run"]
             assert f"RUN-{number} · " not in str((await invoke("raids")).followup.send.call_args.kwargs["embed"].to_dict())
             await call("POST", f"/admin/raids/{number}/cancel", version=run["version"])
             await told(number, 4)
@@ -2487,6 +2492,155 @@ async def check_raid_runs():
             await cog.follow_runs()
             assert len(channel.sent) == 1
     print("OK raid runs: scheduled, edited, moved and cancelled on the web, one message in Discord until it is over, /raids, and no order for a raid")
+
+
+async def check_raid_boosters():
+    """Who boosts in a run, from both sides against the real API: they sign up with the buttons of Discord and on the web, the leader answers
+    in both, the private channel follows who goes, also when an admin gives the run to another leader, and each one reads once what the bot
+    did not hear while it was off. So does the channel of the admins."""
+    from run_buttons import RunButton
+
+    api, cog, notices = bot.shared_api, bot.get_cog("RaidsCog"), bot.get_cog("NoticesCog")
+    ids = {name: 900000000000000000 + n for name, n in (("booster", 2), ("booster2", 5), ("booster3", 6))}
+    people = {name: FakeMember(ident, f"Local {name}") for name, ident in ids.items()}
+    runs_channel, alerts = FakeChannel(78, "raids"), FakeChannel(60, "alerts")
+    guild = FakeGuild([runs_channel, alerts], list(people.values()), id=1)
+
+    def event(name, *values):
+        return SimpleNamespace(
+            user=people[name], client=bot, data={"values": list(values)}, response=AsyncMock(), followup=AsyncMock(),
+            edit_original_response=AsyncMock(), guild=guild,
+        )
+
+    async def press_run(name, what, number):
+        """A button of the message of the run. Returns what only they read."""
+        click = event(name)
+        await RunButton(what, number).callback(click)
+        return click.followup.send.call_args.kwargs
+
+    async def use(name, view, label=None, *values):
+        """Press a button of what they read, or choose in its menu."""
+        click = event(name, *values)
+        await next(one for one in view.children if (one.label == label if label else isinstance(one, discord.ui.Select))).callback(click)
+        return click
+
+    async with web_client() as web, web_client() as leaders, web_client() as thirds:
+        (boss, _), (leader, leaders_page), (third, _) = await sign_in(web, "admin"), await sign_in(leaders, "booster"), await sign_in(thirds, "booster3")
+
+        async def call(method, path, session=boss, status=200, **body):
+            async with web.request(method, path, headers=session, json=body or None) as response:
+                assert response.status == status, (path, response.status, await response.text())
+                return await response.json()
+
+        async def bell(session, text):
+            return [one["message"] for one in (await call("GET", "/notifications?page_size=100", session))["notifications"] if one["title"] == text]
+
+        with patch.object(Config, "RAIDS_CHANNEL_ID", runs_channel.id), patch.object(bot, "get_guild", return_value=guild), \
+                patch.object(type(bot), "user", guild.me), patch.object(Config, "SLA_ALERT_CHANNEL_ID", alerts.id), \
+                patch.object(bot, "fetch_user", AsyncMock(side_effect=lambda ident: guild.members.get(ident) or FakeMember(ident))):
+            raid = next(one for one in await call("GET", "/services?active_only=false") if one["name"] == "Raid check")
+            await call("PUT", f"/services/{raid['id']}", is_active=True)
+            who_leads = next(one for one in (await call("GET", "/admin/raids/form"))["boosters"] if one["name"] == "Local Booster")
+            start = datetime.now(timezone.utc).replace(microsecond=0) + timedelta(days=6)
+            run = await call(
+                "POST", "/admin/raids", service_id=raid["id"], region="eu", start_at=start.isoformat(), seats=8, boosters=2, armor="plate",
+                leader={"user_id": who_leads["id"], "character_class": "paladin", "spec": "protection"},
+                sells=[{"raid_price_id": raid["raid_prices"][0]["id"], "price": 1_000_000}],
+            )
+            number, name = run["number"], run["name"]
+            await cog.follow_runs(number)
+            assert not [room for room in guild.text_channels if room.name == f"raid-{number}"]  # its leader has nobody to talk to
+
+            # One signs up in Discord, after reading what it pays, and the other one on the web
+            reads = await press_run("booster2", "signup", number)
+            share = (1_000_000 * 65 // 100 * 95 // 100) // 2 * 8
+            offer = {field.name: field.value for field in reads["embed"].fields}
+            assert f"**{share:,}g**" in offer["Your Payout"] and offer["Leader"].startswith("Local Booster, who gets 5%"), offer
+            form = (await use("booster2", reads["view"], None, "mage")).response.send_modal.call_args.args[0]
+            fill(form, character="Mago", realm="Draenor", spec="fire", killed="no", note="[Frost](https://evil.test) too")
+            sends = event("booster2")
+            await form.on_submit(sends)
+            assert "You signed up for" in sends.followup.send.call_args.kwargs["content"], sends.followup.send.call_args
+            page = await call(
+                "PUT", f"/booster/raids/{number}/signup", third, character_name="Salva", character_realm="Draenor", character_class="priest", spec="holy",
+            )
+            assert page["me"]["status"] == "applied" and page["table"] is None and "Mago" not in str(page), page
+            async with asyncio.timeout(10):  # the page of the leader, which is open, hears it at once
+                while (message := await leaders_page.receive_json())["type"] != "raid_update" or message["data"] != {"run_number": number}:
+                    pass
+            waiting = {one["name"]: one["warnings"] for one in (await call("GET", f"/booster/raids/{number}/crew", leader))["table"] if one["status"] == "applied"}
+            assert waiting == {name: ["Wears cloth, in a run of plate"] for name in ("Local Booster 2", "Local Booster 3")}, waiting
+
+            # The leader accepts in Discord, and the channel opens with both
+            table = await press_run("booster", "manage", number)
+            second = next(option.value for option in table["view"].children[0].options if option.label.startswith("Local Booster 2 "))
+            person = (await use("booster", table["view"], None, second)).response.edit_message.call_args.kwargs
+            assert r"[Frost]\(https://evil.test) too" in [field.value for field in person["embed"].fields], person["embed"].to_dict()
+            await use("booster", person["view"], "Accept")
+            await cog.follow_runs(number)
+            room, = [room for room in guild.text_channels if room.name == f"raid-{number}"]
+
+            def inside():
+                return {name for name, ident in ids.items() if room.overwrites_for(discord.Object(ident)).read_messages}
+
+            pinned, = room.sent
+            assert inside() == {"booster", "booster2"} and pinned.pinned and f"<@{ids['booster2']}> · Fire Mage · Mago-Draenor" in pinned.embed.description
+            assert "1,000,000" not in str(pinned.embed.to_dict())
+
+            # No webhook reached Discord: offline_bot.py kept them. The bot asks for what it did not hear, and says it once
+            for _ in range(2):
+                await notices.follow_notices_task.coro(notices)
+            said = [message["embed"] for message in people["booster2"].dms if message["embed"].title.endswith(f"You Are in {name}")]
+            async with web_client() as seconds:
+                second_session, _ = await sign_in(seconds, "booster2")
+                assert len(said) == 1 and await bell(second_session, f"You Are in {name}") == [said[0].description], said
+            assert f"<t:{int(start.timestamp())}:f>" in said[0].description
+            assert not [one for one in await api.get_unsaid_notices() if name in one["title"]]
+
+            # On the web one takes the place of the other: there are two spots
+            third_id = next(one["booster_id"] for one in (await call("GET", f"/booster/raids/{number}/crew", leader))["table"] if one["name"] == "Local Booster 3")
+            await call("POST", f"/booster/raids/{number}/boosters/{third_id}/accept", leader, 409, instead_of=None)
+            await call("POST", f"/booster/raids/{number}/boosters/{third_id}/accept", leader, instead_of=second)
+            await cog.follow_runs(number)
+            assert inside() == {"booster", "booster3"} and len(room.sent) == 1 and "Mago" not in room.sent[0].embed.description
+
+            # They cannot come: the leader hears it, and the channel loses them
+            mine = await press_run("booster3", "mine", number)
+            asks = (await use("booster3", mine["view"], "I can't come")).response.edit_message.call_args.kwargs
+            await use("booster3", asks["view"], "Yes, I can't come")
+            await cog.follow_runs(number)
+            assert inside() == {"booster"} and len(await bell(leader, f"Local Booster 3 Cannot Come to {name}")) == 1
+
+            # An admin gives it to the one who was taken out. The leader of before was named and never signed up: the channel loses them too
+            await call("POST", f"/booster/raids/{number}/leader", user_id=second, keep=False)
+            await cog.follow_runs(number)
+            assert inside() == {"booster2"}, inside()
+
+            # That one cannot come either: the channel of the admins says it once, and nobody had told it to the bot
+            mine = await press_run("booster2", "mine", number)
+            asks = (await use("booster2", mine["view"], "I can't come")).response.edit_message.call_args.kwargs
+            await use("booster2", asks["view"], "Yes, I can't come")
+            for _ in range(2):
+                await notices.follow_notices_task.coro(notices)
+            await cog.follow_runs(number)
+            said, = [message.embed for message in alerts.sent if name in message.embed.title]
+            assert inside() == set() and said.title == f"{name} Has No Leader" and f"/admin/raids/{number})" in str(said.to_dict()), said.to_dict()
+            page = await call(
+                "PUT", f"/booster/raids/{number}/signup", leader, character_name="Cruzada", character_realm="Draenor", character_class="paladin", spec="holy",
+            )
+            assert page["me"]["status"] == "applied", page["me"]
+
+            run = next(one for one in (await call("GET", "/admin/raids"))["runs"] if one["number"] == number)
+            await call("POST", f"/admin/raids/{number}/cancel", version=run["version"])
+            await cog.follow_runs(number)
+            assert not room.deleted and room.sent[0].embed.description.startswith("❌ Cancelled")  # it is deleted a day later
+            await call("PUT", f"/services/{raid['id']}", is_active=False)
+            await notices.follow_notices_task.coro(notices)
+            assert [message["embed"].title for message in people["booster"].dms if name in message["embed"].title] == [
+                f"👑 You Lead {name}", f"↩️ Local Booster 3 Cannot Come to {name}", f"↩️ Out of {name}", f"❌ {name} Is Cancelled",
+            ]
+    print("OK raid boosters: signed up on both sides, accepted in Discord, swapped on the web, out with a button, another leader, one channel "
+          "with who goes, and each notice once after the bot was off, for the admins too")
 
 
 async def order_that_nobody_receives():
@@ -2588,6 +2742,7 @@ async def main():
         await check_permissions()
         await check_friend_reward()
         await check_raid_runs()
+        await check_raid_boosters()
         await check_missed_hour(missed)
         for role, command, title in (
             (None, "profile", "Customer Profile"),

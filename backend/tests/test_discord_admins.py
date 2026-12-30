@@ -72,7 +72,13 @@ ASKS = {
 }
 # Of a customer, a booster or an advertiser, who can only do what is theirs, or of the bot itself.
 OF_OTHERS = {
-    "GET /bot/raids", "PUT /bot/raids/{number}/message",
+    "GET /bot/raids", "PUT /bot/raids/{number}/message", "PUT /bot/raids/{number}/channel", "POST /bot/raids/{number}/no-channel",
+    "GET /bot/notices", "POST /bot/notices/{notification_id}/said",
+    # What is theirs in a run. Its leader answers the boosters too, and for an admin test_raid_boosters.py asks for the permission
+    *(f"{method} /bot/raids/{{number}}/{what}" for method, what in (
+        ("GET", "crew"), ("PUT", "signup"), ("POST", "withdraw"), ("POST", "leader"), ("POST", "boosters/{booster_id}/accept"),
+        ("POST", "boosters/{booster_id}/decline"), ("PUT", "boosters/{booster_id}/spec"),
+    )),
     "GET /bot/services", "GET /bot/quote", "POST /bot/orders", "POST /bot/orders/{order_number}/no-ticket",
     "POST /bot/orders/{order_number}/refund/confirm", "POST /bot/orders/{order_number}/submit-payment",
     "GET /bot/users/{discord_id}/profile", "POST /bot/users/{discord_id}/referral",

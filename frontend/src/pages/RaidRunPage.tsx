@@ -10,6 +10,7 @@ import StatusBadge from '../components/ui/StatusBadge'
 import { FailedQuery } from '../components/ui/QueryError'
 import { REGION_LABELS } from '../types/region'
 import { formatDuration, formatGold, formatMoment, utcDate } from '../utils/format'
+import { runNumber } from '../utils/raids'
 import { runLoot, runSales } from '../utils/status'
 
 const Fact = ({ name, children }: { name: string; children: ReactNode }) => (
@@ -48,8 +49,7 @@ const isNotThere = (error: unknown) => (error as { response?: { status?: number 
 
 /** One run, for anybody. It is read again every 30 seconds. */
 function RaidRunPage() {
-  // Its name works too: people copy "RUN-12"
-  const number = (useParams<{ number: string }>().number ?? '').replace(/^run-/i, '')
+  const number = runNumber(useParams<{ number: string }>().number)
   const isNumber = /^[1-9]\d{0,8}$/.test(number)
   const query = useQuery({
     queryKey: QUERY_KEYS.raidRun(number),

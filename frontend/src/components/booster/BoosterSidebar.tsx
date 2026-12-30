@@ -1,6 +1,7 @@
 import { NavLink } from 'react-router'
 import {
   BarChart3,
+  CalendarDays,
   Dice6,
   LayoutList,
   Package,
@@ -12,7 +13,8 @@ import {
   type LucideIcon,
 } from 'lucide-react'
 import { useQuery } from '@tanstack/react-query'
-import { ordersApi } from '../../services/api'
+import { crewApi, ordersApi } from '../../services/api'
+import { QUERY_KEYS } from '../../constants/queryKeys'
 import { useAuth } from '../../context/AuthContext'
 import { hasRole } from '../../services/api/auth'
 
@@ -44,6 +46,7 @@ const NAV_SECTIONS: NavSection[] = [
       { label: 'Rolling', to: '/booster/rolling', icon: Dice6 },
       { label: 'Assigned', to: '/booster/assigned', icon: ClipboardCheck },
       { label: 'My Orders', to: '/booster/orders', icon: Package },
+      { label: 'Raid Runs', to: '/booster/raids', icon: CalendarDays },
     ],
   },
   {
@@ -171,6 +174,16 @@ function BoosterSidebar({
     enabled,
   })
 
+  const { data: raidsData } = useQuery({
+    queryKey: QUERY_KEYS.boosterRaids,
+    queryFn: () => crewApi.list(),
+    enabled,
+    refetchInterval: 30_000,
+  })
+
+  // Who waits for their answer, in the runs that they lead
+  const waitingCount = (Array.isArray(raidsData?.data) ? raidsData.data : [])
+    .reduce((sum, { is_leader, waiting }) => sum + (is_leader ? waiting ?? 0 : 0), 0)
   const rollingCount = rollingData?.data?.length ?? 0
   const queueCount = queueData?.data?.length ?? 0
   const assignedCount = assignedData?.data?.length ?? 0
@@ -186,6 +199,9 @@ function BoosterSidebar({
       }
       if (item.to === '/booster/assigned') {
         return { ...item, badge: assignedCount }
+      }
+      if (item.to === '/booster/raids') {
+        return { ...item, badge: waitingCount }
       }
       return item
     }),

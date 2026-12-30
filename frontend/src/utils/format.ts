@@ -80,6 +80,10 @@ export function formatMoment(value: string): string {
   })
 }
 
+/** A notice with a time says it like Discord, "<t:1798920000:f>": each one reads it on their clock, there and here. */
+export const showTimes = (text: string): string =>
+  text.replace(/<t:(\d+):\w>/g, (_, seconds: string) => formatMoment(new Date(Number(seconds) * 1000).toISOString()))
+
 /** About how long something lasts: "~2h 30m". */
 export function formatDuration(minutes: number): string {
   const hours = Math.floor(minutes / 60), rest = minutes % 60

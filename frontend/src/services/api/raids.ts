@@ -79,6 +79,8 @@ export interface RunData {
   leader_extra_bp: number
   boosters_rate_bp: number
   sells: { id?: string; raid_price_id?: string; price: number; max_sold: number | null }[]
+  /** Of a run that is edited: the leader of before stays as a booster, if a spot is free. */
+  keep_leader?: boolean
 }
 
 /** What there is to choose in the form of a run. */
@@ -86,6 +88,101 @@ export interface RunFormData {
   raids: { id: string; name: string; raid_max_players: number; raid_prices: RaidPrice[] }[]
   boosters: { id: string; name: string }[]
   boosters_rate_bp: number
+}
+
+/** What a booster writes to sign up for a run. */
+export interface SignupData {
+  character_name: string
+  character_realm: string
+  character_class: string
+  spec: string
+  killed_bosses: boolean
+  note: string
+}
+
+export interface MySignup extends Omit<SignupData, 'character_name' | 'character_realm'> {
+  /** Null: an admin named them the leader, and they have not written it. */
+  character_name: string | null
+  character_realm: string | null
+  status: string
+}
+
+/** Somebody who boosts in a run. */
+export interface CrewMember {
+  booster_id: string
+  name: string
+  character_name: string | null
+  character_realm: string | null
+  character_class: string
+  spec: string
+  role: string
+  armor: string
+  is_leader: boolean
+}
+
+/** The same, for who answers them. */
+export interface TableRow extends CrewMember {
+  status: string
+  killed_bosses: boolean
+  note: string
+  problem: string | null
+  warnings: string[]
+}
+
+export interface RunCustomer {
+  character_name: string
+  character_realm: string
+  character_class: string | null
+  armor: string | null
+  seat: string
+  item: string | null
+}
+
+/** A run as a booster reads it before they sign up. */
+export interface RunForBooster {
+  run: RaidRun
+  leader: string | null
+  leader_extra_bp: number
+  spots_taken: number
+  roles: { role: string; filled: number; needed: number | null }[]
+  /** Who wears the armor of the run. Null: it has none. */
+  armor_filled: number | null
+  /** At least: what is sold, and the rest of the seats at the cheapest price. */
+  pay: { sold: number; seats: number; share: number; leader: number }
+  me: MySignup | null
+  is_leader: boolean
+  /** Only for who answers them. */
+  waiting: number | null
+}
+
+/** The page of a run for who boosts in it, leads it or manages it. What they may not read is null. */
+export interface RunCrew extends RunForBooster {
+  my_character: { name: string; realm: string } | null
+  cannot_sign_up: string | null
+  can_manage: boolean
+  can_choose_leader: boolean
+  crew: CrewMember[] | null
+  customers: RunCustomer[] | null
+  table: TableRow[] | null
+}
+
+export interface LeaderData {
+  user_id: string
+  character_class: string
+  spec: string
+  keep: boolean
+}
+
+/** What somebody does with the boosters of a run. Every answer is the run as they read it now. */
+export const crewApi = {
+  list: () => api.get<RunForBooster[]>('/booster/raids'),
+  get: (number: string) => api.get<RunCrew>(`/booster/raids/${number}/crew`),
+  signUp: (number: string, data: SignupData) => api.put<RunCrew>(`/booster/raids/${number}/signup`, data),
+  withdraw: (number: string) => api.post<RunCrew>(`/booster/raids/${number}/withdraw`),
+  accept: (number: string, boosterId: string, instead_of?: string) => api.post<RunCrew>(`/booster/raids/${number}/boosters/${boosterId}/accept`, { instead_of }),
+  decline: (number: string, boosterId: string) => api.post<RunCrew>(`/booster/raids/${number}/boosters/${boosterId}/decline`),
+  changeSpec: (number: string, boosterId: string, spec: string) => api.put<RunCrew>(`/booster/raids/${number}/boosters/${boosterId}/spec`, { spec }),
+  chooseLeader: (number: string, data: LeaderData) => api.post<RunCrew>(`/booster/raids/${number}/leader`, data),
 }
 
 export const raidsApi = {

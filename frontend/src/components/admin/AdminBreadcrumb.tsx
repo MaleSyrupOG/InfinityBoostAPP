@@ -1,4 +1,5 @@
 import { useLocation } from 'react-router'
+import { runPageTitle } from '../../utils/raids'
 
 interface RouteInfo {
   title: string
@@ -30,6 +31,11 @@ function deriveFromPathname(pathname: string): RouteInfo {
   const segments = pathname.replace(/^\/admin\/?/, '').split('/').filter(Boolean)
   if (segments.length === 0) {
     return { title: 'Dashboard', breadcrumb: ['Dashboard'] }
+  }
+  if (segments[0] === 'raids') {
+    if (!segments[1]) return ROUTE_MAP['/admin/raids']
+    const title = runPageTitle(segments[1])
+    return { title, breadcrumb: ['Orders', 'Raid Runs', title] }
   }
   const title = segments[segments.length - 1]
     .split('-')

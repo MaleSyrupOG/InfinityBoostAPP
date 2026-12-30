@@ -1,7 +1,7 @@
 import uuid
 import enum
 from datetime import datetime, timezone
-from sqlalchemy import String, Text, Enum, DateTime, Boolean, ForeignKey
+from sqlalchemy import String, Text, Enum, DateTime, Boolean, ForeignKey, Index, text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from sqlalchemy.dialects.postgresql import UUID
 from app.database import Base
@@ -51,6 +51,9 @@ class Notification(Base):
     message: Mapped[str] = mapped_column(WrittenText)  # the older ones have the name of a custom order with its codes
     # The page of the web that it opens. Null: the one of its order, if it has one
     url: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    # Until when Discord still has to say it, if the bot was off. Null: it has said it, or nobody keeps it for later
+    discord_until: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    look: Mapped[str | None] = mapped_column(String(30), nullable=True)  # of that message: NOTICES in bot/looks.py
 
     # Status
     is_read: Mapped[bool] = mapped_column(Boolean, default=False)
@@ -65,8 +68,24 @@ class Notification(Base):
     user: Mapped["User"] = relationship("User", back_populates="notifications")
     order: Mapped["Order | None"] = relationship("Order")
 
+    __table_args__ = (Index("ix_notifications_discord_until", "discord_until", postgresql_where=text("discord_until IS NOT NULL")),)
+
     def __repr__(self):
         return f"<Notification {self.type.value} for user {self.user_id}>"
+
+
+class AdminNotice(Base):
+    """What the channel of the admins in Discord has to say, also if the bot was off: once for all of them. In the bell each one has
+    their own (services/admin_notices.py)."""
+    __tablename__ = "admin_notices"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    title: Mapped[str] = mapped_column(String(200))
+    message: Mapped[str] = mapped_column(Text)
+    url: Mapped[str] = mapped_column(String(200))
+    call_admins: Mapped[bool] = mapped_column(Boolean)  # it mentions them
+    discord_until: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)  # as in Notification
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=lambda: datetime.now(timezone.utc).replace(tzinfo=None))
 
 
 class PushSubscription(Base):

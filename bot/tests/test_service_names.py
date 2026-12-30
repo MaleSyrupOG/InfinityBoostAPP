@@ -327,7 +327,7 @@ written_by("webhook_handlers.py handle_booster_payout")(_to_the_booster(
 written_by("webhook_handlers.py handle_new_review")(_to_the_booster(HOOKS.handle_new_review, rating=5))
 
 
-@written_by("webhook_handlers.py handle_notification")
+@written_by("cogs/notices.py notice_message")
 async def a_notice_of_the_backend(world):
     await ask(HOOKS.handle_notification, discord_id="222", title="Price Set", message="It has a price", service_name=NAMES[0])
     return world.customer.dms

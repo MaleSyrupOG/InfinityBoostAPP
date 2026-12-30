@@ -9,12 +9,13 @@ import { BALANCE_KEYS } from '../utils/balance'
 import { createLiveRefresh } from '../utils/liveRefresh'
 import { ADVERTISER_KEYS } from '../utils/handOver'
 import { PAYOUT_KEYS } from '../utils/payouts'
+import { showTimes } from '../utils/format'
 
 interface WebSocketMessage {
   type: 'order_update' | 'new_order' | 'booster_assigned' | 'rolling_update'
     | 'step_update' | 'notification' | 'milestone' | 'sla_alert'
     | 'payout_update' | 'balance_update' | 'team_update' | 'team_invitation' | 'team_lead' | 'screenshots_update'
-    | 'progress_update'
+    | 'progress_update' | 'raid_update'
   data: {
     reassigned?: boolean
     invitation_only?: boolean
@@ -28,6 +29,8 @@ interface WebSocketMessage {
     missing?: number
     order_id?: string
     order_number?: string
+    /** In `raid_update`: which run changed. */
+    run_number?: number
     /** The order's, in `order_update`. Many senders leave it out. */
     status?: string
     message?: string
@@ -71,7 +74,7 @@ const BELL_KEYS = [['notifications-unread-count'], ['notifications']] as const
 /** Everything that a message can refresh: a message cannot name a query that is not here. When a connection that was lost comes
  *  back all of it is read again, because nobody knows which messages did not arrive. */
 const LIVE_KEYS = [
-  ...PAYOUT_KEYS, ...BALANCE_KEYS, ...BELL_KEYS, ...ADVERTISER_KEYS,
+  ...PAYOUT_KEYS, ...BALANCE_KEYS, ...BELL_KEYS, ...ADVERTISER_KEYS, ['raid-crew'], ['raid-run'], ['raid-runs'], ['booster-raids'], ['admin-raid-runs'],
   ['orders'], ['my-orders'], ['admin-stats'], ['rolling-orders'], ['rolls'], ['booster-orders'], ['order-lookup'], ['order-history'],
   ['order-progress'], ['tracking'], ['eta'], ['team'], ['screenshots'], ['customer-milestones'], ['sla-active'],
 ] as const
@@ -153,6 +156,12 @@ export function useOrderWebSocket() {
           // A booster wrote how it goes. The customer also gets it as a `notification`.
           case 'progress_update':
             live.refresh(['order-progress', message.data.order_id])
+            break
+
+          // Somebody signed up for a raid run, was answered or left it, or an admin changed it.
+          case 'raid_update':
+            live.refresh(['raid-crew', String(message.data.run_number)], ['raid-run', String(message.data.run_number)])
+            live.refresh(['raid-runs'], ['booster-raids'], ['admin-raid-runs'])
             break
 
           case 'payout_update':
@@ -282,7 +291,7 @@ export function useOrderWebSocket() {
                 'info'
               // One order can give several of these when it ends. They are not its state: none takes the place of another.
               const given = nt === 'milestone_achieved' || nt === 'referral_reward'
-              showNotice(severity, message.data.title, message.data.message, given ? undefined : message.data.order_id)
+              showNotice(severity, message.data.title, showTimes(message.data.message), given ? undefined : message.data.order_id)
             }
             break
           }

@@ -8,14 +8,18 @@ from datetime import datetime, timezone
 from pydantic import BaseModel, ConfigDict
 
 from app.database import get_db
-from app.models.notification import Notification
+from app.models.notification import AdminNotice, Notification
 from app.models.order import Order
 from app.models.user import User
+from app.routers.bot import verify_bot_key
 from app.routers.orders._helpers import may_open
+from app.services.admin_notices import in_their_channel
 from app.services.auth import get_current_user
+from app.services.notification_service import private_message
 
 
 router = APIRouter(prefix="/notifications", tags=["Notifications"])
+bot_router = APIRouter(prefix="/bot/notices", tags=["Bot Integration"], dependencies=[Depends(verify_bot_key)])
 
 
 class NotificationResponse(BaseModel):
@@ -183,4 +187,41 @@ async def delete_notification(
     await db.delete(notification)
     await db.commit()
 
+    return {"success": True}
+
+
+# ------------------------------------------------------------------------------------------- Discord
+
+AT_ONCE = 100  # what is left is for the next time that the bot asks
+
+
+@bot_router.get("")
+async def list_unsaid_notices(db: AsyncSession = Depends(get_db)):
+    """What Discord has not said yet and is still of some use, the oldest first: the bot was off, or it could not send it. The private
+    messages, and after them what the channel of the admins has to say. Each one is as the bot gets it when it is told."""
+    now = datetime.now(timezone.utc).replace(tzinfo=None)
+    rows = await db.execute(
+        select(Notification, User.discord_id, Order.order_number).join(User, User.id == Notification.user_id)
+        .outerjoin(Order, Order.id == Notification.order_id)
+        .where(Notification.discord_until > now).order_by(Notification.created_at).limit(AT_ONCE)
+    )
+    for_admins = await db.scalars(
+        select(AdminNotice).where(AdminNotice.discord_until > now).order_by(AdminNotice.created_at).limit(AT_ONCE)
+    )
+    return [
+        private_message(
+            discord_id=discord_id, title=notice.title, message=notice.message, order_number=number, status=notice.look, service_name=None,
+            url=notice.url, notice_id=str(notice.id),
+        ) for notice, discord_id, number in rows
+    ] + [in_their_channel(one.title, one.message, one.url, one.call_admins, notice_id=str(one.id)) for one in for_admins]
+
+
+@bot_router.post("/{notification_id}/said")
+async def notice_was_said(notification_id: UUID, db: AsyncSession = Depends(get_db)):
+    """Discord has said it, or whoever it is for takes no private messages: it is not kept any more."""
+    notice = await db.get(Notification, notification_id) or await db.get(AdminNotice, notification_id)
+    if not notice:
+        raise HTTPException(status_code=404, detail="Notification not found")
+    notice.discord_until = None
+    await db.commit()
     return {"success": True}

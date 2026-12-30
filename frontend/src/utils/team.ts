@@ -16,6 +16,10 @@ export function rolesText(roles: Record<string, number> | null | undefined): str
   return GAME_ROLES.filter(({ value }) => roles?.[value]).map(({ value, label }) => `${roles![value]} ${label}`).join(', ')
 }
 
+/** What a run or a team still needs: "2 Healer, 1 Tank". Empty if nobody fixed the roles, or they are complete. */
+export const rolesMissing = (roles: { role: string; filled: number; needed: number | null }[]): string =>
+  rolesText(Object.fromEntries(roles.map(({ role, filled, needed }) => [role, Math.max(0, (needed ?? 0) - filled)])))
+
 export function rolesTotal(roles: Team['roles']): number {
   return Object.values(roles ?? {}).reduce((sum, places) => sum + places, 0)
 }

@@ -49,6 +49,15 @@ RUN_SALES = {"coming_soon": "Coming soon", "closed": "Sales closed"}
 # What everybody reads of a run where most boosters wear one armour. What drops is not said: it does not depend on who goes
 RUN_LOOT = "All the {armor} that drops is for the customers"
 
+# How a booster is in a run
+SIGNUP = {"applied": "Waiting", "accepted": "In the Run", "declined": "Not Chosen", "withdrawn": "Withdrew"}
+
+# Written in the channel of each run. The web says it before somebody buys a seat
+WHO_GETS_WHAT = (
+    "An item that two customers want is for the one who paid for it. After that, for the VIPs who wear its armor, and then for the others. "
+    "If they are the same, they roll dice."
+)
+
 # Where the booster is while the order is in progress
 STAGES = {
     "waiting": ("Waiting to Start", "⏳"),
@@ -84,6 +93,14 @@ NOTICES = {
     "hand_over_received": ("✅", discord.Color.green()),
     "hand_over_problem": ("⚠️", discord.Color.red()),
     "owes_gold": ("⚠️", discord.Color.gold()),
+    # The run of a raid, for who boosts in it (raid_notices.py in the backend)
+    "run_leader": ("👑", discord.Color.gold()),
+    "run_in": ("⚔️", discord.Color.green()),
+    "run_out": ("↩️", discord.Color.greyple()),
+    "run_changed": ("🔁", discord.Color.blue()),
+    "run_moved": ("📅", discord.Color.gold()),
+    "run_soon": ("⏰", discord.Color.gold()),
+    "run_late": ("⚠️", discord.Color.red()),
 }
 
 

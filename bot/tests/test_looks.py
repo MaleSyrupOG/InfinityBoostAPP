@@ -83,6 +83,12 @@ def test_the_run_of_a_raid_has_the_names_the_colours_and_the_words_of_the_web():
     assert looks.RUN_LOOT == re.search(r"^export const runLoot = .*`(.+)`$", STATUS, re.M)[1].replace("${", "{")
 
 
+def test_who_boosts_in_a_run_is_as_on_the_web():
+    rows = re.search(r"^  signup: \{$(.*?)^  \},$", STATUS, re.S | re.M)[1]
+
+    assert looks.SIGNUP == dict(re.findall(r"(\w+): \{ label: '([^']+)'", rows)) and "declined" in looks.SIGNUP
+
+
 def test_each_stage_has_the_name_and_the_icon_of_the_web():
     web = {
         value: (label, json.loads(f'"{icon}"'))

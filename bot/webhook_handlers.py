@@ -9,6 +9,7 @@ import looks
 from addon_text import FIELD
 from cogs.applications import tell_rejected, welcome
 from cogs.base import server
+from cogs.notices import call_admins, call_admins_in_their_channel, notice_message, send_private
 from cogs.orders import how_its_payment_is
 from config import Config
 from ticket_access import kind_of_ticket, order_ticket, saved_channel, take_out
@@ -45,15 +46,7 @@ def _validate_discord_id(value: str | None) -> bool:
 async def _send_private(discord_id: str, **message) -> bool:
     """A private message. False if it did not arrive: they have them closed, they are not there or Discord failed. The answer
     to the backend says it (`delivered`), and it is in its log."""
-    try:
-        user = await _bot.fetch_user(int(discord_id))
-        await user.send(**message)
-        return True
-    except discord.Forbidden:
-        logger.warning("[Webhook] Cannot DM %s - DMs disabled", discord_id)
-    except discord.HTTPException as e:
-        logger.error("[Webhook] Failed to DM %s: %s", discord_id, e)
-    return False
+    return bool(await send_private(_bot, discord_id, **message))
 
 
 def _ticket(channel_id: str | None) -> discord.TextChannel | None:
@@ -293,7 +286,8 @@ async def handle_booster_payout(request):
 
 
 async def handle_notification(request):
-    """What the backend tells one person: a change of their order, or anything else that is theirs."""
+    """What the backend tells one person: a change of their order, or anything else that is theirs. One with a `notice_id` is kept there
+    until NoticesCog says it."""
     try:
         # Verify API key
         api_key = request.headers.get("X-Bot-Key")
@@ -302,13 +296,8 @@ async def handle_notification(request):
 
         data = await request.json()
         discord_id = data.get("discord_id")
-        title = data.get("title")
-        message = data.get("message")
-        order_number = data.get("order_number")
-        status = data.get("status")
-        service_name = data.get("service_name")
 
-        logger.info("[Webhook] Notification for %s: %s", discord_id, title)
+        logger.info("[Webhook] Notification for %s: %s", discord_id, data.get("title"))
 
         if not discord_id:
             return web.json_response({"error": "No discord_id provided"}, status=400)
@@ -317,16 +306,9 @@ async def handle_notification(request):
             logger.warning("[Webhook] Invalid discord_id: %s", discord_id)
             return web.json_response({"error": "Invalid discord_id"}, status=400)
 
-        icon, color = looks.of_notice(status)
-        embed = discord.Embed(title=f"{icon} {as_text(title)}", description=as_text(message, 4096), color=color)
-        if order_number:
-            embed.add_field(name="Order", value=order_number, inline=True)
-        if service_name:
-            embed.add_field(name="Service", value=as_text(service_name, FIELD), inline=True)
-        if data.get("url"):
-            embed.add_field(name="Website", value=f"[View on website]({Config.FRONTEND_URL}{data['url']})", inline=False)
-        embed.set_footer(text="Infinity Boost")
-        return web.json_response({"success": True, "delivered": await _send_private(discord_id, embed=embed)})
+        kept = _bot.get_cog("NoticesCog") if data.get("notice_id") else None
+        delivered = await kept.say(data) if kept else await _send_private(discord_id, **notice_message(data))
+        return web.json_response({"success": True, "delivered": delivered})
     except (json.JSONDecodeError, KeyError, ValueError) as e:
         logger.warning("[Webhook] Notification bad payload: %s", e)
         return web.json_response({"error": "Invalid request payload"}, status=400)
@@ -628,28 +610,10 @@ async def handle_tracking_update(request):
         return web.json_response({"error": "Internal server error"}, status=500)
 
 
-async def _call_admins(channel: discord.TextChannel | None, data: dict, message: str, name: str, link: str) -> bool:
-    """Write a notice for the admins in a channel, and mention them if somebody waits for one of them. False if it is not there."""
-    if channel is None:
-        return False
-    embed = discord.Embed(title=as_text(data["title"], 256), description=as_text(message, 4096), color=discord.Color.gold())
-    if data["order_number"]:
-        embed.add_field(name="Order", value=data["order_number"], inline=True)
-    embed.add_field(name=as_text(name), value=f"[{as_text(link)}]({Config.FRONTEND_URL}{data['url']})", inline=False)
-    try:
-        await channel.send(
-            f"<@&{Config.ADMIN_ROLE_ID}>" if data["call_admins"] and Config.ADMIN_ROLE_ID else None, embed=embed,
-            allowed_mentions=discord.AllowedMentions(everyone=False, roles=True, users=False),
-        )
-    except discord.HTTPException as e:
-        logger.warning("[Webhook] Could not tell the admins in %s: %s", channel.name, e)
-        return False
-    return True
-
-
 async def handle_admin_notice(request):
     """What the backend tells the admins (tell_admins): in the ticket of its order, if the customer reads it there too, or in the
-    channel of their alerts. Once: the channel has it when the ticket is gone or does not take it."""
+    channel of their alerts. Once: the channel has it when the ticket is gone or does not take it. One with a `notice_id` is kept there
+    until NoticesCog says it in the channel."""
     if not _verify_api_key(request.headers.get("X-Bot-Key")):
         return web.json_response({"error": "Unauthorized"}, status=401)
     guild = server(_bot)
@@ -657,12 +621,10 @@ async def handle_admin_notice(request):
         return web.json_response({"error": "Discord is not available"}, status=503)
     try:
         data = await request.json()
-        ticket = data["ticket"]
-        told = bool(ticket) and await _call_admins(
+        ticket, kept = data["ticket"], _bot.get_cog("NoticesCog") if data.get("notice_id") else None
+        told = await kept.say(data) if kept else bool(ticket) and await call_admins(
             _ticket(ticket["channel_id"]), data, ticket["message"], "For the Admins", "Open it on the website",
-        ) or await _call_admins(
-            guild.get_channel(Config.alerts_channel_id()), data, data["message"], "Website", "View on website",
-        )
+        ) or await call_admins_in_their_channel(guild, data)
     except (json.JSONDecodeError, KeyError, TypeError) as e:
         logger.warning("[Webhook] Admin notice bad payload: %s", e)
         return web.json_response({"error": "Invalid request payload"}, status=400)

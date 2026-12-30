@@ -171,6 +171,13 @@ async def send_push_notification(
     }
 
 
+def _in_utc(text: str) -> str:
+    """The notification of a phone cannot say a time on its clock (notification_service.time_mark)."""
+    return re.sub(
+        r"<t:(\d+):\w>", lambda mark: f"{datetime.fromtimestamp(int(mark[1]), timezone.utc):%d %b %Y, %H:%M} UTC", text,
+    )
+
+
 # Pushes still on their way: asyncio only keeps a weak reference to a task. Each one holds a connection
 # to the database while it waits, and a whole team can be invited at once.
 on_their_way: set[asyncio.Task] = set()
@@ -191,6 +198,6 @@ async def _push(notice: dict) -> None:
 
 def push_soon(**notice) -> None:
     """A push on its own, after the commit of what it tells: the push service can take seconds, and nobody waits for it."""
-    push = asyncio.create_task(_push(notice))
+    push = asyncio.create_task(_push({**notice, "body": _in_utc(notice["body"])}))
     on_their_way.add(push)
     push.add_done_callback(on_their_way.discard)

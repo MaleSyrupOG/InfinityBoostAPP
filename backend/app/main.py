@@ -79,7 +79,10 @@ from app.routers.config import router as config_router
 from app.routers.bot_characters import router as bot_characters_router
 from app.routers.seo import router as seo_router
 from app.routers.partner import router as partner_router, admin_router as partner_admin_router, know_the_keys
-from app.routers.raids import router as raids_router, admin_router as raids_admin_router, bot_router as raids_bot_router
+from app.routers.notifications import bot_router as notices_bot_router
+from app.routers.raids import (
+    router as raids_router, admin_router as raids_admin_router, booster_router as raids_booster_router, bot_router as raids_bot_router,
+)
 from app.websocket import manager
 from app.services import private_files
 from app.services.auth import decode_token
@@ -819,6 +822,22 @@ async def payment_deadline_task():
             audit_logger.error("[PAYMENT] Error in payment deadline task: %s", e, exc_info=True)
 
 
+async def raid_notice_task():
+    """Tell what is due of the raid runs: an hour before one starts, its limit to cancel, and that nobody has started it."""
+    from app.database import async_session
+    from app.services.raid_notices import run_raid_notices
+
+    while True:
+        try:
+            await asyncio.sleep(60)
+            async with async_session() as db:
+                await run_raid_notices(db)
+        except asyncio.CancelledError:
+            raise
+        except Exception as e:
+            audit_logger.error("[RAID] Error in the notices of the raid runs: %s", e, exc_info=True)
+
+
 async def stuck_order_monitoring_task():
     """Monitor for stuck orders (no progress beyond 2x SLA thresholds)."""
     from app.database import async_session
@@ -1204,6 +1223,10 @@ async def lifespan(app: FastAPI):
     payment_task = asyncio.create_task(payment_deadline_task())
     logger.info("Payment deadline monitor started")
 
+    # Start the notices of the raid runs background task (60s interval)
+    raid_task = asyncio.create_task(raid_notice_task())
+    logger.info("Raid run notices started")
+
     # Start stale payment monitoring background task
     stale_payment_task = asyncio.create_task(stale_payment_monitoring_task())
     logger.info("Stale payment monitor started")
@@ -1243,11 +1266,12 @@ async def lifespan(app: FastAPI):
     assignment_task.cancel()
     roll_expiry_task.cancel()
     payment_task.cancel()
+    raid_task.cancel()
     stale_payment_task.cancel()
     payout_reminder_bg_task.cancel()
     review_reminder_bg_task.cancel()
     role_sync_task.cancel()
-    for task in [sla_task, sla_retry_task, stuck_task, assignment_task, roll_expiry_task, payment_task, stale_payment_task, payout_reminder_bg_task, review_reminder_bg_task, role_sync_task]:
+    for task in [sla_task, sla_retry_task, stuck_task, assignment_task, roll_expiry_task, payment_task, raid_task, stale_payment_task, payout_reminder_bg_task, review_reminder_bg_task, role_sync_task]:
         try:
             await task
         except asyncio.CancelledError:
@@ -1391,7 +1415,9 @@ app.include_router(partner_router)
 app.include_router(partner_admin_router)
 app.include_router(raids_router)
 app.include_router(raids_admin_router)
+app.include_router(raids_booster_router)
 app.include_router(raids_bot_router)
+app.include_router(notices_bot_router)
 
 # Everybody reads the pictures of what is sold. The other uploads have a route of their own below.
 for _subdir in ("services", "games", "bundles"):

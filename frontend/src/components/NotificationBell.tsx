@@ -4,6 +4,7 @@ import { notificationsApi, Notification } from '../services/api'
 import { Link } from 'react-router'
 import { deadline } from '../pages/booster/shared/RollCountdown'
 import { orderStatus } from '../utils/status'
+import { showTimes } from '../utils/format'
 
 /** A notice of a change of an order looks like its status, as its message of Discord does. */
 const ofStatus = (status: string) => {
@@ -197,7 +198,7 @@ export default function NotificationBell() {
                         </p>
                         {/* Whole: no other page has it, and a notice for the admins can be a list */}
                         <p className="max-h-40 overflow-y-auto whitespace-pre-line break-words text-sm text-gray-400">
-                          {notification.message}
+                          {showTimes(notification.message)}
                         </p>
                         <div className="flex items-center justify-between mt-1">
                           {link && (

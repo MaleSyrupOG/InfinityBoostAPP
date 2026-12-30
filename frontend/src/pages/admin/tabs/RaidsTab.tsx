@@ -58,6 +58,7 @@ function RunCard({ run, onOpen, onMove, onCancel }: {
         </dd>
       </dl>
       <div className="flex flex-wrap gap-x-5 border-t border-gray-700 pt-1">
+        <Link to={ROUTES.adminRaidRun(run.number)} aria-label={`Boosters of ${run.name}`} className={`${action} text-wow-gold inline-flex items-center`}>Boosters</Link>
         {isScheduled && <button type="button" aria-label={`Edit ${run.name}`} className={`${action} text-wow-gold`} onClick={() => onOpen({ run })}>Edit</button>}
         <button type="button" aria-label={`Copy ${run.name}`} className={`${action} text-wow-gold`} onClick={() => onOpen({ run, isCopy: true })}>Copy run</button>
         {isScheduled && <button type="button" aria-label={`Move ${run.name}`} className={`${action} text-wow-gold`} onClick={onMove}>Move run</button>}
@@ -173,8 +174,8 @@ export default function RaidsTab() {
         onCancel={() => setTarget(null)}
         title={target?.what === 'cancel' ? `Cancel ${target.run.name}` : `Move ${target?.run.name}`}
         message={target?.what === 'cancel'
-          ? `Cancel the run of ${target.run.service.name}, ${formatMoment(target.run.start_at)}? It is final, and its page and its message in Discord will say it.`
-          : 'The limit to cancel and the close of the sales keep their distance from the new date.'}
+          ? `Cancel the run of ${target.run.service.name}, ${formatMoment(target.run.start_at)}? It is final. Its boosters hear it, and its page and its message in Discord will say it.`
+          : 'The limit to cancel and the close of the sales keep their distance from the new date. Its boosters hear the new date.'}
         confirmLabel={target?.what === 'cancel' ? 'Cancel run' : 'Move run'}
         cancelLabel={target?.what === 'cancel' ? 'Keep it' : 'Cancel'}
         variant={target?.what === 'cancel' ? 'danger' : 'warning'}

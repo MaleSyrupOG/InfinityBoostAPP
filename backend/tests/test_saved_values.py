@@ -49,6 +49,7 @@ TABLES = {
     "ReviewCreate": "Review", "ReviewUpdate": "Review",
     "RaidPriceWrite": "RaidPrice", "RunEdit": "RaidRun", "RunLeader": "RaidSignup", "RunMessage": "RaidRun", "RunMove": "RaidRun",
     "RunSells": "RaidRunPrice", "RunVersion": "RaidRun", "RunWrite": "RaidRun",
+    "ChannelIds": "RaidRun", "LeaderChoice": "RaidSignup", "SignupWrite": "RaidSignup", "SpecChange": "RaidSignup",
     "SLAConfigCreate": "SLAConfig", "SLAConfigUpdate": "SLAConfig", "SavedCharacterCreate": "SavedCharacter",
     "SavedCharacterUpdate": "SavedCharacter", "ServiceCapacityUpdate": "ServiceCapacity", "ServiceCreate": "Service",
     "ServiceOptionCreate": "ServiceOption", "ServiceUpdate": "Service", "ShiftCreate": "BoosterShift",
@@ -108,7 +109,10 @@ NOT_SAVED = {
     "/booster-payments/bot/confirm?discord_id", "/booster-payments/bot/confirm?payment_code",
     "/bot/advertiser-applications/{app_id}/review?admin_discord_id",
     "/bot/booster-applications/{app_id}/review?admin_discord_id", "/push/unsubscribe?endpoint",
-    "OpenTicket.channel_id", "OpenTicket.order_number", "PastedInDiscord.discord_id",
+    "OpenTicket.channel_id", "OpenTicket.order_number", "PastedInDiscord.discord_id", "LeaderChoice.discord_id",
+    *(f"/bot/raids/{{number}}/{what}?discord_id" for what in (
+        "signup", "withdraw", "leader", "boosters/{booster_id}/accept", "boosters/{booster_id}/decline", "boosters/{booster_id}/spec",
+    )),
     # A code of the addon, which is not saved: what is inside is looked at one by one (test_addon_codes.py)
     "Pasted.code", "PastedInDiscord.code", "MailTicked.code", "MailTicked.at", "MailTicked.arrived_before", "MailTicked.copper",
     "ArrivedTicked.character",
@@ -133,7 +137,7 @@ NULL_IS_NOT_SAVED = {
     "AdminOrderCreate", "AutoAssignConfigUpdate", "BotOrderCreate", "BotOrderUpdate", "BotTransactionCreate", "BundleUpdate",
     "FlashSaleUpdate", "LoyaltyTierConfigUpdateRequest", "MilestoneConfigUpdateRequest", "OrderCreate", "OrderUpdate",
     "OverrideStatusRequest", "PartialCompletionReviewRequest", "PushSubscriptionUpdate", "RaidPriceWrite", "ReassignBoosterRequest",
-    "RunEdit", "RunSells", "RunWrite",
+    "RunEdit", "RunSells", "RunWrite", "LeaderChoice",
     "ReviewUpdate", "SLAConfigUpdate", "ShiftUpdate", "TierConfigUpdateRequest", "TransactionCreate", "UpdatePartnerRequest",
     "UserSelfUpdate",
 }

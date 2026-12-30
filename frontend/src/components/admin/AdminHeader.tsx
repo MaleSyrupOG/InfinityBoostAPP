@@ -3,6 +3,7 @@ import { Link, useLocation, useNavigate } from 'react-router'
 import { Menu, BookOpen } from 'lucide-react'
 import { useAuth } from '../../context/AuthContext'
 import NotificationBell from '../NotificationBell'
+import { runPageTitle } from '../../utils/raids'
 
 const ROUTE_TITLES: Record<string, string> = {
   '/admin': 'Command Center',
@@ -28,6 +29,7 @@ const ROUTE_TITLES: Record<string, string> = {
 function deriveTitle(pathname: string): string {
   const segments = pathname.replace(/^\/admin\/?/, '').split('/').filter(Boolean)
   if (segments.length === 0) return 'Dashboard'
+  if (segments[0] === 'raids') return runPageTitle(segments[1])
   return segments[segments.length - 1]
     .split('-')
     .map((word) => word.charAt(0).toUpperCase() + word.slice(1))

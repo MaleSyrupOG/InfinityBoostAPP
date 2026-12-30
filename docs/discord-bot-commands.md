@@ -42,7 +42,7 @@ they open to the role of `ADMIN_ROLE_ID`, which is the one that they mention, an
 | `/apply-referral` | Apply a referral code from a friend | Before the first order, also one that an advertiser booked for you, once, and not your own. The answer says what the two get: those numbers stay, whatever changes later. The same code can be used on the dashboard of the web, or in the order window. The code of an affiliate goes only in the order window, and the answer says so |
 | `/schedule` | Schedule a boost for a specific time | Set a preferred date/time (UTC) for your order, up to 60 days ahead (`SCHEDULE_MAX_DAYS` in the backend). Same menu, prices, loyalty discount, balance, teams and rules as `/order` |
 | `/services` | Browse available boosting services | The categories of the website, and the bundles, with their exact prices of now: a sale crosses out the old price and says until when. The prices are the ones for everybody: a note says that the discount of a loyalty tier comes off when ordering. A service or a bundle done by a team says how many boosters it has. A raid says "From" and what its cheapest seat costs in each region, and that it is sold in its runs. If there are more bundles than fit in the message, it says how many are left on the web |
-| `/raids` | See the raid runs that come | A raid is sold by the seat, in runs with a date that an admin schedules on the web (Raid Runs, in the panel). The list says when each one is, how many seats are left, its armor, what its cheapest seat costs and whether its sales are closed, and links to its page. The channel of the runs (`RAIDS_CHANNEL_ID`) has a message for each one, which is edited when something of it changes: the date, the seats and the price of each type, the items that can be paid for on top of a seat, the sale of the raid and until when a seat can be cancelled for its gold. Seats are not sold yet: in the place of the button it says "Coming soon". Its message follows the run until it is over, also after its time comes or its raid is turned off, so when a run is cancelled or moved it always says it. Without that channel, the runs are here and on the web |
+| `/raids` | See the raid runs that come | A raid is sold by the seat, in runs with a date that an admin schedules on the web (Raid Runs, in the panel). The list says when each one is, how many seats are left, its armor, what its cheapest seat costs and whether its sales are closed, and links to its page. The channel of the runs (`RAIDS_CHANNEL_ID`) has a message for each one, which is edited when something of it changes: the date, the seats and the price of each type, the items that can be paid for on top of a seat, the sale of the raid and until when a seat can be cancelled for its gold. Seats are not sold yet: in the place of the button it says "Coming soon". Its message follows the run until it is over, also after its time comes or its raid is turned off, so when a run is cancelled or moved it always says it. Under it there are the buttons of the [boosters of a run](#the-buttons-of-a-raid-run). Without that channel, the runs are here and on the web |
 | `/link-character` | Quick-link your WoW character (unverified) | Basic character association |
 | `/verify-character` | Verify your WoW character with addon token | Full verification via in-game addon |
 | `/my-character` | Show your linked character and verification status | Displays current link info |
@@ -161,3 +161,23 @@ The characters that receive the gold of the customers are in Payments, Gold Rece
 support ticket names the ones of the orders that whoever asks has to pay, and says which ones were marked as sent already. An advertiser
 who may collect the gold of the orders that they book is in that same page. For those orders, Payment Info only says that it was paid and
 starts when an admin has the gold: the boosters read it too.
+
+## The buttons of a raid run
+
+The message of each run has them, and they work after the bot restarts. What they show is only for whoever presses, and what each one
+can do is of the account on the web: they do the same as `/booster/raids` and `/admin/raids`, with the same reasons.
+
+| Button | Who | What it does |
+|--------|-----|--------------|
+| **Sign up** | Boosters and admins | Says what the run pays at least, what the leader gets, how long it lasts and what is missing. Then it asks for the class, the specialization, the character, whether it has killed bosses of the raid this week, and a note. It also corrects what was written while nobody has answered. Whoever an admin named the leader writes theirs here too |
+| **My raid** | Whoever signed up | How they are in the run, with **Correct it**, **Withdraw** or **I can't come**, which asks first |
+| **Manage** | The leader of the run and the admins with the permission of the orders | Who waits, who goes and what is missing. Accept, accept instead of somebody, decline, take out and another specialization. An admin also chooses another leader. A role that is full or another armor is a warning, and the number of spots the only limit |
+| **I can't come** | Who goes | Under the private message of an hour before |
+
+The private channel of a run (`raid-12`) opens in the category of `RAIDS_CHANNEL_ID` with the first booster who is accepted besides the
+leader, or with the first seat. It has who goes and the admins, and one pinned message with all of them. Whoever leaves the run leaves
+the channel, and whoever was not in the server gets in when they join. It is deleted a day after the run ends. No price and no payment is
+ever written there. If Discord does not let the bot open it, the admins hear it once and it is tried again every 10 minutes.
+
+What the boosters and the admins hear of a run is kept until Discord says it: if the bot was off, it says it once when it is back. The
+boosters read it in private, and the admins in the channel of their alerts (`SLA_ALERT_CHANNEL_ID`, or `AUDIT_LOG_CHANNEL_ID`).

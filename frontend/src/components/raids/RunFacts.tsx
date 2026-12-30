@@ -1,0 +1,129 @@
+import type { ReactNode } from 'react'
+import type { CrewMember, RunCrew, RunForBooster } from '../../services/api'
+import { REGION_LABELS } from '../../types/region'
+import { formatDuration, formatGold, formatMoment } from '../../utils/format'
+import { GAME_ROLE_LABELS, nameOfKey } from '../../utils/wow-constants'
+
+/** "Fire Mage". */
+export const plays = ({ character_class, spec }: { character_class: string; spec: string }) => `${nameOfKey(spec)} ${nameOfKey(character_class)}`
+
+/** Their character as it is found in the game. Null: they have not written it. */
+export const characterOf = ({ character_name, character_realm }: { character_name: string | null; character_realm: string | null }) =>
+  character_name && `${character_name}-${character_realm}`
+
+/** An estimate, until the run is closed. */
+export const about = (gold: number) => `~${formatGold(gold)}`
+
+const Fact = ({ name, children }: { name: string; children: ReactNode }) => (
+  <div className="flex flex-col sm:flex-row sm:justify-between gap-x-4 py-2 border-b border-midnight-void/40 last:border-0">
+    <dt className="text-gray-400 shrink-0">{name}</dt>
+    <dd className="sm:text-right break-words min-w-0">{children}</dd>
+  </div>
+)
+
+export function Section({ name, note, children }: { name: string; note?: ReactNode; children: ReactNode }) {
+  return (
+    <section aria-label={name} className="card p-4 sm:p-6 min-w-0">
+      <h2 className="font-bold text-lg">{name}</h2>
+      {note && <p className="text-sm text-gray-400 mt-1">{note}</p>}
+      <div className="mt-3">{children}</div>
+    </section>
+  )
+}
+
+/** When it is and who leads it. */
+export function RunFacts({ crew: { run, leader } }: { crew: RunForBooster }) {
+  return (
+    <Section name="The run">
+      <dl>
+        <Fact name="Starts">{formatMoment(run.start_at)}</Fact>
+        {run.service.estimated_minutes != null && <Fact name="Lasts about">{formatDuration(run.service.estimated_minutes)}</Fact>}
+        <Fact name="Region">{REGION_LABELS[run.region]}</Fact>
+        <Fact name="Leader">{leader ?? 'Nobody yet'}</Fact>
+      </dl>
+    </Section>
+  )
+}
+
+/** What it pays at least, before anybody signs up for it. `isForAdmin`: they read what each one gets, also if they lead it. */
+export function RunPay({ crew, isForAdmin = false }: { crew: RunForBooster; isForAdmin?: boolean }) {
+  const { pay, leader_extra_bp } = crew, leads = crew.is_leader && !isForAdmin
+  const left = pay.seats - pay.sold, extra = `${leader_extra_bp / 100}% of the part of the boosters for organizing it`
+  return (
+    <Section name={isForAdmin ? 'What it pays' : 'Your payout'}>
+      {pay.share > 0 ? (
+        <>
+          <p className="text-wow-gold text-2xl font-black">
+            {about(leads ? pay.leader : pay.share)}{isForAdmin && <span className="text-sm font-normal text-gray-400"> for each booster</span>}
+          </p>
+          <p className="text-sm text-gray-400 mt-1">
+            At least. {pay.sold} of {pay.seats} seats {pay.sold === 1 ? 'is' : 'are'} sold.{left > 0 && ' The others count at the cheapest price.'}
+          </p>
+        </>
+      ) : <p>Nothing yet: no seat is sold, and the sales are closed.</p>}
+      <p className="text-sm text-gray-400 mt-2">
+        {leads ? `It has your ${extra}. Each of the others gets ${about(pay.share)}.`
+          : `The leader gets ${extra}${pay.leader > 0 ? `: ${about(pay.leader)} in all` : ''}.`}
+      </p>
+      <p className="text-sm text-gray-400 mt-2">
+        It is an estimate until the run is closed: a discount or something that is given back lowers it. Who does not come, or leaves, is not paid.
+      </p>
+    </Section>
+  )
+}
+
+/** How many are in, and what is missing. */
+export function RunNeeds({ crew: { run, spots_taken, roles, armor_filled } }: { crew: RunForBooster }) {
+  return (
+    <Section name="Boosters">
+      <p className="text-2xl font-black">{spots_taken} of {run.boosters}</p>
+      <ul className="mt-3 grid grid-cols-2 gap-2 text-sm">
+        {roles.map(({ role, filled, needed }) => (
+          <li key={role} className="flex justify-between gap-2 bg-gray-800/50 rounded-lg px-3 py-2">
+            <span className="min-w-0">{GAME_ROLE_LABELS[role]}</span>
+            <span className={`whitespace-nowrap font-medium ${needed === null ? '' : filled < needed ? 'text-yellow-400' : filled > needed ? 'text-orange-400' : 'text-green-400'}`}>
+              {needed === null ? filled : `${filled} of ${needed}`}
+            </span>
+          </li>
+        ))}
+      </ul>
+      {run.armor && <p className="text-sm text-gray-400 mt-3">{armor_filled} of {run.boosters} wear {run.armor}</p>}
+    </Section>
+  )
+}
+
+/** Who goes, for who goes too. */
+export function RunRoster({ crew }: { crew: CrewMember[] }) {
+  return (
+    <Section name="Who goes">
+      <ul className="space-y-2">
+        {crew.map((one) => (
+          <li key={one.booster_id} className="bg-gray-800/50 rounded-lg px-3 py-2 text-sm break-words">
+            <span className="font-semibold">{one.name}</span>{one.is_leader && <span className="text-wow-gold"> · Leader</span>}
+            <span className="block text-gray-400">{[plays(one), GAME_ROLE_LABELS[one.role], characterOf(one)].filter(Boolean).join(' · ')}</span>
+          </li>
+        ))}
+      </ul>
+    </Section>
+  )
+}
+
+/** The customers, with what they get and never what they paid. */
+export function RunCustomers({ customers }: { customers: NonNullable<RunCrew['customers']> }) {
+  return (
+    <Section name="Customers">
+      {customers.length === 0 ? <p className="text-sm text-gray-400">No seat is taken yet.</p> : (
+        <ul className="space-y-2">
+          {customers.map((one, n) => (
+            <li key={n} className="bg-gray-800/50 rounded-lg px-3 py-2 text-sm break-words">
+              <span className="font-semibold">{characterOf(one)}</span>
+              <span className="block text-gray-400">
+                {[one.character_class && nameOfKey(one.character_class), one.armor && nameOfKey(one.armor), [one.seat, one.item].filter(Boolean).join(' · ')].filter(Boolean).join(' · ')}
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </Section>
+  )
+}

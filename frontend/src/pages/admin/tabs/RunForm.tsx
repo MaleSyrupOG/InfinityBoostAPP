@@ -2,11 +2,10 @@ import { useId, useState, type FormEvent, type ReactNode } from 'react'
 import { useMutation } from '@tanstack/react-query'
 import { raidsApi, type AdminRun, type RaidPrice, type RunData, type RunFormData } from '../../../services/api'
 import { RolePlaces } from '../../../components/admin/TeamFields'
-import ClassSelect from '../../../components/ClassSelect'
-import { useClasses } from '../../../hooks/useClasses'
+import ClassAndSpec from '../../../components/raids/ClassAndSpec'
 import { REGIONS, REGION_LABELS, getRegionPrice, type Region } from '../../../types/region'
 import { formatGold, formatMoment } from '../../../utils/format'
-import { GAME_ROLE_LABELS, nameOfKey } from '../../../utils/wow-constants'
+import { nameOfKey } from '../../../utils/wow-constants'
 import { apiReason } from '../../../utils/apiError'
 import { fieldTime, hoursBefore, readFieldTime, timeBefore } from './fieldTime'
 
@@ -72,7 +71,6 @@ interface RunFormProps {
 export default function RunForm({ offers, run, isCopy = false, onSaved, onCancel }: RunFormProps) {
   const id = useId()
   const edited = isCopy ? undefined : run
-  const classes = useClasses()
   const [refusal, setRefusal] = useState<string | null>(null)
   const pricesOf = (raid: string) => offers.raids.find((one) => one.id === raid)?.raid_prices ?? []
 
@@ -86,6 +84,7 @@ export default function RunForm({ offers, run, isCopy = false, onSaved, onCancel
   const [roles, setRoles] = useState(run?.roles ?? null)
   const [armor, setArmor] = useState(run?.armor ?? '')
   const [leader, setLeader] = useState(run?.leader ? { ...run.leader } : { user_id: '', character_class: '', spec: '' })
+  const [keepsLeader, setKeepsLeader] = useState(false)
   const [extra, setExtra] = useState(percent(run?.leader_extra_bp ?? 500))
   const [rate, setRate] = useState(percent(run?.boosters_rate_bp ?? offers.boosters_rate_bp))
   // A copy is a new run: it cannot sell what is off in the list now, or is not there
@@ -99,6 +98,7 @@ export default function RunForm({ offers, run, isCopy = false, onSaved, onCancel
   const raid = offers.raids.find((one) => one.id === raidId)
   const people = (Number(seats) || 0) + (Number(boosters) || 0)
   const fits = !raid || people <= raid.raid_max_players
+  const formerLeader = edited?.leader && edited.leader.user_id !== leader.user_id ? edited.leader : null
   const isBought = !!edited?.bought, isRead = !!edited?.signed_up, isReserved = !!edited?.seats_taken
   const zone = Intl.DateTimeFormat().resolvedOptions().timeZone
 
@@ -121,7 +121,6 @@ export default function RunForm({ offers, run, isCopy = false, onSaved, onCancel
     return startsAt ? timeBefore(startsAt, hours) : null
   }
   const cancelUntil = limit(cancelHours, edited?.cancel_until), salesCloseAt = limit(salesHours, edited?.sales_close_at)
-  const specs = classes.find((one) => one.key === leader.character_class)?.specs ?? []
   const most = lines.filter((line) => line.isSold && line.kind === 'seat')
   const sellable = most.every((line) => line.max) ? most.reduce((sum, line) => sum + Number(line.max), 0) : Infinity
 
@@ -149,6 +148,7 @@ export default function RunForm({ offers, run, isCopy = false, onSaved, onCancel
       sells: lines.filter((line) => line.isSold).map((line) => ({
         ...line.source, price: Number(line.price), max_sold: line.kind === 'seat' && line.max ? Number(line.max) : null,
       })),
+      ...(formerLeader ? { keep_leader: keepsLeader } : {}),
     })
   }
 
@@ -260,19 +260,12 @@ export default function RunForm({ offers, run, isCopy = false, onSaved, onCancel
             {offers.boosters.map((one) => <option key={one.id} value={one.id}>{one.name}</option>)}
           </select>
         </Field>
-        {leader.user_id && (
-          <div className="grid grid-cols-2 gap-3">
-            <Field label="Class" id={`${id}-class`}>
-              <ClassSelect id={`${id}-class`} className="select" value={leader.character_class} onChange={(key) => setLeader({ ...leader, character_class: key, spec: '' })} required />
-            </Field>
-            <Field label="Specialization" id={`${id}-spec`}>
-              <select id={`${id}-spec`} className="select" value={leader.spec} onChange={(e) => setLeader({ ...leader, spec: e.target.value })} required>
-                <option value="">Choose one</option>
-                {leader.spec && !specs.some((spec) => spec.key === leader.spec) && <option value={leader.spec}>{nameOfKey(leader.spec)}</option>}
-                {specs.map((spec) => <option key={spec.key} value={spec.key}>{spec.name} · {GAME_ROLE_LABELS[spec.role]}</option>)}
-              </select>
-            </Field>
-          </div>
+        {leader.user_id && <ClassAndSpec value={leader} onChange={(plays) => setLeader({ ...leader, ...plays })} />}
+        {formerLeader && (
+          <label className="flex items-center gap-2 min-h-[44px] text-sm">
+            <input type="checkbox" checked={keepsLeader} onChange={(e) => setKeepsLeader(e.target.checked)} />
+            <span className="min-w-0 break-words">{formerLeader.name} stays as a booster, if a spot is free</span>
+          </label>
         )}
       </fieldset>
 

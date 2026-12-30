@@ -79,12 +79,13 @@ Todo está en `codex/entorno-local-aislado`. No hay PR hacia `main`. El detalle 
 - **El oro se envía con el addon** (versión 1.1.0): la web o Discord dan una lista, el addon envía un correo por fila junto a un buzón y devuelve un código que lo apunta todo de una vez. Vale para lo que entrega un anunciante y para los pagos que abre un administrador, y `/payout-export` ahora los abre. Lo que llega al buzón de un administrador también se pega como código: se lee qué haría cada correo y no se apunta nada hasta que dice que sí. Todo se puede hacer también a mano. Probado con una copia pequeña del juego, todavía no en el juego real.
 - **Nadie se paga a sí mismo**, ni como booster ni como anunciante: lo hace otro administrador. El dueño sí puede, porque puede ser el único.
 - **README nuevo en inglés**, con capturas de datos inventados, y **licencia «todos los derechos reservados»**: el código se puede leer y su demo local se puede ejecutar para evaluarlo, y nada más.
+- **Runs de raid, parte 2 de 5, los boosters**: se apuntan en `/booster/raids` o con **Sign up** en Discord, después de leer lo que cobrarían como mínimo. El líder y los administradores aceptan, rechazan, sacan, cambian a uno por otro y cambian la especialización, y un administrador elige a otro líder. Cada run tiene un canal privado en Discord con un mensaje fijo de quién va. Cada aviso se dice una vez en cada lado, también si el bot estaba apagado, y los que tienen hora salen solos: el límite para cancelar, los pagos sin comprobar, una hora antes y media hora después si nadie ha empezado.
 
 La demo local se actualiza al terminar cada bloque.
 
 ## Siguiente, en este orden
 
-1. Runs de raid, las cuatro partes que faltan: boosters, plazas, la noche y el oro, y remates. Las plazas no se venden hasta la cuarta de las cinco. En el servidor real hay que crear antes el canal de las runs y el de los avisos de los administradores, y escribir `RAIDS_CHANNEL_ID` y `SLA_ALERT_CHANNEL_ID`.
+1. Runs de raid, las tres partes que faltan: plazas, la noche y el oro, y remates. Las plazas no se venden hasta la cuarta de las cinco. En el servidor real hay que crear antes el canal de las runs y el de los avisos de los administradores, y escribir `RAIDS_CHANNEL_ID` y `SLA_ALERT_CHANNEL_ID`.
 2. Revisión completa de los paneles de administración, boosters y anunciantes: quitar lo repetido o innecesario y dejar la app coherente también a nivel visual. La lista se enseña antes de quitar o mover nada.
 3. Otra prueba en el servidor real de Discord con todo lo nuevo, y la del addon en el juego.
 4. Preparar la vuelta a producción, cuando todo lo anterior esté terminado. `OWNER_DISCORD_ID` se escribe en la misma actualización: sin él, nadie puede dar permisos.

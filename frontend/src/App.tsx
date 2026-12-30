@@ -42,12 +42,15 @@ const AssignedPage = lazy(() => import('./pages/booster/AssignedPage'))
 const MyOrdersPage = lazy(() => import('./pages/booster/MyOrdersPage'))
 const EarningsPage = lazy(() => import('./pages/booster/EarningsPage'))
 const PerformancePage = lazy(() => import('./pages/booster/PerformancePage'))
+const BoosterRaidsPage = lazy(() => import('./pages/booster/RaidsPage'))
+const BoosterRunPage = lazy(() => import('./pages/booster/RunPage'))
 
 // Admin layout and pages (lazy-loaded, code-split)
 const AdminLayout = lazy(() => import('./components/admin/AdminLayout'))
 const CommandCenter = lazy(() => import('./pages/admin/CommandCenter'))
 const OrdersTab = lazy(() => import('./pages/admin/tabs/OrdersTab'))
 const RaidsTab = lazy(() => import('./pages/admin/tabs/RaidsTab'))
+const AdminRunPage = lazy(() => import('./pages/admin/RunPage'))
 const BulkImportTab = lazy(() => import('./pages/admin/tabs/BulkImportTab'))
 const BoosterPaysTab = lazy(() => import('./pages/admin/tabs/BoosterPaysTab'))
 const AdvertiserPaysTab = lazy(() => import('./pages/admin/tabs/AdvertiserPaysTab'))
@@ -113,6 +116,8 @@ function App() {
           <Route path="rolling" element={<RollingPage />} />
           <Route path="assigned" element={<AssignedPage />} />
           <Route path="orders" element={<MyOrdersPage />} />
+          <Route path="raids" element={<BoosterRaidsPage />} />
+          <Route path="raids/:number" element={<BoosterRunPage />} />
           <Route path="earnings" element={<EarningsPage />} />
           <Route path="performance" element={<PerformancePage />} />
         </Route>
@@ -134,6 +139,7 @@ function App() {
           <Route path="orders/:id" element={<OrderDetail />} />
           <Route path="orders/import" element={<BulkImportTab />} />
           <Route path="raids" element={<RaidsTab />} />
+          <Route path="raids/:number" element={<AdminRunPage />} />
           <Route path="payments/booster" element={<BoosterPaysTab />} />
           <Route path="payments/advertiser" element={<AdvertiserPaysTab />} />
           <Route path="payments/transactions" element={<TransactionsTab />} />

@@ -70,6 +70,13 @@ class RaidRun(Base):
     boosters_rate_bp: Mapped[int] = mapped_column(Integer)  # of what the customers pay
     # Of its message in the channel of the runs. None: it has none, or it needs no more changes
     message_id: Mapped[str | None] = mapped_column(String(50), nullable=True)
+    # The private channel of who goes, and the message that is pinned there. None: nobody has opened it, or it was deleted
+    channel_id: Mapped[str | None] = mapped_column(String(50), nullable=True)
+    pinned_id: Mapped[str | None] = mapped_column(String(50), nullable=True)
+    ended_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)  # its channel stays some hours more
+    # What was told and is not told again: the notices with an hour, also the ones whose hour had passed when it got its date (moments in
+    # services/raid_runs.py), and that Discord does not open its channel (NO_CHANNEL there)
+    told: Mapped[list] = mapped_column(JSONB, default=list, server_default="[]")
     version: Mapped[int] = mapped_column(Integer, default=1, server_default="1")
     created_by_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("users.id"))
     created_at: Mapped[datetime] = mapped_column(DateTime, default=_utc_now_naive)
@@ -85,6 +92,9 @@ class RaidRun(Base):
         CheckConstraint("seats >= 1 AND boosters >= 2", name="ck_raid_runs_people"),
         CheckConstraint("cancel_until <= sales_close_at AND sales_close_at <= start_at", name="ck_raid_runs_dates"),
     )
+
+    # Not a column. How it was when it was locked to be changed, for who has to hear the change (services/raid_notices.py)
+    was = None
 
     @property
     def name(self) -> str:
@@ -142,6 +152,8 @@ class RaidSignup(Base):
     character_realm: Mapped[str | None] = mapped_column(String(100), nullable=True)
     character_class: Mapped[str] = mapped_column(String(20))  # keys of app/wow_classes.py
     spec: Mapped[str] = mapped_column(String(20))
+    killed_bosses: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")  # this week, so they bring less loot
+    note: Mapped[str] = mapped_column(String(300), default="", server_default="")  # for the leader: what else they can play
     status: Mapped[str] = mapped_column(String(20), default="applied")
     # An admin named them the leader and they never signed up, so they have not read what the run pays
     is_named: Mapped[bool] = mapped_column(Boolean, default=False)

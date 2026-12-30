@@ -87,6 +87,12 @@ ASKS = {
 IN_THEIR_WAY = {
     "GET /orders": "with the permission, the orders of everybody. Without it, theirs",
     "GET /orders/": "with the permission, the orders of everybody. Without it, theirs",
+    # test_raid_boosters.py: test_nobody_else_answers
+    **dict.fromkeys((
+        "POST /booster/raids/{number}/boosters/{booster_id}/accept", "POST /booster/raids/{number}/boosters/{booster_id}/decline",
+        "PUT /booster/raids/{number}/boosters/{booster_id}/spec",
+    ), "the leader of the run, and the admins of the orders"),
+    "POST /booster/raids/{number}/leader": "the admins of the orders",
 }
 OF_WHOEVER_ASKS = {
     "their account": ("GET /auth/me", "PATCH /auth/me", "PATCH /admin/me/walkthrough", "POST /admin/me/walkthrough/reset"),
@@ -97,6 +103,7 @@ OF_WHOEVER_ASKS = {
         "GET /orders/assigned", "GET /orders/my-earnings", "GET /orders/my-performance", "GET /orders/my-performance/trends",
         "GET /orders/my-performance/percentiles", "POST /orders/{order_id}/roll", "POST /orders/{order_id}/accept-assignment",
         "POST /orders/{order_id}/decline-assignment", "GET /operations/shifts/my",
+        "GET /booster/raids", "GET /booster/raids/{number}/crew", "PUT /booster/raids/{number}/signup", "POST /booster/raids/{number}/withdraw",
     ),
     "only the leader of the team": ("POST /orders/{order_id}/team/start",),
     "only the customer of the order": (

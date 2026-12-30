@@ -4,7 +4,7 @@ export interface StatusStyle { label: string; className: string; icon?: string }
 /** Staff read the queue names. Customers read what the status means for them. */
 export type StatusAudience = 'staff' | 'customer'
 
-export type StateOf = 'application' | 'dispute' | 'sla' | 'shift' | 'earning' | 'payout' | 'delivery' | 'place'
+export type StateOf = 'application' | 'dispute' | 'sla' | 'shift' | 'earning' | 'payout' | 'delivery' | 'place' | 'signup'
 
 const ORDER: Record<string, StatusStyle> = {
   pending: { label: 'Pending', className: 'bg-yellow-500/20 text-yellow-400', icon: '⏳' },
@@ -116,6 +116,13 @@ const OTHERS: Record<StateOf, Record<string, StatusStyle>> = {
     success: { label: 'Delivered', className: 'bg-green-500/20 text-green-400' },
     failed: { label: 'Failed', className: 'bg-red-500/20 text-red-400' },
     retrying: { label: 'Retrying', className: 'bg-yellow-500/20 text-yellow-400' },
+  },
+  // A booster in a raid run
+  signup: {
+    applied: { label: 'Waiting', className: 'bg-yellow-500/20 text-yellow-400' },
+    accepted: { label: 'In the Run', className: 'bg-green-500/20 text-green-400' },
+    declined: { label: 'Not Chosen', className: 'bg-gray-500/20 text-gray-400' },
+    withdrawn: { label: 'Withdrew', className: 'bg-gray-500/20 text-gray-400' },
   },
   // With the words of GroupComposition.tsx
   place: {

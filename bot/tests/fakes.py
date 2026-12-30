@@ -155,6 +155,7 @@ class FakeMessage:
         self.view = view
         self.author = author
         self.edits: list[dict] = []
+        self.pinned = False
         self.sent_with: dict = {}  # every keyword FakeChannel.send got, e.g. allowed_mentions
         self.deleted = False
 
@@ -180,6 +181,9 @@ class FakeMessage:
             self.content = kwargs["content"]
         return self
 
+    async def pin(self, **kwargs) -> None:
+        self.pinned = True
+
     async def delete(self, **kwargs) -> None:
         if self.deleted:
             raise not_found()
@@ -193,6 +197,7 @@ class FakeChannel:
         self.id = id
         self.name = name
         self.category_id = category_id
+        self.category = None
         self.mention = f"<#{id}>"
         self.guild = self.me = None  # set by FakeGuild.add_channel. `me` is the author of what the bot sends here
         self.sent: list[FakeMessage] = []

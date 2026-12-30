@@ -6,7 +6,7 @@ from app.models.order import (
     OrderBooster, BoosterRole, OrderBoosterStatus, AssemblyStatus, OrderRoll,
 )
 from app.models.transaction import Transaction, TransactionType
-from app.models.notification import Notification, NotificationType, PushSubscription
+from app.models.notification import AdminNotice, Notification, NotificationType, PushSubscription
 from app.models.booster_application import BoosterApplication, BoosterApplicationStatus, PaymentPreference
 from app.models.advertiser_application import AdvertiserApplication, AdvertiserApplicationStatus
 from app.models.customer import ReferralRewardConfig
@@ -45,7 +45,7 @@ __all__ = [
     "Order", "OrderStatus", "Faction", "Region", "BoostStep",
     "OrderBooster", "BoosterRole", "OrderBoosterStatus", "AssemblyStatus", "OrderRoll",
     "Transaction", "TransactionType",
-    "Notification", "NotificationType", "PushSubscription",
+    "AdminNotice", "Notification", "NotificationType", "PushSubscription",
     "BoosterApplication", "BoosterApplicationStatus", "PaymentPreference",
     "AdvertiserApplication", "AdvertiserApplicationStatus",
     "OrderFavorite", "OrderScreenshot", "ReferralRewardConfig",

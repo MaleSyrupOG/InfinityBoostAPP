@@ -3,16 +3,19 @@ import { Link, useLocation, useNavigate } from 'react-router'
 import { Menu } from 'lucide-react'
 import { useAuth } from '../../context/AuthContext'
 import NotificationBell from '../NotificationBell'
+import { runPageTitle } from '../../utils/raids'
 
 const ROUTE_TITLES: Record<string, string> = {
   '/booster/rolling': 'Rolling',
   '/booster/orders': 'My Orders',
   '/booster/earnings': 'Earnings',
+  '/booster/raids': 'Raid Runs',
 }
 
 function deriveTitle(pathname: string): string {
   const segments = pathname.replace(/^\/booster\/?/, '').split('/').filter(Boolean)
   if (segments.length === 0) return 'Booster'
+  if (segments[0] === 'raids') return runPageTitle(segments[1])
   return segments[segments.length - 1]
     .split('-')
     .map((word) => word.charAt(0).toUpperCase() + word.slice(1))

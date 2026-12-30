@@ -376,6 +376,53 @@ class SharedAPIClient:
         """PUT /bot/raids/{number}/message: where the message of a run is, or None when it needs no more changes."""
         return await self._ask("put", f"/bot/raids/{number}/message", {"message_id": message_id})
 
+    async def save_run_channel(self, number: int, channel_id: str | None, pinned_id: str | None) -> dict | None:
+        """PUT /bot/raids/{number}/channel: its private channel and the message that is pinned there, or None when it was deleted."""
+        return await self._ask("put", f"/bot/raids/{number}/channel", {"channel_id": channel_id, "pinned_id": pinned_id})
+
+    async def run_has_no_channel(self, number: int) -> dict | None:
+        """POST /bot/raids/{number}/no-channel: Discord did not let the bot open it, and the admins hear it."""
+        return await self._ask("post", f"/bot/raids/{number}/no-channel")
+
+    async def get_classes(self) -> list[dict] | None:
+        """GET /config/classes: the classes of the game, with their specializations. None if it fails."""
+        answer = await self._ask("get", "/config/classes")
+        return answer if isinstance(answer, list) else None
+
+    # Who boosts in a run. Each one answers with the run as whoever presses can read it (GET .../crew), {"error": reason} or None.
+
+    async def get_run_crew(self, number: int, discord_id: int) -> dict | None:
+        return await self._ask("get", f"/bot/raids/{number}/crew?discord_id={discord_id}")
+
+    async def sign_up_for_run(self, number: int, discord_id: int, written: dict) -> dict | None:
+        return await self._ask("put", f"/bot/raids/{number}/signup?discord_id={discord_id}", written)
+
+    async def withdraw_from_run(self, number: int, discord_id: int) -> dict | None:
+        return await self._ask("post", f"/bot/raids/{number}/withdraw?discord_id={discord_id}")
+
+    async def accept_booster(self, number: int, booster_id: str, discord_id: int, instead_of: str | None = None) -> dict | None:
+        return await self._ask("post", f"/bot/raids/{number}/boosters/{booster_id}/accept?discord_id={discord_id}", {"instead_of": instead_of})
+
+    async def decline_booster(self, number: int, booster_id: str, discord_id: int) -> dict | None:
+        """Also to take somebody out who was in."""
+        return await self._ask("post", f"/bot/raids/{number}/boosters/{booster_id}/decline?discord_id={discord_id}")
+
+    async def change_run_spec(self, number: int, booster_id: str, discord_id: int, spec: str) -> dict | None:
+        return await self._ask("put", f"/bot/raids/{number}/boosters/{booster_id}/spec?discord_id={discord_id}", {"spec": spec})
+
+    async def choose_run_leader(self, number: int, discord_id: int, choice: dict) -> dict | None:
+        return await self._ask("post", f"/bot/raids/{number}/leader?discord_id={discord_id}", choice)
+
+    # The private messages that the bot did not hear, or could not send
+
+    async def get_unsaid_notices(self) -> list[dict] | None:
+        """GET /bot/notices: each one as the webhook brings it. None if it fails."""
+        answer = await self._ask("get", "/bot/notices")
+        return answer if isinstance(answer, list) else None
+
+    async def notice_said(self, notice_id: str) -> dict | None:
+        return await self._ask("post", f"/bot/notices/{notice_id}/said")
+
     async def _get_config(self, **limits) -> dict:
         """GET /config: the settings that the web shows too. Empty if the API does not say them."""
         try:

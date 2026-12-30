@@ -8,7 +8,7 @@ from pydantic import AfterValidator, BaseModel, ConfigDict, Field, model_validat
 from app.models.order import Region
 from app.models.service import MAX_RAID_PLAYERS
 from app.schemas.team import TeamRoles
-from app.validation import MAX_NUMBER, ClassName, Name, UtcDateTime
+from app.validation import MAX_NUMBER, CharacterName, ClassName, DiscordId, Name, RealmName, UtcDateTime
 from app.wow_classes import Armor, check_spec
 
 Price = Annotated[int, Field(ge=0, le=MAX_NUMBER)]
@@ -123,7 +123,7 @@ class RunVersion(BaseModel):
 
 
 class RunEdit(RunWrite, RunVersion):
-    pass
+    keep_leader: bool = False  # the leader of before stays as a booster, if there is a free place
 
 
 class RunMove(RunVersion):
@@ -176,14 +176,174 @@ class PublicRun(BaseModel):
     sells: list[SoldInRun]
 
 
+# ------------------------------------------------------------------------------- who boosts in a run
+
+
+class SignupWrite(BaseModel):
+    """What a booster writes to sign up for a run, or to correct it."""
+    character_name: CharacterName
+    character_realm: RealmName
+    character_class: ClassName = Field(..., min_length=1)
+    spec: str = Field(..., max_length=20)
+    killed_bosses: bool = False
+    note: Annotated[str, AfterValidator(str.strip)] = Field("", max_length=300)
+
+    @model_validator(mode="after")
+    def validate_spec(self):
+        check_spec(self.character_class, self.spec)
+        return self
+
+
+class AcceptBooster(BaseModel):
+    instead_of: UUID | None = None  # somebody who is in and leaves their place, in the same step
+
+
+class SpecChange(BaseModel):
+    spec: str = Field(..., max_length=20)
+
+
+class LeaderChoice(BaseModel):
+    """Who leads a run from now on: by their account, or by who they are in Discord. What they play is for somebody who is not in the
+    run and has not signed up."""
+    user_id: UUID | None = None
+    discord_id: DiscordId | None = None
+    character_class: ClassName | None = Field(None, min_length=1)
+    spec: str | None = Field(None, max_length=20)
+    keep: bool = False  # the one of before stays as a booster, if there is a free place
+
+    @model_validator(mode="after")
+    def validate_who_and_what(self):
+        if (self.user_id is None) == (self.discord_id is None):
+            raise ValueError("Say who leads the run, once")
+        if (self.character_class is None) != (self.spec is None):
+            raise ValueError("Say the class and the specialization, or none of them")
+        if self.character_class:
+            check_spec(self.character_class, self.spec)
+        return self
+
+
+class RoleCount(BaseModel):
+    role: str
+    filled: int
+    needed: int | None  # none: any combination is valid
+
+
+class RunPay(BaseModel):
+    """What the run pays at least: what is sold now, and the rest of the seats at the cheapest price. An estimate until it is closed."""
+    sold: int
+    seats: int
+    share: int  # each booster
+    leader: int
+
+
+class MySignup(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    character_name: str | None
+    character_realm: str | None
+    character_class: str
+    spec: str
+    killed_bosses: bool
+    note: str
+    status: str
+
+
+class LinkedCharacter(BaseModel):
+    name: str
+    realm: str
+
+
+class CrewMember(BaseModel):
+    """Somebody who boosts in the run, as everybody who goes reads them."""
+    booster_id: UUID
+    name: str
+    character_name: str | None
+    character_realm: str | None
+    character_class: str
+    spec: str
+    role: str
+    armor: str
+    is_leader: bool
+
+
+class TableRow(CrewMember):
+    """The same for who answers them, also the ones who wait or are out."""
+    status: str
+    killed_bosses: bool
+    note: str
+    problem: str | None  # why they cannot play any more
+    warnings: list[str]  # what is odd if they get in. They still can
+
+
+class RunCustomer(BaseModel):
+    """A customer with a seat, for who goes. Never what they paid."""
+    character_name: str
+    character_realm: str
+    character_class: str | None
+    armor: str | None
+    seat: str
+    item: str | None
+
+
+class RunForBooster(BaseModel):
+    """A run in the list of a booster."""
+    run: PublicRun
+    leader: str | None
+    leader_extra_bp: int
+    spots_taken: int
+    roles: list[RoleCount]
+    armor_filled: int | None  # who wears the one of the run
+    pay: RunPay
+    me: MySignup | None
+    is_leader: bool
+    waiting: int | None  # for who answers them
+
+
+class RunCrew(RunForBooster):
+    """The page of a run for who boosts in it, leads it or manages it. What they may not read is null."""
+    my_character: LinkedCharacter | None
+    cannot_sign_up: str | None
+    can_manage: bool
+    can_choose_leader: bool
+    crew: list[CrewMember] | None
+    customers: list[RunCustomer] | None
+    table: list[TableRow] | None
+
+
+# ---------------------------------------------------------------------------------- what the bot shows
+
+
+class ChannelMember(CrewMember):
+    discord_id: str
+
+
+class RunChannel(BaseModel):
+    """The private channel of a run: who goes reads it, and who is out does not."""
+    id: str | None
+    pinned_id: str | None
+    is_over: bool  # it is deleted
+    made_at: datetime  # when the run was scheduled: a channel that is older is of another copy of the app
+    crew: list[ChannelMember]
+    roles: list[RoleCount]
+    customers: list[RunCustomer]
+    inside: list[str]  # Discord ids
+    outside: list[str]  # of who was in the run or waited, and is not in it
+
+
 class BotRun(PublicRun):
     is_listed: bool  # among the runs that come
     is_over: bool  # nothing of it changes any more, so its message is right for ever once it says how it ended
     message_id: str | None
+    channel: RunChannel | None  # none: nobody needs it yet, or it was deleted
 
 
 class RunMessage(BaseModel):
     message_id: str | None = Field(..., max_length=50)
+
+
+class ChannelIds(BaseModel):
+    channel_id: str | None = Field(..., max_length=50)
+    pinned_id: str | None = Field(..., max_length=50)
 
 
 class LeaderResponse(BaseModel):

@@ -288,18 +288,19 @@ async def test_another_leader_takes_the_place_of_the_first_one(schedule, edit, f
         run_id=(await _row(db_session, run)).id, booster_id=cid.id, character_class="mage", spec="fire", status="accepted",
     ))
     await db_session.commit()
-    full = ("accepted", "mage", "fire")
+    full, out = ("accepted", "mage", "fire"), ("declined", "paladin", "protection")
 
     changed = (await edit(run, leader=_leads(bea, "druid", "guardian"), **small)).json()  # there is no place but the one of Ana
-    assert await _signups(db_session, run) == {"Bea": ("accepted", "druid", "guardian"), "Cid": full}
+    assert await _signups(db_session, run) == {"Ana": out, "Bea": ("accepted", "druid", "guardian"), "Cid": full}
     same = (await edit(changed, leader=_leads(bea, "druid", "restoration"), **small)).json()
-    assert await _signups(db_session, run) == {"Bea": ("accepted", "druid", "restoration"), "Cid": full}
+    assert await _signups(db_session, run) == {"Ana": out, "Bea": ("accepted", "druid", "restoration"), "Cid": full}
     of_the_run = (await edit(same, leader=_leads(cid, "mage", "frost"), **small)).json()
-    assert await _signups(db_session, run) == {"Cid": ("accepted", "mage", "frost")}
+    before = {"Ana": out, "Bea": ("declined", "druid", "restoration")}
+    assert await _signups(db_session, run) == {**before, "Cid": ("accepted", "mage", "frost")}
     nobody = (await edit(of_the_run, leader=None, **small)).json()
 
     assert (changed["leader"]["name"], of_the_run["leader"]["name"], nobody["leader"]) == ("Bea", "Cid", None)
-    assert await _signups(db_session, run) == {"Cid": ("declined", "mage", "frost")}  # who signed up can be accepted again
+    assert await _signups(db_session, run) == {**before, "Cid": ("declined", "mage", "frost")}  # all of them can be accepted again
 
 
 async def test_a_leader_who_cannot_play_any_more_is_said(schedule, admin_client, ana, db_session):
@@ -787,7 +788,7 @@ async def test_the_bot_gets_what_the_web_shows_and_where_its_message_is(client, 
     mine = (await _in_discord(bot_client))[run["number"]]
 
     assert (mine["is_listed"], mine["is_over"], mine["message_id"]) == (True, False, None)
-    of_the_bot = ("is_listed", "is_over", "message_id")
+    of_the_bot = ("is_listed", "is_over", "message_id", "channel")
     assert {name: value for name, value in mine.items() if name not in of_the_bot} == await _page(client, run)
     path = f"/bot/raids/{run['number']}/message"
     assert (await bot_client.put(path, json={"message_id": "900000000000009001"})).status_code == 200

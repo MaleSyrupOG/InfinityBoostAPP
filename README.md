@@ -23,11 +23,12 @@ needs no Discord account. It is not deployed at the moment.
 - Advertisers who collect the gold of their own customers, with permission: they keep their commission and hand over the rest, and the
   order starts when an admin has it.
 - The panels for admins, boosters and advertisers, the API for partners, and the addon.
-- The calendar of raid runs with their prices, on the web and in Discord.
+- The calendar of raid runs with their prices, and their boosters: they sign up, and the leader of each run chooses who goes. On the web
+  and in Discord, where each run has a private channel.
 
 **On the way**
 
-- Raid runs: buying a seat, signing up boosters, and the night of the run. Until then the seats say "Coming soon".
+- Raid runs: buying a seat, and the night of the run. Until then the seats say "Coming soon".
 - Gold sent by mail with the addon. It is built, and tested against a small copy of the game: the real game is next.
 
 ## What each person does

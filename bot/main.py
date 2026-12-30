@@ -56,7 +56,9 @@ class WoWBoostBot(commands.Bot):
         # Register DynamicItem for persistent buttons (survive bot restarts)
         from cogs.recruitment import InvitationButton
         from cogs.applications import AppReviewButton, AdvAppReviewButton
+        from run_buttons import RunButton
         self.add_dynamic_items(InvitationButton)
+        self.add_dynamic_items(RunButton)
         self.add_dynamic_items(PaymentSentButton)
         self.add_dynamic_items(AlreadyPaidButton)
         self.add_dynamic_items(PayoutConfirmButton)
@@ -66,7 +68,7 @@ class WoWBoostBot(commands.Bot):
         self.add_dynamic_items(AdvAppReviewButton)
 
         # Load cogs
-        cog_files = ["services", "orders", "admin", "tickets", "screenshots", "utilities", "applications", "advertiser", "recruitment", "payments", "characters", "macro_export", "order_export", "payout_export", "addon_imports", "presence", "raids"]
+        cog_files = ["services", "orders", "admin", "tickets", "screenshots", "utilities", "applications", "advertiser", "recruitment", "payments", "characters", "macro_export", "order_export", "payout_export", "addon_imports", "presence", "raids", "notices"]
         for cog in cog_files:
             try:
                 await self.load_extension(f"cogs.{cog}")

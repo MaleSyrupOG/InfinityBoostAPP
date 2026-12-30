@@ -6,6 +6,7 @@ from fastapi import BackgroundTasks
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
 from uuid import UUID
+from datetime import datetime, timezone
 
 logger = logging.getLogger(__name__)
 
@@ -60,8 +61,11 @@ async def create_notification(
     message: str,
     order_id: UUID | None = None,
     url: str | None = None,
+    discord_until: datetime | None = None,
+    look: str | None = None,
 ) -> Notification:
-    """Create a notification in the database. `url`: the page that it opens, if it is not the one of its order."""
+    """Create a notification in the database. `url`: the page that it opens, if it is not the one of its order. `discord_until` and
+    `look`: Discord has to say it too, also later (notify_person)."""
     notification = Notification(
         user_id=user_id,
         order_id=order_id,
@@ -69,10 +73,18 @@ async def create_notification(
         title=title,
         message=message,
         url=url,
+        discord_until=discord_until,
+        look=look,
     )
     db.add(notification)
     await db.flush()
     return notification
+
+
+def time_mark(at: datetime) -> str:
+    """A time in the text of a notice. Discord shows it on the clock of whoever reads it, and so does the web (showTimes in
+    utils/format.ts). A phone gets it in UTC (push_service.py)."""
+    return f"<t:{int(at.replace(tzinfo=timezone.utc).timestamp())}:f>"
 
 
 def order_page(order_number: str) -> str:
@@ -83,20 +95,21 @@ def order_page(order_number: str) -> str:
 async def in_the_bell(
     db: AsyncSession, user: User, notification_type: NotificationType, title: str, message: str, *,
     order: Order | None = None, live: dict | None = None, url: str | None = None, first: dict | None = None, short: str | None = None,
-) -> None:
+    discord_until: datetime | None = None, look: str | None = None,
+) -> Notification | None:
     """Tell one person something on the web: in the bell and in their open pages. After the commit of what it tells: a notice that
-    fails is only logged.
+    fails is only logged. Returns the one of the bell.
 
     `live` is the message of a pop-up of its own, in place of the one of the bell, and `first` one that goes before it. `short` is
     what the pop-up says of a message that is too long for one.
     """
     number, order_id = (order.order_number, order.id) if order else (None, None)
-    user_id = str(user.id)
+    user_id, notification = str(user.id), None
     try:
         if first:
             await manager.send_personal(first, user_id)
         async with db.begin_nested():
-            notification = await create_notification(db, user.id, notification_type, title, message, order_id, url)
+            notification = await create_notification(db, user.id, notification_type, title, message, order_id, url, discord_until, look)
         await db.commit()
         await manager.send_personal(live or {"type": "notification", "data": {
             "id": str(notification.id), "notification_type": notification_type.value, "title": title, "message": short or message,
@@ -105,22 +118,30 @@ async def in_the_bell(
         }}, user_id)
     except Exception:
         logger.warning("Could not tell somebody on the web: %s", title, exc_info=True)
+    return notification
 
 
 async def notify_person(
     db: AsyncSession, user: User, notification_type: NotificationType, title: str, message: str, tasks: BackgroundTasks, *,
     order: Order | None = None, live: dict | None = None, status: str | None = None, url: str | None = None,
+    until: datetime | None = None,
 ) -> None:
     """Tell one person something: in the bell, in their open pages and in Discord.
 
     Call it after the commit of what it tells. Discord hears it after the answer, which does not wait for it. `live` is the message
     of a pop-up of its own, and `status` the look of the message of Discord.
+
+    With `until`, Discord says it once also if the bot was off: it is kept until then, the bot asks for what it did not hear, and marks
+    what it has said (routers/notifications.py).
     """
-    number, discord_id = order.order_number if order else None, user.discord_id
-    await in_the_bell(db, user, notification_type, title, message, order=order, live=live)
+    number, discord_id, look = order.order_number if order else None, user.discord_id, status or notification_type.value
+    kept = await in_the_bell(
+        db, user, notification_type, title, message, order=order, live=live,
+        **({"url": url, "discord_until": until, "look": look} if until else {}),
+    )
     tasks.add_task(
         send_discord_notification, discord_id=discord_id, title=title, message=message, order_number=number,
-        status=status or notification_type.value, url=url,
+        status=look, url=url, notice_id=str(kept.id) if until and kept else None,
     )
 
 
@@ -295,12 +316,19 @@ async def send_discord_notification(
     status: str,
     service_name: str = None,
     url: str | None = None,
+    notice_id: str | None = None,
 ):
-    """A private message of Discord. `status` is its colour and its icon, and `url` the page of the web that it opens."""
-    await tell_bot("notification", {
-        "discord_id": discord_id, "title": title, "message": message, "order_number": order_number, "status": status,
-        "service_name": service_name, "url": url,
-    })
+    """A private message of Discord. `status` is its colour and its icon, and `url` the page of the web that it opens. `notice_id`: it
+    is kept until the bot says that it has said it."""
+    await tell_bot("notification", private_message(
+        discord_id=discord_id, title=title, message=message, order_number=order_number, status=status, service_name=service_name, url=url,
+        notice_id=notice_id,
+    ))
+
+
+def private_message(*, notice_id: str | None = None, **said) -> dict:
+    """What the bot gets of a notice for one person, whether it is told or asks for it."""
+    return {**said, **({"notice_id": notice_id} if notice_id else {})}
 
 
 async def send_order_complete_notification(

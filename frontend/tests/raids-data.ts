@@ -54,3 +54,42 @@ export const FORM = {
   boosters_rate_bp: 6500,
 };
 export const ABYSS_NAME = ABYSS.name;
+
+// ------------------------------------------------------------------------------ who boosts in a run (services/raid_crew.py)
+
+export const MY_SIGNUP = {
+  character_name: 'Mago', character_realm: 'Draenor', character_class: 'mage', spec: 'fire', killed_bosses: false, note: 'Frost too', status: 'applied',
+};
+export const RUN_FOR_BOOSTER = {
+  run: RUN, leader: 'Ana' as string | null, leader_extra_bp: 500, spots_taken: 2, armor_filled: 1 as number | null,
+  roles: [
+    { role: 'tank', filled: 2, needed: 2 }, { role: 'healer', filled: 0, needed: 4 }, { role: 'mdps', filled: 0, needed: 6 },
+    { role: 'rdps', filled: 0, needed: 8 },
+  ],
+  pay: { sold: 2, seats: 8, share: 154375, leader: 316875 }, me: null as null | typeof MY_SIGNUP, is_leader: false, waiting: null as number | null,
+};
+export const member = (booster_id: string, name: string, more: object = {}) => ({
+  booster_id, name, character_name: 'Cruzada', character_realm: 'Draenor', character_class: 'paladin', spec: 'protection', role: 'tank', armor: 'plate',
+  is_leader: false, ...more,
+});
+export const row = (booster_id: string, name: string, more: object = {}) => ({
+  ...member(booster_id, name), status: 'accepted', killed_bosses: false, note: '', problem: null, warnings: [], ...more,
+});
+export const CREW = {
+  ...RUN_FOR_BOOSTER, my_character: null as null | { name: string; realm: string }, cannot_sign_up: null as string | null, can_manage: false,
+  can_choose_leader: false, crew: null as null | object[], customers: null as null | object[], table: null as null | object[],
+};
+export const THRALL = {
+  character_name: 'Thrall', character_realm: 'Draenor', character_class: 'shaman', armor: 'mail', seat: 'VIP', item: 'Voidheart',
+};
+/** As the leader reads it. */
+export const TABLE = {
+  ...CREW, is_leader: true, can_manage: true, waiting: 1, me: { ...MY_SIGNUP, status: 'accepted' }, customers: [THRALL],
+  crew: [member('b-1', 'Ana', { is_leader: true }), member('b-3', 'Cruz')], table: [
+    row('b-2', 'Bea', {
+      status: 'applied', character_class: 'mage', spec: 'fire', role: 'rdps', armor: 'cloth', killed_bosses: true, note: 'Frost too',
+      warnings: ['Wears cloth, in a run of plate'],
+    }),
+    row('b-1', 'Ana', { is_leader: true }), row('b-3', 'Cruz', { problem: 'Their account is suspended' }), row('b-4', 'Dana', { status: 'declined' }),
+  ],
+};

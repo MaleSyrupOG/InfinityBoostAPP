@@ -1,7 +1,7 @@
 # Runs de raid: diseño
 
 **Fecha:** 27 de diciembre de 2026
-**Estado:** aprobado por el dueño. Construida la parte 1, precios y calendario (29 de diciembre de 2026). Las plazas no se venden: el botón dice «Coming soon». Faltan las partes 2 a 5.
+**Estado:** aprobado por el dueño. Construidas la parte 1, precios y calendario (29 de diciembre de 2026), y la parte 2, los boosters (30 de diciembre de 2026). Las plazas no se venden: el botón dice «Coming soon». Faltan las partes 3 a 5.
 **La primera parte** se lee sin saber programar. Desde «La forma del diseño» es para quien lo construye.
 
 Una run de raid es una salida con fecha en la que van varios clientes a la vez. En este documento, **plaza** es siempre el sitio de un cliente. El sitio de un booster se llama **puesto**.
@@ -126,6 +126,8 @@ Tres reglas para que encaje:
 ## Los datos
 
 > **Construido en la parte 1:** las tablas de esta lista, con las columnas que ya se usan. Las del informe, los avisos con hora, el canal de la run, las devoluciones y `notifications` llegan con la parte que las escribe, y también el límite de una plaza viva por cliente. `raid_run_prices` tiene además `is_active`: un tipo que alguien compró y que la run deja de vender se queda escrito y apagado. `raid_signups` tiene `is_named`: a ese líder lo nombró un administrador y no se había apuntado, así que no cuenta como alguien que ya leyó lo que se cobra. Quien se apuntó cuenta siempre, también si después lidera la run o deja de liderarla. En ese último caso queda en `declined` y se le puede volver a aceptar.
+
+> **Construido en la parte 2:** `raid_signups` gana `killed_bosses` y `note`. `raid_runs` gana `channel_id` y `pinned_id` (su canal y su mensaje fijo), `ended_at` y `told`, que dice qué avisos con hora ya se dieron. `notifications` no gana la run: su `url` ya dice qué página abre. Gana `discord_until`, hasta cuándo tiene que decirlo Discord (vacío: ya lo dijo, o no se guarda), y `look`, cómo se ve allí. Lo que lee el canal de los administradores se guarda una sola vez, y no una por administrador, en una tabla nueva, `admin_notices`. Los demás avisos de la app siguen saliendo solo en el momento. La fila de un líder nombrado que sale de la run ya no se borra: queda en `declined`, y así se sabe a quién sacar del canal.
 
 - **`services.raid_max_players`**: cuántos jugadores caben, 40 como máximo. Un servicio con este dato es una raid y solo se vende en runs. Cada raid y dificultad es un servicio, por ejemplo «The Venomous Abyss Heroic». Así ya tiene nombre, imagen, ofertas y botón de desactivar. Si está vacío, es un servicio normal. En el catálogo, una raid enseña «desde» y el tipo más barato de cada región, y su botón lleva a las runs, en la web y en Discord. Ese precio se guarda en las columnas de precio del servicio cada vez que cambia la lista, así que los filtros y las ofertas valen también para una raid, y nadie lo escribe a mano. Caben 3 jugadores como mínimo: dos boosters y un cliente.
 - **`raid_prices`**, la lista de precios de una raid: `kind` (`seat` o `item`), nombre, texto de lo que recibe el cliente, precio por región y `is_active`.
@@ -275,6 +277,28 @@ El pedido guarda que el objeto subió el precio 190.000, que es su plus con la f
 - **Después de Start** el líder marca quién falta o se va, y acepta a otro en el mismo paso. Las inscripciones siguen abiertas para eso. La run no se para. En un pedido de grupo sí se para, pero aquí dejaría parados a todos los clientes.
 - **Quien ya no puede jugar** (cuenta suspendida o sin el rol) conserva su puesto, la tabla lo dice y la run no empieza con él.
 
+> **Construido en la parte 2,** con estas concreciones:
+>
+> - Quien fue rechazado no puede volver a apuntarse solo: el líder le puede aceptar. Quien se retiró sí puede volver, al final de la espera.
+> - El líder corrige lo suyo también con su puesto, porque un administrador le nombra sin saber su personaje. Al hacerlo ha leído lo que se cobra, y desde entonces el extra y el porcentaje no cambian. Un líder nombrado que ya no lidera también puede escribirlo una vez: si se quedó como booster, su personaje, y si salió, apuntarse.
+> - Con todos los puestos ocupados y sin líder, solo puede liderar uno de los que están. Para nombrar a alguien de fuera hay que sacar antes a alguien.
+> - «Como mínimo» cuenta las plazas que quedan al precio más barato que quede de verdad: si ese tipo tiene un máximo, las demás van al siguiente. Con las ventas cerradas solo cuenta lo vendido. Es una estimación, porque un descuento de fidelidad o una devolución la bajan.
+> - Apuntarse o entrar en una run no cambia su versión, para no estropear el formulario que un administrador tiene abierto. Cambiar al líder o lo que juega sí.
+> - El canal se abre con el primer aceptado además del líder: solo, no tiene con quién hablar.
+> - Los avisos con hora para clientes llegan con la parte 3, y **Start** con la 4: hasta entonces, el de media hora después dice que un administrador puede moverla o cancelarla.
+> - Un aviso cuya hora ya ha pasado cuando se programa o se mueve la run no se da. Uno que ya no sirve tampoco: nadie recibe un recordatorio de una run que ya empezó.
+
+| Qué pasa | Quién lo lee, una vez en la web y otra en Discord |
+|---|---|
+| Se nombra a un líder | Él. El anterior lee que está fuera, o quién lidera ahora |
+| Aceptado, no elegido, fuera, o juega otra especialización | Él |
+| Alguien con puesto no puede venir | El líder. Sin líder, o si el líder está suspendido o ya no es booster, los administradores |
+| La run se queda sin líder | Los administradores. Si lo quitó uno de ellos, los demás |
+| La run se mueve o se cancela | Todos los que tienen puesto o esperan |
+| Discord no deja abrir el canal | Los administradores, una vez hasta que se abra |
+
+Quien lo hace no recibe el aviso de lo que ha hecho. Apuntarse no avisa a nadie: el líder ve cuántos esperan en el menú de su panel, y su página cambia al momento.
+
 | Aviso con hora | A quién |
 |---|---|
 | 12 horas antes del límite para cancelar | Clientes con plaza |
@@ -348,7 +372,7 @@ En el canal de la run no se escribe nunca un precio ni un pago.
 | Ventana de compra | **Buy a seat**: menús de tipo, objeto, clase y facción, un formulario para el personaje, y un resumen privado con el precio antes de confirmar |
 | Página del pedido y Dashboard: plaza, fecha, límite, **Cancel seat** y resultado. Sin cola, etapas, repetir ni favorito | **My raid**: lo mismo, en privado |
 | `/booster/raids` y su página: apuntarse, retirarse y lo que cobra | **Sign up**: enseña en privado lo que cobraría, y pide clase, especialización, personaje, si ya mató jefes y una nota. **I can't come** |
-| La tabla de la run, para el líder ahí mismo y para los administradores en `/admin/raids/:number` | **Manage**: aceptar, cambiar, sacar, empezar y contar cómo acabó. Para los administradores, también plazas, líder, fecha, **Give the gold back**, cerrar y cancelar |
+| La tabla de la run, para el líder ahí mismo y para los administradores en `/admin/raids/:number` | **Manage**: aceptar, cambiar, sacar, elegir a otro líder, empezar y contar cómo acabó. Para los administradores, también plazas, líder, fecha, **Give the gold back**, cerrar y cancelar |
 
 Solo en la web, como hoy: la lista de precios, programar o editar una run, enviar una devolución y Booster Pays.
 
@@ -356,8 +380,10 @@ Solo en la web, como hoy: la lista de precios, programar o editar una run, envia
 - **El canal de la run** se abre con el primer booster aceptado o la primera plaza reservada. Están el líder, los boosters aceptados, los clientes con plaza y los administradores. Un cliente que no está en el servidor no se pierde nada: su página dice la hora, quién lidera y qué personaje le invita, y entra en el canal si entra en el servidor. Quien sale de la run sale del canal. Se borra 24 horas después de cerrarla o cancelarla.
 - **Un mensaje fijo** en el canal, con los boosters por rol y los clientes, escrito en líneas como el de los equipos: así caben 40 personas. Los menús de más de 25 van por páginas, que es el límite de Discord. En el canal también está escrito quién se queda cada cosa.
 - **Cómo se mantienen iguales.** Los dos lados llaman a las mismas funciones. El bot lee la run entera de la API y pinta lo que hay (`sync_run`), con un repaso cada 15 segundos, como con los equipos. Los botones llevan el número de la run y funcionan después de reiniciar el bot.
-- **Cada aviso se escribe una vez** en `notifications`. La web lo enseña en la campana y como push. El bot envía el mismo texto en privado y lo marca, así que se dice una vez en cada lado aunque el bot estuviera apagado.
-- **En vivo.** El mensaje `raid_update` lleva solo el número de la run, a quien está en ella y a los administradores.
+- **El canal de la run se abre en la categoría del canal de runs,** así que no hace falta otro ajuste. Se llama `raid-12`. Si Discord no lo permite, los administradores lo leen una vez y se vuelve a intentar cada 10 minutos.
+- **La hora de un aviso** se guarda como la escribe Discord (`<t:…:f>`). La web la enseña en la hora de quien lee, y el móvil en UTC.
+- **Cada aviso se escribe una vez** en `notifications`. La web lo enseña en la campana y como push. El bot envía el mismo texto en privado y lo marca, así que se dice una vez en cada lado aunque el bot estuviera apagado. Los de los administradores van a su canal, también una vez y también después (`admin_notices`).
+- **En vivo.** El mensaje `raid_update` lleva solo el número de la run, a quien está en ella o espera, a quien acaba de salir y a los administradores.
 
 ## Después de la run
 
