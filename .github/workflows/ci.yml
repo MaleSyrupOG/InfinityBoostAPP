@@ -112,9 +112,14 @@ jobs:
   backend-tests:
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        # Every third file, each part with its own database: all of them in one job did not fit in the time
+        part: [0, 1, 2]
     steps:
       - uses: actions/checkout@v4
-      - run: python3 local/manage.py test
+      - run: python3 local/manage.py test $(ls backend/tests/test_*.py | awk 'NR % 3 == ${{ matrix.part }}' | sed 's#^backend/##')
 
   bot-tests:
     runs-on: ubuntu-latest
@@ -132,7 +137,7 @@ jobs:
       matrix:
         # Separate disposable stacks keep the payout, team and roll scenarios
         # from sharing the API's per-IP request window with the checkout suite.
-        mode: [local, payouts, team, roll, mock]
+        mode: [local, payouts, team, roll, mock-1, mock-2]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -146,7 +151,7 @@ jobs:
           npm ci
           npx playwright install --with-deps chromium
       - name: Start fresh database, migrations and offline services
-        if: matrix.mode != 'mock'
+        if: ${{ !startsWith(matrix.mode, 'mock') }}
         env:
           # The demo gives solo rolls a minute; CI keeps the product's default.
           IB_SOLO_ROLL_SECONDS: "10"
@@ -156,17 +161,17 @@ jobs:
       - name: Playwright
         working-directory: frontend
         env:
-          IB_DISPOSABLE_DEMO: ${{ matrix.mode != 'mock' && '1' || '0' }}
+          IB_DISPOSABLE_DEMO: ${{ startsWith(matrix.mode, 'mock') && '0' || '1' }}
         run: |
           case "${{ matrix.mode }}" in
             local) npx playwright test --config playwright.local.config.ts --grep-invert '@payout|@team|@roll' ;;
             team) npx playwright test --config playwright.local.config.ts --grep '@team' ;;
             roll) npx playwright test --config playwright.local.config.ts --grep '@roll' ;;
             payouts) npx playwright test --config playwright.local.config.ts --grep '@payout' ;;
-            mock) npx playwright test --config playwright.mock.config.ts ;;
+            mock-*) npx playwright test --config playwright.mock.config.ts --shard "$(echo "${{ matrix.mode }}" | cut -d- -f2)/2" ;;
           esac
       - name: Stop local services
-        if: always() && matrix.mode != 'mock' && hashFiles('local/.env.runtime') != ''
+        if: always() && !startsWith(matrix.mode, 'mock') && hashFiles('local/.env.runtime') != ''
         run: python3 local/manage.py down
 
   docker-build:

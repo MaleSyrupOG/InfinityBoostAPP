@@ -46,7 +46,8 @@ test('it does not say that somebody has just bought something', async ({ page })
   const { asked } = await open(page, '/', { user: null, answers: { '/orders/recent-purchases': [{ name: 'Tes***', service: 'Mythic+ 10' }] } });
   await expect(page.getByRole('heading', { name: 'Our Services' })).toBeAttached();
 
-  await page.clock.runFor(60_000);  // the first one came after six seconds, and then one every 25
+  // The first one came after six seconds. A jump, and not each frame of a minute: the page moves all the time
+  await page.clock.fastForward(60_000);
 
   await expect(page.locator('[data-sonner-toast]')).toHaveCount(0);
   expect(asked.map(({ path }) => path).filter((path) => path.startsWith('/orders'))).toEqual([]);
