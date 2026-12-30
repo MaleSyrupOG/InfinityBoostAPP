@@ -315,6 +315,26 @@ test('the reviews have pages, and their average is the one of all of them', asyn
   await expect(main).toContainText(/60\s*Total Reviews/);
 });
 
+for (const [path, first, third, second] of [
+  ['/admin/people/reviews', 'Showing 1-25 of 60 results', 'Showing 51-60 of 60 results', 'Showing 26-50 of 60 results'],
+  ['/admin/system/audit', 'Showing 1-25 of 260 results', 'Showing 51-75 of 260 results', 'Showing 26-50 of 260 results'],
+]) {
+  test(`who presses twice in a row goes two pages on, and not one: ${path}`, async ({ page }) => {
+    await go(page, path);
+    await expect(page.getByText(first)).toBeVisible();
+
+    // Both before the page is painted again, as on a slow computer
+    await page.getByRole('button', { name: 'Next page' }).evaluate((button: HTMLButtonElement) => { button.click(); button.click(); });
+    await expect(page.getByText(third)).toBeVisible();
+
+    await page.getByRole('button', { name: 'Previous page' }).click();
+    await expect(page.getByText(second)).toBeVisible();
+    await page.getByRole('button', { name: 'Previous page' }).evaluate((button: HTMLButtonElement) => { button.click(); button.click(); });
+    await expect(page.getByText(first)).toBeVisible();
+    await expect(page).toHaveURL(path);
+  });
+}
+
 test('without reviews there are no zeros', async ({ page }) => {
   await open(page, '/admin/people/reviews', { user: ADMIN, answers: nothingYet() });
   const main = page.getByRole('main');
@@ -468,19 +488,19 @@ test('Reviews and Bulk Import say what they do', async ({ page }) => {
 });
 
 for (const [size, viewport] of Object.entries({ ...SCREENS, 'a tablet': { width: 768, height: 1024 } })) {
-  test(`nothing goes over the edge on ${size}`, async ({ page }) => {
-    await page.setViewportSize(viewport);
-    for (const answers of [manyOfEach().answers, nothingYet()]) {
-      for (const path of ['/admin', '/admin/orders?status=pending&sla=late', '/admin/people/reviews', '/admin/payments/booster', '/admin/payments/advertiser', '/admin/payments/transactions', '/admin/system/audit']) {
+  for (const path of ['/admin', '/admin/orders?status=pending&sla=late', '/admin/people/reviews', '/admin/payments/booster', '/admin/payments/advertiser', '/admin/payments/transactions', '/admin/system/audit']) {
+    test(`nothing goes over the edge on ${size}: ${path}`, async ({ page }) => {
+      await page.setViewportSize(viewport);
+      for (const answers of [manyOfEach().answers, nothingYet()]) {
         await page.unrouteAll({ behavior: 'ignoreErrors' });
         await open(page, path, { user: ADMIN, answers });
         await expect(page.getByRole('main').getByRole('heading').first()).toBeVisible();
         await page.waitForLoadState('networkidle');
-        expect(await fitsTheScreen(page), path).toBe(true);
-        expect(await page.getByRole('main').evaluate((main) => main.scrollWidth <= main.clientWidth), path).toBe(true);
+        expect(await fitsTheScreen(page)).toBe(true);
+        expect(await page.getByRole('main').evaluate((main) => main.scrollWidth <= main.clientWidth)).toBe(true);
       }
-    }
-  });
+    });
+  }
 }
 
 test('with the keyboard: the next page is on the screen, and it is there when it comes', async ({ page }) => {

@@ -10,7 +10,7 @@ import {
 } from 'lucide-react'
 import { FailedQuery, type Loading } from '../../ui/QueryError'
 import RowCard from '../../ui/RowCard'
-import { PAGE_SIZES, type Asked } from '../../../hooks/useAsked'
+import { PAGE_SIZES, pageFrom, type Asked, type AskedChange } from '../../../hooks/useAsked'
 import { useIsPhone } from '../../../hooks/useIsPhone'
 import { apiReason } from '../../../utils/apiError'
 import { Pages, lastPage } from './Pages'
@@ -44,7 +44,7 @@ interface DataTableProps<T extends { id: string }> {
   /** The API makes the pages: `data` is only the one that is asked for, and what is searched and put in order is all of them. */
   pages?: {
     asked: Asked
-    ask: (change: Partial<Asked>) => void
+    ask: (change: AskedChange) => void
     /** How many there are in all the pages. */
     total: number
     /** The rows are the ones of before, while the ones that were asked for come. */
@@ -112,7 +112,7 @@ export function DataTable<T extends { id: string }>({
 
   // In a list with pages, what is asked is in the address, and the API does it. In any other one, all of the rows are here.
   const current = pages?.asked ?? own
-  const change = (what: Partial<Asked>) => (pages ? pages.ask(what) : setOwn((before) => ({ ...before, page: 1, ...what })))
+  const change = (what: AskedChange) => (pages ? pages.ask(what) : setOwn((before) => ({ ...before, ...what, page: pageFrom(what.page ?? 1, before.page) })))
 
   // A letter does not ask: whoever writes stops for a moment
   const askNow = pages?.ask

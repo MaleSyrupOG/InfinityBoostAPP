@@ -1,4 +1,5 @@
 import { ChevronLeft, ChevronRight } from 'lucide-react'
+import type { ToPage } from '../../../hooks/useAsked'
 import { counted } from '../../../utils/format'
 
 interface PagesProps {
@@ -6,7 +7,7 @@ interface PagesProps {
   total: number
   page: number
   size: number
-  onPage: (page: number) => void
+  onPage: (page: ToPage) => void
 }
 
 export const lastPage = (total: number, size: number) => Math.max(1, Math.ceil(total / size))
@@ -15,6 +16,8 @@ export const lastPage = (total: number, size: number) => Math.max(1, Math.ceil(t
 export function Pages({ total, page, size, onPage }: PagesProps) {
   const last = lastPage(total, size), current = Math.min(page, last)
   const end = Math.min(last, Math.max(1, current - 2) + 4), start = Math.max(1, end - 4)
+  // From the page that was asked for last, which may not be on the screen yet
+  const step = (by: number) => onPage((asked) => Math.min(last, Math.max(1, Math.min(asked, last) + by)))
   const arrow = 'px-2 py-1 rounded text-sm text-gray-400 hover:text-white hover:bg-wow-accent/30 disabled:opacity-40 disabled:cursor-not-allowed transition-colors'
 
   return (
@@ -23,7 +26,7 @@ export function Pages({ total, page, size, onPage }: PagesProps) {
         Showing {(current - 1) * size + 1}-{Math.min(current * size, total)} of {counted(total, 'result')}
       </div>
       <div className="flex items-center gap-1">
-        <button type="button" onClick={() => onPage(current - 1)} disabled={current <= 1} className={arrow} aria-label="Previous page">
+        <button type="button" onClick={() => step(-1)} disabled={current <= 1} className={arrow} aria-label="Previous page">
           <ChevronLeft size={16} />
         </button>
         {Array.from({ length: end - start + 1 }, (_, i) => start + i).map((num) => (
@@ -41,7 +44,7 @@ export function Pages({ total, page, size, onPage }: PagesProps) {
             {num}
           </button>
         ))}
-        <button type="button" onClick={() => onPage(current + 1)} disabled={current >= last} className={arrow} aria-label="Next page">
+        <button type="button" onClick={() => step(1)} disabled={current >= last} className={arrow} aria-label="Next page">
           <ChevronRight size={16} />
         </button>
       </div>

@@ -335,9 +335,9 @@ const FORMS: [string, object, string][] = [
 ];
 
 for (const [size, viewport] of Object.entries({ ...SCREENS, 'a tablet': { width: 768, height: 1024 } })) {
-  test(`each form of an order opens under the buttons, on the screen of ${size}`, async ({ page }) => {
-    await page.setViewportSize(viewport);
-    for (const [name, order, says] of FORMS) {
+  for (const [name, order, says] of FORMS) {
+    test(`the form of ${name} opens under the buttons of its order, on the screen of ${size}`, async ({ page }) => {
+      await page.setViewportSize(viewport);
       await as(page, `/admin/orders/${ID}`, { [`/orders/${ID}`]: order });
       const button = page.getByRole('main').getByRole('button', { name, exact: true }).first();  // a form can have one with its name
       await button.click();
@@ -356,8 +356,8 @@ for (const [size, viewport] of Object.entries({ ...SCREENS, 'a tablet': { width:
       expect(await fitsTheScreen(page)).toBe(true);
       await button.click();
       await expect(form).toHaveCount(0);
-    }
-  });
+    });
+  }
 }
 
 test('only one form is open at a time, and what was written in the other one is gone', async ({ page }) => {

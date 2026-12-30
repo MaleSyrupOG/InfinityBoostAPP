@@ -13,6 +13,18 @@ export interface Asked {
   size: number
 }
 
+/** Another page, or how many pages on from the one that was asked for last. */
+export type ToPage = number | ((asked: number) => number)
+/** What changes of it. */
+export type AskedChange = Partial<Omit<Asked, 'page'>> & { page?: ToPage }
+
+export const pageFrom = (page: ToPage, asked: number) => (typeof page === 'function' ? page(asked) : page)
+
+const pageIn = (address: URLSearchParams) => {
+  const page = Number(address.get('page'))
+  return Number.isInteger(page) && page > 0 ? page : 1
+}
+
 /** What is asked of a list, in the address: whoever comes back finds it as it was, and a card opens it with its filter. `names`: its filters.
  *  Any change but another page begins at the first one. */
 export function useAsked<Filter extends string = never>(...names: Filter[]) {
@@ -20,10 +32,10 @@ export function useAsked<Filter extends string = never>(...names: Filter[]) {
   const read = params.toString()
 
   const { asked, filters, forApi } = useMemo(() => {
-    const said = new URLSearchParams(read), page = Number(said.get('page')), size = Number(said.get('size'))
+    const said = new URLSearchParams(read), size = Number(said.get('size'))
     const asked: Asked = {
       search: said.get('search') ?? '', sort: said.get('sort') ?? '', direction: said.get('direction') === 'desc' ? 'desc' : 'asc',
-      page: Number.isInteger(page) && page > 0 ? page : 1, size: PAGE_SIZES.find((one) => one === size) ?? PAGE_SIZES[0],
+      page: pageIn(said), size: PAGE_SIZES.find((one) => one === size) ?? PAGE_SIZES[0],
     }
     return {
       asked,
@@ -37,11 +49,13 @@ export function useAsked<Filter extends string = never>(...names: Filter[]) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [read])
 
-  const ask = useCallback((change: Partial<Asked> | Partial<Record<Filter, string>>) => {
-    // As it is now, and not as the page read it last: of two filters that change almost at once, the second would take the first one out
-    const next = new URLSearchParams(window.location.search)
+  const ask = useCallback((change: AskedChange | Partial<Record<Filter, string>>) => {
+    // As it is now, and not as the page read it last: of two filters that change almost at once, the second would take the first one out,
+    // and who presses "Next page" twice in a row would go only one page on
+    const next = new URLSearchParams(window.location.search), asked = pageIn(next)
     next.delete('page')
-    for (const [name, value] of Object.entries(change)) {
+    for (const [name, said] of Object.entries(change)) {
+      const value = typeof said === 'function' ? pageFrom(said, asked) : said
       // What it is without saying it is not written
       const isUsual = !value || (name === 'page' && value === 1) || (name === 'size' && value === PAGE_SIZES[0]) || (name === 'direction' && value === 'asc')
       if (isUsual) next.delete(name)

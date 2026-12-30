@@ -278,6 +278,7 @@ test('the applications are one table with two tabs, each with how many wait', as
 
   await tab(page, 'Boosters').click();
   await expect(page).toHaveURL('/admin/people/applications');
+  await expect(page.getByRole('columnheader', { name: 'Specialties' })).toBeVisible();  // the address changes before the table
   await rows(page).first().click();
   await expect(page.getByRole('dialog', { name: 'Booster Application' })).toBeVisible();
 });
