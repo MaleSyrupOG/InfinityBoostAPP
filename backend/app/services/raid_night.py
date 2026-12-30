@@ -207,14 +207,20 @@ async def object_as_customer(db: AsyncSession, number: int, text: str, who: User
 # ------------------------------------------------------------------------------------------------ close
 
 
-async def _why_not_close(db: AsyncSession, run: RaidRun, by: User, finished: dict[uuid.UUID, RaidSignup]) -> str | None:
+def _gold_of_their_own(run: RaidRun, by: User, finished: Iterable[uuid.UUID], customers: Iterable[uuid.UUID]) -> str | None:
+    """Why this admin does not say what goes back and what stays: a part of it is theirs. Not for the owner, who may be the only admin."""
+    what = f"You lead {run.name}" if pays_themselves(by, run.leader_id) \
+        else f"You are paid for {run.name}" if any(pays_themselves(by, who) for who in finished) \
+        else f"You have a seat in {run.name}" if any(pays_themselves(by, who) for who in customers) else None
+    return what and f"{what}, so another admin closes it"
+
+
+async def _why_not_close(db: AsyncSession, run: RaidRun, finished: dict[uuid.UUID, RaidSignup]) -> str | None:
     if run.leader_id is None:
         return f"{run.name} has no leader: choose one among the ones who finished it" if finished else f"Nobody finished {run.name}"
     if run.leader_id not in finished:
         leader = await db.get(User, run.leader_id)
         return f"{leader.discord_username} leads {run.name} and did not finish it: choose a leader among the ones who did"
-    if pays_themselves(by, run.leader_id):
-        return f"You lead {run.name}, so another admin closes it"
     return None
 
 
@@ -251,7 +257,9 @@ async def closing_of(db: AsyncSession, run: RaidRun, data: SeatReturns | None = 
     given_back = sum(one.gives_back for one in seats)
     return RunClosing(
         seats=seats, boosters=sorted(boosters, key=lambda one: not one.is_leader), given_back=given_back,
-        stays=sum(one.price for one in seats) - given_back, boosters_part=part, cannot_close=await _why_not_close(db, run, by, finished),
+        stays=sum(one.price for one in seats) - given_back, boosters_part=part,
+        cannot_close=await _why_not_close(db, run, finished)
+        or _gold_of_their_own(run, by, finished, [row.order.customer_id for row in rows.values()]),
     )
 
 
@@ -268,9 +276,12 @@ async def close_run(db: AsyncSession, number: int, data: RunClose, by: User) -> 
     commits."""
     run = await lock_run(db, number, data, states=None)
     closing = await preview(db, run, data, by)
-    if closing.cannot_close:
-        raise HTTPException(403 if pays_themselves(by, run.leader_id) else 409, closing.cannot_close)
     rows = await rows_of(db, run)
+    if closing.cannot_close:
+        is_theirs = closing.cannot_close == _gold_of_their_own(
+            run, by, [one.booster_id for one in closing.boosters], [row.order.customer_id for row in rows.values()],
+        )
+        raise HTTPException(403 if is_theirs else 409, closing.cannot_close)
     for one in closing.seats:
         seat = rows[one.seat_id].seat
         seat.to_return, seat.return_why = one.gives_back, one.why

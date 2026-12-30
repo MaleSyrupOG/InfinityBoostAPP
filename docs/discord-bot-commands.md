@@ -198,8 +198,8 @@ All of it is in **Manage**, and on the page of the run on the web.
 3. **Say how it went**: how many bosses died, a note for the admins, and then who did not finish it, which customers did not come and what
    happened with each item that was paid for. Each one reads their own line. The leader can correct it (**Correct the report**) until it is closed.
 4. **Close the run**, for the admins with Manage Orders. It shows what goes back of each seat, which can be changed (**Change what goes back**), what
-   each booster earns, who does not agree and the disputes that are open. An admin who leads the run does not close it, unless it is the owner of the
-   website. If the report changed while they read it, nothing is closed and they read it again. It is final. With no boss dead it can be cancelled
+   each booster earns, who does not agree and the disputes that are open. An admin who leads the run, is paid for it or has a seat in it does not close it,
+   unless it is the owner of the website. If the report changed while they read it, nothing is closed and they read it again. It is final. With no boss dead it can be cancelled
    instead, and everything goes back.
 
 What goes back is worked out by the report: the price of an item that did not drop, and the part of the seat for the bosses that were left. Of a

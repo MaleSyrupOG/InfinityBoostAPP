@@ -361,7 +361,7 @@ Si el cliente no vino, o no pudo recibir el objeto por su culpa, no se devuelve 
 > - Hasta que se cierra la última plaza, lo que cobra un booster sigue siendo una estimación. Desde el informe, solo la lee quien terminó.
 > - Si llegó oro de más por una plaza, se devuelve con lo demás, y su cliente lo lee aparte.
 > - La nota del líder la leen los administradores, y no los clientes ni los demás boosters.
-> - El líder no cierra su propia run aunque sea administrador. El dueño sí puede, porque puede ser el único.
+> - Un administrador no cierra una run que lidera, por la que cobra o en la que tiene una plaza: lo hace otro. El dueño sí puede, porque puede ser el único.
 > - Si no pudo recibir el objeto por culpa suya, no se devuelve nada de esa plaza, tampoco por los jefes que faltaron.
 > - Los jefes que faltaron se cuentan hacia abajo, en enteros, sobre la plaza sin su plus.
 > - Con 0 jefes muertos la run se puede cerrar, y entonces quien no vino no recupera nada, o cancelar, y se devuelve todo a todos.

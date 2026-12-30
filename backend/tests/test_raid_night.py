@@ -648,6 +648,35 @@ async def test_who_leads_it_does_not_close_it(side, night, crew, account, starte
     assert (await closes(side)).status_code == 200
 
 
+@BOTH
+@pytest.mark.parametrize("who, why", [("bea", "You are paid for {}"), ("eva", "You have a seat in {}")], ids=["finished it", "has a seat"])
+async def test_who_gets_gold_of_it_does_not_close_it(who, why, side, night, started, reports, closes, bea, eva, done, db_session, monkeypatch):  # noqa: F811
+    """What goes back to a customer and what a booster earns is said by somebody who gets nothing of it, or by the owner."""
+    theirs = {"bea": bea, "eva": eva}[who]
+    theirs.roles, theirs.role, theirs.admin_permissions = [*theirs.roles, "admin"], UserRole.ADMIN, [MANAGE_ORDERS]
+    await db_session.commit()
+    await started()
+    await reports()
+    why = f"{why.format(night['name'])}, so another admin closes it"
+
+    assert (await done(side, theirs, "GET", night, "crew"))["closing"]["cannot_close"] == why
+    assert _why(await closes(side, by=theirs)) == (403, why)
+    assert (await _row(db_session, night)).status == "reported"
+
+    monkeypatch.setattr(get_settings(), "owner_discord_id", theirs.discord_id)
+    assert (await closes(side, by=theirs)).status_code == 200
+
+
+async def test_an_admin_who_left_it_closes_it(night, started, reports, closes, bea, db_session):  # noqa: F811
+    """They get nothing of it."""
+    bea.roles, bea.role, bea.admin_permissions = [*bea.roles, "admin"], UserRole.ADMIN, [MANAGE_ORDERS]
+    await db_session.commit()
+    await started()
+    await reports(gone=("Bea",))
+
+    assert (await closes(by=bea)).status_code == 200
+
+
 async def test_the_owner_closes_a_run_that_they_lead(night, account, started, reports, closes, done, admin_user, monkeypatch):  # noqa: F811
     """They can be the only admin."""
     boss = await account("Boss", role=UserRole.ADMIN, roles=["admin", "booster"], admin_permissions=[MANAGE_ORDERS])
