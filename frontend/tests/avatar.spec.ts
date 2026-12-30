@@ -146,6 +146,21 @@ test('All Orders names a booster who was deleted, in the list, in its panel and 
   await expect(panel.getByText('Unknown')).toHaveCount(0);
 });
 
+test('a name in the file of a table is only text for whoever opens it as a sheet', async ({ page }) => {
+  const names = ['=1+1', '+34 600', '-Ana-', '@Bea', '\t=2+2', '-', 'Zoë = Bea'];
+  const orders = names.map((name, i) => ({
+    id: `o-${i}`, order_number: `WOW-000${i}`, status: 'completed', service_name: 'Mythic+ 10', total_gold: 5, gold_paid: 5, customer_discord_username: name,
+    customer_discord_avatar: null, booster_id: null, created_at: '2026-12-20T10:00:00', updated_at: '2026-12-20T10:00:00',
+  }));
+  await open(page, '/admin/orders', { user: BOSS, answers: { 'GET /orders/': { orders, total: 7, page: 1, page_size: 20 }, '/admin/boosters': [] } });
+  await expect(page.getByRole('main').getByText('WOW-0006')).toBeVisible();
+
+  const [file] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Export CSV' }).click()]);
+
+  const text = readFileSync((await file.path())!, 'utf8');
+  for (const said of [",'=1+1,", ",'+34 600,", ",'-Ana-,", ",'@Bea,", ",'\t=2+2,", ',-,', ',Zoë = Bea,']) expect(text).toContain(said);
+});
+
 test('no page paints the picture of somebody by itself', () => {
   const sources = readdirSync('src', { recursive: true, encoding: 'utf8' }).filter((file) => file.endsWith('.tsx')).map((file) => join('src', file));
   // <img src={user.discord_avatar} ...>, also in several lines

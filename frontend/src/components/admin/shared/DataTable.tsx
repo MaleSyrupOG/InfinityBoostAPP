@@ -45,7 +45,11 @@ type SortDirection = 'asc' | 'desc'
 
 const PAGE_SIZE_OPTIONS = [25, 50, 100] as const
 
+/** A sheet works out what starts like a formula, and people choose their names: those are written as text. A number stays a number. */
+const LOOKS_LIKE_A_FORMULA = /^\s*[=+\-@]\s*\S/
+
 function escapeCsvValue(value: string): string {
+  if (LOOKS_LIKE_A_FORMULA.test(value) && !/^[+-]?[\d.,]+%?$/.test(value)) value = `'${value}`
   if (value.includes(',') || value.includes('"') || value.includes('\n') || value.includes('\r')) {
     return `"${value.replace(/"/g, '""')}"`
   }
