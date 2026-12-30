@@ -1,6 +1,8 @@
-import { formatGold } from '../../utils/format'
+import { formatGold, receiverName, regionAndFaction } from '../../utils/format'
+import { characterName } from '../../utils/handOver'
 import { useEffect, useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
+import { Link } from 'react-router'
 import { toast } from 'sonner'
 import { advertiserApi, servicesApi, marketingApi } from '../../services/api'
 import { useAuth } from '../../context/AuthContext'
@@ -38,6 +40,9 @@ function CreateOrderPage() {
     total_gold: 0,
     notes: '',
   })
+  // Whoever books an order for somebody else says each time who collects its gold
+  const [wantsToCollect, setWantsToCollect] = useState(false)
+  const [booked, setBooked] = useState<string | null>(null)
 
   const { data: servicesData } = useQuery({
     queryKey: ['services'],
@@ -64,6 +69,12 @@ function CreateOrderPage() {
   // The rate that the order will save. Until the API says it, no earnings are shown.
   const earnings = asAdmin ? undefined : earningsData?.data
 
+  // Only whoever may collect somewhere is asked. In another place an admin collects it
+  const collectsIn = earnings?.collects_in ?? []
+  const theirs = collectsIn.find((one) => one.region === createForm.region && one.faction === createForm.faction)
+  const collects = wantsToCollect && !!theirs
+  const commission = Math.floor(createForm.total_gold * Math.round((earnings?.current_rate ?? 0) * 10_000) / 10_000)
+
   // The list is of another region, or somebody else bought the last one: the order must not keep its name and price.
   const chosenIsGone = !!createForm.bundle_id && !!bundlesData && !bundles.some((bundle) => bundle.id === createForm.bundle_id)
   useEffect(() => {
@@ -76,7 +87,9 @@ function CreateOrderPage() {
   const askFor = useOrderId(`advertiser/${customer}/${service_id || bundle_id || 'custom'}`)
   const createOrderMutation = useMutation({
     mutationFn: (data: CreateAdvertiserOrderData) => askFor(data, (order_id) => advertiserApi.createOrder({ ...data, order_id })),
-    onSuccess: () => {
+    onSuccess: ({ data }) => {
+      setBooked(data.order_number)
+      setWantsToCollect(false)
       queryClient.invalidateQueries({ queryKey: ['advertiser-orders'] })
       queryClient.invalidateQueries({ queryKey: ['advertiser-earnings'] })
       queryClient.invalidateQueries({ queryKey: ['bundles'] })
@@ -108,6 +121,7 @@ function CreateOrderPage() {
       toast.error('Please fill in all required fields')
       return
     }
+    setBooked(null)
     createOrderMutation.mutate({
       customer_discord_id: createForm.customer_discord_id,
       service_id: createForm.service_id || undefined,
@@ -119,6 +133,7 @@ function CreateOrderPage() {
       faction: createForm.faction,
       region: createForm.region,
       total_gold: createForm.total_gold,
+      advertiser_collects: collects || undefined,
       notes: createForm.notes || undefined,
     })
   }
@@ -131,6 +146,12 @@ function CreateOrderPage() {
         <p className={`text-sm mb-4 ${cannotBook ? 'text-red-400' : 'text-gray-400'}`}>
           {cannotBook ? `You don't have permission to manage the orders. ${whoGives('MANAGE_ORDERS')}`
             : 'You book it as an admin, so nobody earns a commission.'}
+        </p>
+      )}
+      {booked && (
+        <p role="status" className="text-sm mb-4 text-green-400">
+          Order <Link to={`/lookup?order=${booked}`} className="font-mono text-wow-gold hover:underline">{booked}</Link> was created. Open it to see
+          how it goes.
         </p>
       )}
       <form onSubmit={handleCreateOrder} className="space-y-4 max-w-2xl">
@@ -265,6 +286,39 @@ function CreateOrderPage() {
             />
           </div>
         </div>
+
+        {collectsIn.length > 0 && (
+          <fieldset className="space-y-2">
+            <legend className="block text-sm text-gray-400 mb-1">Who collects the gold?</legend>
+            <label className="flex items-start gap-3 bg-gray-700/50 border border-gray-600 rounded p-3 cursor-pointer">
+              <input
+                type="radio" name="collects" className="mt-1 accent-wow-gold" checked={!collects} onChange={() => setWantsToCollect(false)}
+              />
+              <span className="min-w-0 text-sm">
+                <span className="block font-medium text-white">An admin</span>
+                <span className="block text-gray-400">
+                  Your customer pays a character of the platform. Your commission{commission > 0 && ` of ${formatGold(commission)}`} is paid to you
+                  when the order is completed.
+                </span>
+              </span>
+            </label>
+            <label className={`flex items-start gap-3 bg-gray-700/50 border border-gray-600 rounded p-3 ${theirs ? 'cursor-pointer' : 'opacity-60'}`}>
+              <input
+                type="radio" name="collects" className="mt-1 accent-wow-gold" checked={collects} disabled={!theirs}
+                onChange={() => setWantsToCollect(true)}
+              />
+              <span className="min-w-0 text-sm break-words">
+                <span className="block font-medium text-white">Me</span>
+                <span className="block text-gray-400">
+                  {!theirs ? `You cannot collect in ${regionAndFaction(createForm)}: an admin has to allow it.`
+                    : commission > 0 ? `Your customer pays ${characterName(theirs)}. You keep ${formatGold(commission)} and hand over ${
+                      formatGold(createForm.total_gold - commission)} to an admin within 24 hours. The order starts then.`
+                      : `Your customer pays ${receiverName(theirs)}. You keep your commission and hand over the rest to an admin within 24 hours. The order starts then.`}
+                </span>
+              </span>
+            </label>
+          </fieldset>
+        )}
 
         <div>
           <label className="block text-sm text-gray-400 mb-1">Notes (optional)</label>

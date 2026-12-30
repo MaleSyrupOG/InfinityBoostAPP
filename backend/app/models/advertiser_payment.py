@@ -2,7 +2,7 @@
 import uuid
 from datetime import datetime, timedelta, timezone
 from enum import Enum
-from sqlalchemy import String, BigInteger, DateTime, ForeignKey, Text
+from sqlalchemy import BigInteger, CheckConstraint, DateTime, ForeignKey, Index, String, Text, text
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -25,8 +25,14 @@ class AdvertiserPaymentStatus(str, Enum):
 
 
 class AdvertiserPayment(Base):
-    """Tracks payments from admin to advertisers with verification codes."""
+    """Tracks payments from admin to advertisers with verification codes. What an advertiser kept of an order that they collected
+    is one of them, and so is, with its amount below 0, what they pay back: `kind` says which."""
     __tablename__ = "advertiser_payments"
+    __table_args__ = (
+        CheckConstraint("kept_order_id IS NULL OR amount > 0", name="ck_advertiser_payments_kept"),
+        # An order keeps its commission once
+        Index("uq_advertiser_payments_kept", "kept_order_id", unique=True, postgresql_where=text("status = 'confirmed'")),
+    )
 
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
 
@@ -53,6 +59,9 @@ class AdvertiserPayment(Base):
     # Related order IDs (optional - for tracking which orders this payment covers)
     order_ids: Mapped[str | None] = mapped_column(Text, nullable=True)  # JSON array of order IDs
 
+    # This is what its advertiser kept of that order. It is in order_ids too: its commission is paid
+    kept_order_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), ForeignKey("orders.id"), nullable=True)
+
     # Relationships
     advertiser: Mapped["User"] = relationship("User", foreign_keys=[advertiser_id], backref="received_ad_payments")
     admin: Mapped["User"] = relationship("User", foreign_keys=[admin_id], backref="initiated_ad_payments")
@@ -63,6 +72,10 @@ class AdvertiserPayment(Base):
         if 'expires_at' not in kwargs:
             kwargs['expires_at'] = _utc_now_naive() + timedelta(hours=24)
         super().__init__(**kwargs)
+
+    @property
+    def kind(self) -> str:
+        return "kept" if self.kept_order_id else "paid_back" if self.amount < 0 else "payout"
 
     @property
     def is_expired(self) -> bool:

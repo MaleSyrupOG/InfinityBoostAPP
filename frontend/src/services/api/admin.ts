@@ -1,5 +1,6 @@
 import { api } from './client'
 import type { Team } from '../../utils/team'
+import type { HandOver, Order, Refund } from './orders'
 
 /** What came with the gold of a customer: the code of their order, or none. */
 export interface CameWith {
@@ -15,6 +16,10 @@ export interface CreateTransactionData extends CameWith {
   realm_received: string
   notes?: string
   total_gold?: number  // Override order total (for price negotiations)
+  payment_method?: 'trade' | 'mail'
+  /** Of an order that its advertiser collects, or did: who gave the gold, and how much was written down when the form was opened. */
+  given_by?: 'customer' | 'advertiser'
+  arrived_before?: number
 }
 
 export interface OrderPayment extends Omit<CreateTransactionData, 'type'> {
@@ -167,13 +172,32 @@ export interface GoldReceiver {
   is_active: boolean
   /** The first one that is on: what a new order says. */
   is_shown: boolean
+  /** Whose it is. Null: of the platform. They can collect with it the gold of the orders that they book there. */
+  advertiser?: { id: string; name: string } | null
 }
 
 export interface GoldReceivers {
   receivers: GoldReceiver[]
   /** The places without one, and how many unpaid orders wait for it. */
   missing: (Pick<GoldReceiver, 'region' | 'faction'> & { waiting: number })[]
+  /** Who can be let to collect. Null: nobody can be yet. */
+  advertisers?: { id: string; name: string }[] | null
 }
+
+/** An order whose gold is with its advertiser, or has to go back to its customer since they collected it. */
+export interface HandOverRow extends Pick<
+  Order, 'id' | 'order_number' | 'status' | 'service_id' | 'bundle_id' | 'booster_id' | 'required_boosters' | 'character_name'
+    | 'character_realm' | 'region' | 'faction' | 'total_gold' | 'gold_paid' | 'created_at'
+> {
+  service_name: string
+  customer: string
+  advertiser: { id: string; name: string; is_advertiser: boolean; is_banned: boolean }
+  refund: Refund | null
+  hand_over: HandOver
+}
+
+/** What an admin says of gold that they cannot write down (collected_orders.decide). */
+export type HandOverDecision = 'paid' | 'not_arrived' | 'not_paid' | 'covered' | 'undo'
 
 /** As the API compares them: neither spaces nor capitals matter. Gold without a code is of whatever order the admin says. */
 async function hasRightCode({ order_id, payment_code }: Omit<OrderPayment, 'team'>): Promise<boolean> {
@@ -189,10 +213,11 @@ export const adminApi = {
   listUsers: (role?: string) => api.get('/admin/users', { params: { role } }),
   updateUser: (id: string, data: { role?: string; roles?: string[]; is_available?: boolean; advertiser_tier?: string }) =>
     // `roles_in_discord`: false if Discord did not take the new roles. Then the website goes back to what the server says.
-    api.patch<{ roles_in_discord: boolean | null }>(`/admin/users/${id}`, data),
+    // `has_gold`: what somebody who is no advertiser any more still has of their customers, and owes.
+    api.patch<{ roles_in_discord: boolean | null; has_gold?: string | null }>(`/admin/users/${id}`, data),
   // `discord`: whether Discord did it too. Here it is done in any case.
   banUser: (id: string, ban: boolean, reason?: string) =>
-    api.post<{ message: string; discord: boolean }>(`/admin/users/${id}/ban`, null, { params: { ban, reason } }),
+    api.post<{ message: string; discord: boolean; has_gold?: string | null }>(`/admin/users/${id}/ban`, null, { params: { ban, reason } }),
   deleteUser: (id: string) =>
     api.delete<{ message: string; discord: boolean }>(`/admin/users/${id}`),
   overrideTier: (userId: string, newTier: string, reason?: string) =>
@@ -278,12 +303,18 @@ export const adminApi = {
   // Gold receivers
   getGoldReceivers: () =>
     api.get<GoldReceivers>('/admin/gold-receivers'),
-  addGoldReceiver: (data: Pick<GoldReceiver, 'region' | 'faction' | 'character_name' | 'character_realm'>) =>
+  addGoldReceiver: (data: Pick<GoldReceiver, 'region' | 'faction' | 'character_name' | 'character_realm'> & { advertiser_id?: string }) =>
     api.post<GoldReceiver>('/admin/gold-receivers', data),
   turnGoldReceiver: (id: string, isActive: boolean) =>
     api.patch<GoldReceiver>(`/admin/gold-receivers/${id}`, { is_active: isActive }),
   removeGoldReceiver: (id: string) =>
     api.delete(`/admin/gold-receivers/${id}`),
+
+  // The gold that the advertisers collect
+  getHandOvers: () =>
+    api.get<{ orders: HandOverRow[] }>('/admin/hand-overs'),
+  decideHandOver: (orderNumber: string, what: HandOverDecision, reason: string) =>
+    api.post<HandOverRow>(`/admin/hand-overs/${encodeURIComponent(orderNumber)}`, { what, reason }),
 
   // Rates & Rewards
   getAdvertiserTiers: () =>

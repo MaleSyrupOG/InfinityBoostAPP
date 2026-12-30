@@ -764,10 +764,13 @@ async def cancel_unpaid_orders(db) -> list[dict]:
 
 
 async def run_payment_deadlines(db) -> None:
-    """One pass: cancel the orders nobody paid in time and tell it, as with any cancellation. And the ones that nobody can pay: they
-    get the character that there is now, or the admins hear that their hour came without one."""
+    """One pass: cancel the orders nobody paid in time and tell it, as with any cancellation. The ones that an advertiser may not
+    collect any more go to an admin. And the ones that nobody can pay get the character that there is now, or the admins hear that
+    their hour came without one."""
     from app.models.order import Order, OrderStatus
     from app.routers.orders._settlement import announce_end
+    from app.services.collected_notices import announce_moved
+    from app.services.collected_orders import move_unpaid
     from app.services.gold_receivers import announce_filled, fill_waiting, tell_missed_hours
 
     tasks = BackgroundTasks()
@@ -784,6 +787,10 @@ async def run_payment_deadlines(db) -> None:
             await db.rollback()
             audit_logger.error("[PAYMENT] Could not announce that %s was cancelled: %s", number, e, exc_info=True)
     # At the end and together: a slow bot must not hold up the other orders.
+    await asyncio.gather(*(task() for task in tasks.tasks))
+
+    tasks = BackgroundTasks()
+    await announce_moved(db, await move_unpaid(db), tasks)
     await asyncio.gather(*(task() for task in tasks.tasks))
 
     # An order can be saved while the first character for its gold is, and neither sees the other. After those notices: it can

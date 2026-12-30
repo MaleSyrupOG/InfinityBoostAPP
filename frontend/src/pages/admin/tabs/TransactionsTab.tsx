@@ -6,6 +6,7 @@ import { hasRole } from '../../../services/api/auth'
 import { adminApi } from '../../../services/api'
 import { DataTable, type Column, SlidePanel } from '../../../components/admin/shared'
 import QueryError from '../../../components/ui/QueryError'
+import HandOverDecision, { type Deciding } from '../../../components/admin/HandOverDecision'
 interface Transaction {
   id: string
   order_id: string
@@ -24,6 +25,8 @@ interface Transaction {
   created_at: string
   order_number: string | null
   service_name: string | null
+  /** It is of an order that its advertiser collects, and what is written down in it can still be taken off. */
+  can_undo?: boolean
 }
 
 interface TopCharacter {
@@ -115,6 +118,7 @@ function StatsCardSkeleton() {
 export default function TransactionsTab() {
   const { user, isAuthenticated } = useAuth()
   const [selectedTransaction, setSelectedTransaction] = useState<Transaction | null>(null)
+  const [deciding, setDeciding] = useState<Deciding | null>(null)
 
   const { data: transactionsData, isLoading: transactionsLoading, isLoadingError, error, refetch, isFetching } = useQuery({
     queryKey: ['admin-transactions'],
@@ -132,6 +136,7 @@ export default function TransactionsTab() {
     { label: 'Payments Received', value: transactionStatsData?.data?.total_payments_received ?? 0, color: 'text-green-400' },
     { label: 'Refunds', value: transactionStatsData?.data?.total_refunds ?? 0, color: 'text-red-400' },
     { label: 'Booster Payouts', value: transactionStatsData?.data?.total_payouts ?? 0, color: 'text-blue-400' },
+    { label: 'Paid to Advertisers', value: transactionStatsData?.data?.total_advertiser_payouts ?? 0, color: 'text-purple-400' },
     { label: 'Net Gold', value: transactionStatsData?.data?.net_gold ?? 0, color: 'text-wow-gold' },
     { label: 'Pending Refunds', value: transactionStatsData?.data?.pending_refunds ?? 0, color: 'text-amber-300' },
     { label: 'Net after pending refunds', value: transactionStatsData?.data?.available_gold ?? 0, color: 'text-emerald-400' },
@@ -143,7 +148,7 @@ export default function TransactionsTab() {
       {statsLoading ? (
         <StatsCardSkeleton />
       ) : transactionStatsData?.data ? (
-        <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-3 sm:gap-4">
+        <div className="grid grid-cols-2 md:grid-cols-4 xl:grid-cols-7 gap-3 sm:gap-4">
           {statsCards.map((card) => (
             <div key={card.label} className="card p-4 sm:p-6">
               <div className={`text-lg sm:text-2xl font-bold ${card.color}`}>
@@ -198,9 +203,24 @@ export default function TransactionsTab() {
         title="Transaction Detail"
       >
         {selectedTransaction && (
-          <TransactionDetail transaction={selectedTransaction} />
+          <>
+            <TransactionDetail transaction={selectedTransaction} />
+            {selectedTransaction.can_undo && selectedTransaction.order_number && (
+              <button
+                type="button"
+                onClick={() => {
+                  setDeciding({ what: 'undo', orderNumber: selectedTransaction.order_number!, customer: 'The customer', advertiser: 'its advertiser' })
+                  setSelectedTransaction(null)
+                }}
+                className="mt-6 text-sm border border-orange-500 text-orange-400 hover:bg-orange-500/20 px-4 py-2 rounded font-medium transition-colors"
+              >
+                This Was a Mistake
+              </button>
+            )}
+          </>
         )}
       </SlidePanel>
+      <HandOverDecision deciding={deciding} onClose={() => setDeciding(null)} />
     </div>
   )
 }

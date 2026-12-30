@@ -1,6 +1,6 @@
 import { orderStatus } from '../utils/status'
 import { CustomerStatusBadge } from '../components/ui/StatusBadge'
-import { dayBegins, dayEnds, formatGold, orderPrice, utcDate, formatDateTime } from '../utils/format'
+import { dayBegins, dayEnds, formatGold, goldPaid, orderPrice, utcDate, formatDateTime } from '../utils/format'
 import { isBundleOrder } from '../utils/bundle'
 import { Fragment, useState, useEffect, useRef } from 'react'
 import { useQuery } from '@tanstack/react-query'
@@ -236,7 +236,7 @@ function Dashboard() {
                           </div>
                           {!order.needs_price && order.gold_paid < order.total_gold && (
                             <div className="text-xs text-yellow-400">
-                              Paid: {formatGold(order.gold_paid)}
+                              Paid: {goldPaid(order)}
                             </div>
                           )}
                           {order.loyalty_discount_gold && order.loyalty_discount_gold > 0 && (

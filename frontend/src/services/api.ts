@@ -22,11 +22,11 @@ export type { AdminRun, RaidPrice, RaidPriceData, RaidPriceKind, RaidRun, RunDat
 
 // Orders
 export { ordersApi } from './api/orders'
-export type { Order, PayTo, OrderBooster, OrderRoll, RollResult, QueueOrder, AssignedOrder, CreateOrderData, UpdateOrderData, TransitionType, ActorType, OrderTransitionHistory, EarningsEntry, BoosterEarnings, BoosterPerformance, RecentCompletion, PerformanceTrendPoint, PeriodComparison, PerformanceTrendsResponse, BoosterPercentiles, RecommendedOrder } from './api/orders'
+export type { Order, PayTo, CollectedBy, HandOver, HandOverState, HandOverSummary, OrderBooster, OrderRoll, RollResult, QueueOrder, AssignedOrder, CreateOrderData, UpdateOrderData, TransitionType, ActorType, OrderTransitionHistory, EarningsEntry, BoosterEarnings, BoosterPerformance, RecentCompletion, PerformanceTrendPoint, PeriodComparison, PerformanceTrendsResponse, BoosterPercentiles, RecommendedOrder } from './api/orders'
 
 // Admin
 export { adminApi } from './api/admin'
-export type { CameWith, CreateTransactionData, OrderPayment, AdminReview, AdminReviewStats, AdminCreateOrderData, AdminOrderResponse, AdvertiserTier, LoyaltyTier, MilestoneConfig, MilestoneConfigUpdate, ReferralReward, GoldReceiver, GoldReceivers } from './api/admin'
+export type { CameWith, CreateTransactionData, OrderPayment, AdminReview, AdminReviewStats, AdminCreateOrderData, AdminOrderResponse, AdvertiserTier, LoyaltyTier, MilestoneConfig, MilestoneConfigUpdate, ReferralReward, GoldReceiver, GoldReceivers, HandOverDecision, HandOverRow } from './api/admin'
 
 // Customer
 export { customerApi } from './api/customer'

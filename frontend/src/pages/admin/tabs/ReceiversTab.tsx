@@ -15,23 +15,43 @@ type Place = Pick<GoldReceiver, 'region' | 'faction'>
 const isIn = (place: Place) => (one: Place) => one.region === place.region && one.faction === place.faction
 const nameOf = (one: GoldReceiver) => `${one.character_name}-${one.character_realm}`
 
+/** The ones of the platform come from the list of before, where nobody says whose they are. */
+const isOfThePlatform = (one: GoldReceiver) => !one.advertiser
+
 /** What happens to the new orders of a place if this character is not there any more. */
 function afterWithout(one: GoldReceiver, all: GoldReceiver[]): string {
-  const next = all.find((other) => isIn(one)(other) && other.is_active && other.id !== one.id)
+  const next = all.find((other) => isIn(one)(other) && other.is_active && other.id !== one.id && other.advertiser?.id === one.advertiser?.id)
   const place = regionAndFaction(one)
+  if (one.advertiser) {
+    const { name } = one.advertiser
+    return !one.is_shown ? '' : next ? ` New orders that ${name} books for ${place} will be paid to ${nameOf(next)}.`
+      : ` ${name} will not collect in ${place} any more: their orders there that nobody has paid will be paid to an admin.`
+  }
   const news = !one.is_shown ? '' : next ? ` New orders of ${place} will be paid to ${nameOf(next)}.`
     : ` There will be none for ${place}: the customers of new orders will wait for an admin in their ticket.`
   return `${news} The orders that show it keep it.`
 }
 
-function AddForm({ place, onDone }: { place: Place; onDone: () => void }) {
+interface AddFormProps {
+  /** Without one, the form asks for it. */
+  place?: Place
+  /** Whose the character can be. Without them, it is of the platform. */
+  advertisers?: { id: string; name: string }[]
+  onDone: () => void
+}
+
+function AddForm({ place, advertisers, onDone }: AddFormProps) {
   const [name, setName] = useState('')
   const [realm, setRealm] = useState('')
   const [refusal, setRefusal] = useState<string | null>(null)
+  const [advertiser, setAdvertiser] = useState('')
+  const [where, setWhere] = useState<Place>(place ?? { region: 'eu', faction: 'horde' })
   const { changed } = useChanged()
   const id = useId()
   const add = useMutation({
-    mutationFn: () => adminApi.addGoldReceiver({ ...place, character_name: name.trim(), character_realm: realm.trim() }),
+    mutationFn: () => adminApi.addGoldReceiver({
+      ...(place ?? where), character_name: name.trim(), character_realm: realm.trim(), ...(advertisers ? { advertiser_id: advertiser } : {}),
+    }),
     onSuccess: () => {
       changed('Character added')
       onDone()
@@ -48,9 +68,43 @@ function AddForm({ place, onDone }: { place: Place; onDone: () => void }) {
         add.mutate()
       }}
     >
+      {advertisers && (
+        <div>
+          <label htmlFor={`${id}-advertiser`} className="block text-xs text-gray-400 mb-1">Advertiser</label>
+          <select
+            id={`${id}-advertiser`} className="input w-full" value={advertiser} onChange={(e) => setAdvertiser(e.target.value)} required autoFocus
+          >
+            <option value="">Choose one...</option>
+            {advertisers.map((one) => <option key={one.id} value={one.id}>{one.name}</option>)}
+          </select>
+        </div>
+      )}
+      {!place && (
+        <div className="grid grid-cols-2 gap-3">
+          <div>
+            <label htmlFor={`${id}-region`} className="block text-xs text-gray-400 mb-1">Region</label>
+            <select
+              id={`${id}-region`} className="input w-full" value={where.region}
+              onChange={(e) => setWhere({ ...where, region: e.target.value as Place['region'] })}
+            >
+              {REGIONS.map((region) => <option key={region} value={region}>{region.toUpperCase()}</option>)}
+            </select>
+          </div>
+          <div>
+            <label htmlFor={`${id}-faction`} className="block text-xs text-gray-400 mb-1">Faction</label>
+            <select
+              id={`${id}-faction`} className="input w-full" value={where.faction}
+              onChange={(e) => setWhere({ ...where, faction: e.target.value as Place['faction'] })}
+            >
+              <option value="horde">Horde</option>
+              <option value="alliance">Alliance</option>
+            </select>
+          </div>
+        </div>
+      )}
       <div>
         <label htmlFor={`${id}-name`} className="block text-xs text-gray-400 mb-1">Character name</label>
-        <input id={`${id}-name`} className="input w-full" value={name} onChange={(e) => setName(e.target.value)} maxLength={50} required autoFocus />
+        <input id={`${id}-name`} className="input w-full" value={name} onChange={(e) => setName(e.target.value)} maxLength={50} required autoFocus={!advertisers} />
       </div>
       <div>
         <label htmlFor={`${id}-realm`} className="block text-xs text-gray-400 mb-1">Realm</label>
@@ -91,7 +145,7 @@ function useChanged() {
 /** The characters that receive the gold of the customers, for each region and faction. */
 export default function ReceiversTab() {
   const { isAuthenticated } = useAuth()
-  const [adding, setAdding] = useState<Place | null>(null)
+  const [adding, setAdding] = useState<Place | 'advertiser' | null>(null)
   const [target, setTarget] = useState<{ one: GoldReceiver; what: 'off' | 'remove' } | null>(null)
   const { addToast, changed } = useChanged()
   const { data, isLoading, isLoadingError, error, refetch, isFetching } = useQuery({
@@ -114,6 +168,37 @@ export default function ReceiversTab() {
   })
   const receivers = data?.data.receivers ?? []
   const missing = data?.data.missing ?? []
+  const advertisers = data?.data.advertisers
+  const theirs = receivers.filter((one) => !isOfThePlatform(one))
+
+  const oneOf = (one: GoldReceiver, says: string) => (
+    <li key={one.id} className="flex flex-wrap items-center justify-between gap-2 bg-wow-accent/40 rounded px-3 py-2">
+      <div className="min-w-0">
+        <p className="text-white break-words">{nameOf(one)}</p>
+        <p className={`text-xs ${one.is_shown ? 'text-green-400' : 'text-gray-500'}`}>{says}</p>
+      </div>
+      <div className="flex gap-3 text-sm">
+        <button
+          type="button"
+          aria-label={`Turn ${one.is_active ? 'off' : 'on'} ${nameOf(one)}`}
+          disabled={change.isPending}
+          onClick={() => one.is_active ? setTarget({ one, what: 'off' }) : change.mutate({ one, what: 'on' })}
+          className="text-wow-gold hover:underline disabled:opacity-50"
+        >
+          Turn {one.is_active ? 'off' : 'on'}
+        </button>
+        <button
+          type="button"
+          aria-label={`Remove ${nameOf(one)}`}
+          disabled={change.isPending}
+          onClick={() => setTarget({ one, what: 'remove' })}
+          className="text-red-400 hover:underline disabled:opacity-50"
+        >
+          Remove
+        </button>
+      </div>
+    </li>
+  )
 
   return (
     <div className="space-y-4">
@@ -148,38 +233,11 @@ export default function ReceiversTab() {
                   </p>
                 )}
                 <ul className="mt-2 space-y-2">
-                  {receivers.filter(isIn(place)).map((one) => (
-                    <li key={one.id} className="flex flex-wrap items-center justify-between gap-2 bg-wow-accent/40 rounded px-3 py-2">
-                      <div className="min-w-0">
-                        <p className="text-white break-words">{nameOf(one)}</p>
-                        <p className={`text-xs ${one.is_shown ? 'text-green-400' : 'text-gray-500'}`}>
-                          {one.is_shown ? 'Shown to customers' : one.is_active ? 'In reserve' : 'Off'}
-                        </p>
-                      </div>
-                      <div className="flex gap-3 text-sm">
-                        <button
-                          type="button"
-                          aria-label={`Turn ${one.is_active ? 'off' : 'on'} ${nameOf(one)}`}
-                          disabled={change.isPending}
-                          onClick={() => one.is_active ? setTarget({ one, what: 'off' }) : change.mutate({ one, what: 'on' })}
-                          className="text-wow-gold hover:underline disabled:opacity-50"
-                        >
-                          Turn {one.is_active ? 'off' : 'on'}
-                        </button>
-                        <button
-                          type="button"
-                          aria-label={`Remove ${nameOf(one)}`}
-                          disabled={change.isPending}
-                          onClick={() => setTarget({ one, what: 'remove' })}
-                          className="text-red-400 hover:underline disabled:opacity-50"
-                        >
-                          Remove
-                        </button>
-                      </div>
-                    </li>
+                  {receivers.filter((one) => isOfThePlatform(one) && isIn(place)(one)).map((one) => (
+                    oneOf(one, one.is_shown ? 'Shown to customers' : one.is_active ? 'In reserve' : 'Off')
                   ))}
                 </ul>
-                {adding && isIn(place)(adding) ? (
+                {adding && adding !== 'advertiser' && isIn(place)(adding) ? (
                   <AddForm place={place} onDone={() => setAdding(null)} />
                 ) : (
                   <button
@@ -195,6 +253,32 @@ export default function ReceiversTab() {
             )
           })}
         </div>
+      )}
+
+      {/* Nobody can be let to collect while the API gives no advertisers */}
+      {(advertisers || theirs.length > 0) && (
+        <section aria-label="Advertisers Who Collect" className="card p-4 sm:p-6">
+          <h2 className="text-lg sm:text-xl font-bold">Advertisers Who Collect</h2>
+          <p className="text-sm text-gray-400 mt-1">
+            An advertiser who is here can collect the gold of the orders that they book for that region and faction, with this character. They hand
+            it over to an admin less their commission, and the order starts then. If you take them off, their unpaid orders are paid to an admin
+            instead. To change a character, add the new one first.
+          </p>
+          {theirs.length === 0 && <p className="text-sm text-gray-500 mt-3">No advertiser collects gold.</p>}
+          <ul className="mt-3 space-y-2">
+            {theirs.map((one) => oneOf(one, `${one.advertiser!.name} · ${regionAndFaction(one)} · ${
+              one.is_shown ? 'Shown to their customers' : one.is_active ? 'In reserve' : 'Off'}`))}
+          </ul>
+          {advertisers && (adding === 'advertiser' ? (
+            <AddForm advertisers={advertisers} onDone={() => setAdding(null)} />
+          ) : (
+            <button
+              type="button" onClick={() => setAdding('advertiser')} className="mt-3 text-sm text-gray-300 hover:text-white flex items-center gap-1.5"
+            >
+              <Plus size={14} aria-hidden="true" /> Let an advertiser collect
+            </button>
+          ))}
+        </section>
       )}
 
       <ConfirmAction

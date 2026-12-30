@@ -53,7 +53,7 @@ export default function UsersTab() {
       addToast({
         type: data.discord ? 'success' : 'warning',
         title: variables.ban ? 'User banned' : 'User unbanned',
-        message: data.discord ? data.message : `${data.message}: do it in the server.`,
+        message: [data.discord ? data.message : `${data.message}: do it in the server.`, data.has_gold].filter(Boolean).join(' '),
       })
       // Refresh panel data if still open
       if (selectedUser && selectedUser.id === variables.id) {
@@ -95,6 +95,7 @@ export default function UsersTab() {
             message: 'Discord did not change it, and the website follows the server: change it there, or it goes back in some minutes.',
           }
         : { type: 'success', title: 'Roles updated', message: `User roles updated.` })
+      if (data.has_gold) addToast({ type: 'warning', title: 'They still have gold', message: data.has_gold })
       if (selectedUser && selectedUser.id === variables.id) {
         setSelectedUser((prev) =>
           prev ? { ...prev, roles: variables.roles } : null,

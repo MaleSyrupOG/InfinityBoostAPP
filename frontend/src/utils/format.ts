@@ -32,6 +32,10 @@ export const regionAndFaction = ({ region, faction }: { region: string; faction:
 export const receiverName = (to: { character: string; realm: string; region: string; faction: string }) =>
   `${to.character}-${to.realm} (${regionAndFaction(to)})`
 
+/** What a customer has paid. While their advertiser has it, or a part of it, it says with whom it is. */
+export const goldPaid = (order: { gold_paid: number; collected_by?: { name: string; has: number } | null }) =>
+  order.collected_by?.has ? `${formatGold(order.gold_paid + order.collected_by.has)}, to ${order.collected_by.name}` : formatGold(order.gold_paid)
+
 /** A zero pay means that staff has not quoted the order yet. */
 export function formatQuotedGold(amount: number): string {
   return amount === 0 ? 'TBD' : formatGold(amount)

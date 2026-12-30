@@ -4,8 +4,9 @@ from datetime import datetime, timezone
 from typing import Literal
 from sqlalchemy import (
     String, Text, Enum, DateTime, BigInteger, Integer, Float, ForeignKey, Boolean, CheckConstraint, UniqueConstraint,
-    false,
+    and_, false,
 )
+from sqlalchemy.ext.hybrid import hybrid_property
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from sqlalchemy.dialects.postgresql import UUID, JSONB
 from app.database import Base
@@ -113,6 +114,16 @@ class AssemblyStatus(str, enum.Enum):
     COMPLETED = "completed"
 
 
+class HandOverState(str, enum.Enum):
+    """Where the gold of a collected order is (Order.hand_over_state)."""
+    TO_COLLECT = "to_collect"  # nobody has paid it
+    TO_HAND_OVER = "to_hand_over"  # its advertiser has the gold, or what is left of it
+    HANDED_OVER = "handed_over"  # they say that they handed it over, and no admin has found it yet
+    ARRIVED = "arrived"  # an admin has all of it, less what they kept
+    CLOSED = "closed"  # it was cancelled, and its advertiser has no gold of it
+    MOVED = "moved"  # an admin collects it now, and nobody has cancelled it
+
+
 def _first_payment_deadline(context) -> datetime | None:
     """Whatever creates an order that has to be paid, it gets its deadline: no route has to remember it."""
     from app.services.payment_deadline import full_period  # it imports this module
@@ -143,6 +154,10 @@ class Order(Base):
     __tablename__ = "orders"
     __table_args__ = (
         CheckConstraint(f"required_boosters BETWEEN 1 AND {MAX_BOOSTERS}", name="ck_orders_boosters_range"),
+        CheckConstraint(
+            "NOT advertiser_collects OR (advertiser_id IS NOT NULL AND advertiser_commission_rate_bp IS NOT NULL)",
+            name="ck_orders_advertiser_collects",
+        ),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(
@@ -252,6 +267,48 @@ class Order(Base):
             "faction": self.faction.value,
         } if self.pay_to_character else None
 
+    # Its advertiser takes the gold of the customer, and hands it over less their commission (services/collected_orders.py)
+    advertiser_collects: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+    # It was theirs to collect until then. If they collect it again, it stays
+    stopped_collecting_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    # When they said that they have the gold, or a part of it arrived. Null with the gold in their hands: only the customer says it
+    collected_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    # When they said that they handed it over, or when an admin wrote down the last part
+    handed_over_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+
+    @property
+    def was_collected(self) -> bool:
+        """Its advertiser collects it, or did until an admin took it."""
+        return bool(self.advertiser_collects) or self.stopped_collecting_at is not None
+
+    @hybrid_property
+    def gold_with_advertiser(self) -> bool:
+        """The gold of the customer, or a part of it, is with its advertiser. In a collected order that is what
+        payment_submitted_at says, whoever said it."""
+        return bool(self.advertiser_collects) and self.payment_submitted_at is not None and self.status in (
+            OrderStatus.PENDING, OrderStatus.CANCELLED,
+        )
+
+    @gold_with_advertiser.inplace.expression
+    @classmethod
+    def _gold_with_advertiser(cls):
+        return and_(
+            cls.advertiser_collects, cls.payment_submitted_at.is_not(None), cls.status.in_([OrderStatus.PENDING, OrderStatus.CANCELLED]),
+        )
+
+    @property
+    def hand_over_state(self) -> HandOverState | None:
+        """None: an admin has collected it since it was made."""
+        if not self.was_collected:
+            return None
+        if self.gold_with_advertiser:
+            return HandOverState.HANDED_OVER if self.handed_over_at else HandOverState.TO_HAND_OVER
+        if self.handed_over_at:
+            return HandOverState.ARRIVED
+        if self.status == OrderStatus.CANCELLED:
+            return HandOverState.CLOSED
+        return HandOverState.TO_COLLECT if self.advertiser_collects else HandOverState.MOVED
+
     # Cancellation tracking
     cancellation_dm_sent: Mapped[bool] = mapped_column(Boolean, default=False)
 
@@ -264,7 +321,8 @@ class Order(Base):
 
     @property
     def refund(self) -> dict | None:
-        if self.status != OrderStatus.CANCELLED:
+        # An admin gives all of it back at once, so not while its advertiser has some
+        if self.status != OrderStatus.CANCELLED or self.gold_with_advertiser:
             return None
         if self.refund_confirmed_at:
             status = "refunded"

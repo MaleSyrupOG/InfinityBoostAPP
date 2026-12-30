@@ -173,10 +173,11 @@ async def notify_order_status_change(
     service_name: str = None,
     discord_dm: bool = True,
     tasks: BackgroundTasks | None = None,
+    note: str | None = None,
 ):
     """Tell the customer that their order changed.
 
-    `discord_dm=False` when the bot tells this change to the customer by itself.
+    `discord_dm=False` when the bot tells this change to the customer by itself. `note`: what else they have to know of it.
     """
     status_config = STATUS_MESSAGES.get(new_status)
     if old_status == new_status or not status_config:
@@ -189,10 +190,13 @@ async def notify_order_status_change(
         message = f"Your order {number} is now being worked on by your team!"
     elif new_status == OrderStatus.CONFIRMED and order.booster_id:
         message = f"Payment for order {number} has been confirmed! Your {'team' if team else 'booster'} will start soon."
+    if note:
+        message = f"{message} {note}"
 
     customer, service_name = await _tell_customer(
         db, order, status_config["type"], title, message, tag="order", data={"type": "order_update", "status": new_status.value},
         send_mail=email_service.send_order_status_update, service_name=service_name, new_status=new_status.value,
+        **({"note": note} if note else {}),
     )
     if not customer or not customer.discord_id or not discord_dm:
         return
@@ -217,6 +221,12 @@ async def notify_price_set(db: AsyncSession, order: Order, new_price: int, tasks
         todo = "It is paid in full."
     elif paid:
         todo = f"You have paid {paid:,}g, and {left:,}g is left to pay."
+        if order.was_collected and order.pay_to_character:  # what is left goes to the platform, and not to whom they paid before
+            advertiser = await db.get(User, order.advertiser_id)
+            todo = (
+                f"You have paid {paid:,}g. Pay the other {left:,}g to {order.pay_to_character}-{order.pay_to_realm}, and not to "
+                f"{advertiser.discord_username}."
+            )
     elif waits_for_receiver(order):
         todo = "An admin will tell you which character receives the gold, and your time to pay starts then."
     else:

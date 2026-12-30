@@ -1,3 +1,4 @@
+import { useId } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { ordersApi, type CameWith, type Order } from '../../services/api'
 import { formatGold } from '../../utils/format'
@@ -25,6 +26,7 @@ interface GoldCodeProps {
 
 /** Whose the gold of a customer is, and the code that came with it: several of them can send the same amount at once. */
 export default function GoldCode({ order, gold, value, onChange }: GoldCodeProps) {
+  const id = useId()  // Advertiser Pays can have several of them open
   // The lists have no code: it is only in the order itself.
   const { data } = useQuery({
     queryKey: ['order', order.id],
@@ -55,9 +57,9 @@ export default function GoldCode({ order, gold, value, onChange }: GoldCodeProps
         </dl>
       </div>
       <div>
-        <label htmlFor="gold-code" className="block text-xs text-gray-400 mb-1">Code that came with the gold</label>
+        <label htmlFor={id} className="block text-xs text-gray-400 mb-1">Code that came with the gold</label>
         <input
-          id="gold-code"
+          id={id}
           type="text"
           value={value.code}
           onChange={(e) => onChange({ ...value, code: e.target.value })}

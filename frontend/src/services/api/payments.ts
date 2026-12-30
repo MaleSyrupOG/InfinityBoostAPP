@@ -13,6 +13,10 @@ export interface AdvertiserPayment {
   confirmed_at: string | null
   expires_at: string
   is_expired: boolean
+  /** "kept": what they took of an order that they collected. "paid_back": what they gave back, and its amount is below 0. */
+  kind?: 'payout' | 'kept' | 'paid_back'
+  kept_order_number?: string | null
+  kept_order_cancelled?: boolean
 }
 
 export interface AdminPayout {
@@ -106,6 +110,8 @@ export const advertiserPaymentsApi = {
     api.post(`/advertiser-payments/${paymentId}/cancel`),
   list: (params?: { status?: string; advertiser_id?: string; page?: number; page_size?: number }) =>
     api.get('/advertiser-payments', { params, headers: historyHeaders }),
+  writeDownPaidBack: (data: { advertiser_id: string; amount: number }) =>
+    api.post<{ amount: number; owes: number; unpaid: number }>('/advertiser-payments/paid-back', data),
   initiateBulk: (items: { advertiser_id: string; amount: number; notes?: string; order_ids?: string[] }[]) =>
     api.post<{ results: AdvertiserBulkInitiateResult[] }>('/advertiser-payments/initiate-bulk', { items }),
 }

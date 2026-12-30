@@ -17,11 +17,11 @@ from app.middleware import rate_limit_payment_mutations
 from app.routers.orders.booster import answer_assignment, booster_earnings
 from app.services.booster_payouts import guard_manual_payout, paid_orders, refuse_if_paid
 from app.routers.orders.completion import complete
-from app.routers.orders.crud import mark_payment_sent
+from app.routers.orders.crud import mark_handed_over, mark_payment_sent
 from app.routers.orders.refunds import BotReceipt, SendRefund, confirm_discord, send_discord
 from app.routers.services import category_name
-from app.schemas.order import PayTo, RefundSummary
-from app.schemas.transaction import CameWith
+from app.schemas.order import CollectedBy, HandOver, PayTo, RefundSummary
+from app.schemas.transaction import CameWith, GivenBy
 from app.schemas.user import GameRole
 from app.routers.orders._settlement import announce_end, finish_order, settle_cancellation
 from app.errors import validate_enum
@@ -62,6 +62,13 @@ from app.services.order_notices import (
     announce_ready, announce_stage,
 )
 from app.services.analytics_service import analytics_service
+from app.services.collected_notices import (
+    announce_customer_paid_an_admin, announce_hand_over, announce_lower_commission, announce_new_price,
+)
+from app.services.collected_orders import (
+    collected_by, collects_with, hand_over_of, not_allowed, pay_back_to, summaries, take_from_advertiser, to_hand_over, who_gave_it,
+    write_hand_over,
+)
 from app.services.commission_service import advertiser_totals, format_rate_display, order_commission, order_rate_bp, tier_rate
 from app.services.customer_tier_service import order_totals, tier_progress
 from app.services.marketing_service import marketing_service
@@ -304,6 +311,8 @@ class BotOrderCreate(BaseModel):
     advertiser_discord_id: DiscordId | None = None
     # Does whoever books it have the Advertiser role in Discord? The bot lets an admin in without it.
     is_advertiser: bool = True
+    # They collect the gold of the customer, and hand it over less their commission. An admin has to allow it.
+    advertiser_collects: bool = False
     scheduled_for: str | None = Field(None, max_length=50)
     # What the customer confirmed: the most to take from each balance, and what they read that is left to pay.
     affiliate_balance: int = Field(0, ge=0, le=999_999_999)
@@ -350,6 +359,7 @@ class BotOrderResponse(BaseModel):
     # Of an order that an advertiser has just booked.
     advertiser_cut: int = 0
     commission_rate_display: str | None = None
+    hand_over: HandOver | None = None  # and that they collect
 
 
 class BotOrderUpdate(BaseModel):
@@ -377,7 +387,7 @@ class BotOrderUpdate(BaseModel):
 _BOOKED_BY = re.compile(r"^\[Booked by advertiser: [^\]]*\]")
 
 
-def _made_order(order: Order, data: BotOrderCreate) -> BotOrderResponse:
+def _made_order(order: Order, data: BotOrderCreate, hand_over: HandOver | None) -> BotOrderResponse:
     rate_bp = order.advertiser_commission_rate_bp
     return BotOrderResponse(
         id=str(order.id),
@@ -404,6 +414,7 @@ def _made_order(order: Order, data: BotOrderCreate) -> BotOrderResponse:
         payment_due_at=order.pay_before,
         advertiser_cut=order_commission(order, 0) if rate_bp is not None else 0,
         commission_rate_display=format_rate_display(rate_bp) if rate_bp is not None else None,
+        hand_over=hand_over,
     )
 
 
@@ -418,8 +429,10 @@ async def create_bot_order(
         raise HTTPException(422, "The price cannot be negative")
     if data.advertiser_discord_id:
         refuse_booking_for_oneself(data.advertiser_discord_id, data.discord_id)
+    elif data.advertiser_collects:
+        raise HTTPException(422, "Only an advertiser can collect the gold of an order that they book.")
     if data.order_id and (made := await made_before(db, UUID(data.order_id), data.discord_id)):
-        return _made_order(made, data)
+        return _made_order(made, data, await hand_over_of(db, made))
 
     scheduled_for = None
     if data.scheduled_for is not None:
@@ -488,6 +501,8 @@ async def create_bot_order(
     is_sold_here = from_catalogue and service.get_price(region.value) > 0
     if data.total_gold == 0 and not is_sold_here and not data.service_name.startswith("[CUSTOM]"):
         raise HTTPException(422, "This order needs a price. Only a custom request can wait for one.")
+    if data.total_gold == 0 and data.advertiser_collects:
+        raise HTTPException(422, "This order needs a price: its advertiser collects it now.")
     if scheduled_for is not None and not service:
         raise HTTPException(422, "Select an active service at its current regional price")
 
@@ -514,6 +529,11 @@ async def create_bot_order(
         if advertiser and not (advertiser := who_earns(advertiser)):
             data.notes = _BOOKED_BY.sub("[Booked by an admin]", data.notes or "")
         await refuse_outside_the_server(data.discord_id)
+    theirs = (None, None)  # the character that the customer pays. The platform gives its own when the order is saved
+    if data.advertiser_collects:
+        if not booker:  # an account that does not exist yet has not been allowed
+            raise not_allowed(region, faction)
+        theirs = await collects_with(db, advertiser, region, faction)
     if service is None and data.total_gold == 0 and user:
         await refuse_more_requests(db, user, booked=data.advertiser_discord_id is not None)
 
@@ -585,6 +605,9 @@ async def create_bot_order(
         role_template_override=team.roles,
         advertiser_id=advertiser.id if advertiser else None,
         advertiser_commission_rate_bp=commission_rate_bp,
+        advertiser_collects=data.advertiser_collects,
+        pay_to_character=theirs[0],
+        pay_to_realm=theirs[1],
         total_gold=total_gold,
         affiliate_balance_used=payment.affiliate if payment else 0,
         loyalty_balance_used=payment.milestones if payment else 0,
@@ -614,7 +637,7 @@ async def create_bot_order(
         resource_name=f"{order_number} - {order.sold_as(service) or data.service_name}",
         details={
             "source": "discord", "service_id": str(service.id) if service else None, "character_name": data.character_name,
-            "region": region.value, "total_gold": total_gold,
+            "region": region.value, "total_gold": total_gold, **({"advertiser_collects": True} if data.advertiser_collects else {}),
             **({"flash_sale": sale.name} if sale else {}),
             **({"affiliate_balance_used": order.affiliate_balance_used} if order.affiliate_balance_used else {}),
             **({"loyalty_balance_used": order.loyalty_balance_used} if order.loyalty_balance_used else {}),
@@ -632,7 +655,7 @@ async def create_bot_order(
     if order.paid_with_balance:
         await tell_paid_with_balance(db, order)
 
-    return _made_order(order, data)
+    return _made_order(order, data, await hand_over_of(db, order))
 
 
 @router.get("/orders/{order_number}", response_model=BotOrderResponse)
@@ -715,6 +738,17 @@ async def get_bot_order(
     )
 
 
+class AssignmentBotRequest(BaseModel):
+    """Who answers, completes or pays an order from Discord."""
+    model_config = ConfigDict(strict=True)
+
+    discord_id: str = Field(..., max_length=50)
+
+
+class PaidFromDiscord(AssignmentBotRequest):
+    paid_advertiser: bool = False  # as SaidPaid, on the web
+
+
 class BotPayment(BaseModel):
     """What the customer reads in their ticket to pay. The code proves whose the gold is: the bot writes it there, and only an
     admin of the payments reads it anywhere else (BotGold)."""
@@ -724,6 +758,7 @@ class BotPayment(BaseModel):
     pay_to: PayTo | None = None  # none: an admin says it in the ticket
     waits: bool = False  # nobody can be paid yet, so no time runs (payment_deadline.py)
     code: str | None = None
+    collected_by: CollectedBy | None = None  # its advertiser receives it, and not an admin
 
 
 @router.get("/orders/{order_number}/payment", response_model=BotPayment)
@@ -734,10 +769,12 @@ async def bot_order_payment(order_number: str, db: AsyncSession = Depends(get_db
         raise HTTPException(404, "Order not found")
     left = order.total_gold - (order.gold_paid or 0) if order.status == OrderStatus.PENDING else 0
     is_sent = left > 0 and order.payment_submitted_at is not None
+    who = (await collected_by(db, [order])).get(order.id)
     if left <= 0 or is_sent:
-        return BotPayment(order_number=order.order_number, is_sent=is_sent)
+        return BotPayment(order_number=order.order_number, is_sent=is_sent, collected_by=who)
     return BotPayment(
         order_number=order.order_number, left=left, pay_to=order.pay_to, waits=waits_for_receiver(order), code=order.verification_code,
+        collected_by=who,
     )
 
 
@@ -756,6 +793,8 @@ class BotGold(BaseModel):
     code: str
     refund: RefundSummary | None
     customer_discord_id: str
+    collected_by: CollectedBy | None = None
+    hand_over: HandOver | None = None  # what its advertiser has to give to an admin
 
 
 @router.get("/orders/{order_number}/gold", response_model=BotGold, dependencies=[Depends(verify_bot_key)])
@@ -773,7 +812,32 @@ async def bot_order_gold(order_number: str, db: AsyncSession = Depends(get_db), 
         character_name=order.character_name, character_realm=order.character_realm, total_gold=order.total_gold, gold_paid=paid,
         left=max(0, order.total_gold - paid), is_sent=order.payment_submitted_at is not None, code=order.verification_code,
         refund=order.refund, customer_discord_id=order.customer.discord_id,
+        collected_by=(await collected_by(db, [order])).get(order.id), hand_over=await hand_over_of(db, order),
     )
+
+
+@router.get("/orders/{order_number}/hand-over", response_model=HandOver, dependencies=[Depends(verify_bot_key)])
+async def bot_hand_over(order_number: str, discord_id: str = Query(..., max_length=50), db: AsyncSession = Depends(get_db)):
+    """What the advertiser of a collected order does with its gold. It asks for no role: they can have lost it with the gold in
+    their hands. For anybody else it does not exist."""
+    order = await db.scalar(select(Order).where(Order.order_number == order_number.upper()))
+    user = await db.scalar(select(User).where(User.discord_id == discord_id))
+    if not order or not user or order.advertiser_id != user.id:
+        raise HTTPException(404, "Order not found")
+    if not (view := await hand_over_of(db, order)):
+        raise HTTPException(409, "An admin collects the gold of this order.")
+    return view
+
+
+@router.post("/orders/{order_number}/handed-over", response_model=HandOver, dependencies=[Depends(verify_bot_key)])
+async def bot_handed_over(
+    order_number: str, data: AssignmentBotRequest, background_tasks: BackgroundTasks, db: AsyncSession = Depends(get_db),
+):
+    """Its advertiser says that an admin has the gold, by the rules of the web."""
+    advertiser = await discord_account(db, data.discord_id)
+    refuse_suspended(advertiser)
+    order = await mark_handed_over(db, Order.order_number == order_number.upper(), advertiser, background_tasks)
+    return await hand_over_of(db, order)
 
 
 @router.get("/orders/{order_number}/export")
@@ -921,10 +985,11 @@ async def list_bot_orders(
         ))
 
     query = query.where(*wanted).order_by(Order.created_at.desc(), Order.id.desc()).offset(offset).limit(limit)
-    result = await db.execute(query)
+    result = (await db.execute(query)).all()
+    who_collects = await collected_by(db, [row[0] for row in result])
 
     response = []
-    for order, pending_acceptance, invitation_expires_at, expired_unpaid, locked, disputed, why, former, back, first_start in result.all():
+    for order, pending_acceptance, invitation_expires_at, expired_unpaid, locked, disputed, why, former, back, first_start in result:
         customer = order.customer
         service = order.service
         booster_discord_id = order.booster.discord_id if order.booster else None
@@ -940,6 +1005,7 @@ async def list_bot_orders(
             "paid_with_balance": order.paid_with_balance,
             "asks_for_gold": asks_for_gold(order),  # its payment ticket has the button that says that it was sent
             "gold_paid": order.gold_paid,
+            "collected_by": who_collects.get(order.id),
             "refund": order.refund,
             "customer_discord_id": customer.discord_id,
             "customer_name": customer.discord_username,
@@ -1154,6 +1220,7 @@ async def update_bot_order(
     if order.total_gold != old_total_gold and not is_paid_now:  # one that completes the payment is told as the payment, below
         await tell_customer(db, order, notify_price_set(db, order, order.total_gold, background_tasks))
         await db.commit()
+        await announce_new_price(db, order, background_tasks)
     # Naming the booster that it has already changes nothing. While a roll winner had to answer, nobody heard their name.
     names_booster = changes_booster or bool(names and unanswered)
     if ended_round:
@@ -1432,7 +1499,7 @@ async def bot_apply_referral_code(
     return {"success": True, "reward": promise_text(referral, YOURS), "how_it_works": HOW_IT_WORKS}
 
 
-class BotTransactionCreate(CameWith):
+class BotTransactionCreate(CameWith, GivenBy):
     model_config = ConfigDict(strict=True)
 
     order_number: str = Field(..., max_length=20)
@@ -1475,6 +1542,8 @@ async def create_bot_transaction(
     transaction_type = validate_enum(data.type.lower(), TransactionType, "type")
     refuse_on_cancelled(order, transaction_type, data.total_gold)
     refuse_refund_of_more(order, transaction_type, data.gold_amount)
+    giver = await who_gave_it(db, order, transaction_type, data.gold_amount, data, data.total_gold, admin)
+    handed_over = giver is not None and giver.id == order.advertiser_id
     without_code = transaction_type == TransactionType.PAYMENT and came_without_code(order, data)
     if transaction_type == TransactionType.PAYOUT:
         if order.required_boosters > 1:
@@ -1486,7 +1555,7 @@ async def create_bot_transaction(
         order_id=order.id,
         type=transaction_type,
         gold_amount=data.gold_amount,
-        paid_by_discord_id=data.paid_by_discord_id,
+        paid_by_discord_id=giver.discord_id if giver else data.paid_by_discord_id,
         paid_by_character=data.paid_by_character,
         paid_by_realm=data.paid_by_realm,
         character_received=data.character_received,
@@ -1513,8 +1582,11 @@ async def create_bot_transaction(
         )
 
     # Only update order gold_paid for payment transactions
-    given = 0
-    if order.status == OrderStatus.CANCELLED:
+    given = kept = 0
+    changed_hands = giver is not None and not handed_over and await take_from_advertiser(db, order, admin)
+    if handed_over:
+        kept = await write_hand_over(db, order, data.gold_amount, admin)
+    elif order.status == OrderStatus.CANCELLED:
         write_down_late_gold(order, data.gold_amount)
     elif transaction_type == TransactionType.PAYMENT:
         write_down_gold(order, data.gold_amount)
@@ -1526,17 +1598,23 @@ async def create_bot_transaction(
     if transaction_type == TransactionType.PAYMENT or data.total_gold is not None:
         await confirm_if_paid(db, order, admin, "Auto-confirmed: fully paid via bot transaction")
 
-    await log_transaction_event(db, transaction, order, admin, "discord", without_code=without_code)
+    await log_transaction_event(db, transaction, order, admin, "discord", without_code=without_code, kept=kept)
     await db.commit()
     await db.refresh(transaction)
-    if transaction_type == TransactionType.PAYMENT:
-        await announce_payment(db, order, old_status, data.gold_amount, background_tasks)
+    if handed_over:
+        await announce_hand_over(db, order, old_status, data.gold_amount, background_tasks)
+    elif transaction_type == TransactionType.PAYMENT:
+        await announce_payment(db, order, old_status, data.gold_amount, background_tasks, not_to=changed_hands)
+        if changed_hands:
+            await announce_customer_paid_an_admin(db, order, background_tasks)
     elif transaction_type == TransactionType.PAYOUT:
         await announce_payout_by_hand(
             db, order, data.gold_amount, data.character_received, data.realm_received, background_tasks,
         )
     if transaction_type != TransactionType.PAYMENT:
         await announce_status(db, order, old_status, background_tasks)  # its new price can be what was paid already
+    if transaction_type == TransactionType.REFUND:
+        await announce_lower_commission(db, order, background_tasks, data.gold_amount)
     await announce_reward(db, order, background_tasks, given)
 
     return {
@@ -1548,6 +1626,9 @@ async def create_bot_transaction(
         "gold_paid": order.gold_paid,
         "total_gold": order.total_gold,
         "fully_paid": order.status != OrderStatus.CANCELLED and order.gold_paid >= order.total_gold,
+        # Only then does the admin trade it back: until its advertiser hands over the rest, nobody has all of it
+        "refund_open": bool(order.refund) and order.refund["status"] == "pending",
+        "with_advertiser": who.has if (who := (await collected_by(db, [order])).get(order.id)) else 0,
     }
 
 
@@ -1597,13 +1678,6 @@ async def get_bot_order_transactions(
             for t in transactions
         ]
     }
-
-
-class AssignmentBotRequest(BaseModel):
-    """Who answers, completes or pays an order from Discord."""
-    model_config = ConfigDict(strict=True)
-
-    discord_id: str = Field(..., max_length=50)
 
 
 class BotTrackingUpdate(BaseModel):
@@ -1712,13 +1786,20 @@ async def complete_bot_order(
 
 @router.post("/orders/{order_number}/submit-payment", dependencies=[Depends(verify_bot_key)])
 async def submit_bot_payment(
-    order_number: str, data: AssignmentBotRequest, background_tasks: BackgroundTasks, db: AsyncSession = Depends(get_db),
+    order_number: str, data: PaidFromDiscord, background_tasks: BackgroundTasks, db: AsyncSession = Depends(get_db),
 ):
-    """The button of the payment ticket: its customer says that they sent the gold, by the rules of the web."""
-    customer = await discord_account(db, data.discord_id)
-    refuse_suspended(customer)
-    order = await mark_payment_sent(db, Order.order_number == order_number.upper(), customer, background_tasks)
-    return {"success": True, "order_number": order.order_number}
+    """The button of the payment ticket: its customer says that they sent the gold, by the rules of the web. In an order that its
+    advertiser collects they say it too."""
+    person = await discord_account(db, data.discord_id)
+    refuse_suspended(person)
+    order = await mark_payment_sent(
+        db, Order.order_number == order_number.upper(), person, background_tasks, paid_advertiser=data.paid_advertiser,
+    )
+    answer = {"success": True, "order_number": order.order_number}
+    if order.advertiser_collects:  # each one reads what is theirs: where the gold is, or what to hand over
+        who = await hand_over_of(db, order) if order.advertiser_id == person.id else (await collected_by(db, [order]))[order.id]
+        answer["hand_over" if order.advertiser_id == person.id else "collected_by"] = who
+    return answer
 
 
 @router.post("/boosters/{discord_id}/toggle-availability")
@@ -2195,10 +2276,11 @@ async def bot_get_advertiser_orders(
     orders_result = await db.execute(
         select(Order)
         .where(Order.advertiser_id == user.id)
-        .order_by(Order.created_at.desc())
+        .order_by(Order.gold_with_advertiser.desc(), Order.created_at.desc())  # first the ones whose gold they have
         .limit(20)
     )
     orders = orders_result.scalars().all()
+    hand_overs = await summaries(db, orders)
     current_rate_bp = await tier_rate(db, user.advertiser_tier)
 
     response = []
@@ -2215,6 +2297,7 @@ async def bot_get_advertiser_orders(
             "service_name": service_name,
             "total_gold": order.total_gold,
             "gold_paid": order.gold_paid,
+            "hand_over": hand_overs.get(order.id),
             "created_at": order.created_at.isoformat()
         })
 
@@ -2240,8 +2323,11 @@ async def bot_get_advertiser_earnings(
     configs = await get_active_configs(db)
     tier = await get_tier_config(db, user.advertiser_tier)
     above = next_by_orders(configs, tier)
+    totals = await advertiser_totals(db, user)
     return {
-        **await advertiser_totals(db, user),
+        **totals,
+        "pay_back_to": await pay_back_to(db, user.id) if totals["owes"] else None,
+        "to_hand_over": await to_hand_over(db, user.id),
         "current_tier": tier.display_name,
         "current_rate_display": tier.commission_rate_display,
         "next_tier": {

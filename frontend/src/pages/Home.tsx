@@ -143,7 +143,7 @@ function Home() {
     {
       icon: Coins,
       title: 'Pay with Gold',
-      description: 'Trade gold to our character in-game. Safe and simple.',
+      description: 'Trade the gold in-game to the character that your order shows. Safe and simple.',
     },
     {
       icon: Rocket,

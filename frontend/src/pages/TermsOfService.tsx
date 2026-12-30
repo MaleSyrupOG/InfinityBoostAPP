@@ -10,7 +10,7 @@ const sections = [
   {
     id: 'independence',
     title: '2. Independence',
-    content: <p>Each user acts independently and voluntarily. Infinity Boost does not manage payments or guarantee services.</p>,
+    content: <p>Each user acts independently and voluntarily. Infinity Boost does not guarantee services.</p>,
   },
   {
     id: 'prohibition-real-money',
@@ -30,7 +30,7 @@ const sections = [
   {
     id: 'risk-of-fraud',
     title: '6. Risk of Fraud',
-    content: <p>Infinity Boost does not mediate nor guarantee recovery of lost gold.</p>,
+    content: <p>The gold of an order is paid to the character that the page of the order shows: one of Infinity Boost, or the one of an advertiser who may collect it. Infinity Boost only answers for gold that was paid there. If an order is cancelled, its customer gets back all the gold that Infinity Boost received for it. If an advertiser does not hand over the gold that they collected, Infinity Boost looks at each case.</p>,
   },
   {
     id: 'intellectual-property',
@@ -86,7 +86,7 @@ export default function TermsOfService() {
     />
     <LegalPageLayout
       title="Terms of Service"
-      lastUpdated="December 28, 2026"
+      lastUpdated="December 30, 2026"
       sections={sections}
     />
     </>

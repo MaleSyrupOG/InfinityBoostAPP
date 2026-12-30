@@ -40,7 +40,7 @@ TABLES = {
     "FlashSaleCreate": "FlashSale", "FlashSaleUpdate": "FlashSale", "GameCreate": "Game", "GameUpdate": "Game",
     "InitiatePaymentRequest": "BoosterPayment",  # and the one of AdvertiserPayment, with the same columns
     "LoyaltyTierConfigUpdateRequest": "CustomerLoyaltyTierConfig", "LoyaltyTierOverrideRequest": "CustomerTierHistory",
-    "MilestoneConfigUpdateRequest": "CustomerMilestoneConfig", "OrderCreate": "Order",
+    "MilestoneConfigUpdateRequest": "CustomerMilestoneConfig", "OrderCreate": "Order", "PaidBackRequest": "AdvertiserPayment",
     "OrderFavoriteCreate": "OrderFavorite", "OrderTeam": "Order", "OrderUpdate": "Order",
     "OverrideStatusRequest": "Order", "PartialCompletionReviewRequest": "Order", "PartnerCreateOrder": "Order",
     "PushSubscriptionCreate": "PushSubscription", "PushSubscriptionUpdate": "PushSubscription",
@@ -76,7 +76,8 @@ ELSEWHERE = {
     "ReassignBoosterRequest.reason": "OrderTransitionHistory.reason",
     "PaymentAltRequest.character_name": "BoosterCharacter.payment_character_name",
     "PaymentAltRequest.character_realm": "BoosterCharacter.payment_character_realm",
-    "RejectPaymentRequest.reason": "Order.payment_rejection_reason", "SetCustomCodeRequest.code": "Affiliate.custom_code",
+    "RejectPaymentRequest.reason": "Order.payment_rejection_reason", "Decision.reason": "Order.payment_rejection_reason",
+    "SetCustomCodeRequest.code": "Affiliate.custom_code",
     "ScreenshotMessage.channel_id": "OrderScreenshot.discord_channel_id",
     "ScreenshotMessage.message_id": "OrderScreenshot.discord_message_id",
     "TrackReferralRequest.source": "AffiliateReferral.referral_source", "TransactionCreate.total_gold": "Order.total_gold",
@@ -93,7 +94,7 @@ NOT_SAVED = {
     # They say who or what to look for.
     "BotOrderUpdate.booster_discord_id", "BotFriendCode.code", "/customer/referral/apply?code",
     "/bot/orders/{order_number}?admin_discord_id",
-    "AssignmentBotRequest.discord_id", "BotProgressCreate.booster_discord_id", "BotReceipt.code", "BotReceipt.discord_id",
+    "AssignmentBotRequest.discord_id", "PaidFromDiscord.discord_id", "BotProgressCreate.booster_discord_id", "BotReceipt.code", "BotReceipt.discord_id",
     "BotFlagRequest.discord_id", "BotFlagRequest.payment_code",
     "BotTrackingUpdate.discord_id", "BotTransactionCreate.order_number", "CharacterVerifyRequest.character_name",
     "CharacterVerifyRequest.character_realm", "CharacterVerifyRequest.discord_id", "CharacterVerifyRequest.faction",
@@ -110,7 +111,7 @@ NOT_SAVED = {
     # They are compared with what is saved, and another one is refused or changes nothing.
     "OrderCreate.expected_price", "OrderCreate.expected_to_pay", "BotOrderCreate.expected_to_pay", "SendRefund.amount",
     "BotOrderUpdate.deleted_channel_id", "ConfirmPayment.payment_code", "TransactionCreate.payment_code",
-    "BotTransactionCreate.payment_code",
+    "BotTransactionCreate.payment_code", "BotTransactionCreate.arrived_before", "TransactionCreate.arrived_before",
     # A step is one of a list, which their routes look at.
     "BotTrackingUpdate.step", "LiveTrackingUpdate.step",
     # How many minutes from now.

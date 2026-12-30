@@ -93,9 +93,11 @@ async def announce_booster(
 # ------------------------------------------------------------------------------------------------ its payment
 
 
-async def announce_payment(db: AsyncSession, order: Order, before: OrderStatus, gold: int, tasks: BackgroundTasks) -> None:
+async def announce_payment(
+    db: AsyncSession, order: Order, before: OrderStatus, gold: int, tasks: BackgroundTasks, *, not_to: bool = False,
+) -> None:
     """An admin wrote down gold of the customer. If it completes the payment, that is what they hear (announce_status), and if the
-    order is cancelled, that it comes back."""
+    order is cancelled, that it comes back. `not_to`: it was their advertiser who collected it until now."""
     if order.status != before:
         await announce_status(db, order, before, tasks)
         return
@@ -117,9 +119,16 @@ async def announce_payment(db: AsyncSession, order: Order, before: OrderStatus, 
     await notify_person(
         db, await db.get(User, order.customer_id), NotificationType.PAYMENT_RECEIVED, "Payment Received",
         f"We received {gold:,}g for order {order.order_number}. "
-        + (f"{left:,}g of {order.total_gold:,}g is left to pay." if left > 0 else "It is paid in full."),
+        + (f"{left:,}g of {order.total_gold:,}g is left to pay." if left > 0 else "It is paid in full.")
+        + (f" Pay the rest to {await _an_admin(db, order)}." if not_to and left > 0 else ""),
         tasks, order=order, url=order_page(order.order_number),
     )
+
+
+async def _an_admin(db: AsyncSession, order: Order) -> str:
+    """Whom a customer pays when it was their advertiser until now, and not any more."""
+    receiver = f"{order.pay_to_character}-{order.pay_to_realm}" if order.pay_to_character else "the character that an admin tells you"
+    return f"{receiver}, and not to {(await db.get(User, order.advertiser_id)).discord_username}"
 
 
 async def announce_refused_payment(db: AsyncSession, order: Order, tasks: BackgroundTasks) -> None:
@@ -128,7 +137,8 @@ async def announce_refused_payment(db: AsyncSession, order: Order, tasks: Backgr
         todo = "An admin will tell you which character receives the gold. Send it then, and mark it as sent again."
     else:
         due = f" before {order.pay_before:%d %b %Y, %H:%M} UTC" if order.pay_before else ""
-        todo = f"Send it and mark it as sent again{due}."
+        to = f" to {order.pay_to_character}-{order.pay_to_realm}" if order.was_collected and order.pay_to_character else ""
+        todo = f"Send it{to} and mark it as sent again{due}."
     await notify_person(
         db, await db.get(User, order.customer_id), NotificationType.PROGRESS_UPDATE, "Payment Not Confirmed",
         f"We could not confirm your payment for order {order.order_number}: {order.payment_rejection_reason}. {todo}",
@@ -194,6 +204,12 @@ async def announce_no_ticket(db: AsyncSession, order: Order, tasks: BackgroundTa
         db, MANAGE_ORDERS, title, message, f"/admin/orders/{order.id}", order=order, tasks=tasks, discord=Discord.CHANNEL, call=True,
     )
     if advertiser:
+        if order.advertiser_collects and order.pay_to_character:
+            message = (
+                f"Discord did not open the payment ticket of order {order.order_number}: tell {customer.discord_username} to pay "
+                f"{order.total_gold - (order.gold_paid or 0):,}g to {order.pay_to_character}-{order.pay_to_realm}. The steps are on the page "
+                "of their order."
+            )
         await tell(
             db, order, advertiser, title, message, "/advertiser/orders", kind=NotificationType.PROGRESS_UPDATE,
             tasks=tasks, status="no_ticket",

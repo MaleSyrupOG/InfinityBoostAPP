@@ -4,6 +4,7 @@ import { useAuth } from '../../context/AuthContext'
 import { parseDiscordRoles } from '../../utils/discord'
 import { SectionErrorBoundary } from '../ErrorBoundary'
 import { hasRole } from '../../services/api/auth'
+import { WebSocketProvider } from '../../context/WebSocketContext'
 import AdvertiserSidebar from './AdvertiserSidebar'
 import AdvertiserHeader from './AdvertiserHeader'
 import AdvertiserStatsBar from './AdvertiserStatsBar'
@@ -33,6 +34,7 @@ function AdvertiserLayout() {
   }
 
   return (
+    <WebSocketProvider>
     <div className="flex h-screen bg-wow-bg overflow-hidden">
       <AdvertiserSidebar
         collapsed={sidebarCollapsed}
@@ -56,6 +58,7 @@ function AdvertiserLayout() {
         </main>
       </div>
     </div>
+    </WebSocketProvider>
   )
 }
 

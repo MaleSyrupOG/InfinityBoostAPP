@@ -1,5 +1,6 @@
 import { CustomerStatusBadge } from '../components/ui/StatusBadge'
-import { COSTS_NOTHING, formatGold, isPaidWithBalance, orderPrice } from '../utils/format'
+import { COSTS_NOTHING, formatGold, goldPaid, isPaidWithBalance, orderPrice } from '../utils/format'
+import { isCollected, isWhole, refreshHandOvers } from '../utils/handOver'
 import { formatLocalTime } from '../utils/orderTime'
 import { isBundleOrder } from '../utils/bundle'
 import { apiReason } from '../utils/apiError'
@@ -9,6 +10,8 @@ import { useSearchParams } from 'react-router'
 import { toast } from 'sonner'
 import { ordersApi, customerApi, Order, OrderTransitionHistory } from '../services/api'
 import GroupComposition from '../components/GroupComposition'
+import HandOver from '../components/HandOver'
+import { AlreadyPaid, GoldWithAdvertiser, PaidToAdvertiser } from '../components/PaidToAdvertiser'
 import OrderProgressTracker from '../components/OrderProgressTracker'
 import OrderTimeline from '../components/OrderTimeline'
 import PaymentDeadline from '../components/PaymentDeadline'
@@ -31,7 +34,8 @@ function OrderLookup() {
   const [order, setOrder] = useState<Order | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [codeCopied, setCodeCopied] = useState(false)
-  const [showPaymentConfirm, setShowPaymentConfirm] = useState(false)
+  // Whom they say that they paid, while they are asked if they did
+  const [confirming, setConfirming] = useState<'advertiser' | 'platform' | null>(null)
   const [paymentError, setPaymentError] = useState<string | null>(null)
   const [showCancelConfirm, setShowCancelConfirm] = useState(false)
   const queryClient = useQueryClient()
@@ -40,7 +44,7 @@ function OrderLookup() {
   const isOpen = !!order && !['completed', 'cancelled'].includes(order.status)
   // Gold can arrive for an order that was cancelled already, also after another refund, and then it is given back.
   const isCancelled = order?.status === 'cancelled'
-  const waitsForRefund = isCancelled && !!order.refund && order.refund.status !== 'refunded'
+  const waitsForRefund = isCancelled && ((!!order.refund && order.refund.status !== 'refunded') || !!order.collected_by?.has)
   // Team changes and refund receipts may arrive from Discord while the lookup is open. An unpaid
   // order can be cancelled at its deadline: the page must not go on asking for gold.
   const asksByItself = waitsForRefund || (isOpen && (order.required_boosters > 1 || order.status === 'pending'))
@@ -57,16 +61,20 @@ function OrderLookup() {
   const dropEarlierRead = () => queryClient.cancelQueries({ queryKey: ['order-lookup'] })
 
   const submitPaymentMutation = useMutation({
-    mutationFn: (orderId: string) => ordersApi.submitPayment(orderId),
+    // The page can be older than the order: it says whom it told them to pay
+    mutationFn: ({ orderId, toAdvertiser }: { orderId: string; toAdvertiser: boolean }) => ordersApi.submitPayment(orderId, toAdvertiser),
     onSuccess: (response) => {
       dropEarlierRead()
       setOrder(response.data)
-      setShowPaymentConfirm(false)
+      setConfirming(null)
       setPaymentError(null)
       queryClient.invalidateQueries({ queryKey: ['orders'] })
+      refreshHandOvers(queryClient)
     },
-    onError: (err: any) => {
-      if (err.response?.status === 409) {
+    onError: (err: any, { toAdvertiser }) => {
+      if (toAdvertiser) {
+        setPaymentError(apiReason(err, 'Failed to submit payment. Please try again.'))
+      } else if (err.response?.status === 409) {
         setPaymentError('Payment has already been marked as submitted.')
       } else if (err.response?.status === 400) {
         setPaymentError(apiReason(err, 'Order is not in a valid state for payment submission.'))
@@ -112,7 +120,7 @@ function OrderLookup() {
     onSuccess: (response) => {
       setOrder(response.data)
       setError(null)
-      setShowPaymentConfirm(false)
+      setConfirming(null)
       setPaymentError(null)
       setShowCancelConfirm(false)
     },
@@ -125,7 +133,7 @@ function OrderLookup() {
         setError('Order not found. Please check the order number.')
       }
       setOrder(null)
-      setShowPaymentConfirm(false)
+      setConfirming(null)
       setPaymentError(null)
       setShowCancelConfirm(false)
     },
@@ -147,6 +155,24 @@ function OrderLookup() {
       lookupOrder.mutate(orderNumber.trim())
     }
   }
+
+  // Their advertiser collects the gold, or did. The customer says that they had paid them, also afterwards
+  const who = order?.collected_by
+  const isCustomer = !!order && user?.id === order.customer_id
+  const alreadyPaid = who?.can_say_paid && isCustomer && order && (
+    <AlreadyPaid
+      who={who}
+      isPending={submitPaymentMutation.isPending}
+      isCancelled={isCancelled}
+      error={submitPaymentMutation.variables?.toAdvertiser ? paymentError : null}
+      onSay={() => submitPaymentMutation.mutate({ orderId: order.id, toAdvertiser: true })}
+    />
+  )
+
+  // An admin can collect the order while the question is open. Then it closes: whom they paid is another question
+  const receiver = order && isCollected(order) ? 'advertiser' : 'platform'
+  const showPaymentConfirm = confirming === receiver
+  const failedHere = !!submitPaymentMutation.variables?.toAdvertiser === (receiver === 'advertiser')
 
   // A custom order waits for its price, and one that a balance or a sale covers has nothing to send
   const hasPayment = (order: Order) => order.total_gold > 0
@@ -285,7 +311,7 @@ function OrderLookup() {
                   <div className="flex justify-between">
                     <dt className="text-gray-400">{order.refund ? 'Net Gold Paid' : 'Gold Paid'}</dt>
                     <dd className={order.gold_paid >= order.total_gold ? 'text-green-400' : 'text-yellow-400'}>
-                      {formatGold(order.gold_paid)}
+                      {goldPaid(order)}
                     </dd>
                   </div>
                   <div className="flex justify-between">
@@ -372,6 +398,9 @@ function OrderLookup() {
 
             {/* Status-specific messages */}
             <div className="mt-6 pt-6 border-t border-gray-700">
+              {isWhole(order.hand_over) && user?.id === order.advertiser_id && (
+                <HandOver key={order.id} order={order} gold={order.hand_over} onChange={(changed) => { dropEarlierRead(); setOrder(changed) }} />
+              )}
               {order.status === 'pending' && order.needs_price && (
                 <div className="bg-purple-500/10 border border-purple-500/50 rounded p-4">
                   <p className="text-purple-400">
@@ -403,20 +432,29 @@ function OrderLookup() {
                 </div>
               )}
               {/* The API gives the code to whoever pays, and to the admins. The others are not told how to pay */}
-              {order.status === 'pending' && hasPayment(order) && !order.payment_submitted_at && !order.verification_code && (
+              {order.status === 'pending' && hasPayment(order) && !order.payment_submitted_at && !order.verification_code && !order.hand_over && (
                 <div className="bg-yellow-500/10 border border-yellow-500/50 rounded p-4">
                   <p className="text-yellow-400">This order waits for the payment of its customer.</p>
                 </div>
               )}
+              {order.status === 'pending' && alreadyPaid}
               {order.status === 'pending' && hasPayment(order) && !order.payment_submitted_at && order.verification_code && (
                 <div className="bg-yellow-500/10 border border-yellow-500/50 rounded p-4">
                   <h4 className="text-yellow-400 font-bold mb-3">How to Pay:</h4>
                   <ol className="list-decimal list-inside text-gray-300 space-y-2 text-sm">
                     <li>Open World of Warcraft and log into your character</li>
-                    <TradeStep gold={order.total_gold - order.gold_paid} payTo={order.pay_to} hasTicket={!!order.discord_channel_id} />
+                    <TradeStep
+                      gold={order.total_gold - order.gold_paid} payTo={order.pay_to} hasTicket={!!order.discord_channel_id}
+                      advertiser={isCollected(order) ? who?.name : undefined}
+                    />
                     <li>Whisper your verification code <span className="font-mono text-wow-gold">{order.verification_code}</span> during the trade</li>
                     <li>Return here and click the button below to notify us. A screenshot is optional</li>
                   </ol>
+                  {who && isCollected(order) && (
+                    <p className="text-gray-300 text-sm mt-3">
+                      Pay only this amount, and only to this character. {who.name} hands your gold to an admin, and your order starts then.
+                    </p>
+                  )}
                   <div className="mt-4 pt-3 border-t border-yellow-500/30">
                     {/* A partly paid order is never cancelled for this */}
                     {order.gold_paid === 0 && <PaymentDeadline dueAt={order.payment_due_at} payTo={order.pay_to} />}
@@ -424,14 +462,14 @@ function OrderLookup() {
                       <span className="text-gray-400">Amount Due:</span>
                       <span className="text-wow-gold font-bold">{formatGold(order.total_gold - order.gold_paid)}</span>
                     </div>
-                    {paymentError && (
+                    {paymentError && failedHere && (
                       <div className="bg-red-500/20 border border-red-500/50 rounded p-2 mb-3 text-red-400 text-sm" role="alert">
                         {paymentError}
                       </div>
                     )}
                     {!showPaymentConfirm ? (
                       <button
-                        onClick={() => setShowPaymentConfirm(true)}
+                        onClick={() => setConfirming(receiver)}
                         className="w-full bg-wow-gold hover:bg-wow-gold/80 text-black font-bold py-3 px-4 rounded transition-colors min-h-[44px]"
                         aria-label="Mark payment as submitted"
                       >
@@ -444,11 +482,11 @@ function OrderLookup() {
                         aria-describedby="payment-confirm-text"
                       >
                         <p id="payment-confirm-text" className="text-yellow-300 text-sm mb-3">
-                          Are you sure you've completed the gold trade in-game? This will notify our admins to verify your payment.
+                          Are you sure you've completed the gold trade in-game?{!isCollected(order) && ' This will notify our admins to verify your payment.'}
                         </p>
                         <div className="flex gap-3">
                           <button
-                            onClick={() => submitPaymentMutation.mutate(order.id)}
+                            onClick={() => submitPaymentMutation.mutate({ orderId: order.id, toAdvertiser: confirming === 'advertiser' })}
                             disabled={submitPaymentMutation.isPending}
                             className="flex-1 bg-wow-gold hover:bg-wow-gold/80 text-black font-bold py-2 px-4 rounded transition-colors disabled:opacity-50 min-h-[44px]"
                           >
@@ -456,7 +494,7 @@ function OrderLookup() {
                           </button>
                           <button
                             onClick={() => {
-                              setShowPaymentConfirm(false)
+                              setConfirming(null)
                               setPaymentError(null)
                             }}
                             className="flex-1 bg-gray-600 hover:bg-gray-700 text-white font-medium py-2 px-4 rounded transition-colors min-h-[44px]"
@@ -469,7 +507,14 @@ function OrderLookup() {
                   </div>
                 </div>
               )}
-              {order.status === 'pending' && hasPayment(order) && order.payment_submitted_at && (
+              {order.status === 'pending' && who && who.has > 0 && <PaidToAdvertiser who={who} />}
+              {/* Whoever does the order, or booked it, made no trade */}
+              {order.status === 'pending' && order.payment_submitted_at && !order.verification_code && !isCustomer && !order.hand_over && (
+                <div className="bg-blue-500/10 border border-blue-500/50 rounded p-4">
+                  <p className="text-blue-400">This order starts when an admin has its gold.</p>
+                </div>
+              )}
+              {order.status === 'pending' && hasPayment(order) && order.payment_submitted_at && (order.verification_code || isCustomer) && !who?.has && (
                 <div className="bg-blue-500/10 border border-blue-500/50 rounded p-4">
                   <p className="text-blue-400">
                     <strong>Payment Submitted</strong> — Awaiting admin confirmation.
@@ -501,6 +546,12 @@ function OrderLookup() {
                     >
                       <p id="cancel-confirm-text" className="text-red-300 text-sm mb-3">
                         Are you sure you want to cancel this order? This action cannot be undone.
+                        {who && isCustomer && who.has > 0 && (
+                          ` ${who.name} has your ${formatGold(who.has)}. They hand it to an admin, who gives it back to you.`
+                        )}
+                        {who && isCustomer && !who.has && !order.payment_submitted_at && !order.gold_paid && (
+                          ` If you have already paid ${who.name}, mark the payment first, so that we know that your gold has to come back.`
+                        )}
                       </p>
                       <div className="flex gap-3">
                         <button
@@ -553,12 +604,19 @@ function OrderLookup() {
                   }
                   : undefined} />
               )}
-              {order.status === 'cancelled' && !order.refund && (
-                <div className="bg-red-500/10 border border-red-500/50 rounded p-4">
+              {order.status === 'cancelled' && who && who.has > 0 && <GoldWithAdvertiser who={who} />}
+              {order.status === 'cancelled' && !order.refund && !who?.has && (
+                <div className="bg-red-500/10 border border-red-500/50 rounded p-4 mb-4">
                   <p className="text-red-400">
                     <strong>Order Cancelled</strong> — This order has been cancelled.
                   </p>
                 </div>
+              )}
+              {order.status === 'cancelled' && alreadyPaid}
+              {order.status === 'cancelled' && who && !who.has && order.payment_rejection_reason && (
+                <p className="mt-4 text-sm text-gray-300 break-words">
+                  An admin closed it: {order.payment_rejection_reason}. If you paid and do not have your gold back, tell us with /ticket in Discord.
+                </p>
               )}
             </div>
           </div>

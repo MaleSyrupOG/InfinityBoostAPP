@@ -21,6 +21,7 @@ from app.permissions import MANAGE_PAYMENTS, require_permission
 from app.schemas.order import RefundSummary
 from app.services.audit_service import log_audit_event
 from app.services.auth import get_current_user
+from app.services.collected_orders import refuse_while_they_have_it
 from app.websocket import manager
 
 router = APIRouter()
@@ -87,6 +88,7 @@ async def send_discord(db: AsyncSession, number: str, data: SendRefund, admin: U
 
 
 async def _send(db: AsyncSession, order: Order, data: SendRefund, admin: User, channel: str, response: Response) -> dict:
+    await refuse_while_they_have_it(db, order)
     if not order.refund or order.refund_confirmed_at or order.gold_paid != data.amount:
         raise HTTPException(409, "Check the outstanding refund amount and refresh this order.")
     if bool(order.refund_sent_at) != data.reissue:

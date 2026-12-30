@@ -71,6 +71,12 @@ async def set_price(
         )
     if total_gold == order.total_gold:
         return False
+    if order.gold_with_advertiser:
+        customer, advertiser = await db.get(User, order.customer_id), await db.get(User, order.advertiser_id)
+        raise HTTPException(
+            409, f"{customer.discord_username} has paid {order.total_gold:,}g to {advertiser.discord_username} already. An admin of the "
+                 "payments writes down the hand-over first, and then the price can change.",
+        )
     before, order.total_gold = order.total_gold, total_gold
     if not before:
         restart_period(order)

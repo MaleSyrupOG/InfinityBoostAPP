@@ -441,6 +441,15 @@ async def reassign_booster(
     return response
 
 
+def _refuse_collected(order: Order) -> None:
+    """The gold of an order that its advertiser collects goes in the ledger with who gave it, and not with one button."""
+    if order.advertiser_collects:
+        raise HTTPException(
+            409, "Its advertiser collects the gold of this order. An admin of the payments writes down what they hand over, or closes it, in "
+                 "Advertiser Pays.",
+        )
+
+
 @router.post("/orders/{order_id}/confirm-payment", response_model=OrderOwnerResponse)
 async def confirm_order_payment(
     order_id: UUID,
@@ -471,6 +480,7 @@ async def confirm_order_payment(
         raise HTTPException(status_code=404, detail="Order not found")
     if order.status != OrderStatus.PENDING:
         raise HTTPException(status_code=400, detail="Order is not in pending status")
+    _refuse_collected(order)
     # An order that a balance covers has no payment to claim. The checkout confirms it. One created
     # before that rule is still here with a total of 0.
     if order.payment_submitted_at is None and not order.paid_with_balance:
@@ -533,6 +543,7 @@ async def reject_order_payment(
         raise HTTPException(status_code=404, detail="Order not found")
     if order.status != OrderStatus.PENDING:
         raise HTTPException(status_code=400, detail="Order is not in pending status")
+    _refuse_collected(order)
     if order.payment_submitted_at is None:
         raise HTTPException(status_code=400, detail="Payment has not been submitted by customer")
 
@@ -616,6 +627,8 @@ async def override_order_status(
         refuse_if_assigned(order)
     elif data.status == OrderStatus.IN_PROGRESS:
         refuse_without_booster(order)
+    elif data.status == OrderStatus.PENDING and order.advertiser_collects:
+        raise HTTPException(409, "If its gold has to go back, cancel the order. If the hand-over was a mistake, undo it in Transactions.")
 
     old_status, earned = order.status, None
 

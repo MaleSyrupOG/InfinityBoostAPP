@@ -1,6 +1,6 @@
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select, func
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import selectinload
 from uuid import UUID
 from datetime import datetime, timezone
@@ -8,6 +8,11 @@ from datetime import datetime, timezone
 from app.database import get_db
 from app.services.audit_service import log_transaction_event
 from app.services.booster_payouts import guard_manual_payout
+from app.services.collected_notices import (
+    announce_customer_paid_an_admin, announce_hand_over, announce_lower_commission,
+)
+from app.services.collected_orders import may_undo, never_arrived, take_from_advertiser, who_gave_it, write_hand_over
+from app.models.advertiser_payment import AdvertiserPayment, AdvertiserPaymentStatus
 from app.models.user import User, UserRole
 from app.models.order import Order, OrderStatus, OrderBooster, FORMER_BOOSTER_STATUSES
 from app.services.payment_confirmation import (
@@ -107,6 +112,7 @@ async def list_transactions(
         # Get order details from eagerly loaded relations
         if t.order:
             t_dict["service_name"] = t.order.sold_as(t.order.service)
+            t_dict["can_undo"] = t.type == TransactionType.PAYMENT and may_undo(t.order)
             if t.order.customer:
                 t_dict["customer_discord_id"] = t.order.customer.discord_id
 
@@ -186,6 +192,8 @@ async def create_transaction(
 
     refuse_on_cancelled(order, data.type, data.total_gold)
     refuse_refund_of_more(order, data.type, data.gold_amount)
+    giver = await who_gave_it(db, order, data.type, data.gold_amount, data, data.total_gold, user)
+    handed_over = giver is not None and giver.id == order.advertiser_id
     without_code = data.type == TransactionType.PAYMENT and came_without_code(order, data)
 
     if data.type == TransactionType.PAYOUT:
@@ -196,7 +204,7 @@ async def create_transaction(
         order_id=order.id,
         type=data.type,
         gold_amount=data.gold_amount,
-        paid_by_discord_id=data.paid_by_discord_id,
+        paid_by_discord_id=giver.discord_id if giver else data.paid_by_discord_id,
         paid_by_character=data.paid_by_character,
         paid_by_realm=data.paid_by_realm,
         character_received=data.character_received,
@@ -220,8 +228,11 @@ async def create_transaction(
 
     # Handle different transaction types
     old_status = order.status
-    given = 0
-    if order.status == OrderStatus.CANCELLED:
+    given = kept = 0
+    changed_hands = giver is not None and not handed_over and await take_from_advertiser(db, order, user)
+    if handed_over:
+        kept = await write_hand_over(db, order, data.gold_amount, user)
+    elif order.status == OrderStatus.CANCELLED:
         write_down_late_gold(order, data.gold_amount)
     elif data.type == TransactionType.PAYMENT:
         write_down_gold(order, data.gold_amount)
@@ -233,17 +244,23 @@ async def create_transaction(
     if data.type == TransactionType.PAYMENT or data.total_gold is not None:
         await confirm_if_paid(db, order, user)
 
-    await log_transaction_event(db, transaction, order, user, "web", without_code=without_code)
+    await log_transaction_event(db, transaction, order, user, "web", without_code=without_code, kept=kept)
     await db.commit()
     await db.refresh(transaction)
-    if data.type == TransactionType.PAYMENT:
-        await announce_payment(db, order, old_status, data.gold_amount, background_tasks)
+    if handed_over:
+        await announce_hand_over(db, order, old_status, data.gold_amount, background_tasks)
+    elif data.type == TransactionType.PAYMENT:
+        await announce_payment(db, order, old_status, data.gold_amount, background_tasks, not_to=changed_hands)
+        if changed_hands:
+            await announce_customer_paid_an_admin(db, order, background_tasks)
     elif data.type == TransactionType.PAYOUT:
         await announce_payout_by_hand(
             db, order, data.gold_amount, data.character_received, data.realm_received, background_tasks,
         )
     if data.type != TransactionType.PAYMENT:
         await announce_status(db, order, old_status, background_tasks)  # its new price can be what was paid already
+    if data.type == TransactionType.REFUND:
+        await announce_lower_commission(db, order, background_tasks, data.gold_amount)
     await announce_reward(db, order, background_tasks, given)
 
     return TransactionResponse.model_validate(transaction)
@@ -289,6 +306,8 @@ async def get_order_transactions(
         query = query.where(Transaction.type != TransactionType.PAYOUT)
         if not is_customer:
             query = query.where(Transaction.type != TransactionType.REFUND)
+        if order.was_collected:  # what its advertiser kept is one of them, and it is their commission
+            query = query.where(Transaction.type != TransactionType.PAYMENT)
 
     # Get transactions
     result = await db.execute(query.order_by(Transaction.created_at.desc()))
@@ -330,6 +349,11 @@ async def get_transaction_stats(
     )
     total_payouts = payouts_result.scalar() or 0
 
+    # And to the advertisers, with what they kept of the orders that they collected
+    advertisers = int(await db.scalar(
+        select(func.sum(AdvertiserPayment.amount)).where(AdvertiserPayment.status == AdvertiserPaymentStatus.CONFIRMED.value)
+    ) or 0)
+
     # Transaction count
     count_result = await db.execute(select(func.count(Transaction.id)))
     total_count = count_result.scalar() or 0
@@ -342,7 +366,7 @@ async def get_transaction_stats(
             func.sum(Transaction.gold_amount).label("total"),
             func.count(Transaction.id).label("count")
         )
-        .where(Transaction.type == TransactionType.PAYMENT)
+        .where(Transaction.type == TransactionType.PAYMENT, or_(Transaction.notes.is_(None), ~never_arrived()))
         .group_by(Transaction.character_received, Transaction.realm_received)
         .order_by(func.sum(Transaction.gold_amount).desc())
         .limit(10)
@@ -361,9 +385,10 @@ async def get_transaction_stats(
         "total_payments_received": total_payments,
         "total_refunds": total_refunds,
         "pending_refunds": pending_refunds,
-        "available_gold": total_payments - total_refunds - total_payouts - pending_refunds,
+        "available_gold": total_payments - total_refunds - total_payouts - advertisers - pending_refunds,
         "total_payouts": total_payouts,
-        "net_gold": total_payments - total_refunds - total_payouts,
+        "total_advertiser_payouts": advertisers,
+        "net_gold": total_payments - total_refunds - total_payouts - advertisers,
         "total_transactions": total_count,
         "top_receiving_characters": top_receivers
     }

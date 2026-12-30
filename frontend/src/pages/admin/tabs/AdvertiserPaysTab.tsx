@@ -4,11 +4,14 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { useAuth } from '../../../context/AuthContext'
 import { hasRole } from '../../../services/api/auth'
 import { adminApi, advertiserPaymentsApi } from '../../../services/api'
-import type { AdvertiserBulkInitiateResult } from '../../../services/api'
+import type { AdvertiserBulkInitiateResult, HandOverRow } from '../../../services/api'
 import { DataTable, type Column, SlidePanel, DateRangePicker, type DateRange, useToast } from '../../../components/admin/shared'
 import { Copy, Check, Eye, Send } from 'lucide-react'
 import { deadline } from '../../booster/shared/RollCountdown'
 import { FailedQuery } from '../../../components/ui/QueryError'
+import { QUERY_KEYS } from '../../../constants/queryKeys'
+import { refreshHandOvers } from '../../../utils/handOver'
+import GoldWithAdvertisers from './GoldWithAdvertisers'
 import { apiReason } from '../../../utils/apiError'
 import { copy } from '../../../utils/copy'
 
@@ -23,6 +26,12 @@ interface AdvertiserEarning {
   total_earnings: number
   total_paid: number
   unpaid: number
+  /** All that they have had, also what they kept of orders that go on: it is the most that they can pay back. */
+  had: number
+  /** More gold than they earned: then nothing is unpaid. */
+  owes?: number
+  is_advertiser?: boolean
+  is_banned?: boolean
   unpaid_order_ids?: string[]
 }
 
@@ -35,17 +44,33 @@ interface AdvertiserPaymentRow {
   sent_at: string | null
   confirmed_at: string | null
   payment_code?: string
+  kind?: 'payout' | 'kept' | 'paid_back'
+  kept_order_number?: string | null
 }
 
 // ---------------------------------------------------------------------------
 // Badge helpers (unified: green=paid/confirmed, yellow=pending/awaiting, red=unpaid/overdue)
 // ---------------------------------------------------------------------------
 
-function earningStatusBadge(unpaid: number) {
+function earningStatusBadge({ unpaid, owes = 0 }: AdvertiserEarning) {
+  if (owes > 0) {
+    return <span className="px-2 py-1 rounded text-xs font-medium bg-orange-500/20 text-orange-400">Owes</span>
+  }
   if (unpaid > 0) {
     return <span className="px-2 py-1 rounded text-xs font-medium bg-red-500/20 text-red-400">Unpaid</span>
   }
   return <span className="px-2 py-1 rounded text-xs font-medium bg-green-500/20 text-green-400">Paid</span>
+}
+
+/** What a payout was, if it was not one that an admin sent. */
+function historyKind({ kind, kept_order_number }: AdvertiserPaymentRow): string | null {
+  return kind === 'kept' ? `Kept from ${kept_order_number}` : kind === 'paid_back' ? 'Paid back' : null
+}
+
+/** Whoever cannot collect any more, with gold in their hands or a debt. */
+function FormerMark({ one }: { one: AdvertiserEarning }) {
+  const mark = one.is_banned ? 'Banned' : one.is_advertiser === false ? 'Not an advertiser now' : null
+  return mark && <span className="ml-2 text-xs text-red-400">{mark}</span>
 }
 
 function historyStatusBadge(status: string) {
@@ -75,6 +100,7 @@ export default function AdvertiserPaysTab() {
   const [generatedPaymentCode, setGeneratedPaymentCode] = useState<string | null>(null)
   const [paymentCodeCopied, setPaymentCodeCopied] = useState(false)
   const [selectedPayment, setSelectedPayment] = useState<AdvertiserPaymentRow | null>(null)
+  const [paysBack, setPaysBack] = useState<AdvertiserEarning | null>(null)
 
   // Payout queue state
   const [selectedQueueIds, setSelectedQueueIds] = useState<Set<string>>(new Set())
@@ -99,6 +125,12 @@ export default function AdvertiserPaysTab() {
     queryFn: () => advertiserPaymentsApi.list({ page_size: 50 }),
     enabled: isAuthenticated && hasRole(user, 'admin'),
   })
+  // The same as the section of that gold: who is late with the gold of a customer, before they are paid
+  const { data: handOversData } = useQuery({
+    queryKey: QUERY_KEYS.adminHandOvers, queryFn: () => adminApi.getHandOvers(), enabled: isAuthenticated && hasRole(user, 'admin'),
+  })
+  const withThem = useMemo(() => (handOversData?.data?.orders ?? []).filter((row) => row.hand_over.since), [handOversData])
+  const lateOf = (id: string) => withThem.find((row) => row.advertiser.id === id && row.hand_over.is_late)
   const { data: advertiserEarningsData, isLoading: earningsLoading } = earningsQuery
   const { data: advertiserPaymentsData, isLoading: paymentsLoading } = paymentsQuery
 
@@ -130,6 +162,21 @@ export default function AdvertiserPaysTab() {
     onError: (error: Error) => {
       addToast({ type: 'error', title: 'Mark-sent failed', message: apiReason(error, error.message || 'Failed to mark as sent') })
     },
+  })
+
+  const paidBackMutation = useMutation({
+    mutationFn: (data: { advertiser_id: string; amount: number }) => advertiserPaymentsApi.writeDownPaidBack(data),
+    onSuccess: ({ data }) => {
+      addToast({
+        type: 'success', title: `${formatGold(data.amount)} written down`,
+        message: data.owes ? `They still owe ${formatGold(data.owes)}.` : data.unpaid ? `They owe nothing now, and ${formatGold(data.unpaid)} is left to pay them.` : 'They owe nothing now.',
+      })
+      setPaysBack(null)
+    },
+    onError: (error: Error) => {
+      addToast({ type: 'error', title: 'The gold was not written down', message: apiReason(error, 'Try again.') })
+    },
+    onSettled: () => refreshHandOvers(queryClient),
   })
 
   const cancelAdvertiserPaymentMutation = useMutation({
@@ -202,7 +249,8 @@ export default function AdvertiserPaysTab() {
   const earningRows: AdvertiserEarning[] = useMemo(() => {
     const advertisers = (advertiserEarningsData?.data?.advertisers ?? []) as AdvertiserEarning[]
     return [...advertisers].sort((a, b) => {
-      // Unpaid first
+      // Whoever owes gold first, and then the unpaid
+      if (!!a.owes !== !!b.owes) return a.owes ? -1 : 1
       if (a.unpaid > 0 && b.unpaid <= 0) return -1
       if (a.unpaid <= 0 && b.unpaid > 0) return 1
       return 0
@@ -238,6 +286,8 @@ export default function AdvertiserPaysTab() {
         key: 'discord_username',
         header: 'Advertiser',
         sortable: true,
+        render: (row) => <span>{row.discord_username}<FormerMark one={row} /></span>,
+        csvValue: (row) => row.discord_username,
       },
       {
         key: 'completed_orders',
@@ -263,16 +313,16 @@ export default function AdvertiserPaysTab() {
         header: 'Unpaid',
         sortable: true,
         render: (row) => (
-          <span className={`font-bold ${row.unpaid > 0 ? 'text-red-400' : 'text-green-400'}`}>
-            {formatGold(row.unpaid)}
+          <span className={`font-bold ${row.owes ? 'text-orange-400' : row.unpaid > 0 ? 'text-red-400' : 'text-green-400'}`}>
+            {row.owes ? `Owes ${formatGold(row.owes)}` : formatGold(row.unpaid)}
           </span>
         ),
-        csvValue: (row) => String(row.unpaid),
+        csvValue: (row) => String(row.owes ? -row.owes : row.unpaid),
       },
       {
         key: '__status__',
         header: 'Status',
-        render: (row) => earningStatusBadge(row.unpaid),
+        render: (row) => earningStatusBadge(row),
       },
     ],
     [],
@@ -291,7 +341,12 @@ export default function AdvertiserPaysTab() {
         key: 'amount',
         header: 'Amount',
         sortable: true,
-        render: (row) => <span className="text-wow-gold font-bold">{formatGold(row.amount)}</span>,
+        render: (row) => (
+          <span>
+            <span className={`font-bold ${row.amount < 0 ? 'text-red-400' : 'text-wow-gold'}`}>{formatGold(row.amount)}</span>
+            {historyKind(row) && <span className="block text-xs text-gray-400">{historyKind(row)}</span>}
+          </span>
+        ),
         csvValue: (row) => String(row.amount),
       },
       {
@@ -330,7 +385,7 @@ export default function AdvertiserPaysTab() {
 
   function earningPanelFooter(row: AdvertiserEarning) {
     return (
-      <div className="flex gap-2">
+      <div className="flex flex-wrap gap-2">
         {row.unpaid > 0 && (
           <button
             onClick={() => {
@@ -340,6 +395,17 @@ export default function AdvertiserPaysTab() {
             className="text-sm bg-green-600 hover:bg-green-700 px-4 py-2 rounded font-medium transition-colors"
           >
             Pay Advertiser
+          </button>
+        )}
+        {row.had > 0 && (
+          <button
+            onClick={() => {
+              setSelectedEarning(null)
+              setPaysBack(row)
+            }}
+            className="text-sm bg-orange-600 hover:bg-orange-700 px-4 py-2 rounded font-medium transition-colors"
+          >
+            Write Down Gold Paid Back
           </button>
         )}
         <button
@@ -456,6 +522,8 @@ export default function AdvertiserPaysTab() {
           </div>
         </div>
 
+        <GoldWithAdvertisers />
+
         {/* Payout Queue */}
         <div className="card p-4 sm:p-6">
           <div className="flex items-center justify-between mb-4">
@@ -497,10 +565,11 @@ export default function AdvertiserPaysTab() {
                 <label className="flex items-center gap-2 text-sm text-gray-400 cursor-pointer">
                   <input
                     type="checkbox"
-                    checked={selectedQueueIds.size === payoutQueue.length && payoutQueue.length > 0}
+                    checked={selectedQueueIds.size > 0 && payoutQueue.every((q) => selectedQueueIds.has(q.id) || lateOf(q.id))}
                     onChange={(e) => {
                       if (e.target.checked) {
-                        setSelectedQueueIds(new Set(payoutQueue.map((q) => q.id)))
+                        // Whoever is late with the gold of a customer is chosen one by one: the admin decides
+                        setSelectedQueueIds(new Set(payoutQueue.filter((q) => !lateOf(q.id)).map((q) => q.id)))
                       } else {
                         setSelectedQueueIds(new Set())
                       }
@@ -538,6 +607,7 @@ export default function AdvertiserPaysTab() {
                     <div className="flex-1 min-w-0">
                       <div className="font-medium truncate">{item.discord_username}</div>
                       <div className="text-xs text-gray-400">{item.completed_orders} completed order{item.completed_orders !== 1 ? 's' : ''}</div>
+                      <LateMark row={lateOf(item.id)} />
                     </div>
                     <div className="text-right">
                       <div className="text-wow-gold font-bold">{formatGold(item.unpaid)}</div>
@@ -632,7 +702,7 @@ export default function AdvertiserPaysTab() {
       >
         {selectedEarning && (
           <div className="space-y-4">
-            <DetailRow label="Advertiser" value={selectedEarning.discord_username} />
+            <DetailRow label="Advertiser"><span className="text-sm text-white">{selectedEarning.discord_username}<FormerMark one={selectedEarning} /></span></DetailRow>
             <DetailRow label="Completed Orders" value={String(selectedEarning.completed_orders)} />
             <div className="border-t border-gray-700 pt-4 space-y-3">
               <DetailRow label="Total Earned" value={`${formatGold(selectedEarning.total_earnings)}`} gold />
@@ -642,10 +712,11 @@ export default function AdvertiserPaysTab() {
                 value={`${formatGold(selectedEarning.unpaid)}`}
                 className={selectedEarning.unpaid > 0 ? 'text-red-400 font-bold' : 'text-green-400 font-bold'}
               />
+              {!!selectedEarning.owes && <DetailRow label="Owes" value={formatGold(selectedEarning.owes)} className="text-orange-400 font-bold" />}
             </div>
             <div className="border-t border-gray-700 pt-4">
               <DetailRow label="Payment Status">
-                {earningStatusBadge(selectedEarning.unpaid)}
+                {earningStatusBadge(selectedEarning)}
               </DetailRow>
             </div>
           </div>
@@ -694,6 +765,7 @@ export default function AdvertiserPaysTab() {
 
             <DetailRow label="Advertiser" value={selectedPayment.advertiser_name || 'Unknown'} />
             <DetailRow label="Amount" value={`${formatGold(selectedPayment.amount)}`} gold />
+            {historyKind(selectedPayment) && <DetailRow label="What it is" value={historyKind(selectedPayment)!} />}
             <DetailRow label="Status">{historyStatusBadge(selectedPayment.status)}</DetailRow>
             <DetailRow label="Initiated" value={formatDateTime(selectedPayment.created_at)} />
             <DetailRow
@@ -702,6 +774,44 @@ export default function AdvertiserPaysTab() {
               green={!!selectedPayment.confirmed_at}
             />
           </div>
+        )}
+      </SlidePanel>
+
+      {/* Gold that an advertiser gives back */}
+      <SlidePanel isOpen={paysBack !== null} onClose={() => setPaysBack(null)} title={`Gold Paid Back: ${paysBack?.discord_username ?? ''}`}>
+        {paysBack && (
+          <form
+            className="space-y-4"
+            onSubmit={(e) => {
+              e.preventDefault()
+              paidBackMutation.mutate({ advertiser_id: paysBack.id, amount: parseInt(new FormData(e.currentTarget).get('amount') as string) })
+            }}
+          >
+            <p className="text-sm text-gray-300 break-words">
+              {paysBack.discord_username} {paysBack.owes ? `owes ${formatGold(paysBack.owes)}` : 'owes nothing now'}. What is above that is commission that
+              you pay them later.
+            </p>
+            {withThem.filter((row) => row.advertiser.id === paysBack.id).map((row) => (
+              <p key={row.id} className="text-sm text-yellow-400 break-words">
+                They have {formatGold(goldWith(row))} of {row.customer}. If this gold is of {row.order_number}, write it down there.
+              </p>
+            ))}
+            <div>
+              <label htmlFor="paid-back" className="block text-sm text-gray-400 mb-1">Gold that you have received</label>
+              <input id="paid-back" name="amount" type="number" min={1} required className="w-full bg-wow-accent border border-gray-600 rounded px-3 py-2" />
+            </div>
+            <div className="flex gap-3">
+              <button type="button" onClick={() => setPaysBack(null)} className="flex-1 bg-gray-600 hover:bg-gray-700 px-4 py-2 rounded font-medium transition-colors">
+                Cancel
+              </button>
+              <button
+                type="submit" disabled={paidBackMutation.isPending}
+                className="flex-1 bg-green-600 hover:bg-green-700 px-4 py-2 rounded font-medium disabled:opacity-50 transition-colors"
+              >
+                {paidBackMutation.isPending ? 'Saving...' : 'Write It Down'}
+              </button>
+            </div>
+          </form>
         )}
       </SlidePanel>
 
@@ -811,6 +921,19 @@ export default function AdvertiserPaysTab() {
         )}
       </SlidePanel>
     </>
+  )
+}
+
+/** What they have of the gold of a customer, with their commission. */
+const goldWith = ({ hand_over: gold }: HandOverRow) => gold.price - gold.arrived
+
+/** In the queue of the payouts: whoever has not handed over the gold of a customer in time. */
+function LateMark({ row }: { row?: HandOverRow }) {
+  if (!row) return null
+  return (
+    <div className="text-xs text-red-400 break-words">
+      Has {formatGold(goldWith(row))} of {row.order_number} since {formatDateTime(row.hand_over.since!)}
+    </div>
   )
 }
 

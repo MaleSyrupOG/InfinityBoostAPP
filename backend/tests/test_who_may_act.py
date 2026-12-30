@@ -114,6 +114,7 @@ OF_WHOEVER_ASKS = {
         "POST /marketing/affiliate/custom-code", "POST /marketing/affiliate/track-referral",
         "POST /marketing/events/rewards/{reward_id}/claim", "GET /operations/disputes/my",
     ),
+    "only the advertiser of the order": ("POST /orders/{order_id}/handed-over",),
     "their notices": (
         "GET /notifications", "GET /notifications/unread-count", "POST /notifications/{notification_id}/read",
         "POST /notifications/read-all", "DELETE /notifications/{notification_id}", "POST /push/subscribe",

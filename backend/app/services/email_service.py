@@ -210,9 +210,10 @@ def send_order_status_update(
     customer_name: str,
     order_number: str,
     service_name: str,
-    new_status: str
+    new_status: str,
+    note: str = "",
 ) -> bool:
-    """Send order status update email."""
+    """Send order status update email. `note`: what else the customer has to know of it."""
     status_info = {
         "confirmed": {
             "title": "Payment Confirmed",
@@ -247,7 +248,7 @@ def send_order_status_update(
         {info['title']}
     </h1>
     <p style="margin: 0 0 24px; font-size: 14px; color: #9ca3af; line-height: 1.6;">
-        Hi {customer_name}, {info['message']}
+        Hi {customer_name}, {info['message']} {note}
     </p>
 
     <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background-color: #252540; border-radius: 8px; margin-bottom: 24px;">

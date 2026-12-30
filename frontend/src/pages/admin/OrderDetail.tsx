@@ -1,6 +1,6 @@
 import { orderStatus, teamStatusToShow } from '../../utils/status'
 import StatusBadge, { TeamStatusBadge } from '../../components/ui/StatusBadge'
-import { formatGold, isPaidWithBalance, orderPrice, receiverName, regionAndFaction } from '../../utils/format'
+import { formatGold, goldPaid, isPaidWithBalance, orderPrice, receiverName, regionAndFaction } from '../../utils/format'
 import { ROUTES } from '../../constants/routes'
 import { useState, useMemo } from 'react'
 import { Link, useLocation, useParams, useNavigate } from 'react-router'
@@ -19,10 +19,14 @@ import ScreenshotGallery from '../../components/ScreenshotGallery'
 import { FailedQuery } from '../../components/ui/QueryError'
 import { ConfirmAction, useToast } from '../../components/admin/shared'
 import CancelOrderDialog from '../../components/admin/CancelOrderDialog'
+import HandOverDecision, { type Deciding } from '../../components/admin/HandOverDecision'
+import HandOverForm from '../../components/admin/HandOverForm'
 import ConfirmPaymentDialog from '../../components/admin/ConfirmPaymentDialog'
 import GoldCode, { NO_CODE, cameWith, saysCode } from '../../components/admin/GoldCode'
 import LateGold from '../../components/admin/LateGold'
 import { formatUtcTime } from '../../utils/orderTime'
+import { isCollected, isWhole } from '../../utils/handOver'
+import { whoGives } from '../../utils/permissions'
 import { ArrowLeft } from 'lucide-react'
 import { useOrderDetailMutations } from './useOrderDetailMutations'
 import OrderActionButtons from './OrderActionButtons'
@@ -86,6 +90,7 @@ export default function OrderDetail() {
   const [showPaymentForm, setShowPaymentForm] = useState(false)
   const [paymentTeam, setPaymentTeam] = useState<Team | null>(null)
   const [goldCode, setGoldCode] = useState(NO_CODE)
+  const [deciding, setDeciding] = useState<Deciding | null>(null)
   const [showTeamForm, setShowTeamForm] = useState(false)
   const [showAssignForm, setShowAssignForm] = useState(false)
   const [confirmPaymentTarget, setConfirmPaymentTarget] = useState<Order | null>(null)
@@ -210,11 +215,19 @@ export default function OrderDetail() {
   // Derived
   // -------------------------------------------------------------------------
 
-  const hasPaymentSubmission = order.status === 'pending' && !!order.payment_submitted_at
+  // The gold is with its advertiser, or has to be: nobody confirms it with a button, and it is written down with who gave it
+  const collected = isCollected(order)
+  const who = order.collected_by
+  const gold = isWhole(order.hand_over) ? order.hand_over : null
+  const names = { orderNumber: order.order_number, customer: order.customer_discord_username ?? gold?.customer ?? 'The customer', advertiser: who?.name ?? 'its advertiser' }
+  const hasPaymentSubmission = order.status === 'pending' && !!order.payment_submitted_at && !collected
   // Only orders from before the checkout confirmed these by itself
   const isWaitingWithBalance = order.status === 'pending' && isPaidWithBalance(order)
   const managesPayments = hasPermission(user, 'MANAGE_PAYMENTS')
-  const canRecordManualPayment = managesPayments && order.status === 'pending' && !order.payment_submitted_at && !isWaitingWithBalance
+  const canRecordManualPayment = managesPayments && order.status === 'pending' && (!order.payment_submitted_at || collected) && !isWaitingWithBalance
+  const canUndo = managesPayments && !!gold && order.gold_paid > 0 && !order.refund?.sent_at && ['pending', 'confirmed', 'rolling', 'cancelled'].includes(order.status)
+  // Somebody paid the advertiser, and an admin collects it since
+  const canBePaid = managesPayments && !!gold && !order.gold_paid && !order.refund?.sent_at && ['to_collect', 'moved', 'closed'].includes(gold.state) && ['pending', 'cancelled'].includes(order.status)
   const canAssign = !(order.required_boosters > 1) && !order.booster_id && order.status !== 'cancelled' && order.status !== 'completed'
   const canReassign = canReassignBooster(order)
   const canSetTeam = canChangeTeam(order)
@@ -366,14 +379,27 @@ export default function OrderDetail() {
               <h2 className="text-sm font-semibold text-gray-400 uppercase tracking-wider mb-4">Financials</h2>
               <div className="space-y-3">
                 <DetailRow label="Total Price" value={orderPrice(order)} gold={!order.needs_price} className={order.needs_price ? 'text-purple-400' : undefined} />
-                <DetailRow label={order.refund ? 'Net Gold Paid' : 'Gold Paid'} value={`${formatGold(order.gold_paid)}`} green />
-                {order.status !== 'cancelled' && <DetailRow label="Remaining" value={`${formatGold(Math.max(0, order.total_gold - order.gold_paid))}`} className={order.total_gold - order.gold_paid > 0 ? 'text-yellow-400' : 'text-green-400'} />}
+                <DetailRow label={order.refund ? 'Net Gold Paid' : 'Gold Paid'} value={goldPaid(order)} green />
+                {who && <DetailRow label={who.until ? 'Collected until' : 'Collected by'}
+                  value={who.until ? `${formatUtcTime(who.until)} by ${who.name}` : who.name} />}
+                {gold && collected && gold.state !== 'arrived' && gold.state !== 'closed' && (
+                  <DetailRow label="Left to hand over" value={formatGold(gold.left)} className={gold.is_late ? 'text-red-400' : 'text-yellow-400'} />
+                )}
+                {gold?.state === 'handed_over' && <p className="text-sm text-blue-400">{names.advertiser} says that they handed it over.</p>}
+                {gold && gold.kept > 0 && <DetailRow label="Kept by its advertiser" value={formatGold(gold.kept)} />}
+                {gold && !managesPayments && (collected ? gold.state !== 'arrived' : gold.can_say_paid) && (
+                  <p className="text-xs text-gray-400">An admin of the payments writes down this gold. {whoGives('MANAGE_PAYMENTS')}</p>
+                )}
+                {order.status !== 'cancelled' && !(collected && gold && gold.state !== 'arrived') && <DetailRow label="Remaining" value={`${formatGold(Math.max(0, order.total_gold - order.gold_paid))}`} className={order.total_gold - order.gold_paid > 0 ? 'text-yellow-400' : 'text-green-400'} />}
                 <OrderRefund key={order.id} order={order} admin={managesPayments} />
                 {managesPayments && <LateGold key={`late-${order.id}`} order={order} />}
                 {order.status === 'pending' && !order.needs_price && order.total_gold > order.gold_paid && (
                   <DetailRow label="Gold goes to">
                     {order.pay_to ? (
-                      <span className="text-sm text-white">{receiverName(order.pay_to)}</span>
+                      <span className="text-sm text-white text-right break-words min-w-0">
+                        {receiverName(order.pay_to)}
+                        {collected && gold?.to && receiverName(gold.to) !== receiverName(order.pay_to) && <>, and then to {receiverName(gold.to)}</>}
+                      </span>
                     ) : order.payment_submitted_at ? ( // a new character is not for them: they paid somewhere already
                       <span className="text-sm text-yellow-400">The customer was not shown any</span>
                     ) : !managesPayments ? (
@@ -384,6 +410,20 @@ export default function OrderDetail() {
                       </Link>
                     )}
                   </DetailRow>
+                )}
+                {(canBePaid || canUndo) && (
+                  <div className="flex flex-wrap gap-2">
+                    {canBePaid && (
+                      <button type="button" onClick={() => setDeciding({ what: 'paid', ...names })} className="text-sm bg-wow-accent hover:bg-gray-600 px-3 py-1.5 rounded font-medium transition-colors">
+                        It Was Paid to {names.advertiser}
+                      </button>
+                    )}
+                    {canUndo && (
+                      <button type="button" onClick={() => setDeciding({ what: 'undo', ...names })} className="text-sm border border-orange-500 text-orange-400 hover:bg-orange-500/20 px-3 py-1.5 rounded font-medium transition-colors">
+                        This Was a Mistake
+                      </button>
+                    )}
+                  </div>
                 )}
                 <DetailRow label="Booster" value={
                   order.booster_id
@@ -474,7 +514,10 @@ export default function OrderDetail() {
         <ScreenshotGallery orderId={order.id} />
 
         {/* Inline Payment Form */}
-        {showPaymentForm && order && (
+        {showPaymentForm && order.hand_over && (
+          <HandOverForm order={order} onDone={() => setShowPaymentForm(false)} onCancel={() => setShowPaymentForm(false)} />
+        )}
+        {showPaymentForm && !order.hand_over && (
           <div className="card p-5">
             <h2 className="text-sm font-semibold text-gray-400 uppercase tracking-wider mb-4">Record Payment</h2>
             <form
@@ -741,6 +784,8 @@ export default function OrderDetail() {
         onConfirm={mutations.confirmPaymentMutation.mutate}
         onClose={() => setConfirmPaymentTarget(null)}
       />
+
+      <HandOverDecision deciding={deciding} onClose={() => setDeciding(null)} />
 
       <CancelOrderDialog
         order={cancelTarget}

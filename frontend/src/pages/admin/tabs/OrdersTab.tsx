@@ -1,5 +1,5 @@
 import StatusBadge, { TeamStatusBadge } from '../../../components/ui/StatusBadge'
-import { formatDateTime, formatGold, isPaidWithBalance, orderPrice } from '../../../utils/format'
+import { formatDateTime, formatGold, goldPaid, isPaidWithBalance, orderPrice } from '../../../utils/format'
 import { orderStatus, teamStatusToShow } from '../../../utils/status'
 import { useState, useEffect, useMemo } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
@@ -15,6 +15,9 @@ import { DataTable, type Column, SlidePanel, useToast, SLABadge } from '../../..
 import CancelOrderDialog from '../../../components/admin/CancelOrderDialog'
 import GoldCode, { NO_CODE, cameWith, saysCode } from '../../../components/admin/GoldCode'
 import LateGold from '../../../components/admin/LateGold'
+import HandOverForm from '../../../components/admin/HandOverForm'
+import { isCollected } from '../../../utils/handOver'
+import { whoGives } from '../../../utils/permissions'
 import { formatUtcTime } from '../../../utils/orderTime'
 import { canChangeTeam, canReassignBooster, isCurrentBooster, orderTeam } from '../../../utils/orderBoosters'
 import { sameTeam, teamProblem, teamToSave, type Team } from '../../../utils/team'
@@ -328,9 +331,9 @@ export default function OrdersTab() {
           <div className="flex flex-col gap-1">
             <StatusBadge status={row.status} />
             {row.refund && <RefundBadge refund={row.refund} />}
-            {row.status === 'pending' && row.payment_submitted_at && (
+            {(row.hand_over?.state === 'handed_over' || (row.status === 'pending' && row.payment_submitted_at && !isCollected(row))) && (
               <span className="px-2 py-0.5 rounded text-xs font-medium bg-green-500/20 text-green-400 whitespace-nowrap">
-                Payment to check
+                {row.hand_over?.state === 'handed_over' ? 'Hand-over to check' : 'Payment to check'}
               </span>
             )}
             <TeamStatusBadge order={row} />
@@ -406,7 +409,7 @@ export default function OrdersTab() {
 
   function panelFooter(order: Order) {
     const canConfirmPayment = order.status === 'pending' && (
-      managesPayments || isPaidWithBalance(order) || !!order.payment_submitted_at
+      managesPayments || isPaidWithBalance(order) || (!!order.payment_submitted_at && !isCollected(order))
     )
     const canAssign = !isMultiBoosterOrder(order) && !order.booster_id && order.status !== 'cancelled' && order.status !== 'completed'
     const canComplete = order.status === 'in_progress'
@@ -429,8 +432,11 @@ export default function OrdersTab() {
             className="text-sm bg-green-600 hover:bg-green-700 px-4 py-2 rounded font-medium transition-colors flex items-center gap-1.5"
           >
             <CreditCard size={14} />
-            Confirm Payment
+            {order.hand_over && managesPayments ? 'Record Payment' : 'Confirm Payment'}
           </button>
+        )}
+        {order.status === 'pending' && isCollected(order) && !managesPayments && (
+          <span className="text-xs text-gray-400 self-center">An admin of the payments writes down its gold. {whoGives('MANAGE_PAYMENTS')}</span>
         )}
         {isMultiBoosterOrder(order) && !order.booster_id && ['confirmed', 'rolling'].includes(order.status) && (
           <span className="text-sm text-purple-300 self-center">
@@ -628,8 +634,12 @@ export default function OrdersTab() {
               <h3 className="text-sm font-semibold text-gray-400 uppercase tracking-wider mb-3">Financials</h3>
               <div className="space-y-3">
                 <DetailRow label="Total Price" value={orderPrice(panelOrder)} gold={!panelOrder.needs_price} className={panelOrder.needs_price ? 'text-purple-400' : undefined} />
-                <DetailRow label={panelOrder.refund ? 'Net Gold Paid' : 'Gold Paid'} value={`${formatGold(panelOrder.gold_paid)}`} green />
-                {panelOrder.status !== 'cancelled' && <DetailRow label="Remaining" value={`${formatGold(Math.max(0, panelOrder.total_gold - panelOrder.gold_paid))}`} className={panelOrder.total_gold - panelOrder.gold_paid > 0 ? 'text-yellow-400' : 'text-green-400'} />}
+                <DetailRow label={panelOrder.refund ? 'Net Gold Paid' : 'Gold Paid'} value={goldPaid(panelOrder)} green />
+                {panelOrder.collected_by && !panelOrder.collected_by.until && <DetailRow label="Collected by" value={panelOrder.collected_by.name} />}
+                {isCollected(panelOrder) && panelOrder.hand_over && ['to_collect', 'to_hand_over', 'handed_over'].includes(panelOrder.hand_over.state) && (
+                  <DetailRow label="Left to hand over" value={formatGold(panelOrder.hand_over.left)} className="text-yellow-400" />
+                )}
+                {panelOrder.status !== 'cancelled' && !(isCollected(panelOrder) && panelOrder.hand_over?.state !== 'arrived') && <DetailRow label="Remaining" value={`${formatGold(Math.max(0, panelOrder.total_gold - panelOrder.gold_paid))}`} className={panelOrder.total_gold - panelOrder.gold_paid > 0 ? 'text-yellow-400' : 'text-green-400'} />}
                 <OrderRefund key={panelOrder.id} order={panelOrder} admin={managesPayments} />
                 {managesPayments && <LateGold key={`late-${panelOrder.id}`} order={panelOrder} />}
                 <DetailRow label="Booster" value={
@@ -686,7 +696,10 @@ export default function OrdersTab() {
             )}
 
             {/* Inline Payment Form */}
-            {showPaymentForm && (
+            {showPaymentForm && panelOrder.hand_over && (
+              <HandOverForm key={panelOrder.id} order={panelOrder} onDone={() => setShowPaymentForm(false)} onCancel={() => setShowPaymentForm(false)} />
+            )}
+            {showPaymentForm && !panelOrder.hand_over && (
               <div className="border border-gray-700 rounded-lg p-4">
                 <h3 className="text-sm font-semibold text-gray-400 uppercase tracking-wider mb-3">Record Payment</h3>
                 <form

@@ -15,6 +15,7 @@ from app.services.accounts import delete_account, why_kept
 from app.services.audit_service import log_user_event
 from app.services.auth import has_role, roles_of
 from app.services.bot_webhook import has_bot, tell_bot
+from app.services.collected_orders import what_they_have
 from app.permissions import ALL_PERMISSIONS, require_permission, MANAGE_USERS, MANAGE_ORDERS
 
 router = APIRouter()
@@ -45,6 +46,7 @@ class UpdatedUser(UserResponse):
     # Whether Discord has the new roles too: if it does not, they go back to what it says in some minutes. None: there was
     # nothing to change there.
     roles_in_discord: bool | None = None
+    has_gold: str | None = None  # what an advertiser who is not one any more still has of the customers, and owes
 
 
 @router.patch("/users/{user_id}", response_model=UpdatedUser)
@@ -86,6 +88,8 @@ async def update_user(
     await db.refresh(user)
 
     updated = UpdatedUser.model_validate(user)
+    if "advertiser" in old_roles and "advertiser" not in new_roles:
+        updated.has_gold = await what_they_have(db, user)
     if changes_roles and has_bot():
         await db.commit()  # it only read: the bot can take seconds, and needs no connection
         # Here it is saved, and the server decides: the admin reads if they have to do it there by hand.
@@ -212,7 +216,10 @@ async def ban_user(
         "ban": ban,
         "reason": reason or f"{'Banned' if ban else 'Unbanned'} via web admin panel",
     }) is not None
-    return {"message": _done_in_both(user.discord_username, "banned" if ban else "unbanned", in_discord), "discord": in_discord}
+    return {
+        "message": _done_in_both(user.discord_username, "banned" if ban else "unbanned", in_discord), "discord": in_discord,
+        "has_gold": await what_they_have(db, user) if ban else None,  # of the customers, and what they owe
+    }
 
 
 def _done_in_both(name: str, what: str, in_discord: bool) -> str:

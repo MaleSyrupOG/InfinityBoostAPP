@@ -11,7 +11,7 @@ from fastapi import BackgroundTasks
 from sqlalchemy import func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models.gold_receiver import GoldReceiver, first_on, waits_for_gold
+from app.models.gold_receiver import OF_THE_PLATFORM, GoldReceiver, first_on, waits_for_gold
 from app.models.order import Faction, Order, OrderStatus, Region, _utc_now_naive
 from app.models.user import User
 from app.permissions import MANAGE_PAYMENTS
@@ -42,7 +42,7 @@ async def fill_waiting(db: AsyncSession) -> list[Order]:
     pay. The caller commits, and then tells it (announce_filled)."""
     first = (
         select(GoldReceiver.region, GoldReceiver.faction, GoldReceiver.character_name, GoldReceiver.character_realm)
-        .where(GoldReceiver.is_active.is_(True))
+        .where(GoldReceiver.is_active.is_(True), OF_THE_PLATFORM)
         .distinct(GoldReceiver.region, GoldReceiver.faction)
         .order_by(GoldReceiver.region, GoldReceiver.faction, GoldReceiver.created_at, GoldReceiver.id)
         .subquery()
@@ -110,7 +110,7 @@ async def tell_missed_hours(db: AsyncSession, tasks: BackgroundTasks) -> None:
 async def missing(db: AsyncSession) -> list[dict]:
     """The regions and factions that have none on, and how many orders wait for one."""
     active = {tuple(row) for row in await db.execute(
-        select(GoldReceiver.region, GoldReceiver.faction).where(GoldReceiver.is_active.is_(True)).distinct()
+        select(GoldReceiver.region, GoldReceiver.faction).where(GoldReceiver.is_active.is_(True), OF_THE_PLATFORM).distinct()
     )}
     waiting = {(region, faction): count for region, faction, count in await db.execute(
         select(Order.region, Order.faction, func.count(Order.id))
@@ -122,17 +122,25 @@ async def missing(db: AsyncSession) -> list[dict]:
     ]
 
 
-async def announce_change(db: AsyncSession, receiver: GoldReceiver, change: str, tasks: BackgroundTasks) -> None:
+async def announce_change(
+    db: AsyncSession, receiver: GoldReceiver, change: str, tasks: BackgroundTasks, owner: User | None = None,
+) -> None:
     """After the commit. Whoever changes the list sends the gold of every customer somewhere else: every admin who can do it
-    hears of it, also the one who did it, in case it was not them. The audit log says who."""
+    hears of it, also the one who did it, in case it was not them. The audit log says who. `owner`: the advertiser who collects with
+    it."""
     region, faction, name = receiver.region, receiver.faction, receiver.full_name
-    where = f"the characters that receive the gold of {place(region, faction)}"
+    where = f"the characters that receive the gold of {place(region, faction)}" + (f", as the one of {owner.discord_username}" if owner else "")
     what = {
         "added": f"added {name} to {where}", "removed": f"removed {name} from {where}",
-    }.get(change) or f"{change} {name}, a character that receives the gold of {place(region, faction)}"
-    row = (await db.execute(first_on(region, faction))).first()
-    now = f"New orders there are paid to {row[0]}-{row[1]} now." if row else \
-        "There is none now: the customers of new orders wait for an admin in their ticket."
+    }.get(change) or f"{change} {name}, a character {f'of {owner.discord_username} ' if owner else ''}that receives the gold of {place(region, faction)}"
+    row = (await db.execute(first_on(region, faction, owner.id if owner else None))).first()
+    if owner:
+        whose = owner.discord_username
+        now = f"The customers of {whose} there can pay {row[0]}-{row[1]} now, and {whose} hands the gold over to an admin." if row else \
+            f"{whose} cannot collect there now: an admin collects the orders that nobody has paid."
+    else:
+        now = f"New orders there are paid to {row[0]}-{row[1]} now." if row else \
+            "There is none now: the customers of new orders wait for an admin in their ticket."
     await tell_admins(  # in private: it is about where the gold goes, and more people read the channel
         db, MANAGE_PAYMENTS, "Gold Receivers Changed", f"An admin {what}. {now}", PAGE, tasks=tasks, discord=Discord.PRIVATE,
         status="receivers_changed", push=False,

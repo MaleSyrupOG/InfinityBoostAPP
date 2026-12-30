@@ -17,6 +17,8 @@ from app.models.user import User
 from app.services.assembly_service import share_to_lock
 from app.services.audit_service import log_audit_event
 from app.services.booster_stats import refresh_completed_counts
+from app.services.collected_notices import announce_cancelled, announce_lower_commission, what_the_customer_gets_back
+from app.services.collected_orders import collected_by
 from app.services.customer_tier_service import get_customer_completed_count
 from app.services.marketing_service import marketing_service
 from app.services.notification_service import notify_order_status_change
@@ -54,7 +56,7 @@ async def announce_end(db: AsyncSession, order: Order, tasks: BackgroundTasks, e
     ticket for them, and then what the order gave them and the others: `earned`, from finish_order, and the reward for a
     friend. A cancelled order gives back its balance, and its pages read it again. The bot writes in Discord that it is
     cancelled, to the customer and to the boosters, because it closes the ticket with the reason. And the admins of the payments
-    read who has to be paid for it.
+    read who has to be paid for it, and its advertiser if they kept more than they earned.
     The order is saved, so a notice that fails is only logged.
     """
     completed = order.status == OrderStatus.COMPLETED
@@ -62,7 +64,7 @@ async def announce_end(db: AsyncSession, order: Order, tasks: BackgroundTasks, e
     await tell_customer(db, order, notify_order_status_change(
         db, order, OrderStatus.IN_PROGRESS if completed else OrderStatus.PENDING, order.status,
         order.sold_as(service) or "[Deleted Service]",
-        discord_dm=completed, tasks=tasks,
+        discord_dm=completed, tasks=tasks, note=None if completed else await _where_the_gold_is(db, order),
     ))
     await db.commit()
     if completed:
@@ -76,6 +78,8 @@ async def announce_end(db: AsyncSession, order: Order, tasks: BackgroundTasks, e
         await announce_reward(db, order, tasks)
     else:
         await announce_balance(order)
+        if order.was_collected:
+            await announce_cancelled(db, order, tasks)
         if order.required_boosters == 1 and order.booster_id:
             await tell(
                 db, order, await db.get(User, order.booster_id), "Order Cancelled", f"Order {order.order_number} was cancelled.",
@@ -88,12 +92,19 @@ async def announce_end(db: AsyncSession, order: Order, tasks: BackgroundTasks, e
         tasks.add_task(notify_team, order.order_number, action)
     if completed:
         number = order.order_number
-        try:
-            await announce_owed(db, order, tasks)
-        except Exception:
-            logger.warning("Could not tell who has to be paid for %s", number, exc_info=True)
-            await db.rollback()
-            await db.refresh(order)
+        for announce in (announce_owed, announce_lower_commission):
+            try:
+                await announce(db, order, tasks)
+            except Exception:
+                logger.warning("Could not tell who has to be paid for %s, or owes gold", number, exc_info=True)
+                await db.rollback()
+                await db.refresh(order)
+
+
+async def _where_the_gold_is(db: AsyncSession, order: Order) -> str | None:
+    """For the customer of a cancelled order whose advertiser collected it, or did."""
+    who = (await collected_by(db, [order])).get(order.id)
+    return who and what_the_customer_gets_back(who.name, who.has, who.can_say_paid)
 
 
 async def settle_completion(db: AsyncSession, order: Order) -> Earned:
@@ -182,6 +193,9 @@ async def settle_completion(db: AsyncSession, order: Order) -> Earned:
 async def settle_cancellation(
     db: AsyncSession, order: Order, actor: User | None, actor_name: str = "Discord bot"
 ) -> None:
+    if order.was_collected:
+        # From now on it says why an admin closed it. What was not found before is no answer to who says later that it was paid
+        order.payment_rejection_reason = None
     # The sale, the bundle and then the balances, as an order that is being created does. The history has already
     # locked the user who cancels, in a shared way: both lock the balance with key_share, or each would wait for
     # the other.

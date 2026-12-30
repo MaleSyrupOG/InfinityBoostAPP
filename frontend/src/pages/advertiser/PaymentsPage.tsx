@@ -2,7 +2,7 @@ import { formatDateTime, formatGold } from '../../utils/format'
 import { useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
-import { advertiserPaymentsApi } from '../../services/api'
+import { advertiserApi, advertiserPaymentsApi } from '../../services/api'
 import { useAuth } from '../../context/AuthContext'
 import { parseDiscordRoles } from '../../utils/discord'
 import { hasRole } from '../../services/api/auth'
@@ -11,6 +11,14 @@ import EmptyState from '../../components/EmptyState'
 import { SEO } from '../../components/SEO'
 import StatusBadge from '../../components/ui/StatusBadge'
 import { apiReason } from '../../utils/apiError'
+import { debtText } from '../../utils/handOver'
+
+/** Whose gold it was: an admin gave it, they kept it of an order that they collected, or they gave it back. */
+function whereFrom(payment: AdvertiserPayment): string {
+  if (payment.kind === 'paid_back') return 'Paid back'
+  if (payment.kind !== 'kept') return `From: ${payment.admin_name}`
+  return `Kept from ${payment.kept_order_number}${payment.kept_order_cancelled ? ', which was cancelled' : ''}`
+}
 
 function PaymentsPage() {
   const { isAuthenticated, user } = useAuth()
@@ -30,6 +38,12 @@ function PaymentsPage() {
   })
 
   const payments = paymentsData?.data
+  const { data: earningsData } = useQuery({
+    queryKey: ['advertiser-earnings'],
+    queryFn: () => advertiserApi.getEarnings(),
+    enabled: hasAccess,
+  })
+  const owes = earningsData?.data?.owes ?? 0
 
   const confirmPaymentMutation = useMutation({
     mutationFn: advertiserPaymentsApi.confirm,
@@ -54,6 +68,12 @@ function PaymentsPage() {
     <div>
       <SEO title="Payments" description="View your advertiser earnings and payments." keywords="advertiser, payments" noIndex />
       <h2 className="text-xl font-bold mb-4">Earnings & Payments</h2>
+
+      {owes > 0 && (
+        <p role="status" className="bg-red-500/10 border border-red-500/50 rounded p-4 mb-6 text-sm text-red-400 break-words">
+          {debtText(owes, earningsData?.data?.pay_back_to)}
+        </p>
+      )}
 
       {/* Payment Confirmation */}
       <div className="bg-gray-700/50 rounded-lg p-4 mb-6">
@@ -114,8 +134,8 @@ function PaymentsPage() {
                 {payments.confirmed.map((payment: AdvertiserPayment) => (
                   <div key={payment.id} className="bg-gray-700/30 rounded p-3 flex justify-between items-center">
                     <div>
-                      <div className="font-medium text-green-400">{formatGold(payment.amount)}</div>
-                      <div className="text-xs text-gray-400">From: {payment.admin_name}</div>
+                      <div className={`font-medium ${payment.amount < 0 ? 'text-red-400' : 'text-green-400'}`}>{formatGold(payment.amount)}</div>
+                      <div className="text-xs text-gray-400">{whereFrom(payment)}</div>
                     </div>
                     <div className="text-right">
                       <StatusBadge kind="payout" status="confirmed" />

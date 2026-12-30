@@ -5,7 +5,7 @@ import logging
 
 from fastapi import APIRouter, Body, Depends, HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import selectinload
 from uuid import UUID
 
@@ -19,7 +19,8 @@ from app.models.order import (
 )
 from app.models.transaction import Transaction, TransactionType
 from app.permissions import require_permission, MANAGE_PAYMENTS
-from app.services.commission_service import calculate_commission, order_rate_bp, tier_rates
+from app.services.auth import has_role
+from app.services.commission_service import calculate_commission, order_rate_bp, paid_out, settled, tier_rates
 from app.services.assembly_service import booster_share, estimate_payout_per_booster
 
 logger = logging.getLogger(__name__)
@@ -248,7 +249,7 @@ async def get_advertiser_earnings(
     admin: User = require_permission(MANAGE_PAYMENTS),
     db: AsyncSession = Depends(get_db),
 ):
-    """Get advertiser earnings for orders with advertisers assigned."""
+    """Get advertiser earnings for orders with advertisers assigned. An advertiser who was paid, or owes gold, is there without them."""
     # Get all orders with advertisers assigned - EAGER LOAD advertiser and service
     query = select(Order).options(
         selectinload(Order.advertiser),
@@ -261,27 +262,41 @@ async def get_advertiser_earnings(
     result = await db.execute(query)
     orders = result.scalars().all()
 
-    # Get all advertiser payments to calculate paid amounts
     from app.models.advertiser_payment import AdvertiserPayment, AdvertiserPaymentStatus
-    payment_query = select(AdvertiserPayment).where(
-        AdvertiserPayment.status == AdvertiserPaymentStatus.CONFIRMED.value
-    )
-    payment_result = await db.execute(payment_query)
-    payments = payment_result.scalars().all()
-
-    # Create a map of advertiser_id -> total paid
-    paid_map = {}
     paid_orders: set[str] = set()
-    for payment in payments:
-        paid_orders.update(json.loads(payment.order_ids) if payment.order_ids else ())
-        if payment.advertiser_id not in paid_map:
-            paid_map[payment.advertiser_id] = 0
-        paid_map[payment.advertiser_id] += payment.amount
+    for order_ids in await db.scalars(select(AdvertiserPayment.order_ids).where(
+        AdvertiserPayment.status == AdvertiserPaymentStatus.CONFIRMED.value, AdvertiserPayment.order_ids.is_not(None),
+    )):
+        paid_orders.update(json.loads(order_ids))
+    paid_map = await paid_out(db)
+    # With what they kept of the orders that go on, which is not in paid_out yet. It is the most that they can pay back
+    had_map = {one: int(gold) for one, gold in await db.execute(
+        select(AdvertiserPayment.advertiser_id, func.sum(AdvertiserPayment.amount))
+        .where(AdvertiserPayment.status == AdvertiserPaymentStatus.CONFIRMED.value).group_by(AdvertiserPayment.advertiser_id)
+    )}
 
     # Build response with advertiser earnings
     rates = await tier_rates(db)
     earnings = []
     advertiser_totals = {}  # Track totals by advertiser
+
+    def _listed(advertiser: User) -> dict:
+        return advertiser_totals.setdefault(str(advertiser.id), {
+            "id": str(advertiser.id),
+            "discord_username": advertiser.discord_username,
+            "discord_avatar": advertiser.discord_avatar,
+            "advertiser_tier": advertiser.advertiser_tier.value,
+            "is_advertiser": has_role(advertiser, "advertiser"),  # they can have lost it with gold in their hands
+            "is_banned": advertiser.is_banned,
+            "total_earnings": 0,
+            "total_paid": paid_map.get(advertiser.id, 0),
+            "had": had_map.get(advertiser.id, 0),
+            "unpaid": 0,
+            "owes": 0,
+            "completed_orders": 0,
+            "in_progress_orders": 0,
+            "unpaid_order_ids": [],
+        })
 
     for order in orders:
         advertiser = order.advertiser  # Already loaded via selectinload
@@ -295,27 +310,14 @@ async def get_advertiser_earnings(
         advertiser_earnings = calculate_commission(order.gold_paid, rate_bp)
 
         # Track totals by advertiser
-        if str(advertiser.id) not in advertiser_totals:
-            advertiser_totals[str(advertiser.id)] = {
-                "id": str(advertiser.id),
-                "discord_username": advertiser.discord_username,
-                "discord_avatar": advertiser.discord_avatar,
-                "advertiser_tier": advertiser.advertiser_tier.value,
-                "total_earnings": 0,
-                "total_paid": paid_map.get(advertiser.id, 0),
-                "unpaid": 0,
-                "completed_orders": 0,
-                "in_progress_orders": 0,
-                "unpaid_order_ids": [],
-            }
-
+        totals = _listed(advertiser)
         if order.status == OrderStatus.COMPLETED:
-            advertiser_totals[str(advertiser.id)]["total_earnings"] += advertiser_earnings
-            advertiser_totals[str(advertiser.id)]["completed_orders"] += 1
+            totals["total_earnings"] += advertiser_earnings
+            totals["completed_orders"] += 1
             if str(order.id) not in paid_orders:  # an order goes in one payout
-                advertiser_totals[str(advertiser.id)]["unpaid_order_ids"].append(str(order.id))
+                totals["unpaid_order_ids"].append(str(order.id))
         else:
-            advertiser_totals[str(advertiser.id)]["in_progress_orders"] += 1
+            totals["in_progress_orders"] += 1
 
         earnings.append({
             "order_id": str(order.id),
@@ -331,9 +333,12 @@ async def get_advertiser_earnings(
             "completed_at": order.completed_at.isoformat() if order.completed_at else None,
         })
 
-    # Calculate unpaid for each advertiser
-    for adv_id, totals in advertiser_totals.items():
-        totals["unpaid"] = max(0, totals["total_earnings"] - totals["total_paid"])
+    if others := [one for one in had_map if str(one) not in advertiser_totals]:
+        for advertiser in await db.scalars(select(User).where(User.id.in_(others)).order_by(User.discord_username)):
+            _listed(advertiser)
+
+    for totals in advertiser_totals.values():
+        totals.update(settled(totals["total_earnings"], totals["total_paid"]))
 
     return {
         "orders": earnings,

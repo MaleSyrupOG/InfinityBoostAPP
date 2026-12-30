@@ -7,6 +7,7 @@ import { hasRole } from '../services/api/auth'
 import { dismissAssigned, dismissInvitation, showAssigned, showInvitation, showLead, showNotice } from '../utils/liveNotices'
 import { BALANCE_KEYS } from '../utils/balance'
 import { createLiveRefresh } from '../utils/liveRefresh'
+import { ADVERTISER_KEYS } from '../utils/handOver'
 import { PAYOUT_KEYS } from '../utils/payouts'
 
 interface WebSocketMessage {
@@ -70,7 +71,7 @@ const BELL_KEYS = [['notifications-unread-count'], ['notifications']] as const
 /** Everything that a message can refresh: a message cannot name a query that is not here. When a connection that was lost comes
  *  back all of it is read again, because nobody knows which messages did not arrive. */
 const LIVE_KEYS = [
-  ...PAYOUT_KEYS, ...BALANCE_KEYS, ...BELL_KEYS,
+  ...PAYOUT_KEYS, ...BALANCE_KEYS, ...BELL_KEYS, ...ADVERTISER_KEYS,
   ['orders'], ['my-orders'], ['admin-stats'], ['rolling-orders'], ['rolls'], ['booster-orders'], ['order-lookup'], ['order-history'],
   ['order-progress'], ['tracking'], ['eta'], ['team'], ['screenshots'], ['customer-milestones'], ['sla-active'],
 ] as const
@@ -184,6 +185,7 @@ export function useOrderWebSocket() {
             live.refresh(['tracking'])
             live.refresh(['order-history'])
             live.refresh(['order'])
+            live.refresh(...ADVERTISER_KEYS)
             break
           }
 

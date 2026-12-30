@@ -1,3 +1,5 @@
+from typing import Literal
+
 from pydantic import BaseModel, ConfigDict, Field
 from uuid import UUID
 from datetime import datetime
@@ -18,12 +20,18 @@ class CameWith(BaseModel):
     without_code: bool = False
 
 
+class GivenBy(BaseModel):
+    """What they say of the gold of an order that its advertiser collects, or did (services/collected_orders.py)."""
+    given_by: Literal["customer", "advertiser"] | None = None
+    arrived_before: int | None = Field(None, ge=0)  # what was paid of the order when they opened the form
+
+
 class ConfirmPayment(CameWith):
     """The payment that the customer says they sent. Without a body when no gold arrives: a balance covers the order."""
     model_config = ConfigDict(strict=True)
 
 
-class TransactionCreate(CameWith, TransactionBase):
+class TransactionCreate(CameWith, GivenBy, TransactionBase):
     model_config = ConfigDict()  # strict=True removed: has UUID and Enum fields that fail FastAPI validate_python in strict mode
 
     gold_amount: int = Field(..., gt=0, le=999_999_999)
@@ -63,6 +71,7 @@ class TransactionWithOrderResponse(TransactionResponse):
     service_name: str | None = None
     customer_discord_id: str | None = None
     confirmed_by_discord_username: str | None = None
+    can_undo: bool = False  # it is of a collected order, and what was written down in it can be taken off
 
 
 class TransactionListResponse(BaseModel):

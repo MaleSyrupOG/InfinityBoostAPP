@@ -83,6 +83,7 @@ OF_OTHERS = {
     "POST /bot/characters/link", "POST /bot/characters/verify", "GET /bot/characters/{discord_id}",
     "POST /bot/characters/payment-alt",
     "GET /bot/orders/{order_number}", "GET /bot/orders/{order_number}/payment", "POST /bot/tickets/ended",
+    "GET /bot/orders/{order_number}/hand-over", "POST /bot/orders/{order_number}/handed-over",
     # Whoever is in the order, or an admin of the orders: test_same_actions
     "GET /bot/orders/{order_number}/export", "POST /bot/orders/{order_number}/complete",
     "GET /bot/screenshots", "POST /bot/screenshots/{screenshot_id}/message", "DELETE /bot/screenshots/{screenshot_id}/message",

@@ -7,6 +7,7 @@ Covers:
 - No answer waits for Discord, for a phone or for the mail server
 - What could not be saved is not told
 - The payouts of the boosters and of the advertisers, and a payout with the wrong amount
+- The gold that an advertiser collects of their customer, from the permission until it is handed over, given back or paid back
 - An order without a payment ticket, wherever it was made, a ban that Discord refuses, and a customer who is not in the server
 - What only the admins hear is said in Discord too, once and in one place, and by one function
 - Nothing of what the backend asks the bot is lost in silence, and no notice leads to a page that does not exist
@@ -42,11 +43,12 @@ from app.models.booster_payment import BoosterPayment
 from app.models.gold_receiver import GoldReceiver
 from app.models.marketing import AdvertiserTier, TierConfig
 from app.models.notification import Notification
-from app.models.order import BoosterRole, BoostStep, Order, OrderBooster, OrderBoosterStatus, OrderStatus
+from app.models.order import BoosterRole, BoostStep, Faction, Order, OrderBooster, OrderBoosterStatus, OrderStatus, Region
+from app.models.transaction import Transaction, TransactionType
 from app.models.user import User, UserRole
 from app.routers import advertiser_payments
 from app.routers.orders import _settlement
-from app.services import email_service, order_notices, push_service
+from app.services import collected_orders, email_service, order_notices, push_service
 from app.services.notification_service import order_page
 from app.services.payment_deadline import overdue
 from app.services.referral_service import use_friend_code
@@ -297,6 +299,7 @@ def _ends(way: str):
 
 
 async def _too_late(w):
+    w.told.answered = True  # nobody waits for an answer
     await w.db.execute(update(Order).where(Order.id == uuid.UUID(w.id)).values(payment_due_at=_now() - timedelta(minutes=1)))
     await w.db.commit()
     await main.run_payment_deadlines(w.db)
@@ -323,10 +326,49 @@ def _progress(picture: bool):
     return do
 
 
+def _collected(what: str, **body):
+    """What an admin decides about the gold that an advertiser collects."""
+    return lambda w: w.admin.post(f"/admin/hand-overs/{w.number}", json={"what": what, "reason": "I looked at it"})
+
+
+def _hand_over(where: str, gold: int = 85_000, given_by: str = "advertiser"):
+    """Writing down the gold of an order that its advertiser collects."""
+    return lambda w: _pay(where, gold, given_by=given_by, arrived_before=w.order.gold_paid)(w)
+
+
+def _says(what: str, who: str = "advertiser"):
+    """A button of the customer or of the advertiser, on the two sides."""
+    person = lambda w: getattr(w.people, who)  # noqa: E731
+    return {
+        "web": lambda w: w.as_user(person(w)).post(f"/orders/{w.id}/{what}"),
+        "discord": lambda w: w.bot.post(f"/bot/orders/{w.number}/{what}", json={"discord_id": person(w).discord_id}),
+    }
+
+
+def _take_off(w):
+    return w.admin.delete(f"/admin/gold-receivers/{w.bank.id}")
+
+
+async def _without_the_role(w):
+    w.people.advertiser.roles = ["customer"]
+    await w.db.commit()
+    await _the_hour_comes(w)
+
+
 PENDING = {"status": OrderStatus.PENDING}
 CONFIRMED = {"status": OrderStatus.CONFIRMED, "gold_paid": 100_000}
 PLAYING = {"status": OrderStatus.IN_PROGRESS, "gold_paid": 100_000, "current_step": BoostStep.WAITING}
 SAYS_PAID = {**PENDING, "payment_submitted_at": _now()}
+
+# Its advertiser collects it: nobody has paid, they have the gold, they say that they handed it over, or an admin has it
+TO_COLLECT = {
+    **PENDING, "advertiser_collects": True, "pay_to_character": "Adabank", "pay_to_realm": "Ragnaros", "receivers": True,
+    "payment_due_at": _now() + timedelta(hours=20),
+}
+WITH_THEM = {**TO_COLLECT, "payment_submitted_at": _now(), "collected_at": _now()}
+HANDED_OVER = {**WITH_THEM, "handed_over_at": _now()}
+ARRIVED = {**TO_COLLECT, "status": OrderStatus.CONFIRMED, "gold_paid": 100_000, "handed_over_at": _now(), "kept": 15_000}
+ENDED = {"status": OrderStatus.CANCELLED}
 
 ASSIGNED = {
     "customer": hears("Booster Assigned", email="Booster Assigned"), "booster": hears("New Order Assigned"),
@@ -496,6 +538,112 @@ TABLE = {
         order={**PLAYING, "has": "booster"}, customer=hears("Progress Update"),
         ways={"/booster progress": _progress(False), "/booster progress with a picture": _progress(True)},
     ),
+    # ------------------------------------------------------------------ an advertiser collects the gold of their customer
+    "an admin lets an advertiser collect": Row(
+        order={**PENDING, "receivers": False}, advertiser=hears("You Can Collect Gold"), admin=hears("Gold Receivers Changed"),
+        ways={"Gold Receivers": lambda w: w.admin.post("/admin/gold-receivers", json={
+            "region": "eu", "faction": "horde", "character_name": "Adabank", "character_realm": "Ragnaros",
+            "advertiser_id": str(w.people.advertiser.id)})},
+    ),
+    "an admin takes it away": Row(
+        order=TO_COLLECT, customer=hears("Another Character Receives Your Gold"), admin=hears("Gold Receivers Changed"),
+        advertiser={
+            "bell": ["An Admin Collects Your Order", "You Cannot Collect Gold Now"],
+            "discord": ["An Admin Collects Your Order", "You Cannot Collect Gold Now"]},
+        ways={"Gold Receivers": _take_off},
+    ),
+    "an advertiser may not collect any more": Row(
+        order=TO_COLLECT, customer=hears("Another Character Receives Your Gold"), advertiser=hears("An Admin Collects Your Order"),
+        ways={"their role": _without_the_role},
+    ),
+    "the customer pays an admin instead": Row(
+        order=TO_COLLECT, customer=hears("Payment Received"), advertiser=hears("An Admin Collects Your Order"),
+        ways={"Record Payment": _hand_over("/transactions", 30_000, "customer"), "/admin confirm": _hand_over("discord", 30_000, "customer")},
+    ),
+    "the customer had paid an admin, and the order is cancelled": Row(
+        order={**TO_COLLECT, **ENDED}, customer=hears("Your Gold Will Be Returned"),
+        ways={"Record Payment": _hand_over("/transactions", 30_000, "customer"), "/admin confirm": _hand_over("discord", 30_000, "customer")},
+    ),
+    "the customer says that they paid their advertiser": Row(  # and no admin has anything to do yet
+        order=TO_COLLECT, advertiser=hears("Your Customer Paid"),
+        ways={**_says("submit-payment", "customer"), "an admin": _collected("paid")},
+    ),
+    "the advertiser says that they have the gold": Row(
+        order=TO_COLLECT, customer=hears("Your Advertiser Has the Gold"), ways=_says("submit-payment"),
+    ),
+    "the advertiser says that they handed it over": Row(
+        order=WITH_THEM, admin=hears("Hand-over Marked as Sent", discord=False), channel=(("Hand-over Marked as Sent", "channel", True),),
+        ways=_says("handed-over"),
+    ),
+    "the advertiser handed it over at once": Row(
+        order=TO_COLLECT, customer=hears("Your Advertiser Has the Gold"), admin=hears("Hand-over Marked as Sent", discord=False),
+        channel=(("Hand-over Marked as Sent", "channel", True),), ways=_says("handed-over"),
+    ),
+    "a part of a hand-over arrives": Row(
+        order=HANDED_OVER, advertiser=hears("Hand-over Received"),
+        ways={"Record Payment": _hand_over("/transactions", 30_000), "/admin confirm": _hand_over("discord", 30_000)},
+    ),
+    "a hand-over arrives": Row(
+        order=HANDED_OVER, customer=PAID, advertiser=hears("Hand-over Received"),
+        ways={"Record Payment": _hand_over("/transactions"), "/admin confirm": _hand_over("discord")},
+    ),
+    "a hand-over did not arrive": Row(order=HANDED_OVER, advertiser=hears("Hand-over Not Found"), ways={"an admin": _collected("not_arrived")}),
+    "a hand-over was written down by mistake": Row(
+        order=ARRIVED, customer=hears("Payment Not Confirmed Yet"), advertiser=hears("Hand-over Corrected"), ways={"an admin": _collected("undo")},
+    ),
+    "nobody paid the advertiser": Row(
+        order=WITH_THEM, customer=hears("Payment Not Confirmed"), advertiser=hears("Payment Not Confirmed"),
+        ways={"an admin": _collected("not_paid")},
+    ),
+    "nobody paid the advertiser of a cancelled order": Row(
+        order={**WITH_THEM, **ENDED}, customer=hears("Your Order Was Closed"), advertiser=hears("Order Closed"),
+        ways={"an admin": _collected("not_paid")},
+    ),
+    "a collected order is cancelled": Row(
+        order=TO_COLLECT, customer=CANCELLED, advertiser=hears("Order Cancelled"),
+        ways={
+            "the customer": lambda w: w.as_user(w.people.customer).post(f"/orders/{w.id}/cancel"), "Cancel": _status("cancelled"),
+            "/admin cancel": _in_discord(status="cancelled"), "the deadline": _too_late,
+        },
+    ),
+    "a collected order is cancelled with its gold": Row(
+        order=WITH_THEM, customer=CANCELLED, advertiser=hears("Order Cancelled"),
+        ways={"the customer": lambda w: w.as_user(w.people.customer).post(f"/orders/{w.id}/cancel"), "Override": _override("cancelled")},
+    ),
+    "a part of the gold of a cancelled order arrives": Row(  # its customer hears it once, when all of it is there
+        order={**HANDED_OVER, **ENDED}, advertiser=hears("Hand-over Received"),
+        ways={"Record Payment": _hand_over("/transactions", 30_000), "/admin confirm": _hand_over("discord", 30_000)},
+    ),
+    "all the gold of a cancelled order arrives": Row(
+        order={**HANDED_OVER, **ENDED}, customer=hears("Your Gold Will Be Returned"), advertiser=hears("Hand-over Received"),
+        ways={"Record Payment": _hand_over("/transactions", 100_000), "/admin confirm": _hand_over("discord", 100_000)},
+    ),
+    "the gold of a cancelled order arrives without the commission": Row(
+        order={**HANDED_OVER, **ENDED}, customer=hears("Your Gold Will Be Returned"), advertiser=hears("You Owe Gold"),
+        ways={"Record Payment": _hand_over("/transactions"), "/admin confirm": _hand_over("discord")},
+    ),
+    "the platform gives back what an advertiser does not bring": Row(
+        order={**WITH_THEM, **ENDED}, customer=hears("Your Gold Will Be Returned"), advertiser=hears("You Owe Gold"),
+        admin=hears("Refund From the Platform", discord=False), channel=(("Refund From the Platform", "channel", False),),
+        ways={"an admin": _collected("covered")},
+    ),
+    "the price of a collected order changes": Row(
+        order=TO_COLLECT, customer=hears("Price Set for Your Order", email="Price Set"), advertiser=hears("New Price"),
+        ways={"/admin setprice": _in_discord(total_gold=120_000)},
+    ),
+    "the price changes after the hand-over": Row(
+        order=ARRIVED, customer=hears("Price Set for Your Order", email="Price Set"), advertiser=hears("New Price"),
+        ways={"/admin setprice": _in_discord(total_gold=120_000)},
+    ),
+    "gold that goes back lowers a commission that was kept": Row(
+        order={**ARRIVED, "status": OrderStatus.COMPLETED}, advertiser=hears("You Owe Gold"),
+        ways={"Record Payment": _pay("/transactions", 30_000, type="refund"), "in Discord": _pay("discord", 30_000, type="refund")},
+    ),
+    "an advertiser pays gold back": Row(
+        order={**ARRIVED, **ENDED}, advertiser=hears("Gold Paid Back"),
+        ways={"Advertiser Pays": lambda w: w.admin.post("/advertiser-payments/paid-back", json={
+            "advertiser_id": str(w.people.advertiser.id), "amount": 5_000})},
+    ),
 }
 
 
@@ -520,6 +668,15 @@ async def world(people, as_user, bot_client, db_session, test_service, told, ema
 
     async def make(**values):
         has, place = values.pop("has", None), values.pop("place", OrderBoosterStatus.ACTIVE)
+        receivers, kept, bank = values.pop("receivers", None), values.pop("kept", None), None
+        if receivers is not None:  # the character of the platform, and the one of the advertiser if they collect
+            place_ = {"region": Region.EU, "faction": Faction.HORDE}
+            monkeypatch.setattr(collected_orders, "ADVERTISERS_CAN_COLLECT", True)
+            db_session.add(GoldReceiver(character_name="Goldvault", character_realm="Draenor", **place_))
+            if receivers:
+                bank = GoldReceiver(
+                    character_name="Adabank", character_realm="Ragnaros", advertiser_id=people.advertiser.id, **place_)
+                db_session.add(bank)
         order = _new_order(people.customer.id, test_service.id, ends_in_seconds=None)
         order.status, order.advertiser_id, order.discord_channel_id = OrderStatus.PENDING, people.advertiser.id, "4242"
         order.advertiser_commission_rate_bp = 1500
@@ -530,6 +687,18 @@ async def world(people, as_user, bot_client, db_session, test_service, told, ema
             order.booster_id = getattr(people, has).id
         db_session.add(order)
         await db_session.flush()
+        if kept:
+            db_session.add_all([
+                Transaction(
+                    order_id=order.id, type=TransactionType.PAYMENT, gold_amount=order.gold_paid - kept, character_received="Goldvault",
+                    realm_received="Draenor", paid_by_discord_id=people.advertiser.discord_id),
+                Transaction(
+                    order_id=order.id, type=TransactionType.PAYMENT, gold_amount=kept, character_received="Ada", realm_received="N/A",
+                    notes=collected_orders.KEPT),
+                AdvertiserPayment(
+                    advertiser_id=people.advertiser.id, admin_id=people.admin.id, amount=kept, status="confirmed", kept_order_id=order.id,
+                    order_ids=json.dumps([str(order.id)])),
+            ])
         if has and place:
             invited = place == OrderBoosterStatus.INVITED
             db_session.add(OrderBooster(
@@ -541,7 +710,7 @@ async def world(people, as_user, bot_client, db_session, test_service, told, ema
         emails.clear()
         return SimpleNamespace(
             order=order, id=str(order.id), number=order.order_number, people=people, as_user=as_user,
-            admin=as_user(people.admin), bot=bot_client, db=db_session, told=told,
+            admin=as_user(people.admin), bot=bot_client, db=db_session, told=told, bank=bank,
         )
     return make
 

@@ -3,6 +3,8 @@ import { useQueryClient } from '@tanstack/react-query'
 import { CheckCircle, Copy, RotateCcw } from 'lucide-react'
 import { ordersApi, type Refund, type Order } from '../services/api/orders'
 import { formatUtcTime } from '../utils/orderTime'
+import { formatGold } from '../utils/format'
+import { ADVERTISER_KEYS, isWhole } from '../utils/handOver'
 import { apiReason } from '../utils/apiError'
 
 const labels = {
@@ -38,6 +40,14 @@ export default function OrderRefund({ order, admin, onConfirmed }: Props) {
   useEffect(() => {
     if (isKnown) setWasRead(true)
   }, [isKnown])
+  const who = order.collected_by
+  if (admin && order.status === 'cancelled' && who && who.has > 0) {
+    return (
+      <p className="rounded-lg border border-wow-gold/30 bg-wow-gold/5 p-4 text-sm text-gray-300 break-words">
+        {who.name} still has {formatGold(who.has)} of the customer. Write it down when they hand it over: then all of it is given back at once.
+      </p>
+    )
+  }
   if (!refund || order.status !== 'cancelled') return null
 
   const done = refund.status === 'refunded'
@@ -71,6 +81,7 @@ export default function OrderRefund({ order, admin, onConfirmed }: Props) {
       for (const key of ['admin-orders', 'order', 'my-orders', 'admin-transactions', 'admin-transaction-stats', 'order-lookup']) {
         queryClient.invalidateQueries({ queryKey: [key] })
       }
+      for (const queryKey of ADVERTISER_KEYS) queryClient.invalidateQueries({ queryKey })
     }
   }
 
@@ -105,6 +116,12 @@ export default function OrderRefund({ order, admin, onConfirmed }: Props) {
           <p className="text-gray-300">{reissue
             ? 'The return was already recorded. Replace the code only if needed. Do not send gold again.'
             : 'Return the gold in-game before generating a code. This button only records the return.'}</p>
+          {!!order.hand_over?.kept && (
+            <p className="text-amber-300 break-words">
+              {who?.name ?? 'Its advertiser'} kept {formatGold(order.hand_over.kept)} of it, and the customer gets all of it back.
+              {isWhole(order.hand_over) && order.hand_over.owes > 0 && ` They owe ${formatGold(order.hand_over.owes)} now in all.`}
+            </p>
+          )}
           {refund.expires_at && <p className="text-xs text-gray-400">Code expiry · {formatUtcTime(refund.expires_at)}</p>}
           <label className="flex items-start gap-2">
             <input className="mt-1 accent-wow-gold" type="checkbox" checked={accepted} onChange={e => setAccepted(e.target.checked)} />

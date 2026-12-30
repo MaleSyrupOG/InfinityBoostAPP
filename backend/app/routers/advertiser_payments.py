@@ -5,7 +5,7 @@ from uuid import UUID
 from datetime import datetime
 from fastapi import APIRouter, Depends, HTTPException, Query, BackgroundTasks
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import and_, func, or_, select
+from sqlalchemy import Row, and_, func, or_, select
 from sqlalchemy.orm import selectinload
 import logging
 import secrets
@@ -17,10 +17,13 @@ from app.database import get_db
 from app.middleware import rate_limit_payment_mutations
 from app.services.auth import get_advertiser_or_admin, has_role
 from app.permissions import require_permission, MANAGE_PAYMENTS
+from app.models.audit import AuditAction
 from app.models.user import User
 from app.models.advertiser_payment import AdvertiserPayment, AdvertiserPaymentStatus, _utc_now_naive, generate_payment_code
 from app.models.order import Order, OrderStatus
 from app.models.notification import NotificationType
+from app.services.audit_service import log_audit_event
+from app.services.collected_notices import announce_paid_back
 from app.services.commission_service import advertiser_totals
 from app.services.notification_service import notify_person, send_discord_notification
 
@@ -69,12 +72,17 @@ class PaymentResponse(BaseModel):
     confirmed_at: datetime | None
     expires_at: datetime
     notes: str | None
+    kind: str  # AdvertiserPayment.kind
+    kept_order_number: str | None
 
 
 class AdvertiserPaymentResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     id: UUID
+    kind: str
+    kept_order_number: str | None  # what they kept of that order, and if it was cancelled since
+    kept_order_cancelled: bool
     amount: int
     status: str
     admin_name: str
@@ -119,6 +127,18 @@ class BulkInitiateResponse(BaseModel):
     results: list[BulkInitiateResult]
 
 
+class PaidBackRequest(BaseModel):
+    advertiser_id: UUID
+    amount: int = Field(..., gt=0, le=999_999_999)
+    notes: str | None = Field(None, max_length=2000)
+
+
+class PaidBackResponse(BaseModel):
+    amount: int
+    owes: int  # what is left
+    unpaid: int
+
+
 # === Admin Endpoints ===
 
 # What an advertiser was told of. One that ran out does not have to be cancelled for them.
@@ -140,6 +160,13 @@ async def _tell_started(
         "They give you its code: write it in Payments once you have the gold.",
         tasks, status="payout_started", url="/advertiser/earnings",
     )
+
+
+async def _new_code(db: AsyncSession) -> str:
+    code = generate_payment_code()
+    while await db.scalar(select(AdvertiserPayment.id).where(AdvertiserPayment.payment_code == code)):
+        code = generate_payment_code()
+    return code
 
 
 def _orders_of(payment: AdvertiserPayment) -> set[str]:
@@ -213,14 +240,11 @@ async def _start_payout(
         payment.cancel()
         logger.info("Advertiser payment %s is replaced by another one", payment.id)
 
-    code = generate_payment_code()
-    while await db.scalar(select(AdvertiserPayment.id).where(AdvertiserPayment.payment_code == code)):
-        code = generate_payment_code()
     payment = AdvertiserPayment(
         advertiser_id=advertiser.id,
         admin_id=admin.id,
         amount=data.amount,
-        payment_code=code,
+        payment_code=await _new_code(db),
         notes=data.notes,
         order_ids=json.dumps(sorted(asked)) if asked else None,
         status=AdvertiserPaymentStatus.PENDING.value,
@@ -254,6 +278,47 @@ async def initiate_payment(
         expires_at=payment.expires_at,
         created_at=payment.created_at
     )
+
+
+@router.post("/paid-back", response_model=PaidBackResponse)
+async def write_down_paid_back(
+    data: PaidBackRequest,
+    background_tasks: BackgroundTasks,
+    admin: User = require_permission(MANAGE_PAYMENTS),
+    db: AsyncSession = Depends(get_db),
+    _rl=Depends(rate_limit_payment_mutations),
+):
+    """An advertiser gave gold back to the platform. It is of no order: what they owe comes from all of them.
+
+    It can be more than they owe, because another order can have paid the debt while the gold was in the mail. What is over is commission
+    that is paid to them later. It is never more than what they have had.
+    """
+    # Locked until the commit, as in _start_payout: of two that are written at once, the second one sees the first.
+    advertiser = await db.scalar(select(User).where(User.id == data.advertiser_id).with_for_update(key_share=True))
+    if not advertiser:
+        raise HTTPException(404, "Advertiser not found")
+    if advertiser.id == admin.id:
+        raise HTTPException(403, "Another admin writes down the gold that you pay back.")
+    had = int(await db.scalar(select(func.sum(AdvertiserPayment.amount)).where(
+        AdvertiserPayment.advertiser_id == advertiser.id, AdvertiserPayment.status == AdvertiserPaymentStatus.CONFIRMED.value,
+    )) or 0)
+    if data.amount > had:
+        raise HTTPException(409, f"{advertiser.discord_username} has had {max(0, had):,}g in all, so they cannot pay back more.")
+    now = _utc_now_naive()
+    payment = AdvertiserPayment(
+        advertiser_id=advertiser.id, admin_id=admin.id, amount=-data.amount, payment_code=await _new_code(db), notes=data.notes,
+        status=AdvertiserPaymentStatus.CONFIRMED.value, sent_at=now, confirmed_at=now,
+    )
+    db.add(payment)
+    await db.flush()
+    await log_audit_event(
+        db, AuditAction.GOLD_PAID_BACK, admin, resource_type="advertiser_payment", resource_id=str(payment.id),
+        resource_name=advertiser.discord_username, details={"amount": data.amount},
+    )
+    await db.commit()
+    totals = await advertiser_totals(db, advertiser)
+    await announce_paid_back(db, advertiser, data.amount, background_tasks)
+    return PaidBackResponse(amount=data.amount, owes=totals["owes"], unpaid=totals["unpaid"])
 
 
 @router.post("/{payment_id}/mark-sent")
@@ -388,6 +453,7 @@ async def list_payments(
 
     result = await db.execute(query)
     payments = result.scalars().all()
+    numbers = await _kept_orders(db, payments)
 
     return PaymentListResponse(
         payments=[
@@ -403,12 +469,21 @@ async def list_payments(
                 sent_at=p.sent_at,
                 confirmed_at=p.confirmed_at,
                 expires_at=p.expires_at,
-                notes=p.notes
+                notes=p.notes,
+                kind=p.kind,
+                kept_order_number=numbers[p.kept_order_id].order_number if p.kept_order_id else None,
             )
             for p in payments
         ],
         total=total
     )
+
+
+async def _kept_orders(db: AsyncSession, payments: Sequence[AdvertiserPayment]) -> dict[UUID, Row]:
+    """The orders whose commission was kept, for what is said of these payouts."""
+    ids = [payment.kept_order_id for payment in payments if payment.kept_order_id]
+    rows = await db.execute(select(Order.id, Order.order_number, Order.status).where(Order.id.in_(ids))) if ids else ()
+    return {row.id: row for row in rows}
 
 
 @router.post("/initiate-bulk", response_model=BulkInitiateResponse)
@@ -464,41 +539,31 @@ async def get_my_payments(
         .order_by(AdvertiserPayment.created_at.desc())
     )
     payments = result.scalars().all()
+    kept = await _kept_orders(db, payments)
+
+    def _shown(p: AdvertiserPayment) -> AdvertiserPaymentResponse:
+        order = kept.get(p.kept_order_id)
+        return AdvertiserPaymentResponse(
+            id=p.id,
+            kind=p.kind,
+            kept_order_number=order and order.order_number,
+            kept_order_cancelled=order is not None and order.status == OrderStatus.CANCELLED,
+            amount=p.amount,
+            status=p.status,
+            admin_name=p.admin.discord_username if p.admin else "Unknown",
+            created_at=p.created_at,
+            sent_at=p.sent_at,
+            confirmed_at=p.confirmed_at,
+            expires_at=p.expires_at,
+            is_expired=p.is_expired,
+        )
 
     # Only read: written here, an old code would go over a receipt that is being saved.
-    pending = [
-        AdvertiserPaymentResponse(
-            id=p.id,
-            amount=p.amount,
-            status=p.status,
-            admin_name=p.admin.discord_username if p.admin else "Unknown",
-            created_at=p.created_at,
-            sent_at=p.sent_at,
-            confirmed_at=p.confirmed_at,
-            expires_at=p.expires_at,
-            is_expired=p.is_expired
-        )
-        for p in payments
-        if p.status in STARTED and not p.is_expired
-    ]
+    pending = [_shown(p) for p in payments if p.status in STARTED and not p.is_expired]
+    confirmed = [_shown(p) for p in payments if p.status == AdvertiserPaymentStatus.CONFIRMED.value]
 
-    confirmed = [
-        AdvertiserPaymentResponse(
-            id=p.id,
-            amount=p.amount,
-            status=p.status,
-            admin_name=p.admin.discord_username if p.admin else "Unknown",
-            created_at=p.created_at,
-            sent_at=p.sent_at,
-            confirmed_at=p.confirmed_at,
-            expires_at=p.expires_at,
-            is_expired=False
-        )
-        for p in payments
-        if p.status == AdvertiserPaymentStatus.CONFIRMED.value
-    ]
-
-    total_earned = sum(p.amount for p in payments if p.status == AdvertiserPaymentStatus.CONFIRMED.value)
+    # What an admin gave them. What they kept, or paid back, is in the list
+    total_earned = sum(p.amount for p in confirmed if p.kind == "payout")
 
     return AdvertiserPaymentListResponse(
         pending=pending,

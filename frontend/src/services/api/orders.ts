@@ -34,6 +34,54 @@ export interface PayTo {
   faction: string
 }
 
+/** Where the gold of an order that its advertiser collects is. The rules are in backend/app/services/collected_orders.py. */
+export type HandOverState = 'to_collect' | 'to_hand_over' | 'handed_over' | 'arrived' | 'closed' | 'moved'
+
+/** For its advertiser and the admins, in a list. */
+export interface HandOverSummary {
+  state: HandOverState
+  is_cancelled: boolean
+  /** The part of their commission that they have already. */
+  kept: number
+  /** What has still to reach an admin. */
+  left: number
+  before?: string | null
+}
+
+/** The same in the order itself. The page of an order leaves out what is null. */
+export interface HandOver extends HandOverSummary {
+  customer: string
+  price: number
+  /** Their commission: nothing if the order was cancelled. */
+  keep: number
+  /** What they may take from this gold. In a cancelled order they owe it. */
+  commission: number
+  rate_display: string
+  arrived: number
+  code?: string | null
+  collect_with?: PayTo | null
+  /** Null: an admin says it. */
+  to?: PayTo | null
+  since?: string | null
+  is_late: boolean
+  only_customer_says: boolean
+  can_say_paid: boolean
+  /** In all, with the rest of their orders. */
+  owes: number
+  pay_back_to?: PayTo | null
+}
+
+/** For its customer and the admins: the advertiser who has the gold, or had to. */
+export interface CollectedBy {
+  name: string
+  /** What they still have of the gold of the customer. */
+  has: number
+  before?: string | null
+  /** An admin collects it since then. */
+  until?: string | null
+  can_say_paid: boolean
+}
+
 export interface Order {
   my_payout?: number | null
   id: string
@@ -71,6 +119,9 @@ export interface Order {
   payment_rejection_reason?: string | null
   /** The character that receives its gold. Null: an admin says it in the ticket. */
   pay_to?: PayTo | null
+  collected_by?: CollectedBy | null
+  /** Only for its advertiser and the admins. The lists have the summary. */
+  hand_over?: HandOver | HandOverSummary | null
   /** When an unpaid order is cancelled. Only the checkout and the lookup send it. */
   payment_due_at?: string | null
   // Roll system fields
@@ -332,7 +383,10 @@ export const ordersApi = {
     api.post(`/orders/${id}/start-roll`, { roll_duration_minutes: durationMinutes }),
   endRoll: (id: string) => api.post(`/orders/${id}/end-roll`),
   // Payment submission
-  submitPayment: (id: string) => api.post(`/orders/${id}/submit-payment`),
+  /** `paidAdvertiser`: the gold went to the advertiser of the order, and not to an admin. The advertiser says it too. */
+  submitPayment: (id: string, paidAdvertiser = false) =>
+    api.post<Order>(`/orders/${id}/submit-payment`, paidAdvertiser ? { paid_advertiser: true } : undefined),
+  handedOver: (id: string) => api.post<Order>(`/orders/${id}/handed-over`),
   // Multi-booster assembly
   teamAction: (id: string, action: string, data?: { booster_id: string; role: string | null }) =>
     api.post(`/orders/${id}/team/${action}`, data),

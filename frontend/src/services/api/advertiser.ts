@@ -1,4 +1,5 @@
 import { api } from './client'
+import type { HandOverSummary, PayTo } from './orders'
 
 export interface AdvertiserOrder {
   id: string
@@ -18,6 +19,8 @@ export interface AdvertiserOrder {
   faction: string
   created_at: string
   completed_at: string | null
+  /** They collect its gold, or did. */
+  hand_over?: HandOverSummary | null
 }
 
 export interface AdvertiserEarnings {
@@ -28,6 +31,12 @@ export interface AdvertiserEarnings {
   pending_earnings: number
   paid_out: number
   unpaid: number
+  /** More gold than they earned: then nothing is unpaid. */
+  owes?: number
+  pay_back_to?: PayTo | null
+  to_hand_over?: { gold: number; orders: number }
+  /** Their characters, one for each place where they may collect the gold of their customers. */
+  collects_in?: PayTo[]
   current_tier: string
   current_rate: number
   current_rate_display: string
@@ -44,6 +53,7 @@ export interface CreateAdvertiserOrderData {
   faction: 'alliance' | 'horde'
   region: 'eu' | 'us' | 'kr' | 'tw'
   total_gold: number
+  advertiser_collects?: boolean
   notes?: string
   order_id?: string  // see useOrderId
 }

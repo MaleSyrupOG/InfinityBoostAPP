@@ -1,6 +1,6 @@
 import { formatGold } from '../../utils/format'
 import { useQuery } from '@tanstack/react-query'
-import { Package, CheckCircle, Coins, Wallet } from 'lucide-react'
+import { Package, CheckCircle, Coins, HandCoins, Wallet } from 'lucide-react'
 import { motion, Variants } from 'framer-motion'
 import { advertiserApi } from '../../services/api'
 import { useAuth } from '../../context/AuthContext'
@@ -57,6 +57,9 @@ function AdvertiserStatsBar() {
 
   const earnings = earningsData?.data
   const tier = tierData?.data
+  // The gold of their customers that no admin has yet, and what they were paid of more
+  const toHandOver = earnings?.to_hand_over?.orders ? earnings.to_hand_over : null
+  const owes = earnings?.owes ?? 0
 
   const containerVariants: Variants = {
     hidden: { opacity: 0 },
@@ -94,7 +97,7 @@ function AdvertiserStatsBar() {
         </motion.div>
 
         {/* Stats Grid */}
-        <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+        <div className={`grid grid-cols-2 gap-4 ${toHandOver ? 'md:grid-cols-5' : 'md:grid-cols-4'}`}>
           <motion.div variants={itemVariants}>
             <StatCard
               label="Total Orders"
@@ -121,12 +124,22 @@ function AdvertiserStatsBar() {
           </motion.div>
           <motion.div variants={itemVariants}>
             <StatCard
-              label="Unpaid"
-              value={formatGold(earnings?.unpaid ?? 0)}
+              label={owes ? 'You Owe' : 'Unpaid'}
+              value={formatGold(owes || (earnings?.unpaid ?? 0))}
               icon={Wallet}
-              color="text-yellow-400"
+              color={owes ? 'text-red-400' : 'text-yellow-400'}
             />
           </motion.div>
+          {toHandOver && (
+            <motion.div variants={itemVariants}>
+              <StatCard
+                label="To Hand Over"
+                value={`${formatGold(toHandOver.gold)}, ${toHandOver.orders} order${toHandOver.orders === 1 ? '' : 's'}`}
+                icon={HandCoins}
+                color="text-red-400"
+              />
+            </motion.div>
+          )}
         </div>
       </motion.div>
     </div>

@@ -4,6 +4,7 @@ from pydantic import AliasChoices, BaseModel, ConfigDict, Field, field_validator
 from uuid import UUID
 from datetime import datetime
 from app.models.order import OrderStatus, BoostStep, Faction, Region, BoosterRole, OrderBoosterStatus, AssemblyStatus, PaymentStatus, ActorType, TransitionType
+from app.models.order import HandOverState
 from app.schemas.user import GameRole, UserResponse
 from app.schemas.service import ServiceResponse
 from app.schemas.team import TeamRoles, TeamSize, check_roles
@@ -113,6 +114,13 @@ class OrderUpdate(BaseModel):
     @classmethod
     def validate_reason(cls, v):
         return (v or "").strip() or None
+
+
+class SaidPaid(BaseModel):
+    """With the button that says that an order was paid."""
+    model_config = ConfigDict(strict=True)
+
+    paid_advertiser: bool = False  # to its advertiser, and not to an admin
 
 
 class RejectPaymentRequest(BaseModel):
@@ -254,6 +262,43 @@ class PayTo(BaseModel):
     faction: Faction
 
 
+class CollectedBy(BaseModel):
+    """What the customer of an order that its advertiser collects, or did, reads of it. Never the commission, nor what was kept."""
+    name: str
+    has: int  # what the advertiser still has of the gold of the customer
+    before: datetime | None  # until when they have to hand it over
+    until: datetime | None  # an admin collects it since then
+    can_say_paid: bool  # nobody wrote it down: they can say that they had paid the advertiser
+
+
+class HandOverSummary(BaseModel):
+    """Where the gold of a collected order is, for its advertiser and for the admins (services/collected_orders.py)."""
+    state: HandOverState
+    is_cancelled: bool
+    kept: int  # the part of their commission that they have already
+    left: int  # what has still to reach an admin
+    before: datetime | None
+
+
+class HandOver(HandOverSummary):
+    """The same in the order itself: how much, to whom, until when, and what the advertiser owes in all."""
+    customer: str
+    price: int
+    keep: int  # their commission: nothing if the order was cancelled
+    commission: int  # what they may take from this gold: in a cancelled order they owe it
+    rate_display: str
+    arrived: int  # what reached an admin
+    code: str | None  # none: they do not collect it any more
+    collect_with: PayTo | None  # their character
+    to: PayTo | None  # none: an admin says it
+    since: datetime | None
+    is_late: bool
+    only_customer_says: bool  # that it was paid: the advertiser has not said it, and nothing of it has arrived
+    can_say_paid: bool
+    owes: int
+    pay_back_to: PayTo | None
+
+
 class CustomerMoney(BaseModel):
     """What comes off an order for its customer, and what comes back to them. It is between them and the admins: who does
     the order, or who booked it, reads its total and what they are paid."""
@@ -266,6 +311,8 @@ class CustomerMoney(BaseModel):
     loyalty_tier_at_creation: str | None = None
     loyalty_discount_gold: int | None = None
     loyalty_discount_display: str | None = None
+    # Not in the order: collected_orders.say_who_collects writes it
+    collected_by: CollectedBy | None = None
 
 
 class OrderResponse(OrderBase):
@@ -333,6 +380,7 @@ class OrderLookupResponse(OrderResponse):
     # Order.pay_before: what is stored is not always for the customer
     payment_due_at: datetime | None = Field(None, validation_alias=AliasChoices("pay_before", "payment_due_at"))
     filled_slots: int | None = None
+    hand_over: HandOver | None = None  # only for its advertiser and the admins, as collected_by for the customer
 
 
 class CheckoutOrderResponse(CustomerMoney, OrderLookupResponse):
@@ -369,6 +417,7 @@ class OrderMemberDetail(OrderResponse):
     booster: OrderPerson | None
     service: ServiceResponse | None = None
     order_boosters: list[OrderPlace] = []
+    hand_over: HandOver | None = None  # only for its advertiser
 
 
 class OrderCustomerDetail(CustomerMoney, OrderMemberDetail):
@@ -388,6 +437,7 @@ class OrderDetailResponse(OrderOwnerResponse):
     # without this guard the endpoint 500s when accessing legacy/orphaned orders.
     service: ServiceResponse | None = None
     order_boosters: list[OrderBoosterResponse] = []
+    hand_over: HandOver | None = None
 
 
 class OrderListEntry(OrderOwnerResponse):
@@ -395,6 +445,7 @@ class OrderListEntry(OrderOwnerResponse):
     order_boosters: list[OrderBoosterResponse] = []
     bundle_on_sale: bool = False  # its bundle can be bought again now, in the region of the order
     screenshot_count: int = 0  # only in the orders of a customer
+    hand_over: HandOverSummary | None = None  # only for the admins
 
 
 class OrderListResponse(BaseModel):

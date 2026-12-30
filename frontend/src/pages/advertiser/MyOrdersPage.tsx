@@ -2,6 +2,7 @@ import StatusBadge from '../../components/ui/StatusBadge'
 import { formatDateTime, formatGold } from '../../utils/format'
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
+import { Link } from 'react-router'
 import { advertiserApi } from '../../services/api'
 import { useAuth } from '../../context/AuthContext'
 import { parseDiscordRoles } from '../../utils/discord'
@@ -10,6 +11,22 @@ import type { AdvertiserOrder } from '../../services/api'
 import EmptyState from '../../components/EmptyState'
 import QueryError from '../../components/ui/QueryError'
 import { SEO } from '../../components/SEO'
+
+/** What they have to do with the gold of an order that they collect, or did, with the page that says how. */
+function CollectedMark({ order }: { order: AdvertiserOrder }) {
+  const gold = order.hand_over
+  if (!gold) return null
+  const page = `/lookup?order=${order.order_number}`
+  if (gold.state === 'to_hand_over' || gold.state === 'to_collect') {
+    return (
+      <Link to={page} className={`block text-xs hover:underline ${gold.state === 'to_hand_over' ? 'text-red-400' : 'text-yellow-400'}`}>
+        {gold.state === 'to_hand_over' ? `Hand over ${formatGold(gold.left)}` : 'You collect it'}
+      </Link>
+    )
+  }
+  if (gold.state === 'handed_over') return <Link to={page} className="block text-xs text-blue-400 hover:underline">Being checked</Link>
+  return gold.kept > 0 ? <Link to={page} className="block text-xs text-gray-400 hover:underline">Kept {formatGold(gold.kept)}</Link> : null
+}
 
 function MyOrdersPage() {
   const { isAuthenticated, user } = useAuth()
@@ -98,6 +115,7 @@ function MyOrdersPage() {
                   <td className="py-3 text-right font-medium text-green-400" title={`${order.commission_rate_display} rate`}>
                     {formatGold(order.advertiser_cut)}
                     <div className="text-xs text-gray-500">{order.commission_rate_display}</div>
+                    <CollectedMark order={order} />
                   </td>
                 </tr>
               ))}

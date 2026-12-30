@@ -24,7 +24,7 @@ from app.models.user import User
 from app.models.marketing import Bundle, BundleItem
 from app.schemas.order import (
     OrderCreate, OrderUpdate, OrderResponse, OrderDetailResponse, OrderListResponse, OrderListEntry, OrderBoosterResponse,
-    OrderOwnerResponse,
+    OrderOwnerResponse, SaidPaid,
     CheckoutOrderResponse, OrderCustomerDetail, OrderLookupResponse, OrderMemberDetail,
 )
 from app.permissions import MANAGE_ORDERS, has_permission, require_permission
@@ -38,6 +38,8 @@ from app.services.order_service import (
 from app.services.assignment_service import log_assignment, refuse_if_finished, refuse_unfit_booster
 from app.services.audit_service import log_order_event
 from app.services.booster_payouts import refuse_if_paid
+from app.services.collected_notices import announce_handed_over, announce_paid_to_advertiser
+from app.services.collected_orders import say_it_was_handed_over, say_it_was_paid, say_who_collects
 from app.services.payment_confirmation import confirm_payment
 from app.services.payment_deadline import refuse_without_price
 from app.services.raid_prices import refuse_raids
@@ -194,6 +196,8 @@ async def list_orders(
             resp.booster_discord_username = o.booster.discord_username
             resp.booster_discord_avatar = o.booster.discord_avatar
         order_responses.append(resp)
+    if not booster_orders:
+        await say_who_collects(db, user, *zip(orders, order_responses), brief=True)
 
     return OrderListResponse(
         orders=order_responses,
@@ -227,6 +231,7 @@ async def get_order(
 
     resp = view.model_validate(order)
     resp.my_payout = my_share(order, user.id)
+    await say_who_collects(db, user, (order, resp))
     resp.service_name = order.sold_as(order.service)
     if order.customer:
         resp.customer_discord_username = order.customer.discord_username
@@ -258,12 +263,17 @@ async def lookup_order(
         raise HTTPException(status_code=404, detail="Order not found")
 
     refuse_unless_opens(order, user)
+    return await _as_looked_up(db, order, user)
 
+
+async def _as_looked_up(db: AsyncSession, order: Order, user: User) -> CheckoutOrderResponse | OrderLookupResponse:
+    """The page of an order for whoever may open it. The order comes with its places."""
     sees_code = order.customer_id == user.id or has_permission(user, MANAGE_ORDERS)
     view = CheckoutOrderResponse if sees_code else OrderLookupResponse
     response = view.model_validate(order)
     if order.required_boosters > 1:
         response.filled_slots = filled_team_slots(order.order_boosters)
+    await say_who_collects(db, user, (order, response))
     return response
 
 
@@ -531,10 +541,11 @@ async def create_order(
     return CheckoutOrderResponse.model_validate(order)
 
 
-@router.post("/{order_id}/submit-payment", response_model=OrderOwnerResponse)
+@router.post("/{order_id}/submit-payment", response_model=OrderOwnerResponse | OrderLookupResponse)
 async def submit_payment(
     order_id: UUID,
     background_tasks: BackgroundTasks,
+    data: SaidPaid | None = None,
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
@@ -543,20 +554,41 @@ async def submit_payment(
     The order must belong to the current user, be in PENDING status,
     and not already have payment_submitted_at set.
     Sets payment_submitted_at to current UTC time; keeps status PENDING. The admins and the payment ticket hear it.
+
+    In an order that its advertiser collects, or did, the advertiser says it too, and it means that the gold is with them.
     """
-    order = await mark_payment_sent(db, Order.id == order_id, current_user, background_tasks)
-    return OrderOwnerResponse.model_validate(order)
+    paid_advertiser = bool(data and data.paid_advertiser)
+    order = await mark_payment_sent(db, Order.id == order_id, current_user, background_tasks, paid_advertiser=paid_advertiser)
+    if order.advertiser_id == current_user.id:
+        await db.refresh(order, ["order_boosters"])
+        return await _as_looked_up(db, order, current_user)
+    response = OrderOwnerResponse.model_validate(order)
+    await say_who_collects(db, current_user, (order, response))
+    return response
 
 
-async def mark_payment_sent(db: AsyncSession, which, customer: User, background_tasks: BackgroundTasks) -> Order:
-    """The customer says that they sent the gold, on the web or with the button of its ticket. `which`: a condition on Order."""
+async def mark_payment_sent(
+    db: AsyncSession, which, person: User, background_tasks: BackgroundTasks, *, paid_advertiser: bool = False,
+) -> Order:
+    """The customer says that they sent the gold, on the web or with the button of its ticket. `which`: a condition on Order.
+
+    `paid_advertiser`: they sent it to the advertiser of the order, also if an admin collects it since then or it was cancelled. The
+    advertiser says it too, that they have the gold. It asks for no role: it is their order, and they can have lost it.
+    """
     # Locked: at the last second, either this counts or the deadline cancels the order, never both.
     order = await db.scalar(select(Order).where(which).with_for_update())
 
     if not order:
         raise HTTPException(status_code=404, detail="Order not found")
-    if order.customer_id != customer.id:
+    its_advertiser = order.was_collected and order.advertiser_id == person.id
+    if order.customer_id != person.id and not its_advertiser:
         raise HTTPException(status_code=403, detail="Not authorized")
+    if its_advertiser or order.advertiser_collects or (paid_advertiser and order.was_collected):
+        await say_it_was_paid(db, order, person)
+        await db.commit()
+        await db.refresh(order)
+        await announce_paid_to_advertiser(db, order, person, background_tasks)
+        return order
     if order.status != OrderStatus.PENDING:
         raise HTTPException(status_code=400, detail="Order is not in pending status")
     if order.payment_submitted_at is not None:
@@ -575,6 +607,30 @@ async def mark_payment_sent(db: AsyncSession, which, customer: User, background_
         )
     except Exception:
         logger.warning("WebSocket notification failed for order %s", order.id, exc_info=True)
+    return order
+
+
+@router.post("/{order_id}/handed-over", response_model=CheckoutOrderResponse | OrderLookupResponse, response_model_exclude_none=True)
+async def hand_over_gold(
+    order_id: UUID, background_tasks: BackgroundTasks, db: AsyncSession = Depends(get_db), current_user: User = Depends(get_current_user),
+):
+    """The advertiser of a collected order says that they handed the gold over to an admin."""
+    order = await mark_handed_over(db, Order.id == order_id, current_user, background_tasks)
+    await db.refresh(order, ["order_boosters"])
+    return await _as_looked_up(db, order, current_user)
+
+
+async def mark_handed_over(db: AsyncSession, which, advertiser: User, background_tasks: BackgroundTasks) -> Order:
+    """The same, on the web and in Discord: an admin of the payments looks for it."""
+    order = await db.scalar(select(Order).where(which).with_for_update())
+    if not order:
+        raise HTTPException(404, "Order not found")
+    if order.advertiser_id != advertiser.id:
+        raise HTTPException(403, "Not authorized")
+    first = await say_it_was_handed_over(db, order, advertiser)
+    await db.commit()
+    await db.refresh(order)
+    await announce_handed_over(db, order, first, background_tasks)
     return order
 
 
@@ -630,7 +686,9 @@ async def cancel_order(
         logger.debug("WebSocket notification failed for cancelled order %s", ws_order_id, exc_info=True)
 
     await db.refresh(order)
-    return OrderOwnerResponse.model_validate(order)
+    response = OrderOwnerResponse.model_validate(order)
+    await say_who_collects(db, current_user, (order, response))
+    return response
 
 
 @router.patch("/{order_id}", response_model=OrderOwnerResponse)

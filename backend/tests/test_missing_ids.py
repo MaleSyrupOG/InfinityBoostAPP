@@ -66,6 +66,8 @@ BODIES = {
     "POST /booster-payments/initiate-bulk": {"items": [PAYOUT]},
     "POST /advertiser-payments/initiate": AD_PAYOUT,
     "POST /advertiser-payments/initiate-bulk": {"items": [AD_PAYOUT]},
+    "POST /advertiser-payments/paid-back": PAYOUT,
+    "POST /admin/gold-receivers": {**CHARACTER, "character_name": "Bank"},
     "POST /advertiser/orders": {**CHARACTER, "customer_discord_id": "900000000000100001", "total_gold": 5},
     "POST /partner/orders": {**CHARACTER, "service_id": "{service}", "customer_discord_id": "900000000000100001"},
 }

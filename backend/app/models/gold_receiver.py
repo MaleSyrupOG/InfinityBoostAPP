@@ -1,13 +1,14 @@
-"""The characters of the platform that receive the gold of the customers."""
+"""The characters that receive the gold of the customers: the ones of the platform, and the ones of the advertisers who collect."""
 import uuid
 from datetime import datetime
 
-from sqlalchemy import Boolean, DateTime, Enum, Index, String, event, func, or_, select
+from sqlalchemy import Boolean, DateTime, Enum, ForeignKey, Index, String, event, func, or_, select
 from sqlalchemy.dialects.postgresql import UUID
-from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database import Base
 from app.models.order import Faction, Order, OrderStatus, Region, _utc_now_naive
+from app.models.user import User
 
 
 class GoldReceiver(Base):
@@ -21,6 +22,12 @@ class GoldReceiver(Base):
     character_realm: Mapped[str] = mapped_column(String(100))
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=_utc_now_naive)
+    # Whose it is. Null: of the platform. One that is on lets them collect there the gold of the orders that they book
+    advertiser_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=True, index=True
+    )
+
+    owner: Mapped[User | None] = relationship(User)
 
     # Twice in the list, turning one off would leave the other one on.
     __table_args__ = (
@@ -32,11 +39,16 @@ class GoldReceiver(Base):
         return f"{self.character_name}-{self.character_realm}"
 
 
-def first_on(region: Region, faction: Faction):
-    """The name and the realm of the one that a new order shows."""
+# Whatever looks for whom a customer pays, or an advertiser hands the gold to, looks only at these
+OF_THE_PLATFORM = GoldReceiver.advertiser_id.is_(None)
+
+
+def first_on(region: Region, faction: Faction, advertiser_id: uuid.UUID | None = None):
+    """The name and the realm of the one that a new order shows: of the platform, or of the advertiser who collects it."""
+    whose = OF_THE_PLATFORM if advertiser_id is None else GoldReceiver.advertiser_id == advertiser_id
     return (
         select(GoldReceiver.character_name, GoldReceiver.character_realm)
-        .where(GoldReceiver.region == region, GoldReceiver.faction == faction, GoldReceiver.is_active.is_(True))
+        .where(GoldReceiver.region == region, GoldReceiver.faction == faction, GoldReceiver.is_active.is_(True), whose)
         .order_by(GoldReceiver.created_at, GoldReceiver.id).limit(1)
     )
 

@@ -75,6 +75,15 @@ NOTICES = {
     "payout_confirmed": ("✅", discord.Color.green()),
     "payout_cancelled": ("❌", discord.Color.red()),
     "receivers_changed": ("⚠️", discord.Color.gold()),
+    # The gold that an advertiser collects of their customer
+    "can_collect": ("💰", discord.Color.gold()),
+    "cannot_collect": ("⚠️", discord.Color.red()),
+    "collect_moved": ("🔁", discord.Color.gold()),
+    "with_advertiser": ("🤝", discord.Color.gold()),
+    "hand_over": ("📦", discord.Color.gold()),
+    "hand_over_received": ("✅", discord.Color.green()),
+    "hand_over_problem": ("⚠️", discord.Color.red()),
+    "owes_gold": ("⚠️", discord.Color.gold()),
 }
 
 

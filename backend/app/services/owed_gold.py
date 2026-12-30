@@ -1,30 +1,34 @@
-"""The gold that the platform owes since an order is completed: the admins hear who has to be paid, and once a day who still waits.
+"""The gold that somebody waits for: the admins hear who has to be paid when an order is completed, and once a day who still waits.
+That is also the customers of the cancelled orders, and the platform itself, for the gold that the advertisers have collected and not
+handed over.
 
-The amounts are the ones that are saved for each person: the share of a booster (OWED in booster_payouts.py) and the commission of
-an advertiser (commission_service.py). No code of a payout is said here.
+The amounts are the ones that are saved for each person: the share of a booster (OWED in booster_payouts.py), the commission of an
+advertiser (commission_service.py) and what is left of a hand-over (collected_orders.py). No code of a payout is said here.
 """
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import datetime
 from typing import Sequence
 from uuid import UUID
 
 from fastapi import BackgroundTasks
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.audit import AuditAction, AuditLog
-from app.models.order import Order, OrderBooster, OrderStatus, _utc_now_naive
+from app.models.order import Order, OrderBooster, OrderStatus, OrderTransitionHistory, _utc_now_naive
+from app.models.transaction import Transaction, TransactionType
 from app.models.user import User
 from app.permissions import MANAGE_PAYMENTS
 from app.services.admin_notices import Discord, tell_admins
 from app.services.audit_service import log_audit_event
 from app.services.booster_payouts import open_payouts, owed_places
-from app.services.commission_service import order_commission, tier_rate, waiting_commissions
+from app.services.collected_notices import remind_late
+from app.services.collected_orders import ADVERTISER_PAYS, LATE, hand_overs
+from app.services.commission_service import waiting_commissions
 
-BOOSTER_PAYS, ADVERTISER_PAYS = "/admin/payments/booster", "/admin/payments/advertiser"
-# How long somebody waits for their gold before the admins are reminded, and the hour (UTC) of the reminder. If nobody waits then, it
-# goes when somebody does, on the same day.
-LATE = timedelta(hours=24)
+BOOSTER_PAYS = "/admin/payments/booster"
+# The hour (UTC) of the reminder of whoever has waited for more than LATE. If nobody waits then, it goes when somebody does, on the
+# same day.
 REMIND_AT = 9
 MOST = 3500  # characters of a list: Discord takes 4096, and it also has its first line and how many more there are
 
@@ -36,7 +40,9 @@ async def announce_owed(db: AsyncSession, order: Order, tasks: BackgroundTasks) 
     """After the commit: an order was completed, whoever did it. One notice for all of the ones that have to be paid for it."""
     places = await owed_places(db, await open_payouts(db), Order.id == order.id)
     advertiser = await db.get(User, order.advertiser_id) if order.advertiser_id else None
-    commission = order_commission(order, await tier_rate(db, advertiser.advertiser_tier)) if advertiser else 0
+    # What they kept of it, or owe of others, is not left to pay
+    left = {one.id: gold for one, gold in await waiting_commissions(db, advertiser)} if advertiser else {}
+    commission = left.get(order.id, 0)
     await tell_owed(
         db, f"Order {order.order_number}", [(place.booster.discord_username, place.payout_amount) for place in places],
         [(advertiser.discord_username, commission)] if commission else [], tasks, order=order,
@@ -70,16 +76,17 @@ class Waiting:
     """Somebody who waits for gold that nobody has sent."""
     name: str
     gold: int
-    of: str  # what it is for: an order, or how many
+    of: str  # what it is for: "of" an order, or of how many
     since: datetime
     page: str  # where it is paid
+    how: str | None = None  # what else an admin has to know
 
     def __str__(self) -> str:
-        return f"{self.name} · {self.gold:,}g of {self.of} · since {self.since:%d %b %Y, %H:%M} UTC"
+        return " · ".join(filter(None, [self.name, f"{self.gold:,}g {self.of}", f"since {self.since:%d %b %Y, %H:%M} UTC", self.how]))
 
 
 def _of(numbers: Sequence[str]) -> str:
-    return numbers[0] if len(numbers) == 1 else f"{len(numbers)} orders"
+    return f"of {numbers[0]}" if len(numbers) == 1 else f"of {len(numbers)} orders"
 
 
 async def _boosters(db: AsyncSession, before: datetime) -> list[Waiting]:
@@ -113,13 +120,54 @@ async def _advertisers(db: AsyncSession, before: datetime) -> list[Waiting]:
     return waiting
 
 
-# Who the reminder is about. Another kind of gold that somebody waits for goes here, with a function like these two.
-WHO_WAITS = (_boosters, _advertisers)
+async def _customers(db: AsyncSession, before: datetime) -> list[Waiting]:
+    """Whoever has to get their gold back since their order was cancelled, or since the last of it reached an admin."""
+    def last(what, *which):
+        return select(func.max(what.created_at)).where(what.order_id == Order.id, *which).correlate(Order).scalar_subquery()
+
+    since = func.coalesce(func.greatest(
+        last(OrderTransitionHistory, OrderTransitionHistory.to_value == OrderStatus.CANCELLED.value),
+        last(Transaction, Transaction.type == TransactionType.PAYMENT),
+    ), Order.created_at)
+    return [Waiting(
+        name, order.refund["amount"], f"as the refund of {order.order_number}", at,
+        ADVERTISER_PAYS if order.was_collected else f"/admin/orders/{order.id}", f"/admin refund {order.order_number}",
+    ) for order, name, at in await db.execute(
+        select(Order, User.discord_username, since).join(User, User.id == Order.customer_id).where(
+            Order.status == OrderStatus.CANCELLED, Order.gold_paid > 0, since < before, ~Order.gold_with_advertiser,
+            # Once it was sent, it waits for the customer
+            or_(Order.refund_sent_at.is_(None), Order.refund_confirmed_at.is_not(None)),
+        )
+    ) if order.refund and order.refund["status"] == "pending"]
+
+
+# Who the reminder is about. Another kind of gold that somebody waits for goes here, with a function like these.
+WHO_WAITS = (_boosters, _advertisers, _customers)
+
+
+async def _not_handed_over(db: AsyncSession, before: datetime) -> list[tuple[Order, Waiting]]:
+    """The gold that has been with an advertiser for more than a day, as each of them says that it is."""
+    orders = (await db.scalars(
+        select(Order).where(Order.gold_with_advertiser, Order.payment_submitted_at < before).order_by(Order.payment_submitted_at)
+    )).all()
+    views = await hand_overs(db, orders)
+    late = []
+    for order in orders:
+        view, advertiser = views[order.id], await db.get(User, order.advertiser_id)
+        how = [
+            "says it was handed over" if order.handed_over_at else "only the customer says so" if view.only_customer_says else None,
+            f"cancelled: all of it goes back to {view.customer}" if view.is_cancelled else None,
+        ]
+        late.append((order, Waiting(
+            advertiser.discord_username, view.left, f"of {order.order_number}", view.since, ADVERTISER_PAYS, ", ".join(filter(None, how)) or None,
+        )))
+    return late
 
 
 async def remind_owed(db: AsyncSession, tasks: BackgroundTasks, now: datetime | None = None) -> None:
-    """One pass: who has waited for their gold for more than LATE, all in one message, once a day. What was said today is in the
-    audit log, so neither a restart nor another process says it again."""
+    """One pass: who has waited for their gold for more than LATE, and which advertisers have not handed over the one of their
+    customers, all in one message, once a day. What was said today is in the audit log, so neither a restart nor another process says
+    it again. The advertisers who have not said that they handed it over hear it too."""
     now = now or _utc_now_naive()
     if now.hour < REMIND_AT:
         return
@@ -132,26 +180,43 @@ async def remind_owed(db: AsyncSession, tasks: BackgroundTasks, now: datetime | 
         await db.commit()
         return
     waiting = sorted([one for find in WHO_WAITS for one in await find(db, now - LATE)], key=lambda one: one.since)
-    if not waiting:
+    late = await _not_handed_over(db, now - LATE)
+    if not waiting and not late:
         await db.commit()
         return
-    people, gold = len(waiting), sum(one.gold for one in waiting)
+    people, gold, with_them = len(waiting), sum(one.gold for one in waiting), sum(one.gold for _, one in late)
     await log_audit_event(
-        db, AuditAction.PAYOUT_REMINDER_SENT, resource_type="payout_reminder", resource_id=today, details={"people": people, "gold": gold},
+        db, AuditAction.PAYOUT_REMINDER_SENT, resource_type="payout_reminder", resource_id=today,
+        details={"people": people, "gold": gold, **({"with_advertisers": with_them} if late else {})},
     )
     await db.commit()
 
+    who = f"{people} people have" if people > 1 else "1 person has"
+    parts = [
+        (f"{who} waited for their gold for more than 24 hours: {gold:,}g in all.", waiting),
+        (f"Gold that advertisers have not handed over for more than 24 hours: {with_them:,}g in all.", [one for _, one in late]),
+    ]
+    parts = [(first, some) for first, some in parts if some]
+    pages = {one.page for _, some in parts for one in some}
+    await tell_admins(
+        db, MANAGE_PAYMENTS, "Payouts Are Waiting" if waiting else "Gold Not Handed Over",
+        "\n".join(line for first, some in parts for line in (first, *_as_many(some, MOST // len(parts)))),
+        next((page for page in (BOOSTER_PAYS, ADVERTISER_PAYS) if page in pages), None) or waiting[0].page,
+        tasks=tasks, discord=Discord.CHANNEL, call=True,
+    )
+    unsaid = [order for order, _ in late if not order.handed_over_at]
+    views = await hand_overs(db, unsaid)
+    await remind_late(db, [(order, views[order.id]) for order in unsaid], tasks)
+
+
+def _as_many(some: Sequence[Waiting], most: int) -> list[str]:
+    """The lines that fit, and how many more there are."""
     lines, size = [], 0
-    for one in waiting:
+    for one in some:
         size += len(str(one)) + 1
-        if size > MOST:
+        if size > most:
             break
         lines.append(str(one))
-    if left := people - len(lines):
+    if left := len(some) - len(lines):
         lines.append(f"And {left} more.")
-    who = f"{people} people have" if people > 1 else "1 person has"
-    first = f"{who} waited for their gold for more than 24 hours: {gold:,}g in all."
-    await tell_admins(
-        db, MANAGE_PAYMENTS, "Payouts Are Waiting", "\n".join([first, *lines]),
-        BOOSTER_PAYS if any(one.page == BOOSTER_PAYS for one in waiting) else ADVERTISER_PAYS, tasks=tasks, discord=Discord.CHANNEL, call=True,
-    )
+    return lines

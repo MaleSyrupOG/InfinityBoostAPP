@@ -3,6 +3,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { adminApi, type Order } from '../../services/api'
 import { apiReason } from '../../utils/apiError'
 import GoldCode, { NO_CODE, cameWith, saysCode } from './GoldCode'
+import HandOverForm from './HandOverForm'
 
 const FIELDS = [
   { name: 'amount', label: 'Gold that arrived', type: 'number' },
@@ -45,6 +46,8 @@ export default function LateGold({ order }: { order: Order }) {
       </button>
     )
   }
+  // Of an order that its advertiser collected, the gold can be theirs or of the customer
+  if (order.hand_over) return <HandOverForm order={order} title="Record Gold That Arrived" onDone={close} onCancel={close} />
   return (
     <form
       aria-label="Gold for a cancelled order"

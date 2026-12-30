@@ -190,6 +190,10 @@ async def execute_status_transition(
     validate_status_transition(old_status, new_status, is_override=is_override)
     if old_status == OrderStatus.PENDING and new_status == OrderStatus.CONFIRMED:
         refuse_without_price(order)
+        if order.advertiser_collects and (order.gold_paid or 0) < order.total_gold:
+            raise HTTPException(
+                409, "The gold of this order is with its advertiser. It is confirmed when an admin of the payments writes it down.",
+            )
 
     await record_transition(
         db=db,
