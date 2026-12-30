@@ -159,7 +159,7 @@ export default function UsersTab() {
   const updateSpecialtiesMutation = useMutation({
     // The API takes the whole list, and they can have said something else in Discord since this page read it: only `word` changes
     mutationFn: async ({ id, word, isSaid }: { id: string; word: string; isSaid: boolean }) => {
-      const users: User[] = await adminApi.listUsers()
+      const users: User[] = await adminApi.listUsers(hasRole(selectedUser, 'booster') ? 'booster' : 'admin')  // and not every customer
       const others = ((users.find((one) => one.id === id) ?? selectedUser)?.said_specialties ?? []).filter((one) => one !== word)
       return adminApi.updateUser(id, { specialties: isSaid ? [...others, word] : others })
     },

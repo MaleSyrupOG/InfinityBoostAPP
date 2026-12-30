@@ -100,7 +100,7 @@ async def check_status_embed():
     command = bot.tree.get_command("my-status")
     order = {
         "order_number": "WOW-0001", "status": "in_progress", "current_step": "preparing",
-        "character_name": "Test", "character_realm": "Silvermoon", "region": "eu",
+        "character_name": "Test", "character_realm": "Silvermoon", "region": "eu", "faction": "horde",
         "service_name": "Mythic+ 10", "total_gold": 50000, "customer_discord_id": str(interaction().user.id),
     }
     with patch.object(bot.shared_api, "list_orders", AsyncMock(return_value=[order])), \
@@ -479,7 +479,7 @@ async def check_team_invitations():
         order = await api.create_order({
             "discord_id": "900000000000000001", "discord_username": "Local Customer",
             "service_id": TEAM_SERVICE, "service_name": "Mythic+ Team", "total_gold": await price_now(TEAM_SERVICE),
-            "character_name": "Teamcheck", "character_realm": "Silvermoon", "region": "eu",
+            "character_name": "Teamcheck", "character_realm": "Silvermoon", "region": "eu", "faction": "horde",
         })
         number, order_id = order["order_number"], order["id"]
         gold = {  # with a few orders behind them, a customer pays less
@@ -644,7 +644,7 @@ async def check_team_money():
         order = await api.create_order({
             "discord_id": "900000000000000003", "discord_username": "Local Advertiser",
             "service_id": TEAM_SERVICE, "service_name": "Mythic+ Team", "total_gold": await price_now(TEAM_SERVICE),
-            "character_name": "Moneycheck", "character_realm": "Silvermoon", "region": "eu",
+            "character_name": "Moneycheck", "character_realm": "Silvermoon", "region": "eu", "faction": "horde",
         })
         number, order_id = order["order_number"], order["id"]
         gold = {  # with a few orders behind them, a customer pays less
@@ -1331,7 +1331,7 @@ async def check_shared_rules():
         # /admin cancel says why too, and who did it. What the customer asked for is still in the order.
         request = {
             "discord_id": customer, "discord_username": "Local Customer", "service_name": "[CUSTOM] A raid",
-            "total_gold": 0, "character_name": "Sharedrules", "character_realm": "Silvermoon", "region": "eu",
+            "total_gold": 0, "character_name": "Sharedrules", "character_realm": "Silvermoon", "region": "eu", "faction": "horde",
         }
         other = await api.create_order(request)
         await invoke("admin cancel", "admin", other["order_number"], why)
@@ -1382,7 +1382,7 @@ async def check_screenshots():
         order = await api.create_order({
             "discord_id": str(customer.id), "discord_username": customer.name,
             "service_id": SERVICE, "service_name": "Mythic+ 10", "total_gold": await price_now(),
-            "character_name": "Picturecheck", "character_realm": "Silvermoon", "region": "eu",
+            "character_name": "Picturecheck", "character_realm": "Silvermoon", "region": "eu", "faction": "horde",
         })
         number, order_id = order["order_number"], order["id"]
         path = f"/orders/{order_id}/screenshots"
@@ -1538,7 +1538,7 @@ async def check_solo_discord():
         order = await api.create_order({
             "discord_id": str(customer.id), "discord_username": customer.name,
             "service_id": SERVICE, "service_name": "Mythic+ 10", "total_gold": price,
-            "character_name": "Rollcheck", "character_realm": "Silvermoon", "region": "eu",
+            "character_name": "Rollcheck", "character_realm": "Silvermoon", "region": "eu", "faction": "horde",
         })
         number, order_id = order["order_number"], order["id"]
         gold = {
@@ -2281,7 +2281,7 @@ async def check_permissions():
         user = next(one for one in await call("GET", "/admin/users?page_size=100") if one["discord_id"] == str(who))
         order = await api.create_order({
             "discord_id": str(interaction().user.id), "discord_username": "Local Customer", "service_name": "[CUSTOM] Permissions",
-            "total_gold": 0, "character_name": "Permissions", "character_realm": "Silvermoon", "region": "eu",
+            "total_gold": 0, "character_name": "Permissions", "character_realm": "Silvermoon", "region": "eu", "faction": "horde",
         })
         number = order["order_number"]
         try:
@@ -2324,7 +2324,7 @@ async def check_permissions():
             # They manage the payments, and what they buy themselves is for another admin. The owner is one.
             mine = (await api.create_order({
                 "discord_id": str(who), "discord_username": "Local Booster 4", "service_name": "[CUSTOM] My own", "total_gold": 0,
-                "character_name": "Permissions", "character_realm": "Silvermoon", "region": "eu",
+                "character_name": "Permissions", "character_realm": "Silvermoon", "region": "eu", "faction": "horde",
             }))["order_number"]
             try:
                 own = "It is your own order: another admin, or the owner, writes down its gold and its price."
@@ -2488,7 +2488,7 @@ async def check_friend_reward():
         price = await price_now()
         order = await api.create_order({
             "discord_id": str(new), "discord_username": "Local Customer", "service_id": SERVICE, "service_name": "Mythic+ 10",
-            "total_gold": price, "character_name": "Friendcheck", "character_realm": "Silvermoon", "region": "eu",
+            "total_gold": price, "character_name": "Friendcheck", "character_realm": "Silvermoon", "region": "eu", "faction": "horde",
         })
         number, order_id = order["order_number"], order["id"]
         await play(number, price)

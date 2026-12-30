@@ -372,6 +372,19 @@ async def test_nor_the_notes_of_a_favourite(clients, db_session, customer_user, 
     assert (await again("After 20:00")).status_code == 200
 
 
+@pytest.mark.parametrize("missing", ["region", "faction"])
+async def test_neither_the_region_nor_the_faction_is_taken_for_granted(missing, clients, db_session):  # noqa: F811
+    """Who receives the gold, and who can invite the customer in the game, depend on them."""
+    without = {key: value for key, value in CHARACTER.items() if key != missing}
+    before = await _count(db_session, Order), await _count(db_session, User)
+    for client, path, whose in ((clients.advertiser, "/advertiser/orders", {"customer_discord_id": NOBODY}), (clients.bot, "/bot/orders", {
+        "discord_id": NOBODY, "discord_username": "Customer", "service_name": "[ADVERTISER] A raid", "advertiser_discord_id": "900000000000000999",
+    })):
+        refused = await client.post(path, json={**without, **whose, "total_gold": 70000})
+        assert (refused.status_code, [error["loc"][-1] for error in refused.json()["detail"]]) == (422, [missing]), path
+    assert (await _count(db_session, Order), await _count(db_session, User)) == before
+
+
 @pytest.mark.parametrize("name", ["[BUNDLE] Weekly pack", " [bundle order: Weekly pack]"])
 async def test_nor_the_name_that_somebody_writes(name, clients, book, db_session):  # noqa: F811
     refused = await book(service_name=name)

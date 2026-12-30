@@ -1987,7 +1987,7 @@ async def test_an_order_made_in_discord_without_its_ticket_is_told_too(
     """There the bot opens the ticket by itself, and says when it could not."""
     made = await _ok(bot_client.post("/bot/orders", json={
         "discord_id": people.customer.discord_id, "discord_username": "Carla", "character_name": "Thrall",
-        "character_realm": "Draenor", "region": "eu", **(
+        "character_realm": "Draenor", "region": "eu", "faction": "horde", **(
             {"service_name": "[ADVERTISER] A raid", "total_gold": 50_000, "advertiser_discord_id": people.advertiser.discord_id}
             if who == "an advertiser" else {"service_name": "[CUSTOM] A raid", "total_gold": 0}
         ),
@@ -2091,7 +2091,7 @@ async def test_an_advertiser_books_only_for_somebody_of_the_server(
     else:
         booked = await bot_client.post("/bot/orders", json={
             "discord_id": stranger, "discord_username": "Customer_4567", "service_name": "[ADVERTISER] A raid", "character_name": "Thrall",
-            "character_realm": "Draenor", "region": "eu", "total_gold": 50_000,
+            "character_realm": "Draenor", "region": "eu", "faction": "horde", "total_gold": 50_000,
             "advertiser_discord_id": people.advertiser.discord_id,
         })
 

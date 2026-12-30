@@ -85,7 +85,7 @@ async def test_bot_schedule_uses_real_service_and_persists_utc(bot_client, test_
     payload = {
         "discord_id": customer_user.discord_id, "discord_username": "Test Customer",
         "service_id": str(test_service.id), "service_name": test_service.name,
-        "character_name": "Testchar", "character_realm": "Silvermoon", "region": "eu",
+        "character_name": "Testchar", "character_realm": "Silvermoon", "region": "eu", "faction": "horde",
         "total_gold": test_service.price_eu, "scheduled_for": when.isoformat(),
     }
     created = await bot_client.post("/bot/orders", json=payload)

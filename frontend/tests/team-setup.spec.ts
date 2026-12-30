@@ -192,6 +192,8 @@ test.describe('An order made by an admin', () => {
     await form.getByPlaceholder('e.g., 100000').fill('100000');
     await form.getByPlaceholder('CharacterName').fill('Thrall');
     await form.getByPlaceholder('Silvermoon').fill('Illidan');
+    await form.getByLabel('Faction *').selectOption('horde');
+    await form.getByLabel('Region *').selectOption('eu');
     return { sent, form, choose: form.getByRole('combobox').first() };
   };
 

@@ -139,6 +139,8 @@ const FORMS: Record<string, Form> = {
       await form.getByPlaceholder('e.g., 100000').fill('100000');
       await form.getByPlaceholder('CharacterName').fill('Arthas');
       await form.getByPlaceholder('Silvermoon').fill('Silvermoon');
+      await form.getByLabel('Faction *').selectOption('horde');
+      await form.getByLabel('Region *').selectOption('eu');
     },
     change: (page) => page.getByRole('dialog').getByPlaceholder('CharacterName').fill('Jaina'),
     send: (page) => page.getByRole('dialog').getByRole('button', { name: 'Create Order' }).click(),

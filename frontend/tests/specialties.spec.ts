@@ -226,8 +226,10 @@ for (const [what, click, sends, shows] of [
     const sent = await inUsers(page, { ...BOOSTER, said_specialties: ['raid'] });
     await expect(theirs(page).getByRole('checkbox', { checked: true })).toHaveCount(1);
     sent.inDiscord('raid', 'pvp');
+    const read = page.waitForRequest((request) => new URL(request.url()).pathname === '/admin/users');
 
     await theirs(page).getByText(click).click();
+    expect(new URL((await read).url()).searchParams.get('role')).toBe('booster');  // not every account of the website for one word
 
     await expect(page.getByText('What they boost is updated')).toBeVisible();
     expect(sent()).toEqual([{ specialties: sends }]);

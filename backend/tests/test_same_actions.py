@@ -62,7 +62,7 @@ def from_discord(bot_client, monkeypatch):
     async def make(**changes) -> str:
         return (await _ok(bot_client.post("/bot/orders", json={
             "discord_id": CUSTOMER, "discord_username": "Newcomer", "service_name": "Mythic+ 10 Carry", "character_name": "Thrall",
-            "character_realm": "Draenor", "region": "eu", "total_gold": 50000, **changes,
+            "character_realm": "Draenor", "region": "eu", "faction": "horde", "total_gold": 50000, **changes,
         })))["order_number"]
     return make
 

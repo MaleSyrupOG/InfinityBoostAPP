@@ -117,10 +117,10 @@ async def test_an_affiliate_and_a_friend_are_paid_for_the_orders_that_the_custom
 async def test_it_is_so_with_both_forms_of_an_advertiser(
     where, customer, paid, booster_user, advertiser_user, advertiser_client, bot_client, admin_client, admin_user, db_session,
 ):
-    character = {"character_name": "Friendly", "character_realm": "Silvermoon", "region": "eu", "total_gold": 100_000}
+    character = {"character_name": "Friendly", "character_realm": "Silvermoon", "region": "eu", "faction": "horde", "total_gold": 100_000}
     if where == "web":
         made = await advertiser_client.post("/advertiser/orders", json={
-            **character, "customer_discord_id": customer.discord_id, "service_name": "Any boost", "faction": "horde",
+            **character, "customer_discord_id": customer.discord_id, "service_name": "Any boost",
         })
     else:  # /book-order
         made = await bot_client.post("/bot/orders", json={

@@ -33,8 +33,9 @@ export default function CreateOrderModal({ isOpen, onClose }: CreateOrderModalPr
   const [characterName, setCharacterName] = useState('')
   const [characterRealm, setCharacterRealm] = useState('')
   const [characterClass, setCharacterClass] = useState('')
-  const [faction, setFaction] = useState<'horde' | 'alliance'>('horde')
-  const [region, setRegion] = useState<'eu' | 'us' | 'kr' | 'tw'>('eu')
+  // Nobody has said them yet: who receives the gold, and who can invite the customer in the game, depend on both
+  const [faction, setFaction] = useState<AdminCreateOrderData['faction'] | ''>('')
+  const [region, setRegion] = useState<AdminCreateOrderData['region'] | ''>('')
   const [notes, setNotes] = useState('')
   const [team, setTeam] = useState(SOLO)
 
@@ -60,9 +61,9 @@ export default function CreateOrderModal({ isOpen, onClose }: CreateOrderModalPr
   const isValid = useMemo(() => {
     if (!DISCORD_ID.test(customerDiscordId.trim()) || isForThemselves) return false
     if (!serviceId || !totalGold || goldNum < 1) return false
-    if (!characterName.trim() || !characterRealm.trim()) return false
+    if (!characterName.trim() || !characterRealm.trim() || !faction || !region) return false
     return !teamProblem(team)
-  }, [customerDiscordId, isForThemselves, serviceId, totalGold, goldNum, characterName, characterRealm, team])
+  }, [customerDiscordId, isForThemselves, serviceId, totalGold, goldNum, characterName, characterRealm, faction, region, team])
 
   // Mutation
   const askFor = useOrderId(`admin/${customerDiscordId.trim()}/${serviceId}`)
@@ -88,8 +89,8 @@ export default function CreateOrderModal({ isOpen, onClose }: CreateOrderModalPr
     setCharacterName('')
     setCharacterRealm('')
     setCharacterClass('')
-    setFaction('horde')
-    setRegion('eu')
+    setFaction('')
+    setRegion('')
     setNotes('')
     setTeam(SOLO)
   }
@@ -102,7 +103,7 @@ export default function CreateOrderModal({ isOpen, onClose }: CreateOrderModalPr
 
   function handleSubmit(e: React.FormEvent) {
     e.preventDefault()
-    if (!isValid) return
+    if (!isValid || !faction || !region) return
 
     const { boosters, roles } = teamToSave(team)
     const payload: AdminCreateOrderData = {
@@ -228,24 +229,30 @@ export default function CreateOrderModal({ isOpen, onClose }: CreateOrderModalPr
               <ClassSelect id="create-order-class" className="select w-full" value={characterClass} onChange={setCharacterClass} />
             </div>
             <div>
-              <label className="block text-xs text-gray-400 mb-1">Faction *</label>
+              <label htmlFor="create-order-faction" className="block text-xs text-gray-400 mb-1">Faction *</label>
               <select
+                id="create-order-faction"
                 value={faction}
-                onChange={(e) => setFaction(e.target.value as 'horde' | 'alliance')}
+                onChange={(e) => setFaction(e.target.value as typeof faction)}
                 className="select w-full"
+                required
               >
+                <option value="">Choose the faction</option>
                 <option value="horde">Horde</option>
                 <option value="alliance">Alliance</option>
               </select>
             </div>
           </div>
           <div className="mt-3">
-            <label className="block text-xs text-gray-400 mb-1">Region *</label>
+            <label htmlFor="create-order-region" className="block text-xs text-gray-400 mb-1">Region *</label>
             <select
+              id="create-order-region"
               value={region}
-              onChange={(e) => setRegion(e.target.value as 'eu' | 'us' | 'kr' | 'tw')}
+              onChange={(e) => setRegion(e.target.value as typeof region)}
               className="select w-full"
+              required
             >
+              <option value="">Choose the region</option>
               <option value="eu">EU</option>
               <option value="us">US</option>
               <option value="kr">KR</option>

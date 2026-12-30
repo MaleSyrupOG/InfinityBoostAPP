@@ -168,6 +168,8 @@ test.describe('the order form of an admin', () => {
     await form.getByPlaceholder('e.g., 100000').fill('100000');
     await form.getByPlaceholder('CharacterName').fill('Thr@ll');
     await form.getByPlaceholder('Silvermoon').fill('Draenor');
+    await form.getByLabel('Faction *').selectOption('horde');
+    await form.getByLabel('Region *').selectOption('eu');
     return { form, submit: form.getByRole('button', { name: 'Create Order' }) };
   };
 
@@ -182,6 +184,24 @@ test.describe('the order form of an admin', () => {
     await form.getByPlaceholder('e.g., 123456789012345678').fill('900000000000000555');
     await expect(hint).toHaveCount(0);
     await expect(submit).toBeEnabled();
+  });
+
+  test('asks for the faction and the region, and takes none for granted', async ({ page }) => {
+    await open(page, '/admin/orders', refusal(ID));
+    const { form, submit } = await fill(page, '900000000000000555');
+    await expect(submit).toBeEnabled();
+
+    for (const [name, chosen] of [['Faction *', 'alliance'], ['Region *', 'us']]) {
+      await form.getByLabel(name).selectOption('');
+      await expect(submit).toBeDisabled();
+      await form.getByLabel(name).selectOption(chosen);
+      await expect(submit).toBeEnabled();
+    }
+
+    await form.getByRole('button', { name: 'Cancel' }).click();
+    await page.getByRole('button', { name: 'Create Order' }).click();
+    await expect(form.getByLabel('Faction *')).toHaveValue('');
+    await expect(form.getByLabel('Region *')).toHaveValue('');
   });
 
   test('shows the reasons of the API', async ({ page }) => {
