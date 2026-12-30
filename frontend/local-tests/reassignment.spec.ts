@@ -119,13 +119,18 @@ test('Reassign an active order across open sessions and queue one payout', { tag
     expect((await sent).status()).toBe(200);
     await expect(active).toContainText('Awaiting Confirmation');
     await expect(pay).toHaveCount(0);
-    for (const [page, expected] of [[first.page, 403], [second.page, 200]] as const) {
-      await page.goto('/booster/earnings');
-      await page.getByPlaceholder(/^e\.g\., PAY-/).fill(payment_code);
-      const confirmation = page.waitForResponse(r => r.url().endsWith('/booster-payments/confirm'));
-      await page.getByRole('button', { name: 'Confirm', exact: true }).click();
-      expect((await confirmation).status()).toBe(expected);
-    }
+    // Whoever lost the order has no payout to confirm, and its code is not for them
+    await first.page.goto('/booster/earnings');
+    await expect(first.page.getByText('Not paid yet', { exact: true })).toBeVisible();
+    await expect(first.page.getByPlaceholder(/^e\.g\., PAY-/)).toHaveCount(0);
+    expect(await first.page.evaluate(async code => (await fetch('/api/booster-payments/confirm', {
+      method: 'POST', headers: { Authorization: 'Bearer ' + localStorage.getItem('token'), 'Content-Type': 'application/json' }, body: JSON.stringify({ payment_code: code }),
+    })).status, payment_code)).toBe(403);
+    await second.page.goto('/booster/earnings');
+    await second.page.getByPlaceholder(/^e\.g\., PAY-/).fill(payment_code);
+    const confirmation = second.page.waitForResponse(r => r.url().endsWith('/booster-payments/confirm'));
+    await second.page.getByRole('button', { name: 'Confirm', exact: true }).click();
+    expect((await confirmation).status()).toBe(200);
     await panel.bringToFront();
     await expect(active).toHaveCount(0, { timeout: 15_000 });
     const receiptRow = panel.getByRole('row').filter({ hasText: order.order_number })

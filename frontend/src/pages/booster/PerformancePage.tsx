@@ -1,5 +1,5 @@
 import PageTitle from '../../components/PageTitle'
-import { counted, dayBegins, dayEnds, dayOf, formatDateTime, formatDuration, formatPercent } from '../../utils/format'
+import { counted, dayBegins, dayEnds, dayOf, formatDuration, formatPercent } from '../../utils/format'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useSearchParams } from 'react-router'
 import { motion, type Variants } from 'framer-motion'
@@ -7,33 +7,12 @@ import { TrendingUp, TrendingDown } from 'lucide-react'
 import { useAuth } from '../../context/AuthContext'
 import { hasRole } from '../../services/api/auth'
 import { ordersApi } from '../../services/api'
-import type { RecentCompletion } from '../../services/api'
-import { ROUTES } from '../../constants/routes'
-import { Star } from 'lucide-react'
 import CompletionsTrendChart from '../../components/booster/charts/CompletionsTrendChart'
 import RatingTrendChart from '../../components/booster/charts/RatingTrendChart'
 import ResponseTimeTrendChart from '../../components/booster/charts/ResponseTimeTrendChart'
 import EarningsTrendChart from '../../components/booster/charts/EarningsTrendChart'
-import PercentileCard from '../../components/booster/PercentileCard'
+import RankingCard from '../../components/booster/RankingCard'
 import DateRangeFilter from '../../components/booster/DateRangeFilter'
-
-interface StarRatingProps {
-  rating: number
-}
-
-function StarRating({ rating }: StarRatingProps) {
-  return (
-    <span className="inline-flex items-center gap-0.5">
-      {[1, 2, 3, 4, 5].map((i) => (
-        <Star
-          key={i}
-          size={14}
-          className={i <= rating ? 'text-yellow-400 fill-yellow-400' : 'text-gray-500'}
-        />
-      ))}
-    </span>
-  )
-}
 
 interface MetricCardProps {
   label: string
@@ -145,9 +124,9 @@ export default function PerformancePage() {
     staleTime: 60000,
   })
 
-  const { data: percentilesData, isLoading: percentilesLoading } = useQuery({
-    queryKey: ['booster-percentiles'],
-    queryFn: () => ordersApi.getMyPercentiles(),
+  const { data: placesData, isLoading: placesLoading } = useQuery({
+    queryKey: ['booster-places'],
+    queryFn: () => ordersApi.getMyPlaces(),
     enabled: enabled && activeTab === 'trends',
     refetchInterval: 300000,
   })
@@ -155,7 +134,7 @@ export default function PerformancePage() {
   const perf = data?.data
   const trends = trendsData?.data
   const comparison = trends?.comparison
-  const percentiles = percentilesData?.data
+  const places = placesData?.data
   const hasData = perf && perf.total_completions > 0
 
   function setTab(tab: string) {
@@ -179,8 +158,8 @@ export default function PerformancePage() {
 
   return (
     <div className="space-y-6">
-      <div className="card p-6">
-        <div className="flex items-center justify-between mb-6">
+      <div className="card p-4 sm:p-6">
+        <div className="flex flex-wrap items-center justify-between gap-3 mb-6">
           <PageTitle />
           <div className="flex bg-gray-800 rounded-lg overflow-hidden">
             <button
@@ -209,18 +188,10 @@ export default function PerformancePage() {
         {activeTab === 'overview' && (
           <>
             {isLoading ? (
-              <div className="space-y-6">
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-                  {[...Array(4)].map((_, i) => (
-                    <div key={i} className="bg-wow-accent rounded-lg p-4 h-20 animate-pulse" />
-                  ))}
-                </div>
-                <div className="h-6 w-48 bg-wow-accent animate-pulse rounded" />
-                <div className="space-y-2">
-                  {[...Array(3)].map((_, i) => (
-                    <div key={i} className="h-10 bg-wow-accent/50 animate-pulse rounded" />
-                  ))}
-                </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+                {[...Array(4)].map((_, i) => (
+                  <div key={i} className="bg-wow-accent rounded-lg p-4 h-20 animate-pulse" />
+                ))}
               </div>
             ) : isError ? (
               <div className="text-center py-8">
@@ -247,72 +218,42 @@ export default function PerformancePage() {
                 </Link>
               </div>
             ) : (
-              <>
-                <motion.div
-                  variants={containerVariants}
-                  initial="hidden"
-                  animate="visible"
-                  className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-6"
-                >
-                  <motion.div variants={itemVariants}>
-                    <MetricCard
-                      label="Total Completions"
-                      value={String(perf.total_completions)}
-                      color="text-wow-gold"
-                    />
-                  </motion.div>
-                  <motion.div variants={itemVariants}>
-                    <MetricCard
-                      label="Average Rating"
-                      value={perf.average_rating !== null ? `${perf.average_rating.toFixed(1)}` : '\u2014'}
-                      subtitle={perf.review_count > 0 ? counted(perf.review_count, 'review') : undefined}
-                      color="text-yellow-400"
-                    />
-                  </motion.div>
-                  <motion.div variants={itemVariants}>
-                    <MetricCard
-                      label="Avg Response Time"
-                      value={perf.avg_response_time_minutes !== null ? formatDuration(perf.avg_response_time_minutes) : '\u2014'}
-                      color="text-blue-400"
-                    />
-                  </motion.div>
-                  <motion.div variants={itemVariants}>
-                    <MetricCard
-                      label="Acceptance Rate"
-                      value={perf.acceptance_rate !== null ? formatPercent(perf.acceptance_rate * 100) : '\u2014'}
-                      color="text-green-400"
-                    />
-                  </motion.div>
+              <motion.div
+                variants={containerVariants}
+                initial="hidden"
+                animate="visible"
+                className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4"
+              >
+                <motion.div variants={itemVariants}>
+                  <MetricCard
+                    label="Completed Orders"
+                    value={String(perf.total_completions)}
+                    color="text-wow-gold"
+                  />
                 </motion.div>
-
-                <h3 className="text-lg font-bold mb-3">Recent Completions</h3>
-                {perf.recent_completions.length > 0 ? (
-                  <div className="space-y-2">
-                    {perf.recent_completions.map((entry: RecentCompletion) => (
-                      <div key={entry.order_id} className="flex items-center justify-between py-2 border-b border-gray-700">
-                        <div className="flex items-center gap-3">
-                          {entry.run_number
-                        ? <Link to={ROUTES.boosterRaidRun(entry.run_number)} className="text-sm font-mono text-wow-gold hover:underline">{entry.order_number}</Link>
-                        : <span className="text-sm font-mono text-gray-300">{entry.order_number}</span>}
-                          <span className="text-sm text-gray-400">{entry.service_name}</span>
-                        </div>
-                        <div className="flex items-center gap-3">
-                          {entry.completed_at && (
-                            <span className="text-xs text-gray-500">{formatDateTime(entry.completed_at)}</span>
-                          )}
-                          {entry.rating !== null ? (
-                            <StarRating rating={entry.rating} />
-                          ) : (
-                            <span className="text-xs text-gray-500 italic">no review</span>
-                          )}
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                ) : (
-                  <div className="text-center py-6 text-gray-500">No completed orders yet.</div>
-                )}
-              </>
+                <motion.div variants={itemVariants}>
+                  <MetricCard
+                    label="Average Rating"
+                    value={perf.average_rating !== null ? `${perf.average_rating.toFixed(1)}` : '\u2014'}
+                    subtitle={perf.review_count > 0 ? counted(perf.review_count, 'review') : undefined}
+                    color="text-yellow-400"
+                  />
+                </motion.div>
+                <motion.div variants={itemVariants}>
+                  <MetricCard
+                    label="Avg Response Time"
+                    value={perf.avg_response_time_minutes !== null ? formatDuration(perf.avg_response_time_minutes) : '\u2014'}
+                    color="text-blue-400"
+                  />
+                </motion.div>
+                <motion.div variants={itemVariants}>
+                  <MetricCard
+                    label="Acceptance Rate"
+                    value={perf.acceptance_rate !== null ? formatPercent(perf.acceptance_rate * 100) : '\u2014'}
+                    color="text-green-400"
+                  />
+                </motion.div>
+              </motion.div>
             )}
           </>
         )}
@@ -364,7 +305,7 @@ export default function PerformancePage() {
                   animate="visible"
                   className="grid grid-cols-1 lg:grid-cols-2 gap-4"
                 >
-                  <ChartCard title="Completions" delta={comparison?.completions_delta ?? null}>
+                  <ChartCard title="Completed Orders" delta={comparison?.completions_delta ?? null}>
                     <CompletionsTrendChart data={trends?.data ?? []} />
                   </ChartCard>
                   <ChartCard title="Average Rating" delta={comparison?.rating_delta ?? null}>
@@ -378,11 +319,11 @@ export default function PerformancePage() {
                   </ChartCard>
                 </motion.div>
 
-                {percentilesLoading ? (
+                {placesLoading ? (
                   <div className="bg-wow-accent rounded-lg p-5 h-[180px] animate-pulse" />
-                ) : percentiles ? (
+                ) : places ? (
                   <motion.div variants={itemVariants}>
-                    <PercentileCard percentiles={percentiles} />
+                    <RankingCard places={places} />
                   </motion.div>
                 ) : null}
               </>

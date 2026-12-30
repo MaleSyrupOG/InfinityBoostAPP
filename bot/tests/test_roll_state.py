@@ -213,7 +213,7 @@ async def test_a_winner_with_closed_dms_is_called_in_the_channel(
     ping = orders_channel.sent[-1]
     assert ping.content == (
         "<@111> You won the roll for order **WOW-0001**. Accept it before it goes back to the queue "
-        f"{countdown(state['invitation_expires_at'])}: https://app.test/booster/assigned"
+        f"{countdown(state['invitation_expires_at'])}: https://app.test/booster/orders"
     )
     # An embed edited in place notifies nobody. The call goes away with the invitation.
     mentions = ping.sent_with["allowed_mentions"].to_dict()

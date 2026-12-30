@@ -67,6 +67,9 @@ CUSTOM_ORDER = "Custom Order"  # an order made to measure, when nobody wrote wha
 PAYOUT = {
     "pending": "Code Ready", "awaiting_confirmation": "Awaiting Confirmation", "confirmed": "Confirmed", "expired": "Expired", "cancelled": "Cancelled",
 }
+WAITS_FOR_THEM = Look("Waiting for your answer", "⏳", ORDER["pending"].color)  # an order that a booster won, until they accept or decline it
+# What a booster earned with an order that they completed
+EARNING = {"pending": "Not paid yet", "confirmed": "Paid"}
 PAYOUT_CODE = "PAY-7K3MQW9X"  # as long as a real one
 WRONG_AMOUNT = {
     "button": "Amount Is Wrong", "asks": "What did you get?", "example": "I got 80,000g and the message says 86,000g",

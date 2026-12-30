@@ -22,7 +22,7 @@ from tests.fakes import FakeChannel, FakeMember, FakeReply, embed_fields, forbid
 NUMBER = "WOW-0001"
 LEAD, GUEST, MATE = (f"{n}{n}{n}{n}{n}{n}{n}{n}-1111-4111-8111-111111111111" for n in "abc")
 DOWN = None
-ASSIGNED = "https://app.test/booster/assigned"
+MY_ORDERS = "https://app.test/booster/orders"
 
 
 def place(id, discord_id, role, status, **changes) -> dict:
@@ -190,7 +190,7 @@ async def test_an_invitation_of_the_web_arrives(web, backend, guest, ticket):
     assert embed_fields(message.embed) == {
         "Service": "Heroic Raid", "Character": "Thrall-Draenor", "Region": "EU", "Your Role": "⚕️ Healer",
         "Your Payout": "13,000g", "Total": "100,000g", "Expected Duration": "1h 30m",
-        "Team": "Tank: 1/1 | Healer: 0/1", "On the website": f"[Accept or decline in Assigned]({ASSIGNED})",
+        "Team": "Tank: 1/1 | Healer: 0/1", "On the website": f"[Accept or decline in My Orders]({MY_ORDERS})",
     }
     assert buttons(message) == [f"invite:accept:{GUEST}:333", f"invite:decline:{GUEST}:333"]
     assert backend.deliveries == [(GUEST, "sent")]
@@ -228,7 +228,7 @@ async def test_the_backend_hears_how_the_message_ended(what, result, web, backen
     expires = backend.places[1]["invitation_expires_at"]
     assert called.content == (
         f"<@333> **Ana** invites you to order **WOW-0001** as Healer. Accept or decline before it expires "
-        f"{countdown(expires)}: {ASSIGNED}"
+        f"{countdown(expires)}: {MY_ORDERS}"
     )
     assert called.sent_with["allowed_mentions"].users == [guest]
     assert 1795 <= called.sent_with["delete_after"] <= 1800
@@ -257,7 +257,7 @@ async def test_nobody_says_that_they_were_mentioned_if_they_were_not(
     assert len(tries) == (0 if channel == "none" else 1)
     assert said.split("\n")[1:] == [
         "Private messages closed: <@333>. I could not mention them either: "
-        "tell them to answer in Assigned on the website.",
+        "tell them to answer in My Orders on the website.",
     ]
 
 
@@ -839,9 +839,9 @@ async def test_whoever_invites_reads_what_went_wrong(command, backend, booster_m
     assert said.split("\n") == [
         "Invited: <@333> as Healer, <@444> as Melee DPS, <@777> as Ranged DPS",
         "Also in another order now: <@333> (2), <@444> (1)",
-        "Private messages closed: <@333>. I mentioned them in the orders channel, and they can answer in Assigned on the website.",
+        "Private messages closed: <@333>. I mentioned them in the orders channel, and they can answer in My Orders on the website.",
         "Not in this server: <@777>. They get the invitation when they join.",
-        "Not sent yet: <@444>. I will try again, and they can answer in Assigned on the website.",
+        "Not sent yet: <@444>. I will try again, and they can answer in My Orders on the website.",
         "Not invited:",
         "<@222>: The customer cannot boost their own order",
     ]

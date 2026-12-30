@@ -166,7 +166,8 @@ test.describe('QueuePage', () => {
     await expect(page.getByText('65,000g')).toBeVisible();
 
     // Desktop detail panel should be hidden on mobile
-    const desktopPanel = page.locator('.lg\\:col-span-2.hidden.lg\\:block');
+    const desktopPanel = page.getByRole('heading', { name: 'Select an Order', includeHidden: true });
+    await expect(desktopPanel).toHaveCount(1);
     await expect(desktopPanel).toBeHidden();
 
     expect(errors).toEqual([]);

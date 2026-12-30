@@ -10,7 +10,7 @@ const SELLER = { ...PERSON, discord_username: 'Ada', role: 'advertiser', roles: 
 const listOf = (orders: object[]) => ({ orders, total: orders.length, page: 1, page_size: 20 });
 const FOR_BOOSTERS = {
   '/orders/queue': [], '/orders/recommended': [], '/orders/rolling/active': [], '/orders/assigned': [], 'GET /orders/': listOf([]), '/raids/crew': [],
-  '/orders/my-earnings': { pending_earnings: 0, confirmed_earnings: 0, lifetime_earnings: 0, recent_entries: [] },
+  '/orders/my-earnings': { pending_earnings: 0, on_its_way: 0, confirmed_earnings: 0, lifetime_earnings: 0 }, '/orders/my-completed': { jobs: [], total: 0, page: 1, page_size: 10 },
 };
 const TIERS = [['bronze', 'Bronze', 15], ['silver', 'Silver', 18], ['gold', 'Gold', 20]] as const;
 const tier = (current: number) => ({
@@ -55,14 +55,17 @@ test('the page of the orders of a booster has the numbers that the bar had', asy
     id: `o-${n}`, order_number: `WOW-000${n}`, status, service_name: 'Mythic+ 10', character_name: 'Árthás', character_realm: 'Draenor', region: 'eu', faction: 'horde',
     total_gold: 1000, my_payout: 650, required_boosters: 1, assembly_status: null, created_at: '2026-12-26T10:00:00', order_boosters: [],
   });
-  const lists: Record<string, object[]> = { confirmed: [order(1, 'confirmed')], in_progress: [order(2, 'in_progress'), order(3, 'in_progress')], completed: [order(4, 'completed')] };
+  const lists: Record<string, object[]> = { confirmed: [order(1, 'confirmed')], in_progress: [order(2, 'in_progress'), order(3, 'in_progress')] };
   await open(page, '/booster/queue', { user: BOOSTER, answers: FOR_BOOSTERS });
   await page.route((url) => url.pathname === '/orders/' && url.port === '8000', (route) => route.fulfill({
     json: listOf(lists[new URL(route.request().url()).searchParams.get('status') ?? ''] ?? []),
   }));
+  await page.route((url) => url.pathname === '/orders/my-completed', (route) => route.fulfill({ json: { jobs: [{
+    order_id: 'o-4', order_number: 'WOW-0004', run_number: null, service_name: 'Mythic+ 10', character_name: 'Árthás', character_realm: 'Draenor', completed_at: null, gold_amount: 650, status: 'pending', rating: null,
+  }], total: 41, page: 1, page_size: 10 } }));
   await page.goto('/booster/orders');
 
-  for (const said of [/Assigned \(1\)/, /In Progress \(2\)/, /Completed \(1\)/]) await expect(page.getByText(said)).toBeVisible();
+  for (const said of [/Assigned \(1\)/, /In Progress \(2\)/, /Completed \(41\)/]) await expect(page.getByText(said)).toBeVisible();
 });
 
 test('the card of the tier is only in Tier Progress, and the other pages have one line', async ({ page }) => {

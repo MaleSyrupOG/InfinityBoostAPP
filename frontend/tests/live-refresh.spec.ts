@@ -26,6 +26,7 @@ async function openMyOrders(page: Page) {
     if (booster_list) requests.push({ at: Date.now(), url: url.href });
     const body = url.pathname === '/auth/me' ? BOOSTER
       : url.pathname === '/orders/' ? { orders: [], total: 0, page: 1, page_size: 20 }
+      : url.pathname === '/orders/my-completed' ? { jobs: [], total: 0, page: 1, page_size: 10 }
         : [];
     await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) });
   });

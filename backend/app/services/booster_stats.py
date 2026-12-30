@@ -118,15 +118,18 @@ async def refresh_average_ratings(db: AsyncSession, review: Review) -> list[User
     return boosters
 
 
-def completed_jobs(booster_id):
-    """How many jobs somebody completed: the orders where they hold a credited seat or that are theirs, and each raid run once.
+def completed_by(booster_id):
+    """Condition for a query on Order: the ones that somebody completed, where they hold a credited seat or that are theirs.
     `booster_id`: of one account, or a column of a query."""
     credited_seat = exists().where(
         OrderBooster.order_id == Order.id, OrderBooster.booster_id == booster_id, OrderBooster.status.in_(CREDITED_SEATS),
     ).correlate(Order, User)
-    return select(jobs()).select_from(Order).where(
-        Order.status == OrderStatus.COMPLETED, or_(Order.booster_id == booster_id, credited_seat),
-    )
+    return and_(Order.status == OrderStatus.COMPLETED, or_(Order.booster_id == booster_id, credited_seat))
+
+
+def completed_jobs(booster_id):
+    """How many jobs somebody completed: their orders, and each raid run once."""
+    return select(jobs()).select_from(Order).where(completed_by(booster_id))
 
 
 async def refresh_completed_counts(db: AsyncSession, order: Order) -> None:

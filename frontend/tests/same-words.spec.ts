@@ -65,12 +65,14 @@ test('the state of a payout has one name, for a booster, for an advertiser and f
   });
   const rows = states.map((status) => row(status, {})), colourOf = (status: string) => /bg-(\w+)-/.exec(stateOf('payout', status).className)![1];
 
+  const NOTHING = { pending_earnings: 0, on_its_way: 0, confirmed_earnings: 0, lifetime_earnings: 0 };
+  const ended = states.filter((status) => status !== 'pending' && status !== 'awaiting_confirmation');
   await open(page, 'booster', '/booster/earnings', { answers: {
-    '/orders/my-earnings': { pending_earnings: 0, confirmed_earnings: 0, lifetime_earnings: 0, recent_entries: [] },
+    '/orders/my-earnings': NOTHING,
     '/booster-payments/my-payments': { total_earned: 0, pending: rows.filter(({ status }) => status !== 'confirmed' && status !== 'cancelled'), confirmed: [] },
-    '/booster-payments/my-history': { payments: rows, total: 5, page: 1, page_size: 20 },
+    '/booster-payments/my-history': { payments: rows.filter(({ status }) => ended.includes(status)), total: 3 },
   } });
-  for (const status of states) await reads(page.getByText(`from By ${status}`, { exact: true }).locator('../..'), stateOf('payout', status).label, colourOf(status));
+  for (const status of ended) await reads(page.getByText(`from By ${status}`, { exact: true }).locator('../..'), stateOf('payout', status).label, colourOf(status));
   // The ones that wait for them are said in the same words, also the one whose code ran out
   const waiting = page.locator('.card').filter({ has: page.getByRole('heading', { name: 'Active Payouts' }) });
   for (const status of ['pending', 'awaiting_confirmation', 'expired']) await reads(waiting, stateOf('payout', status).label, colourOf(status));
@@ -96,7 +98,7 @@ test('a booster says that the amount of a payout is wrong with the words of Disc
     expires_at: '2126-12-27T18:30:00',
   };
   const { sent } = await open(page, 'booster', '/booster/earnings', { answers: {
-    '/orders/my-earnings': { pending_earnings: 0, confirmed_earnings: 0, lifetime_earnings: 0, recent_entries: [] },
+    '/orders/my-earnings': { pending_earnings: 0, on_its_way: 0, confirmed_earnings: 0, lifetime_earnings: 0 },
     '/booster-payments/my-payments': { total_earned: 0, pending: [payout], confirmed: [] },
     '/booster-payments/my-history': { payments: [], total: 0, page: 1, page_size: 20 },
   } });
@@ -111,7 +113,10 @@ test('a booster says that the amount of a payout is wrong with the words of Disc
 
 test('the example of a code is as long as a real one', async ({ page }) => {
   for (const [role, path] of [['booster', '/booster/earnings'], ['advertiser', '/advertiser/earnings']]) {
-    await open(page, role, path, { answers: { '/advertiser-payments/my-payments': { total_earned: 0, pending: [], confirmed: [] } } });
+    const waits = { id: 'p-1', amount: 5000, admin_name: 'Boss', status: 'awaiting_confirmation', created_at: ORDER.created_at, sent_at: ORDER.created_at, confirmed_at: null, expires_at: '2126-12-27T18:30:00' };
+    await open(page, role, path, { answers: {
+      '/advertiser-payments/my-payments': { total_earned: 0, pending: [], confirmed: [] }, '/booster-payments/my-payments': { total_earned: 0, pending: [waits], confirmed: [] },
+    } });
     await expect(page.getByPlaceholder(/^e\.g\., PAY-[A-HJKMNP-Z2-9]{8}$/)).toBeVisible();
   }
 });
@@ -250,25 +255,16 @@ test('the operations and the disputes say each state with its name', async ({ pa
   await expect(page.getByRole('dialog', { name: 'About d-1' }).getByText('Under Review', { exact: true })).toBeVisible();
 });
 
-test('a booster reads the name of the state of what they earn and of what they are paid', async ({ page }) => {
-  const entry = { order_id: 'o-1', order_number: 'WOW-E1', service_name: 'Heroic Raid', gold_amount: 13000, status: 'pending', completed_at: null };
-  const payout = { amount: 5000, admin_name: 'Boss', payment_code: null, sent_at: null, confirmed_at: null, created_at: ORDER.created_at, expires_at: null };
-  const payments = [
-    ['awaiting_confirmation', 'Awaiting Confirmation', 'yellow'], ['confirmed', 'Confirmed', 'green'], ['cancelled', 'Cancelled', 'red'],
-  ];
-  await open(page, 'booster', '/booster/earnings', { answers: {
-    '/orders/my-earnings': {
-      pending_earnings: 13000, confirmed_earnings: 0, lifetime_earnings: 13000,
-      recent_entries: [entry, { ...entry, order_id: 'o-2', order_number: 'WOW-E2', status: 'confirmed' }],
-    },
-    '/booster-payments/my-payments': { total_earned: 0, pending: [], confirmed: [] },
-    '/booster-payments/my-history': { payments: payments.map(([status]) => ({ ...payout, id: status, admin_name: `By ${status}`, status })), total: 3, page: 1, page_size: 20 },
+test('a booster reads the name of the state of what they earn', async ({ page }) => {
+  const job = { order_id: 'o-1', order_number: 'WOW-E1', run_number: null, service_name: 'Heroic Raid', character_name: 'Thrall', character_realm: 'Illidan', gold_amount: 13000, status: 'pending', completed_at: null, rating: null };
+  await open(page, 'booster', '/booster/orders', { answers: {
+    '/orders/': { orders: [], total: 0, page: 1, page_size: 100 },
+    '/orders/my-completed': { jobs: [job, { ...job, order_id: 'o-2', order_number: 'WOW-E2', status: 'confirmed' }], total: 2, page: 1, page_size: 10 },
   } });
 
   const row = (text: string) => page.getByText(text, { exact: true }).locator('../..');
-  await reads(row('WOW-E1'), 'Pending', 'yellow');
-  await reads(row('WOW-E2'), 'Confirmed', 'green');
-  for (const [status, name, colour] of payments) await reads(row(`from By ${status}`), name, colour);
+  await reads(row('WOW-E1'), stateOf('earning', 'pending').label, 'yellow');
+  await reads(row('WOW-E2'), stateOf('earning', 'confirmed').label, 'green');
 });
 
 /** The orders of a booster: the API gives those of one status each time. */
@@ -282,12 +278,10 @@ test('a booster reads the name of the state of their orders', async ({ page }) =
   await open(page, 'booster', '/booster/orders', { before: theirs(page, [
     { ...ORDER, id: 'o-1', order_number: 'WOW-A' }, { ...ORDER, id: 'o-2', order_number: 'WOW-B', assembly_status: 'ready' },
     { ...ORDER, id: 'o-3', order_number: 'WOW-C', assembly_status: null, required_boosters: 1 },
-    { ...ORDER, id: 'o-4', order_number: 'WOW-D', status: 'completed', assembly_status: 'completed' },
   ]) });
 
   for (const [number, { label }, colour] of [
     ['WOW-A', assemblyStatus('assembling'), 'yellow'], ['WOW-B', assemblyStatus('ready'), 'blue'], ['WOW-C', orderStatus('confirmed'), 'blue'],
-    ['WOW-D', orderStatus('completed'), 'green'],
   ] as const) await reads(page.getByText(number, { exact: true }).locator('../..'), label, colour);
 });
 

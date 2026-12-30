@@ -6,7 +6,7 @@ from uuid import UUID
 from datetime import datetime, timedelta
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, BackgroundTasks, Request
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select, func, or_, and_
+from sqlalchemy import case, select, func, or_, and_
 from sqlalchemy.orm import selectinload
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -163,17 +163,9 @@ class BoosterPaymentHistoryItem(BaseModel):
     is_expired: bool
 
 
-class PaymentSummary(BaseModel):
-    total_confirmed_gold: int
-    total_pending_gold: int
-    confirmed_count: int
-    pending_count: int
-
-
 class BoosterPaymentHistoryResponse(BaseModel):
     payments: list[BoosterPaymentHistoryItem]
     total: int
-    summary: PaymentSummary
 
 
 class UnpaidOrderInfo(BaseModel):
@@ -781,52 +773,23 @@ async def get_my_history(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db)
 ):
-    """Get paginated payout history with search, date filtering, and summary stats."""
+    """Get paginated payout history with search and date filtering: the ones that ended. What still waits is in /my-payments."""
     if not (has_role(user, "booster") or has_role(user, "admin")):
         raise HTTPException(status_code=403, detail="Only boosters can view their payouts")
 
-    base_filter = [BoosterPayment.booster_id == user.id]
-
-    # Read-only projections avoid overwriting a concurrent confirmation or renewal.
-    # Summary stats via SQL aggregation (always unfiltered)
-
-    confirmed_agg = await db.execute(
-        select(
-            func.coalesce(func.sum(BoosterPayment.amount), 0),
-            func.count(),
-        ).where(
-            BoosterPayment.booster_id == user.id,
-            BoosterPayment.status == PaymentStatus.CONFIRMED,
-        )
+    # The date that its row shows (EarningsPage.tsx): when it was confirmed, or its code ran out. Nobody writes down when one is cancelled
+    shown = case(
+        (BoosterPayment.status == PaymentStatus.CONFIRMED, func.coalesce(BoosterPayment.confirmed_at, BoosterPayment.created_at)),
+        (BoosterPayment.status == PaymentStatus.CANCELLED, BoosterPayment.created_at),
+        else_=BoosterPayment.expires_at,
     )
-    confirmed_gold, confirmed_count = confirmed_agg.one()
-
-    pending_agg = await db.execute(
-        select(
-            func.coalesce(func.sum(BoosterPayment.amount), 0),
-            func.count(),
-        ).where(
-            BoosterPayment.booster_id == user.id,
-            open_payout_filter(),
-        )
-    )
-    pending_gold, pending_count = pending_agg.one()
-
-    summary = PaymentSummary(
-        total_confirmed_gold=int(confirmed_gold),
-        total_pending_gold=int(pending_gold),
-        confirmed_count=confirmed_count,
-        pending_count=pending_count,
-    )
-
-    # Build filtered query
-    filters = list(base_filter)
+    filters = [BoosterPayment.booster_id == user.id, ~open_payout_filter()]
     if search:
         filters.append(BoosterPayment.payment_code.ilike(f"{search.strip().upper()}%"))
     if from_date:
-        filters.append(BoosterPayment.created_at >= from_date)
+        filters.append(shown >= from_date)
     if to_date:
-        filters.append(BoosterPayment.created_at < to_date)
+        filters.append(shown < to_date)
 
     # Count
     count_result = await db.execute(
@@ -839,7 +802,7 @@ async def get_my_history(
         select(BoosterPayment)
         .options(selectinload(BoosterPayment.admin))
         .where(*filters)
-        .order_by(BoosterPayment.created_at.desc())
+        .order_by(shown.desc(), BoosterPayment.id)
         .offset((page - 1) * page_size)
         .limit(page_size)
     )
@@ -862,7 +825,6 @@ async def get_my_history(
             for p in payments
         ],
         total=total,
-        summary=summary,
     )
 
 

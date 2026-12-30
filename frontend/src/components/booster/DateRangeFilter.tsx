@@ -63,10 +63,11 @@ function DateRangeFilter({
         ))}
       </div>
       <div className="flex flex-wrap items-center gap-3">
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2 min-w-0">
           <Calendar size={14} className="text-gray-500" />
           <input
             type="date"
+            aria-label="From"
             value={startDate}
             onChange={(e) => onStartDateChange(e.target.value)}
             className="bg-gray-800 border border-gray-700 rounded px-2 py-1 text-xs text-gray-300"
@@ -74,6 +75,7 @@ function DateRangeFilter({
           <span className="text-gray-500 text-xs">to</span>
           <input
             type="date"
+            aria-label="To"
             value={endDate}
             onChange={(e) => onEndDateChange(e.target.value)}
             className="bg-gray-800 border border-gray-700 rounded px-2 py-1 text-xs text-gray-300"

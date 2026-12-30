@@ -217,8 +217,8 @@ async def tell_invited(db: AsyncSession, order: Order, slot: OrderBooster, guest
     await tell(
         db, order, guest, "Team Invitation",
         f"{sender.discord_username} invites you to order {order.order_number} as {ROLE_LABELS[slot.role.value]}. "
-        f"You have {counted(minutes, 'minute')} to answer in Assigned.",
-        "/booster/assigned",
+        f"You have {counted(minutes, 'minute')} to answer in My Orders.",
+        MY_ORDERS,
         {"type": "team_invitation", "data": {
             "order_id": str(order.id), "order_number": order.order_number, "invitation_id": str(slot.id),
             "invited_by": sender.discord_username, "role": slot.role.value,

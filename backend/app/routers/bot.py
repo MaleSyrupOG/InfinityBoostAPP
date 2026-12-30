@@ -14,7 +14,7 @@ import secrets
 from app.config import get_settings
 from app.database import get_db
 from app.middleware import rate_limit_payment_mutations
-from app.routers.orders.booster import answer_assignment, booster_earnings
+from app.routers.orders.booster import answer_assignment, booster_earnings, completed_list
 from app.services.booster_payouts import paid_orders, refuse_if_paid
 from app.routers.orders.completion import complete
 from app.routers.orders.crud import mark_handed_over, mark_payment_sent
@@ -1844,9 +1844,8 @@ async def get_booster_info(
 
     earnings = await booster_earnings(db, user.id)
     return {
-        "pending_earnings": earnings.pending_earnings,
-        "confirmed_earnings": earnings.confirmed_earnings,
-        "recent_entries": earnings.recent_entries[:5],
+        **earnings.model_dump(),
+        "recent_entries": (await completed_list(db, user.id, page=1, page_size=5)).jobs,
         "discord_id": discord_id,
         "discord_username": user.discord_username,
         "is_available": user.is_available,
@@ -1903,6 +1902,7 @@ async def get_booster_orders(
         response.append({
             "order_number": order.order_number,
             "status": order.status.value,
+            "pending_acceptance": any(ob.booster_id == user.id and ob.status == OrderBoosterStatus.INVITED for ob in order.order_boosters),
             "service_name": service_name,
             "character_name": order.character_name,
             "character_realm": order.character_realm,

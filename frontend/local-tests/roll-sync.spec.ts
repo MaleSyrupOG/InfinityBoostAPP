@@ -43,11 +43,11 @@ test('Two boosters follow a solo roll live until its winner declines, wins again
     return result.data;
   }
 
-  /** A booster with the rolling page open. From here on it is never loaded again. */
+  /** A booster with the available orders open. From here on it is never loaded again. */
   async function booster(role: string): Promise<Booster> {
     const { page, id } = await profile(role);
     const connected = page.waitForEvent('websocket');
-    await page.goto('/booster/rolling');
+    await page.goto('/booster/queue');
     const person = { page, id, socket: await connected, reloads: 0 };
     page.on('load', () => { person.reloads += 1; });
     return person;
@@ -104,11 +104,11 @@ test('Two boosters follow a solo roll live until its winner declines, wins again
     await Promise.all([winner, other].map(person => hears(person, 'order_update', 'confirmed', round.left + 10_000)));
     // Never before the deadline. The server's clock came in whole seconds.
     expect(Date.now() - round.at).toBeGreaterThan(round.left - 1500);
-    await expect(section(winner, 'Assigned')).toHaveText('Assigned1', LIVE);
+    await expect(section(winner, 'My Orders')).toHaveText('My Orders1', LIVE);
     await expect(listed(other)).toHaveCount(0, LIVE);
-    await expect(section(other, 'Assigned')).toHaveText('Assigned');
+    await expect(section(other, 'My Orders')).toHaveText('My Orders');
     expect(await api(admin.page, path)).toMatchObject({ status: 'confirmed', booster_id: winner.id });
-    await section(winner, 'Assigned').click();
+    await section(winner, 'My Orders').click();
     await listed(winner).first().click();
   }
 
@@ -156,7 +156,7 @@ test('Two boosters follow a solo roll live until its winner declines, wins again
     await closesByItself(round, winner, other);
     const offeredAgain = Promise.all([winner, other].map(person => hears(person, 'order_update', 'rolling', 15_000)));
     await winner.page.getByRole('button', { name: 'Decline', exact: true }).click();
-    await expect(winner.page.getByRole('heading', { name: 'Decline Assignment?' })).toBeVisible();
+    await expect(winner.page.getByRole('heading', { name: 'Decline Order?' })).toBeVisible();
     const declined = winner.page.waitForResponse(r => r.url().endsWith(path + '/decline-assignment'));
     await winner.page.getByRole('button', { name: 'Decline Order' }).click();
     expect((await declined).status()).toBe(200);
@@ -168,7 +168,7 @@ test('Two boosters follow a solo roll live until its winner declines, wins again
   });
 
   await test.step('Whoever declined can roll again, wins and accepts', async () => {
-    await section(winner, 'Rolling').click();
+    await section(winner, 'Available Orders').click();
     await openRound(winner);
     const heard = hears(other, 'rolling_update');
     const again = await roll(winner, 'healer');
@@ -183,9 +183,8 @@ test('Two boosters follow a solo roll live until its winner declines, wins again
     expect((await accepted).status()).toBe(200);
     await started;
     expect(await api(admin.page, path)).toMatchObject({ status: 'in_progress', booster_id: winner.id });
-    await section(winner, 'My Orders').click();
+    // It is still open: now it is one of the orders that they play
     await expect(winner.page.getByText(/In Progress \(\d+\)$/)).toBeVisible();
-    await listed(winner).first().click();
     await expect(winner.page.getByRole('button', { name: 'Advance to: Preparing' })).toBeVisible();
     await expect(listed(other)).toHaveCount(0);
   });

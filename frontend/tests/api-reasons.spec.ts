@@ -85,7 +85,7 @@ async function open(page: Page, path: string, order: { status: string }) {
 }
 
 for (const { name, path, order, act } of [
-  { name: 'a roll', path: '/booster/rolling', order: ROLLING, act: async (page: Page) => {
+  { name: 'a roll', path: '/booster/queue', order: ROLLING, act: async (page: Page) => {
     await page.getByText('WOW-7', { exact: true }).first().click();
     await page.getByRole('button', { name: 'Tank', exact: true }).click();
   } },

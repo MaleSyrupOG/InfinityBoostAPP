@@ -63,7 +63,8 @@ export async function open(page: Page, role: string, path: string, more: {
     }
     const answers: Record<string, unknown> = {
       '/auth/me': person(role), '/notifications/unread-count': { unread_count: api.unread }, [TEAM_PATH]: api.team,
-      '/orders/': { orders: [ORDER], total: 1, page: 1, page_size: 20 }, [`/orders/${ORDER.id}`]: ORDER, ...more.answers,
+      '/orders/': { orders: [ORDER], total: 1, page: 1, page_size: 20 }, [`/orders/${ORDER.id}`]: ORDER,
+      '/orders/my-completed': { jobs: [], total: 0, page: 1, page_size: 10 }, ...more.answers,
     };
     await route.fulfill({ json: answers[pathname] ?? [] });
   });

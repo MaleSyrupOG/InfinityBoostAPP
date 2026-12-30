@@ -1,10 +1,13 @@
 import StatusBadge from '../../../components/ui/StatusBadge'
-import { counted, formatQuotedGold, orderPrice } from '../../../utils/format'
+import { counted, orderPrice, payoutEach } from '../../../utils/format'
 import { useRef, useState } from 'react'
-import { UseMutationResult } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import TeamPanel from './TeamPanel'
-import { Order, OrderBooster, OrderRoll, OrderScreenshot, LiveTracking } from '../../../services/api'
+import { useUpdateStage } from './useUpdateStage'
+import { useScreenshots, useUploadScreenshot } from '../../../hooks/useScreenshots'
+import { apiReason } from '../../../utils/apiError'
+import { customerExperienceApi, ordersApi, Order, OrderRoll, LiveTracking } from '../../../services/api'
 import GroupComposition from '../../../components/GroupComposition'
 import { BOOST_STEPS } from './boosterHelpers'
 import { formatLocalTime } from '../../../utils/orderTime'
@@ -18,38 +21,52 @@ const MAX_SCREENSHOT_SIZE = 10 * 1024 * 1024
 interface OrderDetailPanelProps {
   selectedOrder: Order
   userId: string
-  tracking: LiveTracking | undefined
-  trackingLoading: boolean
-  screenshots: OrderScreenshot[]
-  renewScreenshots: () => void
-  updateTrackingMutation: UseMutationResult<any, any, { orderId: string; step: string }>
-  uploadScreenshotMutation: UseMutationResult<any, any, { orderId: string; file: File; caption?: string }>
-  onRoll?: (orderId: string, role: GameRole) => void
-  isRolling?: boolean
-  myRoll?: OrderRoll | null
-  allRolls?: OrderRoll[]
-  rollsLoading?: boolean
-  onComplete?: (orderId: string) => void
-  completePending?: boolean
 }
 
-export default function OrderDetailPanel({
-  selectedOrder,
-  userId,
-  tracking,
-  trackingLoading,
-  screenshots,
-  renewScreenshots,
-  updateTrackingMutation,
-  uploadScreenshotMutation,
-  onRoll,
-  isRolling,
-  myRoll,
-  allRolls,
-  rollsLoading,
-  onComplete,
-  completePending,
-}: OrderDetailPanelProps) {
+/** An order for a booster, with what they can do with it now: roll for it, move its stages, add pictures and complete it. */
+export default function OrderDetailPanel({ selectedOrder, userId }: OrderDetailPanelProps) {
+  const queryClient = useQueryClient()
+  const isPlaying = selectedOrder.status === 'in_progress'
+
+  const { data: rollsData, isLoading: rollsLoading } = useQuery({
+    queryKey: ['rolls', selectedOrder.id],
+    queryFn: () => ordersApi.getRolls(selectedOrder.id),
+    enabled: selectedOrder.status === 'rolling',
+    refetchInterval: 5000,
+  })
+  const allRolls: OrderRoll[] = rollsData?.data || []
+  const myRoll = allRolls.find((roll) => roll.booster_id === userId)
+  const { mutate: roll, isPending: isRolling } = useMutation({
+    mutationFn: (role: GameRole) => ordersApi.roll(selectedOrder.id, role),
+    onSuccess: (response, role) => {
+      toast.success(`You rolled ${response.data.roll_value} as ${GAME_ROLE_LABELS[role]}!`)
+      // The answer has the whole list: if the next one fails, the buttons must not come back for a second roll.
+      queryClient.setQueryData(['rolls', selectedOrder.id], { ...response, data: response.data.current_rolls })
+      queryClient.invalidateQueries({ queryKey: ['rolls', selectedOrder.id] })
+      queryClient.invalidateQueries({ queryKey: ['rolling-orders'] })
+    },
+    onError: (error) => toast.error(apiReason(error, 'Failed to roll')),
+  })
+
+  const { data: trackingData, isLoading: trackingLoading } = useQuery({
+    queryKey: ['tracking', selectedOrder.id],
+    queryFn: () => customerExperienceApi.getTracking(selectedOrder.id),
+    enabled: isPlaying,
+  })
+  const tracking: LiveTracking | undefined = trackingData?.data
+  const { screenshots, renew: renewScreenshots } = useScreenshots(selectedOrder.id, isPlaying)
+  const updateTrackingMutation = useUpdateStage()
+  const uploadScreenshotMutation = useUploadScreenshot()
+  const { mutate: complete, isPending: completePending } = useMutation({
+    mutationFn: () => ordersApi.complete(selectedOrder.id),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['booster-orders'] })
+      queryClient.invalidateQueries({ queryKey: ['tracking', selectedOrder.id] })
+      toast.success('Order marked as completed! Payout has been queued.')
+    },
+    onError: (error) => toast.error(apiReason(error, 'Failed to complete order')),
+  })
+
   const fileInputRef = useRef<HTMLInputElement>(null)
   const completeButtonRef = useRef<HTMLButtonElement>(null)
   const [showStepConfirm, setShowStepConfirm] = useState(false)
@@ -84,14 +101,14 @@ export default function OrderDetailPanel({
       {/* Order Info Card */}
       <div className="card p-6">
         <div className="flex items-start justify-between gap-4 mb-4">
-          <div>
+          <div className="min-w-0 break-words">
             <h2 className="text-xl font-bold text-wow-gold">{selectedOrder.order_number}</h2>
             <p className="text-gray-400">{soldAs(selectedOrder)}</p>
           </div>
           <StatusBadge status={selectedOrder.status} size="md" />
         </div>
 
-        <div className="grid grid-cols-2 gap-4 text-sm">
+        <div className="grid grid-cols-2 gap-4 text-sm [&_.font-medium]:break-words">
           <div>
             <span className="text-gray-500">Character:</span>
             <div className="font-medium">{selectedOrder.character_name}</div>
@@ -115,15 +132,7 @@ export default function OrderDetailPanel({
           <div>
             <span className="text-gray-500">Your Payout:</span>
             <div className="font-medium text-green-400">
-              {(() => {
-                const myBoosterRecord = selectedOrder.order_boosters?.find(
-                  (ob: OrderBooster) => ob.booster_id === userId
-                )
-                if (myBoosterRecord?.payout_amount != null) {
-                  return formatQuotedGold(myBoosterRecord.payout_amount)
-                }
-                return formatQuotedGold(selectedOrder.my_payout ?? 0)
-              })()}
+              {payoutEach(selectedOrder.my_payout ?? 0, selectedOrder.required_boosters)}
             </div>
           </div>
           {selectedOrder.roll_ends_at && selectedOrder.status === 'rolling' && (
@@ -141,7 +150,7 @@ export default function OrderDetailPanel({
           {selectedOrder.notes && (
             <div className="col-span-2">
               <span className="text-gray-500">Notes:</span>
-              <div className="mt-1 p-3 bg-midnight-void/50 rounded text-gray-300">
+              <div className="mt-1 p-3 bg-midnight-void/50 rounded text-gray-300 break-words">
                 {selectedOrder.notes}
               </div>
             </div>
@@ -154,7 +163,6 @@ export default function OrderDetailPanel({
             <TeamPanel key={selectedOrder.id} order={selectedOrder} />
           ) : selectedOrder.status !== 'rolling' ? <GroupComposition
             orderBoosters={selectedOrder.order_boosters || []}
-            requiredBoosters={selectedOrder.required_boosters || 1}
             fallbackBoosterName={selectedOrder.booster_id ? 'You' : null}
           /> : null}
         </div>
@@ -165,20 +173,6 @@ export default function OrderDetailPanel({
             <h3 className="text-lg font-bold text-purple-400 mb-4 flex items-center gap-2">
               <span>{'\uD83C\uDFB2'}</span> Order Open for Roll
             </h3>
-
-            {/* Payout Display — visible BEFORE rolling (AC #1) */}
-            <div className="text-center mb-4">
-              <div className="text-sm text-gray-400 mb-1">Your Payout</div>
-              <div className="text-2xl font-bold text-green-400">
-                {(() => {
-                  const required = selectedOrder.required_boosters || 1
-                  const payout = selectedOrder.my_payout ?? 0
-                  return required > 1
-                    ? `${formatQuotedGold(payout)} (${required} boosters split)`
-                    : formatQuotedGold(payout)
-                })()}
-              </div>
-            </div>
 
             {/* Roll Button / Result */}
             {(() => {
@@ -216,7 +210,7 @@ export default function OrderDetailPanel({
                       <button
                         key={value}
                         type="button"
-                        onClick={() => onRoll?.(selectedOrder.id, value)}
+                        onClick={() => roll(value)}
                         disabled={isRolling}
                         className="py-3 px-2 rounded-lg font-bold transition-all
                           bg-purple-600 hover:bg-purple-500 disabled:opacity-50 disabled:cursor-not-allowed"
@@ -233,7 +227,7 @@ export default function OrderDetailPanel({
             {rollsLoading && (
               <div className="text-center text-sm text-gray-400 py-2">Loading rolls...</div>
             )}
-            {!rollsLoading && allRolls && allRolls.length > 0 && (
+            {!rollsLoading && allRolls.length > 0 && (
               <div className="mt-4">
                 <div className="text-sm text-gray-400 mb-2">
                   {counted(allRolls.length, 'booster has', 'boosters have')} rolled
@@ -266,7 +260,7 @@ export default function OrderDetailPanel({
                 </div>
               </div>
             )}
-            {!rollsLoading && (!allRolls || allRolls.length === 0) && (
+            {!rollsLoading && allRolls.length === 0 && (
               <div className="text-center text-sm text-gray-500 mt-2">
                 No one has rolled yet
               </div>
@@ -484,7 +478,7 @@ export default function OrderDetailPanel({
               <button
                 onClick={() => {
                   setShowCompleteConfirm(false)
-                  onComplete?.(selectedOrder.id)
+                  complete()
                 }}
                 className="flex-1 py-2 px-4 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-medium transition-colors"
               >

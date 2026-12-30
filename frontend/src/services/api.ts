@@ -27,7 +27,7 @@ export type {
 
 // Orders
 export { ordersApi } from './api/orders'
-export type { Order, PayTo, CollectedBy, HandOver, HandOverState, HandOverSummary, OrderBooster, OrderRoll, RollResult, QueueOrder, AssignedOrder, CreateOrderData, UpdateOrderData, TransitionType, ActorType, OrderTransitionHistory, EarningsEntry, BoosterEarnings, BoosterPerformance, RecentCompletion, PerformanceTrendPoint, PeriodComparison, PerformanceTrendsResponse, BoosterPercentiles, RecommendedOrder } from './api/orders'
+export type { Order, PayTo, CollectedBy, HandOver, HandOverState, HandOverSummary, OrderBooster, OrderRoll, RollResult, QueueOrder, AssignedOrder, CreateOrderData, UpdateOrderData, TransitionType, ActorType, OrderTransitionHistory, CompletedJob, BoosterEarnings, BoosterPerformance, PerformanceTrendPoint, PeriodComparison, PerformanceTrendsResponse, BoosterPlace, BoosterPlaces, RecommendedOrder } from './api/orders'
 
 // Admin
 export { adminApi } from './api/admin'

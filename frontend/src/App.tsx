@@ -37,8 +37,6 @@ const CustomerTierHistoryPage = lazy(() => import('./pages/customer/CustomerTier
 // Booster layout and pages (lazy-loaded, code-split)
 const BoosterLayout = lazy(() => import('./components/booster/BoosterLayout'))
 const QueuePage = lazy(() => import('./pages/booster/QueuePage'))
-const RollingPage = lazy(() => import('./pages/booster/RollingPage'))
-const AssignedPage = lazy(() => import('./pages/booster/AssignedPage'))
 const MyOrdersPage = lazy(() => import('./pages/booster/MyOrdersPage'))
 const EarningsPage = lazy(() => import('./pages/booster/EarningsPage'))
 const PerformancePage = lazy(() => import('./pages/booster/PerformancePage'))
@@ -113,9 +111,10 @@ function App() {
         <Route path="/booster" element={<BoosterLayout />}>
           <Route index element={<Navigate to="/booster/queue" replace />} />
           <Route path="queue" element={<QueuePage />} />
-          <Route path="rolling" element={<RollingPage />} />
-          <Route path="assigned" element={<AssignedPage />} />
           <Route path="orders" element={<MyOrdersPage />} />
+          {/* The messages that Discord has already still go there */}
+          <Route path="rolling" element={<Navigate to="/booster/queue" replace />} />
+          <Route path="assigned" element={<Navigate to="/booster/orders" replace />} />
           <Route path="raids" element={<BoosterRaidsPage />} />
           <Route path="raids/:number" element={<BoosterRunPage />} />
           <Route path="earnings" element={<EarningsPage />} />

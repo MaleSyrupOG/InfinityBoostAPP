@@ -117,6 +117,17 @@ def test_a_payout_is_as_on_the_web():
     assert looks.PAYOUT_CODE == re.search(r"PAY-\w+", PAYOUTS)[0]
 
 
+def test_what_a_booster_earns_is_as_on_the_web():
+    assert looks.EARNING == _others("earning") == {"pending": "Not paid yet", "confirmed": "Paid"}
+
+
+def test_no_text_sends_a_booster_to_a_page_that_is_gone():
+    """Assigned is the first group of My Orders, and Rolling the one of Available Orders."""
+    gone = r"booster/(assigned|rolling)|\b[Ii]n (Assigned|Rolling)\b|(your|no) assigned orders"
+
+    assert [(path.name, text) for path in SOURCES for text in _texts(path) if re.search(gone, text)] == []
+
+
 def test_each_stage_has_the_name_and_the_icon_of_the_web():
     web = {
         value: (label, json.loads(f'"{icon}"'))

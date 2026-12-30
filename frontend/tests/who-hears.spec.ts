@@ -246,7 +246,7 @@ test('a change that was made while the connection was lost shows in the panel of
   });
   let members = [{ ...member('place-1', 'Ana'), role: 'lead', mine: true }];
   const { drop } = await open(page, 'booster', '/booster/orders', {
-    '/orders/': { orders: [theirs], total: 1, page: 1, page_size: 20 }, '/orders/order-1': theirs,
+    '/orders/': { orders: [theirs], total: 1, page: 1, page_size: 20 }, '/orders/order-1': theirs, '/orders/my-completed': { jobs: [], total: 0, page: 1, page_size: 10 },
     '/orders/order-1/team': () => ({
       leader: true, manager: true, admin: false, deadline: null, required: 2, status: 'in_progress', free: null, candidates: [], members,
     }),

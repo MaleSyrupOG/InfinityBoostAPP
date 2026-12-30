@@ -544,7 +544,7 @@ def _build_invite_embed(team: dict, place: dict) -> discord.Embed:
 
     embed.add_field(
         name="On the website",
-        value=f"[Accept or decline in Assigned]({Config.FRONTEND_URL}/booster/assigned)",
+        value=f"[Accept or decline in My Orders]({Config.FRONTEND_URL}/booster/orders)",
         inline=False,
     )
     return embed
@@ -1328,7 +1328,7 @@ class RecruitmentCog(BaseCog):
         by_result: dict[str | None, list[dict]] = {}
         for inv in invited:
             by_result.setdefault(ended.get(inv["order_booster_id"]), []).append(inv)
-        on_the_web = "they can answer in Assigned on the website."
+        on_the_web = "they can answer in My Orders on the website."
         parts: list[str] = []
         if invited:
             parts.append(f"Invited: {mentions(invited, lambda inv: ' as ' + _role_label(inv['role']))}")
@@ -1343,7 +1343,7 @@ class RecruitmentCog(BaseCog):
         if by_result.get("not_mentioned"):
             parts.append(
                 f"Private messages closed: {mentions(by_result['not_mentioned'])}. "
-                "I could not mention them either: tell them to answer in Assigned on the website."
+                "I could not mention them either: tell them to answer in My Orders on the website."
             )
         if by_result.get("not_in_server"):
             parts.append(

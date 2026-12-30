@@ -140,13 +140,12 @@ async def _assert_only_payable(db_session, order: Order, booster, admin_client, 
         for o in listed if o["order_number"] == order.order_number
     ] == [(str(booster.id), amount, amount, str(done[0].id))]
 
-    earnings = (await client_of_booster.get("/orders/my-earnings")).json()
+    completed = (await client_of_booster.get("/orders/my-completed")).json()
     assert [
-        (e["gold_amount"], e["status"]) for e in earnings["recent_entries"] if e["order_number"] == order.order_number
+        (e["gold_amount"], e["status"]) for e in completed["jobs"] if e["order_number"] == order.order_number
     ] == [(amount, "pending")]
     performance = (await client_of_booster.get("/orders/my-performance")).json()
-    assert [c["order_number"] for c in performance["recent_completions"]].count(order.order_number) == 1
-    assert performance["total_completions"] == await _total_completed(db_session, booster) == 1
+    assert performance["total_completions"] == completed["total"] == await _total_completed(db_session, booster) == 1
 
 
 # --------------------------------------------------------------- naming a booster

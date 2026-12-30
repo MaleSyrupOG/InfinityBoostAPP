@@ -499,8 +499,7 @@ async def test_every_message_and_list_until_it_is_paid_says_the_bundle(  # noqa:
     assert all(said == {NAME} for said in names.values()), names
 
     for who, path, *where in (
-        (booster_client, "/orders/my-earnings", "recent_entries"),
-        (booster_client, "/orders/my-performance", "recent_completions"),
+        (booster_client, "/orders/my-completed", "jobs"),
         (advertiser_client, "/advertiser/orders", "orders"),
         (advertiser_client, "/advertiser/commission-pipeline", "confirmed", "entries"),
         (bot_client, f"/bot/advertiser/orders/{advertiser_user.discord_id}", "orders"),

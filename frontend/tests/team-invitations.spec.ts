@@ -24,7 +24,7 @@ test.describe('Whoever is invited to a team', () => {
     await expect(notice).toContainText(/Ana invites you to order WOW-7 as Healer.*1[12]:\d\d/);
     await expect(page.getByRole('button', { name: 'Notifications' })).toContainText('2');
     await notice.getByRole('button', { name: 'Review' }).click();
-    await expect(page).toHaveURL('/booster/assigned');
+    await expect(page).toHaveURL('/booster/orders');
     await expect(popups(page)).toHaveCount(0);
   });
 
@@ -44,14 +44,14 @@ test.describe('Whoever is invited to a team', () => {
     await expect(popup(page, 'invites you')).toHaveCount(0);
   });
 
-  test('loses the pop-up on the way to Assigned, without its button', async ({ page }) => {
+  test('loses the pop-up on the way to My Orders, without its button', async ({ page }) => {
     const { send } = await open(page, 'booster', '/booster/queue');
     send(invitation());
     await expect(popup(page, 'invites you')).toHaveCount(1);
 
-    await page.getByRole('link', { name: 'Assigned' }).click();
+    await page.getByRole('link', { name: 'My Orders' }).click();
 
-    await expect(page).toHaveURL('/booster/assigned');
+    await expect(page).toHaveURL('/booster/orders');
     await expect(popups(page)).toHaveCount(0);
   });
 
@@ -66,12 +66,12 @@ test.describe('Whoever is invited to a team', () => {
     await expect(popups(page)).toHaveCount(0);
   });
 
-  test('reads in Assigned who invites them, and has answered there', async ({ page }) => {
+  test('reads in My Orders who invites them, and answers there', async ({ page }) => {
     const assigned = {
       ...ORDER, payout_amount: 13000, service_category: 'raid', estimated_minutes: 90, invitation_id: 'place-2',
       invitation_role: 'mdps', invited_by: 'Ana', invitation_expires_at: inMinutes(25),
     };
-    const { sent } = await open(page, 'booster', '/booster/assigned', { answers: { '/orders/assigned': [assigned] } });
+    const { sent } = await open(page, 'booster', '/booster/orders', { answers: { '/orders/assigned': [assigned], '/orders/': { orders: [], total: 0, page: 1, page_size: 100 } } });
 
     await page.getByText('WOW-7', { exact: true }).click();
 
@@ -82,7 +82,7 @@ test.describe('Whoever is invited to a team', () => {
 });
 
 test('Whoever wins the roll of a team is told to build it', async ({ page }) => {
-  const { send } = await open(page, 'booster', '/booster/rolling');
+  const { send } = await open(page, 'booster', '/booster/queue');
 
   send({ type: 'team_lead', data: { order_id: ORDER.id, order_number: 'WOW-7', required_boosters: 5 } });
 
@@ -124,8 +124,8 @@ test.describe('The panel of the team', () => {
     const { sent } = await open(page, 'booster', '/booster/orders');
     const section = await panel(page);
 
-    expect(await section.getByLabel('Team booster').locator('option').allTextContents())
-      .toEqual(['Select booster', 'Bea · healer', 'Cid · unavailable · in 1 active order', 'Dan · in 2 active orders']);
+    await expect(section.getByLabel('Team booster').locator('option'))
+      .toHaveText(['Select booster', 'Bea · healer', 'Cid · unavailable · in 1 active order', 'Dan · in 2 active orders']);
     await section.getByLabel('Team booster').selectOption('booster-4');
     await section.getByLabel('Team role').selectOption('rdps');
     await expect(section.getByText('Dan is in 2 active orders now. You can invite them all the same.')).toBeVisible();
@@ -134,12 +134,12 @@ test.describe('The panel of the team', () => {
   });
 
   for (const [delivery, text] of [
-    [null, 'Not sent in Discord yet. They can already answer in Assigned on the website.'],
+    [null, 'Not sent in Discord yet. They can already answer in My Orders on the website.'],
     ['sent', 'Message sent in Discord.'],
-    ['dm_closed', 'Their private messages are closed. Discord mentioned them in the orders channel, and they can answer in Assigned on the website.'],
-    ['not_mentioned', 'Their private messages are closed, and Discord could not mention them. Tell them to answer in Assigned on the website.'],
+    ['dm_closed', 'Their private messages are closed. Discord mentioned them in the orders channel, and they can answer in My Orders on the website.'],
+    ['not_mentioned', 'Their private messages are closed, and Discord could not mention them. Tell them to answer in My Orders on the website.'],
     ['not_in_server', 'They are not in the Discord server. Ask them to join: the message is sent when they do.'],
-    ['failed', 'Discord could not send the message. It is tried again, and they can answer in Assigned on the website.'],
+    ['failed', 'Discord could not send the message. It is tried again, and they can answer in My Orders on the website.'],
   ] as const) {
     test(`says how an invitation went and what to do: ${delivery}`, async ({ page }) => {
       const guest = member('place-2', 'Bea', 'healer', { status: 'invited', delivery });
@@ -240,7 +240,7 @@ test.describe('An admin, from the page of the order', () => {
 test('The roll of a team offers the roles that it needs', async ({ page }) => {
   const rolling = { ...ORDER, status: 'rolling', booster_id: null, roll_winner_id: null, assembly_status: null, roll_ends_at: inMinutes(5) };
   const needs = { healer: 1, mdps: 4 };
-  await open(page, 'booster', '/booster/rolling', { answers: {
+  await open(page, 'booster', '/booster/queue', { answers: {
     '/orders/rolling/active': [{ ...rolling, role_template_override: needs }, { ...rolling, id: 'order-8', order_number: 'WOW-8', role_template_override: null }],
   } });
   const roles = page.getByRole('group', { name: 'Roll as' }).getByRole('button');

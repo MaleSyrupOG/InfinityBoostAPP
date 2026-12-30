@@ -127,9 +127,10 @@ const OTHERS: Record<StateOf, Record<string, StatusStyle>> = {
     breached: { label: 'Breached', className: 'bg-red-500/20 text-red-400' },
     resolved: { label: 'Resolved', className: 'bg-green-500/20 text-green-400' },
   },
+  // What a booster earned with an order that they completed
   earning: {
-    pending: ORDER.pending,
-    confirmed: { label: 'Confirmed', className: 'bg-green-500/20 text-green-400' },
+    pending: { label: 'Not paid yet', className: 'bg-yellow-500/20 text-yellow-400' },
+    confirmed: { label: 'Paid', className: 'bg-green-500/20 text-green-400' },
   },
   // A payout, for whoever gets it and for the admins
   payout: {

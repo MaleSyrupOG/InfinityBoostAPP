@@ -100,8 +100,8 @@ OF_WHOEVER_ASKS = {
         "GET /orders/queue", "GET /orders/recommended", "GET /orders/rolling/active", "GET /orders/{order_id}/rolls",
     ),
     "their own work: an admin can play too": (
-        "GET /orders/assigned", "GET /orders/my-earnings", "GET /orders/my-performance", "GET /orders/my-performance/trends",
-        "GET /orders/my-performance/percentiles", "POST /orders/{order_id}/roll", "POST /orders/{order_id}/accept-assignment",
+        "GET /orders/assigned", "GET /orders/my-completed", "GET /orders/my-earnings", "GET /orders/my-performance", "GET /orders/my-performance/trends",
+        "GET /orders/my-performance/places", "POST /orders/{order_id}/roll", "POST /orders/{order_id}/accept-assignment",
         "POST /orders/{order_id}/decline-assignment",
         "GET /booster/raids", "GET /booster/raids/{number}/crew", "PUT /booster/raids/{number}/signup", "POST /booster/raids/{number}/withdraw",
         "POST /booster/raids/{number}/wrong",

@@ -374,8 +374,8 @@ async def test_expired_code_releases_only_unsent_orders(
     state = (await admin_client.get("/booster-payments/queue")).json()
     assert bool(state["queue"]) is not sent
     assert bool(state["active_payments"]) is sent
-    history = (await booster_client.get("/booster-payments/my-history")).json()
-    assert history["summary"]["total_pending_gold"] == (10000 if sent else 0)
+    earnings = (await booster_client.get("/orders/my-earnings")).json()
+    assert earnings["on_its_way"] == (10000 if sent else 0)
     pending = (await booster_client.get("/booster-payments/my-payments")).json()["pending"]
     assert [p["status"] for p in pending] == (["expired"] if sent else [])
     assert (await admin_client.get("/booster-payments?status=expired")).json()["total"] == 1
@@ -1233,16 +1233,19 @@ async def test_stale_payment_query(
 # ---------------------------------------------------------------------------
 
 
+async def _cancelled(admin_client, data: dict) -> dict:
+    """A payout that ended, so it is in the history, and not one that waits."""
+    payout = (await admin_client.post("/booster-payments/initiate", json=data)).json()
+    assert (await admin_client.post(f"/booster-payments/{payout['id']}/cancel")).status_code == 200
+    return payout
+
+
 async def test_my_history_paginated(
     admin_client, booster_client, booster_user, owes,
 ):
     """GET /my-history returns paginated results with total count."""
-    # Create 3 payments
     for amount in [5000, 6000, 7000]:
-        await admin_client.post(
-            "/booster-payments/initiate",
-            json=await owes(booster_user, amount),
-        )
+        await _cancelled(admin_client, await owes(booster_user, amount))
 
     resp = await booster_client.get(
         "/booster-payments/my-history",
@@ -1252,18 +1255,13 @@ async def test_my_history_paginated(
     body = resp.json()
     assert len(body["payments"]) == 2
     assert body["total"] >= 3
-    assert "summary" in body
 
 
 async def test_my_history_search_by_code(
     admin_client, booster_client, booster_user, owes,
 ):
     """Code search filters correctly via ILIKE prefix."""
-    init_resp = await admin_client.post(
-        "/booster-payments/initiate",
-        json=await owes(booster_user, 4400),
-    )
-    code = init_resp.json()["payment_code"]
+    code = (await _cancelled(admin_client, await owes(booster_user, 4400)))["payment_code"]
 
     resp = await booster_client.get(
         "/booster-payments/my-history",
@@ -1271,18 +1269,14 @@ async def test_my_history_search_by_code(
     )
     assert resp.status_code == 200
     body = resp.json()
-    assert body["total"] >= 1
-    assert any(p["amount"] == 4400 for p in body["payments"])
+    assert [p["amount"] for p in body["payments"]] == [4400]
 
 
 async def test_my_history_date_range(
     admin_client, booster_client, booster_user, owes,
 ):
     """Date range filter returns only matching payments."""
-    await admin_client.post(
-        "/booster-payments/initiate",
-        json=await owes(booster_user, 3300),
-    )
+    await _cancelled(admin_client, await owes(booster_user, 3300))
 
     today = _utc_now_naive().strftime("%Y-%m-%d")
     resp = await booster_client.get(
@@ -1302,46 +1296,17 @@ async def test_my_history_date_range(
     assert resp2.json()["total"] == 0
 
 
-async def test_my_history_summary_stats(
-    admin_client, booster_client, booster_user, owes,
-):
-    """Summary stats reflect correct totals."""
-    init_resp = await admin_client.post(
-        "/booster-payments/initiate",
-        json=await owes(booster_user, 22000),
-    )
-    payment_id = init_resp.json()["id"]
-    code = init_resp.json()["payment_code"]
-
-    # Mark sent + confirm
-    await admin_client.post(f"/booster-payments/{payment_id}/mark-sent")
-    await booster_client.post(
-        "/booster-payments/confirm",
-        json={"payment_code": code},
-    )
-
-    resp = await booster_client.get("/booster-payments/my-history")
-    assert resp.status_code == 200
-    summary = resp.json()["summary"]
-    assert summary["total_confirmed_gold"] >= 22000
-    assert summary["confirmed_count"] >= 1
-
-
-async def test_my_history_hides_code_for_pending(
+async def test_my_history_shows_the_code_only_of_what_was_confirmed(
     admin_client, booster_client, booster_user, owes,
 ):
     """payment_code is None for non-CONFIRMED payments."""
-    await admin_client.post(
-        "/booster-payments/initiate",
-        json=await owes(booster_user, 8800),
-    )
+    await _cancelled(admin_client, await owes(booster_user, 8800))
+    confirmed = (await admin_client.post("/booster-payments/initiate", json=await owes(booster_user, 22000))).json()
+    await admin_client.post(f"/booster-payments/{confirmed['id']}/mark-sent")
+    code = confirmed["payment_code"]
+    assert (await booster_client.post("/booster-payments/confirm", json={"payment_code": code})).status_code == 200
 
     resp = await booster_client.get("/booster-payments/my-history")
     assert resp.status_code == 200
-    # Find the 8800 payment (should be PENDING, code hidden)
-    pending_payment = next(
-        (p for p in resp.json()["payments"] if p["amount"] == 8800),
-        None,
-    )
-    assert pending_payment is not None
-    assert pending_payment["payment_code"] is None
+    codes = {p["amount"]: p["payment_code"] for p in resp.json()["payments"]}
+    assert (codes[8800], codes[22000]) == (None, code)

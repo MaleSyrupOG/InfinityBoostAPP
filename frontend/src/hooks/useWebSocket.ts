@@ -10,6 +10,7 @@ import { createLiveRefresh } from '../utils/liveRefresh'
 import { ADVERTISER_KEYS } from '../utils/handOver'
 import { PAYOUT_KEYS } from '../utils/payouts'
 import { counted, formatPercent, showTimes } from '../utils/format'
+import { ROUTES } from '../constants/routes'
 
 interface WebSocketMessage {
   /** `connected`: the server took this page. Until it says so it can still close it. */
@@ -147,12 +148,12 @@ export function useOrderWebSocket() {
 
           case 'team_invitation':
             live.refresh(['orders', 'assigned'], ...BELL_KEYS)
-            showInvitation(message.data, () => latest.current.navigate('/booster/assigned'))
+            showInvitation(message.data, () => latest.current.navigate(ROUTES.boosterOrders))
             break
 
           case 'team_lead':
             live.refresh(['booster-orders'], ...BELL_KEYS)
-            showLead(message.data, () => latest.current.navigate('/booster/orders'))
+            showLead(message.data, () => latest.current.navigate(ROUTES.boosterOrders))
             break
 
           case 'screenshots_update':
@@ -236,7 +237,7 @@ export function useOrderWebSocket() {
             live.refresh(['my-orders'])
             live.refresh(['rolling-orders'])
             live.refresh(['rolls'])
-            showAssigned(message.data, () => latest.current.navigate('/booster/assigned'))
+            showAssigned(message.data, () => latest.current.navigate(ROUTES.boosterOrders))
             break
 
           case 'step_update':

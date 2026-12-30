@@ -9,20 +9,21 @@ import {
 } from 'recharts'
 import type { PerformanceTrendPoint } from '../../../services/api'
 import ChartTooltip from './ChartTooltip'
+import { counted } from '../../../utils/format'
 
 interface CompletionsTrendChartProps {
   data: PerformanceTrendPoint[]
 }
 
 function renderValue(point: PerformanceTrendPoint) {
-  return { text: `${point.completions} completions`, color: 'text-wow-gold' }
+  return { text: counted(point.completions, 'completed order'), color: 'text-wow-gold' }
 }
 
 function CompletionsTrendChart({ data }: CompletionsTrendChartProps) {
   if (data.length === 0) {
     return (
       <div className="flex items-center justify-center h-full text-gray-500 text-sm">
-        No completion data
+        No completed orders
       </div>
     )
   }

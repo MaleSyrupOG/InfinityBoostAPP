@@ -620,33 +620,34 @@ class AssignedOrderResponse(BaseModel):
     invitation_expires_at: datetime | None = None
 
 
-class EarningsEntryResponse(BaseModel):
-    """A single earnings entry for the booster earnings dashboard."""
+class CompletedJobResponse(BaseModel):
+    """What a booster finished: an order, or a raid run with all of its seats."""
     order_id: str
     order_number: str
-    run_number: int | None = None  # it is a raid run, with all of its seats
+    run_number: int | None = None  # it is a raid run: they open it, and not the orders of its customers
     service_name: str
-    gold_amount: int
-    status: str
+    character_name: str | None = None  # not of a run: each seat has its own
+    character_realm: str | None = None
     completed_at: datetime | None = None
+    gold_amount: int
+    status: str  # confirmed: it was paid. pending: not yet
+    rating: int | None = None
+
+
+class CompletedJobsResponse(BaseModel):
+    """The completed orders of a booster, the last one first."""
+    jobs: list[CompletedJobResponse]
+    total: int
+    page: int
+    page_size: int
 
 
 class BoosterEarningsResponse(BaseModel):
     """Aggregated booster earnings across all orders."""
     pending_earnings: int
+    on_its_way: int  # how much of what is pending is in a payout that is not confirmed yet
     confirmed_earnings: int
     lifetime_earnings: int
-    recent_entries: list[EarningsEntryResponse]
-
-
-class RecentCompletionEntry(BaseModel):
-    """A single recent completion for the booster performance dashboard."""
-    order_id: str
-    order_number: str
-    run_number: int | None = None  # it is a raid run, with all of its seats
-    service_name: str
-    completed_at: datetime | None = None
-    rating: int | None = None
 
 
 class BoosterPerformanceResponse(BaseModel):
@@ -656,7 +657,6 @@ class BoosterPerformanceResponse(BaseModel):
     review_count: int
     avg_response_time_minutes: float | None = None
     acceptance_rate: float | None = None
-    recent_completions: list[RecentCompletionEntry]
 
 
 class PerformanceTrendPoint(BaseModel):
@@ -685,13 +685,18 @@ class PerformanceTrendsResponse(BaseModel):
     granularity: str
 
 
-class BoosterPercentilesResponse(BaseModel):
-    """Booster percentile rankings relative to active peers."""
-    completions_percentile: float | None = None
-    rating_percentile: float | None = None
-    response_time_percentile: float | None = None
-    acceptance_rate_percentile: float | None = None
-    peer_count: int
+class PlaceResponse(BaseModel):
+    """The place of somebody among the ones who have the figure. The best of four is 1 of 4."""
+    place: int
+    of: int
+
+
+class BoosterPlacesResponse(BaseModel):
+    """The place of a booster among the others in each figure. None: they do not have it."""
+    completions: PlaceResponse | None = None
+    rating: PlaceResponse | None = None
+    response_time: PlaceResponse | None = None
+    acceptance_rate: PlaceResponse | None = None
 
 
 class RecommendedOrderResponse(BaseModel):

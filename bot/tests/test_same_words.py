@@ -226,6 +226,49 @@ async def test_the_list_of_their_orders_has_the_name_of_its_page(booster_cog, fa
     assert click.said[-1]["embed"].title == "My Orders"
 
 
+async def test_the_order_that_waits_for_their_answer_is_the_first_one_and_says_so(booster_cog, fake_api, fake_guild, booster_member, make_order):
+    """As the first group of My Orders on the web. It was "Confirmed", as one that they had accepted."""
+    fake_api.responses["get_booster_orders"] = [
+        *(make_order(order_number=f"WOW-{n:04}", status="completed", pending_acceptance=False) for n in range(10)),
+        make_order(order_number="WOW-0010", status="confirmed", pending_acceptance=False),
+        make_order(order_number="WOW-0011", status="confirmed", pending_acceptance=True),
+    ]
+    click = Click(booster_member, guild=fake_guild)
+    await BoosterCog.my_assigned_orders.callback(booster_cog, click)
+
+    said = [(field.name, field.value.splitlines()[-1]) for field in click.said[-1]["embed"].fields]
+    assert said[0] == ("⏳ WOW-0011", "Status: Waiting for your answer")
+    assert said[1:] == [(f"🏆 WOW-{n:04}", "Status: Completed") for n in range(9)]
+
+
+async def test_a_booster_without_orders_reads_it(booster_cog, fake_api, fake_guild, booster_member):
+    fake_api.responses["get_booster_orders"] = []
+    click = Click(booster_member, guild=fake_guild)
+    await BoosterCog.my_assigned_orders.callback(booster_cog, click)
+
+    assert click.said[-1]["content"] == "You have no orders yet."
+
+
+@pytest.mark.parametrize("on_its_way, says", [(5000, "8,125g\n5,000g of it is on its way"), (0, "8,125g")])
+async def test_what_a_booster_earned_has_the_names_of_the_web(on_its_way, says, booster_cog, fake_api, fake_guild, booster_member):
+    """It said "Pending" and "Confirmed", which are the states of a payout, and it had no total."""
+    fake_api.responses["get_booster_info"] = {
+        "completed_orders": 2, "in_progress_orders": 1, "pending_earnings": 8125, "on_its_way": on_its_way, "confirmed_earnings": 65000,
+        "lifetime_earnings": 73125, "recent_entries": [
+            {"order_number": "WOW-0002", "service_name": "Heroic Raid", "gold_amount": 8125, "status": "pending"},
+            {"order_number": "WOW-0001", "service_name": "Mythic+ 10", "gold_amount": 65000, "status": "confirmed"},
+        ],
+    }
+    click = Click(booster_member, guild=fake_guild)
+    await BoosterCog.view_earnings.callback(booster_cog, click)
+
+    # Discord puts three in a row: the ones of the gold are together, as on the web
+    assert [(field.name, field.value) for field in click.said[-1]["embed"].fields] == [
+        ("Not paid yet", says), ("Paid", "65,000g"), ("Total", "73,125g"), ("Completed Orders", "2"), ("Orders In Progress", "1"),
+        ("Recently Completed", "WOW-0002 · Heroic Raid · 8,125g (Not paid yet)\nWOW-0001 · Mythic+ 10 · 65,000g (Paid)"),
+    ]
+
+
 async def test_every_message_of_a_payout_calls_it_a_payout(api, tickets, fake_bot, booster_member, customer_member, fake_guild):  # noqa: F811
     """It was "Payment Confirmed!", the title that a customer reads when they have paid, and its code had two names."""
     paid = {"booster_discord_id": "111", "amount": 86666, "payment_code": CODE, "order_numbers": [NUMBER]}

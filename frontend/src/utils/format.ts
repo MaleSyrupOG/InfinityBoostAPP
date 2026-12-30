@@ -3,8 +3,17 @@ const compact = new Intl.NumberFormat(LOCALE, { notation: 'compact', maximumFrac
 const percent = new Intl.NumberFormat(LOCALE, { maximumFractionDigits: 2 })
 const change = new Intl.NumberFormat(LOCALE, { maximumFractionDigits: 2, signDisplay: 'exceptZero' })
 
+/** "1,200", of what is counted. */
+export const formatCount = (count: number): string => count.toLocaleString(LOCALE)
+
 /** "1 order" and "2 orders". `many` is for a word that does not only take an s: entries. The backend and the bot have it too. */
-export const counted = (count: number, one: string, many = `${one}s`) => `${count.toLocaleString(LOCALE)} ${count === 1 ? one : many}`
+export const counted = (count: number, one: string, many = `${one}s`) => `${formatCount(count)} ${count === 1 ? one : many}`
+
+const nth = new Intl.PluralRules(LOCALE, { type: 'ordinal' })
+const ENDINGS: Partial<Record<Intl.LDMLPluralRule, string>> = { one: 'st', two: 'nd', few: 'rd' }
+
+/** The place of somebody: "1st", "2nd", "11th". */
+export const ordinal = (place: number): string => `${formatCount(place)}${ENDINGS[nth.select(place)] ?? 'th'}`
 
 /** "15%" and "87.5%". `signed` is for how much something went up or down: "+12.5%". */
 export const formatPercent = (value: number, signed = false) => `${(signed ? change : percent).format(value)}%`
@@ -55,6 +64,9 @@ export const goldPaid = (order: { gold_paid: number; collected_by?: { name: stri
 export function formatQuotedGold(amount: number): string {
   return amount === 0 ? 'TBD' : formatGold(amount)
 }
+
+/** What a booster gets for an order. In a team it is what each one gets, and not a total that they share: Discord says it like this too. */
+export const payoutEach = (amount: number, boosters: number): string => `${formatQuotedGold(amount)}${amount && boosters > 1 ? ' each' : ''}`
 
 /** A time of the API. Without a zone it is UTC, and the browser would read it as its own: every date of a page goes through here. */
 export function utcDate(value: string): Date {

@@ -1,17 +1,22 @@
 import PageTitle from '../../components/PageTitle'
 import StatusBadge from '../../components/ui/StatusBadge'
-import { formatQuotedGold, orderPrice, formatDateTime, formatDuration, timeAgo } from '../../utils/format'
-import { useState } from 'react'
+import { FailedQuery } from '../../components/ui/QueryError'
+import { counted, orderPrice, formatDateTime, formatDuration, payoutEach, timeAgo } from '../../utils/format'
 import { useQuery } from '@tanstack/react-query'
 import { useAuth } from '../../context/AuthContext'
 import { hasRole } from '../../services/api/auth'
-import { ordersApi, QueueOrder, categoryName } from '../../services/api'
+import { ordersApi, Order, QueueOrder, categoryName } from '../../services/api'
 import { ROLE_DISPLAY } from './shared/boosterHelpers'
+import ListAndDetail from './shared/ListAndDetail'
+import OrderDetailPanel from './shared/OrderDetailPanel'
+import { OrderGroup, OrderRow } from './shared/OrderRow'
+import RollCountdown from './shared/RollCountdown'
+import { useOpenedOrder } from './shared/useOpenedOrder'
 import EmptyState from '../../components/EmptyState'
 import BoosterPageSkeleton from '../../components/booster/BoosterPageSkeleton'
 import RecommendedOrders from '../../components/booster/RecommendedOrders'
 import SayWhatYouBoost from '../../components/booster/SayWhatYouBoost'
-import { soldAs } from '../../utils/status'
+import { orderStatus, soldAs } from '../../utils/status'
 
 function FactionIcon({ faction }: { faction: string }) {
   if (faction === 'horde') {
@@ -20,20 +25,26 @@ function FactionIcon({ faction }: { faction: string }) {
   return <span className="text-blue-400 font-bold text-xs">A</span>
 }
 
+/** One of the orders of the page: it is open for a roll, or it will be. */
+interface Listed { order_number: string; rolling?: Order; next?: QueueOrder }
+
+/** The orders that a booster can take: first the ones that are open for a roll, and then the ones that will be. */
 export default function QueuePage() {
   const { isAuthenticated, user } = useAuth()
-  const [selectedOrderId, setSelectedOrderId] = useState<string | null>(null)
-  const [sortNewestFirst, setSortNewestFirst] = useState(true)
-
   const enabled = isAuthenticated && (hasRole(user, 'booster') || hasRole(user, 'admin'))
 
-  const { data: queueData, isLoading, isError } = useQuery({
+  const rolling = useQuery({
+    queryKey: ['rolling-orders'],
+    queryFn: () => ordersApi.getActiveRolls(),
+    enabled,
+    refetchInterval: 10000,
+  })
+  const queue = useQuery({
     queryKey: ['orders', 'queue'],
     queryFn: () => ordersApi.getQueue(),
     enabled,
     refetchInterval: 15000,
   })
-
   const { data: recommendedData, isLoading: isRecLoading } = useQuery({
     queryKey: ['booster-recommended'],
     queryFn: () => ordersApi.getRecommended(),
@@ -42,147 +53,98 @@ export default function QueuePage() {
     refetchInterval: 30000,
   })
 
-  const queueOrders: QueueOrder[] = queueData?.data || []
-  const recommendedOrders = recommendedData?.data || []
+  const openForRoll: Order[] = rolling.data?.data ?? []
+  // The list of before can still have an order that has just opened
+  const comingNext: QueueOrder[] = (queue.data?.data ?? []).filter(({ id }) => !openForRoll.some((order) => order.id === id))
+  const recommendedOrders = recommendedData?.data ?? []
+  const { opened, open, close } = useOpenedOrder<Listed>([
+    ...openForRoll.map((order) => ({ order_number: order.order_number, rolling: order })),
+    ...comingNext.map((order) => ({ order_number: order.order_number, next: order })),
+  ], rolling.isFetching || queue.isFetching)
+  const number = opened?.order_number
 
-  const sortedOrders = sortNewestFirst
-    ? [...queueOrders].reverse()
-    : queueOrders
-
-  const selectedOrder = sortedOrders.find((o) => o.id === selectedOrderId) || null
+  const failed = [rolling, queue].find((query) => query.isLoadingError)
+  const isEmpty = openForRoll.length + comingNext.length === 0
 
   return (
-    <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-      <SayWhatYouBoost className="lg:col-span-3" />
-      {/* Order List */}
-      <div className="lg:col-span-1">
-        {isRecLoading && (
-          <div className="bg-wow-accent rounded-lg p-5 mb-6 animate-pulse" data-testid="recommendations-skeleton">
-            <div className="h-4 bg-gray-700 rounded w-40 mb-4" />
-            <div className="space-y-3">
-              <div className="h-16 bg-midnight-void/50 rounded-lg" />
-              <div className="h-16 bg-midnight-void/50 rounded-lg" />
-            </div>
+    <>
+      <SayWhatYouBoost className={`mb-6 ${opened ? 'max-lg:hidden' : ''}`} />
+      <ListAndDetail
+        opened={number}
+        onBack={close}
+        list={<>
+          <div className="card p-4">
+            <PageTitle className="mb-4" />
+            {/* If one of the lists cannot be read, the other one is still good */}
+            {failed && <FailedQuery query={failed} what={failed === rolling ? 'the orders that are open for a roll' : 'the orders that come next'} />}
+            {isEmpty && (rolling.isLoading || queue.isLoading) ? <BoosterPageSkeleton />
+              : isEmpty ? !failed && (
+                <EmptyState variant="rolling" title="No Orders Available" description="No orders available right now. Check back soon!" />
+              ) : failed !== rolling && (
+                <div className={failed ? 'mt-4' : ''}>
+                  <OrderGroup name="Open for roll" count={openForRoll.length} icon={orderStatus('rolling').icon} tone="purple">
+                    {openForRoll.length === 0 && <p className="text-sm text-gray-400">No order is open for a roll now.</p>}
+                    {openForRoll.map((order) => (
+                      <OrderRow
+                        key={order.id} number={order.order_number} name={soldAs(order)} about={`${order.character_realm} (${order.region.toUpperCase()})`}
+                        gold={payoutEach(order.my_payout ?? 0, order.required_boosters)} tone="purple"
+                        isOpen={number === order.order_number} onOpen={() => open(order.order_number)}
+                      >
+                        {order.required_boosters > 1 && <span className="block text-xs text-purple-300 mt-1">Leader roll · Team of {order.required_boosters}</span>}
+                        <span className="flex items-center justify-between gap-2 text-xs text-gray-500 mt-2">
+                          {order.roll_ends_at && <span>Time left: <RollCountdown endTime={order.roll_ends_at} /></span>}
+                          <span className="ml-auto">{counted(order.roll_count || 0, 'roll')}</span>
+                        </span>
+                      </OrderRow>
+                    ))}
+                  </OrderGroup>
+                </div>
+              )}
           </div>
-        )}
-        {!isRecLoading && recommendedOrders.length > 0 && (
-          <RecommendedOrders
-            orders={recommendedOrders}
-            onOrderClick={(id) => {
-              setSelectedOrderId(id)
-              document.getElementById(`queue-order-${id}`)?.scrollIntoView({
-                behavior: 'smooth',
-                block: 'nearest',
-              })
-            }}
-          />
-        )}
-        <div className="card p-4">
-          <div className="flex items-center justify-between mb-4">
-            <PageTitle />
-            <button
-              onClick={() => setSortNewestFirst((v) => !v)}
-              className="text-xs text-gray-400 hover:text-white transition-colors px-2 py-1 rounded border border-gray-700 hover:border-gray-500"
-            >
-              {sortNewestFirst ? 'Newest first' : 'Oldest first'}
-            </button>
-          </div>
 
-          {isLoading && <BoosterPageSkeleton />}
-
-          {!isLoading && isError && (
-            <div className="p-4 bg-red-500/10 border border-red-500/30 rounded-lg text-sm text-red-400">
-              Failed to load the available orders. Retrying automatically...
-            </div>
-          )}
-
-          {!isLoading && !isError && queueOrders.length === 0 && (
-            <EmptyState
-              variant="rolling"
-              title="No Orders Available"
-              description="No orders available right now. Check back soon!"
-            />
-          )}
-
-          <div className="space-y-3 max-h-[calc(100vh-280px)] overflow-y-auto">
-            {sortedOrders.map((order) => (
-              <div
-                key={order.id}
-                id={`queue-order-${order.id}`}
-                onClick={() => setSelectedOrderId(order.id)}
-                className={`p-4 rounded-lg cursor-pointer transition-all border-2 ${
-                  selectedOrderId === order.id
-                    ? 'bg-blue-500/20 border-blue-500'
-                    : 'bg-midnight-void/50 border-transparent hover:border-blue-500/50'
-                }`}
-              >
-                <div className="flex items-start justify-between gap-2 mb-2">
-                  <div className="flex-1 min-w-0">
-                    <div className="font-bold text-white truncate">
-                      {soldAs(order)}
-                    </div>
-                    <div className="text-xs text-gray-500">{order.order_number}</div>
-                  </div>
-                  <div className="text-right shrink-0">
-                    <div className="text-xs text-wow-gold">
-                      {orderPrice(order)}
-                    </div>
-                    <div className="text-sm font-medium text-green-400">
-                      {formatQuotedGold(order.payout_gold)}
-                    </div>
-                    {order.required_boosters > 1 && (
-                      <div className="text-xs text-gray-500">per booster</div>
-                    )}
-                  </div>
-                </div>
-
-                <div className="flex items-center justify-between text-xs text-gray-500">
-                  <div className="flex items-center gap-2">
-                    <span className="px-1.5 py-0.5 rounded bg-gray-700 text-gray-300 uppercase">
-                      {order.region}
-                    </span>
-                    <FactionIcon faction={order.faction} />
-                    {order.estimated_minutes != null && (
-                      <span>{formatDuration(order.estimated_minutes)}</span>
-                    )}
-                  </div>
-                  <span>{timeAgo(order.created_at)}</span>
-                </div>
-
-                {/* Mobile: show extra info inline */}
-                <div className="mt-2 flex items-center gap-2 text-xs text-gray-500 lg:hidden">
-                  <span>{order.character_name}</span>
-                  <span>-</span>
-                  <span>{order.character_realm}</span>
-                </div>
+          {isRecLoading && (
+            <div className="bg-wow-accent rounded-lg p-5 animate-pulse" data-testid="recommendations-skeleton">
+              <div className="h-4 bg-gray-700 rounded w-40 mb-4" />
+              <div className="space-y-3">
+                <div className="h-16 bg-midnight-void/50 rounded-lg" />
+                <div className="h-16 bg-midnight-void/50 rounded-lg" />
               </div>
-            ))}
-          </div>
-        </div>
-      </div>
+            </div>
+          )}
+          {!isRecLoading && <RecommendedOrders orders={recommendedOrders} onOrderClick={open} />}
 
-      {/* Detail Panel — hidden on mobile unless selected */}
-      <div className="lg:col-span-2 hidden lg:block">
-        {!selectedOrder ? (
-          <div className="card p-8">
-            <EmptyState
-              variant="generic"
-              title="Select an Order"
-              description="Click on an order from the list to view details"
-            />
-          </div>
-        ) : (
-          <QueueOrderDetail order={selectedOrder} />
-        )}
-      </div>
-
-      {/* Mobile detail: show below list when selected */}
-      {selectedOrder && (
-        <div className="lg:hidden">
-          <QueueOrderDetail order={selectedOrder} />
-        </div>
-      )}
-    </div>
+          {comingNext.length > 0 && (
+            <div className="card p-4">
+              <OrderGroup name="Coming next" count={comingNext.length} tone="blue">
+                {comingNext.map((order) => (
+                  <OrderRow
+                    key={order.id} number={order.order_number} name={soldAs(order)} about={`${order.character_name}-${order.character_realm}`}
+                    gold={payoutEach(order.payout_gold, order.required_boosters)} corner={<span className="text-xs text-wow-gold">{orderPrice(order)}</span>} tone="blue"
+                    isOpen={number === order.order_number} onOpen={() => open(order.order_number)}
+                  >
+                    <span className="flex items-center justify-between gap-2 text-xs text-gray-500 mt-2">
+                      <span className="flex items-center gap-2">
+                        <span className="px-1.5 py-0.5 rounded bg-gray-700 text-gray-300 uppercase">
+                          {order.region}
+                        </span>
+                        <FactionIcon faction={order.faction} />
+                        {order.estimated_minutes != null && (
+                          <span>{formatDuration(order.estimated_minutes)}</span>
+                        )}
+                      </span>
+                      <span>{timeAgo(order.created_at)}</span>
+                    </span>
+                  </OrderRow>
+                ))}
+              </OrderGroup>
+            </div>
+          )}
+        </>}
+      >
+        {opened?.rolling ? <OrderDetailPanel key={opened.rolling.id} selectedOrder={opened.rolling} userId={user!.id} />
+          : opened?.next && <QueueOrderDetail order={opened.next} />}
+      </ListAndDetail>
+    </>
   )
 }
 
@@ -197,7 +159,7 @@ function QueueOrderDetail({ order }: { order: QueueOrder }) {
   return (
     <div className="card p-6">
       <div className="flex items-start justify-between gap-4 mb-6">
-        <div>
+        <div className="min-w-0 break-words">
           <h2 className="text-xl font-bold text-wow-gold">{order.order_number}</h2>
           <p className="text-gray-400">{soldAs(order)}</p>
           {order.service_category && (
@@ -209,7 +171,7 @@ function QueueOrderDetail({ order }: { order: QueueOrder }) {
         <StatusBadge status={order.status} size="md" />
       </div>
 
-      <div className="grid grid-cols-2 gap-4 text-sm">
+      <div className="grid grid-cols-2 gap-4 text-sm [&_.font-medium]:break-words">
         <div>
           <span className="text-gray-500">Character:</span>
           <div className="font-medium">{order.character_name}</div>
@@ -232,7 +194,7 @@ function QueueOrderDetail({ order }: { order: QueueOrder }) {
         </div>
         <div>
           <span className="text-gray-500">Your Payout:</span>
-          <div className="font-medium text-green-400">{formatQuotedGold(order.payout_gold)}</div>
+          <div className="font-medium text-green-400">{payoutEach(order.payout_gold, order.required_boosters)}</div>
         </div>
         {order.estimated_minutes != null && (
           <div>
@@ -280,9 +242,7 @@ function QueueOrderDetail({ order }: { order: QueueOrder }) {
 
       <div className="mt-6 p-4 bg-blue-500/10 border border-blue-500/30 rounded-lg">
         <p className="text-sm text-gray-300">
-          {order.required_boosters > 1
-            ? 'The highest roll leads the team. When the round opens, roll once in Rolling or Discord Active Orders.'
-            : 'This order is waiting for an admin to start the roll period. Once rolling begins, head to Discord to roll for assignment.'}
+          When it opens for a roll, the buttons to roll are here. The highest roll {order.required_boosters > 1 ? 'leads the team' : 'gets the order'}.
         </p>
       </div>
     </div>

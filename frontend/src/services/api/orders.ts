@@ -249,31 +249,35 @@ export interface AssignedOrder {
   invitation_expires_at: string | null
 }
 
-export interface EarningsEntry {
+/** What a booster finished: an order, or a raid run with all of its seats. */
+export interface CompletedJob {
   order_id: string
   order_number: string
-  /** It is a raid run, with all of its seats: a booster opens the run, and not the orders of its customers. */
-  run_number?: number | null
+  /** It is a raid run: a booster opens the run, and not the orders of its customers. */
+  run_number: number | null
   service_name: string
-  gold_amount: number
-  status: 'pending' | 'confirmed'
+  character_name: string | null
+  character_realm: string | null
   completed_at: string | null
+  gold_amount: number
+  /** If it was paid. The names are the ones of `earning` in utils/status.ts. */
+  status: 'pending' | 'confirmed'
+  rating: number | null
+}
+
+export interface CompletedJobs {
+  jobs: CompletedJob[]
+  total: number
+  page: number
+  page_size: number
 }
 
 export interface BoosterEarnings {
   pending_earnings: number
+  /** How much of what is pending is in a payout that they have not confirmed. */
+  on_its_way: number
   confirmed_earnings: number
   lifetime_earnings: number
-  recent_entries: EarningsEntry[]
-}
-
-export interface RecentCompletion {
-  order_id: string
-  order_number: string
-  run_number?: number | null
-  service_name: string
-  completed_at: string | null
-  rating: number | null
 }
 
 export interface BoosterPerformance {
@@ -282,7 +286,6 @@ export interface BoosterPerformance {
   review_count: number
   avg_response_time_minutes: number | null
   acceptance_rate: number | null
-  recent_completions: RecentCompletion[]
 }
 
 export interface PerformanceTrendPoint {
@@ -308,12 +311,15 @@ export interface PerformanceTrendsResponse {
   granularity: string
 }
 
-export interface BoosterPercentiles {
-  completions_percentile: number | null
-  rating_percentile: number | null
-  response_time_percentile: number | null
-  acceptance_rate_percentile: number | null
-  peer_count: number
+/** 1 of 4: the best of the four who have the figure. */
+export interface BoosterPlace { place: number; of: number }
+
+/** Null: they do not have the figure. */
+export interface BoosterPlaces {
+  completions: BoosterPlace | null
+  rating: BoosterPlace | null
+  response_time: BoosterPlace | null
+  acceptance_rate: BoosterPlace | null
 }
 
 export interface RecommendedOrder {
@@ -413,11 +419,12 @@ export const ordersApi = {
   getAssigned: () => api.get<AssignedOrder[]>('/orders/assigned'),
   acceptAssignment: (id: string) => api.post(`/orders/${id}/accept-assignment`),
   declineAssignment: (id: string) => api.post(`/orders/${id}/decline-assignment`),
-  // Earnings
+  // The orders that a booster completed, and what they earned
+  getMyCompleted: (params: { page: number; page_size: number }) => api.get<CompletedJobs>('/orders/my-completed', { params }),
   getMyEarnings: () => api.get<BoosterEarnings>('/orders/my-earnings'),
   // Performance metrics
   getMyPerformance: () => api.get<BoosterPerformance>('/orders/my-performance'),
   getMyPerformanceTrends: (params?: { start_date?: string; end_date?: string; granularity?: 'week' | 'month'; time_zone?: string }) =>
     api.get<PerformanceTrendsResponse>('/orders/my-performance/trends', { params }),
-  getMyPercentiles: () => api.get<BoosterPercentiles>('/orders/my-performance/percentiles'),
+  getMyPlaces: () => api.get<BoosterPlaces>('/orders/my-performance/places'),
 }

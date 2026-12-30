@@ -180,7 +180,7 @@ async def help_command(interaction: discord.Interaction):
             value=(
                 "`/booster available` - Toggle your availability\n"
                 "`/booster specialties` - Say what you boost\n"
-                "`/booster my-orders` - View your assigned orders\n"
+                "`/booster my-orders` - View the orders that you boost\n"
                 "`/booster track` - Update tracking step for your order\n"
                 "`/booster complete` - Complete your order at its last stage\n"
                 "`/booster progress` - Post a progress update\n"

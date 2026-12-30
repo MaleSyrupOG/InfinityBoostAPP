@@ -136,20 +136,17 @@ function BoosterSidebar({
   // Who waits for their answer, in the runs that they lead
   const waitingCount = (Array.isArray(raidsData?.data) ? raidsData.data : [])
     .reduce((sum, { is_leader, waiting }) => sum + (is_leader ? waiting ?? 0 : 0), 0)
-  const rollingCount = rollingData?.data?.length ?? 0
-  const queueCount = queueData?.data?.length ?? 0
+  // An order that has just opened for a roll can still be in the other list
+  const availableCount = new Set([...(rollingData?.data ?? []), ...(queueData?.data ?? [])].map(({ id }: { id: string }) => id)).size
   const assignedCount = assignedData?.data?.length ?? 0
 
   const sections: NavSection[] = BOOSTER_PAGES.map((section) => ({
     ...section,
     items: section.items.map((item) => {
-      if (item.to === '/booster/rolling') {
-        return { ...item, badge: rollingCount }
-      }
       if (item.to === '/booster/queue') {
-        return { ...item, badge: queueCount }
+        return { ...item, badge: availableCount }
       }
-      if (item.to === '/booster/assigned') {
+      if (item.to === '/booster/orders') {
         return { ...item, badge: assignedCount }
       }
       if (item.to === '/booster/raids') {
@@ -192,11 +189,12 @@ function BoosterSidebar({
         />
       )}
 
-      {/* Mobile drawer. Closed, it is only out of sight: the keyboard must not go through it */}
+      {/* Mobile drawer. Closed, it is only out of sight: the keyboard must not go through it. It is over the pop-ups too: the one of an order
+          that waits would cover the page where they answer */}
       <aside
         inert={!mobileOpen}
         className={[
-          'fixed inset-y-0 left-0 z-50 w-64 bg-wow-card transform transition-transform duration-300 ease-in-out md:hidden flex flex-col',
+          'fixed inset-y-0 left-0 z-[1000000000] w-64 bg-wow-card transform transition-transform duration-300 ease-in-out md:hidden flex flex-col',
           mobileOpen ? 'translate-x-0' : '-translate-x-full',
         ].join(' ')}
       >

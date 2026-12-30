@@ -1,6 +1,6 @@
 """Booster earnings dashboard tests: aggregation, filtering, authorization.
 
-Tests the GET /orders/my-earnings endpoint against the real PostgreSQL test database.
+Tests the GET /orders/my-earnings and GET /orders/my-completed endpoints against the real PostgreSQL test database.
 """
 
 from __future__ import annotations
@@ -141,7 +141,7 @@ class TestBoosterEarnings:
     async def test_mixed_statuses_unpaid_is_pending_paid_is_confirmed(
         self, booster2_client, db_session, customer_user, booster2_user, test_service
     ):
-        """UNPAID maps to 'pending', PAID maps to 'confirmed' in entries."""
+        """UNPAID maps to 'pending', PAID maps to 'confirmed' in the completed orders."""
         await _create_order_with_booster(
             db_session, customer_user.id, booster2_user.id, test_service.id,
             payout_amount=5000, payment_status=PaymentStatus.UNPAID,
@@ -152,10 +152,9 @@ class TestBoosterEarnings:
         )
         await db_session.commit()
 
-        resp = await booster2_client.get("/orders/my-earnings")
+        resp = await booster2_client.get("/orders/my-completed")
         assert resp.status_code == 200
-        body = resp.json()
-        entries = body["recent_entries"]
+        entries = resp.json()["jobs"]
 
         statuses = {e["status"] for e in entries}
         assert "pending" in statuses
@@ -203,7 +202,6 @@ class TestBoosterEarnings:
         assert body["pending_earnings"] == 0
         assert body["confirmed_earnings"] == 0
         assert body["lifetime_earnings"] == 0
-        assert body["recent_entries"] == []
 
     async def test_customer_cannot_access_booster_earnings(
         self, customer_client
@@ -267,13 +265,13 @@ class TestBoosterEarnings:
         db_session.add_all([ob1, ob2])
         await db_session.commit()
 
-        resp1 = await booster_client.get("/orders/my-earnings")
-        resp2 = await booster2_client.get("/orders/my-earnings")
+        resp1 = await booster_client.get("/orders/my-completed")
+        resp2 = await booster2_client.get("/orders/my-completed")
         assert resp1.status_code == 200
         assert resp2.status_code == 200
 
-        b1_entries = resp1.json()["recent_entries"]
-        b2_entries = resp2.json()["recent_entries"]
+        b1_entries = resp1.json()["jobs"]
+        b2_entries = resp2.json()["jobs"]
 
         b1_order_ids = [e["order_id"] for e in b1_entries]
         b2_order_ids = [e["order_id"] for e in b2_entries]
@@ -289,16 +287,16 @@ class TestBoosterEarnings:
     async def test_entries_include_order_number_and_service_name(
         self, booster_client, db_session, customer_user, booster_user, test_service
     ):
-        """Each entry in recent_entries has order_number and service_name."""
+        """Each completed order has order_number and service_name."""
         order, _ = await _create_order_with_booster(
             db_session, customer_user.id, booster_user.id, test_service.id,
             payout_amount=7777,
         )
         await db_session.commit()
 
-        resp = await booster_client.get("/orders/my-earnings")
+        resp = await booster_client.get("/orders/my-completed")
         assert resp.status_code == 200
-        entries = resp.json()["recent_entries"]
+        entries = resp.json()["jobs"]
 
         target = next(e for e in entries if e["order_id"] == str(order.id))
         assert target["order_number"] == order.order_number
@@ -318,9 +316,9 @@ class TestBoosterEarnings:
         from app.config import get_settings
         expected_fallback = estimate_payout_per_booster(100000, 1, get_settings().booster_earnings_rate_bp)
 
-        resp = await booster2_client.get("/orders/my-earnings")
+        resp = await booster2_client.get("/orders/my-completed")
         assert resp.status_code == 200
-        entries = resp.json()["recent_entries"]
+        entries = resp.json()["jobs"]
 
         target = next(e for e in entries if e["order_id"] == str(order.id))
         assert target["gold_amount"] == expected_fallback
@@ -390,13 +388,14 @@ class TestBoosterEarnings:
             headers={"Authorization": f"Bearer {token}"},
         ) as excl_client:
             resp = await excl_client.get("/orders/my-earnings")
+            completed = await excl_client.get("/orders/my-completed")
 
         assert resp.status_code == 200
         body = resp.json()
         assert body["pending_earnings"] == 0
         assert body["confirmed_earnings"] == 0
         assert body["lifetime_earnings"] == 0
-        assert body["recent_entries"] == []
+        assert (completed.json()["jobs"], completed.json()["total"]) == ([], 0)
 
     async def test_unauthenticated_returns_401(self, client):
         """No auth token returns 401."""
@@ -419,9 +418,9 @@ class TestBoosterEarnings:
         )
         await db_session.commit()
 
-        resp = await booster_client.get("/orders/my-earnings")
+        resp = await booster_client.get("/orders/my-completed")
         assert resp.status_code == 200
-        entries = resp.json()["recent_entries"]
+        entries = resp.json()["jobs"]
         amounts = [e["gold_amount"] for e in entries]
         assert expected in amounts
 

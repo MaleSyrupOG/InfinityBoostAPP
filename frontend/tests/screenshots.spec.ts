@@ -128,7 +128,7 @@ test('a cancelled order still shows them', async ({ page }) => {
   await painted(page.getByRole('img', { name: 'First boss' }));
 });
 
-for (const [name, path] of [['My Orders', '/booster/orders'], ['the orders open for roll', '/booster/rolling']] as const) {
+for (const [name, path] of [['My Orders', '/booster/orders'], ['the orders open for roll', '/booster/queue']] as const) {
   test(`a picture is painted, uploaded and refused with its reason in ${name}`, async ({ page }) => {
     const { files } = await show(page, 'booster', path, [picture('a', 'First boss')]);
     await page.getByText('WOW-7', { exact: true }).first().click();

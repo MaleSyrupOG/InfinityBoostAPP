@@ -575,11 +575,11 @@ test('a run is one line of Booster Payouts, and it is paid at once', async ({ pa
   await expect.poll(() => server.sent[0]?.body).toEqual({ booster_id: 'b-2', amount: 370500, order_ids: ['o-1', 'o-2'] });
 });
 
-test('a booster finds the run in their earnings, and not the orders of its customers', async ({ page }) => {
-  await open(page, '/booster/earnings', { answers: {
-    '/orders/my-earnings': { pending_earnings: 370500, confirmed_earnings: 0, lifetime_earnings: 370500, recent_entries: [
-      { order_id: 'o-1', order_number: 'RUN-12', run_number: 12, service_name: ABYSS_NAME, gold_amount: 370500, status: 'pending', completed_at: '2026-12-30T10:00:00' },
-    ] }, '/booster-payments/my-payments': { pending: [], confirmed: [], total_earned: 0 },
+test('a booster finds the run in their orders, and not the ones of its customers', async ({ page }) => {
+  await open(page, '/booster/orders', { answers: {
+    '/orders/my-completed': { jobs: [
+      { order_id: 'o-1', order_number: 'RUN-12', run_number: 12, service_name: ABYSS_NAME, character_name: null, character_realm: null, gold_amount: 370500, status: 'pending', completed_at: '2026-12-30T10:00:00', rating: null },
+    ], total: 1, page: 1, page_size: 10 }, '/orders/assigned': [], '/orders/': { orders: [], total: 0, page: 1, page_size: 100 },
   } });
 
   await expect(page.getByRole('link', { name: 'RUN-12' })).toHaveAttribute('href', '/booster/raids/12');

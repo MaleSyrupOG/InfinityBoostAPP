@@ -202,7 +202,7 @@ async def test_a_run_with_a_seat_that_went_back_whole_is_paid(whole, started, ni
 
     async def how_it_is() -> tuple:
         row, = [one for one in (await admin_client.get("/admin/booster-earnings")).json()["orders"] if one["booster_id"] == str(bea.id)]
-        entry, = (await web(bea, "GET", "/orders/my-earnings")).json()["recent_entries"]
+        entry, = (await web(bea, "GET", "/orders/my-completed")).json()["jobs"]
         return row["payment_status"], row["payout_status"], entry["status"]
 
     assert await how_it_is() == ("unpaid", None, "pending")
@@ -222,7 +222,7 @@ async def test_a_run_where_everything_went_back_has_nothing_to_wait_for(started,
     await closes(returns={str(order.id): order.total_gold for order in await _orders(db_session, night)})
 
     row, = [one for one in (await admin_client.get("/admin/booster-earnings")).json()["orders"] if one["booster_id"] == str(bea.id)]
-    entry, = (await web(bea, "GET", "/orders/my-earnings")).json()["recent_entries"]
+    entry, = (await web(bea, "GET", "/orders/my-completed")).json()["jobs"]
 
     assert (row["payment_status"], entry["status"], entry["gold_amount"]) == ("paid", "confirmed", 0)
 
@@ -444,11 +444,13 @@ async def test_a_run_is_one_job(closed, night, bea, web, bot_client, admin_clien
     now = (await web(bea, "GET", "/orders/my-performance")).json()
 
     assert (now["total_completions"], now["acceptance_rate"], now["avg_response_time_minutes"]) == (1, None, None)
-    assert [(one["order_number"], one["run_number"], one["rating"]) for one in now["recent_completions"]] == [(night["name"], night["number"], None)]
     earnings = (await web(bea, "GET", "/orders/my-earnings")).json()
     assert earnings["pending_earnings"] == EARNS
-    assert [(one["order_number"], one["run_number"], one["gold_amount"], one["status"]) for one in earnings["recent_entries"]] == [
-        (night["name"], night["number"], EARNS, "pending")]
+    completed = (await web(bea, "GET", "/orders/my-completed")).json()
+    assert [(one["order_number"], one["run_number"], one["gold_amount"], one["status"], one["rating"]) for one in completed["jobs"]] == [
+        (night["name"], night["number"], EARNS, "pending", None)]
+    # Whoever boosts in a run does not read whose character each seat is of
+    assert completed["total"] == 1 and (completed["jobs"][0]["character_name"], completed["jobs"][0]["character_realm"]) == (None, None)
     trends = (await web(bea, "GET", "/orders/my-performance/trends")).json()
     assert [(one["completions"], one["earnings"]) for one in trends["data"]] == [(1, EARNS)]
     assert await get_category_counts(db_session, bea.id) == {"RAID": 1}

@@ -340,11 +340,12 @@ async def check_team_discord():
         view.stop()
         cog._active_roll_views.pop(number)
     stats = {
-        "completed_orders": 1, "in_progress_orders": 0, "confirmed_earnings": 0, "pending_earnings": 8125,
+        "completed_orders": 1, "in_progress_orders": 0, "confirmed_earnings": 0, "pending_earnings": 8125, "on_its_way": 0,
+        "lifetime_earnings": 8125,
         "recent_entries": [{"order_number": number, "service_name": "Team", "gold_amount": 8125, "status": "pending"}],
     }
     with patch.object(bot.shared_api, "get_booster_info", AsyncMock(return_value=stats)), \
-            patch.object(bot.shared_api, "get_booster_orders", AsyncMock(return_value=[dict(order, status="completed")])):
+            patch.object(bot.shared_api, "get_booster_orders", AsyncMock(return_value=[dict(order, status="completed", pending_acceptance=False)])):
         for command in ("booster earnings", "booster my-orders"):
             event = await invoke(command, "booster")
             reply = event.followup.send.call_args.kwargs
@@ -1530,6 +1531,11 @@ async def check_solo_discord():
         shown = bot.get_cog("OrdersCog").create_order_embed(await api.get_order(number))
         return page, next(field.value for field in shown.fields if field.name == "Booster")
 
+    async def in_their_list(who):
+        """What /booster my-orders says of the order to whoever boosts it."""
+        shown = (await invoke("booster my-orders", "booster", user_id=who.id)).followup.send.call_args.kwargs["embed"]
+        return next(field.value for field in shown.fields if number in field.name).splitlines()[-1]
+
     async with web_client() as web:
         session, page = await sign_in(web, "booster2")
         buyer, _ = await sign_in(web, "customer")
@@ -1598,12 +1604,13 @@ async def check_solo_discord():
                 assert f"**{winner.name}** won the roll with **{best}**. Pending acceptance." in painted
                 (question,) = winner.dm_channel
                 assert [button.label for button in question.view.children] == ["Accept", "Decline"]
-                assert f"{Config.FRONTEND_URL}/booster/assigned" in str(question.embed.to_dict())
+                assert f"{Config.FRONTEND_URL}/booster/orders" in str(question.embed.to_dict())
                 assert not loser.dm_channel
                 saved = await api.get_order(number)
                 assert saved["status"] == "confirmed" and saved["pending_acceptance"]
                 assert not guild.created, "The ticket opened before the winner answered"
                 assert await who_does_it() == ([], "Not assigned yet")  # they can still say no
+                assert await in_their_list(winner) == "Status: Waiting for your answer"
 
                 # The winner accepts in Discord: the order starts, the web hears it and one ticket opens.
                 click = interaction()
@@ -1614,6 +1621,7 @@ async def check_solo_discord():
                 saved = await api.get_order(number)
                 assert saved["status"] == "in_progress" and saved["booster_discord_id"] == str(winner.id)
                 assert await who_does_it() == ([winner.name], winner.name)
+                assert await in_their_list(winner) == "Status: In Progress"
                 for _ in range(2):  # The backend repeats this notice when an attempt fails
                     await notify(handle_assignment_update, {
                         "order_number": number, "action": "accepted", "booster_discord_id": str(winner.id),
@@ -3340,9 +3348,15 @@ async def check_raid_night():
                 await call("POST", f"/booster-payments/{payout['id']}/mark-sent")
                 got = await api.confirm_booster_payment(str(ids[profile]), payout["payment_code"])
                 assert got["success"], got
-            earned = await call("GET", "/orders/my-earnings", second)
-            assert [(one["order_number"], one["gold_amount"], one["status"]) for one in earned["recent_entries"] if one["run_number"] == number] == [
-                (name, share, "confirmed")], earned
+            # The run is one line of what they completed, and Discord has the same one and the same figures
+            done = await call("GET", "/orders/my-completed", second)
+            assert [(one["order_number"], one["gold_amount"], one["status"]) for one in done["jobs"] if one["run_number"] == number] == [
+                (name, share, "confirmed")], done
+            earned, told = await call("GET", "/orders/my-earnings", second), await api.get_booster_info(str(ids["booster2"]))
+            assert told["recent_entries"] == done["jobs"][:5] and earned.items() <= told.items(), (earned, told)
+            event = await invoke("booster earnings", "booster", user_id=int(ids["booster2"]))
+            said = str(event.followup.send.call_args.kwargs["embed"].to_dict())
+            assert f"{name} · " in said and f"{share:,}g (Paid)" in said and f"{earned['lifetime_earnings']:,}g" in said, said
             await call("PUT", f"/services/{raid['id']}", is_active=False)
     print("OK raid night: started and told in Discord, corrected on the web, closed by an admin with another amount, what goes back with its receipts, "
           "one payout for each booster and one more return for a dispute")

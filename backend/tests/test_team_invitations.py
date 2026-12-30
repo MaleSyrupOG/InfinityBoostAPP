@@ -369,11 +369,11 @@ async def test_whoever_is_invited_finds_out_on_the_web(
         assert _messages(page, "team_invitation") == []
     title = "Team Invitation"
     message = (
-        f"TestBooster invites you to order {order.order_number} as Healer. You have 30 minutes to answer in Assigned."
+        f"TestBooster invites you to order {order.order_number} as Healer. You have 30 minutes to answer in My Orders."
     )
     assert await _bell(db_session, guest) == [(title, message)]
     await _pushed()
-    assert pushes == [(guest.id, title, message, "/booster/assigned")]
+    assert pushes == [(guest.id, title, message, "/booster/orders")]
 
 
 @pytest.mark.parametrize("broken", ["socket", "push"])
@@ -1153,7 +1153,7 @@ async def test_an_invitation_that_never_arrived_does_not_lower_the_rate(
     assert next(row for row in report if row["id"] == str(guest.id))["acceptance_rate"] == rate
 
 
-async def test_the_percentiles_use_the_same_rate(
+async def test_the_places_use_the_same_rate(
     build, invited, bot_client, db_session, as_user, person,
 ):
     """Two boosters with one team each. The message to one of them did not arrive the second time."""
@@ -1163,18 +1163,18 @@ async def test_the_percentiles_use_the_same_rate(
         slot = await invited(done, user)
         await _ok(bot_client.post(f"/bot/assembly/accept/{slot.id}"))
         slot = await _place(db_session, done, user)
-        slot.status, slot.completed_at = OrderBoosterStatus.COMPLETED, _now()
+        slot.status, slot.completed_at, user.total_completed = OrderBoosterStatus.COMPLETED, _now(), 1
         missed = await invited(await build(roles=FIVE), user)
         await _ok(bot_client.post(f"/bot/assembly/delivery/{missed.id}", json={"result": delivery}))
         await _run_out(db_session, missed)
     await main.expire_assignments(db_session)
 
     unlucky, slow = [
-        (await _ok(as_user(user).get("/orders/my-performance/percentiles")))["acceptance_rate_percentile"]
+        (await _ok(as_user(user).get("/orders/my-performance/places")))["acceptance_rate"]["place"]
         for user in people
     ]
 
-    assert unlucky > slow
+    assert unlucky < slow
 
 
 # ------------------------------------------------------------------- the time runs out with the bot off

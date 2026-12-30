@@ -27,8 +27,6 @@ export const ROUTES = {
   // Booster
   booster: '/booster',
   boosterQueue: '/booster/queue',
-  boosterRolling: '/booster/rolling',
-  boosterAssigned: '/booster/assigned',
   boosterOrders: '/booster/orders',
   boosterEarnings: '/booster/earnings',
   boosterPerformance: '/booster/performance',

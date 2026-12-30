@@ -160,9 +160,9 @@ async def test_a_solo_booster_earns_the_same_whatever_the_balance(
     shown["settled"] = await db_session.scalar(
         select(OrderBooster.payout_amount).where(OrderBooster.order_id == uuid.UUID(order["id"]))
     )
-    earnings = await _ok(booster_client.get("/orders/my-earnings"))
+    completed = await _ok(booster_client.get("/orders/my-completed"))
     shown["web earnings"] = next(
-        e["gold_amount"] for e in earnings["recent_entries"] if e["order_number"] == order["order_number"]
+        e["gold_amount"] for e in completed["jobs"] if e["order_number"] == order["order_number"]
     )
     shown["bot finished"] = (await _ok(bot_client.get(bot)))["booster_earnings"]
 
@@ -323,7 +323,8 @@ async def test_a_finished_order_without_a_stored_share_keeps_its_old_figure(
     await db_session.commit()
 
     earnings = await _ok(booster_client.get("/orders/my-earnings"))
-    entry = next(e for e in earnings["recent_entries"] if e["order_number"] == order.order_number)
+    completed = await _ok(booster_client.get("/orders/my-completed"))
+    entry = next(e for e in completed["jobs"] if e["order_number"] == order.order_number)
     assert entry["gold_amount"] == earnings["pending_earnings"] == 19500
     assert (await _ok(bot_client.get(f"/bot/orders/{order.order_number}")))["booster_earnings"] == 19500
 

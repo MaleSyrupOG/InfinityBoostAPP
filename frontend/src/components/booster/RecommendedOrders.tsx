@@ -1,4 +1,4 @@
-import { formatPercent, formatQuotedGold } from '../../utils/format'
+import { formatPercent, payoutEach } from '../../utils/format'
 import type { RecommendedOrder } from '../../services/api'
 import { ROLE_DISPLAY } from '../../pages/booster/shared/boosterHelpers'
 import { soldAs } from '../../utils/status'
@@ -19,23 +19,24 @@ function totalFilled(filled: Record<string, number> | null): number {
 
 interface RecommendedOrdersProps {
   orders: RecommendedOrder[]
-  onOrderClick?: (orderId: string) => void
+  onOrderClick?: (orderNumber: string) => void
 }
 
 function RecommendedOrders({ orders, onOrderClick }: RecommendedOrdersProps) {
   if (orders.length === 0) return null
 
   return (
-    <div className="bg-wow-accent rounded-lg p-5 mb-6">
+    <div className="bg-wow-accent rounded-lg p-5">
       <h3 className="text-sm font-bold text-white uppercase tracking-wide mb-4">
         Recommended For You
       </h3>
       <div className="space-y-3">
         {orders.map((order) => (
-          <div
+          <button
+            type="button"
             key={order.id}
-            onClick={() => onOrderClick?.(order.id)}
-            className="p-3 rounded-lg bg-midnight-void/50 border border-transparent hover:border-blue-500/50 cursor-pointer transition-all"
+            onClick={() => onOrderClick?.(order.order_number)}
+            className="block w-full text-left p-3 rounded-lg bg-midnight-void/50 border border-transparent hover:border-blue-500/50 transition-all"
           >
             <div className="flex items-start justify-between gap-2 mb-2">
               <div className="flex-1 min-w-0">
@@ -46,7 +47,7 @@ function RecommendedOrders({ orders, onOrderClick }: RecommendedOrdersProps) {
               </div>
               <div className="flex items-center gap-2 shrink-0">
                 <span className="text-sm font-medium text-green-400">
-                  {formatQuotedGold(order.payout_gold)}
+                  {payoutEach(order.payout_gold, order.required_boosters)}
                 </span>
                 <span className={`text-sm font-bold ${matchBadgeColor(order.match_score)}`}>
                   {formatPercent(order.match_score)}
@@ -82,7 +83,7 @@ function RecommendedOrders({ orders, onOrderClick }: RecommendedOrdersProps) {
                 </span>
               </div>
             )}
-          </div>
+          </button>
         ))}
       </div>
     </div>

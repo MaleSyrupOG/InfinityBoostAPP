@@ -287,7 +287,7 @@ async def the_orders_of_a_booster(world):
 @written_by("cogs/tickets.py view_earnings")
 async def what_a_booster_has_earned(world):
     world.api.responses["get_booster_info"] = {
-        "completed_orders": 1, "in_progress_orders": 0, "confirmed_earnings": 5, "pending_earnings": 0,
+        "completed_orders": 1, "in_progress_orders": 0, "confirmed_earnings": 5, "pending_earnings": 0, "on_its_way": 0, "lifetime_earnings": 5,
         "recent_entries": [{"order_number": NUMBER, "service_name": NAMES[0], "gold_amount": 5, "status": "confirmed"}],
     }
     return await world.use(BoosterCog.view_earnings, world.booster_cog)

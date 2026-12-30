@@ -602,6 +602,6 @@ async def test_the_last_orders_of_a_booster_are_the_ones_that_count(playing, as_
         place.status, place.completed_at = OrderBoosterStatus.COMPLETED, _now()
     await db_session.commit()
 
-    read = await _ok(as_user(booster).get("/orders/my-performance"))
+    read = await _ok(as_user(booster).get("/orders/my-completed"))
 
-    assert [one["order_number"] for one in read["recent_completions"]] == [done.order_number]
+    assert [one["order_number"] for one in read["jobs"]] == [done.order_number]

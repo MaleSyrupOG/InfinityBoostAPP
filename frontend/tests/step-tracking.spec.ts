@@ -333,7 +333,7 @@ test.describe('Step Tracking — Progress Timeline & Advance', () => {
       let reads = 0;
       page.on('request', (request) => { if (request.method() === 'GET' && request.url().endsWith('/tracking')) reads += 1; });
 
-      await page.goto('/booster/rolling');
+      await page.goto('/booster/queue');
       await page.getByText('Mythic+ 10 Carry').click();
       await page.getByRole('button', { name: 'Advance to: Preparing' }).first().click();
 

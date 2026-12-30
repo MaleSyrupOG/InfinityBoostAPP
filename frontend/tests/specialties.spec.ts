@@ -14,7 +14,7 @@ const BOOSTER = { ...PERSON, role: 'booster', roles: ['customer', 'booster'] };
 const FOR_BOOSTERS = {
   '/orders/queue': [], '/orders/recommended': [], '/orders/rolling/active': [], '/orders/assigned': [], '/raids/crew': [], '/booster/raids': [],
   'GET /orders/': { orders: [], total: 0, page: 1, page_size: 20 },
-  '/orders/my-earnings': { pending_earnings: 0, confirmed_earnings: 0, lifetime_earnings: 0, recent_entries: [] },
+  '/orders/my-earnings': { pending_earnings: 0, on_its_way: 0, confirmed_earnings: 0, lifetime_earnings: 0 }, '/orders/my-completed': { jobs: [], total: 0, page: 1, page_size: 10 },
 };
 const SAVES = 'PUT /booster/specialties';
 const ALL = ['Mythic+', 'Raids', 'PvP', 'Leveling', 'Achievements'];

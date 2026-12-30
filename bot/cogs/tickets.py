@@ -76,7 +76,7 @@ def _paid_until_now(order: dict) -> str | None:
 
 
 def my_orders() -> str:
-    """The page where whoever leads a team invites and starts, for a message."""
+    """The page where a booster answers for an order and follows it, and whoever leads a team invites and starts, for a message."""
     return f"[My Orders]({Config.FRONTEND_URL}/booster/orders)"
 
 
@@ -92,7 +92,7 @@ async def call_in_orders_channel(
         return False
     try:
         await channel.send(
-            f"{member.mention} {text}: {Config.FRONTEND_URL}/booster/assigned",
+            f"{member.mention} {text}: {Config.FRONTEND_URL}/booster/orders",
             allowed_mentions=discord.AllowedMentions(everyone=False, roles=False, users=[member]),
             delete_after=seconds_left(expires_at),
         )
@@ -121,11 +121,7 @@ def build_pending_dm_embed(order: dict) -> discord.Embed:
     embed.add_field(name="Service", value=as_text(order["service_name"]), inline=True)
     embed.add_field(name="Your Payout", value=f"{order['booster_earnings']:,}g", inline=True)
     embed.add_field(name="Character", value=as_text(f"{order['character_name']}-{order['character_realm']}"), inline=False)
-    embed.add_field(
-        name="Accept or decline",
-        value=f"[Open your assigned orders]({Config.FRONTEND_URL}/booster/assigned)",
-        inline=False,
-    )
+    embed.add_field(name="Accept or decline", value=my_orders(), inline=False)
     embed.set_footer(text=f"Order {number}")  # order_number_from_dm reads it
     return embed
 
@@ -1176,9 +1172,7 @@ class BoosterCog(BaseCog):
         embed.add_field(name="Service", value=as_text(order["service_name"]), inline=True)
         embed.add_field(name="Your Payout", value=f"{order['booster_earnings']:,}g", inline=True)
         embed.add_field(name="Character", value=as_text(f"{order['character_name']}-{order['character_realm']}"), inline=False)
-        embed.add_field(
-            name="Dashboard", value=f"[View on website]({Config.FRONTEND_URL}/booster/assigned)", inline=False,
-        )
+        embed.add_field(name="On the website", value=my_orders(), inline=False)
         if ticket_channel:
             embed.add_field(name="Ticket", value=f"Go to {ticket_channel.mention}", inline=False)
         try:
@@ -2478,7 +2472,7 @@ class BoosterCog(BaseCog):
         await interaction.response.defer(ephemeral=True)
         await show_specialties(interaction, self.api)
 
-    @booster_group.command(name="my-orders", description="View your assigned orders")
+    @booster_group.command(name="my-orders", description="View the orders that you boost")
     @app_commands.checks.cooldown(2, 15.0)
     @is_booster_or_admin()
     async def my_assigned_orders(self, interaction: discord.Interaction):
@@ -2488,7 +2482,7 @@ class BoosterCog(BaseCog):
         my_orders = [o for o in orders if o["status"] in ("confirmed", "in_progress", "completed")]
 
         if not my_orders:
-            await interaction.followup.send("You have no assigned orders.", ephemeral=True)
+            await interaction.followup.send("You have no orders yet.", ephemeral=True)
             return
 
         embed = discord.Embed(
@@ -2496,8 +2490,9 @@ class BoosterCog(BaseCog):
             color=discord.Color.blue()
         )
 
-        for order in my_orders[:10]:
-            look = looks.of(order["status"])
+        # The ones that wait for their answer are first, as on the web
+        for order in sorted(my_orders, key=lambda order: not order["pending_acceptance"])[:10]:
+            look = looks.WAITS_FOR_THEM if order["pending_acceptance"] else looks.of(order["status"])
             embed.add_field(
                 name=f"{look.icon} {order['order_number']}",
                 value=(
@@ -2678,16 +2673,18 @@ class BoosterCog(BaseCog):
             description=f"Earnings overview for {as_text(interaction.user.display_name)}",
             color=discord.Color.gold(),
         )
-        embed.add_field(name="Total Orders Completed", value=str(info["completed_orders"]))
+        on_its_way = f"\n{info['on_its_way']:,}g of it is on its way" if info["on_its_way"] else ""
+        embed.add_field(name=looks.EARNING["pending"], value=f"{info['pending_earnings']:,}g{on_its_way}")
+        embed.add_field(name=looks.EARNING["confirmed"], value=f"{info['confirmed_earnings']:,}g")
+        embed.add_field(name="Total", value=f"{info['lifetime_earnings']:,}g")
+        embed.add_field(name="Completed Orders", value=str(info["completed_orders"]))
         embed.add_field(name="Orders In Progress", value=str(info["in_progress_orders"]))
-        embed.add_field(name="Confirmed", value=f"{info['confirmed_earnings']:,}g")
-        embed.add_field(name="Pending", value=f"{info['pending_earnings']:,}g")
         if info["recent_entries"]:
             recent = "\n".join(
-                f"{e['order_number']} · {as_text(e['service_name'], 25)} · {e['gold_amount']:,}g ({e['status'].title()})"
+                f"{e['order_number']} · {as_text(e['service_name'], 25)} · {e['gold_amount']:,}g ({looks.EARNING[e['status']]})"
                 for e in info["recent_entries"]
             )
-            embed.add_field(name="Recent Completions", value=recent, inline=False)
+            embed.add_field(name="Recently Completed", value=recent, inline=False)
         embed.set_footer(text="What you earn of each completed order")
 
         await interaction.followup.send(embed=embed, ephemeral=True)

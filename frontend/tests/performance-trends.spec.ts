@@ -43,15 +43,6 @@ const MOCK_PERFORMANCE = {
   review_count: 23,
   avg_response_time_minutes: 3.2,
   acceptance_rate: 0.92,
-  recent_completions: [
-    {
-      order_id: '00000000-0000-0000-0000-000000000401',
-      order_number: 'WOW-1234',
-      service_name: 'Mythic+ 15 Key',
-      completed_at: '2026-03-01T12:00:00',
-      rating: 5,
-    },
-  ],
 };
 
 const MOCK_TRENDS = {
@@ -84,24 +75,23 @@ const MOCK_TRENDS_EMPTY = {
   granularity: 'week',
 };
 
-const MOCK_PERCENTILES = {
-  completions_percentile: 0.82,
-  rating_percentile: 0.91,
-  response_time_percentile: 0.75,
-  acceptance_rate_percentile: 0.88,
-  peer_count: 24,
+const MOCK_PLACES = {
+  completions: { place: 5, of: 24 },
+  rating: { place: 3, of: 21 },
+  response_time: { place: 7, of: 24 },
+  acceptance_rate: { place: 1, of: 24 },
 };
 
 async function setupTrendsMocks(
   page: Page,
   opts: {
     trends?: unknown;
-    percentiles?: unknown;
+    places?: unknown;
     performance?: unknown;
   } = {},
 ) {
   const trendsData = opts.trends ?? MOCK_TRENDS;
-  const percentilesData = opts.percentiles ?? MOCK_PERCENTILES;
+  const placesData = opts.places ?? MOCK_PLACES;
   const performanceData = opts.performance ?? MOCK_PERFORMANCE;
 
   await page.route('**/auth/me', async (route) => {
@@ -122,19 +112,19 @@ async function setupTrendsMocks(
     });
   });
 
-  await page.route('**/orders/my-performance/percentiles', async (route) => {
+  await page.route('**/orders/my-performance/places', async (route) => {
     if (!isApiRequest(route)) return route.fallback();
     await route.fulfill({
       status: 200,
       contentType: 'application/json',
-      body: JSON.stringify(percentilesData),
+      body: JSON.stringify(placesData),
     });
   });
 
   await page.route('**/orders/my-performance', async (route) => {
     if (!isApiRequest(route)) return route.fallback();
     const url = route.request().url();
-    if (url.includes('/trends') || url.includes('/percentiles')) {
+    if (url.includes('/trends') || url.includes('/places')) {
       return route.fallback();
     }
     await route.fulfill({
@@ -157,7 +147,7 @@ test.describe('PerformancePage — Trends Tab', () => {
     await page.goto('/booster/performance?tab=trends');
     await expect(page.getByRole('heading', { name: 'Performance', exact: true })).toBeVisible();
 
-    await expect(page.getByText('Completions').first()).toBeVisible();
+    await expect(page.getByText('Completed Orders').first()).toBeVisible();
     await expect(page.getByText('Average Rating').first()).toBeVisible();
     await expect(page.getByText('Response Time').first()).toBeVisible();
     await expect(page.getByText('Earnings').first()).toBeVisible();
@@ -191,35 +181,27 @@ test.describe('PerformancePage — Trends Tab', () => {
     expect(errors).toEqual([]);
   });
 
-  test('percentile card renders with peer count and progress bars', async ({ page }) => {
+  test('the rankings say the place in each figure, and of how many', async ({ page }) => {
     await setupTrendsMocks(page);
     const errors = collectErrors(page);
 
     await page.goto('/booster/performance?tab=trends');
     await page.waitForSelector('text=Your Rankings');
 
-    await expect(page.getByText('vs. 24 active boosters')).toBeVisible();
-
-    await expect(page.getByText('Completion Rate')).toBeVisible();
-    await expect(page.getByText('Top 18%')).toBeVisible();
-
-    // Percentile "Top X%" labels are unique to the percentile card
-    await expect(page.getByText('Top 9%')).toBeVisible();   // rating: 0.91 → Top 9%
-    await expect(page.getByText('Top 25%')).toBeVisible();  // response_time: 0.75
-    await expect(page.getByText('Top 12%')).toBeVisible();  // acceptance: 0.88
+    for (const said of ['5th of 24', '3rd of 21', '7th of 24', '1st of 24']) await expect(page.getByText(said, { exact: true })).toBeVisible();
 
     expect(errors).toEqual([]);
   });
 
   test('a booster without reviews has no place in the ratings', async ({ page }) => {
-    await setupTrendsMocks(page, { percentiles: { ...MOCK_PERCENTILES, rating_percentile: null } });
+    await setupTrendsMocks(page, { places: { ...MOCK_PLACES, rating: null } });
 
     await page.goto('/booster/performance?tab=trends');
     await page.waitForSelector('text=Your Rankings');
 
-    const card = page.getByRole('heading', { name: 'Your Rankings' }).locator('xpath=../..');
+    const card = page.getByRole('region', { name: 'Your Rankings' });
     await expect(card.getByText('Average Rating').locator('..')).toContainText('N/A');
-    await expect(card.getByText('Completion Rate').locator('..')).toContainText('Top 18%');
+    await expect(card.getByText('Completed Orders').locator('..')).toContainText('5th of 24');
   });
 
   test('empty trends state displays call-to-action', async ({ page }) => {
@@ -243,16 +225,16 @@ test.describe('PerformancePage — Trends Tab', () => {
     await expect(page.getByRole('heading', { name: 'Performance', exact: true })).toBeVisible();
 
     // Overview tab should be active by default
-    await expect(page.getByText('Total Completions')).toBeVisible();
+    await expect(page.getByText('Avg Response Time')).toBeVisible();
 
     // Click Trends tab
     await page.getByRole('button', { name: 'Trends' }).click();
-    await expect(page.getByText('Completions').first()).toBeVisible();
-    await expect(page.getByText('Total Completions')).not.toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Completed Orders' })).toBeVisible();
+    await expect(page.getByText('Avg Response Time')).not.toBeVisible();
 
     // Click back to Overview
     await page.getByRole('button', { name: 'Overview' }).click();
-    await expect(page.getByText('Total Completions')).toBeVisible();
+    await expect(page.getByText('Avg Response Time')).toBeVisible();
 
     expect(errors).toEqual([]);
   });

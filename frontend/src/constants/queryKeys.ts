@@ -47,7 +47,7 @@ export const QUERY_KEYS = {
   boosterPerformance: ['booster-performance'] as const,
   boosterPerformanceTrends: (start: string, end: string, gran: string) =>
     ['booster-performance-trends', start, end, gran] as const,
-  boosterPercentiles: ['booster-percentiles'] as const,
+  boosterPlaces: ['booster-places'] as const,
   boosterRecommended: ['booster-recommended'] as const,
   boosterEarnings: ['booster-earnings'] as const,
 

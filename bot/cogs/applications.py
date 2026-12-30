@@ -66,7 +66,7 @@ async def _booster_guide(api) -> discord.Embed:
         + " of every order you complete. A team shares it"
     ))
     embed.add_field(name="Useful Commands", inline=False, value=(
-        "`/booster my-orders` - View your assigned orders\n"
+        "`/booster my-orders` - View the orders that you boost\n"
         "`/booster track` - Say which stage your order is at\n"
         "`/booster progress` - Tell the customer how it goes\n"
         "`/booster earnings` - Check your earnings\n"

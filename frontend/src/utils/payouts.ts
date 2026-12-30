@@ -4,7 +4,7 @@ import type { QueryClient } from '@tanstack/react-query'
 export const PAYOUT_KEYS = ([
   'admin-owed', 'admin-payout-queue', 'admin-booster-payments', 'admin-booster-earnings', 'admin-advertiser-payments',
   'admin-transaction-stats', 'admin-transactions', 'admin-orders', 'order',
-  'booster-earnings', 'my-payments', 'my-history',
+  'booster-earnings', 'booster-orders', 'my-payments', 'my-history',
 ] as const).map(key => [key] as const)
 
 export function refreshPayouts(client: QueryClient) {

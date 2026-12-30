@@ -93,7 +93,7 @@ def test_pending_dm_tells_the_winner_to_accept(make_order):
         "Service": "Mythic+ 10",
         "Your Payout": "65,000g",
         "Character": "Thrall-Draenor",
-        "Accept or decline": "[Open your assigned orders](https://app.test/booster/assigned)",
+        "Accept or decline": "[My Orders](https://app.test/booster/orders)",
     }
     assert embed.footer.text == "Order WOW-0001"
 

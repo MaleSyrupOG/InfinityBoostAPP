@@ -198,13 +198,13 @@ async function openRound(page: Page, before: unknown[] = []) {
       }),
     });
   });
-  await page.goto('/booster/rolling');
+  await page.goto('/booster/queue');
   await page.getByText('Mythic+ 10 Carry').click();
   await expect(roleButtons(page)).toHaveText(ROLES);
   return round;
 }
 
-test.describe('RollingPage — the role of a roll', () => {
+test.describe('Available Orders — the role of a roll', () => {
   for (const [label, role] of [['Tank', 'tank'], ['Healer', 'healer'], ['Melee DPS', 'mdps'], ['Ranged DPS', 'rdps']]) {
     test(`one click on ${label} rolls with that role and shows it in both places`, async ({ page }) => {
       const round = await openRound(page);
@@ -270,7 +270,7 @@ test.describe('RollingPage — the role of a roll', () => {
     const [first, second] = makeMockRolls();
     const old = { ...second, booster_id: MOCK_BOOSTER.id, booster_username: 'TestBooster', role: null };
     await setupRollingMocks(page, [makeMockRollingOrder()], [{ ...first, role: 'mdps' }, old]);
-    await page.goto('/booster/rolling');
+    await page.goto('/booster/queue');
     await page.getByText('Mythic+ 10 Carry').click();
 
     await expect(page.getByTestId('roll-row')).toHaveText(['#1OtherBoosterMelee DPS87', '#2TestBooster42']);
@@ -304,14 +304,14 @@ test.describe('RollingPage — the role of a roll', () => {
   });
 });
 
-test.describe('RollingPage — Roll UI', () => {
+test.describe('Available Orders — Roll UI', () => {
   test('offers the four roles when order is selected and not yet rolled', async ({ page }) => {
     const order = makeMockRollingOrder();
     await setupRollingMocks(page, [order], []);
     const errors = collectErrors(page);
 
-    await page.goto('/booster/rolling');
-    await expect(page.getByRole('heading', { name: 'Rolling', exact: true })).toBeVisible();
+    await page.goto('/booster/queue');
+    await expect(page.getByRole('heading', { name: 'Available Orders', exact: true })).toBeVisible();
 
     await page.getByText('Mythic+ 10 Carry').click();
     await expect(roleButtons(page)).toHaveText(ROLES);
@@ -324,15 +324,14 @@ test.describe('RollingPage — Roll UI', () => {
     await setupRollingMocks(page, [order], []);
     const errors = collectErrors(page);
 
-    await page.goto('/booster/rolling');
-    await expect(page.getByRole('heading', { name: 'Rolling', exact: true })).toBeVisible();
+    await page.goto('/booster/queue');
+    await expect(page.getByRole('heading', { name: 'Available Orders', exact: true })).toBeVisible();
 
     await page.getByText('Mythic+ 10 Carry').click();
 
-    // Payout should be visible: the API sends it
-    await expect(page.getByText('Your Payout', { exact: true })).toBeVisible();
-    // Use the roll section's payout display (text-2xl font-bold)
-    await expect(page.locator('.text-2xl.font-bold.text-green-400')).toContainText('65,000g');
+    // Payout should be visible before they roll: the API sends it
+    await expect(page.getByText('Your Payout:', { exact: true }).locator('..')).toContainText('65,000g');
+    await expect(roleButtons(page)).toHaveCount(4);
 
     expect(errors).toEqual([]);
   });
@@ -373,8 +372,8 @@ test.describe('RollingPage — Roll UI', () => {
       });
     });
 
-    await page.goto('/booster/rolling');
-    await expect(page.getByRole('heading', { name: 'Rolling', exact: true })).toBeVisible();
+    await page.goto('/booster/queue');
+    await expect(page.getByRole('heading', { name: 'Available Orders', exact: true })).toBeVisible();
 
     await page.getByText('Mythic+ 10 Carry').click();
     await expect(roleButtons(page)).toHaveText(ROLES);
@@ -396,8 +395,8 @@ test.describe('RollingPage — Roll UI', () => {
     await setupRollingMocks(page, [order], rolls);
     const errors = collectErrors(page);
 
-    await page.goto('/booster/rolling');
-    await expect(page.getByRole('heading', { name: 'Rolling', exact: true })).toBeVisible();
+    await page.goto('/booster/queue');
+    await expect(page.getByRole('heading', { name: 'Available Orders', exact: true })).toBeVisible();
 
     await page.getByText('Mythic+ 10 Carry').click();
 
@@ -424,8 +423,8 @@ test.describe('RollingPage — Roll UI', () => {
     await setupRollingMocks(page, [order], rolls);
     const errors = collectErrors(page);
 
-    await page.goto('/booster/rolling');
-    await expect(page.getByRole('heading', { name: 'Rolling', exact: true })).toBeVisible();
+    await page.goto('/booster/queue');
+    await expect(page.getByRole('heading', { name: 'Available Orders', exact: true })).toBeVisible();
 
     await page.getByText('Mythic+ 10 Carry').click();
 
@@ -442,8 +441,8 @@ test.describe('RollingPage — Roll UI', () => {
     await setupRollingMocks(page, [order], []);
     const errors = collectErrors(page);
 
-    await page.goto('/booster/rolling');
-    await expect(page.getByRole('heading', { name: 'Rolling', exact: true })).toBeVisible();
+    await page.goto('/booster/queue');
+    await expect(page.getByRole('heading', { name: 'Available Orders', exact: true })).toBeVisible();
 
     await page.getByText('Mythic+ 10 Carry').click();
 

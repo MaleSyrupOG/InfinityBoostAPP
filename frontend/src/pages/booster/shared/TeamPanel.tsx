@@ -43,13 +43,13 @@ interface Change {
 }
 interface Question { title: string; message: string; label: string; change: Change }
 
-const ON_THE_WEB = 'they can answer in Assigned on the website.'
+const ON_THE_WEB = 'they can answer in My Orders on the website.'
 /** How the message of an invitation went in Discord, and what to do about it. */
 const DELIVERY: Record<string, string> = {
-  waiting: 'Not sent in Discord yet. They can already answer in Assigned on the website.',
+  waiting: 'Not sent in Discord yet. They can already answer in My Orders on the website.',
   sent: 'Message sent in Discord.',
   dm_closed: `Their private messages are closed. Discord mentioned them in the orders channel, and ${ON_THE_WEB}`,
-  not_mentioned: 'Their private messages are closed, and Discord could not mention them. Tell them to answer in Assigned on the website.',
+  not_mentioned: 'Their private messages are closed, and Discord could not mention them. Tell them to answer in My Orders on the website.',
   not_in_server: 'They are not in the Discord server. Ask them to join: the message is sent when they do.',
   failed: `Discord could not send the message. It is tried again, and ${ON_THE_WEB}`,
 }
@@ -225,7 +225,7 @@ export default function TeamPanel({ order, showGold = false }: { order: Order; s
             })}>Send Invitation</button>
         </div>
       )}
-      {editing && !ready && <p className="text-sm text-gray-400">Invited boosters can accept in Assigned or Discord. All places must be confirmed before the leader starts.</p>}
+      {editing && !ready && <p className="text-sm text-gray-400">Invited boosters can accept in My Orders or Discord. All places must be confirmed before the leader starts.</p>}
       {ready && team.leader && (
         <button className="btn-primary w-full disabled:opacity-50" disabled={busy || team.members.some(m => m.problem)}
           onClick={() => mutate({ send: act('start'), said: 'Team started' })}>Start Team</button>

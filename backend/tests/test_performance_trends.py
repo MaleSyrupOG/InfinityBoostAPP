@@ -1,7 +1,7 @@
-"""Performance trends and percentiles tests.
+"""Performance trends and places tests.
 
 Tests the GET /orders/my-performance/trends and
-GET /orders/my-performance/percentiles endpoints against the real PostgreSQL test database.
+GET /orders/my-performance/places endpoints against the real PostgreSQL test database.
 """
 
 from __future__ import annotations
@@ -372,13 +372,13 @@ class TestPerformanceTrends:
         assert earnings_b == 30000
 
 
-class TestPerformancePercentiles:
-    """GET /orders/my-performance/percentiles endpoint."""
+class TestPerformancePlaces:
+    """GET /orders/my-performance/places endpoint."""
 
-    async def test_percentile_with_multiple_boosters(
+    async def test_place_with_multiple_boosters(
         self, test_app, db_session, customer_user, test_service, _seed_data,
     ):
-        """7.7: Correct percentile ranking with multiple boosters."""
+        """7.7: Whoever completed more has a better place."""
         booster_low = await _make_booster(db_session, total_completed=1)
         booster_high = await _make_booster(db_session, total_completed=5)
 
@@ -398,19 +398,19 @@ class TestPerformancePercentiles:
         await db_session.commit()
 
         async with await _make_client(test_app, booster_high) as client:
-            resp = await client.get("/orders/my-performance/percentiles")
+            high = await client.get("/orders/my-performance/places")
+        async with await _make_client(test_app, booster_low) as client:
+            low = await client.get("/orders/my-performance/places")
 
-        assert resp.status_code == 200
-        body = resp.json()
-        assert body["peer_count"] >= 2
-        # High booster should have high completions percentile
-        assert body["completions_percentile"] is not None
-        assert body["completions_percentile"] > 0.0
+        assert high.status_code == 200
+        first, last = high.json()["completions"], low.json()["completions"]
+        assert first["of"] == last["of"] >= 2
+        assert first["place"] < last["place"]
 
-    async def test_single_booster_returns_valid_percentiles(
+    async def test_single_booster_returns_valid_places(
         self, test_app, db_session, customer_user, test_service, _seed_data,
     ):
-        """7.8: A booster with completions gets valid percentile values."""
+        """7.8: A booster with completions gets a place among the ones who have them."""
         booster = await _make_booster(db_session, total_completed=1)
 
         now = _utc_now_naive()
@@ -421,20 +421,16 @@ class TestPerformancePercentiles:
         await db_session.commit()
 
         async with await _make_client(test_app, booster) as client:
-            resp = await client.get("/orders/my-performance/percentiles")
+            resp = await client.get("/orders/my-performance/places")
 
         assert resp.status_code == 200
         body = resp.json()
-        assert body["peer_count"] >= 1
-        # Booster with 1 completion should get valid (non-null) percentile values
-        assert body["completions_percentile"] is not None
-        assert body["completions_percentile"] >= 0.0
-        assert body["completions_percentile"] <= 1.0
+        assert 1 <= body["completions"]["place"] <= body["completions"]["of"]
 
     async def test_response_time_inverted(
         self, test_app, db_session, customer_user, test_service, _seed_data,
     ):
-        """7.9: Faster response time = higher percentile."""
+        """7.9: Whoever answers sooner has a better place."""
         fast_booster = await _make_booster(db_session, total_completed=1)
         slow_booster = await _make_booster(db_session, total_completed=1)
 
@@ -452,19 +448,14 @@ class TestPerformancePercentiles:
         await db_session.commit()
 
         async with await _make_client(test_app, fast_booster) as fast_client:
-            fast_resp = await fast_client.get("/orders/my-performance/percentiles")
+            fast_resp = await fast_client.get("/orders/my-performance/places")
         async with await _make_client(test_app, slow_booster) as slow_client:
-            slow_resp = await slow_client.get("/orders/my-performance/percentiles")
+            slow_resp = await slow_client.get("/orders/my-performance/places")
 
         assert fast_resp.status_code == 200
         assert slow_resp.status_code == 200
 
-        fast_pctile = fast_resp.json()["response_time_percentile"]
-        slow_pctile = slow_resp.json()["response_time_percentile"]
-
-        # Fast booster should have higher (or equal) response time percentile
-        if fast_pctile is not None and slow_pctile is not None:
-            assert fast_pctile >= slow_pctile
+        assert fast_resp.json()["response_time"]["place"] < slow_resp.json()["response_time"]["place"]
 
     @pytest.mark.parametrize("alone", [True, False], ids=["the only one", "with others"])
     @pytest.mark.parametrize("reviewed", [False, True], ids=["no reviews", "a review"])
@@ -489,12 +480,12 @@ class TestPerformancePercentiles:
         await db_session.commit()
 
         async with await _make_client(test_app, booster) as client:
-            body = (await client.get("/orders/my-performance/percentiles")).json()
+            body = (await client.get("/orders/my-performance/places")).json()
 
-        assert body["rating_percentile"] == (1.0 if reviewed else None)
-        assert body["peer_count"] == (1 if alone else 2)
+        assert body["rating"] == ({"place": 1, "of": 1 if alone else 2} if reviewed else None)
+        assert body["completions"] == {"place": 1, "of": 1 if alone else 2}
         if alone:  # what they do have is still the best one
-            assert (body["completions_percentile"], body["response_time_percentile"]) == (1.0, 1.0)
+            assert body["response_time"] == {"place": 1, "of": 1}
 
     async def test_who_has_no_figure_is_not_worse_than_anybody(
         self, test_app, db_session, customer_user, test_service, _seed_data,
@@ -523,11 +514,11 @@ class TestPerformancePercentiles:
         places = []
         for booster in boosters[:3]:
             async with await _make_client(test_app, booster) as client:
-                places.append((await client.get("/orders/my-performance/percentiles")).json())
+                places.append((await client.get("/orders/my-performance/places")).json())
 
-        for figure in ("rating_percentile", "response_time_percentile", "acceptance_rate_percentile"):
-            assert [body[figure] for body in places] == [1.0, 0.0, None], figure
-        assert {body["peer_count"] for body in places} == {4}
+        for figure in ("rating", "response_time", "acceptance_rate"):
+            assert [body[figure] for body in places] == [{"place": 1, "of": 2}, {"place": 2, "of": 2}, None], figure
+        assert [body["completions"] for body in places] == [{"place": 1, "of": 4}] * 3
 
     async def test_an_acceptance_rate_that_does_not_exist_has_no_place(
         self, test_app, db_session, customer_user, test_service, _seed_data,
@@ -540,9 +531,9 @@ class TestPerformancePercentiles:
 
         async with await _make_client(test_app, booster) as client:
             assert (await client.get("/orders/my-performance")).json()["acceptance_rate"] is None
-            body = (await client.get("/orders/my-performance/percentiles")).json()
+            body = (await client.get("/orders/my-performance/places")).json()
 
-        assert body["acceptance_rate_percentile"] is None and body["completions_percentile"] is not None
+        assert body["acceptance_rate"] is None and body["completions"] is not None
 
     async def test_zero_completions_excluded(
         self, test_app, db_session, _seed_data,
@@ -552,13 +543,12 @@ class TestPerformancePercentiles:
         await db_session.commit()
 
         async with await _make_client(test_app, booster_zero) as client:
-            resp = await client.get("/orders/my-performance/percentiles")
+            resp = await client.get("/orders/my-performance/places")
 
         assert resp.status_code == 200
         body = resp.json()
         # Booster with zero completions is not in the peer group
-        # They should get null percentiles (not included in ranking)
-        assert body["completions_percentile"] is None
+        assert body == {"completions": None, "rating": None, "response_time": None, "acceptance_rate": None}
 
 
 class TestPerformanceTrendsAuth:
@@ -569,9 +559,9 @@ class TestPerformanceTrendsAuth:
         resp = await customer_client.get("/orders/my-performance/trends")
         assert resp.status_code == 403
 
-    async def test_customer_gets_403_percentiles(self, customer_client):
-        """7.11: Customer role gets 403 on percentiles endpoint."""
-        resp = await customer_client.get("/orders/my-performance/percentiles")
+    async def test_customer_gets_403_places(self, customer_client):
+        """7.11: Customer role gets 403 on places endpoint."""
+        resp = await customer_client.get("/orders/my-performance/places")
         assert resp.status_code == 403
 
     async def test_unauthenticated_gets_401_trends(self, test_app):
@@ -581,9 +571,9 @@ class TestPerformanceTrendsAuth:
             resp = await client.get("/orders/my-performance/trends")
         assert resp.status_code == 401
 
-    async def test_unauthenticated_gets_401_percentiles(self, test_app):
-        """7.12: Unauthenticated gets 401 on percentiles endpoint."""
+    async def test_unauthenticated_gets_401_places(self, test_app):
+        """7.12: Unauthenticated gets 401 on places endpoint."""
         transport = httpx.ASGITransport(app=test_app)
         async with httpx.AsyncClient(transport=transport, base_url="http://localhost") as client:
-            resp = await client.get("/orders/my-performance/percentiles")
+            resp = await client.get("/orders/my-performance/places")
         assert resp.status_code == 401

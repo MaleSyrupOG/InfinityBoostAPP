@@ -1,5 +1,5 @@
 import {
-  Activity, ArrowLeftRight, BarChart3, CalendarDays, ClipboardCheck, CreditCard, Dice6, FileText, Gamepad2, HandCoins, KeyRound, LayoutDashboard,
+  Activity, ArrowLeftRight, BarChart3, CalendarDays, CreditCard, FileText, Gamepad2, HandCoins, KeyRound, LayoutDashboard,
   LayoutList, Package, Percent, PlusCircle, Scale, ScrollText, Settings, Shield, Star, Tag, TrendingUp, Upload, Users, Wallet, type LucideIcon,
 } from 'lucide-react'
 import { ROUTES } from '../constants/routes'
@@ -93,8 +93,6 @@ export const BOOSTER_PAGES: NavSection[] = [
     title: 'Orders',
     items: [
       { label: 'Available Orders', to: ROUTES.boosterQueue, icon: LayoutList },
-      { label: 'Rolling', to: ROUTES.boosterRolling, icon: Dice6 },
-      { label: 'Assigned', to: ROUTES.boosterAssigned, icon: ClipboardCheck },
       { label: 'My Orders', to: ROUTES.boosterOrders, icon: Package },
       { label: 'Raid Runs', to: ROUTES.boosterRaids, icon: CalendarDays },
     ],

@@ -55,6 +55,7 @@ async function open(page: Page, role: string, path: string) {
       : pathname === '/notifications/unread-count' ? { unread_count: api.unread }
         : pathname === '/orders/assigned' ? [ASSIGNED]
           : pathname === '/orders/' ? { orders: [], total: 0, page: 1, page_size: 20 }
+          : pathname === '/orders/my-completed' ? { jobs: [], total: 0, page: 1, page_size: 10 }
             : [];
     await route.fulfill({ json: body });
   });
@@ -81,8 +82,8 @@ test.describe('The winner of a roll', () => {
     await page.getByRole('link', { name: 'Booster', exact: true }).click();
     await expect(page).toHaveURL('/booster/queue');
     await winner.getByRole('button', { name: 'Review' }).click();
-    await expect(page).toHaveURL('/booster/assigned');
-    await expect(page.getByRole('heading', { name: 'Assigned', exact: true })).toBeVisible();
+    await expect(page).toHaveURL('/booster/orders');
+    await expect(page.getByRole('heading', { name: 'My Orders', exact: true })).toBeVisible();
     expect(await page.evaluate(() => 'sameDocument' in window)).toBe(true);
     await expect(popups(page)).toHaveCount(0);
   });
@@ -230,7 +231,7 @@ test.describe('The winner of a roll', () => {
     await expect(page.getByText('WOW-7', { exact: true })).toHaveCount(0);
 
     // They go by the menu, not by the button of the pop-up.
-    await page.getByRole('link', { name: /^Assigned/ }).click();
+    await page.getByRole('link', { name: /^My Orders/ }).click();
     await page.getByText('WOW-7', { exact: true }).first().click();
     await expect(popups(page)).toHaveCount(0);
     await page.getByRole('button', { name: 'Accept Order' }).click({ trial: true, timeout: 2000 });
@@ -247,8 +248,8 @@ test.describe('The winner of a roll', () => {
     await expect(page.getByRole('button', { name: 'Review' })).toBeInViewport({ ratio: 1 });
 
     await page.getByRole('button', { name: 'Open navigation' }).click({ timeout: 2000 });
-    await page.getByRole('link', { name: /^Assigned/ }).click({ timeout: 2000 });
-    await expect(page).toHaveURL('/booster/assigned');
+    await page.getByRole('link', { name: /^My Orders/ }).click({ timeout: 2000 });
+    await expect(page).toHaveURL('/booster/orders');
   });
 });
 

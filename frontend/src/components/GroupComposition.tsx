@@ -5,7 +5,6 @@ import { orderStatus } from '../utils/status'
 
 interface GroupCompositionProps {
   orderBoosters: OrderBooster[]
-  requiredBoosters: number
   /** Fallback booster name for legacy single-booster orders with no OrderBooster records */
   fallbackBoosterName?: string | null
 }
@@ -76,69 +75,27 @@ function StatusIndicator({ status }: { status: string }) {
 }
 
 interface SlotData {
-  type: 'filled' | 'empty'
   booster?: OrderBooster
   fallbackName?: string
-  slotNumber: number
 }
 
-function buildSlots(
-  orderBoosters: OrderBooster[],
-  requiredBoosters: number,
-  fallbackBoosterName: string | null | undefined
-): SlotData[] {
+function buildSlots(orderBoosters: OrderBooster[], fallbackBoosterName: string | null | undefined): SlotData[] {
   const activeBoosters = orderBoosters.filter(isCurrentBooster)
 
   // If no active OrderBooster records, but we have a fallback name, render single slot
-  if (activeBoosters.length === 0 && fallbackBoosterName) {
-    return [{ type: 'filled', fallbackName: fallbackBoosterName, slotNumber: 1 }]
-  }
-
-  // If more active boosters than required (edge case), show all without empty slots
-  if (activeBoosters.length >= requiredBoosters) {
-    return activeBoosters.map((b, i) => ({
-      type: 'filled' as const,
-      booster: b,
-      slotNumber: i + 1,
-    }))
-  }
-
-  // Build filled slots then empty slots
-  const slots: SlotData[] = activeBoosters.map((b, i) => ({
-    type: 'filled' as const,
-    booster: b,
-    slotNumber: i + 1,
-  }))
-
-  for (let i = activeBoosters.length; i < requiredBoosters; i++) {
-    slots.push({ type: 'empty', slotNumber: i + 1 })
-  }
-
-  return slots
+  if (activeBoosters.length === 0 && fallbackBoosterName) return [{ fallbackName: fallbackBoosterName }]
+  return activeBoosters.map((booster) => ({ booster }))
 }
 
 /** Who does an order alone, on the pages of the boosters. A team is TeamPanel, and the admins read OrderBoosters. */
-export default function GroupComposition({
-  orderBoosters,
-  requiredBoosters,
-  fallbackBoosterName,
-}: GroupCompositionProps) {
-  const slots = buildSlots(orderBoosters, requiredBoosters, fallbackBoosterName)
+export default function GroupComposition({ orderBoosters, fallbackBoosterName }: GroupCompositionProps) {
+  const slots = buildSlots(orderBoosters, fallbackBoosterName)
 
   return (
     <div className="mt-4">
       <h3 className="text-base font-bold mb-2">Booster</h3>
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-        {slots.map((slot) =>
-          slot.type === 'filled' ? (
-            <FilledSlot
-              key={slot.booster?.id ?? `fallback-${slot.slotNumber}`}
-              slot={slot}
-            />
-          ) : (
-            <EmptySlot key={`empty-${slot.slotNumber}`} slotNumber={slot.slotNumber} />
-          )
-        )}
+        {slots.map((slot) => <FilledSlot key={slot.booster?.booster_id ?? 'fallback'} slot={slot} />)}
       </div>
     </div>
   )
@@ -167,15 +124,6 @@ function FilledSlot({ slot }: { slot: SlotData }) {
       <div className="flex items-center justify-between">
         <StatusIndicator status={status} />
       </div>
-    </div>
-  )
-}
-
-function EmptySlot({ slotNumber }: { slotNumber: number }) {
-  return (
-    <div className="border-2 border-dashed border-gray-700 rounded-lg p-3 flex flex-col gap-2 opacity-60">
-      <span className="text-sm font-medium text-gray-500">Slot {slotNumber}</span>
-      <span className="text-xs text-gray-500">Waiting for invite...</span>
     </div>
   )
 }

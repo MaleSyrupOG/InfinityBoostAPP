@@ -1,270 +1,215 @@
 import PageTitle from '../../components/PageTitle'
-import { counted, formatQuotedGold } from '../../utils/format'
-import { useState } from 'react'
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
+import { formatDate, formatGold, payoutEach } from '../../utils/format'
+import { useEffect, useState } from 'react'
+import { keepPreviousData, useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { useAuth } from '../../context/AuthContext'
 import { hasRole } from '../../services/api/auth'
-import { ordersApi, customerExperienceApi, Order, LiveTracking } from '../../services/api'
+import { ordersApi, AssignedOrder, CompletedJob, Order } from '../../services/api'
 import { toast } from 'sonner'
-import { useUpdateStage } from './shared/useUpdateStage'
-import { useScreenshots, useUploadScreenshot } from '../../hooks/useScreenshots'
+import { ROUTES } from '../../constants/routes'
+import ListAndDetail from './shared/ListAndDetail'
 import OrderDetailPanel from './shared/OrderDetailPanel'
+import { OrderGroup, OrderRow, type Tone } from './shared/OrderRow'
+import { useOpenedOrder } from './shared/useOpenedOrder'
+import WaitingOrder, { WaitingRow } from './shared/WaitingOrder'
 import EmptyState from '../../components/EmptyState'
+import StarRating from '../../components/StarRating'
+import { FailedQuery } from '../../components/ui/QueryError'
 import StatusBadge from '../../components/ui/StatusBadge'
+import { dismissAssigned, dismissInvitation } from '../../utils/liveNotices'
 import { orderStatus, soldAs } from '../../utils/status'
 import { apiReason } from '../../utils/apiError'
 
+/** How many of the completed ones are there at first, and how many more each time. */
+const COMPLETED_AT_ONCE = 10
+/** The API gives no more than these in one answer (get_my_completed). */
+const MOST_COMPLETED = 1000
+
+/** One of the orders of the page: it waits for their answer, it is theirs, or they completed it. */
+interface Listed { order_number: string; waiting?: AssignedOrder; order?: Order; job?: CompletedJob }
+
+const placeOf = ({ character_name, character_realm }: { character_name: string | null; character_realm: string | null }) => `${character_name}-${character_realm}`
+
+/** The orders of a booster: the ones that wait for their answer, the ones that they do now and the ones that they completed. */
 export default function MyOrdersPage() {
   const { user, isAuthenticated } = useAuth()
-  const queryClient = useQueryClient()
-  const [selectedOrderId, setSelectedOrderId] = useState<string | null>(null)
-
   const enabled = isAuthenticated && (hasRole(user, 'booster') || hasRole(user, 'admin'))
 
-  // Fetch booster's orders by status
-  const { data: myOrdersConfirmedData, isLoading: myOrdersConfirmedLoading } = useQuery({
+  const waiting = useQuery({
+    queryKey: ['orders', 'assigned'],
+    queryFn: () => ordersApi.getAssigned(),
+    enabled,
+    refetchInterval: 10000,
+  })
+  const confirmed = useQuery({
     queryKey: ['booster-orders', 'confirmed'],
-    queryFn: () => ordersApi.list({ status: 'confirmed', booster_orders: true }),
+    queryFn: () => ordersApi.list({ status: 'confirmed', booster_orders: true, page_size: 100 }),
     enabled,
     refetchInterval: 30000,
   })
-
-  const { data: myOrdersInProgressData, isLoading: myOrdersInProgressLoading } = useQuery({
+  const inProgress = useQuery({
     queryKey: ['booster-orders', 'in_progress'],
-    queryFn: () => ordersApi.list({ status: 'in_progress', booster_orders: true }),
+    queryFn: () => ordersApi.list({ status: 'in_progress', booster_orders: true, page_size: 100 }),
+    enabled,
+    refetchInterval: 30000,
+  })
+  const [shown, setShown] = useState(COMPLETED_AT_ONCE)
+  // The ones that are there are one request, and not one for each time that somebody asked for more: every live message reads them again
+  const completed = useQuery({
+    queryKey: ['booster-orders', 'completed', shown],
+    queryFn: () => ordersApi.getMyCompleted({ page: 1, page_size: shown }),
+    placeholderData: keepPreviousData,
     enabled,
     refetchInterval: 30000,
   })
 
-  const { data: myOrdersCompletedData, isLoading: myOrdersCompletedLoading } = useQuery({
-    queryKey: ['booster-orders', 'completed'],
-    queryFn: () => ordersApi.list({ status: 'completed', booster_orders: true }),
-    enabled,
-    refetchInterval: 30000,
+  const waitingOrders: AssignedOrder[] = waiting.data?.data ?? []
+  // Whoever wins a roll has the order already, and it is not theirs until they accept it. The order says it too: the other list can fail, or be older
+  const confirmedOrders: Order[] = (confirmed.data?.data?.orders ?? []).filter(({ id, order_boosters }: Order) => (
+    !waitingOrders.some((order) => order.id === id) && !order_boosters?.some((place) => place.booster_id === user?.id && place.status === 'invited')
+  ))
+  const playingOrders: Order[] = inProgress.data?.data?.orders ?? []
+  const jobs = completed.data?.data.jobs ?? []
+  const completedTotal = completed.data?.data.total ?? 0
+
+  const lists = [waiting, confirmed, inProgress, completed]
+  const { opened, open, close } = useOpenedOrder<Listed>([
+    ...[...playingOrders, ...confirmedOrders].map((order) => ({ order_number: order.order_number, order })),
+    ...waitingOrders.map((order) => ({ order_number: order.order_number, waiting: order })),
+    ...jobs.filter(({ run_number }) => !run_number).map((job) => ({ order_number: job.order_number, job })),
+  ], lists.some((list) => list.isFetching))
+  const finished = useQuery({
+    queryKey: ['order', opened?.job?.order_id],
+    queryFn: () => ordersApi.get(opened!.job!.order_id),
+    enabled: !!opened?.job,
   })
 
-  const myOrdersLoading = myOrdersConfirmedLoading || myOrdersInProgressLoading || myOrdersCompletedLoading
-  const myOrdersConfirmed: Order[] = myOrdersConfirmedData?.data?.orders || []
-  const myOrdersInProgress: Order[] = myOrdersInProgressData?.data?.orders || []
-  const myOrdersCompleted: Order[] = myOrdersCompletedData?.data?.orders || []
-  const selectedOrder = [...myOrdersInProgress, ...myOrdersConfirmed, ...myOrdersCompleted]
-    .find(order => order.id === selectedOrderId)
+  // Whoever is here, or opens an order, has seen it: the pop-up would only be in the way.
+  const number = opened?.order_number
+  useEffect(() => {
+    dismissAssigned()
+    dismissInvitation()
+  }, [number])
+
+  const failed = lists.find((list) => list.isLoadingError)
+  const isLoading = lists.some((list) => list.isLoading)
+  const isEmpty = waitingOrders.length + confirmedOrders.length + playingOrders.length + jobs.length === 0
+  const order = opened?.order ?? (opened?.job && finished.data?.data as Order | undefined)
+
+  const rowOf = (one: Order, tone: Tone) => (
+    <OrderRow
+      key={one.id} number={one.order_number} name={soldAs(one)} about={`${placeOf(one)} (${one.region.toUpperCase()})`}
+      gold={payoutEach(one.my_payout ?? 0, one.required_boosters)} tone={tone} isOpen={number === one.order_number} onOpen={() => open(one.order_number)}
+      corner={one.status === 'confirmed' && (one.required_boosters > 1
+        ? <StatusBadge kind="assembly" status={one.assembly_status ?? 'assembling'} />
+        : <StatusBadge status={one.status} />)}
+    />
+  )
+
+  return (
+    <ListAndDetail
+      opened={number}
+      onBack={close}
+      list={
+        <div className="card p-4">
+          <PageTitle className="mb-4" />
+          {isLoading && isEmpty && (
+            <div className="text-center py-8 text-gray-400">Loading...</div>
+          )}
+          {failed ? <FailedQuery query={failed} what="your orders" /> : !isLoading && isEmpty && (
+            <EmptyState
+              variant="orders"
+              title="No Orders Yet"
+              description="No order waits for you. Look in Available Orders for one."
+            />
+          )}
+
+          <div className="space-y-6">
+            {waitingOrders.length > 0 && (
+              <OrderGroup name="Waiting for your answer" count={waitingOrders.length} tone="amber">
+                {waitingOrders.map((one) => (
+                  <WaitingRow key={one.id} order={one} isOpen={number === one.order_number} onOpen={() => open(one.order_number)} />
+                ))}
+              </OrderGroup>
+            )}
+            {confirmedOrders.length > 0 && (
+              <OrderGroup name="Assigned" count={confirmedOrders.length} icon={'\uD83D\uDEE0\uFE0F'} tone="blue">
+                {confirmedOrders.map((one) => rowOf(one, 'blue'))}
+              </OrderGroup>
+            )}
+            {playingOrders.length > 0 && (
+              <OrderGroup name={orderStatus('in_progress').label} count={playingOrders.length} icon={orderStatus('in_progress').icon} tone="orange">
+                {playingOrders.map((one) => rowOf(one, 'orange'))}
+              </OrderGroup>
+            )}
+            {jobs.length > 0 && (
+              <OrderGroup name={orderStatus('completed').label} count={completedTotal} icon={orderStatus('completed').icon} tone="green">
+                {jobs.map((job) => (
+                  <OrderRow
+                    key={job.order_number} number={job.order_number} name={job.service_name}
+                    about={!job.run_number && placeOf(job)}
+                    gold={`+${formatGold(job.gold_amount)}`} tone="green" isOpen={number === job.order_number}
+                    {...(job.run_number ? { to: ROUTES.boosterRaidRun(job.run_number) } : { onOpen: () => open(job.order_number) })}
+                    corner={<StatusBadge kind="earning" status={job.status} />}
+                  >
+                    <span className="flex items-center justify-between gap-2 text-xs text-gray-500 mt-2">
+                      <span>{job.completed_at && formatDate(job.completed_at)}</span>
+                      {job.rating !== null && <span role="img" aria-label={`${job.rating} of 5 stars`}><StarRating rating={job.rating} /></span>}
+                    </span>
+                  </OrderRow>
+                ))}
+                {(completed.isPlaceholderData || shown < Math.min(completedTotal, MOST_COMPLETED)) && (
+                  <button
+                    type="button"
+                    onClick={() => setShown(shown + COMPLETED_AT_ONCE)}
+                    disabled={completed.isPlaceholderData}
+                    className="w-full min-h-[44px] text-sm text-gray-400 hover:text-white transition-colors disabled:opacity-50"
+                  >
+                    {completed.isPlaceholderData ? 'Loading...' : 'Show more'}
+                  </button>
+                )}
+              </OrderGroup>
+            )}
+          </div>
+        </div>
+      }
+    >
+      {opened?.waiting ? <WaitingOrder key={opened.waiting.id} order={opened.waiting} />
+        : order ? (
+          <>
+            {order.status === 'confirmed' && order.required_boosters === 1 && <StartOrder order={order} />}
+            <OrderDetailPanel key={order.id} selectedOrder={order} userId={user!.id} />
+          </>
+        ) : finished.isLoadingError ? <FailedQuery query={finished} what="this order" />
+          : <div className="card p-6 text-gray-400">Loading...</div>}
+    </ListAndDetail>
+  )
+}
+
+/** An admin named them for it, so there is nothing to accept. */
+function StartOrder({ order }: { order: Order }) {
+  const queryClient = useQueryClient()
   const startOrder = useMutation({
-    mutationFn: (id: string) => ordersApi.acceptAssignment(id),
+    mutationFn: () => ordersApi.acceptAssignment(order.id),
     onError: (error) => toast.error(apiReason(error, 'Could not start this order.')),
     onSettled: () => {
       queryClient.invalidateQueries({ queryKey: ['booster-orders'] })
       queryClient.invalidateQueries({ queryKey: ['orders', 'assigned'] })
     },
   })
-
-  // Fetch tracking for selected order
-  const { data: trackingData, isLoading: trackingLoading } = useQuery({
-    queryKey: ['tracking', selectedOrder?.id],
-    queryFn: () => customerExperienceApi.getTracking(selectedOrder!.id),
-    enabled: selectedOrder?.status === 'in_progress',
-  })
-
-  // Fetch screenshots for selected order
-  const { screenshots, renew: renewScreenshots } = useScreenshots(selectedOrder?.id)
-
-  const updateTrackingMutation = useUpdateStage()
-
-  const uploadScreenshotMutation = useUploadScreenshot()
-
-  // Complete order mutation
-  const completeMutation = useMutation({
-    mutationFn: (orderId: string) => ordersApi.complete(orderId),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['booster-orders'] })
-      queryClient.invalidateQueries({ queryKey: ['tracking', selectedOrder?.id] })
-      toast.success('Order marked as completed! Payout has been queued.')
-    },
-    onError: (err) => toast.error(apiReason(err, 'Failed to complete order')),
-  })
-
-  const tracking: LiveTracking | undefined = trackingData?.data
-
   return (
-    <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-      {/* Orders List */}
-      <div className="lg:col-span-1">
-        <div className="card p-4">
-          <PageTitle className="mb-4" />
-
-          {myOrdersLoading && (
-            <div className="text-center py-8 text-gray-400">Loading...</div>
-          )}
-
-          {!myOrdersLoading && myOrdersConfirmed.length === 0 && myOrdersInProgress.length === 0 && myOrdersCompleted.length === 0 && (
-            <EmptyState
-              variant="orders"
-              title="No Orders Yet"
-              description="No active orders assigned to you. Roll for orders to get started!"
-            />
-          )}
-
-          <div className="space-y-3">
-            {/* Assembling / Assigned Orders */}
-            {myOrdersConfirmed.length > 0 && (
-              <div className="mb-4">
-                <div className="text-xs text-blue-400 font-bold uppercase tracking-wide mb-2">
-                  {'\uD83D\uDEE0\uFE0F'} Assigned ({myOrdersConfirmed.length})
-                </div>
-                {myOrdersConfirmed.map((order) => (
-                  <div
-                    key={order.id}
-                    onClick={() => setSelectedOrderId(order.id)}
-                    className={`p-4 rounded-lg cursor-pointer transition-all mb-2 ${
-                      selectedOrder?.id === order.id
-                        ? 'bg-blue-500/20 border border-blue-500'
-                        : 'bg-midnight-void/50 hover:bg-midnight-void/70 border border-transparent'
-                    }`}
-                  >
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="flex-1 min-w-0">
-                        <div className="font-bold text-wow-gold">{order.order_number}</div>
-                        <div className="text-sm text-gray-300 truncate">{soldAs(order)}</div>
-                        <div className="text-xs text-gray-500 mt-1">
-                          {order.character_name}-{order.character_realm} ({order.region.toUpperCase()})
-                        </div>
-                      </div>
-                      <div className="text-right">
-                        <div className="text-sm font-medium text-green-400">
-                          {formatQuotedGold(order.my_payout ?? 0)}
-                        </div>
-                        {order.required_boosters > 1
-                          ? <StatusBadge kind="assembly" status={order.assembly_status ?? 'assembling'} />
-                          : <StatusBadge status={order.status} />}
-                      </div>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            )}
-
-            {/* In Progress Orders */}
-            {myOrdersInProgress.length > 0 && (
-              <div className="mb-4">
-                <div className="text-xs text-orange-400 font-bold uppercase tracking-wide mb-2">
-                  {orderStatus('in_progress').icon} In Progress ({myOrdersInProgress.length})
-                </div>
-                {myOrdersInProgress.map((order) => (
-                  <div
-                    key={order.id}
-                    onClick={() => setSelectedOrderId(order.id)}
-                    className={`p-4 rounded-lg cursor-pointer transition-all mb-2 ${
-                      selectedOrder?.id === order.id
-                        ? 'bg-orange-500/20 border border-orange-500'
-                        : 'bg-midnight-void/50 hover:bg-midnight-void/70 border border-transparent'
-                    }`}
-                  >
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="flex-1 min-w-0">
-                        <div className="font-bold text-wow-gold">{order.order_number}</div>
-                        <div className="text-sm text-gray-300 truncate">{soldAs(order)}</div>
-                        <div className="text-xs text-gray-500 mt-1">
-                          {order.character_name}-{order.character_realm} ({order.region.toUpperCase()})
-                        </div>
-                      </div>
-                      <div className="text-right">
-                        <div className="text-sm font-medium text-green-400">
-                          {formatQuotedGold(order.my_payout ?? 0)}
-                        </div>
-                        <div className="text-xs text-gray-500">your payout</div>
-                      </div>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            )}
-
-            {/* Completed Orders */}
-            {myOrdersCompleted.length > 0 && (
-              <div>
-                <div className="text-xs text-green-400 font-bold uppercase tracking-wide mb-2">
-                  {orderStatus('completed').icon} Completed ({myOrdersCompleted.length})
-                </div>
-                {myOrdersCompleted.slice(0, 10).map((order) => (
-                  <div
-                    key={order.id}
-                    onClick={() => setSelectedOrderId(order.id)}
-                    className={`p-4 rounded-lg cursor-pointer transition-all mb-2 ${
-                      selectedOrder?.id === order.id
-                        ? 'bg-green-500/20 border border-green-500'
-                        : 'bg-midnight-void/50 hover:bg-midnight-void/70 border border-transparent'
-                    }`}
-                  >
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="flex-1 min-w-0">
-                        <div className="font-bold text-gray-400">{order.order_number}</div>
-                        <div className="text-sm text-gray-500 truncate">{soldAs(order)}</div>
-                        <div className="text-xs text-gray-500 mt-1">
-                          {order.character_name}-{order.character_realm}
-                        </div>
-                      </div>
-                      <div className="text-right">
-                        <div className="text-sm font-medium text-green-400">
-                          +{formatQuotedGold(order.my_payout ?? 0)}
-                        </div>
-                        <StatusBadge status={order.status} />
-                      </div>
-                    </div>
-                  </div>
-                ))}
-                {myOrdersCompleted.length > 10 && (
-                  <div className="text-center text-xs text-gray-500 mt-2">
-                    +{counted(myOrdersCompleted.length - 10, 'more completed order')}
-                  </div>
-                )}
-              </div>
-            )}
-          </div>
-        </div>
+    <div className="card mb-4 p-4 flex flex-wrap gap-3 justify-between items-center">
+      <div>
+        <h3 className="font-semibold text-wow-gold">Ready to start</h3>
+        <p className="text-sm text-gray-400">Start this order to begin tracking your progress.</p>
       </div>
-
-      {/* Order Details & Actions */}
-      <div className="lg:col-span-2">
-        {!selectedOrder ? (
-          <div className="card p-8">
-            <EmptyState
-              variant="generic"
-              title="Select an Order"
-              description="Click on an order from the list to view details and take action"
-            />
-          </div>
-        ) : (
-          <>
-            {selectedOrder.status === 'confirmed' && selectedOrder.required_boosters === 1 && (
-              <div className="card mb-4 p-4 flex flex-wrap gap-3 justify-between items-center">
-                <div>
-                  <h3 className="font-semibold text-wow-gold">Ready to start</h3>
-                  <p className="text-sm text-gray-400">Start this order to begin tracking your progress.</p>
-                </div>
-                <button
-                  className="btn-primary disabled:opacity-50"
-                  onClick={() => startOrder.mutate(selectedOrder.id)}
-                  disabled={startOrder.isPending}
-                >
-                  {startOrder.isPending ? 'Starting…' : 'Start Order'}
-                </button>
-              </div>
-            )}
-            <OrderDetailPanel
-              selectedOrder={selectedOrder}
-              userId={user!.id}
-              tracking={tracking}
-              trackingLoading={trackingLoading}
-              screenshots={screenshots}
-              renewScreenshots={renewScreenshots}
-              updateTrackingMutation={updateTrackingMutation}
-              uploadScreenshotMutation={uploadScreenshotMutation}
-              onComplete={(orderId) => completeMutation.mutate(orderId)}
-              completePending={completeMutation.isPending}
-            />
-          </>
-        )}
-      </div>
+      <button
+        className="btn-primary disabled:opacity-50"
+        onClick={() => startOrder.mutate()}
+        disabled={startOrder.isPending}
+      >
+        {startOrder.isPending ? 'Starting…' : 'Start Order'}
+      </button>
     </div>
   )
 }

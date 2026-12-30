@@ -188,7 +188,6 @@ class TestBoosterPerformance:
         assert body["avg_response_time_minutes"] is not None
         # avg(3, 6, 2) = 3.67 rounded to 3.7
         assert abs(body["avg_response_time_minutes"] - 3.7) < 0.2
-        assert len(body["recent_completions"]) == 3
 
     async def test_acceptance_rate_with_declined(
         self, test_app, db_session, customer_user, test_service, _seed_data,
@@ -348,7 +347,6 @@ class TestBoosterPerformance:
         assert body["review_count"] == 0
         assert body["avg_response_time_minutes"] is None
         assert body["acceptance_rate"] is None
-        assert body["recent_completions"] == []
 
     async def test_customer_gets_403(self, customer_client):
         """Customer role gets 403 on /orders/my-performance."""
@@ -382,8 +380,10 @@ class TestBoosterPerformance:
 
         async with await _make_client(test_app, booster_a) as client_a:
             resp_a = await client_a.get("/orders/my-performance")
+            done_a = await client_a.get("/orders/my-completed")
         async with await _make_client(test_app, booster_b) as client_b:
             resp_b = await client_b.get("/orders/my-performance")
+            done_b = await client_b.get("/orders/my-completed")
 
         assert resp_a.status_code == 200
         assert resp_b.status_code == 200
@@ -394,18 +394,18 @@ class TestBoosterPerformance:
         assert body_a["average_rating"] == 5.0
         assert body_b["average_rating"] == 2.0
 
-        # Recent completions isolated
-        a_order_ids = [c["order_id"] for c in body_a["recent_completions"]]
-        b_order_ids = [c["order_id"] for c in body_b["recent_completions"]]
+        # And their completed orders
+        a_order_ids = [c["order_id"] for c in done_a.json()["jobs"]]
+        b_order_ids = [c["order_id"] for c in done_b.json()["jobs"]]
         assert str(order_a.id) in a_order_ids
         assert str(order_b.id) not in a_order_ids
         assert str(order_b.id) in b_order_ids
         assert str(order_a.id) not in b_order_ids
 
-    async def test_recent_completions_include_order_and_service(
+    async def test_completed_orders_include_order_and_service(
         self, test_app, db_session, customer_user, test_service, _seed_data,
     ):
-        """Recent completions entries include order_number and service_name."""
+        """The completed orders include order_number and service_name."""
         booster = await _make_booster(db_session, total_completed=1)
 
         order, _ = await _create_completed_order(
@@ -414,12 +414,9 @@ class TestBoosterPerformance:
         await db_session.commit()
 
         async with await _make_client(test_app, booster) as client:
-            resp = await client.get("/orders/my-performance")
+            resp = await client.get("/orders/my-completed")
 
         assert resp.status_code == 200
-        body = resp.json()
-        assert len(body["recent_completions"]) >= 1
-
-        entry = next(c for c in body["recent_completions"] if c["order_id"] == str(order.id))
+        entry = next(c for c in resp.json()["jobs"] if c["order_id"] == str(order.id))
         assert entry["order_number"] == order.order_number
         assert entry["service_name"] == "Mythic+ 10 Carry"

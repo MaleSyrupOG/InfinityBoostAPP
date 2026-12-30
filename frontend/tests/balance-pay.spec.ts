@@ -230,22 +230,24 @@ test('the boosters read their pay from the API', async ({ page }) => {
   // 60,000 to send and 40,000 of balance: 65% of the whole price.
   const order = { ...ORDER, total_gold: 60000, paid_with_balance: false, affiliate_balance_used: 40000, my_payout: 65000 };
   const rolling = { ...order, status: 'rolling', roll_ends_at: '2126-12-26T19:00:00' };
-  await open(page, 'booster', '/booster/rolling', { '/orders/rolling/active': [rolling], '/orders/order-001/rolls': [] });
+  await open(page, 'booster', '/booster/queue', { '/orders/rolling/active': [rolling], '/orders/order-001/rolls': [] });
   await page.getByText('Heroic Raid Carry').click();
-  await expect(page.locator('.text-2xl.font-bold.text-green-400')).toContainText('65,000g');
-  await expect(page.getByText('65,000g')).toHaveCount(3); // list, and "Your Payout" twice
+  await expect(page.getByText('65,000g')).toHaveCount(2); // the list, and "Your Payout"
   await expect(page.getByText('39,000g')).toHaveCount(0);
 
   for (const status of ['confirmed', 'in_progress', 'completed']) {
     await page.unrouteAll();
-    await open(page, 'booster', '/booster/orders', { '/orders/': page1({ ...order, status, booster_id: 'user-001' }) });
+    const job = { order_id: order.id, order_number: 'WOW-0100', run_number: null, service_name: 'Heroic Raid Carry', character_name: 'A', character_realm: 'B', gold_amount: 65000, status: 'pending', completed_at: null, rating: null };
+    await open(page, 'booster', '/booster/orders', status === 'completed'
+      ? { '/orders/': { orders: [], total: 0, page: 1, page_size: 100 }, '/orders/my-completed': { jobs: [job], total: 1, page: 1, page_size: 10 } }
+      : { '/orders/': page1({ ...order, status, booster_id: 'user-001' }) });
     await expect(page.getByText('65,000g').first()).toBeVisible();
     await expect(page.getByText('39,000g')).toHaveCount(0);
   }
 });
 
 test('an offered order says that it is paid', async ({ page }) => {
-  await open(page, 'booster', '/booster/assigned', {
+  await open(page, 'booster', '/booster/orders', {
     '/orders/assigned': [{ ...ORDER, status: 'confirmed', booster_id: 'user-001', payout_amount: 65000, invitation_expires_at: null }],
   });
   await page.getByText('Heroic Raid Carry').first().click();

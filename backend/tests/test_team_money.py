@@ -607,7 +607,7 @@ async def test_a_review_counts_for_everybody_who_finished(
     for user, sees in ((mdps, True), (other, True), (left, False)):
         mine = await _ok(as_user(user).get("/orders/my-performance"))
         assert (mine["average_rating"], mine["review_count"]) == ((4.0, 1) if sees else (None, 0))
-        assert [entry["rating"] for entry in mine["recent_completions"]] == ([4] if sees else [])
+        assert [entry["rating"] for entry in (await _ok(as_user(user).get("/orders/my-completed")))["jobs"]] == ([4] if sees else [])
         page = await _ok(client.get(f"/customer/boosters/{user.id}/reviews"))
         assert [(row["order_id"], row["team_size"]) for row in page["reviews"]] == ([(str(order.id), 3)] if sees else [])
         profile = await _ok(client.get(f"/customer/boosters/{user.id}"))
@@ -648,8 +648,10 @@ async def test_the_average_joins_what_they_did_alone_and_in_a_team(
         await _ok(admin_client.get(f"/analytics/booster-performance/{healer.id}/trends")),
     ):
         assert [point["avg_rating"] for point in trends["data"]] == [3.5]  # of the orders with a place
-    ranking = await _ok(as_user(healer).get("/orders/my-performance/percentiles"))
-    assert ranking["rating_percentile"] > 0
+    ranking = await _ok(as_user(healer).get("/orders/my-performance/places"))
+    assert ranking["rating"] == {"place": 1, "of": 3}  # the other two only have the review of the team
+    # Also the one without a place says what it got
+    assert sorted(entry["rating"] for entry in (await _ok(as_user(healer).get("/orders/my-completed")))["jobs"]) == [2, 5, 5]
 
 
 async def test_the_review_of_one_booster_is_of_whoever_did_the_order(
@@ -666,8 +668,8 @@ async def test_the_review_of_one_booster_is_of_whoever_did_the_order(
     for user, reviews in ((other, 1), (booster_user, 0)):
         assert (await _ok(as_user(user).get("/orders/my-performance")))["review_count"] == reviews
         assert (await _ok(client.get(f"/customer/boosters/{user.id}/reviews")))["total"] == reviews
-    mine = await _ok(as_user(booster_user).get("/orders/my-performance"))
-    assert [entry["rating"] for entry in mine["recent_completions"]] == [None]
+    mine = await _ok(as_user(booster_user).get("/orders/my-completed"))
+    assert [entry["rating"] for entry in mine["jobs"]] == [None]
     for trends in (
         await _ok(as_user(booster_user).get("/orders/my-performance/trends")),
         await _ok(admin_client.get(f"/analytics/booster-performance/{booster_user.id}/trends")),
@@ -1037,8 +1039,8 @@ async def test_leading_a_team_is_not_an_answer_and_accepting_is(
 
     assert await times(booster_user) == {None}
     assert await times(healer) == {10.0}
-    ranking = await _ok(as_user(booster_user).get("/orders/my-performance/percentiles"))
-    assert ranking["response_time_percentile"] is None and ranking["completions_percentile"] is not None
+    ranking = await _ok(as_user(booster_user).get("/orders/my-performance/places"))
+    assert ranking["response_time"] is None and ranking["completions"] is not None
 
     second = await build(boosters=2, leader=healer)  # and leading another one does not make them faster
     await _ok(bot_client.post(f"/bot/assembly/accept/{(await invited_by(as_user, second, healer, await person('Mate'), db_session)).id}"))
@@ -1054,12 +1056,13 @@ async def invited_by(as_user, order: Order, leader: User, guest: User, db_sessio
     return await _place(db_session, order, guest)
 
 
-async def test_a_lone_booster_without_answers_has_no_ranking_for_them(solo, as_user, person):  # noqa: F811
+async def test_a_lone_booster_without_answers_has_no_ranking_for_them(solo, as_user, person, db_session):  # noqa: F811
     only = await person("Only")
     moment = _now()
     await solo(only, payout_amount=65000, invited_at=moment, accepted_at=moment)
+    only.total_completed = 1
+    await db_session.commit()
 
-    ranking = await _ok(as_user(only).get("/orders/my-performance/percentiles"))
+    ranking = await _ok(as_user(only).get("/orders/my-performance/places"))
 
-    assert ranking["peer_count"] == 1
-    assert (ranking["completions_percentile"], ranking["response_time_percentile"]) == (1.0, None)
+    assert (ranking["completions"], ranking["response_time"]) == ({"place": 1, "of": 1}, None)

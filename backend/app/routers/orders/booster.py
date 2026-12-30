@@ -3,7 +3,7 @@ import logging
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import Float, String, case, cast, func, select
+from sqlalchemy import Float, String, and_, case, cast, exists, func, select
 from sqlalchemy.orm import selectinload
 from uuid import UUID
 from datetime import timedelta
@@ -14,16 +14,17 @@ from app.websocket import manager
 
 from app.models.order import Order, OrderStatus
 from app.models.order import OrderBooster, OrderBoosterStatus, PaymentStatus
+from app.models.booster_payment import BoosterPayment
 from app.models.customer import Review
 from app.models.service import Service
 from app.models.user import User
 from app.schemas.order import (
     OrderResponse,
     QueueOrderResponse, AssignedOrderResponse,
-    BoosterEarningsResponse, EarningsEntryResponse,
-    BoosterPerformanceResponse, RecentCompletionEntry,
+    BoosterEarningsResponse, CompletedJobResponse, CompletedJobsResponse,
+    BoosterPerformanceResponse,
     PerformanceTrendPoint, PeriodComparison, PerformanceTrendsResponse,
-    BoosterPercentilesResponse,
+    BoosterPlacesResponse, PlaceResponse,
     RecommendedOrderResponse,
 )
 from app.services import assignment_service
@@ -32,8 +33,10 @@ from app.services.bot_webhook import tell_ticket
 from app.services.notification_service import notify_booster_assigned, notify_order_status_change
 from app.services.team_sync import tell_customer
 from app.services.assembly_service import booster_share, estimated_share
+from app.services.booster_payouts import open_payout_filter, paid_orders
 from app.services.booster_stats import (
-    counts_for_acceptance, job, jobs, minutes_to_answer, review_credits, review_of_place, was_accepted,
+    CREDITED_SEATS, completed_by, completed_jobs, counts_for_acceptance, job, jobs, minutes_to_answer, review_credits, review_of_place,
+    was_accepted,
 )
 
 from app.routers.orders._helpers import (
@@ -153,12 +156,19 @@ async def get_my_earnings(
     user: User = Depends(get_booster_or_admin),
     db: AsyncSession = Depends(get_db),
 ):
-    """Get aggregated earnings for the current booster.
-
-    Returns pending (UNPAID), confirmed (PAID), and lifetime totals
-    along with the 50 most recent earnings entries.
-    """
+    """Get aggregated earnings for the current booster: pending (UNPAID), confirmed (PAID), and lifetime totals."""
     return await booster_earnings(db, user.id)
+
+
+@router.get("/my-completed", response_model=CompletedJobsResponse)
+async def get_my_completed(
+    page: int = Query(1, ge=1),
+    page_size: int = Query(20, ge=1, le=1000),  # My Orders asks for all the ones that it shows at once, each time that something changes
+    user: User = Depends(get_booster_or_admin),
+    db: AsyncSession = Depends(get_db),
+):
+    """The completed orders of the current booster, each with its gold, if it was paid and its stars."""
+    return await completed_list(db, user.id, page, page_size)
 
 
 async def _jobs_of(db: AsyncSession, order_ids: list[str]) -> dict[str, dict]:
@@ -166,63 +176,73 @@ async def _jobs_of(db: AsyncSession, order_ids: list[str]) -> dict[str, dict]:
     run, and not the orders of its customers."""
     return {str(order.id): {
         "order_id": str(order.id), "order_number": order.raid_run.name if order.raid_run else order.order_number,
-        "run_number": order.raid_run.number if order.raid_run else None, "completed_at": order.completed_at,
+        "run_number": order.raid_run.number if order.raid_run else None,
         "service_name": service.name if order.raid_run and service else order.sold_as(service),
+        "character_name": None if order.raid_run else order.character_name, "character_realm": None if order.raid_run else order.character_realm,
     } for order, service in await db.execute(
         select(Order, Service).join(Service, Order.service_id == Service.id, isouter=True).where(Order.id.in_([UUID(one) for one in order_ids]))
     )}
 
 
-async def booster_earnings(db: AsyncSession, user_id: UUID) -> BoosterEarningsResponse:
-    """Shared by the web and Discord. A slot only earns gold on completion."""
-    base_filter = [
-        OrderBooster.booster_id == user_id,
-        Order.status == OrderStatus.COMPLETED,
-        OrderBooster.status == OrderBoosterStatus.COMPLETED,
-    ]
+def _their_completed(user_id: UUID, *columns):
+    """A query on the orders that a booster completed, each with the place that they have in it: one from before the places has none."""
+    return select(*columns).select_from(Order).outerjoin(OrderBooster, and_(
+        OrderBooster.order_id == Order.id, OrderBooster.booster_id == user_id, OrderBooster.status.in_(CREDITED_SEATS),
+    )).where(completed_by(user_id))
 
-    # SQL expression for payout with NULL fallback
-    payout_expr = func.coalesce(OrderBooster.payout_amount, estimated_share())
 
-    # SQL-level aggregation -- avoids loading all rows into Python memory
-    agg_result = await db.execute(
-        select(
-            func.coalesce(func.sum(case(
-                (OrderBooster.payment_status == PaymentStatus.UNPAID, payout_expr),
-                else_=0,
-            )), 0).label("pending_earnings"),
-            func.coalesce(func.sum(case(
-                (OrderBooster.payment_status == PaymentStatus.PAID, payout_expr),
-                else_=0,
-            )), 0).label("confirmed_earnings"),
-        )
-        .select_from(OrderBooster)
-        .join(Order, OrderBooster.order_id == Order.id)
-        .where(*base_filter)
-    )
-    agg_row = agg_result.one()
-    pending_earnings = int(agg_row.pending_earnings)
-    confirmed_earnings = int(agg_row.confirmed_earnings)
+async def _paid_by_hand(db: AsyncSession, order_ids: list[UUID]) -> set[UUID]:
+    """Which of these orders, where a booster has no place, an admin wrote down as paid. Not one with the place of somebody else: what they
+    were paid is not theirs."""
+    if not order_ids:
+        return set()
+    alone = list(await db.scalars(select(Order.id).where(Order.id.in_(order_ids), ~exists().where(OrderBooster.order_id == Order.id))))
+    return await paid_orders(db, alone) if alone else set()
 
-    # Recent entries with SQL-level LIMIT. A raid run is one of them, with all of its seats: they are paid at once
+
+async def completed_list(db: AsyncSession, user_id: UUID, page: int, page_size: int) -> CompletedJobsResponse:
+    """Shared by the web and Discord. A raid run is one of them, with all of its seats: they are paid at once."""
+    credits = review_credits()
+    gold = func.coalesce(OrderBooster.payout_amount, estimated_share())
+    ended = func.max(func.coalesce(OrderBooster.completed_at, Order.completed_at))
+    first = func.min(cast(Order.id, String))
     # Nobody confirms a share of 0, as the one of a seat that went back whole: what has nothing to be paid waits for nothing
-    since = func.max(Order.created_at)
-    paid = func.coalesce(func.bool_and(OrderBooster.payment_status == PaymentStatus.PAID).filter(payout_expr > 0), True)
-    recent = (await db.execute(
-        select(func.min(cast(Order.id, String)), func.sum(payout_expr), paid)
-        .select_from(OrderBooster).join(Order, OrderBooster.order_id == Order.id).where(*base_filter)
-        .group_by(job()).order_by(since.desc()).limit(50)
+    paid = func.coalesce(func.bool_and(OrderBooster.payment_status.is_not_distinct_from(PaymentStatus.PAID)).filter(gold > 0), True)
+    rows = (await db.execute(
+        _their_completed(user_id, first, func.sum(gold), paid, func.count(OrderBooster.id), ended, func.avg(credits.c.rating))
+        .outerjoin(Review, Review.order_id == Order.id)
+        .outerjoin(credits, and_(credits.c.review_id == Review.id, credits.c.booster_id == user_id))
+        .group_by(job()).order_by(ended.desc().nulls_last(), first).offset((page - 1) * page_size).limit(page_size)
     )).all()
-    named = await _jobs_of(db, [order_id for order_id, *_ in recent])
-    entries = [EarningsEntryResponse(
-        **named[order_id], gold_amount=int(gold), status="confirmed" if is_paid else "pending",
-    ) for order_id, gold, is_paid in recent]
+    named = await _jobs_of(db, [order_id for order_id, *_ in rows])
+    by_hand = await _paid_by_hand(db, [UUID(order_id) for order_id, _, is_paid, places, *_ in rows if not places and not is_paid])
+    return CompletedJobsResponse(
+        jobs=[CompletedJobResponse(
+            **named[order_id], gold_amount=int(gold), completed_at=completed_at, rating=None if rating is None else round(rating),
+            status="confirmed" if is_paid or UUID(order_id) in by_hand else "pending",
+        ) for order_id, gold, is_paid, _, completed_at, rating in rows],
+        total=await db.scalar(completed_jobs(user_id)), page=page, page_size=page_size,
+    )
+
+
+async def booster_earnings(db: AsyncSession, user_id: UUID) -> BoosterEarningsResponse:
+    """Shared by the web and Discord. Of the same orders as completed_list: what is not paid here is not paid there."""
+    gold = func.coalesce(OrderBooster.payout_amount, estimated_share())
+    lifetime_earnings, confirmed_earnings = (await db.execute(_their_completed(
+        user_id, func.coalesce(func.sum(gold), 0), func.coalesce(func.sum(gold).filter(OrderBooster.payment_status == PaymentStatus.PAID), 0),
+    ))).one()
+    without_a_place = dict((await db.execute(_their_completed(user_id, Order.id, gold).where(OrderBooster.id.is_(None)))).tuples().all())
+    confirmed_earnings += sum(without_a_place[order_id] for order_id in await _paid_by_hand(db, list(without_a_place)))
+
+    on_its_way = await db.scalar(
+        select(func.coalesce(func.sum(BoosterPayment.amount), 0)).where(BoosterPayment.booster_id == user_id, open_payout_filter())
+    )
 
     return BoosterEarningsResponse(
-        pending_earnings=pending_earnings,
-        confirmed_earnings=confirmed_earnings,
-        lifetime_earnings=pending_earnings + confirmed_earnings,
-        recent_entries=entries,
+        pending_earnings=int(lifetime_earnings - confirmed_earnings),
+        on_its_way=int(on_its_way),
+        confirmed_earnings=int(confirmed_earnings),
+        lifetime_earnings=int(lifetime_earnings),
     )
 
 
@@ -233,8 +253,8 @@ async def get_my_performance(
 ):
     """Get performance metrics for the current booster.
 
-    Returns total completions, average rating, average response time,
-    acceptance rate, and recent completions list.
+    Returns total completions, average rating, average response time
+    and acceptance rate.
     """
     # 1. Acceptance rate + response time from OrderBooster
     agg_result = await db.execute(
@@ -278,30 +298,12 @@ async def get_my_performance(
     # 3. Total completions from denormalized field
     total_completions = user.total_completed
 
-    # 4. Recent completions with optional rating
-    finished_at = func.max(OrderBooster.completed_at)
-    recent = (await db.execute(
-        select(func.min(cast(Order.id, String)), finished_at, func.avg(Review.rating))
-        .select_from(OrderBooster).join(Order, OrderBooster.order_id == Order.id).outerjoin(Review, review_of_place())
-        .where(
-            OrderBooster.booster_id == user.id,
-            OrderBooster.status == OrderBoosterStatus.COMPLETED,
-            Order.status == OrderStatus.COMPLETED,  # as the total counts them
-        )
-        .group_by(job()).order_by(finished_at.desc()).limit(20)
-    )).all()
-    named = await _jobs_of(db, [order_id for order_id, *_ in recent])
-    recent_completions = [RecentCompletionEntry(**{
-        **named[order_id], "completed_at": completed_at, "rating": round(rating) if rating is not None else None,
-    }) for order_id, completed_at, rating in recent]
-
     return BoosterPerformanceResponse(
         total_completions=total_completions,
         average_rating=average_rating,
         review_count=review_count,
         avg_response_time_minutes=avg_response_minutes,
         acceptance_rate=acceptance_rate,
-        recent_completions=recent_completions,
     )
 
 
@@ -416,32 +418,18 @@ async def get_performance_trends(
     )
 
 
-@router.get("/my-performance/percentiles", response_model=BoosterPercentilesResponse)
-async def get_performance_percentiles(
+@router.get("/my-performance/places", response_model=BoosterPlacesResponse)
+async def get_performance_places(
     user: User = Depends(get_booster_or_admin),
     db: AsyncSession = Depends(get_db),
 ):
-    """Get the current booster's percentile rankings relative to the active peers who have each figure.
+    """Get the place of the current booster among the ones who have each figure, and how many those are.
 
-    Uses PERCENT_RANK() window functions across all boosters with at least 1
-    completed order. Returns percentile values (0.0-1.0) where 1.0 = best.
-    No individual booster data is exposed -- only the requesting booster's own
-    percentile ranks and the total peer count.
+    Counts all the boosters with at least 1 completed order. Whoever ties for
+    a place has the best of them. No individual booster data is exposed -- only
+    the requesting booster's own places. Each figure is the one of
+    /my-performance, which is on the same page.
     """
-    # CTE: per-booster aggregates for boosters with >= 1 completion
-    booster_agg = (
-        select(
-            OrderBooster.booster_id,
-            jobs().label("completions"),
-            minutes_to_answer().label("avg_response_minutes"),
-        )
-        .join(Order, Order.id == OrderBooster.order_id)
-        .where(OrderBooster.status == OrderBoosterStatus.COMPLETED)
-        .group_by(OrderBooster.booster_id)
-        .having(func.count() >= 1)
-        .cte("booster_agg")
-    )
-
     # CTE: per-booster rating averages
     credits = review_credits()
     booster_ratings = (
@@ -450,77 +438,51 @@ async def get_performance_percentiles(
         .cte("booster_ratings")
     )
 
-    # CTE: per-booster acceptance rates
-    booster_acceptance = (
+    # CTE: per-booster response times and acceptance rates
+    booster_answers = (
         select(
             OrderBooster.booster_id,
+            minutes_to_answer().label("avg_response_minutes"),
             (
                 func.count().filter(
                     was_accepted()
                 ).cast(Float)
-                / func.count().filter(
+                / func.nullif(func.count().filter(
                     counts_for_acceptance()
-                ).cast(Float)
+                ), 0)
             ).label("acceptance_rate"),
         )
         .group_by(OrderBooster.booster_id)
-        .having(func.count().filter(counts_for_acceptance()) > 0)
-        .cte("booster_acceptance")
+        .cte("booster_answers")
     )
 
-    def place(figure, worst_first):
-        """The place of each booster among the ones who have the figure. Without it (nobody reviewed them, or ever asked
-        them) there is no place, and it is not that they are worse than somebody."""
-        return case(
-            (figure.is_(None), None),
-            (func.count(figure).over() == 1, 1.0),  # PERCENT_RANK says 0.0 of the only one, who is the best
-            else_=func.percent_rank().over(partition_by=figure.is_(None), order_by=worst_first),
-        )
+    figures = {  # each with the best first
+        "completions": (User.total_completed, User.total_completed.desc()),
+        "rating": (booster_ratings.c.avg_rating, booster_ratings.c.avg_rating.desc()),
+        "response_time": (booster_answers.c.avg_response_minutes, booster_answers.c.avg_response_minutes.asc()),
+        "acceptance_rate": (booster_answers.c.acceptance_rate, booster_answers.c.acceptance_rate.desc()),
+    }
 
-    # Main query: compute PERCENT_RANK for the target booster across all peers
+    # Main query: the place of every booster. Without the figure (nobody reviewed them, or ever asked them) there is none, and it
+    # is not that they are worse than somebody
     ranked = (
-        select(
-            booster_agg.c.booster_id,
-            place(booster_agg.c.completions, booster_agg.c.completions.asc()).label("completions_pctile"),
-            place(booster_ratings.c.avg_rating, booster_ratings.c.avg_rating.asc()).label("rating_pctile"),
-            # Response time: lower is better, so ORDER BY DESC (fastest = highest rank)
-            place(
-                booster_agg.c.avg_response_minutes, booster_agg.c.avg_response_minutes.desc()
-            ).label("response_time_pctile"),
-            place(
-                booster_acceptance.c.acceptance_rate, booster_acceptance.c.acceptance_rate.asc()
-            ).label("acceptance_rate_pctile"),
-        )
-        .select_from(booster_agg)
-        .outerjoin(booster_ratings, booster_agg.c.booster_id == booster_ratings.c.booster_id)
-        .outerjoin(booster_acceptance, booster_agg.c.booster_id == booster_acceptance.c.booster_id)
+        select(User.id, *(column for name, (figure, best_first) in figures.items() for column in (
+            case((figure.isnot(None), func.rank().over(order_by=best_first.nulls_last()))).label(name),
+            func.count(figure).over().label(f"{name}_of"),
+        )))
+        .select_from(User)
+        .outerjoin(booster_ratings, User.id == booster_ratings.c.booster_id)
+        .outerjoin(booster_answers, User.id == booster_answers.c.booster_id)
+        .where(User.total_completed > 0)
     ).subquery("ranked")
 
-    # Get total peer count
-    peer_count_result = await db.execute(
-        select(func.count()).select_from(booster_agg)
-    )
-    peer_count = int(peer_count_result.scalar_one())
-
-    # Fetch the requesting booster's percentile row
-    result = await db.execute(
-        select(ranked).where(ranked.c.booster_id == user.id)
-    )
-    row = result.one_or_none()
-
+    # Only the requesting booster's row
+    row = (await db.execute(select(ranked).where(ranked.c.id == user.id))).mappings().one_or_none()
     if row is None:
-        return BoosterPercentilesResponse(peer_count=peer_count)
-
-    def rounded(percentile: float | None) -> float | None:
-        return None if percentile is None else round(float(percentile), 3)
-
-    return BoosterPercentilesResponse(
-        completions_percentile=rounded(row.completions_pctile),
-        rating_percentile=rounded(row.rating_pctile),
-        response_time_percentile=rounded(row.response_time_pctile),
-        acceptance_rate_percentile=rounded(row.acceptance_rate_pctile),
-        peer_count=peer_count,
-    )
+        return BoosterPlacesResponse()
+    return BoosterPlacesResponse(**{
+        name: row[name] and PlaceResponse(place=row[name], of=row[f"{name}_of"]) for name in figures
+    })
 
 
 async def answer_assignment(

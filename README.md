@@ -179,8 +179,8 @@ roll:
 
 1. As **Cliente**, order *Mythic+ 10 · Local* for 50,000 invented gold.
 2. As **Administrador**, open the order and record its payment, with the code that the form shows. The roll opens in a few seconds.
-3. As **Booster**, open **Rolling** and roll. The first roll gives everybody else one minute: use a private window to join as **Booster 2**.
-4. The winner accepts the order in **Assigned**.
+3. As **Booster**, open the order in **Available Orders** and roll. The first roll gives everybody else one minute: use a private window to join as **Booster 2**.
+4. The winner accepts the order in **My Orders**.
 
 The demo starts with a raid run that is half full, so everybody has something to do in it. As **Booster**, who leads it, open **Raid Runs** and
 answer the three who wait. As **Administrador**, find in its page the payment that somebody says they sent. As **Cliente**, open **Raids** and

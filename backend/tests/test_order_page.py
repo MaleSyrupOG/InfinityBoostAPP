@@ -202,7 +202,7 @@ async def test_an_order_made_to_measure_has_one_name_for_everybody(
         path: names(await _ok(who.get(path))) for who, path in [
             (admin_client, f"/orders/{order.id}"), (admin_client, "/orders/?page_size=100"), (admin_client, "/admin/booster-earnings"),
             (admin_client, "/admin/advertiser-earnings"), (admin_client, "/admin/reviews"), (advertiser_client, "/advertiser/orders"),
-            (advertiser_client, "/advertiser/commission-pipeline"), (booster_client, "/orders/my-earnings"),
+            (advertiser_client, "/advertiser/commission-pipeline"), (booster_client, "/orders/my-completed"),
             (customer_client, f"/customer/orders/{order.id}/review"), (bot_client, f"/bot/orders/{order.order_number}"),
             (bot_client, f"/bot/boosters/{booster_user.discord_id}/orders"), (bot_client, f"/bot/advertiser/orders/{advertiser_user.discord_id}"),
         ]
