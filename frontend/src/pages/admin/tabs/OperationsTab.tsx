@@ -1,3 +1,4 @@
+import PageTitle from '../../../components/PageTitle'
 import { useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { Navigate, useSearchParams } from 'react-router'
@@ -185,6 +186,8 @@ export default function OperationsTab() {
   return (
     <>
       <div className="space-y-6">
+        <PageTitle />
+
         {/* SLA Overview */}
         <div className="card p-6">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">

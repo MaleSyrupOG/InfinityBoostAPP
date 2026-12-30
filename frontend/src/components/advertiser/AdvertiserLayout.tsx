@@ -1,18 +1,18 @@
 import { useState, Suspense } from 'react'
-import { Outlet, Navigate } from 'react-router'
+import { Outlet } from 'react-router'
 import { useAuth } from '../../context/AuthContext'
-import { parseDiscordRoles } from '../../utils/discord'
 import { SectionErrorBoundary } from '../ErrorBoundary'
-import { hasRole } from '../../services/api/auth'
+import { canOpenPanel } from '../../utils/panels'
+import { ROUTES } from '../../constants/routes'
 import { WebSocketProvider } from '../../context/WebSocketContext'
 import AdvertiserSidebar from './AdvertiserSidebar'
-import AdvertiserHeader from './AdvertiserHeader'
+import PanelHeader from '../PanelHeader'
+import NoSession from '../NoSession'
 import AdvertiserStatsBar from './AdvertiserStatsBar'
-import AdvertiserBreadcrumb from './AdvertiserBreadcrumb'
 import AdvertiserPageSkeleton from './AdvertiserPageSkeleton'
 
 function AdvertiserLayout() {
-  const { user, isLoading, isAuthenticated } = useAuth()
+  const { user, isLoading } = useAuth()
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
   const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false)
 
@@ -20,16 +20,8 @@ function AdvertiserLayout() {
     return null
   }
 
-  if (!isAuthenticated) {
-    return <Navigate to="/" replace />
-  }
-
-  const advertiserRoleId = import.meta.env.VITE_ADVERTISER_ROLE_ID
-  const hasAdvertiserAccess = hasRole(user, 'advertiser') || hasRole(user, 'admin') ||
-    (advertiserRoleId ? parseDiscordRoles(user?.discord_roles).includes(advertiserRoleId) : false)
-
-  if (!hasAdvertiserAccess) {
-    return <Navigate to="/" replace />
+  if (!canOpenPanel(user, ROUTES.advertiser)) {
+    return <NoSession />
   }
 
   return (
@@ -43,9 +35,8 @@ function AdvertiserLayout() {
       />
 
       <div className="flex-1 flex flex-col overflow-hidden">
-        <AdvertiserHeader onOpenMobile={() => setMobileDrawerOpen(true)} />
+        <PanelHeader home={ROUTES.advertiser} onOpenMobile={() => setMobileDrawerOpen(true)} />
         <AdvertiserStatsBar />
-        <AdvertiserBreadcrumb />
 
         <main className="flex-1 overflow-y-auto p-6" data-lenis-prevent="true">
           <SectionErrorBoundary sectionName="Advertiser">

@@ -1,3 +1,5 @@
+import Avatar from '../../../components/Avatar'
+import PageTitle from '../../../components/PageTitle'
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { useAuth } from '../../../context/AuthContext'
@@ -24,6 +26,8 @@ export default function ReviewsTab() {
 
   return (
     <div className="space-y-4 sm:space-y-6">
+      <PageTitle />
+
       {/* Review Stats */}
       {reviewsLoading ? (
         <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3 sm:gap-4">
@@ -103,7 +107,6 @@ export default function ReviewsTab() {
 
       {/* Reviews List */}
       <div className="card p-4 sm:p-6">
-        <h2 className="text-lg sm:text-xl font-bold mb-4">Reviews</h2>
         {reviewsLoading ? (
           <div className="space-y-4">
             {[...Array(4)].map((_, i) => (
@@ -135,15 +138,9 @@ export default function ReviewsTab() {
                 onClick={() => setSelectedReview(review)}
               >
                 <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3 mb-3">
-                  <div className="flex items-center gap-3">
-                    {review.customer_avatar && (
-                      <img
-                        src={review.customer_avatar}
-                        alt={review.customer_name}
-                        className="w-10 h-10 rounded-full"
-                      />
-                    )}
-                    <div>
+                  <div className="flex items-center gap-3 min-w-0">
+                    <Avatar src={review.customer_avatar} name={review.customer_name} className="w-10 h-10" />
+                    <div className="min-w-0 break-words">
                       <div className="font-medium">{review.customer_name}</div>
                       <div className="text-xs text-gray-400">
                         Order: {review.order_number ? <OrderLink number={review.order_number} id={review.order_id} /> : 'N/A'} | {review.service_name}
@@ -181,18 +178,12 @@ export default function ReviewsTab() {
                 )}
 
                 <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-gray-500">
-                  <div className="flex items-center gap-2">
+                  <div className="flex items-center gap-2 min-w-0">
                     {review.booster_name && (
                       <>
                         <span>{review.team_size > 1 ? `Team of ${review.team_size}, led by` : 'Booster'}:</span>
-                        {review.booster_avatar && (
-                          <img
-                            src={review.booster_avatar}
-                            alt={review.booster_name}
-                            className="w-5 h-5 rounded-full"
-                          />
-                        )}
-                        <span className="text-blue-400">{review.booster_name}</span>
+                        <Avatar src={review.booster_avatar} name={review.booster_name} className="w-5 h-5 text-[10px]" />
+                        <span className="text-blue-400 min-w-0 break-words">{review.booster_name}</span>
                       </>
                     )}
                   </div>
@@ -217,14 +208,8 @@ export default function ReviewsTab() {
           <div className="space-y-5">
             {/* Customer Info */}
             <div className="flex items-center gap-3">
-              {selectedReview.customer_avatar && (
-                <img
-                  src={selectedReview.customer_avatar}
-                  alt={selectedReview.customer_name}
-                  className="w-12 h-12 rounded-full"
-                />
-              )}
-              <div>
+              <Avatar src={selectedReview.customer_avatar} name={selectedReview.customer_name} className="w-12 h-12 text-lg" />
+              <div className="min-w-0 break-words">
                 <div className="font-bold text-white">{selectedReview.customer_name}</div>
                 <div className="text-sm text-gray-400">
                   Order: {selectedReview.order_number ? <OrderLink number={selectedReview.order_number} id={selectedReview.order_id} /> : 'N/A'} | {selectedReview.service_name}
@@ -296,14 +281,8 @@ export default function ReviewsTab() {
                   {selectedReview.team_size > 1 ? `Team of ${selectedReview.team_size}, led by` : 'Booster'}
                 </div>
                 <div className="flex items-center gap-2">
-                  {selectedReview.booster_avatar && (
-                    <img
-                      src={selectedReview.booster_avatar}
-                      alt={selectedReview.booster_name}
-                      className="w-8 h-8 rounded-full"
-                    />
-                  )}
-                  <span className="text-blue-400">{selectedReview.booster_name}</span>
+                  <Avatar src={selectedReview.booster_avatar} name={selectedReview.booster_name} />
+                  <span className="text-blue-400 min-w-0 break-words">{selectedReview.booster_name}</span>
                 </div>
               </div>
             )}

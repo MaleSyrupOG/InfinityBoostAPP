@@ -46,7 +46,7 @@ function Services() {
   const [showPriceFilter, setShowPriceFilter] = useState(priceMin !== undefined || priceMax !== undefined)
   const [selectedService, setSelectedService] = useState<Service | null>(null)
   const [isOrderModalOpen, setIsOrderModalOpen] = useState(false)
-  const { isAuthenticated } = useAuth()
+  const { isAuthenticated, isUnread } = useAuth()
 
   // Debounce search input -> sync to URL after 300ms
   useEffect(() => {
@@ -463,6 +463,7 @@ function Services() {
                                 regionLabel={`${selectedRegion.toUpperCase()} server`}
                                 onOrder={handleOrder}
                                 isAuthenticated={isAuthenticated}
+                                isUnread={isUnread}
                                 apiUrl={import.meta.env.VITE_API_URL}
                                 flashSale={sale}
                                 discountedPrice={sale ? formatGoldCompact(getDiscountedPrice(service, sale)) : undefined}
@@ -490,6 +491,7 @@ function Services() {
                         regionLabel={`${selectedRegion.toUpperCase()} server`}
                         onOrder={handleOrder}
                         isAuthenticated={isAuthenticated}
+                        isUnread={isUnread}
                         apiUrl={import.meta.env.VITE_API_URL}
                         flashSale={sale}
                         discountedPrice={sale ? formatGoldCompact(getDiscountedPrice(service, sale)) : undefined}
@@ -517,6 +519,7 @@ function Services() {
                       regionLabel={`${selectedRegion.toUpperCase()} server`}
                       onOrder={handleOrder}
                       isAuthenticated={isAuthenticated}
+                      isUnread={isUnread}
                       apiUrl={import.meta.env.VITE_API_URL}
                       flashSale={sale}
                       discountedPrice={sale ? formatGoldCompact(getDiscountedPrice(service, sale)) : undefined}

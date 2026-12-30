@@ -4,11 +4,14 @@ Tests cover:
 - Server-side CSRF state generation and validation
 - Missing/invalid/expired state rejection
 - Single-use nonce consumption
-- Existing refresh token rotation (verification)
+- Existing refresh token rotation (verification), and a session that a failure of the server does not end
 - Logout token invalidation (AC #4)
 """
+import httpx
 import pytest
 from httpx import AsyncClient
+
+from app.models.user import User
 
 pytestmark = pytest.mark.asyncio(loop_scope="session")
 
@@ -109,6 +112,37 @@ async def test_refresh_token_rotation_works(
         json={"refresh_token": refresh},
     )
     assert resp2.status_code == 401
+
+
+async def test_a_failure_of_the_server_does_not_end_the_session_that_it_was_renewing(test_app, customer_user, db_session, monkeypatch):
+    """The web keeps its tokens when the API fails and asks again with them: the token was used up before the account was read."""
+    from app.services.auth import create_refresh_token
+
+    renewal = {"refresh_token": await create_refresh_token(customer_user.discord_id)}
+    transport = httpx.ASGITransport(app=test_app, raise_app_exceptions=False)
+    async with AsyncClient(transport=transport, base_url="http://localhost") as web:
+        with monkeypatch.context() as broken:
+            async def no_database(*args, **kwargs):
+                raise ConnectionError("The database is not there")
+            broken.setattr(db_session, "execute", no_database)
+            assert (await web.post("/auth/refresh", json=renewal)).status_code == 500
+
+        assert (await web.post("/auth/refresh", json=renewal)).status_code == 200
+        assert (await web.post("/auth/refresh", json=renewal)).status_code == 401  # and it is still for one time
+
+
+async def test_a_renewal_that_is_refused_uses_its_token_up(client, customer_user, db_session):
+    from app.services.auth import create_refresh_token
+
+    renewal = {"refresh_token": await create_refresh_token(customer_user.discord_id)}
+    user = await db_session.get(User, customer_user.id)
+    user.is_banned = True
+    await db_session.flush()
+    assert (await client.post("/auth/refresh", json=renewal)).status_code == 403
+
+    user.is_banned = False
+    await db_session.flush()
+    assert (await client.post("/auth/refresh", json=renewal)).status_code == 401
 
 
 async def test_logout_blacklists_access_token(

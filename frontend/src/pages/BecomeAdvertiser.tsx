@@ -1,3 +1,4 @@
+import Avatar from '../components/Avatar'
 import { useState, useEffect } from 'react'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { toast } from 'sonner'
@@ -43,7 +44,7 @@ const availabilityOptions = [
 ]
 
 function BecomeAdvertiser() {
-  const { user, isAuthenticated } = useAuth()
+  const { user, isAuthenticated, isUnread } = useAuth()
   const rates = useAdvertiserRates()
   const [submitted, setSubmitted] = useState(false)
   const [formData, setFormData] = useState<CreateAdvertiserApplication>({
@@ -338,7 +339,7 @@ function BecomeAdvertiser() {
           </div>
 
           {/* Not logged in */}
-          {!isAuthenticated && (
+          {!isAuthenticated && !isUnread && (
             <div className="card p-8 text-center">
               <div className="text-5xl mb-4">🔐</div>
               <h2 className="text-2xl font-bold mb-4">Login Required</h2>
@@ -360,10 +361,8 @@ function BecomeAdvertiser() {
               <div className="text-5xl mb-4">🔗</div>
               <h2 className="text-2xl font-bold mb-4 text-purple-400">Join Our Discord</h2>
               <div className="flex items-center justify-center gap-3 mb-6">
-                {user?.discord_avatar && (
-                  <img src={user.discord_avatar} alt="" className="w-12 h-12 rounded-full ring-2 ring-purple-500/50" />
-                )}
-                <div className="text-left">
+                <Avatar src={user?.discord_avatar} name={user?.discord_username} className="w-12 h-12 text-lg ring-2 ring-purple-500/50" />
+                <div className="min-w-0 break-words text-left">
                   <p className="text-white font-medium">{user?.discord_username}</p>
                   <p className="text-gray-400 text-sm">Logged in</p>
                 </div>
@@ -393,12 +392,10 @@ function BecomeAdvertiser() {
             <div className="card p-6 sm:p-8">
               {/* User info */}
               <div className="flex items-center gap-4 mb-6 p-4 bg-purple-500/10 border border-purple-500/30 rounded-lg">
-                {user?.discord_avatar && (
-                  <img src={user.discord_avatar} alt="" className="w-12 h-12 rounded-full ring-2 ring-purple-500/50" />
-                )}
-                <div>
-                  <p className="text-purple-400 font-medium flex items-center gap-2">
-                    <span>✓</span> Applying as {user?.discord_username}
+                <Avatar src={user?.discord_avatar} name={user?.discord_username} className="w-12 h-12 text-lg ring-2 ring-purple-500/50" />
+                <div className="min-w-0 break-words">
+                  <p className="text-purple-400 font-medium">
+                    ✓ Applying as {user?.discord_username}
                   </p>
                   <p className="text-gray-400 text-sm">Discord member verified</p>
                 </div>

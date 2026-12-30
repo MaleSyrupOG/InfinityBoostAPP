@@ -1,0 +1,117 @@
+/// <reference path="./node.d.ts" />
+import { readdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { expect, test, type Locator, type Page } from '@playwright/test';
+import { BUYER, open } from './shop';
+
+/** Who has no picture, or one that does not load, is the first letter of their name, on the web and in the three panels. The API is mocked. */
+
+const GONE = 'https://cdn.discordapp.com/avatars/1/gone.png', THERE = '/logo.webp';
+const BOSS = { ...BUYER, id: 'admin-1', discord_username: 'Boss', role: 'admin', roles: ['customer', 'admin'], is_owner: true };
+const at = '2026-12-26T18:30:00';
+const person = (name: string, discord_avatar: string | null) => ({ ...BUYER, id: name, discord_id: name, discord_username: name, discord_avatar, created_at: at, updated_at: at, total_completed: 0, total_advertised_gold: 0, average_rating: null, advertiser_tier: 'bronze' });
+/** The letter next to the name of somebody. */
+const letter = (page: Page, name: string, where = page.locator('body')) => where.getByText(name, { exact: true }).filter({ visible: true }).first()
+  .locator('xpath=ancestor::*[.//*[@data-avatar]][1]').locator('[data-avatar]').first();
+
+/** It is this letter, and it is painted. */
+async function isLetter(avatar: Locator, says: string) {
+  await expect(avatar).toHaveAttribute('data-letter', says);
+  expect(await avatar.evaluate((one) => [getComputedStyle(one, '::before').content, one.clientWidth > 10])).toEqual([`"${says}"`, true]);
+}
+
+test('the list of the users has a picture or a letter for everybody', async ({ page }) => {
+  await page.setViewportSize({ width: 1366, height: 768 });
+  await open(page, '/admin/people/users', { user: BOSS, answers: { '/admin/users': [person('árthás', null), person('Zoë', GONE), person('Bruno', THERE), person('🎲dice', null), person('_xX', null)] } });
+  const main = page.getByRole('main');
+
+  for (const [name, says] of [['árthás', 'Á'], ['Zoë', 'Z'], ['🎲dice', '🎲'], ['_xX', '_']]) await isLetter(letter(page, name, main), says);
+  await expect(letter(page, 'Bruno', main)).toHaveAttribute('src', THERE);
+  expect(await main.locator('img').evaluateAll((all) => all.filter((one) => !(one as HTMLImageElement).naturalWidth).length)).toBe(0);  // none is broken
+  await main.getByText('Zoë', { exact: true }).first().click();
+  await isLetter(letter(page, 'Zoë', page.getByRole('dialog')), 'Z');
+});
+
+test('a new picture is tried although the one of before did not load', async ({ page }) => {
+  let picture = GONE;
+  await page.clock.install();
+  await open(page, '/admin/people/users', { user: BOSS, answers: {
+    '/admin/users': () => ({ json: [{ ...person('Zoë', picture), id: 'zoe' }] }), 'PATCH /admin/users/zoe': { roles_in_discord: true },
+  } });
+  await isLetter(letter(page, 'Zoë', page.getByRole('main')), 'Z');
+
+  picture = THERE;
+  await page.getByRole('main').getByText('Zoë', { exact: true }).first().click();
+  await page.getByRole('dialog').getByRole('checkbox', { name: 'Booster' }).click();  // what an admin saves is read again
+
+  await expect(letter(page, 'Zoë', page.getByRole('main'))).toHaveAttribute('src', THERE);
+});
+
+for (const [where, path, user] of [
+  ['the website', '/', person('Zoë', GONE)], ['the admins', '/admin', { ...BOSS, discord_username: 'Zoë', discord_avatar: GONE }],
+  ['the boosters', '/booster/queue', { ...person('Zoë', null), role: 'booster', roles: ['booster'] }],
+  ['the advertisers', '/advertiser/orders', { ...person('Zoë', GONE), role: 'advertiser', roles: ['advertiser'] }],
+] as const) {
+  test(`who is signed in is a letter in the header of ${where}`, async ({ page }) => {
+    await page.setViewportSize({ width: 1366, height: 768 });
+    await open(page, path, { user });
+
+    await isLetter(letter(page, 'Zoë', page.getByRole('banner')), 'Z');
+  });
+}
+
+test('the boosters of the website and of the orders are a letter too', async ({ page }) => {
+  await page.setViewportSize({ width: 1366, height: 768 });
+  const booster = { ...person('Ñoño', GONE), is_available: true, average_rating: 5, total_completed: 1, booster_bio: null, booster_specialties: [], badges: [] };
+  await open(page, '/', { user: null, answers: { '/customer/boosters': [booster] } });
+  await isLetter(letter(page, 'Ñoño', page.getByRole('main')), 'Ñ');
+
+  const order = { id: 'o-1', order_number: 'WOW-0001', status: 'in_progress', service_name: 'Mythic+ 10', total_gold: 5, gold_paid: 5, customer_discord_username: 'Zoë', customer_discord_avatar: GONE, booster_id: 'Ñoño', order_boosters: [], required_boosters: 1, created_at: at };
+  await open(page, '/admin/orders', { user: BOSS, answers: { 'GET /orders/': { orders: [order], total: 1, page: 1, page_size: 20 }, '/admin/boosters': [booster] } });
+  await isLetter(letter(page, 'Zoë', page.getByRole('main')), 'Z');
+  await isLetter(letter(page, 'Ñoño', page.getByRole('main')), 'Ñ');
+});
+
+test('the longest name fits next to its picture on a phone, on every page that has both', async ({ page }) => {
+  test.setTimeout(60_000);
+  const LONG = 'WWÑandúcórrêveïdîlêWWÁéíóúWWÇüœß';  // as long as one of Discord can be, and wide
+  const long = { ...person(LONG, null), id: 'long' };
+  const booster = { ...long, is_available: true, average_rating: 5, total_completed: 1, booster_bio: null, booster_specialties: [], badges: [], recent_reviews: [], reviews: [] };
+  const review = { id: 'r-1', order_id: 'o-1', order_number: 'WOW-0001', rating: 5, comment: 'Fast', is_public: true, customer_name: LONG, customer_avatar: null, booster_name: LONG, booster_avatar: null, team_size: 1, service_name: 'Mythic+ 10', created_at: at, updated_at: null };
+  const total = { booster_id: 'long', booster_name: LONG, booster_avatar: null, total_earnings: 5, total_paid: 5, total_unpaid: 0, pending_payout: 0, order_count: 1 };
+  const answers = {
+    '/customer/boosters': [booster], '/customer/boosters/long': booster, '/admin/users': [long], '/admin/reviews': { reviews: [review], stats: null },
+    '/admin/booster-earnings': { orders: [], booster_totals: [total] }, '/booster-payments/queue': { queue: [], active_payments: [] }, '/booster-payments': { payments: [], total: 0 },
+  };
+  await page.setViewportSize({ width: 390, height: 844 });
+  for (const [path, user] of [
+    ['/', null], ['/boosters/long', null], ['/become-advertiser', long], ['/join-team', { ...long, roles: ['booster'] }], ['/join-team', long],
+    ['/admin/people/reviews', BOSS], ['/admin/payments/booster', BOSS], ['/admin/people/users', BOSS],
+  ] as const) {
+    await open(page, path, { user, answers });
+    if (path === '/join-team' && user === long) await page.getByRole('main').getByText('Booster', { exact: true }).first().click();
+    const names = page.getByRole('main').getByText(LONG).filter({ visible: true });
+    await expect(names.first(), path).toBeVisible();
+    if (path === '/admin/people/users') await names.first().click();
+    for (const name of await page.locator('main, [role=dialog]').getByText(LONG).filter({ visible: true }).all()) {
+      // Its letters, and not its box, which can be smaller than them
+      const right = await name.evaluate((one) => {
+        const text = document.createRange(), around = one.closest('.card, .bg-wow-accent, li, [role=dialog]')!;
+        text.selectNodeContents(one);
+        const letters = getComputedStyle(one).textOverflow === 'ellipsis' ? one : text;  // what does not fit is cut there, and it is seen
+        return letters.getBoundingClientRect().right - around.getBoundingClientRect().right;
+      });
+      expect(right, path).toBeLessThanOrEqual(0);
+    }
+  }
+});
+
+test('no page paints the picture of somebody by itself', () => {
+  const sources = readdirSync('src', { recursive: true, encoding: 'utf8' }).filter((file) => file.endsWith('.tsx')).map((file) => join('src', file));
+  // <img src={user.discord_avatar} ...>, also in several lines
+  const own = /<img[^>]*src=\{[^}]*avatar[^}]*\}/i;
+
+  expect(own.test('<img\n  src={user.discord_avatar}\n  alt=""')).toBe(true);
+  expect(sources.length).toBeGreaterThan(100);
+  expect(sources.filter((file) => own.test(readFileSync(file, 'utf8')))).toEqual([]);
+});

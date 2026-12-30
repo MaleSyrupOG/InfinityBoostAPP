@@ -24,6 +24,7 @@ from cogs.applications import ApplicationsCog, SpecialtySelectView
 from cogs.characters import CharactersCog
 from cogs.orders import CreateOrderView, CustomOrderModal, OrderModalWithService, OrdersCog, customer_look, order_made
 from cogs.services import ServicesCog
+from cogs.tickets import BoosterCog
 from cogs.utilities import UtilitiesCog
 from config import Config
 from roll_embed import build_roll_embed, empty_roll_state
@@ -214,6 +215,15 @@ def test_what_they_earn_does_not_go_away_with_the_first_roll(make_order):
     # The two figures of the queue of the web
     for fields in (before, after):
         assert (fields["Your Payout"], fields["Total"]) == ("65,000g", "100,000g")
+
+
+async def test_the_list_of_their_orders_has_the_name_of_its_page(booster_cog, fake_api, fake_guild, booster_member, make_order):
+    """It was "Your Assigned Orders", which was the title of the page before."""
+    fake_api.responses["get_booster_orders"] = [make_order(status="in_progress")]
+    click = Click(booster_member, guild=fake_guild)
+    await BoosterCog.my_assigned_orders.callback(booster_cog, click)
+
+    assert click.said[-1]["embed"].title == "My Orders"
 
 
 async def test_every_message_of_a_payout_calls_it_a_payout(api, tickets, fake_bot, booster_member, customer_member, fake_guild):  # noqa: F811

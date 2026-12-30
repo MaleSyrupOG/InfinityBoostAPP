@@ -151,7 +151,7 @@ test('Disputes is in the menu of Orders with the number of the open ones, and Co
 
   await expect(page).toHaveURL('/admin/orders/disputes');
   await expect(page.getByRole('row').filter({ hasText: 'Half of the keys' })).toContainText('WOW-0020');
-  await expect(page.getByRole('banner')).toContainText('Disputes');
+  await expect(page.getByRole('main').getByRole('heading', { name: 'Disputes', exact: true })).toBeVisible();
   await expect(page.locator('body')).toContainText('Admin>Orders>Disputes');
   await expect(menu(page).getByRole('link', { name: 'All Orders' })).not.toHaveClass(/text-wow-gold/);  // only one page is open
 });
@@ -420,7 +420,7 @@ test('a review that ends in another booster opens the form of the booster with t
 test('the page of an order is called by its number, and never by its inner code', async ({ page }) => {
   await as(page, `/admin/orders/${ID}`);
 
-  await expect(page.getByRole('banner').getByText('WOW-0020')).toBeVisible();
+  await expect(page.getByRole('main').getByRole('heading', { name: 'WOW-0020' })).toBeVisible();
   await expect(page.locator('body')).toContainText('Admin>Orders>WOW-0020');
   await expect(page).toHaveTitle(/^WOW-0020/);
   await expect(page.getByText(/00000000[- ]0000/)).toHaveCount(0);

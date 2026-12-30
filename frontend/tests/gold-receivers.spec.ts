@@ -100,7 +100,7 @@ test('the menu says how many orders wait for a character', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await open(page);
 
-  await expect(page.getByRole('link', { name: /Gold Receivers/ })).toContainText('3');
+  await expect(page.getByRole('complementary').getByRole('link', { name: /Gold Receivers/ })).toContainText('3');
 });
 
 test('an admin adds a character, and the place shows it', async ({ page }) => {

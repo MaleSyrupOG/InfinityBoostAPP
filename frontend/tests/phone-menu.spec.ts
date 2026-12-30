@@ -46,6 +46,23 @@ for (const [where, [path, user]] of Object.entries(PAGES)) {
   }
 }
 
+for (const width of [390, 1366]) {
+  test(`View Order in the bell closes the list, says that the notice was read and opens the order at ${width} px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 800 });
+    const { asked } = await open(page, '/services', { answers: ANSWERS });
+    await bell(page).click();
+    const list = page.getByRole('heading', { name: 'Notifications' });
+    await expect(list).toBeVisible();
+
+    await page.getByRole('link', { name: 'View Order' }).nth(1).focus();  // also with the keyboard
+    await page.keyboard.press('Enter');
+
+    await expect(page).toHaveURL('/lookup?order=WOW-0100');
+    await expect(list).toHaveCount(0);
+    await expect.poll(() => asked.filter(({ method, path }) => method !== 'GET' && path.startsWith('/notifications/')).map(({ path }) => path)).toEqual(['/notifications/n-1/read']);
+  });
+}
+
 test('with the menu of the web open, the notices are still on the screen', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await open(page, '/', { answers: ANSWERS });

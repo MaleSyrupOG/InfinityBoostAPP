@@ -1,3 +1,4 @@
+import PageTitle from '../../../components/PageTitle'
 import { useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { useAuth } from '../../../context/AuthContext'
@@ -120,7 +121,7 @@ export default function GamesTab() {
       <div className="card p-4 sm:p-6">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
           <div>
-            <h2 className="text-lg sm:text-xl font-bold">Games</h2>
+            <PageTitle />
             <p className="text-sm text-gray-400 mt-1">
               Manage games that services are grouped under. Each service belongs to one game.
             </p>

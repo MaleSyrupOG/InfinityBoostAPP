@@ -223,13 +223,13 @@ test.describe('QueuePage — Recommendations', () => {
 
     await page.goto('/booster/queue');
     // Wait for queue to load instead
-    await page.waitForSelector('text=Available Orders');
+    await expect(page.getByRole('heading', { name: 'Available Orders', exact: true })).toBeVisible();
 
     // Recommendations section should NOT be visible
     await expect(page.getByText('Recommended For You')).not.toBeVisible();
 
     // Queue should still render normally
-    await expect(page.getByText('Available Orders')).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Available Orders' })).toBeVisible();
   });
 
   test('loading skeleton during fetch', async ({ page }) => {

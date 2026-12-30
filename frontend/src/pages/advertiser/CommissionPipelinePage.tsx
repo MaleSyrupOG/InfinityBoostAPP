@@ -1,3 +1,4 @@
+import PageTitle from '../../components/PageTitle'
 import StatusBadge from '../../components/ui/StatusBadge'
 import { counted, formatGold } from '../../utils/format'
 import { useState } from 'react'
@@ -8,7 +9,8 @@ import { advertiserApi } from '../../services/api'
 import type { CommissionEntry } from '../../services/api'
 import EmptyState from '../../components/EmptyState'
 import OrderNumber from '../../components/OrderNumber'
-import { SEO } from '../../components/SEO'
+import RowCard from '../../components/ui/RowCard'
+import { useIsPhone } from '../../hooks/useIsPhone'
 import { parseDiscordRoles } from '../../utils/discord'
 import { soldAs } from '../../utils/status'
 
@@ -61,6 +63,7 @@ interface CollapsibleSectionProps {
 
 function CollapsibleSection({ title, colorClass, entries }: CollapsibleSectionProps) {
   const [expanded, setExpanded] = useState(false)
+  const isPhone = useIsPhone()
 
   return (
     <div className="card">
@@ -76,7 +79,22 @@ function CollapsibleSection({ title, colorClass, entries }: CollapsibleSectionPr
       </button>
       {expanded && (
         <div className="px-4 pb-4">
-          {entries.length > 0 ? (
+          {entries.length > 0 && isPhone ? (
+            <ul className="space-y-3">
+              {entries.map((entry) => (
+                <RowCard
+                  key={entry.order_id}
+                  title={<OrderNumber number={entry.order_number} />}
+                  corner={<StatusBadge status={entry.status} />}
+                  lines={[
+                    { name: 'Service', value: soldAs(entry) },
+                    { name: 'Gold', value: formatGold(entry.order_gold) },
+                    { name: 'Commission', value: <><span className="font-bold text-wow-gold">{formatGold(entry.commission_gold)}</span> ({entry.commission_rate_display})</> },
+                  ]}
+                />
+              ))}
+            </ul>
+          ) : entries.length > 0 ? (
             <div>
               {entries.map((entry) => (
                 <EntryRow key={entry.order_id} entry={entry} />
@@ -115,11 +133,9 @@ export default function CommissionPipelinePage() {
 
   return (
     <div className="space-y-6">
-      <SEO title="Commissions" description="View your commission pipeline." keywords="commissions, earnings" noIndex />
-
       <div className="card p-6">
         <div className="flex items-center justify-between mb-4">
-          <h2 className="text-xl font-bold">Commission Pipeline</h2>
+          <PageTitle />
           {pipeline && (
             <div className="flex items-center gap-2">
               <span className="text-sm text-gray-400">Tier:</span>

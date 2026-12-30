@@ -1,3 +1,4 @@
+import PageTitle from '../../components/PageTitle'
 import StatusBadge from '../../components/ui/StatusBadge'
 import { formatDateTime, formatGold } from '../../utils/format'
 import { useState } from 'react'
@@ -13,12 +14,14 @@ import type { AdvertiserOrder } from '../../services/api'
 import EmptyState from '../../components/EmptyState'
 import OrderNumber from '../../components/OrderNumber'
 import QueryError from '../../components/ui/QueryError'
-import { SEO } from '../../components/SEO'
+import RowCard from '../../components/ui/RowCard'
 import { ROUTES } from '../../constants/routes'
+import { useIsPhone } from '../../hooks/useIsPhone'
 import { soldAs } from '../../utils/status'
 
-/** What they have to do with the gold of an order that they collect, or did, with the page that says how. */
-function CollectedMark({ order }: { order: AdvertiserOrder }) {
+/** What they have to do with the gold of an order that they collect, or did, with the page that says how. Null if there is nothing to say:
+ *  it is not a component, so that a card knows it. */
+function collectedMark(order: AdvertiserOrder) {
   const gold = order.hand_over
   if (!gold) return null
   const page = ROUTES.order(order.order_number)
@@ -36,6 +39,7 @@ function CollectedMark({ order }: { order: AdvertiserOrder }) {
 function MyOrdersPage() {
   const { isAuthenticated, user } = useAuth()
   const queryClient = useQueryClient()
+  const isPhone = useIsPhone()
   const [orderStatusFilter, setOrderStatusFilter] = useState<string>('')
 
   const hasAccess = isAuthenticated && (
@@ -60,9 +64,8 @@ function MyOrdersPage() {
 
   return (
     <div>
-      <SEO title="My Orders" description="View orders you created as an advertiser." keywords="advertiser, orders" noIndex />
       <div className="flex justify-between items-center mb-4">
-        <h2 className="text-xl font-bold">Orders You Created</h2>
+        <PageTitle />
         <select
           value={orderStatusFilter}
           onChange={(e) => setOrderStatusFilter(e.target.value)}
@@ -101,6 +104,26 @@ function MyOrdersPage() {
           title="No Orders Found"
           description="You haven't created any orders yet. Create your first order to get started!"
         />
+      ) : isPhone ? (
+        <ul className="space-y-3">
+          {orders.map((order: AdvertiserOrder) => (
+            <RowCard
+              key={order.id}
+              title={<OrderNumber number={order.order_number} />}
+              corner={<StatusBadge status={order.status} />}
+              lines={[
+                { name: 'Service', value: soldAs(order) },
+                { name: 'Character', value: `${order.character_name} - ${order.character_realm}` },
+                { name: 'Customer', value: order.customer_name },
+                { name: 'Gold', value: formatGold(order.total_gold) },
+                { name: 'Your Cut', value: <><span className="text-green-400">{formatGold(order.advertiser_cut)}</span> ({order.commission_rate_display})</> },
+                { name: 'Date', value: formatDateTime(order.created_at) },
+              ]}
+            >
+              {collectedMark(order)}
+            </RowCard>
+          ))}
+        </ul>
       ) : (
         <div className="overflow-x-auto">
           <table className="w-full">
@@ -135,7 +158,7 @@ function MyOrdersPage() {
                   <td className="py-3 text-right font-medium text-green-400" title={`${order.commission_rate_display} rate`}>
                     {formatGold(order.advertiser_cut)}
                     <div className="text-xs text-gray-500">{order.commission_rate_display}</div>
-                    <CollectedMark order={order} />
+                    {collectedMark(order)}
                   </td>
                 </tr>
               ))}

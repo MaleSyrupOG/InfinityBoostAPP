@@ -37,7 +37,7 @@ const PAGES = ['/advertiser/orders', '/advertiser/create', '/advertiser/commissi
 const debts = (page: Page) => page.getByRole('list', { name: 'What you owe' }).getByRole('listitem');
 
 for (const [size, viewport] of Object.entries(SCREENS)) {
-  for (const [path, first] of [['/booster/queue', 'Available'], ['/booster/orders', 'Your Assigned Orders'], ['/booster/earnings', 'Earnings']]) {
+  for (const [path, first] of [['/booster/queue', 'Available'], ['/booster/orders', 'My Orders'], ['/booster/earnings', 'Earnings']]) {
     test(`a booster starts with their page on ${size}: ${path}`, async ({ page }) => {
       await page.setViewportSize(viewport);
       await open(page, path, { user: BOOSTER, answers: FOR_BOOSTERS });
@@ -45,7 +45,7 @@ for (const [size, viewport] of Object.entries(SCREENS)) {
 
       for (const name of ['Assembling', 'Active', 'Pending', 'Completed']) await expect(page.getByText(name, { exact: true }).filter({ visible: true })).toHaveCount(0);
       const main = (await page.getByRole('main').boundingBox())!;
-      expect(main.y).toBeLessThan(110);  // the header and the route, and nothing else
+      expect(main.y).toBeLessThan(60);  // the header, and nothing else
     });
   }
 }
@@ -124,7 +124,7 @@ test('on a phone the page of an advertiser starts at the top, also with somethin
   await open(page, '/advertiser/orders', { user: SELLER, answers: { ...FOR_SELLERS, '/advertiser/earnings': { ...EARNINGS, owes: 1_250_000, to_hand_over: { gold: 1_082_000, orders: 12 } } } });
   await expect(debts(page)).toHaveCount(2);
 
-  const title = (await page.getByRole('heading', { name: 'Orders You Created' }).boundingBox())!;
+  const title = (await page.getByRole('heading', { name: 'My Orders' }).boundingBox())!;
   expect(title.y).toBeLessThan(260);
   expect(await fitsTheScreen(page)).toBe(true);
 });

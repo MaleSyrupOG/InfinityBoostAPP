@@ -1,3 +1,4 @@
+import PageTitle from '../../components/PageTitle'
 import { formatGold, receiverName, regionAndFaction } from '../../utils/format'
 import { characterName } from '../../utils/handOver'
 import { useEffect, useState } from 'react'
@@ -12,7 +13,6 @@ import { apiReason } from '../../utils/apiError'
 import { hasPermission, hasRole } from '../../services/api/auth'
 import { whoGives } from '../../utils/permissions'
 import type { Service, Bundle, CreateAdvertiserOrderData } from '../../services/api'
-import { SEO } from '../../components/SEO'
 
 function CreateOrderPage() {
   const { isAuthenticated, user } = useAuth()
@@ -140,8 +140,7 @@ function CreateOrderPage() {
 
   return (
     <div>
-      <SEO title="Create Order" description="Create a new order for a customer." keywords="advertiser, create order" noIndex />
-      <h2 className="text-xl font-bold mb-4">Book Order for Customer</h2>
+      <PageTitle className="mb-4" />
       {asAdmin && (
         <p className={`text-sm mb-4 ${cannotBook ? 'text-red-400' : 'text-gray-400'}`}>
           {cannotBook ? `You don't have permission to manage the orders. ${whoGives('MANAGE_ORDERS')}`

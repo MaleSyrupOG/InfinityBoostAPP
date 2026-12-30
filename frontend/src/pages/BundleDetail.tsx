@@ -28,7 +28,7 @@ import type { Region } from '../types/region'
 function BundleDetail() {
   const { id } = useParams<{ id: string }>()
   const [searchParams, setSearchParams] = useSearchParams()
-  const { isAuthenticated } = useAuth()
+  const { isAuthenticated, isUnread } = useAuth()
   const [region, setRegion] = useRegion()
   const [characterName, setCharacterName] = useState('')
   const [characterRealm, setCharacterRealm] = useState('')
@@ -343,10 +343,10 @@ function BundleDetail() {
             ) : !showOrderForm || !isAuthenticated || !bundle.is_available ? (
               <button
                 onClick={openOrderForm}
-                disabled={!bundle.is_available}
+                disabled={!bundle.is_available || isUnread}
                 className="w-full btn-primary py-4 text-lg font-bold disabled:opacity-50 disabled:cursor-not-allowed"
               >
-                {!bundle.is_available ? 'Currently Unavailable' : isAuthenticated ? 'Order This Bundle' : 'Login with Discord to Order'}
+                {!bundle.is_available ? 'Currently Unavailable' : isAuthenticated || isUnread ? 'Order This Bundle' : 'Login with Discord to Order'}
               </button>
             ) : (
               <div className="card p-6">

@@ -1,3 +1,4 @@
+import PageTitle from '../../components/PageTitle'
 import { formatDateTime, formatDuration, formatQuotedGold, orderPrice } from '../../utils/format'
 import { useState, useEffect } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
@@ -10,7 +11,6 @@ import { GAME_ROLE_LABELS, nameOfKey } from '../../utils/wow-constants'
 import RollCountdown, { deadline } from './shared/RollCountdown'
 import EmptyState from '../../components/EmptyState'
 import BoosterPageSkeleton from '../../components/booster/BoosterPageSkeleton'
-import { SEO } from '../../components/SEO'
 import { apiReason } from '../../utils/apiError'
 import { soldAs } from '../../utils/status'
 
@@ -95,18 +95,11 @@ export default function AssignedPage() {
 
   return (
     <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-      <SEO
-        title="Assigned Orders"
-        description="Review and accept or decline your assigned boost orders."
-        keywords="booster, assigned, orders"
-        noIndex
-      />
-
       {/* Order List */}
       <div className="lg:col-span-1">
         <div className="card p-4">
           <div className="flex items-center justify-between mb-4">
-            <h2 className="text-lg font-bold">Pending Assignments</h2>
+            <PageTitle />
             <span className="text-xs px-2 py-1 rounded bg-amber-500/20 text-amber-400">
               {assignedOrders.length}
             </span>
@@ -124,7 +117,7 @@ export default function AssignedPage() {
             <EmptyState
               variant="generic"
               title="No Pending Assignments"
-              description="No orders are waiting for your acceptance. Check the queue for available orders!"
+              description="No orders are waiting for your acceptance. Look in Available Orders for one."
             />
           )}
 

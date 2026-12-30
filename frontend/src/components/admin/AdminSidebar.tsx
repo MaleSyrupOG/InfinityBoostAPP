@@ -1,32 +1,9 @@
 import { NavLink } from 'react-router'
-import {
-  LayoutDashboard,
-  Package,
-  Upload,
-  Wallet,
-  CreditCard,
-  ArrowLeftRight,
-  Users,
-  FileText,
-  Star,
-  TrendingUp,
-  Activity,
-  Settings,
-  ScrollText,
-  ChevronsLeft,
-  ChevronsRight,
-  X,
-  Gamepad2,
-  KeyRound,
-  Percent,
-  HandCoins,
-  CalendarDays,
-  Scale,
-  type LucideIcon,
-} from 'lucide-react'
+import { ChevronsLeft, ChevronsRight, X } from 'lucide-react'
 import { useActionableCounts } from '../../hooks/useActionableCounts'
 import { useAuth } from '../../context/AuthContext'
 import { hasPermission } from '../../services/api/auth'
+import { ADMIN_PAGES, type NavSection } from '../../utils/panels'
 import { pageNeeds } from './PageAccess'
 import HelpTooltip from './shared/HelpTooltip'
 import PanelMenuEnd from '../PanelMenuEnd'
@@ -38,84 +15,6 @@ interface AdminSidebarProps {
   onCloseMobile: () => void
   onStartWalkthrough: () => void
 }
-
-interface NavItem {
-  label: string
-  to: string
-  icon: LucideIcon
-  end?: boolean
-  badge?: number
-}
-
-interface NavSection {
-  title: string
-  items: NavItem[]
-  helpText?: string
-}
-
-const NAV_SECTIONS: NavSection[] = [
-  {
-    title: 'DASHBOARD',
-    helpText: 'Overview and key metrics at a glance.',
-    items: [
-      { label: 'Command Center', to: '/admin', icon: LayoutDashboard, end: true },
-    ],
-  },
-  {
-    title: 'ORDERS',
-    helpText: 'View, assign, and manage all customer orders, settle their disputes, and schedule the raid runs.',
-    items: [
-      { label: 'All Orders', to: '/admin/orders', icon: Package, end: true },
-      { label: 'Disputes', to: '/admin/orders/disputes', icon: Scale },
-      { label: 'Bulk Import', to: '/admin/orders/import', icon: Upload },
-      { label: 'Raid Runs', to: '/admin/raids', icon: CalendarDays },
-    ],
-  },
-  {
-    title: 'PAYMENTS',
-    helpText: 'Process booster payouts and advertiser commissions, and set who receives the gold, the rates and the rewards.',
-    items: [
-      { label: 'Booster Payouts', to: '/admin/payments/booster', icon: Wallet },
-      { label: 'Advertiser Payouts', to: '/admin/payments/advertiser', icon: CreditCard },
-      { label: 'Transactions', to: '/admin/payments/transactions', icon: ArrowLeftRight },
-      { label: 'Gold Receivers', to: '/admin/payments/receivers', icon: HandCoins },
-      { label: 'Rates & Rewards', to: '/admin/payments/rates', icon: Percent },
-    ],
-  },
-  {
-    title: 'PEOPLE',
-    helpText: 'Manage users, review applications, and moderate reviews.',
-    items: [
-      { label: 'Users', to: '/admin/people/users', icon: Users },
-      { label: 'Applications', to: '/admin/people/applications', icon: FileText },
-      { label: 'Reviews', to: '/admin/people/reviews', icon: Star },
-    ],
-  },
-  {
-    title: 'ANALYTICS',
-    helpText: 'Revenue trends, SLA monitoring, and operational metrics.',
-    items: [
-      { label: 'Revenue & Trends', to: '/admin/analytics/revenue', icon: TrendingUp },
-      { label: 'Operations & SLA', to: '/admin/analytics/operations', icon: Activity },
-    ],
-  },
-  {
-    title: 'CATALOG',
-    helpText: 'Manage games, services, bundles, and flash sales.',
-    items: [
-      { label: 'Games', to: '/admin/catalog/games', icon: Gamepad2 },
-      { label: 'Services', to: '/admin/catalog/services', icon: Settings },
-    ],
-  },
-  {
-    title: 'SYSTEM',
-    helpText: 'Partners and audit logs.',
-    items: [
-      { label: 'Partners', to: '/admin/system/partners', icon: KeyRound },
-      { label: 'Audit Log', to: '/admin/system/audit', icon: ScrollText },
-    ],
-  },
-]
 
 const BADGE_ROUTE_MAP: Record<string, keyof ReturnType<typeof useActionableCounts>> = {
   '/admin/orders': 'pendingOrders',
@@ -161,8 +60,8 @@ function NavContent({
   return (
     <nav className="flex-1 overflow-y-auto py-2" data-lenis-prevent="true" data-walkthrough="sidebar">
       {sections.map((section) => (
-        <div key={section.title}>
-          {!collapsed && (
+        <div key={section.items[0].to}>
+          {!collapsed && section.title && (
             <div className="text-[10px] uppercase tracking-wider text-gray-500 font-semibold px-4 mt-4 mb-1 flex items-center gap-1">
               {section.title}
               {section.helpText && <HelpTooltip content={section.helpText} size={11} position="right" />}
@@ -220,7 +119,7 @@ function AdminSidebar({
   const counts = useActionableCounts()
   const { user } = useAuth()
 
-  const sections: NavSection[] = NAV_SECTIONS
+  const sections: NavSection[] = ADMIN_PAGES
     .map((section) => ({
       ...section,
       items: section.items.filter((item) => {

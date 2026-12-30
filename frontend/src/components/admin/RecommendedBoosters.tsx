@@ -1,3 +1,4 @@
+import Avatar from '../Avatar'
 import type { BoosterRecommendation } from '../../services/api'
 import { counted } from '../../utils/format'
 
@@ -26,13 +27,7 @@ export default function RecommendedBoosters({ boosters, assign, className = 'gri
         >
           <div className="flex items-center space-x-3 min-w-0">
             <div className="text-sm font-bold text-gray-500 w-5 shrink-0">#{index + 1}</div>
-            {rec.booster_avatar ? (
-              <img src={rec.booster_avatar} alt="" className="w-8 h-8 rounded-full shrink-0" />
-            ) : (
-              <div className="w-8 h-8 rounded-full bg-gray-700 flex items-center justify-center shrink-0">
-                <span className="text-gray-400 text-sm">{rec.booster_name?.[0]?.toUpperCase()}</span>
-              </div>
-            )}
+            <Avatar src={rec.booster_avatar} name={rec.booster_name} />
             <div className="min-w-0">
               <div className="flex items-center gap-1.5 flex-wrap">
                 <span className="font-semibold text-sm truncate" title={rec.booster_name}>{rec.booster_name}</span>

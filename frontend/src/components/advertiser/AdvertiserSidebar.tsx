@@ -1,20 +1,11 @@
 import { NavLink } from 'react-router'
-import {
-  Package,
-  PlusCircle,
-  Wallet,
-  TrendingUp,
-  Shield,
-  ChevronsLeft,
-  ChevronsRight,
-  X,
-  type LucideIcon,
-} from 'lucide-react'
+import { ChevronsLeft, ChevronsRight, X } from 'lucide-react'
 import { useQuery } from '@tanstack/react-query'
 import { advertiserPaymentsApi } from '../../services/api'
 import { useAuth } from '../../context/AuthContext'
 import { parseDiscordRoles } from '../../utils/discord'
 import { hasRole } from '../../services/api/auth'
+import { ADVERTISER_PAGES, type NavSection } from '../../utils/panels'
 import PanelMenuEnd from '../PanelMenuEnd'
 
 interface AdvertiserSidebarProps {
@@ -23,37 +14,6 @@ interface AdvertiserSidebarProps {
   mobileOpen: boolean
   onCloseMobile: () => void
 }
-
-interface NavItem {
-  label: string
-  to: string
-  icon: LucideIcon
-  end?: boolean
-  badge?: number
-}
-
-interface NavSection {
-  title: string
-  items: NavItem[]
-}
-
-const NAV_SECTIONS: NavSection[] = [
-  {
-    title: 'ORDERS',
-    items: [
-      { label: 'My Orders', to: '/advertiser/orders', icon: Package },
-      { label: 'Create Order', to: '/advertiser/create', icon: PlusCircle },
-    ],
-  },
-  {
-    title: 'EARNINGS',
-    items: [
-      { label: 'Commissions', to: '/advertiser/commissions', icon: TrendingUp },
-      { label: 'Tier Progress', to: '/advertiser/tier/history', icon: Shield },
-      { label: 'Payouts', to: '/advertiser/earnings', icon: Wallet },
-    ],
-  },
-]
 
 function formatBadge(count: number): string {
   return count > 99 ? '99+' : String(count)
@@ -161,7 +121,7 @@ function AdvertiserSidebar({
 
   const pendingCount = paymentsData?.data?.pending?.length ?? 0
 
-  const sections: NavSection[] = NAV_SECTIONS.map((section) => ({
+  const sections: NavSection[] = ADVERTISER_PAGES.map((section) => ({
     ...section,
     items: section.items.map((item) => {
       if (item.to === '/advertiser/earnings') {

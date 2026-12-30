@@ -1,3 +1,4 @@
+import PageTitle from '../../../components/PageTitle'
 import { useState, useRef } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { adminApi } from '../../../services/api'
@@ -86,7 +87,7 @@ export default function BulkImportTab() {
   return (
     <div className="space-y-4">
       <div className="card p-4 sm:p-6">
-        <h2 className="text-lg sm:text-xl font-bold mb-4">Bulk Order Import</h2>
+        <PageTitle className="mb-4" />
 
         <div className="grid md:grid-cols-2 gap-6">
           {/* Upload Section */}

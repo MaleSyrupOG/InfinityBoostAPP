@@ -52,6 +52,11 @@ function clearAuthTokens(): void {
   localStorage.removeItem('refresh_token')
 }
 
+/** An answer that says nothing of a session: too many requests, or a server that fails or is not there. */
+export const saysNothing = (status?: number): boolean => !status || status === 429 || status >= 500
+
+/** The new token, or null if the session is over. If the API could not say it, because it asks to wait, fails or does not answer, the
+ *  tokens stay and this throws why. */
 async function attemptTokenRefresh(): Promise<string | null> {
   const refreshToken = localStorage.getItem('refresh_token')
   if (!refreshToken) return null
@@ -67,7 +72,8 @@ async function attemptTokenRefresh(): Promise<string | null> {
       localStorage.setItem('refresh_token', newRefresh)
     }
     return access_token
-  } catch {
+  } catch (error) {
+    if (saysNothing((error as AxiosError).response?.status)) throw error
     clearAuthTokens()
     return null
   }
@@ -76,8 +82,8 @@ async function attemptTokenRefresh(): Promise<string | null> {
 // Handle auth errors with automatic token refresh.
 // On 401, attempt to refresh the access token using the refresh token.
 // If refresh succeeds, retry the original request with the new token.
-// If refresh fails or no refresh token exists, clear all tokens.
-// 429 (rate limited) must NOT trigger token removal.
+// If refresh is refused or no refresh token exists, clear all tokens.
+// 429 (rate limited) must NOT trigger token removal, neither here nor in the refresh: then the request fails with that.
 api.interceptors.response.use(
   (response) => response,
   async (error: AxiosError) => {

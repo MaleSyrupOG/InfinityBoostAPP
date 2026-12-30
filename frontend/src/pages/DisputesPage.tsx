@@ -69,7 +69,7 @@ const PRIORITY_LABELS: Record<number, { color: string; label: string }> = {
 }
 
 export default function DisputesPage() {
-  const { user, isAuthenticated } = useAuth()
+  const { user, isAuthenticated, isUnread } = useAuth()
   const queryClient = useQueryClient()
   const [searchParams, setSearchParams] = useSearchParams()
   const [isCreating, setIsCreating] = useState(false)
@@ -221,6 +221,7 @@ export default function DisputesPage() {
   // The channel of a dispute has one link for everybody in it: who settles it has another page
   if (linked && settlesThem) return <Navigate to={ROUTES.adminDispute(linked)} replace />
 
+  if (isUnread) return null  // the website says it over the page
   if (!isAuthenticated) {
     return (
       <div className="min-h-screen flex items-center justify-center">

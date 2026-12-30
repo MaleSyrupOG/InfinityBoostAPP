@@ -56,7 +56,7 @@ const isNotThere = (error: unknown) => (error as { response?: { status?: number 
 
 /** The seat of whoever reads the run, or the button that buys one. */
 function MySeat({ run }: { run: RaidRun }) {
-  const { isAuthenticated } = useAuth()
+  const { isAuthenticated, isUnread } = useAuth()
   const [isBuying, setIsBuying] = useState(false)
   const number = String(run.number)
   const query = useQuery({ queryKey: QUERY_KEYS.raidSeat(number), queryFn: () => seatsApi.get(number), enabled: isAuthenticated })
@@ -74,7 +74,7 @@ function MySeat({ run }: { run: RaidRun }) {
     )
   }
   if (sales !== 'open') return <button type="button" disabled className={`${wide} opacity-60 cursor-not-allowed`}>{runSales(sales)}</button>
-  if (!isAuthenticated) return <button type="button" className={wide} onClick={() => loginAndGoTo(ROUTES.raidRun(run.number))}>Sign in to buy a seat</button>
+  if (!isAuthenticated && !isUnread) return <button type="button" className={wide} onClick={() => loginAndGoTo(ROUTES.raidRun(run.number))}>Sign in to buy a seat</button>
   if (query.isLoadingError) return <FailedQuery query={query} what="the seats that you can buy" />
   if (isBuying) return <BuySeat run={run} onCancel={() => setIsBuying(false)} />
   return (

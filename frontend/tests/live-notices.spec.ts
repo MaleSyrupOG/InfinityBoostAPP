@@ -82,7 +82,7 @@ test.describe('The winner of a roll', () => {
     await expect(page).toHaveURL('/booster/queue');
     await winner.getByRole('button', { name: 'Review' }).click();
     await expect(page).toHaveURL('/booster/assigned');
-    await expect(page.getByRole('heading', { name: 'Pending Assignments' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Assigned', exact: true })).toBeVisible();
     expect(await page.evaluate(() => 'sameDocument' in window)).toBe(true);
     await expect(popups(page)).toHaveCount(0);
   });

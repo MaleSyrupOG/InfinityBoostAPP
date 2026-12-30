@@ -1,3 +1,4 @@
+import Avatar from '../components/Avatar'
 import { untilWhen } from '../components/raids/SeatOfOrder'
 import { CANCEL_SEAT, orderStatus, soldAs } from '../utils/status'
 import { CustomerStatusBadge } from '../components/ui/StatusBadge'
@@ -17,6 +18,9 @@ import CustomerMilestoneCard from '../components/customer/CustomerMilestoneCard'
 import FriendRewardCard from '../components/customer/FriendRewardCard'
 import { SEO } from '../components/SEO'
 import { RefundBadge } from '../components/OrderRefund'
+import RowCard, { pressed } from '../components/ui/RowCard'
+import { ROUTES } from '../constants/routes'
+import { useIsPhone } from '../hooks/useIsPhone'
 
 const statusFilterOptions = [
   { value: '', label: 'All Statuses' },
@@ -24,9 +28,64 @@ const statusFilterOptions = [
     .map(value => ({ value, label: orderStatus(value, 'customer').label })),
 ]
 
+/** What was bought, and of a seat of a raid run what is told of it. */
+function WhatWasBought({ order }: { order: Order }) {
+  return (
+    <>
+      {soldAs(order)}
+      {order.seat && (
+        <div className="text-xs text-gray-400">
+          {order.seat.seat}{order.seat.item && ` with ${order.seat.item}`} · {formatMoment(order.seat.start_at)}
+          {['pending', 'confirmed'].includes(order.status) && order.seat.run_status === 'scheduled' && (
+            <span className="block">Cancel for your gold: {untilWhen(order.seat)}</span>
+          )}
+          {order.seat.is_absent && <span className="block text-yellow-400">{order.seat.bosses_total ? 'You did not come' : 'You cannot come'}</span>}
+          {!!order.seat.returned && <span className="block text-gray-300">{formatGold(order.seat.returned)} goes back to you</span>}
+          {order.seat.can_object && <span className="block text-yellow-400">Read how it went</span>}
+          {order.seat.hold && order.status === 'pending' && <span className="block text-yellow-400">Do not send the gold yet</span>}
+        </div>
+      )}
+    </>
+  )
+}
+
+/** A seat has the boosters of its run, and somebody leads them. */
+const whoDoesIt = ({ seat, booster_discord_username, status }: Order) =>
+  seat ? seat.leader ?? 'No leader yet' : booster_discord_username || (status === 'cancelled' ? '—' : 'Not assigned yet')
+
+function HowItIs({ order }: { order: Order }) {
+  return (
+    <>
+      <CustomerStatusBadge order={order} />
+      {order.refund && <div><RefundBadge refund={order.refund} /></div>}
+    </>
+  )
+}
+
+function ItsGold({ order }: { order: Order }) {
+  return (
+    <>
+      <div className={`font-bold ${order.needs_price ? 'text-purple-400' : 'text-wow-gold'}`}>
+        {orderPrice(order)}
+      </div>
+      {!order.needs_price && order.gold_paid < order.total_gold && (
+        <div className="text-xs text-yellow-400">
+          Paid: {goldPaid(order)}
+        </div>
+      )}
+      {!!order.loyalty_discount_gold && (
+        <div className="text-xs text-green-400">
+          -{formatGold(order.loyalty_discount_gold)} loyalty
+        </div>
+      )}
+    </>
+  )
+}
+
 function Dashboard() {
-  const { user, isAuthenticated } = useAuth()
+  const { user, isAuthenticated, isLoading: isSessionLoading, isUnread } = useAuth()
   const navigate = useNavigate()
+  const isPhone = useIsPhone()
   const [searchParams] = useSearchParams()
   const milestoneRef = useRef<HTMLDivElement>(null)
 
@@ -65,7 +124,8 @@ function Dashboard() {
   })
 
   if (!isAuthenticated) {
-    return <Navigate to="/" replace />
+    // Nobody goes out before the API says it. If it could not, the website says so over the page
+    return isSessionLoading || isUnread ? null : <Navigate to="/" replace />
   }
 
   const orders: Order[] = ordersData?.data?.orders || []
@@ -77,6 +137,50 @@ function Dashboard() {
     setter(e.target.value)
     setPage(1)
   }
+
+  const openOrder = (order: Order) => navigate(ROUTES.order(order.order_number))
+  const buttonsOf = (order: Order) => (
+    <div className="flex items-center gap-3 max-md:flex-wrap max-md:gap-x-5 max-md:[&>*]:py-1.5 max-md:[&>*]:text-sm">
+      <Link
+        to={`/lookup?order=${order.order_number}`}
+        className="text-wow-gold hover:underline"
+      >
+        View
+      </Link>
+      {order.seat?.can_cancel && (
+        <Link to={`/lookup?order=${order.order_number}`} className="text-xs text-red-400 hover:text-red-300 hover:underline">{CANCEL_SEAT}</Link>
+      )}
+      {/* A bundle is bought whole, on its page. The window of a service would sell the first one of its services. A seat is of one run. */}
+      {order.status === 'completed' && !order.seat && (isBundleOrder(order) ? order.bundle_on_sale : order.service_id) && (
+        <button
+          onClick={() => navigate(isBundleOrder(order)
+            ? `/bundle/${order.bundle_id}?region=${order.region}`
+            : `/service/${order.service_id}?reorder=${order.id}`)}
+          className="text-xs text-blue-400 hover:text-blue-300 hover:underline"
+          aria-label={isBundleOrder(order) ? 'Reorder this bundle' : 'Reorder this service'}
+        >
+          Reorder
+        </button>
+      )}
+      {order.status !== 'cancelled' && order.status !== 'pending' && (
+        <Link
+          to={`/disputes?order=${order.id}`}
+          className="text-xs text-red-400 hover:text-red-300 hover:underline"
+        >
+          Report Issue
+        </Link>
+      )}
+      {!!order.screenshot_count && (
+        <button
+          onClick={() => setPicturesOf(current => current === order.id ? null : order.id)}
+          className="text-xs text-blue-400 hover:text-blue-300 hover:underline"
+          aria-expanded={picturesOf === order.id}
+        >
+          Screenshots ({order.screenshot_count})
+        </button>
+      )}
+    </div>
+  )
 
   return (
     <div className="py-8 sm:py-12">
@@ -131,7 +235,7 @@ function Dashboard() {
             <div className="text-gray-400 text-xs sm:text-sm font-medium uppercase tracking-wider">Avg Rating Given</div>
           </div>
           <div className="card p-4 sm:p-6">
-            <div className="text-lg sm:text-3xl font-black drop-shadow-md text-wow-gold">
+            <div className="text-lg sm:text-3xl md:text-xl lg:text-3xl font-black drop-shadow-md text-wow-gold">
               {stats ? `${formatGold(stats.total_gold_spent)}` : '—'}
             </div>
             <div className="text-gray-400 text-xs sm:text-sm font-medium uppercase tracking-wider">Total Gold Spent</div>
@@ -195,7 +299,27 @@ function Dashboard() {
             </div>
           ) : (
             <>
-              <div className="overflow-x-auto">
+              {isPhone ? (
+                <ul className="space-y-3">
+                  {orders.map((order) => (
+                    <RowCard
+                      key={order.id}
+                      title={<OrderNumber number={order.order_number} className="font-bold" />}
+                      corner={<div className="text-right"><HowItIs order={order} /></div>}
+                      lines={[
+                        { name: 'Service', value: <WhatWasBought order={order} /> },
+                        { name: 'Booster', value: whoDoesIt(order) },
+                        { name: 'Total', value: <ItsGold order={order} /> },
+                        { name: 'Date', value: formatDateTime(order.created_at) },
+                      ]}
+                      onOpen={() => openOrder(order)}
+                    >
+                      {buttonsOf(order)}
+                      {picturesOf === order.id && !!order.screenshot_count && <div className="mt-4"><ScreenshotGallery orderId={order.id} /></div>}
+                    </RowCard>
+                  ))}
+                </ul>
+              ) : <div className="overflow-x-auto">
                 <table className="w-full">
                   <thead>
                     <tr className="text-left text-gray-400 border-b border-gray-700">
@@ -211,92 +335,27 @@ function Dashboard() {
                   <tbody>
                     {orders.map((order) => (
                       <Fragment key={order.id}>
-                      <tr className="border-b border-gray-800 hover:bg-white/5 transition-colors duration-200 cursor-pointer">
+                      <tr onClick={pressed(() => openOrder(order))} className="border-b border-gray-800 hover:bg-white/5 transition-colors duration-200 cursor-pointer">
                         <td className="py-4 pr-4">
                           <OrderNumber number={order.order_number} className="font-bold" />
                         </td>
                         <td className="py-4 pr-4 text-sm">
-                          {soldAs(order)}
-                          {order.seat && (
-                            <div className="text-xs text-gray-400">
-                              {order.seat.seat}{order.seat.item && ` with ${order.seat.item}`} · {formatMoment(order.seat.start_at)}
-                              {['pending', 'confirmed'].includes(order.status) && order.seat.run_status === 'scheduled' && (
-                                <span className="block">Cancel for your gold: {untilWhen(order.seat)}</span>
-                              )}
-                              {order.seat.is_absent && <span className="block text-yellow-400">{order.seat.bosses_total ? 'You did not come' : 'You cannot come'}</span>}
-                              {!!order.seat.returned && <span className="block text-gray-300">{formatGold(order.seat.returned)} goes back to you</span>}
-                              {order.seat.can_object && <span className="block text-yellow-400">Read how it went</span>}
-                              {order.seat.hold && order.status === 'pending' && <span className="block text-yellow-400">Do not send the gold yet</span>}
-                            </div>
-                          )}
+                          <WhatWasBought order={order} />
                         </td>
                         <td className="py-4 pr-4 text-sm">
-                          {/* A seat has the boosters of its run, and somebody leads them */}
-                          {order.seat ? order.seat.leader ?? 'No leader yet' : order.booster_discord_username || (order.status === 'cancelled' ? '—' : 'Not assigned yet')}
+                          {whoDoesIt(order)}
                         </td>
                         <td className="py-4 pr-4">
-                          <CustomerStatusBadge order={order} />
-                          {order.refund && <div><RefundBadge refund={order.refund} /></div>}
+                          <HowItIs order={order} />
                         </td>
                         <td className="py-4 pr-4">
-                          <div className={`font-bold ${order.needs_price ? 'text-purple-400' : 'text-wow-gold'}`}>
-                            {orderPrice(order)}
-                          </div>
-                          {!order.needs_price && order.gold_paid < order.total_gold && (
-                            <div className="text-xs text-yellow-400">
-                              Paid: {goldPaid(order)}
-                            </div>
-                          )}
-                          {order.loyalty_discount_gold && order.loyalty_discount_gold > 0 && (
-                            <div className="text-xs text-green-400">
-                              -{formatGold(order.loyalty_discount_gold)} loyalty
-                            </div>
-                          )}
+                          <ItsGold order={order} />
                         </td>
                         <td className="py-4 pr-4 text-gray-400">
                           {formatDateTime(order.created_at)}
                         </td>
                         <td className="py-4">
-                          <div className="flex items-center gap-3">
-                            <Link
-                              to={`/lookup?order=${order.order_number}`}
-                              className="text-wow-gold hover:underline"
-                            >
-                              View
-                            </Link>
-                            {order.seat?.can_cancel && (
-                              <Link to={`/lookup?order=${order.order_number}`} className="text-xs text-red-400 hover:text-red-300 hover:underline">{CANCEL_SEAT}</Link>
-                            )}
-                            {/* A bundle is bought whole, on its page. The window of a service would sell the first one of its services. A seat is of one run. */}
-                            {order.status === 'completed' && !order.seat && (isBundleOrder(order) ? order.bundle_on_sale : order.service_id) && (
-                              <button
-                                onClick={() => navigate(isBundleOrder(order)
-                                  ? `/bundle/${order.bundle_id}?region=${order.region}`
-                                  : `/service/${order.service_id}?reorder=${order.id}`)}
-                                className="text-xs text-blue-400 hover:text-blue-300 hover:underline"
-                                aria-label={isBundleOrder(order) ? 'Reorder this bundle' : 'Reorder this service'}
-                              >
-                                Reorder
-                              </button>
-                            )}
-                            {order.status !== 'cancelled' && order.status !== 'pending' && (
-                              <Link
-                                to={`/disputes?order=${order.id}`}
-                                className="text-xs text-red-400 hover:text-red-300 hover:underline"
-                              >
-                                Report Issue
-                              </Link>
-                            )}
-                            {!!order.screenshot_count && (
-                              <button
-                                onClick={() => setPicturesOf(current => current === order.id ? null : order.id)}
-                                className="text-xs text-blue-400 hover:text-blue-300 hover:underline"
-                                aria-expanded={picturesOf === order.id}
-                              >
-                                Screenshots ({order.screenshot_count})
-                              </button>
-                            )}
-                          </div>
+                          {buttonsOf(order)}
                         </td>
                       </tr>
                       {picturesOf === order.id && !!order.screenshot_count && (
@@ -310,7 +369,7 @@ function Dashboard() {
                     ))}
                   </tbody>
                 </table>
-              </div>
+              </div>}
 
               {/* Pagination */}
               <div className="flex flex-wrap items-center justify-between gap-3 mt-4 pt-4 border-t border-gray-800">
@@ -368,13 +427,7 @@ function Dashboard() {
             <div>
               <label className="block text-sm text-gray-400 mb-1">Discord</label>
               <div className="flex items-center space-x-3">
-                {user?.discord_avatar && (
-                  <img
-                    src={user.discord_avatar}
-                    alt=""
-                    className="w-8 h-8 sm:w-10 sm:h-10 rounded-full"
-                  />
-                )}
+                <Avatar src={user?.discord_avatar} name={user?.discord_username} className="w-8 h-8 sm:w-10 sm:h-10 text-sm" />
                 <span className="font-medium text-sm sm:text-base">{user?.discord_username}</span>
               </div>
             </div>

@@ -178,7 +178,7 @@ for (const width of [390, 1440]) {
 test('an admin who can only manage tiers sees that page and nothing else of the payments', async ({ page }) => {
   await open(page, { ...ADMIN, is_owner: false, admin_permissions: ['MANAGE_TIERS'] });
 
-  await expect(page.getByRole('link', { name: 'Rates & Rewards' }).filter({ visible: true })).toBeVisible();
+  await expect(page.getByRole('complementary').getByRole('link', { name: 'Rates & Rewards' }).filter({ visible: true })).toBeVisible();
   await expect(page.getByRole('link', { name: 'Transactions' })).toHaveCount(0);
   await expect(page.getByRole('link', { name: 'Audit Log' })).toHaveCount(0); // neither in the menu nor in the page
   await expect(row(page, 'Advertiser rates', 'Bronze')).toBeVisible();

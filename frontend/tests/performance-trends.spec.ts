@@ -155,7 +155,7 @@ test.describe('PerformancePage — Trends Tab', () => {
     const errors = collectErrors(page);
 
     await page.goto('/booster/performance?tab=trends');
-    await page.waitForSelector('text=Performance Metrics');
+    await expect(page.getByRole('heading', { name: 'Performance', exact: true })).toBeVisible();
 
     await expect(page.getByText('Completions').first()).toBeVisible();
     await expect(page.getByText('Average Rating').first()).toBeVisible();
@@ -183,7 +183,7 @@ test.describe('PerformancePage — Trends Tab', () => {
     const errors = collectErrors(page);
 
     await page.goto('/booster/performance?tab=trends');
-    await page.waitForSelector('text=Performance Metrics');
+    await expect(page.getByRole('heading', { name: 'Performance', exact: true })).toBeVisible();
 
     await expect(page.getByText('+20%')).toBeVisible();
     await expect(page.getByText('+18.3%')).toBeVisible();
@@ -227,7 +227,7 @@ test.describe('PerformancePage — Trends Tab', () => {
     const errors = collectErrors(page);
 
     await page.goto('/booster/performance?tab=trends');
-    await page.waitForSelector('text=Performance Metrics');
+    await expect(page.getByRole('heading', { name: 'Performance', exact: true })).toBeVisible();
 
     await expect(page.getByText('No trend data available for this period.')).toBeVisible();
     await expect(page.getByText('Browse Available Orders')).toBeVisible();
@@ -240,7 +240,7 @@ test.describe('PerformancePage — Trends Tab', () => {
     const errors = collectErrors(page);
 
     await page.goto('/booster/performance');
-    await page.waitForSelector('text=Performance Metrics');
+    await expect(page.getByRole('heading', { name: 'Performance', exact: true })).toBeVisible();
 
     // Overview tab should be active by default
     await expect(page.getByText('Total Completions')).toBeVisible();
@@ -262,7 +262,7 @@ test.describe('PerformancePage — Trends Tab', () => {
     const errors = collectErrors(page);
 
     await page.goto('/booster/performance?tab=trends');
-    await page.waitForSelector('text=Performance Metrics');
+    await expect(page.getByRole('heading', { name: 'Performance', exact: true })).toBeVisible();
 
     // Date range presets
     await expect(page.getByText('Last 4 Weeks')).toBeVisible();

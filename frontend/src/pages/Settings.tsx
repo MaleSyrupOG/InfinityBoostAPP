@@ -7,8 +7,9 @@ import { SEO } from '../components/SEO'
 import { GAME_ROLES } from '../utils/wow-constants'
 
 export default function Settings() {
-  const { user, isLoading } = useAuth()
+  const { user, isLoading, isUnread } = useAuth()
 
+  if (isUnread) return null  // the website says it over the page
   if (!user) {
     return (
       <div className="container mx-auto px-4 py-8">

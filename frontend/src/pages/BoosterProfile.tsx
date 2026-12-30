@@ -1,3 +1,4 @@
+import Avatar from '../components/Avatar'
 import { useParams, useSearchParams, Link } from 'react-router'
 import { useQuery } from '@tanstack/react-query'
 import { customerApi, categoryName, BoosterProfile as BoosterProfileType, BoosterReviewsResponse, Review } from '../services/api'
@@ -242,17 +243,7 @@ function BoosterProfile() {
           <div className="lg:col-span-1">
             <div className="card p-6">
               <div className="flex items-center gap-4 mb-4">
-                {booster.discord_avatar ? (
-                  <img
-                    src={booster.discord_avatar}
-                    alt=""
-                    className="w-20 h-20 rounded-full flex-shrink-0"
-                  />
-                ) : (
-                  <div className="w-20 h-20 rounded-full bg-gray-700 flex items-center justify-center text-3xl flex-shrink-0">
-                    🎮
-                  </div>
-                )}
+                <Avatar src={booster.discord_avatar} name={booster.discord_username} className="w-20 h-20 text-3xl" />
                 <div className="min-w-0">
                   <div className="flex items-center gap-2">
                     <h1 className="text-xl font-bold truncate">{booster.discord_username}</h1>

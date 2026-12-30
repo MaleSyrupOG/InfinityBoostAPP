@@ -33,7 +33,7 @@ function ServiceDetail() {
   const [region, setRegion] = useRegion()
   const [isOrderModalOpen, setIsOrderModalOpen] = useState(false)
   const [imgFailed, setImgFailed] = useState(false)
-  const { isAuthenticated } = useAuth()
+  const { isAuthenticated, isUnread } = useAuth()
 
   const reorderId = searchParams.get('reorder')
   const [savedReorderOrder, setSavedReorderOrder] = useState<Order | undefined>()
@@ -443,9 +443,10 @@ function ServiceDetail() {
             ) : (
               <button
                 onClick={handleOrderClick}
-                className="w-full btn-primary py-4 text-lg font-bold min-h-[44px]"
+                disabled={isUnread}
+                className="w-full btn-primary py-4 text-lg font-bold min-h-[44px] disabled:opacity-50 disabled:cursor-not-allowed"
               >
-                {isAuthenticated ? 'Order Now' : 'Login with Discord to Order'}
+                {isAuthenticated || isUnread ? 'Order Now' : 'Login with Discord to Order'}
               </button>
             )}
 

@@ -132,7 +132,7 @@ export function DateRangePicker({ value, onChange, className }: DateRangePickerP
       </div>
 
       {/* Custom date inputs */}
-      <div className="flex items-center gap-3 mt-2">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2 mt-2">
         <label className="text-xs text-gray-500">
           From
           <input

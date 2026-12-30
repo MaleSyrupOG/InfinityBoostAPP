@@ -1,3 +1,4 @@
+import PageTitle from '../../../components/PageTitle'
 import { counted, formatDateTime, formatGold } from '../../../utils/format'
 import { useState, type ReactNode } from 'react'
 import { useQuery } from '@tanstack/react-query'
@@ -151,6 +152,8 @@ export default function TransactionsTab() {
 
   return (
     <div className="space-y-4 sm:space-y-6">
+      <PageTitle />
+
       {/* Transaction Stats */}
       {statsLoading ? (
         <StatsCardSkeleton />
@@ -185,7 +188,6 @@ export default function TransactionsTab() {
 
       {/* Transactions DataTable */}
       <div className="card p-4 sm:p-6">
-        <h2 className="text-lg sm:text-xl font-bold mb-4">Transaction History</h2>
         <div className="mb-4"><ArrivedMail /></div>
         {isLoadingError ? (
           <QueryError error={error} onRetry={() => refetch()} what="the transactions" retrying={isFetching} />

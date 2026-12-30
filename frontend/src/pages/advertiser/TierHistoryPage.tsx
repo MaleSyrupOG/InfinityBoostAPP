@@ -1,7 +1,7 @@
+import PageTitle from '../../components/PageTitle'
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { advertiserApi } from '../../services/api'
-import { SEO } from '../../components/SEO'
 import EmptyState from '../../components/EmptyState'
 import TierBadge from '../../components/advertiser/TierBadge'
 import TierCard from '../../components/advertiser/TierCard'
@@ -69,7 +69,7 @@ function TierHistoryPage() {
 
   return (
     <div className="space-y-6">
-      <SEO title="Tier History" description="View your tier change history." keywords="tier, history" noIndex />
+      <PageTitle />
 
       <TierCard />
 

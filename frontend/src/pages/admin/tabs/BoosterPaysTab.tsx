@@ -1,3 +1,5 @@
+import PageTitle from '../../../components/PageTitle'
+import Avatar from '../../../components/Avatar'
 import { formatDateTime, formatGold } from '../../../utils/format'
 import { useState, useMemo } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
@@ -263,9 +265,7 @@ export default function BoosterPaysTab() {
         sortable: true,
         render: (row) => (
           <div className="flex items-center space-x-2">
-            {row.booster_avatar && (
-              <img src={row.booster_avatar} alt={row.booster_name} className="w-6 h-6 rounded-full" />
-            )}
+            <Avatar src={row.booster_avatar} name={row.booster_name} className="w-6 h-6 text-xs" />
             <span>{row.booster_name}</span>
           </div>
         ),
@@ -373,9 +373,12 @@ export default function BoosterPaysTab() {
 
   if (earningsFailed || paymentsFailed || queueFailed) {
     return (
-      <div role="alert" className="card p-6 text-amber-400">
-        Unable to verify the latest payouts. Refresh before sending gold.
-        <button className="btn-secondary ml-3" onClick={() => void refresh()}>Refresh</button>
+      <div className="space-y-4 sm:space-y-6">
+        <PageTitle />
+        <div role="alert" className="card p-6 text-amber-400">
+          Unable to verify the latest payouts. Refresh before sending gold.
+          <button className="btn-secondary ml-3" onClick={() => void refresh()}>Refresh</button>
+        </div>
       </div>
     )
   }
@@ -383,6 +386,7 @@ export default function BoosterPaysTab() {
   return (
     <>
       <div className="space-y-4 sm:space-y-6">
+        <PageTitle />
         {earningsLoading || queueLoading ? (
           <div className="card p-4 text-gray-400">Loading payout totals…</div>
         ) : (

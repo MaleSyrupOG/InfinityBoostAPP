@@ -1,22 +1,11 @@
 import { NavLink } from 'react-router'
-import {
-  BarChart3,
-  CalendarDays,
-  Dice6,
-  LayoutList,
-  Package,
-  Wallet,
-  ClipboardCheck,
-  ChevronsLeft,
-  ChevronsRight,
-  X,
-  type LucideIcon,
-} from 'lucide-react'
+import { ChevronsLeft, ChevronsRight, X } from 'lucide-react'
 import { useQuery } from '@tanstack/react-query'
 import { crewApi, ordersApi } from '../../services/api'
 import { QUERY_KEYS } from '../../constants/queryKeys'
 import { useAuth } from '../../context/AuthContext'
 import { hasRole } from '../../services/api/auth'
+import { BOOSTER_PAGES, type NavSection } from '../../utils/panels'
 import PanelMenuEnd from '../PanelMenuEnd'
 
 interface BoosterSidebarProps {
@@ -25,44 +14,6 @@ interface BoosterSidebarProps {
   mobileOpen: boolean
   onCloseMobile: () => void
 }
-
-interface NavItem {
-  label: string
-  to: string
-  icon: LucideIcon
-  end?: boolean
-  badge?: number
-}
-
-interface NavSection {
-  title: string
-  items: NavItem[]
-}
-
-const NAV_SECTIONS: NavSection[] = [
-  {
-    title: 'ORDERS',
-    items: [
-      { label: 'Available Queue', to: '/booster/queue', icon: LayoutList },
-      { label: 'Rolling', to: '/booster/rolling', icon: Dice6 },
-      { label: 'Assigned', to: '/booster/assigned', icon: ClipboardCheck },
-      { label: 'My Orders', to: '/booster/orders', icon: Package },
-      { label: 'Raid Runs', to: '/booster/raids', icon: CalendarDays },
-    ],
-  },
-  {
-    title: 'EARNINGS',
-    items: [
-      { label: 'Earnings', to: '/booster/earnings', icon: Wallet },
-    ],
-  },
-  {
-    title: 'STATS',
-    items: [
-      { label: 'Performance', to: '/booster/performance', icon: BarChart3 },
-    ],
-  },
-]
 
 function formatBadge(count: number): string {
   return count > 99 ? '99+' : String(count)
@@ -189,7 +140,7 @@ function BoosterSidebar({
   const queueCount = queueData?.data?.length ?? 0
   const assignedCount = assignedData?.data?.length ?? 0
 
-  const sections: NavSection[] = NAV_SECTIONS.map((section) => ({
+  const sections: NavSection[] = BOOSTER_PAGES.map((section) => ({
     ...section,
     items: section.items.map((item) => {
       if (item.to === '/booster/rolling') {

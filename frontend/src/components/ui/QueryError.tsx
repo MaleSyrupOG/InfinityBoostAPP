@@ -1,3 +1,5 @@
+import type { ReactNode } from 'react'
+
 interface QueryErrorProps {
   /** The error a query failed with. Its HTTP status decides the message. */
   error: unknown
@@ -6,6 +8,8 @@ interface QueryErrorProps {
   what: string
   /** True while a retry is in flight. */
   retrying?: boolean
+  /** What else there is to say, before the button. */
+  children?: ReactNode
 }
 
 function httpStatus(error: unknown): number | undefined {
@@ -13,7 +17,7 @@ function httpStatus(error: unknown): number | undefined {
 }
 
 /** A failed load is not an empty list: say what failed and, when it can help, offer to retry. */
-export default function QueryError({ error, onRetry, what, retrying = false }: QueryErrorProps) {
+export default function QueryError({ error, onRetry, what, retrying = false, children }: QueryErrorProps) {
   // Retrying cannot grant a permission, so a 403 gets no button.
   const forbidden = httpStatus(error) === 403
 
@@ -22,6 +26,7 @@ export default function QueryError({ error, onRetry, what, retrying = false }: Q
       <p className="text-red-400 mb-2">
         {forbidden ? `You don't have permission to view ${what}.` : `We couldn't load ${what}.`}
       </p>
+      {children}
       {!forbidden && (
         <button
           type="button"

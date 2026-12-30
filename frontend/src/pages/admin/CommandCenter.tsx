@@ -1,3 +1,4 @@
+import PageTitle from '../../components/PageTitle'
 import { formatGold, formatPercent, timeAgo } from '../../utils/format'
 import { useQuery } from '@tanstack/react-query'
 import { Link } from 'react-router'
@@ -109,6 +110,8 @@ export default function CommandCenter() {
 
   return (
     <div className="space-y-6">
+      <PageTitle />
+
       {/* Main action cards */}
       <div data-walkthrough="command-center" className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
 

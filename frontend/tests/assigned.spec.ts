@@ -135,7 +135,7 @@ test.describe('AssignedPage — Assignment UI', () => {
     const errors = collectErrors(page);
 
     await page.goto('/booster/assigned');
-    await page.waitForSelector('text=Pending Assignments');
+    await expect(page.getByRole('heading', { name: 'Assigned', exact: true })).toBeVisible();
 
     await expect(page.getByText('No Pending Assignments')).toBeVisible();
     expect(errors).toEqual([]);
@@ -147,7 +147,7 @@ test.describe('AssignedPage — Assignment UI', () => {
     const errors = collectErrors(page);
 
     await page.goto('/booster/assigned');
-    await page.waitForSelector('text=Pending Assignments');
+    await expect(page.getByRole('heading', { name: 'Assigned', exact: true })).toBeVisible();
 
     // Order should be visible in the list
     await expect(page.getByText('Mythic+ 10 Carry')).toBeVisible();
@@ -164,7 +164,7 @@ test.describe('AssignedPage — Assignment UI', () => {
     const errors = collectErrors(page);
 
     await page.goto('/booster/assigned');
-    await page.waitForSelector('text=Pending Assignments');
+    await expect(page.getByRole('heading', { name: 'Assigned', exact: true })).toBeVisible();
 
     // Click the order
     await page.getByText('Mythic+ 10 Carry').click();
@@ -188,7 +188,7 @@ test.describe('AssignedPage — Assignment UI', () => {
     const errors = collectErrors(page);
 
     await page.goto('/booster/assigned');
-    await page.waitForSelector('text=Pending Assignments');
+    await expect(page.getByRole('heading', { name: 'Assigned', exact: true })).toBeVisible();
 
     // List shows "Expired" text
     await expect(page.getByText('Expired').first()).toBeVisible();
@@ -213,7 +213,7 @@ test.describe('AssignedPage — Assignment UI', () => {
     const errors = collectErrors(page);
 
     await page.goto('/booster/assigned');
-    await page.waitForSelector('text=Pending Assignments');
+    await expect(page.getByRole('heading', { name: 'Assigned', exact: true })).toBeVisible();
 
     // Click order, then decline
     await page.getByText('Mythic+ 10 Carry').click();
@@ -245,7 +245,7 @@ test.describe('AssignedPage — Assignment UI', () => {
     const errors = collectErrors(page);
 
     await page.goto('/booster/assigned');
-    await page.waitForSelector('text=Pending Assignments');
+    await expect(page.getByRole('heading', { name: 'Assigned', exact: true })).toBeVisible();
 
     // Badge should show 2 in the sidebar
     const badge = page.getByText('2').first();

@@ -1,3 +1,4 @@
+import PageTitle from '../../../components/PageTitle'
 import { formatDateTime } from '../../../utils/format'
 import { useState, useMemo } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
@@ -431,6 +432,8 @@ export default function ApplicationsTab() {
   return (
     <>
       <div className="space-y-4 sm:space-y-6">
+        <PageTitle />
+
         {/* Booster Application Stats */}
         {boosterStatsLoading ? (
           <StatsSkeleton />

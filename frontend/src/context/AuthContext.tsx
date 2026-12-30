@@ -1,11 +1,17 @@
 import { createContext, useContext, useState, useEffect, useCallback, ReactNode } from 'react'
 import { AxiosError } from 'axios'
 import { User, authApi } from '../services/api'
+import { saysNothing } from '../services/api/client'
 
 interface AuthContextType {
   user: User | null
   isLoading: boolean
   isAuthenticated: boolean
+  /** They have a session, and the API could not say of whom: it asked to wait, or it did not answer. It is not over. */
+  isUnread: boolean
+  /** It is asked again without anybody doing anything, because the API said when. */
+  asksAgain: boolean
+  isAsking: boolean
   login: (token: string, user: User, refreshToken?: string) => void
   logout: () => void
   refreshUser: () => Promise<void>
@@ -19,13 +25,19 @@ const AuthContext = createContext<AuthContextType | undefined>(undefined)
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null>(null)
   const [isLoading, setIsLoading] = useState(true)
+  // Why it could not be read, with the seconds that the API asks to wait
+  const [unread, setUnread] = useState<{ wait: number } | null>(null)
+  const [isAsking, setIsAsking] = useState(false)
 
   const refreshUser = useCallback(async () => {
+    setIsAsking(true)
     try {
       const response = await authApi.getMe()
       setUser(response.data)
+      setUnread(null)
     } catch (error) {
-      const status = (error instanceof AxiosError) ? error.response?.status : undefined
+      const answer = (error instanceof AxiosError) ? error.response : undefined
+      const status = answer?.status
       if (status === 401) {
         // The 401 interceptor in client.ts will attempt a token refresh
         // automatically. If we still get a 401 here, the refresh failed
@@ -36,10 +48,20 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       }
       // On 429 (rate limited) or network errors, leave token and user intact
       // to avoid logout cascades when the server is temporarily unavailable
+      setUnread(saysNothing(status) ? { wait: Number(answer?.headers['retry-after']) || 0 } : null)
     } finally {
       setIsLoading(false)
+      setIsAsking(false)
     }
   }, [])
+
+  const isUnread = !user && !!unread
+  const wait = isUnread ? unread.wait : 0
+  useEffect(() => {
+    if (!wait) return
+    const timer = setTimeout(refreshUser, wait * 1000)
+    return () => clearTimeout(timer)
+  }, [unread, wait, refreshUser])
 
   useEffect(() => {
     const token = localStorage.getItem('token')
@@ -56,6 +78,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       localStorage.setItem('refresh_token', refreshToken)
     }
     setUser(userData)
+    setUnread(null)
   }, [])
 
   const logout = useCallback(() => {
@@ -70,6 +93,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     localStorage.removeItem('token')
     localStorage.removeItem('refresh_token')
     setUser(null)
+    setUnread(null)
   }, [])
 
   // Ends a session that nobody uses. The tabs share the tokens, so they share the last
@@ -109,6 +133,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         user,
         isLoading,
         isAuthenticated,
+        isUnread,
+        asksAgain: wait > 0,
+        isAsking,
         login,
         logout,
         refreshUser,

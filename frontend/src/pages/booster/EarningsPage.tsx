@@ -1,3 +1,4 @@
+import PageTitle from '../../components/PageTitle'
 import { counted, dayBegins, dayEnds, formatDate, formatGold } from '../../utils/format'
 import { useState, useEffect } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
@@ -8,7 +9,6 @@ import type { EarningsEntry } from '../../services/api'
 import { Link } from 'react-router'
 import EmptyState from '../../components/EmptyState'
 import { ROUTES } from '../../constants/routes'
-import { SEO } from '../../components/SEO'
 import StatusBadge from '../../components/ui/StatusBadge'
 import { apiReason } from '../../utils/apiError'
 import { CODE_EXAMPLE, WRONG_AMOUNT } from '../../utils/payouts'
@@ -99,11 +99,8 @@ export default function EarningsPage() {
 
   return (
     <div className="space-y-6">
-      <SEO title="Earnings" description="View your booster earnings and payouts." keywords="earnings, payouts" noIndex />
-
-      {/* Earnings Dashboard (Story 3.6) */}
       <div className="card p-6">
-        <h2 className="text-xl font-bold mb-4">Earnings Dashboard</h2>
+        <PageTitle className="mb-4" />
         {earningsLoading ? (
           <div className="space-y-6">
             <div className="grid grid-cols-1 md:grid-cols-3 gap-4">

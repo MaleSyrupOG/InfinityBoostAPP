@@ -1,3 +1,4 @@
+import PageTitle from '../../components/PageTitle'
 import { counted, dayBegins, dayEnds, dayOf, formatDateTime, formatDuration, formatPercent } from '../../utils/format'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useSearchParams } from 'react-router'
@@ -8,7 +9,6 @@ import { hasRole } from '../../services/api/auth'
 import { ordersApi } from '../../services/api'
 import type { RecentCompletion } from '../../services/api'
 import { ROUTES } from '../../constants/routes'
-import { SEO } from '../../components/SEO'
 import { Star } from 'lucide-react'
 import CompletionsTrendChart from '../../components/booster/charts/CompletionsTrendChart'
 import RatingTrendChart from '../../components/booster/charts/RatingTrendChart'
@@ -179,11 +179,9 @@ export default function PerformancePage() {
 
   return (
     <div className="space-y-6">
-      <SEO title="Performance" description="View your booster performance metrics." keywords="performance, metrics" noIndex />
-
       <div className="card p-6">
         <div className="flex items-center justify-between mb-6">
-          <h2 className="text-xl font-bold">Performance Metrics</h2>
+          <PageTitle />
           <div className="flex bg-gray-800 rounded-lg overflow-hidden">
             <button
               onClick={() => setTab('overview')}
@@ -239,7 +237,7 @@ export default function PerformancePage() {
                 <div className="text-4xl mb-3">📊</div>
                 <h3 className="text-lg font-bold text-white mb-2">No Performance Data Yet</h3>
                 <p className="text-sm text-gray-400 max-w-xs mx-auto mb-4">
-                  Complete your first order to start tracking your performance metrics. Head to the Available Queue to find orders!
+                  Complete your first order to start tracking your performance metrics. Head to Available Orders to find one!
                 </p>
                 <Link
                   to="/booster/queue"

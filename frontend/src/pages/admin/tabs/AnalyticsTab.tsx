@@ -1,3 +1,5 @@
+import PageTitle from '../../../components/PageTitle'
+import Avatar from '../../../components/Avatar'
 import { counted, formatDuration, formatGold, formatPercent } from '../../../utils/format'
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
@@ -145,11 +147,7 @@ export default function AnalyticsTab() {
       key: 'name', header: 'Booster', sortable: true,
       render: (row) => (
         <div className="flex items-center gap-2">
-          {row.avatar ? (
-            <img src={row.avatar} alt="" className="w-6 h-6 rounded-full" />
-          ) : (
-            <div className="w-6 h-6 rounded-full bg-gray-700 flex items-center justify-center text-xs">🎮</div>
-          )}
+          <Avatar src={row.avatar} name={row.name} className="w-6 h-6 text-xs" />
           <span>{row.name}</span>
           <span className={`w-2 h-2 rounded-full ${row.is_available ? 'bg-green-500' : 'bg-gray-500'}`} />
         </div>
@@ -246,7 +244,7 @@ export default function AnalyticsTab() {
     <div className="space-y-6">
       {/* Time Period Selector */}
       <div className="flex justify-between items-center">
-        <h2 className="text-xl font-bold">Analytics & Reports</h2>
+        <PageTitle />
         <select
           value={analyticsDays}
           onChange={(e) => setAnalyticsDays(parseInt(e.target.value))}

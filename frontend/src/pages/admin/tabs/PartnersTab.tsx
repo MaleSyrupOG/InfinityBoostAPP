@@ -1,3 +1,4 @@
+import PageTitle from '../../../components/PageTitle'
 import { useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
@@ -163,7 +164,7 @@ export default function PartnersTab() {
   return (
     <div className="space-y-6">
       <div className="flex justify-between items-center">
-        <h2 className="text-xl font-bold">API Partners</h2>
+        <PageTitle />
         <button onClick={() => { setShowCreate(true); setNewApiKey(null) }} className="btn-primary text-sm">
           Create Partner
         </button>

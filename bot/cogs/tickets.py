@@ -2483,7 +2483,7 @@ class BoosterCog(BaseCog):
             return
 
         embed = discord.Embed(
-            title="Your Assigned Orders",
+            title="My Orders",
             color=discord.Color.blue()
         )
 

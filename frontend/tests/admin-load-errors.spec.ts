@@ -47,7 +47,7 @@ const failed = (page: Page, what: string) => page.getByRole('alert').filter({ ha
 
 for (const [name, path, whats, lies] of [
   ['the orders', '/admin/orders', ['the orders'], ['No orders found']],
-  ['the users', '/admin/people/users', ['the users'], ['No users found', 'Users (0)']],
+  ['the users', '/admin/people/users', ['the users'], ['No users found']],
   ['the applications', '/admin/people/applications', ['the booster applications', 'the advertiser applications'],
     ['No booster applications', 'No advertiser applications']],
   ['the reviews', '/admin/people/reviews', ['the reviews'], ['No reviews yet']],

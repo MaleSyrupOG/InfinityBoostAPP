@@ -1,3 +1,4 @@
+import Avatar from '../Avatar'
 import type { Order, OrderBooster } from '../../services/api'
 import { formatGold } from '../../utils/format'
 import { isCurrentBooster } from '../../utils/orderBoosters'
@@ -56,7 +57,7 @@ function Row({ name, avatar, role, children }: { name?: string | null; avatar?: 
   return (
     <li className="flex items-center justify-between gap-3 bg-wow-accent/40 rounded-lg px-3 py-2">
       <div className="flex items-center gap-2 min-w-0">
-        {avatar && <img src={avatar} alt="" className="w-6 h-6 rounded-full shrink-0" />}
+        <Avatar src={avatar} name={name} className="w-6 h-6 text-xs" />
         <div className="min-w-0">
           <div className="text-sm break-words">{name ?? 'Unknown'}</div>
           {role && <div className="text-xs text-gray-400">{role}</div>}

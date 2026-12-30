@@ -1,3 +1,4 @@
+import PageTitle from '../../../components/PageTitle'
 import { useId, useState, type FormEvent } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Plus } from 'lucide-react'
@@ -203,7 +204,7 @@ export default function ReceiversTab() {
   return (
     <div className="space-y-4">
       <div className="card p-4 sm:p-6">
-        <h2 className="text-lg sm:text-xl font-bold">Gold Receivers</h2>
+        <PageTitle />
         <p className="text-sm text-gray-400 mt-1">
           The characters that customers send their gold to. A new order shows the first one that is on for its region and faction,
           on its page and in its payment ticket, and keeps it: a change here is for the next orders. To correct a name, remove the

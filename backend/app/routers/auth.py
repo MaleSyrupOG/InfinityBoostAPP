@@ -312,12 +312,15 @@ async def refresh_tokens(
     db: AsyncSession = Depends(get_db),
 ):
     """Exchange a valid refresh token for a new access token (with token rotation)."""
-    payload = await validate_refresh_token(body.refresh_token, consume=True)
+    payload = await validate_refresh_token(body.refresh_token)
     discord_id: str = payload["sub"]
 
     # Verify the user still exists and is not banned
     result = await db.execute(select(User).where(User.discord_id == discord_id))
     user = result.scalar_one_or_none()
+
+    # Used up only now: if the read fails, the session is not over and the web asks again with the same token
+    await validate_refresh_token(body.refresh_token, consume=True)
     if not user:
         raise HTTPException(status_code=401, detail="User not found")
     if user.is_banned:

@@ -119,13 +119,13 @@ async function setupEarningsMocks(
   });
 }
 
-test.describe('EarningsPage — Earnings Dashboard', () => {
+test.describe('EarningsPage — Earnings', () => {
   test('summary cards render with correct labels and gold formatting', async ({ page }) => {
     await setupEarningsMocks(page);
     const errors = collectErrors(page);
 
     await page.goto('/booster/earnings');
-    await page.waitForSelector('text=Earnings Dashboard');
+    await expect(page.getByRole('heading', { name: 'Earnings', exact: true })).toBeVisible();
 
     // Three summary cards with gold formatting
     await expect(page.getByText('450,000g')).toBeVisible();
@@ -145,7 +145,7 @@ test.describe('EarningsPage — Earnings Dashboard', () => {
     const errors = collectErrors(page);
 
     await page.goto('/booster/earnings');
-    await page.waitForSelector('text=Earnings Dashboard');
+    await expect(page.getByRole('heading', { name: 'Earnings', exact: true })).toBeVisible();
 
     // Recent Earnings heading
     await expect(page.getByText('Recent Earnings')).toBeVisible();
@@ -172,7 +172,7 @@ test.describe('EarningsPage — Earnings Dashboard', () => {
     const errors = collectErrors(page);
 
     await page.goto('/booster/earnings');
-    await page.waitForSelector('text=Earnings Dashboard');
+    await expect(page.getByRole('heading', { name: 'Earnings', exact: true })).toBeVisible();
 
     // Zero values
     await expect(page.getByText('0g').first()).toBeVisible();

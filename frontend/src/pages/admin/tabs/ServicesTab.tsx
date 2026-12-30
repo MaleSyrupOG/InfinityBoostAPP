@@ -1,3 +1,4 @@
+import PageTitle from '../../../components/PageTitle'
 import { counted, dayOf, formatGold, formatPercent } from '../../../utils/format'
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
@@ -163,7 +164,7 @@ export default function ServicesTab() {
       <div className="card p-4 sm:p-6">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
           <div className="flex items-center gap-3">
-            <h2 className="text-lg sm:text-xl font-bold">Services</h2>
+            <PageTitle />
             <select
               value={gameFilter}
               onChange={(e) => setGameFilter(e.target.value)}

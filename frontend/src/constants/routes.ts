@@ -39,6 +39,8 @@ export const ROUTES = {
   advertiser: '/advertiser',
   advertiserOrders: '/advertiser/orders',
   advertiserCreate: '/advertiser/create',
+  advertiserCommissions: '/advertiser/commissions',
+  advertiserTier: '/advertiser/tier/history',
   advertiserEarnings: '/advertiser/earnings',
 
   // Admin
@@ -63,6 +65,7 @@ export const ROUTES = {
   adminAnalyticsOperations: '/admin/analytics/operations',
   adminCatalogGames: '/admin/catalog/games',
   adminCatalogServices: '/admin/catalog/services',
+  adminSystemPartners: '/admin/system/partners',
   adminSystemAudit: '/admin/system/audit',
 
   // Customer

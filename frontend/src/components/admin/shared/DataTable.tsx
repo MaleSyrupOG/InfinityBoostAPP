@@ -10,6 +10,8 @@ import {
   ChevronRight,
 } from 'lucide-react'
 import { FailedQuery, type Loading } from '../../ui/QueryError'
+import RowCard from '../../ui/RowCard'
+import { useIsPhone } from '../../../hooks/useIsPhone'
 import { counted } from '../../../utils/format'
 
 export interface Column<T> {
@@ -19,6 +21,8 @@ export interface Column<T> {
   render?: (row: T) => ReactNode
   csvValue?: (row: T) => string
   width?: string
+  /** Only on the card that a row is on a phone, neither in the table nor in its file. */
+  onlyOnCard?: boolean
 }
 
 interface DataTableProps<T extends { id: string }> {
@@ -52,8 +56,10 @@ function getNestedValue<T>(row: T, key: string): unknown {
   return (row as Record<string, unknown>)[key]
 }
 
+/** A list with a search, an order, pages and a file. On a phone each row is a card: the first column is its title, the state goes next to
+ *  it and the rest are lines with the name of their column. */
 export function DataTable<T extends { id: string }>({
-  columns,
+  columns: allOfThem,
   data,
   isLoading = false,
   from,
@@ -73,6 +79,8 @@ export function DataTable<T extends { id: string }>({
   const [currentPage, setCurrentPage] = useState(1)
   const [pageSizeState, setPageSizeState] = useState<number>(pageSize)
   const downloadLinkRef = useRef<HTMLAnchorElement | null>(null)
+  const isPhone = useIsPhone()
+  const columns = useMemo(() => allOfThem.filter(({ onlyOnCard }) => !onlyOnCard), [allOfThem])
 
   // Debounce search input by 300ms
   useEffect(() => {
@@ -217,6 +225,16 @@ export function DataTable<T extends { id: string }>({
 
   if (from?.query.isLoadingError) return <FailedQuery {...from} />
 
+  const show = (row: T, col: Column<T>): ReactNode => (col.render ? col.render(row) : String(getNestedValue(row, col.key) ?? ''))
+
+  if (isLoading && isPhone) {
+    return (
+      <div className="space-y-3" aria-hidden="true">
+        {skeletonWidths.slice(0, 4).map((width) => <div key={width} className="h-40 bg-wow-accent/50 animate-pulse rounded-lg" />)}
+      </div>
+    )
+  }
+
   if (isLoading) {
     return (
       <div className="overflow-x-auto">
@@ -256,14 +274,50 @@ export function DataTable<T extends { id: string }>({
   const hasSearchEnabled = searchKeys && searchKeys.length > 0
   const showControls = hasSearchEnabled || exportFilename
 
+  const nothing = (
+    <div className="py-16 flex flex-col items-center justify-center text-center">
+      <FileX size={48} className="text-gray-500 mb-3" />
+      <p className="text-gray-400 font-bold text-sm">{emptyMessage}</p>
+      <p className="text-gray-500 text-xs mt-1">{emptyDescription}</p>
+    </div>
+  )
+
+  const [title, ...others] = allOfThem
+  const state = others.find(({ header }) => header === 'Status')
+  const cards = (
+    <ul className="space-y-3">
+      {paginatedData.map((row) => (
+        <RowCard
+          key={row.id}
+          title={show(row, title)}
+          corner={(state || onRowClick) && (
+            <>
+              {state && <div className="text-right [&_.flex-col]:items-end">{show(row, state)}</div>}
+              {/* The keyboard has something to press, and it is seen that there is more */}
+              {onRowClick && (
+                <button type="button" aria-label="Details" onClick={() => onRowClick(row)} className="-m-1 p-1 rounded text-gray-400 hover:text-white">
+                  <ChevronRight size={18} />
+                </button>
+              )}
+            </>
+          )}
+          lines={others.filter((col) => col !== state).map((col) => ({ name: col.header, value: show(row, col) }))}
+          onOpen={onRowClick && (() => onRowClick(row))}
+        >
+          {actions?.(row)}
+        </RowCard>
+      ))}
+    </ul>
+  )
+
   return (
     <div>
       {/* Top controls */}
       {showControls && (
-        <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 mb-4">
+        <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-3 mb-4">
           {/* Left: Search */}
           {hasSearchEnabled ? (
-            <div className="relative w-full sm:w-72">
+            <div className="relative w-full md:w-72">
               <Search
                 size={16}
                 className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 pointer-events-none"
@@ -281,11 +335,30 @@ export function DataTable<T extends { id: string }>({
           )}
 
           {/* Right: Page size + Export */}
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-2 md:gap-3 max-md:w-full">
+            {/* The titles of the columns do it in the table */}
+            {isPhone && columns.some(({ sortable }) => sortable) && (
+              <select
+                aria-label="Sort by"
+                value={sortColumn ? `${sortDirection} ${sortColumn}` : ''}
+                onChange={(e) => {
+                  const [direction, column] = e.target.value.split(' ')
+                  setSortColumn(column ?? null)
+                  setSortDirection(direction === 'desc' ? 'desc' : 'asc')
+                }}
+                className="select text-sm px-2"
+              >
+                <option value="">Sort by…</option>
+                {columns.filter(({ sortable }) => sortable).flatMap(({ key, header }) => [
+                  <option key={`asc ${key}`} value={`asc ${key}`}>{header} ↑</option>,
+                  <option key={`desc ${key}`} value={`desc ${key}`}>{header} ↓</option>,
+                ])}
+              </select>
+            )}
             <select
               value={pageSizeState}
               onChange={(e) => handlePageSizeChange(Number(e.target.value))}
-              className="select text-sm"
+              className="select text-sm max-md:w-auto max-md:shrink-0 max-md:px-2"
             >
               {PAGE_SIZE_OPTIONS.map((opt) => (
                 <option key={opt} value={opt}>
@@ -309,7 +382,8 @@ export function DataTable<T extends { id: string }>({
       )}
 
       {/* Table */}
-      <div className="overflow-x-auto">
+      {isPhone && paginatedData.length > 0 && cards}
+      {!isPhone && <div className="overflow-x-auto">
         <table className="w-full text-sm">
           <thead>
             <tr className="border-b border-gray-700">
@@ -347,44 +421,32 @@ export function DataTable<T extends { id: string }>({
             </tr>
           </thead>
           <tbody>
-            {paginatedData.length === 0 ? (
-              <tr>
-                <td colSpan={allColumns.length} className="py-16">
-                  <div className="flex flex-col items-center justify-center text-center">
-                    <FileX size={48} className="text-gray-500 mb-3" />
-                    <p className="text-gray-400 font-bold text-sm">{emptyMessage}</p>
-                    <p className="text-gray-500 text-xs mt-1">{emptyDescription}</p>
-                  </div>
-                </td>
+            {paginatedData.map((row) => (
+              <tr
+                key={row.id}
+                className={`border-b border-gray-800 hover:bg-wow-accent/30 transition-colors${
+                  onRowClick ? ' cursor-pointer' : ''
+                }`}
+                onClick={onRowClick ? () => onRowClick(row) : undefined}
+              >
+                {columns.map((col) => (
+                  <td key={col.key} className="py-3 px-4 text-gray-300">{show(row, col)}</td>
+                ))}
+                {actions && (
+                  <td
+                    className="py-3 px-4 text-gray-300"
+                    onClick={(e) => e.stopPropagation()}
+                  >
+                    {actions(row)}
+                  </td>
+                )}
               </tr>
-            ) : (
-              paginatedData.map((row) => (
-                <tr
-                  key={row.id}
-                  className={`border-b border-gray-800 hover:bg-wow-accent/30 transition-colors${
-                    onRowClick ? ' cursor-pointer' : ''
-                  }`}
-                  onClick={onRowClick ? () => onRowClick(row) : undefined}
-                >
-                  {columns.map((col) => (
-                    <td key={col.key} className="py-3 px-4 text-gray-300">
-                      {col.render ? col.render(row) : String(getNestedValue(row, col.key) ?? '')}
-                    </td>
-                  ))}
-                  {actions && (
-                    <td
-                      className="py-3 px-4 text-gray-300"
-                      onClick={(e) => e.stopPropagation()}
-                    >
-                      {actions(row)}
-                    </td>
-                  )}
-                </tr>
-              ))
-            )}
+            ))}
           </tbody>
         </table>
-      </div>
+      </div>}
+      {/* Out of the table, which can be wider than the screen */}
+      {paginatedData.length === 0 && nothing}
 
       {/* Bottom pagination */}
       {sortedData.length > 0 && (

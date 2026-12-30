@@ -13,6 +13,8 @@ interface ServiceCardProps {
   /** Also of who is not signed in: they sign in first. */
   onOrder: (service: Service) => void
   isAuthenticated: boolean
+  /** It is not known who they are, so they cannot order yet, nor are they asked to sign in. */
+  isUnread: boolean
   apiUrl?: string
   flashSale?: FlashSale | null
   discountedPrice?: string
@@ -49,6 +51,7 @@ export default function ServiceCard({
   regionLabel,
   onOrder,
   isAuthenticated,
+  isUnread,
   apiUrl,
   flashSale,
   discountedPrice,
@@ -155,9 +158,10 @@ export default function ServiceCard({
         ) : (
           <button
             onClick={() => onOrder(service)}
-            className="btn-primary text-sm sm:text-base px-3 sm:px-4 min-h-[44px]"
+            disabled={isUnread}
+            className="btn-primary text-sm sm:text-base px-3 sm:px-4 min-h-[44px] disabled:opacity-50 disabled:cursor-not-allowed"
           >
-            {isAuthenticated ? 'Order' : 'Login'}
+            {isAuthenticated || isUnread ? 'Order' : 'Login'}
           </button>
         )}
       </div>

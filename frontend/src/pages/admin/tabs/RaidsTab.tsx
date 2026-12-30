@@ -1,3 +1,4 @@
+import PageTitle from '../../../components/PageTitle'
 import { useState } from 'react'
 import { Link } from 'react-router'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
@@ -114,7 +115,7 @@ export default function RaidsTab() {
     <div className="space-y-4">
       <div className="card p-4 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
-          <h2 className="text-lg sm:text-xl font-bold">Raid Runs</h2>
+          <PageTitle />
           <p className="text-sm text-gray-400 mt-1">
             A run has a date, a leader and seats that customers buy. Its page starts it, says how it went and closes it. The raids and their price
             lists are in Services, and the payments of the seats in each run.

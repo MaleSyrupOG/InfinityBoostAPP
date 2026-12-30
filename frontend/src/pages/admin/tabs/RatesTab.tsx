@@ -1,3 +1,4 @@
+import PageTitle from '../../../components/PageTitle'
 import { Link } from 'react-router'
 import { useAuth } from '../../../context/AuthContext'
 import { adminApi, type AdvertiserTier, type LoyaltyTier, type MilestoneConfig, type ReferralReward } from '../../../services/api'
@@ -349,7 +350,7 @@ export default function RatesTab() {
   return (
     <div className="space-y-4 sm:space-y-6">
       <div>
-        <h2 className="text-lg sm:text-xl font-bold">Rates & Rewards</h2>
+        <PageTitle />
         <p className="text-sm text-gray-400 mt-1">
           What advertisers earn, and what customers get for coming back. No change touches the orders that exist.
           {hasPermission(user, 'VIEW_AUDIT_LOGS') && (

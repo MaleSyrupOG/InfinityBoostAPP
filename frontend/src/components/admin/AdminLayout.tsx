@@ -1,19 +1,21 @@
 import { useState, Suspense } from 'react'
-import { Outlet, Navigate } from 'react-router'
+import { Outlet } from 'react-router'
 import { useAuth } from '../../context/AuthContext'
 import { SectionErrorBoundary } from '../ErrorBoundary'
-import { hasRole } from '../../services/api/auth'
+import { canOpenPanel } from '../../utils/panels'
+import { ROUTES } from '../../constants/routes'
 import { WebSocketProvider } from '../../context/WebSocketContext'
 import { ToastProvider } from './shared/ToastProvider'
 import AdminSidebar from './AdminSidebar'
-import AdminHeader from './AdminHeader'
+import PanelHeader from '../PanelHeader'
+import NoSession from '../NoSession'
 import AdminBreadcrumb from './AdminBreadcrumb'
 import AdminWalkthrough from './AdminWalkthrough'
 import PageAccess from './PageAccess'
 import PageSkeleton from './PageSkeleton'
 
 function AdminLayout() {
-  const { user, isLoading, isAuthenticated } = useAuth()
+  const { user, isLoading } = useAuth()
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
   const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false)
   const [walkthroughTrigger, setWalkthroughTrigger] = useState(0)
@@ -23,8 +25,8 @@ function AdminLayout() {
     return null
   }
 
-  if (!isAuthenticated || !hasRole(user, 'admin')) {
-    return <Navigate to="/" replace />
+  if (!canOpenPanel(user, ROUTES.admin)) {
+    return <NoSession />
   }
 
   return (
@@ -40,10 +42,7 @@ function AdminLayout() {
         />
 
         <div className="flex-1 flex flex-col overflow-hidden">
-          <AdminHeader
-            onOpenMobile={() => setMobileDrawerOpen(true)}
-            onStartWalkthrough={startWalkthrough}
-          />
+          <PanelHeader home={ROUTES.admin} onOpenMobile={() => setMobileDrawerOpen(true)} onStartGuide={startWalkthrough} />
           <AdminBreadcrumb />
 
           <main className="flex-1 overflow-y-auto p-6" data-lenis-prevent="true">

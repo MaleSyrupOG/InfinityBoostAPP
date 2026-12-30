@@ -50,7 +50,7 @@ async function open(page: Page, answers: ((route: Route) => Promise<void>)[] = [
   });
   await page.goto('/admin/orders/import');
   const refused = page.getByText("You don't have permission to manage the orders.");
-  await expect(page.getByRole('heading', { name: 'Bulk Order Import' }).or(refused)).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Bulk Import' }).or(refused)).toBeVisible();
   return files;
 }
 
@@ -215,6 +215,7 @@ for (const { permission, links } of [{ permission: 'MANAGE_ORDERS', links: 1 }, 
     await open(page, [], [permission]);
 
     await expect(page.getByRole('link', { name: 'Command Center' })).toBeVisible();
-    await expect(page.getByRole('link', { name: 'Bulk Import' })).toHaveCount(links);
+    await expect(page.getByRole('complementary').getByRole('link', { name: 'Bulk Import' })).toHaveCount(links);
+    if (!links) await expect(page.getByRole('link', { name: 'Bulk Import' })).toHaveCount(0);  // nor the route of the page that it cannot use
   });
 }

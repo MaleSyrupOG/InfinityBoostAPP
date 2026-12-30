@@ -41,7 +41,7 @@ function Opened(box: ComponentProps<'div'>) {
 }
 
 function OrderLookup() {
-  const { isAuthenticated, user } = useAuth()
+  const { isAuthenticated, isUnread, user } = useAuth()
   const { isConnected } = useWsStatus()
   const [searchParams, setSearchParams] = useSearchParams()
   const { key: visit } = useLocation()
@@ -390,7 +390,7 @@ function OrderLookup() {
         )}
 
         {/* Login Required Message */}
-        {!isAuthenticated && (
+        {!isAuthenticated && !isUnread && (
           <div className="bg-yellow-500/20 border border-yellow-500 rounded-lg p-3 sm:p-4 text-yellow-400 text-center text-sm sm:text-base mb-6 sm:mb-8">
             Please log in with Discord to look up your orders.
           </div>

@@ -1,3 +1,5 @@
+import PageTitle from '../../../components/PageTitle'
+import Avatar from '../../../components/Avatar'
 import { formatDateTime, formatGold } from '../../../utils/format'
 import { useState, useMemo } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
@@ -167,11 +169,7 @@ export default function UsersTab() {
         sortable: true,
         render: (u) => (
           <div className="flex items-center gap-2">
-            {u.discord_avatar ? (
-              <img src={u.discord_avatar} alt="" className="w-8 h-8 rounded-full shrink-0" />
-            ) : (
-              <div className="w-8 h-8 rounded-full bg-wow-accent/50 shrink-0" />
-            )}
+            <Avatar src={u.discord_avatar} name={u.discord_username} />
             <div className="min-w-0">
               <span className="block text-white truncate">{u.discord_username}</span>
               {u.is_guild_member && (
@@ -313,9 +311,7 @@ export default function UsersTab() {
     <>
       <div className="card p-4 sm:p-6">
         <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 mb-4">
-          <h2 className="text-lg sm:text-xl font-bold">
-            Users{usersData && ` (${filteredUsers.length})`}
-          </h2>
+          <PageTitle />
           <select
             value={roleFilter}
             onChange={(e) => setRoleFilter(e.target.value)}
@@ -356,12 +352,8 @@ export default function UsersTab() {
           <div className="space-y-6">
             {/* Avatar + Name */}
             <div className="flex items-center gap-4">
-              {selectedUser.discord_avatar ? (
-                <img src={selectedUser.discord_avatar} alt="" className="w-16 h-16 rounded-full" />
-              ) : (
-                <div className="w-16 h-16 rounded-full bg-wow-accent/50" />
-              )}
-              <div>
+              <Avatar src={selectedUser.discord_avatar} name={selectedUser.discord_username} className="w-16 h-16 text-2xl" />
+              <div className="min-w-0 break-words">
                 <h3 className="text-lg font-semibold text-white">{selectedUser.discord_username}</h3>
                 <p className="text-sm text-gray-400 font-mono">{selectedUser.discord_id}</p>
               </div>

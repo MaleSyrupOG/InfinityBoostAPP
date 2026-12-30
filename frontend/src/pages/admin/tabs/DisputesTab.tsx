@@ -1,3 +1,4 @@
+import PageTitle from '../../../components/PageTitle'
 import { useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { useSearchParams } from 'react-router'
@@ -153,7 +154,7 @@ export default function DisputesTab() {
     <>
       <div className="card p-6">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
-          <h2 className="text-lg font-bold">Disputes</h2>
+          <PageTitle />
           <select
             value={statusFilter}
             onChange={(e) => setStatusFilter(e.target.value)}

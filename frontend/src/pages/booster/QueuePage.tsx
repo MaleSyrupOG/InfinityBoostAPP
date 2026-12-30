@@ -1,3 +1,4 @@
+import PageTitle from '../../components/PageTitle'
 import StatusBadge from '../../components/ui/StatusBadge'
 import { formatQuotedGold, orderPrice, formatDateTime, formatDuration, timeAgo } from '../../utils/format'
 import { useState } from 'react'
@@ -9,7 +10,6 @@ import { ROLE_DISPLAY } from './shared/boosterHelpers'
 import EmptyState from '../../components/EmptyState'
 import BoosterPageSkeleton from '../../components/booster/BoosterPageSkeleton'
 import RecommendedOrders from '../../components/booster/RecommendedOrders'
-import { SEO } from '../../components/SEO'
 import { soldAs } from '../../utils/status'
 
 function FactionIcon({ faction }: { faction: string }) {
@@ -52,13 +52,6 @@ export default function QueuePage() {
 
   return (
     <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-      <SEO
-        title="Available Queue"
-        description="Browse available boost orders and find your next job."
-        keywords="booster, queue, orders"
-        noIndex
-      />
-
       {/* Order List */}
       <div className="lg:col-span-1">
         {isRecLoading && (
@@ -84,7 +77,7 @@ export default function QueuePage() {
         )}
         <div className="card p-4">
           <div className="flex items-center justify-between mb-4">
-            <h2 className="text-lg font-bold">Available Orders</h2>
+            <PageTitle />
             <button
               onClick={() => setSortNewestFirst((v) => !v)}
               className="text-xs text-gray-400 hover:text-white transition-colors px-2 py-1 rounded border border-gray-700 hover:border-gray-500"
@@ -97,7 +90,7 @@ export default function QueuePage() {
 
           {!isLoading && isError && (
             <div className="p-4 bg-red-500/10 border border-red-500/30 rounded-lg text-sm text-red-400">
-              Failed to load queue. Retrying automatically...
+              Failed to load the available orders. Retrying automatically...
             </div>
           )}
 

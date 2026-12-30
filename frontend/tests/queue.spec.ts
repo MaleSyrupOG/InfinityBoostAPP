@@ -124,7 +124,7 @@ test.describe('QueuePage', () => {
     const errors = collectErrors(page);
 
     await page.goto('/booster/queue');
-    await page.waitForSelector('text=Available Orders');
+    await expect(page.getByRole('heading', { name: 'Available Orders', exact: true })).toBeVisible();
 
     // Check first order card — total gold + payout gold + region
     await expect(page.getByText('Mythic+ 10 Carry')).toBeVisible();
@@ -144,7 +144,7 @@ test.describe('QueuePage', () => {
     const errors = collectErrors(page);
 
     await page.goto('/booster/queue');
-    await page.waitForSelector('text=Available Orders');
+    await expect(page.getByRole('heading', { name: 'Available Orders', exact: true })).toBeVisible();
 
     await expect(page.getByRole('heading', { name: 'No Orders Available' })).toBeVisible();
     await expect(page.getByText('No orders available right now')).toBeVisible();
@@ -159,7 +159,7 @@ test.describe('QueuePage', () => {
     const errors = collectErrors(page);
 
     await page.goto('/booster/queue');
-    await page.waitForSelector('text=Available Orders');
+    await expect(page.getByRole('heading', { name: 'Available Orders', exact: true })).toBeVisible();
 
     // Order card should be visible
     await expect(page.getByText('Mythic+ 10 Carry')).toBeVisible();
@@ -172,15 +172,15 @@ test.describe('QueuePage', () => {
     expect(errors).toEqual([]);
   });
 
-  test('Available Queue appears in booster sidebar', async ({ page }) => {
+  test('Available Orders appears in booster sidebar', async ({ page }) => {
     await setupBoosterMocks(page, []);
     const errors = collectErrors(page);
 
     await page.goto('/booster/queue');
-    await page.waitForSelector('text=Available Orders');
+    await expect(page.getByRole('heading', { name: 'Available Orders', exact: true })).toBeVisible();
 
     // Sidebar nav item should be visible on desktop
-    const sidebarLink = page.getByRole('link', { name: 'Available Queue' });
+    const sidebarLink = page.getByRole('link', { name: 'Available Orders' });
     await expect(sidebarLink).toBeVisible();
 
     expect(errors).toEqual([]);
@@ -193,7 +193,7 @@ test.describe('QueuePage', () => {
     const errors = collectErrors(page);
 
     await page.goto('/booster/queue');
-    await page.waitForSelector('text=Available Orders');
+    await expect(page.getByRole('heading', { name: 'Available Orders', exact: true })).toBeVisible();
 
     // Initially shows "Select an Order"
     await expect(page.getByText('Select an Order')).toBeVisible();
@@ -259,7 +259,7 @@ test.describe('QueuePage', () => {
     await page.goto('/booster/queue');
 
     // Should show loading state initially
-    await expect(page.getByText('Available Orders')).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Available Orders' })).toBeVisible();
 
     // Resolve the queue data
     resolveQueue!(undefined);

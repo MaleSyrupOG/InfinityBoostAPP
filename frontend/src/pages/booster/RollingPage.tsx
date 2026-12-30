@@ -1,3 +1,4 @@
+import PageTitle from '../../components/PageTitle'
 import StatusBadge from '../../components/ui/StatusBadge'
 import { counted, formatQuotedGold } from '../../utils/format'
 import { useState, useEffect } from 'react'
@@ -11,7 +12,6 @@ import { useUpdateStage } from './shared/useUpdateStage'
 import { useScreenshots, useUploadScreenshot } from '../../hooks/useScreenshots'
 import OrderDetailPanel from './shared/OrderDetailPanel'
 import EmptyState from '../../components/EmptyState'
-import { SEO } from '../../components/SEO'
 import { GAME_ROLE_LABELS, GameRole } from '../../utils/wow-constants'
 import { apiReason } from '../../utils/apiError'
 import { soldAs } from '../../utils/status'
@@ -83,13 +83,10 @@ export default function RollingPage() {
 
   return (
     <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-      <SEO title="Available Orders" description="Browse and claim available boost orders." keywords="booster, orders" noIndex />
       {/* Orders List */}
       <div className="lg:col-span-1">
         <div className="card p-4">
-          <h2 className="text-lg font-bold mb-4">
-            {'\uD83C\uDFB2'} Orders Open for Roll
-          </h2>
+          <PageTitle className="mb-4" />
 
           {rollingLoading && (
             <div className="text-center py-8 text-gray-400">Loading...</div>

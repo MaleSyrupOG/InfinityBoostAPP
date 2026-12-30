@@ -311,7 +311,7 @@ test.describe('RollingPage — Roll UI', () => {
     const errors = collectErrors(page);
 
     await page.goto('/booster/rolling');
-    await page.waitForSelector('text=Orders Open for Roll');
+    await expect(page.getByRole('heading', { name: 'Rolling', exact: true })).toBeVisible();
 
     await page.getByText('Mythic+ 10 Carry').click();
     await expect(roleButtons(page)).toHaveText(ROLES);
@@ -325,7 +325,7 @@ test.describe('RollingPage — Roll UI', () => {
     const errors = collectErrors(page);
 
     await page.goto('/booster/rolling');
-    await page.waitForSelector('text=Orders Open for Roll');
+    await expect(page.getByRole('heading', { name: 'Rolling', exact: true })).toBeVisible();
 
     await page.getByText('Mythic+ 10 Carry').click();
 
@@ -374,7 +374,7 @@ test.describe('RollingPage — Roll UI', () => {
     });
 
     await page.goto('/booster/rolling');
-    await page.waitForSelector('text=Orders Open for Roll');
+    await expect(page.getByRole('heading', { name: 'Rolling', exact: true })).toBeVisible();
 
     await page.getByText('Mythic+ 10 Carry').click();
     await expect(roleButtons(page)).toHaveText(ROLES);
@@ -397,7 +397,7 @@ test.describe('RollingPage — Roll UI', () => {
     const errors = collectErrors(page);
 
     await page.goto('/booster/rolling');
-    await page.waitForSelector('text=Orders Open for Roll');
+    await expect(page.getByRole('heading', { name: 'Rolling', exact: true })).toBeVisible();
 
     await page.getByText('Mythic+ 10 Carry').click();
 
@@ -425,7 +425,7 @@ test.describe('RollingPage — Roll UI', () => {
     const errors = collectErrors(page);
 
     await page.goto('/booster/rolling');
-    await page.waitForSelector('text=Orders Open for Roll');
+    await expect(page.getByRole('heading', { name: 'Rolling', exact: true })).toBeVisible();
 
     await page.getByText('Mythic+ 10 Carry').click();
 
@@ -443,7 +443,7 @@ test.describe('RollingPage — Roll UI', () => {
     const errors = collectErrors(page);
 
     await page.goto('/booster/rolling');
-    await page.waitForSelector('text=Orders Open for Roll');
+    await expect(page.getByRole('heading', { name: 'Rolling', exact: true })).toBeVisible();
 
     await page.getByText('Mythic+ 10 Carry').click();
 

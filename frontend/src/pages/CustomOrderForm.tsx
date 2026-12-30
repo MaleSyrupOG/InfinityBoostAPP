@@ -17,7 +17,7 @@ interface CustomOrderFormProps {
 }
 
 export default function CustomOrderForm({ selectedRegion, onRegionChange }: CustomOrderFormProps) {
-  const { isAuthenticated } = useAuth()
+  const { isAuthenticated, isUnread } = useAuth()
 
   const [customOrderForm, setCustomOrderForm] = useState({
     title: '',
@@ -107,7 +107,7 @@ ${customOrderForm.description}
       </div>
 
       {/* Form */}
-      {!isAuthenticated ? (
+      {isUnread ? null : !isAuthenticated ? (
         <div className="bg-gradient-to-br from-wow-card to-wow-accent/20 border border-wow-gold/20 rounded-2xl p-8 text-center">
           <div className="text-5xl mb-4">🔐</div>
           <h3 className="text-xl font-bold mb-2">Login Required</h3>

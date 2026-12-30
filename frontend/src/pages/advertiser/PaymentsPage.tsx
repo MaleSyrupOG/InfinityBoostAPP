@@ -1,3 +1,4 @@
+import PageTitle from '../../components/PageTitle'
 import { formatDateTime, formatGold } from '../../utils/format'
 import { useState, type ReactNode } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
@@ -9,7 +10,6 @@ import { hasRole } from '../../services/api/auth'
 import type { AdvertiserPayment } from '../../services/api'
 import EmptyState from '../../components/EmptyState'
 import OrderNumber from '../../components/OrderNumber'
-import { SEO } from '../../components/SEO'
 import StatusBadge from '../../components/ui/StatusBadge'
 import { apiReason } from '../../utils/apiError'
 import { debtText } from '../../utils/handOver'
@@ -69,8 +69,7 @@ function PaymentsPage() {
 
   return (
     <div>
-      <SEO title="Payouts" description="View your advertiser earnings and payouts." keywords="advertiser, payouts" noIndex />
-      <h2 className="text-xl font-bold mb-4">Payouts</h2>
+      <PageTitle className="mb-4" />
 
       {owes > 0 && (
         <p role="status" className="bg-red-500/10 border border-red-500/50 rounded p-4 mb-6 text-sm text-red-400 break-words">

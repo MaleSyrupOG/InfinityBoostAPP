@@ -1391,6 +1391,7 @@ app.add_middleware(
     allow_credentials=True,
     allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
     allow_headers=["Authorization", "Content-Type", "X-Bot-Key", "Cache-Control"],
+    expose_headers=["Retry-After"],  # the web waits what it says, and a browser hides it from another domain
 )
 
 # Include routers

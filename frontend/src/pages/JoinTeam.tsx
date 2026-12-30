@@ -1,3 +1,4 @@
+import Avatar from '../components/Avatar'
 import { useState, useEffect } from 'react'
 import { Link } from 'react-router'
 import { useMutation, useQuery } from '@tanstack/react-query'
@@ -40,7 +41,7 @@ const paymentOptions = [
 ]
 
 function JoinTeam() {
-  const { user, isAuthenticated } = useAuth()
+  const { user, isAuthenticated, isUnread } = useAuth()
   const [submitted, setSubmitted] = useState(false)
   const [selectedRole, setSelectedRole] = useState<RoleSelection>(null)
   const [formData, setFormData] = useState<CreateBoosterApplication>({
@@ -133,10 +134,8 @@ function JoinTeam() {
               You're Already a Booster!
             </h1>
             <div className="flex items-center justify-center gap-3 mb-6">
-              {user.discord_avatar && (
-                <img src={user.discord_avatar} alt="" className="w-16 h-16 rounded-full ring-2 ring-green-500/50" />
-              )}
-              <div className="text-left">
+              <Avatar src={user.discord_avatar} name={user.discord_username} className="w-16 h-16 text-2xl ring-2 ring-green-500/50" />
+              <div className="min-w-0 break-words text-left">
                 <p className="text-white font-medium text-lg">{user.discord_username}</p>
                 <p className="text-green-400 text-sm flex items-center gap-1">
                   <span>✓</span> {hasRole(user, 'admin') ? 'Admin' : 'Verified Booster'}
@@ -407,8 +406,8 @@ function JoinTeam() {
           </div>
         )}
 
-        {/* Steps Progress - Show for booster or both */}
-        {(selectedRole === 'booster' || selectedRole === 'both') && (
+        {/* Steps Progress - Show for booster or both, once it is known in which one they are */}
+        {(selectedRole === 'booster' || selectedRole === 'both') && !isUnread && (
         <div className="flex items-center justify-center gap-2 sm:gap-4 mb-8">
           <div className={`flex items-center gap-2 ${isAuthenticated ? 'text-green-400' : 'text-wow-gold'}`}>
             <div className={`w-8 h-8 rounded-full flex items-center justify-center text-sm font-bold ${
@@ -441,7 +440,7 @@ function JoinTeam() {
         )}
 
         {/* Step 1: Not logged in - Show for booster or both */}
-        {(selectedRole === 'booster' || selectedRole === 'both') && !isAuthenticated && (
+        {(selectedRole === 'booster' || selectedRole === 'both') && !isAuthenticated && !isUnread && (
           <div className="card p-6 sm:p-8 text-center">
             <div className="text-5xl mb-4">👋</div>
             <h2 className="text-xl sm:text-2xl font-bold text-wow-gold mb-4">
@@ -487,10 +486,8 @@ function JoinTeam() {
               Step 2: Join Our Discord Server
             </h2>
             <div className="flex items-center justify-center gap-3 mb-6">
-              {user?.discord_avatar && (
-                <img src={user.discord_avatar} alt="" className="w-12 h-12 rounded-full ring-2 ring-wow-gold/50" />
-              )}
-              <div className="text-left">
+              <Avatar src={user?.discord_avatar} name={user?.discord_username} className="w-12 h-12 text-lg ring-2 ring-wow-gold/50" />
+              <div className="min-w-0 break-words text-left">
                 <p className="text-white font-medium">{user?.discord_username}</p>
                 <p className="text-gray-400 text-sm">Logged in</p>
               </div>
@@ -521,12 +518,10 @@ function JoinTeam() {
           <div className="card p-6 sm:p-8">
             {/* Logged in user info */}
             <div className="flex items-center gap-4 mb-6 p-4 bg-green-500/10 border border-green-500/30 rounded-lg">
-              {user?.discord_avatar && (
-                <img src={user.discord_avatar} alt="" className="w-12 h-12 rounded-full ring-2 ring-green-500/50" />
-              )}
-              <div>
-                <p className="text-green-400 font-medium flex items-center gap-2">
-                  <span>✓</span> Applying as {user?.discord_username}
+              <Avatar src={user?.discord_avatar} name={user?.discord_username} className="w-12 h-12 text-lg ring-2 ring-green-500/50" />
+              <div className="min-w-0 break-words">
+                <p className="text-green-400 font-medium">
+                  ✓ Applying as {user?.discord_username}
                 </p>
                 <p className="text-gray-400 text-sm">Discord member verified</p>
               </div>

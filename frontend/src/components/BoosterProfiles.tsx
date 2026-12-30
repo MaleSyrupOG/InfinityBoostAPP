@@ -1,3 +1,4 @@
+import Avatar from './Avatar'
 import { useQuery } from '@tanstack/react-query'
 import { Link } from 'react-router'
 import { customerApi, categoryName, BoosterProfile } from '../services/api'
@@ -43,22 +44,12 @@ function BoosterProfiles() {
         {displayed.map((booster) => (
           <Link key={booster.id} to={`/boosters/${booster.id}`} className="card hover:border-wow-gold/50 transition-colors block">
             <div className="flex items-start space-x-4">
-              {booster.discord_avatar ? (
-                <img
-                  src={booster.discord_avatar}
-                  alt=""
-                  className="w-16 h-16 rounded-full"
-                />
-              ) : (
-                <div className="w-16 h-16 rounded-full bg-gray-700 flex items-center justify-center text-2xl">
-                  🎮
-                </div>
-              )}
-              <div className="flex-1">
-                <div className="flex items-center justify-between">
-                  <h3 className="font-bold text-lg">{booster.discord_username}</h3>
+              <Avatar src={booster.discord_avatar} name={booster.discord_username} className="w-16 h-16 text-2xl" />
+              <div className="flex-1 min-w-0">
+                <div className="flex items-center justify-between gap-2">
+                  <h3 className="font-bold text-lg min-w-0 break-words">{booster.discord_username}</h3>
                   <span
-                    className={`w-3 h-3 rounded-full ${
+                    className={`w-3 h-3 shrink-0 rounded-full ${
                       booster.is_available ? 'bg-green-500' : 'bg-gray-500'
                     }`}
                     title={stateOf('booster', availability(booster.is_available)).label}

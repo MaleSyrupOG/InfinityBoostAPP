@@ -1,3 +1,5 @@
+import PageTitle from '../../../components/PageTitle'
+import Avatar from '../../../components/Avatar'
 import StatusBadge, { TeamStatusBadge } from '../../../components/ui/StatusBadge'
 import { formatDateTime, formatGold, goldPaid, isPaidWithBalance, orderPrice } from '../../../utils/format'
 import { orderStatus, soldAs } from '../../../utils/status'
@@ -320,9 +322,7 @@ export default function OrdersTab() {
         sortable: true,
         render: (row) => (
           <div className="flex items-center space-x-2">
-            {row.customer_discord_avatar && (
-              <img src={row.customer_discord_avatar} alt="" className="w-6 h-6 rounded-full" />
-            )}
+            <Avatar src={row.customer_discord_avatar} name={row.customer_discord_username} className="w-6 h-6 text-xs" />
             <span className="text-sm">{row.customer_discord_username || 'Unknown'}</span>
           </div>
         ),
@@ -376,9 +376,7 @@ export default function OrdersTab() {
             const b = boosterMap.get(row.booster_id)
             return (
               <div className="flex items-center space-x-2">
-                {b?.discord_avatar && (
-                  <img src={b.discord_avatar} alt="" className="w-5 h-5 rounded-full" />
-                )}
+                <Avatar src={b?.discord_avatar} name={b?.discord_username} className="w-5 h-5 text-[10px]" />
                 <span className="text-blue-400 text-sm">{b?.discord_username ?? 'Unknown'}</span>
               </div>
             )
@@ -390,6 +388,12 @@ export default function OrdersTab() {
           if (isMultiBoosterOrder(row)) return `${getFilledBoosterCount(row)}/${row.required_boosters}`
           return boosterMap.get(row.booster_id ?? '')?.discord_username ?? 'Unassigned'
         },
+      },
+      {
+        key: 'total_gold',
+        header: 'Gold',
+        onlyOnCard: true,
+        render: (row) => <span className="font-medium text-wow-gold">{orderPrice(row)}</span>,
       },
       {
         key: 'created_at',
@@ -513,11 +517,11 @@ export default function OrdersTab() {
     <>
       <div className="card p-4 sm:p-6">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
-          <h2 className="text-lg sm:text-xl font-bold">Orders</h2>
-          <div className="flex items-center gap-2">
+          <PageTitle className="shrink-0" />
+          <div className="flex items-center gap-2 min-w-0">
             <button
               onClick={() => setShowCreateModal(true)}
-              className="text-sm bg-wow-gold text-black px-4 py-2 rounded font-medium hover:bg-wow-gold/80 transition-colors flex items-center gap-1.5"
+              className="text-sm shrink-0 bg-wow-gold text-black px-4 py-2 rounded font-medium hover:bg-wow-gold/80 transition-colors flex items-center gap-1.5"
             >
               <Plus size={14} />
               Create Order
@@ -525,7 +529,7 @@ export default function OrdersTab() {
             <select
               value={statusFilter}
               onChange={(e) => setStatusFilter(e.target.value)}
-              className="select w-full sm:w-40"
+              className="select w-full sm:w-40 min-w-0"
             >
               <option value="">All Statuses</option>
               {['pending', 'confirmed', 'rolling', 'in_progress', 'completed', 'cancelled'].map((status) => (

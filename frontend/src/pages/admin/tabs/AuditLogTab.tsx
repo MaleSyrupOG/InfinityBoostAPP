@@ -1,3 +1,4 @@
+import PageTitle from '../../../components/PageTitle'
 import { dayBegins, dayEnds, formatDateTime } from '../../../utils/format'
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
@@ -151,7 +152,7 @@ export default function AuditLogTab() {
       <div className="card p-4 sm:p-6">
         {/* Header */}
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
-          <h2 className="text-lg sm:text-xl font-bold">Audit Log</h2>
+          <PageTitle />
           {hasActiveFilters && (
             <button
               onClick={() => { setActionFilter(''); setResourceTypeFilter(''); setUserFilter(''); setStartDate(''); setEndDate('') }}

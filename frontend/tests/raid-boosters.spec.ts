@@ -226,12 +226,12 @@ for (const [panel, user] of [['booster', BOOSTER], ['admin', ADMIN]] as const) {
   test(`the address of a run in the ${panel} panel can have its name`, async ({ page }) => {
     await open(page, `/${panel}/raids/RUN-12`, { user, crew: { ...TABLE, can_choose_leader: panel === 'admin' } });
     await expect(page.getByRole('region', { name: 'The run', exact: true })).toBeVisible();
-    await expect(page.getByRole('banner')).toContainText('RUN-12');
+    await expect(page.getByRole('main')).toContainText('RUN-12');
+    if (panel === 'admin') await expect(page.getByRole('navigation', { name: 'Breadcrumb' })).toHaveText('Admin>Orders>Raid Runs>RUN-12');
     await expect(page.getByText('RUN-RUN-12')).toHaveCount(0);
 
     await page.goto(`/${panel}/raids/`);
     await expect(page.getByRole('heading', { name: 'Raid Runs' })).toBeVisible();
-    await expect(page.getByRole('banner')).toContainText('Raid Runs');
     await expect(page.getByText('RUN-undefined')).toHaveCount(0);
   });
 }

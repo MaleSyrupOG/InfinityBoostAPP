@@ -104,13 +104,13 @@ async function setupPerformanceMocks(
   });
 }
 
-test.describe('PerformancePage — Performance Metrics', () => {
+test.describe('PerformancePage — Performance', () => {
   test('summary cards render with correct labels and formatted values', async ({ page }) => {
     await setupPerformanceMocks(page);
     const errors = collectErrors(page);
 
     await page.goto('/booster/performance');
-    await page.waitForSelector('text=Performance Metrics');
+    await expect(page.getByRole('heading', { name: 'Performance', exact: true })).toBeVisible();
 
     // Four summary cards
     await expect(page.getByText('47')).toBeVisible();
@@ -134,7 +134,7 @@ test.describe('PerformancePage — Performance Metrics', () => {
     const errors = collectErrors(page);
 
     await page.goto('/booster/performance');
-    await page.waitForSelector('text=Performance Metrics');
+    await expect(page.getByRole('heading', { name: 'Performance', exact: true })).toBeVisible();
 
     // Rating should show "4.7" with one decimal precision
     const ratingCard = page.locator('text=Average Rating').locator('..');
@@ -148,7 +148,7 @@ test.describe('PerformancePage — Performance Metrics', () => {
     const errors = collectErrors(page);
 
     await page.goto('/booster/performance');
-    await page.waitForSelector('text=Performance Metrics');
+    await expect(page.getByRole('heading', { name: 'Performance', exact: true })).toBeVisible();
 
     // Empty state message
     await expect(page.getByText('No Performance Data Yet')).toBeVisible();
@@ -167,7 +167,7 @@ test.describe('PerformancePage — Performance Metrics', () => {
     const errors = collectErrors(page);
 
     await page.goto('/booster/performance');
-    await page.waitForSelector('text=Performance Metrics');
+    await expect(page.getByRole('heading', { name: 'Performance', exact: true })).toBeVisible();
 
     // Recent Completions heading
     await expect(page.getByText('Recent Completions')).toBeVisible();

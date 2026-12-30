@@ -1,16 +1,17 @@
 import { useState, Suspense } from 'react'
-import { Outlet, Navigate } from 'react-router'
+import { Outlet } from 'react-router'
 import { useAuth } from '../../context/AuthContext'
 import { SectionErrorBoundary } from '../ErrorBoundary'
-import { hasRole } from '../../services/api/auth'
+import { canOpenPanel } from '../../utils/panels'
+import { ROUTES } from '../../constants/routes'
 import { WebSocketProvider } from '../../context/WebSocketContext'
 import BoosterSidebar from './BoosterSidebar'
-import BoosterHeader from './BoosterHeader'
-import BoosterBreadcrumb from './BoosterBreadcrumb'
+import PanelHeader from '../PanelHeader'
+import NoSession from '../NoSession'
 import BoosterPageSkeleton from './BoosterPageSkeleton'
 
 function BoosterLayout() {
-  const { user, isLoading, isAuthenticated } = useAuth()
+  const { user, isLoading } = useAuth()
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
   const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false)
 
@@ -18,8 +19,8 @@ function BoosterLayout() {
     return null
   }
 
-  if (!isAuthenticated || (!hasRole(user, 'booster') && !hasRole(user, 'admin'))) {
-    return <Navigate to="/" replace />
+  if (!canOpenPanel(user, ROUTES.booster)) {
+    return <NoSession />
   }
 
   return (
@@ -33,8 +34,7 @@ function BoosterLayout() {
       />
 
       <div className="flex-1 flex flex-col overflow-hidden">
-        <BoosterHeader onOpenMobile={() => setMobileDrawerOpen(true)} />
-        <BoosterBreadcrumb />
+        <PanelHeader home={ROUTES.booster} onOpenMobile={() => setMobileDrawerOpen(true)} />
 
         <main className="flex-1 overflow-y-auto p-6" data-lenis-prevent="true">
           <SectionErrorBoundary sectionName="Booster">

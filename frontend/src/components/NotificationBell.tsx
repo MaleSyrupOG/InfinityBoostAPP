@@ -191,7 +191,6 @@ export default function NotificationBell() {
                             <Link
                               to={link[0]}
                               className="text-xs text-wow-gold hover:underline"
-                              onClick={(e) => e.stopPropagation()}
                             >
                               {link[1]}
                             </Link>

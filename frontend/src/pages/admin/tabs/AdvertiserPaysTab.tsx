@@ -1,3 +1,4 @@
+import PageTitle from '../../../components/PageTitle'
 import { counted, formatDateTime, formatGold } from '../../../utils/format'
 import { useState, useMemo, type ReactNode } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
@@ -517,6 +518,8 @@ export default function AdvertiserPaysTab() {
   return (
     <>
       <div className="space-y-4 sm:space-y-6">
+        <PageTitle />
+
         {/* Summary Bar */}
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
           <div className="bg-wow-accent/40 border border-gray-700/50 rounded-lg px-4 py-3">

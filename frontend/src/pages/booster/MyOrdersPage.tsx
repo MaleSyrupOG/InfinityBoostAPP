@@ -1,3 +1,4 @@
+import PageTitle from '../../components/PageTitle'
 import { counted, formatQuotedGold } from '../../utils/format'
 import { useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
@@ -9,7 +10,6 @@ import { useUpdateStage } from './shared/useUpdateStage'
 import { useScreenshots, useUploadScreenshot } from '../../hooks/useScreenshots'
 import OrderDetailPanel from './shared/OrderDetailPanel'
 import EmptyState from '../../components/EmptyState'
-import { SEO } from '../../components/SEO'
 import StatusBadge from '../../components/ui/StatusBadge'
 import { orderStatus, soldAs } from '../../utils/status'
 import { apiReason } from '../../utils/apiError'
@@ -87,11 +87,10 @@ export default function MyOrdersPage() {
 
   return (
     <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-      <SEO title="My Orders" description="View and manage your claimed boost orders." keywords="booster, my orders" noIndex />
       {/* Orders List */}
       <div className="lg:col-span-1">
         <div className="card p-4">
-          <h2 className="text-lg font-bold mb-4">Your Assigned Orders</h2>
+          <PageTitle className="mb-4" />
 
           {myOrdersLoading && (
             <div className="text-center py-8 text-gray-400">Loading...</div>

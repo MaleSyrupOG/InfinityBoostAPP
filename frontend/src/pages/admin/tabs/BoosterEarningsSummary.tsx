@@ -1,3 +1,4 @@
+import Avatar from '../../../components/Avatar'
 import { counted, formatGold } from '../../../utils/format'
 interface BoosterTotal {
   booster_id: string
@@ -46,15 +47,9 @@ export default function BoosterEarningsSummary({ boosterTotals, earningsLoading 
           {boosterTotals?.map((booster) => (
             <div key={booster.booster_id} className="bg-wow-accent rounded-lg p-4">
               <div className="flex items-center justify-between mb-3">
-                <div className="flex items-center space-x-3">
-                  {booster.booster_avatar && (
-                    <img
-                      src={booster.booster_avatar}
-                      alt={booster.booster_name}
-                      className="w-10 h-10 rounded-full"
-                    />
-                  )}
-                  <div>
+                <div className="flex items-center space-x-3 min-w-0">
+                  <Avatar src={booster.booster_avatar} name={booster.booster_name} className="w-10 h-10" />
+                  <div className="min-w-0 break-words">
                     <div className="font-bold">{booster.booster_name}</div>
                     <div className="text-sm text-gray-400">{counted(booster.order_count, 'order')}</div>
                   </div>
