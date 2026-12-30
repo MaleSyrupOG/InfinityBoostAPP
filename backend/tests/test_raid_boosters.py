@@ -922,6 +922,43 @@ async def test_a_customer_who_cancels_leaves_the_channel(schedule, account, buy,
     assert (channel["inside"], channel["outside"]) == ([], [buyer.discord_id])
 
 
+@pytest.mark.parametrize("values", [{"is_banned": True}, {"roles": ["customer"], "role": UserRole.CUSTOMER}], ids=["suspended", "no booster"])
+async def test_who_cannot_play_any_more_leaves_the_channel_and_keeps_their_spot(
+    values, schedule, ana, bea, signs_up, accepts, account, buy, ask, bot_client, channel_of, db_session,  # noqa: F811
+):
+    """They read neither the channel nor who goes, on both sides, until they can play again. The leader decides about their spot."""
+    run, buyer = await schedule(leader=_leads(ana)), await account("Buyer")
+    await signs_up(bea, run)
+    await accepts(ana, run, bea)
+    await buy(await _row(db_session, run), customer_id=buyer.id)
+    await bot_client.put(f"/bot/raids/{run['number']}/channel", json={"channel_id": "901", "pinned_id": "902"})
+    before = {name: getattr(bea, name) for name in values}
+    everybody = sorted([ana.discord_id, bea.discord_id, buyer.discord_id])
+    assert (await channel_of(run))["inside"] == everybody
+
+    for name, value in values.items():
+        setattr(bea, name, value)
+    await db_session.commit()
+
+    channel = await channel_of(run)
+    assert (channel["inside"], channel["outside"]) == (sorted([ana.discord_id, buyer.discord_id]), [bea.discord_id])
+    assert [one["name"] for one in channel["crew"]] == ["Ana", "Bea"] and (await _status(db_session, run))["Bea"] == "accepted"
+    for side in SIDES:
+        answer = await ask(side, bea, "GET", run, "crew")
+        page = answer.json()
+        # Who lost the role still reads the run where they are, and nobody else of it
+        assert answer.status_code == (403 if bea.is_banned else 200)
+        assert (page.get("crew"), page.get("customers"), page.get("table")) == (None, None, None) and "Buyer" not in str(page)
+
+    for name, value in before.items():
+        setattr(bea, name, value)
+    await db_session.commit()
+
+    channel = await channel_of(run)
+    assert (channel["inside"], channel["outside"]) == (everybody, [])
+    assert len((await ask("web", bea, "GET", run, "crew")).json()["customers"]) == 1
+
+
 async def test_the_channel_stays_a_day_after_the_run_ends(admin_client, bot_client, schedule, ana, bea, signs_up, accepts, channel_of, db_session):
     run = await schedule(leader=_leads(ana))
     await signs_up(bea, run)

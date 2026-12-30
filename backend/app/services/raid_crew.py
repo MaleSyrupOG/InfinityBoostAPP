@@ -54,6 +54,12 @@ def leads_now(run: RaidRun, who: User) -> bool:
     return run.leader_id == who.id and why_not_play(who) is None
 
 
+def _reads_who_goes(signup: RaidSignup, who: User) -> bool:
+    """The people of the run and its channel, for a booster with a spot. Who cannot play any more keeps the spot until the leader decides,
+    and reads neither."""
+    return signup.status == "accepted" and why_not_play(who) is None
+
+
 def _refuse_outsiders(who: User) -> None:
     if who.is_banned:
         raise HTTPException(403, SUSPENDED)
@@ -397,7 +403,7 @@ async def crew_of(db: AsyncSession, number: int, who: User) -> RunCrew:
         _refuse_outsiders(who)
     common = _for_booster(run, shown[0], boosters, (await estimates(db, [run], shown))[run.id], who)
     manages = common["waiting"] is not None
-    goes = manages or signup is not None and signup.status == "accepted"
+    goes = manages or signup is not None and _reads_who_goes(signup, who)
     linked = await db.scalar(select(BoosterCharacter).where(
         BoosterCharacter.discord_id == who.discord_id, BoosterCharacter.region == run.region.value,
     ))
@@ -447,7 +453,7 @@ async def runs_for_discord(db: AsyncSession) -> list[BotRun]:
         boosters, customers, channel = all_boosters[run.id], all_customers[run.id], None
         if run.channel_id or _needs_channel(run, boosters, customers):
             ids = {who.id: who.discord_id for _, who in boosters}
-            inside = {who.discord_id for _, who in [*_accepted(boosters), *customers]}
+            inside = {who.discord_id for signup, who in boosters if _reads_who_goes(signup, who)} | {who.discord_id for _, who in customers}
             channel = RunChannel(
                 id=run.channel_id, pinned_id=run.pinned_id, made_at=run.created_at,
                 is_over=run.status in ENDED and (run.ended_at or now) + CHANNEL_STAYS <= now, roles=_roles(run, boosters),
