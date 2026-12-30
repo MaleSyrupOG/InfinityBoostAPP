@@ -253,7 +253,7 @@ local PREDEFINED_VARIABLES = {
     {
         category = "Item Links",
         label = "Item",
-        localvars = "local item = select(2, GetItemInfo({ID}))",
+        localvars = "local item = select(2, C_Item.GetItemInfo({ID}))",
         placeholder = "..item..",
         parameterized = true,
         paramLabel = "Item ID",

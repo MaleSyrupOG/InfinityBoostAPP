@@ -12,6 +12,8 @@ from uuid import UUID
 from fastapi import BackgroundTasks
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.models.advertiser_payment import AdvertiserPayment
+from app.models.booster_payment import BoosterPayment
 from app.models.notification import NotificationType
 from app.models.order import Faction, HandOverState, Order, OrderStatus, Region
 from app.models.service import Service
@@ -246,15 +248,21 @@ async def tell_gold_out_of_place(
     )
 
 
-async def tell_not_to_send(db: AsyncSession, opener: User, name: str, gold: int, kind: str, tasks: BackgroundTasks) -> None:
-    """Somebody opened a payout again while the gold of the one before it was on its way. Only they can have it in a list of the addon."""
-    title, page, user_id = "Do Not Send This Payout", f"/admin/payments/{kind}", opener.id
+async def tell_not_to_send(
+    db: AsyncSession, opener: User, name: str, payout: AdvertiserPayment | BoosterPayment, kind: str, tasks: BackgroundTasks,
+    why: str = "its gold went out already, with another one",
+) -> None:
+    """The payout that an admin opened is cancelled, and it was not them: the gold of the one before it was on its way, or another admin
+    started one in its place. Only whoever opened it can have it in a list of the addon. Their page of the payouts is read again."""
+    title, page, user_id, account = "Do Not Send This Payout", f"/admin/payments/{kind}", opener.id, opener.discord_id
+    tag = f"payout-{payout.id}"  # of its own: a phone shows only the last one of each tag, and several can be cancelled at once
     message = (
-        f"The payout of {gold:,}g to {name} that you opened is cancelled: its gold went out already, with another one. If you copied a list "
-        "for the addon with it, do not send that list: copy another one."
+        f"The payout of {payout.amount:,}g to {name} that you opened is cancelled: {why}. If you copied a list for the addon with it, do not "
+        "send that list: copy another one."
     )
     await notify_person(db, opener, INFO, title, message, tasks, status="payout_cancelled", url=page)
-    push_soon(user_id=user_id, title=title, body=message, url=page, tag=f"payout-{kind}")
+    push_soon(user_id=user_id, title=title, body=message, url=page, tag=tag)
+    await manager.send_personal({"type": "payout_update", "data": {}}, account)
 
 
 # ------------------------------------------------------------------------------------------ what an admin writes down

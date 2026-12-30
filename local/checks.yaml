@@ -59,8 +59,10 @@ services:
       - ../whitelabel/templates:/whitelabel/templates:ro
       - ../whitelabel/lib:/whitelabel/lib:ro
       - ../whitelabel/tenants/example:/whitelabel/tenants/example:ro
-      # The addon reads what the backend writes, and the other way round: test_addon.py runs its files
+      # The addon reads what the backend and the bot write, and the other way round: test_addon.py runs its files
       - ../addon/InfinityBoostTools:/addon/InfinityBoostTools:ro
+      - ../bot/addon_codes.py:/bot/addon_codes.py:ro
+      - ../scripts/addon_zip.py:/scripts/addon_zip.py:ro
     command: ["python", "-m", "pytest", "-p", "no:cacheprovider", "--tb=short", "-q"]
   bot-test:
     # Pure unit tests: no database, no Redis, no Discord. The image is rebuilt
@@ -81,6 +83,7 @@ services:
       - ../addon/DISCORD_GUIDE.md:/addon/DISCORD_GUIDE.md:ro
       - ../addon/SETUP_GUIDE.md:/addon/SETUP_GUIDE.md:ro
       - ../addon/InfinityBoostTools/InfinityBoostTools.lua:/addon/InfinityBoostTools/InfinityBoostTools.lua:ro
+      - ../addon/InfinityBoostTools/InfinityBoostTools.toc:/addon/InfinityBoostTools/InfinityBoostTools.toc:ro
     command: ["python", "-m", "pytest", "-p", "no:cacheprovider", "--tb=short", "-q"]
 
 networks:

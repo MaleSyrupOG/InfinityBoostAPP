@@ -4,11 +4,9 @@ Generates [IBDiscord:1] encoded strings from live service prices
 that boosters can import into the WoW addon.
 """
 
-import base64
-import json
-
 import discord
 from discord.ext import commands
+from addon_codes import addon_code
 from addon_text import add_import_text
 from cogs.base import BaseCog, has_admin_role, refused
 from discord import app_commands
@@ -25,13 +23,6 @@ def _format_gold(amount: int) -> str:
     elif amount >= 1_000:
         return f"{amount / 1_000:.3f}".rstrip("0").rstrip(".") + "k"
     return f"{amount}g"
-
-
-def _encode_payload(payload: dict) -> str:
-    """Encode a dict as [IBDiscord:1] + base64(JSON)."""
-    raw = json.dumps(payload, separators=(",", ":"))
-    encoded = base64.b64encode(raw.encode()).decode()
-    return f"[IBDiscord:1]{encoded}"
 
 
 # Default localvars for macro templates
@@ -121,7 +112,7 @@ class MacroExportCog(BaseCog):
             "source": "discord",
             "macros": macros,
         }
-        encoded = _encode_payload(payload)
+        encoded = addon_code("IBDiscord", payload)
 
         embed = discord.Embed(
             title="Macro Export",
@@ -173,7 +164,7 @@ class MacroExportCog(BaseCog):
             "source": "discord",
             "macros": macros,
         }
-        encoded = _encode_payload(payload)
+        encoded = addon_code("IBDiscord", payload)
 
         embed = discord.Embed(
             title="Updated Price List Macros",

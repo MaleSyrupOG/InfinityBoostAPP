@@ -11,15 +11,19 @@ Covers:
 - The mails with gold and a code of an order are kept once, also if they are seen another day or in another place of the mailbox, and
   after their gold is taken
 - The lists of before (/ib payout) still work
+- Profit Tracker tells what arrived by mail from what went out
+- What somebody saved with an older version still loads, and nothing asks the game for what it does not have any more
 
 What the game does was read, and not seen: modules/IBMailSender.lua says where. With the API on the other side: test_addon_and_api.py.
 """
 
 from __future__ import annotations
 
+from pathlib import Path
+
 import pytest
 
-from tests.addon import Addon, coded, gold_list, read
+from tests.addon import FOLDER, Addon, coded, gold_list, read
 
 VAULT = "Goldvault-Draenor"
 FIRST = ("o:WOW-0012:0", VAULT, 80_000, "PAY-7F3K9Q2M")
@@ -683,6 +687,129 @@ def test_the_mail_log_has_what_was_sent_once(at_the_mailbox):
         (subject, gold * 10_000, "sent") for _, subject, gold in MAILS]
     stats = at_the_mailbox.lua.globals().InfinityBoostTools.db.char.stats
     assert (stats.goldSentToday, stats.goldSentTotal) == (115_000, 115_000)
+
+
+# -------------------------------------------------------------------------------------------------------- the profit
+
+
+def _profit(addon: Addon) -> list[str]:
+    """What the window says: gold in, gold out, the difference and the mails."""
+    addon.do("/ib profit")
+    module = addon.IBProfitTracker
+    return [addon._labels(module, name) for name in ("goldInValue", "goldOutValue", "netValue", "mailCountLabel")]
+
+
+def test_what_arrived_by_mail_is_gold_in(at_the_mailbox):
+    addon = at_the_mailbox
+    addon.put(_mail(addon, 40_000), _mail(addon, 10_000, subject="Hello", sender="Ana"))
+    addon.look()
+    addon.game.open()
+    addon.send()
+
+    assert _profit(addon) == ["+50k", "-115k", "-65k", "Mails sent: 3"]
+
+
+def test_only_with_what_arrived_there_is_a_profit(vault):
+    vault.put(_mail(vault))
+    vault.look()
+
+    assert _profit(vault) == ["+80k", "-0g", "+80k", "Mails sent: 0"]
+
+
+def test_a_mail_that_came_back_costs_nothing(at_the_mailbox):
+    """Its gold went out and it is here again."""
+    addon = at_the_mailbox
+    addon.send()
+    addon.put(_mail(addon, returned=True))
+    addon.look()
+
+    assert _profit(addon)[:3] == ["+80k", "-115k", "-35k"]
+
+
+# ------------------------------------------------------------------------------------------- an update, and a new patch
+
+SAVED = Path(__file__).resolve().parent / "addon_saved"
+MACRO = "WTS Mythic+ 10, fast and safe! Whisper ..pname..!"
+
+
+def _older(version: str) -> Addon:
+    """Somebody had that version, and enters with this one."""
+    return Addon((SAVED / f"{version}.lua").read_text(encoding="utf-8"), now=1_772_800_000)
+
+
+@pytest.mark.parametrize("version, macros, channels", [("1.0.0", 2, ["Trade"]), ("1.0.1", 1, ["Trade", "Services"])])
+def test_what_an_older_version_saved_still_loads(version, macros, channels):
+    addon = _older(version)
+
+    assert not [line for line in addon.said if "Failed" in line]
+    module, saved = addon.IBMacros, addon.lua.globals().InfinityBoostTools.db
+    assert len(saved["global"].macro) == macros
+    first = saved["global"].macro[1]
+    assert (first.macrotext, first.defaultCD, first.isMainMacro, first.syntaxError) == (MACRO, 90, True, None)
+    assert [first.channels[n + 1] for n in range(len(first.channels))] == channels
+    assert module.DryRunPreview(module, first.localvars, first.macrotext) == ("WTS Mythic+ 10, fast and safe! Whisper Brunobank!", None)
+    assert (module.GetSyncPassword(module), module.GetSyncInterval(module)) == ("ourword", 3)
+
+    again = Addon(addon.leave(), now=1_772_800_100)  # and what this version writes is read again
+    assert again.lua.globals().InfinityBoostTools.db["global"].macro[1].macrotext == MACRO
+
+
+def test_the_settings_of_the_first_version_are_kept():
+    saved = _older("1.0.0").lua.globals().InfinityBoostTools.db
+
+    assert (saved["global"].minimapIcon.hide, saved["global"].macroSettings.defaultCooldown, saved.char.stats.macrosSentTotal) == (True, 45, 7)
+    assert [saved.char.windowPositions.macro[n] for n in (1, 2, 3, 4)] == ["CENTER", "CENTER", 10, 20]
+
+
+def test_whoever_unlocked_it_before_does_not_do_it_again():
+    """With the mails that it had written, in gold or in copper."""
+    addon = _older("1.0.1")
+
+    assert _profit(addon)[0] == "+0g"  # it was not today
+    module = addon.IBProfitTracker
+    week = module.tabButtons.week
+    week.Click(week)
+
+    assert addon._labels(module, "goldInValue") == "+2k"
+    assert not [line for line in addon.said if "You must verify" in line]
+    addon.game.open()
+    addon.load(THREE)
+    addon.send()
+    assert addon.sent == MAILS
+
+
+def test_it_is_the_same_addon_for_who_updates_it():
+    """The game looks for what somebody saved by these names, and CurseForge puts the new version in the folder of the old one."""
+    toc = (FOLDER / "InfinityBoostTools.toc").read_text(encoding="utf-8")
+
+    assert FOLDER.name == "InfinityBoostTools" and "## SavedVariables: InfinityBoostToolsDB, IBMacrosDB\n" in toc
+
+
+def test_the_menu_of_the_minimap_closes_when_somebody_clicks_elsewhere(addon):
+    """The game took MouseIsOver away in 12.1.0, and an open menu gave an error in every frame."""
+    tools = addon.lua.globals().InfinityBoostTools
+    tools.ShowPopupMenu(tools)
+    menu = tools.CreatePopupMenu(tools)
+    looks = menu.GetScript(menu, "OnUpdate")
+
+    looks(menu)
+    assert menu.IsShown(menu)
+    addon.game.pressed = True
+    menu.IsMouseOver = lambda _: True
+    looks(menu)
+    assert menu.IsShown(menu)
+    menu.IsMouseOver = lambda _: False
+    looks(menu)
+    assert not menu.IsShown(menu)
+
+
+def test_the_link_of_an_item_in_a_macro(addon):
+    """The game took GetItemInfo away in 12.1.5: it is C_Item.GetItemInfo."""
+    macros = addon.IBMacros
+    item, = (one for one in macros.GetPredefinedVariables(macros).values() if one.label == "Item")
+    localvars, text, _ = macros.InsertVariable(macros, item, "", "WTS", "19019")
+
+    assert macros.DryRunPreview(macros, localvars, text) == ("WTS [Item 19019]", None)
 
 
 # -------------------------------------------------------------------------------------------------------- the commands

@@ -1,11 +1,11 @@
--- A small copy of the functions of the game that the addon uses: the mail, the money, the time, the saved variables, and frames that
--- draw nothing. tests/addon.py runs the real files of the addon over it. What the mail of the game does is written in
--- addon/InfinityBoostTools/modules/IBMailSender.lua, with where it was read: nothing of this was seen in the real one.
+-- A small copy of the functions of the game that the addon uses: the mail, the money, the time, the saved variables, whom it invites and
+-- what it says, and frames that draw nothing. tests/addon.py runs the real files of the addon over it. What the mail of the game does is
+-- written in addon/InfinityBoostTools/modules/IBMailSender.lua, with where it was read: nothing of this was seen in the real one.
 
 Game = {
     now = 1798600000, money = 0, name = "Brunobank", realm = "Ragnaros", postage = 30,
     mailbox = false, inbox = {}, more = 0, sent = {}, said = {}, answers = {}, waiting = nil, popups = {}, calls = {},
-    group = {}, invited = {}, raid = false, leads = true, converted = 0,
+    group = {}, invited = {}, raid = false, leads = true, converted = 0, chat = {},
 }
 
 local timers, frames = {}, {}
@@ -203,6 +203,10 @@ C_PartyInfo = {
 function Game.accepts(name) asked = asked - 1 Game.group[#Game.group + 1] = name Game.fire("GROUP_ROSTER_UPDATE") end
 function Game.refuses(name) asked = asked - 1 Game.fire("CHAT_MSG_SYSTEM", name .. " declines your group invitation.") end
 GetTradeMoney = function() return 0 end
+SendChatMessage = function(text, where, _, to) Game.chat[#Game.chat + 1] = { text = text, where = where, to = to } end
+GetChannelName = function(name) return 2, "2. " .. name end
+C_Item = { GetItemInfo = function(id) return "Item " .. id, "[Item " .. id .. "]" end }
+GetCursorPosition, IsMouseButtonDown = function() return 0, 0 end, function() return Game.pressed end
 RAID_CLASS_COLORS, CUSTOM_CLASS_COLORS, LE_PARTY_CATEGORY_HOME = {}, nil, 1
 Enum = {}
 

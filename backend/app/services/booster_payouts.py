@@ -250,8 +250,6 @@ async def characters_of(db: AsyncSession, people: Iterable[User]) -> dict[str, s
 
 async def _whom_it_pays(db: AsyncSession, order: Order, discord_id: str | None) -> User | None:
     """The booster of an old order that names none, as the admin says it. None: the order says who it is."""
-    if order.raid_run:
-        raise HTTPException(409, f"This order is a seat of {order.raid_run.name}: nobody is paid by hand for it.")
     if order.booster_id:
         booster = await db.get(User, order.booster_id)
         if discord_id and discord_id != booster.discord_id:
@@ -273,8 +271,8 @@ async def guard_manual_payout(
 ) -> User | None:
     """A payout by hand is only of an order without places, and not of the admin who writes it down: that is whose the order is, or
     whose the character that gets the gold. Returns whom it pays if the order does not say it."""
-    if order.raid_run_id:
-        raise HTTPException(409, "This order is a seat of a raid run. Booster Pays pays its boosters, once the run is closed")
+    if order.raid_run:
+        raise HTTPException(409, f"This order is a seat of {order.raid_run.name}. Booster Pays pays its boosters, once the run is closed")
     if await db.scalar(select(OrderBooster.id).where(OrderBooster.order_id == order.id).limit(1)):
         raise HTTPException(409, "Use Booster Pays. Only the recipient can confirm this payout.")
     named = await _whom_it_pays(db, order, booster_discord_id)

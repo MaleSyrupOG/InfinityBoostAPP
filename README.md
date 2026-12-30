@@ -102,7 +102,7 @@ flowchart LR
 | Web, [`frontend/`](frontend) | React 19.2, TypeScript 5.9, Vite 7.3, Tailwind CSS 4.2, TanStack Query 5. It installs as an app (PWA) |
 | Bot, [`bot/`](bot) | Python 3.12, discord.py 2.7 |
 | Data | PostgreSQL 15, and Redis 7.4 for sessions and cache |
-| Addon, [`addon/`](addon) | Lua, for version 12.0.5 of the game. [`companion/`](companion) is a small Windows app that copies the live orders, to paste them in it |
+| Addon, [`addon/`](addon) | Lua, for version 12.1.7 of the game. [`scripts/addon_zip.py`](scripts/addon_zip.py) makes its zip. [`companion/`](companion) is a small Windows app that copies the live orders, to paste them in it |
 | Monitoring, [`monitoring/`](monitoring) | Prometheus 3.4, Grafana 11.7 |
 | Tests | pytest 9.0, Playwright 1.59, GitHub Actions |
 

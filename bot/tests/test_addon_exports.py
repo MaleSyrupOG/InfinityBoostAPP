@@ -1,6 +1,7 @@
-"""/order-export, /roster-export and /whisper-export: whoever asks gets their text, however many orders it has.
+"""/order-export, /roster-export and /whisper-export: whoever asks gets their text, however many orders it has, with the names as they are.
 
-Discord refuses a whole message with more than 1,024 characters in a field, or 2,000 of text.
+Discord refuses a whole message with more than 1,024 characters in a field, or 2,000 of text. What the addon does with the text is in
+backend/tests/test_addon_and_bot.py.
 """
 import base64
 import json
@@ -20,18 +21,18 @@ PEOPLE = {ORDER: "all_invite_targets", ROSTER: "players", WHISPER: "targets"}
 @pytest.fixture
 def export(fake_bot):
     """Run the command for these orders. Each one has a buyer and a booster of its own."""
-    async def run(command, orders: str, known: int, linked=True):
+    async def run(command, orders: str, known: int, linked=True, buyer="Buyer", booster="Booster"):
         def get(url, params=None):
             what, _, number = url.removeprefix("/bot/").partition("/")
             n = int("".join(filter(str.isdigit, number)) or 0)
             if what == "characters":
-                character = {"character_name": f"Booster{n}", "character_realm": "Twisting Nether"}
+                character = {"character_name": f"{booster}{n}", "character_realm": "Twisting Nether"}
                 return FakeReply(200, character) if linked else FakeReply(404, {})
             if not 0 < n <= known:
                 return FakeReply(404, {"detail": "Order not found"})
             assert number.endswith("/export") and params == {"discord_id": "1"}
             return FakeReply(200, {
-                "character_name": f"Buyer{n}", "character_realm": "Argent Dawn", "service_name": "Mythic+ 10",
+                "character_name": f"{buyer}{n}", "character_realm": "Argent Dawn", "service_name": "Mythic+ 10",
                 "boosters": [{"discord_id": str(n), "discord_username": f"somebody-with-a-long-name-{n}"}],
             })
 
@@ -83,6 +84,15 @@ async def test_a_short_one_is_still_in_the_message(command, export):
     message, fields = await export(command, _numbers(1), known=1)
 
     assert "file" not in message and fields["String"].startswith("```\n[IB")
+
+
+@ALL
+async def test_the_names_go_as_they_are(command, export):
+    """The addon does not read the codes of JSON for a letter: Zânkor arrived as Zu00e2nkor, and the game knew nobody with that name."""
+    _, fields = await export(command, _numbers(1), known=1, buyer="Zânkor", booster="Бориска")
+
+    text = base64.b64decode(fields["String"].partition("]")[2].removesuffix("\n```")).decode()
+    assert [name in text for name in ("Zânkor1", "Бориска1")] == [command is not ROSTER, command is not WHISPER] and "\\u" not in text
 
 
 @ALL

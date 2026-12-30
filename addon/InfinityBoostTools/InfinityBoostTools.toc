@@ -1,6 +1,6 @@
-## Interface: 120005
+## Interface: 120107
 ## Title: InfinityBoostTools |TInterface\AddOns\InfinityBoostTools\media\IBLogoNew:0|t
-## Notes: Boosting toolkit for InfinityBoost members. Built for WoW: Midnight (12.0.x).
+## Notes: Boosting toolkit for InfinityBoost members. Built for WoW: Midnight (12.1.x).
 ## Author: InfinityBoost
 ## Version: 1.2.0
 ## IconTexture: Interface\AddOns\InfinityBoostTools\media\IBLogoNew.tga

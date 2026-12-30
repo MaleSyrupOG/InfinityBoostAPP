@@ -98,18 +98,23 @@ function Module:AggregateGold(daysBack)
         end
     end
 
-    -- Process mail log
+    -- Process mail log: what arrived is gold in, and what was sent is gold out. A mail that came back is in both
     local mailLog = IBTools.db.char.mailLog or {}
+    local CopperOf = IBTools:GetModule("IBMailLog").CopperOf
+    local mailIn, mailOut = 0, 0 -- copper
     for _, entry in ipairs(mailLog) do
         local ts = entry.timestamp or 0
         if ts >= cutoff then
-            local amount = entry.goldAmount or 0
-            -- Mail sends are outgoing gold
-            goldOut = goldOut + amount
+            if entry.direction == "received" then
+                mailIn = mailIn + CopperOf(entry)
+            else
+                mailOut = mailOut + CopperOf(entry)
+            end
         end
     end
 
-    return goldIn, goldOut
+    -- The window shows gold
+    return goldIn + math.floor(mailIn / 10000), goldOut + math.floor(mailOut / 10000)
 end
 
 ------------------------------------------------------------------------
@@ -267,7 +272,7 @@ function Module:RefreshDisplay()
 
     local mailCount = 0
     for _, entry in ipairs(IBTools.db.char.mailLog or {}) do
-        if (entry.timestamp or 0) >= cutoff then
+        if (entry.timestamp or 0) >= cutoff and entry.direction ~= "received" then
             mailCount = mailCount + 1
         end
     end

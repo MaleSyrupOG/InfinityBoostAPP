@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page, type WebSocketRoute } from '@playwright/test';
 
 /** Gold by mail with the addon of the game: somebody copies a list, pastes the code that the addon gives back, and an admin pastes what arrived
  *  in their mail. The API is mocked: it makes the codes and reads them (backend/tests/test_gold_by_mail.py and test_arrived_mail.py). */
@@ -32,12 +32,13 @@ interface Server {
   sent: { path: string; body: unknown }[];
   asked: string[];
   refuse?: { status: number; detail: string };
+  socket?: WebSocketRoute;
 }
 
 async function open(page: Page, who: keyof typeof PEOPLE, path: string, answers: Record<string, unknown> = {}, width = 1440): Promise<Server> {
   const server: Server = { answers, replies: {}, sent: [], asked: [] };
   await page.setViewportSize({ width, height: 900 });
-  await page.routeWebSocket('**/ws/orders', () => {});
+  await page.routeWebSocket('**/ws/orders', (ws) => { ws.onMessage(() => { server.socket = ws; }); });
   await page.addInitScript(() => localStorage.setItem('token', 'fake-jwt-token'));
   await page.route((url) => url.origin === 'http://localhost:8000', async (route) => {
     const { pathname, search } = new URL(route.request().url());
@@ -248,6 +249,18 @@ for (const width of PHONE_AND_DESK) {
     });
   }
 }
+
+test('a payout of an advertiser that another admin takes the place of is not left to send', async ({ page }) => {
+  const server = await advertisers(page, 'clerk', [EARNER], [AD_PAYOUT]);
+  const active = page.getByRole('region', { name: 'Payouts to Send' });
+  await expect(active).toContainText('1 payout is open and not sent.');
+  await expect.poll(() => server.socket !== undefined).toBe(true);
+
+  server.answers['/advertiser-payments'] = { payments: [{ ...AD_PAYOUT, status: 'cancelled' }], total: 1 };
+  server.socket!.send(JSON.stringify({ type: 'payout_update', data: {} }));
+
+  await expect(active).toContainText('No payout is open and not sent.');
+});
 
 test('a code can be pasted when nothing is open: the one of its payout can have run out', async ({ page }) => {
   await boosters(page, 'clerk', [], []);

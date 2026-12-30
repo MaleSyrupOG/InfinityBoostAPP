@@ -4,6 +4,7 @@ from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.responses import RedirectResponse
+from starlette.websockets import WebSocketState
 from contextlib import asynccontextmanager
 from pathlib import Path
 import mimetypes
@@ -1571,6 +1572,8 @@ async def websocket_orders(websocket: WebSocket):
             return
         msg = _json.loads(raw)
         token = msg.get("token") if isinstance(msg, dict) and msg.get("type") == "auth" else None
+    except WebSocketDisconnect:
+        return  # the page went first: there is nothing left to close
     except Exception as e:
         logger.debug("WS auth frame parse failed: %s: %s", type(e).__name__, e)
         await websocket.close(code=4001)
@@ -1642,6 +1645,10 @@ async def websocket_orders(websocket: WebSocket):
                 break
     except WebSocketDisconnect:
         pass
+    except RuntimeError:
+        # Once a send has found that the page is gone, or the server closed it, Starlette raises this in place of WebSocketDisconnect.
+        if websocket.application_state != WebSocketState.DISCONNECTED:
+            raise
     finally:
         # Always disconnect — previously the size-limit `break` path leaked
         # the connection in active_connections (counted toward per-user cap

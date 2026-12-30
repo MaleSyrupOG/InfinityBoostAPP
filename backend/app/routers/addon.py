@@ -240,7 +240,7 @@ async def _payout_was_sent(
     openers = [await db.get(User, one.admin_id) for one in replaced]
     await db.commit()
     if is_booster:  # their new code comes with it
-        await booster_payments.tell_sent(db, payment, tasks, admin, *openers)
+        await booster_payments.tell_sent(db, payment, tasks, admin)
     elif late:
         await advertiser_payments.tell_sent_late(db, payment, replaced, tasks)
     new_code = meanwhile = ""
@@ -253,7 +253,7 @@ async def _payout_was_sent(
         by = "you" if opener.id == admin.id else opener.discord_username
         meanwhile += f" The one of {one.amount:,}g that {by} had opened meanwhile is cancelled: do not send it."
         if opener.id != admin.id:
-            await tell_not_to_send(db, opener, name, one.amount, of.kind, tasks)
+            await tell_not_to_send(db, opener, name, one, of.kind, tasks)
     return Said(what=name, gold=mail.gold, outcome="done", says=(
         f"Its {mail.gold:,}g is marked as sent.{new_code} They confirm it with their code once they have it.{meanwhile}"))
 

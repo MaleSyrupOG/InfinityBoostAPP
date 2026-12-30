@@ -465,6 +465,18 @@ async def test_the_export_says_when_its_sales_end(fake_bot, sells, staff):
     assert embed_fields(embed)["Sales in These Prices"] == NOTICE  # once, though two services have it
 
 
+@pytest.mark.parametrize("command", [MacroExportCog.macro_export, MacroExportCog.announce_prices], ids=lambda command: command.name)
+async def test_the_name_of_a_service_goes_as_it_is(command, fake_bot, sells, staff):
+    """The addon does not read the codes of JSON for a letter, and everybody in the chat of the game read Sueu00f1o."""
+    sells(listed_service(name="Palacio del Sueño"), listed_service(name="Дворец Снов"))
+
+    private, public = await staff(command, fake_bot)
+
+    embed = private[0] if command is MacroExportCog.macro_export else public[0].embed
+    text = base64.b64decode(embed_fields(embed)["Import String"].strip("`\n").removeprefix("[IBDiscord:1]")).decode()
+    assert "Palacio del Sueño" in text and "Дворец Снов" in text and "\\u" not in text
+
+
 NOWHERE = {"price_eu": 0, "full_price_eu": 0, "price_us": 0, "full_price_us": 0}
 
 

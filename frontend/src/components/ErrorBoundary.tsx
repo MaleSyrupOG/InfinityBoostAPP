@@ -1,4 +1,5 @@
 import { Component, ReactNode } from 'react'
+import { didNotDownload } from '../utils/download'
 
 interface Props {
   children: ReactNode
@@ -67,6 +68,12 @@ class SectionErrorBoundary extends Component<Props & { sectionName?: string }, S
     console.error(`SectionErrorBoundary [${this.props.sectionName ?? 'unknown'}]:`, error, info.componentStack)
   }
 
+  // React and the browser keep a download that failed, so only loading the page again asks for that file again.
+  retry = () => {
+    if (didNotDownload(this.state.error)) window.location.reload()
+    else this.setState({ hasError: false, error: null })
+  }
+
   render() {
     if (this.state.hasError) {
       if (this.props.fallback) return this.props.fallback
@@ -76,7 +83,7 @@ class SectionErrorBoundary extends Component<Props & { sectionName?: string }, S
             {this.props.sectionName ? `${this.props.sectionName} failed to load` : 'This section failed to load'}
           </p>
           <button
-            onClick={() => this.setState({ hasError: false, error: null })}
+            onClick={this.retry}
             className="px-4 py-1.5 text-sm bg-midnight-card hover:bg-midnight-card/80 text-gray-300 rounded-lg transition-colors"
           >
             Retry

@@ -23,7 +23,7 @@ from app.models.advertiser_payment import AdvertiserPayment, AdvertiserPaymentSt
 from app.models.order import Order, OrderStatus
 from app.models.notification import NotificationType
 from app.services.audit_service import log_audit_event
-from app.services.collected_notices import announce_paid_back
+from app.services.collected_notices import announce_paid_back, tell_not_to_send
 from app.services.commission_service import ENDED, advertiser_totals, kept_while_they_go_on, paid_commissions
 from app.services.notification_service import notify_person, send_discord_notification
 
@@ -151,18 +151,26 @@ def _in_place_of(replaced: Sequence[int]) -> str:
 
 
 async def _tell_started(
-    db: AsyncSession, advertiser: User, amount: int, tasks: BackgroundTasks, replaced: Sequence[int] = (),
+    db: AsyncSession, payment: AdvertiserPayment, advertiser: User, tasks: BackgroundTasks,
+    replaced: Sequence[tuple[AdvertiserPayment, User]],
 ) -> None:
     """After the commit. Without the code: it proves that the gold arrived, and only the admin who sends it gives it.
 
-    `replaced` are the payouts that this one takes the place of: they had been told of them.
+    `replaced` are the payouts that this one takes the place of, each with who opened it: they had been told of them. That admin hears
+    that they do not send it, unless they are who starts this one.
     """
     await notify_person(
         db, advertiser, NotificationType.PAYMENT_RECEIVED, "Payout Replaced" if replaced else "Payout Started",
-        f"An admin has started a payout of {amount:,}g for you{_in_place_of(replaced)}. "
+        f"An admin has started a payout of {payment.amount:,}g for you{_in_place_of([one.amount for one, _ in replaced])}. "
         "They give you its code: write it in Payments once you have the gold.",
         tasks, status="payout_started", url="/advertiser/earnings",
     )
+    for one, opener in replaced:
+        if opener.id != payment.admin_id:
+            await tell_not_to_send(
+                db, opener, advertiser.discord_username, one, "advertiser", tasks,
+                f"another admin has started one of {payment.amount:,}g in its place",
+            )
 
 
 async def _new_code(db: AsyncSession) -> str:
@@ -178,8 +186,9 @@ def _orders_of(payment: AdvertiserPayment) -> set[str]:
 
 async def _start_payout(
     db: AsyncSession, data: InitiatePaymentRequest, admin: User,
-) -> tuple[AdvertiserPayment, User, list[int]]:
-    """A new payout, started alone or with others: the payout, who gets it and the gold of the ones that it takes the place of.
+) -> tuple[AdvertiserPayment, User, list[tuple[AdvertiserPayment, User]]]:
+    """A new payout, started alone or with others: the payout, who gets it, and the ones that it takes the place of and had not run out,
+    each with who opened it.
 
     An order is paid once. If it is in a payout that its advertiser confirmed, or whose gold was sent, this one is refused with
     its number. What is left of an order that was paid in part has no order to name, so the gold is counted too: nobody gets
@@ -200,7 +209,8 @@ async def _start_payout(
 
     asked = {str(one) for one in data.order_ids or ()}
     replaced = await _make_room(db, advertiser, data.amount, asked)
-    told = [payment.amount for payment in replaced if not payment.is_expired]
+    # Who opened them is read now: after the commit, a database that fails would leave whoever started this one without its code
+    told = [(payment, await db.get(User, payment.admin_id)) for payment in replaced if not payment.is_expired]
     for payment in replaced:
         if payment.is_expired:  # its gold can be on its way, and the code of the addon says so later: see mark_sent_late
             payment.expire()
@@ -309,7 +319,7 @@ async def initiate_payment(
     payment, advertiser, replaced = await _start_payout(db, data, admin)
     await db.commit()
     await db.refresh(payment)
-    await _tell_started(db, advertiser, payment.amount, background_tasks, replaced)
+    await _tell_started(db, payment, advertiser, background_tasks, replaced)
 
     return InitiatePaymentResponse(
         id=payment.id,
@@ -579,7 +589,7 @@ async def initiate_bulk_payments(
                 payment_code=payment.payment_code,
             ))
             # Now, and not after the last one: if one of those fails, what was read before is no longer there.
-            await _tell_started(db, advertiser, payment.amount, background_tasks, replaced)
+            await _tell_started(db, payment, advertiser, background_tasks, replaced)
 
     return BulkInitiateResponse(results=results)
 

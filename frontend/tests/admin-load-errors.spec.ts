@@ -1,4 +1,5 @@
 import { expect, test, type Page, type WebSocketRoute } from '@playwright/test';
+import { didNotDownload } from '../src/utils/download';
 import { ORDER } from './team-page';
 
 /** If the server fails, a page of the panel says what it could not load. It said that there was nothing to do: an empty list,
@@ -171,3 +172,46 @@ for (const status of [404, 422]) {
     await expect(failed(page, 'this order')).toHaveCount(0);
   });
 }
+
+/** What the page remembers until it is loaded again. */
+const remember = (page: Page) => page.evaluate(() => { (window as unknown as { same: boolean }).same = true; });
+const isTheSame = (page: Page) => page.evaluate(() => (window as unknown as { same?: boolean }).same === true);
+const broken = (page: Page) => page.getByText('Admin failed to load');
+
+test('a page whose file did not download once is there after Retry', async ({ page }) => {
+  // The browser keeps what an import gave, also when it failed, so only a new load of the page asks for the file again
+  let asked = 0;
+  await page.route(/\/OrdersTab[-.][^/]*$/, (route) => (asked++ ? route.continue() : route.abort('failed')));
+  await open(page, '/admin/orders', 200);
+  await expect(broken(page)).toBeVisible({ timeout: 15_000 });
+  await remember(page);
+
+  await page.getByRole('button', { name: 'Retry' }).click();
+
+  await expect(page.locator('main').getByText('No orders found')).toBeVisible({ timeout: 15_000 });
+  await expect(broken(page)).toHaveCount(0);
+  expect(await isTheSame(page)).toBe(false);
+});
+
+test('each browser says in its own words that a file did not download', () => {
+  for (const [says, isIt] of [
+    ['Failed to fetch dynamically imported module: https://x.test/assets/OrdersTab-1a2b.js', true],  // Chrome
+    ['error loading dynamically imported module: https://x.test/assets/OrdersTab-1a2b.js', true],  // Firefox
+    ['Importing a module script failed.', true], ["'text/html' is not a valid JavaScript MIME type.", true],  // Safari
+    ['Unable to preload CSS for /assets/OrdersTab-1a2b.css', true],  // Vite
+    ["Cannot read properties of null (reading 'name')", false], ['Failed to fetch', false], ['', false],
+  ] as const) expect(didNotDownload(new Error(says)), says).toBe(isIt);
+  expect(didNotDownload(null)).toBe(false);
+});
+
+test('any other error of a page is tried again without loading it all', async ({ page }) => {
+  await open(page, '/admin/system/partners', 200, { '/admin/partners': [null] });  // something that the page cannot show
+  await expect(broken(page)).toBeVisible({ timeout: 15_000 });
+  await remember(page);
+
+  await page.getByRole('link', { name: 'All Orders' }).click();
+  await page.getByRole('button', { name: 'Retry' }).click();
+
+  await expect(page.locator('main').getByText('No orders found')).toBeVisible({ timeout: 15_000 });
+  expect(await isTheSame(page)).toBe(true);
+});

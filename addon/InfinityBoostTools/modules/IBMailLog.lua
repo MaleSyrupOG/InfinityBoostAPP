@@ -257,6 +257,7 @@ local function NormalizeGoldToCopper(entry)
         return (entry.goldAmount or 0) * 10000
     end
 end
+Module.CopperOf = NormalizeGoldToCopper -- the Profit Tracker reads this log too
 
 ------------------------------------------------------------------------
 -- Confirmation Dialogs (Story 5.2, AC 8)

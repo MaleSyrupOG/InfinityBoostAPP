@@ -668,7 +668,7 @@ function IBTools:CreatePopupMenu()
     -- Close when clicking elsewhere
     frame:SetScript("OnShow", function()
         frame:SetScript("OnUpdate", function(self)
-            if not MouseIsOver(self) and IsMouseButtonDown("LeftButton") then
+            if not self:IsMouseOver() and IsMouseButtonDown("LeftButton") then
                 self:Hide()
             end
         end)

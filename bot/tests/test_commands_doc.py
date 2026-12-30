@@ -69,6 +69,13 @@ def test_a_guide_of_the_addon_names_no_command_that_is_gone(guide):
     assert named - known == set() and len(named) > 10
 
 
+def test_the_guides_name_the_version_that_there_is():
+    toc = (ADDON / "InfinityBoostTools" / "InfinityBoostTools.toc").read_text(encoding="utf-8")
+    version = re.search(r"^## Version: (.+)$", toc, re.M)[1]
+
+    assert set(re.findall(r"(?:InfinityBoostTools-|InfinityBoost Tools |IB )v([\d.]+\d)", "".join(GUIDES.values()))) == {version}
+
+
 def test_what_the_addon_exports_is_what_the_bot_takes():
     """Somebody copies the text with one of those commands and pastes it here."""
     addon = (ADDON / "InfinityBoostTools" / "InfinityBoostTools.lua").read_text(encoding="utf-8")

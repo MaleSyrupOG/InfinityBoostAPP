@@ -5,14 +5,13 @@ from order data. Supports multi-order bulk export with deduplication.
 """
 
 import asyncio
-import base64
-import json
 import logging
 import re
 
 import aiohttp
 import discord
 from discord.ext import commands
+from addon_codes import addon_code
 from addon_text import FIELD, add_import_text
 from cogs.base import BaseCog, has_admin_role
 from discord import app_commands
@@ -22,11 +21,6 @@ from validation import as_text
 logger = logging.getLogger(__name__)
 
 _RUN = re.compile(r"RUN-(\d{1,9})")
-
-
-def _encode(prefix: str, payload: dict) -> str:
-    raw = json.dumps(payload, separators=(",", ":"))
-    return f"[{prefix}:1]{base64.b64encode(raw.encode()).decode()}"
 
 
 def _listed(names: list[str], limit: int = FIELD) -> str:
@@ -182,7 +176,7 @@ class OrderExportCog(BaseCog):
             "service": "Multiple orders" if len(order_numbers) > 1 else whisper_targets[0]["message"] if whisper_targets else "",
             "whisper_template": whisper_targets[0]["message"] if whisper_targets else "",
         }
-        encoded = _encode("IBOrder", payload)
+        encoded = addon_code("IBOrder", payload)
 
         embed = discord.Embed(title="Order Export", color=discord.Color.blue())
         embed.add_field(
@@ -295,7 +289,7 @@ class OrderExportCog(BaseCog):
             "orders": order_numbers,
             "players": list(all_players.values()),
         }
-        encoded = _encode("IBRoster", payload)
+        encoded = addon_code("IBRoster", payload)
 
         embed = discord.Embed(title="Roster Export", color=discord.Color.green())
         embed.add_field(
@@ -375,7 +369,7 @@ class OrderExportCog(BaseCog):
             return
 
         payload = {"version": 1, "targets": targets}
-        encoded = _encode("IBWhisper", payload)
+        encoded = addon_code("IBWhisper", payload)
 
         embed = discord.Embed(title="Whisper Export", color=discord.Color.purple())
         embed.add_field(

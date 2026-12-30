@@ -111,7 +111,7 @@ Desde el 29 de diciembre, todo lo que un administrador oye en la web se dice tam
 | El booster confirma su pago | | D y T, si lo hace en la web | | | D, quien lo envió |
 | Un administrador dice con el código del addon que envió oro que ningún pago espera: se había cancelado, o sus pedidos ya están pagados | | | | | C y A con mención, quien gestiona pagos, una vez por cada pago |
 | El booster dice que el importe está mal | | | | | D, quien lo envió, y la marca en Booster Pays |
-| Un pago al anunciante empieza, y se cancela o se sustituye por otro | | | | C y D, sin el código | |
+| Un pago al anunciante empieza, y se cancela o se sustituye por otro | | | | C y D, sin el código | C, D y su móvil, solo quien había abierto el que se sustituye, si lo empieza otro administrador y no había caducado: que no lo envíe |
 | Un pago caducó con su oro en camino, y el código del addon dice que se envió | | D y T: su código nuevo | | C y D: que tiene otro código y se lo da un administrador, y a cuáles sustituye | C, D y su móvil, solo quien había abierto otro para lo mismo, que se cancela: que no lo envíe. Si es quien pega el código, lo lee ahí |
 | El anunciante lo confirma | | | | D | |
 | **Un anunciante cobra el oro de su cliente** ([diseño](2026-12-29-cobro-del-anunciante-design.md)). Lo que oyen de un pedido suyo el cliente y el anunciante llega también a su móvil | | | | | |

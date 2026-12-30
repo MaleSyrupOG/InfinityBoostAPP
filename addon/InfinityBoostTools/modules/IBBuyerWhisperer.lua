@@ -574,8 +574,8 @@ function Module:DrawWhisperWindow()
         { name = "Name", width = 150, align = "LEFT", index = "name" },
         { name = "Status", width = 80, align = "LEFT", index = "status",
             color = function(st, value, rowData, columnData)
-                local c = STATUS_COLORS[value] or {r=1, g=1, b=1, a=1}
-                return c.r, c.g, c.b, c.a
+                -- The table takes a colour whole: with its numbers apart it failed, and only the first whisper left
+                return STATUS_COLORS[value] or {r=1, g=1, b=1, a=1}
             end
         },
         { name = "Message", width = 180, align = "LEFT", index = "message" }
