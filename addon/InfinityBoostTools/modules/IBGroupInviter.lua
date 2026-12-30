@@ -18,14 +18,7 @@ local INVITE_STATUS = {
     NOT_FOUND = "NotFound",
 }
 
-------------------------------------------------------------------------
--- Helpers
-------------------------------------------------------------------------
-
---- Strips all spaces from a realm name for API-compatible format.
-local function NormalizeRealm(realm)
-    return realm:gsub("%s+", "")
-end
+local RealmOfAName = IBTools.RealmOfAName
 
 ------------------------------------------------------------------------
 -- Name Parsing (Story 2.1)
@@ -39,7 +32,7 @@ function Module:ParseInviteInput(text)
         return {}
     end
 
-    local currentRealm = NormalizeRealm(GetRealmName())
+    local currentRealm = RealmOfAName(GetRealmName())
     local results = {}
     local seen = {}
 
@@ -53,7 +46,7 @@ function Module:ParseInviteInput(text)
             local parsedName, parsedRealm = token:match("^(.-)%s*-%s*(.+)$")
             if parsedName and parsedName ~= "" and parsedRealm and parsedRealm ~= "" then
                 name = parsedName:match("^%s*(.-)%s*$")
-                realm = NormalizeRealm(parsedRealm:match("^%s*(.-)%s*$"))
+                realm = RealmOfAName(parsedRealm)
             else
                 -- No realm specified — use current realm
                 name = token
@@ -88,7 +81,7 @@ end
 --- Creates the invite list from parsed entries. All entries start as Waiting.
 --- Whoever invites is in the list of their own order or run: they are in the group already.
 function Module:BuildInviteList(parsedEntries)
-    local me = (UnitName("player") .. "-" .. NormalizeRealm(GetRealmName())):lower()
+    local me = IBTools:WhoAmI():lower()
     self.inviteList = {}
     for _, entry in ipairs(parsedEntries) do
         if entry.fullName:lower() ~= me then
@@ -460,7 +453,7 @@ function Module:OnGroupRosterUpdate()
             if name then
                 memberName = name
                 if realm and realm ~= "" then
-                    memberFullName = name .. "-" .. NormalizeRealm(realm)
+                    memberFullName = name .. "-" .. RealmOfAName(realm)
                 else
                     memberFullName = name
                 end
@@ -510,6 +503,7 @@ function Module:CheckCompletion()
         end
         self.inviteInProgress = false
         self.invitePaused = false
+        self:UpdateInviteButtonStates() -- other names can be there already
 
         local cs = IBTools.colorString
         print(cs .. " [Group Inviter] Complete. " .. stats.joined .. " joined, " .. stats.failed .. " failed.")
@@ -807,7 +801,7 @@ function Module:PreFillNames(names)
     end
     if self.nameInput and self.nameInput.editBox then
         self.nameInput.editBox:SetText(table.concat(names, "\n"))
-        self:UpdateInviteButtonStates()  -- it was off if somebody opened the window before, with nobody to invite
+        self:UpdateInviteButtonStates() -- the box says only what a person types, and this is not: the button was off if the window was open before
     end
 end
 

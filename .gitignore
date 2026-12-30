@@ -7,6 +7,9 @@
 **/.env
 **/**.env.local
 
+# What the companion keeps of whoever enters with it
+companion/config.yaml
+
 # ===========================================
 # Python
 # ===========================================

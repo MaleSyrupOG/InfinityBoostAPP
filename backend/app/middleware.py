@@ -18,7 +18,7 @@ from typing import Callable
 
 from fastapi import HTTPException
 from starlette.middleware.base import BaseHTTPMiddleware
-from starlette.requests import Request
+from starlette.requests import HTTPConnection, Request
 from starlette.responses import Response
 
 logger = logging.getLogger("app")
@@ -103,7 +103,7 @@ class RouteRateLimiter:
                 raise HTTPException(status_code=429, detail="Rate limit exceeded")
 
 
-def _extract_client_ip(request: Request) -> str:
+def _extract_client_ip(request: HTTPConnection) -> str:
     """Extract client IP, trusting CF-Connecting-IP and X-Forwarded-For from known proxies."""
     peer_ip = request.client.host if request.client else "unknown"
     if _is_trusted_proxy(peer_ip):

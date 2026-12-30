@@ -6,6 +6,7 @@ anything else without the written permission of the copyright holder.
 
 This covers everything in this repository, including the addon (addon/) and the
 white-label parts (whitelabel/), except what belongs to others: the third-party
-libraries in the "libs" folders of the addons, which keep their own licenses,
-and the names and images of World of Warcraft, which belong to Blizzard
+libraries in the "libs" folders of the addons, which keep their own licenses
+(addon/InfinityBoostTools/libs/LICENSES.txt has the ones of its libraries), and
+the names and images of World of Warcraft, which belong to Blizzard
 Entertainment.

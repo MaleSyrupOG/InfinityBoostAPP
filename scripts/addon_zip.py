@@ -3,8 +3,8 @@
     python scripts/addon_zip.py [folder]    writes InfinityBoostTools-v<version>.zip in that folder, or in dist/
 
 It has one folder, InfinityBoostTools, with what the game loads and nothing else: the .toc, what it names and what the .xml files name
-inside it, the key bindings, which the game looks for by itself, and the pictures of the addon that one of those files names. If one of
-them is not there, no zip is made.
+inside it, the key bindings, which the game looks for by itself, and the pictures of the addon that one of those files names. The licences of
+its libraries go with them. If one of them is not there, no zip is made.
 """
 import re
 import sys
@@ -14,6 +14,7 @@ from zipfile import ZIP_DEFLATED, ZipFile
 ROOT = Path(__file__).resolve().parents[1]
 ADDON = ROOT / "addon" / "InfinityBoostTools"
 OUT = ROOT / "dist"  # git does not look at it
+LICENCES = "libs/LICENSES.txt"
 
 
 def _find(folder: Path, name: str, named_in: Path) -> Path:
@@ -56,7 +57,7 @@ def what_it_loads(addon: Path) -> list[Path]:
 
 
 def make(addon: Path = ADDON, folder: Path = OUT) -> Path:
-    files = what_it_loads(addon)
+    files = [*what_it_loads(addon), _find(addon, LICENCES, Path(__file__))]
     version = re.search(r"^## Version: *(\S+)", files[0].read_text(encoding="utf-8"), re.M)[1]
     folder.mkdir(parents=True, exist_ok=True)
     made = folder / f"{addon.name}-v{version}.zip"

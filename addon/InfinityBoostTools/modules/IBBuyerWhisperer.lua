@@ -31,14 +31,7 @@ local STATUS_COLORS = {
 
 local DEFAULT_WHISPER_TEMPLATE = "Hi {buyer}, your boost is ready! Invite sent from {booster}. /w!"
 
-------------------------------------------------------------------------
--- Helpers
-------------------------------------------------------------------------
-
---- Strips all spaces from a realm name for API-compatible format.
-local function NormalizeRealm(realm)
-    return realm:gsub("%s+", "")
-end
+local RealmOfAName = IBTools.RealmOfAName
 
 ------------------------------------------------------------------------
 -- Buyer Input Parsing (Story 3.1)
@@ -53,7 +46,7 @@ function Module:ParseBuyerInput(text)
         return {}
     end
 
-    local currentRealm = NormalizeRealm(GetRealmName())
+    local currentRealm = RealmOfAName(GetRealmName())
     local results = {}
     local seen = {}
 
@@ -77,7 +70,7 @@ function Module:ParseBuyerInput(text)
             local pName, pRealm = namePart:match("^(.-)%s*-%s*(.+)$")
             if pName and pName ~= "" and pRealm and pRealm ~= "" then
                 name = pName:match("^%s*(.-)%s*$")
-                realm = NormalizeRealm(pRealm:match("^%s*(.-)%s*$"))
+                realm = RealmOfAName(pRealm)
             else
                 name = namePart
                 realm = currentRealm

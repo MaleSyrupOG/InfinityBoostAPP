@@ -3,7 +3,7 @@
 📘 **InfinityBoost Tools — Addon Guide**
 
 **📥 Installation**
-1. Download `InfinityBoostTools-v1.3.0.zip`
+1. Download `InfinityBoostTools-v1.3.1.zip`
 2. Extract `InfinityBoostTools` folder to: `World of Warcraft/_retail_/Interface/AddOns/`
 3. Restart WoW or `/reload`
 
@@ -147,4 +147,4 @@ The stats count as gold sent what you give in trades and what the Mail Sender se
 **Only the first customer was invited or got a message** → Your addon is older than 1.3.0. Install the new one.
 **Features broke after name change** → Admin runs `/admin-link`, then `/ib verify` again.
 
-*InfinityBoost Tools v1.3.0* 🚀
+*InfinityBoost Tools v1.3.1* 🚀

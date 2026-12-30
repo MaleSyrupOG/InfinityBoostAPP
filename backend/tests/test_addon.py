@@ -11,14 +11,17 @@ Covers:
 - The mails with gold and a code of an order are kept once, also if they are seen another day or in another place of the mailbox, and
   after their gold is taken
 - The lists of before (/ib payout) still work
-- Profit Tracker tells what arrived by mail from what went out
-- What somebody saved with an older version still loads, and nothing asks the game for what it does not have any more
+- Profit Tracker tells what arrived by mail and in a trade from what went out, and counts once a mail that an older version wrote twice
+- What somebody saved with an older version still loads, also a macro or a code of a macro, and nothing asks the game for what it does not
+  have any more
 
 What the game does was read, and not seen: modules/IBMailSender.lua says where. With the API on the other side: test_addon_and_api.py.
 """
 
 from __future__ import annotations
 
+import string
+import zlib
 from pathlib import Path
 
 import pytest
@@ -726,6 +729,31 @@ def test_a_mail_that_came_back_costs_nothing(at_the_mailbox):
     assert _profit(addon)[:3] == ["+80k", "-115k", "-35k"]
 
 
+def test_the_gold_of_the_trades(addon):
+    """The Trade Log writes it in copper: half a gold and half a gold are one."""
+    for who, gives, gets in (("Ana", 0, 40_000 * 10_000), ("Boris", 1_200 * 10_000, 0), ("Eva", 5_000, 5_000), ("Eva", 5_000, 5_000)):
+        addon.game.trade(who, gives, gets)
+    addon.game.trade("Carla", 0, 90_000 * 10_000, True)  # nobody accepted it in the end
+
+    assert _profit(addon) == ["+40k", "-1k", "+39k", "Mails sent: 0"]
+    module = addon.IBProfitTracker
+    assert module.AggregateGold(module, 0) == (40_001, 1_201)
+    assert addon._labels(module, "tradeCountLabel") == "Trades: 4"
+
+
+def test_the_trades_and_the_mails_together(at_the_mailbox):
+    addon = at_the_mailbox
+    addon.put(_mail(addon, 40_000), _mail(addon, 0, copper=5_000, subject="Hello", sender="Ana"))
+    addon.look()
+    addon.game.open()
+    addon.send()
+    addon.game.trade("Boris", 20_000 * 10_000, 10_000 * 10_000 + 5_000)
+
+    module = addon.IBProfitTracker
+    assert _profit(addon) == ["+50k", "-135k", "-85k", "Mails sent: 3"]
+    assert module.AggregateGold(module, 0) == (50_001, 135_000)
+
+
 # ------------------------------------------------------------------------------------------- an update, and a new patch
 
 SAVED = Path(__file__).resolve().parent / "addon_saved"
@@ -778,6 +806,56 @@ def test_whoever_unlocked_it_before_does_not_do_it_again():
     assert addon.sent == MAILS
 
 
+def _of_the_week(addon: Addon) -> list[str]:
+    """Profit Tracker for the last seven days, and the last line of the Mail Log."""
+    _profit(addon)
+    week = addon.IBProfitTracker.tabButtons.week
+    week.Click(week)
+    addon.do("/ib maillog")
+    labels = ("goldInValue", "goldOutValue", "mailCountLabel")
+    return [*(addon._labels(addon.IBProfitTracker, name) for name in labels), addon._labels(addon.IBMailLog, "summaryLabel")]
+
+
+def test_a_mail_that_an_older_version_wrote_twice_counts_once():
+    """Its Mail Sender wrote each mail in gold, and its Mail Log wrote the same one in copper. The one that somebody sent by hand was there once."""
+    addon = _older("1.0.1")
+
+    assert _of_the_week(addon) == ["+2k", "-5k", "Mails sent: 2", "Entries: 3 | Gold Sent: 5007g | Gold Received: 2000g"]
+    assert len(addon.lua.globals().InfinityBoostTools.db.char.mailLog) == 4  # nothing that somebody saved is taken away
+
+
+def test_nor_one_that_it_wrote_again_because_its_place_changed():
+    """Two of the three are alike, and they are two."""
+    addon = _older("1.0.1-mailbox")
+    addon.unlock()
+
+    assert _of_the_week(addon) == ["+500g", "-0g", "Mails sent: 0", "Entries: 3 | Gold Sent: 0c | Gold Received: 500g"]
+    addon.IBMailLog.allCharsCheck.SetChecked(addon.IBMailLog.allCharsCheck, True)
+    addon.IBMailLog.showAllCharacters = True
+    addon.IBMailLog.RefreshLogTable(addon.IBMailLog)
+    assert addon._labels(addon.IBMailLog, "summaryLabel").startswith("Entries: 3 |")
+    log = addon.lua.globals().InfinityBoostTools.db.char.mailLog
+    assert [log[n]["from"] for n in (1, 2, 3)] == ["Ana", "Eva", "Eva"]  # the first one had no name when it was seen
+
+
+def test_whoever_pays_the_same_twice_in_a_day_pays_twice():
+    """The gold of the first one had been taken when the second one came, and the log says it."""
+    addon = _older("1.0.1-paid-twice")
+    addon.unlock()
+
+    assert _of_the_week(addon) == ["+401g", "-0g", "Mails sent: 0", "Entries: 3 | Gold Sent: 0c | Gold Received: 401g"]
+
+
+def test_but_the_same_gold_another_day_is_another_mail():
+    """Somebody who is paid the same each day."""
+    later = _older("1.0.1-mailbox")
+    log = later.lua.globals().InfinityBoostTools.db.char.mailLog
+    log[7] = later.lua.table_from({**dict(log[4].items()), "timestamp": log[4].timestamp + 26 * 3_600})
+    later.unlock()
+
+    assert _of_the_week(later)[0] == "+600g"
+
+
 def test_it_is_the_same_addon_for_who_updates_it():
     """The game looks for what somebody saved by these names, and CurseForge puts the new version in the folder of the old one."""
     toc = (FOLDER / "InfinityBoostTools.toc").read_text(encoding="utf-8")
@@ -810,6 +888,136 @@ def test_the_link_of_an_item_in_a_macro(addon):
     localvars, text, _ = macros.InsertVariable(macros, item, "", "WTS", "19019")
 
     assert macros.DryRunPreview(macros, localvars, text) == ("WTS [Item 19019]", None)
+
+
+OLD_CALL = "select(2, GetItemInfo(19019))"
+NEW_CALL = "select(2, C_Item.GetItemInfo(19019))"
+
+
+def _macro(addon: Addon, n: int = 1):
+    return addon.lua.globals().InfinityBoostTools.db["global"].macro[n]
+
+
+def _what_it_says(addon: Addon, n: int = 1) -> tuple:
+    macros, macro = addon.IBMacros, _macro(addon, n)
+    return macros.DryRunPreview(macros, macro.localvars, macro.macrotext)
+
+
+def _with_the_macro(localvars: str, text: str) -> str:
+    """What 1.0.1 saved, with this macro in the place of its own."""
+    saved = (SAVED / "1.0.1.lua").read_text(encoding="utf-8")
+    for old, new in (('local pname = UnitName(\\"player\\")', localvars.replace('"', '\\"').replace("\n", "\\n")), (MACRO, text)):
+        assert saved.count(old) == 1
+        saved = saved.replace(old, new)
+    return saved
+
+
+@pytest.mark.parametrize("localvars, text", [
+    (f"local item = {OLD_CALL}", "WTS ..item.."),
+    (f'local pname = UnitName("player")\nlocal item = {OLD_CALL}', "WTS ..item.."),
+    ("local function GetItemInfoOf(id) return GetItemInfo ( id ) end\nlocal _, item = GetItemInfoOf(19019)", "WTS ..item.."),
+    ("local GetItemInfo = GetItemInfo\nlocal _, item = GetItemInfo(19019)", "WTS ..item.."),
+    ('local item = "["..GetItemInfo(19019).."]"', "WTS ..item.."),
+    ('local item = "[".._G.GetItemInfo(19019).."]"', "WTS ..item.."),
+    ("local item = select(2, _G.GetItemInfo(19019))", "WTS ..item.."),
+    ("", f"WTS ..({OLD_CALL}).."),
+])
+def test_a_macro_with_the_old_link_of_an_item_works_again(localvars, text):
+    """Somebody saved it before the game took GetItemInfo away."""
+    addon = Addon(_with_the_macro(localvars, text), now=1_772_800_000)
+
+    assert _what_it_says(addon) == ("WTS [Item 19019]", None)
+    assert (_macro(addon).syntaxError, _macro(addon).charactercount) == (None, len("WTS [Item 19019]"))
+    once = addon.leave()
+    assert "C_Item.GetItemInfo" in once
+    assert (_macro(Addon(once)).localvars, _macro(Addon(once)).macrotext) == (_macro(addon).localvars, _macro(addon).macrotext)
+
+
+@pytest.mark.parametrize("own", [
+    "local function GetItemInfo(id) return C_Item.GetItemInfo(id) end",
+    "function GetItemInfo(id) return C_Item.GetItemInfo(id) end",
+    "function _G.GetItemInfo(id) return C_Item.GetItemInfo(id) end",
+    'local GetItemInfo = function(id) return id, "[Item "..id.."]" end',
+])
+def test_a_macro_with_a_function_of_that_name_stays_as_it_is(own):
+    """Somebody put it right by hand before this version did."""
+    localvars, text = f"{own}\nlocal item = {OLD_CALL}", f"WTS ..item.. ..({OLD_CALL}).."
+
+    addon = Addon(_with_the_macro(localvars, text), now=1_772_800_000)
+
+    assert (_macro(addon).localvars, _macro(addon).macrotext) == (localvars, text)
+    assert _what_it_says(addon) == ("WTS [Item 19019] [Item 19019]", None)
+
+
+def test_the_words_of_a_macro_are_nobody_elses(addon):
+    """Only a call is put right."""
+    macros = addon.IBMacros
+    macros.AddMacro(macros, addon.lua.table_from({
+        "localvars": f"local item = {NEW_CALL}", "macrotext": "I teach GetItemInfo(5) ..item..", "channels": addon.lua.table_from(["Trade"])}))
+
+    again = Addon(addon.leave())
+
+    assert (_macro(again).localvars, _macro(again).macrotext) == (f"local item = {NEW_CALL}", "I teach GetItemInfo(5) ..item..")
+
+
+# What the addon wrote with LibDeflate 1.0.0, up to version 1.2.0: the code of one macro, and the one of two of them
+ONE_MACRO = (
+    "[IBExport:1]n2ytknqqqyuCJGxbxvMn5hcnzc4IeWfjQOzxWjGcIG10DnjJwP7HQRje3MJWCiCVcEc8c4ApnokUWLU97J37T3Zc5XmMC3NfdvILYwJ(kKNQ4Y4HtfSWvBf"
+    "cvYnrVCYNpm)M9ZZRDuowX6PN9MyxHEpXxTqqhvVgTsqPTAP56fPGXuO0AJbqVd0vemhz0weahXqAf9(lH(WWJh84r7(1tS3hhSlLKnfwk(A8jVIBpxKGu6VnQsHFj0IdwK"
+    "HVndNarIjR2zyF4csN1SnZNh6KmAqYOUDngtR7gNmgqT5PubnanSmSKdznoA)hM2qhe8fmSb5kQB9pv2GsSS3)p4x)")
+TWO_MACROS = (
+    "[IBProfile:1]nc5VRnvuuCCQkTAPdIJz6K3stIHlnbCib7qIwSDrkMkvqe6jV35LC177EVCVNxOzR0H(hqq6UlD3aD0U4)aNU6Fn91Oio62HVh((d(SwRRcKfhBOStghDL"
+    "HuACbAlrZqgNeRnmG6SfPbczkBaV)GF95d)W655lYOCS0WV61xhsNIwlzE3rbmJwuGPbhtNYE1XhncukntfkfG2mGNsWHObt1oiJmWOs6NF31g6(ID(s9Z)toXwYtoFefMP"
+    "tP4Y4ClJNUxi4cE7hJCqBNajgxkAG7tg2fIKHs5gDBdVH4dQ0oWM7A0P3oD61SPsPs(u)o9bKR(4zGDqLxdmX4gxLX2)JNTHgiy1gygAkPMlw1Ymme9T()l8szTtKhipuEuT"
+    "KINlR)xKjBmxEC3r4Czt)lVhnYxLLYn3EMC9TxaY3KFi3ilBd5yKxrRiMt1HJNQJEkubsVfliLQUSvn5zYt9WVh1k5Qv9ERMFB1zJeVbNtHKM39")
+FIRST_MACRO, SECOND_MACRO = "WTS [Item 19019] and the Palacio del Sueño, 250k!", "WTS Дворец Снов, fast and safe! Whisper Brunobank!"
+
+
+def _imports(addon: Addon, code: str) -> None:
+    """/ib import, paste, press Import and say Append."""
+    macros = addon.IBMacros
+    addon.do("/ib import")
+    macros.importMlBox.editBox.Paste(macros.importMlBox.editBox, code)
+    macros.ProcessImport(macros)
+    assert macros.importErrorLabel.GetText(macros.importErrorLabel) == ""
+    if code.startswith("[IBProfile"):
+        append = macros.importConfirmDialog.buttons.cancel
+        append.Click(append)
+
+
+def _whole(macro) -> tuple:
+    return macro.localvars, macro.macrotext, list(macro.channels.values()), macro.defaultCD, list(macro.tags.values())
+
+
+@pytest.mark.parametrize("code, says", [(ONE_MACRO, [FIRST_MACRO]), (TWO_MACROS, [FIRST_MACRO, SECOND_MACRO])])
+def test_the_code_of_a_macro_of_before_is_still_read(code, says, addon):
+    """Somebody has it in a message of Discord, or gets it from a friend who has not updated: its old call is put right too."""
+    _imports(addon, code)
+
+    assert [_what_it_says(addon, n + 1) for n in range(len(says))] == [(one, None) for one in says]
+    assert _whole(_macro(addon)) == (f"local item = {NEW_CALL}", "WTS ..item.. and the Palacio del Sueño, 250k!", ["Trade", "Services"], 90, ["raid"])
+
+
+def _inflated(code: str) -> bytes:
+    """What is in a code, read without the addon: six bits in each letter, and a DEFLATE as any other. So an addon that has not updated reads it."""
+    letters = string.ascii_lowercase + string.ascii_uppercase + string.digits + "()"
+    text = code.partition("]")[2]
+    number = sum(letters.index(letter) << (6 * n) for n, letter in enumerate(text))
+    return zlib.decompress(number.to_bytes((6 * len(text) + 7) // 8, "little"), wbits=-15)
+
+
+def test_the_code_of_a_macro_of_now_is_read_everywhere(addon):
+    _imports(addon, TWO_MACROS)
+    macros = addon.IBMacros
+
+    code, _ = macros.EncodeProfileForExport(macros)
+
+    assert "Palacio del Sueño".encode() in _inflated(code) and "Дворец Снов".encode() in _inflated(code)
+    assert "Дворец Снов".encode() in _inflated(TWO_MACROS)
+    other = Addon()
+    other.unlock()
+    _imports(other, code)
+    assert [_whole(_macro(other, n)) for n in (1, 2)] == [_whole(_macro(addon, n)) for n in (1, 2)]
 
 
 # -------------------------------------------------------------------------------------------------------- the commands

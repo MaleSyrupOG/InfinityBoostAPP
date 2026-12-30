@@ -1,5 +1,6 @@
 """The texts of /order-export, /roster-export, /whisper-export and /macro-export in the real addon: whom it invites, to whom it whispers
-and what it announces. With the names that people have.
+and what it announces. With the names that people have, and with the realms as the game writes them after a name: without spaces and hyphens
+(warcraft.wiki.gg/wiki/API_GetNormalizedRealmName).
 
 bot/addon_codes.py writes the four of them. What each command puts in its text is in bot/tests/test_addon_exports.py and test_sales.py.
 """
@@ -73,6 +74,67 @@ def test_a_roster_invites(game):
     _pastes(game, "IBRoster", {"version": 1, "orders": ["WOW-0001"], "players": [{**BUYER, "role": "tank"}, {**BOOSTER, "role": "dps"}]})
 
     assert _invited(game) == FULL
+
+
+ORDER = {"version": 1, "order_numbers": ["WOW-0001"], "buyer": BUYER, "boosters": [BOOSTER], "service": "Raid", "whisper_template": "Hi!"}
+ROSTER = {"version": 1, "orders": ["WOW-0001"], "players": [{**BUYER, "role": "tank"}, {**BOOSTER, "role": "dps"}]}
+
+
+@pytest.mark.parametrize("closes_it", [False, True], ids=["it is open", "it was closed"])
+@pytest.mark.parametrize("prefix, said", [("IBOrder", ORDER), ("IBRoster", ROSTER)])
+def test_with_the_window_of_before(prefix, said, closes_it, game):
+    """Somebody had opened the Group Inviter, and nothing was written in it."""
+    game.do("/ib invite")
+    if closes_it:
+        game.do("/ib invite")
+
+    _pastes(game, prefix, said)
+
+    assert _invited(game) == FULL
+
+
+def test_one_order_after_the_other(game):
+    """The second one is there while the people of the first one still come."""
+    _pastes(game, "IBOrder", ORDER)
+    assert _invited(game) == FULL
+    _pastes(game, "IBRoster", {**ROSTER, "players": [{"name": "Ana", "realm": "Ragnaros"}]})
+    button = game.IBGroupInviter.parseBtn
+    assert not button.IsEnabled(button)
+
+    game.game.accepts(FULL[0])
+    game.game.refuses(FULL[1])
+
+    assert _invited(game) == [*FULL, "Ana-Ragnaros"]
+
+
+HYPHEN, APOSTROPHE = {"name": "Zânkor", "realm": "Azjol-Nerub"}, {"name": "Ølaf", "realm": "Kel'Thuzad"}
+AS_THE_GAME = ["Zânkor-AzjolNerub", "Ølaf-Kel'Thuzad"]
+
+
+def test_a_realm_with_a_hyphen_or_an_apostrophe(game):
+    _pastes(game, "IBOrder", {**ORDER, "buyer": HYPHEN, "boosters": [APOSTROPHE]})
+
+    assert _invited(game) == AS_THE_GAME
+    assert _whispered(game) == [(AS_THE_GAME[0], "Hi!")]
+    for name in AS_THE_GAME:
+        game.game.accepts(name)
+    stats = game.IBGroupInviter.GetInviteStats(game.IBGroupInviter)
+    assert (stats.joined, stats.total) == (2, 2)
+
+
+def test_whoever_is_in_one_of_those_realms():
+    """A name without a realm is of theirs, and they do not invite themselves."""
+    game = Addon(realm="Azjol-Nerub")
+    game.unlock()
+    game.do("/ib invite")
+    inviter = game.IBGroupInviter
+    inviter.nameInput.editBox.Paste(inviter.nameInput.editBox, "Ana\nBrunobank\nØlaf - Kel'Thuzad")
+    game.do("/ib whisper")
+    whisperer = game.IBBuyerWhisperer
+    whisperer.whisperInputBox.editBox.Paste(whisperer.whisperInputBox.editBox, "Ana:Hi!\nZânkor-Azjol-Nerub:Hi!")
+
+    assert _invited(game) == ["Ana-AzjolNerub", "Ølaf-Kel'Thuzad"]
+    assert _whispered(game) == [("Ana-AzjolNerub", "Hi!"), ("Zânkor-AzjolNerub", "Hi!")]
 
 
 def test_the_whispers(game):

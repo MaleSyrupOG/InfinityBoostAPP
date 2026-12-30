@@ -364,7 +364,8 @@ class OrderCache:
                 "gold": order.get("total_gold", order.get("gold_paid", 0)),
                 "region": order.get("region", ""),
             })
-        raw = json.dumps(compact, separators=(",", ":"))
+        # The names go as they are, as in bot/addon_codes.py: the addon does not read the codes of JSON for a letter with an accent
+        raw = json.dumps(compact, separators=(",", ":"), ensure_ascii=False)
         return base64.b64encode(raw.encode("utf-8")).decode("ascii")
 
 

@@ -184,6 +184,7 @@ IsInGroup, IsInRaid = function() return #Game.group > 0 end, function() return G
 GetNumGroupMembers = function() return #Game.group > 0 and #Game.group + 1 or 0 end
 UnitName = function(unit)
     if unit == "player" or not unit then return Game.name end
+    if unit == "NPC" then return Game.trader end -- who is on the other side of a trade
     local name, realm = strsplit("-", Game.group[tonumber(unit:match("%d+"))] or "", 2)
     return name, realm
 end
@@ -203,15 +204,30 @@ C_PartyInfo = {
 }
 function Game.accepts(name) asked = asked - 1 Game.group[#Game.group + 1] = name Game.fire("GROUP_ROSTER_UPDATE") end
 function Game.refuses(name) asked = asked - 1 Game.fire("CHAT_MSG_SYSTEM", name .. " declines your group invitation.") end
+
+-- A trade: `gives` and `gets` in copper. The game says that both accepted, that it is done and that its window closed
+ERR_TRADE_COMPLETE, ERR_TRADE_CANCELLED = "Trade complete.", "Trade cancelled."
+local gives, gets = 0, 0
+GetPlayerTradeMoney, GetTargetTradeMoney = function() return gives end, function() return gets end
+GetTradePlayerItemLink, GetTradePlayerItemInfo, GetTradeTargetItemLink, GetTradeTargetItemInfo = function() end, function() end, function() end, function() end
+function Game.trade(who, itGives, itGets, cancelled)
+    Game.trader, gives, gets = who, itGives, itGets
+    Game.fire("TRADE_SHOW")
+    Game.fire("TRADE_ACCEPT_UPDATE", 1, 0)
+    Game.fire("TRADE_ACCEPT_UPDATE", 1, 1)
+    Game.fire("UI_INFO_MESSAGE", 0, cancelled and ERR_TRADE_CANCELLED or ERR_TRADE_COMPLETE)
+    Game.fire("TRADE_CLOSED")
+    Game.trader = nil
+end
+
 SendChatMessage = function(text, how, _, to)
     assert(#text <= 255, "the game does not send more than 255 letters")
     Game.whispers[#Game.whispers + 1] = { to = to, text = text, how = how }
     Game.chat[#Game.chat + 1] = { text = text, where = how, to = to }
 end
-GetTradeMoney = function() return 0 end
 GetChannelName = function(name) return 2, "2. " .. name end
 C_Item = { GetItemInfo = function(id) return "Item " .. id, "[Item " .. id .. "]" end }
-GetCursorPosition, IsMouseButtonDown = function() return 0, 0 end, function() return Game.pressed end
+GetCursorPosition, IsMouseButtonDown, IsShiftKeyDown = function() return 0, 0 end, function() return Game.pressed end, function() return false end
 RAID_CLASS_COLORS, CUSTOM_CLASS_COLORS, LE_PARTY_CATEGORY_HOME = {}, nil, 1
 Enum = {}
 

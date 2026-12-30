@@ -11,6 +11,7 @@ Covers:
 - Disconnecting forgets the connection and, with the last one, the user
 - A dead connection does not stop a broadcast
 - An order update reaches each interested connection exactly once
+- The connections of an address are the ones that are open, and each person has their own
 """
 
 from __future__ import annotations
@@ -30,13 +31,15 @@ class FakeSocket:
 
     _hosts = 0
 
-    def __init__(self, fail: bool = False):
+    def __init__(self, fail: bool = False, host: str | None = None, headers: dict[str, str] | None = None):
         FakeSocket._hosts += 1
         # A distinct address each: the manager caps connections per IP.
-        self.client = SimpleNamespace(host=f"10.0.{FakeSocket._hosts // 250}.{FakeSocket._hosts % 250}")
+        self.client = SimpleNamespace(host=host or f"10.0.{FakeSocket._hosts // 250}.{FakeSocket._hosts % 250}")
+        self.headers = headers or {}
         self.client_state = SimpleNamespace(name="CONNECTED")
         self.fail = fail
         self.sent: list[dict] = []
+        self.closed: list[int] = []
 
     async def send_json(self, message: dict) -> None:
         if self.fail:
@@ -47,7 +50,7 @@ class FakeSocket:
         pass
 
     async def close(self, code: int = 1000) -> None:
-        pass
+        self.closed.append(code)
 
 
 async def _join(manager: ConnectionManager, discord_id: str, roles: list[str], **kwargs) -> FakeSocket:
@@ -181,3 +184,39 @@ async def test_closing_everything_leaves_nothing_to_address():
 
     assert socket.sent == []
     assert await manager.send_personal({"n": 1}, str(account_id)) == set()
+
+
+@pytest.mark.parametrize("cap", ["MAX_CONNECTIONS_PER_IP", "MAX_CONNECTIONS_PER_USER", "MAX_TOTAL_CONNECTIONS"])
+async def test_an_address_has_the_connections_that_are_open(cap):
+    """Each one is written down when it enters and taken off when it leaves, once."""
+    manager = ConnectionManager()
+    setattr(manager, cap, 2)
+    address = {"host": "10.8.8.8"}
+    first, second = await _join(manager, "111", ["booster"], **address), await _join(manager, "111", ["booster"], **address)
+    third = await _join(manager, "111", ["booster"], **address)
+    assert (len(third.closed), first.closed, second.closed) == (1, [], [])
+
+    manager.disconnect(third, "111")
+    assert manager._ip_connections == {"10.8.8.8": 2}
+
+    for _ in range(2):
+        manager.disconnect(first, "111")
+    assert manager._ip_connections == {"10.8.8.8": 1}
+    fourth = await _join(manager, "111", ["booster"], **address)
+    assert fourth.closed == []
+    for one in (second, fourth):
+        manager.disconnect(one, "111")
+    assert manager._ip_connections == {} and manager.active_connections == {}
+
+
+async def test_each_person_has_their_own_connections():
+    """By the address that the limits of the requests use."""
+    manager = ConnectionManager()
+    most = manager.MAX_CONNECTIONS_PER_IP
+
+    async def opens(person: int, address: int) -> list[int]:
+        page = await _join(manager, str(person), ["booster"], host="172.18.0.1", headers={"CF-Connecting-IP": f"203.0.113.{address}"})
+        return page.closed
+
+    assert [await opens(n, address=n) for n in range(2 * most)] == [[]] * 2 * most
+    assert [await opens(100 + n, address=0) for n in range(most)] == [[]] * (most - 1) + [[1008]]

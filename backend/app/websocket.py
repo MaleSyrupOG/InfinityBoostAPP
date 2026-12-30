@@ -4,6 +4,7 @@ from typing import Dict, Iterable, Set
 import json
 
 from app.metrics import ACTIVE_WEBSOCKETS
+from app.middleware import _extract_client_ip
 
 logger = logging.getLogger(__name__)
 
@@ -31,6 +32,8 @@ class ConnectionManager:
         self._discord_ids: Dict[str, str] = {}
         # Track connections per IP for DoS prevention
         self._ip_connections: Dict[str, int] = {}
+        # The address that each open connection was counted at
+        self._counted: Dict[WebSocket, str] = {}
 
     def _total_count(self) -> int:
         count = len(self.broadcast_connections)
@@ -56,8 +59,8 @@ class ConnectionManager:
             await websocket.close(code=1013)  # Try Again Later
             return
 
-        # Enforce per-IP limit
-        client_ip = websocket.client.host if websocket.client else "unknown"
+        # Enforce per-IP limit, with the address that the limits of the requests use
+        client_ip = _extract_client_ip(websocket)
         ip_count = self._ip_connections.get(client_ip, 0)
         if ip_count >= self.MAX_CONNECTIONS_PER_IP:
             await websocket.close(code=1008)  # Policy Violation
@@ -73,6 +76,7 @@ class ConnectionManager:
         if websocket.client_state.name != "CONNECTED":
             await websocket.accept()
         self._ip_connections[client_ip] = ip_count + 1
+        self._counted[websocket] = client_ip
 
         if user_id:
             if user_id not in self.active_connections:
@@ -87,8 +91,8 @@ class ConnectionManager:
         ACTIVE_WEBSOCKETS.set(self._total_count())
 
     def disconnect(self, websocket: WebSocket, user_id: str | None = None):
-        # Decrement IP counter
-        client_ip = websocket.client.host if websocket.client else "unknown"
+        # Decrement IP counter, once for each connection that was counted
+        client_ip = self._counted.pop(websocket, None)
         if client_ip in self._ip_connections:
             self._ip_connections[client_ip] = max(0, self._ip_connections[client_ip] - 1)
             if self._ip_connections[client_ip] == 0:
@@ -194,6 +198,7 @@ class ConnectionManager:
                 pass
         self.broadcast_connections.clear()
         self._ip_connections.clear()
+        self._counted.clear()
         self._roles.clear()
         self._discord_ids.clear()
 

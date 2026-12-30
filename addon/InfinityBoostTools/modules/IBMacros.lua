@@ -549,6 +549,7 @@ function Module:AddMacro(data)
     elseif data and data.channel then
         entry.channels = { entry.channel }
     end
+    self:PutItemLinksRight(entry) -- it can come from somebody who has not updated
     local macros = self:GetDB().global.macro
     macros[#macros + 1] = entry
     if entry.macrotext and entry.macrotext ~= "" then
@@ -702,6 +703,28 @@ function Module:MigrateLegacyMacros()
     end
 
     return migrated
+end
+
+--- The game took GetItemInfo away in 12.1.5, and a macro that somebody saved before calls it in its text: it is C_Item.GetItemInfo.
+local function PutCallsRight(text)
+    return (text:gsub("([%w_%.:]*)GetItemInfo(%s*%()", function(before, call)
+        before = before:gsub("%f[%w_]_G%.$", "")
+        -- After any other name, a dot or a colon it is something else
+        if before == "" or before:sub(-2) == ".." then return before .. "C_Item.GetItemInfo" .. call end
+    end))
+end
+
+--- Only the calls: its variables, and what goes between two dots in what it says. A macro that keeps the old function under another name
+--- first is not put right.
+function Module:PutItemLinksRight(macro)
+    local vars = macro.localvars or ""
+    -- Somebody gave it a function of that name: it works, and with the new name in its place it would not, or would take the one of the game
+    if vars:find("function%s+GetItemInfo%s*%(") or vars:find("function%s+_G%.GetItemInfo%s*%(")
+        or vars:find("%f[%w_]GetItemInfo%s*=%s*function") then return end
+    if macro.localvars then macro.localvars = PutCallsRight(macro.localvars) end
+    if macro.macrotext then
+        macro.macrotext = macro.macrotext:gsub("%.%.(%b())%.%.", function(call) return ".." .. PutCallsRight(call) .. ".." end)
+    end
 end
 
 ------------------------------------------------------------------------
@@ -3392,8 +3415,13 @@ end
 function Module:LoadOrder(data)
     local function FullName(who) return who.name .. "-" .. who.realm end
 
+    local everybody = data.all_invite_targets
+    if not everybody then -- a text that has only who bought it and who boosts it
+        everybody = { data.buyer }
+        for _, booster in ipairs(data.boosters or {}) do everybody[#everybody + 1] = booster end
+    end
     local names = {}
-    for _, who in ipairs(data.all_invite_targets or { data.buyer }) do
+    for _, who in ipairs(everybody) do
         names[#names + 1] = FullName(who)
     end
     local targets = data.targets
@@ -3602,6 +3630,10 @@ function Module:OnEnable()
     for i = 1, #macros do
         macros[i].countdown = 0
         macros[i].icon = ""
+    end
+
+    for i = 1, #macros do
+        self:PutItemLinksRight(macros[i])
     end
 
     -- Recompile all macros (WoW API availability changes after login)

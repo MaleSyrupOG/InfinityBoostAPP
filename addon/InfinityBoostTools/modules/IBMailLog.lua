@@ -80,14 +80,19 @@ local function WhenItArrived(daysLeft)
     return math.floor(IBTools:Now() - (STAYS - (daysLeft or STAYS)) * 86400 + 0.5)
 end
 
+--- Two that arrived for the same character, from the same person and with the same subject and gold.
+local function LooksLike(one, mail)
+    return one.direction == "received" and one.to == mail.to and one.subject == mail.subject
+        and (one.from == mail.from or one.from == "Unknown" or mail.from == "Unknown")
+        and (one.goldAmount == mail.goldAmount or mail.goldAmount == 0) -- its gold was taken
+end
+
 --- A mail is known by who sent it, its subject, its gold and when it arrived, and not by its place in the mailbox, which changes. `used`: the
 --- ones that another mail of the same look is already: two that are alike are two.
 function Module:Find(list, mail, used)
     for i = #list, 1, -1 do
         local one = list[i]
-        if one.direction == "received" and not used[one] and not one.gone and one.to == mail.to and one.subject == mail.subject
-            and (one.from == mail.from or one.from == "Unknown" or mail.from == "Unknown")
-            and (one.goldAmount == mail.goldAmount or mail.goldAmount == 0) then -- its gold was taken
+        if not used[one] and not one.gone and LooksLike(one, mail) then
             local isIt
             if one.arrivedAt then
                 isIt = math.abs(one.arrivedAt - mail.arrivedAt) <= ABOUT_THE_SAME
@@ -100,6 +105,44 @@ function Module:Find(list, mail, used)
             end
         end
     end
+end
+
+local TOGETHER, A_DAY = 2, 86400 -- seconds
+
+--- The mails of a log, each one once. Until version 1.0.1 a mail that left was written in copper and also in gold, without a direction. One
+--- that arrived was written again when its place in the mailbox changed, when its gold was taken, and once more for each day that it waited
+--- there. That log does not tell a mail that waits for days from somebody who pays the same every day, so one of the same look after a day
+--- is another mail. Nothing is taken out of the log.
+function Module:EachOnce(log)
+    local mails, seen, taken = {}, {}, {}
+    local lately = {} -- the ones of the last day: a log can have thousands
+    for _, mail in ipairs(log) do
+        local at, known = mail.timestamp or 0, nil
+        if not mail.arrivedAt and mail.direction ~= "sent" then -- this version writes when it arrived
+            for i = #lately, 1, -1 do
+                local one = lately[i]
+                if at - seen[one] > A_DAY then
+                    table.remove(lately, i)
+                elseif not mail.direction then
+                    if one.direction == "sent" and one.to == mail.to and one.subject == mail.subject
+                        and one.goldAmount == Module.CopperOf(mail) and at - seen[one] <= TOGETHER then known = one end
+                elseif at ~= seen[one] and LooksLike(one, mail) -- two of the same look are two
+                    and not (taken[one] and mail.goldAmount ~= 0) then -- and gold that was taken does not come back
+                    known = one
+                    if one.from == "Unknown" then one.from = mail.from end
+                end
+                if known then break end
+            end
+        end
+        if known then
+            taken[known] = taken[known] or mail.goldAmount == 0
+        else
+            mails[#mails + 1] = mail
+            lately[#lately + 1] = mail
+        end
+        seen[known or mail] = at
+    end
+    return mails
 end
 
 --- The mailbox shows all of its mails and these are not there: they were deleted, so one like them that comes now is another.
@@ -440,6 +483,7 @@ end
 function Module:BuildMailLogData()
     return IBTools:BuildLogData(self, {
         dbLogKey = "mailLog",
+        entriesOf = function(log) return self:EachOnce(log) end,
         processEntry = ProcessEntry,
     })
 end

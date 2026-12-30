@@ -1,9 +1,11 @@
 """scripts/addon_zip.py makes the zip of the addon that people install and that goes to CurseForge: one folder, with what the game loads and
-nothing else. What the game loads is read here by itself (addon.py), so a file that the script forgets is missed."""
+nothing else, and the licences of the libraries. What the game loads is read here by itself (addon.py), so a file that the script forgets is
+missed."""
 
 from __future__ import annotations
 
 import importlib.util
+import re
 import shutil
 from pathlib import Path
 from zipfile import ZipFile
@@ -44,7 +46,7 @@ def test_everything_that_the_addon_names_is_inside(unzipped):
 
     loads = _files(inside / "InfinityBoostTools.toc")
 
-    assert [path.relative_to(inside) for path in loads] == [path.relative_to(FOLDER) for path in FILES] and len(loads) > 80
+    assert [path.relative_to(inside) for path in loads] == [path.relative_to(FOLDER) for path in FILES] and len(loads) > 50
     assert all(path.read_bytes() == (FOLDER / path.relative_to(inside)).read_bytes() for path in loads)
 
 
@@ -53,16 +55,46 @@ def test_nothing_else_is(unzipped):
     names = _names(unzipped / "InfinityBoostTools")
 
     assert {name for name in names if name.endswith(".lua")} == {path.relative_to(FOLDER).as_posix() for path in FILES}
-    assert {name for name in names if not name.endswith((".lua", ".xml"))} == {"InfinityBoostTools.toc", "media/IBLogoNew.tga"}
+    assert {name for name in names if not name.endswith((".lua", ".xml"))} == {
+        "InfinityBoostTools.toc", "media/IBLogoNew.tga", "libs/LICENSES.txt"}
     assert {"Bindings.xml", "embeds.xml", "libs/StdUi/StdUi.xml"} <= names and "libs/LibDBIcon-1.0/lib.xml" not in names
 
 
-def test_a_file_that_is_not_there_makes_no_zip(tmp_path):
+LIBRARIES = sorted(path.name for path in (FOLDER / "libs").iterdir() if path.is_dir())
+
+
+def test_each_library_is_there_for_something():
+    """The addon asks for it, or another library does. One that is only loaded is more to download, and one more licence to keep."""
+    asks = {}
+    for path in FILES:
+        code = re.sub(r"--\[(=*)\[.*?\]\1\]|--[^\n]*", "", path.read_text(encoding="utf-8"), flags=re.S)
+        inside = path.relative_to(FOLDER).parts
+        asks.setdefault(inside[1] if inside[0] == "libs" else "the addon", []).append(code)
+
+    for name in LIBRARIES:
+        others = "".join(code for who, codes in asks.items() if who != name for code in codes)
+        assert re.search(rf"""["']{re.escape(name)}["']|\b{re.escape(name)}\(""", others), f"nothing asks for {name}"
+
+
+def test_the_licence_of_each_library_is_inside(unzipped):
+    """Ace3 asks for its text to go with it, and has none in its files. LibDeflate and LibSerialize have theirs at the top."""
+    inside = unzipped / "InfinityBoostTools" / "libs"
+    licences = (inside / "LICENSES.txt").read_text(encoding="utf-8")
+
+    assert [name for name in LIBRARIES if not re.search(rf"^(?:\S.*)?\b{re.escape(name)}\b.*\n +https://\S+", licences, re.M)] == []
+    assert "Copyright (c) 2007, Ace3 Development Team" in licences and "Redistributions of source code must retain" in licences
+    deflate = (inside / "LibDeflate" / "LibDeflate.lua").read_text(encoding="utf-8")
+    assert "@license zlib License" in deflate and "This notice may not be removed or altered from any source distribution." in deflate
+    assert "Permission is hereby granted, free of charge" in (inside / "LibSerialize" / "LibSerialize.lua").read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize("file", ["modules/IBMacros.lua", "libs/LICENSES.txt"])
+def test_a_file_that_is_not_there_makes_no_zip(file, tmp_path):
     """Somebody wrote its name in the .toc and forgot it: the addon would be broken for everybody."""
     copy = shutil.copytree(FOLDER, tmp_path / "InfinityBoostTools")
-    (copy / "modules" / "IBMacros.lua").unlink()
+    (copy / file).unlink()
 
-    with pytest.raises(SystemExit, match=r"modules\\IBMacros\.lua"):
+    with pytest.raises(SystemExit, match=re.escape(Path(file).name)):
         addon_zip.make(copy, tmp_path / "made")
 
     assert not (tmp_path / "made").exists()

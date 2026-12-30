@@ -28,6 +28,7 @@ end
 --- Iterates log entries for a module, handling single-char and all-chars merge.
 --- @param module table  The Ace module (must have .showAllCharacters, .searchBox)
 --- @param config table  { dbLogKey = "mailLog", processEntry = function(entry, charPrefix, searchText) }
+---                      and entriesOf = function(log), if not all of them are shown
 --- @return table  Array of row data sorted by _timestamp descending
 function IBTools:BuildLogData(module, config)
     local searchText = (module.searchBox and module.searchBox:GetText() or ""):lower()
@@ -37,6 +38,7 @@ function IBTools:BuildLogData(module, config)
         for profileKey, charData in pairs(IBTools.db.sv.char or {}) do
             local charLog = charData[config.dbLogKey]
             if charLog then
+                if config.entriesOf then charLog = config.entriesOf(charLog) end
                 local charName = profileKey:match("^(.-)%s*%-") or profileKey
                 local prefix = "[" .. charName .. "]"
                 for i = 1, #charLog do
@@ -49,6 +51,7 @@ function IBTools:BuildLogData(module, config)
         end
     else
         local log = IBTools.db.char[config.dbLogKey] or {}
+        if config.entriesOf then log = config.entriesOf(log) end
         for i = 1, #log do
             local row = config.processEntry(log[i], nil, searchText)
             if row then

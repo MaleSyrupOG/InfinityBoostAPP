@@ -25,10 +25,10 @@ CLOSED = {"type": "websocket.disconnect", "code": 1001}
 class Page:
     """A page that says who it is and then does what `then` says, in order: a message for the server, or something that happens first."""
 
-    def __init__(self, discord_id: str | None, *then):
+    def __init__(self, discord_id: str | None, *then, peer: str = "10.9.9.9", headers: tuple = ()):
         said = [{"type": "websocket.receive", "text": f'{{"type": "auth", "token": "{make_token(discord_id)}"}}'}] if discord_id else []
         self.then, self.is_there, self.codes = [{"type": "websocket.connect"}, *said, *then], True, []
-        self.socket = WebSocket({"type": "websocket", "client": ("10.9.9.9", 1), "headers": []}, self._says, self._hears)
+        self.socket = WebSocket({"type": "websocket", "client": (peer, 1), "headers": [*headers]}, self._says, self._hears)
 
     async def _says(self) -> dict:
         while callable(self.then[0]):
@@ -83,12 +83,26 @@ async def test_a_page_that_the_server_refused(visitor):
         for _ in range(manager.MAX_CONNECTIONS_PER_USER - 1):
             manager.active_connections[visitor].add(object())
         await main.websocket_orders(refused.socket)
+        assert manager._ip_connections["10.9.9.9"] == 1  # the first page, which is open
         del manager.active_connections[visitor]
     refused = Page(visitor, CLOSED)
 
     await main.websocket_orders(Page(visitor, three_more, CLOSED).socket)
 
     assert refused.codes == [1008]
+
+
+@pytest.mark.parametrize("peer, address", [("172.18.0.1", "203.0.113.5"), ("198.51.100.7", "198.51.100.7")])
+async def test_the_address_of_a_page(peer, address, visitor):
+    """The same as in any other request."""
+    counted = {}
+
+    async def is_open():
+        counted.update(manager._ip_connections)
+
+    await main.websocket_orders(Page(visitor, is_open, CLOSED, peer=peer, headers=((b"cf-connecting-ip", b"203.0.113.5"),)).socket)
+
+    assert counted == {address: 1} and manager._ip_connections == {}
 
 
 async def test_any_other_error_is_seen(visitor):

@@ -62,6 +62,7 @@ services:
       # The addon reads what the backend and the bot write, and the other way round: test_addon.py runs its files
       - ../addon/InfinityBoostTools:/addon/InfinityBoostTools:ro
       - ../bot/addon_codes.py:/bot/addon_codes.py:ro
+      - ../companion/companion_app.py:/companion/companion_app.py:ro
       - ../scripts/addon_zip.py:/scripts/addon_zip.py:ro
     command: ["python", "-m", "pytest", "-p", "no:cacheprovider", "--tb=short", "-q"]
   bot-test:

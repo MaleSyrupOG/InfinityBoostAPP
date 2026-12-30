@@ -159,6 +159,7 @@ end
 local function RealmOfAName(realm)
     return ((realm or ""):gsub("[%s%-]", ""))
 end
+IBTools.RealmOfAName = RealmOfAName -- whom it invites and to whom it whispers too
 
 --- "Name-Realm" of this character.
 function IBTools:WhoAmI()

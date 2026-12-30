@@ -72,10 +72,16 @@ local function IsToday(timestamp)
     return timestamp >= todayMidnight
 end
 
+--- The mails of the log, each one once: an old version wrote some of them twice.
+local function Mails()
+    return IBTools:GetModule("IBMailLog"):EachOnce(IBTools.db.char.mailLog or {})
+end
+
 --- Aggregate gold in and gold out from trade log and mail log.
 --- @param daysBack number  0 = today only, 7 = last 7 days, 30 = last 30 days
+--- @param mails table|nil  Mails(), if somebody has it already
 --- @return number goldIn, number goldOut
-function Module:AggregateGold(daysBack)
+function Module:AggregateGold(daysBack, mails)
     local cutoff
     if daysBack == 0 then
         cutoff = time() - (time() % 86400)
@@ -83,38 +89,33 @@ function Module:AggregateGold(daysBack)
         cutoff = DayStart(daysBack)
     end
 
-    local goldIn = 0
-    local goldOut = 0
+    local copperIn, copperOut = 0, 0
 
     -- Process trade log
     local tradeLog = IBTools.db.char.tradeLog or {}
     for _, entry in ipairs(tradeLog) do
         local ts = entry.timestamp or 0
         if ts >= cutoff then
-            local received = entry.goldReceived or entry.copperReceived or 0
-            local sent = entry.goldSent or entry.copperSent or 0
-            goldIn = goldIn + received
-            goldOut = goldOut + sent
+            copperIn = copperIn + (entry.theirGold or 0)
+            copperOut = copperOut + (entry.myGold or 0)
         end
     end
 
     -- Process mail log: what arrived is gold in, and what was sent is gold out. A mail that came back is in both
-    local mailLog = IBTools.db.char.mailLog or {}
     local CopperOf = IBTools:GetModule("IBMailLog").CopperOf
-    local mailIn, mailOut = 0, 0 -- copper
-    for _, entry in ipairs(mailLog) do
+    for _, entry in ipairs(mails or Mails()) do
         local ts = entry.timestamp or 0
         if ts >= cutoff then
             if entry.direction == "received" then
-                mailIn = mailIn + CopperOf(entry)
+                copperIn = copperIn + CopperOf(entry)
             else
-                mailOut = mailOut + CopperOf(entry)
+                copperOut = copperOut + CopperOf(entry)
             end
         end
     end
 
     -- The window shows gold
-    return goldIn + math.floor(mailIn / 10000), goldOut + math.floor(mailOut / 10000)
+    return math.floor(copperIn / 10000), math.floor(copperOut / 10000)
 end
 
 ------------------------------------------------------------------------
@@ -237,7 +238,8 @@ function Module:RefreshDisplay()
         self.periodTitle:SetText("|cff00d4ff" .. (PERIOD_LABELS[period] or "Today") .. "|r")
     end
 
-    local goldIn, goldOut = self:AggregateGold(daysBack)
+    local mails = Mails()
+    local goldIn, goldOut = self:AggregateGold(daysBack, mails)
     local net = goldIn - goldOut
 
     -- Update values
@@ -271,7 +273,7 @@ function Module:RefreshDisplay()
     end
 
     local mailCount = 0
-    for _, entry in ipairs(IBTools.db.char.mailLog or {}) do
+    for _, entry in ipairs(mails) do
         if (entry.timestamp or 0) >= cutoff and entry.direction ~= "received" then
             mailCount = mailCount + 1
         end
