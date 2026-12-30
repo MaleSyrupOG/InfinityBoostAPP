@@ -1,12 +1,14 @@
 import Avatar from '../../../components/Avatar'
 import PageTitle from '../../../components/PageTitle'
-import { useState } from 'react'
-import { useQuery } from '@tanstack/react-query'
+import { useEffect, useState } from 'react'
+import { keepPreviousData, useQuery } from '@tanstack/react-query'
+import { useAsked } from '../../../hooks/useAsked'
 import { useAuth } from '../../../context/AuthContext'
 import { hasRole } from '../../../services/api/auth'
 import { adminApi, AdminReview } from '../../../services/api'
 import OrderLink from '../../../components/admin/OrderLink'
-import { SlidePanel } from '../../../components/admin/shared'
+import { Pages, SlidePanel } from '../../../components/admin/shared'
+import { lastPage } from '../../../components/admin/shared/Pages'
 import { FailedQuery } from '../../../components/ui/QueryError'
 import { formatDate, formatPercent } from '../../../utils/format'
 
@@ -14,15 +16,26 @@ export default function ReviewsTab() {
   const { user, isAuthenticated } = useAuth()
   const [selectedReview, setSelectedReview] = useState<AdminReview | null>(null)
 
+  const { asked, forApi: { page, page_size }, ask } = useAsked()
+
   const reviewsQuery = useQuery({
-    queryKey: ['admin-reviews'],
-    queryFn: () => adminApi.getReviews(),
+    queryKey: ['admin-reviews', page, page_size],
+    queryFn: () => adminApi.getReviews({ page, page_size }),
     enabled: isAuthenticated && hasRole(user, 'admin'),
+    placeholderData: keepPreviousData,
   })
   const { data: reviewsData, isLoading: reviewsLoading } = reviewsQuery
 
-  const stats = reviewsData?.data?.stats
+  // Before the first one there is nothing to count: a zero would be the worst average there is
+  const stats = reviewsData?.data?.stats?.total_reviews ? reviewsData.data.stats : null
   const reviews: AdminReview[] = reviewsData?.data?.reviews || []
+  const total = reviewsData?.data?.total ?? 0
+
+  // The page of an address may not be there any more
+  const last = lastPage(total, asked.size), isBeyond = total > 0 && !reviewsQuery.isPlaceholderData && asked.page > last
+  useEffect(() => {
+    if (isBeyond) ask({ page: last })
+  }, [isBeyond, ask, last])
 
   return (
     <div className="space-y-4 sm:space-y-6">
@@ -48,31 +61,31 @@ export default function ReviewsTab() {
           </div>
           <div className="card p-4 sm:p-6">
             <div className="text-lg sm:text-2xl font-bold text-yellow-400">
-              {stats.average_rating.toFixed(1)}
+              {stats.average_rating?.toFixed(1) ?? '—'}
             </div>
             <div className="text-gray-400 text-xs sm:text-sm">Avg Rating</div>
           </div>
           <div className="card p-4 sm:p-6">
             <div className="text-lg sm:text-2xl font-bold text-blue-400">
-              {stats.average_communication.toFixed(1)}
+              {stats.average_communication?.toFixed(1) ?? '—'}
             </div>
             <div className="text-gray-400 text-xs sm:text-sm">Communication</div>
           </div>
           <div className="card p-4 sm:p-6">
             <div className="text-lg sm:text-2xl font-bold text-green-400">
-              {stats.average_speed.toFixed(1)}
+              {stats.average_speed?.toFixed(1) ?? '—'}
             </div>
             <div className="text-gray-400 text-xs sm:text-sm">Speed</div>
           </div>
           <div className="card p-4 sm:p-6">
             <div className="text-lg sm:text-2xl font-bold text-purple-400">
-              {stats.average_skill.toFixed(1)}
+              {stats.average_skill?.toFixed(1) ?? '—'}
             </div>
             <div className="text-gray-400 text-xs sm:text-sm">Skill</div>
           </div>
           <div className="card p-4 sm:p-6">
             <div className="text-lg sm:text-2xl font-bold text-green-400">
-              {formatPercent(stats.recommend_rate)}
+              {stats.recommend_rate === null ? '—' : formatPercent(stats.recommend_rate)}
             </div>
             <div className="text-gray-400 text-xs sm:text-sm">Would Recommend</div>
           </div>
@@ -86,8 +99,7 @@ export default function ReviewsTab() {
           <div className="space-y-2">
             {[5, 4, 3, 2, 1].map((rating) => {
               const count = stats.rating_distribution[rating] || 0
-              const total = stats.total_reviews || 1
-              const percentage = (count / total) * 100
+              const percentage = (count / stats.total_reviews) * 100
               return (
                 <div key={rating} className="flex items-center gap-3">
                   <div className="w-8 text-sm text-gray-400">{rating}</div>
@@ -130,7 +142,7 @@ export default function ReviewsTab() {
             No reviews yet
           </div>
         ) : (
-          <div className="space-y-4">
+          <div aria-busy={reviewsQuery.isPlaceholderData} className={`space-y-4 ${reviewsQuery.isPlaceholderData ? 'opacity-60 transition-opacity' : ''}`}>
             {reviews.map((review) => (
               <div
                 key={review.id}
@@ -195,6 +207,7 @@ export default function ReviewsTab() {
             ))}
           </div>
         )}
+        {total > 0 && <Pages total={total} page={asked.page} size={asked.size} onPage={(page) => ask({ page })} />}
       </div>
 
       {/* Review Detail SlidePanel */}

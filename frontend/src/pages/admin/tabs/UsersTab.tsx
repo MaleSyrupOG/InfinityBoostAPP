@@ -159,7 +159,7 @@ export default function UsersTab() {
   const updateSpecialtiesMutation = useMutation({
     // The API takes the whole list, and they can have said something else in Discord since this page read it: only `word` changes
     mutationFn: async ({ id, word, isSaid }: { id: string; word: string; isSaid: boolean }) => {
-      const users: User[] = (await adminApi.listUsers()).data
+      const users: User[] = await adminApi.listUsers()
       const others = ((users.find((one) => one.id === id) ?? selectedUser)?.said_specialties ?? []).filter((one) => one !== word)
       return adminApi.updateUser(id, { specialties: isSaid ? [...others, word] : others })
     },
@@ -175,7 +175,7 @@ export default function UsersTab() {
     },
   })
 
-  const allUsers: User[] = usersData?.data || []
+  const allUsers: User[] = usersData || []
   const filteredUsers = useMemo(
     () => (roleFilter ? allUsers.filter((u) => (u.roles || [u.role]).includes(roleFilter)) : allUsers),
     [allUsers, roleFilter],

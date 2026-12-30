@@ -5,10 +5,11 @@ import logging
 from fastapi import APIRouter, Depends, HTTPException, Query, UploadFile, File
 from sqlalchemy.ext.asyncio import AsyncSession
 from pydantic import BaseModel, ConfigDict
-from typing import Optional
+from typing import Literal, Optional
 from datetime import datetime
 
 from app.database import get_db
+from app.list_pages import Direction, Search
 from app.middleware import rate_limit_admin_mutations
 from app.models.user import User
 from app.models.audit import AuditAction, AuditLog
@@ -16,7 +17,7 @@ from app.own_days import FirstDay, LastDay
 from app.services.auth import get_admin_user
 from app.permissions import require_permission, MANAGE_ORDERS, VIEW_AUDIT_LOGS
 from app.routers.orders._helpers import announce_imported_orders
-from app.services.audit_service import get_audit_logs, log_audit_event
+from app.services.audit_service import ORDER_OF, get_audit_logs, get_audit_users, log_audit_event
 from app.services import order_import
 
 logger = logging.getLogger(__name__)
@@ -67,6 +68,9 @@ async def list_audit_logs(
     resource_id: Optional[str] = None,
     start_date: Optional[FirstDay] = None,
     end_date: Optional[LastDay] = None,
+    search: Search = None,
+    sort: Optional[Literal[tuple(ORDER_OF)]] = None,
+    direction: Direction = "asc",
     limit: int = Query(default=50, le=200),
     offset: int = Query(default=0, ge=0),
     admin: User = require_permission(VIEW_AUDIT_LOGS),
@@ -98,6 +102,9 @@ async def list_audit_logs(
         resource_id=resource_id,
         start_date=start_date,
         end_date=end_date,
+        search=search,
+        sort=sort,
+        direction=direction,
         limit=limit,
         offset=offset
     )
@@ -136,6 +143,15 @@ async def get_audit_actions(
             for action in AuditAction
         ]
     }
+
+
+@router.get("/audit-logs/users")
+async def list_audit_users(
+    admin: User = require_permission(VIEW_AUDIT_LOGS),
+    db: AsyncSession = Depends(get_db)
+):
+    """Everybody who has done something, for the filter of the log: the page that comes only has some of them."""
+    return {"users": [{"id": str(user_id), "name": name} for user_id, name in await get_audit_users(db)]}
 
 
 @router.get("/audit-logs/resource-types")

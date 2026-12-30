@@ -1,4 +1,4 @@
-import { useState, useEffect, type ReactNode } from 'react'
+import { useState, useEffect, useRef, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { AlertTriangle, Loader2 } from 'lucide-react'
 import { lockScroll, unlockScroll } from './scrollLock'
@@ -38,6 +38,7 @@ export function ConfirmAction({
   children,
 }: ConfirmActionProps) {
   const [confirmInput, setConfirmInput] = useState('')
+  const cancelButton = useRef<HTMLButtonElement>(null)
 
   // Reset input when modal opens/closes
   useEffect(() => {
@@ -46,18 +47,27 @@ export function ConfirmAction({
     }
   }, [isOpen])
 
-  // Escape key handler
+  // The keyboard is in the question while it is open, on the answer that changes nothing, and then where it was
+  useEffect(() => {
+    if (!isOpen) return
+    const before = document.activeElement as HTMLElement | null
+    cancelButton.current?.focus()
+    return () => before?.focus()
+  }, [isOpen])
+
+  // Escape key handler. It is only for the question: the panel under it, which hears that key too, stays
   useEffect(() => {
     if (!isOpen) return
 
     function handleKeyDown(e: KeyboardEvent) {
       if (e.key === 'Escape') {
+        e.stopPropagation()
         onCancel()
       }
     }
 
-    document.addEventListener('keydown', handleKeyDown)
-    return () => document.removeEventListener('keydown', handleKeyDown)
+    document.addEventListener('keydown', handleKeyDown, true)
+    return () => document.removeEventListener('keydown', handleKeyDown, true)
   }, [isOpen, onCancel])
 
   // Body scroll lock (shared counter)
@@ -141,6 +151,7 @@ export function ConfirmAction({
 
           <div className="flex items-center justify-center gap-3 mt-6">
             <button
+              ref={cancelButton}
               type="button"
               onClick={onCancel}
               className="px-4 py-2 rounded text-sm text-gray-400 hover:text-white hover:bg-gray-700 transition-colors"

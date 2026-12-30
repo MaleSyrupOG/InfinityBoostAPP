@@ -1,10 +1,11 @@
 """Operations API endpoints for scheduling, disputes, capacity, and SLA."""
 import logging
 import uuid
+from collections import Counter
 import os
 import aiofiles
 from datetime import datetime
-from typing import Optional
+from typing import Literal, Optional
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, UploadFile, File
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -159,6 +160,7 @@ class SLAActiveOrderItem(BaseModel):
 
 class SLAActiveResponse(BaseModel):
     total: int
+    by_status: dict[str, int]  # of all of them, and not only of the ones that come
     limit: int
     offset: int
     orders: list[SLAActiveOrderItem]
@@ -401,7 +403,7 @@ async def _refuse_unless_takes_part(db: AsyncSession, dispute: Dispute, user: Us
 
 @router.get("/disputes")
 async def list_disputes(
-    status: Optional[DisputeStatus] = None,
+    status: DisputeStatus | Literal["unresolved"] | None = Query(None, description='"unresolved": neither resolved nor closed'),
     category: Optional[DisputeCategory] = None,
     assigned_to: Optional[uuid.UUID] = None,
     limit: int = Query(50, le=100),
@@ -409,7 +411,7 @@ async def list_disputes(
     current_user: User = require_permission(MANAGE_ORDERS)
 ):
     """List disputes (admin only)."""
-    disputes = await operations_service.get_disputes(
+    disputes, total = await operations_service.get_disputes(
         db, status=status, category=category, assigned_to=assigned_to, limit=limit
     )
     about_its_gold = await _about_its_gold(db, current_user, *disputes)
@@ -438,7 +440,8 @@ async def list_disputes(
                 "message_count": len(d.messages)
             }
             for d in disputes
-        ]
+        ],
+        "total": total,
     }
 
 
@@ -1292,7 +1295,7 @@ async def list_sla_breaches(
     current_user: User = require_permission(MANAGE_ORDERS)
 ):
     """List SLA breaches."""
-    breaches = await operations_service.get_sla_breaches(db, status=status, limit=limit)
+    breaches, total = await operations_service.get_sla_breaches(db, status=status, limit=limit)
 
     return {
         "breaches": [
@@ -1309,7 +1312,8 @@ async def list_sla_breaches(
                 "created_at": b.created_at.isoformat()
             }
             for b in breaches
-        ]
+        ],
+        "total": total,
     }
 
 
@@ -1336,42 +1340,26 @@ async def get_active_sla_status(
     Returns SLA check results for every CONFIRMED, ROLLING, or IN_PROGRESS order.
     Optionally filters to only orders whose worst SLA status matches *status_filter*.
     """
-    # Parse optional status filter
-    allowed_statuses = None
-    if status_filter:
-        allowed_statuses = {s.strip().lower() for s in status_filter.split(",")}
-
-    items = []
-    for order, paid_at in await operations_service.get_sla_orders(db):
-        try:
-            sla = await operations_service.check_order_sla(db, order, paid_at)
-        except Exception:
-            logger.exception("SLA check failed for order %s", order.id)
-            continue
-
-        overall = sla.get("status", "ok")
-
-        if allowed_statuses and overall not in allowed_statuses:
-            continue
-
-        items.append({
-            "order_id": str(order.id),
-            "order_number": order.order_number,
-            "service_name": order.sold_as(order.service),
-            "status": order.status.value,
-            "booster_name": order.booster.discord_username if order.booster else None,
-            "sla_status": overall,
-            "completion_source": sla.get("completion_source"),
-            "breaches": sla.get("breaches", []),
-            "config": sla.get("config"),
-        })
-
-    total = len(items)
-    paginated = items[offset:offset + limit]
+    wanted = {s.strip().lower() for s in status_filter.split(",")} if status_filter else None
+    checked = await operations_service.get_sla_status(db, wanted)
 
     return {
-        "total": total,
+        "total": len(checked),
+        "by_status": Counter(sla["status"] for _, sla in checked),
         "limit": limit,
         "offset": offset,
-        "orders": paginated,
+        "orders": [
+            {
+                "order_id": str(order.id),
+                "order_number": order.order_number,
+                "service_name": order.sold_as(order.service),
+                "status": order.status.value,
+                "booster_name": order.booster.discord_username if order.booster else None,
+                "sla_status": sla["status"],
+                "completion_source": sla["completion_source"],
+                "breaches": sla["breaches"],
+                "config": sla.get("config"),
+            }
+            for order, sla in checked[offset:offset + limit]
+        ],
     }

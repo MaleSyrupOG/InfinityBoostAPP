@@ -6,6 +6,7 @@ import { useAuth } from '../../../context/AuthContext'
 import { hasRole } from '../../../services/api/auth'
 import { API_URL, categoryName, FlashSale, Game, gamesApi, marketingApi, Service, servicesApi } from '../../../services/api'
 import { ConfirmAction, useToast } from '../../../components/admin/shared'
+import DeletePictureDialog, { type PictureToDelete } from '../../../components/admin/DeletePictureDialog'
 import CountdownTimer from '../../../components/CountdownTimer'
 import { useServicesTabMutations } from './useServicesTabMutations'
 import ServiceImportPanel from './ServiceImportPanel'
@@ -53,6 +54,7 @@ export default function ServicesTab() {
   const [isCreatingBundle, setIsCreatingBundle] = useState(false)
   const [deleteServiceTarget, setDeleteServiceTarget] = useState<string | null>(null)
   const [deleteBundleTarget, setDeleteBundleTarget] = useState<string | null>(null)
+  const [picture, setPicture] = useState<PictureToDelete | null>(null)
   const [gameFilter, setGameFilter] = useState<string>('all')
   const [bundleFormGameId, setBundleFormGameId] = useState<string>('')
   const [editingFlashSale, setEditingFlashSale] = useState<FlashSale | null>(null)
@@ -262,7 +264,8 @@ export default function ServicesTab() {
                           />
                         </label>
                         <button
-                          onClick={() => mutations.deleteImageMutation.mutate(service.id)}
+                          onClick={() => setPicture({ of: service.name, onDelete: () => mutations.deleteImageMutation.mutate(service.id) })}
+                          aria-label={`Delete the picture of ${service.name}`}
                           className="bg-red-600 hover:bg-red-700 text-white p-1 rounded text-xs"
                         >
                           X
@@ -574,7 +577,7 @@ export default function ServicesTab() {
         games={availableGames}
         onClose={() => { setIsCreatingService(false); setEditingService(null) }}
         onImageUpload={handleImageUpload}
-        onImageDelete={(id) => mutations.deleteImageMutation.mutate(id)}
+        onImageDelete={({ id, name }) => setPicture({ of: name, onDelete: () => mutations.deleteImageMutation.mutate(id) })}
         createServiceMutation={mutations.createServiceMutation}
         updateServiceMutation={mutations.updateServiceMutation}
         addToast={addToast}
@@ -592,6 +595,7 @@ export default function ServicesTab() {
         updateBundleMutation={mutations.updateBundleMutation}
         uploadBundleImageMutation={mutations.uploadBundleImageMutation}
         deleteBundleImageMutation={mutations.deleteBundleImageMutation}
+        onDeletePicture={setPicture}
         setEditingBundle={setEditingBundle}
       />
 
@@ -628,6 +632,8 @@ export default function ServicesTab() {
           isPending={checkingDelete || mutations.deleteServiceMutation.isPending}
         />
       )}
+
+      <DeletePictureDialog picture={picture} onClose={() => setPicture(null)} />
 
       {/* Delete Bundle Confirmation */}
       <ConfirmAction

@@ -122,6 +122,8 @@ export const QUERY_KEYS = {
   adminBoosterPayments: ['admin-booster-payments'] as const,
   goldReceivers: ['gold-receivers'] as const,
   adminHandOvers: ['admin-hand-overs'] as const,
+  /** Who waits for gold that nobody has sent, and the payouts that are open: Command Center, the menu and the pages of the payouts. */
+  owed: ['admin-owed'] as const,
   adminSlaBreaches: ['admin-sla-breaches'] as const,
   adminReviews: ['admin-reviews'] as const,
   adminTransactions: ['admin-transactions'] as const,
@@ -130,8 +132,6 @@ export const QUERY_KEYS = {
   // ---------------------------------------------------------------------------
   // Analytics
   // ---------------------------------------------------------------------------
-  adminTrendCurrent: (days: number) => ['admin-trend-current', days] as const,
-  adminTrendDouble: (days: number) => ['admin-trend-double', days] as const,
   analyticsRevenue: (days: number) => ['analytics-revenue', days] as const,
   analyticsServices: (days: number) => ['analytics-services', days] as const,
   analyticsPeakHours: (days: number) =>

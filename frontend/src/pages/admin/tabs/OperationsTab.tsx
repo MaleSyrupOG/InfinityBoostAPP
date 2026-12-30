@@ -7,7 +7,7 @@ import { hasRole } from '../../../services/api/auth'
 import { ROUTES } from '../../../constants/routes'
 import { BoosterShift, categoryName, categoryOptions, operationsApi, SLABreach, SLAConfig } from '../../../services/api'
 import BoosterRanking from './BoosterRanking'
-import { DataTable, type Column, SlidePanel, ConfirmAction, useToast } from '../../../components/admin/shared'
+import { DataTable, type Column, OnlySome, SlidePanel, ConfirmAction, useToast } from '../../../components/admin/shared'
 import { FailedQuery } from '../../../components/ui/QueryError'
 import OrderLink from '../../../components/admin/OrderLink'
 import StatusBadge from '../../../components/ui/StatusBadge'
@@ -312,6 +312,7 @@ export default function OperationsTab() {
             emptyMessage="No SLA breaches"
             emptyDescription="No SLA breaches recorded."
           />
+          <OnlySome shown={breaches.length} total={slaBreachesQuery.data?.data?.total} />
         </div>
 
         <BoosterRanking />

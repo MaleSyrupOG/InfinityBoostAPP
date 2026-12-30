@@ -16,6 +16,15 @@ export function resolveUploadUrl(path: string): string {
   return `${API_URL}${path}`
 }
 
+/** What every list with pages takes: what is searched and put in order is all of it, and not the page that comes. */
+export interface AskedOfTheApi {
+  search?: string
+  sort?: string
+  direction?: 'asc' | 'desc'
+  page?: number
+  page_size?: number
+}
+
 export const api = axios.create({
   baseURL: API_URL,
   headers: {

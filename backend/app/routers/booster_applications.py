@@ -10,9 +10,11 @@ import secrets
 from app.config import get_settings
 from app.middleware import rate_limit_submissions
 from app.database import get_db
+from app.models.advertiser_application import AdvertiserApplication
 from app.models.booster_application import BoosterApplication, BoosterApplicationStatus
 from app.models.user import User, UserRole
 from app.owner import refuse_to_touch
+from app.schemas.advertiser_application import AdvertiserApplicationResponse
 from app.schemas.booster_application import (
     BoosterApplicationCreate,
     BoosterApplicationForm,
@@ -184,7 +186,7 @@ async def list_applications(
     db: AsyncSession = Depends(get_db)
 ):
     """List all booster applications (admin only)."""
-    query = select(BoosterApplication).order_by(BoosterApplication.created_at.desc())
+    query = select(BoosterApplication).order_by(BoosterApplication.created_at.desc(), BoosterApplication.id)
 
     if status:
         query = query.where(BoosterApplication.status == status)
@@ -408,16 +410,25 @@ async def submit_bot_application(
     return BoosterApplicationResponse.model_validate(application)
 
 
-@router.get(
-    "/bot/booster-applications", response_model=list[BoosterApplicationResponse], dependencies=[Depends(verify_bot_key)],
-)
+@router.get("/bot/applications", dependencies=[Depends(verify_bot_key)])
 async def list_bot_applications(
     status: BoosterApplicationStatus | None = None,
     admin: User = discord_permission(MANAGE_RECRUITMENT),
     db: AsyncSession = Depends(get_db),
 ):
-    """The list of the panel, for /applications."""
-    return await list_applications(status, 1, 50, admin, db)
+    """For /applications: how many there are of the boosters and of the advertisers, and the newest ones of each, as in the panel."""
+    kinds = {
+        "boosters": (BoosterApplication, BoosterApplicationResponse, status),
+        "advertisers": (AdvertiserApplication, AdvertiserApplicationResponse, status and status.value),
+    }
+    said = {}
+    for kind, (model, view, state) in kinds.items():
+        wanted = [model.status == state] if state else []
+        newest = await db.scalars(select(model).where(*wanted).order_by(model.created_at.desc(), model.id).limit(10))
+        said[kind] = {
+            "total": await db.scalar(select(func.count(model.id)).where(*wanted)), "applications": [view.model_validate(one) for one in newest],
+        }
+    return said
 
 
 @router.get("/bot/booster-applications/waiting", dependencies=[Depends(verify_bot_key)])

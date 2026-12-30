@@ -3,7 +3,7 @@ import { copy } from '../../../utils/copy'
 import { useState } from 'react'
 import { Copy, Check, Eye } from 'lucide-react'
 import { PaidOrders } from '../../../components/admin/OrderLink'
-import { SlidePanel } from '../../../components/admin/shared'
+import { ConfirmAction, SlidePanel } from '../../../components/admin/shared'
 import { ANOTHER_ADMIN_PAYS, paysThemselves } from '../../../utils/permissions'
 import StatusBadge from '../../../components/ui/StatusBadge'
 import { DetailRow, LifecycleStep } from './BoosterPaysHelpers'
@@ -34,6 +34,7 @@ export default function PaymentDetailPanel({
   onViewedCodeClear,
 }: PaymentDetailPanelProps) {
   const [codeCopied, setCodeCopied] = useState(false)
+  const [isCancelling, setIsCancelling] = useState(false)
 
   const handleClose = () => {
     onClose()
@@ -80,11 +81,7 @@ export default function PaymentDetailPanel({
         )}
         {draft && (
           <button
-            onClick={() => {
-              if (window.confirm('Only cancel if no gold was sent. Return these orders to the payout queue?')) {
-                onAction(row.id, 'cancel')
-              }
-            }}
+            onClick={() => setIsCancelling(true)}
             disabled={updating}
             className="text-sm bg-red-600 hover:bg-red-700 px-4 py-2 rounded font-medium disabled:opacity-50 transition-colors"
           >
@@ -102,6 +99,7 @@ export default function PaymentDetailPanel({
   }
 
   return (
+    <>
     <SlidePanel
       isOpen={selectedPayment !== null}
       onClose={handleClose}
@@ -213,6 +211,19 @@ export default function PaymentDetailPanel({
         </div>
       )}
     </SlidePanel>
+    <ConfirmAction
+      isOpen={isCancelling && selectedPayment !== null}
+      onConfirm={() => {
+        if (selectedPayment) onAction(selectedPayment.id, 'cancel')
+        setIsCancelling(false)
+      }}
+      onCancel={() => setIsCancelling(false)}
+      title="Cancel Payout"
+      message={`Only cancel it if no gold was sent. The ${formatGold(selectedPayment?.amount ?? 0)} of ${selectedPayment?.booster_name} goes back to the queue, and its code stops working.`}
+      confirmLabel="Cancel Payout"
+      cancelLabel="Keep It"
+    />
+    </>
   )
 }
 

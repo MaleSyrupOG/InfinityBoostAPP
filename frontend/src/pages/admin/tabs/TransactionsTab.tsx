@@ -1,7 +1,9 @@
 import PageTitle from '../../../components/PageTitle'
 import { counted, formatDateTime, formatGold } from '../../../utils/format'
 import { useState, type ReactNode } from 'react'
-import { useQuery } from '@tanstack/react-query'
+import { keepPreviousData, useQuery } from '@tanstack/react-query'
+import { useAsked } from '../../../hooks/useAsked'
+import { everyPage } from '../../../utils/everyPage'
 import { useAuth } from '../../../context/AuthContext'
 import { hasRole } from '../../../services/api/auth'
 import { adminApi } from '../../../services/api'
@@ -128,10 +130,13 @@ export default function TransactionsTab() {
   const [selectedTransaction, setSelectedTransaction] = useState<Transaction | null>(null)
   const [deciding, setDeciding] = useState<Deciding | null>(null)
 
-  const { data: transactionsData, isLoading: transactionsLoading, isLoadingError, error, refetch, isFetching } = useQuery({
-    queryKey: ['admin-transactions'],
-    queryFn: () => adminApi.listTransactions({ page_size: 100 }),
+  const { asked, forApi, ask } = useAsked()
+
+  const { data: transactionsData, isLoading: transactionsLoading, isLoadingError, error, refetch, isFetching, isPlaceholderData } = useQuery({
+    queryKey: ['admin-transactions', forApi],
+    queryFn: () => adminApi.listTransactions(forApi),
     enabled: isAuthenticated && hasRole(user, 'admin'),
+    placeholderData: keepPreviousData,
   })
 
   const { data: transactionStatsData, isLoading: statsLoading } = useQuery({
@@ -199,9 +204,13 @@ export default function TransactionsTab() {
             searchPlaceholder="Search by order number..."
             searchKeys={['order_number', 'type', 'confirmed_by_discord_username']}
             onRowClick={(row) => setSelectedTransaction(row)}
-            emptyMessage="No transactions recorded yet"
-            emptyDescription="Transactions will appear here once orders are processed"
+            emptyMessage={asked.search ? 'No transactions found' : 'No transactions recorded yet'}
+            emptyDescription={asked.search ? 'Try adjusting your search' : 'Transactions will appear here once orders are processed'}
             exportFilename="transactions"
+            pages={{
+              asked, ask, total: transactionsData?.data?.total ?? 0, isOld: isPlaceholderData,
+              every: () => everyPage<Transaction>(100, (page) => adminApi.listTransactions({ ...forApi, page, page_size: 100 }).then(({ data }) => ({ rows: data.transactions, total: data.total }))),
+            }}
           />
         )}
       </div>

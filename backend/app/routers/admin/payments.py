@@ -19,12 +19,24 @@ from app.models.order import (
 from app.models.transaction import Transaction, TransactionType
 from app.permissions import require_permission, MANAGE_PAYMENTS
 from app.services.auth import has_role
-from app.services.commission_service import calculate_commission, order_rate_bp, paid_commissions, paid_out, settled, tier_rates
+from app.services.commission_service import (
+    calculate_commission, order_rate_bp, orders_on_their_way, paid_commissions, paid_out, settled, tier_rates, waiting_commissions,
+)
+from app.services.owed_gold import owed_now
 from app.services.assembly_service import booster_share, estimate_payout_per_booster
 
 logger = logging.getLogger(__name__)
 
 router = APIRouter()
+
+
+@router.get("/owed")
+async def get_owed(
+    admin: User = require_permission(MANAGE_PAYMENTS),
+    db: AsyncSession = Depends(get_db),
+):
+    """Who waits for gold that nobody has sent, and the payouts that are open."""
+    return await owed_now(db)
 
 
 def _of_a_run(unpaid: int) -> str:
@@ -311,6 +323,9 @@ async def get_advertiser_earnings(
             "completed_orders": 0,
             "in_progress_orders": 0,
             "unpaid_order_ids": [],
+            # What nobody has sent of it, and the orders that a payout of that gold can name
+            "waiting": 0,
+            "waiting_order_ids": [],
         })
 
     for order in orders:
@@ -354,6 +369,12 @@ async def get_advertiser_earnings(
 
     for totals in advertiser_totals.values():
         totals.update(settled(totals["total_earnings"], totals["total_paid"]))
+        if totals["unpaid"]:
+            advertiser = await db.get(User, UUID(totals["id"]))
+            waiting, sent = await waiting_commissions(db, advertiser), await orders_on_their_way(db, advertiser)
+            can_name = set(totals["unpaid_order_ids"]) - sent
+            totals["waiting"] = sum(gold for _, gold in waiting)
+            totals["waiting_order_ids"] = [str(order.id) for order, _ in waiting if str(order.id) in can_name]
 
     return {
         "orders": earnings,

@@ -1,4 +1,5 @@
 import { api } from './client'
+import { everyPage } from '../../utils/everyPage'
 
 // Booster Applications
 export interface BoosterApplication {
@@ -62,8 +63,9 @@ export const boosterApplicationsApi = {
   checkStatus: (discordId: string) =>
     api.get<BoosterApplicationStatusCheck>(`/booster-applications/check/${discordId}`),
   // Admin endpoints
+  /** All of them: the page searches here. */
   list: (status?: string) =>
-    api.get<BoosterApplication[]>('/admin/booster-applications', { params: { status } }),
+    everyPage(100, (page) => api.get<BoosterApplication[]>('/admin/booster-applications', { params: { status, page, page_size: 100 } }).then(({ data }) => ({ rows: data }))),
   getStats: () =>
     api.get<BoosterApplicationStats>('/admin/booster-applications/stats'),
   get: (id: string) =>
@@ -135,8 +137,9 @@ export const advertiserApplicationsApi = {
   checkStatus: (discordId: string) =>
     api.get<AdvertiserApplicationStatusCheck>(`/advertiser-applications/check/${discordId}`),
   // Admin endpoints
+  /** All of them: the page searches here. */
   list: (status?: string) =>
-    api.get<AdvertiserApplication[]>('/admin/advertiser-applications', { params: { status } }),
+    everyPage(100, (page) => api.get<AdvertiserApplication[]>('/admin/advertiser-applications', { params: { status, page, page_size: 100 } }).then(({ data }) => ({ rows: data }))),
   getStats: () =>
     api.get<AdvertiserApplicationStats>('/admin/advertiser-applications/stats'),
   get: (id: string) =>

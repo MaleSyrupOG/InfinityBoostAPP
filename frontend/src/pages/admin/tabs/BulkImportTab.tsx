@@ -107,7 +107,6 @@ export default function BulkImportTab() {
               />
               <div className="text-4xl mb-2">&#128193;</div>
               <div className="text-gray-400">Click to select CSV file</div>
-              <div className="text-xs text-gray-500 mt-1">or drag and drop</div>
             </div>
             <p className="mt-3 text-xs text-gray-400">
               Imported orders wait for their payment, like any other, and are cancelled if it does not arrive in time.

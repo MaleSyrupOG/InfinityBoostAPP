@@ -2,7 +2,7 @@
 
 from fastapi import APIRouter, Depends, Query
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select
+from sqlalchemy import case, func, select
 from sqlalchemy.orm import selectinload
 
 from app.database import get_db
@@ -27,11 +27,12 @@ async def list_all_reviews(
         selectinload(Review.customer),
         selectinload(Review.booster),
         selectinload(Review.order).selectinload(Order.service),
-    ).order_by(Review.created_at.desc())
+    ).order_by(Review.created_at.desc(), Review.id.desc())
     query = query.offset((page - 1) * page_size).limit(page_size)
     result = await db.execute(query)
     reviews = result.scalars().all()
 
+    stats = await _stats(db)
     review_list = []
     for review in reviews:
         # All data already loaded via selectinload - no extra queries!
@@ -63,28 +64,33 @@ async def list_all_reviews(
             "updated_at": review.updated_at.isoformat() if review.updated_at else None,
         })
 
-    # Calculate stats
-    total_reviews = len(review_list)
-    avg_rating = sum(r["rating"] for r in review_list) / total_reviews if total_reviews > 0 else 0
-    avg_communication = sum(r["communication_rating"] for r in review_list if r["communication_rating"]) / len([r for r in review_list if r["communication_rating"]]) if any(r["communication_rating"] for r in review_list) else 0
-    avg_speed = sum(r["speed_rating"] for r in review_list if r["speed_rating"]) / len([r for r in review_list if r["speed_rating"]]) if any(r["speed_rating"] for r in review_list) else 0
-    avg_skill = sum(r["skill_rating"] for r in review_list if r["skill_rating"]) / len([r for r in review_list if r["skill_rating"]]) if any(r["skill_rating"] for r in review_list) else 0
-    recommend_rate = len([r for r in review_list if r["would_recommend"]]) / len([r for r in review_list if r["would_recommend"] is not None]) * 100 if any(r["would_recommend"] is not None for r in review_list) else 0
-
-    # Rating distribution
-    rating_distribution = {1: 0, 2: 0, 3: 0, 4: 0, 5: 0}
-    for r in review_list:
-        rating_distribution[r["rating"]] = rating_distribution.get(r["rating"], 0) + 1
-
     return {
         "reviews": review_list,
-        "stats": {
-            "total_reviews": total_reviews,
-            "average_rating": round(avg_rating, 2),
-            "average_communication": round(avg_communication, 2),
-            "average_speed": round(avg_speed, 2),
-            "average_skill": round(avg_skill, 2),
-            "recommend_rate": round(recommend_rate, 1),
-            "rating_distribution": rating_distribution,
-        },
+        "total": stats["total_reviews"],
+        "stats": stats,
+    }
+
+
+async def _stats(db: AsyncSession) -> dict:
+    """Of all the reviews, and not of the page that is read. What nobody has rated has no average: a zero would be the worst one."""
+    scores = (Review.rating, Review.communication_rating, Review.speed_rating, Review.skill_rating)
+    row = (await db.execute(select(
+        func.count(Review.id), *(func.avg(score) for score in scores), func.avg(case((Review.would_recommend, 100.0), else_=0.0)).filter(
+            Review.would_recommend.is_not(None),
+        ),
+    ))).one()
+    total, rating, communication, speed, skill, recommend = row
+    given = dict((await db.execute(select(Review.rating, func.count(Review.id)).group_by(Review.rating))).all())
+
+    def average(value, digits: int = 2) -> float | None:
+        return None if value is None else round(float(value), digits)
+
+    return {
+        "total_reviews": total,
+        "average_rating": average(rating),
+        "average_communication": average(communication),
+        "average_speed": average(speed),
+        "average_skill": average(skill),
+        "recommend_rate": average(recommend, 1),
+        "rating_distribution": {stars: given.get(stars, 0) for stars in range(1, 6)},
     }

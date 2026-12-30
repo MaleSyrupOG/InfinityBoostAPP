@@ -1,5 +1,5 @@
 import type { SeatOfOrder } from './raids'
-import { api } from './client'
+import { api, type AskedOfTheApi } from './client'
 import type { GameRole } from '../../utils/wow-constants'
 
 export interface OrderBooster {
@@ -373,7 +373,8 @@ export interface UpdateOrderData {
 }
 
 export const ordersApi = {
-  list: (params?: { status?: string; page?: number; page_size?: number; my_orders?: boolean; booster_orders?: boolean; game_id?: string; date_from?: string; date_to?: string }) =>
+  /** `sla`: only for the admins, the orders that are late or about to be. */
+  list: (params?: { status?: string; sla?: string; my_orders?: boolean; booster_orders?: boolean; game_id?: string; date_from?: string; date_to?: string } & AskedOfTheApi) =>
     api.get('/orders/', { params }),
   get: (id: string) => api.get(`/orders/${id}`),
   lookup: (orderNumber: string) => api.get(`/orders/lookup/${orderNumber}`),

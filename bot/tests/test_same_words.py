@@ -522,13 +522,13 @@ async def test_no_message_shows_a_word_of_the_program(api, fake_guild, run, admi
 
 
 async def test_the_applications_say_what_somebody_does_with_its_name(run, admin_api):  # noqa: F811
-    admin_api.answers["get", "/bot/booster-applications"] = (200, [{
+    admin_api.answers["get", "/bot/applications"] = (200, {"boosters": {"total": 1, "applications": [{
         "discord_username": "Leo", "status": "pending", "specialties": ["mythic_plus", "pvp"], "character_name": "Thrall",
-        "character_realm": "Draenor", "region": "EU", "hours_per_week": 10,
-    }])
+        "character_realm": "Draenor", "region": "EU", "hours_per_week": 10, "created_at": "2026-12-30T10:00:00",
+    }]}, "advertisers": {"total": 0, "applications": []}})
 
     (shown,), _ = await run(ApplicationsCog.view_applications, "pending")
 
-    assert shown.title == "Booster Applications (Pending)"
+    assert shown.title == "Applications (Pending)"
     names = [option.label for option in SpecialtySelectView(None).specialty_select.options if option.value in ("mythic_plus", "pvp")]
     assert shown.fields[0].value.endswith("Specialties: " + ", ".join(names))

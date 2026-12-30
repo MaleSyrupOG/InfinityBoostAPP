@@ -6,15 +6,15 @@ could never be deleted: the question of the web says how much they lose.
 from sqlalchemy import and_, exists, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models.advertiser_payment import AdvertiserPayment, AdvertiserPaymentStatus
+from app.models.advertiser_payment import AdvertiserPayment
 from app.models.booster_payment import BoosterPayment
 from app.models.operations import Dispute, DisputeStatus
-from app.models.order import Order, OrderBooster, OrderBoosterStatus, OrderRoll, OrderStatus, _utc_now_naive
+from app.models.order import Order, OrderBooster, OrderBoosterStatus, OrderRoll, OrderStatus
 from app.models.raid import ENDED, NOT_CLOSED, WENT, RaidRun, RaidSignup
 from app.models.user import User
 from app.services.booster_payouts import open_payout_filter, open_payouts, owed_places, paid_orders
 from app.services.collected_orders import what_they_have
-from app.services.commission_service import waiting_commissions
+from app.services.commission_service import open_commission_filter, waiting_commissions
 from app.services.dispute_refunds import gold_to_give
 from app.services.operations_service import takes_part
 
@@ -96,7 +96,7 @@ async def _as_a_booster(db: AsyncSession, who: User) -> list[str]:
 
 async def _as_an_advertiser(db: AsyncSession, who: User) -> list[str]:
     found = []
-    on_its_way = await db.scalar(select(func.sum(AdvertiserPayment.amount)).where(AdvertiserPayment.advertiser_id == who.id, _is_open(AdvertiserPayment)))
+    on_its_way = await db.scalar(select(func.sum(AdvertiserPayment.amount)).where(AdvertiserPayment.advertiser_id == who.id, open_commission_filter()))
     if on_its_way:
         found.append(f"A payout of {on_its_way:,}g as an advertiser waits for them to confirm it, or to be sent")
     if owed := sum(gold for _, gold in await waiting_commissions(db, who)):
@@ -106,20 +106,11 @@ async def _as_an_advertiser(db: AsyncSession, who: User) -> list[str]:
     return found
 
 
-def _is_open(payment: type[AdvertiserPayment]):
-    """As open_payout_filter, for the payouts of the advertisers."""
-    return or_(
-        and_(payment.status == AdvertiserPaymentStatus.PENDING.value, payment.expires_at >= _utc_now_naive()),
-        payment.status == AdvertiserPaymentStatus.AWAITING_CONFIRMATION.value,
-        and_(payment.status == AdvertiserPaymentStatus.EXPIRED.value, payment.sent_at.is_not(None)),
-    )
-
-
 async def _that_they_opened(db: AsyncSession, who: User) -> list[str]:
     """Somebody who was an admin: another one cannot send what they opened."""
     if await db.scalar(select(or_(
         exists().where(BoosterPayment.admin_id == who.id, open_payout_filter()),
-        exists().where(AdvertiserPayment.admin_id == who.id, _is_open(AdvertiserPayment)),
+        exists().where(AdvertiserPayment.admin_id == who.id, open_commission_filter()),
     ))):
         return ["A payout that they opened for somebody is not over"]
     return []

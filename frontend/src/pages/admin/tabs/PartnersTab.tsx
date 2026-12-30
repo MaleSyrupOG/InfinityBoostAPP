@@ -4,6 +4,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import { api } from '../../../services/api/client'
 import { DataTable, type Column } from '../../../components/admin/shared/DataTable'
+import { ConfirmAction } from '../../../components/admin/shared/ConfirmAction'
 import { SlidePanel } from '../../../components/admin/shared/SlidePanel'
 import { Copy, ShieldAlert, ShieldCheck } from 'lucide-react'
 import { apiReason } from '../../../utils/apiError'
@@ -53,6 +54,7 @@ export default function PartnersTab() {
   const [showCreate, setShowCreate] = useState(false)
   const [editingPartner, setEditingPartner] = useState<Partner | null>(null)
   const [newApiKey, setNewApiKey] = useState<string | null>(null)
+  const [revokeTarget, setRevokeTarget] = useState<Partner | null>(null)
 
   const partnersQuery = useQuery({
     queryKey: ['admin-partners'],
@@ -89,6 +91,7 @@ export default function PartnersTab() {
       toast.success('Partner revoked')
     },
     onError: (err: any) => toast.error(apiReason(err, 'Failed to revoke')),
+    onSettled: () => setRevokeTarget(null),
   })
 
   const handleCreate = (e: React.FormEvent<HTMLFormElement>) => {
@@ -183,12 +186,22 @@ export default function PartnersTab() {
         exportFilename="api-partners"
         actions={(row) => row.is_active ? (
           <button
-            onClick={(e) => { e.stopPropagation(); revokeMutation.mutate(row.id) }}
+            onClick={(e) => { e.stopPropagation(); setRevokeTarget(row) }}
             className="text-xs text-red-400 hover:text-red-300"
           >
             Revoke
           </button>
         ) : null}
+      />
+
+      <ConfirmAction
+        isOpen={revokeTarget !== null}
+        onConfirm={() => revokeTarget && revokeMutation.mutate(revokeTarget.id)}
+        onCancel={() => setRevokeTarget(null)}
+        title="Revoke Key"
+        message={`The key of ${revokeTarget?.name} stops working at once, and it cannot be turned on again: they need a new partner with another key. The orders that they have made go on.`}
+        confirmLabel="Revoke"
+        isPending={revokeMutation.isPending}
       />
 
       {/* Create Partner Panel */}

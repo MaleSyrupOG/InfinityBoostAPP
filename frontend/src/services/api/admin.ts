@@ -1,4 +1,6 @@
-import { api } from './client'
+import { api, type AskedOfTheApi } from './client'
+import type { User } from './auth'
+import { everyPage } from '../../utils/everyPage'
 import type { Team } from '../../utils/team'
 import type { HandOver, Order, Refund } from './orders'
 
@@ -53,13 +55,14 @@ export interface AdminReview {
   updated_at: string | null
 }
 
+/** Of all of them. Null: nobody has said it yet. */
 export interface AdminReviewStats {
   total_reviews: number
-  average_rating: number
-  average_communication: number
-  average_speed: number
-  average_skill: number
-  recommend_rate: number
+  average_rating: number | null
+  average_communication: number | null
+  average_speed: number | null
+  average_skill: number | null
+  recommend_rate: number | null
   rating_distribution: Record<number, number>
 }
 
@@ -209,11 +212,30 @@ async function hasRightCode({ order_id, payment_code }: Omit<OrderPayment, 'team
   return payment_code.replace(/\s/g, '').toUpperCase() === data.verification_code.toUpperCase()
 }
 
+interface Owed {
+  /** Who waits for gold that nobody has sent, the one who has waited most first. */
+  waiting: { id: string; name: string; gold: number; since: string }[]
+  /** The payouts that are open. `to_send`: the ones whose gold nobody has sent. */
+  started: { payouts: number; gold: number; to_send: number }
+}
+
+export interface AdminStats {
+  total_orders: number
+  orders_by_status?: Record<string, number>
+  total_gold_earned: number
+  orders_today: number
+  /** Each figure, and the same one of the 7 days before. */
+  last_7_days: Record<'orders' | 'earnings', { now: number; before: number }>
+}
+
 export const adminApi = {
   createOrder: (data: AdminCreateOrderData) =>
     api.post<AdminOrderResponse>('/admin/orders', data),
-  getStats: () => api.get('/admin/stats'),
-  listUsers: (role?: string) => api.get('/admin/users', { params: { role } }),
+  /** `today`: when the day of whoever looks begins. */
+  getStats: (today?: string) => api.get<AdminStats>('/admin/stats', { params: { today } }),
+  getOwed: () => api.get<{ boosters: Owed; advertisers: Owed }>('/admin/owed'),
+  /** All of them: the page searches here. */
+  listUsers: (role?: string) => everyPage(100, (page) => api.get<User[]>('/admin/users', { params: { role, page, page_size: 100 } }).then(({ data }) => ({ rows: data }))),
   updateUser: (id: string, data: { role?: string; roles?: string[]; is_available?: boolean; advertiser_tier?: string; specialties?: string[] }) =>
     // `roles_in_discord`: false if Discord did not take the new roles. Then the website goes back to what the server says.
     // `has_gold`: what somebody who is no advertiser any more still has of their customers, and owes.
@@ -231,8 +253,9 @@ export const adminApi = {
     api.post(`/admin/tiers/override/${userId}`, { new_tier: newTier, reason }),
   updatePermissions: (userId: string, permissions: string[]) =>
     api.patch(`/admin/users/${userId}/permissions`, { permissions }),
+  /** All of them, by their name: an order can be given to any. */
   listBoosters: (availableOnly?: boolean) =>
-    api.get('/admin/boosters', { params: { available_only: availableOnly } }),
+    everyPage(100, (page) => api.get<User[]>('/admin/boosters', { params: { available_only: availableOnly, page, page_size: 100 } }).then(({ data }) => ({ rows: data }))),
   assignBooster: (orderId: string, boosterId: string, version?: number) =>
     api.post(`/admin/orders/${orderId}/assign`, null, { params: { booster_id: boosterId, version } }),
   recordTransaction: (data: CreateTransactionData) =>
@@ -245,7 +268,7 @@ export const adminApi = {
     if (team && await hasRightCode(payment)) await adminApi.setOrderTeam(payment.order_id, team)
     return adminApi.recordTransaction({ ...payment, type: 'payment' })
   },
-  listTransactions: (params?: { order_id?: string; page?: number; page_size?: number }) =>
+  listTransactions: (params?: { order_id?: string } & AskedOfTheApi) =>
     api.get('/transactions', { params }),
   getTransactionStats: () =>
     api.get('/transactions/stats/summary'),
@@ -253,8 +276,8 @@ export const adminApi = {
     api.get('/admin/booster-earnings'),
   getAdvertiserEarnings: () =>
     api.get('/admin/advertiser-earnings'),
-  getReviews: () =>
-    api.get('/admin/reviews'),
+  getReviews: (params?: { page?: number; page_size?: number }) =>
+    api.get<{ reviews: AdminReview[]; total: number; stats: AdminReviewStats | null }>('/admin/reviews', { params }),
 
   // Payment confirmation/rejection
   confirmPayment: (orderId: string, came?: CameWith) =>
@@ -269,8 +292,13 @@ export const adminApi = {
     api.post(`/admin/orders/${orderId}/review-partial-completion`, { decision, reason, version }),
 
   // Audit Logs
-  getAuditLogs: (params?: { action?: string; user_id?: string; resource_type?: string; resource_id?: string; start_date?: string; end_date?: string; limit?: number; offset?: number }) =>
-    api.get('/admin/audit-logs', { params }),
+  getAuditLogs: ({ page = 1, page_size = 50, ...params }: {
+    action?: string; user_id?: string; resource_type?: string; resource_id?: string; start_date?: string; end_date?: string
+  } & AskedOfTheApi) =>
+    api.get('/admin/audit-logs', { params: { ...params, limit: page_size, offset: (page - 1) * page_size } }),
+  /** Everybody who is in it, and not only in the page that comes. */
+  getAuditUsers: () =>
+    api.get<{ users: { id: string; name: string }[] }>('/admin/audit-logs/users'),
   getAuditActions: () =>
     api.get('/admin/audit-logs/actions'),
   getResourceTypes: () =>

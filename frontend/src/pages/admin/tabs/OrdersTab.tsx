@@ -4,18 +4,22 @@ import StatusBadge, { TeamStatusBadge } from '../../../components/ui/StatusBadge
 import { formatDateTime, formatGold, goldPaid, isPaidWithBalance, orderPrice } from '../../../utils/format'
 import { orderStatus, soldAs } from '../../../utils/status'
 import { useState, useEffect, useMemo, useCallback } from 'react'
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
-import { Link, useNavigate } from 'react-router'
+import { keepPreviousData, useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
+import { Link, useLocation, useNavigate } from 'react-router'
+import { QUERY_KEYS } from '../../../constants/queryKeys'
 import { ROUTES } from '../../../constants/routes'
+import { useAsked } from '../../../hooks/useAsked'
+import { everyPage } from '../../../utils/everyPage'
 import { useAuth } from '../../../context/AuthContext'
 import { hasPermission, hasRole } from '../../../services/api/auth'
-import { adminApi, categoryName, operationsApi, Order, OrderPayment, ordersApi, OrderTransitionHistory, User } from '../../../services/api'
+import { adminApi, categoryName, operationsApi, Order, OrderPayment, ordersApi, OrderTransitionHistory } from '../../../services/api'
 import CurrentStage from '../../../components/admin/CurrentStage'
 import OrderRefund, { RefundBadge } from '../../../components/OrderRefund'
 import type { SLAActiveOrder } from '../../../services/api'
 import OrderBoosters from '../../../components/admin/OrderBoosters'
 import { DataTable, type Column, SlidePanel, useToast, SLABadge } from '../../../components/admin/shared'
 import CancelOrderDialog from '../../../components/admin/CancelOrderDialog'
+import CompleteOrderDialog from '../../../components/admin/CompleteOrderDialog'
 import GoldCode, { NO_CODE, cameWith, saysCode } from '../../../components/admin/GoldCode'
 import NoSeatLeft, { GAVE_IT_BACK, seatGone } from '../../../components/admin/NoSeatLeft'
 import LateGold from '../../../components/admin/LateGold'
@@ -150,11 +154,15 @@ export default function OrdersTab() {
   const queryClient = useQueryClient()
   const navigate = useNavigate()
   const { addToast } = useToast()
+  const { asked, filters, forApi, ask } = useAsked('status', 'sla')
+  const list = useLocation().search
+  /** The page of an order goes back to the list as it was. */
+  const openPage = (id: string, state: object = {}) => navigate(ROUTES.adminOrderDetail(id), { state: { ...state, list } })
 
   // Panel & UI state
-  const [statusFilter, setStatusFilter] = useState<string>('')
   const [panelOrder, setPanelOrder] = useState<Order | null>(null)
   const [cancelTarget, setCancelTarget] = useState<Order | null>(null)
+  const [completeTarget, setCompleteTarget] = useState<Order | null>(null)
   const [showPaymentForm, setShowPaymentForm] = useState(false)
   const [paymentTeam, setPaymentTeam] = useState<Team | null>(null)
   const [goldCode, setGoldCode] = useState(NO_CODE)
@@ -165,15 +173,18 @@ export default function OrdersTab() {
   // Queries
   // -------------------------------------------------------------------------
 
+  const wanted = { ...forApi, status: filters.status || undefined, sla: filters.sla || undefined }
   const ordersQuery = useQuery({
-    queryKey: ['admin-orders', statusFilter],
-    queryFn: () => ordersApi.list({ status: statusFilter || undefined, page_size: 100 }),
+    queryKey: ['admin-orders', wanted],
+    queryFn: () => ordersApi.list(wanted),
     enabled: isAuthenticated && hasRole(user, 'admin'),
-    refetchInterval: panelOrder?.refund?.status === 'awaiting_confirmation' ? 5000 : false,
+    // Nobody says that an order got late: only the time does it
+    refetchInterval: panelOrder?.refund?.status === 'awaiting_confirmation' ? 5000 : filters.sla ? 60_000 : false,
+    placeholderData: keepPreviousData,
   })
   const { data: ordersData, isLoading: ordersLoading } = ordersQuery
 
-  const { data: boostersData } = useQuery({
+  const { data: boosters = [] } = useQuery({
     queryKey: ['admin-boosters'],
     queryFn: () => adminApi.listBoosters(),
     enabled: isAuthenticated && hasRole(user, 'admin'),
@@ -185,15 +196,14 @@ export default function OrdersTab() {
     enabled: !!panelOrder && showAssignForm,
   })
 
-  const { data: slaData } = useQuery({
-    queryKey: ['sla-active'],
-    queryFn: () => operationsApi.getActiveSLA(),
+  const { data: slaOrders } = useQuery({
+    queryKey: ['sla-active', 'every'],
+    queryFn: () => operationsApi.getEverySLA(),
     enabled: isAuthenticated && hasRole(user, 'admin'),
     refetchInterval: 60_000,
   })
 
   const orders: Order[] = ordersData?.data?.orders || []
-  const boosters: User[] = boostersData?.data || []
   const boosterMap = useMemo(() => new Map(boosters.map(b => [b.id, b])), [boosters])
   /** Who did an order says it by itself: the list of the boosters does not have who was deleted or is not one any more. */
   const boosterOf = useCallback((order: Order) => {
@@ -205,9 +215,9 @@ export default function OrdersTab() {
   }, [boosterMap])
   const slaMap = useMemo(() => {
     const m = new Map<string, SLAActiveOrder>()
-    for (const o of slaData?.data?.orders ?? []) m.set(o.order_id, o)
+    for (const o of slaOrders ?? []) m.set(o.order_id, o)
     return m
-  }, [slaData])
+  }, [slaOrders])
 
   // -------------------------------------------------------------------------
   // Sync panel order from fresh data after mutations
@@ -219,13 +229,18 @@ export default function OrdersTab() {
     queryFn: () => ordersApi.getHistory(panelOrderId!),
     enabled: !!panelOrderId,
   })
+  const inList = orders.find((o) => o.id === panelOrderId)
+  // What was done in the panel, or a new order, can take it out of the page of the list: it still has to say how the order is
+  const { data: aloneData } = useQuery({
+    queryKey: ['order', panelOrderId],
+    queryFn: () => ordersApi.get(panelOrderId!),
+    enabled: !!panelOrderId && !ordersLoading && !inList,
+    refetchInterval: panelOrder?.refund?.status === 'awaiting_confirmation' ? 5000 : false,
+  })
+  const fresh: Order | undefined = inList ?? (aloneData?.data?.id === panelOrderId ? aloneData?.data : undefined)
   useEffect(() => {
-    if (!panelOrderId) return
-    const fresh = orders.find((o) => o.id === panelOrderId)
-    if (fresh) {
-      setPanelOrder(fresh)
-    }
-  }, [orders, panelOrderId])
+    if (fresh) setPanelOrder((open) => (open?.id === fresh.id ? fresh : open))
+  }, [fresh])
 
   // -------------------------------------------------------------------------
   // Cross-page invalidation helper
@@ -235,6 +250,8 @@ export default function OrdersTab() {
     queryClient.invalidateQueries({ queryKey: ['admin-orders'] })
     queryClient.invalidateQueries({ queryKey: ['admin-stats'] })
     queryClient.invalidateQueries({ queryKey: ['admin-booster-earnings'] })
+    queryClient.invalidateQueries({ queryKey: QUERY_KEYS.owed })
+    queryClient.invalidateQueries({ queryKey: ['order', panelOrderId] })
   }
 
   // -------------------------------------------------------------------------
@@ -250,6 +267,7 @@ export default function OrdersTab() {
     onError: (error: Error) => {
       addToast({ type: 'error', title: 'Complete failed', message: apiReason(error, error.message) })
     },
+    onSettled: () => setCompleteTarget(null),
   })
 
   const recordPaymentMutation = useMutation({
@@ -446,7 +464,7 @@ export default function OrdersTab() {
             onClick={() => {
               if (isPaidWithBalance(order)) return confirmPaymentMutation.mutate(order.id)
               // Writing down gold is for the payments. Saying that what the customer sent is right is not, and its page shows it.
-              if (!managesPayments) return navigate(`/admin/orders/${order.id}`)
+              if (!managesPayments) return openPage(order.id)
               setPaymentTeam(null)
               setGoldCode(NO_CODE)
               setShowPaymentForm(true)
@@ -482,7 +500,7 @@ export default function OrdersTab() {
         )}
         {canReassignBooster(order) && (
           <button
-            onClick={() => navigate(`/admin/orders/${order.id}`, { state: { reassign: true } })}
+            onClick={() => openPage(order.id, { reassign: true })}
             className="text-sm bg-purple-600 hover:bg-purple-700 px-4 py-2 rounded font-medium transition-colors flex items-center gap-1.5"
           >
             <UserPlus size={14} />
@@ -491,7 +509,7 @@ export default function OrdersTab() {
         )}
         {canComplete && (
           <button
-            onClick={() => completeOrderMutation.mutate(order.id)}
+            onClick={() => setCompleteTarget(order)}
             disabled={completeOrderMutation.isPending}
             className="text-sm bg-wow-gold text-black px-4 py-2 rounded font-medium hover:bg-wow-gold/80 transition-colors disabled:opacity-50 flex items-center gap-1.5"
           >
@@ -524,9 +542,9 @@ export default function OrdersTab() {
   return (
     <>
       <div className="card p-4 sm:p-6">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 mb-4">
           <PageTitle className="shrink-0" />
-          <div className="flex items-center gap-2 min-w-0">
+          <div className="flex flex-wrap items-center gap-2 min-w-0">
             <button
               onClick={() => setShowCreateModal(true)}
               className="text-sm shrink-0 bg-wow-gold text-black px-4 py-2 rounded font-medium hover:bg-wow-gold/80 transition-colors flex items-center gap-1.5"
@@ -534,16 +552,28 @@ export default function OrdersTab() {
               <Plus size={14} />
               Create Order
             </button>
-            <select
-              value={statusFilter}
-              onChange={(e) => setStatusFilter(e.target.value)}
-              className="select w-full sm:w-40 min-w-0"
-            >
-              <option value="">All Statuses</option>
-              {['pending', 'confirmed', 'rolling', 'in_progress', 'completed', 'cancelled'].map((status) => (
-                <option key={status} value={status}>{orderStatus(status).label}</option>
-              ))}
-            </select>
+            <div className="flex gap-2 w-full sm:w-auto min-w-0">
+              <select
+                value={filters.status}
+                onChange={(e) => ask({ status: e.target.value })}
+                aria-label="Status"
+                className="select flex-1 sm:flex-none sm:w-40 min-w-0"
+              >
+                <option value="">All Statuses</option>
+                {['pending', 'confirmed', 'rolling', 'in_progress', 'completed', 'cancelled'].map((status) => (
+                  <option key={status} value={status}>{orderStatus(status).label}</option>
+                ))}
+              </select>
+              <select
+                value={filters.sla}
+                onChange={(e) => ask({ sla: e.target.value })}
+                aria-label="SLA"
+                className="select flex-1 sm:flex-none sm:w-44 min-w-0"
+              >
+                <option value="">Any SLA</option>
+                <option value="late">Late or at risk</option>
+              </select>
+            </div>
           </div>
         </div>
 
@@ -556,8 +586,12 @@ export default function OrdersTab() {
           searchKeys={['order_number', 'customer_discord_username', 'service_name']}
           onRowClick={setPanelOrder}
           emptyMessage="No orders found"
-          emptyDescription="Try adjusting your status filter"
+          emptyDescription="Try adjusting your search or filters"
           exportFilename="orders"
+          pages={{
+            asked, ask, total: ordersData?.data?.total ?? 0, isOld: ordersQuery.isPlaceholderData,
+            every: () => everyPage<Order>(100, (page) => ordersApi.list({ ...wanted, page, page_size: 100 }).then(({ data }) => ({ rows: data.orders, total: data.total }))),
+          }}
         />
       </div>
 
@@ -583,7 +617,7 @@ export default function OrdersTab() {
                 <TeamStatusBadge order={panelOrder} />
               </div>
               <button
-                onClick={() => navigate(`/admin/orders/${panelOrder.id}`)}
+                onClick={() => openPage(panelOrder.id)}
                 className="p-1.5 rounded hover:bg-wow-accent/50 text-gray-400 hover:text-white transition-colors"
                 title="Open full page view"
               >
@@ -820,6 +854,13 @@ export default function OrdersTab() {
         isPending={cancelOrderMutation.isPending}
         onConfirm={cancelOrderMutation.mutate}
         onClose={() => setCancelTarget(null)}
+      />
+
+      <CompleteOrderDialog
+        order={completeTarget}
+        isPending={completeOrderMutation.isPending}
+        onConfirm={completeOrderMutation.mutate}
+        onClose={() => setCompleteTarget(null)}
       />
 
       {/* Create Order Modal */}

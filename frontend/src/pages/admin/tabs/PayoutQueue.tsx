@@ -5,9 +5,13 @@ import GoldByMail from '../../../components/addon/GoldByMail'
 import { PaidOrders } from '../../../components/admin/OrderLink'
 import { useAuth } from '../../../context/AuthContext'
 import { ANOTHER_ADMIN_PAYS, paysThemselves } from '../../../utils/permissions'
+import type { AdminPayout } from '../../../services/api/payments'
 
 interface PayoutQueueProps {
   payoutQueue: PayoutQueueItem[]
+  /** The payouts that are open and whose gold nobody has sent: their boosters wait too, and Command Center counts them. */
+  toSend: AdminPayout[]
+  onManage: (payout: AdminPayout) => void
   queueLoading: boolean
   selectedQueueIds: Set<string>
   onSelectedQueueIdsChange: (ids: Set<string>) => void
@@ -22,6 +26,8 @@ interface PayoutQueueProps {
 
 export default function PayoutQueue({
   payoutQueue,
+  toSend,
+  onManage,
   queueLoading,
   selectedQueueIds,
   onSelectedQueueIdsChange,
@@ -35,6 +41,8 @@ export default function PayoutQueue({
   const { user } = useAuth()
   const payable = payoutQueue.filter(q => !paysThemselves(user, q.booster_id))
   const selected = payable.filter(q => selectedQueueIds.has(q.booster_id))
+  const theirs = new Map(toSend.map((payout) => [payout.booster_id, payout]))
+  const onlyPrepared = [...theirs.values()].filter((payout) => !payoutQueue.some((item) => item.booster_id === payout.booster_id))
   const opened = (bulkResults ?? []).flatMap(r => (r.success && r.payment_id ? [r.payment_id] : []))
 
   return (
@@ -68,11 +76,11 @@ export default function PayoutQueue({
             <div key={i} className="h-12 bg-wow-accent/50 rounded" />
           ))}
         </div>
-      ) : payoutQueue.length === 0 ? (
+      ) : payoutQueue.length + onlyPrepared.length === 0 ? (
         <p className="text-gray-400 text-center py-6">No completed orders ready for a new payout.</p>
       ) : (
         <>
-          <div className="mb-2">
+          {payoutQueue.length > 0 && <div className="mb-2">
             <label className="flex items-center gap-2 text-sm text-gray-400 cursor-pointer">
               <input
                 type="checkbox"
@@ -89,11 +97,11 @@ export default function PayoutQueue({
               />
               Select All
             </label>
-          </div>
+          </div>}
 
-          <div className="space-y-2">
+          <ul aria-label="Payout Queue" className="space-y-2">
             {payoutQueue.map((item) => (
-              <div
+              <li
                 key={item.booster_id}
                 className={`flex flex-wrap items-center gap-3 p-3 rounded-lg border transition-colors ${
                   selectedQueueIds.has(item.booster_id)
@@ -121,6 +129,7 @@ export default function PayoutQueue({
                   <div className="font-medium truncate">{item.booster_name}</div>
                   <div className="text-xs text-gray-400 break-words"><PaidOrders orders={item.unpaid_orders.map(({ order_ids, order_number, run_number }) => ({ order_number, order_id: order_ids[0], run_number }))} /></div>
                   {item.problem && <div className="text-xs text-red-400">{item.problem}</div>}
+                  {theirs.has(item.booster_id) && <div className="text-xs text-yellow-400">Another payout is started and not sent: it is in Active Payouts.</div>}
                 </div>
                 <div className="text-right">
                   <div className="text-wow-gold font-bold">{formatGold(item.total_unpaid_gold)}</div>
@@ -136,9 +145,26 @@ export default function PayoutQueue({
                     Pay Now
                   </button>
                 )}
-              </div>
+              </li>
             ))}
-          </div>
+            {onlyPrepared.map((payout) => (
+              <li key={payout.booster_id} className="flex flex-wrap items-center gap-3 p-3 rounded-lg border border-gray-700/50 bg-wow-accent/40">
+                <div className="flex-1 min-w-36">
+                  <div className="font-medium truncate">{payout.booster_name}</div>
+                  <div className="text-xs text-yellow-400">A payout is started and not sent</div>
+                </div>
+                <div className="text-wow-gold font-bold">
+                  {formatGold(toSend.filter((one) => one.booster_id === payout.booster_id).reduce((sum, one) => sum + one.amount, 0))}
+                </div>
+                <button
+                  onClick={() => onManage(payout)}
+                  className="text-xs bg-wow-accent hover:bg-gray-600 px-3 py-1.5 rounded font-medium transition-colors whitespace-nowrap"
+                >
+                  Manage
+                </button>
+              </li>
+            ))}
+          </ul>
         </>
       )}
 

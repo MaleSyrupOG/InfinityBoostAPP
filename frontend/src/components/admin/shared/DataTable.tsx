@@ -1,4 +1,4 @@
-import { type ReactNode, useState, useEffect, useMemo, useCallback, useRef } from 'react'
+import { type ReactNode, useState, useEffect, useMemo, useRef } from 'react'
 import {
   ChevronUp,
   ChevronDown,
@@ -6,13 +6,15 @@ import {
   Search,
   Download,
   FileX,
-  ChevronLeft,
   ChevronRight,
 } from 'lucide-react'
 import { FailedQuery, type Loading } from '../../ui/QueryError'
 import RowCard from '../../ui/RowCard'
+import { PAGE_SIZES, type Asked } from '../../../hooks/useAsked'
 import { useIsPhone } from '../../../hooks/useIsPhone'
-import { counted } from '../../../utils/format'
+import { apiReason } from '../../../utils/apiError'
+import { Pages, lastPage } from './Pages'
+import { useToast } from './useToast'
 
 export interface Column<T> {
   key: string
@@ -39,11 +41,18 @@ interface DataTableProps<T extends { id: string }> {
   exportFilename?: string
   actions?: (row: T) => ReactNode
   pageSize?: 25 | 50 | 100
+  /** The API makes the pages: `data` is only the one that is asked for, and what is searched and put in order is all of them. */
+  pages?: {
+    asked: Asked
+    ask: (change: Partial<Asked>) => void
+    /** How many there are in all the pages. */
+    total: number
+    /** The rows are the ones of before, while the ones that were asked for come. */
+    isOld: boolean
+    /** All of them, for the file. */
+    every: () => Promise<T[]>
+  }
 }
-
-type SortDirection = 'asc' | 'desc'
-
-const PAGE_SIZE_OPTIONS = [25, 50, 100] as const
 
 /** A sheet works out what starts like a formula, and people choose their names: those are written as text. A number stays a number. */
 const LOOKS_LIKE_A_FORMULA = /^\s*[=+\-@]\s*\S/
@@ -58,6 +67,23 @@ function escapeCsvValue(value: string): string {
 
 function getNestedValue<T>(row: T, key: string): unknown {
   return (row as Record<string, unknown>)[key]
+}
+
+function saveCsv<T>(name: string, columns: Column<T>[], rows: T[]) {
+  const line = (values: string[]) => values.map(escapeCsvValue).join(',')
+  const csvContent = [
+    line(columns.map((col) => col.header)),
+    ...rows.map((row) => line(columns.map((col) => (col.csvValue ? col.csvValue(row) : String(getNestedValue(row, col.key) ?? ''))))),
+  ].join('\r\n')
+  const url = URL.createObjectURL(new Blob([csvContent], { type: 'text/csv;charset=utf-8;' }))
+  const link = document.createElement('a')
+  link.href = url
+  link.download = `${name}.csv`
+  link.style.display = 'none'
+  document.body.appendChild(link)
+  link.click()
+  document.body.removeChild(link)
+  URL.revokeObjectURL(url)
 }
 
 /** A list with a search, an order, pages and a file. On a phone each row is a card: the first column is its title, the state goes next to
@@ -75,67 +101,67 @@ export function DataTable<T extends { id: string }>({
   exportFilename,
   actions,
   pageSize = 25,
+  pages,
 }: DataTableProps<T>) {
-  const [sortColumn, setSortColumn] = useState<string | null>(null)
-  const [sortDirection, setSortDirection] = useState<SortDirection>('asc')
-  const [searchInput, setSearchInput] = useState('')
-  const [debouncedSearch, setDebouncedSearch] = useState('')
-  const [currentPage, setCurrentPage] = useState(1)
-  const [pageSizeState, setPageSizeState] = useState<number>(pageSize)
-  const downloadLinkRef = useRef<HTMLAnchorElement | null>(null)
+  const [own, setOwn] = useState<Asked>({ search: '', sort: '', direction: 'asc', page: 1, size: pageSize })
+  const [searchInput, setSearchInput] = useState(pages?.asked.search ?? '')
+  const [isExporting, setIsExporting] = useState(false)
+  const { addToast } = useToast()
   const isPhone = useIsPhone()
   const columns = useMemo(() => allOfThem.filter(({ onlyOnCard }) => !onlyOnCard), [allOfThem])
 
-  // Debounce search input by 300ms
+  // In a list with pages, what is asked is in the address, and the API does it. In any other one, all of the rows are here.
+  const current = pages?.asked ?? own
+  const change = (what: Partial<Asked>) => (pages ? pages.ask(what) : setOwn((before) => ({ ...before, page: 1, ...what })))
+
+  // A letter does not ask: whoever writes stops for a moment
+  const askNow = pages?.ask
+  const written = useRef(current.search)
   useEffect(() => {
+    const text = askNow ? searchInput.trim() : searchInput
+    if (text === written.current) return
     const timer = setTimeout(() => {
-      setDebouncedSearch(searchInput)
+      written.current = text
+      if (askNow) askNow({ search: text })
+      else setOwn((before) => ({ ...before, search: text, page: 1 }))
     }, 300)
     return () => clearTimeout(timer)
-  }, [searchInput])
-
-  // Reset to page 1 when search or sort changes
+  }, [searchInput, askNow])
+  // The address can change without the box: the link of the menu opens the list without a search
   useEffect(() => {
-    setCurrentPage(1)
-  }, [debouncedSearch, sortColumn, sortDirection])
+    if (current.search === written.current) return
+    written.current = current.search
+    setSearchInput(current.search)
+  }, [current.search])
 
-  const handleSortToggle = useCallback((columnKey: string) => {
-    setSortColumn((prevCol) => {
-      if (prevCol !== columnKey) {
-        setSortDirection('asc')
-        return columnKey
-      }
-      setSortDirection((prevDir) => {
-        if (prevDir === 'asc') return 'desc'
-        // desc -> clear sort
-        setSortColumn(null)
-        return 'asc'
-      })
-      return prevCol
-    })
-  }, [])
+  const handleSortToggle = (columnKey: string) => {
+    if (current.sort !== columnKey) change({ sort: columnKey, direction: 'asc' })
+    else if (current.direction === 'asc') change({ sort: columnKey, direction: 'desc' })
+    else change({ sort: '', direction: 'asc' })
+  }
 
   // Filter rows by search
   const filteredData = useMemo(() => {
-    if (!debouncedSearch || !searchKeys || searchKeys.length === 0) {
+    if (pages || !current.search || !searchKeys || searchKeys.length === 0) {
       return data
     }
-    const query = debouncedSearch.toLowerCase()
+    const query = current.search.toLowerCase()
     return data.filter((row) =>
       searchKeys.some((key) => {
         const value = row[key]
         return String(value ?? '').toLowerCase().includes(query)
       })
     )
-  }, [data, debouncedSearch, searchKeys])
+  }, [data, pages, current.search, searchKeys])
 
   // Sort filtered data
   const sortedData = useMemo(() => {
-    if (!sortColumn) return filteredData
+    const { sort, direction } = current
+    if (pages || !sort) return filteredData
 
     return [...filteredData].sort((a, b) => {
-      const aVal = getNestedValue(a, sortColumn)
-      const bVal = getNestedValue(b, sortColumn)
+      const aVal = getNestedValue(a, sort)
+      const bVal = getNestedValue(b, sort)
 
       let comparison: number
       if (typeof aVal === 'number' && typeof bVal === 'number') {
@@ -149,67 +175,32 @@ export function DataTable<T extends { id: string }>({
         comparison = a.id.localeCompare(b.id)
       }
 
-      return sortDirection === 'asc' ? comparison : -comparison
+      return direction === 'asc' ? comparison : -comparison
     })
-  }, [filteredData, sortColumn, sortDirection])
+  }, [filteredData, pages, current])
 
-  // Paginate
-  const totalPages = Math.max(1, Math.ceil(sortedData.length / pageSizeState))
-  const safePage = Math.min(currentPage, totalPages)
-  const startIndex = (safePage - 1) * pageSizeState
-  const endIndex = Math.min(startIndex + pageSizeState, sortedData.length)
-  const paginatedData = sortedData.slice(startIndex, endIndex)
+  const count = pages ? pages.total : sortedData.length
+  const last = lastPage(count, current.size), safePage = Math.min(current.page, last)
+  const paginatedData = pages ? data : sortedData.slice((safePage - 1) * current.size, safePage * current.size)
 
-  // Generate page numbers for pagination
-  const pageNumbers = useMemo(() => {
-    const pages: number[] = []
-    const maxVisible = 5
-    let start = Math.max(1, safePage - Math.floor(maxVisible / 2))
-    const end = Math.min(totalPages, start + maxVisible - 1)
-    start = Math.max(1, end - maxVisible + 1)
-    for (let i = start; i <= end; i++) {
-      pages.push(i)
-    }
-    return pages
-  }, [safePage, totalPages])
+  // The page of an address, or the one where somebody was, may not be there any more
+  const isBeyond = !!askNow && !pages.isOld && !isLoading && count > 0 && current.page > last
+  useEffect(() => {
+    if (isBeyond) askNow?.({ page: last })
+  }, [isBeyond, askNow, last])
 
-  const handleExportCsv = useCallback(() => {
+  const handleExportCsv = async () => {
     if (!exportFilename) return
-
-    const headerRow = columns
-      .map((col) => escapeCsvValue(col.header))
-      .join(',')
-
-    const dataRows = sortedData.map((row) =>
-      columns
-        .map((col) => {
-          const value = col.csvValue
-            ? col.csvValue(row)
-            : String(getNestedValue(row, col.key) ?? '')
-          return escapeCsvValue(value)
-        })
-        .join(',')
-    )
-
-    const csvContent = [headerRow, ...dataRows].join('\r\n')
-    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' })
-    const url = URL.createObjectURL(blob)
-
-    const link = downloadLinkRef.current || document.createElement('a')
-    downloadLinkRef.current = link
-    link.href = url
-    link.download = `${exportFilename}.csv`
-    link.style.display = 'none'
-    document.body.appendChild(link)
-    link.click()
-    document.body.removeChild(link)
-    URL.revokeObjectURL(url)
-  }, [exportFilename, sortedData, columns])
-
-  const handlePageSizeChange = useCallback((newSize: number) => {
-    setPageSizeState(newSize)
-    setCurrentPage(1)
-  }, [])
+    setIsExporting(true)
+    try {
+      saveCsv(exportFilename, columns, pages ? await pages.every() : sortedData)
+    } catch (error) {
+      // Not even with the rows that came: it would look whole
+      addToast({ type: 'error', title: 'The file was not made', message: apiReason(error, 'Not all of the list could be read. Try again.') })
+    } finally {
+      setIsExporting(false)
+    }
+  }
 
   // Compute columns including actions column
   const allColumns = useMemo(() => {
@@ -330,6 +321,7 @@ export function DataTable<T extends { id: string }>({
                 type="text"
                 value={searchInput}
                 onChange={(e) => setSearchInput(e.target.value)}
+                maxLength={100}
                 placeholder={searchPlaceholder}
                 className="input pl-9 w-full text-sm"
               />
@@ -344,11 +336,10 @@ export function DataTable<T extends { id: string }>({
             {isPhone && columns.some(({ sortable }) => sortable) && (
               <select
                 aria-label="Sort by"
-                value={sortColumn ? `${sortDirection} ${sortColumn}` : ''}
+                value={current.sort ? `${current.direction} ${current.sort}` : ''}
                 onChange={(e) => {
                   const [direction, column] = e.target.value.split(' ')
-                  setSortColumn(column ?? null)
-                  setSortDirection(direction === 'desc' ? 'desc' : 'asc')
+                  change({ sort: column ?? '', direction: direction === 'desc' ? 'desc' : 'asc' })
                 }}
                 className="select text-sm px-2"
               >
@@ -360,11 +351,11 @@ export function DataTable<T extends { id: string }>({
               </select>
             )}
             <select
-              value={pageSizeState}
-              onChange={(e) => handlePageSizeChange(Number(e.target.value))}
+              value={current.size}
+              onChange={(e) => change({ size: Number(e.target.value) })}
               className="select text-sm max-md:w-auto max-md:shrink-0 max-md:px-2"
             >
-              {PAGE_SIZE_OPTIONS.map((opt) => (
+              {PAGE_SIZES.map((opt) => (
                 <option key={opt} value={opt}>
                   {opt} / page
                 </option>
@@ -375,10 +366,11 @@ export function DataTable<T extends { id: string }>({
               <button
                 type="button"
                 onClick={handleExportCsv}
-                className="whitespace-nowrap text-xs bg-green-600 hover:bg-green-700 px-3 py-1.5 rounded flex items-center gap-1.5 text-white transition-colors"
+                disabled={isExporting}
+                className="whitespace-nowrap text-xs bg-green-600 hover:bg-green-700 px-3 py-1.5 rounded flex items-center gap-1.5 text-white transition-colors disabled:opacity-50"
               >
                 <Download size={14} />
-                Export CSV
+                {isExporting ? 'Exporting...' : 'Export CSV'}
               </button>
             )}
           </div>
@@ -386,6 +378,7 @@ export function DataTable<T extends { id: string }>({
       )}
 
       {/* Table */}
+      <div aria-busy={pages?.isOld} className={pages?.isOld ? 'opacity-60 transition-opacity' : undefined}>
       {isPhone && paginatedData.length > 0 && cards}
       {!isPhone && <div className="overflow-x-auto">
         <table className="w-full text-sm">
@@ -393,7 +386,7 @@ export function DataTable<T extends { id: string }>({
             <tr className="border-b border-gray-700">
               {allColumns.map((col) => {
                 const isSortable = col.sortable === true
-                const isSorted = sortColumn === col.key
+                const isSorted = current.sort === col.key
                 return (
                   <th
                     key={col.key}
@@ -407,10 +400,10 @@ export function DataTable<T extends { id: string }>({
                       {col.header}
                       {isSortable && (
                         <>
-                          {isSorted && sortDirection === 'asc' && (
+                          {isSorted && current.direction === 'asc' && (
                             <ChevronUp size={14} className="text-white" />
                           )}
-                          {isSorted && sortDirection === 'desc' && (
+                          {isSorted && current.direction === 'desc' && (
                             <ChevronDown size={14} className="text-white" />
                           )}
                           {!isSorted && (
@@ -451,49 +444,9 @@ export function DataTable<T extends { id: string }>({
       </div>}
       {/* Out of the table, which can be wider than the screen */}
       {paginatedData.length === 0 && nothing}
+      </div>
 
-      {/* Bottom pagination */}
-      {sortedData.length > 0 && (
-        <div className="flex flex-col sm:flex-row items-center justify-between gap-3 mt-4">
-          <div className="text-sm text-gray-400">
-            Showing {startIndex + 1}-{endIndex} of {counted(sortedData.length, 'result')}
-          </div>
-          <div className="flex items-center gap-1">
-            <button
-              type="button"
-              onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
-              disabled={safePage <= 1}
-              className="px-2 py-1 rounded text-sm text-gray-400 hover:text-white hover:bg-wow-accent/30 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
-              aria-label="Previous page"
-            >
-              <ChevronLeft size={16} />
-            </button>
-            {pageNumbers.map((num) => (
-              <button
-                key={num}
-                type="button"
-                onClick={() => setCurrentPage(num)}
-                className={`px-3 py-1 rounded text-sm transition-colors ${
-                  num === safePage
-                    ? 'bg-wow-accent/50 text-white'
-                    : 'text-gray-400 hover:text-white hover:bg-wow-accent/30'
-                }`}
-              >
-                {num}
-              </button>
-            ))}
-            <button
-              type="button"
-              onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
-              disabled={safePage >= totalPages}
-              className="px-2 py-1 rounded text-sm text-gray-400 hover:text-white hover:bg-wow-accent/30 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
-              aria-label="Next page"
-            >
-              <ChevronRight size={16} />
-            </button>
-          </div>
-        </div>
-      )}
+      {count > 0 && <Pages total={count} page={current.page} size={current.size} onPage={(page) => change({ page })} />}
     </div>
   )
 }

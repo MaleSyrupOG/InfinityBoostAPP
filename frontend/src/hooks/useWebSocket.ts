@@ -140,7 +140,7 @@ export function useOrderWebSocket() {
               live.refresh(['orders', 'assigned'])
               break
             }
-            for (const key of ['team', 'orders', 'booster-orders', 'admin-orders', 'order', 'tracking', 'screenshots', 'booster-earnings', 'admin-payout-queue', 'admin-booster-earnings'] as const) {
+            for (const key of ['team', 'orders', 'booster-orders', 'admin-orders', 'order', 'tracking', 'screenshots', 'booster-earnings', 'admin-owed', 'admin-payout-queue', 'admin-booster-earnings'] as const) {
               live.refresh([key])
             }
             break

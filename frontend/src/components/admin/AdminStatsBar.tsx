@@ -1,44 +1,30 @@
-import { formatGold, formatPercent } from '../../utils/format'
-import { useState } from 'react'
+import { dayBegins, dayOf, formatGold, formatPercent } from '../../utils/format'
+import { useEffect, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Package, Calendar, Clock, Coins, Minus, ArrowUp, ArrowDown } from 'lucide-react'
 import { motion, Variants } from 'framer-motion'
-import { adminApi, analyticsApi } from '../../services/api'
+import { adminApi } from '../../services/api'
 import type { LucideIcon } from 'lucide-react'
 import HelpTooltip from './shared/HelpTooltip'
 import StatusBadge from '../ui/StatusBadge'
 import { FailedQuery } from '../ui/QueryError'
 
+/** When the day of whoever looks began. */
+const midnight = () => dayBegins(dayOf(new Date()))
+
 /** As an order goes through them. */
 const STATUSES = ['pending', 'confirmed', 'rolling', 'in_progress', 'completed', 'cancelled']
 
-interface TrendIndicatorProps {
-  currentValue: number
-  previousValue: number
-  invertPolarity?: boolean
-}
-
-function TrendIndicator({ currentValue, previousValue, invertPolarity = false }: TrendIndicatorProps) {
-  if (previousValue === 0) {
-    return <Minus size={14} className="text-gray-500" />
-  }
-
-  const changePercent = ((currentValue - previousValue) / previousValue) * 100
-
-  if (Math.abs(changePercent) < 1) {
-    return <Minus size={14} className="text-gray-500" />
-  }
-
-  const isUp = changePercent > 0
-  const isPositive = invertPolarity ? !isUp : isUp
-  const Icon = isUp ? ArrowUp : ArrowDown
-  const colorClass = isPositive ? 'text-green-400' : 'text-red-400'
-  const formatted = formatPercent(changePercent, true)
-
+/** How much something went up or down since the same thing before. Nothing before has no percentage. */
+function Trend({ now, before }: { now: number; before: number }) {
+  if (!before) return null
+  const percent = ((now - before) / Math.abs(before)) * 100
+  if (Math.abs(percent) < 1) return <Minus size={14} className="text-gray-500" />
+  const Icon = percent > 0 ? ArrowUp : ArrowDown
   return (
-    <div className={`flex items-center gap-0.5 ${colorClass}`}>
+    <div className={`flex items-center gap-0.5 ${percent > 0 ? 'text-green-400' : 'text-red-400'}`}>
       <Icon size={14} />
-      <span className="text-xs font-medium">{formatted}</span>
+      <span className="text-xs font-medium">{formatPercent(Math.round(percent), true)}</span>
     </div>
   )
 }
@@ -49,10 +35,12 @@ interface StatCardProps {
   icon: LucideIcon
   color: string
   trend?: React.ReactNode
+  /** What the trend compares it with. */
+  note?: string
   helpText?: string
 }
 
-function StatCard({ label, value, icon: Icon, color, trend, helpText }: StatCardProps) {
+function StatCard({ label, value, icon: Icon, color, trend, note, helpText }: StatCardProps) {
   return (
     <motion.div
       whileHover={{ y: -2, scale: 1.01 }}
@@ -67,59 +55,37 @@ function StatCard({ label, value, icon: Icon, color, trend, helpText }: StatCard
           <span>{label}</span>
           {helpText && <span className="hidden sm:inline-flex"><HelpTooltip content={helpText} size={12} /></span>}
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-x-2">
           <div className={`text-sm sm:text-xl font-bold ${color}`}>{value}</div>
-          <div className="shrink-0">
-            {trend ?? <Minus size={14} className="text-gray-500" />}
-          </div>
+          {trend}
         </div>
+        {note && <div className="text-xs text-gray-500">{note}</div>}
       </div>
     </motion.div>
   )
 }
 
-/** How the platform goes: the four numbers of the admins, and how many orders there are in each status. Only for Command Center. */
+/** How the platform goes: the four numbers of the admins, the last 7 days, and how many orders there are in each status. Only for Command
+ *  Center. */
 function AdminStatsBar() {
-  const [trendPeriod, setTrendPeriod] = useState<'week' | 'month'>('week')
-
-  const periodDays = trendPeriod === 'week' ? 7 : 30
+  const [today, setToday] = useState(midnight)
+  // A page that stays open goes on to the next day
+  useEffect(() => {
+    const timer = setInterval(() => setToday(midnight()), 60_000)
+    return () => clearInterval(timer)
+  }, [])
 
   const statsQuery = useQuery({
-    queryKey: ['admin-stats'],
-    queryFn: () => adminApi.getStats(),
-    refetchInterval: 10_000,
+    queryKey: ['admin-stats', today],
+    queryFn: () => adminApi.getStats(today),
+    refetchInterval: 30_000,
     refetchIntervalInBackground: false,
     staleTime: 5_000,
   })
 
-  const { data: trendCurrent } = useQuery({
-    queryKey: ['admin-trend-current', periodDays],
-    queryFn: () => analyticsApi.getRevenue(periodDays),
-    staleTime: 60_000,
-  })
-
-  const { data: trendDouble } = useQuery({
-    queryKey: ['admin-trend-double', periodDays * 2],
-    queryFn: () => analyticsApi.getRevenue(periodDays * 2),
-    staleTime: 60_000,
-  })
-
   // Undefined until the first answer and after a failed one: the cards then show a dash, not a zero.
-  const stats: {
-    total_orders: number
-    orders_by_status?: Record<string, number>
-    total_gold_earned: number
-    orders_today: number
-  } | undefined = statsQuery.data?.data
-
-  const currentOrders = trendCurrent?.data?.total_orders ?? 0
-  const currentRevenue = trendCurrent?.data?.total_revenue ?? 0
-  const doubleOrders = trendDouble?.data?.total_orders ?? 0
-  const doubleRevenue = trendDouble?.data?.total_revenue ?? 0
-  const previousOrders = doubleOrders - currentOrders
-  const previousRevenue = doubleRevenue - currentRevenue
-
-  const dailyAverage = periodDays > 0 ? Math.round(currentOrders / periodDays) : 0
+  const stats = statsQuery.data?.data
+  const week = stats?.last_7_days
 
   const containerVariants: Variants = {
     hidden: { opacity: 0 },
@@ -139,18 +105,7 @@ function AdminStatsBar() {
   return (
     <section aria-labelledby="key-metrics" data-walkthrough="stats-bar" className="grid grid-cols-1 lg:grid-cols-3 gap-4">
       <div className="lg:col-span-2">
-        <div className="flex items-center justify-between gap-3 mb-3">
-          <h2 id="key-metrics" className="text-lg font-bold">Key Metrics</h2>
-          <select
-            value={trendPeriod}
-            onChange={(e) => setTrendPeriod(e.target.value as 'week' | 'month')}
-            aria-label="Compare with"
-            className="text-xs bg-wow-card border border-midnight-purple/30 text-midnight-silver rounded-lg px-3 py-1.5 focus:outline-none focus:border-wow-gold/50 focus:ring-1 focus:ring-wow-gold/30 transition-all cursor-pointer hover:border-midnight-purple/50"
-          >
-            <option value="week">vs Last Week</option>
-            <option value="month">vs Last Month</option>
-          </select>
-        </div>
+        <h2 id="key-metrics" className="text-lg font-bold mb-3">Key Metrics</h2>
         <motion.div
           variants={containerVariants}
           initial="hidden"
@@ -164,12 +119,6 @@ function AdminStatsBar() {
               icon={Package}
               color="text-wow-gold"
               helpText="All-time order count across every status."
-              trend={
-                <TrendIndicator
-                  currentValue={currentOrders}
-                  previousValue={previousOrders}
-                />
-              }
             />
           </motion.div>
           <motion.div variants={itemVariants}>
@@ -178,13 +127,7 @@ function AdminStatsBar() {
               value={stats ? stats.orders_today : '—'}
               icon={Calendar}
               color="text-blue-400"
-              helpText="Orders created today. Compared to daily average."
-              trend={stats && (
-                <TrendIndicator
-                  currentValue={stats.orders_today}
-                  previousValue={dailyAverage}
-                />
-              )}
+              helpText="Orders created since midnight, on your clock."
             />
           </motion.div>
           <motion.div variants={itemVariants}>
@@ -193,7 +136,7 @@ function AdminStatsBar() {
               value={stats ? stats.orders_by_status?.pending || 0 : '—'}
               icon={Clock}
               color="text-yellow-400"
-              helpText="Orders awaiting payment confirmation. Lower is better."
+              helpText="Orders awaiting payment confirmation."
             />
           </motion.div>
           <motion.div variants={itemVariants}>
@@ -203,15 +146,33 @@ function AdminStatsBar() {
               icon={Coins}
               color="text-green-400"
               helpText="Platform's net earnings (all-time) after what boosters, advertisers and affiliates earn, and the rewards of the customers."
-              trend={
-                <TrendIndicator
-                  currentValue={currentRevenue}
-                  previousValue={previousRevenue}
-                />
-              }
             />
           </motion.div>
         </motion.div>
+        {/* Apart from the totals: a figure of always does not go up or down in a week */}
+        <div role="group" aria-labelledby="last-7-days" className="mt-4">
+          <h3 id="last-7-days" className="text-sm font-semibold text-gray-400 mb-2">Last 7 days</h3>
+          <div className="grid grid-cols-2 gap-2 sm:gap-4">
+            <StatCard
+              label="New Orders"
+              value={week ? week.orders.now : '—'}
+              icon={Package}
+              color="text-wow-gold"
+              helpText="Orders created in the last 7 days."
+              trend={week && <Trend {...week.orders} />}
+              note={week && `${week.orders.before} in the 7 days before`}
+            />
+            <StatCard
+              label="Platform Earnings"
+              value={week ? formatGold(week.earnings.now) : '—'}
+              icon={Coins}
+              color="text-green-400"
+              helpText="The same as above, of the orders completed in the last 7 days and of what was given in them."
+              trend={week && <Trend {...week.earnings} />}
+              note={week && `${formatGold(week.earnings.before)} in the 7 days before`}
+            />
+          </div>
+        </div>
       </div>
       <div className="card p-4">
         <h2 id="orders-by-status" className="text-lg font-bold mb-2">Orders by Status</h2>

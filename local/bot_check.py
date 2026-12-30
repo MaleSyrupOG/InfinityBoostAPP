@@ -3635,6 +3635,73 @@ async def order_that_nobody_receives():
     return made["order_number"]
 
 
+async def check_first_page():
+    """What an admin sees first: each number has a list with as many, and /applications counts the ones of the panel."""
+    async with web_client() as web:
+        boss, _ = await sign_in(web, "admin")
+
+        async def read(path, **asked):
+            async with web.get(path, headers=boss, params=asked) as response:
+                assert response.status == 200, (path, asked, response.status, await response.text())
+                return await response.json()
+
+        stats, pending = await read("/admin/stats"), await read("/orders/", status="pending", page_size=1)
+        assert pending["total"] == stats["orders_by_status"]["pending"], (pending["total"], stats)
+        week = stats["last_7_days"]
+        assert 0 < week["orders"]["now"] <= stats["total_orders"], stats
+        if week["orders"]["now"] == stats["total_orders"]:  # a new demo: all of it is of this week
+            assert week["earnings"] == {"now": stats["total_gold_earned"], "before": 0}, stats
+
+        late = await read("/operations/sla/active", status_filter="warning,critical,breached", limit=1)
+        assert (await read("/orders/", sla="late"))["total"] == late["total"] == sum(late["by_status"].values()), late
+        disputes = await read("/operations/disputes/stats")
+        assert (await read("/operations/disputes", status="unresolved"))["total"] == disputes["open"], disputes
+
+        owed, queue, earnings = await read("/admin/owed"), await read("/booster-payments/queue"), await read("/admin/advertiser-earnings")
+        listed = {one["booster_id"] for one in queue["queue"]} | {one["booster_id"] for one in queue["active_payments"] if not one["sent_at"]}
+        assert {one["id"] for one in owed["boosters"]["waiting"]} == listed and listed, (owed, queue)
+        waiting = {one["id"]: one["waiting"] for one in earnings["advertisers"] if one["waiting"]}
+        assert {one["id"]: one["gold"] for one in owed["advertisers"]["waiting"]} == waiting, (owed, earnings)
+
+        # Every page once, and what is looked for is in all of them
+        numbers, page = [], 1
+        while rows := (await read("/orders/", sort="order_number", page=page, page_size=20))["orders"]:
+            numbers += [one["order_number"] for one in rows]
+            page += 1
+        assert len(set(numbers)) == len(numbers) == stats["total_orders"] and page > 2, len(numbers)
+        assert (await read("/orders/", search=numbers[0].lower()))["total"] >= 1
+        for path in ("/transactions", "/admin/audit-logs"):
+            everything = await read(path)
+            assert 0 < (await read(path, search="payment"))["total"] < everything["total"], path
+        assert (await read("/admin/audit-logs/users"))["users"] and (await read("/admin/reviews"))["stats"]["total_reviews"] >= 0
+
+        # One of each kind, which are deleted after
+        who = {"discord_id": "900000000000000091", "discord_username": "Local Both", "character_name": "Localcheck", "character_realm": "Silvermoon", "region": "EU"}
+        try:
+            for made in (
+                await bot.applications_api.submit_booster_application({
+                    **who, "experience_description": "Ten years of keys and raids", "specialties": ["raid"], "hours_per_week": 10, "payment_preference": "trade",
+                }),
+                await bot.applications_api.submit_advertiser_application({
+                    **who, "experience_level": "some", "languages": ["English"], "availability": "10-20", "why_join": "I know a lot of people who buy",
+                }),
+            ):
+                assert made[0], made
+            event = await invoke("applications", "admin", "pending")
+            said = event.followup.send.call_args.kwargs["embed"]
+            for kind in ("booster", "advertiser"):
+                pending = (await read(f"/admin/{kind}-applications/stats"))["pending"]
+                assert pending and f"**{kind.title()}s:** {pending}" in said.description, (said.to_dict(), kind, pending)
+            assert {f"⏳ Local Both · {kind}" for kind in ("Booster", "Advertiser")} <= {field.name for field in said.fields}, said.to_dict()
+        finally:
+            for kind in ("booster", "advertiser"):
+                for one in await read(f"/admin/{kind}-applications", page_size=100):
+                    if one["discord_id"] == who["discord_id"]:
+                        async with web.delete(f"/admin/{kind}-applications/{one['id']}", headers=boss) as response:
+                            response.raise_for_status()
+    print("OK the first page of the panel, and /applications")
+
+
 async def check_missed_hour(number):
     """The hour of that order came and nobody could be paid for it: the admins read it once, in their bell and in their channel."""
     import webhook_handlers
@@ -3725,6 +3792,7 @@ async def main():
         await check_raid_night()
         await check_whole_run()
         await check_missed_hour(missed)
+        await check_first_page()
         for role, command, title in (
             (None, "profile", "Customer Profile"),
             ("booster", "my-payouts", "Payouts to Confirm"),

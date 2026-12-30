@@ -15,7 +15,7 @@ const OWNER = { ...ADMIN, id: 'owner-1', discord_id: '900000000000000801', disco
 const ROUTES: Record<string, string[]> = {
   MANAGE_ORDERS: ['/orders/', '/admin/orders', '/admin/stats', '/admin/reviews', '/admin/boosters', '/admin/bulk-import', '/admin/raids', '/analytics', '/operations'],
   MANAGE_PAYMENTS: [
-    '/transactions', '/admin/booster-earnings', '/admin/advertiser-earnings', '/admin/gold-receivers', '/booster-payments', '/advertiser-payments',
+    '/transactions', '/admin/booster-earnings', '/admin/advertiser-earnings', '/admin/owed', '/admin/gold-receivers', '/booster-payments', '/advertiser-payments',
   ],
   MANAGE_USERS: ['/admin/users'],
   MANAGE_RECRUITMENT: ['/admin/booster-applications', '/admin/advertiser-applications'],
@@ -67,7 +67,7 @@ const PAGES: Record<string, Record<string, string>> = {
 };
 const CARDS: Record<string, string[]> = {
   MANAGE_ORDERS: ['Pending Orders', 'SLA Alerts', 'Active Disputes'],
-  MANAGE_PAYMENTS: ['Payout Queue', 'Unpaid Boosters'],
+  MANAGE_PAYMENTS: ['Unpaid Boosters', 'Unpaid Advertisers'],
   MANAGE_RECRUITMENT: ['Open Applications'],
 };
 const EVERY_CARD = Object.values(CARDS).flat();
@@ -421,6 +421,7 @@ for (const sent of [true, false]) {
     await expect(page.getByRole('button', { name: 'Cancel Payout' })).toHaveCount(sent ? 1 : 0);
     if (!sent) return;
     await page.getByRole('button', { name: 'Cancel Payout' }).click();
+    await page.getByRole('alertdialog').getByRole('button', { name: 'Cancel Payout' }).click();
     await expect(page.getByText('Payout cancelled')).toBeVisible();
   });
 }

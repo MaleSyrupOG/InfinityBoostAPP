@@ -1,10 +1,9 @@
 import PageTitle from '../../../components/PageTitle'
-import { useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { useSearchParams } from 'react-router'
 import { operationsApi, Dispute } from '../../../services/api'
 import { QUERY_KEYS } from '../../../constants/queryKeys'
-import { DataTable, type Column, SlidePanel, useToast } from '../../../components/admin/shared'
+import { DataTable, type Column, OnlySome, SlidePanel, useToast } from '../../../components/admin/shared'
 import { GAME_ROLE_LABELS } from '../../../utils/wow-constants'
 import OrderLink from '../../../components/admin/OrderLink'
 import DisputeEvidence, { useDisputeDetail } from '../../../components/DisputeEvidence'
@@ -42,11 +41,11 @@ function whatGoesBack(order: string | null, { gold, balance, is_cancelled }: Non
 export default function DisputesTab() {
   const queryClient = useQueryClient()
   const { addToast } = useToast()
-  const [statusFilter, setStatusFilter] = useState('')
-  // The one that is open is in the address: a notice and Discord open it
+  // The one that is open is in the address, a notice and Discord open it, and so is the filter: Command Center opens the ones to settle
   const [searchParams, setSearchParams] = useSearchParams()
-  const openId = searchParams.get('dispute') ?? undefined
-  const close = () => setSearchParams({}, { replace: true })
+  const openId = searchParams.get('dispute') ?? undefined, statusFilter = searchParams.get('status') ?? ''
+  const address = (status: string, dispute?: string) => ({ ...(status && { status }), ...(dispute && { dispute }) })
+  const close = () => setSearchParams(address(statusFilter), { replace: true })
 
   const disputesQuery = useQuery({
     queryKey: QUERY_KEYS.disputes(statusFilter),
@@ -157,11 +156,12 @@ export default function DisputesTab() {
           <PageTitle />
           <select
             value={statusFilter}
-            onChange={(e) => setStatusFilter(e.target.value)}
+            onChange={(e) => setSearchParams(address(e.target.value), { replace: true })}
             aria-label="Status of the disputes"
             className="select text-sm w-full sm:w-48"
           >
             <option value="">All Statuses</option>
+            <option value="unresolved">Not settled yet</option>
             {DISPUTE_STATES.map((status) => (
               <option key={status} value={status}>{stateOf('dispute', status).label}</option>
             ))}
@@ -198,10 +198,11 @@ export default function DisputesTab() {
           from={{ query: disputesQuery, what: 'the disputes' }}
           searchPlaceholder="Search disputes..."
           searchKeys={['order_number' as keyof Dispute, 'customer_name' as keyof Dispute, 'subject' as keyof Dispute]}
-          onRowClick={({ id }) => setSearchParams({ dispute: id })}
+          onRowClick={({ id }) => setSearchParams(address(statusFilter, id))}
           emptyMessage="No disputes found"
           emptyDescription="No disputes match the current filter."
         />
+        <OnlySome shown={disputes.length} total={disputesQuery.data?.data?.total} isFirst />
       </div>
 
       {/* Dispute Detail SlidePanel */}

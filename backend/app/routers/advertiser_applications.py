@@ -178,7 +178,7 @@ async def list_applications(
     db: AsyncSession = Depends(get_db)
 ):
     """List all advertiser applications (admin only)."""
-    query = select(AdvertiserApplication).order_by(AdvertiserApplication.created_at.desc())
+    query = select(AdvertiserApplication).order_by(AdvertiserApplication.created_at.desc(), AdvertiserApplication.id)
 
     if status:
         query = query.where(AdvertiserApplication.status == status.value)

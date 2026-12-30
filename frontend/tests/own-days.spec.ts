@@ -83,6 +83,26 @@ for (const place of PLACES) {
       await expect(page.getByText('2026-07-07 - 2026-07-08')).toBeVisible();
     });
 
+    test('a day that is written in the audit log stays as it is, and is what is asked for', async ({ page }) => {
+      const asked = await open(page, now, 'admin', '/admin/system/audit');
+      const [from, to] = [page.getByTitle('Start date'), page.getByTitle('End date')];
+
+      // The address has it a moment later, and the browser forgot what was half written. Whether the month or the day goes first, these are the same
+      for (const [month, delay] of [['05', 0], ['06', 60], ['07', 150]] as const) {
+        const since = `2026-${month}-${month}`;
+        await from.pressSequentially(`${month}${month}2026`, { delay });
+        await to.pressSequentially('08082026', { delay });
+        await expect.poll(() => asked[asked.length - 1]).toBe(days(place, since, '2026-08-08'));
+        await expect(page).toHaveURL(`/admin/system/audit?from=${since}&to=2026-08-08`);
+        await expect(from).toHaveValue(since);
+        await expect(to).toHaveValue('2026-08-08');
+
+        await page.getByRole('button', { name: 'Clear all filters' }).click();
+        await expect(page).toHaveURL('/admin/system/audit');
+        for (const box of [from, to]) await expect(box).toHaveValue('');
+      }
+    });
+
     test('the trends of a booster go from day to day of theirs', async ({ page }) => {
       const asked = await open(page, now, 'booster', '/booster/performance?tab=trends');
       const [from, to] = [page.locator('input[type="date"]').first(), page.locator('input[type="date"]').last()];

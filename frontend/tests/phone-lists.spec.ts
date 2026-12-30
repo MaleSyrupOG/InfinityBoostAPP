@@ -71,7 +71,11 @@ test('from a tablet on All Orders is the table of always', async ({ page }) => {
 
 test('the cards are ordered as the table is with its columns, and the file is the same', async ({ page }) => {
   await page.setViewportSize(PHONE);
-  await open(page, '/admin/orders', ofAdmins([order(1, { service_name: 'Bravo' }), order(2, { service_name: 'Charlie' }), order(3, { service_name: 'Alpha' })]));
+  const three = [order(1, { service_name: 'Bravo' }), order(2, { service_name: 'Charlie' }), order(3, { service_name: 'Alpha' })];
+  await open(page, '/admin/orders', ofAdmins([], { 'GET /orders/': (_: unknown, query: URLSearchParams) => {  // the API puts them in order
+    const by = query.get('sort') as 'service_name' | null, way = query.get('direction') === 'desc' ? -1 : 1;
+    return { json: listOf(by ? [...three].sort((a, b) => way * a[by].localeCompare(b[by])) : three) };
+  } }));
   const numbers = () => page.getByRole('main').getByRole('listitem').evaluateAll((all) => all.map((one) => /WOW-\d+/.exec(one.textContent!)![0]));
   const by = page.getByRole('combobox', { name: 'Sort by' });
   await expect.poll(numbers).toEqual(['WOW-0001', 'WOW-0002', 'WOW-0003']);
@@ -231,7 +235,7 @@ const TABLES: [string, object, string[]][] = [
     '/booster-payments/queue': { queue: [], active_payments: [] }, '/booster-payments': { payments: [payout('booster')], total: 1 },
   }, ['WOW-0001', LONG, '65,000,000g', '125,000,000g', 'Awaiting Confirmation']],
   ['/admin/payments/advertiser', {
-    '/admin/advertiser-earnings': { advertisers: [{ id: 's-1', discord_username: LONG, completed_orders: 3, total_earnings: 180_000_000, total_paid: 90_000_000, unpaid: 90_000_000, owes: 0, had: 0, unpaid_order_ids: [] }] },
+    '/admin/advertiser-earnings': { advertisers: [{ id: 's-1', discord_username: LONG, completed_orders: 3, total_earnings: 180_000_000, total_paid: 90_000_000, unpaid: 90_000_000, owes: 0, had: 0, unpaid_order_ids: [], waiting: 90_000_000, waiting_order_ids: [] }] },
     '/advertiser-payments': { payments: [payout('advertiser')], total: 1 },
   }, [LONG, '180,000,000g', '125,000,000g']],
   ['/admin/payments/transactions', { '/transactions': { total: 1, transactions: [{ id: 't-1', order_id: 'order-1', type: 'payment', gold_amount: 125_000_000, character_received: 'Áççentüatêdn', realm_received: 'Argent Dawn', payment_method: 'trade', confirmed_by_discord_username: LONG, created_at: at, order_number: 'WOW-0001' }] } },

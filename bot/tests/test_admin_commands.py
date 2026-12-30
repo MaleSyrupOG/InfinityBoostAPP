@@ -108,7 +108,7 @@ COMMANDS = {
     AdminCog.record_payout: ((NUMBER, 5000, "Alt", "Draenor"), "post", "/bot/transactions"),
     AdminCog.view_summary: ((), "get", "/bot/stats/orders"),
     UtilitiesCog.manual_report: ((), "get", "/bot/stats/orders"),
-    ApplicationsCog.view_applications: ((), "get", "/bot/booster-applications"),
+    ApplicationsCog.view_applications: ((), "get", "/bot/applications"),
     CharactersCog.admin_link: ((SOMEBODY, "Thrall", "Draenor"), "post", "/bot/characters/admin-link"),
     MacroExportCog.announce_prices: ((), "get", "/bot/permission"),
     AdminCog.arrived: (("[IBArrived:1]abcd",), "post", "/bot/addon/arrived"),
@@ -216,17 +216,71 @@ async def test_an_api_that_fails_is_not_an_empty_list(command, run, api):
     assert len(said) == 1 and "try again" in said[0].lower(), said
 
 
+def _booster(name: str, minute: int = 0) -> dict:
+    return {
+        "discord_username": name, "status": "pending", "specialties": ["raid"], "character_name": "Thrall", "character_realm": "Draenor", "region": "EU",
+        "hours_per_week": 10, "created_at": f"2026-12-30T10:{minute:02d}:00",
+    }
+
+
+ANGELA = {
+    "discord_username": "Ángela-Sofía", "status": "pending", "character_name": "Zoë", "character_realm": "Illidan", "region": "US", "availability": "5-10",
+    "languages": ["English", "Spanish"], "created_at": "2026-12-30T10:05:00",
+}
+
+
 async def test_the_applications_come_from_the_list_of_the_bot(run, api):
     """It asked the one of the panel, which wants a session: it always said that there were none."""
-    api.answers["get", "/bot/booster-applications"] = (200, [{
-        "discord_username": "Leo", "status": "pending", "specialties": ["raid"], "character_name": "Thrall",
-        "character_realm": "Draenor", "region": "EU", "hours_per_week": 10,
-    }])
+    api.answers["get", "/bot/applications"] = (200, {"boosters": {"total": 1, "applications": [_booster("Leo")]}, "advertisers": {"total": 0, "applications": []}})
 
     (shown,), _ = await run(ApplicationsCog.view_applications, "pending")
 
     assert api.asked[-1].query == {"status": "pending", "admin_discord_id": BOSS}
-    assert list(embed_fields(shown)) == ["⏳ Leo"]
+    assert list(embed_fields(shown)) == ["⏳ Leo · Booster"]
+
+
+async def test_the_applications_of_the_advertisers_are_there_too(run, api):
+    """One could wait while the command said that there was nothing: it only knew the ones of the boosters."""
+    api.answers["get", "/bot/applications"] = (200, {
+        "boosters": {"total": 12, "applications": [_booster(f"Booster {n}", 59 - n) for n in range(10)]}, "advertisers": {"total": 1, "applications": [ANGELA]},
+    })
+    (shown,), _ = await run(ApplicationsCog.view_applications, "pending")
+
+    said = shown.to_dict()
+    assert "**Boosters:** 12\n**Advertisers:** 1" in said["description"]
+    assert "/admin/people/applications?boosters=pending&advertisers=pending)" in said["description"]  # it stops at ten, and the page does not
+    assert said["footer"]["text"] == "Showing 10 of 13 applications"
+    assert len(said["fields"]) == 10 and "Advertiser" not in str(said["fields"])  # the newest ones
+
+    api.answers["get", "/bot/applications"] = (200, {"boosters": {"total": 1, "applications": [_booster("Leo")]}, "advertisers": {"total": 1, "applications": [ANGELA]}})
+    (shown,), _ = await run(ApplicationsCog.view_applications)
+    fields = embed_fields(shown)
+    assert list(fields) == ["⏳ Ángela-Sofía · Advertiser", "⏳ Leo · Booster"]
+    assert list(fields.values())[0] == "Character: Zoë-Illidan\nRegion: US | Hours: 5-10h\nLanguages: English, Spanish"
+
+
+async def test_a_list_with_long_applications_is_not_refused_whole(run, api):
+    """Discord takes 6,000 characters in an embed. Whoever sells writes their languages, their character and their realm as they want."""
+    long = {
+        **ANGELA, "discord_username": "Á" * 100, "character_name": "Z" * 100, "character_realm": "I" * 100, "availability": "10-20", "languages": ["Español de España y de América, y algo de italiano"[:50]] * 10,
+    }
+    api.answers["get", "/bot/applications"] = (200, {
+        "boosters": {"total": 0, "applications": []}, "advertisers": {"total": 14, "applications": [{**long, "created_at": f"2026-12-30T10:{n}:00"} for n in range(10, 20)]},
+    })
+
+    (shown,), _ = await run(ApplicationsCog.view_applications, "pending")
+
+    assert len(shown) <= 6000 and len(shown.fields) >= 8
+    assert shown.footer.text == f"Showing {len(shown.fields)} of 14 applications"
+    assert all("Languages: Español" in field.value and "Region: US" in field.value for field in shown.fields)
+
+
+async def test_without_applications_it_says_so(run, api):
+    api.answers["get", "/bot/applications"] = (200, {kind: {"total": 0, "applications": []} for kind in ("boosters", "advertisers")})
+
+    said, _ = await run(ApplicationsCog.view_applications, "approved")
+
+    assert said == ["No applications found."]
 
 
 async def test_who_can_be_in_a_team_is_for_whoever_builds_it(run, api, fake_guild):

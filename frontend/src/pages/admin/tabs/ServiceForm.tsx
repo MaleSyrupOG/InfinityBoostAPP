@@ -12,7 +12,7 @@ interface ServiceFormProps {
   games: Game[]
   onClose: () => void
   onImageUpload: (serviceId: string, file: File) => void
-  onImageDelete: (serviceId: string) => void
+  onImageDelete: (service: Service) => void
   createServiceMutation: {
     isPending: boolean
     mutate: (data: CreateServiceData) => void
@@ -150,7 +150,7 @@ export default function ServiceForm({
                   </label>
                   <button
                     type="button"
-                    onClick={() => onImageDelete(editingService.id)}
+                    onClick={() => onImageDelete(editingService)}
                     className="btn-secondary text-sm text-red-400 hover:text-red-300"
                   >
                     Remove

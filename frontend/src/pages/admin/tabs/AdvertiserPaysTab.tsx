@@ -1,6 +1,7 @@
 import PageTitle from '../../../components/PageTitle'
 import { counted, formatDateTime, formatGold } from '../../../utils/format'
-import { useState, useMemo, type ReactNode } from 'react'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useLocation } from 'react-router'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { useAuth } from '../../../context/AuthContext'
 import { hasRole } from '../../../services/api/auth'
@@ -11,7 +12,7 @@ import StatusBadge from '../../../components/ui/StatusBadge'
 import GoldByMail from '../../../components/addon/GoldByMail'
 import PayoutsToSend from '../../../components/addon/PayoutsToSend'
 import { ANOTHER_ADMIN_PAYS, paysThemselves } from '../../../utils/permissions'
-import { DataTable, type Column, SlidePanel, DateRangePicker, type DateRange, useToast } from '../../../components/admin/shared'
+import { ConfirmAction, DataTable, type Column, OnlySome, SlidePanel, DateRangePicker, type DateRange, useToast } from '../../../components/admin/shared'
 import { Copy, Check, Eye, Send } from 'lucide-react'
 import { deadline } from '../../booster/shared/RollCountdown'
 import { FailedQuery } from '../../../components/ui/QueryError'
@@ -34,6 +35,9 @@ interface AdvertiserEarning {
   unpaid: number
   /** All that they have had, also what they kept of orders that go on: it is the most that they can pay back. */
   had: number
+  /** What nobody has sent of `unpaid`, and the orders that a payout of it can name. */
+  waiting: number
+  waiting_order_ids: string[]
   /** More gold than they earned: then nothing is unpaid. */
   owes?: number
   is_advertiser?: boolean
@@ -99,6 +103,7 @@ export default function AdvertiserPaysTab() {
   const [paymentCodeCopied, setPaymentCodeCopied] = useState(false)
   const [selectedPayment, setSelectedPayment] = useState<AdvertiserPaymentRow | null>(null)
   const [paysBack, setPaysBack] = useState<AdvertiserEarning | null>(null)
+  const [cancelTarget, setCancelTarget] = useState<AdvertiserPaymentRow | null>(null)
 
   // Payout queue state
   const [selectedQueueIds, setSelectedQueueIds] = useState<Set<string>>(new Set())
@@ -124,7 +129,7 @@ export default function AdvertiserPaysTab() {
     enabled: isAuthenticated && hasRole(user, 'admin'),
   })
   // The same as the section of that gold: who is late with the gold of a customer, before they are paid
-  const { data: handOversData } = useQuery({
+  const { data: handOversData, isLoading: handOversLoading } = useQuery({
     queryKey: QUERY_KEYS.adminHandOvers, queryFn: () => adminApi.getHandOvers(), enabled: isAuthenticated && hasRole(user, 'admin'),
   })
   const withThem = useMemo(() => (handOversData?.data?.orders ?? []).filter((row) => row.hand_over.since), [handOversData])
@@ -132,16 +137,28 @@ export default function AdvertiserPaysTab() {
   const { data: advertiserEarningsData, isLoading: earningsLoading } = earningsQuery
   const { data: advertiserPaymentsData, isLoading: paymentsLoading } = paymentsQuery
 
+  // Command Center opens the queue, and what is over it can take the whole screen
+  const queue = useRef<HTMLDivElement>(null)
+  const isQueueAskedFor = useLocation().hash === '#payout-queue' && !earningsLoading && !handOversLoading
+  useEffect(() => {
+    if (isQueueAskedFor) queue.current?.scrollIntoView({ block: 'start' })
+  }, [isQueueAskedFor])
+
   // -------------------------------------------------------------------------
   // Mutations
   // -------------------------------------------------------------------------
+
+  /** Each step of a payout changes who waits, what is open and the history. */
+  const refresh = () => {
+    for (const queryKey of [['admin-advertiser-payments'], ['admin-advertiser-earnings'], QUERY_KEYS.owed]) queryClient.invalidateQueries({ queryKey })
+  }
 
   const initiateAdvertiserPaymentMutation = useMutation({
     mutationFn: (data: { advertiser_id: string; amount: number; notes?: string; order_ids?: string[] }) =>
       advertiserPaymentsApi.initiate(data),
     onSuccess: (response) => {
       setGeneratedPaymentCode(response.data.payment_code)
-      queryClient.invalidateQueries({ queryKey: ['admin-advertiser-payments'] })
+      refresh()
     },
     onError: (error: Error) => {
       addToast({ type: 'error', title: 'Payout initiation failed', message: apiReason(error, error.message || 'Failed to initiate payout') })
@@ -154,8 +171,7 @@ export default function AdvertiserPaysTab() {
       addToast({ type: 'success', title: 'Payout marked as sent' })
       setPayAdvertiser(null)
       setGeneratedPaymentCode(null)
-      queryClient.invalidateQueries({ queryKey: ['admin-advertiser-payments'] })
-      queryClient.invalidateQueries({ queryKey: ['admin-advertiser-earnings'] })
+      refresh()
     },
     onError: (error: Error) => {
       addToast({ type: 'error', title: 'Mark-sent failed', message: apiReason(error, error.message || 'Failed to mark as sent') })
@@ -182,11 +198,12 @@ export default function AdvertiserPaysTab() {
     onSuccess: () => {
       addToast({ type: 'success', title: 'Payout cancelled' })
       setSelectedPayment(null)
-      queryClient.invalidateQueries({ queryKey: ['admin-advertiser-payments'] })
+      refresh()
     },
     onError: (error: Error) => {
       addToast({ type: 'error', title: 'Cancel failed', message: apiReason(error, error.message) })
     },
+    onSettled: () => setCancelTarget(null),
   })
 
   // Mark-sent from payment history panel (for pending payments)
@@ -195,8 +212,7 @@ export default function AdvertiserPaysTab() {
     onSuccess: () => {
       addToast({ type: 'success', title: 'Payout marked as sent — awaiting advertiser confirmation' })
       setSelectedPayment(null)
-      queryClient.invalidateQueries({ queryKey: ['admin-advertiser-payments'] })
-      queryClient.invalidateQueries({ queryKey: ['admin-advertiser-earnings'] })
+      refresh()
     },
     onError: (error: Error) => {
       addToast({ type: 'error', title: 'Mark-sent failed', message: apiReason(error, error.message) })
@@ -225,8 +241,7 @@ export default function AdvertiserPaysTab() {
       const successCount = results.filter((r) => r.success).length
       addToast({ type: 'success', title: `${counted(successCount, 'payout')} initiated` })
       setSelectedQueueIds(new Set())
-      queryClient.invalidateQueries({ queryKey: ['admin-advertiser-payments'] })
-      queryClient.invalidateQueries({ queryKey: ['admin-advertiser-earnings'] })
+      refresh()
     },
     onError: (error: Error) => {
       addToast({ type: 'error', title: 'Bulk initiation failed', message: apiReason(error, error.message) })
@@ -237,10 +252,10 @@ export default function AdvertiserPaysTab() {
   // Derived data
   // -------------------------------------------------------------------------
 
-  /** Payout queue: advertisers with unpaid > 0 */
+  /** Who waits for gold that nobody has sent, as Command Center counts them. What is on its way only needs its receipt: it is not paid again. */
   const payoutQueue: AdvertiserEarning[] = useMemo(() => {
     const advertisers = (advertiserEarningsData?.data?.advertisers ?? []) as AdvertiserEarning[]
-    return advertisers.filter((a) => a.unpaid > 0)
+    return advertisers.filter((a) => a.waiting > 0)
   }, [advertiserEarningsData])
 
   /** Earnings rows sorted unpaid-first */
@@ -266,22 +281,17 @@ export default function AdvertiserPaysTab() {
     })
   }, [advertiserPaymentsData, paymentsDateRange])
 
-  /** The payouts that are open and that nobody has sent. */
-  const toSend = ((advertiserPaymentsData?.data?.payments ?? []) as AdvertiserPaymentRow[]).filter((p) => p.status === 'pending').length
+  // Counted by the API: the history only has the last payouts
+  const { data: owedData } = useQuery({
+    queryKey: QUERY_KEYS.owed, queryFn: () => adminApi.getOwed(), enabled: isAuthenticated && hasRole(user, 'admin'),
+  })
+  const started = owedData?.data?.advertisers?.started
   const payable = payoutQueue.filter((q) => !paysThemselves(user, q.id))
   const opened = (bulkResults ?? []).flatMap((r) => (r.success && r.payment_id ? [r.payment_id] : []))
-  const onSent = () => {
-    queryClient.invalidateQueries({ queryKey: ['admin-advertiser-payments'] })
-    queryClient.invalidateQueries({ queryKey: ['admin-advertiser-earnings'] })
-  }
 
   // Summary stats
   const totalUnpaid = useMemo(() => earningRows.reduce((sum, e) => sum + e.unpaid, 0), [earningRows])
   const totalPaid = useMemo(() => earningRows.reduce((sum, e) => sum + e.total_paid, 0), [earningRows])
-  const pendingPayments = useMemo(
-    () => paymentRows.filter((p) => p.status === 'pending' || p.status === 'awaiting_confirmation').length,
-    [paymentRows],
-  )
 
   // -------------------------------------------------------------------------
   // Column definitions
@@ -393,8 +403,8 @@ export default function AdvertiserPaysTab() {
   function earningPanelFooter(row: AdvertiserEarning) {
     return (
       <div className="flex flex-wrap gap-2">
-        {row.unpaid > 0 && paysThemselves(user, row.id) && <p className="w-full text-sm text-gray-400">{ANOTHER_ADMIN_PAYS}</p>}
-        {row.unpaid > 0 && !paysThemselves(user, row.id) && (
+        {row.waiting > 0 && paysThemselves(user, row.id) && <p className="w-full text-sm text-gray-400">{ANOTHER_ADMIN_PAYS}</p>}
+        {row.waiting > 0 && !paysThemselves(user, row.id) && (
           <button
             onClick={() => {
               setSelectedEarning(null)
@@ -459,11 +469,11 @@ export default function AdvertiserPaysTab() {
         )}
         {canCancel && (
           <button
-            onClick={() => cancelAdvertiserPaymentMutation.mutate(row.id)}
+            onClick={() => setCancelTarget(row)}
             disabled={cancelAdvertiserPaymentMutation.isPending}
             className="text-sm bg-red-600 hover:bg-red-700 px-4 py-2 rounded font-medium disabled:opacity-50 transition-colors"
           >
-            {cancelAdvertiserPaymentMutation.isPending ? 'Cancelling...' : 'Cancel Payout'}
+            Cancel Payout
           </button>
         )}
         <button
@@ -532,16 +542,16 @@ export default function AdvertiserPaysTab() {
           </div>
           <div className="bg-wow-accent/40 border border-gray-700/50 rounded-lg px-4 py-3">
             <div className="text-xs text-gray-400 uppercase tracking-wider">Active Payouts</div>
-            <div className="text-xl font-bold text-yellow-400 mt-1">{paymentsQuery.isLoadingError ? '—' : pendingPayments}</div>
+            <div className="text-xl font-bold text-yellow-400 mt-1">{started?.payouts ?? '—'}</div>
           </div>
         </div>
 
         <GoldWithAdvertisers />
 
-        <PayoutsToSend kind="advertiser" open={toSend} onSaid={onSent} />
+        <PayoutsToSend kind="advertiser" open={started?.to_send ?? 0} onSaid={refresh} />
 
         {/* Payout Queue */}
-        <div className="card p-4 sm:p-6">
+        <div ref={queue} className="card p-4 sm:p-6 scroll-mt-4">
           <div className="flex items-center justify-between mb-4">
             <h2 className="text-lg sm:text-xl font-bold">Payout Queue</h2>
             {selectedQueueIds.size > 0 && (
@@ -551,8 +561,8 @@ export default function AdvertiserPaysTab() {
                     .filter((q) => selectedQueueIds.has(q.id))
                     .map((q) => ({
                       advertiser_id: q.id,
-                      amount: q.unpaid,
-                      order_ids: q.unpaid_order_ids ?? [],
+                      amount: q.waiting,
+                      order_ids: q.waiting_order_ids,
                     }))
                   bulkInitiateMutation.mutate(items)
                 }}
@@ -597,9 +607,9 @@ export default function AdvertiserPaysTab() {
                 </label>
               </div>
 
-              <div className="space-y-2">
+              <ul aria-label="Payout Queue" className="space-y-2">
                 {payoutQueue.map((item) => (
-                  <div
+                  <li
                     key={item.id}
                     className={`flex flex-wrap items-center gap-3 p-3 rounded-lg border transition-colors ${
                       selectedQueueIds.has(item.id)
@@ -629,7 +639,7 @@ export default function AdvertiserPaysTab() {
                       <LateMark row={lateOf(item.id)} />
                     </div>
                     <div className="text-right">
-                      <div className="text-wow-gold font-bold">{formatGold(item.unpaid)}</div>
+                      <div className="text-wow-gold font-bold">{formatGold(item.waiting)}</div>
                     </div>
                     {paysThemselves(user, item.id) ? (
                       <span className="text-xs text-gray-400 max-w-32 text-right">{ANOTHER_ADMIN_PAYS}</span>
@@ -643,9 +653,9 @@ export default function AdvertiserPaysTab() {
                         Pay Now
                       </button>
                     )}
-                  </div>
+                  </li>
                 ))}
-              </div>
+              </ul>
             </>
           )}
 
@@ -677,7 +687,7 @@ export default function AdvertiserPaysTab() {
               </div>
               {opened.length > 0 && (
                 <div className="mt-3">
-                  <GoldByMail key={opened.join()} load={() => addonApi.payouts('advertiser', opened)} onSaid={onSent} />
+                  <GoldByMail key={opened.join()} load={() => addonApi.payouts('advertiser', opened)} onSaid={refresh} />
                 </div>
               )}
             </section>
@@ -718,6 +728,7 @@ export default function AdvertiserPaysTab() {
             emptyDescription="Initiated payouts will appear here"
             exportFilename="advertiser-payouts"
           />
+          <OnlySome shown={advertiserPaymentsData?.data?.payments?.length ?? 0} total={advertiserPaymentsData?.data?.total} />
         </div>
       </div>
 
@@ -805,6 +816,21 @@ export default function AdvertiserPaysTab() {
         )}
       </SlidePanel>
 
+      <ConfirmAction
+        isOpen={cancelTarget !== null}
+        onConfirm={() => cancelTarget && cancelAdvertiserPaymentMutation.mutate(cancelTarget.id)}
+        onCancel={() => setCancelTarget(null)}
+        title="Cancel Payout"
+        message={cancelTarget ? [
+          cancelTarget.sent_at ? 'This gold is marked as sent. Cancel it only if it never arrived, or it could be paid twice.' : 'Only cancel it if no gold was sent.',
+          `The ${formatGold(cancelTarget.amount)} of ${cancelTarget.advertiser_name} waits in the queue again, and its code stops working.`,
+          cancelTarget.status !== 'expired' && 'They hear it.',
+        ].filter(Boolean).join(' ') : ''}
+        confirmLabel="Cancel Payout"
+        cancelLabel="Keep It"
+        isPending={cancelAdvertiserPaymentMutation.isPending}
+      />
+
       {/* Gold that an advertiser gives back */}
       <SlidePanel isOpen={paysBack !== null} onClose={() => setPaysBack(null)} title={`Gold Paid Back: ${paysBack?.discord_username ?? ''}`}>
         {paysBack && (
@@ -863,7 +889,7 @@ export default function AdvertiserPaysTab() {
                 advertiser_id: payAdvertiser.id,
                 amount,
                 notes: `Payout to ${payAdvertiser.discord_username}`,
-                order_ids: payAdvertiser.unpaid_order_ids ?? [],
+                order_ids: payAdvertiser.waiting_order_ids,
               })
             }}
             className="space-y-4"
@@ -872,7 +898,7 @@ export default function AdvertiserPaysTab() {
               <DetailRow label="Advertiser" value={payAdvertiser.discord_username} />
               <DetailRow
                 label="Unpaid Balance"
-                value={`${formatGold(payAdvertiser.unpaid)}`}
+                value={`${formatGold(payAdvertiser.waiting)}`}
                 className="text-red-400 font-bold"
               />
             </div>
@@ -882,8 +908,8 @@ export default function AdvertiserPaysTab() {
               <input
                 type="number"
                 name="amount"
-                defaultValue={payAdvertiser.unpaid}
-                max={payAdvertiser.unpaid}
+                defaultValue={payAdvertiser.waiting}
+                max={payAdvertiser.waiting}
                 min={1}
                 className="w-full bg-wow-accent border border-gray-600 rounded px-3 py-2"
                 required

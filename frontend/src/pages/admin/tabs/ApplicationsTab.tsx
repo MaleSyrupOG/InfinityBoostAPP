@@ -3,6 +3,7 @@ import { formatDateTime } from '../../../utils/format'
 import { useState, useMemo } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { useAuth } from '../../../context/AuthContext'
+import { useAsked } from '../../../hooks/useAsked'
 import { hasRole } from '../../../services/api/auth'
 import {
   boosterApplicationsApi,
@@ -58,14 +59,15 @@ export default function ApplicationsTab() {
   const queryClient = useQueryClient()
   const { addToast } = useToast()
 
+  // In the address: Command Center and Discord open the ones that wait
+  const { filters: { boosters: boosterStatusFilter, advertisers: advertiserStatusFilter }, ask } = useAsked('boosters', 'advertisers')
+
   // Booster application state
-  const [boosterStatusFilter, setBoosterStatusFilter] = useState<string>('')
   const [selectedBoosterApp, setSelectedBoosterApp] = useState<BoosterApplication | null>(null)
   const [deleteBoosterTarget, setDeleteBoosterTarget] = useState<BoosterApplication | null>(null)
   const [boosterAdminNotes, setBoosterAdminNotes] = useState('')
 
   // Advertiser application state
-  const [advertiserStatusFilter, setAdvertiserStatusFilter] = useState<string>('')
   const [selectedAdvertiserApp, setSelectedAdvertiserApp] = useState<AdvertiserApplication | null>(null)
   const [deleteAdvertiserTarget, setDeleteAdvertiserTarget] = useState<AdvertiserApplication | null>(null)
   const [advertiserAdminNotes, setAdvertiserAdminNotes] = useState('')
@@ -311,8 +313,8 @@ export default function ApplicationsTab() {
     [],
   )
 
-  const boosterApps: BoosterApplication[] = boosterAppsData?.data || []
-  const advertiserApps: AdvertiserApplication[] = advertiserAppsData?.data || []
+  const boosterApps: BoosterApplication[] = boosterAppsData || []
+  const advertiserApps: AdvertiserApplication[] = advertiserAppsData || []
 
   // -- Panel footers --
   const boosterPanelFooter = selectedBoosterApp && (
@@ -447,7 +449,7 @@ export default function ApplicationsTab() {
             <h2 className="text-lg sm:text-xl font-bold">Booster Applications</h2>
             <select
               value={boosterStatusFilter}
-              onChange={(e) => setBoosterStatusFilter(e.target.value)}
+              onChange={(e) => ask({ boosters: e.target.value })}
               className="select text-sm w-full sm:w-40"
             >
               <option value="">All Statuses</option>
@@ -489,7 +491,7 @@ export default function ApplicationsTab() {
             <h2 className="text-lg sm:text-xl font-bold">Advertiser Applications</h2>
             <select
               value={advertiserStatusFilter}
-              onChange={(e) => setAdvertiserStatusFilter(e.target.value)}
+              onChange={(e) => ask({ advertisers: e.target.value })}
               className="select text-sm w-full sm:w-40"
             >
               <option value="">All Statuses</option>

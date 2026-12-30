@@ -935,14 +935,15 @@ class ApplicationsAPIClient:
             logger.error("API connection error: %s", e)
             return None
 
-    async def list_booster_applications(self, admin_id: int, status: str = None) -> list | dict | None:
-        """GET /bot/booster-applications, for an admin. {"error": reason} if they cannot see them, None if the API fails."""
+    async def list_applications(self, admin_id: int, status: str = None) -> dict | None:
+        """GET /bot/applications, for an admin: {"boosters": {"total", "applications"}, "advertisers": ...}, the newest ones of each.
+        {"error": reason} if they cannot see them, None if the API fails."""
         params = {"admin_discord_id": str(admin_id), **({"status": status} if status else {})}
         try:
-            async with self._session.get("/bot/booster-applications", params=params) as resp:
+            async with self._session.get("/bot/applications", params=params) as resp:
                 return await SharedAPIClient._answer_or_reason(resp)
         except (aiohttp.ClientError, asyncio.TimeoutError) as e:
-            logger.warning("API connection error (list_booster_applications): %s", e)
+            logger.warning("API connection error (list_applications): %s", e)
             return None
         except Exception as e:
             logger.error("API connection error: %s", e)

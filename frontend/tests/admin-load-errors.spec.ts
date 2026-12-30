@@ -82,11 +82,12 @@ test('the first page of the panel does not say that all is clear when it cannot 
 
   await expect(cards.getByText('Could not be loaded')).toHaveCount(6, { timeout: 15_000 });
   await expect(cards.getByText('—', { exact: true })).toHaveCount(6);
-  await expect(cards.getByText(/All clear|No new payouts/)).toHaveCount(0);
+  await expect(cards.getByText(/All clear|Nobody waits/)).toHaveCount(0);
 
   state.fails = 200;
   await page.reload();
-  await expect(cards.getByText('All clear')).toHaveCount(5);
+  await expect(cards.getByText('All clear')).toHaveCount(4);
+  await expect(cards.getByText('Nobody waits for gold')).toHaveCount(2);
   await expect(cards.getByText('0', { exact: true })).toHaveCount(6);
   await expect(cards.getByText('Could not be loaded')).toHaveCount(0);
 });
@@ -94,8 +95,10 @@ test('the first page of the panel does not say that all is clear when it cannot 
 for (const [name, path, asked, answer, shown, message] of [
   ['the orders', '/admin/orders', '/orders/', { orders: [ORDER], total: 1, page: 1, page_size: 100 }, 'WOW-7',
     { type: 'new_order', data: { order_number: 'WOW-8' } }],
-  ['the first page', '/admin', '/booster-payments/queue',
-    { queue: [{ booster_id: 'booster-1', booster_name: 'Ana', total_unpaid_gold: 13000 }], active_payments: [] }, 'Ana',
+  ['the first page', '/admin', '/admin/owed', {
+    boosters: { waiting: [{ id: 'booster-1', name: 'Ana', gold: 13000, since: '2026-12-20T10:00:00' }], started: { payouts: 0, gold: 0, to_send: 0 } },
+    advertisers: { waiting: [], started: { payouts: 0, gold: 0, to_send: 0 } },
+  }, 'Ana',
     { type: 'payout_update', data: {} }],
 ] as const) {
   test(`${name}: what was read stays when only its refresh fails`, async ({ page }) => {

@@ -3,6 +3,7 @@ import {
   ordersApi,
   adminApi,
   boosterApplicationsApi,
+  advertiserApplicationsApi,
   operationsApi,
 } from '../services/api'
 import { useAuth } from '../context/AuthContext'
@@ -47,11 +48,19 @@ export function useActionableCounts(): ActionableCounts {
     enabled: can('MANAGE_RECRUITMENT'),
   })
 
-  const { data: earningsData } = useQuery({
-    queryKey: ['admin-booster-earnings'],
-    queryFn: () => adminApi.getBoosterEarnings(),
+  const { data: advertiserAppStatsData } = useQuery({
+    queryKey: QUERY_KEYS.adminAdvertiserApplicationStats,
+    queryFn: () => advertiserApplicationsApi.getStats(),
     staleTime: 30_000,
     refetchInterval: 10_000,
+    enabled: can('MANAGE_RECRUITMENT'),
+  })
+
+  const { data: owedData } = useQuery({
+    queryKey: QUERY_KEYS.owed,
+    queryFn: () => adminApi.getOwed(),
+    staleTime: 30_000,
+    refetchInterval: 30_000,
     enabled: can('MANAGE_PAYMENTS'),
   })
 
@@ -63,11 +72,10 @@ export function useActionableCounts(): ActionableCounts {
     enabled: can('MANAGE_PAYMENTS'),
   })
 
-  const pendingOrders = pendingOrdersData?.data?.orders?.length ?? 0
+  const pendingOrders = pendingOrdersData?.data?.total ?? 0
   const openDisputes = disputeStatsData?.data?.open ?? 0
-  const openApplications = appStatsData?.data?.pending ?? 0
-  const unpaidBoosters = (earningsData?.data?.booster_totals ?? [])
-    .filter((b: { total_unpaid: number; pending_payout?: number }) => b.total_unpaid > 0 || (b.pending_payout ?? 0) > 0).length
+  const openApplications = (appStatsData?.data?.pending ?? 0) + (advertiserAppStatsData?.data?.pending ?? 0)
+  const unpaidBoosters = owedData?.data?.boosters?.waiting.length ?? 0
 
   const ordersWithoutReceiver = (receiversData?.data?.missing ?? []).reduce((sum, { waiting }) => sum + waiting, 0)
 

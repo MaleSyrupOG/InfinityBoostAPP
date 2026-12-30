@@ -9,7 +9,7 @@ import { rolesText, sameTeam, teamProblem, teamToSave, type Team } from '../../u
 import { useQuery } from '@tanstack/react-query'
 import { useAuth } from '../../context/AuthContext'
 import { hasPermission, hasRole } from '../../services/api/auth'
-import { ordersApi, adminApi, operationsApi, Order, OrderPayment, OrderTransitionHistory, User } from '../../services/api'
+import { ordersApi, adminApi, operationsApi, Order, OrderPayment, OrderTransitionHistory } from '../../services/api'
 import OrderBoosters from '../../components/admin/OrderBoosters'
 import TeamPanel from '../booster/shared/TeamPanel'
 import OrderProgressTracker from '../../components/OrderProgressTracker'
@@ -19,6 +19,7 @@ import ScreenshotGallery from '../../components/ScreenshotGallery'
 import { FailedQuery } from '../../components/ui/QueryError'
 import { ConfirmAction, useToast } from '../../components/admin/shared'
 import CancelOrderDialog from '../../components/admin/CancelOrderDialog'
+import CompleteOrderDialog from '../../components/admin/CompleteOrderDialog'
 import HandOverDecision, { type Deciding } from '../../components/admin/HandOverDecision'
 import HandOverForm from '../../components/admin/HandOverForm'
 import ConfirmPaymentDialog from '../../components/admin/ConfirmPaymentDialog'
@@ -89,8 +90,12 @@ export default function OrderDetail() {
   const { user, isAuthenticated } = useAuth()
   const { addToast } = useToast()
 
+  // To the list as it was, with its filters, for whoever comes from it
+  const backToOrders = () => navigate(`${ROUTES.adminOrders}${location.state?.list ?? ''}`)
+
   // UI state
   const [cancelTarget, setCancelTarget] = useState<Order | null>(null)
+  const [completeTarget, setCompleteTarget] = useState<Order | null>(null)
   const [openForm, setOpenForm] = useState<OrderForm | null>(location.state?.reassign === true ? 'reassign' : null)
   const [paymentTeam, setPaymentTeam] = useState<Team | null>(null)
   const [goldCode, setGoldCode] = useState(NO_CODE)
@@ -142,14 +147,13 @@ export default function OrderDetail() {
   })
   const { data: orderData, isLoading: ordersLoading } = orderQuery
 
-  const { data: boostersData } = useQuery({
+  const { data: boosters = [] } = useQuery({
     queryKey: ['admin-boosters'],
     queryFn: () => adminApi.listBoosters(),
     enabled: isAuthenticated && hasRole(user, 'admin') && (openForm === 'assign' || openForm === 'reassign'),
   })
 
   const order: Order | null = orderData?.data || null
-  const boosters: User[] = boostersData?.data || []
   const boosterMap = useMemo(() => new Map(boosters.map(b => [b.id, b])), [boosters])
 
   const { data: recommendationsData, isLoading: recommendationsLoading } = useQuery({
@@ -179,6 +183,7 @@ export default function OrderDetail() {
     orderId: id,
     addToast,
     setCancelTarget,
+    setCompleteTarget,
     setConfirmPaymentTarget,
     setOverrideConfirmPending,
     formIsDone,
@@ -215,7 +220,7 @@ export default function OrderDetail() {
     return (
       <div className="space-y-4">
         <button
-          onClick={() => navigate('/admin/orders')}
+          onClick={backToOrders}
           className="flex items-center gap-2 text-gray-400 hover:text-white transition-colors"
         >
           <ArrowLeft size={18} />
@@ -279,7 +284,7 @@ export default function OrderDetail() {
       <div className="space-y-6">
         {/* Back button */}
         <button
-          onClick={() => navigate('/admin/orders')}
+          onClick={backToOrders}
           className="flex items-center gap-2 text-gray-400 hover:text-white transition-colors"
         >
           <ArrowLeft size={18} />
@@ -316,7 +321,7 @@ export default function OrderDetail() {
             onForm={toggleForm}
             advanceIsPending={mutations.advanceStageMutation.isPending}
             onAdvance={(step) => mutations.advanceStageMutation.mutate({ orderId: order.id, step })}
-            onComplete={() => mutations.completeOrderMutation.mutate(order.id)}
+            onComplete={() => setCompleteTarget(order)}
             onCancel={() => setCancelTarget(order)}
           />
         </div>
@@ -735,6 +740,13 @@ export default function OrderDetail() {
         isPending={mutations.cancelOrderMutation.isPending}
         onConfirm={mutations.cancelOrderMutation.mutate}
         onClose={() => setCancelTarget(null)}
+      />
+
+      <CompleteOrderDialog
+        order={completeTarget}
+        isPending={mutations.completeOrderMutation.isPending}
+        onConfirm={mutations.completeOrderMutation.mutate}
+        onClose={() => setCompleteTarget(null)}
       />
 
       {/* Override Status Confirmation */}

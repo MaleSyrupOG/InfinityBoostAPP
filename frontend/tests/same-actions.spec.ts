@@ -37,7 +37,7 @@ async function open(page: Page, path: string, order: Partial<typeof ORDER> = {},
     }
     const known: Record<string, unknown> = {
       '/orders/order-1': state, '/orders/order-1/history': [], '/orders/': { orders: [state], total: 1, page: 1, page_size: 100 },
-      '/admin/stats': { total_orders: 9, orders_by_status: { pending: 4 }, total_gold_earned: 0, orders_today: 1 },
+      '/admin/stats': { total_orders: 9, orders_by_status: { pending: 4 }, total_gold_earned: 0, orders_today: 1, last_7_days: { orders: { now: 3, before: 1 }, earnings: { now: 3, before: 1 } } },
       '/admin/boosters': [person('b-1', 'Ana', ['customer', 'booster']), person('b-22', 'Bea', ['customer', 'booster'])], ...answers,
     };
     return route.fulfill({ json: known[pathname] ?? known[`${pathname}/`] ?? [] });
@@ -131,16 +131,11 @@ for (const discord of [true, false, null]) {
   });
 }
 
-test('the card of the pending orders has no arrow', async ({ page }) => {
+test('no total has an arrow', async ({ page }) => {
   // It compared all the orders of two periods: more orders looked like something bad, with none pending
   await open(page, '/admin');
-  await page.route('**/analytics/revenue**', (route) => route.fulfill({
-    json: { total_orders: new URL(route.request().url()).searchParams.get('days') === '7' ? 30 : 40, total_revenue: 0, data: [] },
-  }));
-  await page.reload();
 
-  const card = (name: string) => page.getByText(name, { exact: true }).locator('xpath=ancestor::div[contains(@class, "bg-wow-card")][1]');
-  await expect(card('Total Orders')).toContainText('+200%');
+  const card = (name: string) => page.getByText(name, { exact: true }).first().locator('xpath=ancestor::div[contains(@class, "bg-wow-card")][1]');
   await expect(card('Pending')).toContainText('4');
-  await expect(card('Pending')).not.toContainText('%');
+  for (const name of ['Total Orders', 'Today', 'Pending', 'Platform Earnings']) await expect(card(name)).not.toContainText('%');
 });

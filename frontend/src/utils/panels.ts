@@ -54,7 +54,7 @@ export const ADMIN_PAGES: NavSection[] = [
   },
   {
     title: 'People',
-    helpText: 'Manage users, review applications, and moderate reviews.',
+    helpText: 'Manage users, answer the applications, and read the reviews.',
     items: [
       { label: 'Users', to: ROUTES.adminPeopleUsers, icon: Users },
       { label: 'Applications', to: ROUTES.adminPeopleApplications, icon: FileText },

@@ -1,4 +1,5 @@
 import { api } from './client'
+import { everyPage } from '../../utils/everyPage'
 import type { GameRole } from '../../utils/wow-constants'
 
 // Shift types
@@ -145,6 +146,8 @@ export interface SLAActiveOrder {
 
 export interface SLAActiveResponse {
   total: number
+  /** Of all of them, and not only of the ones that come. */
+  by_status: Partial<Record<SLAActiveOrder['sla_status'], number>>
   limit: number
   offset: number
   orders: SLAActiveOrder[]
@@ -215,8 +218,9 @@ export const operationsApi = {
     api.get<BoosterRecommendationsResponse>(`/operations/booster-recommendations/${orderId}`, { params: { limit } }),
 
   // Disputes
+  /** `total`: how many there are, also the ones that the limit leaves out. */
   getDisputes: (params?: { status?: string; category?: string; assigned_to?: string; limit?: number }) =>
-    api.get<{ disputes: Dispute[] }>('/operations/disputes', { params }),
+    api.get<{ disputes: Dispute[]; total: number }>('/operations/disputes', { params }),
   getMyDisputes: (status?: string) =>
     api.get<{ disputes: Dispute[] }>('/operations/disputes/my', { params: { status } }),
   getDispute: (disputeId: string) =>
@@ -262,9 +266,14 @@ export const operationsApi = {
   checkOrderSLA: (orderId: string) =>
     api.get(`/operations/sla/check/${orderId}`),
   getSLABreaches: (params?: { status?: string; limit?: number }) =>
-    api.get<{ breaches: SLABreach[] }>('/operations/sla/breaches', { params }),
+    api.get<{ breaches: SLABreach[]; total: number }>('/operations/sla/breaches', { params }),
   getSLAStats: (days?: number) =>
     api.get<SLAStats>('/operations/sla/stats', { params: { days } }),
   getActiveSLA: (params?: { status_filter?: string; limit?: number; offset?: number }) =>
     api.get<SLAActiveResponse>('/operations/sla/active', { params }),
+  /** Of every order that can be late. */
+  getEverySLA: () =>
+    everyPage(200, (page) => operationsApi.getActiveSLA({ limit: 200, offset: (page - 1) * 200 }).then(({ data }) => ({
+      rows: data.orders.map((one) => ({ ...one, id: one.order_id })), total: data.total,
+    }))),
 }

@@ -26,7 +26,7 @@ from app.services.audit_service import log_audit_event
 from app.services.booster_payouts import open_payouts, owed_places
 from app.services.collected_notices import remind_late
 from app.services.collected_orders import ADVERTISER_PAYS, LATE, hand_overs
-from app.services.commission_service import waiting_commissions
+from app.services.commission_service import open_commission_filter, waiting_commissions
 from app.wording import counted, time_mark
 
 BOOSTER_PAYS = "/admin/payments/booster"
@@ -83,6 +83,7 @@ class Waiting:
     since: datetime
     page: str  # where it is paid
     how: str | None = None  # what else an admin has to know
+    who: User | None = None  # of a booster or an advertiser, for the pages
 
     def __str__(self) -> str:
         return " · ".join(filter(None, [self.name, f"{self.gold:,}g {self.of}", f"since {time_mark(self.since)}", self.how]))
@@ -107,6 +108,7 @@ async def _boosters(db: AsyncSession, before: datetime) -> list[Waiting]:
                 place.order.raid_run.name if place.order.raid_run else place.order.order_number for place in places
             ]),
             min(place.completed_at or place.order.completed_at or place.order.created_at for place in places), BOOSTER_PAYS,
+            who=places[0].booster,
         ) for places in theirs.values()
     ]
 
@@ -127,6 +129,7 @@ async def _advertisers(db: AsyncSession, before: datetime) -> list[Waiting]:
             waiting.append(Waiting(
                 f"{advertiser.discord_username} (advertiser)", sum(gold for _, gold in late), _of(numbers) if numbers else "that they paid back",
                 min(order.done_at for order, _ in late), ADVERTISER_PAYS, f"with {back:,}g that they paid back" if numbers and back else None,
+                advertiser,
             ))
     return waiting
 
@@ -162,6 +165,27 @@ async def _customers(db: AsyncSession, before: datetime) -> list[Waiting]:
 
 # Who the reminder is about. Another kind of gold that somebody waits for goes here, with a function like these.
 WHO_WAITS = (_boosters, _advertisers, _customers)
+
+
+async def owed_now(db: AsyncSession) -> dict[str, dict]:
+    """The same boosters and advertisers without the day of patience, whoever has waited most first, and the payouts of each kind that are open:
+    what Command Center and the menu count, and the pages of the payouts list."""
+    now = _utc_now_naive()
+    of_boosters = await open_payouts(db)
+    of_advertisers = list(await db.scalars(select(AdvertiserPayment).where(open_commission_filter())))
+    return {
+        kind: {
+            "waiting": [
+                {"id": str(one.who.id), "name": one.who.discord_username, "gold": one.gold, "since": one.since.isoformat()}
+                for one in sorted(await find(db, now), key=lambda one: one.since)
+            ],
+            "started": {
+                "payouts": len(started), "gold": sum(payment.amount for payment in started),
+                "to_send": sum(payment.sent_at is None for payment in started),
+            },
+        }
+        for kind, find, started in (("boosters", _boosters, of_boosters), ("advertisers", _advertisers, of_advertisers))
+    }
 
 
 async def _not_handed_over(db: AsyncSession, before: datetime) -> list[tuple[Order, Waiting]]:

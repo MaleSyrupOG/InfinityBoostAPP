@@ -5,10 +5,10 @@ from dataclasses import dataclass
 
 from fastapi import HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import case, select, func, text
+from sqlalchemy import String, case, cast, select, func, text
 from sqlalchemy.exc import IntegrityError
 from uuid import UUID
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 from app.config import get_settings
 from app.models.customer import Referral
@@ -17,8 +17,8 @@ from app.models.marketing import (
     normalize_customer_tier,
 )
 from app.models.operations import Dispute, DisputeStatus
-from app.models.order import Order, OrderBooster, OrderBoosterStatus, OrderStatus, loyalty_discount_text
-from app.models.raid import NOT_CLOSED, RaidSeat
+from app.models.order import CUSTOM_ORDER, CUSTOM_REQUEST, Order, OrderBooster, OrderBoosterStatus, OrderStatus, loyalty_discount_text
+from app.models.raid import NOT_CLOSED, RaidRun, RaidSeat
 from app.models.service import MAX_QUANTITY, OptionType, Service, ServiceOption
 from app.models.transaction import Transaction, TransactionType
 from app.models.user import User, UserRole
@@ -570,13 +570,34 @@ async def owed_refunds(db: AsyncSession) -> int:
     return sum([int(await db.scalar(figure) or 0) for figure in (cancelled, disputes, seats, waiting)])
 
 
-async def platform_earnings(db: AsyncSession) -> int:
+def sold_as_column():
+    """What Order.sold_as gives. Column for a query on Order that looks for it or puts it in order."""
+    def one(what, *where):
+        return select(what).where(*where).correlate(Order).scalar_subquery()
+
+    run = one(" · RUN-" + cast(RaidRun.number, String), RaidRun.id == Order.raid_run_id)
+    asked = func.split_part(func.substr(Order.notes, len(CUSTOM_REQUEST) + 1), "\n", 1)  # as Order.custom_name and without_marks
+    asked = "[Custom] " + func.left(func.regexp_replace(asked, r"^(\[CUSTOM\] )?(\[ADVERTISER\] )?", ""), 50)
+    return func.coalesce(
+        one("[BUNDLE] " + Bundle.name, Bundle.id == Order.bundle_id),
+        one(Service.name, Service.id == Order.service_id) + func.coalesce(run, ""),
+        case((Order.notes.startswith(CUSTOM_REQUEST), asked)), CUSTOM_ORDER,
+    )
+
+
+async def platform_earnings(db: AsyncSession, since: datetime | None = None, until: datetime | None = None) -> int:
     """What the platform keeps of the completed orders: what they were paid with, less what their boosters and advertisers earn
     and what it gave for the customers, to the affiliates, to the friends and with the milestones.
 
     That gold goes to a balance, and it is taken off here when it is given. So the balance that pays an order counts as gold:
     otherwise it would be taken off twice. The panel and the commands of the admins show this one figure.
+
+    `since` and `until`: only the orders that were completed then, and what was given then.
     """
+    def then(moment) -> list:
+        return [*([moment >= since] if since else []), *([moment < until] if until else [])]
+
+    completed = func.coalesce(Order.completed_at, Order.created_at)
     share = estimated_share()  # of an order older than the shares that are saved
     places = (
         select(func.sum(func.coalesce(OrderBooster.payout_amount, share)))
@@ -592,18 +613,25 @@ async def platform_earnings(db: AsyncSession) -> int:
         select(func.sum(Dispute.refund_balance)).where(Dispute.order_id == Order.id, Order.takes_a_booster).correlate(Order).scalar_subquery(), 0,
     )
     paid = gold + Order.affiliate_balance_used + Order.loyalty_balance_used - back
-    kept = select(func.sum(paid - boosters - advertiser)).where(Order.status == OrderStatus.COMPLETED)
-    affiliates = select(func.sum(AffiliateEarning.commission_gold)).where(AffiliateEarning.status != "cancelled")
-    friends = select(func.sum(2 * Referral.reward_amount - Referral.reward_not_given))  # each of the two gets it, if they are still there
+    kept = select(func.sum(paid - boosters - advertiser)).where(Order.status == OrderStatus.COMPLETED, *then(completed))
+    affiliates = select(func.sum(AffiliateEarning.commission_gold)).where(AffiliateEarning.status != "cancelled", *then(AffiliateEarning.created_at))
+    # Each of the two gets it, if they are still there, when the order that gives it is completed
+    friends = select(func.sum(2 * Referral.reward_amount - Referral.reward_not_given))
+    if since or until:
+        friends = friends.join(Order, Order.id == Referral.reward_order_id).where(*then(completed))
     milestones = select(func.sum(CustomerMilestoneAchievement.reward_value)).where(
         CustomerMilestoneAchievement.reward_type == "bonus_gold", CustomerMilestoneAchievement.reward_applied,
+        *then(CustomerMilestoneAchievement.achieved_at),
     )
     kept, *given = [int(await db.scalar(figure) or 0) for figure in (kept, affiliates, friends, milestones)]
     return kept - sum(given)
 
 
-async def get_order_stats(db: AsyncSession) -> dict:
-    """Get order statistics for admin dashboard."""
+A_WEEK = timedelta(days=7)
+
+
+async def get_order_stats(db: AsyncSession, today: datetime | None = None) -> dict:
+    """Get order statistics for admin dashboard. `today`: when the day of whoever looks begins. Without it, the one of UTC."""
     from sqlalchemy import text
 
     # Total orders
@@ -625,22 +653,22 @@ async def get_order_stats(db: AsyncSession) -> dict:
         if status_name not in status_counts:
             status_counts[status_name] = 0
 
-    # Orders today (using date comparison)
     # Use naive UTC datetimes because created_at is TIMESTAMP WITHOUT TIME ZONE
     # and asyncpg rejects tz-aware values against naive columns.
-    today_start = datetime.now(timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0, tzinfo=None)
-    today_end = today_start.replace(hour=23, minute=59, second=59, microsecond=999999)
-    today_result = await db.execute(
-        select(func.count()).select_from(Order).where(
-            Order.created_at >= today_start,
-            Order.created_at <= today_end
-        )
-    )
-    orders_today = today_result.scalar() or 0
+    now = datetime.now(timezone.utc).replace(tzinfo=None)
 
+    async def made(since: datetime, until: datetime) -> int:
+        return await db.scalar(select(func.count(Order.id)).where(Order.created_at >= since, Order.created_at < until))
+
+    week, before = (now - A_WEEK, now), (now - 2 * A_WEEK, now - A_WEEK)
     return {
         "total_orders": total_orders,
         "orders_by_status": status_counts,
         "total_gold_earned": await platform_earnings(db),
-        "orders_today": orders_today
+        "orders_today": await made(today or now.replace(hour=0, minute=0, second=0, microsecond=0), now),
+        # Each one with the same thing of the 7 days before
+        "last_7_days": {
+            "orders": {"now": await made(*week), "before": await made(*before)},
+            "earnings": {"now": await platform_earnings(db, *week), "before": await platform_earnings(db, *before)},
+        },
     }

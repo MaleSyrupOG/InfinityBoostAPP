@@ -57,7 +57,7 @@ ASKS = {
     ("POST", "/bot/orders/{order_number}/refund/send"): (PAYMENTS, {"json": {"amount": 5}}),
     ("GET", "/booster-payments/bot/to-send"): (PAYMENTS, {"params": {"orders": "WOW-NONE"}}),
     ("POST", "/booster-payments/bot/open"): (PAYMENTS, {"json": {"items": [], "open_already": []}}),
-    ("GET", "/bot/booster-applications"): (RECRUITMENT, {}),
+    ("GET", "/bot/applications"): (RECRUITMENT, {}),
     ("PATCH", "/bot/booster-applications/{app_id}/review"): (RECRUITMENT, {"json": {"approved": True}}),
     ("PATCH", "/bot/advertiser-applications/{app_id}/review"): (RECRUITMENT, {"json": {"approved": True}}),
     ("POST", "/bot/characters/admin-link"): (USERS, {"json": {
@@ -460,9 +460,9 @@ async def test_the_applications_are_the_ones_of_the_panel(bot_client, admin_clie
     assert sent.status_code == 200, sent.text
 
     for asked in ({}, {"status": "pending"}, {"status": "approved"}):
-        in_discord = await bot_client.get("/bot/booster-applications", params=asked)
-        assert in_discord.json() == (await admin_client.get("/admin/booster-applications", params=asked)).json()
-    waiting = (await bot_client.get("/bot/booster-applications", params={"status": "pending"})).json()
+        in_discord = await bot_client.get("/bot/applications", params=asked)
+        assert in_discord.json()["boosters"]["applications"] == (await admin_client.get("/admin/booster-applications", params=asked)).json()[:10]
+    waiting = (await bot_client.get("/bot/applications", params={"status": "pending"})).json()["boosters"]["applications"]
     assert "900000000000000664" in [one["discord_id"] for one in waiting]
 
 

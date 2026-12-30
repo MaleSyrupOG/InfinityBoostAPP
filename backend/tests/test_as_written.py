@@ -75,7 +75,7 @@ async def test_an_application_and_its_notes(kind, web, account, bot_client, admi
     made = await _ok(web(applicant, "POST", f"/{kind}-applications", json=wrote))
     seen = [
         made, await _ok(admin_client.get(f"{panel}/{made['id']}")), *await _ok(admin_client.get(panel)),
-        *(await _ok(bot_client.get("/bot/booster-applications")) if kind == "booster" else []),
+        *(await _ok(bot_client.get("/bot/applications")))[f"{kind}s"]["applications"],
     ]
     answered = await _ok(admin_client.patch(f"{panel}/{made['id']}/review", json={"approved": False, "admin_notes": WROTE}))
 

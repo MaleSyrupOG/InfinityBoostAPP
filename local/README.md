@@ -110,7 +110,7 @@ La prueba automática de reasignación usa cuatro sesiones de navegador y comple
 
 ## Pagar al booster en la demo
 
-1. En **Admin → Booster Payouts → Payout Queue**, elige **Pay Now** o selecciona varios boosters para generar los códigos en lote. Cada participación completada queda reservada al generar su código y sale de la cola.
+1. En **Admin → Booster Payouts → Payout Queue**, elige **Pay Now** o selecciona varios boosters para generar los códigos en lote. Al generar su código, cada participación completada queda reservada: el booster sigue en la cola, con **A payout is started and not sent** y **Manage** en lugar de **Pay Now**, hasta que marcas el oro como enviado.
 2. Si cierras el panel, vuelve a **Active Payouts → Manage**. El administrador que inició el pago puede recuperar el código con **View Code**. Mientras sea un borrador, **Cancel Payout** devuelve los pedidos a la cola. En esta demo simula la entrega, sin transferir oro real.
 3. Usa **Mark as Sent** una sola vez. Si el código caduca después, el administrador que inició el pago puede usar **Renew Code**. Solo cambia el código de recepción. No repitas la entrega. Un borrador caducado sin enviar sí vuelve a la cola.
 4. En **Booster → Earnings**, confirma la recepción con el perfil del destinatario. Al confirmar, cada participación incluida se marca como pagada y se registra su movimiento de oro. Si el destinatario es incorrecto, la aplicación rechaza el intento y conserva el código.

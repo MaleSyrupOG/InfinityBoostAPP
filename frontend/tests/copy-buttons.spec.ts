@@ -12,7 +12,7 @@ const AFFILIATE = {
   is_verified: false, referral_link: '/?ref=ANA1',
 };
 const EARNING = {
-  id: 'seller-1', discord_username: 'Seller', completed_orders: 2, total_earnings: 8000, total_paid: 0, unpaid: 8000, unpaid_order_ids: [],
+  id: 'seller-1', discord_username: 'Seller', completed_orders: 2, total_earnings: 8000, total_paid: 0, unpaid: 8000, unpaid_order_ids: [], waiting: 8000, waiting_order_ids: [],
 };
 const PAYOUT = {
   id: 'pay-1', amount: 8000, status: 'awaiting_confirmation', admin_id: 'admin-1', admin_name: 'Boss', created_at: at, sent_at: at, confirmed_at: null,

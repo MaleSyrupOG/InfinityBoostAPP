@@ -5,7 +5,7 @@ import re
 from pydantic import BaseModel, Field
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select, or_
+from sqlalchemy import func, select, or_
 from uuid import UUID
 
 from app.database import get_db
@@ -41,7 +41,7 @@ async def list_users(
     query = select(User).where(User.deleted_at.is_(None))
     if role:
         query = query.where(User.roles.contains([role]))
-    query = query.order_by(User.created_at.desc())
+    query = query.order_by(User.created_at.desc(), User.id)
     query = query.offset((page - 1) * page_size).limit(page_size)
 
     result = await db.execute(query)
@@ -189,6 +189,7 @@ async def list_boosters(
     if available_only:
         query = query.where(User.is_available == True)
 
+    query = query.order_by(func.lower(User.discord_username), User.id)
     query = query.offset((page - 1) * page_size).limit(page_size)
 
     result = await db.execute(query)

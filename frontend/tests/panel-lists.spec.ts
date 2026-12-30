@@ -1,0 +1,500 @@
+import { readFileSync } from 'node:fs';
+import { expect, test, type Page } from '@playwright/test';
+import { ADMIN, LONG, STATS, dispute, manyOfEach, nothingYet, order, pages } from './panel-lists-data';
+import { SCREENS, fitsTheScreen, isOnTheScreen, open } from './shop';
+
+/** What the admins see first: each card of Command Center opens the list of what it counts, no list stops without saying it, and a figure is
+ *  compared with itself. The API is mocked with more rows than a page: its rules are in backend/tests/test_panel_lists.py. */
+
+const card = (page: Page, name: string) => page.locator('[data-walkthrough="command-center"]').getByRole('link').filter({ hasText: name });
+const number = (page: Page, name: string) => card(page, name).locator('.text-3xl');
+const menu = (page: Page) => page.getByRole('navigation').filter({ hasText: 'All Orders' }).filter({ visible: true });
+const rows = (page: Page) => page.getByRole('main').locator('tbody').getByRole('row');
+const search = (page: Page) => page.getByPlaceholder(/^Search/).first();
+const go = (page: Page, path: string, more: object = {}) => {
+  const api = manyOfEach();
+  return open(page, path, { user: ADMIN, answers: { ...api.answers, ...more } }).then((server) => ({ ...server, ...api }));
+};
+async function file(page: Page): Promise<string[]> {
+  const download = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Export CSV' }).click();
+  return readFileSync(await (await download).path(), 'utf8').split('\r\n');
+}
+
+// ------------------------------------------------------------------------------------- the cards and their lists
+
+test('there is one card for the boosters who wait for gold, with the payouts that were started, and one for the advertisers', async ({ page }) => {
+  await go(page, '/admin');
+
+  await expect(number(page, 'Unpaid Boosters')).toHaveText('4');
+  await expect(card(page, 'Unpaid Boosters')).toContainText('Wait for 1,290,000g');
+  await expect(card(page, 'Unpaid Boosters')).toContainText(/Ana\s*15,000g\s*Bea\s*20,000g/);
+  await expect(card(page, 'Unpaid Boosters')).toContainText(LONG);
+  await expect(card(page, 'Unpaid Boosters')).not.toContainText('Cid');  // the three who have waited most
+  await expect(card(page, 'Unpaid Boosters')).toContainText('2 payouts started: 60,000g');
+  await expect(number(page, 'Unpaid Advertisers')).toHaveText('2');
+  await expect(card(page, 'Unpaid Advertisers')).toContainText('Wait for 22,000g');
+  await expect(page.getByRole('main').getByText('Payout Queue')).toHaveCount(0);  // it was the same boosters again
+  await expect(menu(page).getByRole('link', { name: /Booster Payouts/ })).toHaveText(/Booster Payouts\s*4/);
+});
+
+test('each card opens the list of what it counts, and the list has as many', async ({ page }) => {
+  await go(page, '/admin');
+  const shown = async (name: string) => Number(await number(page, name).textContent());
+
+  for (const [name, address, how] of [
+    ['Pending Orders', '/admin/orders?status=pending', async () => expect(page.getByText('Showing 1-25 of 31 results')).toBeVisible()],
+    ['SLA Alerts', '/admin/orders?sla=late', async () => expect(rows(page)).toHaveCount(4)],
+    ['Active Disputes', '/admin/orders/disputes?status=unresolved', async () => expect(rows(page)).toHaveCount(3)],
+    ['Open Applications', '/admin/people/applications?boosters=pending&advertisers=pending', async () => expect(rows(page)).toHaveCount(3 + 1)],
+    ['Unpaid Boosters', '/admin/payments/booster', async () => expect(page.getByRole('list', { name: 'Payout Queue' }).getByRole('listitem')).toHaveCount(4)],
+    ['Unpaid Advertisers', '/admin/payments/advertiser#payout-queue', async () => expect(page.getByRole('list', { name: 'Payout Queue' }).getByRole('listitem')).toHaveCount(2)],
+  ] as const) {
+    const many = { 'Pending Orders': 31, 'SLA Alerts': 4, 'Active Disputes': 3, 'Open Applications': 4, 'Unpaid Boosters': 4, 'Unpaid Advertisers': 2 }[name];
+    await expect(number(page, name), name).toHaveText(String(many));
+    expect(await shown(name)).toBe(many);
+    await card(page, name).click();
+    await expect(page).toHaveURL(address);
+    await how();
+    await page.goBack();
+    await expect(page).toHaveURL('/admin');
+  }
+});
+
+test('a booster whose payout is only prepared is in the queue, and it is not paid twice', async ({ page }) => {
+  await go(page, '/admin/payments/booster');
+  const queue = page.getByRole('list', { name: 'Payout Queue' }), bea = queue.getByRole('listitem').filter({ hasText: 'Bea' });
+
+  await expect(bea).toContainText('A payout is started and not sent');
+  await expect(bea).toContainText('20,000g');
+  await expect(bea.getByRole('checkbox')).toHaveCount(0);
+  await expect(bea.getByRole('button', { name: 'Pay Now' })).toHaveCount(0);
+  await expect(queue).not.toContainText('Dora');  // her gold was sent: she only has to say that it arrived
+  await page.getByRole('checkbox', { name: 'Select All' }).check();
+  await expect(page.getByRole('button', { name: 'Initiate Selected (3)' })).toBeVisible();
+
+  await bea.getByRole('button', { name: 'Manage' }).click();
+  await expect(page.getByRole('dialog', { name: 'Payout Detail' })).toContainText('Bea');
+});
+
+test('on a phone, the queue of the advertisers is on the screen, under the gold of the customers', async ({ page }) => {
+  await page.setViewportSize(SCREENS['a phone']);
+  await go(page, '/admin');
+  await card(page, 'Unpaid Advertisers').click();
+
+  await isOnTheScreen(page.getByRole('heading', { name: 'Payout Queue' }));
+  await isOnTheScreen(page.getByRole('list', { name: 'Payout Queue' }).getByRole('listitem').first());
+});
+
+test('an advertiser is asked for the gold that nobody has sent, and not for the one that is on its way', async ({ page }) => {
+  const sent: object[] = [];
+  await go(page, '/admin/payments/advertiser', {
+    'POST /advertiser-payments/initiate-bulk': (body: { items: object[] }) => { sent.push(...body.items); return { json: { results: [] } }; },
+  });
+  const queue = page.getByRole('list', { name: 'Payout Queue' });
+
+  await expect(queue.getByRole('listitem').filter({ hasText: LONG })).toContainText('2,000g');
+  await expect(queue).not.toContainText('Eva');  // all of hers was sent
+  await queue.getByRole('checkbox', { name: `Select ${LONG}` }).check();
+  await page.getByRole('button', { name: 'Initiate Selected (1)' }).click();
+
+  await expect.poll(() => sent).toEqual([{ advertiser_id: 'a-2', amount: 2000, order_ids: ['00000000-0000-4000-8000-000000000004'] }]);
+});
+
+test('the applications are the ones of the boosters and the ones of the advertisers, each with its name', async ({ page }) => {
+  await go(page, '/admin');
+
+  await expect(number(page, 'Open Applications')).toHaveText('4');
+  await expect(card(page, 'Open Applications')).toContainText('3 boosters · 1 advertiser');
+  await expect(menu(page).getByRole('link', { name: /Applications/ })).toHaveText(/Applications\s*4/);
+});
+
+test('one advertiser who applies is not "All clear"', async ({ page }) => {
+  await open(page, '/admin', { user: ADMIN, answers: { ...nothingYet(), '/admin/advertiser-applications/stats': { pending: 1, reviewing: 0, approved: 0, rejected: 0, total: 1 } } });
+
+  await expect(number(page, 'Open Applications')).toHaveText('1');
+  await expect(card(page, 'Open Applications')).toContainText('0 boosters · 1 advertiser');
+  await expect(card(page, 'Open Applications')).not.toContainText('All clear');
+});
+
+test('a card that cannot count one of the two says so, and not a part', async ({ page }) => {
+  await go(page, '/admin', { '/admin/advertiser-applications/stats': () => ({ status: 500, json: {} }), '/admin/owed': () => ({ status: 500, json: {} }) });
+
+  for (const name of ['Open Applications', 'Unpaid Boosters', 'Unpaid Advertisers']) {
+    await expect(card(page, name)).toContainText('Could not be loaded', { timeout: 15_000 });
+    await expect(number(page, name)).toHaveText('—');
+  }
+});
+
+// ------------------------------------------------------------------------------------- the address keeps the filters
+
+test('the filters of All Orders are in the address, and coming back keeps them', async ({ page }) => {
+  const { lists, orders } = await go(page, '/admin/orders?status=pending');
+  await expect(page.getByRole('combobox', { name: 'Status', exact: true })).toHaveValue('pending');
+  await expect(page.getByText('Showing 1-25 of 31 results')).toBeVisible();
+
+  await page.getByRole('button', { name: 'Next page' }).click();
+  await expect(page.getByText('Showing 26-31 of 31 results')).toBeVisible();
+  await expect(page).toHaveURL('/admin/orders?status=pending&page=2');
+  await expect(rows(page)).toHaveCount(6);
+
+  // To the page of an order, and back with the browser or with its button
+  for (const back of [() => page.goBack(), () => page.getByRole('button', { name: 'Back to Orders' }).click()]) {
+    await rows(page).filter({ hasText: 'WOW-0003' }).click();
+    await page.getByRole('dialog').getByTitle('Open full page view').click();
+    await expect(page).toHaveURL(`/admin/orders/${orders[2].id}`);
+    await expect(page.getByRole('heading', { name: /WOW-0003/, level: 1 })).toBeVisible();  // the list is there until the page comes
+    await back();
+    await expect(page).toHaveURL('/admin/orders?status=pending&page=2');
+    await expect(page.getByText('Showing 26-31 of 31 results')).toBeVisible();
+  }
+
+  // Another filter begins at its first page
+  await page.getByRole('combobox', { name: 'Status', exact: true }).selectOption('');
+  await page.getByRole('combobox', { name: 'SLA' }).selectOption('late');
+  await expect(page).toHaveURL('/admin/orders?sla=late');
+  await expect(rows(page)).toHaveCount(4);
+  expect(lists.orders.asked.slice(-1)[0]).toEqual({ sla: 'late', page: '1', page_size: '25' });
+});
+
+test('the disputes that nobody has settled are a filter in the address, which stays while one is open', async ({ page }) => {
+  await go(page, '/admin/orders/disputes?status=unresolved', { '/operations/disputes/dispute-1': { ...dispute(1, 'open'), customer: { id: 'user-1', name: 'Zoë' }, booster: null, resolution: null, evidence: [], messages: [], context: null, description: 'Late' } });
+  await expect(page.getByLabel('Status of the disputes')).toHaveValue('unresolved');
+
+  await rows(page).first().click();
+  const panel = page.getByRole('dialog');
+  await expect(panel).toBeVisible();
+  await panel.getByRole('button', { name: 'Close panel' }).click();
+
+  await expect(page).toHaveURL('/admin/orders/disputes?status=unresolved');
+  await expect(rows(page)).toHaveCount(3);
+});
+
+// ------------------------------------------------------------------------------------- no list stops without saying it
+
+test('All Orders searches, puts in order and saves all of them, and not the ones on the screen', async ({ page }) => {
+  const { lists } = await go(page, '/admin/orders');
+  await expect(page.getByText('Showing 1-25 of 130 results')).toBeVisible();
+
+  await search(page).fill('WOW-0001');  // the oldest one
+  await expect(rows(page)).toHaveCount(1);
+  await expect(page).toHaveURL('/admin/orders?search=WOW-0001');
+  await search(page).fill('');
+  await expect(page.getByText('Showing 1-25 of 130 results')).toBeVisible();
+  await expect(page).toHaveURL('/admin/orders');
+
+  await page.getByRole('columnheader', { name: 'ID' }).click();
+  await expect(rows(page).first()).toContainText('WOW-0001');
+  await page.getByRole('columnheader', { name: 'ID' }).click();
+  await expect(rows(page).first()).toContainText('WOW-0130');
+  await expect(page).toHaveURL('/admin/orders?sort=order_number&direction=desc');
+
+  await search(page).fill('zeppelin');
+  await expect(page.getByText('Showing 1-18 of 18 results')).toBeVisible();
+  lists.orders.asked.length = 0;
+  const [header, ...lines] = await file(page);
+  expect(header).toBe('ID,Service,Customer,Status,SLA,Booster,Date');
+  expect(lines).toHaveLength(18);
+  await search(page).fill('');
+  await expect(page.getByText('Showing 1-25 of 130 results')).toBeVisible();
+  const whole = await file(page);
+  expect(whole).toHaveLength(131);
+  expect(new Set(whole).size).toBe(131);
+  expect([whole[1], whole[130]].map((line) => line.slice(0, 8))).toEqual(['WOW-0130', 'WOW-0001']);  // in the order of the list
+  expect(whole.filter((line) => /,(warning|critical|breached),/.test(line))).toHaveLength(4);
+});
+
+test('a file that could not be made whole is not made', async ({ page }) => {
+  const { lists } = await go(page, '/admin/orders', {});
+  await expect(page.getByText('Showing 1-25 of 130 results')).toBeVisible();
+  await page.route((url) => url.pathname === '/orders/' && url.searchParams.get('page') === '2', (route) => route.fulfill({ status: 500, json: { detail: 'The database is out' } }));
+  let saved = 0;
+  page.on('download', () => { saved += 1; });
+
+  await page.getByRole('button', { name: 'Export CSV' }).click();
+
+  await expect(page.getByRole('alert').filter({ hasText: 'The file was not made' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Export CSV' })).toBeEnabled();
+  expect([saved, lists.orders.asked.slice(-1)[0].page]).toEqual([0, '1']);
+});
+
+test('an order that leaves the list while its file is made does not take another one out of it', async ({ page }) => {
+  const all = Array.from({ length: 230 }, (_, i) => order(i + 1, { status: 'pending', gold_paid: 0 }));
+  let waiting = all, leaves = 1;
+  const list = pages(() => waiting, ['order_number'], 'orders');
+  await go(page, '/admin/orders?status=pending', {
+    // The newest one is paid while the first page of the file is on its way: the rest move up one place
+    'GET /orders/': (body: unknown, query: URLSearchParams) => {
+      const said = list.answer(body, query);
+      if (query.get('page_size') === '100' && query.get('page') === '1' && leaves > 0) { leaves -= 1; waiting = waiting.slice(0, -1); }
+      return said;
+    },
+  });
+  await expect(page.getByText('Showing 1-25 of 230 results')).toBeVisible();
+
+  const [, ...lines] = await file(page);
+  expect(lines.map((line) => line.slice(0, 8)).sort()).toEqual(all.slice(0, 229).map((one) => one.order_number));
+
+  // A list that never stays still has no file
+  let saved = 0;
+  page.on('download', () => { saved += 1; });
+  leaves = 100;
+  await page.getByRole('button', { name: 'Export CSV' }).click();
+  await expect(page.getByRole('alert').filter({ hasText: 'The file was not made' })).toBeVisible();
+  expect(saved).toBe(0);
+});
+
+test('a file has all of the orders, also if a page of new ones comes while it is made', async ({ page }) => {
+  const all = Array.from({ length: 330 }, (_, i) => order(i + 1));
+  let there = all.slice(0, 230);
+  const list = pages(() => there, ['order_number'], 'orders');
+  await go(page, '/admin/orders', {
+    'GET /orders/': (body: unknown, query: URLSearchParams) => {
+      const said = list.answer(body, query);
+      if (query.get('page_size') === '100') there = all;  // an import: the second page is the first one again
+      return said;
+    },
+  });
+  await expect(page.getByText('Showing 1-25 of 230 results')).toBeVisible();
+
+  const [, ...lines] = await file(page);
+  const numbers = lines.map((line) => line.slice(0, 8));
+  expect(new Set(numbers).size).toBe(numbers.length);
+  expect(numbers).toEqual(expect.arrayContaining(all.slice(0, 230).map((one) => one.order_number)));
+});
+
+for (const [name, path, total, found, looked] of [
+  ['Transactions', '/admin/payments/transactions', 230, 1, 'quinn'], ['Audit Log', '/admin/system/audit', 260, 1, 'order_cancelled'],
+] as const) {
+  test(`${name} has real pages, and its search and its file are of all of them`, async ({ page }) => {
+    await go(page, path);
+    await expect(page.getByText(`Showing 1-25 of ${total} results`)).toBeVisible();
+    await page.getByRole('button', { name: '2', exact: true }).click();
+    await expect(page.getByText(`Showing 26-50 of ${total} results`)).toBeVisible();
+    await expect(page).toHaveURL(`${path}?page=2`);
+
+    await search(page).fill(looked);  // it is in the last page
+    await expect(rows(page)).toHaveCount(found);
+    expect(await file(page)).toHaveLength(1 + found);
+    await search(page).fill('');
+    await expect(page.getByText(`Showing 1-25 of ${total} results`)).toBeVisible();
+    expect(await file(page)).toHaveLength(1 + total);
+  });
+}
+
+test('the Audit Log can be filtered by somebody who is not in the page', async ({ page }) => {
+  await go(page, '/admin/system/audit');
+  await expect(page.getByText('Showing 1-25 of 260 results')).toBeVisible();
+
+  await page.getByRole('combobox').filter({ hasText: 'All Users' }).selectOption(LONG);
+
+  await expect(rows(page)).toHaveCount(1);
+  await expect(rows(page)).toContainText('order cancelled');
+  await page.getByRole('button', { name: 'Clear all filters' }).click();
+  await expect(page.getByText('Showing 1-25 of 260 results')).toBeVisible();
+});
+
+test('the reviews have pages, and their average is the one of all of them', async ({ page }) => {
+  await go(page, '/admin/people/reviews');
+  const main = page.getByRole('main');
+
+  await expect(main).toContainText(/60\s*Total Reviews/);
+  await expect(main).toContainText(/4\.3\s*Avg Rating/);
+  await expect(main).toContainText(/—\s*Communication/);  // nobody has rated it: a zero would be the worst there is
+  await expect(main.getByText('Opinion number 60')).toBeVisible();
+  await expect(page.getByText('Showing 1-25 of 60 results')).toBeVisible();
+  await page.getByRole('button', { name: 'Next page' }).click();
+  await page.getByRole('button', { name: 'Next page' }).click();
+  await expect(main.getByText('Opinion number 1', { exact: false }).last()).toBeVisible();
+  await expect(page.getByText('Showing 51-60 of 60 results')).toBeVisible();
+  await expect(main).toContainText(/60\s*Total Reviews/);
+});
+
+test('without reviews there are no zeros', async ({ page }) => {
+  await open(page, '/admin/people/reviews', { user: ADMIN, answers: nothingYet() });
+  const main = page.getByRole('main');
+
+  await expect(main.getByText('No reviews yet')).toBeVisible();
+  await expect(main).not.toContainText(/\d/);
+  await expect(main.getByText('Rating Distribution')).toHaveCount(0);
+});
+
+test('a list that is cut says how many it does not have', async ({ page }) => {
+  await go(page, '/admin/payments/booster');
+  await expect(page.getByText('These are the last 50 of 132')).toBeVisible();
+  await page.goto('/admin/payments/advertiser');
+  await expect(page.getByText('These are the last 50 of 77')).toBeVisible();
+  // It is counted by the API, and not in the payouts that came
+  await expect(page.getByText('Active Payouts').locator('..')).toContainText('1');
+  await expect(page.getByText('No payout is open and not sent.')).toBeVisible();
+
+  await go(page, '/admin/analytics/operations', {
+    '/operations/sla/breaches': { total: 64, breaches: [{ id: 'x', order_id: 'o', order_number: 'WOW-0001', breach_type: 'start', status: 'breached', expected_by: '2026-12-26T10:00:00', actual_time: null, time_over_minutes: 5, admin_notified: true, created_at: '2026-12-26T10:00:00' }] },
+  });
+  await expect(page.getByText('These are the last 1 of 64')).toBeVisible();
+  await go(page, '/admin/orders/disputes', { '/operations/disputes': { disputes: [dispute(1, 'open')], total: 140 } });
+  await expect(page.getByText('These are 1 of 140, and the ones to settle go first')).toBeVisible();
+  await go(page, '/admin/orders/disputes');
+  await expect(rows(page)).toHaveCount(5);
+  await expect(page.getByText(/^These are/)).toHaveCount(0);
+});
+
+test('the applications and the users come whole, however many there are', async ({ page }) => {
+  const people = Array.from({ length: 230 }, (_, i) => ({ ...ADMIN, id: `u-${i}`, discord_id: `${i}`, discord_username: i === 229 ? 'The first one' : `User ${i}`, is_banned: false, created_at: '2026-12-01T10:00:00' }));
+  await go(page, '/admin/people/applications', {
+    '/admin/users': (_: unknown, query: URLSearchParams) => ({ json: people.slice((Number(query.get('page')) - 1) * 100, Number(query.get('page')) * 100) }),
+  });
+  await expect(page.getByText('Showing 1-25 of 112 results')).toBeVisible();
+
+  await page.goto('/admin/people/users');
+  await expect(page.getByText('Showing 1-25 of 230 results')).toBeVisible();
+  await search(page).fill('the first');
+  await expect(rows(page)).toHaveCount(1);
+});
+
+test('an order can be given to any of the boosters, however many there are', async ({ page }) => {
+  const boosters = Array.from({ length: 130 }, (_, i) => ({ ...ADMIN, id: `b-${i}`, discord_username: `Booster ${String(i).padStart(3, '0')}`, roles: ['customer', 'booster'], role: 'booster' }));
+  const theirs = order(1, { status: 'in_progress', booster_id: 'b-0', booster_discord_username: 'Booster 000', current_step: 'waiting' });
+  await go(page, `/admin/orders/${theirs.id}`, {
+    [`/orders/${theirs.id}`]: theirs, '/admin/boosters': (_: unknown, query: URLSearchParams) => {
+      const size = Number(query.get('page_size') ?? 50), from = (Number(query.get('page') ?? 1) - 1) * size;
+      return { json: boosters.slice(from, from + size) };
+    },
+  });
+  await page.getByRole('button', { name: 'Reassign Booster' }).click();
+
+  const menu = page.getByLabel('New booster');
+  await expect(menu.getByRole('option')).toHaveCount(1 + 129);  // the first line, and all of them but the one who has it
+  await menu.selectOption({ label: 'Booster 129' });
+  await expect(menu).toHaveValue('b-129');
+});
+
+test('a page that is not there any more is the last one', async ({ page }) => {
+  await go(page, '/admin/orders?status=pending&page=9');
+
+  await expect(page.getByText('Showing 26-31 of 31 results')).toBeVisible();
+  await expect(page).toHaveURL('/admin/orders?status=pending&page=2');
+});
+
+test('an order that leaves the list because of what was done in its panel says how it is now', async ({ page }) => {
+  let now: any = order(1, { status: 'pending', gold_paid: 0, payment_submitted_at: '2026-12-26T10:00:00' });
+  const list = pages(() => [now], ['order_number'], 'orders', { status: (row, value) => row.status === value });
+  await go(page, '/admin/orders?status=pending', {
+    'GET /orders/': list.answer, [`/orders/${now.id}`]: () => ({ json: now }),
+    'POST /transactions': () => { now = { ...now, status: 'confirmed', gold_paid: 50000, version: 2 }; return { json: {} }; },
+  });
+  await rows(page).first().click();
+  const panel = page.getByRole('dialog', { name: 'Order WOW-0001' });
+  await panel.getByRole('button', { name: 'Confirm Payment' }).click();
+  await panel.locator('[name=character]').fill('Bankalt');
+  await panel.locator('[name=realm]').fill('Draenor');
+  const code = panel.getByPlaceholder(/PAY-/);
+  if (await code.count()) await code.fill('PAY-ABC123XY');
+  await panel.locator('form').getByRole('button', { name: /Record|Confirm/ }).click();
+
+  await expect(panel.getByText('Confirmed', { exact: true }).first()).toBeVisible();
+  await expect(panel.getByRole('button', { name: 'Confirm Payment' })).toHaveCount(0);
+});
+
+// ------------------------------------------------------------------------------------- the figures
+
+test('the totals have no arrow, and each figure of the week is compared with the same thing of the week before', async ({ page }) => {
+  await go(page, '/admin');
+  const figures = page.getByRole('region', { name: 'Key Metrics' }), week = figures.getByRole('group', { name: 'Last 7 days' });
+
+  await expect(figures).toContainText(/Total Orders\s*130/i);
+  await expect(figures).toContainText('78,750g');
+  await expect(figures.getByText('%')).toHaveCount(2);  // only the two of the week
+  await expect(week).toContainText(/New Orders\s*12\s*\+50%/i);
+  await expect(week).toContainText('8 in the 7 days before');
+  await expect(week).toContainText(/Platform Earnings\s*9,000g\s*-25%/i);
+  await expect(week).toContainText('12,000g in the 7 days before');
+  await expect(page.getByLabel('Compare with')).toHaveCount(0);
+});
+
+test('nothing before has no percentage, and a week that lost gold does not turn the arrow', async ({ page }) => {
+  await go(page, '/admin', { '/admin/stats': { ...STATS, last_7_days: { orders: { now: 3, before: 0 }, earnings: { now: 1000, before: -2000 } } } });
+  const week = page.getByRole('group', { name: 'Last 7 days' });
+
+  await expect(week).toContainText('0 in the 7 days before');
+  await expect(week).toContainText('+150%');
+  await expect(week.getByText('%')).toHaveCount(1);
+});
+
+test.describe('in the evening of New York', () => {
+  test.use({ timezoneId: 'America/New_York' });
+
+  test('today is the day of who looks', async ({ page }) => {
+    await page.clock.setFixedTime(new Date('2026-12-30T01:30:00Z'));  // the 29th, half past eight
+    const asked: (string | null)[] = [];
+    await go(page, '/admin', { '/admin/stats': (_: unknown, query: URLSearchParams) => { asked.push(query.get('today')); return { json: STATS }; } });
+
+    await expect(page.getByRole('region', { name: 'Key Metrics' })).toContainText('78,750g');
+    expect([...new Set(asked)]).toEqual(['2026-12-29T05:00:00.000Z']);
+  });
+});
+
+test.describe('at midnight', () => {
+  test.use({ timezoneId: 'Europe/Madrid' });
+
+  test('a page that is open goes on to the next day', async ({ page }) => {
+    await page.clock.install({ time: new Date('2026-12-30T22:58:00Z') });  // two minutes before
+    const asked: (string | null)[] = [];
+    await go(page, '/admin', { '/admin/stats': (_: unknown, query: URLSearchParams) => { asked.push(query.get('today')); return { json: STATS }; } });
+    await expect(page.getByRole('region', { name: 'Key Metrics' })).toContainText('78,750g');
+
+    await page.clock.fastForward('03:00');
+
+    await expect.poll(() => new Set(asked).size).toBe(2);
+    expect([...new Set(asked)]).toEqual(['2026-12-29T23:00:00.000Z', '2026-12-30T23:00:00.000Z']);
+  });
+});
+
+// ------------------------------------------------------------------------------------- the words, and how it looks
+
+test('Reviews and Bulk Import say what they do', async ({ page }) => {
+  await go(page, '/admin/orders/import', { '/admin/bulk-import/template': { columns: [], example: 'a', max_rows: 500, max_mb: 5 } });
+
+  await expect(page.getByText('Click to select CSV file')).toBeVisible();
+  await expect(page.getByRole('main')).not.toContainText(/drag/i);
+  await page.locator('aside').first().getByText('People', { exact: true }).locator('svg').hover();
+  await expect(page.getByText('read the reviews', { exact: false })).toBeVisible();
+  await expect(page.getByText(/moderate/i)).toHaveCount(0);
+});
+
+for (const [size, viewport] of Object.entries({ ...SCREENS, 'a tablet': { width: 768, height: 1024 } })) {
+  test(`nothing goes over the edge on ${size}`, async ({ page }) => {
+    await page.setViewportSize(viewport);
+    for (const answers of [manyOfEach().answers, nothingYet()]) {
+      for (const path of ['/admin', '/admin/orders?status=pending&sla=late', '/admin/people/reviews', '/admin/payments/booster', '/admin/payments/advertiser', '/admin/payments/transactions', '/admin/system/audit']) {
+        await page.unrouteAll({ behavior: 'ignoreErrors' });
+        await open(page, path, { user: ADMIN, answers });
+        await expect(page.getByRole('main').getByRole('heading').first()).toBeVisible();
+        await page.waitForLoadState('networkidle');
+        expect(await fitsTheScreen(page), path).toBe(true);
+        expect(await page.getByRole('main').evaluate((main) => main.scrollWidth <= main.clientWidth), path).toBe(true);
+      }
+    }
+  });
+}
+
+test('with the keyboard: the next page is on the screen, and it is there when it comes', async ({ page }) => {
+  await go(page, '/admin/people/reviews');
+  const next = page.getByRole('button', { name: 'Next page' });
+  await expect(page.getByText('Showing 1-25 of 60 results')).toBeVisible();
+
+  await next.focus();
+  await page.keyboard.press('Enter');
+
+  await expect(page.getByText('Showing 26-50 of 60 results')).toBeVisible();
+  await expect(next).toBeFocused();
+  await isOnTheScreen(next);
+});
+
+test('the first day of the panel: everything is clear', async ({ page }) => {
+  await open(page, '/admin', { user: ADMIN, answers: nothingYet() });
+
+  await expect(page.getByRole('main').getByText('All clear')).toHaveCount(4);
+  await expect(page.getByRole('main').getByText('Nobody waits for gold')).toHaveCount(2);
+  await expect(card(page, 'Unpaid Boosters')).not.toContainText('started');
+});

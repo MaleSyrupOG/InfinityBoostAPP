@@ -493,7 +493,7 @@ const ROW = {
 };
 const EARNER = {
   id: 'bruno', discord_username: BRUNO, discord_avatar: null, advertiser_tier: 'silver', is_advertiser: true, is_banned: false, total_earnings: 60000, total_paid: 40000, unpaid: 20000,
-  had: 40000, owes: 0, completed_orders: 3, in_progress_orders: 0, unpaid_order_ids: ['o-9'],
+  had: 40000, owes: 0, completed_orders: 3, in_progress_orders: 0, unpaid_order_ids: ['o-9'], waiting: 20000, waiting_order_ids: ['o-9'],
 };
 const pays = (page: Page, rows: object[], advertisers: object[], who: Who = 'clerk', width?: number) => {
   const answers: Record<string, unknown> = {

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Service, Game, API_URL } from '../../../services/api'
 import { SlidePanel } from '../../../components/admin/shared'
+import type { PictureToDelete } from '../../../components/admin/DeletePictureDialog'
 import { deadline } from '../../booster/shared/RollCountdown'
 import BundleServices, { readIncludedServices } from './BundleServices'
 import { fieldTime, readFieldTime } from './fieldTime'
@@ -28,6 +29,8 @@ interface BundleFormProps {
   deleteBundleImageMutation: {
     mutate: (id: string) => void
   }
+  /** Asks first. */
+  onDeletePicture: (picture: PictureToDelete) => void
   setEditingBundle: (v: any) => void
 }
 
@@ -43,6 +46,7 @@ export default function BundleForm({
   updateBundleMutation,
   uploadBundleImageMutation,
   deleteBundleImageMutation,
+  onDeletePicture,
   setEditingBundle,
 }: BundleFormProps) {
   const [error, setError] = useState<string | null>(null)
@@ -126,10 +130,13 @@ export default function BundleForm({
                 />
                 <button
                   type="button"
-                  onClick={() => {
-                    deleteBundleImageMutation.mutate(editingBundle.id)
-                    setEditingBundle({ ...editingBundle, image_url: null })
-                  }}
+                  onClick={() => onDeletePicture({
+                    of: editingBundle.name,
+                    onDelete: () => {
+                      deleteBundleImageMutation.mutate(editingBundle.id)
+                      setEditingBundle({ ...editingBundle, image_url: null })
+                    },
+                  })}
                   className="absolute top-2 right-2 bg-red-600 hover:bg-red-700 text-white px-2 py-1 rounded text-xs"
                 >
                   Remove

@@ -34,7 +34,7 @@ export const FAVOURITE = {
 /** A laptop and a phone. */
 export const SCREENS = { 'a laptop': { width: 1366, height: 768 }, 'a phone': { width: 390, height: 844 } } as const;
 
-type Answer = object | ((body: any) => { status?: number; json: object });
+type Answer = object | ((body: any, query: URLSearchParams) => { status?: number; json: object });
 
 /** Opens `path` as `user`, or as somebody who is not signed in. `answers` go before these ones, by "METHOD /path" or "/path". Returns what
  *  the page asked for, and how to send it a live message. */
@@ -52,11 +52,11 @@ export async function open(page: Page, path: string, { user = BUYER, answers = {
     [`/orders/lookup/${ORDER.order_number}`]: ORDER, [`/orders/${ORDER.id}/history`]: [], '/notifications/unread-count': { unread_count: 3 },
   };
   await page.route((url) => url.origin === 'http://localhost:8000', async (route) => {
-    const request = route.request(), { pathname } = new URL(request.url()), method = request.method();
+    const request = route.request(), { pathname, searchParams } = new URL(request.url()), method = request.method();
     asked.push({ method, path: pathname, body: request.postDataJSON() });
     const answer = answers[`${method} ${pathname}`] ?? answers[pathname] ?? known[`${method} ${pathname}`] ?? known[pathname];
     if (!answer) return route.fulfill({ status: 404, json: { detail: 'Not mocked' } });
-    return route.fulfill(typeof answer === 'function' ? answer(request.postDataJSON()) : { json: answer });
+    return route.fulfill(typeof answer === 'function' ? answer(request.postDataJSON(), searchParams) : { json: answer });
   });
   await page.goto(path);
   return {

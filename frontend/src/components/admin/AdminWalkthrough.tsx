@@ -16,7 +16,7 @@ const ALL_STEPS: WalkthroughStep[] = [
   {
     target: '[data-walkthrough="command-center"]',
     title: 'Command Center',
-    description: 'Your at-a-glance overview. Colored cards show items needing attention — click any card to jump directly to that section.',
+    description: 'Your at-a-glance overview. Colored cards show items needing attention — click any card to open the list of what it counts.',
   },
   {
     target: '[data-walkthrough="sidebar"]',
@@ -26,7 +26,7 @@ const ALL_STEPS: WalkthroughStep[] = [
   {
     target: '[data-walkthrough="stats-bar"]',
     title: 'Key Metrics',
-    description: 'In Command Center: how the platform goes, with the orders in each status. Green arrows mean improvement, red means declining.',
+    description: 'In Command Center: how the platform goes, in all and in the last 7 days, and the orders in each status. The arrows compare those days with the 7 before.',
     permission: 'MANAGE_ORDERS',
   },
   {

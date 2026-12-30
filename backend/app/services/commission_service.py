@@ -18,7 +18,7 @@ from sqlalchemy.orm import aliased
 from app.config import get_settings
 from app.models.advertiser_payment import AdvertiserPayment, AdvertiserPaymentStatus
 from app.models.marketing import AFFILIATE_TIERS, AdvertiserTier, TierConfig
-from app.models.order import Order, OrderStatus, OrderTransitionHistory
+from app.models.order import Order, OrderStatus, OrderTransitionHistory, _utc_now_naive
 from app.models.user import User
 from app.wording import percent
 
@@ -175,6 +175,25 @@ async def advertiser_totals(db: AsyncSession, advertiser: User) -> dict[str, int
 
     totals["paid_out"] = (await paid_out(db, advertiser.id)).get(advertiser.id, 0)
     return {**totals, **settled(totals["total_earnings"], totals["paid_out"])}
+
+
+def open_commission_filter():
+    """As open_payout_filter of booster_payouts.py, for the payouts of the advertisers: what was sent is open until they confirm it or it is
+    cancelled, also if its code ran out."""
+    return sa.or_(
+        sa.and_(AdvertiserPayment.status == AdvertiserPaymentStatus.PENDING.value, AdvertiserPayment.expires_at >= _utc_now_naive()),
+        AdvertiserPayment.status == AdvertiserPaymentStatus.AWAITING_CONFIRMATION.value,
+        sa.and_(AdvertiserPayment.status == AdvertiserPaymentStatus.EXPIRED.value, AdvertiserPayment.sent_at.is_not(None)),
+    )
+
+
+async def orders_on_their_way(db: AsyncSession, advertiser: User) -> set[str]:
+    """The orders of the payouts that were sent to this advertiser and that they have not confirmed: no other payout can name them."""
+    named = await db.scalars(select(AdvertiserPayment.order_ids).where(
+        AdvertiserPayment.advertiser_id == advertiser.id, AdvertiserPayment.sent_at.is_not(None), AdvertiserPayment.order_ids.is_not(None),
+        AdvertiserPayment.status.not_in([AdvertiserPaymentStatus.CONFIRMED.value, AdvertiserPaymentStatus.CANCELLED.value]),
+    ))
+    return {one for order_ids in named for one in json.loads(order_ids)}
 
 
 class PaidBack(NamedTuple):

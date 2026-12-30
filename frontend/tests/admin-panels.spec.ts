@@ -31,7 +31,7 @@ const TEAM = {
     place(4, 'Dan', 'rdps', 'rdps', { payout_amount: 1_250_000 }), place(5, 'Eva', 'rdps', 'rdps', { status: 'declined' }),
   ],
 };
-const STATS = { total_orders: 25, orders_by_status: { completed: 20, pending: 3, cancelled: 2 }, total_gold_earned: 78750, orders_today: 1 };
+const STATS = { total_orders: 25, orders_by_status: { completed: 20, pending: 3, cancelled: 2 }, total_gold_earned: 78750, orders_today: 1, last_7_days: { orders: { now: 3, before: 2 }, earnings: { now: 900, before: 1000 } } };
 const DISPUTE = {
   id: 'dispute-1', order_id: ID, order_number: 'WOW-0020', customer_id: 'user-1', customer_name: 'Zoë', booster_id: 'booster-1', booster_name: 'Ana', team: null,
   category: 'service_quality', subject: 'Half of the keys', status: 'open', priority: 2, assigned_to: null, assigned_name: null, resolution_type: null,
@@ -58,7 +58,7 @@ const FACTORS = [
 ];
 const RANKING = { factors: FACTORS, about_unknown: 'What nobody knows yet gives 50% of its points.', min_rating: 4, max_orders: 5 };
 const ANSWERS = {
-  '/admin/stats': STATS, '/analytics/revenue': { total_orders: 3, total_revenue: 1000 }, '/orders/': { orders: [ORDER], total: 1, page: 1, page_size: 100 },
+  '/admin/stats': STATS, '/orders/': { orders: [ORDER], total: 1, page: 1, page_size: 100 },
   'GET /orders/': { orders: [ORDER], total: 1, page: 1, page_size: 100 }, [`/orders/${ID}`]: ORDER, [`/orders/${ID}/history`]: [], [`/orders/${ID}/screenshots`]: [], '/admin/boosters': [],
   '/admin/booster-earnings': { booster_totals: [] }, '/booster-payments/queue': { queue: [], active_payments: [] }, '/admin/gold-receivers': { receivers: [], missing: [] },
   '/operations/sla/active': { total: 0, limit: 50, offset: 0, orders: [] }, '/operations/sla/stats': { period_days: 30, total_orders: 0, total_breaches: 0, breach_rate: 0, by_type: {} },
@@ -149,7 +149,7 @@ test('Disputes is in the menu of Orders with the number of the open ones, and Co
   await expect(link).toHaveText(/Disputes\s*3/);
   await page.locator('[data-walkthrough="command-center"]').getByRole('link', { name: /Active Disputes/ }).click();
 
-  await expect(page).toHaveURL('/admin/orders/disputes');
+  await expect(page).toHaveURL('/admin/orders/disputes?status=unresolved');
   await expect(page.getByRole('row').filter({ hasText: 'Half of the keys' })).toContainText('WOW-0020');
   await expect(page.getByRole('main').getByRole('heading', { name: 'Disputes', exact: true })).toBeVisible();
   await expect(page.locator('body')).toContainText('Admin>Orders>Disputes');
@@ -173,7 +173,7 @@ test('the filter has every state, and asks for the one that is chosen', async ({
   await as(page, '/admin/orders/disputes');
   const filter = page.getByLabel('Status of the disputes');
 
-  await expect(filter.getByRole('option')).toHaveText(['All Statuses', 'Open', 'Under Review', 'Awaiting Response', 'Escalated', 'Resolved', 'Closed']);
+  await expect(filter.getByRole('option')).toHaveText(['All Statuses', 'Not settled yet', 'Open', 'Under Review', 'Awaiting Response', 'Escalated', 'Resolved', 'Closed']);
   await filter.selectOption('Closed');
   await expect.poll(() => states).toEqual(['closed']);
 });

@@ -1,10 +1,13 @@
+from typing import Literal
+
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import func, or_, select
+from sqlalchemy import String, cast, func, or_, select
 from sqlalchemy.orm import selectinload
 from uuid import UUID
 
 from app.database import get_db
+from app.list_pages import Direction, Search, has_text, in_order
 from app.services.collected_orders import may_undo, never_arrived
 from app.models.advertiser_payment import AdvertiserPayment, AdvertiserPaymentStatus
 from app.models.user import User, UserRole
@@ -23,11 +26,19 @@ from app.permissions import MANAGE_PAYMENTS, has_permission, leaves_its_gold, re
 
 router = APIRouter(prefix="/transactions", tags=["Transactions"])
 
+_number = select(Order.order_number).where(Order.id == Transaction.order_id).correlate(Transaction).scalar_subquery()
+_who_confirmed = select(User.discord_username).where(User.id == Transaction.confirmed_by).correlate(Transaction).scalar_subquery()
+# The columns that put the list in order, by the name that each one has in it
+_ORDER_OF = {"created_at": Transaction.created_at, "order_number": _number, "type": Transaction.type, "gold_amount": Transaction.gold_amount}
+
 
 @router.get("", response_model=TransactionListResponse)
 async def list_transactions(
     order_id: UUID | None = None,
     type: TransactionType | None = None,
+    search: Search = None,
+    sort: Literal[tuple(_ORDER_OF)] | None = None,
+    direction: Direction = "asc",
     page: int = Query(1, ge=1),
     page_size: int = Query(20, ge=1, le=100),
     user: User = require_permission(MANAGE_PAYMENTS),
@@ -44,13 +55,15 @@ async def list_transactions(
         query = query.where(Transaction.order_id == order_id)
     if type:
         query = query.where(Transaction.type == type)
+    if search:
+        query = query.where(has_text(search, _number, cast(Transaction.type, String), _who_confirmed))
 
     # Count total
     count_result = await db.execute(select(func.count()).select_from(query.subquery()))
     total = count_result.scalar() or 0
 
     # Paginate
-    query = query.order_by(Transaction.created_at.desc())
+    query = in_order(query, _ORDER_OF, sort, direction, Transaction.created_at, Transaction.id)
     query = query.offset((page - 1) * page_size).limit(page_size)
 
     result = await db.execute(query)

@@ -1,7 +1,9 @@
 import PageTitle from '../../../components/PageTitle'
 import { dayBegins, dayEnds, formatDateTime } from '../../../utils/format'
 import { useState } from 'react'
-import { useQuery } from '@tanstack/react-query'
+import { keepPreviousData, useQuery } from '@tanstack/react-query'
+import { useAsked, useWritten } from '../../../hooks/useAsked'
+import { everyPage } from '../../../utils/everyPage'
 import { adminApi } from '../../../services/api'
 import { DataTable, type Column, SlidePanel } from '../../../components/admin/shared'
 import QueryError from '../../../components/ui/QueryError'
@@ -101,25 +103,29 @@ const columns: Column<AuditLogEntry>[] = [
 ]
 
 export default function AuditLogTab() {
-  const [actionFilter, setActionFilter] = useState('')
-  const [resourceTypeFilter, setResourceTypeFilter] = useState('')
-  const [userFilter, setUserFilter] = useState('')
-  const [startDate, setStartDate] = useState('')
-  const [endDate, setEndDate] = useState('')
   const [selectedLog, setSelectedLog] = useState<AuditLogEntry | null>(null)
+  const { asked, filters, forApi, ask } = useAsked('action', 'resource', 'user', 'from', 'to')
+  const [from, setFrom] = useWritten(filters.from, (day) => ask({ from: day }))
+  const [to, setTo] = useWritten(filters.to, (day) => ask({ to: day }))
 
-  const { data: auditData, isLoading, isLoadingError, error, refetch, isFetching } = useQuery({
-    queryKey: ['audit-logs', actionFilter, resourceTypeFilter, userFilter, startDate, endDate],
-    queryFn: () => adminApi.getAuditLogs({
-      action: actionFilter || undefined,
-      resource_type: resourceTypeFilter || undefined,
-      user_id: userFilter || undefined,
-      start_date: startDate ? dayBegins(startDate) : undefined,
-      end_date: endDate ? dayEnds(endDate) : undefined,
-      limit: 200,
-      offset: 0,
-    }),
+  const wanted = {
+    ...forApi,
+    action: filters.action || undefined,
+    resource_type: filters.resource || undefined,
+    user_id: filters.user || undefined,
+    start_date: filters.from ? dayBegins(filters.from) : undefined,
+    end_date: filters.to ? dayEnds(filters.to) : undefined,
+  }
+  const { data: auditData, isLoading, isLoadingError, error, refetch, isFetching, isPlaceholderData } = useQuery({
+    queryKey: ['audit-logs', wanted],
+    queryFn: () => adminApi.getAuditLogs(wanted),
     staleTime: 30_000,
+    placeholderData: keepPreviousData,
+  })
+
+  const { data: usersData } = useQuery({
+    queryKey: ['audit-users'],
+    queryFn: () => adminApi.getAuditUsers(),
   })
 
   const { data: actionsData } = useQuery({
@@ -136,16 +142,7 @@ export default function AuditLogTab() {
   const actions: Array<{ value: string; label: string }> = actionsData?.data?.actions ?? []
   const resourceTypes: string[] = resourceTypesData?.data?.resource_types ?? []
 
-  // Extract distinct users from current logs for filter dropdown
-  const distinctUsers = Array.from(
-    new Map(
-      logs
-        .filter((l) => l.user_id && l.user_name)
-        .map((l) => [l.user_id!, { id: l.user_id!, name: l.user_name! }])
-    ).values()
-  ).sort((a, b) => a.name.localeCompare(b.name))
-
-  const hasActiveFilters = actionFilter || resourceTypeFilter || userFilter || startDate || endDate
+  const hasActiveFilters = Object.values(filters).some(Boolean)
 
   return (
     <div className="space-y-4 sm:space-y-6">
@@ -155,7 +152,7 @@ export default function AuditLogTab() {
           <PageTitle />
           {hasActiveFilters && (
             <button
-              onClick={() => { setActionFilter(''); setResourceTypeFilter(''); setUserFilter(''); setStartDate(''); setEndDate('') }}
+              onClick={() => ask({ action: '', resource: '', user: '', from: '', to: '' })}
               className="text-xs text-gray-400 hover:text-white"
             >
               Clear all filters
@@ -166,8 +163,8 @@ export default function AuditLogTab() {
         {/* Filters */}
         <div className="flex flex-wrap gap-2 mb-4">
           <select
-            value={actionFilter}
-            onChange={(e) => setActionFilter(e.target.value)}
+            value={filters.action}
+            onChange={(e) => ask({ action: e.target.value })}
             className="select text-sm w-full sm:w-40"
           >
             <option value="">All Actions</option>
@@ -177,8 +174,8 @@ export default function AuditLogTab() {
           </select>
 
           <select
-            value={resourceTypeFilter}
-            onChange={(e) => setResourceTypeFilter(e.target.value)}
+            value={filters.resource}
+            onChange={(e) => ask({ resource: e.target.value })}
             className="select text-sm w-full sm:w-40"
           >
             <option value="">All Resources</option>
@@ -188,20 +185,20 @@ export default function AuditLogTab() {
           </select>
 
           <select
-            value={userFilter}
-            onChange={(e) => setUserFilter(e.target.value)}
+            value={filters.user}
+            onChange={(e) => ask({ user: e.target.value })}
             className="select text-sm w-full sm:w-40"
           >
             <option value="">All Users</option>
-            {distinctUsers.map((u) => (
+            {(usersData?.data?.users ?? []).map((u) => (
               <option key={u.id} value={u.id}>{u.name}</option>
             ))}
           </select>
 
           <input
             type="date"
-            value={startDate}
-            onChange={(e) => setStartDate(e.target.value)}
+            value={from}
+            onChange={(e) => setFrom(e.target.value)}
             className="input text-sm w-full sm:w-40"
             placeholder="Start date"
             title="Start date"
@@ -209,9 +206,9 @@ export default function AuditLogTab() {
 
           <input
             type="date"
-            value={endDate}
-            onChange={(e) => setEndDate(e.target.value)}
-            min={startDate || undefined}
+            value={to}
+            onChange={(e) => setTo(e.target.value)}
+            min={from || undefined}
             className="input text-sm w-full sm:w-40"
             placeholder="End date"
             title="End date"
@@ -231,6 +228,10 @@ export default function AuditLogTab() {
             emptyMessage="No audit logs found"
             emptyDescription="Logs will appear here as admin actions are performed"
             exportFilename="audit-logs"
+            pages={{
+              asked, ask, total: auditData?.data?.total ?? 0, isOld: isPlaceholderData,
+              every: () => everyPage<AuditLogEntry>(200, (page) => adminApi.getAuditLogs({ ...wanted, page, page_size: 200 }).then(({ data }) => ({ rows: data.logs, total: data.total }))),
+            }}
           />
         )}
       </div>

@@ -1,7 +1,9 @@
 """Operations service for scheduling, disputes, capacity, and SLA monitoring."""
+import logging
 import uuid
+from collections.abc import Collection
 from datetime import datetime, timedelta, timezone
-from typing import Optional
+from typing import Literal, Optional
 
 
 def _utc_now_naive() -> datetime:
@@ -27,6 +29,11 @@ from app.models.order import (
 )
 from app.services.assembly_service import IN_TEAM, booster_order_filter
 from app.services.dispute_refunds import split
+
+logger = logging.getLogger(__name__)
+
+# The states of an order that is late, or about to be: the ones of the alerts, of their card in Command Center and of its list
+LATE = ("warning", "critical", "breached")
 
 
 def when_paid():
@@ -407,36 +414,36 @@ class OperationsService:
     async def get_disputes(
         self,
         db: AsyncSession,
-        status: Optional[DisputeStatus] = None,
+        status: DisputeStatus | Literal["unresolved"] | None = None,
         category: Optional[DisputeCategory] = None,
         customer_id: Optional[uuid.UUID] = None,
         assigned_to: Optional[uuid.UUID] = None,
         limit: int = 50
-    ) -> list[Dispute]:
-        """Get disputes with filters."""
-        query = select(Dispute).options(
+    ) -> tuple[list[Dispute], int]:
+        """Get disputes with filters, and how many there are without the limit. "unresolved" are the ones that get_dispute_stats calls open."""
+        wanted = []
+        if status == "unresolved":
+            wanted.append(Dispute.status.not_in(OVER))
+        elif status:
+            wanted.append(Dispute.status == status)
+        if category:
+            wanted.append(Dispute.category == category)
+        if customer_id:
+            wanted.append(Dispute.customer_id == customer_id)
+        if assigned_to:
+            wanted.append(Dispute.assigned_to == assigned_to)
+
+        # The ones that somebody has to settle first: the limit must not leave one out because of old ones
+        is_over = Dispute.status.in_(OVER)
+        result = await db.execute(select(Dispute).options(
             selectinload(Dispute.order).options(WITH_TEAM),
             selectinload(Dispute.customer),
             selectinload(Dispute.booster),
             selectinload(Dispute.assigned_admin),
             selectinload(Dispute.evidence),
             selectinload(Dispute.messages)
-        )
-
-        if status:
-            query = query.where(Dispute.status == status)
-        if category:
-            query = query.where(Dispute.category == category)
-        if customer_id:
-            query = query.where(Dispute.customer_id == customer_id)
-        if assigned_to:
-            query = query.where(Dispute.assigned_to == assigned_to)
-
-        # The ones that somebody has to settle first: the limit must not leave one out because of old ones
-        is_over = Dispute.status.in_(OVER)
-        query = query.order_by(is_over, Dispute.priority.desc(), Dispute.created_at.desc()).limit(limit)
-        result = await db.execute(query)
-        return list(result.scalars().all())
+        ).where(*wanted).order_by(is_over, Dispute.priority.desc(), Dispute.created_at.desc()).limit(limit))
+        return list(result.scalars().all()), await db.scalar(select(func.count(Dispute.id)).where(*wanted))
 
     async def get_dispute(self, db: AsyncSession, dispute_id: uuid.UUID) -> Optional[Dispute]:
         """Get a single dispute with all relations."""
@@ -848,8 +855,21 @@ class OperationsService:
         )
         if order_id:
             query = query.where(Order.id == order_id)
-        result = await db.execute(query)
+        result = await db.execute(query.order_by(Order.created_at, Order.id))  # it is also read in pages
         return [(order, paid_at) for order, paid_at in result.all()]
+
+    async def get_sla_status(self, db: AsyncSession, only: Collection[str] | None = None) -> list[tuple[Order, dict]]:
+        """The orders of get_sla_orders with what check_order_sla says of each one. `only`: the ones whose worst state is one of these."""
+        checked = []
+        for order, paid_at in await self.get_sla_orders(db):
+            try:
+                sla = await self.check_order_sla(db, order, paid_at)
+            except Exception:
+                logger.exception("SLA check failed for order %s", order.id)
+                continue
+            if not only or sla["status"] in only:
+                checked.append((order, sla))
+        return checked
 
     async def check_order_sla(
         self,
@@ -1043,16 +1063,13 @@ class OperationsService:
         db: AsyncSession,
         status: Optional[SLABreachStatus] = None,
         limit: int = 50
-    ) -> list[SLABreach]:
-        """Get SLA breaches."""
-        query = select(SLABreach).options(selectinload(SLABreach.order))
-
-        if status:
-            query = query.where(SLABreach.status == status)
-
-        query = query.order_by(SLABreach.created_at.desc()).limit(limit)
-        result = await db.execute(query)
-        return list(result.scalars().all())
+    ) -> tuple[list[SLABreach], int]:
+        """Get SLA breaches, and how many there are without the limit."""
+        wanted = [SLABreach.status == status] if status else []
+        result = await db.execute(
+            select(SLABreach).options(selectinload(SLABreach.order)).where(*wanted).order_by(SLABreach.created_at.desc()).limit(limit)
+        )
+        return list(result.scalars().all()), await db.scalar(select(func.count(SLABreach.id)).where(*wanted))
 
     async def get_sla_stats(self, db: AsyncSession, days: int = 30) -> dict:
         """Get SLA statistics."""

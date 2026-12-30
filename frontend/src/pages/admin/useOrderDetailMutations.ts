@@ -6,11 +6,13 @@ import { GAVE_IT_BACK } from '../../components/admin/NoSeatLeft'
 import type { Team } from '../../utils/team'
 import type { OrderForm } from './OrderActionButtons'
 import { apiReason } from '../../utils/apiError'
+import { QUERY_KEYS } from '../../constants/queryKeys'
 
 interface UseOrderDetailMutationsParams {
   orderId: string | undefined
   addToast: (toast: Omit<Toast, 'id'>) => void
   setCancelTarget: (v: any) => void
+  setCompleteTarget: (v: any) => void
   setConfirmPaymentTarget: (v: any) => void
   setOverrideConfirmPending: (v: boolean) => void
   /** This form did what it was for. */
@@ -23,6 +25,7 @@ export function useOrderDetailMutations({
   orderId,
   addToast,
   setCancelTarget,
+  setCompleteTarget,
   setConfirmPaymentTarget,
   setOverrideConfirmPending,
   formIsDone,
@@ -35,6 +38,7 @@ export function useOrderDetailMutations({
     queryClient.invalidateQueries({ queryKey: ['admin-orders'] })
     queryClient.invalidateQueries({ queryKey: ['admin-stats'] })
     queryClient.invalidateQueries({ queryKey: ['admin-booster-earnings'] })
+    queryClient.invalidateQueries({ queryKey: QUERY_KEYS.owed })
     queryClient.invalidateQueries({ queryKey: ['order-history', orderId] })
   }
 
@@ -57,6 +61,7 @@ export function useOrderDetailMutations({
     onError: (error: Error) => {
       addToast({ type: 'error', title: 'Complete failed', message: apiReason(error, error.message) })
     },
+    onSettled: () => setCompleteTarget(null),
   })
 
   const advanceStageMutation = useMutation({

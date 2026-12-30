@@ -2,9 +2,11 @@
 
 from datetime import datetime
 from typing import Optional, Any
+from uuid import UUID
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select
+from sqlalchemy import func, select
 
+from app.list_pages import has_text, in_order
 from app.models.audit import AuditLog, AuditAction
 from app.models.order import Order
 from app.models.transaction import Transaction, TransactionType
@@ -70,6 +72,13 @@ async def log_audit_event(
     return audit_entry
 
 
+# The columns that put the list in order, by the name that each one has in it
+ORDER_OF = {
+    "created_at": AuditLog.created_at, "user_name": func.lower(func.coalesce(AuditLog.user_name, "System")), "action": AuditLog.action,
+    "resource_name": func.lower(func.coalesce(AuditLog.resource_name, "")),
+}
+
+
 async def get_audit_logs(
     db: AsyncSession,
     action = None,  # AuditAction or str
@@ -78,6 +87,9 @@ async def get_audit_logs(
     resource_id: Optional[str] = None,
     start_date: Optional[datetime] = None,
     end_date: Optional[datetime] = None,
+    search: Optional[str] = None,
+    sort: Optional[str] = None,
+    direction: str = "asc",
     limit: int = 100,
     offset: int = 0
 ) -> tuple[list[AuditLog], int]:
@@ -87,8 +99,6 @@ async def get_audit_logs(
     Returns:
         Tuple of (logs, total_count)
     """
-    from sqlalchemy import func
-
     query = select(AuditLog)
     count_query = select(func.count(AuditLog.id))
 
@@ -117,16 +127,31 @@ async def get_audit_logs(
         query = query.where(AuditLog.created_at < end_date)
         count_query = count_query.where(AuditLog.created_at < end_date)
 
+    if search:
+        # The list writes "order cancelled" of an order_cancelled: it is found in both ways
+        found = has_text(search, AuditLog.user_name, AuditLog.action, func.replace(AuditLog.action, "_", " "), AuditLog.resource_name, AuditLog.resource_type)
+        query = query.where(found)
+        count_query = count_query.where(found)
+
     # Get total count
     total_result = await db.execute(count_query)
     total = total_result.scalar()
 
     # Get paginated results
-    query = query.order_by(AuditLog.created_at.desc()).offset(offset).limit(limit)
+    query = in_order(query, ORDER_OF, sort, direction, AuditLog.created_at, AuditLog.id).offset(offset).limit(limit)
     result = await db.execute(query)
     logs = result.scalars().all()
 
     return list(logs), total
+
+
+async def get_audit_users(db: AsyncSession) -> list[tuple[UUID, str]]:
+    """Everybody who is in the log, once and with the last name that they had in it."""
+    people = await db.execute(
+        select(AuditLog.user_id, AuditLog.user_name).distinct(AuditLog.user_id)
+        .where(AuditLog.user_id.is_not(None), AuditLog.user_name.is_not(None)).order_by(AuditLog.user_id, AuditLog.created_at.desc())
+    )
+    return sorted(((user_id, name) for user_id, name in people), key=lambda one: one[1].lower())
 
 
 # Helper functions to log specific events

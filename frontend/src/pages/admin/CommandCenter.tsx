@@ -1,5 +1,5 @@
 import PageTitle from '../../components/PageTitle'
-import { formatGold, formatPercent, timeAgo } from '../../utils/format'
+import { counted, formatGold, formatPercent, timeAgo } from '../../utils/format'
 import { useQuery } from '@tanstack/react-query'
 import { Link } from 'react-router'
 import {
@@ -11,13 +11,14 @@ import {
   CheckCircle,
   Scale,
   CreditCard,
+  type LucideIcon,
 } from 'lucide-react'
 import {
   ordersApi,
   adminApi,
   boosterApplicationsApi,
+  advertiserApplicationsApi,
   operationsApi,
-  boosterPaymentsApi,
 } from '../../services/api'
 import { useAuth } from '../../context/AuthContext'
 import { hasPermission } from '../../services/api/auth'
@@ -47,6 +48,48 @@ function Clear({ loading, failed, value, says = 'All clear' }: Counted & { says?
   )
 }
 
+type Owed = Awaited<ReturnType<typeof adminApi.getOwed>>['data']['boosters']
+
+/** The ones who wait for gold that nobody has sent. The payouts that somebody has started are in their page too. */
+function OwedCard({ to, icon: Icon, color, box, title, help, loading, failed, owed }: Omit<Counted, 'value'> & {
+  to: string; icon: LucideIcon; color: string; box: string; title: string; help: string; owed?: Owed
+}) {
+  const waiting = owed?.waiting ?? [], started = owed?.started
+  return (
+    <Link to={to} className={`block border rounded-xl p-5 hover:scale-[1.02] transition-transform ${box}`}>
+      <div className="flex items-start justify-between">
+        <div className="flex items-center gap-3">
+          <div className={`p-2 rounded-lg ${box.split(' ')[0]}`}>
+            <Icon className={color} size={24} />
+          </div>
+          <div>
+            <div className="text-sm text-gray-400 flex items-center gap-1">{title} <HelpTooltip content={help} /></div>
+            <div className={`text-3xl font-bold ${waiting.length > 0 ? color : 'text-gray-500'}`}>
+              <Count loading={loading} failed={failed} value={waiting.length} />
+            </div>
+          </div>
+        </div>
+        <ArrowRight className="text-gray-500" size={20} />
+      </div>
+      {waiting.length > 0 && (
+        <div className="mt-3 space-y-1">
+          <div className="text-xs text-gray-500">
+            Wait for <span className={`${color} font-medium`}>{formatGold(waiting.reduce((sum, one) => sum + one.gold, 0))}</span>
+          </div>
+          {waiting.slice(0, 3).map((one) => (
+            <div key={one.id} className="flex items-center justify-between gap-2 text-xs">
+              <span className="text-gray-300 truncate">{one.name}</span>
+              <span className={color}>{formatGold(one.gold)}</span>
+            </div>
+          ))}
+        </div>
+      )}
+      <Clear loading={loading} failed={failed} value={waiting.length} says="Nobody waits for gold" />
+      {!!started?.payouts && <div className="mt-2 text-xs text-gray-500">{counted(started.payouts, 'payout')} started: {formatGold(started.gold)}</div>}
+    </Link>
+  )
+}
+
 export default function CommandCenter() {
   // Each card is for whoever can open its page: the API refuses what it asks for to the rest.
   const { user } = useAuth()
@@ -62,22 +105,32 @@ export default function CommandCenter() {
     staleTime: 30_000,
   })
   const pendingOrders = pendingOrdersData?.data?.orders ?? []
+  const pendingTotal = pendingOrdersData?.data?.total ?? 0  // the list only brings the first ones
 
-  const { data: earningsData, isLoading: earningsLoading, isLoadingError: earningsFailed } = useQuery({
-    queryKey: ['admin-booster-earnings'],
-    queryFn: () => adminApi.getBoosterEarnings(),
+  const { data: owedData, isLoading: owedLoading, isLoadingError: owedFailed } = useQuery({
+    queryKey: QUERY_KEYS.owed,
+    queryFn: () => adminApi.getOwed(),
     enabled: managesPayments,
     staleTime: 30_000,
   })
-  const unpaidBoosters = (earningsData?.data?.booster_totals ?? [])
-    .filter((b: { total_unpaid: number; pending_payout?: number }) => b.total_unpaid > 0 || (b.pending_payout ?? 0) > 0)
+  const owed = owedData?.data
 
-  const { data: appStatsData, isLoading: appsLoading, isLoadingError: appsFailed } = useQuery({
+  const boosterApps = useQuery({
     queryKey: ['admin-application-stats'],
     queryFn: () => boosterApplicationsApi.getStats(),
     enabled: managesApplications,
     staleTime: 30_000,
   })
+  const advertiserApps = useQuery({
+    queryKey: QUERY_KEYS.adminAdvertiserApplicationStats,
+    queryFn: () => advertiserApplicationsApi.getStats(),
+    enabled: managesApplications,
+    staleTime: 30_000,
+  })
+  // Without one of the two it is not known how many there are
+  const appsLoading = boosterApps.isLoading || advertiserApps.isLoading, appsFailed = boosterApps.isLoadingError || advertiserApps.isLoadingError
+  const toBoost = boosterApps.data?.data?.pending ?? 0, toSell = advertiserApps.data?.data?.pending ?? 0
+  const applications = appsFailed ? 0 : toBoost + toSell
 
   const { data: slaActiveData, isLoading: slaLoading, isLoadingError: slaFailed } = useQuery({
     queryKey: ['sla-active', 'warning,critical,breached'],
@@ -85,20 +138,8 @@ export default function CommandCenter() {
     enabled: managesOrders,
     staleTime: 30_000,
   })
-  const slaOrders = slaActiveData?.data?.orders ?? []
-  const slaWarning = slaOrders.filter((o: any) => o.sla_status === 'warning').length
-  const slaCritical = slaOrders.filter((o: any) => o.sla_status === 'critical').length
-  const slaBreached = slaOrders.filter((o: any) => o.sla_status === 'breached').length
-
-  const { data: payoutQueueData, isLoading: payoutLoading, isLoadingError: payoutFailed } = useQuery({
-    queryKey: ['admin-payout-queue'],
-    queryFn: () => boosterPaymentsApi.getPayoutQueue(),
-    enabled: managesPayments,
-    refetchInterval: 10000,
-    staleTime: 30_000,
-  })
-  const payoutQueue = payoutQueueData?.data?.queue ?? []
-  const totalUnpaidGold = payoutQueue.reduce((sum: number, b: any) => sum + (b.total_unpaid_gold || 0), 0)
+  const slaOrders = slaActiveData?.data?.total ?? 0
+  const { warning: slaWarning = 0, critical: slaCritical = 0, breached: slaBreached = 0 } = slaActiveData?.data?.by_status ?? {}
 
   const { data: disputeStatsData, isLoading: disputesLoading, isLoadingError: disputesFailed } = useQuery({
     queryKey: QUERY_KEYS.disputeStats,
@@ -117,7 +158,7 @@ export default function CommandCenter() {
 
         {/* Pending Orders */}
         {managesOrders && <Link
-          to="/admin/orders"
+          to={`${ROUTES.adminOrders}?status=pending`}
           className="block bg-yellow-400/10 border border-yellow-400/30 rounded-xl p-5 hover:scale-[1.02] transition-transform"
         >
           <div className="flex items-start justify-between">
@@ -127,8 +168,8 @@ export default function CommandCenter() {
               </div>
               <div>
                 <div className="text-sm text-gray-400 flex items-center gap-1">Pending Orders <HelpTooltip content="Orders awaiting payment confirmation. Click to view and process them." /></div>
-                <div className={`text-3xl font-bold ${pendingOrders.length > 0 ? 'text-yellow-400' : 'text-gray-500'}`}>
-                  <Count loading={ordersLoading} failed={ordersFailed} value={pendingOrders.length} />
+                <div className={`text-3xl font-bold ${pendingTotal > 0 ? 'text-yellow-400' : 'text-gray-500'}`}>
+                  <Count loading={ordersLoading} failed={ordersFailed} value={pendingTotal} />
                 </div>
               </div>
             </div>
@@ -148,47 +189,19 @@ export default function CommandCenter() {
               ))}
             </div>
           )}
-          <Clear loading={ordersLoading} failed={ordersFailed} value={pendingOrders.length} />
+          <Clear loading={ordersLoading} failed={ordersFailed} value={pendingTotal} />
         </Link>}
 
-        {/* Payment Queue */}
-        {managesPayments && <Link
-          to="/admin/payments/booster"
-          className="block bg-red-400/10 border border-red-400/30 rounded-xl p-5 hover:scale-[1.02] transition-transform"
-        >
-          <div className="flex items-start justify-between">
-            <div className="flex items-center gap-3">
-              <div className="p-2 rounded-lg bg-red-400/10">
-                <CreditCard className="text-red-400" size={24} />
-              </div>
-              <div>
-                <div className="text-sm text-gray-400 flex items-center gap-1">Payout Queue <HelpTooltip content="Boosters with completed orders awaiting gold payout. Initiate payouts from this section." /></div>
-                <div className={`text-3xl font-bold ${payoutQueue.length > 0 ? 'text-red-400' : 'text-gray-500'}`}>
-                  <Count loading={payoutLoading} failed={payoutFailed} value={payoutQueue.length} />
-                </div>
-              </div>
-            </div>
-            <ArrowRight className="text-gray-500" size={20} />
-          </div>
-          {payoutQueue.length > 0 && (
-            <div className="mt-3 space-y-1">
-              <div className="text-xs text-gray-500">
-                Ready to pay <span className="text-red-400 font-medium">{formatGold(totalUnpaidGold)}</span>
-              </div>
-              {payoutQueue.slice(0, 3).map((b) => (
-                <div key={b.booster_id} className="flex items-center justify-between text-xs">
-                  <span className="text-gray-300 truncate">{b.booster_name || 'Unknown'}</span>
-                  <span className="text-red-400">{formatGold(b.total_unpaid_gold)}</span>
-                </div>
-              ))}
-            </div>
-          )}
-          <Clear loading={payoutLoading} failed={payoutFailed} value={payoutQueue.length} says="No new payouts to initiate" />
-        </Link>}
+        {managesPayments && (
+          <OwedCard
+            to={ROUTES.adminPaymentsBooster} icon={Wallet} color="text-amber-400" box="bg-amber-400/10 border-amber-400/30" title="Unpaid Boosters"
+            help="Boosters who finished an order and whose gold nobody has sent yet." loading={owedLoading} failed={owedFailed} owed={owed?.boosters}
+          />
+        )}
 
         {/* SLA Alerts */}
         {managesOrders && <Link
-          to="/admin/analytics/operations"
+          to={`${ROUTES.adminOrders}?sla=late`}
           className={`block border rounded-xl p-5 hover:scale-[1.02] transition-transform ${
             slaBreached > 0
               ? 'bg-red-500/10 border-red-500/40 animate-pulse'
@@ -202,32 +215,32 @@ export default function CommandCenter() {
               </div>
               <div>
                 <div className="text-sm text-gray-400 flex items-center gap-1">SLA Alerts <HelpTooltip content="Orders at risk of missing their expected completion time. Red pulsing = breached SLA." /></div>
-                <div className={`text-3xl font-bold ${slaOrders.length > 0 ? (slaBreached > 0 ? 'text-red-400' : 'text-orange-400') : 'text-gray-500'}`}>
-                  <Count loading={slaLoading} failed={slaFailed} value={slaOrders.length} />
+                <div className={`text-3xl font-bold ${slaOrders > 0 ? (slaBreached > 0 ? 'text-red-400' : 'text-orange-400') : 'text-gray-500'}`}>
+                  <Count loading={slaLoading} failed={slaFailed} value={slaOrders} />
                 </div>
               </div>
             </div>
             <ArrowRight className="text-gray-500" size={20} />
           </div>
-          {slaOrders.length > 0 && (
-            <div className="mt-3 flex gap-3 text-xs">
+          {slaOrders > 0 && (
+            <div className="mt-3 flex flex-wrap gap-x-3 gap-y-1 text-xs">
               {slaWarning > 0 && (
-                <span className="px-2 py-0.5 rounded bg-yellow-500/20 text-yellow-400">{slaWarning} warning</span>
+                <span className="px-2 py-0.5 rounded whitespace-nowrap bg-yellow-500/20 text-yellow-400">{slaWarning} warning</span>
               )}
               {slaCritical > 0 && (
-                <span className="px-2 py-0.5 rounded bg-orange-500/20 text-orange-400">{slaCritical} critical</span>
+                <span className="px-2 py-0.5 rounded whitespace-nowrap bg-orange-500/20 text-orange-400">{slaCritical} critical</span>
               )}
               {slaBreached > 0 && (
-                <span className="px-2 py-0.5 rounded bg-red-500/20 text-red-400">{slaBreached} breached</span>
+                <span className="px-2 py-0.5 rounded whitespace-nowrap bg-red-500/20 text-red-400">{slaBreached} breached</span>
               )}
             </div>
           )}
-          <Clear loading={slaLoading} failed={slaFailed} value={slaOrders.length} />
+          <Clear loading={slaLoading} failed={slaFailed} value={slaOrders} />
         </Link>}
 
         {/* Active Disputes */}
         {managesOrders && <Link
-          to={ROUTES.adminDisputes}
+          to={`${ROUTES.adminDisputes}?status=unresolved`}
           className="block bg-purple-400/10 border border-purple-400/30 rounded-xl p-5 hover:scale-[1.02] transition-transform"
         >
           <div className="flex items-start justify-between">
@@ -252,32 +265,16 @@ export default function CommandCenter() {
           <Clear loading={disputesLoading} failed={disputesFailed} value={disputeStats.open} />
         </Link>}
 
-        {/* Unpaid Boosters */}
-        {managesPayments && <Link
-          to="/admin/payments/booster"
-          className="block bg-amber-400/10 border border-amber-400/30 rounded-xl p-5 hover:scale-[1.02] transition-transform"
-        >
-          <div className="flex items-start justify-between">
-            <div className="flex items-center gap-3">
-              <div className="p-2 rounded-lg bg-amber-400/10">
-                <Wallet className="text-amber-400" size={24} />
-              </div>
-              <div>
-                <div className="text-sm text-gray-400 flex items-center gap-1">Unpaid Boosters <HelpTooltip content="Boosters who have completed work but haven't received gold yet." /></div>
-                <div className={`text-3xl font-bold ${unpaidBoosters.length > 0 ? 'text-amber-400' : 'text-gray-500'}`}>
-                  <Count loading={earningsLoading} failed={earningsFailed} value={unpaidBoosters.length} />
-                </div>
-              </div>
-            </div>
-            <ArrowRight className="text-gray-500" size={20} />
-          </div>
-          <div className="mt-2 text-xs text-gray-500">Boosters with outstanding earnings</div>
-          <Clear loading={earningsLoading} failed={earningsFailed} value={unpaidBoosters.length} />
-        </Link>}
+        {managesPayments && (
+          <OwedCard
+            to={`${ROUTES.adminPaymentsAdvertiser}#payout-queue`} icon={CreditCard} color="text-red-400" box="bg-red-400/10 border-red-400/30" title="Unpaid Advertisers"
+            help="Advertisers with completed orders whose commission nobody has sent yet." loading={owedLoading} failed={owedFailed} owed={owed?.advertisers}
+          />
+        )}
 
         {/* Open Applications */}
         {managesApplications && <Link
-          to="/admin/people/applications"
+          to={`${ROUTES.adminPeopleApplications}?boosters=pending&advertisers=pending`}
           className="block bg-blue-400/10 border border-blue-400/30 rounded-xl p-5 hover:scale-[1.02] transition-transform"
         >
           <div className="flex items-start justify-between">
@@ -287,15 +284,15 @@ export default function CommandCenter() {
               </div>
               <div>
                 <div className="text-sm text-gray-400 flex items-center gap-1">Open Applications <HelpTooltip content="Booster and advertiser applications pending your review." /></div>
-                <div className={`text-3xl font-bold ${(appStatsData?.data?.pending ?? 0) > 0 ? 'text-blue-400' : 'text-gray-500'}`}>
-                  <Count loading={appsLoading} failed={appsFailed} value={appStatsData?.data?.pending ?? 0} />
+                <div className={`text-3xl font-bold ${applications > 0 ? 'text-blue-400' : 'text-gray-500'}`}>
+                  <Count loading={appsLoading} failed={appsFailed} value={applications} />
                 </div>
               </div>
             </div>
             <ArrowRight className="text-gray-500" size={20} />
           </div>
-          <div className="mt-2 text-xs text-gray-500">Applications pending review</div>
-          <Clear loading={appsLoading} failed={appsFailed} value={appStatsData?.data?.pending ?? 0} />
+          {applications > 0 && <div className="mt-2 text-xs text-gray-500">{counted(toBoost, 'booster')} · {counted(toSell, 'advertiser')}</div>}
+          <Clear loading={appsLoading} failed={appsFailed} value={applications} />
         </Link>}
 
         {!managesOrders && !managesPayments && !managesApplications && (

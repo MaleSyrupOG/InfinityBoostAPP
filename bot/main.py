@@ -244,7 +244,7 @@ async def help_command(interaction: discord.Interaction):
                 "`/admin stats` - View statistics\n"
                 "`/admin summary` - The figures and the best boosters\n"
                 "`/report` - Generate performance report\n"
-                "`/applications` - View pending applications\n"
+                "`/applications` - View the applications of boosters and advertisers\n"
                 "`/announce-prices` - Post price list in channel\n"
                 "`/payout-export` - Open the payouts of orders, or of a raid run, for the addon\n"
                 "`/admin-link` - Link character for another user\n"

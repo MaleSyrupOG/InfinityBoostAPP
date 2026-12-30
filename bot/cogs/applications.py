@@ -7,6 +7,7 @@ import discord
 from discord.ext import commands, tasks
 from addon_text import FIELD
 from cogs.base import BaseCog, has_admin_role, is_admin, refused, server
+from cogs.services import MAX_LISTED
 from discord import app_commands, ui
 from config import Config
 from roll_embed import local_time
@@ -667,7 +668,7 @@ class ApplicationsCog(BaseCog):
         view = SpecialtySelectView(self.api)
         await interaction.followup.send(embed=embed, view=view, ephemeral=True)
 
-    @app_commands.command(name="applications", description="View pending booster applications")
+    @app_commands.command(name="applications", description="View the applications of the boosters and of the advertisers")
     @app_commands.guild_only()
     @app_commands.default_permissions(administrator=True)
     @is_admin()
@@ -680,19 +681,25 @@ class ApplicationsCog(BaseCog):
         app_commands.Choice(name="Rejected", value="rejected"),
     ])
     async def view_applications(self, interaction: discord.Interaction, status: str = None):
-        """View booster applications (admin only)."""
+        """View the applications of both kinds (admin only)."""
         await interaction.response.defer(ephemeral=True)
 
-        applications = await self.api.list_booster_applications(interaction.user.id, status)
-        if await refused(interaction, applications, "The applications could not be read. Please try again later."):
+        found = await self.api.list_applications(interaction.user.id, status)
+        if await refused(interaction, found, "The applications could not be read. Please try again later."):
             return
 
-        if not applications:
+        total = found["boosters"]["total"] + found["advertisers"]["total"]
+        if not total:
             await interaction.followup.send("No applications found.", ephemeral=True)
             return
 
+        page = f"{Config.FRONTEND_URL}/admin/people/applications" + (f"?boosters={status}&advertisers={status}" if status else "")
         embed = discord.Embed(
-            title="Booster Applications" + (f" ({status.title()})" if status else ""),
+            title="Applications" + (f" ({status.title()})" if status else ""),
+            description=(
+                f"**Boosters:** {found['boosters']['total']}\n**Advertisers:** {found['advertisers']['total']}\n"
+                f"[See them on the website]({page})"
+            ),
             color=discord.Color.blue()
         )
 
@@ -703,20 +710,26 @@ class ApplicationsCog(BaseCog):
             "rejected": "❌"
         }
 
-        for app in applications[:10]:
+        newest = sorted(
+            [("Booster", app) for app in found["boosters"]["applications"]] + [("Advertiser", app) for app in found["advertisers"]["applications"]],
+            key=lambda one: one[1]["created_at"], reverse=True,
+        )[:10]
+        for kind, app in newest:
             emoji = status_emoji.get(app["status"], "❓")
-            specialties = specialties_text(app.get("specialties", [])[:2])
-            embed.add_field(
-                name=f"{emoji} {as_text(app['discord_username'])}",
-                value=(
-                    f"Character: {as_text(app['character_name'] + '-' + app['character_realm'])}\n"
-                    f"Region: {app['region']} | Hours: {app['hours_per_week']}h\n"
-                    f"Specialties: {specialties}"
-                ),
-                inline=True
-            )
+            if kind == "Booster":
+                hours, more = app["hours_per_week"], f"Specialties: {specialties_text(app.get('specialties', [])[:2])}"
+            else:
+                hours, more = app["availability"], f"Languages: {as_text(', '.join(app['languages']), 100) or 'Not specified'}"
+            name = f"{emoji} {as_text(app['discord_username'])} · {kind}"
+            value = (
+                f"Character: {as_text(app['character_name'] + '-' + app['character_realm'])}\n"
+                f"Region: {app['region']} | Hours: {hours}h\n{more}"
+            )[:FIELD]
+            if len(embed) + len(name) + len(value) > MAX_LISTED:  # with one more, Discord would refuse all of them
+                break
+            embed.add_field(name=name, value=value, inline=True)
 
-        embed.set_footer(text=f"Showing {len(applications[:10])} of {len(applications)} applications")
+        embed.set_footer(text=f"Showing {len(embed.fields)} of {total} applications")
         await interaction.followup.send(embed=embed, ephemeral=True)
 
 

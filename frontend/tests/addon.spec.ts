@@ -214,15 +214,22 @@ const boosters = (page: Page, who: keyof typeof PEOPLE, queue: object[], active:
 
 const EARNER = {
   id: 'dario', discord_username: 'Darío', discord_avatar: null, advertiser_tier: 'silver', is_advertiser: true, is_banned: false, total_earnings: 60000, total_paid: 0, had: 0, unpaid: 60000, owes: 0,
-  completed_orders: 3, in_progress_orders: 0, unpaid_order_ids: ['o-1'],
+  completed_orders: 3, in_progress_orders: 0, unpaid_order_ids: ['o-1'], waiting: 60000, waiting_order_ids: ['o-1'],
+};
+/** The payouts that are open are counted by the API: the page only gets the last ones. */
+const owes = (payouts: { status: string; amount: number }[]) => {
+  const open = payouts.filter(({ status }) => ['pending', 'awaiting_confirmation'].includes(status)), nobody = { waiting: [], started: { payouts: 0, gold: 0, to_send: 0 } };
+  return { boosters: nobody, advertisers: { waiting: [], started: {
+    payouts: open.length, gold: open.reduce((sum, { amount }) => sum + amount, 0), to_send: open.filter(({ status }) => status === 'pending').length,
+  } } };
 };
 const AD_PAYOUT = {
   id: 'a-1', advertiser_id: 'dario', advertiser_name: 'Darío', admin_id: 'clerk', admin_name: 'Clerk', amount: 60000, status: 'pending', created_at: at(-1), sent_at: null, confirmed_at: null,
   expires_at: at(23), notes: null, kind: 'payout', kept_order_number: null,
 };
-const advertisers = (page: Page, who: keyof typeof PEOPLE, earners: object[], payouts: object[], width?: number) => open(page, who, '/admin/payments/advertiser', {
+const advertisers = (page: Page, who: keyof typeof PEOPLE, earners: object[], payouts: (typeof AD_PAYOUT)[], width?: number) => open(page, who, '/admin/payments/advertiser', {
   '/admin/hand-overs': { orders: [] }, '/admin/advertiser-earnings': { orders: [], advertisers: earners }, '/advertiser-payments': { payments: payouts, total: payouts.length },
-  '/addon/payouts/advertiser': LIST,
+  '/admin/owed': owes(payouts), '/addon/payouts/advertiser': LIST,
 }, width);
 const SENT_NOW = { status: 'awaiting_confirmation', sent_at: at(0) };
 
@@ -240,7 +247,7 @@ for (const width of PHONE_AND_DESK) {
 
       server.replies['/addon/sent'] = { says: '1 written down.', left: 'No payout that you opened is left to send.', rows: [{ what: 'Boris', gold: 65000, outcome: 'done', says: 'Its 65,000g is marked as sent.' }] };
       if (kind === 'booster') server.answers['/booster-payments/queue'] = { queue: [], active_payments: [{ ...PAYOUT, ...SENT_NOW }] };
-      else server.answers['/advertiser-payments'] = { payments: [{ ...AD_PAYOUT, ...SENT_NOW }], total: 1 };
+      else server.answers['/admin/owed'] = owes([{ ...AD_PAYOUT, ...SENT_NOW }]);
       await active.getByRole('button', { name: 'Paste the Code of the Addon' }).click();
       await paste(page).getByLabel('Code that the addon gave you').fill('[IBSent:1]abcd');
       await paste(page).getByRole('button', { name: 'Save It' }).click();
@@ -257,7 +264,7 @@ test('a payout of an advertiser that another admin takes the place of is not lef
   await expect(active).toContainText('1 payout is open and not sent.');
   await expect.poll(() => server.socket !== undefined).toBe(true);
 
-  server.answers['/advertiser-payments'] = { payments: [{ ...AD_PAYOUT, status: 'cancelled' }], total: 1 };
+  server.answers['/admin/owed'] = owes([{ ...AD_PAYOUT, status: 'cancelled' }]);
   server.socket!.send(JSON.stringify({ type: 'payout_update', data: {} }));
 
   await expect(active).toContainText('No payout is open and not sent.');
@@ -425,7 +432,7 @@ for (const width of [390, 1280, 1366, 1440]) {
     await open(page, 'clerk', '/admin/payments/transactions', {
       '/transactions': { transactions: [], total: 0, page: 1, page_size: 50 }, '/transactions/stats/summary': STATS,
       '/booster-payments/queue': { queue: [], active_payments: [{ ...PAYOUT, amount: MUCH }] }, '/booster-payments': { payments: [], total: 0 }, '/admin/booster-earnings': { orders: [], booster_totals: [totals] },
-      '/admin/hand-overs': { orders: [] }, '/admin/advertiser-earnings': { orders: [], advertisers: [{ ...EARNER, unpaid: MUCH, total_paid: MUCH }] }, '/advertiser-payments': { payments: [], total: 0 },
+      '/admin/hand-overs': { orders: [] }, '/admin/advertiser-earnings': { orders: [], advertisers: [{ ...EARNER, unpaid: MUCH, waiting: MUCH, total_paid: MUCH }] }, '/advertiser-payments': { payments: [], total: 0 },
     }, width);
     for (const [path, count] of Object.entries(figures)) {
       await page.goto(path);

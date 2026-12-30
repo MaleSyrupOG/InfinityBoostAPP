@@ -5,6 +5,7 @@ import { useAuth } from '../../../context/AuthContext'
 import { hasRole } from '../../../services/api/auth'
 import { gamesApi, Game, CreateGameData, API_URL } from '../../../services/api'
 import { SlidePanel, ConfirmAction, useToast } from '../../../components/admin/shared'
+import DeletePictureDialog, { type PictureToDelete } from '../../../components/admin/DeletePictureDialog'
 import { FailedQuery } from '../../../components/ui/QueryError'
 import { apiReason } from '../../../utils/apiError'
 import { counted } from '../../../utils/format'
@@ -38,6 +39,7 @@ export default function GamesTab() {
   const [editingGame, setEditingGame] = useState<Game | null>(null)
   const [isCreating, setIsCreating] = useState(false)
   const [deleteTarget, setDeleteTarget] = useState<string | null>(null)
+  const [picture, setPicture] = useState<PictureToDelete | null>(null)
 
   const gamesQuery = useQuery({
     queryKey: ['admin-games'],
@@ -159,7 +161,8 @@ export default function GamesTab() {
                         className="w-full h-40 object-cover"
                       />
                       <button
-                        onClick={() => deleteImageMutation.mutate(game.id)}
+                        onClick={() => setPicture({ of: game.name, onDelete: () => deleteImageMutation.mutate(game.id) })}
+                        aria-label={`Delete the picture of ${game.name}`}
                         className="absolute top-2 right-2 bg-red-600 hover:bg-red-700 text-white p-1 rounded text-xs"
                       >
                         X
@@ -345,10 +348,13 @@ export default function GamesTab() {
                   />
                   <button
                     type="button"
-                    onClick={() => {
-                      deleteImageMutation.mutate(editingGame.id)
-                      setEditingGame({ ...editingGame, image_url: null })
-                    }}
+                    onClick={() => setPicture({
+                      of: editingGame.name,
+                      onDelete: () => {
+                        deleteImageMutation.mutate(editingGame.id)
+                        setEditingGame({ ...editingGame, image_url: null })
+                      },
+                    })}
                     className="absolute top-2 right-2 bg-red-600 hover:bg-red-700 text-white px-2 py-1 rounded text-xs"
                   >
                     Remove
@@ -423,6 +429,8 @@ export default function GamesTab() {
           </div>
         </form>
       </SlidePanel>
+
+      <DeletePictureDialog picture={picture} onClose={() => setPicture(null)} />
 
       {/* Delete Confirmation */}
       <ConfirmAction

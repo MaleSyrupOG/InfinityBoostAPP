@@ -99,7 +99,7 @@ const TABS: Tab[] = [
   {
     name: 'Stats',
     path: '/admin',
-    api: /\/admin\/stats$/,
+    api: /\/admin\/stats(\?.*)?$/,
     okBody: STATS,
     what: 'the statistics',
     emptyText: 'No orders yet.',
@@ -181,5 +181,5 @@ test('Command Center shows no figures it could not load', async ({ page }) => {
   const bar = page.locator('[data-walkthrough="stats-bar"]');
   await expect(bar.getByText('Total Orders')).toBeVisible();
   await expect(bar.getByText('0g')).toHaveCount(0);
-  await expect(bar.getByText('—', { exact: true })).toHaveCount(4);
+  await expect(bar.getByText('—', { exact: true })).toHaveCount(4 + 2);  // and the two of the last 7 days
 });

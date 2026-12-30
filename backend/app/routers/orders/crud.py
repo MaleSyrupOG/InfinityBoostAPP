@@ -1,5 +1,6 @@
 """CRUD operations for orders: list, get, lookup, create, update, cancel, submit-payment."""
 import logging
+from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, BackgroundTasks, Request
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -9,6 +10,7 @@ from uuid import UUID, uuid4
 
 from app.middleware import rate_limit_orders, _extract_client_ip
 from app.database import get_db
+from app.list_pages import Direction, Search, has_text, in_order
 from app.own_days import FirstDay, LastDay
 from app.routers.orders._settlement import announce_end, finish_order, settle_cancellation
 from app.websocket import manager
@@ -27,13 +29,13 @@ from app.schemas.order import (
     OrderOwnerResponse, SaidPaid,
     CheckoutOrderResponse, OrderCustomerDetail, OrderLookupResponse, OrderMemberDetail,
 )
-from app.permissions import MANAGE_ORDERS, has_permission, require_permission
+from app.permissions import MANAGE_ORDERS, has_permission, refuse_unless_can, require_permission
 from app.services.auth import get_current_user, has_role
 from app.services.notification_service import STATUS_MESSAGES, order_page, send_discord_notification
 from app.services.order_notices import announce_booster, announce_submitted_payment, open_payment_ticket
 from app.services.order_service import (
     bundle_contents, charge_order_total, generate_order_number, given_before, pay_with_balance, refuse_another_price,
-    refuse_more_requests, sell_bundle, team_for,
+    refuse_more_requests, sell_bundle, sold_as_column, team_for,
 )
 from app.services.assignment_service import log_assignment, refuse_if_finished, refuse_unfit_booster
 from app.services.audit_service import log_order_event
@@ -41,6 +43,7 @@ from app.services.booster_payouts import refuse_if_paid
 from app.services.collected_notices import announce_handed_over, announce_paid_to_advertiser
 from app.services.collected_orders import say_it_was_handed_over, say_it_was_paid, say_who_collects
 from app.services.dispute_refunds import gold_to_give
+from app.services.operations_service import LATE, operations_service
 from app.services.payment_confirmation import confirm_payment, refuse_to_confirm_ones_own
 from app.services.payment_deadline import refuse_without_price
 from app.services.raid_prices import refuse_raids
@@ -70,6 +73,13 @@ logger = logging.getLogger(__name__)
 router = APIRouter()
 
 
+# The columns that put the list in order, by the name that each one has in it
+_ORDER_OF = {
+    "order_number": Order.order_number, "service_name": func.lower(sold_as_column()), "status": Order.status, "created_at": Order.created_at,
+    "customer_discord_username": select(func.lower(User.discord_username)).where(User.id == Order.customer_id).correlate(Order).scalar_subquery(),
+}
+
+
 @router.get("/", response_model=OrderListResponse)
 async def list_orders(
     status: OrderStatus | None = None,
@@ -78,6 +88,10 @@ async def list_orders(
     game_id: UUID | None = Query(None, description="Filter orders by game"),
     date_from: FirstDay | None = Query(None, description="Orders created since this day, or since this moment"),
     date_to: LastDay | None = Query(None, description="Orders created until the end of this day, or before this moment"),
+    sla: Literal["late"] | None = Query(None, description="Only for the admins: the orders that are late, or about to be"),
+    search: Search = None,
+    sort: Literal[tuple(_ORDER_OF)] | None = None,
+    direction: Direction = "asc",
     page: int = Query(1, ge=1),
     page_size: int = Query(20, ge=1, le=100),
     user: User = Depends(get_current_user),
@@ -85,6 +99,10 @@ async def list_orders(
 ):
     """List orders. The admins of the orders see all (unless my_orders/booster_orders=true), and anybody else their own."""
     manages = has_permission(user, MANAGE_ORDERS)
+    late = []
+    if sla:
+        refuse_unless_can(user, MANAGE_ORDERS)
+        late = [order.id for order, _ in await operations_service.get_sla_status(db, LATE)]
 
     # Build shared access + filter conditions
     def _build_access_and_filters(q):
@@ -116,6 +134,10 @@ async def list_orders(
             q = q.where(Order.created_at < date_to)
         if game_id:
             q = q.where(Order.game_id == game_id)
+        if sla:
+            q = q.where(Order.id.in_(late))
+        if search:
+            q = q.where(has_text(search, Order.order_number, sold_as_column(), _ORDER_OF["customer_discord_username"]))
         return q
 
     include_roster = manages and not (my_orders or booster_orders)
@@ -137,7 +159,7 @@ async def list_orders(
     total = count_result.scalar() or 0
 
     # Paginate
-    query = query.order_by(Order.created_at.desc())
+    query = in_order(query, _ORDER_OF, sort, direction, Order.created_at, Order.id)
     query = query.offset((page - 1) * page_size).limit(page_size)
 
     result = await db.execute(query)

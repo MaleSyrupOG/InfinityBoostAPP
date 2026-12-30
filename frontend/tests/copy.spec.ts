@@ -21,6 +21,8 @@ const MOCK_ADVERTISER = {
   total_paid: 0,
   unpaid: 8000,
   unpaid_order_ids: [],
+  waiting: 8000,
+  waiting_order_ids: [],
 };
 
 function isApiRequest(route: Route): boolean {

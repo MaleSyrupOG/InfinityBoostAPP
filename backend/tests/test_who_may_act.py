@@ -338,7 +338,7 @@ CONNECTS = sorted(
 
 def test_the_two_pages_have_all_their_routes():
     """The list, one, making it, changing it and turning it off: none of them is left out."""
-    assert [sum(path.startswith(start) for _, path, _ in CONNECTS) for start in OUTSIDE] == [4, 3]
+    assert [sum(path.startswith(start) for _, path, _ in CONNECTS) for start in OUTSIDE] == [4, 4]
 
 
 @pytest.mark.parametrize("method, path, permission", CONNECTS, ids=lambda value: value)

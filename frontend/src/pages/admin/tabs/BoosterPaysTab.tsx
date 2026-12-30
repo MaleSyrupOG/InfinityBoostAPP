@@ -9,7 +9,7 @@ import { hasRole } from '../../../services/api/auth'
 import { adminApi, boosterPaymentsApi } from '../../../services/api'
 import PayoutsToSend from '../../../components/addon/PayoutsToSend'
 import OrderLink, { PaidOrders } from '../../../components/admin/OrderLink'
-import { DataTable, type Column, DateRangePicker, type DateRange, useToast } from '../../../components/admin/shared'
+import { DataTable, type Column, OnlySome, DateRangePicker, type DateRange, useToast } from '../../../components/admin/shared'
 import type { PayoutQueueItem, BulkInitiateResult } from '../../../services/api'
 import StatusBadge from '../../../components/ui/StatusBadge'
 import { paymentStatusBadge, payoutBadges } from './BoosterPaysHelpers'
@@ -399,6 +399,8 @@ export default function BoosterPaysTab() {
 
         <PayoutQueue
           payoutQueue={payoutQueue}
+          toSend={activePayments.filter(row => !row.sent_at)}
+          onManage={openPayment}
           queueLoading={queueLoading}
           selectedQueueIds={selectedQueueIds}
           onSelectedQueueIdsChange={setSelectedQueueIds}
@@ -479,6 +481,7 @@ export default function BoosterPaysTab() {
             emptyDescription="Initiated payouts will appear here"
             exportFilename="booster-payouts"
           />
+          <OnlySome shown={boosterPaymentsData?.data?.payments?.length ?? 0} total={boosterPaymentsData?.data?.total} />
         </div>
       </div>
 
