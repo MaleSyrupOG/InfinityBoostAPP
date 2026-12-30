@@ -20,7 +20,7 @@ from types import SimpleNamespace
 
 import httpx
 import pytest
-from sqlalchemy import delete, func, or_, select, update
+from sqlalchemy import delete, or_, select, update
 
 from app import main
 from app.config import get_settings
@@ -186,11 +186,7 @@ async def apart(session_factory, test_app, admin_user, test_service):
         await one.aclose()
     async with session_factory() as session:
         orders = list(await session.scalars(select(Order.id).where(Order.advertiser_id == names["bruno"])))
-        await session.execute(delete(AuditLog).where(or_(
-            AuditLog.user_id.in_(names.values()), AuditLog.resource_id.in_([*map(str, orders), number, str(bank)]),
-            AuditLog.resource_id.in_(select(func.cast(Transaction.id, AuditLog.resource_id.type)).where(Transaction.order_id == order_id)),
-            AuditLog.resource_name == "Bruno",
-        )))
+        await session.execute(delete(AuditLog))  # all of it: an event of gold that was undone names a row that is not there any more
         await session.execute(delete(Notification).where(or_(Notification.order_id.in_(orders), Notification.user_id.in_(names.values()))))
         await session.execute(delete(Notification).where(Notification.user_id == admin_user.id))
         for table in (AdvertiserPayment, ):

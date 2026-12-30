@@ -181,7 +181,7 @@ class TestGetBoosterReviews:
         assert resp.status_code == 404
 
     async def test_booster_with_no_reviews(
-        self, client, db_session, session_factory
+        self, client, db_session
     ):
         """Booster with zero reviews returns empty list and total=0."""
         from app.models.user import UserRole
@@ -198,9 +198,8 @@ class TestGetBoosterReviews:
             created_at=now,
             updated_at=now,
         )
-        async with session_factory() as s:
-            s.add(lonely_booster)
-            await s.commit()
+        db_session.add(lonely_booster)
+        await db_session.commit()
 
         resp = await client.get(f"/customer/boosters/{lonely_booster.id}/reviews")
         assert resp.status_code == 200

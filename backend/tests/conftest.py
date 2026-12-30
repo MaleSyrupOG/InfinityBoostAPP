@@ -82,6 +82,8 @@ ADVERTISER_TIER_ROWS = {
 
 TEST_DATABASE_URL = os.environ.get("TEST_DATABASE_URL")
 
+_found: dict = {}  # once a test asks for the database: its engine, and how many rows each table has between two files
+
 # Production database names that must NEVER be targeted by tests.
 # The test suite runs DROP SCHEMA CASCADE which destroys ALL data.
 _FORBIDDEN_DB_NAMES = frozenset({"wow_pos", "infinityboost", "production", "ib_local"})
@@ -128,13 +130,37 @@ async def db_engine():
         # Create sequences that Alembic migrations add outside of SQLAlchemy models
         await conn.execute(text("CREATE SEQUENCE IF NOT EXISTS order_number_seq START WITH 1 INCREMENT BY 1"))
 
+    _found.update(engine=engine, rows=await _rows(engine))
     yield engine
+    _found.clear()
 
     # Teardown: drop everything and dispose
     async with engine.begin() as conn:
         await conn.execute(text("DROP SCHEMA public CASCADE"))
         await conn.execute(text("CREATE SCHEMA public"))
     await engine.dispose()
+
+
+# ---------------------------------------------------------------------------
+# Each file leaves the database as it found it
+# ---------------------------------------------------------------------------
+
+
+async def _rows(engine) -> dict[str, int]:
+    tables = " UNION ALL ".join(f"SELECT '{name}', count(*) FROM {name}" for name in Base.metadata.tables)
+    async with engine.connect() as conn:
+        return dict(tuple(row) for row in await conn.execute(text(tables)))
+
+
+@pytest_asyncio.fixture(scope="module", loop_scope="session", autouse=True)
+async def _nothing_is_left(request):
+    """A test that opens its own connections saves what it writes, and takes it away in the end. What it forgets would only break
+    another file, and only in some orders: the suite runs whole in one place and in parts in another."""
+    yield
+    if _found:
+        before, _found["rows"] = _found["rows"], await _rows(_found["engine"])
+        left = {name: f"{before[name]} -> {rows}" for name, rows in _found["rows"].items() if rows != before[name]}
+        assert not left, f"{request.node.name} changed how many rows there are: {left}"
 
 
 # ---------------------------------------------------------------------------
@@ -285,6 +311,7 @@ async def _seed_data(session_factory):
         await session.flush()
         session.add(service)
         await session.commit()
+    _found["rows"] = await _rows(_found["engine"])
 
     return {
         "customer": customer,

@@ -148,7 +148,7 @@ class TestBoosterRollOnOrder:
         assert "not open for rolling" in resp.json()["detail"].lower()
 
     async def test_multiple_boosters_roll(
-        self, booster_client, test_app, db_session, customer_user, test_service, session_factory
+        self, booster_client, test_app, db_session, customer_user, test_service
     ):
         """Multiple boosters roll -> all recorded, sorted by value descending."""
         order = await _create_rolling_order(db_session, customer_user.id, test_service.id)
@@ -166,9 +166,8 @@ class TestBoosterRollOnOrder:
             created_at=now,
             updated_at=now,
         )
-        async with session_factory() as sess:
-            sess.add(booster2)
-            await sess.commit()
+        db_session.add(booster2)
+        await db_session.commit()
 
         token2 = create_access_token({"sub": booster2.discord_id})
 
@@ -197,7 +196,7 @@ class TestGetOrderRolls:
     """GET /orders/{id}/rolls"""
 
     async def test_get_rolls_returns_sorted_list(
-        self, booster_client, test_app, db_session, customer_user, test_service, session_factory
+        self, booster_client, test_app, db_session, customer_user, test_service
     ):
         """GET /orders/{id}/rolls returns sorted list with booster_username."""
         order = await _create_rolling_order(db_session, customer_user.id, test_service.id)
@@ -215,9 +214,8 @@ class TestGetOrderRolls:
             created_at=now,
             updated_at=now,
         )
-        async with session_factory() as sess:
-            sess.add(booster3)
-            await sess.commit()
+        db_session.add(booster3)
+        await db_session.commit()
 
         token3 = create_access_token({"sub": booster3.discord_id})
 

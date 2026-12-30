@@ -15,6 +15,7 @@ from sqlalchemy import delete, func, select, text, update
 
 from app import database, main
 from app.config import get_settings
+from app.models.audit import AuditLog
 from app.models.customer_experience import OrderFavorite
 from app.models.marketing import Bundle, BundleItem, FlashSale
 from app.models.notification import Notification
@@ -590,6 +591,7 @@ async def _remove(session_factory, sale) -> None:
     async with session_factory() as session:
         orders = select(Order.id).where(Order.flash_sale_id == sale.id)
         await session.execute(delete(Notification).where(Notification.order_id.in_(orders)))
+        await session.execute(delete(AuditLog))
         await session.execute(delete(Order).where(Order.flash_sale_id == sale.id))
         await session.execute(delete(FlashSale).where(FlashSale.id == sale.id))
         await session.commit()
