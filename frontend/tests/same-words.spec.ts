@@ -86,9 +86,9 @@ for (const [kind, title] of [['booster', 'Booster Application'], ['advertiser', 
   });
 }
 
-test('the operations say each state with its name', async ({ page }) => {
+test('the operations and the disputes say each state with its name', async ({ page }) => {
   const at = ORDER.created_at;
-  await open(page, 'admin', '/admin/analytics/operations', { answers: {
+  const answers = {
     '/operations/sla/breaches': { breaches: [['b-1', 'breached'], ['b-2', 'resolved']].map(([id, status]) => ({
       id, order_id: id, order_number: `WOW-${id}`, breach_type: 'start', expected_by: at, actual_at: null, status, time_over_minutes: 5, created_at: at,
     })) },
@@ -97,20 +97,25 @@ test('the operations say each state with its name', async ({ page }) => {
       category: 'behavior', subject: `About ${id}`, status, priority: 1, assigned_to: null, assigned_name: null, resolution_type: null,
       created_at: at, resolved_at: null, evidence_count: 0, message_count: 0, team: null,
     })) },
+    '/operations/disputes/d-1': {
+      id: 'd-1', order_id: ORDER.id, order_number: 'WOW-7', customer: { id: 'user-1', name: 'Eva', avatar: null }, booster: null, team: null,
+      category: 'behavior', subject: 'About d-1', description: 'Very', status: 'under_review', priority: 1, resolution: null, evidence: [], messages: [], created_at: at,
+    },
     '/operations/disputes/stats': { total: 2, open: 2, resolved: 0, resolution_rate: 0, by_category: {} },
     '/operations/shifts': { shifts: [['s-1', 'available'], ['s-2', 'completed']].map(([id, status]) => ({
       id, booster_id: id, booster_name: `Who ${id}`, start_time: at, end_time: at, status, specialties: [], max_orders: 3, orders_taken: 0, notes: null,
     })) },
-    '/operations/auto-assign/config': {
-      is_enabled: false, weights: { specialty: 20, rating: 20, workload: 20, availability: 20, response_time: 20 },
-      min_rating: 4, max_concurrent_orders: 5, fallback_to_roll: true, updated_at: null,
-    },
-  } });
-
+    '/operations/booster-recommendations': { factors: [], about_unknown: '', min_rating: 4, max_orders: 5, recommendations: [] },
+  };
+  await open(page, 'admin', '/admin/analytics/operations', { answers });
   for (const [row, name, colour] of [
-    ['WOW-b-1', 'Breached', 'red'], ['WOW-b-2', 'Resolved', 'green'], ['About d-1', 'Under Review', 'blue'], ['About d-2', 'Escalated', 'red'],
-    ['Who s-1', 'Available', 'green'], ['Who s-2', 'Completed', 'gray'],
+    ['WOW-b-1', 'Breached', 'red'], ['WOW-b-2', 'Resolved', 'green'], ['Who s-1', 'Available', 'green'], ['Who s-2', 'Completed', 'gray'],
   ]) await reads(page.getByRole('row').filter({ hasText: row }), name, colour);
+
+  await open(page, 'admin', '/admin/orders/disputes', { answers });
+  for (const [row, name, colour] of [['About d-1', 'Under Review', 'blue'], ['About d-2', 'Escalated', 'red']]) {
+    await reads(page.getByRole('row').filter({ hasText: row }), name, colour);
+  }
   await page.getByText('About d-1').click();
   await expect(page.getByRole('dialog', { name: 'About d-1' }).getByText('Under Review', { exact: true })).toBeVisible();
 });

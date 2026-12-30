@@ -49,6 +49,7 @@ const BoosterRunPage = lazy(() => import('./pages/booster/RunPage'))
 const AdminLayout = lazy(() => import('./components/admin/AdminLayout'))
 const CommandCenter = lazy(() => import('./pages/admin/CommandCenter'))
 const OrdersTab = lazy(() => import('./pages/admin/tabs/OrdersTab'))
+const DisputesTab = lazy(() => import('./pages/admin/tabs/DisputesTab'))
 const RaidsTab = lazy(() => import('./pages/admin/tabs/RaidsTab'))
 const AdminRunPage = lazy(() => import('./pages/admin/RunPage'))
 const BulkImportTab = lazy(() => import('./pages/admin/tabs/BulkImportTab'))
@@ -66,7 +67,6 @@ const GamesTab = lazy(() => import('./pages/admin/tabs/GamesTab'))
 const ServicesTab = lazy(() => import('./pages/admin/tabs/ServicesTab'))
 const PartnersTab = lazy(() => import('./pages/admin/tabs/PartnersTab'))
 const AuditLogTab = lazy(() => import('./pages/admin/tabs/AuditLogTab'))
-const StatsTab = lazy(() => import('./pages/admin/tabs/StatsTab'))
 const OrderDetail = lazy(() => import('./pages/admin/OrderDetail'))
 
 function PageLoader() {
@@ -137,6 +137,7 @@ function App() {
           <Route path="orders" element={<OrdersTab />} />
           <Route path="orders/:id" element={<OrderDetail />} />
           <Route path="orders/import" element={<BulkImportTab />} />
+          <Route path="orders/disputes" element={<DisputesTab />} />
           <Route path="raids" element={<RaidsTab />} />
           <Route path="raids/:number" element={<AdminRunPage />} />
           <Route path="payments/booster" element={<BoosterPaysTab />} />
@@ -155,7 +156,8 @@ function App() {
           <Route path="system/services" element={<Navigate to="/admin/catalog/services" replace />} />
           <Route path="system/partners" element={<PartnersTab />} />
           <Route path="system/audit" element={<AuditLogTab />} />
-          <Route path="stats" element={<StatsTab />} />
+          {/* Its numbers are in Command Center */}
+          <Route path="stats" element={<Navigate to="/admin" replace />} />
         </Route>
       </Routes>
     </Suspense>

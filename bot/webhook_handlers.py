@@ -54,10 +54,15 @@ def _ticket(channel_id: str | None) -> discord.TextChannel | None:
     return guild.get_channel(int(channel_id)) if guild else None
 
 
-def _cut(text: str | None, limit: int) -> str:
+def _dispute_page(dispute_id: str | None) -> str:
+    """A dispute on the web. The page takes the admins to the one where they settle it."""
+    return f"{Config.FRONTEND_URL}/disputes" + (f"?dispute={dispute_id}" if dispute_id else "")
+
+
+def _cut(text: str | None, limit: int, page: str) -> str:
     """The text of a dispute, as much as fits: with more, Discord refuses the whole message. The rest is on the web."""
     text = as_text(text or "")
-    more = f"\u2026\n[Read the rest on the website]({Config.FRONTEND_URL}/disputes)"
+    more = f"\u2026\n[Read the rest on the website]({page})"
     return text if len(text) <= limit else text[:limit - len(more)] + more
 
 
@@ -771,8 +776,9 @@ async def handle_dispute_created(request):
             # Create welcome embed
             embed = discord.Embed(
                 title=f"\U0001f3ab Dispute: {as_text(subject, 240)}",  # Discord takes 256
-                description=_cut(description, 4096),
-                color=p_info["color"]
+                description=_cut(description, 4096, _dispute_page(dispute_id)),
+                color=p_info["color"],
+                url=_dispute_page(dispute_id),
             )
             embed.add_field(name="Order", value=order_number, inline=True)
             embed.add_field(name="Category", value=category.replace("_", " ").title(), inline=True)
@@ -968,6 +974,7 @@ async def handle_dispute_resolved(request):
         resolution_notes = data.get("resolution_notes")
         refund_amount = data.get("refund_amount")
         for_customer = data.get("for_customer")  # what goes back of a seat of a raid run: its boosters are in the channel, and do not read it
+        page = _dispute_page(data.get("dispute_id"))
 
         logger.info("[Webhook] Resolving dispute for order %s: %s", order_number, resolution_type)
 
@@ -990,7 +997,7 @@ async def handle_dispute_resolved(request):
 
         def told(title: str, what: str, *, refund: bool = True) -> discord.Embed:
             """The end of the dispute for one of them. The explanation is in the description: a field takes a quarter of it."""
-            embed = discord.Embed(title=title, description=_cut(f"{what}\n\n{resolution_notes}", 4096), color=r_info["color"])
+            embed = discord.Embed(title=title, description=_cut(f"{what}\n\n{resolution_notes}", 4096, page), color=r_info["color"], url=page)
             embed.add_field(name="Resolution" if refund else "Action", value=r_info["label"], inline=True)
             if refund and refund_amount:
                 embed.add_field(name="Refund Amount", value=f"{refund_amount:,}g", inline=True)
@@ -1003,7 +1010,7 @@ async def handle_dispute_resolved(request):
                 return web.json_response({"error": "Invalid customer_discord_id"}, status=400)
             customer_embed = told("Dispute Resolved", f"Your dispute for order **{order_number}** has been resolved.")
             if for_customer:
-                customer_embed.add_field(name="Refund", value=_cut(for_customer, 1024), inline=False)
+                customer_embed.add_field(name="Refund", value=_cut(for_customer, 1024, page), inline=False)
             customer_embed.set_footer(text="Thank you for your patience.")
             delivered = await _send_private(customer_discord_id, embed=customer_embed)
 

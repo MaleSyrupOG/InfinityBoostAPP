@@ -573,6 +573,65 @@ class TestDisputeResolution:
         assert "by_category" in body
         assert body["total"] >= 1
 
+    async def _one_of_each(self, db_session, customer_user, test_service) -> dict:
+        """A dispute in each state, and the more it is settled the more urgent it was."""
+        made = {}
+        for priority, status in enumerate(("open", "under_review", "awaiting_response", "escalated", "resolved", "closed")):
+            order = await _create_order_in_db(db_session, customer_user.id, test_service.id)
+            made[status] = Dispute(
+                id=uuid.uuid4(), order_id=order.id, customer_id=customer_user.id, category=DisputeCategory.TIMING, subject=status,
+                description="It takes too long", status=DisputeStatus(status), priority=1 + priority // 2,
+            )
+        db_session.add_all(made.values())
+        await db_session.commit()
+        return made
+
+    async def test_the_open_ones_are_all_but_the_settled_ones(self, admin_client, db_session, customer_user, test_service):
+        """The number of the menu. An escalated one, which needs an admin most, was in none of the numbers."""
+        before = (await admin_client.get("/operations/disputes/stats")).json()
+
+        await self._one_of_each(db_session, customer_user, test_service)
+
+        after = (await admin_client.get("/operations/disputes/stats")).json()
+        assert [after[one] - before[one] for one in ("total", "open", "resolved")] == [6, 4, 1]
+
+    async def test_the_list_starts_with_the_ones_to_settle(self, admin_client, db_session, customer_user, test_service):
+        """The list has a limit: one that waits is not left out of it by old ones that were more urgent."""
+        made = await self._one_of_each(db_session, customer_user, test_service)
+        ours = {str(one.id): name for name, one in made.items()}
+
+        listed = (await admin_client.get("/operations/disputes", params={"limit": 100})).json()["disputes"]
+
+        settled = [one["status"] in ("resolved", "closed") for one in listed]
+        assert settled == sorted(settled)
+        assert [ours[one["id"]] for one in listed if one["id"] in ours][-2:] in (["closed", "resolved"], ["resolved", "closed"])
+
+    @pytest.mark.parametrize("status", [one.value for one in DisputeStatus])
+    async def test_each_state_can_be_asked_for(self, status, admin_client, db_session, customer_user, test_service):
+        made = await self._one_of_each(db_session, customer_user, test_service)
+
+        listed = (await admin_client.get("/operations/disputes", params={"status": status, "limit": 100})).json()["disputes"]
+
+        assert str(made[status].id) in [one["id"] for one in listed]
+        assert {one["status"] for one in listed} == {status}
+
+    async def test_the_page_of_one_says_all_that_their_list_does(self, admin_client, customer_client, db_session, customer_user, test_service):
+        """The list has the last ones only, and a notice can be about another one."""
+        one = (await self._one_of_each(db_session, customer_user, test_service))["open"]
+        one.discord_channel_id = "70"
+        await db_session.commit()
+        settled = {"resolution_type": "no_action", "resolution_notes": "They talked about it"}
+        assert (await admin_client.post(f"/operations/disputes/{one.id}/resolve", json=settled)).status_code == 200
+
+        listed, = [row for row in (await customer_client.get("/operations/disputes/my")).json()["disputes"] if row["id"] == str(one.id)]
+        page = (await customer_client.get(f"/operations/disputes/{one.id}")).json()
+
+        assert page["resolution"] == {
+            "type": listed.pop("resolution_type"), "notes": listed.pop("resolution_notes"),
+            "refund_amount": listed.pop("refund_amount"), "resolved_at": listed.pop("resolved_at"),
+        }
+        assert {key: page.get(key) for key in listed} == listed
+
 
 # ---------------------------------------------------------------------------
 # Dispute Resolution Notifications & Consequences (Story 8.7)

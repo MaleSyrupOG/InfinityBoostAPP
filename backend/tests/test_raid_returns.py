@@ -196,7 +196,11 @@ async def test_an_open_dispute_is_said_before_the_close(started, night, reports,
 
     assert [one["dispute"] for one in seats] == [None, "It was not all of it"]
     # Before it is closed only the admins look at it: nobody is named
-    assert (await web(admin_user, "GET", f"/operations/disputes/{made.json()['id']}")).json()["booster"] is None
+    alone = (await web(admin_user, "GET", f"/operations/disputes/{made.json()['id']}")).json()
+    listed = next(one for one in (await web(admin_user, "GET", "/operations/disputes")).json()["disputes"] if one["id"] == alone["id"])
+    assert alone["booster"] is None and alone["run"] == listed["run"] and alone["run"]["name"] == night["name"]
+    # What it costs is not for who boosts in it, nor for its customer to read there
+    assert "run" not in (await web(leo, "GET", f"/operations/disputes/{alone['id']}")).json()
     assert read["closing"]["seats"][1]["dispute"] is None
 
 

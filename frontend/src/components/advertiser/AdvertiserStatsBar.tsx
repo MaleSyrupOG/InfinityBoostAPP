@@ -1,39 +1,15 @@
 import { formatGold } from '../../utils/format'
 import { useQuery } from '@tanstack/react-query'
-import { Package, CheckCircle, Coins, HandCoins, Wallet } from 'lucide-react'
-import { motion, Variants } from 'framer-motion'
+import { Link } from 'react-router'
 import { advertiserApi } from '../../services/api'
 import { useAuth } from '../../context/AuthContext'
 import TierBadge from './TierBadge'
+import { useTierNotice } from './useTierNotice'
 import { parseDiscordRoles } from '../../utils/discord'
 import { hasRole } from '../../services/api/auth'
-import type { LucideIcon } from 'lucide-react'
+import { ROUTES } from '../../constants/routes'
 
-interface StatCardProps {
-  label: string
-  value: string | number
-  icon: LucideIcon
-  color: string
-}
-
-function StatCard({ label, value, icon: Icon, color }: StatCardProps) {
-  return (
-    <motion.div
-      whileHover={{ y: -2, scale: 1.01 }}
-      className="bg-wow-card border border-midnight-purple/20 hover:border-midnight-ethereal/40 shadow-lg rounded-xl px-4 py-4 flex items-center gap-4 transition-all duration-300 relative overflow-hidden group"
-    >
-      <div className="absolute inset-0 bg-gradient-to-br from-white/5 to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-300 pointer-events-none" />
-      <div className={`p-2 rounded-lg bg-midnight-deep/50 text-gray-400 group-hover:${color} transition-colors duration-300 shrink-0`}>
-        <Icon size={20} />
-      </div>
-      <div className="min-w-0 flex-1 relative z-10">
-        <div className="text-xs text-midnight-silver/70 uppercase tracking-wider font-semibold mb-0.5">{label}</div>
-        <div className={`text-xl font-bold ${color}`}>{value}</div>
-      </div>
-    </motion.div>
-  )
-}
-
+/** One line in every page of the panel: their tier with what it gives, what they wait for, and what they owe if they owe something. */
 function AdvertiserStatsBar() {
   const { isAuthenticated, user } = useAuth()
 
@@ -57,91 +33,43 @@ function AdvertiserStatsBar() {
 
   const earnings = earningsData?.data
   const tier = tierData?.data
-  // The gold of their customers that no admin has yet, and what they were paid of more
-  const toHandOver = earnings?.to_hand_over?.orders ? earnings.to_hand_over : null
+  useTierNotice(tier)
+
   const owes = earnings?.owes ?? 0
-
-  const containerVariants: Variants = {
-    hidden: { opacity: 0 },
-    visible: {
-      opacity: 1,
-      transition: {
-        staggerChildren: 0.1
-      }
-    }
-  }
-
-  const itemVariants: Variants = {
-    hidden: { opacity: 0, y: 10 },
-    visible: { opacity: 1, y: 0, transition: { duration: 0.4, ease: "easeOut" } }
-  }
+  // The gold of their customers that no admin has yet
+  const { gold, orders } = earnings?.to_hand_over ?? { gold: 0, orders: 0 }
+  // Each one opens the page that says what to do
+  const debts = [
+    ...(owes > 0 ? [{ name: 'You Owe', what: formatGold(owes), to: ROUTES.advertiserEarnings }] : []),
+    ...(orders > 0 ? [{ name: 'To Hand Over', what: `${formatGold(gold)}, ${orders} order${orders === 1 ? '' : 's'}`, to: ROUTES.advertiserOrders }] : []),
+  ]
 
   return (
-    <div className="px-6 py-4 border-b border-midnight-purple/20 bg-midnight-deep/30 backdrop-blur-md relative z-10">
-      <motion.div
-        variants={containerVariants}
-        initial="hidden"
-        animate="visible"
-        className="space-y-4"
-      >
-        {/* Compact Tier Badge */}
-        <motion.div variants={itemVariants} className="flex items-center gap-3">
-          {tier ? (
-            <>
-              <TierBadge tier={tier.current_tier_display} color={tier.current_color} size="sm" />
-              <span className="text-sm text-gray-400">{tier.current_rate_display}</span>
-            </>
-          ) : (
-            <span className="text-sm text-gray-400">Loading tier...</span>
-          )}
-        </motion.div>
-
-        {/* Stats Grid */}
-        <div className={`grid grid-cols-2 gap-4 ${toHandOver ? 'md:grid-cols-5' : 'md:grid-cols-4'}`}>
-          <motion.div variants={itemVariants}>
-            <StatCard
-              label="Total Orders"
-              value={earnings?.total_orders ?? 0}
-              icon={Package}
-              color="text-wow-gold"
-            />
-          </motion.div>
-          <motion.div variants={itemVariants}>
-            <StatCard
-              label="Completed"
-              value={earnings?.completed_orders ?? 0}
-              icon={CheckCircle}
-              color="text-green-400"
-            />
-          </motion.div>
-          <motion.div variants={itemVariants}>
-            <StatCard
-              label="Earnings"
-              value={formatGold(earnings?.total_earnings ?? 0)}
-              icon={Coins}
-              color="text-wow-gold"
-            />
-          </motion.div>
-          <motion.div variants={itemVariants}>
-            <StatCard
-              label={owes ? 'You Owe' : 'Unpaid'}
-              value={formatGold(owes || (earnings?.unpaid ?? 0))}
-              icon={Wallet}
-              color={owes ? 'text-red-400' : 'text-yellow-400'}
-            />
-          </motion.div>
-          {toHandOver && (
-            <motion.div variants={itemVariants}>
-              <StatCard
-                label="To Hand Over"
-                value={`${formatGold(toHandOver.gold)}, ${toHandOver.orders} order${toHandOver.orders === 1 ? '' : 's'}`}
-                icon={HandCoins}
-                color="text-red-400"
-              />
-            </motion.div>
-          )}
-        </div>
-      </motion.div>
+    <div className="px-6 py-2 border-b border-wow-accent/30 flex flex-wrap items-center gap-x-6 gap-y-2 text-sm">
+      <section aria-label="Your commission" className="flex flex-wrap items-center gap-3 text-gray-400">
+        {tier ? (
+          <>
+            <TierBadge tier={tier.current_tier_display} color={tier.current_color} size="sm" />
+            <span>{tier.current_rate_display}</span>
+          </>
+        ) : (
+          <span>Loading tier...</span>
+        )}
+        {earnings && !owes && (
+          <span>Unpaid <span className="font-medium text-yellow-400">{formatGold(earnings.unpaid ?? 0)}</span></span>
+        )}
+      </section>
+      {debts.length > 0 && (
+        <ul aria-label="What you owe" className="flex flex-wrap items-center gap-2">
+          {debts.map(({ name, what, to }) => (
+            <li key={name}>
+              <Link to={to} className="inline-block rounded border border-red-500/50 bg-red-500/10 px-2 py-0.5 text-red-400 hover:bg-red-500/20 transition-colors">
+                <span>{name}</span> <span className="font-bold">{what}</span>
+              </Link>
+            </li>
+          ))}
+        </ul>
+      )}
     </div>
   )
 }

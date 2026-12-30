@@ -51,7 +51,7 @@ async function open(page: Page, path: string, permissions: string[], known: Reco
 
 const PAGES: Record<string, Record<string, string>> = {
   MANAGE_ORDERS: {
-    'Stats Overview': '/admin/stats', 'All Orders': '/admin/orders', 'Bulk Import': '/admin/orders/import', 'Raid Runs': '/admin/raids', Reviews: '/admin/people/reviews',
+    'All Orders': '/admin/orders', Disputes: '/admin/orders/disputes', 'Bulk Import': '/admin/orders/import', 'Raid Runs': '/admin/raids', Reviews: '/admin/people/reviews',
     'Revenue & Trends': '/admin/analytics/revenue', 'Operations & SLA': '/admin/analytics/operations',
   },
   MANAGE_PAYMENTS: {

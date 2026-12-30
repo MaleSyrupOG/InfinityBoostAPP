@@ -98,6 +98,8 @@ export const CATEGORY_DISPLAY: Record<string, string> = {
   ACHIEVEMENT: 'Achievements',
   GOLD: 'Gold',
 }
+/** What a booster does, as the services are called: their profile has the word of the program. */
+export const specialtyName = (specialty: string) => CATEGORY_DISPLAY[specialty.toUpperCase()] ?? specialty
 
 export const categoriesApi = {
   list: (game_id?: string) =>

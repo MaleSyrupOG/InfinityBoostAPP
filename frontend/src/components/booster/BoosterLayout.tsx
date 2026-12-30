@@ -6,7 +6,6 @@ import { hasRole } from '../../services/api/auth'
 import { WebSocketProvider } from '../../context/WebSocketContext'
 import BoosterSidebar from './BoosterSidebar'
 import BoosterHeader from './BoosterHeader'
-import BoosterStatsBar from './BoosterStatsBar'
 import BoosterBreadcrumb from './BoosterBreadcrumb'
 import BoosterPageSkeleton from './BoosterPageSkeleton'
 
@@ -35,7 +34,6 @@ function BoosterLayout() {
 
       <div className="flex-1 flex flex-col overflow-hidden">
         <BoosterHeader onOpenMobile={() => setMobileDrawerOpen(true)} />
-        <BoosterStatsBar />
         <BoosterBreadcrumb />
 
         <main className="flex-1 overflow-y-auto p-6" data-lenis-prevent="true">

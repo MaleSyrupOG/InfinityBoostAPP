@@ -1,0 +1,505 @@
+import { expect, test, type Page } from '@playwright/test';
+import { SCREENS, fitsTheScreen, isOnTheScreen, open } from './shop';
+
+/** The pages of the admins: Disputes in Orders, the page of an order with its forms under the buttons, the numbers only in Command
+ *  Center, and the list that says which booster is recommended and why. The API is mocked: its rules are in
+ *  backend/tests/test_disputes.py and test_booster_ranking.py. */
+
+const ADMIN = {
+  id: 'admin-1', discord_id: '1', discord_username: 'Boss', discord_avatar: null, role: 'admin', roles: ['customer', 'admin'], is_guild_member: true,
+  is_owner: false, admin_permissions: ['MANAGE_ORDERS', 'MANAGE_PAYMENTS'], has_seen_walkthrough: true,
+};
+const ID = '00000000-0000-4000-8000-000000000020';
+const LONG = 'Ángela-Sofía de los Ríos y Peñaranda III';
+const place = (n: number, name: string, role: string, plays: string | null, more: object = {}) => ({
+  id: `place-${n}`, order_id: ID, booster_id: `booster-${n}`, role, plays, status: 'completed', payout_amount: 8125, payment_status: 'unpaid',
+  booster_discord_username: name, booster_discord_avatar: null, invited_at: null, accepted_at: null, completed_at: null, invitation_expires_at: null, ...more,
+});
+const ORDER = {
+  id: ID, order_number: 'WOW-0020', verification_code: 'PAY-ABC123XY', customer_id: 'user-1', customer_discord_username: 'Zoë', booster_id: null as string | null,
+  booster_discord_username: null as string | null, advertiser_id: null, service_id: 'service-1', service_name: 'Mythic+ 10', status: 'confirmed', total_gold: 50000, gold_paid: 50000,
+  needs_price: false, paid_with_balance: false, selected_options: null, character_name: 'Árthás', character_realm: 'Argent Dawn', character_class: null,
+  faction: 'alliance', region: 'eu', notes: null, discord_channel_id: null, created_at: '2026-12-26T10:00:00', updated_at: '2026-12-26T10:00:00',
+  completed_at: null, payment_submitted_at: null as string | null, payment_rejection_reason: null, roll_ends_at: null, roll_count: 0, roll_winner_id: null, assembly_status: null as string | null,
+  assembly_timeout_at: null, required_boosters: 1, role_template_override: null, current_step: null as string | null, version: 1, reorder_from_id: null,
+  order_boosters: [] as object[], pay_to: null,
+};
+const TEAM = {
+  ...ORDER, status: 'completed', assembly_status: 'completed', required_boosters: 4, booster_id: 'booster-1', booster_discord_username: LONG,
+  order_boosters: [
+    place(1, LONG, 'lead', 'tank', { payment_status: 'paid' }), place(2, 'Bea', 'healer', 'healer'), place(3, 'Cid', 'mdps', 'mdps', { payment_status: 'paid' }),
+    place(4, 'Dan', 'rdps', 'rdps', { payout_amount: 1_250_000 }), place(5, 'Eva', 'rdps', 'rdps', { status: 'declined' }),
+  ],
+};
+const STATS = { total_orders: 25, orders_by_status: { completed: 20, pending: 3, cancelled: 2 }, total_gold_earned: 78750, orders_today: 1 };
+const DISPUTE = {
+  id: 'dispute-1', order_id: ID, order_number: 'WOW-0020', customer_id: 'user-1', customer_name: 'Zoë', booster_id: 'booster-1', booster_name: 'Ana', team: null,
+  category: 'service_quality', subject: 'Half of the keys', status: 'open', priority: 2, assigned_to: null, assigned_name: null, resolution_type: null,
+  created_at: '2026-12-26T10:00:00', resolved_at: null, evidence_count: 0, message_count: 0,
+};
+const DETAIL = {
+  id: 'dispute-9', order_id: ID, order_number: 'WOW-0009', customer: { id: 'user-1', name: 'Zoë', avatar: null }, booster: { id: 'booster-1', name: 'Ana' }, team: null,
+  category: 'timing', subject: 'An old one', description: 'Late', status: 'closed', priority: 1, assigned_to: null, resolution: null, evidence: [], messages: [],
+  context: null, created_at: '2026-12-20T10:00:00',
+};
+const points = (specialty: number, rating: number, workload: number, response: number) => ({ specialty, rating, workload, response });
+const booster = (n: number, name: string, given: ReturnType<typeof points>, more: object = {}) => ({
+  booster_id: `booster-${n}`, booster_name: name, booster_avatar: null, score: Math.round(Object.values(given).reduce((sum, one) => sum + one) * 10) / 10, points: given,
+  unknown: [], rating: 4.8, total_orders: 3, current_orders: 0, max_concurrent: 5, has_specialty: given.specialty === 35, at_capacity: false, below_min_rating: false,
+  is_eligible: true, flags: { top_choice: n === 1, capacity_warning: false }, ...more,
+});
+const RANKED = [
+  booster(1, 'Ana', points(35, 24, 20, 12)), booster(2, LONG, points(17.5, 15, 20, 7.5), { rating: null, unknown: ['specialty', 'rating', 'response'] }),
+  booster(3, 'Cid', points(35, 30, 0, 15), { rating: 5, current_orders: 5, at_capacity: true, is_eligible: false }),
+];
+const FACTORS = [
+  { key: 'specialty', name: 'Specialty', points: 35, about: 'What they said that they boost.' }, { key: 'rating', name: 'Rating', points: 30, about: 'Their reviews.' },
+  { key: 'workload', name: 'Workload', points: 20, about: 'The orders that they have now.' }, { key: 'response', name: 'Response', points: 15, about: 'How long they take to answer.' },
+];
+const RANKING = { factors: FACTORS, about_unknown: 'What nobody knows yet gives 50% of its points.', min_rating: 4, max_orders: 5 };
+const ANSWERS = {
+  '/admin/stats': STATS, '/analytics/revenue': { total_orders: 3, total_revenue: 1000 }, '/orders/': { orders: [ORDER], total: 1, page: 1, page_size: 100 },
+  'GET /orders/': { orders: [ORDER], total: 1, page: 1, page_size: 100 }, [`/orders/${ID}`]: ORDER, [`/orders/${ID}/history`]: [], [`/orders/${ID}/screenshots`]: [], '/admin/boosters': [],
+  '/admin/booster-earnings': { booster_totals: [] }, '/booster-payments/queue': { queue: [], active_payments: [] }, '/admin/gold-receivers': { receivers: [], missing: [] },
+  '/operations/sla/active': { total: 0, limit: 50, offset: 0, orders: [] }, '/operations/sla/stats': { period_days: 30, total_orders: 0, total_breaches: 0, breach_rate: 0, by_type: {} },
+  '/operations/sla/config': { configs: [] }, '/operations/sla/breaches': { breaches: [] }, '/operations/shifts': { shifts: [] },
+  '/operations/disputes': { disputes: [DISPUTE] }, '/operations/disputes/stats': { total: 7, open: 3, resolved: 3, resolution_rate: 42.9, by_category: {} },
+  '/operations/disputes/dispute-1': { ...DETAIL, ...DISPUTE }, '/operations/disputes/dispute-9': DETAIL,
+  '/operations/booster-recommendations': { ...RANKING, recommendations: RANKED },
+  [`/operations/booster-recommendations/${ID}`]: {
+    order_id: ID, order_number: 'WOW-0020', service_name: 'Mythic+ 10', service_category: 'MYTHIC_PLUS', recommendations: RANKED, total_available: 2,
+  },
+};
+const as = (page: Page, path: string, answers: object = {}, user: object = ADMIN) => open(page, path, { user, answers: { ...ANSWERS, ...answers } });
+const menu = (page: Page) => page.getByRole('navigation').filter({ hasText: 'All Orders' }).filter({ visible: true });
+
+// ------------------------------------------------------------------------------------------------- the disputes
+
+test('Disputes is in the menu of Orders with the number of the open ones, and Command Center opens it', async ({ page }) => {
+  await as(page, '/admin');
+  const link = menu(page).getByRole('link', { name: /Disputes/ });
+
+  await expect(link).toHaveAttribute('href', '/admin/orders/disputes');
+  await expect(link).toHaveText(/Disputes\s*3/);
+  await page.locator('[data-walkthrough="command-center"]').getByRole('link', { name: /Active Disputes/ }).click();
+
+  await expect(page).toHaveURL('/admin/orders/disputes');
+  await expect(page.getByRole('row').filter({ hasText: 'Half of the keys' })).toContainText('WOW-0020');
+  await expect(page.getByRole('banner')).toContainText('Disputes');
+  await expect(page.locator('body')).toContainText('Admin>Orders>Disputes');
+  await expect(menu(page).getByRole('link', { name: 'All Orders' })).not.toHaveClass(/text-wow-gold/);  // only one page is open
+});
+
+test('who cannot settle them has neither the link nor the page', async ({ page }) => {
+  const { asked } = await as(page, '/admin/orders/disputes', {}, { ...ADMIN, admin_permissions: ['MANAGE_PAYMENTS'] });
+
+  await expect(page.getByRole('alert')).toContainText("You don't have permission to manage the orders.");
+  await expect(page.getByRole('link', { name: /Disputes/ })).toHaveCount(0);
+  expect(asked.filter(({ path }) => path.startsWith('/operations/disputes'))).toEqual([]);
+});
+
+test('the filter has every state, and asks for the one that is chosen', async ({ page }) => {
+  const states: string[] = [];
+  page.on('request', (request) => {
+    const url = new URL(request.url());
+    if (url.pathname === '/operations/disputes' && url.searchParams.has('status')) states.push(url.searchParams.get('status')!);
+  });
+  await as(page, '/admin/orders/disputes');
+  const filter = page.getByLabel('Status of the disputes');
+
+  await expect(filter.getByRole('option')).toHaveText(['All Statuses', 'Open', 'Under Review', 'Awaiting Response', 'Escalated', 'Resolved', 'Closed']);
+  await filter.selectOption('Closed');
+  await expect.poll(() => states).toEqual(['closed']);
+});
+
+test('an address with a dispute opens it, also one that the list does not have, and closing it leaves the list', async ({ page }) => {
+  await as(page, '/admin/orders/disputes?dispute=dispute-9');
+  const panel = page.getByRole('dialog', { name: 'An old one' });
+
+  await expect(panel).toContainText('WOW-0009');
+  await expect(panel).toContainText('Zoë');
+  await expect(panel.getByText('Closed', { exact: true })).toBeVisible();
+  // The API settles nothing of one that is over
+  await expect(panel.getByRole('button', { name: /Resolve Dispute|Escalate|Mark Under Review/ })).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await expect(page).toHaveURL('/admin/orders/disputes');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+
+  await page.getByText('Half of the keys').click();
+  await expect(page).toHaveURL('/admin/orders/disputes?dispute=dispute-1');
+  await expect(page.getByRole('dialog', { name: 'Half of the keys' }).getByRole('button', { name: 'Resolve Dispute' })).toBeVisible();
+});
+
+test('a dispute that cannot be read says so', async ({ page }) => {
+  await as(page, '/admin/orders/disputes?dispute=dispute-404');
+
+  await expect(page.getByRole('dialog', { name: 'Dispute' }).getByRole('alert')).toContainText("We couldn't load this dispute.");
+});
+
+test('the panel says the state that an admin has just given to a dispute', async ({ page }) => {
+  let status = 'open';
+  await as(page, '/admin/orders/disputes?dispute=dispute-1', {
+    '/operations/disputes': () => ({ json: { disputes: [{ ...DISPUTE, status }] } }),
+    '/operations/disputes/dispute-1': () => ({ json: { ...DETAIL, ...DISPUTE, status } }),
+    'PATCH /operations/disputes/dispute-1/status': (body: { status: string }) => { status = body.status; return { json: { status } }; },
+  });
+  const panel = page.getByRole('dialog', { name: 'Half of the keys' });
+  await panel.getByRole('button', { name: 'Escalate' }).click();
+
+  await expect(panel.getByText('Escalated', { exact: true })).toBeVisible();
+});
+
+const SETTLED = {
+  ...DETAIL, ...DISPUTE, description: 'Only two of the four', status: 'resolved',
+  resolution: { type: 'partial_refund', notes: 'They talked about it', refund_amount: 12500, resolved_at: '2026-12-27T10:00:00' },
+};
+
+test('a dispute that another admin has settled is not settled again, even if the list is old', async ({ page }) => {
+  await as(page, '/admin/orders/disputes', { '/operations/disputes/dispute-1': SETTLED });
+  const row = page.getByRole('row').filter({ hasText: 'Half of the keys' });
+  await expect(row).toContainText('Open');
+  await row.click();
+  const panel = page.getByRole('dialog', { name: 'Half of the keys' });
+
+  await expect(panel.getByText('Resolved', { exact: true }).first()).toBeVisible();
+  await expect(panel.getByRole('button', { name: /Resolve Dispute|Escalate|Mark Under Review/ })).toHaveCount(0);
+});
+
+test('the panel has what the customer wrote, and how it ended: a long text in Discord sends here for the rest', async ({ page }) => {
+  const long = `Only two of the four. ${'Ñandú'.repeat(200)}`;
+  await page.setViewportSize({ width: 390, height: 844 });
+  await as(page, '/admin/orders/disputes?dispute=dispute-1', { '/operations/disputes/dispute-1': { ...SETTLED, description: long } });
+  const panel = page.getByRole('dialog', { name: 'Half of the keys' });
+
+  await expect(panel.getByText(long)).toBeVisible();
+  await expect(panel.getByText('They talked about it')).toBeVisible();
+  await expect(panel).toContainText('12,500g');
+  expect(await panel.getByText(long).evaluate((text) => text.scrollWidth <= text.clientWidth)).toBe(true);
+});
+
+test('the old address with a dispute goes to the new one, and Operations & SLA has nothing of them', async ({ page }) => {
+  await as(page, '/admin/analytics/operations?dispute=dispute-1');
+  await expect(page).toHaveURL('/admin/orders/disputes?dispute=dispute-1');
+  await expect(page.getByRole('dialog', { name: 'Half of the keys' })).toBeVisible();
+
+  const { asked } = await as(page, '/admin/analytics/operations');
+  await expect(page.getByRole('heading', { name: 'SLA Monitoring' })).toBeVisible();
+  await expect(page.getByRole('main').getByText(/dispute/i)).toHaveCount(0);
+  expect(asked.filter(({ path }) => path === '/operations/disputes')).toEqual([]);
+});
+
+const MINE = {
+  id: 'dispute-1', order_id: ID, order_number: 'WOW-0020', category: 'service_quality', subject: 'Half of the keys', description: 'Only two of the four', status: 'resolved',
+  priority: 1, resolution_type: 'no_action', resolution_notes: 'They talked about it', refund_amount: null, discord_channel_id: null, created_at: '2026-12-26T10:00:00',
+  updated_at: '2026-12-26T10:00:00', resolved_at: '2026-12-27T10:00:00',
+};
+
+test('the link of a dispute in Discord opens it for whoever is in it, and takes an admin to where it is settled', async ({ page }) => {
+  await open(page, '/disputes?dispute=dispute-1', { answers: { '/operations/disputes/my': { disputes: [MINE] }, '/operations/disputes/dispute-1': SETTLED } });
+  await expect(page.getByText('They talked about it')).toBeVisible();
+  await expect(page).toHaveURL('/disputes');
+
+  await page.addInitScript(() => localStorage.setItem('token', 'fake-jwt-token'));
+  await page.unrouteAll({ behavior: 'ignoreErrors' });
+  await as(page, '/disputes?dispute=dispute-1');
+  await expect(page).toHaveURL('/admin/orders/disputes?dispute=dispute-1');
+});
+
+test('the notice of how a dispute ended says it also to who had the page open before', async ({ page }) => {
+  let isOver = false;
+  await open(page, '/disputes', { answers: {
+    '/operations/disputes/my': () => ({ json: { disputes: [isOver ? MINE : { ...MINE, status: 'open', resolution_type: null, resolution_notes: null, resolved_at: null }] } }),
+    '/operations/disputes/dispute-1': () => ({ json: isOver ? SETTLED : { ...SETTLED, status: 'open', resolution: null } }),
+    '/notifications': { notifications: [{
+      id: 'n-1', title: 'Dispute Resolved: No Action', message: 'Your dispute has been resolved.', type: 'dispute_resolved', is_read: true,
+      created_at: '2026-12-27T10:00:00', order_number: 'WOW-0020', url: '/disputes?dispute=dispute-1',
+    }], total: 1, unread_count: 0 },
+  } });
+  await page.getByText('Half of the keys').click();
+  await expect(page.getByRole('button', { name: '+ Add Evidence' })).toBeVisible();
+  await page.getByRole('button', { name: 'Close' }).click();
+
+  isOver = true;
+  await page.getByRole('button', { name: 'Notifications' }).click();
+  await page.getByRole('link', { name: 'Open', exact: true }).click();
+
+  await expect(page.getByText('They talked about it')).toBeVisible();
+  await expect(page.getByRole('button', { name: '+ Add Evidence' })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Close' }).click();
+  await expect(page.getByText('Resolved: no action')).toBeVisible();  // and so does the list behind it
+});
+
+test('the link of a dispute opens one that is not among the last ones, and says so if it cannot be read', async ({ page }) => {
+  const answers = { '/operations/disputes/my': { disputes: [] }, '/operations/disputes/dispute-1': SETTLED };
+  await open(page, '/disputes?dispute=dispute-1', { answers });
+  await expect(page.getByText('Only two of the four')).toBeVisible();
+  await expect(page.getByText('They talked about it')).toBeVisible();
+
+  await open(page, '/disputes?dispute=dispute-404', { answers });
+  await expect(page.getByRole('alert')).toContainText("We couldn't load this dispute.");
+  await page.getByRole('button', { name: 'Close' }).click();
+  await expect(page.getByRole('alert')).toHaveCount(0);
+});
+
+// ------------------------------------------------------------------------------------------ the page of an order
+
+/** Each button of the page that opens a form, with an order that has it and something of the form. */
+const FORMS: [string, object, string][] = [
+  ['Record Payment', { ...ORDER, status: 'pending', gold_paid: 0 }, 'Gold Amount Received Now'],
+  ['Boosters Needed', { ...ORDER, status: 'pending', gold_paid: 0 }, 'Boosters Needed'],
+  ['Reject Payment', { ...ORDER, status: 'pending', gold_paid: 0, payment_submitted_at: '2026-12-26T11:00:00' }, 'Rejection Reason'],
+  ['Override Status', ORDER, 'Target Status'],
+  ['Assign Booster', ORDER, 'Available:'],
+  ['Reassign Booster', { ...ORDER, status: 'in_progress', booster_id: 'booster-1', booster_discord_username: 'Ana' }, 'Select New Booster'],
+  ['Review Partial', { ...ORDER, status: 'in_progress', booster_id: 'booster-1', booster_discord_username: 'Ana' }, 'Decision'],
+];
+
+for (const [size, viewport] of Object.entries({ ...SCREENS, 'a tablet': { width: 768, height: 1024 } })) {
+  test(`each form of an order opens under the buttons, on the screen of ${size}`, async ({ page }) => {
+    await page.setViewportSize(viewport);
+    for (const [name, order, says] of FORMS) {
+      await as(page, `/admin/orders/${ID}`, { [`/orders/${ID}`]: order });
+      const button = page.getByRole('main').getByRole('button', { name, exact: true }).first();  // a form can have one with its name
+      await button.click();
+
+      const form = page.locator('#order-form');
+      await expect(form.getByText(says).first()).toBeVisible();
+      await expect(button).toHaveAttribute('aria-expanded', 'true');
+      const box = (await form.boundingBox())!;
+      const there = (await button.boundingBox())!;
+      expect(box.y, name).toBeGreaterThan(there.y);  // under it
+      const details = (await page.getByRole('heading', { name: 'Order Details' }).boundingBox())!;
+      expect(box.y + box.height, name).toBeLessThan(details.y);  // and before everything else
+      await expect(form.getByText(says).first(), name).toBeInViewport({ ratio: 1 });
+      // The list of the boosters can be longer than a phone: then it starts on the screen
+      if (box.height < viewport.height - 200) await isOnTheScreen(form);
+      expect(await fitsTheScreen(page)).toBe(true);
+      await button.click();
+      await expect(form).toHaveCount(0);
+    }
+  });
+}
+
+test('only one form is open at a time, and what was written in the other one is gone', async ({ page }) => {
+  await as(page, `/admin/orders/${ID}`, { [`/orders/${ID}`]: { ...ORDER, status: 'in_progress', booster_id: 'booster-1', booster_discord_username: 'Ana' } });
+  const press = (name: string) => page.getByRole('main').getByRole('button', { name, exact: true }).first().click();
+
+  await press('Override Status');
+  await page.getByLabel('Override reason').fill('By mistake');
+  await press('Review Partial');
+  await expect(page.getByRole('heading', { name: 'Review Partial Completion' })).toBeVisible();
+  await expect(page.getByLabel('Override reason')).toHaveCount(0);
+  await press('Reassign Booster');
+  await expect(page.getByRole('heading', { name: 'Review Partial Completion' })).toHaveCount(0);
+  await expect(page.locator('#order-form')).toHaveCount(1);
+
+  await press('Override Status');
+  await expect(page.getByLabel('Override reason')).toHaveValue('');
+
+  // And with the keyboard: the form is the next thing after the buttons
+  const button = page.getByRole('main').getByRole('button', { name: 'Override Status', exact: true }).first();
+  await button.press('Enter');
+  await expect(page.locator('#order-form')).toHaveCount(0);
+  await button.press('Enter');
+  await page.keyboard.press('Tab');
+  await expect(page.getByLabel('Target status')).toBeFocused();
+});
+
+test('a form that is saved late does not close the one that was opened meanwhile', async ({ page }) => {
+  await as(page, `/admin/orders/${ID}`, { [`/orders/${ID}`]: { ...ORDER, status: 'pending', gold_paid: 0, payment_submitted_at: '2026-12-26T11:00:00' } });
+  let answer = () => {};
+  const waits = new Promise<void>((resolve) => { answer = resolve; });
+  await page.route((url) => url.pathname === `/admin/orders/${ID}/reject-payment`, async (route) => { await waits; await route.fulfill({ json: {} }); });
+  const press = (name: string) => page.getByRole('main').getByRole('button', { name, exact: true }).first().click();
+
+  await press('Reject Payment');
+  await page.getByLabel('Rejection reason').fill('It did not come');
+  await press('Confirm Rejection');
+  await press('Override Status');
+  await page.getByLabel('Override reason').fill('By mistake');
+  answer();
+
+  await expect(page.getByText('Payment rejected')).toBeVisible();
+  await expect(page.getByLabel('Override reason')).toHaveValue('By mistake');
+});
+
+test('a review that ends in another booster opens the form of the booster with the reason', async ({ page }) => {
+  await as(page, `/admin/orders/${ID}`, {
+    [`/orders/${ID}`]: { ...ORDER, status: 'in_progress', booster_id: 'booster-1', booster_discord_username: 'Ana' },
+    [`POST /admin/orders/${ID}/review-partial-completion`]: {},
+  });
+  await page.getByRole('main').getByRole('button', { name: 'Review Partial' }).click();
+  await page.getByText('Reassign to Another Booster').click();
+  await page.getByLabel(/Reason/).fill('She is ill');
+  await page.getByRole('button', { name: 'Open Reassign Form' }).click();
+
+  await expect(page.getByRole('heading', { name: 'Reassign Booster' })).toBeVisible();
+  await expect(page.getByLabel('Reassignment reason')).toHaveValue('She is ill');
+});
+
+test('the page of an order is called by its number, and never by its inner code', async ({ page }) => {
+  await as(page, `/admin/orders/${ID}`);
+
+  await expect(page.getByRole('banner').getByText('WOW-0020')).toBeVisible();
+  await expect(page.locator('body')).toContainText('Admin>Orders>WOW-0020');
+  await expect(page).toHaveTitle(/^WOW-0020/);
+  await expect(page.getByText(/00000000[- ]0000/)).toHaveCount(0);
+
+  await as(page, `/admin/orders/${ID}`, { [`/orders/${ID}`]: () => ({ status: 500, json: { detail: 'No' } }) });
+  await expect(page.getByRole('main').getByRole('alert')).toBeVisible();
+  await expect(page.getByText(/00000000[- ]0000/)).toHaveCount(0);  // nor while it is not known
+});
+
+for (const where of ['its page', 'the panel of the list'] as const) {
+  test(`a team is one row for each booster, with their name, role, gold and if it is paid: ${where}`, async ({ page }) => {
+    await page.setViewportSize({ width: 1366, height: 768 });
+    await as(page, where === 'its page' ? `/admin/orders/${ID}` : '/admin/orders', { [`/orders/${ID}`]: TEAM, 'GET /orders/': { orders: [TEAM], total: 1, page: 1, page_size: 100 } });
+    if (where !== 'its page') await page.getByRole('row').filter({ hasText: 'WOW-0020' }).click();
+    const rows = page.getByRole('list', { name: 'Team' }).getByRole('listitem');
+
+    await expect(rows).toHaveText([
+      new RegExp(`${LONG}.*Leader · Tank.*8,125g.*Paid`), /Bea.*Healer.*8,125g.*Unpaid/, /Cid.*Melee DPS.*8,125g.*Paid/, /Dan.*Ranged DPS.*1,250,000g.*Unpaid/,
+    ]);
+    await expect(page.getByText('Bea', { exact: true })).toHaveCount(1);
+    await expect(page.getByText('Booster Payments')).toHaveCount(0);
+    for (const row of await rows.all()) {
+      expect(await row.evaluate((one) => [...one.querySelectorAll('*'), one].every((part) => part.scrollWidth <= part.clientWidth + 1 || getComputedStyle(part).display === 'inline'))).toBe(true);
+    }
+  });
+}
+
+test('the order of one booster has one row too, and one without anybody has none', async ({ page }) => {
+  const solo = { ...ORDER, status: 'completed', booster_id: 'booster-1', booster_discord_username: 'Ana', order_boosters: [place(1, 'Ana', 'lead', null)] };
+  await as(page, `/admin/orders/${ID}`, { [`/orders/${ID}`]: solo });
+  await expect(page.getByRole('list', { name: 'Booster' }).getByRole('listitem')).toHaveText([/^Ana\s*8,125g\s*Unpaid$/]);  // they lead nobody
+  await expect(page.getByText('Assigned Booster')).toHaveCount(0);
+
+  await as(page, `/admin/orders/${ID}`, { [`/orders/${ID}`]: { ...solo, order_boosters: [] } });  // from before there were places
+  await expect(page.getByRole('list', { name: 'Booster' }).getByRole('listitem')).toHaveText(['Ana']);
+
+  await as(page, `/admin/orders/${ID}`);
+  await expect(page.getByRole('heading', { name: 'Order Details' })).toBeVisible();
+  await expect(page.getByRole('list', { name: 'Booster' })).toHaveCount(0);
+});
+
+test('a team that plays says the gold of each one in the panel that changes it', async ({ page }) => {
+  const playing = { ...TEAM, status: 'in_progress', assembly_status: 'in_progress', required_boosters: 2, order_boosters: [
+    place(1, 'Ana', 'lead', 'tank', { status: 'active', payout_amount: 16250 }), place(2, 'Bea', 'healer', 'healer', { status: 'active', payout_amount: 16250, payment_status: 'paid' }),
+  ] };
+  const member = (n: number, name: string, role: string, plays: string) => ({
+    id: `place-${n}`, booster_id: `booster-${n}`, name, role, plays, status: 'active', mine: false, delivery: null, problem: null,
+  });
+  await as(page, `/admin/orders/${ID}`, { [`/orders/${ID}`]: playing, [`/orders/${ID}/team`]: {
+    leader: false, manager: true, admin: true, required: 2, status: 'in_progress', deadline: null, free: null, candidates: [],
+    members: [member(1, 'Ana', 'lead', 'tank'), member(2, 'Bea', 'healer', 'healer')],
+  } });
+  const team = page.getByRole('region', { name: 'Order team' });
+
+  await expect(team.locator('div.rounded-lg').filter({ hasText: 'Ana' })).toHaveText(/Ana.*Leader · Tank.*16,250g\s*Unpaid/);
+  await expect(team.locator('div.rounded-lg').filter({ hasText: 'Bea' })).toHaveText(/Bea.*Healer.*16,250g\s*Paid/);
+  await expect(page.getByText('Bea', { exact: true })).toHaveCount(1);
+});
+
+// ------------------------------------------------------------------------------------------------- the numbers
+
+test('the four numbers are only in Command Center, with the orders by status, and no other page asks for them', async ({ page }) => {
+  const { asked } = await as(page, '/admin');
+  const numbers = page.getByRole('region', { name: 'Key Metrics' });
+
+  for (const name of ['Total Orders', 'Today', 'Pending', 'Platform Earnings']) await expect(numbers.getByText(name, { exact: true }).first()).toBeVisible();
+  await expect(numbers).toContainText('78,750g');
+  await expect(numbers.getByRole('list', { name: 'Orders by Status' }).getByRole('listitem')).toHaveText([/^Pending\s*3$/, /^Completed\s*20$/, /^Cancelled\s*2$/]);
+  expect(asked.some(({ path }) => path === '/admin/stats')).toBe(true);
+
+  for (const path of ['/admin/orders', '/admin/analytics/operations', `/admin/orders/${ID}`]) {
+    const { asked: there } = await as(page, path);
+    await expect(page.getByRole('main').getByRole('heading').first()).toBeVisible();
+    await page.waitForLoadState('networkidle');
+    expect(there.map((one) => one.path)).not.toContain('/admin/stats');
+    expect(there.map((one) => one.path)).not.toContain('/analytics/revenue');
+    await expect(page.getByText('Platform Earnings')).toHaveCount(0);
+  }
+});
+
+test('the address of Stats Overview sends to Command Center, and the menu does not have it', async ({ page }) => {
+  await as(page, '/admin/stats');
+
+  await expect(page).toHaveURL('/admin');
+  await expect(page.getByRole('region', { name: 'Key Metrics' })).toBeVisible();
+  await expect(page.getByText('Stats Overview')).toHaveCount(0);
+});
+
+for (const [size, viewport] of Object.entries(SCREENS)) {
+  test(`the guide shows the numbers on ${size}`, async ({ page }) => {
+    await page.setViewportSize(viewport);
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await as(page, '/admin', {}, { ...ADMIN, has_seen_walkthrough: false });
+    const box = page.getByText('3 of 4').locator('../..');
+    await page.getByRole('button', { name: 'Next' }).click();
+    await page.getByRole('button', { name: 'Next' }).click();
+
+    await expect(box.getByRole('heading', { name: 'Key Metrics' })).toBeVisible();
+    await expect(box).toContainText('In Command Center');  // the guide opens from any page, and they are only there
+    await expect(page.getByRole('region', { name: 'Key Metrics' }).getByText('Total Orders')).toBeInViewport({ ratio: 1 });
+    const { x, y, width, height } = (await box.boundingBox())!;
+    expect([x >= 0, y >= 0, x + width <= viewport.width, y + height <= viewport.height]).toEqual([true, true, true, true]);
+  });
+}
+
+// ------------------------------------------------------------------------------------- which booster to assign
+
+test('Assign Booster says how many points came from each thing, and what nobody knows yet', async ({ page }) => {
+  await as(page, `/admin/orders/${ID}`);
+  await page.getByRole('main').getByRole('button', { name: 'Assign Booster' }).click();
+  const rows = page.getByRole('list', { name: 'Recommended boosters' }).getByRole('listitem');
+
+  await expect(rows).toHaveCount(3);
+  await expect(rows.nth(0)).toContainText('91 points');
+  for (const said of ['Specialty 35', 'Rating 24', 'Workload 20', 'Response 12']) await expect(rows.nth(0)).toContainText(said);
+  await expect(rows.nth(0)).not.toContainText('Not known yet');
+  await expect(rows.nth(1)).toContainText('60 points');
+  await expect(rows.nth(1)).toContainText('Not known yet: specialty, rating, response');
+  await expect(rows.nth(2)).toContainText('At capacity');
+  await expect(rows.nth(2).getByRole('button', { name: 'Assign' })).toBeDisabled();
+});
+
+test('Operations & SLA explains the points with the real ones, and who would be first for each kind of order', async ({ page }) => {
+  const kinds: (string | null)[] = [];
+  page.on('request', (request) => {
+    const url = new URL(request.url());
+    if (url.pathname === '/operations/booster-recommendations') kinds.push(url.searchParams.get('category'));
+  });
+  await as(page, '/admin/analytics/operations');
+  const block = page.getByRole('region', { name: 'Booster Recommendation Algorithm' });
+
+  for (const { name, points: most, about } of FACTORS) await expect(block.getByRole('term').filter({ hasText: name })).toHaveText(new RegExp(`${name}\\s*${most} points`)), await expect(block).toContainText(about);
+  await expect(block).toContainText('The best possible is 100. What nobody knows yet gives 50% of its points.');
+  await expect(block).toContainText('4.0 stars');
+  await expect(block).toContainText('5 orders');
+  await expect(block).not.toContainText(/Availability|Fallback/);
+  const rows = block.getByRole('list', { name: 'Recommended boosters' }).getByRole('listitem');
+  await expect(rows.nth(0)).toContainText('Specialty 35');
+  await expect(rows.getByRole('button')).toHaveCount(0);  // there is no order to assign
+
+  await block.getByLabel('Kind of order').selectOption('PvP');
+  await expect.poll(() => kinds.slice(-2)).toEqual(['mythic_plus', 'pvp']);
+});
+
+test('without anybody available the page says so', async ({ page }) => {
+  await as(page, '/admin/analytics/operations', { '/operations/booster-recommendations': { ...RANKING, recommendations: [] } });
+
+  await expect(page.getByRole('region', { name: 'Booster Recommendation Algorithm' })).toContainText('No boosters available');
+});
+
+for (const [size, viewport] of Object.entries({ ...SCREENS, 'a tablet': { width: 768, height: 1024 } })) {
+  test(`nothing goes over the edge on ${size}`, async ({ page }) => {
+    await page.setViewportSize(viewport);
+    for (const path of ['/admin', '/admin/orders/disputes', '/admin/analytics/operations', `/admin/orders/${ID}`]) {
+      await as(page, path, { [`/orders/${ID}`]: TEAM });
+      await expect(page.getByRole('main').getByText(/Pending Orders|Half of the keys|91 points|Order Details/).first()).toBeVisible();
+      expect(await fitsTheScreen(page), path).toBe(true);
+      // The tables move sideways inside their own box
+      expect(await page.getByRole('main').evaluate((main) => main.scrollWidth <= main.clientWidth), path).toBe(true);
+    }
+  });
+}

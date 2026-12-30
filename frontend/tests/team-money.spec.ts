@@ -80,13 +80,13 @@ const TEAM = [
 ];
 
 async function openDispute(page: Page, more: object) {
-  await open(page, 'admin', '/admin/analytics/operations', { answers: {
+  await open(page, 'admin', '/admin/orders/disputes', { answers: {
     '/operations/disputes': { disputes: [dispute(more)] },
-    '/operations/disputes/stats': { total: 1, open: 1, resolved: 0, resolution_rate: 0, by_category: {} },
-    '/operations/auto-assign/config': {
-      is_enabled: false, weights: { specialty: 20, rating: 20, workload: 20, availability: 20, response_time: 20 },
-      min_rating: 4, max_concurrent_orders: 5, fallback_to_roll: true, updated_at: null,
+    '/operations/disputes/dispute-1': {
+      ...dispute(more), customer: { id: 'user-1', name: 'Eva', avatar: null }, booster: { id: 'booster-1', name: 'Ana' }, description: 'Very',
+      resolution: null, evidence: [], messages: [],
     },
+    '/operations/disputes/stats': { total: 1, open: 1, resolved: 0, resolution_rate: 0, by_category: {} },
   } });
   await page.getByText('One of them was rude').click();
   return page.getByRole('dialog', { name: 'One of them was rude' });
@@ -113,6 +113,15 @@ test('a dispute with one booster is as before', async ({ page }) => {
   await expect(panel.locator('option', { hasText: 'Refund' })).toHaveText(['Full Refund', 'Partial Refund']);
   await expect(panel.getByPlaceholder('Gold amount')).toBeVisible();
 });
+
+for (const [is_closed, says] of [[false, 'when an admin closes the run'], [true, 'The boosters keep their share']] as const) {
+  test(`a dispute of a seat says when its gold goes back, with its run ${is_closed ? 'closed' : 'to close'}`, async ({ page }) => {
+    const panel = await openDispute(page, { run: { name: 'RUN-12', is_closed, price: 1200000 } });
+
+    await expect(panel).toContainText('It is a seat of RUN-12, which costs 1,200,000g');
+    await expect(panel).toContainText(says);
+  });
+}
 
 test('a dispute of an order of theirs gives gold back with another admin', async ({ page }) => {
   const panel = await openDispute(page, { is_own: true });

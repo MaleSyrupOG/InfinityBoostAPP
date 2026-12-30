@@ -154,9 +154,7 @@ export default function OrderDetailPanel({
           ) : selectedOrder.status !== 'rolling' ? <GroupComposition
             orderBoosters={selectedOrder.order_boosters || []}
             requiredBoosters={selectedOrder.required_boosters || 1}
-            assemblyStatus={selectedOrder.assembly_status}
             fallbackBoosterName={selectedOrder.booster_id ? 'You' : null}
-            showPayouts={false}
           /> : null}
         </div>
 

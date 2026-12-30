@@ -107,8 +107,8 @@ const OTHERS: Record<StateOf, Record<string, StatusStyle>> = {
     open: { label: 'Open', className: 'bg-yellow-500/20 text-yellow-400' },
     under_review: { label: 'Under Review', className: 'bg-blue-500/20 text-blue-400' },
     awaiting_response: { label: 'Awaiting Response', className: 'bg-purple-500/20 text-purple-400' },
-    resolved: { label: 'Resolved', className: 'bg-green-500/20 text-green-400' },
     escalated: { label: 'Escalated', className: 'bg-red-500/20 text-red-400' },
+    resolved: { label: 'Resolved', className: 'bg-green-500/20 text-green-400' },
     closed: { label: 'Closed', className: 'bg-gray-500/20 text-gray-400' },
   },
   sla: {
@@ -152,6 +152,9 @@ const OTHERS: Record<StateOf, Record<string, StatusStyle>> = {
     completed: { label: 'Completed', className: 'bg-gray-500/20 text-gray-400' },
   },
 }
+
+/** All of them, for the filter of the admins: first the ones that somebody has to settle. */
+export const DISPUTE_STATES = Object.keys(OTHERS.dispute)
 
 export const stateOf = (kind: StateOf, status: string): StatusStyle => OTHERS[kind][status] ?? fallback(status)
 

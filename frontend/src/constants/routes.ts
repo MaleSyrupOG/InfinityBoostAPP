@@ -46,6 +46,9 @@ export const ROUTES = {
   adminOrders: '/admin/orders',
   adminOrderDetail: (id: string) => `/admin/orders/${id}`,
   adminOrdersImport: '/admin/orders/import',
+  adminDisputes: '/admin/orders/disputes',
+  /** Where one is settled. */
+  adminDispute: (id: string) => `/admin/orders/disputes?dispute=${id}`,
   adminRaids: '/admin/raids',
   adminRaidRun: (number: number) => `/admin/raids/${number}`,
   adminPaymentsBooster: '/admin/payments/booster',
@@ -61,7 +64,6 @@ export const ROUTES = {
   adminCatalogGames: '/admin/catalog/games',
   adminCatalogServices: '/admin/catalog/services',
   adminSystemAudit: '/admin/system/audit',
-  adminStats: '/admin/stats',
 
   // Customer
   customerTierHistory: '/dashboard/tier/history',

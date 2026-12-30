@@ -28,7 +28,7 @@ TABLES = {
     "AdminLinkRequest": "BoosterCharacter", "AdminOrderCreate": "Order", "AdminUserUpdate": "User",
     "AdvertiserApplicationCreate": "AdvertiserApplication", "AdvertiserApplicationForm": "AdvertiserApplication",
     "AdvertiserApplicationMessageUpdate": "AdvertiserApplication", "AdvertiserApplicationReview": "AdvertiserApplication",
-    "AffiliateCreate": "Affiliate", "AutoAssignConfigUpdate": "AutoAssignConfig",
+    "AffiliateCreate": "Affiliate",
     "BoosterApplicationCreate": "BoosterApplication", "BoosterApplicationForm": "BoosterApplication",
     "BoosterApplicationMessageUpdate": "BoosterApplication",
     "BoosterApplicationReview": "BoosterApplication", "BoosterCapacityUpdate": "BoosterCapacity",
@@ -142,7 +142,7 @@ CHECKED_BY_THE_ROUTE = {
 # A null of these bodies never reaches a column that needs a value: their routes read it as something that was not sent,
 # or refuse it. The others save what they are sent.
 NULL_IS_NOT_SAVED = {
-    "AdminOrderCreate", "AutoAssignConfigUpdate", "BotOrderCreate", "BotOrderUpdate", "BotTransactionCreate", "BundleUpdate",
+    "AdminOrderCreate", "BotOrderCreate", "BotOrderUpdate", "BotTransactionCreate", "BundleUpdate",
     "FlashSaleUpdate", "LoyaltyTierConfigUpdateRequest", "MilestoneConfigUpdateRequest", "OrderCreate", "OrderUpdate",
     "OverrideStatusRequest", "PartialCompletionReviewRequest", "PushSubscriptionUpdate", "RaidPriceWrite", "ReassignBoosterRequest",
     "RunEdit", "RunSells", "RunWrite", "RunReport", "LeaderChoice", "SeatBuy", "SeatBuyInDiscord",

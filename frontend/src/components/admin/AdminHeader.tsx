@@ -3,13 +3,14 @@ import { Link, useLocation, useNavigate } from 'react-router'
 import { Menu, BookOpen } from 'lucide-react'
 import { useAuth } from '../../context/AuthContext'
 import NotificationBell from '../NotificationBell'
+import { useOpenOrder } from '../../hooks/useOpenOrder'
 import { runPageTitle } from '../../utils/raids'
 
 const ROUTE_TITLES: Record<string, string> = {
   '/admin': 'Command Center',
-  '/admin/stats': 'Stats Overview',
   '/admin/orders': 'All Orders',
   '/admin/orders/import': 'Bulk Import',
+  '/admin/orders/disputes': 'Disputes',
   '/admin/raids': 'Raid Runs',
   '/admin/payments/booster': 'Booster Pays',
   '/admin/payments/advertiser': 'Advertiser Pays',
@@ -46,8 +47,9 @@ function AdminHeader({ onOpenMobile, onStartWalkthrough }: AdminHeaderProps) {
   const { pathname } = useLocation()
   const [isProfileOpen, setIsProfileOpen] = useState(false)
   const profileDropdownRef = useRef<HTMLDivElement>(null)
+  const openOrder = useOpenOrder()
 
-  const pageTitle = ROUTE_TITLES[pathname] ?? deriveTitle(pathname)
+  const pageTitle = ROUTE_TITLES[pathname] ?? openOrder ?? deriveTitle(pathname)
 
   const handleLogout = () => {
     logout()

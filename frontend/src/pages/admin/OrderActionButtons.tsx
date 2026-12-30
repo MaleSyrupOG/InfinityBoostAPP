@@ -2,6 +2,9 @@ import { Order } from '../../services/api'
 import { nextStage } from '../../utils/boostSteps'
 import { CheckCircle, ChevronsRight, XCircle, CreditCard, UserPlus, RefreshCw, Shield, Users } from 'lucide-react'
 
+/** What a button of the page opens under all of them. */
+export type OrderForm = 'payment' | 'reject' | 'team' | 'assign' | 'reassign' | 'partial' | 'override'
+
 interface OrderActionButtonsProps {
   order: Order
   hasPaymentSubmission: boolean
@@ -15,17 +18,12 @@ interface OrderActionButtonsProps {
   canCancel: boolean
   completeOrderIsPending: boolean
   advanceIsPending: boolean
+  openForm: OrderForm | null
+  onForm: (form: OrderForm) => void
   onConfirmPayment: () => void
-  onRejectPayment: () => void
-  onRecordPayment: () => void
-  onChangeTeam: () => void
-  onAssignBooster: () => void
-  onReassignBooster: () => void
   onAdvance: (step: string) => void
   onComplete: () => void
   onCancel: () => void
-  onPartialReview: () => void
-  onOverrideStatus: () => void
 }
 
 export default function OrderActionButtons({
@@ -40,19 +38,15 @@ export default function OrderActionButtons({
   canCancel,
   completeOrderIsPending,
   advanceIsPending,
+  openForm,
+  onForm,
   onConfirmPayment,
-  onRejectPayment,
-  onRecordPayment,
-  onChangeTeam,
-  onAssignBooster,
-  onReassignBooster,
   onAdvance,
   onComplete,
   onCancel,
-  onPartialReview,
-  onOverrideStatus,
 }: OrderActionButtonsProps) {
   const stage = isBeingDone ? nextStage(order.current_step) : undefined
+  const opens = (form: OrderForm) => ({ onClick: () => onForm(form), 'aria-expanded': openForm === form })
   return (
     <div className="flex flex-wrap gap-2">
       {(hasPaymentSubmission || isWaitingWithBalance) && (
@@ -66,7 +60,7 @@ export default function OrderActionButtons({
       )}
       {hasPaymentSubmission && (
         <button
-          onClick={onRejectPayment}
+          {...opens('reject')}
           className="text-sm bg-red-600 hover:bg-red-700 px-4 py-2 rounded font-medium transition-colors flex items-center gap-1.5"
         >
           <XCircle size={14} />
@@ -75,7 +69,7 @@ export default function OrderActionButtons({
       )}
       {canRecordManualPayment && (
         <button
-          onClick={onRecordPayment}
+          {...opens('payment')}
           className="text-sm bg-green-600 hover:bg-green-700 px-4 py-2 rounded font-medium transition-colors flex items-center gap-1.5"
         >
           <CreditCard size={14} />
@@ -84,7 +78,7 @@ export default function OrderActionButtons({
       )}
       {canChangeTeam && (
         <button
-          onClick={onChangeTeam}
+          {...opens('team')}
           className="text-sm bg-purple-600 hover:bg-purple-700 px-4 py-2 rounded font-medium transition-colors flex items-center gap-1.5"
         >
           <Users size={14} />
@@ -93,7 +87,7 @@ export default function OrderActionButtons({
       )}
       {canAssign && (
         <button
-          onClick={onAssignBooster}
+          {...opens('assign')}
           className="text-sm bg-blue-600 hover:bg-blue-700 px-4 py-2 rounded font-medium transition-colors flex items-center gap-1.5"
         >
           <UserPlus size={14} />
@@ -102,7 +96,7 @@ export default function OrderActionButtons({
       )}
       {canReassign && (
         <button
-          onClick={onReassignBooster}
+          {...opens('reassign')}
           className="text-sm bg-purple-600 hover:bg-purple-700 px-4 py-2 rounded font-medium transition-colors flex items-center gap-1.5"
         >
           <RefreshCw size={14} />
@@ -140,7 +134,7 @@ export default function OrderActionButtons({
       )}
       {isBeingDone && (
         <button
-          onClick={onPartialReview}
+          {...opens('partial')}
           className="text-sm border border-yellow-500 text-yellow-400 px-4 py-2 rounded font-medium hover:bg-yellow-500/20 transition-colors flex items-center gap-1.5"
         >
           <Shield size={14} />
@@ -148,7 +142,7 @@ export default function OrderActionButtons({
         </button>
       )}
       <button
-        onClick={onOverrideStatus}
+        {...opens('override')}
         className="text-sm border border-orange-500 text-orange-400 px-4 py-2 rounded font-medium hover:bg-orange-500/20 transition-colors flex items-center gap-1.5"
       >
         <Shield size={14} />

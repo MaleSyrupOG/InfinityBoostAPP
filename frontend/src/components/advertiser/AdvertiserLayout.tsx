@@ -10,7 +10,6 @@ import AdvertiserHeader from './AdvertiserHeader'
 import AdvertiserStatsBar from './AdvertiserStatsBar'
 import AdvertiserBreadcrumb from './AdvertiserBreadcrumb'
 import AdvertiserPageSkeleton from './AdvertiserPageSkeleton'
-import TierCard from './TierCard'
 
 function AdvertiserLayout() {
   const { user, isLoading, isAuthenticated } = useAuth()
@@ -48,8 +47,7 @@ function AdvertiserLayout() {
         <AdvertiserStatsBar />
         <AdvertiserBreadcrumb />
 
-        <main className="flex-1 overflow-y-auto p-6 space-y-6" data-lenis-prevent="true">
-          <TierCard />
+        <main className="flex-1 overflow-y-auto p-6" data-lenis-prevent="true">
           <SectionErrorBoundary sectionName="Advertiser">
             <Suspense fallback={<AdvertiserPageSkeleton />}>
               <Outlet />

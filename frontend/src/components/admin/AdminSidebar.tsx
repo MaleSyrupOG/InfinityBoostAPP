@@ -1,7 +1,6 @@
 import { NavLink } from 'react-router'
 import {
   LayoutDashboard,
-  BarChart3,
   Package,
   Upload,
   Wallet,
@@ -22,6 +21,7 @@ import {
   Percent,
   HandCoins,
   CalendarDays,
+  Scale,
   type LucideIcon,
 } from 'lucide-react'
 import { useActionableCounts } from '../../hooks/useActionableCounts'
@@ -59,14 +59,14 @@ const NAV_SECTIONS: NavSection[] = [
     helpText: 'Overview and key metrics at a glance.',
     items: [
       { label: 'Command Center', to: '/admin', icon: LayoutDashboard, end: true },
-      { label: 'Stats Overview', to: '/admin/stats', icon: BarChart3 },
     ],
   },
   {
     title: 'ORDERS',
-    helpText: 'View, assign, and manage all customer orders, and schedule the raid runs.',
+    helpText: 'View, assign, and manage all customer orders, settle their disputes, and schedule the raid runs.',
     items: [
       { label: 'All Orders', to: '/admin/orders', icon: Package, end: true },
+      { label: 'Disputes', to: '/admin/orders/disputes', icon: Scale },
       { label: 'Bulk Import', to: '/admin/orders/import', icon: Upload },
       { label: 'Raid Runs', to: '/admin/raids', icon: CalendarDays },
     ],
@@ -119,6 +119,7 @@ const NAV_SECTIONS: NavSection[] = [
 
 const BADGE_ROUTE_MAP: Record<string, keyof ReturnType<typeof useActionableCounts>> = {
   '/admin/orders': 'pendingOrders',
+  '/admin/orders/disputes': 'openDisputes',
   '/admin/people/applications': 'openApplications',
   '/admin/payments/booster': 'unpaidBoosters',
   '/admin/payments/receivers': 'ordersWithoutReceiver',

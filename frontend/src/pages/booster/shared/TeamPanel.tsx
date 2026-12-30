@@ -5,6 +5,7 @@ import { Crown, Users, Check, Clock3 } from 'lucide-react'
 import { Order, adminApi, ordersApi } from '../../../services/api'
 import { api } from '../../../services/api/client'
 import { ConfirmAction } from '../../../components/admin/shared'
+import { BoosterGold } from '../../../components/admin/OrderBoosters'
 import StatusBadge from '../../../components/ui/StatusBadge'
 import { GAME_ROLES, GAME_ROLE_LABELS } from '../../../utils/wow-constants'
 import { stateOf } from '../../../utils/status'
@@ -57,8 +58,8 @@ const COLUMNS = 'grid grid-cols-[repeat(auto-fill,minmax(13rem,1fr))]'
 
 const activeOrders = (count: number) => `in ${count} active order${count > 1 ? 's' : ''}`
 
-/** The team of an order, for whoever is in it and for the admins. */
-export default function TeamPanel({ order }: { order: Order }) {
+/** The team of an order, for whoever is in it and for the admins, who read the gold of each one too. */
+export default function TeamPanel({ order, showGold = false }: { order: Order; showGold?: boolean }) {
   const client = useQueryClient()
   const [filter, setFilter] = useState('')
   const [search, setSearch] = useState('')
@@ -186,6 +187,9 @@ export default function TeamPanel({ order }: { order: Order }) {
               </p>
             )}
             {m.problem && <p className="mt-2 text-xs text-amber-300">{m.problem}</p>}
+            {showGold && m.status !== 'invited' && order.order_boosters?.filter(({ id }) => id === m.id).map(place => (
+              <div key={place.id} className="mt-2"><BoosterGold place={place} /></div>
+            ))}
           </div>
         ))}
       </div>

@@ -1,12 +1,15 @@
 import { formatGold, utcDate } from '../utils/format'
 import { useState, useEffect, useRef } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
-import { useSearchParams } from 'react-router'
+import { Navigate, useSearchParams } from 'react-router'
 import { toast } from 'sonner'
 import { useAuth } from '../context/AuthContext'
 import { operationsApi, ordersApi, Order } from '../services/api'
+import { hasPermission } from '../services/api/auth'
+import { ROUTES } from '../constants/routes'
 import DisputeEvidence, { useDisputeDetail } from '../components/DisputeEvidence'
 import { SEO } from '../components/SEO'
+import { FailedQuery } from '../components/ui/QueryError'
 import StatusBadge from '../components/ui/StatusBadge'
 import { apiReason } from '../utils/apiError'
 import { BOOST_STEPS } from '../utils/boostSteps'
@@ -33,6 +36,12 @@ interface CustomerDispute {
   resolved_at: string | null
 }
 
+/** A dispute that is read alone says how it ended in another way than the list. */
+const asInTheList = ({ resolution, ...one }: any): CustomerDispute => ({
+  ...one, resolution_type: resolution?.type ?? null, resolution_notes: resolution?.notes ?? null, refund_amount: resolution?.refund_amount ?? null,
+  resolved_at: resolution?.resolved_at ?? null,
+})
+
 const DISPUTE_CATEGORIES = [
   { value: 'service_quality', label: 'Service Quality', description: 'The boost was not done properly' },
   { value: 'wrong_service', label: 'Wrong Service', description: 'A different service was delivered than ordered' },
@@ -56,7 +65,7 @@ const PRIORITY_LABELS: Record<number, { color: string; label: string }> = {
 }
 
 export default function DisputesPage() {
-  const { isAuthenticated } = useAuth()
+  const { user, isAuthenticated } = useAuth()
   const queryClient = useQueryClient()
   const [searchParams, setSearchParams] = useSearchParams()
   const [isCreating, setIsCreating] = useState(false)
@@ -65,7 +74,7 @@ export default function DisputesPage() {
   const [subject, setSubject] = useState('')
   const [description, setDescription] = useState('')
   const [priority, setPriority] = useState<number>(1)
-  const [viewingDispute, setViewingDispute] = useState<CustomerDispute | null>(null)
+  const [viewingId, setViewingId] = useState<string>()
   const [createFiles, setCreateFiles] = useState<File[]>([])
   const [uploadingEvidence, setUploadingEvidence] = useState(false)
   const evidenceInputRef = useRef<HTMLInputElement>(null)
@@ -127,8 +136,11 @@ export default function DisputesPage() {
     onError: (error) => toast.error(apiReason(error, 'Failed to create dispute')),
   })
 
-  // Fetch dispute detail when viewing
-  const { data: disputeDetailData } = useDisputeDetail(viewingDispute?.id)
+  // Fetch dispute detail when viewing. The list can be old, or without it: it is only for while this one comes
+  const detailQuery = useDisputeDetail(viewingId)
+  const disputeDetailData = detailQuery.data
+  const disputes = (disputesData?.data?.disputes || []) as unknown as CustomerDispute[]
+  const viewingDispute = disputeDetailData ? asInTheList(disputeDetailData.data) : disputes.find(({ id }) => id === viewingId)
 
   // Evidence upload mutation
   const uploadEvidenceMutation = useMutation({
@@ -136,7 +148,7 @@ export default function DisputesPage() {
       return operationsApi.uploadDisputeEvidence(disputeId, file, description)
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['dispute-detail', viewingDispute?.id] })
+      queryClient.invalidateQueries({ queryKey: ['dispute-detail', viewingId] })
       toast.success('Evidence uploaded')
     },
     onError: (error) => toast.error(apiReason(error, 'Upload failed')),
@@ -172,7 +184,16 @@ export default function DisputesPage() {
     return null
   }
 
-  const disputes = (disputesData?.data?.disputes || []) as unknown as CustomerDispute[]
+  // A notice, or Discord, has the address of one. Who settles them has another page (below)
+  const linked = searchParams.get('dispute')
+  const settlesThem = hasPermission(user, 'MANAGE_ORDERS')
+  useEffect(() => {
+    if (!linked || !isAuthenticated || settlesThem) return
+    setViewingId(linked)
+    setSearchParams({}, { replace: true })
+    // It is about a change, and this page can be open since before
+    for (const queryKey of [['my-disputes'], ['dispute-detail', linked]]) queryClient.invalidateQueries({ queryKey })
+  }, [linked, isAuthenticated, settlesThem, setSearchParams, queryClient])
   const orders = ordersData?.data?.orders || []
 
   // Filter orders that can have disputes (not already disputed, not cancelled)
@@ -192,6 +213,9 @@ export default function DisputesPage() {
       priority,
     })
   }
+
+  // The channel of a dispute has one link for everybody in it: who settles it has another page
+  if (linked && settlesThem) return <Navigate to={ROUTES.adminDispute(linked)} replace />
 
   if (!isAuthenticated) {
     return (
@@ -276,7 +300,7 @@ export default function DisputesPage() {
             <div
               key={dispute.id}
               className="card p-4 hover:bg-wow-accent/80 transition-colors cursor-pointer"
-              onClick={() => setViewingDispute(dispute)}
+              onClick={() => setViewingId(dispute.id)}
             >
               <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
                 <div className="flex-1">
@@ -499,6 +523,20 @@ export default function DisputesPage() {
       )}
 
       {/* View Dispute Modal */}
+      {viewingId && !viewingDispute && (
+        <div className="fixed inset-0 bg-black/70 flex items-center justify-center z-50 p-4">
+          <div className="card p-6 max-w-2xl w-full">
+            {detailQuery.isLoadingError
+              ? <FailedQuery query={detailQuery} what="this dispute" />
+              : <p className="text-center text-gray-400">Loading…</p>}
+            <div className="flex justify-end mt-6">
+              <button onClick={() => setViewingId(undefined)} className="btn-secondary">
+                Close
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
       {viewingDispute && (
         <div className="fixed inset-0 bg-black/70 flex items-center justify-center z-50 p-4">
           <div className="card p-6 max-w-2xl w-full max-h-[90vh] overflow-y-auto">
@@ -512,7 +550,7 @@ export default function DisputesPage() {
                 </div>
                 <h2 className="text-xl font-bold">{viewingDispute.subject}</h2>
               </div>
-              <button onClick={() => setViewingDispute(null)} className="text-gray-400 hover:text-white">
+              <button onClick={() => setViewingId(undefined)} className="text-gray-400 hover:text-white">
                 <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
                 </svg>
@@ -723,7 +761,7 @@ export default function DisputesPage() {
             </div>
 
             <div className="flex justify-end mt-6">
-              <button onClick={() => setViewingDispute(null)} className="btn-secondary">
+              <button onClick={() => setViewingId(undefined)} className="btn-secondary">
                 Close
               </button>
             </div>

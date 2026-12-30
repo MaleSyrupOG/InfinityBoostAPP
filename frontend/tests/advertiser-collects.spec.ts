@@ -442,7 +442,7 @@ test('what an admin writes down shows by itself in the pages of the advertiser',
     '/advertiser/orders': { orders: [{ ...LISTED, hand_over: SUMMARY }], total: 1, page: 1, page_size: 20 }, '/advertiser/earnings': { ...EARNINGS, to_hand_over: { gold: 80000, orders: 1 } },
   };
   const server = await open(page, 'advertiser', '/advertiser/orders', answers);
-  await expect(page.getByRole('link', { name: 'Hand over 80,000g' })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Hand over 80,000g', exact: true })).toBeVisible();
   await expect.poll(() => server.socket !== undefined).toBe(true);
 
   answers['/advertiser/orders'] = { orders: [{ ...LISTED, status: 'confirmed', hand_over: { ...SUMMARY, state: 'arrived', kept: 20000, left: 0 } }], total: 1, page: 1, page_size: 20 };

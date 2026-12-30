@@ -691,7 +691,10 @@ async def check_team_money():
             assert opened in [row["id"] for row in (await call(heals, "GET", "/operations/disputes/my"))["disputes"]]
             # Discord has no channel for it here, and that channel is what calls the admins: they read it on the web
             bell = (await call(boss, "GET", "/notifications"))["notifications"]
-            assert ("No Dispute Ticket", number) in [(entry["title"], entry.get("order_number")) for entry in bell], bell
+            assert ("No Dispute Ticket", number, f"/admin/orders/disputes?dispute={opened}") in [
+                (entry["title"], entry.get("order_number"), entry.get("url")) for entry in bell], bell
+            assert (await call(boss, "GET", "/operations/disputes/stats"))["open"] >= 1
+            assert (await call(boss, "GET", "/operations/disputes"))["disputes"][0]["status"] == "open"
             page = await call(boss, "GET", f"/operations/disputes/{opened}")
             assert [(row["name"], row["plays"], row["state"]) for row in page["team"]] == [
                 (leader.name, "mdps", "leader"), (healer.name, "healer", "member"), (tank.name, "tank", "member"),
@@ -705,6 +708,12 @@ async def check_team_money():
             assert await api.ended_tickets(tickets) == []
             await call(boss, "POST", f"/operations/disputes/{opened}/resolve",
                        resolution_type="no_action", resolution_notes="They talked about it")
+
+            # What decides which booster is recommended adds up to 100, and the points of each one to their score.
+            ranking = await call(boss, "GET", "/operations/booster-recommendations")
+            assert sum(factor["points"] for factor in ranking["factors"]) == 100
+            assert ranking["recommendations"] and all(
+                round(sum(row["points"].values()), 1) == row["score"] for row in ranking["recommendations"]), ranking
 
             # Everybody is owed the same, until somebody is paid or has a payout on its way.
             assert f"This opens 3 payouts of {3 * share:,}g in all" in (await exported())[1]

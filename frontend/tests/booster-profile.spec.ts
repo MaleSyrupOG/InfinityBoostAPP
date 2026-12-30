@@ -28,7 +28,7 @@ const MOCK_BOOSTER = {
   discord_username: 'TestBooster',
   discord_avatar: null,
   booster_bio: 'Expert M+ and Raid booster with 5 years experience.',
-  booster_specialties: ['Mythic+', 'Raids', 'PvP'],
+  booster_specialties: ['mythic_plus', 'raid', 'pvp'],
   total_completed: 42,
   average_rating: 4.8,
   is_available: true,

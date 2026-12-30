@@ -1,4 +1,4 @@
-"""Operations service for scheduling, auto-assign, disputes, capacity, and SLA monitoring."""
+"""Operations service for scheduling, disputes, capacity, and SLA monitoring."""
 import uuid
 from datetime import datetime, timedelta, timezone
 from typing import Optional
@@ -18,7 +18,6 @@ from sqlalchemy.orm import selectinload
 
 from app.models.operations import (
     BoosterShift, ShiftStatus, ShiftTemplate,
-    AutoAssignConfig,
     Dispute, DisputeStatus, DisputeCategory, DisputeResolution, DisputeEvidence, DisputeMessage,
     ServiceCapacity, BoosterCapacity,
     SLAConfig, SLABreach, SLABreachStatus
@@ -26,9 +25,7 @@ from app.models.operations import (
 from app.models.order import (
     BoosterRole, Order, OrderBooster, OrderBoosterStatus, OrderStatus, OrderTransitionHistory, TransitionType,
 )
-from app.models.user import User
 from app.services.assembly_service import IN_TEAM, booster_order_filter
-from app.services.assignment_service import why_unfit
 
 
 def when_paid():
@@ -235,188 +232,6 @@ class OperationsService:
             for shift in shifts
         ]
 
-    # ==================== AUTO-ASSIGN ALGORITHM ====================
-
-    async def get_auto_assign_config(self, db: AsyncSession) -> AutoAssignConfig:
-        """Get auto-assign configuration, creating default if not exists."""
-        result = await db.execute(select(AutoAssignConfig).limit(1))
-        config = result.scalar_one_or_none()
-
-        if not config:
-            config = AutoAssignConfig()
-            db.add(config)
-            await db.flush()
-            await db.refresh(config)
-
-        return config
-
-    async def update_auto_assign_config(
-        self,
-        db: AsyncSession,
-        admin_id: uuid.UUID,
-        **kwargs
-    ) -> AutoAssignConfig:
-        """Update auto-assign configuration."""
-        config = await self.get_auto_assign_config(db)
-
-        for key, value in kwargs.items():
-            if hasattr(config, key) and value is not None:
-                setattr(config, key, value)
-
-        config.updated_by = admin_id
-        await db.flush()
-        await db.refresh(config)
-        return config
-
-    async def calculate_booster_score(
-        self,
-        db: AsyncSession,
-        booster_id: uuid.UUID,
-        service_category: str,
-        config: AutoAssignConfig,
-        booster_rating: float | None = None
-    ) -> float:
-        """Calculate a booster's score for auto-assignment."""
-        score = 0.0
-
-        current_orders = await current_orders_of(db, booster_id)
-
-        # Get booster's shift (if on shift)
-        now = _utc_now_naive()
-        shift_result = await db.execute(
-            select(BoosterShift).where(
-                and_(
-                    BoosterShift.booster_id == booster_id,
-                    BoosterShift.start_time <= now,
-                    BoosterShift.end_time > now,
-                    BoosterShift.status == ShiftStatus.AVAILABLE
-                )
-            )
-        )
-        current_shift = shift_result.scalar_one_or_none()
-
-        # 1. Specialty score (0-100)
-        specialty_score = 0
-        if current_shift and service_category in current_shift.specialties:
-            specialty_score = 100
-        else:
-            # Default score for boosters without specialty match
-            specialty_score = 50
-
-        # 2. Rating score (0-100) - use the rating from User model
-        rating_score = 0
-        if booster_rating:
-            rating_score = (booster_rating / 5.0) * 100
-
-        # 3. Workload score (0-100, less is better)
-        workload_score = max(0, 100 - (current_orders * 20))
-
-        # 4. Availability score (0-100)
-        availability_score = 100 if current_shift else 50
-
-        # 5. Response time score (placeholder, would need historical data)
-        response_score = 70  # Default middle score
-
-        # Calculate weighted total
-        score = (
-            (specialty_score * config.weight_specialty / 100) +
-            (rating_score * config.weight_rating / 100) +
-            (workload_score * config.weight_workload / 100) +
-            (availability_score * config.weight_availability / 100) +
-            (response_score * config.weight_response_time / 100)
-        )
-
-        return score
-
-    async def get_booster_recommendations(
-        self,
-        db: AsyncSession,
-        order: Order,
-        limit: int = 10
-    ) -> list[dict]:
-        """Get ranked booster recommendations for an order (for admin to choose from)."""
-        config = await self.get_auto_assign_config(db)
-
-        # Get all eligible boosters
-        boosters_result = await db.execute(
-            select(User).where(
-                and_(
-                    or_(User.roles.contains(["booster"]), User.roles.contains(["admin"])),
-                    User.is_available == True
-                )
-            )
-        )
-        # Whom the API would refuse is not offered
-        boosters = [booster for booster in boosters_result.scalars() if not why_unfit(order, booster)]
-
-        if not boosters:
-            return []
-
-        # Get service category
-        category = order.service.category.value if order.service and order.service.category else "unknown"
-
-        # Score each booster
-        recommendations = []
-        for booster in boosters:
-            current_orders = await current_orders_of(db, booster.id)
-
-            # Check if booster is on shift
-            now = _utc_now_naive()
-            shift_result = await db.execute(
-                select(BoosterShift).where(
-                    and_(
-                        BoosterShift.booster_id == booster.id,
-                        BoosterShift.start_time <= now,
-                        BoosterShift.end_time > now,
-                        BoosterShift.status == ShiftStatus.AVAILABLE
-                    )
-                )
-            )
-            current_shift = shift_result.scalar_one_or_none()
-
-            # Calculate score (pass booster's average_rating from User model)
-            score = await self.calculate_booster_score(db, booster.id, category, config, booster.average_rating)
-
-            # Determine if at capacity
-            at_capacity = current_orders >= config.max_concurrent_orders
-
-            # Determine if below minimum rating (use booster.average_rating from User model)
-            below_min_rating = booster.average_rating and booster.average_rating < config.min_rating
-
-            # Check specialty match
-            has_specialty = current_shift and category in current_shift.specialties
-
-            recommendations.append({
-                "booster_id": str(booster.id),
-                "booster_name": booster.discord_username,
-                "booster_avatar": booster.discord_avatar,
-                "score": round(score, 1),
-                "rating": round(booster.average_rating, 2) if booster.average_rating else None,
-                "total_orders": booster.total_completed or 0,
-                "current_orders": current_orders,
-                "max_concurrent": config.max_concurrent_orders,
-                "is_on_shift": current_shift is not None,
-                "has_specialty": has_specialty,
-                "specialties": current_shift.specialties if current_shift else [],
-                "at_capacity": at_capacity,
-                "below_min_rating": below_min_rating,
-                "is_eligible": not at_capacity and not below_min_rating,
-                "flags": {
-                    "recommended": score >= 70 and not at_capacity and not below_min_rating,
-                    "top_choice": False,  # Will be set for #1
-                    "capacity_warning": current_orders >= config.max_concurrent_orders - 1,
-                }
-            })
-
-        # Sort by score descending
-        recommendations.sort(key=lambda x: x["score"], reverse=True)
-
-        # Mark top choice
-        if recommendations and recommendations[0]["is_eligible"]:
-            recommendations[0]["flags"]["top_choice"] = True
-
-        return recommendations[:limit]
-
     # ==================== DISPUTE RESOLUTION ====================
 
     async def create_dispute(
@@ -607,7 +422,9 @@ class OperationsService:
         if assigned_to:
             query = query.where(Dispute.assigned_to == assigned_to)
 
-        query = query.order_by(Dispute.priority.desc(), Dispute.created_at.desc()).limit(limit)
+        # The ones that somebody has to settle first: the limit must not leave one out because of old ones
+        is_over = Dispute.status.in_((DisputeStatus.RESOLVED, DisputeStatus.CLOSED))
+        query = query.order_by(is_over, Dispute.priority.desc(), Dispute.created_at.desc()).limit(limit)
         result = await db.execute(query)
         return list(result.scalars().all())
 
@@ -778,10 +595,9 @@ class OperationsService:
             key = row[0].lower() if row[0] else "unknown"
             status_counts[key] = row[1]
 
-        open_count = sum(
-            status_counts.get(s, 0) for s in ["open", "under_review", "awaiting_response"]
-        )
         resolved = status_counts.get("resolved", 0)
+        # Until it is resolved or closed somebody waits for an admin, and most of all if it was escalated (open_dispute)
+        open_count = total - resolved - status_counts.get("closed", 0)
 
         # By category — use text cast to avoid enum case mismatch (production stores UPPERCASE)
         by_category = {}

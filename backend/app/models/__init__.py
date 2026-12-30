@@ -20,7 +20,6 @@ from app.models.marketing import (
 )
 from app.models.operations import (
     ShiftStatus, BoosterShift, ShiftTemplate,
-    AutoAssignConfig,
     DisputeStatus, DisputeCategory, DisputeResolution, Dispute, DisputeEvidence, DisputeMessage,
     ServiceCapacity, BoosterCapacity,
     SLAConfig, SLABreachStatus, SLABreach,
@@ -54,7 +53,6 @@ __all__ = [
     "SeasonalEvent", "EventSpecialService", "EventReward", "EventRewardClaim",
     # Operations
     "ShiftStatus", "BoosterShift", "ShiftTemplate",
-    "AutoAssignConfig",
     "DisputeStatus", "DisputeCategory", "DisputeResolution", "Dispute", "DisputeEvidence", "DisputeMessage",
     "ServiceCapacity", "BoosterCapacity",
     "SLAConfig", "SLABreachStatus", "SLABreach",

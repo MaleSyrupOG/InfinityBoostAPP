@@ -12,6 +12,12 @@ from app.services.raid_prices import price_from_list
 from demo_profiles import PROFILES
 
 
+# What each booster says that they boost, so that the list of Assign Booster has something to choose by
+SPECIALTIES = {
+    "booster": "mythic_plus,raid", "booster2": "raid", "booster3": "mythic_plus,pvp", "booster4": "leveling,achievement",
+}
+
+
 async def seed():
     if (engine.url.host, engine.url.database, engine.url.username) != ("db", "ib_local", "ib_owner"):
         raise RuntimeError("Local database required")
@@ -27,7 +33,7 @@ async def seed():
         await conn.exec_driver_sql("GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO ib_app")
 
     async with async_session.begin() as db:
-        for ident, role, name in PROFILES.values():
+        for key, (ident, role, name) in PROFILES.items():
             if not await db.scalar(select(User.id).where(User.discord_id == ident)):
                 db.add(User(
                     discord_id=ident, discord_username=name,
@@ -35,7 +41,7 @@ async def seed():
                     is_guild_member=True, is_available=role == UserRole.BOOSTER,
                     # Local Admin needs none here: they are the owner (OWNER_DISCORD_ID in compose.yaml)
                     admin_permissions=[],
-                    has_seen_walkthrough=True,
+                    has_seen_walkthrough=True, booster_specialties=SPECIALTIES.get(key),
                 ))
         game_id = await db.scalar(select(Game.id).where(Game.slug == "wow-midnight"))
         if not game_id:

@@ -2,6 +2,7 @@ import uuid
 import enum
 import secrets
 from datetime import datetime, timezone
+from typing import Literal, get_args
 from sqlalchemy import String, Enum, DateTime, Text, Integer, BigInteger, Boolean
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from sqlalchemy.dialects.postgresql import UUID, JSONB
@@ -19,6 +20,11 @@ class UserRole(str, enum.Enum):
     BOOSTER = "booster"
     ADVERTISER = "advertiser"
     ADMIN = "admin"
+
+
+# What somebody can say that they boost: the kinds of service (ServiceCategory) that are work for a booster, in small letters
+Specialty = Literal["mythic_plus", "raid", "pvp", "leveling", "achievement"]
+BOOSTER_SPECIALTIES: tuple[str, ...] = get_args(Specialty)
 
 
 def generate_referral_code() -> str:
@@ -94,12 +100,17 @@ class User(Base):
 
     # Booster profile fields
     booster_bio: Mapped[str | None] = mapped_column(Text, nullable=True)
-    booster_specialties: Mapped[str | None] = mapped_column(String(255), nullable=True)  # Comma-separated
+    booster_specialties: Mapped[str | None] = mapped_column(String(255), nullable=True)  # BOOSTER_SPECIALTIES, with commas
     total_completed: Mapped[int] = mapped_column(Integer, default=0)
     average_rating: Mapped[float | None] = mapped_column(nullable=True)
 
     # WoW role capabilities for booster recruitment (e.g., ["tank", "mdps"])
     wow_roles: Mapped[list | None] = mapped_column(JSONB, nullable=True)
+
+    @property
+    def specialties(self) -> list[str]:
+        """What they said that they boost, one by one."""
+        return [one.strip() for one in (self.booster_specialties or "").split(",") if one.strip()]
 
     created_at: Mapped[datetime] = mapped_column(
         DateTime, default=_utc_now_naive

@@ -14,8 +14,8 @@ export function useDisputeDetail(disputeId: string | undefined) {
     queryKey: ['dispute-detail', disputeId],
     queryFn: () => operationsApi.getDispute(disputeId!),
     enabled: !!disputeId,
-    // The links of the files last five minutes at least: whoever clicks on one needs it to work.
-    refetchInterval: 4 * 60 * 1000,
+    // Somebody can settle it meanwhile. And the links of the files last five minutes at least: whoever clicks on one needs it to work.
+    refetchInterval: 60 * 1000,
     refetchIntervalInBackground: true,
     refetchOnWindowFocus: 'always',
   })

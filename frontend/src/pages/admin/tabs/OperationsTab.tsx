@@ -1,20 +1,17 @@
 import { useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
+import { Navigate, useSearchParams } from 'react-router'
 import { useAuth } from '../../../context/AuthContext'
 import { hasRole } from '../../../services/api/auth'
-import { operationsApi, SLAConfig, SLABreach, Dispute, BoosterShift } from '../../../services/api'
+import { ROUTES } from '../../../constants/routes'
+import { operationsApi, SLAConfig, SLABreach, BoosterShift } from '../../../services/api'
+import BoosterRanking from './BoosterRanking'
 import { deadline } from '../../booster/shared/RollCountdown'
 import { DataTable, type Column, SlidePanel, ConfirmAction, useToast } from '../../../components/admin/shared'
-import { GAME_ROLE_LABELS } from '../../../utils/wow-constants'
-import DisputeEvidence from '../../../components/DisputeEvidence'
 import { FailedQuery } from '../../../components/ui/QueryError'
 import StatusBadge from '../../../components/ui/StatusBadge'
-import { stateOf } from '../../../utils/status'
 import { apiReason } from '../../../utils/apiError'
-import { formatGold, utcDate } from '../../../utils/format'
-import { ANOTHER_ADMIN_WRITES } from '../../../utils/permissions'
-
-const TEAM_STATES = { leader: 'Leader', member: null, former: 'Former member' }
+import { utcDate } from '../../../utils/format'
 
 const categoryOptions = [
   { value: 'MYTHIC_PLUS', label: 'Mythic+' },
@@ -28,15 +25,11 @@ export default function OperationsTab() {
   const { user, isAuthenticated } = useAuth()
   const queryClient = useQueryClient()
   const { addToast } = useToast()
+  const [searchParams] = useSearchParams()
   const [slaDays, setSLADays] = useState(30)
-  const [disputeStatusFilter, setDisputeStatusFilter] = useState<string>('')
-  const [selectedDispute, setSelectedDispute] = useState<Dispute | null>(null)
   const [slaPanel, setSlaPanel] = useState<'create' | 'edit' | null>(null)
   const [editingSLAConfig, setEditingSLAConfig] = useState<SLAConfig | null>(null)
   const [deleteSLATarget, setDeleteSLATarget] = useState<string | null>(null)
-  // A warning goes to one account, even if a team did the order
-  const whoIsWarned = selectedDispute?.team && selectedDispute.booster_name ? ` (${selectedDispute.booster_name})` : ''
-
   // Operations queries
   const slaStatsQuery = useQuery({
     queryKey: ['sla-stats', slaDays],
@@ -58,30 +51,11 @@ export default function OperationsTab() {
     enabled: isAuthenticated && hasRole(user, 'admin'),
   })
 
-  const disputesQuery = useQuery({
-    queryKey: ['disputes', disputeStatusFilter],
-    queryFn: () => operationsApi.getDisputes({ status: disputeStatusFilter || undefined, limit: 50 }),
-    enabled: isAuthenticated && hasRole(user, 'admin'),
-  })
-
-  const { data: disputeStatsData } = useQuery({
-    queryKey: ['dispute-stats'],
-    queryFn: () => operationsApi.getDisputeStats(),
-    enabled: isAuthenticated && hasRole(user, 'admin'),
-  })
-
   const shiftsQuery = useQuery({
     queryKey: ['shifts'],
     queryFn: () => operationsApi.getShifts(),
     enabled: isAuthenticated && hasRole(user, 'admin'),
   })
-
-  const autoAssignQuery = useQuery({
-    queryKey: ['auto-assign-config'],
-    queryFn: () => operationsApi.getAutoAssignConfig(),
-    enabled: isAuthenticated && hasRole(user, 'admin'),
-  })
-  const autoAssignData = autoAssignQuery.data
 
   // Mutations
   const createSLAConfigMutation = useMutation({
@@ -120,33 +94,6 @@ export default function OperationsTab() {
     },
     onError: (err: any) => {
       addToast({ type: 'error', title: 'Failed to delete SLA rule', message: apiReason(err, err.message) })
-    },
-  })
-
-  const updateDisputeStatusMutation = useMutation({
-    mutationFn: ({ disputeId, data }: { disputeId: string; data: { status: string; assigned_to?: string } }) =>
-      operationsApi.updateDisputeStatus(disputeId, data),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['disputes'] })
-      queryClient.invalidateQueries({ queryKey: ['dispute-stats'] })
-      addToast({ type: 'success', title: 'Dispute status updated' })
-    },
-    onError: (err: any) => {
-      addToast({ type: 'error', title: 'Failed to update dispute', message: apiReason(err, err.message) })
-    },
-  })
-
-  const resolveDisputeMutation = useMutation({
-    mutationFn: ({ disputeId, data }: { disputeId: string; data: { resolution_type: string; resolution_notes: string; refund_amount?: number } }) =>
-      operationsApi.resolveDispute(disputeId, data),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['disputes'] })
-      queryClient.invalidateQueries({ queryKey: ['dispute-stats'] })
-      setSelectedDispute(null)
-      addToast({ type: 'success', title: 'Dispute resolved' })
-    },
-    onError: (err: any) => {
-      addToast({ type: 'error', title: 'Failed to resolve dispute', message: apiReason(err, err.message) })
     },
   })
 
@@ -194,56 +141,6 @@ export default function OperationsTab() {
     },
   ]
 
-  const disputeColumns: Column<Dispute>[] = [
-    {
-      key: 'order_number',
-      header: 'Order',
-      sortable: true,
-      render: (dispute) => <span className="font-medium">{dispute.order_number || '-'}</span>,
-    },
-    {
-      key: 'customer_name',
-      header: 'Customer',
-      sortable: true,
-      render: (dispute) => <span>{dispute.customer_name || 'Unknown'}</span>,
-    },
-    {
-      key: 'category',
-      header: 'Category',
-      sortable: true,
-      render: (dispute) => <span className="capitalize">{dispute.category.replace('_', ' ')}</span>,
-    },
-    {
-      key: 'subject',
-      header: 'Subject',
-      render: (dispute) => (
-        <span className="max-w-[200px] truncate block">{dispute.subject}</span>
-      ),
-    },
-    {
-      key: 'priority',
-      header: 'Priority',
-      sortable: true,
-      render: (dispute) => (
-        <span className={`px-2 py-1 rounded text-xs ${
-          dispute.priority === 3 ? 'bg-red-500/20 text-red-400' :
-          dispute.priority === 2 ? 'bg-yellow-500/20 text-yellow-400' :
-          'bg-gray-500/20 text-gray-400'
-        }`}>
-          {dispute.priority === 3 ? 'High' : dispute.priority === 2 ? 'Medium' : 'Low'}
-        </span>
-      ),
-    },
-    {
-      key: 'status',
-      header: 'Status',
-      sortable: true,
-      render: (dispute) => (
-        <StatusBadge kind="dispute" status={dispute.status} />
-      ),
-    },
-  ]
-
   const shiftColumns: Column<BoosterShift>[] = [
     {
       key: 'booster_name',
@@ -287,8 +184,11 @@ export default function OperationsTab() {
   ]
 
   const breaches: SLABreach[] = slaBreachesQuery.data?.data?.breaches || []
-  const disputes: Dispute[] = disputesQuery.data?.data?.disputes || []
   const shifts: BoosterShift[] = shiftsQuery.data?.data?.shifts || []
+
+  // The disputes were in this page: a link to one opens it where they are now
+  const dispute = searchParams.get('dispute')
+  if (dispute) return <Navigate to={ROUTES.adminDispute(dispute)} replace />
 
   return (
     <>
@@ -351,7 +251,7 @@ export default function OperationsTab() {
                 <div className="text-lg font-bold text-purple-400">
                   A:{slaStatsData.data.by_type?.assignment || 0} S:{slaStatsData.data.by_type?.start || 0} C:{slaStatsData.data.by_type?.completion || 0}
                 </div>
-                <div className="text-xs text-gray-400">By Type (Assign/Start/Complete)</div>
+                <div className="text-xs text-gray-400">By Type (Assign / Start / Complete)</div>
               </div>
             </div>
           ) : null}
@@ -419,98 +319,7 @@ export default function OperationsTab() {
           />
         </div>
 
-        {/* Booster Recommendation Algorithm */}
-        <div className="card p-6">
-          <h3 className="text-lg font-bold mb-2">Booster Recommendation Algorithm</h3>
-          <p className="text-sm text-gray-400 mb-4">
-            When assigning orders, boosters are ranked using these weighted factors. Click &ldquo;Assign&rdquo; on any order to see recommendations.
-          </p>
-          {autoAssignQuery.isLoadingError && <FailedQuery query={autoAssignQuery} what="the weights of the algorithm" />}
-          {autoAssignData?.data && (
-            <div>
-              <div className="grid grid-cols-2 md:grid-cols-5 gap-4 mb-4">
-                <div className="bg-midnight-deep rounded-lg p-3 text-center">
-                  <div className="text-xl font-bold text-blue-400">{autoAssignData.data.weights.specialty}%</div>
-                  <div className="text-xs text-gray-400">Specialty</div>
-                </div>
-                <div className="bg-midnight-deep rounded-lg p-3 text-center">
-                  <div className="text-xl font-bold text-yellow-400">{autoAssignData.data.weights.rating}%</div>
-                  <div className="text-xs text-gray-400">Rating</div>
-                </div>
-                <div className="bg-midnight-deep rounded-lg p-3 text-center">
-                  <div className="text-xl font-bold text-green-400">{autoAssignData.data.weights.workload}%</div>
-                  <div className="text-xs text-gray-400">Workload</div>
-                </div>
-                <div className="bg-midnight-deep rounded-lg p-3 text-center">
-                  <div className="text-xl font-bold text-purple-400">{autoAssignData.data.weights.availability}%</div>
-                  <div className="text-xs text-gray-400">Availability</div>
-                </div>
-                <div className="bg-midnight-deep rounded-lg p-3 text-center">
-                  <div className="text-xl font-bold text-orange-400">{autoAssignData.data.weights.response_time}%</div>
-                  <div className="text-xs text-gray-400">Response</div>
-                </div>
-              </div>
-
-              <div className="flex items-center gap-4 text-sm text-gray-400">
-                <span>Min Rating: {autoAssignData.data.min_rating}</span>
-                <span>Max Orders: {autoAssignData.data.max_concurrent_orders}</span>
-                <span>Fallback to Roll: {autoAssignData.data.fallback_to_roll ? 'Yes' : 'No'}</span>
-              </div>
-            </div>
-          )}
-        </div>
-
-        {/* Disputes Section */}
-        <div className="card p-6">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
-            <h3 className="text-lg font-bold">Disputes</h3>
-            <select
-              value={disputeStatusFilter}
-              onChange={(e) => setDisputeStatusFilter(e.target.value)}
-              className="select text-sm w-full sm:w-40"
-            >
-              <option value="">All Statuses</option>
-              {['open', 'under_review', 'awaiting_response', 'resolved', 'escalated'].map((status) => (
-                <option key={status} value={status}>{stateOf('dispute', status).label}</option>
-              ))}
-            </select>
-          </div>
-
-          {/* Dispute Stats */}
-          {disputeStatsData?.data && (
-            <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-6">
-              <div className="bg-midnight-deep rounded-lg p-4 text-center">
-                <div className="text-2xl font-bold text-blue-400">{disputeStatsData.data.total}</div>
-                <div className="text-xs text-gray-400">Total Disputes</div>
-              </div>
-              <div className="bg-midnight-deep rounded-lg p-4 text-center">
-                <div className="text-2xl font-bold text-yellow-400">{disputeStatsData.data.open}</div>
-                <div className="text-xs text-gray-400">Open</div>
-              </div>
-              <div className="bg-midnight-deep rounded-lg p-4 text-center">
-                <div className="text-2xl font-bold text-green-400">{disputeStatsData.data.resolved}</div>
-                <div className="text-xs text-gray-400">Resolved</div>
-              </div>
-              <div className="bg-midnight-deep rounded-lg p-4 text-center">
-                <div className="text-2xl font-bold text-wow-gold">{disputeStatsData.data.resolution_rate}%</div>
-                <div className="text-xs text-gray-400">Resolution Rate</div>
-              </div>
-            </div>
-          )}
-
-          {/* Disputes Table */}
-          <DataTable
-            columns={disputeColumns}
-            data={disputes}
-            isLoading={disputesQuery.isLoading}
-            from={{ query: disputesQuery, what: 'the disputes' }}
-            searchPlaceholder="Search disputes..."
-            searchKeys={['order_number' as keyof Dispute, 'customer_name' as keyof Dispute, 'subject' as keyof Dispute]}
-            onRowClick={(dispute) => setSelectedDispute(dispute)}
-            emptyMessage="No disputes found"
-            emptyDescription="No disputes match the current filter."
-          />
-        </div>
+        <BoosterRanking />
 
         {/* Booster Shifts */}
         <div className="card p-6">
@@ -642,151 +451,6 @@ export default function OperationsTab() {
               </div>
             </form>
           </>
-        )}
-      </SlidePanel>
-
-      {/* Dispute Detail SlidePanel */}
-      <SlidePanel
-        isOpen={!!selectedDispute}
-        onClose={() => setSelectedDispute(null)}
-        title={selectedDispute?.subject || 'Dispute Detail'}
-        width="lg"
-      >
-        {selectedDispute && (
-          <div className="space-y-4">
-            <p className="text-sm text-gray-400">Order: {selectedDispute.order_number || selectedDispute.order_id}</p>
-
-            <div className="grid grid-cols-2 gap-4 text-sm">
-              <div>
-                <span className="text-gray-400">Customer:</span>
-                <span className="ml-2">{selectedDispute.customer_name || 'Unknown'}</span>
-              </div>
-              {!selectedDispute.team && (
-                <div>
-                  <span className="text-gray-400">Booster:</span>
-                  <span className="ml-2">{selectedDispute.booster_name || 'N/A'}</span>
-                </div>
-              )}
-              <div>
-                <span className="text-gray-400">Category:</span>
-                <span className="ml-2 capitalize">{selectedDispute.category.replace('_', ' ')}</span>
-              </div>
-              <div>
-                <span className="text-gray-400">Priority:</span>
-                <span className={`ml-2 ${selectedDispute.priority === 3 ? 'text-red-400' : selectedDispute.priority === 2 ? 'text-yellow-400' : 'text-gray-400'}`}>
-                  {selectedDispute.priority === 3 ? 'High' : selectedDispute.priority === 2 ? 'Medium' : 'Low'}
-                </span>
-              </div>
-              <div>
-                <span className="text-gray-400">Status:</span>
-                <span className="ml-2">{stateOf('dispute', selectedDispute.status).label}</span>
-              </div>
-              <div>
-                <span className="text-gray-400">Created:</span>
-                <span className="ml-2">{utcDate(selectedDispute.created_at).toLocaleString('en-US')}</span>
-              </div>
-            </div>
-
-            {selectedDispute.team && (
-              <div className="text-sm">
-                <h4 id="dispute-team" className="text-gray-400 mb-1">Team</h4>
-                <ul aria-labelledby="dispute-team" className="space-y-1">
-                  {selectedDispute.team.map((member) => (
-                    <li key={member.booster_id} className={member.state === 'former' ? 'text-gray-500' : undefined}>
-                      {[
-                        member.name, TEAM_STATES[member.state], member.plays && GAME_ROLE_LABELS[member.plays],
-                      ].filter(Boolean).join(' · ')}
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            )}
-
-            <DisputeEvidence disputeId={selectedDispute.id} />
-
-            {selectedDispute.status !== 'resolved' && (
-              <div className="border-t border-gray-700 pt-4 mt-4">
-                <h4 className="font-bold mb-3">Quick Actions</h4>
-                <div className="flex flex-wrap gap-2 mb-4">
-                  <button
-                    onClick={() => updateDisputeStatusMutation.mutate({ disputeId: selectedDispute.id, data: { status: 'under_review' } })}
-                    className="px-3 py-1 bg-blue-500/20 text-blue-400 rounded text-sm hover:bg-blue-500/30"
-                  >
-                    Mark Under Review
-                  </button>
-                  <button
-                    onClick={() => updateDisputeStatusMutation.mutate({ disputeId: selectedDispute.id, data: { status: 'escalated' } })}
-                    className="px-3 py-1 bg-red-500/20 text-red-400 rounded text-sm hover:bg-red-500/30"
-                  >
-                    Escalate
-                  </button>
-                </div>
-
-                <h4 className="font-bold mb-3">Resolve Dispute</h4>
-                {selectedDispute.run && (
-                  <p className="mb-3 text-sm text-gray-300">
-                    It is a seat of {selectedDispute.run.name}, which costs {formatGold(selectedDispute.run.price)} with its balance. A refund is given back
-                    {selectedDispute.run.is_closed ? ' now: the gold opens Return gold in its order, and the platform pays it. The boosters keep their share.' : ' when an admin closes the run: it fills the line of this seat.'}
-                  </p>
-                )}
-                <form onSubmit={(e) => {
-                  e.preventDefault()
-                  const formData = new FormData(e.currentTarget)
-                  resolveDisputeMutation.mutate({
-                    disputeId: selectedDispute.id,
-                    data: {
-                      resolution_type: formData.get('resolution_type') as string,
-                      resolution_notes: formData.get('resolution_notes') as string,
-                      refund_amount: formData.get('refund_amount') ? parseInt(formData.get('refund_amount') as string) : undefined,
-                    }
-                  })
-                }}>
-                  <div className="space-y-3">
-                    <div>
-                      <label className="block text-sm text-gray-400 mb-1">Resolution Type</label>
-                      <select name="resolution_type" required className="select w-full">
-                        <option value="">Select resolution...</option>
-                        {!selectedDispute.is_own && <option value="full_refund">Full Refund</option>}
-                        {!selectedDispute.is_own && <option value="partial_refund">Partial Refund</option>}
-                        <option value="redo_service">Redo Service</option>
-                        <option value="booster_warning">Booster Warning{whoIsWarned}</option>
-                        <option value="booster_suspended">Booster Suspended{whoIsWarned}</option>
-                        <option value="no_action">No Action Needed</option>
-                      </select>
-                    </div>
-                    {selectedDispute.is_own ? <p className="text-sm text-gray-400">{ANOTHER_ADMIN_WRITES}</p> : (
-                      <div>
-                        <label className="block text-sm text-gray-400 mb-1">Refund Amount (if applicable)</label>
-                        <input type="number" name="refund_amount" placeholder="Gold amount" min={0} className="input w-full" />
-                      </div>
-                    )}
-                    <div>
-                      <label className="block text-sm text-gray-400 mb-1">Resolution Notes (min 10 characters)</label>
-                      <textarea name="resolution_notes" required minLength={10} rows={3} className="input w-full" placeholder="Describe the resolution in detail..." />
-                    </div>
-                  </div>
-                  <div className="flex justify-end gap-3 mt-4">
-                    <button type="button" onClick={() => setSelectedDispute(null)} className="btn-secondary">
-                      Close
-                    </button>
-                    <button type="submit" className="btn-primary" disabled={resolveDisputeMutation.isPending}>
-                      {resolveDisputeMutation.isPending ? 'Resolving...' : 'Resolve Dispute'}
-                    </button>
-                  </div>
-                </form>
-              </div>
-            )}
-
-            {selectedDispute.status === 'resolved' && selectedDispute.resolution_type && (
-              <div className="border-t border-gray-700 pt-4 mt-4">
-                <h4 className="font-bold mb-2 text-green-400">Resolved</h4>
-                <p className="text-sm"><span className="text-gray-400">Type:</span> {selectedDispute.resolution_type.replace('_', ' ')}</p>
-                {selectedDispute.resolved_at && (
-                  <p className="text-sm"><span className="text-gray-400">Resolved:</span> {utcDate(selectedDispute.resolved_at).toLocaleString('en-US')}</p>
-                )}
-              </div>
-            )}
-          </div>
         )}
       </SlidePanel>
 

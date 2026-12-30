@@ -7,7 +7,6 @@ import { whoGives } from '../../utils/permissions'
 /** The permission that the API asks for in each page of the panel, and what the page is for. The start of the panel is for every
  *  admin: it shows what each account can do. */
 const PAGES: Record<string, { permission: string; does: string }> = {
-  '/admin/stats': { permission: 'MANAGE_ORDERS', does: 'view the statistics' },
   '/admin/orders': { permission: 'MANAGE_ORDERS', does: 'manage the orders' },
   '/admin/raids': { permission: 'MANAGE_ORDERS', does: 'manage the raid runs' },
   '/admin/payments/booster': { permission: 'MANAGE_PAYMENTS', does: 'manage the payouts' },

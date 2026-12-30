@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import { Link } from 'react-router'
-import { customerApi, BoosterProfile } from '../services/api'
+import { customerApi, specialtyName, BoosterProfile } from '../services/api'
 import { StarRatingNumeric as StarRating } from './StarRating'
 import BoosterBadge from './BoosterBadge'
 
@@ -75,7 +75,7 @@ function BoosterProfiles() {
                   key={index}
                   className="px-2 py-1 bg-wow-accent/30 text-wow-gold text-xs rounded"
                 >
-                  {specialty}
+                  {specialtyName(specialty)}
                 </span>
               ))}
             </div>

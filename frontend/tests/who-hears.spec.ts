@@ -97,7 +97,8 @@ test('a notice of the bell opens the page that it is about', async ({ page }) =>
     notice('n-1', 'No Gold Receiver for a Scheduled Order', { url: '/admin/payments/receivers' }),
     notice('n-2', 'Payment Marked as Sent', { url: '/admin/orders/order-1', order_number: 'WOW-1' }),
     notice('n-3', 'Order Completed', { order_number: 'WOW-2' }), notice('n-4', 'Gold Receivers Changed', {}),
-  ], total: 4, unread_count: 0 } });
+    notice('n-5', 'No Dispute Ticket', { url: '/admin/orders/disputes?dispute=dispute-1', order_number: 'WOW-3' }),
+  ], total: 5, unread_count: 0 } });
   await page.getByRole('button', { name: 'Notifications' }).click();
   const links = async (title: string) => page.getByText(title, { exact: true }).locator('xpath=ancestor::div[contains(@class, "group")][1]')
     .getByRole('link').evaluateAll((all) => all.map((link) => [link.textContent, link.getAttribute('href')]));
@@ -107,8 +108,9 @@ test('a notice of the bell opens the page that it is about', async ({ page }) =>
   expect(await links('Order Completed')).toEqual([['View Order', '/lookup?order=WOW-2']]);
   expect(await links('Gold Receivers Changed')).toEqual([]);
   expect(await links('No Gold Receiver for a Scheduled Order')).toEqual([['Open', '/admin/payments/receivers']]);
+  expect(await links('No Dispute Ticket')).toEqual([['Open', '/admin/orders/disputes?dispute=dispute-1']]);  // it is not the order
 
-  await page.getByRole('link', { name: 'Open', exact: true }).click();
+  await page.getByRole('link', { name: 'Open', exact: true }).first().click();
   await expect(page).toHaveURL('/admin/payments/receivers');
 });
 

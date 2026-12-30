@@ -149,7 +149,8 @@ export const QUERY_KEYS = {
     status ? (['disputes', status] as const) : (['disputes'] as const),
   disputeStats: ['dispute-stats'] as const,
   shifts: ['shifts'] as const,
-  autoAssignConfig: ['auto-assign-config'] as const,
+  /** How the boosters are ranked, and who would be first for an order of this kind. */
+  boosterRanking: (category: string) => ['booster-ranking', category] as const,
   auditLogs: (action?: string, resourceType?: string) =>
     ['audit-logs', action, resourceType].filter(Boolean) as string[],
   auditActions: ['audit-actions'] as const,

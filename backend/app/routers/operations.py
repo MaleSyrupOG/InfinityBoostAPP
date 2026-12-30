@@ -16,7 +16,7 @@ from app.database import get_db
 from app.middleware import rate_limit_strict, rate_limit_admin_mutations
 from app.upload_validation import validate_evidence_upload
 from app.models.order import Order, OrderStatus
-from app.models.user import User
+from app.models.user import Specialty, User
 from app.models.operations import (
     Dispute, ShiftStatus, DisputeStatus, DisputeCategory, DisputeResolution, SLABreachStatus
 )
@@ -26,6 +26,7 @@ from app.permissions import (
     MANAGE_ORDERS, MANAGE_USERS, has_permission, leaves_its_gold, refuse_gold_of_ones_own, refuse_unless_can, require_permission,
 )
 from app.services.admin_notices import Discord, tell_admins
+from app.services.booster_ranking import ABOUT_UNKNOWN, FACTORS, MAX_ORDERS, MIN_RATING, asked_by, rank_boosters
 from app.services.bot_webhook import has_bot, tell_bot
 from app.services.operations_service import WITH_TEAM, operations_service, takes_part, team_of
 from app.services.booster_stats import led_by
@@ -55,18 +56,6 @@ class ShiftUpdate(BaseModel):
     specialties: Optional[list[str]] = Field(None, max_length=20)
     max_orders: Optional[int] = Field(None, ge=1, le=50)
     notes: Optional[str] = Field(None, max_length=1000)
-
-
-class AutoAssignConfigUpdate(BaseModel):
-    is_enabled: Optional[bool] = None
-    weight_specialty: Optional[int] = Field(None, ge=0, le=100)
-    weight_rating: Optional[int] = Field(None, ge=0, le=100)
-    weight_workload: Optional[int] = Field(None, ge=0, le=100)
-    weight_availability: Optional[int] = Field(None, ge=0, le=100)
-    weight_response_time: Optional[int] = Field(None, ge=0, le=100)
-    min_rating: Optional[float] = Field(None, ge=1.0, le=5.0)
-    max_concurrent_orders: Optional[int] = Field(None, ge=1, le=MAX_NUMBER)
-    fallback_to_roll: Optional[bool] = None
 
 
 class DisputeCreate(BaseModel):
@@ -336,54 +325,23 @@ async def get_available_boosters(
     return {"available_boosters": boosters}
 
 
-# ==================== AUTO-ASSIGN ENDPOINTS ====================
+# ==================== WHICH BOOSTER TO ASSIGN ====================
 
-@router.get("/auto-assign/config")
-async def get_auto_assign_config(
+@router.get("/booster-recommendations")
+async def explain_booster_recommendations(
+    category: Specialty = "mythic_plus",
+    limit: int = Query(10, ge=1, le=20),
     db: AsyncSession = Depends(get_db),
     current_user: User = require_permission(MANAGE_ORDERS)
 ):
-    """Get auto-assign configuration."""
-    config = await operations_service.get_auto_assign_config(db)
-    await db.commit()
+    """How the boosters are ranked, and who would be first for an order of this kind (admin only)."""
     return {
-        "is_enabled": config.is_enabled,
-        "weights": {
-            "specialty": config.weight_specialty,
-            "rating": config.weight_rating,
-            "workload": config.weight_workload,
-            "availability": config.weight_availability,
-            "response_time": config.weight_response_time
-        },
-        "min_rating": config.min_rating,
-        "max_concurrent_orders": config.max_concurrent_orders,
-        "fallback_to_roll": config.fallback_to_roll,
-        "updated_at": config.updated_at.isoformat() if config.updated_at else None
+        "factors": [{"key": key, "name": one.name, "points": one.points, "about": one.about} for key, one in FACTORS.items()],
+        "about_unknown": ABOUT_UNKNOWN,
+        "min_rating": MIN_RATING,
+        "max_orders": MAX_ORDERS,
+        "recommendations": (await rank_boosters(db, {category}))[:limit],
     }
-
-
-@router.patch("/auto-assign/config")
-async def update_auto_assign_config(
-    data: AutoAssignConfigUpdate,
-    db: AsyncSession = Depends(get_db),
-    current_user: User = require_permission(MANAGE_ORDERS)
-):
-    """Update auto-assign configuration."""
-    # Validate weights sum to 100 if all provided
-    weights = [
-        data.weight_specialty, data.weight_rating, data.weight_workload,
-        data.weight_availability, data.weight_response_time
-    ]
-    if all(w is not None for w in weights):
-        if sum(weights) != 100:
-            raise HTTPException(status_code=400, detail="Weights must sum to 100")
-
-    config = await operations_service.update_auto_assign_config(
-        db, current_user.id, **data.model_dump(exclude_none=True)
-    )
-    await db.commit()
-
-    return {"message": "Configuration updated", "is_enabled": config.is_enabled}
 
 
 @router.get("/booster-recommendations/{order_id}")
@@ -394,27 +352,30 @@ async def get_booster_recommendations(
     current_user: User = require_permission(MANAGE_ORDERS)
 ):
     """Get ranked booster recommendations for an order (admin only)."""
+    from app.models.marketing import Bundle, BundleItem
     from app.models.order import Order
     from sqlalchemy import select
     from sqlalchemy.orm import selectinload
 
     result = await db.execute(
-        select(Order).options(selectinload(Order.service)).where(Order.id == order_id)
+        select(Order).options(
+            selectinload(Order.service), selectinload(Order.bundle).selectinload(Bundle.items).selectinload(BundleItem.service),
+        ).where(Order.id == order_id)
     )
     order = result.scalar_one_or_none()
 
     if not order:
         raise HTTPException(status_code=404, detail="Order not found")
 
-    recommendations = await operations_service.get_booster_recommendations(db, order, limit)
+    ranked = await rank_boosters(db, asked_by(order), order)
 
     return {
         "order_id": str(order_id),
         "order_number": order.order_number,
         "service_name": order.sold_as(order.service),
         "service_category": order.service.category.value if order.service and order.service.category else None,
-        "recommendations": recommendations,
-        "total_available": len([r for r in recommendations if r["is_eligible"]])
+        "recommendations": ranked[:limit],
+        "total_available": len([one for one in ranked if one["is_eligible"]])
     }
 
 
@@ -461,10 +422,7 @@ async def list_disputes(
                 "booster_id": str(d.booster_id) if d.booster_id else None,
                 "booster_name": d.booster.discord_username if d.booster else None,
                 "team": _team(d.order),
-                "run": {
-                    "name": d.order.raid_run.name, "is_closed": d.order.status == OrderStatus.COMPLETED, "price": d.order.booster_pay_base,
-                } if d.order and d.order.raid_run else None,
-                "is_own": leaves_its_gold(current_user, d.order),  # another admin decides what gold it gives back
+                **_about_its_gold(d.order, current_user),
                 "category": d.category.value,
                 "subject": d.subject,
                 "status": d.status.value,
@@ -602,7 +560,21 @@ async def get_dispute(
             if is_admin or not m.is_internal  # Hide internal notes from non-admins
         ],
         "context": _filter_context(dispute.context_snapshot, is_admin, reads_the_gold),
-        "created_at": dispute.created_at.isoformat()
+        "discord_channel_id": dispute.discord_channel_id,
+        **(_about_its_gold(dispute.order, current_user) if is_admin else {}),
+        "created_at": dispute.created_at.isoformat(),
+        "updated_at": (dispute.updated_at or dispute.created_at).isoformat()
+    }
+
+
+def _about_its_gold(order: Order | None, admin: User) -> dict:
+    """What an admin knows before they settle a dispute: the raid run of the order, whose close gives the gold back, and if the order is
+    theirs, because another admin decides what gold that one gives back."""
+    return {
+        "run": {
+            "name": order.raid_run.name, "is_closed": order.status == OrderStatus.COMPLETED, "price": order.booster_pay_base,
+        } if order and order.raid_run else None,
+        "is_own": bool(order) and leaves_its_gold(admin, order),
     }
 
 
@@ -736,7 +708,7 @@ async def create_dispute(
         dispute.discord_channel_id = channel["channel_id"]
         await db.commit()
     elif has_bot():
-        await announce_no_dispute_ticket(db, order, current_user, data.subject, background_tasks)
+        await announce_no_dispute_ticket(db, order, current_user, dispute, background_tasks)
     await db.refresh(dispute)
 
     return {
@@ -847,6 +819,7 @@ async def resolve_dispute(
     from app.models.notification import NotificationType
 
     # Customer notification
+    their_page = f"/disputes?dispute={dispute.id}"
     refund_text = f" Refund: {dispute.refund_amount:,}g." if dispute.refund_amount is not None and dispute.refund_amount > 0 else ""
     if given_back:
         refund_text = f" {what_comes_back(given_back.gold, given_back.loyalty + given_back.affiliate, BY_A_DISPUTE)}"
@@ -859,6 +832,7 @@ async def resolve_dispute(
         title=f"Dispute Resolved: {data.resolution_type.value.replace('_', ' ').title()}",
         message=f"Your dispute for order #{cached_order_number} has been resolved.{refund_text}",
         order_id=dispute.order_id,
+        url=their_page,
     )
 
     # Booster notification (if booster is assigned)
@@ -872,6 +846,7 @@ async def resolve_dispute(
             title=booster_title,
             message=f"Dispute for order #{cached_order_number} resolved: {data.resolution_type.value.replace('_', ' ')}.",
             order_id=dispute.order_id,
+            url=their_page,
         )
 
     # --- Booster warning tracking ---
@@ -896,6 +871,7 @@ async def resolve_dispute(
     customer = await db.get(User, dispute.customer_id)
     booster = await db.get(User, dispute.booster_id) if dispute.booster_id else None
     background_tasks.add_task(tell_bot, "dispute-resolved", {
+        "dispute_id": str(dispute.id),
         "discord_channel_id": dispute.discord_channel_id,
         "customer_discord_id": customer.discord_id if customer else None,
         "booster_discord_id": booster.discord_id if booster else None,

@@ -247,6 +247,9 @@ const DISPUTE = {
   created_at: '2026-12-26T10:00:00', updated_at: '2026-12-26T10:00:00', resolved_at: null,
 };
 
+/** Who is in it, as the API says it of one that is read alone. */
+const WHO = { customer: { id: 'user-1', name: 'Eva', avatar: null }, booster: { id: 'booster-1', name: 'Ana' }, resolution: null };
+
 /** The panel of the admins needs all of this for the rest of its page. */
 const PANEL = {
   '/operations/disputes': { disputes: [{
@@ -254,17 +257,13 @@ const PANEL = {
     assigned_name: null, evidence_count: 2, message_count: 0, team: null,
   }] },
   '/operations/disputes/stats': { total: 1, open: 1, resolved: 0, resolution_rate: 0, by_category: {} },
-  '/operations/auto-assign/config': {
-    is_enabled: false, weights: { specialty: 20, rating: 20, workload: 20, availability: 20, response_time: 20 },
-    min_rating: 4, max_concurrent_orders: 5, fallback_to_roll: true, updated_at: null,
-  },
 };
 
 /** A dispute with a picture and a PDF. `given` is the signature that the API gives, and a file opens
  *  with `files.signature`. */
 async function showEvidence(page: Page, who: 'customer' | 'admin' = 'customer') {
   const { files } = who === 'admin'
-    ? await show(page, 'admin', '/admin/analytics/operations', [], playing, PANEL)
+    ? await show(page, 'admin', '/admin/orders/disputes', [], playing, PANEL)
     : await show(page, 'customer', '/disputes', [], playing, { '/operations/disputes/my': { disputes: [DISPUTE] } });
   const evidence = { given: 'one', files };
   const one = (id: string, kind: string, type: string) => ({
@@ -272,7 +271,7 @@ async function showEvidence(page: Page, who: 'customer' | 'admin' = 'customer') 
     uploaded_by: 'user-1', uploaded_at: '2026-12-26T10:00:00',
   });
   await page.route((url) => url.pathname === '/operations/disputes/dispute-1', (route) => route.fulfill({
-    json: { ...DISPUTE, evidence: [one('one', 'png', 'image'), one('log', 'pdf', 'document')], messages: [] },
+    json: { ...DISPUTE, ...WHO, evidence: [one('one', 'png', 'image'), one('log', 'pdf', 'document')], messages: [] },
   }));
   return evidence;
 }
@@ -333,13 +332,13 @@ test('a picture of the evidence asks for a new link, and an icon says that it is
 
 test('the admins read what each file is, also when the dispute is over, and that there is none', async ({ page }) => {
   const over = { ...PANEL['/operations/disputes'].disputes[0], status: 'resolved', resolution_type: 'no_action', resolved_at: '2026-12-27T10:00:00' };
-  await show(page, 'admin', '/admin/analytics/operations', [], playing, { ...PANEL, '/operations/disputes': { disputes: [over] } });
+  await show(page, 'admin', '/admin/orders/disputes', [], playing, { ...PANEL, '/operations/disputes': { disputes: [over] } });
   const files = [{
     id: 'one', file_url: '/uploads/disputes/one.png?expires=1&signature=one', file_type: 'image', description: 'The boss at 40%',
     uploaded_by: 'user-1', uploaded_at: '2026-12-26T10:00:00',
   }];
   await page.route((url) => url.pathname === '/operations/disputes/dispute-1', (route) => route.fulfill({
-    json: { ...DISPUTE, evidence: files, messages: [] },
+    json: { ...over, ...WHO, resolution: { type: 'no_action', notes: 'Fine', refund_amount: null, resolved_at: over.resolved_at }, evidence: files, messages: [] },
   }));
   await page.getByText('Late', { exact: true }).first().click();
   const panel = page.getByRole('dialog', { name: 'Late' });
@@ -348,14 +347,13 @@ test('the admins read what each file is, also when the dispute is over, and that
   await expect(panel.getByRole('button', { name: /Add Evidence/ })).toHaveCount(0);
 
   files.length = 0;
-  await page.reload();
-  await page.getByText('Late', { exact: true }).first().click();
+  await page.reload();  // it is in the address, so it stays open
 
   await expect(panel.getByText('No evidence uploaded yet')).toBeVisible();
 });
 
 test('the panel says that the evidence could not be read, and not that there is none', async ({ page }) => {
-  await show(page, 'admin', '/admin/analytics/operations', [], playing, PANEL);
+  await show(page, 'admin', '/admin/orders/disputes', [], playing, PANEL);
   await page.route((url) => url.pathname === '/operations/disputes/dispute-1', (route) => route.fulfill({ status: 404, json: { detail: 'Gone' } }));
 
   await page.getByText('Late', { exact: true }).first().click();

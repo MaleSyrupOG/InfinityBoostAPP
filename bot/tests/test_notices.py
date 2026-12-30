@@ -551,7 +551,7 @@ LONG = "Everything went wrong. " * 217 + "The end."  # 4999 characters: the API 
 
 async def resolved(**more) -> tuple[int, dict]:
     return await ask(webhook_handlers.handle_dispute_resolved, **{
-        "discord_channel_id": "70", "customer_discord_id": "222", "booster_discord_id": "111", "order_number": NUMBER,
+        "dispute_id": "d-1", "discord_channel_id": "70", "customer_discord_id": "222", "booster_discord_id": "111", "order_number": NUMBER,
         "resolution_type": "booster_warning", "resolution_notes": LONG, "refund_amount": 5000, **more,
     })
 
@@ -575,7 +575,7 @@ async def test_a_long_explanation_reaches_everybody_and_the_channel_closes(  # n
 
     for embed in (customer_member.dms[0]["embed"], booster_member.dms[0]["embed"], tickets[0].sent[0].embed):
         assert fits(embed) and "Everything went wrong." in str(embed.to_dict())
-        assert "https://app.test/disputes" in str(embed.to_dict())  # with the rest
+        assert "https://app.test/disputes?dispute=d-1" in str(embed.to_dict())  # with the rest
     assert embed_fields(customer_member.dms[0]["embed"])["Refund Amount"] == "5,000g"
     assert tickets[0].deleted
 
@@ -603,11 +603,14 @@ async def test_the_channel_closes_also_when_discord_refuses_its_message(api, tic
     assert tickets[0].deleted
 
 
-async def test_a_short_explanation_is_whole_and_needs_no_link(api, tickets, customer_member):  # noqa: F811
+async def test_the_end_of_a_dispute_opens_it_on_the_web(api, tickets, customer_member, booster_member):  # noqa: F811
+    """Its channel is deleted, so this message is what they keep. A short explanation is whole, and there is no rest to read."""
     await resolved(resolution_notes="They talked about it")
+    await finish(tickets[0])
 
-    text = str(customer_member.dms[0]["embed"].to_dict())
-    assert "They talked about it" in text and "/disputes" not in text
+    for embed in (customer_member.dms[0]["embed"], booster_member.dms[0]["embed"], tickets[0].sent[0].embed):
+        assert embed.url == "https://app.test/disputes?dispute=d-1"
+        assert "They talked about it" in embed.description and "Read the rest" not in embed.description
 
 
 async def test_a_long_dispute_opens_its_channel_with_its_message(dispute, fake_guild):  # noqa: F811
@@ -616,4 +619,13 @@ async def test_a_long_dispute_opens_its_channel_with_its_message(dispute, fake_g
 
     channel, = fake_guild.created
     opened, _ = channel["channel"].sent
-    assert fits(opened.embed) and "https://app.test/disputes" in opened.embed.description
+    assert fits(opened.embed) and "https://app.test/disputes?dispute=d-1" in opened.embed.description
+
+
+async def test_the_channel_of_a_dispute_opens_it_on_the_web(dispute, fake_guild):  # noqa: F811
+    """For whoever is in it, and for the admins who settle it: the page of each one is behind the same address."""
+    assert await dispute("111") == 200
+
+    channel, = fake_guild.created
+    opened, _ = channel["channel"].sent
+    assert opened.embed.url == "https://app.test/disputes?dispute=d-1"

@@ -147,38 +147,25 @@ export interface SLAActiveResponse {
   orders: SLAActiveOrder[]
 }
 
-export interface AutoAssignConfig {
-  is_enabled: boolean
-  weights: {
-    specialty: number
-    rating: number
-    workload: number
-    availability: number
-    response_time: number
-  }
-  min_rating: number
-  max_concurrent_orders: number
-  fallback_to_roll: boolean
-  updated_at: string | null
-}
-
 export interface BoosterRecommendation {
   booster_id: string
   booster_name: string
   booster_avatar: string | null
+  /** The sum of the points, out of 100. */
   score: number
+  /** What each thing gave, by the key of its factor. */
+  points: Record<string, number>
+  /** The factors that nobody knows yet of them: they give half of their points. */
+  unknown: string[]
   rating: number | null
   total_orders: number
   current_orders: number
   max_concurrent: number
-  is_on_shift: boolean
   has_specialty: boolean
-  specialties: string[]
   at_capacity: boolean
   below_min_rating: boolean
   is_eligible: boolean
   flags: {
-    recommended: boolean
     top_choice: boolean
     capacity_warning: boolean
   }
@@ -191,6 +178,16 @@ export interface BoosterRecommendationsResponse {
   service_category: string | null
   recommendations: BoosterRecommendation[]
   total_available: number
+}
+
+/** How the boosters are ranked, and who would be first for an order of one kind. */
+export interface BoosterRanking {
+  factors: { key: string; name: string; points: number; about: string }[]
+  about_unknown: string
+  /** Who has less, or that many orders already, is not recommended. */
+  min_rating: number
+  max_orders: number
+  recommendations: BoosterRecommendation[]
 }
 
 export const operationsApi = {
@@ -209,10 +206,8 @@ export const operationsApi = {
     api.get('/operations/shifts/available', { params: { start_time: startTime, specialty } }),
 
   // Booster Recommendation Algorithm
-  getAutoAssignConfig: () =>
-    api.get<AutoAssignConfig>('/operations/auto-assign/config'),
-  updateAutoAssignConfig: (data: Partial<{ is_enabled: boolean; weight_specialty: number; weight_rating: number; weight_workload: number; weight_availability: number; weight_response_time: number; min_rating: number; max_concurrent_orders: number; fallback_to_roll: boolean }>) =>
-    api.patch('/operations/auto-assign/config', data),
+  getBoosterRanking: (category: string) =>
+    api.get<BoosterRanking>('/operations/booster-recommendations', { params: { category } }),
   getBoosterRecommendations: (orderId: string, limit?: number) =>
     api.get<BoosterRecommendationsResponse>(`/operations/booster-recommendations/${orderId}`, { params: { limit } }),
 

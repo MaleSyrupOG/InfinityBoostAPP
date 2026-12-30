@@ -133,7 +133,7 @@ for (const discord of [true, false, null]) {
 
 test('the card of the pending orders has no arrow', async ({ page }) => {
   // It compared all the orders of two periods: more orders looked like something bad, with none pending
-  await open(page, '/admin/people/users');
+  await open(page, '/admin');
   await page.route('**/analytics/revenue**', (route) => route.fulfill({
     json: { total_orders: new URL(route.request().url()).searchParams.get('days') === '7' ? 30 : 40, total_revenue: 0, data: [] },
   }));

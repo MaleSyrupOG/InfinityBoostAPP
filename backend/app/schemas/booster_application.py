@@ -2,6 +2,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 from datetime import datetime
 from uuid import UUID
 from app.models.booster_application import BoosterApplicationStatus, PaymentPreference
+from app.models.user import BOOSTER_SPECIALTIES
 from app.validation import sanitize_string, validate_discord_id, validate_url
 
 
@@ -46,11 +47,10 @@ class BoosterApplicationForm(BaseModel):
     @field_validator('specialties')
     @classmethod
     def validate_specialties(cls, v):
-        valid_specialties = ['mythic_plus', 'raid', 'pvp', 'leveling', 'achievement']
         if not v or len(v) == 0:
             raise ValueError("Please select at least one specialty")
         for spec in v:
-            if spec not in valid_specialties:
+            if spec not in BOOSTER_SPECIALTIES:
                 raise ValueError(f"Invalid specialty: {spec}")
         return v
 

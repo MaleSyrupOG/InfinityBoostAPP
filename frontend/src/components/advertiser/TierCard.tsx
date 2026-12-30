@@ -1,8 +1,6 @@
-import { useEffect, useRef, useState } from 'react'
+import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { Link } from 'react-router'
-import { ChevronDown, ChevronUp, Shield } from 'lucide-react'
-import { toast } from 'sonner'
+import { ChevronDown, ChevronUp } from 'lucide-react'
 import { advertiserApi } from '../../services/api'
 import TierBadge from './TierBadge'
 import TierProgressBar from './TierProgressBar'
@@ -25,57 +23,16 @@ function TierCardSkeleton() {
   )
 }
 
+/** How far they are from the next tier. Only in Tier Progress: the other pages have the line of AdvertiserStatsBar, which reads it again. */
 function TierCard() {
   const [showBenefits, setShowBenefits] = useState(false)
-  const [justPromoted, setJustPromoted] = useState(false)
-  const prevTierRef = useRef<string | null>(null)
 
   const { data, isLoading, isError, refetch } = useQuery({
     queryKey: ['advertiser-tier'],
     queryFn: () => advertiserApi.getTierProgress(),
-    refetchInterval: 30000,
   })
 
   const tier = data?.data
-
-  useEffect(() => {
-    if (!tier) return
-
-    const currentTier = tier.current_tier_display
-    const prevTier = prevTierRef.current
-
-    if (prevTier !== null && prevTier !== currentTier) {
-      const tierOrder = ['Bronze', 'Silver', 'Gold', 'Platinum', 'Diamond']
-      const prevIdx = tierOrder.indexOf(prevTier)
-      const currIdx = tierOrder.indexOf(currentTier)
-
-      if (currIdx > prevIdx) {
-        // Promotion
-        setJustPromoted(true)
-        toast.success(
-          `Congratulations! You've been promoted to ${currentTier}!`,
-          {
-            icon: <Shield size={20} style={{ color: tier.current_color }} />,
-            style: { borderLeft: `4px solid ${tier.current_color}` },
-            duration: 6000,
-          }
-        )
-        setTimeout(() => setJustPromoted(false), 3000)
-      } else if (currIdx < prevIdx) {
-        // Demotion
-        toast(
-          `Your tier has been updated to ${currentTier}. Keep going — you can earn it back!`,
-          {
-            icon: <Shield size={20} style={{ color: tier.current_color }} />,
-            style: { borderLeft: `4px solid ${tier.current_color}` },
-            duration: 6000,
-          }
-        )
-      }
-    }
-
-    prevTierRef.current = currentTier
-  }, [tier])
 
   if (isLoading) return <TierCardSkeleton />
 
@@ -102,7 +59,7 @@ function TierCard() {
       <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
         {/* Left: Badge + Rate */}
         <div className="flex items-center gap-4">
-          <TierBadge tier={tier.current_tier_display} color={tier.current_color} size="lg" animate={justPromoted} />
+          <TierBadge tier={tier.current_tier_display} color={tier.current_color} size="lg" />
           <div>
             <div className="text-lg font-bold text-white">{tier.current_rate_display}</div>
             <div className="text-sm text-gray-400">Commission rate</div>
@@ -186,13 +143,6 @@ function TierCard() {
           ))}
         </div>
       )}
-
-      {/* Footer links */}
-      <div className="flex items-center justify-end">
-        <Link to="/advertiser/tier/history" className="text-sm text-wow-gold hover:underline">
-          View tier history
-        </Link>
-      </div>
     </div>
   )
 }

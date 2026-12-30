@@ -104,7 +104,7 @@ async def test_a_long_dispute_keeps_the_link_of_the_bot(dispute, fake_guild):  #
 
     embed = fake_guild.created[0]["channel"].sent[0].embed
     assert_shown(embed)
-    assert len(embed.description) <= 4096 and "[Read the rest on the website](https://app.test/disputes)" in embed.description
+    assert len(embed.description) <= 4096 and "[Read the rest on the website](https://app.test/disputes?dispute=d-1)" in embed.description
 
 
 async def test_how_a_dispute_ended(api, tickets, customer_member):  # noqa: F811

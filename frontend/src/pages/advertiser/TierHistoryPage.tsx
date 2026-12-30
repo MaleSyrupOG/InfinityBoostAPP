@@ -4,6 +4,7 @@ import { advertiserApi } from '../../services/api'
 import { SEO } from '../../components/SEO'
 import EmptyState from '../../components/EmptyState'
 import TierBadge from '../../components/advertiser/TierBadge'
+import TierCard from '../../components/advertiser/TierCard'
 import { formatLocalTime } from '../../utils/orderTime'
 
 const TRIGGER_LABELS: Record<string, string> = {
@@ -69,6 +70,8 @@ function TierHistoryPage() {
   return (
     <div className="space-y-6">
       <SEO title="Tier History" description="View your tier change history." keywords="tier, history" noIndex />
+
+      <TierCard />
 
       <div className="card p-6">
         <h2 className="text-xl font-bold mb-4">Tier History</h2>

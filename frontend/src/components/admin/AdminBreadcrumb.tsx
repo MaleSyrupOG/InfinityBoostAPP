@@ -1,4 +1,5 @@
 import { useLocation } from 'react-router'
+import { useOpenOrder } from '../../hooks/useOpenOrder'
 import { runPageTitle } from '../../utils/raids'
 
 interface RouteInfo {
@@ -8,9 +9,9 @@ interface RouteInfo {
 
 const ROUTE_MAP: Record<string, RouteInfo> = {
   '/admin': { title: 'Command Center', breadcrumb: ['Dashboard'] },
-  '/admin/stats': { title: 'Stats Overview', breadcrumb: ['Dashboard', 'Stats Overview'] },
   '/admin/orders': { title: 'All Orders', breadcrumb: ['Orders'] },
   '/admin/orders/import': { title: 'Bulk Import', breadcrumb: ['Orders', 'Bulk Import'] },
+  '/admin/orders/disputes': { title: 'Disputes', breadcrumb: ['Orders', 'Disputes'] },
   '/admin/raids': { title: 'Raid Runs', breadcrumb: ['Orders', 'Raid Runs'] },
   '/admin/payments/booster': { title: 'Booster Pays', breadcrumb: ['Payments', 'Booster Pays'] },
   '/admin/payments/advertiser': { title: 'Advertiser Pays', breadcrumb: ['Payments', 'Advertiser Pays'] },
@@ -51,7 +52,9 @@ function deriveFromPathname(pathname: string): RouteInfo {
 
 function AdminBreadcrumb() {
   const { pathname } = useLocation()
-  const routeInfo = ROUTE_MAP[pathname] ?? deriveFromPathname(pathname)
+  const openOrder = useOpenOrder()
+  const routeInfo = ROUTE_MAP[pathname]
+    ?? (openOrder ? { title: openOrder, breadcrumb: ['Orders', openOrder] } : deriveFromPathname(pathname))
 
   return (
     <div className="px-6 py-2 border-b border-wow-accent/30">

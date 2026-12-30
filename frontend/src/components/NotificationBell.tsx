@@ -2,6 +2,7 @@ import { useState, useRef, useEffect } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { notificationsApi, Notification } from '../services/api'
 import { Link } from 'react-router'
+import { ROUTES } from '../constants/routes'
 import { deadline } from '../pages/booster/shared/RollCountdown'
 import { orderStatus } from '../utils/status'
 import { showTimes } from '../utils/format'
@@ -14,7 +15,7 @@ const ofStatus = (status: string) => {
 
 /** The page that a notice opens, and what its link says. */
 function pageOf({ url, order_number }: Notification): [string, string] | null {
-  if (url) return [url, url.startsWith('/admin/orders/') ? 'View Order' : 'Open']
+  if (url) return [url, url.startsWith('/admin/orders/') && !url.startsWith(ROUTES.adminDisputes) ? 'View Order' : 'Open']
   return order_number ? [`/lookup?order=${order_number}`, 'View Order'] : null
 }
 

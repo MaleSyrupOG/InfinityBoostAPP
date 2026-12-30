@@ -4,50 +4,29 @@ import type { CameWith, OrderPayment } from '../../services/api'
 import type { Toast } from '../../components/admin/shared'
 import { GAVE_IT_BACK } from '../../components/admin/NoSeatLeft'
 import type { Team } from '../../utils/team'
+import type { OrderForm } from './OrderActionButtons'
 import { apiReason } from '../../utils/apiError'
 
 interface UseOrderDetailMutationsParams {
   orderId: string | undefined
   addToast: (toast: Omit<Toast, 'id'>) => void
-  setShowPaymentForm: (v: boolean) => void
-  setShowTeamForm: (v: boolean) => void
   setCancelTarget: (v: any) => void
   setConfirmPaymentTarget: (v: any) => void
-  setShowRejectForm: (v: boolean) => void
-  setRejectReason: (v: string) => void
-  setShowOverrideForm: (v: boolean) => void
-  setOverrideStatus: (v: string) => void
-  setOverrideReason: (v: string) => void
   setOverrideConfirmPending: (v: boolean) => void
-  setShowAssignForm: (v: boolean) => void
-  setShowReassignForm: (v: boolean) => void
-  setReassignBoosterId: (v: string) => void
-  setReassignReason: (v: string) => void
-  setShowPartialReview: (v: boolean) => void
-  setPartialDecision: (v: 'complete' | 'reassign' | 'continue') => void
-  setPartialReason: (v: string) => void
+  /** This form did what it was for. */
+  formIsDone: (form: OrderForm) => void
+  /** A review that ends in another booster: their form, with the reason that was written. */
+  reassignInstead: (reason: string) => void
 }
 
 export function useOrderDetailMutations({
   orderId,
   addToast,
-  setShowPaymentForm,
-  setShowTeamForm,
   setCancelTarget,
   setConfirmPaymentTarget,
-  setShowRejectForm,
-  setRejectReason,
-  setShowOverrideForm,
-  setOverrideStatus,
-  setOverrideReason,
   setOverrideConfirmPending,
-  setShowAssignForm,
-  setShowReassignForm,
-  setReassignBoosterId,
-  setReassignReason,
-  setShowPartialReview,
-  setPartialDecision,
-  setPartialReason,
+  formIsDone,
+  reassignInstead,
 }: UseOrderDetailMutationsParams) {
   const queryClient = useQueryClient()
 
@@ -96,7 +75,7 @@ export function useOrderDetailMutations({
     mutationFn: (data: OrderPayment) => adminApi.recordPayment(data),
     onSuccess: (_answer, { give_back }) => {
       invalidateAll()
-      setShowPaymentForm(false)
+      formIsDone('payment')
       addToast(give_back ? GAVE_IT_BACK : { type: 'success', title: 'Payment recorded' })
     },
     onError: (error: any) => {
@@ -109,7 +88,7 @@ export function useOrderDetailMutations({
     mutationFn: ({ orderId, team }: { orderId: string; team: Team }) => adminApi.setOrderTeam(orderId, team),
     onSuccess: () => {
       invalidateAll()
-      setShowTeamForm(false)
+      formIsDone('team')
       addToast({ type: 'success', title: 'Boosters needed updated' })
     },
     onError: (error: any) => {
@@ -123,7 +102,7 @@ export function useOrderDetailMutations({
       adminApi.assignBooster(orderId, boosterId, version),
     onSuccess: () => {
       invalidateAll()
-      setShowAssignForm(false)
+      formIsDone('assign')
       addToast({ type: 'success', title: 'Booster assigned' })
     },
     onError: (error: any) => {
@@ -161,8 +140,7 @@ export function useOrderDetailMutations({
       adminApi.rejectPayment(orderId, reason),
     onSuccess: () => {
       invalidateAll()
-      setShowRejectForm(false)
-      setRejectReason('')
+      formIsDone('reject')
       addToast({ type: 'success', title: 'Payment rejected', message: 'Customer will be notified' })
     },
     onError: (error: Error) => {
@@ -175,9 +153,7 @@ export function useOrderDetailMutations({
       adminApi.overrideOrderStatus(orderId, status, reason, version),
     onSuccess: () => {
       invalidateAll()
-      setShowOverrideForm(false)
-      setOverrideStatus('')
-      setOverrideReason('')
+      formIsDone('override')
       setOverrideConfirmPending(false)
       addToast({ type: 'success', title: 'Status overridden', message: 'Order status has been updated' })
     },
@@ -192,9 +168,7 @@ export function useOrderDetailMutations({
       adminApi.reassignBooster(orderId, boosterId, reason, version),
     onSuccess: () => {
       invalidateAll()
-      setShowReassignForm(false)
-      setReassignBoosterId('')
-      setReassignReason('')
+      formIsDone('reassign')
       addToast({ type: 'success', title: 'Booster reassigned', message: 'Order has been reassigned to a new booster' })
     },
     onError: (error: any) => {
@@ -207,16 +181,13 @@ export function useOrderDetailMutations({
       adminApi.reviewPartialCompletion(orderId, decision, reason, version),
     onSuccess: (_data, variables) => {
       invalidateAll()
-      setShowPartialReview(false)
       if (variables.decision === 'reassign') {
-        setReassignReason(variables.reason)
-        setShowReassignForm(true)
+        reassignInstead(variables.reason)
         addToast({ type: 'success', title: 'Review recorded', message: 'Now select a new booster to reassign.' })
       } else {
+        formIsDone('partial')
         addToast({ type: 'success', title: 'Review recorded', message: 'Partial completion review has been recorded' })
       }
-      setPartialDecision('continue')
-      setPartialReason('')
     },
     onError: (error: any) => {
       refused('Review failed', error)

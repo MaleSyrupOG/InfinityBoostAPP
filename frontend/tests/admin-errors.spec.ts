@@ -98,11 +98,11 @@ const TABS: Tab[] = [
   },
   {
     name: 'Stats',
-    path: '/admin/stats',
+    path: '/admin',
     api: /\/admin\/stats$/,
     okBody: STATS,
     what: 'the statistics',
-    emptyText: 'Gold paid in completed orders, less what their boosters and advertisers earn',
+    emptyText: 'No orders yet.',
     loadedText: '40,625g',
   },
 ];
@@ -175,8 +175,7 @@ for (const tab of TABS) {
   });
 }
 
-test('the admin header shows no figures it could not load', async ({ page }) => {
-  // The header bar reads the same /admin/stats as the Stats tab.
+test('Command Center shows no figures it could not load', async ({ page }) => {
   await openTab(page, TABS[2], () => 500);
 
   const bar = page.locator('[data-walkthrough="stats-bar"]');

@@ -20,7 +20,10 @@ import {
 } from '../../services/api'
 import { useAuth } from '../../context/AuthContext'
 import { hasPermission } from '../../services/api/auth'
+import AdminStatsBar from '../../components/admin/AdminStatsBar'
 import HelpTooltip from '../../components/admin/shared/HelpTooltip'
+import { QUERY_KEYS } from '../../constants/queryKeys'
+import { ROUTES } from '../../constants/routes'
 import { deadline } from '../booster/shared/RollCountdown'
 
 interface Counted { loading: boolean; failed: boolean; value: number }
@@ -97,7 +100,7 @@ export default function CommandCenter() {
   const totalUnpaidGold = payoutQueue.reduce((sum: number, b: any) => sum + (b.total_unpaid_gold || 0), 0)
 
   const { data: disputeStatsData, isLoading: disputesLoading, isLoadingError: disputesFailed } = useQuery({
-    queryKey: ['admin-dispute-stats'],
+    queryKey: QUERY_KEYS.disputeStats,
     queryFn: () => operationsApi.getDisputeStats(),
     enabled: managesOrders,
     staleTime: 30_000,
@@ -230,7 +233,7 @@ export default function CommandCenter() {
 
         {/* Active Disputes */}
         {managesOrders && <Link
-          to="/admin/analytics/operations"
+          to={ROUTES.adminDisputes}
           className="block bg-purple-400/10 border border-purple-400/30 rounded-xl p-5 hover:scale-[1.02] transition-transform"
         >
           <div className="flex items-start justify-between">
@@ -308,6 +311,8 @@ export default function CommandCenter() {
         )}
 
       </div>
+
+      {managesOrders && <AdminStatsBar />}
     </div>
   )
 }

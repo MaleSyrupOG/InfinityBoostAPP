@@ -218,7 +218,7 @@ class AnalyticsService:
                 "avg_response_minutes": stats.get("avg_response_minutes"),
                 "acceptance_rate": stats.get("acceptance_rate"),
                 "active_orders": active_counts.get(b.id, 0),
-                "specialties": [s.strip() for s in b.booster_specialties.split(",")] if b.booster_specialties else [],
+                "specialties": b.specialties,
                 "is_available": b.is_available,
             })
 

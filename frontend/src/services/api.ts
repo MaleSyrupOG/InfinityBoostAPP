@@ -13,7 +13,7 @@ export { gamesApi } from './api/games'
 export type { Game, CreateGameData } from './api/games'
 
 // Services & Categories
-export { servicesApi, categoriesApi, CATEGORY_DISPLAY } from './api/services'
+export { servicesApi, categoriesApi, CATEGORY_DISPLAY, specialtyName } from './api/services'
 export type { Service, ServiceOption, ChoiceItem, ServicePrice, GameBrief, Category, CreateServiceData } from './api/services'
 
 // Raid runs
@@ -121,7 +121,6 @@ export type {
   SLAStats,
   SLAActiveOrder,
   SLAActiveResponse,
-  AutoAssignConfig,
   BoosterRecommendation,
   BoosterRecommendationsResponse,
 } from './api/operations'

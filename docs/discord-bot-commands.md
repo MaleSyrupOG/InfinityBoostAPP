@@ -154,7 +154,8 @@ see it there, and who takes care of it. Each one links to the page that the bell
 | The list of Gold Receivers changed | In private, to the ones who manage the payments | |
 
 A new dispute has a channel of its own, and a new application the one of the applications. If the bot is off, or cannot write in that
-channel, the bell of the website has it.
+channel, the bell of the website has it. The title of the message of a dispute, when it starts and when it ends, opens it on the website:
+for the admins of the orders in Orders, Disputes, where they settle it, and for the others in their own disputes.
 
 The role of an admin is given and taken away in the server, and the website follows it: Users shows it and does not change it.
 The characters that receive the gold of the customers are in Payments, Gold Receivers. The quick reply Payment Info of a

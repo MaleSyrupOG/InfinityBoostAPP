@@ -14,6 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.customer_experience import STEP_INFO
 from app.models.notification import NotificationType
+from app.models.operations import Dispute
 from app.models.order import Order, OrderBooster, OrderBoosterStatus, OrderStatus
 from app.models.service import Service
 from app.models.transaction import Transaction
@@ -246,14 +247,16 @@ async def announce_no_order_ticket(db: AsyncSession, order: Order, tasks: Backgr
     )
 
 
-async def announce_no_dispute_ticket(db: AsyncSession, order: Order, who: User, subject: str, tasks: BackgroundTasks) -> None:
+async def announce_no_dispute_ticket(
+    db: AsyncSession, order: Order, who: User, dispute: Dispute, tasks: BackgroundTasks,
+) -> None:
     """Somebody opened a dispute and has no channel, which is what calls the admins: they hear it here."""
     await tell_admins(
         db, MANAGE_ORDERS, "No Dispute Ticket",
-        f"{who.discord_username} opened a dispute about order {order.order_number}: {subject}. Discord did not open its ticket, or did "
+        f"{who.discord_username} opened a dispute about order {order.order_number}: {dispute.subject}. Discord did not open its ticket, or did "
         "not answer, so talk to them. Its category may be full (Discord takes 50 channels in each one), or the bot may be off or "
         "without permission.",
-        "/admin/analytics/operations", order=order, tasks=tasks, discord=Discord.CHANNEL, call=True,
+        f"/admin/orders/disputes?dispute={dispute.id}", order=order, tasks=tasks, discord=Discord.CHANNEL, call=True,
     )
 
 

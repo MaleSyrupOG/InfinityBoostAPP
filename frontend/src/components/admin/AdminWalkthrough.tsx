@@ -26,7 +26,7 @@ const ALL_STEPS: WalkthroughStep[] = [
   {
     target: '[data-walkthrough="stats-bar"]',
     title: 'Key Metrics',
-    description: 'Real-time platform stats with trend comparisons. Green arrows mean improvement, red means declining.',
+    description: 'In Command Center: how the platform goes, with the orders in each status. Green arrows mean improvement, red means declining.',
     permission: 'MANAGE_ORDERS',
   },
   {
@@ -152,6 +152,12 @@ export default function AdminWalkthrough({ triggerCount = 0, onComplete }: Admin
     const rect = onScreen(steps[safeStep].target)
     setTargetRect(rect ?? null)
     setPosition(rect ? computePosition(rect) : inTheMiddle())
+  }, [active, safeStep, steps])
+
+  // Command Center can be longer than the screen, and what is not on it cannot be pointed at
+  useEffect(() => {
+    if (!active || steps.length === 0) return
+    document.querySelector(`main ${steps[safeStep].target}`)?.scrollIntoView({ block: 'nearest' })
   }, [active, safeStep, steps])
 
   // Patch #6: only register listeners when walkthrough is active

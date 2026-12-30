@@ -43,7 +43,7 @@ const card = (page: Page) => page.getByRole('region', { name: 'Your tier status'
 for (const width of [390, 1440]) {
   test(`the tiers say their rate and how they are reached, at ${width} px`, async ({ page }) => {
     await page.setViewportSize({ width, height: 900 });
-    await open(page, '/advertiser/orders', { '/advertiser/tier': progress('Bronze', 'Silver') });
+    await open(page, '/advertiser/tier/history', { '/advertiser/tier': progress('Bronze', 'Silver') });
 
     await expect(card(page)).toContainText(`Next tier: Silver — ${RULES.Silver[1]}`);
     await expect(card(page)).toContainText('4 of 10 orders');
@@ -55,11 +55,11 @@ for (const width of [390, 1440]) {
 }
 
 test('a completion rate with decimals is told with them', async ({ page }) => {
-  await open(page, '/advertiser/orders', {
+  await open(page, '/advertiser/tier/history', {
     '/advertiser/tier': { ...progress('Bronze', 'Silver'), completion_rate: 0.8235, next_tier_completion_required: 0.825 },
   });
 
-  await expect(card(page)).toContainText('82.35% of 82.5% completion rate');
+  await expect(card(page)).toContainText('82.35% (82.5% needed)');
 });
 
 for (const [current, says] of [
@@ -67,7 +67,7 @@ for (const [current, says] of [
   ['Diamond', 'You have reached the highest tier. Keep up the great work!'],
 ] as const) {
   test(`nothing says that orders lead further than ${current}`, async ({ page }) => {
-    await open(page, '/advertiser/orders', { '/advertiser/tier': progress(current, null) });
+    await open(page, '/advertiser/tier/history', { '/advertiser/tier': progress(current, null) });
 
     await expect(card(page)).toContainText(says);
     await expect(card(page).getByRole('meter')).toHaveCount(0);
@@ -76,7 +76,7 @@ for (const [current, says] of [
 
 test('nobody is told to do anything to keep a tier', async ({ page }) => {
   // An older API can still send the warning. Nobody goes down a tier by itself: only an admin changes it.
-  await open(page, '/advertiser/orders', { '/advertiser/tier': {
+  await open(page, '/advertiser/tier/history', { '/advertiser/tier': {
     ...progress('Silver', 'Platinum'), grace_period_active: true, grace_period_message: 'Complete 10 more orders to maintain Silver tier',
   } });
 

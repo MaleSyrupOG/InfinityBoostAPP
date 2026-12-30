@@ -279,8 +279,9 @@ async def test_a_dispute_without_gold_is_theirs_too_and_the_owner_gives_it_back(
     first, second = await disputed(which), await disputed(which)
 
     async def listed(who) -> set[bool]:
-        """The page asks nobody for the gold that they cannot decide."""
-        return {one["is_own"] for one in (await _ok(who.get("/operations/disputes")))["disputes"]}
+        """The page asks nobody for the gold that they cannot decide. The list says it, and each one alone too."""
+        rows = (await _ok(who.get("/operations/disputes")))["disputes"]
+        return {one["is_own"] for one in rows} | {(await _ok(who.get(f"/operations/disputes/{one['id']}")))["is_own"] for one in rows}
 
     assert (await listed(as_user(goldie)), await listed(admin_client)) == ({True}, {False})
     await _ok(_resolve(as_user(goldie), first, resolution_type="no_action"))

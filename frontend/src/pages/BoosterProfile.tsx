@@ -1,6 +1,6 @@
 import { useParams, useSearchParams, Link } from 'react-router'
 import { useQuery } from '@tanstack/react-query'
-import { customerApi, BoosterProfile as BoosterProfileType, BoosterReviewsResponse, Review } from '../services/api'
+import { customerApi, specialtyName, BoosterProfile as BoosterProfileType, BoosterReviewsResponse, Review } from '../services/api'
 import InfinityLoader from '../components/InfinityLoader'
 import { SEO } from '../components/SEO'
 import StarRating from '../components/StarRating'
@@ -200,7 +200,7 @@ function BoosterProfile() {
     "@context": "https://schema.org",
     "@type": "Person",
     "name": booster.discord_username,
-    ...(booster.booster_specialties.length > 0 ? { "knowsAbout": booster.booster_specialties } : {}),
+    ...(booster.booster_specialties.length > 0 ? { "knowsAbout": booster.booster_specialties.map(specialtyName) } : {}),
     ...(booster.average_rating !== null && reviewsResponse && reviewsResponse.total > 0
       ? {
           "aggregateRating": {
@@ -291,7 +291,7 @@ function BoosterProfile() {
                       key={index}
                       className="px-2 py-1 bg-wow-accent/30 text-wow-gold text-xs rounded"
                     >
-                      {specialty}
+                      {specialtyName(specialty)}
                     </span>
                   ))}
                 </div>

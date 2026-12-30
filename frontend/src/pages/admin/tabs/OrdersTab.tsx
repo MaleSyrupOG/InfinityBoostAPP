@@ -1,6 +1,6 @@
 import StatusBadge, { TeamStatusBadge } from '../../../components/ui/StatusBadge'
 import { formatDateTime, formatGold, goldPaid, isPaidWithBalance, orderPrice } from '../../../utils/format'
-import { orderStatus, teamStatusToShow } from '../../../utils/status'
+import { orderStatus } from '../../../utils/status'
 import { useState, useEffect, useMemo } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate } from 'react-router'
@@ -11,7 +11,7 @@ import { ordersApi, adminApi, operationsApi, Order, OrderPayment, OrderTransitio
 import CurrentStage from '../../../components/admin/CurrentStage'
 import OrderRefund, { RefundBadge } from '../../../components/OrderRefund'
 import type { SLAActiveOrder } from '../../../services/api'
-import GroupComposition from '../../../components/GroupComposition'
+import OrderBoosters from '../../../components/admin/OrderBoosters'
 import { DataTable, type Column, SlidePanel, useToast, SLABadge } from '../../../components/admin/shared'
 import CancelOrderDialog from '../../../components/admin/CancelOrderDialog'
 import GoldCode, { NO_CODE, cameWith, saysCode } from '../../../components/admin/GoldCode'
@@ -26,6 +26,7 @@ import { sameTeam, teamProblem, teamToSave, type Team } from '../../../utils/tea
 import TeamFields from '../../../components/admin/TeamFields'
 import { Maximize2, UserPlus, CheckCircle, XCircle, CreditCard, Plus } from 'lucide-react'
 import CreateOrderModal from '../../../components/admin/CreateOrderModal'
+import RecommendedBoosters from '../../../components/admin/RecommendedBoosters'
 import { apiReason } from '../../../utils/apiError'
 
 // ---------------------------------------------------------------------------
@@ -670,50 +671,7 @@ export default function OrdersTab() {
               </div>
             </div>
 
-            {/* GroupComposition for multi-booster orders */}
-            {isMultiBoosterOrder(panelOrder) && (
-              <GroupComposition
-                orderBoosters={panelOrder.order_boosters || []}
-                requiredBoosters={panelOrder.required_boosters || 1}
-                assemblyStatus={teamStatusToShow(panelOrder)}
-                showPayouts={true}
-              />
-            )}
-
-            {/* Per-booster payment breakdown */}
-            {panelOrder.order_boosters && panelOrder.order_boosters.length > 0 && (
-              <div>
-                <h3 className="text-sm font-semibold text-gray-400 uppercase tracking-wider mb-3">Booster Payments</h3>
-                <div className="space-y-2">
-                  {panelOrder.order_boosters
-                    .filter(isCurrentBooster)
-                    .map((ob) => (
-                      <div key={ob.id} className="flex items-center justify-between bg-wow-accent/40 rounded-lg px-3 py-2">
-                        <div className="flex items-center space-x-2">
-                          {ob.booster_discord_avatar && (
-                            <img src={ob.booster_discord_avatar} alt="" className="w-6 h-6 rounded-full" />
-                          )}
-                          <span className="text-sm">{ob.booster_discord_username ?? 'Unknown'}</span>
-                        </div>
-                        <div className="flex items-center gap-3">
-                          {ob.payout_amount != null && (
-                            <span className="text-sm text-wow-gold font-medium">
-                              {formatGold(ob.payout_amount)}
-                            </span>
-                          )}
-                          <span className={`px-2 py-0.5 rounded text-xs font-medium ${
-                            ob.payment_status === 'paid'
-                              ? 'bg-green-500/20 text-green-400'
-                              : 'bg-red-500/20 text-red-400'
-                          }`}>
-                            {ob.payment_status === 'paid' ? 'Paid' : 'Unpaid'}
-                          </span>
-                        </div>
-                      </div>
-                    ))}
-                </div>
-              </div>
-            )}
+            <OrderBoosters order={panelOrder} />
 
             {/* Inline Payment Form */}
             {showPaymentForm && panelOrder.hand_over && (
@@ -832,69 +790,16 @@ export default function OrdersTab() {
                       <div key={i} className="h-16 bg-wow-accent/50 animate-pulse rounded-lg" />
                     ))}
                   </div>
-                ) : recommendationsData?.data?.recommendations.length === 0 ? (
-                  <div className="text-center py-6 text-gray-400 text-sm">No boosters available</div>
-                ) : (
-                  <div className="space-y-2 max-h-[400px] overflow-y-auto">
-                    {recommendationsData?.data?.recommendations.map((rec, index) => (
-                      <div
-                        key={rec.booster_id}
-                        className={`flex items-center justify-between p-3 rounded-lg transition-colors ${
-                          rec.flags.top_choice
-                            ? 'bg-green-500/10 border border-green-500/30'
-                            : rec.is_eligible
-                              ? 'bg-wow-accent hover:bg-wow-accent/80'
-                              : 'bg-gray-800/50 opacity-60'
-                        }`}
-                      >
-                        <div className="flex items-center space-x-3 min-w-0">
-                          <div className="text-sm font-bold text-gray-500 w-5 shrink-0">#{index + 1}</div>
-                          {rec.booster_avatar ? (
-                            <img src={rec.booster_avatar} alt="" className="w-8 h-8 rounded-full shrink-0" />
-                          ) : (
-                            <div className="w-8 h-8 rounded-full bg-gray-700 flex items-center justify-center shrink-0">
-                              <span className="text-gray-400 text-sm">{rec.booster_name?.[0]?.toUpperCase()}</span>
-                            </div>
-                          )}
-                          <div className="min-w-0">
-                            <div className="flex items-center gap-1.5 flex-wrap">
-                              <span className="font-semibold text-sm truncate">{rec.booster_name}</span>
-                              {rec.flags.top_choice && (
-                                <span className="text-xs px-1.5 py-0.5 bg-green-500/20 text-green-400 rounded">Top</span>
-                              )}
-                              {rec.has_specialty && (
-                                <span className="text-xs px-1.5 py-0.5 bg-purple-500/20 text-purple-400 rounded">Spec</span>
-                              )}
-                            </div>
-                            <div className="flex items-center gap-2 text-xs text-gray-400 mt-0.5">
-                              <span>Score: {rec.score}</span>
-                              <span>Rating: {rec.rating ? rec.rating.toFixed(1) : 'N/A'}</span>
-                              <span className={rec.flags.capacity_warning ? 'text-orange-400' : ''}>{rec.current_orders}/{rec.max_concurrent}</span>
-                            </div>
-                            {!rec.is_eligible && (
-                              <div className="text-xs text-red-400 mt-0.5">
-                                {rec.at_capacity && 'At capacity'}
-                                {rec.below_min_rating && 'Below min rating'}
-                              </div>
-                            )}
-                          </div>
-                        </div>
-                        <button
-                          onClick={() => assignBoosterMutation.mutate({ orderId: panelOrder.id, boosterId: rec.booster_id })}
-                          disabled={rec.below_min_rating || assignBoosterMutation.isPending}
-                          className={`px-3 py-1.5 rounded text-xs font-semibold shrink-0 transition-colors ${
-                            rec.below_min_rating
-                              ? 'bg-gray-700 text-gray-500 cursor-not-allowed'
-                              : rec.at_capacity
-                                ? 'bg-orange-600 hover:bg-orange-700 text-white'
-                                : 'bg-blue-600 hover:bg-blue-700 text-white'
-                          }`}
-                        >
-                          {assignBoosterMutation.isPending ? '...' : 'Assign'}
-                        </button>
-                      </div>
-                    ))}
-                  </div>
+                ) : recommendationsData && (
+                  <RecommendedBoosters
+                    className="space-y-2 max-h-[400px] overflow-y-auto"
+                    boosters={recommendationsData.data.recommendations}
+                    assign={{
+                      isPending: assignBoosterMutation.isPending,
+                      can: (booster) => !booster.below_min_rating,
+                      to: (boosterId) => assignBoosterMutation.mutate({ orderId: panelOrder.id, boosterId }),
+                    }}
+                  />
                 )}
               </div>
             )}

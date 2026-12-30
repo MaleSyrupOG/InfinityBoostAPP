@@ -58,7 +58,6 @@ KEEPS = {
     "booster_capacities.booster_id": _who("who has a limit of orders of their own"),
     "saved_characters.user_id": _who("who has saved characters"),
     "order_favorites.user_id": _who("who has saved orders"),
-    "auto_assign_config.updated_by": _who("who changed the settings"),
     "flash_sales.created_by": _who("who made sales"),
     "seasonal_events.created_by": _who("who made events"),
     "raid_signups.booster_id": _who("who signed up for raid runs"),

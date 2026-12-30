@@ -6,6 +6,11 @@ import { motion, Variants } from 'framer-motion'
 import { adminApi, analyticsApi } from '../../services/api'
 import type { LucideIcon } from 'lucide-react'
 import HelpTooltip from './shared/HelpTooltip'
+import StatusBadge from '../ui/StatusBadge'
+import { FailedQuery } from '../ui/QueryError'
+
+/** As an order goes through them. */
+const STATUSES = ['pending', 'confirmed', 'rolling', 'in_progress', 'completed', 'cancelled']
 
 interface TrendIndicatorProps {
   currentValue: number
@@ -73,12 +78,13 @@ function StatCard({ label, value, icon: Icon, color, trend, helpText }: StatCard
   )
 }
 
+/** How the platform goes: the four numbers of the admins, and how many orders there are in each status. Only for Command Center. */
 function AdminStatsBar() {
   const [trendPeriod, setTrendPeriod] = useState<'week' | 'month'>('week')
 
   const periodDays = trendPeriod === 'week' ? 7 : 30
 
-  const { data: statsData } = useQuery({
+  const statsQuery = useQuery({
     queryKey: ['admin-stats'],
     queryFn: () => adminApi.getStats(),
     refetchInterval: 10_000,
@@ -104,7 +110,7 @@ function AdminStatsBar() {
     orders_by_status?: Record<string, number>
     total_gold_earned: number
     orders_today: number
-  } | undefined = statsData?.data
+  } | undefined = statsQuery.data?.data
 
   const currentOrders = trendCurrent?.data?.total_orders ?? 0
   const currentRevenue = trendCurrent?.data?.total_revenue ?? 0
@@ -131,79 +137,101 @@ function AdminStatsBar() {
   }
 
   return (
-    <div data-walkthrough="stats-bar" className="px-3 py-2 sm:px-6 sm:py-4 border-b border-midnight-purple/20 bg-midnight-deep/30 backdrop-blur-md relative z-10">
-      <div className="flex items-center justify-end mb-2 sm:mb-3">
-        <select
-          value={trendPeriod}
-          onChange={(e) => setTrendPeriod(e.target.value as 'week' | 'month')}
-          className="text-xs bg-wow-card border border-midnight-purple/30 text-midnight-silver rounded-lg px-3 py-1.5 focus:outline-none focus:border-wow-gold/50 focus:ring-1 focus:ring-wow-gold/30 transition-all cursor-pointer hover:border-midnight-purple/50"
+    <section aria-labelledby="key-metrics" data-walkthrough="stats-bar" className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+      <div className="lg:col-span-2">
+        <div className="flex items-center justify-between gap-3 mb-3">
+          <h2 id="key-metrics" className="text-lg font-bold">Key Metrics</h2>
+          <select
+            value={trendPeriod}
+            onChange={(e) => setTrendPeriod(e.target.value as 'week' | 'month')}
+            aria-label="Compare with"
+            className="text-xs bg-wow-card border border-midnight-purple/30 text-midnight-silver rounded-lg px-3 py-1.5 focus:outline-none focus:border-wow-gold/50 focus:ring-1 focus:ring-wow-gold/30 transition-all cursor-pointer hover:border-midnight-purple/50"
+          >
+            <option value="week">vs Last Week</option>
+            <option value="month">vs Last Month</option>
+          </select>
+        </div>
+        <motion.div
+          variants={containerVariants}
+          initial="hidden"
+          animate="visible"
+          className="grid grid-cols-2 gap-2 sm:gap-4"
         >
-          <option value="week">vs Last Week</option>
-          <option value="month">vs Last Month</option>
-        </select>
+          <motion.div variants={itemVariants}>
+            <StatCard
+              label="Total Orders"
+              value={stats ? stats.total_orders : '—'}
+              icon={Package}
+              color="text-wow-gold"
+              helpText="All-time order count across every status."
+              trend={
+                <TrendIndicator
+                  currentValue={currentOrders}
+                  previousValue={previousOrders}
+                />
+              }
+            />
+          </motion.div>
+          <motion.div variants={itemVariants}>
+            <StatCard
+              label="Today"
+              value={stats ? stats.orders_today : '—'}
+              icon={Calendar}
+              color="text-blue-400"
+              helpText="Orders created today. Compared to daily average."
+              trend={stats && (
+                <TrendIndicator
+                  currentValue={stats.orders_today}
+                  previousValue={dailyAverage}
+                />
+              )}
+            />
+          </motion.div>
+          <motion.div variants={itemVariants}>
+            <StatCard
+              label="Pending"
+              value={stats ? stats.orders_by_status?.pending || 0 : '—'}
+              icon={Clock}
+              color="text-yellow-400"
+              helpText="Orders awaiting payment confirmation. Lower is better."
+            />
+          </motion.div>
+          <motion.div variants={itemVariants}>
+            <StatCard
+              label="Platform Earnings"
+              value={stats && Number.isFinite(stats.total_gold_earned) ? formatGold(stats.total_gold_earned) : '—'}
+              icon={Coins}
+              color="text-green-400"
+              helpText="Platform's net earnings (all-time) after what boosters, advertisers and affiliates earn, and the rewards of the customers."
+              trend={
+                <TrendIndicator
+                  currentValue={currentRevenue}
+                  previousValue={previousRevenue}
+                />
+              }
+            />
+          </motion.div>
+        </motion.div>
       </div>
-      <motion.div
-        variants={containerVariants}
-        initial="hidden"
-        animate="visible"
-        className="grid grid-cols-2 md:grid-cols-4 gap-2 sm:gap-4"
-      >
-        <motion.div variants={itemVariants}>
-          <StatCard
-            label="Total Orders"
-            value={stats ? stats.total_orders : '—'}
-            icon={Package}
-            color="text-wow-gold"
-            helpText="All-time order count across every status."
-            trend={
-              <TrendIndicator
-                currentValue={currentOrders}
-                previousValue={previousOrders}
-              />
-            }
-          />
-        </motion.div>
-        <motion.div variants={itemVariants}>
-          <StatCard
-            label="Today"
-            value={stats ? stats.orders_today : '—'}
-            icon={Calendar}
-            color="text-blue-400"
-            helpText="Orders created today. Compared to daily average."
-            trend={stats && (
-              <TrendIndicator
-                currentValue={stats.orders_today}
-                previousValue={dailyAverage}
-              />
-            )}
-          />
-        </motion.div>
-        <motion.div variants={itemVariants}>
-          <StatCard
-            label="Pending"
-            value={stats ? stats.orders_by_status?.pending || 0 : '—'}
-            icon={Clock}
-            color="text-yellow-400"
-            helpText="Orders awaiting payment confirmation. Lower is better."
-          />
-        </motion.div>
-        <motion.div variants={itemVariants}>
-          <StatCard
-            label="Platform Earnings"
-            value={stats && Number.isFinite(stats.total_gold_earned) ? formatGold(stats.total_gold_earned) : '—'}
-            icon={Coins}
-            color="text-green-400"
-            helpText="Platform's net earnings (all-time) after what boosters, advertisers and affiliates earn, and the rewards of the customers."
-            trend={
-              <TrendIndicator
-                currentValue={currentRevenue}
-                previousValue={previousRevenue}
-              />
-            }
-          />
-        </motion.div>
-      </motion.div>
-    </div>
+      <div className="card p-4">
+        <h2 id="orders-by-status" className="text-lg font-bold mb-2">Orders by Status</h2>
+        {statsQuery.isLoadingError ? (
+          <FailedQuery query={statsQuery} what="the statistics" />
+        ) : !stats ? (
+          <div className="h-40 bg-wow-accent/30 animate-pulse rounded" />
+        ) : (
+          <ul aria-labelledby="orders-by-status">
+            {STATUSES.filter((status) => stats.orders_by_status?.[status]).map((status) => (
+              <li key={status} className="flex items-center justify-between py-2 border-b border-gray-700 last:border-0">
+                <StatusBadge status={status} />
+                <span className="font-bold">{stats.orders_by_status?.[status]}</span>
+              </li>
+            ))}
+            {stats.total_orders === 0 && <li className="text-sm text-gray-400">No orders yet.</li>}
+          </ul>
+        )}
+      </div>
+    </section>
   )
 }
 

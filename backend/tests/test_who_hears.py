@@ -773,6 +773,13 @@ async def test_each_one_hears_it_once_whoever_does_it(event, way, world, heard, 
 # ----------------------------------------------------------------------------------------- what the notices say
 
 
+async def _pages_of(db_session, who: User) -> list[str | None]:
+    """What each notice of their bell opens."""
+    return list(await db_session.scalars(
+        select(Notification.url).where(Notification.user_id == who.id).order_by(Notification.created_at)
+    ))
+
+
 async def _messages_of(db_session, who: User) -> list[str]:
     return list(await db_session.scalars(
         select(Notification.message).where(Notification.user_id == who.id).order_by(Notification.created_at)
@@ -1382,7 +1389,7 @@ async def test_the_end_of_a_dispute_says_the_gold_that_was_decided(world, told, 
 @pytest.mark.parametrize("how, booster_reads", [
     ("no_action", "Dispute Resolved"), ("partial_refund", "Dispute Resolved"), ("booster_warning", "Warning Issued"),
 ])
-async def test_both_sides_hear_the_end_of_a_dispute(how, booster_reads, world, told, people, heard, emails):
+async def test_both_sides_hear_the_end_of_a_dispute(how, booster_reads, world, told, people, heard, emails, db_session):
     """One message for the bot, with the two of them: it writes to the booster only if there is a penalty."""
     w = await world(**PLAYING, has="booster")
     dispute = await _dispute(w)
@@ -1393,6 +1400,9 @@ async def test_both_sides_hear_the_end_of_a_dispute(how, booster_reads, world, t
 
     assert await heard(people.customer) == {"bell": [f"Dispute Resolved: {how.replace('_', ' ').title()}"]}
     assert await heard(people.booster) == {"bell": [booster_reads]}
+    for who in (people.customer, people.booster):  # it opens the dispute, and not the order
+        assert await _pages_of(db_session, who) == [f"/disputes?dispute={dispute}"]
+    assert told[0][1]["dispute_id"] == dispute
     assert [(route, body["customer_discord_id"], body["booster_discord_id"]) for route, body in told] == [
         ("dispute-resolved", people.customer.discord_id, people.booster.discord_id),
     ]
@@ -2030,7 +2040,7 @@ async def test_a_dispute_without_its_ticket_is_told_to_the_admins(answer, world,
     w = await world(**PLAYING)
     told.refuses = {"dispute-created": answer}
 
-    await _dispute(w)
+    dispute = await _dispute(w)
 
     assert await heard(people.admin) == ({} if answer == 200 else hears("No Dispute Ticket", discord=False))
     assert channel(told) == ([] if answer == 200 else [("No Dispute Ticket", "channel", True)])
@@ -2038,6 +2048,8 @@ async def test_a_dispute_without_its_ticket_is_told_to_the_admins(answer, world,
     if answer != 200:
         message, = await _messages_of(db_session, people.admin)
         assert message.startswith(f"Carla opened a dispute about order {w.number}: Late. Discord did not open its ticket, or did not answer")
+        page = f"/admin/orders/disputes?dispute={dispute}"
+        assert await _pages_of(db_session, people.admin) == [page] == [body["url"] for route, body in told if route == "admin-notice"]
 
 
 async def test_an_order_with_its_ticket_worries_nobody(people, as_user, heard, told, test_service):  # noqa: F811

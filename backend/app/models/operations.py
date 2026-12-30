@@ -4,7 +4,7 @@ import enum
 from datetime import datetime, timezone
 from sqlalchemy import (
     Column, String, Integer, Boolean, DateTime, Text, ForeignKey,
-    Enum as SQLEnum, JSON, Float, UniqueConstraint
+    Enum as SQLEnum, JSON, UniqueConstraint
 )
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
@@ -80,41 +80,6 @@ class ShiftTemplate(Base):
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
 
     created_at: Mapped[datetime] = mapped_column(DateTime, default=lambda: datetime.now(timezone.utc).replace(tzinfo=None))
-
-
-# ==================== AUTO-ASSIGN SETTINGS ====================
-
-class AutoAssignConfig(Base):
-    """Configuration for automatic booster assignment algorithm."""
-    __tablename__ = "auto_assign_config"
-
-    id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
-    )
-
-    # Feature toggle
-    is_enabled: Mapped[bool] = mapped_column(Boolean, default=False)
-
-    # Weights for scoring (must sum to 100)
-    weight_specialty: Mapped[int] = mapped_column(Integer, default=30)    # Matches service category
-    weight_rating: Mapped[int] = mapped_column(Integer, default=25)       # Higher rating = better
-    weight_workload: Mapped[int] = mapped_column(Integer, default=20)     # Fewer orders = better
-    weight_availability: Mapped[int] = mapped_column(Integer, default=15) # On shift = better
-    weight_response_time: Mapped[int] = mapped_column(Integer, default=10) # Faster response = better
-
-    # Thresholds
-    min_rating: Mapped[float] = mapped_column(Float, default=4.0)  # Min rating to auto-assign
-    max_concurrent_orders: Mapped[int] = mapped_column(Integer, default=5)  # Max orders per booster
-
-    # Fallback
-    fallback_to_roll: Mapped[bool] = mapped_column(Boolean, default=True)  # If no match, use roll
-
-    updated_at: Mapped[datetime] = mapped_column(
-        DateTime, default=lambda: datetime.now(timezone.utc).replace(tzinfo=None), onupdate=lambda: datetime.now(timezone.utc).replace(tzinfo=None)
-    )
-    updated_by: Mapped[uuid.UUID | None] = mapped_column(
-        UUID(as_uuid=True), ForeignKey("users.id"), nullable=True
-    )
 
 
 # ==================== DISPUTE RESOLUTION ====================

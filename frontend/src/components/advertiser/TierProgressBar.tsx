@@ -10,14 +10,15 @@ interface TierProgressBarProps {
 }
 
 function TierProgressBar({ label, current, target, percentage, color, unit = '' }: TierProgressBarProps) {
-  const fmt = (v: number) => unit ? `${v}${unit}` : String(v)
+  const fmt = (v: number) => `${v}${unit}`
 
   return (
     <div className="space-y-1">
       <div className="flex items-center justify-between text-sm">
         <span className="text-gray-400">{label}</span>
         <span className="text-gray-300 font-medium">
-          {fmt(current)} of {fmt(target)} {label.toLowerCase()}
+          {/* "87.5% of 85%" would be a part of it */}
+          {unit ? `${fmt(current)} (${fmt(target)} needed)` : `${current} of ${target} ${label.toLowerCase()}`}
         </span>
       </div>
       <div
