@@ -23,7 +23,6 @@ from app.models.partner import ApiPartner
 from app.models.raid import RaidSignup
 from app.models.service import Service, ServiceCategory
 from app.models.user import User
-from app.services import raid_runs
 from tests.test_friend_reward import bought  # noqa: F401  fixture
 from tests.test_raid_prices import new_raid, raid, run_of  # noqa: F401  fixtures
 
@@ -57,6 +56,13 @@ BODIES = {
         "expected_price": 1_200_000, "expected_to_pay": 1_200_000,
     } for side in ("", "/bot")},
     **{f"POST {side}/raids/{{run}}/seat/price": {"price_id": "{line}"} for side in ("", "/bot")},
+    # A run of another day has not started: its night refuses them before it looks at any of them, and test_raid_night.py asks for each one
+    **{f"POST /{side}/raids/{{run}}/{what}": body for side in ("booster", "bot") for what, body in (
+        ("start", {}), ("closing", {"returns": [{"gold": 5}]}), ("close", {"version": 1, "returns": [{"gold": 5}]}),
+    )},
+    **{f"PUT /{side}/raids/{{run}}/report": {
+        "version": 1, "bosses_killed": 8, "bosses_total": 8, "finished": [], "seats": [{"seat_id": "{order}", "came": True}],
+    } for side in ("booster", "bot")},
     "POST /orders/": CHARACTER,
     "PATCH /orders/{order}": {},
     "POST /orders/{team}/team/invite": {"role": "healer"},
@@ -89,7 +95,7 @@ NO_REFERENCE = {
     ("POST /booster-payments/bot/open", "open_already"),  # one that is not open any more is not in the list
 }
 # Where a body has an id that is not at its beginning: in the first one of a list, or in something of it.
-INSIDE = {"id": ("raid_prices", "sells"), "raid_price_id": ("sells",), "user_id": ("leader",)}
+INSIDE = {"id": ("raid_prices", "sells"), "raid_price_id": ("sells",), "user_id": ("leader",), "seat_id": ("seats", "returns")}
 IN_THE_PATH = {
     "PUT /operations/capacity/service/{missing}": {"max_daily_orders": 5},
     "PUT /operations/capacity/booster/{missing}": {"max_concurrent_orders": 5},
@@ -129,9 +135,8 @@ def test_every_route_that_takes_an_id_in_its_body_is_here():
 
 
 @pytest.fixture
-async def things(db_session, bought, customer_user, admin_user, advertiser_user, test_service, raid, run_of, monkeypatch):  # noqa: F811
+async def things(db_session, bought, customer_user, admin_user, advertiser_user, test_service, raid, run_of):  # noqa: F811
     """One of each thing that the paths name, and a partner."""
-    monkeypatch.setattr(raid_runs, "SEATS_ON_SALE", True)
     order = await bought(customer_user, status=OrderStatus.CONFIRMED, booster_id=None)
     played, team = await bought(customer_user), await bought(customer_user, required_boosters=5)
     bundle = Bundle(
@@ -176,7 +181,7 @@ def _with(body, field: str):
     if "items" in body or "service_items" in body and field == "service_id":
         inside = "items" if "items" in body else "service_items"
         return {**body, inside: [_with(body[inside][0], field)]}
-    return {**body, field: [MISSING] if field == "order_ids" else MISSING}
+    return {**body, field: [MISSING] if field in ("order_ids", "absent", "finished") else MISSING}
 
 
 def _is_refused(answer) -> None:

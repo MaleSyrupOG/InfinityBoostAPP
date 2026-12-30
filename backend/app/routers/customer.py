@@ -25,7 +25,8 @@ from app.models.marketing import (
 from app.services.bot_webhook import tell_bot
 from app.services.assignment_service import refuse_unless_follows
 from app.services.auth import get_current_user
-from app.services.booster_stats import refresh_average_ratings, review_credits
+from app.services.booster_stats import led_by, refresh_average_ratings, review_credits
+from app.services.raid_seats import seats_of
 from app.services.customer_tier_service import get_customer_completed_count, order_totals, tier_progress
 from app.services.referral_service import (
     HOW_IT_WORKS, YOURS, promise_text, read_code, referral_info, use_friend_code, what_it_gives,
@@ -623,6 +624,8 @@ async def create_review(
 
     if order.status != OrderStatus.COMPLETED:
         raise HTTPException(status_code=400, detail="Can only review completed orders")
+    if order.raid_run and not (await seats_of(db, [order]))[order.id].can_review:
+        raise HTTPException(status_code=400, detail=f"You did not come to {order.raid_run.name}, so there is nothing to review")
 
     # Check if already reviewed
     existing = await db.execute(
@@ -635,11 +638,13 @@ async def create_review(
     if not 1 <= data.rating <= 5:
         raise HTTPException(status_code=400, detail="Rating must be 1-5")
 
+    booster_id = await led_by(db, order)
+
     # Create review with detailed feedback
     review = Review(
         order_id=data.order_id,
         customer_id=user.id,
-        booster_id=order.booster_id,
+        booster_id=booster_id,
         rating=data.rating,
         comment=data.comment,
         is_public=data.is_public,
@@ -651,7 +656,7 @@ async def create_review(
     db.add(review)
 
     boosters = await refresh_average_ratings(db, review)
-    booster = await db.get(User, order.booster_id) if order.booster_id else None
+    booster = await db.get(User, booster_id) if booster_id else None
 
     await db.commit()
     await db.refresh(review)
@@ -668,9 +673,9 @@ async def create_review(
     service_name = order.sold_as(service) or "[Deleted Service]"
 
     background_tasks.add_task(notify_bot_new_review, [one.discord_id for one in boosters if one.discord_id], {
-        "order_number": order.order_number,
+        "order_number": order.raid_run.name if order.raid_run else order.order_number,  # who boosted in a run knows it by its name
         "service_name": order.sold_as(service) or "Unknown",
-        "team": order.required_boosters > 1,
+        "team": order.team_size > 1,
         "rating": review.rating,
         "communication_rating": review.communication_rating,
         "speed_rating": review.speed_rating,
@@ -690,7 +695,7 @@ async def create_review(
         customer_name=user.discord_username,
         booster_id=review.booster_id,
         booster_name=booster_name,
-        team_size=order.required_boosters,
+        team_size=order.team_size,
         service_name=service_name,
         created_at=review.created_at,
         updated_at=review.updated_at,
@@ -776,7 +781,7 @@ async def get_order_review(
         customer_name=customer.discord_username,
         booster_id=review.booster_id,
         booster_name=booster_name,
-        team_size=order.required_boosters,
+        team_size=order.team_size,
         service_name=order.sold_as(service) or "[Deleted Service]",
         created_at=review.created_at,
         updated_at=review.updated_at,
@@ -864,7 +869,7 @@ async def update_review(
         customer_name=customer.discord_username,
         booster_id=review.booster_id,
         booster_name=booster_name,
-        team_size=order.required_boosters,
+        team_size=order.team_size,
         service_name=order.sold_as(service) or "[Deleted Service]",
         created_at=review.created_at,
         updated_at=review.updated_at,
@@ -940,7 +945,7 @@ async def get_public_reviews(
             customer_name=customer.discord_username,
             booster_id=review.booster_id,
             booster_name=booster.discord_username if booster else None,
-            team_size=order.required_boosters,
+            team_size=order.team_size,
             service_name=order.sold_as(service) or "[Deleted Service]",
             created_at=review.created_at,
             updated_at=review.updated_at,
@@ -1342,7 +1347,7 @@ async def get_booster_reviews(
             customer_name=customer.discord_username,
             booster_id=booster.id,
             booster_name=booster.discord_username,
-            team_size=order.required_boosters,
+            team_size=order.team_size,
             service_name=order.sold_as(service) or "[Deleted Service]",
             created_at=review.created_at,
             updated_at=review.updated_at,

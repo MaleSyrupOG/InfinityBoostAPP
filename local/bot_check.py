@@ -14,6 +14,7 @@ from unittest.mock import AsyncMock, patch
 import aiohttp
 import discord
 
+import looks
 from config import Config
 from fakes import FakeBot, FakeChannel, FakeGuild, FakeMember, fill, forbidden
 from main import bot
@@ -2364,7 +2365,7 @@ async def check_friend_reward():
         assert booked["Your Cut"].startswith(f"{sold['advertiser_cut']:,}g ("), booked
         # Both orders in one payment: the API takes ten calls about payments in a minute, and the team has made six.
         owed = {one["booster_discord_id"]: one for one in (await call(boss, "GET", "/booster-payments/queue"))["queue"]}[str(boosts)]
-        shares = [one["payout_amount"] for one in owed["unpaid_orders"] if one["order_id"] in (order_id, sold["id"])]
+        shares = [one["payout_amount"] for one in owed["unpaid_orders"] if one["order_ids"][0] in (order_id, sold["id"])]
         assert len(shares) == 2, shares
         payment = await call(boss, "POST", "/booster-payments/initiate", json={
             "booster_id": booster["id"], "amount": sum(shares), "order_ids": [order_id, sold["id"]],
@@ -2446,14 +2447,14 @@ async def check_raid_runs():
             await told(number, 1)
             async with web.get(f"/raids/{number}") as response:  # anybody, without an account
                 page = await response.json()
-            assert (page["seats_left"], page["sales"]) == (8, "coming_soon") and "Local Booster" not in str(page), page
+            assert (page["seats_left"], page["sales"]) == (8, "open") and "Local Booster" not in str(page), page
             sold = {one["name"]: one for one in page["sells"]}
             assert [one["full_price"] for one in page["sells"]] == [1_300_000, 400_000, 200_000], page
             fields = shows()
             assert channel.sent[0].embed.title == f"RUN-{number} · {raid['name']}", channel.sent[0].embed.title
             assert f"<t:{int(start.timestamp())}:F>" in fields["When"] and fields["Seats"] == "8 of 8 left", fields
             assert f"{sold['VIP']['price']:,}g · 2 left" in fields["Seats for Sale"], fields
-            assert labels(channel.sent[0].view) == ["Coming soon", "Sign up", "My raid", "Manage", "See the Run"]
+            assert labels(channel.sent[0].view) == ["Buy a seat", "Sign up", "My raid", "Manage", "See the Run"]
 
             run = await call("PUT", f"/admin/raids/{number}", **{**form, "seats": 10, "version": run["version"]})
             await told(number, 2)
@@ -2648,7 +2649,7 @@ async def check_raid_seats():
     """The seat of a customer, from both sides against the real API: one buys it with the buttons of Discord and another one on the web, and
     the last one is of who is confirmed first. An admin makes room and confirms the other one with a command, its payment ticket closes and the
     channel of the run lets them in. One cancels in Discord, and the run is cancelled with the other one: everything comes back, and each one
-    reads it once although the bot was off. Until an admin opens the sale here, it says "Coming soon"."""
+    reads it once although the bot was off."""
     from run_buttons import RunButton
 
     api, cog, notices = bot.shared_api, bot.get_cog("RaidsCog"), bot.get_cog("NoticesCog")
@@ -2703,12 +2704,6 @@ async def check_raid_seats():
                 assert response.status == status, (path, response.status, await response.text())
                 return await response.json()
 
-        async def sale(on_sale):
-            async with web.post(f"/local/raid-seats/admin?on_sale={str(on_sale).lower()}", headers={
-                "Origin": "http://127.0.0.1:13000", "X-Local-Demo": "1",
-            }) as response:
-                assert (await response.json())["on_sale"] is on_sale
-
         def sale_button():
             return next(one.label for one in (getattr(one, "item", one) for one in runs_channel.sent[-1].view.children))
 
@@ -2730,10 +2725,6 @@ async def check_raid_seats():
                 "expected_price": 1_000_000, "expected_to_pay": 1_000_000,
             }
             try:
-                await cog.follow_runs(number)
-                assert sale_button() == "Coming soon" and await buy_in_discord(number, line) == f"The seats of {name} are not on sale yet"
-                await call("POST", f"/raids/{number}/seat", other, 409, **seat)
-                await sale(True)
                 await cog.follow_runs(number)
                 assert sale_button() == "Buy a seat"
 
@@ -2807,10 +2798,242 @@ async def check_raid_seats():
                     status, _ = await api.confirm_refund(order_number, order["customer_discord_id"], back["code"])
                     assert status == 200, status
             finally:
-                await sale(False)
                 await call("PUT", f"/services/{raid['id']}", is_active=False)
-    print("OK raid seats: closed until an admin opens it, bought on both sides, the last one is of who is confirmed first, room for one more, "
+    print("OK raid seats: bought on both sides, the last one is of who is confirmed first, room for one more, "
           "reserved with its ticket closed, cancelled by its customer and with its run, and each notice once")
+
+
+async def check_raid_night():
+    """A whole run against the real API, from the day it is scheduled to its last payment, with each step on one side or the other: the leader
+    starts it and says how it went in Discord, a customer and a booster do not agree, the leader corrects it on the web, and an admin closes it
+    in Discord with another amount. What goes back has its receipt, Booster Pays pays the run at once, and a dispute gives back a bit more."""
+    from cogs.order_export import OrderExportCog
+    from run_buttons import RunButton
+
+    api, cog, notices = bot.shared_api, bot.get_cog("RaidsCog"), bot.get_cog("NoticesCog")
+    ids = {
+        "customer": 900000000000000001, "booster4": 900000000000000007, "booster": 900000000000000002, "booster2": 900000000000000005,
+        "booster3": 900000000000000006, "admin": ADMIN,
+    }
+    people = {name: FakeMember(ident, f"Local {name}", role_ids=(Config.BOOSTER_ROLE_ID,)) for name, ident in ids.items()}
+    runs_channel, alerts = FakeChannel(80, "raids"), FakeChannel(62, "alerts")
+    guild = FakeGuild([runs_channel, alerts], list(people.values()), id=1)
+
+    def event(name, *values):
+        return SimpleNamespace(
+            user=people[name], client=bot, data={"values": list(values)}, response=AsyncMock(), followup=AsyncMock(),
+            edit_original_response=AsyncMock(), guild=guild,
+        )
+
+    async def press_run(name, what, number):
+        click = event(name)
+        await RunButton(what, number).callback(click)
+        return click.followup.send.call_args.kwargs
+
+    async def use(name, view, label, *chosen):
+        """Choose in the menu, press a button, and what they read then: another step, or the table of the run."""
+        if chosen:
+            await next(one for one in view.children if isinstance(one, discord.ui.Select)).callback(event(name, *chosen))
+        click = event(name)
+        await next(one for one in view.children if getattr(getattr(one, "item", one), "label", None) == label).callback(click)
+        assert not click.followup.send.called, click.followup.send.call_args
+        if click.response.send_modal.called:
+            return click.response.send_modal.call_args.args[0]
+        shown = click.response.edit_message if click.response.edit_message.called else click.edit_original_response
+        return shown.call_args.kwargs
+
+    async def sends(name, form, **written):
+        fill(form, **written)
+        click = event(name)
+        await form.on_submit(click)
+        shown = click.response.edit_message if click.response.edit_message.called else click.edit_original_response
+        return shown.call_args.kwargs if shown.called else click.followup.send.call_args.kwargs
+
+    def of(option_list, start):
+        return next(option.value for option in option_list.options if option.label.startswith(start))
+
+    def fields(shown):
+        return {field.name: field.value for field in shown["embed"].fields}
+
+    async with web_client() as web, web_client() as sellers, web_client() as others, web_client() as leaders, web_client() as seconds, web_client() as thirds:
+        boss, buyer, other, leader, second, third = [(await sign_in(page, profile))[0] for page, profile in (
+            (web, "admin"), (sellers, "customer"), (others, "booster4"), (leaders, "booster"), (seconds, "booster2"), (thirds, "booster3"))]
+
+        async def call(method, path, session=boss, status=200, **body):
+            async with web.request(method, path, headers=session, json=body or None) as response:
+                assert response.status == status, (path, response.status, await response.text())
+                return await response.json()
+
+        with patch.object(Config, "RAIDS_CHANNEL_ID", runs_channel.id), patch.object(bot, "get_guild", return_value=guild), \
+                patch.object(Config, "GUILD_ID", 1), patch.object(type(bot), "user", guild.me), patch.object(Config, "SLA_ALERT_CHANNEL_ID", alerts.id), \
+                patch.object(bot, "fetch_user", AsyncMock(side_effect=lambda ident: guild.members.get(ident) or FakeMember(ident))):
+            raid = next(one for one in await call("GET", "/services?active_only=false") if one["name"] == "Raid check")
+            await call("PUT", f"/services/{raid['id']}", is_active=True)
+            who_leads = next(one for one in (await call("GET", "/admin/raids/form"))["boosters"] if one["name"] == "Local Booster")
+            now = datetime.now(timezone.utc).replace(microsecond=0)
+            vip, shared, trinket = [price["id"] for price in raid["raid_prices"]]
+            run = await call(
+                "POST", "/admin/raids", service_id=raid["id"], region="eu", start_at=(now + timedelta(minutes=50)).isoformat(),
+                sales_close_at=(now + timedelta(minutes=40)).isoformat(), cancel_until=(now + timedelta(minutes=30)).isoformat(), seats=2, boosters=3,
+                leader={"user_id": who_leads["id"], "character_class": "paladin", "spec": "protection"},
+                sells=[{"raid_price_id": vip, "price": 1_000_000}, {"raid_price_id": shared, "price": 400_000}, {"raid_price_id": trinket, "price": 200_000}],
+            )
+            number, name, lines = run["number"], run["name"], {one["name"]: one["id"] for one in run["sells"]}
+            for session, character, plays, spec in ((second, "Mago", "mage", "fire"), (third, "Salva", "priest", "holy")):
+                await call("PUT", f"/booster/raids/{number}/signup", session, character_name=character, character_realm="Draenor", character_class=plays, spec=spec)
+            for row in (await call("GET", f"/booster/raids/{number}/crew", leader))["table"]:
+                if row["status"] == "applied":
+                    await call("POST", f"/booster/raids/{number}/boosters/{row['booster_id']}/accept", leader, instead_of=None)
+            orders = {}
+            for who, session, character, seat, item, price in (
+                ("customer", buyer, "Compra", "VIP", "Trinket", 1_200_000), ("booster4", other, "Weber", "Shared loot", None, 400_000),
+            ):
+                orders[who] = await call(
+                    "POST", f"/raids/{number}/seat", session, price_id=lines[seat], item_id=item and lines[item], character_name=character, character_realm="Draenor",
+                    character_class="paladin", faction="horde", expected_price=price, expected_to_pay=price,
+                )
+                await call("POST", f"/orders/{orders[who]['id']}/submit-payment", session)
+                await call("POST", f"/admin/orders/{orders[who]['id']}/confirm-payment", payment_code=orders[who]["verification_code"])
+            await cog.follow_runs(number)
+            room, = [room for room in guild.text_channels if room.name == f"raid-{number}"]
+
+            # Its leader starts it in Discord without somebody, who comes later and is taken back on the web
+            table = await press_run("booster", "manage", number)
+            asks = await use("booster", table["view"], "Start")
+            menu = next(one for one in asks["view"].children if isinstance(one, discord.ui.Select))
+            late = of(menu, "Local Booster 3")
+            table = await use("booster", asks["view"], "Start the run", late)
+            assert table["embed"].color == looks.RUN["in_progress"].color, table["embed"].to_dict()
+            assert {(await api.get_order(order["order_number"]))["status"] for order in orders.values()} == {"in_progress"}
+            await call("POST", f"/raids/{number}/seat/cancel", buyer, 409)
+            await cog.follow_runs(number)
+            assert labels(runs_channel.sent[-1].view) == ["Sign up", "My raid", "Manage", "See the Run"], labels(runs_channel.sent[-1].view)
+            assert not room.overwrites_for(discord.Object(ids["booster3"])).read_messages
+            await call("POST", f"/booster/raids/{number}/boosters/{late}/accept", leader, instead_of=None)
+
+            # The roster for the addon has everybody, with the character of each one
+            export = event("booster")
+            with patch.object(bot, "get_cog", side_effect=lambda cog_name: None if cog_name == "CharactersCog" else bot.cogs.get(cog_name)):
+                await OrderExportCog.roster_export.callback(OrderExportCog(bot), export, name)
+            text = fields(export.followup.send.call_args.kwargs)["String"]
+            going = json.loads(base64.b64decode(text.removeprefix("```\n[IBRoster:1]").removesuffix("\n```")))["players"]
+            assert {one["name"] for one in going} >= {"Mago", "Salva", "Compra", "Weber"}, going
+
+            # How it went, in Discord. Somebody leaves and is back while it is written: that report is refused, and the table is the one of now
+            async def tells(table):
+                asks = await sends("booster", await use("booster", table["view"], "Say how it went"), how_many_died="6", how_many_are="8", note="We were tired")
+                asks = await use("booster", asks["view"], "Next", late)
+                asks = await use("booster", asks["view"], "Next")
+                menu = next(one for one in asks["view"].children if isinstance(one, discord.ui.Select))
+                asks = await use("booster", asks["view"], "Next", of(menu, "Trinket"))
+                assert fields(asks)["Did Not Finish"] == "Local Booster 3" and "it did not drop" in fields(asks)["Items"], fields(asks)
+                return asks
+
+            asks = await tells(await press_run("booster", "manage", number))
+            await call("POST", f"/booster/raids/{number}/withdraw", third)
+            await call("POST", f"/booster/raids/{number}/boosters/{late}/accept", leader, instead_of=None)
+            click = event("booster")
+            await next(one for one in asks["view"].children if one.label == "Send the report").callback(click)
+            assert click.followup.send.call_args.kwargs["content"].startswith(f"Somebody has changed {name} meanwhile"), click.followup.send.call_args
+            table = click.edit_original_response.call_args.kwargs
+            assert table["embed"].color == looks.RUN["in_progress"].color, table["embed"].to_dict()
+
+            # Two do not agree, one on each side, and it is corrected on the web
+            asks = await tells(table)
+            table = await use("booster", asks["view"], "Send the report")
+            assert table["embed"].color == looks.RUN["reported"].color
+            for _ in range(2):  # offline_bot.py kept every webhook: the bot asks for what it did not hear, and says it once
+                await notices.follow_notices_task.coro(notices)
+            said = [message for message in people["customer"].dms if message["embed"].title.endswith(f"How {name} Went")]
+            assert len(said) == 1 and "6 of 8 bosses died. Your item did not drop" in said[0]["embed"].description, said
+            click = event("customer")
+            await said[0]["view"].children[0].callback(click)
+            await sends("customer", click.response.send_modal.call_args.args[0], objection="[It dropped](https://evil.test) for somebody else")
+            await call("POST", f"/raids/{number}/seat/wrong", buyer, 409, objection="Again")
+            assert (await call("POST", f"/booster/raids/{number}/wrong", third, objection="I was there"))["can_object"] is False
+            page = await call("GET", f"/booster/raids/{number}/crew", leader)
+            report = {
+                "version": page["version"], "bosses_killed": 6, "bosses_total": 8, "note": "We were tired",
+                "finished": [row["booster_id"] for row in page["table"] if row["status"] == "finished"],
+                "seats": [{"seat_id": one["seat_id"], "came": True, "item": one["item_result"]} for one in page["customers"]],
+            }
+            assert page["closing"] is None
+            old = report | {"version": page["version"] - 1}
+            await call("PUT", f"/booster/raids/{number}/report", leader, 409, **old)
+            await call("PUT", f"/booster/raids/{number}/report", leader, **report)
+
+            # An admin reads it in Discord, writes another amount for one seat, and closes it. Then nobody can write anything more
+            table = await press_run("admin", "manage", number)
+            closing = await use("admin", table["view"], "Close the run")
+            shown = fields(closing)
+            assert "450,000g of 1,200,000g" in shown["Goes Back"] and "100,000g of 400,000g" in shown["Goes Back"], shown
+            assert r"[It dropped]\(https://evil.test) for somebody else" in shown["Look at This"] and "I was there" in shown["Look at This"], shown
+            which = await use("admin", closing["view"], "Change what goes back")
+            menu = next(one for one in which["view"].children if isinstance(one, discord.ui.Select))
+            click = event("admin", of(menu, "Weber-Draenor"))
+            await menu.callback(click)
+            closing = await sends("admin", click.response.send_modal.call_args.args[0], amount="150,000")
+            # 750,000 and 250,000 stay: 65% of each one, 5% of that for its leader, and the rest for the two who finished it
+            leads, share = 231_562 + 24_375 + 77_187 + 8_125, 231_562 + 77_187
+            assert f"👑 Local Booster · {leads:,}g\nLocal Booster 2 · {share:,}g" in fields(closing)["Each One Earns"], fields(closing)
+            sure = await use("admin", closing["view"], "Close it")
+            table = await use("admin", sure["view"], "Yes, close it")
+            assert table["embed"].color == looks.RUN["completed"].color
+            shown = fields(table)
+            assert "6 of 8 bosses died" in shown["How It Went"] and "450,000g to give back with `/admin refund`" in shown["Payments"], shown
+            await call("PUT", f"/booster/raids/{number}/report", leader, 409, **report)
+            for who, back, price in (("customer", 450_000, 750_000), ("booster4", 150_000, 250_000)):
+                order = await api.get_order(orders[who]["order_number"])
+                assert (order["status"], order["total_gold"], order["refund"]["status"], order["refund"]["amount"]) == ("completed", price, "pending", back), order
+            await cog.follow_runs(number)
+            assert "Completed" in runs_channel.sent[-1].embed.description and labels(runs_channel.sent[-1].view) == ["See the Run"]
+
+            # Each one hears it once. A booster opens the run and not the orders of its customers
+            for _ in range(2):
+                await notices.follow_notices_task.coro(notices)
+            over = {who: [message["embed"].description for message in people[who].dms if message["embed"].title.endswith(f"{name} Is Over")] for who in ids}
+            assert {who: len(said) for who, said in over.items()} == {"customer": 1, "booster4": 1, "booster": 1, "booster2": 1, "booster3": 0, "admin": 0}, over
+            assert f"You earn {share:,}g" in over["booster2"][0] and "450,000g goes back to you" in over["customer"][0], over
+            await call("GET", f"/orders/{orders['customer']['id']}", second, 403)
+            assert "1,200,000" not in str(await call("GET", f"/booster/raids/{number}/crew", second))
+            await call("POST", "/customer/reviews", buyer, order_id=orders["customer"]["id"], rating=5)
+
+            # The receipt of what went back, and then a dispute gives back a bit more: the boosters keep their share
+            async def gives_back(who, gold):
+                back = await call("POST", f"/orders/{orders[who]['id']}/refund/send", amount=gold)
+                status, _ = await api.confirm_refund(orders[who]["order_number"], str(ids[who]), back["code"])
+                assert status == 200, status
+
+            await gives_back("customer", 450_000)
+            await gives_back("booster4", 150_000)
+            dispute = await call(
+                "POST", "/operations/disputes", other, order_id=orders["booster4"]["id"], category="service_quality", subject="Nobody helped me",
+                description="They left me dead for two bosses",
+            )
+            await call(
+                "POST", f"/operations/disputes/{dispute['id']}/resolve", resolution_type="partial_refund", resolution_notes="The logs of the raid say it too",
+                refund_amount=50_000,
+            )
+            await gives_back("booster4", 50_000)
+
+            # Booster Pays pays the run at once, to each one with one code. The one who did not finish it is not there
+            queue = {one["booster_name"]: one for one in (await call("GET", "/booster-payments/queue"))["queue"]}
+            assert "Local Booster 3" not in queue or name not in str(queue["Local Booster 3"]), queue
+            for who, profile, gold in (("Local Booster", "booster", leads), ("Local Booster 2", "booster2", share)):
+                line, = [one for one in queue[who]["unpaid_orders"] if one["order_number"] == f"{name} (2 seats)"]
+                assert line["payout_amount"] == gold and len(line["order_ids"]) == 2, line
+                whole = {"booster_id": queue[who]["booster_id"], "amount": gold, "order_ids": line["order_ids"]}
+                await call("POST", "/booster-payments/initiate", status=409, **{**whole, "order_ids": line["order_ids"][:1]})
+                payout = await call("POST", "/booster-payments/initiate", **whole)
+                await call("POST", f"/booster-payments/{payout['id']}/mark-sent")
+                got = await api.confirm_booster_payment(str(ids[profile]), payout["payment_code"])
+                assert got["success"], got
+            earned = await call("GET", "/orders/my-earnings", second)
+            assert [(one["order_number"], one["gold_amount"], one["status"]) for one in earned["recent_entries"] if one["run_number"] == number] == [
+                (name, share, "confirmed")], earned
+            await call("PUT", f"/services/{raid['id']}", is_active=False)
+    print("OK raid night: started and told in Discord, corrected on the web, closed by an admin with another amount, what goes back with its receipts, "
+          "one payout for each booster and one more return for a dispute")
 
 
 async def order_that_nobody_receives():
@@ -2914,6 +3137,7 @@ async def main():
         await check_raid_runs()
         await check_raid_boosters()
         await check_raid_seats()
+        await check_raid_night()
         await check_missed_hour(missed)
         for role, command, title in (
             (None, "profile", "Customer Profile"),

@@ -79,6 +79,7 @@ OF_OTHERS = {
         ("GET", "crew"), ("PUT", "signup"), ("POST", "withdraw"), ("POST", "leader"), ("POST", "boosters/{booster_id}/accept"),
         ("POST", "boosters/{booster_id}/decline"), ("PUT", "boosters/{booster_id}/spec"),
         ("GET", "seat"), ("POST", "seat"), ("POST", "seat/price"), ("POST", "seat/cancel"), ("POST", "seat/absent"),
+        ("POST", "seat/wrong"), ("POST", "start"), ("PUT", "report"), ("POST", "wrong"), ("POST", "closing"), ("POST", "close"),
         ("POST", "seats"), ("POST", "move"), ("POST", "cancel"),  # for an admin, with the same permission
     )),
     "GET /bot/services", "GET /bot/quote", "POST /bot/orders", "POST /bot/orders/{order_number}/no-ticket",

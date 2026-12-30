@@ -11,7 +11,7 @@ This guide walks you through setting up the addon and linking your WoW character
    World of Warcraft/_retail_/Interface/AddOns/InfinityBoostTools/
    ```
 2. Restart WoW or type `/reload` in chat.
-3. You should see **IB v1.1.0 loaded** in chat and a minimap button.
+3. You should see **IB v1.2.0 loaded** in chat and a minimap button.
 
 > All features are **locked** until you complete verification (Step 2-4).
 > Only `/ib verify`, `/ib unlock`, `/ib version`, and `/ib help` work before that.
@@ -176,7 +176,7 @@ You can still set a payout character with `/set-payment-alt`.
 | `/macro-export` | Advertisers and admins | Generate macro templates with live prices |
 | `/announce-prices` | Admins | Post price macros in a channel |
 | `/order-export <orders>` | Boosters, advertisers and admins | Export order data for Group Inviter |
-| `/roster-export <orders>` | Boosters, advertisers and admins | Export booster roster for Group Inviter |
+| `/roster-export <orders>` | Boosters, advertisers and admins | Export booster roster for Group Inviter. Of a raid run (`RUN-12`), who boosts in it and its customers |
 | `/payout-export <orders>` | Admins | Open the payouts of some orders, and get their list for `/ib gold-list` |
 | `/hand-over [order]` | Everyone | What an advertiser hands over, with a button that gives its list for `/ib gold-list` |
 | `/gold-sent <code>` | Everyone | Paste the code that `/ib gold-list` gives once the mails were sent |
@@ -190,6 +190,7 @@ You can still set a payout character with `/set-payment-alt`.
 > ```
 > /payout-export WOW-0001,WOW-0002,WOW-0003
 > ```
+> `/roster-export` accepts raid runs too: `/roster-export RUN-12`. For more than 5 people, the addon turns the party into a raid as soon as somebody accepts, and then invites the others.
 
 ---
 

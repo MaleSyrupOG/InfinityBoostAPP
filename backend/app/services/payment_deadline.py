@@ -71,6 +71,11 @@ async def set_price(
     """
     from app.services.gold_receivers import show_one  # it imports what imports this module
 
+    if order.raid_run_id and order.status != OrderStatus.PENDING and total_gold != order.total_gold:
+        raise HTTPException(
+            409, f"This order is a seat of {order.raid_run.name}, and it is paid: its price does not change. What goes back of it is written when "
+                 "the run is closed",
+        )
     paid = max(0, (order.gold_paid or 0) - given_back)
     if total_gold < paid:
         raise HTTPException(

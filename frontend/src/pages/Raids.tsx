@@ -79,7 +79,6 @@ function Raids() {
             <h1 className="text-3xl sm:text-4xl font-bold mb-3">Raid Runs</h1>
             <p className="text-gray-400 max-w-2xl mx-auto">
               Go with other customers in a run with a date, by the seat. The times are on your clock.
-              {all.some((run) => run.sales === 'coming_soon') && ' Seats go on sale soon.'}
             </p>
           </div>
 

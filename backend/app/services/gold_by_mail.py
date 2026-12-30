@@ -19,7 +19,7 @@ from app.models.order import HandOverState, Order
 from app.models.user import User
 from app.permissions import NOBODY_PAYS_THEMSELVES, pays_themselves
 from app.services.addon_codes import MOST, MOST_IN_A_MAIL, Mail, RowOf, gold_code, row_of_order, subject_of
-from app.services.booster_payouts import characters_of, payout_order_ids
+from app.services.booster_payouts import characters_of, names_of, payout_order_ids, what_it_pays
 from app.services.collected_orders import hand_overs, named
 from app.services.gold_receivers import place
 
@@ -129,9 +129,7 @@ async def payouts_by_mail(db: AsyncSession, admin: User, kind: Kind, only: Seque
     people = {payout.id: payout.booster if kind == "booster" else payout.advertiser for payout in payouts}
     characters = await characters_of(db, list(people.values()))
     orders = {payout.id: payout_order_ids(payout) for payout in payouts}
-    numbers = dict((await db.execute(
-        select(Order.id, Order.order_number).where(Order.id.in_({one for ids in orders.values() for one in ids}))
-    )).all())
+    names = await names_of(db, (one for ids in orders.values() for one in ids))
     mails, left_out = [], []
     for payout in payouts:
         who = people[payout.id]
@@ -145,7 +143,7 @@ async def payouts_by_mail(db: AsyncSession, admin: User, kind: Kind, only: Seque
         elif payout.amount > MOST_IN_A_MAIL:
             why = TOO_MUCH
         else:
-            subject = subject_of(sorted(numbers[one] for one in orders[payout.id] if one in numbers))
+            subject = subject_of(what_it_pays(sorted(names[one] for one in orders[payout.id] if one in names)))
             mails.append((who.discord_username, Mail(RowOf(kind, payout=payout.id), to, payout.amount, subject)))
             continue
         left_out.append(LeftOut(what=who.discord_username, gold=payout.amount, why=why))

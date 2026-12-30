@@ -158,7 +158,9 @@ async def write_down(interaction: discord.Interaction, api, gold: dict, sent: di
     name = named(gold["collected_by"]["name"]) if order else None
     # What did not arrive is what they kept, once nothing more has to come from them
     kept = result["gold_paid"] - gold["gold_paid"] - sent["gold_amount"] if order else 0
-    if late and is_open:
+    if result["order_status"] == "completed" and gold.get("seat") and is_open:
+        text = "The run of this seat is over, so this gold goes back. Trade it in the game, and then use `/admin refund`."
+    elif late and is_open:
         text = f"Order **{number}** {'is' if sent.get('give_back') else 'stays'} cancelled. Trade the gold back in the game, and then use `/admin refund`."
     elif late:
         text = f"Order **{number}** stays cancelled. **Do not give anything back yet: {result['with_advertiser']:,}g is still with {name}.**"
@@ -259,7 +261,10 @@ class CodeView(OnceView):
 
 def nothing_to_return(gold: dict) -> str | None:
     """Why there is nothing to give back. None: there is."""
-    if gold["status"] != "cancelled":
+    is_part = gold["status"] == "completed" and gold.get("seat")  # of a seat of a raid run that is closed
+    if is_part and not gold["refund"]:
+        return "Nothing of this order goes back. A part of a seat does if an admin writes it when they close the run, or if a dispute decides it."
+    if gold["status"] != "cancelled" and not is_part:
         return "Only the gold of a cancelled order is given back here, and this one is not cancelled."
     if who := who_has_it(gold):
         return (

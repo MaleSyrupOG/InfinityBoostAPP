@@ -101,10 +101,11 @@ async def announce_payment(
     if order.status != before:
         await announce_status(db, order, before, tasks)
         return
-    if order.status == OrderStatus.CANCELLED:
+    if order.gold_to_give_back:
+        why = "which is cancelled" if order.status == OrderStatus.CANCELLED else "whose run is over"
         await notify_person(
             db, await db.get(User, order.customer_id), NotificationType.PAYMENT_RECEIVED, "Your Gold Will Be Returned",
-            f"{gold:,}g arrived for order {order.order_number}, which is cancelled. An admin will give it back to you in the game, with "
+            f"{gold:,}g arrived for order {order.order_number}, {why}. An admin will give it back to you in the game, with "
             "a code to confirm that you have it.",
             tasks, order=order, url=order_page(order.order_number),
         )

@@ -16,7 +16,8 @@ from app.services.collected_notices import announce_customer_paid_an_admin, anno
 from app.services.collected_orders import take_from_advertiser, who_gave_it, write_hand_over
 from app.services.order_notices import announce_payment, announce_payout_by_hand
 from app.services.payment_confirmation import (
-    came_without_code, confirm_if_paid, refuse_on_cancelled, refuse_refund_of_more, with_mark, write_down_gold, write_down_late_gold,
+    came_without_code, confirm_if_paid, refuse_on_cancelled, refuse_refund_of_a_seat, refuse_refund_of_more, with_mark, write_down_gold,
+    write_down_late_gold,
 )
 from app.services.payment_deadline import restart_period, set_price
 from app.services.raid_seats import end_without_seat, refuse_without_seat
@@ -53,6 +54,7 @@ async def write_down(
         await refuse_without_seat(db, order)
     refuse_on_cancelled(order, data.type, data.total_gold)
     refuse_refund_of_more(order, data.type, data.gold_amount)
+    refuse_refund_of_a_seat(order, data.type, data.gold_amount)
     giver = await who_gave_it(db, order, data.type, data.gold_amount, data, data.total_gold, admin)
     handed_over = giver is not None and giver.id == order.advertiser_id
     without_code = data.type == TransactionType.PAYMENT and came_without_code(order, data)

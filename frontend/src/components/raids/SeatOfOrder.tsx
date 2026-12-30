@@ -7,6 +7,7 @@ import { ROUTES } from '../../constants/routes'
 import { apiReason } from '../../utils/apiError'
 import { BALANCE_KEYS } from '../../utils/balance'
 import { formatDuration, formatGold, formatMoment, utcDate } from '../../utils/format'
+import NotRight from './NotRight'
 import { CANCEL_SEAT, CANNOT_COME, SALES_ARE_CLOSED, WAIT_FOR_A_SEAT } from '../../utils/status'
 
 const Fact = ({ name, children }: { name: string; children: React.ReactNode }) => (
@@ -20,13 +21,27 @@ const Fact = ({ name, children }: { name: string; children: React.ReactNode }) =
 export const untilWhen = ({ cancel_until }: Pick<Seat, 'cancel_until'>): string =>
   utcDate(cancel_until) > new Date() ? `Until ${formatMoment(cancel_until)}` : 'This seat can no longer be cancelled for gold'
 
+const YOUR_ITEM: Record<string, string> = { given: 'you got your item', not_given: 'your item did not drop', their_fault: 'you could not receive your item' }
+
+/** A seat that is paid, from the day before to the end of its run. */
+function howItGoes(seat: Seat): string {
+  if (['scheduled', 'in_progress'].includes(seat.run_status)) {
+    if (seat.is_absent) return 'You said that you cannot come. Its leader knows it.'
+    return seat.run_status === 'in_progress' ? 'It has started.' : 'Your seat is reserved.'
+  }
+  const died = `${seat.bosses_killed} of ${seat.bosses_total} bosses died`
+  if (seat.run_status === 'completed') {
+    if (seat.returned) return `This run is over: ${seat.is_absent ? 'you did not come' : died}. ${formatGold(seat.returned)} goes back to you. ${seat.return_why}.`
+    return `This run is over: ${seat.is_absent ? 'you did not come, so its gold is not given back' : died}.`
+  }
+  const how = seat.is_absent ? 'you did not come' : [died, seat.item_result && YOUR_ITEM[seat.item_result]].filter(Boolean).join(' and ')
+  return `By the report of its leader, ${how}. An admin looks at it and closes the run.`
+}
+
 /** What its customer has to know now. Discord says the same (bot/seat_buttons.py). */
 function howItIs(order: Order, seat: Seat): string {
   if (order.status === 'cancelled') return seat.run_status === 'cancelled' ? 'This run is cancelled, and your seat with it.' : 'This seat is cancelled.'
-  if (order.status !== 'pending') {
-    if (seat.is_absent) return 'You said that you cannot come. Its leader knows it.'
-    return order.status === 'completed' ? 'This run is over.' : 'Your seat is reserved.'
-  }
+  if (order.status !== 'pending') return howItGoes(seat)
   if (seat.no_seat_left) return `${seat.no_seat_left}. An admin looks at your payment and gives your gold back.`
   if (order.payment_submitted_at) return 'The seat is yours when an admin confirms your payment.'
   if (seat.hold) return `${WAIT_FOR_A_SEAT} You will read here if it is free, and no time to pay runs meanwhile.`
@@ -53,6 +68,7 @@ export default function SeatOfOrder({ order, seat, isTheirs, onChange }: { order
       for (const queryKey of [['orders'], ['customer-orders'], ['raid-run'], ['raid-seat'], ...BALANCE_KEYS]) void client.invalidateQueries({ queryKey })
     },
   })
+  const objects = useMutation({ mutationFn: (text: string) => seatsApi.isWrong(seat.run_number, text), onSettled: onChange })
   const balance = (order.affiliate_balance_used ?? 0) + (order.loyalty_balance_used ?? 0)
   const back = [
     order.gold_paid > 0 && `An admin gives you your ${formatGold(order.gold_paid)} back in the game.`,
@@ -72,6 +88,12 @@ export default function SeatOfOrder({ order, seat, isTheirs, onChange }: { order
         <Fact name="Leader">{seat.leader ? `${seat.leader}${seat.leader_character ? `. ${seat.leader_character} invites you in the game` : ''}` : 'Nobody yet'}</Fact>
         {['pending', 'confirmed'].includes(order.status) && seat.run_status === 'scheduled' && <Fact name="Cancel for your gold">{untilWhen(seat)}</Fact>}
       </dl>
+      {isTheirs && (
+        <NotRight
+          runStatus={seat.run_status} canObject={!!seat.can_object} objection={seat.objection ?? null} isPending={objects.isPending}
+          error={objects.isError ? apiReason(objects.error, 'It could not be sent. Try again.') : null} onSend={(text) => objects.mutate(text)}
+        />
+      )}
       {isTheirs && (cancels || seat.can_say_absent) && (
         <div className="mt-4">
           {!isAsking ? (

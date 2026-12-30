@@ -10,7 +10,8 @@ interface OrderActionButtonsProps {
   canChangeTeam: boolean
   canAssign: boolean
   canReassign: boolean
-  canComplete: boolean
+  /** In progress, and not a seat: a seat starts and ends with its run. */
+  isBeingDone: boolean
   canCancel: boolean
   completeOrderIsPending: boolean
   advanceIsPending: boolean
@@ -35,7 +36,7 @@ export default function OrderActionButtons({
   canChangeTeam,
   canAssign,
   canReassign,
-  canComplete,
+  isBeingDone,
   canCancel,
   completeOrderIsPending,
   advanceIsPending,
@@ -51,7 +52,7 @@ export default function OrderActionButtons({
   onPartialReview,
   onOverrideStatus,
 }: OrderActionButtonsProps) {
-  const stage = order.status === 'in_progress' ? nextStage(order.current_step) : undefined
+  const stage = isBeingDone ? nextStage(order.current_step) : undefined
   return (
     <div className="flex flex-wrap gap-2">
       {(hasPaymentSubmission || isWaitingWithBalance) && (
@@ -118,7 +119,7 @@ export default function OrderActionButtons({
           Advance to: {stage.label}
         </button>
       )}
-      {canComplete && (
+      {isBeingDone && (
         <button
           onClick={onComplete}
           disabled={completeOrderIsPending}
@@ -137,7 +138,7 @@ export default function OrderActionButtons({
           Cancel
         </button>
       )}
-      {order.status === 'in_progress' && (
+      {isBeingDone && (
         <button
           onClick={onPartialReview}
           className="text-sm border border-yellow-500 text-yellow-400 px-4 py-2 rounded font-medium hover:bg-yellow-500/20 transition-colors flex items-center gap-1.5"

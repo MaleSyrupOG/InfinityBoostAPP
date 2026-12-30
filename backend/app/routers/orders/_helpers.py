@@ -52,8 +52,10 @@ ORDER_DETAIL = (
 
 
 def may_open(order: Order, user: User) -> bool:
-    """Who can open the page of an order: whoever is in it, and the admins of the orders. Not a booster who left it. The order
-    comes with its places."""
+    """Who can open the page of an order: whoever is in it, and the admins of the orders. Not a booster who left it, nor the ones of a
+    seat of a raid run: they read the run, which does not say what each customer paid. The order comes with its places."""
+    if order.raid_run_id:
+        return user.id == order.customer_id or has_permission(user, MANAGE_ORDERS)
     return has_permission(user, MANAGE_ORDERS) or user.id in (order.customer_id, order.booster_id, order.advertiser_id) or any(
         ob.booster_id == user.id and ob.status not in FORMER_BOOSTER_STATUSES for ob in order.order_boosters
     )

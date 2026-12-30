@@ -17,9 +17,14 @@ from app.models.order import OrderStatus, Region, _utc_now_naive
 RUN_STATUSES = ("scheduled", "in_progress", "reported", "completed", "cancelled")
 ENDED = ("completed", "cancelled")  # these are final
 SIGNUP_STATUSES = ("applied", "accepted", "declined", "withdrawn", "absent", "left", "finished")
+IN_THE_RUN = ("accepted", "finished")  # who has a spot, while it is played and after it
+WENT = (*IN_THE_RUN, "absent", "left")  # who had one when it started or since then: the report has a line for each of them
 KINDS = ("seat", "item")
+# What happened with an item that a customer paid for. With "their_fault" they could not receive it because of something of theirs
+ITEM_RESULTS = ("given", "not_given", "their_fault")
 # How a seat that is taken is: its payment is confirmed, whether the run has been played or not.
 TAKES_A_SEAT = (OrderStatus.CONFIRMED, OrderStatus.IN_PROGRESS, OrderStatus.COMPLETED)
+NOT_CLOSED = (OrderStatus.CONFIRMED, OrderStatus.IN_PROGRESS)  # and the run is not over for it yet
 
 
 def _its_start(context) -> datetime:
@@ -79,9 +84,15 @@ class RaidRun(Base):
     # The private channel of who goes, and the message that is pinned there. None: nobody has opened it, or it was deleted
     channel_id: Mapped[str | None] = mapped_column(String(50), nullable=True)
     pinned_id: Mapped[str | None] = mapped_column(String(50), nullable=True)
+    started_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    # How it went, by its leader. None and 0: nobody has said it yet. The note is for the admin who closes it
+    bosses_killed: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    bosses_total: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    report_note: Mapped[str] = mapped_column(String(500), default="", server_default="")
+    report_version: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     ended_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)  # its channel stays some hours more
     # What was told and is not told again: the notices with an hour, also the ones whose hour had passed when it got its date (moments in
-    # services/raid_runs.py), and that Discord does not open its channel (NO_CHANNEL there)
+    # services/raid_runs.py), that Discord does not open its channel (NO_CHANNEL there) and that it is closed with all its seats (IS_OVER)
     told: Mapped[list] = mapped_column(JSONB, default=list, server_default="[]")
     version: Mapped[int] = mapped_column(Integer, default=1, server_default="1")
     created_by_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("users.id"))
@@ -97,6 +108,7 @@ class RaidRun(Base):
         CheckConstraint(_one_of("status", RUN_STATUSES), name="ck_raid_runs_status"),
         CheckConstraint("seats >= 1 AND boosters >= 2", name="ck_raid_runs_people"),
         CheckConstraint("cancel_until <= sales_close_at AND sales_close_at <= start_at", name="ck_raid_runs_dates"),
+        CheckConstraint("bosses_killed BETWEEN 0 AND bosses_total", name="ck_raid_runs_bosses"),
     )
 
     # Not a column. How it was when it was locked to be changed, for who has to hear the change (services/raid_notices.py)
@@ -147,10 +159,19 @@ class RaidSeat(Base):
     )
     # What the item added to the price of the order, with the loyalty discount off: it goes back if the item does not drop
     item_gold: Mapped[int] = mapped_column(BigInteger, default=0, server_default="0")
-    # Their customer said, too late to cancel, that they cannot come
+    # Their customer said, too late to cancel, that they cannot come. Since the report of the run: they did not come
     is_absent: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
     # They read that they do not send the gold yet: somebody else says that they paid for the same. No time to pay runs meanwhile
     told_to_wait: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
+    item_result: Mapped[str | None] = mapped_column(String(12), nullable=True)  # one of ITEM_RESULTS, by the report
+    # What goes back when the seat is closed: an admin wrote it, or a dispute decided it before. None: what the report says (raid_pay.py)
+    to_return: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    returned: Mapped[int] = mapped_column(BigInteger, default=0, server_default="0")  # gold and balance, all that its price went down
+    return_why: Mapped[str] = mapped_column(Text, default="", server_default="")
+    objection: Mapped[str | None] = mapped_column(String(500), nullable=True)  # why its customer says that the report is not right
+    objected_to: Mapped[int] = mapped_column(Integer, default=0, server_default="0")  # which report: they say it once of each one
+
+    __table_args__ = (CheckConstraint(_one_of("item_result", ITEM_RESULTS), name="ck_raid_seats_item_result"),)
 
 
 class RaidSignup(Base):
@@ -170,6 +191,8 @@ class RaidSignup(Base):
     # An admin named them the leader and they never signed up, so they have not read what the run pays
     is_named: Mapped[bool] = mapped_column(Boolean, default=False)
     decided_by_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), ForeignKey("users.id"), nullable=True)
+    objection: Mapped[str | None] = mapped_column(String(500), nullable=True)  # as in a seat
+    objected_to: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     created_at: Mapped[datetime] = mapped_column(DateTime, default=_utc_now_naive)
 
     __table_args__ = (CheckConstraint(_one_of("status", SIGNUP_STATUSES), name="ck_raid_signups_status"),)

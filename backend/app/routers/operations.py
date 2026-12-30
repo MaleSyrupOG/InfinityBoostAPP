@@ -15,16 +15,21 @@ logger = logging.getLogger(__name__)
 from app.database import get_db
 from app.middleware import rate_limit_strict, rate_limit_admin_mutations
 from app.upload_validation import validate_evidence_upload
+from app.models.order import Order, OrderStatus
 from app.models.user import User
 from app.models.operations import (
     Dispute, ShiftStatus, DisputeStatus, DisputeCategory, DisputeResolution, SLABreachStatus
 )
+from app.routers.orders._helpers import announce_balance
 from app.services.auth import get_current_user, has_role
 from app.permissions import MANAGE_ORDERS, MANAGE_USERS, has_permission, refuse_unless_can, require_permission
 from app.services.admin_notices import Discord, tell_admins
 from app.services.bot_webhook import has_bot, tell_bot
 from app.services.operations_service import WITH_TEAM, operations_service, takes_part, team_of
+from app.services.booster_stats import led_by
 from app.services.order_notices import announce_no_dispute_ticket
+from app.services.raid_notices import refresh_pages, tell_gold_to_give_back, what_comes_back
+from app.services.raid_seats import BY_A_DISPUTE, decide_return
 from app.services.private_files import signed
 from app.validation import MAX_NUMBER, UtcDateTime
 
@@ -454,6 +459,9 @@ async def list_disputes(
                 "booster_id": str(d.booster_id) if d.booster_id else None,
                 "booster_name": d.booster.discord_username if d.booster else None,
                 "team": _team(d.order),
+                "run": {
+                    "name": d.order.raid_run.name, "is_closed": d.order.status == OrderStatus.COMPLETED, "price": d.order.booster_pay_base,
+                } if d.order and d.order.raid_run else None,
                 "category": d.category.value,
                 "subject": d.subject,
                 "status": d.status.value,
@@ -503,7 +511,7 @@ async def get_my_disputes(
                 "priority": d.priority,
                 "resolution_type": d.resolution_type.value if d.resolution_type else None,
                 "resolution_notes": d.resolution_notes if d.status == DisputeStatus.RESOLVED else None,
-                "refund_amount": d.refund_amount,
+                "refund_amount": d.refund_amount if _reads_the_gold(d, current_user) else None,
                 "discord_channel_id": d.discord_channel_id,
                 "created_at": d.created_at.isoformat(),
                 "updated_at": d.updated_at.isoformat() if d.updated_at else d.created_at.isoformat(),
@@ -536,6 +544,7 @@ async def get_dispute(
 
     await _refuse_unless_takes_part(db, dispute, current_user)
     is_admin = has_permission(current_user, MANAGE_ORDERS)
+    reads_the_gold = _reads_the_gold(dispute, current_user)
 
     return {
         "id": str(dispute.id),
@@ -563,7 +572,7 @@ async def get_dispute(
         "resolution": {
             "type": dispute.resolution_type.value if dispute.resolution_type else None,
             "notes": dispute.resolution_notes,
-            "refund_amount": dispute.refund_amount,
+            "refund_amount": dispute.refund_amount if reads_the_gold else None,
             "resolved_at": dispute.resolved_at.isoformat() if dispute.resolved_at else None
         } if dispute.resolution_type else None,
         "evidence": [
@@ -589,12 +598,18 @@ async def get_dispute(
             for m in dispute.messages
             if is_admin or not m.is_internal  # Hide internal notes from non-admins
         ],
-        "context": _filter_context(dispute.context_snapshot, is_admin),
+        "context": _filter_context(dispute.context_snapshot, is_admin, reads_the_gold),
         "created_at": dispute.created_at.isoformat()
     }
 
 
-def _filter_context(context: dict | None, is_admin: bool) -> dict | None:
+def _reads_the_gold(dispute: Dispute, user: User) -> bool:
+    """Who reads what an order cost in its dispute. The boosters of a raid run do not read what each of its customers paid. The dispute comes
+    with its order."""
+    return not (dispute.order and dispute.order.raid_run_id) or dispute.order.customer_id == user.id or has_permission(user, MANAGE_ORDERS)
+
+
+def _filter_context(context: dict | None, is_admin: bool, reads_the_gold: bool = True) -> dict | None:
     """Filter context snapshot for non-admin users.
 
     Admins see full context. Customers/boosters see when the booster was
@@ -607,6 +622,8 @@ def _filter_context(context: dict | None, is_admin: bool) -> dict | None:
         return context
 
     filtered = dict(context)
+    if not reads_the_gold:
+        filtered["payment_status"] = {}
 
     # Redact booster IDs and names from reassignment history, and the reasons, which an admin writes for the admins
     if filtered.get("reassignment_history"):
@@ -687,7 +704,7 @@ async def create_dispute(
             category=data.category,
             subject=data.subject,
             description=data.description,
-            booster_id=order.booster_id,
+            booster_id=await led_by(db, order),
             priority=data.priority
         )
     except ValueError as e:
@@ -698,8 +715,8 @@ async def create_dispute(
 
     # Who reads the channel besides the customer: the booster, or the whole team with its leader first
     boosters = [place.booster for state, place in team_of(order) if state != "former"]
-    if not boosters and order.booster:
-        boosters = [order.booster]
+    if not boosters and dispute.booster_id:
+        boosters = [await db.get(User, dispute.booster_id)]
     channel = await tell_bot("dispute-created", {
         "dispute_id": str(dispute.id),
         "customer_discord_id": current_user.discord_id,
@@ -735,9 +752,12 @@ async def update_dispute_status(
     current_user: User = require_permission(MANAGE_ORDERS)
 ):
     """Update dispute status (admin only)."""
-    dispute = await operations_service.update_dispute_status(
-        db, dispute_id, data.status, data.assigned_to
-    )
+    try:
+        dispute = await operations_service.update_dispute_status(
+            db, dispute_id, data.status, data.assigned_to
+        )
+    except ValueError as e:
+        raise HTTPException(status_code=409, detail=str(e))
     if not dispute:
         raise HTTPException(status_code=404, detail="Dispute not found")
 
@@ -788,6 +808,11 @@ async def resolve_dispute(
         },
     )
 
+    order = await db.get(Order, dispute.order_id)
+    is_seat, given_back = bool(order and order.raid_run_id), None
+    if is_seat and dispute.refund_amount:  # what is decided of a seat is done, when its run is closed or now if it was
+        given_back = await decide_return(db, order, dispute.refund_amount, current_user)
+
     # Reverse affiliate commission on full refund
     if data.resolution_type.value == "full_refund":
         from app.services.marketing_service import marketing_service
@@ -816,6 +841,10 @@ async def resolve_dispute(
 
     # Customer notification
     refund_text = f" Refund: {dispute.refund_amount:,}g." if dispute.refund_amount is not None and dispute.refund_amount > 0 else ""
+    if given_back:
+        refund_text = f" {what_comes_back(given_back.gold, given_back.loyalty + given_back.affiliate, BY_A_DISPUTE)}"
+    elif is_seat and refund_text and order.status != OrderStatus.CANCELLED:
+        refund_text = f" {dispute.refund_amount:,}g goes back to you when {order.raid_run.name} is closed."
     await create_notification(
         db,
         user_id=dispute.customer_id,
@@ -866,8 +895,16 @@ async def resolve_dispute(
         "order_number": cached_order_number,
         "resolution_type": data.resolution_type.value,
         "resolution_notes": data.resolution_notes,
-        "refund_amount": dispute.refund_amount,  # what was decided: a full refund comes without an amount
+        # What was decided: a full refund comes without an amount. The channel of a seat has the boosters of its run, who do not read it: it is
+        # only in the private message of its customer
+        "refund_amount": None if is_seat else dispute.refund_amount,
+        "for_customer": refund_text.strip() or None if is_seat else None,
     })
+    if is_seat:
+        await announce_balance(order)
+        if given_back and given_back.gold:
+            await tell_gold_to_give_back(db, [order.id], background_tasks)
+        await refresh_pages(db, order.raid_run, [])
     # Exactly when they reach them, and not every time after. Suspending somebody is in Users.
     if warned and warned.warning_count == WARNING_THRESHOLD:
         await tell_admins(

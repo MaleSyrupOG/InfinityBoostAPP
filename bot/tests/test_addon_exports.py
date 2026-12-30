@@ -108,3 +108,53 @@ async def test_the_boosters_without_a_character_fit(export):
     said = message["content"]
     assert "somebody-with-a-long-name-1, " in said and " more" in said
     assert said.endswith("They need to run `/link-character` first.")
+
+
+# -------------------------------------------------------------------------------------- the run of a raid
+
+
+GOES = [{"name": "Ana", "character_name": "Cruzada", "character_realm": "Draenor", "role": "tank"},
+        {"name": "Bea", "character_name": "Mago", "character_realm": "Twisting Nether", "role": "rdps"},
+        {"name": "Cruz", "character_name": None, "character_realm": None, "role": "healer"}]
+CUSTOMERS = [{"character_name": "Eva", "character_realm": "Argent Dawn"}, {"character_name": "Leo", "character_realm": "Draenor"}]
+
+
+async def test_the_roster_of_a_run_is_everybody_who_goes(export, fake_api):
+    """With the character that each one signed up with, and not the one that they linked. The customers too: whoever leads invites them."""
+    fake_api.responses["get_run_crew"] = lambda number, _: {"run": {"name": f"RUN-{number}"}, "crew": GOES, "customers": CUSTOMERS}
+
+    message, fields = await export(ROSTER, "run-12", known=0)
+
+    assert fake_api.called("get_run_crew") == [((12, 1), {})]
+    payload = json.loads(base64.b64decode(fields["String"].removeprefix("```\n[IBRoster:1]").removesuffix("\n```")))
+    assert payload["orders"] == ["RUN-12"] and payload["players"] == [
+        {"name": "Cruzada", "realm": "Draenor", "role": "tank"}, {"name": "Mago", "realm": "Twisting Nether", "role": "rdps"},
+        {"name": "Eva", "realm": "Argent Dawn", "role": "customer"}, {"name": "Leo", "realm": "Draenor", "role": "customer"},
+    ]
+    assert fields["Players"] == "4" and fields["Without a Character"] == "Cruz"  # it does not stop the others
+
+
+async def test_forty_people_of_a_run_go_in_a_file(export, fake_api):
+    many = [{**GOES[0], "name": f"Booster{n}", "character_name": f"Áccéntúatíon{n}"} for n in range(30)]
+    fake_api.responses["get_run_crew"] = lambda *_: {"run": {"name": "RUN-12"}, "crew": many, "customers": CUSTOMERS * 5}
+
+    message, fields = await export(ROSTER, "RUN-12", known=0)
+
+    assert message["file"].filename == "ib_roster.txt" and fields["Players"] == "32"  # each character once
+
+
+@pytest.mark.parametrize("answer", [{"run": {"name": "RUN-12"}, "crew": None, "customers": None}, {"error": "This run does not exist"}, None])
+async def test_the_roster_of_a_run_is_for_who_goes(answer, export, fake_api):
+    fake_api.responses["get_run_crew"] = lambda *_: answer
+
+    message, _ = await export(ROSTER, "RUN-12", known=0)
+
+    assert message["content"] == "No players to export. Orders not found: RUN-12"
+
+
+async def test_a_run_and_an_order_at_once(export, fake_api):
+    fake_api.responses["get_run_crew"] = lambda *_: {"run": {"name": "RUN-12"}, "crew": GOES[:1], "customers": []}
+
+    _, fields = await export(ROSTER, "RUN-12,WOW-0001", known=1)
+
+    assert (fields["Players"], fields["Orders"]) == ("2", "RUN-12, WOW-0001")

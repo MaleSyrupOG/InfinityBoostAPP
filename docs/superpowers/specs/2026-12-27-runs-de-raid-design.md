@@ -1,7 +1,7 @@
 # Runs de raid: diseño
 
 **Fecha:** 27 de diciembre de 2026
-**Estado:** aprobado por el dueño. Construidas la parte 1, precios y calendario (29 de diciembre de 2026), la parte 2, los boosters, y la parte 3, las plazas (30 de diciembre de 2026). La compra está completa y cerrada: el botón dice «Coming soon» hasta la parte 4. Faltan las partes 4 y 5.
+**Estado:** aprobado por el dueño. Construidas la parte 1, precios y calendario (29 de diciembre de 2026), y la parte 2, los boosters, la parte 3, las plazas, y la parte 4, la noche y el oro (30 de diciembre de 2026). La venta está abierta en los dos lados. Falta la parte 5.
 **La primera parte** se lee sin saber programar. Desde «La forma del diseño» es para quien lo construye.
 
 Una run de raid es una salida con fecha en la que van varios clientes a la vez. En este documento, **plaza** es siempre el sitio de un cliente. El sitio de un booster se llama **puesto**.
@@ -131,6 +131,8 @@ Tres reglas para que encaje:
 
 > **Construido en la parte 3:** `raid_seats` gana `item_gold`, `is_absent` (el cliente dijo tarde que no viene) y `told_to_wait` (leyó que no envíe el oro todavía). `raid_runs` gana `agreed_start_at`, la fecha desde la que se cuenta el límite para cancelar: con ella, varios retrasos cortos no suman uno largo. El índice único `uq_orders_one_seat` impide dos plazas vivas del mismo cliente en una run. `orders.takes_a_booster` dice qué pedidos son trabajo para un booster, y no es una columna. Lo que se devuelve al cerrar llega con la parte 4.
 
+> **Construido en la parte 4:** `raid_runs` gana `started_at`, `bosses_killed`, `bosses_total`, `report_note` y `report_version`. `raid_seats` gana `item_result` (`given`, `not_given` o `their_fault`), `to_return` (lo que se decidió al cerrar), `returned` (lo que ya se ha devuelto, con las disputas) y `return_why`. Quien no está de acuerdo queda en su propia línea, `objection` y `objected_to`, en `raid_seats` y en `raid_signups`. `orders.booster_id` de una plaza está siempre vacío: su líder es la fila con el papel de líder. Un pedido puede tener varias devoluciones, y su suma está en `transactions`.
+
 - **`services.raid_max_players`**: cuántos jugadores caben, 40 como máximo. Un servicio con este dato es una raid y solo se vende en runs. Cada raid y dificultad es un servicio, por ejemplo «The Venomous Abyss Heroic». Así ya tiene nombre, imagen, ofertas y botón de desactivar. Si está vacío, es un servicio normal. En el catálogo, una raid enseña «desde» y el tipo más barato de cada región, y su botón lleva a las runs, en la web y en Discord. Ese precio se guarda en las columnas de precio del servicio cada vez que cambia la lista, así que los filtros y las ofertas valen también para una raid, y nadie lo escribe a mano. Caben 3 jugadores como mínimo: dos boosters y un cliente.
 - **`raid_prices`**, la lista de precios de una raid: `kind` (`seat` o `item`), nombre, texto de lo que recibe el cliente, precio por región y `is_active`.
 - **`raid_runs`**: número, raid, región, `status`, `start_at`, `cancel_until`, `sales_close_at`, `seats`, `boosters`, roles, armadura (o ninguna), líder, `leader_extra_bp`, `boosters_rate_bp`, jefes muertos y totales, nota del líder y versión de su informe, qué avisos con hora ya se dieron, y los identificadores de su canal y sus mensajes en Discord.
@@ -190,7 +192,7 @@ La base de datos atiende a una y hace esperar a la otra. La segunda vuelve a mir
 Las reglas técnicas:
 
 1. **Una puerta.** `execute_status_transition` es por donde pasa todo cambio de estado de un pedido. Ahí se comprueba si la plaza cabe, así que da igual quién confirme y desde dónde. Una plaza nunca pasa a `rolling`, y solo su run la lleva a `in_progress` o `completed`. Tampoco vuelve atrás: **Override Status** no la lleva de `confirmed` a `pending` ni de `in_progress` a `confirmed`.
-2. **Un orden.** Una acción sobre una plaza bloquea su pedido y luego la run. Una acción sobre la run bloquea solo la run. Nadie espera a nadie en círculo.
+2. **Un orden.** Una acción sobre una plaza bloquea su pedido y luego la run, y después las cuentas que cambia. Una acción sobre la run bloquea solo la run. **Pay them too** escribe en todas las plazas: las bloquea antes que la run. Nadie espera a nadie en círculo.
 3. **La run va primero y sus plazas la siguen.** `follow_run` empieza, cierra o cancela cada plaza en su propia operación, justo después del cambio y otra vez cada 60 segundos. Repetirlo no cambia nada.
 
 ## Configurar precios y runs
@@ -261,7 +263,7 @@ El pedido guarda que el objeto subió el precio 190.000, que es su plus con la f
 
 > **Construido en la parte 3,** con estas concreciones:
 >
-> - La venta se abre en un solo sitio, `SEATS_ON_SALE` (`services/raid_runs.py`). Hasta la parte 4 solo la abren las pruebas y `bot_check.py`, con una ruta que existe solo en la demo local.
+> - La venta estuvo cerrada con un interruptor hasta la parte 4, que lo quitó. Una run se vende desde que se programa hasta su cierre de ventas.
 > - La comprobación de la plaza está en `allow_change` (`services/raid_seats.py`), que `execute_status_transition` llama antes de sus reglas generales. Una parte de un pago tampoco se anota si ya no hay plaza.
 > - «Wait, do not send the gold yet» para el plazo de pago. Cuando la plaza vuelve a estar libre, el cliente tiene el plazo entero, sin pasar del cierre de ventas. Lo lee en la web, en privado y en su ticket, una vez cada cambio. Si el bot estaba apagado, el ticket lo dice en el repaso de cada minuto. Quien ya había entregado el oro puede decirlo también mientras espera, en los dos lados.
 > - Quien solo ha pagado una parte también espera mientras otro dice que ha pagado la última plaza. Si la plaza es de otro, su pedido se cancela y recupera lo que dio. Si se cierran las ventas, nadie le pide el resto, y un administrador lo lee y decide: el resto puede estar ya en el correo.
@@ -301,9 +303,9 @@ El pedido guarda que el objeto subió el precio 190.000, que es su plus con la f
 > - El líder corrige lo suyo también con su puesto, porque un administrador le nombra sin saber su personaje. Al hacerlo ha leído lo que se cobra, y desde entonces el extra y el porcentaje no cambian. Un líder nombrado que ya no lidera también puede escribirlo una vez: si se quedó como booster, su personaje, y si salió, apuntarse.
 > - Con todos los puestos ocupados y sin líder, solo puede liderar uno de los que están. Para nombrar a alguien de fuera hay que sacar antes a alguien.
 > - «Como mínimo» cuenta las plazas que quedan al precio más barato que quede de verdad: si ese tipo tiene un máximo, las demás van al siguiente. Con las ventas cerradas solo cuenta lo vendido. Es una estimación, porque un descuento de fidelidad o una devolución la bajan.
-> - Apuntarse o entrar en una run no cambia su versión, para no estropear el formulario que un administrador tiene abierto. Cambiar al líder o lo que juega sí.
+> - Apuntarse o entrar en una run que no ha empezado no cambia su versión, para no estropear el formulario que un administrador tiene abierto. Cambiar al líder o lo que juega sí.
 > - El canal se abre con el primer aceptado además del líder: solo, no tiene con quién hablar.
-> - **Start** llega con la parte 4: hasta entonces, el de media hora después dice que un administrador puede moverla o cancelarla.
+> - El aviso de media hora después dice que se puede pulsar **Start**, y que un administrador puede moverla o cancelarla.
 > - Un aviso cuya hora ya ha pasado cuando se programa o se mueve la run no se da. Uno que ya no sirve tampoco: nadie recibe un recordatorio de una run que ya empezó.
 
 | Qué pasa | Quién lo lee, una vez en la web y otra en Discord |
@@ -346,6 +348,29 @@ Si el cliente no vino, o no pudo recibir el objeto por su culpa, no se devuelve 
 
 **Cómo se devuelve una parte.** El precio del pedido baja. Primero vuelve oro, hasta lo que se pagó con oro. El resto vuelve al saldo: antes al de fidelidad y después al de afiliado. La devolución usa el recibo de hoy. En una plaza completada, lo que se debe al cliente es la diferencia entre lo que pagó y lo que cuesta al final. Una plaza puede tener más de una devolución, de una en una: la siguiente se abre cuando la anterior está confirmada, y todas quedan en `transactions`.
 
+> **Construido en la parte 4,** con estas concreciones:
+>
+> - Las reglas de la noche están en `services/raid_night.py`, y la web y el bot llaman a las mismas rutas. Lo que se hace con cada plaza sigue en `follow_run`, en su propia operación.
+> - Quien ya no puede jugar sale marcado como «no ha venido» en **Start**. Se puede cambiar, pero la run no empieza con él.
+> - El líder tiene que estar para empezar. Si no ha venido, un administrador elige antes a otro.
+> - Hay una sola versión de la run. Cambia con cada informe, con cada **This is not right**, con cada devolución que decide una disputa, con cada cambio de líder y, desde que empieza, cada vez que alguien entra, sale o se va. Un cierre que lleva una versión anterior se rechaza, y el administrador lo lee otra vez. Un informe también: pagaría a quien se fue y no a su sustituto.
+> - Si la run cambia mientras alguien escribe el informe o la cierra en la web, lo que ha escrito se queda y la página le dice que lo mire otra vez. En Discord, **Start** y **Close the run** leen la run al pulsarlos, y después de un rechazo sale la tabla de ahora.
+> - **This is not right** vale una vez por informe. Si el líder lo corrige, se puede decir otra vez, y lo que se dijo antes sigue ahí como dicho del informe anterior: puede estar arreglado, o nadie lo ha mirado.
+> - Lo que decidió una disputa antes de cerrar cuenta más que el informe. El administrador lee también lo que devolvería el informe solo, por si es más.
+> - Una disputa resuelta no se vuelve a abrir. Lo que devuelve lo leen el cliente y los administradores, y no el canal de la disputa, donde están los boosters.
+> - Hasta que se cierra la última plaza, lo que cobra un booster sigue siendo una estimación. Desde el informe, solo la lee quien terminó.
+> - Si llegó oro de más por una plaza, se devuelve con lo demás, y su cliente lo lee aparte.
+> - La nota del líder la leen los administradores, y no los clientes ni los demás boosters.
+> - El líder no cierra su propia run aunque sea administrador. El dueño sí puede, porque puede ser el único.
+> - Si no pudo recibir el objeto por culpa suya, no se devuelve nada de esa plaza, tampoco por los jefes que faltaron.
+> - Los jefes que faltaron se cuentan hacia abajo, en enteros, sobre la plaza sin su plus.
+> - Con 0 jefes muertos la run se puede cerrar, y entonces quien no vino no recupera nada, o cancelar, y se devuelve todo a todos.
+> - A quien se dejó fuera y terminó se le paga con **Pay them too**, en la página de la run. Recibe la misma parte que los demás, la pone la plataforma, y sale en Booster Pays como una línea más. Nadie lo decide de sí mismo, salvo el dueño.
+> - El precio de una plaza pagada no cambia a mano, y a mano solo se devuelve oro que se pagó de más. Lo demás se decide al cerrar o con una disputa.
+> - Varias disputas resueltas antes de cerrar se suman en la misma línea.
+> - Una parte de una plaza se devuelve también desde Discord, con `/admin refund`.
+> - La plaza no tiene etapas propias ni botones de completar en el panel: empieza y acaba con su run.
+
 ## El oro
 
 Cuatro líneas, para cada plaza y siempre con números enteros:
@@ -370,7 +395,9 @@ share = (part − extra) // boosters que terminaron
 
 **La parte se guarda al cerrar,** y no al empezar como en un pedido de grupo. Hasta entonces no se sabe quién termina ni qué se devuelve. Antes, todas las pantallas dicen «estimado».
 
-**Booster Pays** enseña una línea por booster y run: «RUN-12, 8 seats». Es un importe, un código y una entrega. La línea aparece cuando están cerradas todas las plazas, para que nadie pague la mitad. Por detrás usa las reservas y los recibos por pedido de hoy.
+**Booster Pays** enseña una línea por booster y run: «RUN-12 (8 seats)». Es un importe, un código y una entrega. La línea aparece cuando están cerradas todas las plazas, para que nadie pague la mitad. Por detrás usa las reservas y los recibos por pedido de hoy.
+
+> **Construido en la parte 4:** vale lo mismo para las listas del addon, los pagos por correo, los avisos de oro pendiente y las páginas del booster. La API de los pagos da los pedidos de cada línea en `order_ids`, y rechaza que se pague solo una parte de una run. Las cuentas están en `services/raid_pay.py`, y las prueban miles de runs al azar además de las tres columnas del ejemplo.
 
 | Quién ve qué | Cliente | Booster aceptado | Líder | Administrador |
 |---|---|---|---|---|
@@ -411,9 +438,11 @@ Solo en la web, como hoy: la lista de precios, programar o editar una run, envia
 - **El equipo se entera una vez** de que la run ha terminado, y no una por plaza.
 - **Addon.** `/roster-export`, `/order-export` y `/whisper-export` aceptan `RUN-12`: usan a los aceptados, con el personaje con el que se apuntaron. `/payout-export` paga a quien terminó, en su personaje de cobro, como hoy. El addon aprende a leer varios clientes y a convertir el grupo en raid.
 
+> **Construido en la parte 4:** `/roster-export RUN-12` lleva a los aceptados y también a los clientes, porque el líder los invita a todos. El addon 1.2.0 invita a los que caben en un grupo, lo convierte en raid en cuanto entra alguien y sigue con los demás. `/order-export` y `/whisper-export` llegan con la parte 5. En una disputa, el equipo de la run la lee sin lo que pagó el cliente. Para un booster una run cuenta como un trabajo terminado, y en las ventas cada plaza es una venta.
+
 ## En qué orden se construye
 
-Hasta terminar la parte 4 las plazas no se venden: la compra responde «Coming soon». Así nadie paga por algo que todavía no se puede terminar, y los boosters ya pueden apuntarse de verdad desde la parte 2. Una run solo existe si un administrador la programa, así que el resto de la app no cambia.
+Hasta terminar la parte 4 las plazas no se vendieron. Así nadie pagaba por algo que todavía no se podía terminar, y los boosters ya podían apuntarse de verdad desde la parte 2. Con la parte 4 se venden. Una run solo existe si un administrador la programa, así que el resto de la app no cambia.
 
 | Parte | Qué incluye | Qué se prueba |
 |---|---|---|

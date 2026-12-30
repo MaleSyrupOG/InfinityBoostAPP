@@ -64,7 +64,6 @@ export const runStatus = (status: string): StatusStyle => RUN[status] ?? fallbac
 /** What the button of a seat says. Only "open" sells one. */
 const RUN_SALES: Record<string, string> = {
   open: 'Buy a seat',
-  coming_soon: 'Coming soon',
   closed: 'Sales closed',
   full: 'Full',
 }
@@ -82,6 +81,10 @@ export const BEFORE_A_SEAT = [
   'If you are late, what you miss is not given back. If you do not come, nothing is.',
 ]
 export const CANCEL_SEAT = 'Cancel seat'
+/** Under what the report of a run says of each one. */
+export const NOT_RIGHT = 'This is not right'
+/** What happened with an item that a customer paid for, as its report says it. */
+export const ITEM_RESULTS: Record<string, string> = { given: 'They got it', not_given: 'It did not drop', their_fault: 'They could not receive it' }
 export const CANNOT_COME = "I can't come (no gold back)"
 export const WAIT_FOR_A_SEAT = 'Wait, do not send the gold yet: somebody else says that they paid for the last one.'
 export const SALES_ARE_CLOSED = 'The sales are closed, so do not send the gold now. If you sent it already, tell an admin in your ticket.'
@@ -143,6 +146,9 @@ const OTHERS: Record<StateOf, Record<string, StatusStyle>> = {
     accepted: { label: 'In the Run', className: 'bg-green-500/20 text-green-400' },
     declined: { label: 'Not Chosen', className: 'bg-gray-500/20 text-gray-400' },
     withdrawn: { label: 'Withdrew', className: 'bg-gray-500/20 text-gray-400' },
+    absent: { label: 'Did Not Come', className: 'bg-red-500/20 text-red-400' },
+    left: { label: 'Left', className: 'bg-red-500/20 text-red-400' },
+    finished: { label: 'Finished', className: 'bg-green-500/20 text-green-400' },
   },
   // With the words of GroupComposition.tsx
   place: {

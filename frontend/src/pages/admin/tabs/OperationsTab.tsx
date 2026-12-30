@@ -11,7 +11,7 @@ import { FailedQuery } from '../../../components/ui/QueryError'
 import StatusBadge from '../../../components/ui/StatusBadge'
 import { stateOf } from '../../../utils/status'
 import { apiReason } from '../../../utils/apiError'
-import { utcDate } from '../../../utils/format'
+import { formatGold, utcDate } from '../../../utils/format'
 
 const TEAM_STATES = { leader: 'Leader', member: null, former: 'Former member' }
 
@@ -722,6 +722,12 @@ export default function OperationsTab() {
                 </div>
 
                 <h4 className="font-bold mb-3">Resolve Dispute</h4>
+                {selectedDispute.run && (
+                  <p className="mb-3 text-sm text-gray-300">
+                    It is a seat of {selectedDispute.run.name}, which costs {formatGold(selectedDispute.run.price)} with its balance. A refund is given back
+                    {selectedDispute.run.is_closed ? ' now: the gold opens Return gold in its order, and the platform pays it. The boosters keep their share.' : ' when an admin closes the run: it fills the line of this seat.'}
+                  </p>
+                )}
                 <form onSubmit={(e) => {
                   e.preventDefault()
                   const formData = new FormData(e.currentTarget)

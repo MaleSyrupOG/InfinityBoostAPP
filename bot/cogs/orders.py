@@ -99,7 +99,8 @@ def customer_look(order: dict) -> tuple[str, str]:
         return icon, name
     if order.get("seat") and status in ("confirmed", "in_progress"):
         return look.icon, looks.FOR_CUSTOMERS["reserved"] if status == "confirmed" else look.name
-    if status == "cancelled" and order.get("refund"):
+    # A part of a seat goes back once its raid run is closed. After that it is a completed order, and not one that was given back
+    if order.get("refund") and (status == "cancelled" or order["refund"]["status"] != "refunded"):
         return look.icon, f"{look.name} · {REFUND_LABELS[order['refund']['status']]}"
     return look.icon, looks.FOR_CUSTOMERS.get("nothing_to_pay" if looks.nothing_to_pay(order) else status, look.name)
 
@@ -840,7 +841,7 @@ class OrdersCog(BaseCog):
             embed.add_field(name="Booster", value="Assigned", inline=True)
 
         required = order.get("required_boosters", 1)
-        if required > 1:
+        if required > 1 and not order.get("seat"):  # a seat has the boosters of its run, and no team
             filled = order.get("filled_slots")
             lines = [f"{filled}/{required} boosters" if filled is not None else f"{required} boosters required", team_reads(order)]
             embed.add_field(name="Team", value="\n".join(filter(None, lines)), inline=True)

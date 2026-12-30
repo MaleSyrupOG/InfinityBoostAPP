@@ -10,6 +10,7 @@ from cogs.orders import BalanceView, region_and_faction
 from menus import MENU
 from raid_embed import add_what_is_sold, class_name, lasts, run_title, until_when_it_is_cancelled, when, your_seat
 from roll_embed import local_time
+from run_buttons import RunButton
 from service_prices import add_total
 from talk import name_of, refused_by_the_api, say
 from config import Config
@@ -169,12 +170,29 @@ class ReviewSeatView(BalanceView):
 # -------------------------------------------------------------------------------------------- their seat
 
 
+# What the report says of an item, for who paid it
+YOUR_ITEM = {"given": "you got your item", "not_given": "your item did not drop", "their_fault": "you could not receive your item"}
+
+
+def _how_it_goes(seat: dict) -> str:
+    """A seat that is paid, from the day before to the end of its run."""
+    if seat["run_status"] in ("scheduled", "in_progress"):
+        if seat["is_absent"]:
+            return "You said that you cannot come. Its leader knows it."
+        return "It has started." if seat["run_status"] == "in_progress" else "Your seat is reserved."
+    died = f"{seat['bosses_killed']} of {seat['bosses_total']} bosses died"
+    if seat["run_status"] == "completed":
+        back = f" {seat['returned']:,}g goes back to you. {as_text(seat['return_why'])}." if seat["returned"] else ""
+        how = died if not seat["is_absent"] else "you did not come" + ("" if back else ", so its gold is not given back")
+        return f"This run is over: {how}.{back}"
+    how = "you did not come" if seat["is_absent"] else " and ".join(filter(None, (died, YOUR_ITEM.get(seat["item_result"]))))
+    return f"By the report of its leader, {how}. An admin looks at it and closes the run."
+
+
 def _how_it_is(seat: dict) -> str:
     """As the page of the order says it (components/raids/SeatOfOrder.tsx)."""
     if seat["status"] != "pending":
-        if seat["is_absent"]:
-            return "You said that you cannot come. Its leader knows it."
-        return "This run is over." if seat["run_status"] == "completed" else "Your seat is reserved."
+        return _how_it_goes(seat)
     if seat["no_seat_left"]:
         return f"{seat['no_seat_left']}. An admin looks at your payment and gives your gold back."
     if seat["is_sent"]:
@@ -200,7 +218,8 @@ def seat_embed(page: dict) -> discord.Embed:
     )
     invites = f". {as_text(seat['leader_character'])} invites you in the game" if seat["leader_character"] else ""
     embed.add_field(name="Leader", value=as_text(seat["leader"]) + invites if seat["leader"] else "Nobody yet", inline=False)
-    embed.add_field(name="Cancel for Your Gold", value=until_when_it_is_cancelled(run), inline=False)
+    if seat["run_status"] == "scheduled":
+        embed.add_field(name="Cancel for Your Gold", value=until_when_it_is_cancelled(run), inline=False)
     embed.add_field(name="Order", value=seat["order_number"], inline=True)
     return embed
 
@@ -217,6 +236,8 @@ class MySeatView(discord.ui.View):
             _add_buttons(self, [(looks.CANCEL_SEAT, discord.ButtonStyle.danger, self.ask)])
         elif seat["can_say_absent"]:
             _add_buttons(self, [(looks.CANNOT_COME, discord.ButtonStyle.danger, self.ask)])
+        if seat.get("can_object"):
+            self.add_item(RunButton("seatwrong", page["run"]["number"]))
         self.add_item(discord.ui.Button(label="See My Order", url=f"{Config.FRONTEND_URL}/lookup?order={seat['order_number']}"))
 
     async def ask(self, interaction: discord.Interaction) -> None:

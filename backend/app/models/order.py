@@ -317,7 +317,8 @@ class Order(Base):
     # Cancellation tracking
     cancellation_dm_sent: Mapped[bool] = mapped_column(Boolean, default=False)
 
-    # One full return of the outstanding in-game balance per cancelled order.
+    # The return of gold that is open, or the last one: all that is left in a cancelled order, or a part of what a seat of a raid run
+    # cost. One at a time: the next one begins when its customer has confirmed this one, and all of them are in the ledger.
     refund_amount: Mapped[int | None] = mapped_column(BigInteger)
     refund_sent_at: Mapped[datetime | None] = mapped_column(DateTime)
     refund_expires_at: Mapped[datetime | None] = mapped_column(DateTime)
@@ -325,22 +326,32 @@ class Order(Base):
     refund_code_digest: Mapped[str | None] = mapped_column(String(64))
 
     @property
+    def gold_to_give_back(self) -> int:
+        """What is here and is of the customer. A seat that was closed costs less if a part of it goes back (raid_seats.give_back)."""
+        if self.status == OrderStatus.CANCELLED:
+            return self.gold_paid or 0
+        if self.status == OrderStatus.COMPLETED and self.raid_run_id:
+            return max(0, (self.gold_paid or 0) - self.total_gold)
+        return 0
+
+    @property
     def refund(self) -> dict | None:
         # An admin gives all of it back at once, so not while its advertiser has some
-        if self.status != OrderStatus.CANCELLED or self.gold_with_advertiser:
+        if self.status not in (OrderStatus.CANCELLED, OrderStatus.COMPLETED) or self.gold_with_advertiser:
             return None
-        if self.refund_confirmed_at:
-            status = "refunded"
-        elif self.refund_sent_at:
+        amount = self.refund_amount
+        if self.refund_sent_at and not self.refund_confirmed_at:
             status = "expired" if self.refund_expires_at <= _utc_now_naive() else "awaiting_confirmation"
-        elif self.gold_paid and self.gold_paid > 0:
-            status = "pending"
+        elif self.gold_to_give_back:
+            status, amount = "pending", self.gold_to_give_back
+        elif self.refund_confirmed_at:
+            status = "refunded"
         else:
             return None
+        is_new = status == "pending"  # what is saved is of the one of before
         return {
-            "status": status, "amount": self.refund_amount or self.gold_paid,
-            "sent_at": self.refund_sent_at, "expires_at": self.refund_expires_at,
-            "confirmed_at": self.refund_confirmed_at,
+            "status": status, "amount": amount, "sent_at": None if is_new else self.refund_sent_at,
+            "expires_at": None if is_new else self.refund_expires_at, "confirmed_at": None if is_new else self.refund_confirmed_at,
         }
 
     # Advertiser commission rate snapshot at completion time (legacy float field)
@@ -483,6 +494,11 @@ class Order(Base):
     def balance_used(self) -> int:
         """Gold the platform owed the customer (affiliate or milestones) and took off this order."""
         return (self.affiliate_balance_used or 0) + (self.loyalty_balance_used or 0)
+
+    @property
+    def team_size(self) -> int:
+        """How many boosters did it as a team, for whatever says it. A seat of a raid run has no team of its own."""
+        return self.required_boosters if self.takes_a_booster else 1
 
     @property
     def paid_with_balance(self) -> bool:

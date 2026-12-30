@@ -972,6 +972,7 @@ async def handle_dispute_resolved(request):
         resolution_type = data.get("resolution_type")
         resolution_notes = data.get("resolution_notes")
         refund_amount = data.get("refund_amount")
+        for_customer = data.get("for_customer")  # what goes back of a seat of a raid run: its boosters are in the channel, and do not read it
 
         logger.info("[Webhook] Resolving dispute for order %s: %s", order_number, resolution_type)
 
@@ -1006,6 +1007,8 @@ async def handle_dispute_resolved(request):
                 logger.warning("[Webhook] Invalid customer_discord_id: %s", customer_discord_id)
                 return web.json_response({"error": "Invalid customer_discord_id"}, status=400)
             customer_embed = told("Dispute Resolved", f"Your dispute for order **{order_number}** has been resolved.")
+            if for_customer:
+                customer_embed.add_field(name="Refund", value=_cut(for_customer, 1024), inline=False)
             customer_embed.set_footer(text="Thank you for your patience.")
             delivered = await _send_private(customer_discord_id, embed=customer_embed)
 

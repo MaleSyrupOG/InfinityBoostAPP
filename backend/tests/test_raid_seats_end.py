@@ -33,7 +33,7 @@ from tests.test_raid_notices import _forget, mark
 from tests.test_raid_prices import new_raid, raid  # noqa: F401  fixtures
 from tests.test_raid_runs import _cancel, _in, _leads, _move, _row, _why, ana, edit, form, schedule  # noqa: F401  fixtures
 from tests.test_raid_seats import (  # noqa: F401  most of them are fixtures
-    BOTH, _order, _reasons, _seat, at, buys, confirm, eva, leo, mia, on_sale, reserved, seat_of, sent,
+    BOTH, _order, _reasons, _seat, at, buys, confirm, eva, leo, mia, reserved, seat_of, sent,
 )
 from tests.test_rates_and_rewards import saved  # noqa: F401  the tiers of a new database
 from tests.test_team_invitations import _pushed, pushes  # noqa: F401  a fixture

@@ -216,7 +216,7 @@ async def get_order_transactions(
                 OrderBooster.status.notin_(FORMER_BOOSTER_STATUSES),
             ).limit(1)
         )
-        is_participant = ob_result.scalar_one_or_none() is not None
+        is_participant = ob_result.scalar_one_or_none() is not None and order.takes_a_booster
         has_access = is_customer or is_advertiser or is_lead or is_participant
         if not has_access:
             refuse_unless_can(user, MANAGE_PAYMENTS, "Access denied")

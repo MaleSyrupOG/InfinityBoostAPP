@@ -86,6 +86,21 @@ def refuse_on_cancelled(order: Order, kind: TransactionType, total_gold: int | N
         )
 
 
+def refuse_refund_of_a_seat(order: Order, kind: TransactionType, gold: int) -> None:
+    """A seat of a raid run that is reserved is paid in full: what its boosters earn is worked out with its price. A part of it goes back when
+    the run is closed, and later if a dispute decides it, with a receipt. Only gold that came twice goes back like this."""
+    if not order.raid_run_id or kind != TransactionType.REFUND or order.status == OrderStatus.PENDING:
+        return
+    if order.status == OrderStatus.COMPLETED or gold > (order.gold_paid or 0) - order.total_gold:
+        raise HTTPException(409, f"This order is a seat of {order.raid_run.name}. {SEAT_GOES_BACK}")
+
+
+SEAT_GOES_BACK = (
+    "Its gold goes back if the order is cancelled before the run starts, or a part of it when an admin closes the run. After that, a dispute "
+    "decides it and Return gold gives it back"
+)
+
+
 def refuse_refund_of_more(order: Order, kind: TransactionType, gold: int) -> None:
     """Only the gold of the customer can be given back: the order has no less than 0, and the ledger would keep the whole amount."""
     if kind == TransactionType.REFUND and gold > order.gold_paid:

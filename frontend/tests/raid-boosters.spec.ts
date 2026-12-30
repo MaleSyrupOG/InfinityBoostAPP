@@ -61,6 +61,7 @@ test('a booster sees the runs that come, what they need and how they are in each
   await expect(first).toContainText('Needs 4 Healer, 6 Melee DPS, 8 Ranged DPS');
   await expect(first).toContainText('~154,375g');
   await expect(first).toContainText('Not signed up');
+  await expect(first).toContainText('your payout, at least');
   await expect(page.getByRole('article', { name: 'RUN-13' })).toContainText('You have a spot');
   await expect(page.getByRole('article', { name: 'RUN-14' })).toContainText('You lead it · 3 waiting');
   await expect(page.getByRole('complementary').getByRole('link', { name: /Raid Runs/ })).toContainText('3');  // who waits for their answer

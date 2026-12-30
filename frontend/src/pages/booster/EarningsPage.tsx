@@ -5,7 +5,9 @@ import { useAuth } from '../../context/AuthContext'
 import { hasRole } from '../../services/api/auth'
 import { boosterPaymentsApi, ordersApi } from '../../services/api'
 import type { EarningsEntry } from '../../services/api'
+import { Link } from 'react-router'
 import EmptyState from '../../components/EmptyState'
+import { ROUTES } from '../../constants/routes'
 import { SEO } from '../../components/SEO'
 import StatusBadge from '../../components/ui/StatusBadge'
 import { apiReason } from '../../utils/apiError'
@@ -156,7 +158,9 @@ export default function EarningsPage() {
                 {earnings?.recent_entries?.map((entry: EarningsEntry) => (
                   <div key={entry.order_id} className="flex items-center justify-between py-2 border-b border-gray-700">
                     <div className="flex items-center gap-3">
-                      <span className="text-sm font-mono text-gray-300">{entry.order_number}</span>
+                      {entry.run_number
+                        ? <Link to={ROUTES.boosterRaidRun(entry.run_number)} className="text-sm font-mono text-wow-gold hover:underline">{entry.order_number}</Link>
+                        : <span className="text-sm font-mono text-gray-300">{entry.order_number}</span>}
                       <span className="text-sm text-gray-400">{entry.service_name}</span>
                     </div>
                     <div className="flex items-center gap-3">

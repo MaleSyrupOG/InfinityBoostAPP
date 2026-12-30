@@ -622,6 +622,7 @@ class EarningsEntryResponse(BaseModel):
     """A single earnings entry for the booster earnings dashboard."""
     order_id: str
     order_number: str
+    run_number: int | None = None  # it is a raid run, with all of its seats
     service_name: str
     gold_amount: int
     status: str
@@ -640,6 +641,7 @@ class RecentCompletionEntry(BaseModel):
     """A single recent completion for the booster performance dashboard."""
     order_id: str
     order_number: str
+    run_number: int | None = None  # it is a raid run, with all of its seats
     service_name: str
     completed_at: datetime | None = None
     rating: int | None = None

@@ -47,6 +47,8 @@ async def get_order_boosters(
     is_customer = order.customer_id == user.id
     is_legacy_booster = order.booster_id == user.id
     is_participant = False
+    if order.raid_run_id and not is_customer:
+        refuse_unless_can(user, MANAGE_ORDERS, "Not authorized to view this order's boosters")
     if not (is_admin or is_customer or is_legacy_booster):
         # Check OrderBooster table for multi-booster participation
         participant_result = await db.execute(

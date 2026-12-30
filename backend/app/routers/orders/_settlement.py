@@ -24,6 +24,7 @@ from app.services.marketing_service import marketing_service
 from app.services.notification_service import notify_order_status_change
 from app.services import raid_notices, raid_seats
 from app.services.owed_gold import announce_owed
+from app.services.raid_pay import Parts
 from app.services.referral_service import announce_reward, pay_reward
 from app.services.roll_service import hand_over
 from app.services.state_machine import execute_step_transition
@@ -52,6 +53,7 @@ async def finish_order(db: AsyncSession, order: Order, actor_type: ActorType, ac
 
 async def announce_end(
     db: AsyncSession, order: Order, tasks: BackgroundTasks, earned: Earned | None = None, *, by_its_run: bool = False,
+    back: Parts | None = None,
 ) -> None:
     """After the commit: an order was completed or cancelled, and the same people hear it whoever did it.
 
@@ -63,10 +65,17 @@ async def announce_end(
     The order is saved, so a notice that fails is only logged.
 
     A seat of a raid run has its own words, and the others of its run follow. `by_its_run`: it is the run that ended it, and it
-    tells the admins once whose gold goes back.
+    tells the admins once whose gold goes back. One that is completed was closed by its run, which also tells its boosters and who has to be
+    paid, once for all of its seats (raid_seats._tell_it_is_over). `back`: what went back of it then.
     """
     completed = order.status == OrderStatus.COMPLETED
-    if order.raid_run_id and not completed:
+    if order.raid_run_id and completed:
+        number = order.order_number
+        await raid_notices.tell_seat_over(db, order, tasks, back)
+        await _announce_what_it_gave(db, order, number, earned, tasks)
+        await announce_balance(order)
+        return
+    if order.raid_run_id:
         await raid_notices.tell_seat_ended(db, order, tasks)
         await announce_balance(order)
         if not by_its_run:
@@ -82,14 +91,7 @@ async def announce_end(
     ))
     await db.commit()
     if completed:
-        number = order.order_number
-        try:
-            await announce_earned(db, order, earned or Earned(), tasks)
-        except Exception:
-            logger.warning("Could not tell what %s gave", number, exc_info=True)
-            await db.rollback()
-            await db.refresh(order)  # the session forgets it with the rollback, and the others still have to hear it
-        await announce_reward(db, order, tasks)
+        await _announce_what_it_gave(db, order, order.order_number, earned, tasks)
     else:
         await announce_balance(order)
         if order.was_collected:
@@ -115,6 +117,16 @@ async def announce_end(
                 await db.refresh(order)
 
 
+async def _announce_what_it_gave(db: AsyncSession, order: Order, number: str, earned: Earned | None, tasks: BackgroundTasks) -> None:
+    try:
+        await announce_earned(db, order, earned or Earned(), tasks)
+    except Exception:
+        logger.warning("Could not tell what %s gave", number, exc_info=True)
+        await db.rollback()
+        await db.refresh(order)  # the session forgets it with the rollback, and the others still have to hear it
+    await announce_reward(db, order, tasks)
+
+
 async def _where_the_gold_is(db: AsyncSession, order: Order) -> str | None:
     """For the customer of a cancelled order whose advertiser collected it, or did."""
     who = (await collected_by(db, [order])).get(order.id)
@@ -124,7 +136,7 @@ async def _where_the_gold_is(db: AsyncSession, order: Order) -> str | None:
 async def settle_completion(db: AsyncSession, order: Order) -> Earned:
     await db.flush()
     earned = Earned()
-    if order.required_boosters > 1:
+    if order.required_boosters > 1 and order.takes_a_booster:  # a seat has no team of its own: its run saved who finished it
         order.assembly_status = AssemblyStatus.COMPLETED
         order.assembly_timeout_at = None
     elif order.booster_id:
@@ -219,11 +231,20 @@ async def settle_cancellation(
         await marketing_service.give_back_flash_sale(db, order.flash_sale_id)
     if order.bundle_id:
         await marketing_service.give_back_bundle(db, order.bundle_id)
+    await give_balance_back(
+        db, order, actor, actor_name, affiliate=order.affiliate_balance_used or 0, loyalty=order.loyalty_balance_used or 0,
+    )
+    await marketing_service.reverse_affiliate_commission(db, order.id)
+
+
+async def give_balance_back(
+    db: AsyncSession, order: Order, actor: User | None, actor_name: str | None, *, affiliate: int, loyalty: int,
+) -> None:
+    """The balance that paid an order, or a part of it, is of its customer again."""
     for source, amount, model, key, attr in (
-        ("affiliate", order.affiliate_balance_used, Affiliate, Affiliate.user_id, "available_balance"),
-        ("loyalty", order.loyalty_balance_used, User, User.id, "loyalty_balance"),
+        ("affiliate", affiliate, Affiliate, Affiliate.user_id, "available_balance"), ("loyalty", loyalty, User, User.id, "loyalty_balance"),
     ):
-        if not amount or amount <= 0:
+        if amount <= 0:
             continue
         account = (await db.execute(
             select(model).where(key == order.customer_id).with_for_update(key_share=True)
@@ -238,4 +259,3 @@ async def settle_cancellation(
             details={"type": f"{source}_balance_refund", "refunded_gold": amount,
                      f"new_{source}_balance": balance},
         )
-    await marketing_service.reverse_affiliate_commission(db, order.id)

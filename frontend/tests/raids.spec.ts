@@ -61,7 +61,6 @@ test.describe('in Madrid', () => {
     await expect(first).toContainText('400,000g');
     await expect(first).not.toContainText('Sales closed');
     await expect(page.getByRole('article', { name: 'RUN-13' })).toContainText('Sales closed · Full');
-    await expect(page.getByText('Seats go on sale soon.')).toBeVisible();
     await first.getByRole('link', { name: 'See RUN-12' }).click();
     await expect(page).toHaveURL('/raids/12');
   });
@@ -92,7 +91,7 @@ test('no runs, and runs that cannot be read', async ({ page }) => {
   await expect(page.getByRole('heading', { name: 'No Runs Scheduled' })).toBeVisible();
 });
 
-test('a run says everything that it sells, and its button says "Coming soon"', async ({ page }) => {
+test('a run says everything that it sells, and its button asks for an account', async ({ page }) => {
   await open(page, '/raids/12', { '/raids/12': {
     ...RUN, sale: { name: 'Weekend', ends_at: inDays(2) }, sells: [{ ...RUN.sells[0], price: 1080000 }, ...RUN.sells.slice(1)],
   } });
@@ -113,7 +112,7 @@ test('a run says everything that it sells, and its button says "Coming soon"', a
   await expect(item).toContainText('+ 200,000g');
   await expect(item).toContainText('Sold out');
   await expect(page.getByText(/Weekend: the seats are on sale until/)).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Coming soon' })).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'Sign in to buy a seat' })).toBeEnabled();
 });
 
 test('a run is read again every 30 seconds', async ({ page }) => {
@@ -132,7 +131,7 @@ test('a run that is over says it, and sells nothing', async ({ page }) => {
   await open(page, '/raids/12', { '/raids/12': { ...RUN, status: 'cancelled', sales: 'closed' } });
 
   await expect(page.getByText('Cancelled', { exact: true })).toBeVisible();
-  await expect(page.getByRole('button', { name: /Coming soon|Sales closed/ })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: /Buy a seat|Sign in|Sales closed/ })).toHaveCount(0);
   await expect(page.getByRole('region', { name: 'Seats', exact: true })).toHaveCount(0);
   const facts = page.getByRole('region', { name: 'The run' });
   await expect(facts).toContainText(await moment(page, RUN.start_at));

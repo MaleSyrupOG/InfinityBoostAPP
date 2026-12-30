@@ -55,6 +55,15 @@ def _line(sold: dict) -> str:
     return f"**{as_text(sold['name'])}** · {before}{sold['price']:,}g · {left}{who}{text}"
 
 
+def as_many(lines: list[str], limit: int, rest: str) -> str:
+    """As many lines as fit, and how many are left out."""
+    for shown in range(len(lines), -1, -1):
+        text = "\n".join([*lines[:shown], *([f"And {len(lines) - shown} more {rest}"] if shown < len(lines) else [])])
+        if len(text) <= limit:
+            break
+    return text
+
+
 def _lines(sells: list[dict]) -> str:
     """As many as fit, and how many are left out."""
     lines = [_line(sold) for sold in sells]
@@ -130,21 +139,24 @@ def run_embed(run: dict) -> discord.Embed:
 
 
 def _view(run: dict, *buttons: discord.ui.Item) -> discord.ui.View:
+    """Until it is over: who leads it starts it, and says how it went, with the buttons of its messages."""
     view = discord.ui.View(timeout=None)
-    for button in buttons if run["status"] == "scheduled" else ():
+    for button in buttons if run["status"] not in ("completed", "cancelled") else ():
         view.add_item(button)
     view.add_item(discord.ui.Button(label="See the Run", url=run_page(run)))
     return view
 
 
 def run_view(run: dict) -> discord.ui.View:
-    """The button of a seat, which only opens while there is one to buy, the ones of the boosters and the page of the run."""
+    """The button of a seat, which only opens while there is one to buy, the ones of the boosters and the page of the run. Once it started
+    nobody buys, and somebody can still sign up to take the place of who is not there."""
     from run_buttons import RunButton  # it shows the run with what is here
 
     number, sales = run["number"], "full" if run["sales"] == "open" and not run["seats_left"] else run["sales"]
     seat = RunButton("seat", number) if sales == "open" else \
         discord.ui.Button(label=looks.RUN_SALES[sales], disabled=True, custom_id=f"raid_seat:{number}")
-    return _view(run, seat, *(RunButton(what, number) for what in ("signup", "mine", "manage")))
+    others = [RunButton(what, number) for what in ("signup", "mine", "manage") if what != "signup" or run["status"] != "reported"]
+    return _view(run, *([seat] if run["status"] == "scheduled" else []), *others)
 
 
 # --------------------------------------------------------------------------- the message of its own channel
@@ -156,12 +168,13 @@ def _booster(who: dict, absent: frozenset[str] | set[str]) -> str:
     return ("👑 " if who["is_leader"] else "") + " · ".join(filter(None, (name, plays(who), character)))
 
 
-def _customer(who: dict) -> str:
+def _customer(who: dict, is_reported: bool) -> str:
     """Never what they paid: everybody in the channel reads it."""
     return " · ".join(filter(None, (
         as_text(f"{who['character_name']}-{who['character_realm']}", CHARACTER),
         class_name(who["character_class"]) if who["character_class"] else None,
-        as_text(who["seat"], BOUGHT), as_text(who["item"], BOUGHT) if who["item"] else None, "cannot come" if who.get("is_absent") else None,
+        as_text(who["seat"], BOUGHT), as_text(who["item"], BOUGHT) if who["item"] else None,
+        ("did not come" if is_reported else "cannot come") if who.get("is_absent") else None,
     )))
 
 
@@ -173,7 +186,8 @@ def channel_embed(run: dict, absent: frozenset[str] | set[str] = frozenset()) ->
     for one, counted in zip(about["roles"], role_counts(about["roles"])):
         lines += [f"**{counted}**", *(_booster(who, absent) for who in about["crew"] if who["role"] == one["role"])]
     if about["customers"]:
-        lines += ["", f"**Customers {len(about['customers'])} of {run['seats']}**", *map(_customer, about["customers"])]
+        is_reported = run["status"] in ("reported", "completed")
+        lines += ["", f"**Customers {len(about['customers'])} of {run['seats']}**", *(_customer(who, is_reported) for who in about["customers"])]
     text = "\n".join(lines)
     embed = discord.Embed(title=run_title(run), url=run_page(run), color=look.color, description=text if len(text) <= LIST else f"{text[:LIST - 1]}…")
     embed.add_field(name="When", value=when(run), inline=False)

@@ -86,17 +86,21 @@ end
 ------------------------------------------------------------------------
 
 --- Creates the invite list from parsed entries. All entries start as Waiting.
+--- Whoever invites is in the list of their own order or run: they are in the group already.
 function Module:BuildInviteList(parsedEntries)
+    local me = (UnitName("player") .. "-" .. NormalizeRealm(GetRealmName())):lower()
     self.inviteList = {}
     for _, entry in ipairs(parsedEntries) do
-        self.inviteList[#self.inviteList + 1] = {
-            name = entry.name,
-            realm = entry.realm,
-            fullName = entry.fullName,
-            status = INVITE_STATUS.WAITING,
-            invitedAt = nil,
-            statusChangedAt = nil,
-        }
+        if entry.fullName:lower() ~= me then
+            self.inviteList[#self.inviteList + 1] = {
+                name = entry.name,
+                realm = entry.realm,
+                fullName = entry.fullName,
+                status = INVITE_STATUS.WAITING,
+                invitedAt = nil,
+                statusChangedAt = nil,
+            }
+        end
     end
     return self.inviteList
 end
@@ -204,6 +208,40 @@ function Module:CheckGroupFull()
     return numMembers >= maxSize
 end
 
+--- How many people of the list can still come.
+local function ToCome(list)
+    local waiting, invited = 0, 0
+    for _, entry in ipairs(list) do
+        if entry.status == INVITE_STATUS.WAITING then
+            waiting = waiting + 1
+        elseif entry.status == INVITE_STATUS.INVITED then
+            invited = invited + 1
+        end
+    end
+    return waiting, invited
+end
+
+--- More people than a party takes, like the ones of a raid run: the party is turned into a raid, and the others are invited then.
+--- The game does it only for the leader, once somebody has accepted. Until then a party takes four invitations.
+--- Returns true while the next one has to wait. ConvertToRaid is what the button of the raid window of the game calls, and oRA3 calls it
+--- from a timer as here. It was not seen in the real game.
+function Module:WaitForRaid()
+    if IsInRaid() then return false end
+    local waiting, invited = ToCome(self.inviteList)
+    local here = math.max(GetNumGroupMembers(), 1)
+    if here + invited + waiting <= 5 then return false end
+
+    if IsInGroup() and UnitIsGroupLeader("player") then
+        C_PartyInfo.ConvertToRaid()
+        return true
+    end
+    if IsInGroup() and not self.toldWhoLeads then
+        self.toldWhoLeads = true
+        print(IBTools.colorString .. " [Group Inviter] More than 5 people have to come: only the leader of the party can turn it into a raid.")
+    end
+    return here + invited >= 5
+end
+
 --- Registers events for tracking invite responses.
 function Module:RegisterInviteEvents()
     self:RegisterEvent("GROUP_ROSTER_UPDATE", "OnGroupRosterUpdate")
@@ -235,6 +273,7 @@ function Module:StartInviting()
 
     self.inviteInProgress = true
     self.invitePaused = false
+    self.toldWhoLeads = false
     self:RegisterInviteEvents()
 
     local cs = IBTools.colorString
@@ -247,6 +286,14 @@ end
 --- Finds and invites the next Waiting entry. Schedules itself with 0.5s delay.
 function Module:InviteNextEntry()
     if not self.inviteInProgress or self.invitePaused then return end
+
+    if self:WaitForRaid() then
+        self.inviteTimer = self:ScheduleTimer(function()
+            self.inviteTimer = nil
+            self:InviteNextEntry()
+        end, 1)
+        return
+    end
 
     -- Check group capacity
     if self:CheckGroupFull() then
@@ -440,8 +487,8 @@ function Module:OnGroupRosterUpdate()
         end
         self:CheckCompletion()
 
-        -- Check if group full after joins — auto-pause if needed
-        if self:CheckGroupFull() and not self.invitePaused then
+        -- Check if group full after joins — auto-pause if needed. Not one that is going to be a raid
+        if self:CheckGroupFull() and not self.invitePaused and not (UnitIsGroupLeader("player") and self:WaitForRaid()) then
             self.invitePaused = true
             local maxSize = inRaid and 40 or 5
             local cs = IBTools.colorString
@@ -559,6 +606,8 @@ function Module:DrawInviteWindow()
         self:StartInviting()
         self:RefreshInviteTable()
     end)
+
+    self.parseBtn = parseBtn
 
     local pauseBtn = StdUi:Button(window, 80, btnHeight, "Pause")
     pauseBtn:SetPoint("LEFT", parseBtn, "RIGHT", btnSpacing, 0)

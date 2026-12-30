@@ -238,7 +238,7 @@ class AdminCog(BaseCog):
 
         # The backend tells the customer, also when it is only a part
 
-    @admin_group.command(name="refund", description="Give back the gold of a cancelled order")
+    @admin_group.command(name="refund", description="Give back the gold of a cancelled order, or a part of a seat")
     @is_admin()
     @app_commands.checks.cooldown(3, 30.0)
     @app_commands.describe(order_number="Order number (e.g., WOW-0001)")

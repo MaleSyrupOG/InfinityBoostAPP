@@ -26,4 +26,5 @@ def test_a_team_is_started_in_the_same_way_by_everybody():
     """The web and Discord share one function. An older route started it without the ticket and without telling anybody."""
     assert {route.path for route in ROUTES if route.path.endswith(("/start", "/assembly/approve"))} == {
         "/orders/{order_id}/team/start", "/bot/orders/{order_number}/start",
+        "/booster/raids/{number}/start", "/bot/raids/{number}/start",  # and a run of a raid is one more (raid_night.start_run)
     }

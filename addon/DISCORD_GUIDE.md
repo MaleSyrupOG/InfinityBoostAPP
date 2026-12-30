@@ -3,7 +3,7 @@
 📘 **InfinityBoost Tools — Addon Guide**
 
 **📥 Installation**
-1. Download `InfinityBoostTools-v1.1.0.zip`
+1. Download `InfinityBoostTools-v1.2.0.zip`
 2. Extract `InfinityBoostTools` folder to: `World of Warcraft/_retail_/Interface/AddOns/`
 3. Restart WoW or `/reload`
 
@@ -68,8 +68,8 @@ From: `/order-export WOW-0001`
 Opens Group Inviter with buyer + boosters, and Buyer Whisperer with a ready message.
 
 **Roster Import** — `/ib roster`
-From: `/roster-export WOW-0001,WOW-0002`
-Opens Group Inviter with all booster names ready to invite.
+From: `/roster-export WOW-0001,WOW-0002`, or `/roster-export RUN-12` for a raid run
+Opens Group Inviter with all booster names ready to invite. For a run it has its customers too. With more than 5 people the addon turns the party into a raid as soon as somebody accepts, and then invites the others.
 
 **Whisper Import** — `/ib import`
 From: `/whisper-export WOW-0001`
@@ -146,4 +146,4 @@ The stats count as gold sent what you give in trades and what the Mail Sender se
 **"Boosters have no linked character"** → They need `/link-character` in Discord.
 **Features broke after name change** → Admin runs `/admin-link`, then `/ib verify` again.
 
-*InfinityBoost Tools v1.1.0* 🚀
+*InfinityBoost Tools v1.2.0* 🚀

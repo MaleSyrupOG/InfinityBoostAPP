@@ -678,7 +678,7 @@ async def test_anybody_reads_the_run_without_what_is_of_the_people_who_work_in_i
             "id": raid["id"], "name": raid["name"], "description": "Eight bosses", "image_url": None, "estimated_minutes": 180,
         },
         "start_at": run["start_at"], "cancel_until": run["cancel_until"], "sales_close_at": run["sales_close_at"],
-        "seats": 8, "seats_left": 8, "boosters": 20, "sales": "coming_soon", "sale": None,
+        "seats": 8, "seats_left": 8, "boosters": 20, "sales": "open", "sale": None,
         "sells": [
             {"id": run["sells"][0]["id"], "kind": "seat", "name": "VIP", "description": VIP["description"], "price": 1_200_000,
              "full_price": 1_200_000, "left": 2, "armors": {}},
@@ -745,7 +745,7 @@ async def test_a_run_that_is_not_on_sale_can_still_be_read(client, admin_client,
     await db_session.commit()
 
     assert [((await _page(client, run))["status"], (await _page(client, run))["sales"]) for run in (gone, past, closed, off)] == [
-        ("cancelled", "closed"), ("scheduled", "closed"), ("scheduled", "closed"), ("scheduled", "coming_soon"),
+        ("cancelled", "closed"), ("scheduled", "closed"), ("scheduled", "closed"), ("scheduled", "open"),
     ]
     await admin_client.put(f"/services/{raid['id']}", json={"is_active": False})
     assert (await _page(client, off))["sales"] == "closed"

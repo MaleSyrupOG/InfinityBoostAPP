@@ -5,6 +5,7 @@
 Game = {
     now = 1798600000, money = 0, name = "Brunobank", realm = "Ragnaros", postage = 30,
     mailbox = false, inbox = {}, more = 0, sent = {}, said = {}, answers = {}, waiting = nil, popups = {}, calls = {},
+    group = {}, invited = {}, raid = false, leads = true, converted = 0,
 }
 
 local timers, frames = {}, {}
@@ -169,14 +170,38 @@ end
 -- ---------------------------------------------------------------------------------------------- who, where and with what
 
 IsLoggedIn = function() return Game.loggedIn end
-UnitName = function() return Game.name end
 GetRealmName = function() return Game.realm end
 GetNormalizedRealmName = function() return (Game.realm:gsub("[%s%-]", "")) end
 UnitFactionGroup, UnitClass, UnitRace = function() return "Horde", "Horde" end, function() return "Mage", "MAGE", 8 end, function() return "Orc", "Orc" end
 GetCurrentRegion, GetLocale, GetMoney = function() return 3 end, function() return "enUS" end, function() return Game.money end
 GetCVar, InCombatLockdown = function() return "0" end, function() return false end
 C_AddOns = { GetAddOnMetadata = function(_, what) return what == "Version" and Game.version or nil end, IsAddOnLoaded = function() return false end }
-IsInGroup, IsInRaid, GetNumGroupMembers = function() return false end, function() return false end, function() return 0 end
+
+-- The group: the others who are in it. A party takes four of them, with the ones who have not answered yet, and a raid 39
+UnitIsGroupLeader = function() return Game.leads end
+IsInGroup, IsInRaid = function() return #Game.group > 0 end, function() return Game.raid end
+GetNumGroupMembers = function() return #Game.group > 0 and #Game.group + 1 or 0 end
+UnitName = function(unit)
+    if unit == "player" or not unit then return Game.name end
+    local name, realm = strsplit("-", Game.group[tonumber(unit:match("%d+"))] or "", 2)
+    return name, realm
+end
+GetRaidRosterInfo = function(i) return i == 1 and Game.name or Game.group[i - 1] end
+local asked = 0
+C_PartyInfo = {
+    InviteUnit = function(name)
+        assert(#Game.group + asked < (Game.raid and 39 or 4), "the game says that the group is full")
+        asked = asked + 1
+        Game.invited[#Game.invited + 1] = name
+    end,
+    ConvertToRaid = function()
+        assert(Game.leads and #Game.group > 0 and not Game.raid, "the game does not turn this into a raid")
+        Game.raid, Game.converted = true, Game.converted + 1
+        After(0.2, function() Game.fire("GROUP_ROSTER_UPDATE") end)
+    end,
+}
+function Game.accepts(name) asked = asked - 1 Game.group[#Game.group + 1] = name Game.fire("GROUP_ROSTER_UPDATE") end
+function Game.refuses(name) asked = asked - 1 Game.fire("CHAT_MSG_SYSTEM", name .. " declines your group invitation.") end
 GetTradeMoney = function() return 0 end
 RAID_CLASS_COLORS, CUSTOM_CLASS_COLORS, LE_PARTY_CATEGORY_HOME = {}, nil, 1
 Enum = {}

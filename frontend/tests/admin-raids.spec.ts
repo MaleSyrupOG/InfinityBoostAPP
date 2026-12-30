@@ -337,7 +337,7 @@ test('a run without a leader, a leader who cannot play, and one whose time came'
   ] });
 
   await expect(card(page)).toContainText('Their account is suspended');
-  await expect(card(page)).toContainText('Its time has come. Move it or cancel it.');
+  await expect(card(page)).toContainText('Its time has come. Start it on its page, move it or cancel it.');
   await expect(page.getByRole('article', { name: 'RUN-13' })).toContainText('Nobody yet');
 });
 

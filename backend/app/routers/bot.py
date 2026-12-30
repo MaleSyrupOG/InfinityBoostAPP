@@ -81,6 +81,7 @@ from app.services.payment_deadline import (
     asks_for_gold, cancelled_since, latest_schedule, payment_expired, set_price, waits_for_receiver,
 )
 from app.services.raid_prices import refuse_raids
+from app.services.booster_stats import completed_jobs
 from app.services.raid_seats import seats_of
 from app.services.referral_service import (
     HOW_IT_WORKS, YOURS, promise_text, referral_info, use_friend_code,
@@ -1830,13 +1831,7 @@ async def get_booster_info(
     # Count orders
     in_progress_count = await current_orders_of(db, user.id)
 
-    completed_result = await db.execute(
-        select(func.count(Order.id)).where(
-            booster_order_filter(user.id),
-            Order.status == OrderStatus.COMPLETED
-        )
-    )
-    completed_count = completed_result.scalar() or 0
+    completed_count = await db.scalar(completed_jobs(user.id))
 
     earnings = await booster_earnings(db, user.id)
     return {

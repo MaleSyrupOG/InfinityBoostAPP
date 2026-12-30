@@ -5,7 +5,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.order import OrderBooster, OrderBoosterStatus, Order, OrderStatus
 from app.models.service import Service
-from app.services.booster_stats import counts_for_acceptance, minutes_to_answer
+from app.services.booster_stats import counts_for_acceptance, jobs, minutes_to_answer, was_accepted
 
 # Badge definitions: computed from existing data, never stored
 COMPLETION_BADGES = [
@@ -104,7 +104,7 @@ def compute_trust_score(
 async def get_category_counts(db: AsyncSession, booster_id) -> dict[str, int]:
     """Get per-category completion counts for a booster."""
     result = await db.execute(
-        select(Service.category, func.count(func.distinct(OrderBooster.order_id)))
+        select(Service.category, jobs())
         .select_from(OrderBooster)
         .join(Order, OrderBooster.order_id == Order.id)
         .join(Service, Order.service_id == Service.id)
@@ -123,11 +123,7 @@ async def get_booster_ob_stats(db: AsyncSession, booster_id) -> dict:
     agg = await db.execute(
         select(
             func.count().filter(
-                OrderBooster.status.in_([
-                    OrderBoosterStatus.ACCEPTED,
-                    OrderBoosterStatus.ACTIVE,
-                    OrderBoosterStatus.COMPLETED,
-                ])
+                was_accepted()
             ).label("accepted"),
             func.count().filter(
                 counts_for_acceptance()

@@ -1,17 +1,25 @@
-"""What the boosters are owed and what is reserved for them, shared by admin reads and writes, and by the bot."""
+"""What the boosters are owed and what is reserved for them, shared by admin reads and writes, and by the bot.
+
+A raid run is paid at once: everybody who finished it has a place in each of its seats, with their share of it (raid_seats.py), and here they
+are one job, one amount and one code.
+"""
 import json
+from collections import Counter
+from collections.abc import Sequence
+from dataclasses import dataclass, field
 from typing import Iterable
 from uuid import UUID
 
 from fastapi import HTTPException
 from sqlalchemy import and_, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import selectinload
+from sqlalchemy.orm import aliased, selectinload
 
 from app.models.booster_character import BoosterCharacter
 from app.models.booster_payment import BoosterPayment, PaymentStatus, _utc_now_naive
 from app.models.order import Order, OrderBooster, OrderBoosterStatus, OrderStatus
 from app.models.order import PaymentStatus as SharePaymentStatus
+from app.models.raid import NOT_CLOSED, RaidRun
 from app.models.transaction import Transaction, TransactionType
 from app.models.user import User
 from app.permissions import NOBODY_PAYS_THEMSELVES, pays_themselves, refuse_to_pay_oneself
@@ -19,13 +27,55 @@ from app.services.assembly_service import estimated_share
 from app.services.character_service import get_character_by_discord_id, same_character
 
 
-# What Booster Pays owes: the share that was saved for each booster who finished an order, until they confirm it.
+_seat = aliased(Order)
+# What Booster Pays owes: the share that was saved for each booster who finished an order, until they confirm it. A raid run is owed once all
+# of its seats are closed, so that nobody is paid half of it.
 OWED = (
+    ~select(_seat.id).where(_seat.raid_run_id == Order.raid_run_id, _seat.status.in_(NOT_CLOSED)).correlate(Order).exists(),
     Order.status == OrderStatus.COMPLETED,
     OrderBooster.status == OrderBoosterStatus.COMPLETED,
     OrderBooster.payment_status == SharePaymentStatus.UNPAID,
     OrderBooster.payout_amount > 0,
 )
+
+
+@dataclass
+class Job:
+    """What is paid at once: an order, or a raid run with all of its seats."""
+    name: str
+    places: list[OrderBooster] = field(default_factory=list)
+
+    @property
+    def gold(self) -> int:
+        return sum(place.payout_amount or 0 for place in self.places)
+
+
+def job_name(number: str, run: int | None, seats: int) -> str:
+    return number if run is None else f"RUN-{run} ({seats} seat{'' if seats == 1 else 's'})"
+
+
+def jobs_of(places: Iterable[OrderBooster]) -> list[Job]:
+    """The jobs of these places of one booster, in their order. Each place comes with its order."""
+    by_job: dict[UUID, list[OrderBooster]] = {}
+    for place in places:
+        by_job.setdefault(place.order.raid_run_id or place.order_id, []).append(place)
+    return [Job(job_name(
+        some[0].order.order_number, some[0].order.raid_run.number if some[0].order.raid_run else None, len(some),
+    ), some) for some in by_job.values()]
+
+
+async def names_of(db: AsyncSession, order_ids: Iterable[UUID]) -> dict[UUID, tuple[str, int | None]]:
+    """The number of each order, and the one of its raid run if it is a seat."""
+    return {order_id: (number, run) for order_id, number, run in await db.execute(
+        select(Order.id, Order.order_number, RaidRun.number).outerjoin(RaidRun, RaidRun.id == Order.raid_run_id)
+        .where(Order.id.in_(set(order_ids)))
+    )}
+
+
+def what_it_pays(names: Sequence[tuple[str, int | None]]) -> list[str]:
+    """How a payout says what it pays: its orders, and "RUN-12 (8 seats)" for the seats of a raid run. Nobody knows those by their number."""
+    seats = Counter(run for _, run in names if run is not None)
+    return list(dict.fromkeys(job_name(number, run, seats[run]) for number, run in names))
 
 
 def payout_order_ids(payment: BoosterPayment) -> list[UUID]:
@@ -141,6 +191,9 @@ async def payouts_to_send(db: AsyncSession, numbers: list[str], admin: User) -> 
             leave(number, "not found" if not order else "cancelled" if order.status == OrderStatus.CANCELLED
                   else "not completed yet")
             continue
+        if order.raid_run:
+            leave(number, f"it is a seat of {order.raid_run.name}: Booster Pays pays the whole run at once")
+            continue
         places = [place for place in order.order_boosters if place.status == OrderBoosterStatus.COMPLETED]
         if not places:
             # With any place at all, guard_manual_payout refuses to pay it by hand
@@ -197,6 +250,8 @@ async def characters_of(db: AsyncSession, people: Iterable[User]) -> dict[str, s
 async def guard_manual_payout(db: AsyncSession, order: Order, admin: User, character: str, realm: str) -> None:
     """A payout by hand is only of an order without places, and not of the admin who writes it down: that is whose the order is, or
     whose the character that gets the gold."""
+    if order.raid_run_id:
+        raise HTTPException(409, "This order is a seat of a raid run. Booster Pays pays its boosters, once the run is closed")
     if await db.scalar(select(OrderBooster.id).where(OrderBooster.order_id == order.id).limit(1)):
         raise HTTPException(409, "Use Booster Pays. Only the recipient can confirm this payout.")
     theirs = await get_character_by_discord_id(db, admin.discord_id)

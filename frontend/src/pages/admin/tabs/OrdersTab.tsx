@@ -32,8 +32,9 @@ import { apiReason } from '../../../utils/apiError'
 // Helpers
 // ---------------------------------------------------------------------------
 
+/** Not a seat of a raid run: whoever boosts in it is on the page of the run. */
 function isMultiBoosterOrder(order: Order): boolean {
-  return (order.required_boosters ?? 1) > 1
+  return !order.seat && (order.required_boosters ?? 1) > 1
 }
 
 function getFilledBoosterCount(order: Order): number {
@@ -417,8 +418,9 @@ export default function OrdersTab() {
       managesPayments || isPaidWithBalance(order) || (!!order.payment_submitted_at && !isCollected(order))
     )
     const canAssign = !order.seat && !isMultiBoosterOrder(order) && !order.booster_id && order.status !== 'cancelled' && order.status !== 'completed'
-    const canComplete = order.status === 'in_progress'
-    const canCancel = order.status !== 'cancelled' && order.status !== 'completed'
+    const isPlayed = !!order.seat && order.status === 'in_progress' // a seat starts and ends with its run
+    const canComplete = order.status === 'in_progress' && !isPlayed
+    const canCancel = order.status !== 'cancelled' && order.status !== 'completed' && !isPlayed
 
     return (
       <div className="flex flex-wrap gap-2">
@@ -626,9 +628,10 @@ export default function OrdersTab() {
                 <DetailRow label="Service" value={panelOrder.service_name ?? 'Unknown'} />
                 {panelOrder.seat && (
                   <>
-                    <DetailRow label="Seat" value={`${panelOrder.seat.seat}${panelOrder.seat.item ? ` with ${panelOrder.seat.item}` : ''}${panelOrder.seat.is_absent ? ' · cannot come' : ''}`} />
+                    <DetailRow label="Seat" value={`${panelOrder.seat.seat}${panelOrder.seat.item ? ` with ${panelOrder.seat.item}` : ''}${panelOrder.seat.is_absent ? panelOrder.seat.bosses_total ? ' · did not come' : ' · cannot come' : ''}`} />
                     <DetailRow label="Run starts" value={formatUtcTime(panelOrder.seat.start_at)} />
-                    <DetailRow label="Cancel for the gold until" value={formatUtcTime(panelOrder.seat.cancel_until)} />
+                    {panelOrder.seat.run_status === 'scheduled' && <DetailRow label="Cancel for the gold until" value={formatUtcTime(panelOrder.seat.cancel_until)} />}
+                    {!!panelOrder.seat.returned && <DetailRow label="Went back" value={`${formatGold(panelOrder.seat.returned)}. ${panelOrder.seat.return_why}`} />}
                     <Link to={ROUTES.adminRaidRun(panelOrder.seat.run_number)} className="text-sm text-wow-gold hover:underline">See {panelOrder.seat.run_name}</Link>
                   </>
                 )}

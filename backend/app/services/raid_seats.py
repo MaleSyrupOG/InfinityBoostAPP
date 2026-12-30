@@ -11,6 +11,7 @@ import uuid
 from collections import Counter
 from collections.abc import Sequence
 from dataclasses import replace
+from typing import TYPE_CHECKING, NamedTuple
 
 from fastapi import BackgroundTasks, HTTPException
 from pydantic import BaseModel
@@ -19,8 +20,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
 from app.models.audit import AuditAction
-from app.models.order import ActorType, Order, OrderStatus, TransitionType, _utc_now_naive
-from app.models.raid import TAKES_A_SEAT, RaidRun, RaidRunPrice, RaidSeat, RaidSignup
+from app.models.marketing import Affiliate
+from app.models.order import (
+    ActorType, BoosterRole, Order, OrderBooster, OrderBoosterStatus, OrderStatus, TransitionType, _utc_now_naive,
+)
+from app.models.raid import NOT_CLOSED, TAKES_A_SEAT, RaidRun, RaidRunPrice, RaidSeat, RaidSignup
 from app.models.user import User
 from app.schemas.raid import MySeat, PublicRun, SeatBuy, SeatChoice, SeatOfOrder, SeatPage, SeatPrice
 from app.services import raid_notices, raid_runs
@@ -30,16 +34,23 @@ from app.services.order_service import (
     take_the_sale, unique_verification_code,
 )
 from app.services.payment_deadline import UNPAID_REASON, full_period, restart_period
+from app.services.raid_night import can_object
+from app.services.raid_pay import Parts, parts_of, share_of
 from app.services.raid_runs import (
-    People, WITH_ITS_RAID, as_public, is_coming, left_to_buy, lock_run, people_in, places_left, run_of_number,
+    IS_OVER, People, WITH_ITS_RAID, as_public, how_it_is, is_coming, left_to_buy, lock_run, people_in, places_left, run_of_number,
 )
 from app.services.marketing_service import marketing_service
 from app.services.referral_service import use_friend_code
-from app.wow_classes import CLASSES
+from app.wow_classes import CLASSES, role_of
+
+if TYPE_CHECKING:
+    from app.routers.orders._helpers import Earned
 
 logger = logging.getLogger(__name__)
 
 LIVE = (OrderStatus.PENDING, *TAKES_A_SEAT)
+# How a run is when its seats start, and when they end
+PLAYED = {OrderStatus.IN_PROGRESS: ("in_progress", "reported", "completed"), OrderStatus.COMPLETED: ("completed",)}
 
 
 # ------------------------------------------------------------------------------------- what is left of it
@@ -91,7 +102,7 @@ def _refuse_payment(run: RaidRun, why: str) -> HTTPException:
 async def _why_no_seat(db: AsyncSession, run: RaidRun, order: Order) -> str | None:
     """Why the payment of this order cannot be confirmed. None: it can."""
     if run.status != "scheduled":
-        return f"No seat left: {run.name} is {run.status.replace('_', ' ')}"
+        return f"No seat left: {how_it_is(run)}"
     why = _is_taken(run, (await people_in(db, [run]))[run.id], _bought(run, await _seat_of(db, order)))
     return why and f"No seat left: {why}"
 
@@ -107,10 +118,11 @@ async def _lock_its_run(db: AsyncSession, order: Order) -> RaidRun:
     )
 
 
-async def allow_change(db: AsyncSession, order: Order, new: OrderStatus) -> None:
+async def allow_change(db: AsyncSession, order: Order, new: OrderStatus, by_its_run: bool) -> None:
     """What a seat can become, for execute_status_transition. A seat is taken here and nowhere else.
 
-    It starts and ends with its run, nobody rolls for it, and one that is reserved does not go back: it is cancelled, or it stays.
+    It starts and ends with its run (`by_its_run`), nobody rolls for it, and one that is reserved does not go back: it is cancelled, or it
+    stays.
     """
     old = order.status
     if (old, new) == (OrderStatus.PENDING, OrderStatus.CANCELLED):
@@ -121,10 +133,12 @@ async def allow_change(db: AsyncSession, order: Order, new: OrderStatus) -> None
             raise _refuse_payment(run, why)
     elif new == OrderStatus.CANCELLED:
         if run.status not in ("scheduled", "cancelled"):
-            raise HTTPException(409, f"{run.name} is {run.status.replace('_', ' ')}, so its seats cannot be cancelled")
+            raise HTTPException(409, f"{how_it_is(run)}, so its seats cannot be cancelled")
     elif new == OrderStatus.ROLLING:
         raise HTTPException(409, f"This order is a seat of {run.name}: nobody rolls for it")
     elif new in (OrderStatus.IN_PROGRESS, OrderStatus.COMPLETED):
+        if by_its_run and run.status in PLAYED[new]:
+            return
         raise HTTPException(409, f"This order is a seat of {run.name}: it starts and ends with its run")
     else:
         raise HTTPException(409, f"This seat of {run.name} is reserved. If its gold has to go back, cancel the order")
@@ -177,8 +191,6 @@ async def why_not_buy(db: AsyncSession, run: RaidRun, who: User | None, people: 
     """Why this customer cannot buy a seat of a run now. None: they can. `who`: None if they have no account yet."""
     if not is_coming(run, now := _utc_now_naive()) or run.sales_close_at <= now:
         return f"The sales of {run.name} are closed"
-    if not raid_runs.SEATS_ON_SALE:
-        return f"The seats of {run.name} are not on sale yet"
     if who and (order := await _seat_in(db, run, who)):
         return f"You have a seat in {run.name} already: {order.order_number}. A friend buys theirs with their own account"
     if who and await db.scalar(select(RaidSignup.booster_id).where(
@@ -322,7 +334,7 @@ async def refuse_to_cancel(db: AsyncSession, order: Order) -> None:
         return
     run = await _lock_its_run(db, order)
     if order.status != OrderStatus.CONFIRMED or run.status != "scheduled":
-        raise HTTPException(409, f"{run.name} is {run.status.replace('_', ' ')}, so its seats cannot be cancelled")
+        raise HTTPException(409, f"{how_it_is(run)}, so its seats cannot be cancelled")
     if run.cancel_until <= _utc_now_naive():
         raise HTTPException(
             409, "It is too late to cancel this seat for its gold: the limit has passed. You can say that you cannot come, without gold back",
@@ -393,19 +405,43 @@ async def _why_it_ends(db: AsyncSession, run: RaidRun, order: Order) -> str | No
     return taken and f"Do not send the gold: {taken}"
 
 
-async def _follow(db: AsyncSession, order_id: uuid.UUID) -> Order | None:
-    """One seat, saved on its own. Returns it if it was cancelled now. If somebody else holds it, it is changing: the next pass looks again."""
+class Followed(NamedTuple):
+    """A seat that followed its run now. If it ended well, what it gave and what went back of it."""
+    order: Order
+    earned: "Earned | None" = None
+    back: Parts | None = None
+
+
+def _behind():
+    """Condition on Order and its RaidRun: the seat has not followed its run, or nobody has paid it."""
+    return or_(
+        Order.status == OrderStatus.PENDING, and_(RaidRun.status == "cancelled", Order.status.in_(LIVE)),
+        and_(RaidRun.status.in_(("in_progress", "reported")), Order.status == OrderStatus.CONFIRMED),
+        and_(RaidRun.status == "completed", Order.status.in_(NOT_CLOSED)),
+    )
+
+
+async def _follow(db: AsyncSession, order_id: uuid.UUID) -> Followed | None:
+    """One seat, saved on its own. None if nothing changed. If somebody else holds it, it is changing: the next pass looks again."""
     from app.routers.orders import _settlement  # it imports what imports this module
     from app.services.state_machine import execute_status_transition
 
     order = await db.scalar(
-        select(Order).where(Order.id == order_id, Order.status != OrderStatus.CANCELLED).with_for_update(skip_locked=True)
-        .execution_options(populate_existing=True)
+        select(Order).where(Order.id == order_id, Order.status.not_in((OrderStatus.CANCELLED, OrderStatus.COMPLETED)))
+        .with_for_update(skip_locked=True).execution_options(populate_existing=True)
     )
     if order is None:
         await db.commit()
         return None
-    run = await _read_run(db, order.raid_run_id)
+    run, earned, back = await _read_run(db, order.raid_run_id), None, None
+    if order.status in NOT_CLOSED and run.status in PLAYED[OrderStatus.IN_PROGRESS]:
+        starts, ends = order.status == OrderStatus.CONFIRMED, run.status == "completed"
+        if starts:
+            await execute_status_transition(db, order, OrderStatus.IN_PROGRESS, ActorType.SYSTEM, None, by_its_run=True)
+        if ends:
+            earned, back = await _close_seat(db, order)
+        await db.commit()
+        return Followed(order, earned, back) if starts or ends else None
     why = await _why_it_ends(db, run, order)
     if why is None:
         if order.payment_due_at and order.payment_due_at > run.sales_close_at:  # the run moved
@@ -415,7 +451,77 @@ async def _follow(db: AsyncSession, order_id: uuid.UUID) -> Order | None:
     await execute_status_transition(db, order, OrderStatus.CANCELLED, ActorType.SYSTEM, None, reason=why)
     await _settlement.settle_cancellation(db, order, None, actor_name=run.name)
     await db.commit()
-    return order
+    return Followed(order)
+
+
+async def _close_seat(db: AsyncSession, order: Order) -> tuple["Earned", Parts | None]:
+    """A seat of a run that an admin closed: its price goes down by what they decided, and everybody who finished gets a share of the rest,
+    saved in it as the ones of every order. Returns what the order gave and what went back. The order is locked, and whoever calls this
+    commits."""
+    from app.routers.orders import _settlement  # it imports what imports this module
+    from app.services.state_machine import execute_status_transition
+
+    run, seat = await _lock_its_run(db, order), await _seat_of(db, order)  # before any account
+    crew = list(await db.scalars(
+        select(RaidSignup).where(RaidSignup.run_id == run.id, RaidSignup.status == "finished").order_by(RaidSignup.booster_id)
+    ))
+    back = min(seat.to_return or 0, order.booster_pay_base)
+    each = share_of(
+        order.booster_pay_base - back, rate_bp=run.boosters_rate_bp, extra_bp=run.leader_extra_bp, boosters=len(crew),
+    )
+    if back and order.affiliate_balance_used:  # before every other account, as an order that is made does
+        await db.execute(select(Affiliate.id).where(Affiliate.user_id == order.customer_id).with_for_update(key_share=True))
+    order.required_boosters = len(crew)
+    for one in crew:
+        role, leads = role_of(one.character_class, one.spec), one.booster_id == run.leader_id
+        db.add(OrderBooster(
+            order_id=order.id, booster_id=one.booster_id, role=BoosterRole.LEAD if leads else BoosterRole(role), game_role=role,
+            status=OrderBoosterStatus.COMPLETED, payout_amount=each.leader if leads else each.share, invited_at=run.started_at,
+            accepted_at=run.started_at, completed_at=run.ended_at,
+        ))
+    await execute_status_transition(db, order, OrderStatus.COMPLETED, ActorType.SYSTEM, None, by_its_run=True)
+    parts = await give_back(db, order, back, seat.return_why, None, actor_name=run.name) if back else None
+    return await _settlement.settle_completion(db, order), parts
+
+
+async def give_back(db: AsyncSession, order: Order, amount: int, why: str, admin: User | None, *, actor_name: str | None = None) -> Parts:
+    """A part of what a seat cost goes back to its customer: its price goes down, the balance is theirs again at once, and the gold
+    waits for the receipt of every refund (Order.refund). The shares of the boosters stay as they were saved. The order is locked, and
+    whoever calls this commits."""
+    from app.routers.orders import _settlement  # it imports what imports this module
+
+    seat = await _seat_of(db, order)
+    parts = parts_of(amount, gold=order.total_gold, loyalty=order.loyalty_balance_used or 0, affiliate=order.affiliate_balance_used or 0)
+    order.total_gold -= parts.gold
+    order.loyalty_balance_used = (order.loyalty_balance_used or 0) - parts.loyalty
+    order.affiliate_balance_used = (order.affiliate_balance_used or 0) - parts.affiliate
+    await _settlement.give_balance_back(db, order, admin, actor_name, affiliate=parts.affiliate, loyalty=parts.loyalty)
+    if seat.returned:
+        seat.return_why = f"{seat.return_why}. {why}"
+    else:
+        seat.return_why = why
+    seat.returned += amount
+    await log_order_event(db, AuditAction.RAID_SEAT_RETURNED, order, admin, details={
+        "gold": parts.gold, "loyalty_balance": parts.loyalty, "affiliate_balance": parts.affiliate, "why": why,
+        **({} if admin else {"by": actor_name}),
+    })
+    return parts
+
+
+BY_A_DISPUTE = "A dispute decided it"
+
+
+async def decide_return(db: AsyncSession, order: Order, amount: int, admin: User) -> Parts | None:
+    """A dispute decides that a part of a seat goes back. Once the seat is closed it goes back now, and until then it waits for that: None,
+    and it fills its line when an admin closes the run. The order is locked, and whoever calls this commits."""
+    if order.status == OrderStatus.COMPLETED:
+        return await give_back(db, order, amount, BY_A_DISPUTE, admin)
+    if order.status == OrderStatus.CANCELLED:
+        return None  # all of it goes back already
+    run, seat = await _lock_its_run(db, order), await _seat_of(db, order)
+    seat.to_return, seat.return_why = min((seat.to_return or 0) + amount, order.booster_pay_base), BY_A_DISPUTE
+    run.version += 1  # an admin who is closing it reads this first
+    return None
 
 
 async def _take_back(db: AsyncSession) -> None:
@@ -433,22 +539,19 @@ async def follow_run(db: AsyncSession, run_id: uuid.UUID, tasks: BackgroundTasks
     Doing it again changes nothing. One that fails does not stop the others, and the next pass looks at it again."""
     from app.routers.orders._settlement import announce_end
 
-    # Who is reserved only follows a run that is cancelled
     ids = (await db.scalars(
-        select(Order.id).join(RaidRun, RaidRun.id == Order.raid_run_id).where(
-            Order.raid_run_id == run_id, or_(
-                Order.status == OrderStatus.PENDING, and_(RaidRun.status == "cancelled", Order.status.in_(LIVE)),
-            ),
-        ).order_by(Order.created_at)
+        select(Order.id).join(RaidRun, RaidRun.id == Order.raid_run_id).where(Order.raid_run_id == run_id, _behind()).order_by(Order.created_at)
     )).all()
     out, is_told, to_give_back = [], False, []
     for order_id in ids:
         try:
-            if order := await _follow(db, order_id):
+            if followed := await _follow(db, order_id):
+                order = followed.order
                 out.append(order.customer_id)
-                if order.gold_paid:
+                if order.gold_to_give_back:
                     to_give_back.append(order.id)
-                await announce_end(db, order, tasks, by_its_run=True)
+                if order.status != OrderStatus.IN_PROGRESS:
+                    await announce_end(db, order, tasks, followed.earned, by_its_run=True, back=followed.back)
         except Exception:
             await _take_back(db)
             logger.error("A seat could not follow its run: %s", order_id, exc_info=True)
@@ -457,12 +560,29 @@ async def follow_run(db: AsyncSession, run_id: uuid.UUID, tasks: BackgroundTasks
             await raid_notices.tell_gold_to_give_back(db, to_give_back, tasks)
         for order_id in ids:
             is_told |= await _tell_if_they_wait(db, order_id, tasks)
+        is_told |= await _tell_it_is_over(db, run_id, tasks)
         if out or is_told:  # their pages show it, and whoever is out is not found in the run any more
             people = await db.scalars(select(User).where(User.id.in_(out)))
             await raid_notices.refresh_pages(db, await _read_run(db, run_id), list(people))
     except Exception:
         await _take_back(db)
         logger.error("Could not tell the customers of a run how it is: %s", run_id, exc_info=True)
+
+
+async def _tell_it_is_over(db: AsyncSession, run_id: uuid.UUID, tasks: BackgroundTasks) -> bool:
+    """Once every seat of a run is closed, whoever finished it hears what they earn, and who pays hears it once for all of them. It is
+    written down before anybody hears it. True if it was now."""
+    run = await db.scalar(
+        select(RaidRun).where(RaidRun.id == run_id, RaidRun.status == "completed", ~RaidRun.told.contains([IS_OVER])).options(*WITH_ITS_RAID)
+        .with_for_update(of=RaidRun, skip_locked=True).execution_options(populate_existing=True)
+    )
+    if run is None or await db.scalar(select(Order.id).where(Order.raid_run_id == run_id, Order.status.in_(NOT_CLOSED)).limit(1)):
+        await db.commit()
+        return False
+    run.told = [*run.told, IS_OVER]
+    await db.commit()
+    await raid_notices.tell_it_is_over(db, run, tasks)
+    return True
 
 
 async def _tell_if_they_wait(db: AsyncSession, order_id: uuid.UUID, tasks: BackgroundTasks) -> bool:
@@ -508,11 +628,12 @@ async def why_not_send_it_again(db: AsyncSession, order: Order) -> str | None:
 
 
 async def follow_runs(db: AsyncSession) -> None:
-    """The pass of each minute: every run with a seat that has not followed it, or that nobody has paid."""
-    ids = (await db.scalars(
-        select(Order.raid_run_id).join(RaidRun, RaidRun.id == Order.raid_run_id)
-        .where(or_(Order.status == OrderStatus.PENDING, and_(RaidRun.status == "cancelled", Order.status.in_(LIVE)))).distinct()
-    )).all()
+    """The pass of each minute: every run with a seat that has not followed it, or that nobody has paid, and the ones that are closed and
+    whose boosters have not heard it."""
+    ids = {
+        *await db.scalars(select(Order.raid_run_id).join(RaidRun, RaidRun.id == Order.raid_run_id).where(_behind())),
+        *await db.scalars(select(RaidRun.id).where(RaidRun.status == "completed", ~RaidRun.told.contains([IS_OVER]))),
+    }
     await db.commit()
     for run_id in ids:
         tasks = BackgroundTasks()
@@ -543,7 +664,7 @@ async def seats_of(db: AsyncSession, orders: Sequence[Order]) -> dict[uuid.UUID,
     for seat, run, bought, extra, leads, character, realm in rows:
         order, there, lines = orders[seat.order_id], people[run.id], [one for one in (bought, extra) if one]
         waits, comes = order.status == OrderStatus.PENDING, run.status == "scheduled"
-        taken = f"{run.name} is {run.status.replace('_', ' ')}" if not comes else _is_taken(run, there, lines)
+        taken = how_it_is(run) if not comes else _is_taken(run, there, lines)
         pays, hold = waits and order.payment_submitted_at is None and not _is_closed(run), _has_to_wait(run, there, order, lines)
         found[order.id] = SeatOfOrder(
             run_number=run.number, run_name=run.name, run_status=run.status, raid=run.service.name, start_at=run.start_at,
@@ -554,6 +675,12 @@ async def seats_of(db: AsyncSession, orders: Sequence[Order]) -> dict[uuid.UUID,
             can_say_absent=order.status == OrderStatus.CONFIRMED and comes and run.cancel_until <= now and not seat.is_absent,
             is_absent=seat.is_absent, can_pay=pays and not hold, hold=pays and hold,
             no_seat_left=f"No seat left: {taken}" if waits and _is_sent(order) and taken else None,
+            **({
+                "bosses_killed": run.bosses_killed, "bosses_total": run.bosses_total, "item_result": seat.item_result,
+                "objection": seat.objection, "can_object": can_object(run, seat),
+            } if run.report_version and order.status in TAKES_A_SEAT else {}),
+            returned=seat.returned, return_why=seat.return_why if seat.returned else "",
+            can_review=order.status == OrderStatus.COMPLETED and not seat.is_absent,
         )
     return found
 

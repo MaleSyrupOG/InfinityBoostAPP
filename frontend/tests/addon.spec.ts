@@ -203,7 +203,7 @@ const PAYOUT = {
 };
 const QUEUED = {
   booster_id: 'boris', booster_name: 'Boris', booster_discord_id: '3', total_unpaid_gold: 65000, order_count: 1,
-  unpaid_orders: [{ order_id: 'o-1', order_number: 'WOW-0012', payout_amount: 65000, completed_at: at(-5) }],
+  unpaid_orders: [{ order_ids: ['o-1'], order_number: 'WOW-0012', payout_amount: 65000, completed_at: at(-5) }],
 };
 const boosters = (page: Page, who: keyof typeof PEOPLE, queue: object[], active: object[], width?: number) => open(page, who, '/admin/payments/booster', {
   '/booster-payments/queue': { queue, active_payments: active }, '/booster-payments': { payments: active, total: active.length }, '/admin/booster-earnings': { orders: [], booster_totals: [] },

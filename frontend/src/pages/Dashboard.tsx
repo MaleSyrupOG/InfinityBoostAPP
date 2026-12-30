@@ -229,7 +229,9 @@ function Dashboard() {
                               {['pending', 'confirmed'].includes(order.status) && order.seat.run_status === 'scheduled' && (
                                 <span className="block">Cancel for your gold: {untilWhen(order.seat)}</span>
                               )}
-                              {order.seat.is_absent && <span className="block text-yellow-400">You cannot come</span>}
+                              {order.seat.is_absent && <span className="block text-yellow-400">{order.seat.bosses_total ? 'You did not come' : 'You cannot come'}</span>}
+                              {!!order.seat.returned && <span className="block text-gray-300">{formatGold(order.seat.returned)} goes back to you</span>}
+                              {order.seat.can_object && <span className="block text-yellow-400">Read how it went</span>}
                               {order.seat.hold && order.status === 'pending' && <span className="block text-yellow-400">Do not send the gold yet</span>}
                             </div>
                           )}

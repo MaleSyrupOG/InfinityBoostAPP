@@ -47,7 +47,7 @@ export default function PayoutQueue({
                 .map((q) => ({
                   booster_id: q.booster_id,
                   amount: q.total_unpaid_gold,
-                  order_ids: q.unpaid_orders.map((o) => o.order_id),
+                  order_ids: q.unpaid_orders.flatMap((o) => o.order_ids),
                 }))
               onBulkInitiate(items)
             }}
@@ -119,6 +119,7 @@ export default function PayoutQueue({
                 <div className="flex-1 min-w-0">
                   <div className="font-medium truncate">{item.booster_name}</div>
                   <div className="text-xs text-gray-400 break-words">{item.unpaid_orders.map(o => o.order_number).join(', ')}</div>
+                  {item.problem && <div className="text-xs text-red-400">{item.problem}</div>}
                 </div>
                 <div className="text-right">
                   <div className="text-wow-gold font-bold">{formatGold(item.total_unpaid_gold)}</div>

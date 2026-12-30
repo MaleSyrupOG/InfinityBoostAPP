@@ -1,4 +1,4 @@
-"""Customer receipts for in-game gold returned after cancellation."""
+"""Customer receipts for in-game gold that goes back: all of a cancelled order, or a part of a seat of a raid run."""
 from datetime import timedelta
 import hmac
 import logging
@@ -89,16 +89,14 @@ async def send_discord(db: AsyncSession, number: str, data: SendRefund, admin: U
 
 async def _send(db: AsyncSession, order: Order, data: SendRefund, admin: User, channel: str, response: Response) -> dict:
     await refuse_while_they_have_it(db, order)
-    if not order.refund or order.refund_confirmed_at or order.gold_paid != data.amount:
+    refund = order.refund
+    if not refund or refund["status"] == "refunded" or refund["amount"] != data.amount:
         raise HTTPException(409, "Check the outstanding refund amount and refresh this order.")
-    if bool(order.refund_sent_at) != data.reissue:
+    if (refund["status"] != "pending") != data.reissue:
         raise HTTPException(409, "Refund status has changed. Refresh before continuing.")
     now = _utc_now_naive()
-    if not data.reissue:
-        order.refund_amount = order.gold_paid
-        order.refund_sent_at = now
-    elif order.refund_amount != data.amount:
-        raise HTTPException(409, "Refund amount changed. Review the ledger.")
+    if not data.reissue:  # another one can have been confirmed before: it is in the ledger
+        order.refund_amount, order.refund_sent_at, order.refund_confirmed_at = data.amount, now, None
     code = "REF-" + secrets.token_hex(6).upper()
     order.refund_expires_at = now + timedelta(hours=24)
     order.refund_code_digest = _digest(order, code)
@@ -127,8 +125,7 @@ async def _confirm(db, order, user, code, channel):
         raise HTTPException(403, "Only the customer on this order can confirm.")
     if order.refund_confirmed_at:
         raise HTTPException(409, "This refund has already been confirmed.")
-    if (order.status != OrderStatus.CANCELLED or not order.refund_code_digest
-            or not order.refund_amount or order.gold_paid != order.refund_amount):
+    if not order.refund_code_digest or not order.refund_amount or order.gold_to_give_back < order.refund_amount:
         raise HTTPException(409, "No refund is awaiting confirmation.")
     now = _utc_now_naive()
     if order.refund_expires_at <= now:
@@ -139,9 +136,9 @@ async def _confirm(db, order, user, code, channel):
         order_id=order.id, type=TransactionType.REFUND, gold_amount=order.refund_amount,
         character_received=order.character_name, realm_received=order.character_realm,
         confirmed_by=user.id, confirmed_at=now, payment_method=PaymentMethod.TRADE,
-        notes=f"Cancelled order refund confirmed by customer via {channel}",
+        notes=f"{'Cancelled order' if order.status == OrderStatus.CANCELLED else 'Part of a seat'} refund confirmed by customer via {channel}",
     ))
-    order.gold_paid = 0
+    order.gold_paid -= order.refund_amount
     order.refund_confirmed_at = now
     order.refund_code_digest = None
     return await _save(db, order, user, AuditAction.REFUND_CONFIRMED, channel)

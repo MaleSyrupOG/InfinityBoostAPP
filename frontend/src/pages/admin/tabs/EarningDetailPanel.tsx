@@ -1,3 +1,5 @@
+import { Link } from 'react-router'
+import { ROUTES } from '../../../constants/routes'
 import { formatDateTime, formatGold } from '../../../utils/format'
 import { SlidePanel } from '../../../components/admin/shared'
 import StatusBadge from '../../../components/ui/StatusBadge'
@@ -8,6 +10,7 @@ interface EarningRow {
   order_id: string
   order_booster_id: string | null
   order_number: string
+  run_number?: number | null
   status: string
   service_name: string
   booster_id: string
@@ -39,7 +42,10 @@ export default function EarningDetailPanel({ selectedEarning, onClose }: Earning
       {selectedEarning && (
         <div className="space-y-4">
           <div className="space-y-3">
-            <DetailRow label="Order" value={selectedEarning.order_number} mono />
+            <DetailRow label={selectedEarning.run_number ? 'Raid run' : 'Order'} value={selectedEarning.order_number} mono />
+            {!!selectedEarning.run_number && (
+              <Link to={ROUTES.adminRaidRun(selectedEarning.run_number)} className="text-sm text-wow-gold hover:underline">See the run</Link>
+            )}
             <DetailRow label="Service" value={selectedEarning.service_name} />
             <DetailRow label="Booster" value={selectedEarning.booster_name} />
             <DetailRow label="Order Status">

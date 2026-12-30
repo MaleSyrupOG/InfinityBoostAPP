@@ -49,7 +49,8 @@ TABLES = {
     "ReviewCreate": "Review", "ReviewUpdate": "Review",
     "RaidPriceWrite": "RaidPrice", "RunEdit": "RaidRun", "RunLeader": "RaidSignup", "RunMessage": "RaidRun", "RunMove": "RaidRun",
     "RunSells": "RaidRunPrice", "RunVersion": "RaidRun", "RunWrite": "RaidRun",
-    "SeatBuy": "Order", "SeatBuyInDiscord": "Order", "RunSeats": "RaidRun",
+    "SeatBuy": "Order", "SeatBuyInDiscord": "Order", "RunSeats": "RaidRun", "RunReport": "RaidRun",
+    "RunClose": "RaidRun",
     "ChannelIds": "RaidRun", "LeaderChoice": "RaidSignup", "SignupWrite": "RaidSignup", "SpecChange": "RaidSignup",
     "SLAConfigCreate": "SLAConfig", "SLAConfigUpdate": "SLAConfig", "SavedCharacterCreate": "SavedCharacter",
     "SavedCharacterUpdate": "SavedCharacter", "ServiceCapacityUpdate": "ServiceCapacity", "ServiceCreate": "Service",
@@ -65,6 +66,7 @@ ELSEWHERE = {
     )},
     "SeatBuyInDiscord.discord_username": "User.discord_username", "SeatBuyInDiscord.discord_avatar": "User.discord_avatar",
     "/bot/raids/{number}/seat?discord_id": "User.discord_id",  # their first seat makes their account
+    "Objection.objection": "RaidSeat.objection", "SeatReturn.gold": "RaidSeat.to_return", "RunReport.note": "RaidRun.report_note",
     "BotOrderCreate.discord_username": "User.discord_username", "BotOrderCreate.discord_avatar": "User.discord_avatar",
     "BotOrderCreate.discord_id": "User.discord_id", "BotOrderCreate.advertiser_discord_id": "User.discord_id",
     "BotOrderCreate.affiliate_balance": "Order.affiliate_balance_used",
@@ -118,14 +120,14 @@ NOT_SAVED = {
     "OpenTicket.channel_id", "OpenTicket.order_number", "PastedInDiscord.discord_id", "LeaderChoice.discord_id",
     *(f"/bot/raids/{{number}}/{what}?discord_id" for what in (
         "signup", "withdraw", "leader", "boosters/{booster_id}/accept", "boosters/{booster_id}/decline", "boosters/{booster_id}/spec",
-        "seats", "move", "cancel", "seat/price", "seat/cancel", "seat/absent",
+        "seats", "move", "cancel", "seat/price", "seat/cancel", "seat/absent", "seat/wrong", "start", "report", "wrong", "closing", "close",
     )),
     # A code of the addon, which is not saved: what is inside is looked at one by one (test_addon_codes.py)
     "Pasted.code", "PastedInDiscord.code", "MailTicked.code", "MailTicked.at", "MailTicked.arrived_before", "MailTicked.copper",
     "ArrivedTicked.character",
     # They are compared with what is saved, and another one is refused or changes nothing.
     "OrderCreate.expected_price", "OrderCreate.expected_to_pay", "BotOrderCreate.expected_to_pay", "SendRefund.amount",
-    "BotOrderUpdate.deleted_channel_id", "ConfirmPayment.payment_code", "TransactionCreate.payment_code",
+    "BotOrderUpdate.deleted_channel_id", "RunStart.payments_seen", "ConfirmPayment.payment_code", "TransactionCreate.payment_code",
     "BotTransactionCreate.payment_code", "BotTransactionCreate.arrived_before", "TransactionCreate.arrived_before",
     # A step is one of a list, which their routes look at.
     "BotTrackingUpdate.step", "LiveTrackingUpdate.step",
@@ -144,7 +146,7 @@ NULL_IS_NOT_SAVED = {
     "AdminOrderCreate", "AutoAssignConfigUpdate", "BotOrderCreate", "BotOrderUpdate", "BotTransactionCreate", "BundleUpdate",
     "FlashSaleUpdate", "LoyaltyTierConfigUpdateRequest", "MilestoneConfigUpdateRequest", "OrderCreate", "OrderUpdate",
     "OverrideStatusRequest", "PartialCompletionReviewRequest", "PushSubscriptionUpdate", "RaidPriceWrite", "ReassignBoosterRequest",
-    "RunEdit", "RunSells", "RunWrite", "LeaderChoice", "SeatBuy", "SeatBuyInDiscord",
+    "RunEdit", "RunSells", "RunWrite", "RunReport", "LeaderChoice", "SeatBuy", "SeatBuyInDiscord",
     "ReviewUpdate", "SLAConfigUpdate", "ShiftUpdate", "TierConfigUpdateRequest", "TransactionCreate", "UpdatePartnerRequest",
     "UserSelfUpdate",
 }

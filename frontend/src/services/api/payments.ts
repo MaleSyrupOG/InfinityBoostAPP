@@ -43,7 +43,10 @@ export interface PayoutQueueItem {
   booster_discord_id: string
   total_unpaid_gold: number
   order_count: number
-  unpaid_orders: { order_id: string; order_number: string; payout_amount: number; completed_at: string | null }[]
+  /** What is paid at once: an order, or a raid run with all of its seats, which is called "RUN-12 (8 seats)". */
+  unpaid_orders: { order_ids: string[]; order_number: string; payout_amount: number; completed_at: string | null }[]
+  /** Why whoever pays them has to look at their account first. */
+  problem?: string | null
 }
 
 export interface BulkInitiateResult {

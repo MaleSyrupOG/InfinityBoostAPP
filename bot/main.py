@@ -190,7 +190,7 @@ async def help_command(interaction: discord.Interaction):
             name="Addon Integration",
             value=(
                 "`/order-export` - Export order data for addon\n"
-                "`/roster-export` - Export booster roster for addon\n"
+                "`/roster-export` - Export the roster of orders, or of a raid run, for addon\n"
                 "`/whisper-export` - Export whisper templates\n"
                 "`/report-session` - Submit addon session stats\n"
                 "`/log-trades` - Submit addon trade log"
@@ -219,7 +219,7 @@ async def help_command(interaction: discord.Interaction):
                 "`/admin orders` - View all orders\n"
                 "`/admin assign` - Assign booster to order\n"
                 "`/admin confirm` - Confirm payment received\n"
-                "`/admin refund` - Give back the gold of a cancelled order\n"
+                "`/admin refund` - Give back the gold of a cancelled order, or a part of a seat\n"
                 "`/admin arrived` - Write down what the addon saw in your mail\n"
                 "`/admin cancel` - Cancel an order\n"
                 "`/admin complete` - Mark order completed\n"

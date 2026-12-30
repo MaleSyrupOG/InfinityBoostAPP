@@ -41,8 +41,9 @@ import PartialCompletionReview from './PartialCompletionReview'
 // Helpers
 // ---------------------------------------------------------------------------
 
+/** Not a seat of a raid run: whoever boosts in it is on the page of the run. */
 function isMultiBoosterOrder(order: Order): boolean {
-  return (order.required_boosters ?? 1) > 1
+  return !order.seat && (order.required_boosters ?? 1) > 1
 }
 
 // ---------------------------------------------------------------------------
@@ -245,8 +246,8 @@ export default function OrderDetail() {
   // A seat starts and ends with its run, and one that is reserved does not go back
   const refusedTargets = order.seat ? ['pending', 'rolling', 'in_progress', 'completed'] : needsBooster ? ['in_progress'] : !isMultiBoosterOrder(order) ? []
     : order.status === 'in_progress' ? ['rolling'] : ['rolling', 'in_progress', 'completed']
-  const canComplete = order.status === 'in_progress'
-  const canCancel = order.status !== 'cancelled' && order.status !== 'completed'
+  const isBeingDone = order.status === 'in_progress' && !order.seat
+  const canCancel = !['cancelled', 'completed'].includes(order.status) && !(order.seat && order.status === 'in_progress')
 
   return (
     <>
@@ -282,7 +283,7 @@ export default function OrderDetail() {
             canChangeTeam={canSetTeam}
             canAssign={canAssign}
             canReassign={canReassign}
-            canComplete={canComplete}
+            isBeingDone={isBeingDone}
             canCancel={canCancel}
             completeOrderIsPending={mutations.completeOrderMutation.isPending}
             onConfirmPayment={() => setConfirmPaymentTarget(order)}
@@ -352,9 +353,10 @@ export default function OrderDetail() {
                 <DetailRow label="Service" value={order.service_name ?? 'Unknown'} />
                 {order.seat ? (
                   <>
-                    <DetailRow label="Seat" value={`${order.seat.seat}${order.seat.item ? ` with ${order.seat.item}` : ''}${order.seat.is_absent ? ' · cannot come' : ''}`} />
+                    <DetailRow label="Seat" value={`${order.seat.seat}${order.seat.item ? ` with ${order.seat.item}` : ''}${order.seat.is_absent ? order.seat.bosses_total ? ' · did not come' : ' · cannot come' : ''}`} />
                     <DetailRow label="Run starts" value={formatUtcTime(order.seat.start_at)} />
-                    <DetailRow label="Cancel for the gold until" value={formatUtcTime(order.seat.cancel_until)} />
+                    {order.seat.run_status === 'scheduled' && <DetailRow label="Cancel for the gold until" value={formatUtcTime(order.seat.cancel_until)} />}
+                    {!!order.seat.returned && <DetailRow label="Went back" value={`${formatGold(order.seat.returned)}. ${order.seat.return_why}`} />}
                     <Link to={ROUTES.adminRaidRun(order.seat.run_number)} className="text-sm text-wow-gold hover:underline">See {order.seat.run_name}</Link>
                   </>
                 ) : (

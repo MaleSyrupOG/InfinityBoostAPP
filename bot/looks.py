@@ -46,12 +46,17 @@ RUN = {
     "cancelled": ORDER["cancelled"],
 }
 # What the button of a seat says: only "open" sells one
-RUN_SALES = {"open": "Buy a seat", "coming_soon": "Coming soon", "closed": "Sales closed", "full": "Full"}
+RUN_SALES = {"open": "Buy a seat", "closed": "Sales closed", "full": "Full"}
 # What everybody reads of a run where most boosters wear one armour. What drops is not said: it does not depend on who goes
 RUN_LOOT = "All the {armor} that drops is for the customers"
 
 # How a booster is in a run
-SIGNUP = {"applied": "Waiting", "accepted": "In the Run", "declined": "Not Chosen", "withdrawn": "Withdrew"}
+SIGNUP = {
+    "applied": "Waiting", "accepted": "In the Run", "declined": "Not Chosen", "withdrawn": "Withdrew", "absent": "Did Not Come", "left": "Left",
+    "finished": "Finished",
+}
+
+WENT = ("accepted", "finished", "absent", "left")  # who had a spot when it started or since then
 
 # Written in the channel of each run. The web says it before somebody buys a seat
 WHO_GETS_WHAT = (
@@ -67,6 +72,7 @@ BEFORE_A_SEAT = (
     "If your character has killed those bosses this week, it gets no loot from them.",
     "If you are late, what you miss is not given back. If you do not come, nothing is.",
 )
+NOT_RIGHT = "This is not right"  # under what the report of a run says of each one
 CANCEL_SEAT, CANNOT_COME = "Cancel seat", "I can't come (no gold back)"
 WAIT_FOR_A_SEAT = "Wait, do not send the gold yet: somebody else says that they paid for the last one."
 SALES_ARE_CLOSED = "The sales are closed, so do not send the gold now. If you sent it already, tell an admin in your ticket."
@@ -114,12 +120,14 @@ NOTICES = {
     "run_moved": ("📅", discord.Color.gold()),
     "run_soon": ("⏰", discord.Color.gold()),
     "run_late": ("⚠️", discord.Color.red()),
+    "run_report": ("📝", discord.Color.purple()),
     # The same, for a customer with a seat in it
     "seat_reserved": ("🎟️", discord.Color.green()),
     "seat_wait": ("✋", discord.Color.gold()),
     "seat_free": ("💰", discord.Color.green()),
     "seat_last_call": ("⏳", discord.Color.gold()),
     "seat_soon": ("⏰", discord.Color.gold()),
+    "seat_report": ("📝", discord.Color.purple()),
 }
 
 

@@ -228,6 +228,7 @@ async def discord_account(db: AsyncSession, discord_id: str) -> User:
     return user
 
 
+ACCOUNT_IS_SUSPENDED = "Their account is suspended"
 # For who names somebody as the booster of an order, on the web or in Discord.
 NOT_A_BOOSTER = (
     "They are not a booster on the website, so they cannot have an order. They can apply (/apply-booster, or Join Team on the "

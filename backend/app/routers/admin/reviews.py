@@ -50,7 +50,7 @@ async def list_all_reviews(
             "booster_id": str(review.booster_id) if review.booster_id else None,
             "booster_name": booster.discord_username if booster else None,
             "booster_avatar": booster.discord_avatar if booster else None,
-            "team_size": order.required_boosters if order else 1,
+            "team_size": order.team_size if order else 1,
             "service_name": service_name or "Unknown",
             "rating": review.rating,
             "communication_rating": review.communication_rating,

@@ -268,7 +268,7 @@ async def test_open_payment_reserves_only_its_orders_across_single_and_bulk(
     bulk = await admin_client.post("/booster-payments/initiate-bulk", json={"items": [overlap]})
     assert bulk.status_code == 200 and bulk.json()["results"][0]["success"] is False
     state = (await admin_client.get("/booster-payments/queue")).json()
-    assert [o["order_id"] for q in state["queue"] for o in q["unpaid_orders"]] == [str(second.id)]
+    assert [o["order_ids"] for q in state["queue"] for o in q["unpaid_orders"]] == [[str(second.id)]]
     assert len(state["active_payments"]) == 1
     current = state["active_payments"][0]
     assert current["id"] == original["id"] and "payment_code" not in current

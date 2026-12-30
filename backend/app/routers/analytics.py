@@ -14,7 +14,7 @@ from app.own_days import FirstDay, LastDay, days_of
 from app.permissions import require_permission, MANAGE_ORDERS
 from app.services.analytics_service import analytics_service
 from app.services.assembly_service import estimated_share
-from app.services.booster_stats import minutes_to_answer, review_of_place
+from app.services.booster_stats import jobs, minutes_to_answer, review_of_place
 
 router = APIRouter(prefix="/analytics", tags=["Analytics"])
 
@@ -129,7 +129,7 @@ async def get_booster_trends(
     data_result = await db.execute(
         select(
             trunc_expr.label("period"),
-            func.count().label("completions"),
+            jobs().label("completions"),
             func.avg(Review.rating).label("avg_rating"),
             minutes_to_answer().label("avg_response_minutes"),
             func.sum(payout_expr).label("earnings"),

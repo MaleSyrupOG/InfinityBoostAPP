@@ -10,14 +10,17 @@ import { Section } from './RunFacts'
 
 function Form({ crew, number, onDone }: { crew: RunCrew; number: string; onDone: () => void }) {
   const id = useId()
-  const offers = useQuery({ queryKey: QUERY_KEYS.raidRunForm, queryFn: () => raidsApi.form(), gcTime: 0, staleTime: 0 })
+  // After the report it is one of the ones who finished, and the one of before stays as it says
+  const isPlayed = crew.run.status === 'reported'
+  const offers = useQuery({ queryKey: QUERY_KEYS.raidRunForm, queryFn: () => raidsApi.form(), gcTime: 0, staleTime: 0, enabled: !isPlayed })
   const [who, setWho] = useState('')
   const [plays, setPlays] = useState({ character_class: '', spec: '' })
   const [keeps, setKeeps] = useState(true)
   const change = useCrewChange(number, true)
   if (offers.isLoadingError) return <FailedQuery query={offers} what="the boosters" />
-  if (!offers.data) return <p className="text-gray-400">Loading...</p>
+  if (!offers.data && !isPlayed) return <p className="text-gray-400">Loading...</p>
   const leads = crew.table?.find((row) => row.is_leader)?.booster_id
+  const canLead = offers.data?.data.boosters ?? (crew.table ?? []).filter((row) => row.status === 'finished').map((row) => ({ id: row.booster_id, name: row.name }))
 
   /** Somebody who signed up plays what they wrote, unless the admin says something else. */
   const choose = (next: string) => {
@@ -27,7 +30,7 @@ function Form({ crew, number, onDone }: { crew: RunCrew; number: string; onDone:
   }
   const submit = (event: FormEvent) => {
     event.preventDefault()
-    change.mutate(() => crewApi.chooseLeader(number, { user_id: who, ...plays, keep: !!leads && keeps }), { onSuccess: onDone })
+    change.mutate(() => crewApi.chooseLeader(number, isPlayed ? { user_id: who, keep: false } : { user_id: who, ...plays, keep: !!leads && keeps }), { onSuccess: onDone })
   }
 
   return (
@@ -36,11 +39,11 @@ function Form({ crew, number, onDone }: { crew: RunCrew; number: string; onDone:
         <label htmlFor={`${id}-who`} className="block text-sm mb-1">Who leads it</label>
         <select id={`${id}-who`} className="select" value={who} onChange={(e) => choose(e.target.value)} required>
           <option value="">Choose a booster</option>
-          {offers.data.data.boosters.filter((one) => one.id !== leads).map((one) => <option key={one.id} value={one.id}>{one.name}</option>)}
+          {canLead.filter((one) => one.id !== leads).map((one) => <option key={one.id} value={one.id}>{one.name}</option>)}
         </select>
       </div>
-      <ClassAndSpec value={plays} onChange={setPlays} />
-      {leads && (
+      {!isPlayed && <ClassAndSpec value={plays} onChange={setPlays} />}
+      {leads && !isPlayed && (
         <label className="flex items-center gap-3 min-h-[44px] text-sm">
           <input type="checkbox" checked={keeps} onChange={(e) => setKeeps(e.target.checked)} />
           <span className="min-w-0 break-words">{crew.leader} stays as a booster, if a spot is free</span>
@@ -61,7 +64,7 @@ export default function LeaderForm({ crew, number }: { crew: RunCrew; number: st
   return (
     <Section name="Leader">
       <p className="break-words">{crew.leader ?? <span className="text-yellow-400">Nobody yet: the run cannot start without one.</span>}</p>
-      {crew.run.status === 'scheduled' && !isOpen && (
+      {['scheduled', 'in_progress', 'reported'].includes(crew.run.status) && !isOpen && (
         <button type="button" onClick={() => setIsOpen(true)} className="text-sm text-wow-gold hover:underline min-h-[44px]">
           {crew.leader ? 'Choose another leader' : 'Choose a leader'}
         </button>

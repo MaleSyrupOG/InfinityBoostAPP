@@ -2,7 +2,7 @@
 
 Covers:
 - Buy a seat: what is read before, the menus and the form, a summary with the price and the balance, and then the ticket of the payment
-- Nobody buys while it says "Coming soon", and whoever cannot buy reads why. The rules are of the API
+- Whoever cannot buy reads why. The rules are of the API
 - My raid of a customer: how their seat is, what is left to pay, and the two ways of not going: with their gold back and without it
 - The payment ticket says what was bought and until when, that the gold is not sent yet, and closes when the seat is reserved, also without a
   channel of the runs. What the backend said while the bot was off is said later, once
@@ -102,8 +102,8 @@ async def test_the_button_of_a_seat_opens_with_the_sale():
         return getattr(found, "item", found)
 
     assert (first(sales="open").label, first(sales="open").disabled, first(sales="open").custom_id) == ("Buy a seat", False, "raid:seat:12")
-    assert [(first(**more).label, first(**more).disabled) for more in ({}, {"sales": "closed"}, {"sales": "open", "seats_left": 0})] == [
-        ("Coming soon", True), ("Sales closed", True), ("Full", True)]
+    assert [(first(**more).label, first(**more).disabled) for more in ({"sales": "closed"}, {"sales": "open", "seats_left": 0})] == [
+        ("Sales closed", True), ("Full", True)]
 
 
 async def test_the_message_says_who_else_goes():
@@ -217,7 +217,7 @@ async def test_nothing_goes_on_until_everything_is_chosen(shop, press, event):  
     assert "Choose your type of seat, your class and your faction" in goes_on.response.send_message.call_args.args[0]
 
 
-@pytest.mark.parametrize("why", ["The seats of RUN-12 are not on sale yet", "RUN-12 is full"])
+@pytest.mark.parametrize("why", ["The sales of RUN-12 are closed", "RUN-12 is full"])
 async def test_who_cannot_buy_reads_why(why, shop, press):  # noqa: F811
     shop.page = page(cannot_buy=why)
 
@@ -523,12 +523,14 @@ async def test_an_admin_reads_the_payments_that_wait(runs_it):
     sent = await runs_it(seats=[
         paying(is_reserved=True), paying("WOW-0043"), paying("WOW-0044", is_sent=False), paying("WOW-0045", no_seat_left="No seat left: the last seat of RUN-12 is taken"),
         paying("WOW-0046", to_give_back=900_000), paying("WOW-0047", is_sent=False, gold_paid=200_000),
+        paying("WOW-0048", is_reserved=True, to_give_back=500_000),  # its run is closed, and a part of it goes back
     ])
 
     text = embed_fields(sent["embed"])["Payments"]
     assert "WOW-0042" not in text  # it is reserved: it is among the customers
     assert "**WOW-0043** · " + SEEN in text and "1,200,000g, they say that they sent it" in text and "WOW-0044" in text and "not paid" in text
     assert "No seat left" in text and "900,000g to give back with `/admin refund`" in text
+    assert "**WOW-0048**" in text and "500,000g to give back with `/admin refund`" in text
     assert "1,200,000g, and only 200,000g of it arrived" in text
     assert [label for label in _labels(sent["view"]) if label != "Another leader"] == ["Seats", "Move", "Cancel the run"]
 
@@ -672,6 +674,8 @@ def test_an_order_that_is_a_seat_says_it_in_my_status(fake_bot):
     }
 
     fields = embed_fields(OrdersCog(fake_bot).create_order_embed(order))
+    # Once its run is closed it says how many boosters finished it: they are no team of this customer
+    assert "Team" not in embed_fields(OrdersCog(fake_bot).create_order_embed({**order, "status": "completed", "required_boosters": 19}))
 
     assert fields["Status"].endswith("Seat Reserved") and fields["Your Seat"].startswith("VIP with Voidheart")
     assert "**My raid**" in fields["Your Seat"]

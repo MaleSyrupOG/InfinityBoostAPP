@@ -2,6 +2,7 @@
 
 The buttons have the number of the run, so they work after the bot restarts. Everything is for whoever pressed, and nobody else reads
 it. What each one may do and read is of the API, with the rules of the web (GET /bot/raids/{number}/crew): the bot shows its reason.
+The night itself, from Start to Close, is in night_buttons.py.
 """
 import re
 from collections.abc import Awaitable
@@ -10,18 +11,20 @@ from datetime import datetime, timezone
 import discord
 
 import looks
+import night_buttons
 from menus import PagedMenu
-from raid_embed import class_name, lasts, plays, role_counts, run_title, when
+from raid_embed import as_many as _as_many, class_name, lasts, plays, role_counts, run_title, when
 from roll_embed import ROLE_LABELS, local_time
 from talk import NO_ANSWER, name_of as _name, refused_by_the_api as _refused, say as _say
 from validation import as_text
 
 FIELD = 1024  # the characters that Discord takes in a field
+WHILE_THEY_GO = ("scheduled", "in_progress")  # somebody can still sign up, get in or leave
 
-# "leave" is of a booster, and "seat" and "absent" of a customer (seat_buttons.py)
+# "leave" and "wrong" are of a booster, and "seat", "absent" and "seatwrong" of a customer (seat_buttons.py)
 LABELS = {
     "seat": looks.RUN_SALES["open"], "signup": "Sign up", "mine": "My raid", "manage": "Manage", "leave": "I can't come",
-    "absent": "I can't come",
+    "absent": "I can't come", "wrong": looks.NOT_RIGHT, "seatwrong": looks.NOT_RIGHT,
 }
 STYLES = {
     "seat": discord.ButtonStyle.primary, "signup": discord.ButtonStyle.success, "leave": discord.ButtonStyle.danger,
@@ -30,7 +33,7 @@ STYLES = {
 
 
 class RunButton(
-    discord.ui.DynamicItem[discord.ui.Button], template=r"raid:(?P<what>seat|signup|mine|manage|leave|absent):(?P<number>\d{1,9})",
+    discord.ui.DynamicItem[discord.ui.Button], template=r"raid:(?P<what>seat|signup|mine|manage|leave|absent|wrong|seatwrong):(?P<number>\d{1,9})",
 ):
     """One of the buttons of a run, in its message, in its channel or in a private message."""
 
@@ -45,6 +48,9 @@ class RunButton(
         return cls(match.group("what"), int(match.group("number")))
 
     async def callback(self, interaction: discord.Interaction) -> None:
+        if self.what in ("wrong", "seatwrong"):  # Discord only takes a form as the first answer. The API says if it is of no use any more
+            await interaction.response.send_modal(night_buttons.WrongModal(self.number, self.what == "seatwrong"))
+            return
         await interaction.response.defer(ephemeral=True, thinking=True)  # the API can take more than the three seconds of Discord
         api = interaction.client.shared_api
         if self.what in ("seat", "mine", "absent"):
@@ -80,20 +86,18 @@ class RunButton(
             await seat_buttons.buy(interaction, page, classes)
 
 
-def _as_many(lines: list[str], limit: int, rest: str) -> str:
-    """As many lines as fit, and how many are left out."""
-    for shown in range(len(lines), -1, -1):
-        text = "\n".join([*lines[:shown], *([f"And {len(lines) - shown} more {rest}"] if shown < len(lines) else [])])
-        if len(text) <= limit:
-            break
-    return text
-
-
 # -------------------------------------------------------------------------------------------- signing up
 
 
 def _pay(page: dict) -> str:
     pay = page["pay"]
+    if pay.get("is_final"):
+        gold = pay["leader" if page["is_leader"] else "share"]
+        return f"**{gold:,}g**. An admin sends it to you, and you confirm it." if gold else "Nothing: everything went back to its customers."
+    if page["run"]["status"] in ("in_progress", "reported", "completed"):
+        sure = "The run is being closed now, and it is final after that." if page["run"]["status"] == "completed" \
+            else "An admin says it when they close the run."
+        return f"About **{pay['share']:,}g**, and {pay['leader']:,}g for the leader. {sure}"
     if not pay["share"]:
         return "Nothing yet: no seat is sold, and the sales are closed."
     sold = f"{pay['sold']} of {pay['seats']} seats {'is' if pay['sold'] == 1 else 'are'} sold"
@@ -198,6 +202,19 @@ class SignupModal(discord.ui.Modal):
 # ----------------------------------------------------------------------------------------------- my raid
 
 
+BY_THE_REPORT = ", by the report of its leader"
+# Since it started. By how they are and how the run is
+IN_THE_NIGHT = {
+    ("accepted", "in_progress"): "It has started, and you are in it.", ("left", "in_progress"): "You left it. If you can play, tell its leader: they can "
+    "take you back.", ("absent", "in_progress"): "You had a spot and you did not come. If you are there, tell its leader: they can take you back.",
+    ("finished", "reported"): f"You finished it{BY_THE_REPORT}.",
+    **dict.fromkeys((("left", "reported"), ("absent", "reported")), f"You did not finish it{BY_THE_REPORT}, so you are not paid for it."),
+    ("finished", "completed"): "You finished it.",
+    **dict.fromkeys((("left", "completed"), ("absent", "completed")), "You did not finish it, so you are not paid for it."),
+    **{(status, run): says for run in ("reported", "completed") for status, says in (
+        ("applied", "You were not in it: nobody else was needed."), ("declined", "You were not in it."), ("withdrawn", "You withdrew from it."),
+    )},
+}
 HOW_THEY_ARE = {
     "applied": "You wait for an answer.", "accepted": "You have a spot.", "declined": "You were not chosen. You can still be accepted.",
     "withdrawn": "You withdrew. Press **Sign up** if you can come after all.",
@@ -208,7 +225,11 @@ def _how_they_are(page: dict) -> str:
     """How whoever pressed is in the run. The web says the same (pages/booster/RunPage.tsx)."""
     status, waiting = page["me"]["status"], page["waiting"]
     if page["run"]["status"] == "cancelled":
-        return "This run is cancelled, " + ("so nobody is paid for it." if status == "accepted" else "and your sign-up is over.")
+        return "This run is cancelled, " + ("so nobody is paid for it." if status in looks.WENT else "and your sign-up is over.")
+    if page["is_leader"] and page["run"]["status"] == "in_progress":
+        return "You lead it, and it has started. When it ends, press **Manage** and say how it went."
+    if how := IN_THE_NIGHT.get((status, page["run"]["status"])):
+        return ("You lead it. " if page["is_leader"] else "") + how
     if page["is_leader"]:
         return "You lead it. " + (
             f"{waiting} booster{'s wait' if waiting != 1 else ' waits'} for your answer: press **Manage**." if waiting else "Nobody waits for your answer."
@@ -230,7 +251,7 @@ async def _my_raid(interaction: discord.Interaction, page: dict, classes: list[d
     embed = discord.Embed(title=run_title(run), description=_how_they_are(page), color=looks.RUN[run["status"]].color)
     embed.add_field(name="When", value=when(run), inline=False)
     embed.add_field(name="You Play", value=f"{plays(me)} · {_character(me) or 'no character yet'}", inline=False)
-    if me["status"] in ("applied", "accepted") and run["status"] != "cancelled":
+    if me["status"] == "finished" and run["status"] != "cancelled" or me["status"] in ("applied", "accepted") and run["status"] in WHILE_THEY_GO:
         embed.add_field(name="Your Payout", value=_pay(page), inline=False)
         if not page["is_leader"]:
             embed.add_field(name="Leader", value=as_text(page["leader"] or "Nobody yet"), inline=False)
@@ -242,11 +263,13 @@ class MyRaidView(discord.ui.View):
     def __init__(self, page: dict, classes: list[dict]) -> None:
         super().__init__(timeout=600)
         self.page, self.classes, status = page, classes, page["me"]["status"]
-        if page["run"]["status"] != "scheduled" or status not in ("applied", "accepted"):
+        if page.get("can_object"):
+            self.add_item(RunButton("wrong", page["run"]["number"]))
+        if page["run"]["status"] not in WHILE_THEY_GO or status not in ("applied", "accepted"):
             return
         # Who waits, and whoever an admin named the leader, who did not write what they play
         correct = [] if page["cannot_sign_up"] else [("Correct it", discord.ButtonStyle.primary, self.correct)]
-        _add_buttons(self, [*correct, ("Withdraw" if status == "applied" else LABELS["leave"], discord.ButtonStyle.danger, self.leave)])
+        add_buttons(self, [*correct, ("Withdraw" if status == "applied" else LABELS["leave"], discord.ButtonStyle.danger, self.leave)])
 
     async def correct(self, interaction: discord.Interaction) -> None:
         await interaction.response.edit_message(embed=offer_embed(self.page), view=ClassView(self.page, self.classes))
@@ -255,7 +278,7 @@ class MyRaidView(discord.ui.View):
         await interaction.response.edit_message(content=_is_it_right(self.page), embed=None, view=LeaveView(self.page))
 
 
-def _add_buttons(view: discord.ui.View, buttons: list[tuple]) -> None:
+def add_buttons(view: discord.ui.View, buttons: list[tuple]) -> None:
     for label, style, does in buttons:
         button = discord.ui.Button(label=label, style=style)
         button.callback = does
@@ -273,8 +296,11 @@ def _is_it_right(page: dict) -> str:
 
 async def _leave(interaction: discord.Interaction, page: dict, _: list[dict]) -> None:
     """The button of the reminder, which can be pressed days later."""
-    if not page["me"] or page["me"]["status"] not in ("applied", "accepted"):
+    if not page["me"] or page["me"]["status"] in ("declined", "withdrawn"):
         await _say(interaction, f"You are not in **{_name(page)}**.")
+        return
+    if page["me"]["status"] not in ("applied", "accepted") or page["run"]["status"] not in WHILE_THEY_GO:
+        await _say(interaction, f"**{_name(page)}**: {_how_they_are(page)}")
         return
     await _say(interaction, _is_it_right(page), view=LeaveView(page))
 
@@ -283,7 +309,7 @@ class LeaveView(discord.ui.View):
     def __init__(self, page: dict) -> None:
         super().__init__(timeout=600)
         self.page, self.waits = page, page["me"]["status"] == "applied"
-        _add_buttons(self, [("Yes, withdraw" if self.waits else "Yes, I can't come", discord.ButtonStyle.danger, self.yes)])
+        add_buttons(self, [("Yes, withdraw" if self.waits else "Yes, I can't come", discord.ButtonStyle.danger, self.yes)])
 
     async def yes(self, interaction: discord.Interaction) -> None:
         await interaction.response.defer()
@@ -303,7 +329,7 @@ KILLED = "has killed bosses this week"
 
 async def _manage(interaction: discord.Interaction, page: dict, classes: list[dict]) -> None:
     if not page["can_manage"]:
-        await _say(interaction, f"Only the leader of **{_name(page)}** or an admin can do this.")
+        await _say(interaction, night_buttons.ONLY_WHO_MANAGES.format(run=_name(page)))
         return
     await _say(interaction, embed=table_embed(page), view=TableView(page, classes))
 
@@ -316,10 +342,11 @@ def _as_line(row: dict) -> str:
     return " · ".join([as_text(row["name"]), plays(row), *row["warnings"], *([KILLED] if row["killed_bosses"] else [])])
 
 
-def _customer(customer: dict) -> str:
+def _customer(customer: dict, is_reported: bool) -> str:
     parts = (
         class_name(customer["character_class"]) if customer["character_class"] else None, customer["seat"], customer["item"],
-        "cannot come" if customer.get("is_absent") else None,
+        ("did not come" if is_reported else "cannot come") if customer.get("is_absent") else None,
+        night_buttons.ITEM.get(customer.get("item_result")) if is_reported else None,
     )
     return " · ".join([as_text(f"{customer['character_name']}-{customer['character_realm']}"), *(as_text(part, 60) for part in parts if part)])
 
@@ -346,15 +373,22 @@ def table_embed(page: dict) -> discord.Embed:
     )
     embed.add_field(name="When", value=when(run), inline=False)
     embed.add_field(name="Leader", value=as_text(page["leader"] or "Nobody yet"), inline=False)
+    if report := page.get("report"):
+        note = f"\n“{as_text(report['note'], 300)}”" if report["note"] else ""
+        embed.add_field(name="How It Went", value=f"{report['bosses_killed']} of {report['bosses_total']} bosses died{note}", inline=False)
     _needs(embed, page)
     waiting = [_as_line(row) for row in table if row["status"] == "applied"]
     embed.add_field(name=f"Waiting ({len(waiting)})", value=_as_many(waiting, FIELD, "in the menu") or "Nobody", inline=False)
-    cannot = [f"{as_text(row['name'])}: {row['problem']}" for row in table if row["status"] == "accepted" and row["problem"]]
+    cannot = [f"{as_text(row['name'])}: {row['problem']}" for row in table if row["status"] in ("accepted", "finished") and row["problem"]]
     if cannot:
         embed.add_field(name="Cannot Play", value=_as_many(cannot, FIELD, "in the menu"), inline=False)
+    if disagree := [f"{as_text(row['name'])} {night_buttons.objects(row, is_over=run['status'] == 'completed')}" for row in table if row.get("objection")]:
+        embed.add_field(name="This Is Not Right", value=_as_many(disagree, FIELD // 2, "on the website"), inline=False)
     if page["customers"]:
-        embed.add_field(name="Customers", value=_as_many([_customer(one) for one in page["customers"]], FIELD, "on the website"), inline=False)
-    if payments := [_payment(one) for one in page.get("seats") or () if not one["is_reserved"]]:
+        customers = [_customer(one, bool(page.get("report"))) for one in page["customers"]]
+        embed.add_field(name="Customers", value=_as_many(customers, FIELD, "on the website"), inline=False)
+    # Not the ones that are reserved, but for the gold that goes back of them once the run is closed
+    if payments := [_payment(one) for one in page.get("seats") or () if not one["is_reserved"] or one["to_give_back"]]:
         embed.add_field(name="Payments", value=_as_many(payments, FIELD, "on the website"), inline=False)
     return embed
 
@@ -363,12 +397,16 @@ def _option(row: dict) -> discord.SelectOption:
     return discord.SelectOption(label=f"{row['name']} · {plays(row)}"[:100], value=row["booster_id"], description=_place(row))
 
 
-async def _show_table(interaction: discord.Interaction, doing: Awaitable[dict | None], classes: list[dict]) -> None:
-    """Something was done with a button: the table is shown as it is now, or why it was not done."""
+async def show_table(interaction: discord.Interaction, doing: Awaitable[dict | None], classes: list[dict], *, again: int | None = None) -> None:
+    """Something was done with a button: the table is shown as it is now, or why it was not done. `again`: the number of a run that has to be
+    read before they try once more, because what is on their screen would be refused each time."""
     await interaction.response.defer()
     page = await doing
-    if not await _refused(interaction, page):
-        await interaction.edit_original_response(content=None, embed=table_embed(page), view=TableView(page, classes))
+    if await _refused(interaction, page):
+        page = await interaction.client.shared_api.get_run_crew(again, interaction.user.id) if again else None
+        if not page or "error" in page or not page["can_manage"]:
+            return
+    await interaction.edit_original_response(content=None, embed=table_embed(page), view=TableView(page, classes))
 
 
 class TableView(PagedMenu):
@@ -380,12 +418,29 @@ class TableView(PagedMenu):
         if self.options:  # Discord refuses a menu without them. An admin still chooses the leader of a run where nobody is
             super().show_from(first)
         if self.page["can_choose_leader"]:
-            _add_buttons(self, [("Another leader", discord.ButtonStyle.secondary, self.another_leader)])
-        if self.page.get("version") and self.page["run"]["status"] == "scheduled":  # an admin of the orders
-            _add_buttons(self, [
-                ("Seats", discord.ButtonStyle.secondary, self.seats), ("Move", discord.ButtonStyle.secondary, self.move),
-                ("Cancel the run", discord.ButtonStyle.danger, self.cancel),
-            ])
+            add_buttons(self, [("Another leader", discord.ButtonStyle.secondary, self.another_leader)])
+        status, style, buttons = self.page["run"]["status"], discord.ButtonStyle, []
+        if self.page["can_choose_leader"] and self.page.get("version"):  # an admin of the orders
+            if status == "scheduled":
+                buttons += [("Seats", style.secondary, self.seats), ("Move", style.secondary, self.move)]
+            if status == "scheduled" or status == "reported" and self.page["report"] and not self.page["report"]["bosses_killed"]:
+                buttons.append(("Cancel the run", style.danger, self.cancel))
+        if status == "scheduled" and "cannot_start" in self.page:
+            buttons.append(("Start", style.success, self.start))
+        if status in ("in_progress", "reported"):
+            buttons.append(("Say how it went" if status == "in_progress" else "Correct the report", style.primary, self.report))
+        if self.page.get("closing"):
+            buttons.append(("Close the run", style.success, self.close))
+        add_buttons(self, buttons)
+
+    async def start(self, interaction: discord.Interaction) -> None:
+        await night_buttons.start(interaction, self.page, self.classes)
+
+    async def report(self, interaction: discord.Interaction) -> None:
+        await interaction.response.send_modal(night_buttons.ReportModal(self.page, self.classes))
+
+    async def close(self, interaction: discord.Interaction) -> None:
+        await night_buttons.close(interaction, self.page, self.classes)
 
     async def seats(self, interaction: discord.Interaction) -> None:
         await interaction.response.send_modal(SeatsModal(self.page, self.classes))
@@ -414,15 +469,18 @@ class TableView(PagedMenu):
 
 
 class SureView(discord.ui.View):
-    """What everybody hears is asked twice."""
+    """What everybody hears is asked twice. `does` asks the API, and the table is shown as it is then. `then` does it all by itself."""
 
-    def __init__(self, label: str, does, page: dict, classes: list[dict]) -> None:
+    def __init__(self, label: str, does, page: dict, classes: list[dict], *, then=None) -> None:
         super().__init__(timeout=600)
-        self.does, self.page, self.classes = does, page, classes
-        _add_buttons(self, [(label, discord.ButtonStyle.danger, self.yes), ("Back", discord.ButtonStyle.secondary, self.back)])
+        self.does, self.page, self.classes, self.then = does, page, classes, then
+        add_buttons(self, [(label, discord.ButtonStyle.danger, self.yes), ("Back", discord.ButtonStyle.secondary, self.back)])
 
     async def yes(self, interaction: discord.Interaction) -> None:
-        await _show_table(interaction, self.does(interaction), self.classes)
+        if self.then:
+            await self.then(interaction)
+        else:
+            await show_table(interaction, self.does(interaction), self.classes)
 
     async def back(self, interaction: discord.Interaction) -> None:
         await interaction.response.edit_message(content=None, embed=table_embed(self.page), view=TableView(self.page, self.classes))
@@ -443,7 +501,7 @@ class SeatsModal(discord.ui.Modal):
             return
         api, number = interaction.client.shared_api, self.page["run"]["number"]
         changes = {"seats": int(self.how_many.value), "version": self.page["version"]}
-        await _show_table(interaction, api.set_run_seats(number, interaction.user.id, changes), self.classes)
+        await show_table(interaction, api.set_run_seats(number, interaction.user.id, changes), self.classes)
 
 
 class MoveModal(discord.ui.Modal):
@@ -483,6 +541,9 @@ def person_embed(page: dict, row: dict) -> discord.Embed:
         embed.add_field(name="Look at This", value="\n".join(look_at), inline=False)
     if row["note"]:
         embed.add_field(name="Note", value=as_text(row["note"], FIELD), inline=False)
+    if row.get("objection"):
+        said = night_buttons.objects(row, is_over=page["run"]["status"] == "completed")
+        embed.add_field(name="This Is Not Right", value=f"{said[0].upper()}{said[1:]}", inline=False)
     return embed
 
 
@@ -493,25 +554,26 @@ class PersonView(discord.ui.View):
         super().__init__(timeout=600)
         self.page, self.classes, self.row, self.number = page, classes, row, page["run"]["number"]
         status, leads, style, buttons = row["status"], row["is_leader"], discord.ButtonStyle, []
-        if status in ("applied", "declined"):
+        is_played, can_change = page["run"]["status"] == "reported", page["run"]["status"] in WHILE_THEY_GO
+        if status in ("applied", "declined", "absent", "left") and can_change:
             buttons += [("Accept", style.success, self.accept), ("Accept instead of...", style.primary, self.choose_who_leaves)]
-        if status == "applied":
+        if status == "applied" and can_change:
             buttons.append(("Decline", style.danger, self.decline))
         if status == "accepted" and not leads:
             buttons.append(("Take out", style.danger, self.decline))
         if status == "accepted":
             buttons.append(("Another specialization", style.primary, self.choose_spec))
-        if page["can_choose_leader"] and not leads and status != "withdrawn":
+        if page["can_choose_leader"] and not leads and (status == "finished" if is_played else status != "withdrawn" and can_change):
             buttons.append(("Make them the leader", style.secondary, self.lead))
-        _add_buttons(self, [*buttons, ("Back", style.secondary, self.back)])
+        add_buttons(self, [*buttons, ("Back", style.secondary, self.back)])
 
     async def accept(self, interaction: discord.Interaction, instead_of: str | None = None) -> None:
         api = interaction.client.shared_api
-        await _show_table(interaction, api.accept_booster(self.number, self.row["booster_id"], interaction.user.id, instead_of), self.classes)
+        await show_table(interaction, api.accept_booster(self.number, self.row["booster_id"], interaction.user.id, instead_of), self.classes)
 
     async def decline(self, interaction: discord.Interaction) -> None:
         api = interaction.client.shared_api
-        await _show_table(interaction, api.decline_booster(self.number, self.row["booster_id"], interaction.user.id), self.classes)
+        await show_table(interaction, api.decline_booster(self.number, self.row["booster_id"], interaction.user.id), self.classes)
 
     async def choose_who_leaves(self, interaction: discord.Interaction) -> None:
         going = [row for row in self.page["table"] if row["status"] == "accepted" and not row["is_leader"]]
@@ -530,13 +592,17 @@ class PersonView(discord.ui.View):
 
         async def change(event: discord.Interaction, spec: str) -> None:
             api = event.client.shared_api
-            await _show_table(event, api.change_run_spec(self.number, self.row["booster_id"], event.user.id, spec), self.classes)
+            await show_table(event, api.change_run_spec(self.number, self.row["booster_id"], event.user.id, spec), self.classes)
 
         await interaction.response.edit_message(
             content=f"**{as_text(self.row['name'])}** plays...", embed=None, view=ChooseOne(others, "Choose a specialization", change),
         )
 
     async def lead(self, interaction: discord.Interaction) -> None:
+        if self.page["run"]["status"] == "reported":  # the one of before stays as the report says
+            choice = {"user_id": self.row["booster_id"], "keep": False}
+            await show_table(interaction, interaction.client.shared_api.choose_run_leader(self.number, interaction.user.id, choice), self.classes)
+            return
         await _ask_who_stays(interaction, self.page, self.classes, as_text(self.row["name"]), {"user_id": self.row["booster_id"]})
 
     async def back(self, interaction: discord.Interaction) -> None:
@@ -563,14 +629,14 @@ async def _ask_who_stays(interaction: discord.Interaction, page: dict, classes: 
 
     def lead(keep: bool):
         async def do(event: discord.Interaction) -> None:
-            await _show_table(event, event.client.shared_api.choose_run_leader(number, event.user.id, {**choice, "keep": keep}), classes)
+            await show_table(event, event.client.shared_api.choose_run_leader(number, event.user.id, {**choice, "keep": keep}), classes)
         return do
 
     if not before:
         await lead(False)(interaction)
         return
     view = discord.ui.View(timeout=600)
-    _add_buttons(view, [
+    add_buttons(view, [
         (f"{before[:50]} stays as a booster", discord.ButtonStyle.primary, lead(True)),
         (f"{before[:50]} leaves the run", discord.ButtonStyle.danger, lead(False)),
     ])

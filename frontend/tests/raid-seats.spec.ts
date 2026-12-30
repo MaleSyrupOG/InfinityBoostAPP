@@ -70,13 +70,13 @@ const refused = (detail: string): Answer => () => ({ status: 409, json: { detail
 
 // ----------------------------------------------------------------------------------------------- buying
 
-test('who is not signed in is asked to sign in, and nobody buys while it says "Coming soon"', async ({ page }) => {
+test('who is not signed in is asked to sign in, and nobody buys once the sales are closed', async ({ page }) => {
   await open(page, '/raids/12', {}, null);
   await expect(page.getByRole('button', { name: 'Sign in to buy a seat' })).toBeEnabled();
 
   await page.unrouteAll();
-  await open(page, '/raids/12', { '/raids/12': RUN });
-  await expect(page.getByRole('button', { name: 'Coming soon' })).toBeDisabled();
+  await open(page, '/raids/12', { '/raids/12': { ...RUN, sales: 'closed' } });
+  await expect(page.getByRole('button', { name: 'Sales closed' })).toBeDisabled();
 });
 
 test('a run without a seat left says that it is full', async ({ page }) => {
@@ -435,6 +435,20 @@ test('the list of the orders says which seat it is, and not that a booster is mi
   await expect(panel.getByRole('link', { name: 'See RUN-12' })).toHaveAttribute('href', '/admin/raids/12');
   for (const gone of ['Unassigned', 'Assigned', 'Assign Booster']) await expect(page.getByText(gone, { exact: true })).toHaveCount(0);
 });
+
+for (const where of ['the page of the order', 'the list of the orders'] as const) {
+  test(`a seat that is played starts and ends with its run, in ${where}`, async ({ page }) => {
+    const order = ofAdmin({ status: 'in_progress', gold_paid: 1200000, seat: { ...SEAT, run_status: 'in_progress', can_pay: false } });
+    const inTheList = where === 'the list of the orders';
+    await open(page, inTheList ? '/admin/orders' : '/admin/orders/o-1', {
+      '/orders/o-1': order, '/orders/': { orders: [order], total: 1, page: 1, page_size: 100 }, '/admin/boosters': [],
+    }, ADMIN);
+    if (inTheList) await page.getByText('WOW-0042').first().click();
+
+    await expect(page.getByRole('link', { name: 'See RUN-12' })).toBeVisible();
+    for (const gone of ['Complete', 'Cancel', 'Cancel Order', 'Review Partial', /Advance/]) await expect(page.getByRole('button', { name: gone, exact: true })).toHaveCount(0);
+  });
+}
 
 test('an admin reads which payments wait for a seat, and whose gold has to go back', async ({ page }) => {
   const seat = (number: string, more: object = {}) => ({

@@ -1,7 +1,6 @@
 """A customer buys a seat in the run of a raid, and it is theirs when its payment is confirmed. The same on the web and in Discord.
 
 Covers:
-- It says "Coming soon" until a run can be played to its end, and nobody can buy
 - What a customer reads before they pay, the price in the order of the design, and the new one if it changed meanwhile
 - Who cannot buy and why: a class without the armor of the run, a booster of it, somebody who has a seat, and a run that is full
 - Whoever confirms the payment and from wherever: the last seat, the last one of a type and the item are of the first one
@@ -52,12 +51,6 @@ pytestmark = pytest.mark.asyncio(loop_scope="session")
 SIDES = ("web", "discord")
 BOTH = pytest.mark.parametrize("side", SIDES)
 WHO = {"character_name": "Áccéntúatíon", "character_realm": "Argent Dawn", "character_class": "paladin", "faction": "horde"}
-
-
-@pytest.fixture(autouse=True)
-def on_sale(monkeypatch):
-    """As when a run can be played to its end. Until then an admin only opens it in the checks (local/demo.py)."""
-    monkeypatch.setattr(raid_runs, "SEATS_ON_SALE", True)
 
 
 @pytest.fixture
@@ -158,19 +151,6 @@ async def mia(account) -> User:  # noqa: F811
 
 
 # -------------------------------------------------------------------------------------- before they pay
-
-
-@BOTH
-async def test_nobody_buys_a_seat_before_a_run_can_be_played(side, schedule, client, eva, at, seat_of, monkeypatch, db_session):
-    run = await schedule()
-    monkeypatch.setattr(raid_runs, "SEATS_ON_SALE", False)
-    why = f"The seats of {run['name']} are not on sale yet"
-
-    assert (await client.get(f"/raids/{run['number']}")).json()["sales"] == "coming_soon"
-    assert (await at(side, eva, "GET", run)).json()["cannot_buy"] == why
-    assert _why(await at(side, eva, "POST", run, "seat/price", json={"price_id": lines(run)["VIP"]})) == (409, why)
-    assert _why(await seat_of(eva, run, side=side)) == (409, why)
-    assert await db_session.scalar(select(func.count(RaidSeat.order_id))) == 0
 
 
 @BOTH
@@ -1071,7 +1051,7 @@ async def test_a_run_that_is_cancelled_first_takes_no_payment(rush, session_fact
 
 @pytest.mark.parametrize("cancels_first", [True, False])
 async def test_a_customer_cancels_before_it_starts_or_goes_in_it(cancels_first, rush, session_factory, admin_user):
-    """The start of a run is of part 4: here it is the change of its status, with the lock of every change."""
+    """Only what a seat needs of the start: the change of the status, with the lock of every change. All of it is in test_raid_night.py."""
     order_id, = await rush.orders(rush.customers[0])
     async with session_factory() as db:
         await _confirm(db, order_id, admin_user)

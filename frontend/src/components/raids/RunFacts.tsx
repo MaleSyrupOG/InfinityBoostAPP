@@ -3,6 +3,7 @@ import { Link } from 'react-router'
 import type { CrewMember, RunCrew, RunForBooster, SeatForAdmins } from '../../services/api'
 import { REGION_LABELS } from '../../types/region'
 import { formatDuration, formatGold, formatMoment } from '../../utils/format'
+import { ITEM_RESULTS } from '../../utils/status'
 import { GAME_ROLE_LABELS, nameOfKey } from '../../utils/wow-constants'
 
 /** "Fire Mage". */
@@ -11,6 +12,18 @@ export const plays = ({ character_class, spec }: { character_class: string; spec
 /** Their character as it is found in the game. Null: they have not written it. */
 export const characterOf = ({ character_name, character_realm }: { character_name: string | null; character_realm: string | null }) =>
   character_name && `${character_name}-${character_realm}`
+
+/** Who had a spot when it started, or since then: the report has a line for each of them. */
+export const WENT = ['accepted', 'finished', 'absent', 'left']
+
+/** What somebody said that is not right. It can be of a report that was corrected since then. Discord says the same (objects in bot/night_buttons.py). */
+export const objects = ({ objection, objected_before }: { objection?: string | null; objected_before?: boolean }, isOver = false) =>
+  `${objected_before ? 'Did not agree with the report of before' : isOver ? 'Did not agree' : 'Does not agree'}: “${objection}”`
+
+/** Does it pay them, as far as anybody knows? Since its report only who finished it, and nobody if it is cancelled. */
+export const paysThem = ({ run, me }: RunForBooster) => (
+  ['scheduled', 'in_progress'].includes(run.status) ? !['absent', 'left'].includes(me?.status ?? '') : run.status !== 'cancelled' && me?.status === 'finished'
+)
 
 /** An estimate, until the run is closed. */
 export const about = (gold: number) => `~${formatGold(gold)}`
@@ -50,6 +63,19 @@ export function RunFacts({ crew: { run, leader } }: { crew: RunForBooster }) {
 export function RunPay({ crew, isForAdmin = false }: { crew: RunForBooster; isForAdmin?: boolean }) {
   const { pay, leader_extra_bp } = crew, leads = crew.is_leader && !isForAdmin
   const left = pay.seats - pay.sold, extra = `${leader_extra_bp / 100}% of the part of the boosters for organizing it`
+  if (pay.is_final) {
+    return (
+      <Section name={isForAdmin ? 'What it pays' : 'Your payout'}>
+        <p className="text-wow-gold text-2xl font-black">
+          {formatGold(leads ? pay.leader : pay.share)}{isForAdmin && <span className="text-sm font-normal text-gray-400"> for each booster</span>}
+        </p>
+        <p className="text-sm text-gray-400 mt-1">
+          {isForAdmin ? `Its leader gets ${formatGold(pay.leader)}. Booster Pays pays them.` : 'An admin sends it to you, and you confirm it in Earnings or in Discord.'}
+        </p>
+      </Section>
+    )
+  }
+  const isPlayed = ['in_progress', 'reported', 'completed'].includes(crew.run.status)
   return (
     <Section name={isForAdmin ? 'What it pays' : 'Your payout'}>
       {pay.share > 0 ? (
@@ -58,7 +84,9 @@ export function RunPay({ crew, isForAdmin = false }: { crew: RunForBooster; isFo
             {about(leads ? pay.leader : pay.share)}{isForAdmin && <span className="text-sm font-normal text-gray-400"> for each booster</span>}
           </p>
           <p className="text-sm text-gray-400 mt-1">
-            At least. {pay.sold} of {pay.seats} seats {pay.sold === 1 ? 'is' : 'are'} sold.{left > 0 && ' The others count at the cheapest price.'}
+            {crew.run.status === 'completed' ? 'The run is being closed now, and it is final after that.' : isPlayed ? 'With who is in it now. An admin says it when they close the run.' : (
+              <>At least. {pay.sold} of {pay.seats} seats {pay.sold === 1 ? 'is' : 'are'} sold.{left > 0 && ' The others count at the cheapest price.'}</>
+            )}
           </p>
         </>
       ) : <p>Nothing yet: no seat is sold, and the sales are closed.</p>}
@@ -110,7 +138,7 @@ export function RunRoster({ crew }: { crew: CrewMember[] }) {
 }
 
 /** The customers, with what they get and never what they paid. */
-export function RunCustomers({ customers }: { customers: NonNullable<RunCrew['customers']> }) {
+export function RunCustomers({ customers, isReported = false }: { customers: NonNullable<RunCrew['customers']>; isReported?: boolean }) {
   return (
     <Section name="Customers">
       {customers.length === 0 ? <p className="text-sm text-gray-400">No seat is taken yet.</p> : (
@@ -121,7 +149,8 @@ export function RunCustomers({ customers }: { customers: NonNullable<RunCrew['cu
               <span className="block text-gray-400">
                 {[one.character_class && nameOfKey(one.character_class), one.armor && nameOfKey(one.armor), [one.seat, one.item].filter(Boolean).join(' · ')].filter(Boolean).join(' · ')}
               </span>
-              {one.is_absent && <span className="block text-yellow-400">Cannot come</span>}
+              {one.is_absent && <span className="block text-yellow-400">{isReported ? 'Did not come' : 'Cannot come'}</span>}
+              {one.item_result && <span className="block text-gray-300">{ITEM_RESULTS[one.item_result]}</span>}
             </li>
           ))}
         </ul>
@@ -133,7 +162,8 @@ export function RunCustomers({ customers }: { customers: NonNullable<RunCrew['cu
 /** The seats with their orders, for the admins: which payments wait for one of them, and whose gold has to go back. */
 export function RunSeats({ seats }: { seats: SeatForAdmins[] }) {
   const how = (one: SeatForAdmins): [string, string] => {
-    if (one.to_give_back) return [`Cancelled: ${formatGold(one.to_give_back)} to give back`, 'text-yellow-400']
+    if (one.to_give_back) return [`${one.is_reserved ? 'Closed' : 'Cancelled'}: ${formatGold(one.to_give_back)} to give back`, 'text-yellow-400']
+    if (one.returned) return [`${formatGold(one.returned)} went back`, 'text-gray-300']
     if (one.is_reserved) return ['Reserved', 'text-green-400']
     if (one.no_seat_left) return [`${one.no_seat_left}. Give its gold back, or make room for it`, 'text-red-400']
     if (one.is_sent) return ['They say that they paid: check it', 'text-yellow-400']

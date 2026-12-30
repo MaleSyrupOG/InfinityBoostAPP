@@ -80,6 +80,18 @@ export interface SeatOfOrder {
   hold: boolean
   /** Why its payment cannot be confirmed any more. */
   no_seat_left: string | null
+  /** How it went, once its leader has said it. */
+  bosses_killed?: number | null
+  bosses_total?: number | null
+  item_result?: string | null
+  /** Why they do not agree with it. They say it once of each report. */
+  objection?: string | null
+  can_object?: boolean
+  /** Gold and balance that went back since the run was closed, and why. */
+  returned?: number
+  return_why?: string
+  /** It is closed, and they came. */
+  can_review?: boolean
 }
 
 /** A run for whoever wants a seat in it, or has one. */
@@ -201,9 +213,14 @@ export interface TableRow extends CrewMember {
   note: string
   problem: string | null
   warnings: string[]
+  /** Why they do not agree with the report. */
+  objection?: string | null
+  /** They said it of a report that was corrected since then. */
+  objected_before?: boolean
 }
 
 export interface RunCustomer {
+  seat_id: string
   character_name: string
   character_realm: string
   character_class: string | null
@@ -211,6 +228,7 @@ export interface RunCustomer {
   seat: string
   item: string | null
   is_absent?: boolean
+  item_result?: string | null
 }
 
 /** A seat with its order, reserved or not. Only for the admins of the orders. */
@@ -225,8 +243,10 @@ export interface SeatForAdmins extends RunCustomer {
   is_reserved: boolean
   is_sent: boolean
   no_seat_left: string | null
-  /** It is cancelled, and this gold has to go back. */
+  /** This gold is of its customer, and has to go back. */
   to_give_back: number
+  /** Gold and balance that went back when the run was closed, or since then. */
+  returned?: number
 }
 
 /** A run as a booster reads it before they sign up. */
@@ -239,7 +259,11 @@ export interface RunForBooster {
   /** Who wears the armor of the run. Null: it has none. */
   armor_filled: number | null
   /** At least: what is sold, and the rest of the seats at the cheapest price. */
-  pay: { sold: number; seats: number; share: number; leader: number }
+  pay: {
+    sold: number; seats: number; share: number; leader: number
+    /** It is closed with all of its seats: until then it is an estimate. */
+    is_final?: boolean
+  }
   me: MySignup | null
   is_leader: boolean
   /** Only for who answers them. */
@@ -256,12 +280,69 @@ export interface RunCrew extends RunForBooster {
   customers: RunCustomer[] | null
   table: TableRow[] | null
   seats?: SeatForAdmins[] | null
+  /** For who manages it: what they send has it, and it is refused if the run changed since. */
+  version?: number | null
+  /** Why it cannot start now, without the ones who cannot play any more. */
+  cannot_start?: string | null
+  /** Payments that nobody has checked: whoever sent them gets no seat if it starts now. */
+  unchecked_payments?: number | null
+  report?: { bosses_killed: number; bosses_total: number; note: string | null; number: number } | null
+  /** Why whoever is signed in does not agree with the report. */
+  objection?: string | null
+  can_object?: boolean
+  /** Only for the admins, once it has its report. */
+  closing?: RunClosing | null
 }
+
+/** A seat before the run is closed: what goes back of it, and why. */
+export interface ClosingSeat {
+  seat_id: string
+  order_number: string
+  customer: string
+  character_name: string
+  character_realm: string
+  seat: string
+  item: string | null
+  is_absent: boolean
+  item_result: string | null
+  price: number
+  gives_back: number
+  why: string
+  /** What the report gives back, if a dispute decided another amount before. */
+  by_report?: number | null
+  objection: string | null
+  objected_before?: boolean
+  /** What an open one says. */
+  dispute: string | null
+}
+
+export interface RunClosing {
+  seats: ClosingSeat[]
+  boosters: {
+    booster_id: string; name: string; is_leader: boolean; earns: number; problem: string | null; objection: string | null; objected_before?: boolean
+  }[]
+  given_back: number
+  stays: number
+  boosters_part: number
+  cannot_close: string | null
+}
+
+export interface ReportData {
+  version: number
+  bosses_killed: number
+  bosses_total: number
+  note: string
+  finished: string[]
+  seats: { seat_id: string; came: boolean; item: string | null }[]
+}
+
+export type SeatReturns = { seat_id: string; gold: number }[]
 
 export interface LeaderData {
   user_id: string
-  character_class: string
-  spec: string
+  /** Not after the report: they have played it. */
+  character_class?: string
+  spec?: string
   keep: boolean
 }
 
@@ -275,6 +356,14 @@ export const crewApi = {
   decline: (number: string, boosterId: string) => api.post<RunCrew>(`/booster/raids/${number}/boosters/${boosterId}/decline`),
   changeSpec: (number: string, boosterId: string, spec: string) => api.put<RunCrew>(`/booster/raids/${number}/boosters/${boosterId}/spec`, { spec }),
   chooseLeader: (number: string, data: LeaderData) => api.post<RunCrew>(`/booster/raids/${number}/leader`, data),
+  start: (number: string, data: { absent: string[]; payments_seen: number }) => api.post<RunCrew>(`/booster/raids/${number}/start`, data),
+  report: (number: string, data: ReportData) => api.put<RunCrew>(`/booster/raids/${number}/report`, data),
+  isWrong: (number: string, objection: string) => api.post<RunCrew>(`/booster/raids/${number}/wrong`, { objection }),
+  /** What closing it does with these amounts. It saves nothing. */
+  closing: (number: string, returns: SeatReturns) => api.post<RunClosing>(`/booster/raids/${number}/closing`, { returns }),
+  close: (number: string, data: { version: number; returns: SeatReturns }) => api.post<RunCrew>(`/booster/raids/${number}/close`, data),
+  cancel: (number: string, version: number) => api.post<RunCrew>(`/booster/raids/${number}/cancel`, { version }),
+  payToo: (number: string, boosterId: string) => api.post<RunCrew>(`/admin/raids/${number}/boosters/${boosterId}/pay`),
 }
 
 /** The seat of a customer in a run. */
@@ -284,6 +373,7 @@ export const seatsApi = {
   buy: (number: number, data: SeatData) => api.post<{ order_number: string; status: string }>(`/raids/${number}/seat`, data),
   cancel: (number: number) => api.post<SeatPage>(`/raids/${number}/seat/cancel`),
   absent: (number: number) => api.post<SeatPage>(`/raids/${number}/seat/absent`),
+  isWrong: (number: number, objection: string) => api.post<SeatPage>(`/raids/${number}/seat/wrong`, { objection }),
 }
 
 export const raidsApi = {

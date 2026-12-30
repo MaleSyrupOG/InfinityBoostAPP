@@ -67,11 +67,14 @@ async def current_orders_of(db: AsyncSession, booster_id: uuid.UUID) -> int:
 def takes_part(user_id: uuid.UUID):
     """Filter for a query on Dispute: who reads it and answers it, besides the admins.
 
-    Whoever opened it, the booster it was opened about, and everybody in the team that has the order. Whoever left
-    that team does not, unless they led it when the dispute was opened: it is about them.
+    Whoever opened it, the booster it was opened about, and everybody in the team that has the order, or who finished the raid run
+    that it is a seat of. Whoever left that team does not, unless they led it when the dispute was opened: it is about them.
     """
     teams = select(Order.id).where(Order.required_boosters > 1, booster_order_filter(user_id))
-    return or_(Dispute.customer_id == user_id, Dispute.booster_id == user_id, Dispute.order_id.in_(teams))
+    runs = select(OrderBooster.order_id).join(Order, Order.id == OrderBooster.order_id).where(
+        OrderBooster.booster_id == user_id, Order.raid_run_id.is_not(None),
+    )
+    return or_(Dispute.customer_id == user_id, Dispute.booster_id == user_id, Dispute.order_id.in_(teams), Dispute.order_id.in_(runs))
 
 
 def open_dispute():
@@ -629,10 +632,17 @@ class OperationsService:
         status: DisputeStatus,
         assigned_to: Optional[uuid.UUID] = None
     ) -> Optional[Dispute]:
-        """Update dispute status."""
+        """Update dispute status. One that was solved is not opened again: what it decided is done, also gold that went back.
+
+        The order is locked, as in resolve_dispute. Raises ValueError if it was solved.
+        """
         dispute = await self.get_dispute(db, dispute_id)
         if not dispute:
             return None
+        await db.execute(select(Order.id).where(Order.id == dispute.order_id).with_for_update())
+        await db.refresh(dispute, ["status", "resolution_type"])
+        if dispute.resolution_type and (status != DisputeStatus.CLOSED or dispute.status != DisputeStatus.RESOLVED):
+            raise ValueError(f"This dispute is {dispute.status.value}, so it does not open again")
 
         dispute.status = status
         if assigned_to:
@@ -653,7 +663,9 @@ class OperationsService:
 
         For FULL_REFUND: auto-sets refund_amount to order.total_gold if
         not explicitly provided.  For PARTIAL_REFUND: refund_amount is
-        required, > 0, and <= order.total_gold.
+        required, > 0, and <= order.total_gold. A seat of a raid run costs its
+        balance too: the caller gives it back (raid_seats.decide_return).
+        The order is locked, so two admins at once solve it once.
 
         Raises ValueError if the dispute is already resolved/closed,
         if refund validation fails, or if the order cannot be found
@@ -662,6 +674,11 @@ class OperationsService:
         dispute = await self.get_dispute(db, dispute_id)
         if not dispute:
             return None
+        order = await db.scalar(
+            select(Order).where(Order.id == dispute.order_id).with_for_update().execution_options(populate_existing=True)
+        )
+        await db.refresh(dispute, ["status"])
+        price = order.booster_pay_base if order and order.raid_run_id else order.total_gold if order else 0
 
         # Guard: prevent double resolution
         if dispute.status in (DisputeStatus.RESOLVED, DisputeStatus.CLOSED):
@@ -673,31 +690,21 @@ class OperationsService:
 
         # Auto-calculate refund for full refunds
         if resolution_type == DisputeResolution.FULL_REFUND and refund_amount is None:
-            from app.models.order import Order
-            order_result = await db.execute(
-                select(Order).where(Order.id == dispute.order_id)
-            )
-            order = order_result.scalar_one_or_none()
             if not order:
                 raise ValueError("Cannot auto-calculate refund: order not found")
-            if order.total_gold <= 0:
+            if price <= 0:
                 raise ValueError("Cannot issue full refund: order has zero total gold")
-            refund_amount = order.total_gold
+            refund_amount = price
 
         # Validate partial refund
         if resolution_type == DisputeResolution.PARTIAL_REFUND:
             if refund_amount is None or refund_amount <= 0:
                 raise ValueError("Partial refund requires a refund_amount > 0")
-            # Prevent over-refund
-            from app.models.order import Order
-            order_result = await db.execute(
-                select(Order).where(Order.id == dispute.order_id)
+        # Prevent over-refund. Of a seat it is given back, whatever the dispute is called
+        if order and refund_amount and refund_amount > price and (resolution_type == DisputeResolution.PARTIAL_REFUND or order.raid_run_id):
+            raise ValueError(
+                f"Refund amount ({refund_amount}) exceeds order total ({price})"
             )
-            order = order_result.scalar_one_or_none()
-            if order and refund_amount > order.total_gold:
-                raise ValueError(
-                    f"Refund amount ({refund_amount}) exceeds order total ({order.total_gold})"
-                )
 
         # Save order_number before flush (prevents MissingGreenlet on lazy-load)
         order_number = dispute.order.order_number if dispute.order else None

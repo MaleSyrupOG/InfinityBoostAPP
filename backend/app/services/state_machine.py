@@ -176,6 +176,7 @@ async def execute_status_transition(
     reason: str | None = None,
     is_override: bool = False,
     expected_version: int | None = None,
+    by_its_run: bool = False,
 ) -> Order:
     """Validate status transition, record history, update order.
 
@@ -184,6 +185,8 @@ async def execute_status_transition(
 
     When expected_version is provided, uses atomic UPDATE with version check
     for optimistic concurrency control. Raises HTTP 409 on version mismatch.
+
+    ``by_its_run``: the raid run starts or closes the order, which is a seat of it. Nobody else does.
     """
     old_status = order.status
 
@@ -191,7 +194,7 @@ async def execute_status_transition(
         from app.services.raid_seats import allow_change  # it imports this module
 
         if old_status not in (OrderStatus.COMPLETED, OrderStatus.CANCELLED):
-            await allow_change(db, order, new_status)
+            await allow_change(db, order, new_status, by_its_run)
     validate_status_transition(old_status, new_status, is_override=is_override)
     if old_status == OrderStatus.PENDING and new_status == OrderStatus.CONFIRMED:
         refuse_without_price(order)

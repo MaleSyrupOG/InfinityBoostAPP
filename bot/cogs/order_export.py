@@ -8,6 +8,7 @@ import asyncio
 import base64
 import json
 import logging
+import re
 
 import aiohttp
 import discord
@@ -19,6 +20,8 @@ from config import Config
 from validation import as_text
 
 logger = logging.getLogger(__name__)
+
+_RUN = re.compile(r"RUN-(\d{1,9})")
 
 
 def _encode(prefix: str, payload: dict) -> str:
@@ -90,6 +93,14 @@ class OrderExportCog(BaseCog):
         if bname:
             return {"name": bname, "realm": booster.get("character_realm", "Unknown")}
         return None
+
+    async def _fetch_run(self, number: str, user: discord.Member) -> list[dict] | None:
+        """Everybody who goes in the run of a raid, for who goes in it too or manages it: the API decides, and gives each one with the character
+        that they signed up with. None if it is not for them."""
+        page = await self.bot.shared_api.get_run_crew(int(number), user.id)
+        if not page or page.get("crew") is None:
+            return None
+        return [*page["crew"], *({**one, "role": "customer"} for one in page["customers"] or ())]
 
     # ------------------------------------------------------------------
     # /order-export — supports comma-separated order numbers
@@ -194,11 +205,11 @@ class OrderExportCog(BaseCog):
 
     @app_commands.command(
         name="roster-export",
-        description="Export booster roster for addon Group Inviter. Supports multiple orders.",
+        description="Export booster roster for addon Group Inviter. Supports multiple orders, and raid runs.",
     )
     @app_commands.checks.cooldown(2, 15.0)
     @app_commands.describe(
-        orders="Order number(s), comma-separated (e.g., WOW-0001,WOW-0002)"
+        orders="Order number(s) or raid run, comma-separated (e.g., WOW-0001,WOW-0002 or RUN-12)"
     )
     @app_commands.guild_only()
     async def roster_export(self, interaction: discord.Interaction, orders: str):
@@ -222,9 +233,21 @@ class OrderExportCog(BaseCog):
         # Collect all boosters deduplicated
         all_players = {}  # key: "name-realm"
         unlinked = []
+        without_character = []  # of a run: they write it when they sign up
         not_found = []
 
         for on in order_numbers:
+            if run := _RUN.fullmatch(on):
+                going = await self._fetch_run(run[1], interaction.user)
+                if going is None:
+                    not_found.append(on)
+                for one in going or ():
+                    if one["character_name"]:
+                        name, realm = one["character_name"], one["character_realm"]
+                        all_players.setdefault(f"{name}-{realm}", {"name": name, "realm": realm, "role": one["role"]})
+                    else:
+                        without_character.append(one["name"])
+                continue
             order = await self._fetch_order(on, interaction.user)
             if not order:
                 not_found.append(on)
@@ -281,6 +304,8 @@ class OrderExportCog(BaseCog):
             inline=False,
         )
         embed.add_field(name="Players", value=str(len(all_players)), inline=True)
+        if without_character:
+            embed.add_field(name="Without a Character", value=_listed(without_character), inline=False)
         if not_found:
             embed.add_field(name="Not Found", value=_listed(not_found), inline=False)
         embed.add_field(name="Import", value="In WoW: `/ib roster`", inline=False)

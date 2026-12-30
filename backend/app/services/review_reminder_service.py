@@ -5,13 +5,14 @@ from __future__ import annotations
 from datetime import datetime, timedelta, timezone
 from typing import List
 
-from sqlalchemy import select
+from sqlalchemy import exists, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.models.audit import AuditLog, AuditAction
 from app.models.customer import Review
 from app.models.order import Order, OrderStatus
+from app.models.raid import RaidSeat
 
 
 def _utc_now_naive() -> datetime:
@@ -39,6 +40,7 @@ async def get_orders_needing_reminder(
             Order.completed_at < cutoff,
             Order.completed_at > max_age,
             Review.id.is_(None),
+            ~exists().where(RaidSeat.order_id == Order.id, RaidSeat.is_absent),  # they did not come, so they have nothing to say of it
         )
     )
     orders = result.scalars().all()

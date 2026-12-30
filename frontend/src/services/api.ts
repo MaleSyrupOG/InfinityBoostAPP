@@ -19,8 +19,8 @@ export type { Service, ServiceOption, ChoiceItem, ServicePrice, GameBrief, Categ
 // Raid runs
 export { crewApi, raidsApi, seatsApi } from './api/raids'
 export type {
-  AdminRun, CrewMember, LeaderData, MySignup, RaidPrice, RaidPriceData, RaidPriceKind, RaidRun, RunCrew, RunData, RunForBooster, RunFormData,
-  SeatChoice, SeatData, SeatForAdmins, SeatOfOrder, SeatPage, SeatPrice, SignupData, TableRow,
+  AdminRun, ClosingSeat, CrewMember, LeaderData, MySignup, RaidPrice, RaidPriceData, RaidPriceKind, RaidRun, RunClosing, RunCrew, RunCustomer, RunData,
+  RunForBooster, RunFormData, SeatChoice, SeatData, SeatForAdmins, SeatOfOrder, SeatPage, SeatPrice, SeatReturns, SignupData, TableRow,
 } from './api/raids'
 
 // Orders

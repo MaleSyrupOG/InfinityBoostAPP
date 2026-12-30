@@ -11,11 +11,12 @@ from typing import Sequence
 from uuid import UUID
 
 from fastapi import BackgroundTasks
-from sqlalchemy import func, or_, select
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.advertiser_payment import AdvertiserPayment, AdvertiserPaymentStatus
 from app.models.audit import AuditAction, AuditLog
+from app.models.operations import Dispute
 from app.models.order import Order, OrderBooster, OrderStatus, OrderTransitionHistory, _utc_now_naive
 from app.models.transaction import Transaction, TransactionType
 from app.models.user import User
@@ -87,6 +88,8 @@ class Waiting:
 
 
 def _of(numbers: Sequence[str]) -> str:
+    """The seats of a raid run have its name, and are one."""
+    numbers = list(dict.fromkeys(numbers))
     return f"of {numbers[0]}" if len(numbers) == 1 else f"of {len(numbers)} orders"
 
 
@@ -99,7 +102,9 @@ async def _boosters(db: AsyncSession, before: datetime) -> list[Waiting]:
         theirs.setdefault(place.booster_id, []).append(place)
     return [
         Waiting(
-            places[0].booster.discord_username, sum(place.payout_amount for place in places), _of([place.order.order_number for place in places]),
+            places[0].booster.discord_username, sum(place.payout_amount for place in places), _of([
+                place.order.raid_run.name if place.order.raid_run else place.order.order_number for place in places
+            ]),
             min(place.completed_at or place.order.completed_at or place.order.created_at for place in places), BOOSTER_PAYS,
         ) for places in theirs.values()
     ]
@@ -126,12 +131,17 @@ async def _advertisers(db: AsyncSession, before: datetime) -> list[Waiting]:
 
 
 async def _customers(db: AsyncSession, before: datetime) -> list[Waiting]:
-    """Whoever has to get their gold back since their order was cancelled, or since the last of it reached an admin."""
+    """Whoever has to get their gold back since their order was cancelled, or since the last of it reached an admin. And a part of a seat, since
+    its raid run was closed or a dispute decided it after that."""
     def last(what, *which):
         return select(func.max(what.created_at)).where(what.order_id == Order.id, *which).correlate(Order).scalar_subquery()
 
+    decided = select(func.max(Dispute.resolved_at)).where(
+        Dispute.order_id == Order.id, Dispute.refund_amount > 0, Order.status == OrderStatus.COMPLETED,
+    ).correlate(Order).scalar_subquery()
     since = func.coalesce(func.greatest(
-        last(OrderTransitionHistory, OrderTransitionHistory.to_value == OrderStatus.CANCELLED.value),
+        decided,
+        last(OrderTransitionHistory, OrderTransitionHistory.to_value.in_((OrderStatus.CANCELLED.value, OrderStatus.COMPLETED.value))),
         last(Transaction, Transaction.type == TransactionType.PAYMENT),
     ), Order.created_at)
     return [Waiting(
@@ -139,7 +149,10 @@ async def _customers(db: AsyncSession, before: datetime) -> list[Waiting]:
         ADVERTISER_PAYS if order.was_collected else f"/admin/orders/{order.id}", f"/admin refund {order.order_number}",
     ) for order, name, at in await db.execute(
         select(Order, User.discord_username, since).join(User, User.id == Order.customer_id).where(
-            Order.status == OrderStatus.CANCELLED, Order.gold_paid > 0, since < before, ~Order.gold_with_advertiser,
+            or_(
+                and_(Order.status == OrderStatus.CANCELLED, Order.gold_paid > 0),
+                and_(Order.status == OrderStatus.COMPLETED, Order.raid_run_id.is_not(None), Order.gold_paid > Order.total_gold),
+            ), since < before, ~Order.gold_with_advertiser,
             # Once it was sent, it waits for the customer
             or_(Order.refund_sent_at.is_(None), Order.refund_confirmed_at.is_not(None)),
         )

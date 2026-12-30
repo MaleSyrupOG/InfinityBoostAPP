@@ -2,6 +2,7 @@
 
 One set of rules for the web and for Discord (routers/raids.py gives both the same routes). Every change locks the run and nothing
 else, so two answers at once are one after the other, and the last spot is of one booster. The routes commit and tell it.
+Once it started, all of it still goes for who takes the place of somebody else. How the night goes is in raid_night.py.
 """
 import uuid
 from collections import Counter, defaultdict
@@ -9,26 +10,26 @@ from collections.abc import Sequence
 from datetime import timedelta
 
 from fastapi import HTTPException
-from sqlalchemy import and_, exists, or_, select
+from sqlalchemy import and_, exists, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased, selectinload
 
 from app.models.audit import AuditAction
 from app.models.booster_character import BoosterCharacter
-from app.models.order import Order, OrderStatus, _utc_now_naive
-from app.models.raid import ENDED, TAKES_A_SEAT, RaidRun, RaidRunPrice, RaidSeat, RaidSignup
+from app.models.order import Order, OrderBooster, OrderStatus, _utc_now_naive
+from app.models.raid import ENDED, IN_THE_RUN, TAKES_A_SEAT, WENT, RaidRun, RaidRunPrice, RaidSeat, RaidSignup
 from app.models.user import User
 from app.permissions import MANAGE_ORDERS, has_permission, refuse_unless_can
 from app.schemas.raid import (
-    AcceptBooster, BotRun, ChannelMember, CrewMember, LeaderChoice, LinkedCharacter, MySignup, PaidTicket, PublicRun, RoleCount, RunChannel, RunCrew,
-    RunCustomer, RunForBooster, RunLeader, RunPay, SeatForAdmins, SignupWrite, SpecChange, TableRow,
+    AcceptBooster, BotRun, ChannelMember, CrewMember, LeaderChoice, LinkedCharacter, MySignup, PaidTicket, PublicRun, ReportRead, RoleCount,
+    RunChannel, RunCrew, RunCustomer, RunForBooster, RunLeader, RunPay, SeatForAdmins, SignupWrite, SpecChange, TableRow,
 )
 from app.schemas.user import ROLE_LABELS
 from app.services.auth import refuse_outside_the_server
-from app.services.raid_pay import share_of
+from app.services.raid_pay import GoesBack, goes_back, share_of
 from app.services.raid_runs import (
-    as_public, comes, has_a_seat, is_coming, lock_run, log_run, name_leader, new_leader, people_in, places_left, read_runs, run_of_number,
-    signups_of, why_not_play,
+    IS_OVER, STARTS_BEFORE, WHILE_THEY_GO, as_public, comes, has_a_seat, how_it_is, is_coming, lock_run, log_run, name_leader, new_leader, out_of,
+    people_in, places_left, read_runs, run_of_number, signups_of, why_not_play,
 )
 from app.wow_classes import CLASSES, check_spec, role_of
 
@@ -44,8 +45,8 @@ CHANNEL_STAYS = timedelta(hours=24)  # after the run ended
 # ------------------------------------------------------------------------------------- who can do what
 
 
-def _refuse_unless_manager(run: RaidRun, by: User) -> None:
-    """Who answers the boosters: the leader, while they can play, and the admins of the orders."""
+def refuse_unless_manager(run: RaidRun, by: User) -> None:
+    """Who answers the boosters, starts the run and says how it went: the leader, while they can play, and the admins of the orders."""
     if not leads_now(run, by):
         refuse_unless_can(by, MANAGE_ORDERS, f"Only the leader of {run.name} or an admin can do this")
 
@@ -57,7 +58,7 @@ def leads_now(run: RaidRun, who: User) -> bool:
 def _reads_who_goes(signup: RaidSignup, who: User) -> bool:
     """The people of the run and its channel, for a booster with a spot. Who cannot play any more keeps the spot until the leader decides,
     and reads neither."""
-    return signup.status == "accepted" and why_not_play(who) is None
+    return signup.status in IN_THE_RUN and why_not_play(who) is None
 
 
 def _refuse_outsiders(who: User) -> None:
@@ -69,8 +70,8 @@ def _refuse_outsiders(who: User) -> None:
 
 async def why_not_sign_up(db: AsyncSession, run: RaidRun, who: User, signup: RaidSignup | None) -> str | None:
     """Why this booster cannot sign up for a run now, or correct what they wrote. None: they can."""
-    if run.status != "scheduled":
-        return f"{run.name} is {run.status.replace('_', ' ')}, so nobody signs up for it"
+    if run.status not in WHILE_THEY_GO:
+        return f"{how_it_is(run)}, so nobody signs up for it"
     if await has_a_seat(db, run, who):
         return f"You have a seat in {run.name}, so you cannot be a booster of it too"
     if signup is None or signup.is_named or run.leader_id == who.id:
@@ -79,6 +80,8 @@ async def why_not_sign_up(db: AsyncSession, run: RaidRun, who: User, signup: Rai
         return f"You have a spot in {run.name} already. Its leader can change what you play"
     if signup.status == "declined":
         return f"You were not chosen for {run.name}. Its leader can still give you a spot"
+    if signup.status in ("absent", "left"):
+        return f"You are out of {run.name}. If you can play, tell its leader: they can take you back"
     return None
 
 
@@ -94,7 +97,7 @@ async def sign_up(db: AsyncSession, number: int, data: SignupWrite, who: User) -
         raise HTTPException(409, why)
     await db.commit()  # it only read: Discord can take seconds, and neither the run nor a connection waits for it
     await refuse_outside_the_server(who.discord_id, TO_SIGN_UP)
-    run = await lock_run(db, number)
+    run = await lock_run(db, number, states=WHILE_THEY_GO)
     signup = (await signups_of(db, run)).get(who.id)
     if why := await why_not_sign_up(db, run, who, signup):
         raise HTTPException(409, why)
@@ -112,18 +115,29 @@ async def sign_up(db: AsyncSession, number: int, data: SignupWrite, who: User) -
 
 
 async def withdraw(db: AsyncSession, number: int, who: User) -> RaidRun:
-    """They do not wait any more, or cannot come. Without its leader, the run waits for another one. The caller commits."""
+    """They do not wait any more, or cannot come. In a run that started, they leave it. Without its leader, it waits for another one. The
+    caller commits."""
     if who.is_banned:
         raise HTTPException(403, SUSPENDED)
-    run = await lock_run(db, number)
+    run = await lock_run(db, number, states=WHILE_THEY_GO)
     signup = (await signups_of(db, run)).get(who.id)
     if not signup or signup.status not in ("applied", "accepted"):
         raise HTTPException(409, f"You are not in {run.name}")
-    signup.status, signup.decided_by_id = "withdrawn", who.id
+    left = run.status == "in_progress" and signup.status == "accepted"
+    signup.status, signup.decided_by_id = "left" if left else "withdrawn", who.id
     if run.leader_id == who.id:
         run.leader_id = None
         run.version += 1
+    elif left:
+        _who_plays_changed(run)
     return run
+
+
+def _who_plays_changed(run: RaidRun) -> None:
+    """The report says who finished it: one with the people of before is refused. A run that has not started keeps its version, or the form that
+    an admin has open would be lost each time that somebody gets in."""
+    if run.status == "in_progress":
+        run.version += 1
 
 
 # ----------------------------------------------------------------------------- the leader and the admins
@@ -133,8 +147,8 @@ async def _managed(
     db: AsyncSession, number: int, booster_id: uuid.UUID, by: User,
 ) -> tuple[RaidRun, dict[uuid.UUID, RaidSignup], RaidSignup, User]:
     """The run, locked, with everybody who signed up, and the one that this is about."""
-    run = await lock_run(db, number)
-    _refuse_unless_manager(run, by)
+    run = await lock_run(db, number, states=WHILE_THEY_GO)
+    refuse_unless_manager(run, by)
     signups = await signups_of(db, run)
     signup = signups.get(booster_id)
     if signup is None:
@@ -180,18 +194,23 @@ async def accept(db: AsyncSession, number: int, booster_id: uuid.UUID, data: Acc
     if taken >= run.boosters:
         raise HTTPException(409, f"{run.name} has its {run.boosters} boosters. Take somebody out first, or swap them in one step")
     if leaves:
-        await _answer(db, run, leaves, out, "declined", by)
+        await _answer(db, run, leaves, out, out_of(run), by)
     await _answer(db, run, signup, who, "accepted", by)
+    _who_plays_changed(run)
     return run
 
 
 async def decline(db: AsyncSession, number: int, booster_id: uuid.UUID, by: User) -> RaidRun:
-    """They were not chosen, or they are out of the run before it starts. They can be accepted later. The caller commits."""
+    """They were not chosen, or they are out of the run. They can be accepted later. The caller commits."""
     run, _, signup, who = await _managed(db, number, booster_id, by)
     _refuse_the_leader(run, who)
     if signup.status not in ("applied", "accepted"):
         raise HTTPException(409, f"{who.discord_username} is not in {run.name}")
-    await _answer(db, run, signup, who, "declined", by)
+    if signup.status == "accepted":
+        await _answer(db, run, signup, who, out_of(run), by)
+        _who_plays_changed(run)
+    else:
+        await _answer(db, run, signup, who, "declined", by)
     return run
 
 
@@ -215,9 +234,9 @@ async def change_spec(db: AsyncSession, number: int, booster_id: uuid.UUID, data
 
 
 async def choose_leader(db: AsyncSession, number: int, data: LeaderChoice, by: User) -> RaidRun:
-    """Another leader, who can be somebody from outside. The caller commits."""
+    """Another leader, who can be somebody from outside. After the report, one of the ones who finished. The caller commits."""
     refuse_unless_can(by, MANAGE_ORDERS)
-    run = await lock_run(db, number)
+    run = await lock_run(db, number, states=(*WHILE_THEY_GO, "reported"))
     who = await db.scalar(select(User).where(User.id == data.user_id if data.user_id else User.discord_id == data.discord_id))
     if not who:
         raise HTTPException(404, "This account does not exist")
@@ -225,14 +244,18 @@ async def choose_leader(db: AsyncSession, number: int, data: LeaderChoice, by: U
     if run.leader_id == who.id:
         raise HTTPException(409, f"{name} leads {run.name} already")
     signups = await signups_of(db, run)
-    signup = signups.get(who.id)
-    if data.character_class is None and signup is None:
-        raise HTTPException(400, f"Say what {name} plays in {run.name}")
-    plays = RunLeader(
-        user_id=who.id, character_class=data.character_class or signup.character_class, spec=data.spec or signup.spec,
-    )
-    before = run.leader_id
-    await name_leader(db, run, await new_leader(db, run, plays, run.boosters, signups, keep=data.keep), signups, by)
+    signup, before = signups.get(who.id), run.leader_id
+    if run.status == "reported":
+        if signup is None or signup.status != "finished":
+            raise HTTPException(409, f"{name} did not finish {run.name}: its leader is one of the ones who did")
+        run.leader_id = who.id
+    else:
+        if data.character_class is None and signup is None:
+            raise HTTPException(400, f"Say what {name} plays in {run.name}")
+        plays = RunLeader(
+            user_id=who.id, character_class=data.character_class or signup.character_class, spec=data.spec or signup.spec,
+        )
+        await name_leader(db, run, await new_leader(db, run, plays, run.boosters, signups, keep=data.keep), signups, by)
     run.version += 1
     await log_run(db, AuditAction.RAID_RUN_UPDATED, run, by, {
         "changes": {"leader_id": {"old": str(before) if before else None, "new": str(who.id)}},
@@ -260,15 +283,16 @@ async def _boosters_of(db: AsyncSession, runs: Sequence[RaidRun]) -> dict[uuid.U
 async def _customers_of(db: AsyncSession, runs: Sequence[RaidRun]) -> dict[uuid.UUID, list[tuple[RunCustomer, User]]]:
     """Who has a seat in each run, with their account: the bot needs it to let them in."""
     seat, item, found = aliased(RaidRunPrice), aliased(RaidRunPrice), defaultdict(list)
-    for order, who, bought, extra, is_absent in await db.execute(
-        select(Order, User, seat.name, item.name, RaidSeat.is_absent).join(User, User.id == Order.customer_id).join(RaidSeat, RaidSeat.order_id == Order.id)
+    for order, who, bought, extra, is_absent, item_result in await db.execute(
+        select(Order, User, seat.name, item.name, RaidSeat.is_absent, RaidSeat.item_result)
+        .join(User, User.id == Order.customer_id).join(RaidSeat, RaidSeat.order_id == Order.id)
         .join(seat, seat.id == RaidSeat.run_price_id).outerjoin(item, item.id == RaidSeat.item_id)
         .where(Order.raid_run_id.in_([run.id for run in runs]), Order.status.in_(TAKES_A_SEAT)).order_by(Order.created_at)
     ):
         character_class = CLASSES.get(order.character_class or "")
         found[order.raid_run_id].append((RunCustomer(
-            character_name=order.character_name, character_realm=order.character_realm, character_class=order.character_class,
-            armor=character_class.armor if character_class else None, seat=bought, item=extra, is_absent=is_absent,
+            seat_id=order.id, character_name=order.character_name, character_realm=order.character_realm, character_class=order.character_class,
+            armor=character_class.armor if character_class else None, seat=bought, item=extra, is_absent=is_absent, item_result=item_result,
         ), who))
     return found
 
@@ -278,54 +302,97 @@ async def _seats_for_admins(db: AsyncSession, run: RaidRun) -> list[SeatForAdmin
     from app.services.raid_seats import seats_of  # it imports what imports this module
 
     orders = list(await db.scalars(
-        select(Order).where(Order.raid_run_id == run.id, or_(
-            Order.status != OrderStatus.CANCELLED, and_(Order.gold_paid > 0, Order.refund_confirmed_at.is_(None)),
-        )).options(selectinload(Order.customer)).order_by(Order.created_at)
+        select(Order).where(Order.raid_run_id == run.id, or_(Order.status != OrderStatus.CANCELLED, Order.gold_paid > 0))
+        .options(selectinload(Order.customer)).order_by(Order.created_at)
     ))
     seats, rows = await seats_of(db, orders), []
     for order in sorted(orders, key=lambda order: order.status not in TAKES_A_SEAT):
         seat, wears = seats[order.id], CLASSES.get(order.character_class or "")
         rows.append(SeatForAdmins(
-            order_id=order.id, order_number=order.order_number, customer=order.customer.discord_username, character_name=order.character_name,
+            seat_id=order.id, order_id=order.id, order_number=order.order_number, customer=order.customer.discord_username,
+            character_name=order.character_name,
             character_realm=order.character_realm, character_class=order.character_class, armor=wears.armor if wears else None,
-            seat=seat.seat, item=seat.item, is_absent=seat.is_absent, total_gold=order.total_gold, gold_paid=order.gold_paid or 0,
+            seat=seat.seat, item=seat.item, is_absent=seat.is_absent, item_result=seat.item_result, total_gold=order.total_gold,
+            gold_paid=order.gold_paid or 0,
             balance_used=order.balance_used, is_reserved=order.status in TAKES_A_SEAT, is_sent=order.payment_submitted_at is not None,
-            no_seat_left=seat.no_seat_left, to_give_back=order.gold_paid if order.status == OrderStatus.CANCELLED else 0,
+            no_seat_left=seat.no_seat_left, to_give_back=order.gold_to_give_back, returned=seat.returned,
         ))
     return rows
 
 
 async def estimates(db: AsyncSession, runs: Sequence[RaidRun], shown: Sequence[dict]) -> dict[uuid.UUID, RunPay]:
     """What each run pays at least, with all its spots taken: what is sold now, and the rest of the seats at the cheapest price that is
-    left, without items. Once the sales close, only what was sold. `shown`: as_public of the same runs."""
+    left, without items. Once the sales close, only what was sold. Once it is played it is shared between the ones who are in it, less what
+    goes back by the report. Once it is closed with all of its seats, this is what was saved for each one: until the last of them is, what
+    is saved is only a part. `shown`: as_public of the same runs."""
     sold = defaultdict(list)
-    for run_id, price in await db.execute(
-        select(Order.raid_run_id, Order.total_gold + Order.affiliate_balance_used + Order.loyalty_balance_used)  # booster_pay_base
+    for run_id, status, price, seat in await db.execute(
+        select(  # the last one is booster_pay_base
+            Order.raid_run_id, Order.status, Order.total_gold + Order.affiliate_balance_used + Order.loyalty_balance_used, RaidSeat,
+        ).outerjoin(RaidSeat, RaidSeat.order_id == Order.id)
         .where(Order.raid_run_id.in_([run.id for run in runs]), Order.status.in_(TAKES_A_SEAT))
     ):
-        sold[run_id].append(price)
+        sold[run_id].append((status, price, seat))
     found, people = {}, await people_in(db, runs)  # a payment that was sent is not sold yet, and can be a seat for somebody else
+    saved = await _what_was_saved(db, [run for run in runs if IS_OVER in run.told])
     for run, page in zip(runs, shown):
-        prices, there = [*sold[run.id]], people[run.id]
+        prices, there = [price for _, price, _ in sold[run.id]], people[run.id]
+        boosters = run.boosters if run.status in ("scheduled", "cancelled") else max(1, there.spots)
+        if run.status in ("reported", "completed"):  # a seat that is closed costs what is left of it already
+            prices = [
+                price if status == OrderStatus.COMPLETED else price - what_goes_back(run, price, seat).gold for status, price, seat in sold[run.id]
+            ]
         if page["sales"] != "closed":
             left, lines = places_left(run, there, but_sent=False), {line.id: line for line in run.prices}
             for line in sorted((line for line in page["sells"] if line.kind == "seat"), key=lambda line: line.price):
                 more = min(places_left(run, there, lines[line.id], but_sent=False), left)
                 prices += [line.price] * more
                 left -= more
-        shares = [share_of(price, rate_bp=run.boosters_rate_bp, extra_bp=run.leader_extra_bp, boosters=run.boosters) for price in prices]
-        found[run.id] = RunPay(
-            sold=len(sold[run.id]), seats=run.seats, share=sum(one.share for one in shares), leader=sum(one.leader for one in shares),
-        )
+        shares = [share_of(price, rate_bp=run.boosters_rate_bp, extra_bp=run.leader_extra_bp, boosters=boosters) for price in prices]
+        share, leader = saved.get(run.id) or (sum(one.share for one in shares), sum(one.leader for one in shares))
+        found[run.id] = RunPay(sold=len(sold[run.id]), seats=run.seats, share=share, leader=leader, is_final=run.id in saved)
     return found
 
 
-def _accepted(boosters: Boosters) -> Boosters:
-    return [(signup, who) for signup, who in boosters if signup.status == "accepted"]
+def by_the_report(run: RaidRun, price: int, seat: RaidSeat) -> GoesBack:
+    """What the report of a run gives back of a seat."""
+    return goes_back(
+        price, seat.item_gold, came=not seat.is_absent, item=seat.item_result, killed=run.bosses_killed, total=run.bosses_total,
+    )
+
+
+def what_goes_back(run: RaidRun, price: int, seat: RaidSeat) -> GoesBack:
+    """The same, but what was decided before the run is closed counts more than what the report says."""
+    return by_the_report(run, price, seat) if seat.to_return is None else GoesBack(min(seat.to_return, price), seat.return_why)
+
+
+def objected_before(run: RaidRun, line: RaidSeat | RaidSignup) -> bool:
+    """What somebody said that is not right was of a report of before. It can be right in this one, or nobody looked at it: whoever reads it has
+    to know."""
+    return line.objection is not None and line.objected_to != run.report_version
+
+
+async def _what_was_saved(db: AsyncSession, runs: Sequence[RaidRun]) -> dict[uuid.UUID, tuple[int, int]]:
+    """What each booster of a run that is closed earns in all of its seats, and its leader."""
+    earned = defaultdict(dict)
+    for run_id, booster_id, gold in await db.execute(
+        select(Order.raid_run_id, OrderBooster.booster_id, func.sum(OrderBooster.payout_amount)).join(Order, Order.id == OrderBooster.order_id)
+        .where(Order.raid_run_id.in_([run.id for run in runs])).group_by(Order.raid_run_id, OrderBooster.booster_id)
+    ):
+        earned[run_id][booster_id] = int(gold)
+    found = {}
+    for run in runs:
+        leader = earned[run.id].pop(run.leader_id, 0)
+        found[run.id] = min(earned[run.id].values(), default=0), leader
+    return found
+
+
+def _in_it(boosters: Boosters) -> Boosters:
+    return [(signup, who) for signup, who in boosters if signup.status in IN_THE_RUN]
 
 
 def _roles(run: RaidRun, boosters: Boosters) -> list[RoleCount]:
-    filled = Counter(role_of(signup.character_class, signup.spec) for signup, _ in _accepted(boosters))
+    filled = Counter(role_of(signup.character_class, signup.spec) for signup, _ in _in_it(boosters))
     return [RoleCount(role=role, filled=filled[role], needed=run.roles.get(role, 0) if run.roles else None) for role in ROLES]
 
 
@@ -340,7 +407,7 @@ def _member(run: RaidRun, signup: RaidSignup, who: User) -> dict:
 def _crew(run: RaidRun, boosters: Boosters) -> list[dict]:
     """Who goes: the leader first, and then by what they play."""
     return sorted(
-        (_member(run, signup, who) for signup, who in _accepted(boosters)),
+        (_member(run, signup, who) for signup, who in _in_it(boosters)),
         key=lambda one: (not one["is_leader"], ROLES.index(one["role"]), one["name"].casefold()),
     )
 
@@ -358,7 +425,7 @@ def _warnings(run: RaidRun, member: dict, roles: Sequence[RoleCount]) -> list[st
 
 def _table(run: RaidRun, boosters: Boosters, roles: Sequence[RoleCount]) -> list[TableRow]:
     """Everybody, for who answers them: first who waits, then who goes, and then who is out."""
-    signups, order = {signup.booster_id: signup for signup, _ in boosters}, ("applied", "accepted")
+    signups, order = {signup.booster_id: signup for signup, _ in boosters}, ("applied", *IN_THE_RUN)
     people = {who.id: who for _, who in boosters}
     going = _crew(run, boosters)
     rows = [_member(run, signup, who) for signup, who in boosters if signup.status == "applied"] + going \
@@ -366,14 +433,15 @@ def _table(run: RaidRun, boosters: Boosters, roles: Sequence[RoleCount]) -> list
     return [
         TableRow(
             **row, status=(signup := signups[row["booster_id"]]).status, killed_bosses=signup.killed_bosses, note=signup.note,
-            problem=why_not_play(people[row["booster_id"]]), warnings=[] if signup.status == "accepted" else _warnings(run, row, roles),
+            problem=why_not_play(people[row["booster_id"]]), objection=signup.objection, objected_before=objected_before(run, signup),
+            warnings=[] if signup.status in IN_THE_RUN else _warnings(run, row, roles),
         ) for row in rows
     ]
 
 
 def _for_booster(run: RaidRun, page: dict, boosters: Boosters, pay: RunPay, who: User) -> dict:
     """What every booster reads of a run, and how they are in it: a RunForBooster."""
-    mine, going = next((signup for signup, one in boosters if one.id == who.id), None), _accepted(boosters)
+    mine, going = next((signup for signup, one in boosters if one.id == who.id), None), _in_it(boosters)
     manages = leads_now(run, who) or has_permission(who, MANAGE_ORDERS)
     return dict(
         run=PublicRun(**page), leader=next((one.discord_username for _, one in boosters if one.id == run.leader_id), None),
@@ -385,10 +453,13 @@ def _for_booster(run: RaidRun, page: dict, boosters: Boosters, pay: RunPay, who:
 
 
 async def runs_of_booster(db: AsyncSession, who: User) -> list[RunForBooster]:
-    """The runs that come, and the ones where they are or wait until they end."""
+    """The runs that come, the ones that are played now, where somebody can still be needed, and the ones where they are, wait or were until
+    they end."""
     _refuse_outsiders(who)
-    mine = exists().where(RaidSignup.run_id == RaidRun.id, RaidSignup.booster_id == who.id, RaidSignup.status.in_(("applied", "accepted")))
-    runs = await read_runs(db, or_(and_(*comes(_utc_now_naive())), and_(RaidRun.status.not_in(ENDED), mine)))
+    mine = exists().where(RaidSignup.run_id == RaidRun.id, RaidSignup.booster_id == who.id, RaidSignup.status.in_(("applied", *WENT)))
+    runs = await read_runs(db, or_(
+        and_(*comes(_utc_now_naive())), RaidRun.status == "in_progress", and_(RaidRun.status.not_in(ENDED), mine),
+    ))
     shown, boosters = await as_public(db, runs), await _boosters_of(db, runs)
     pays = await estimates(db, runs, shown)
     return [RunForBooster(**_for_booster(run, page, boosters[run.id], pays[run.id], who)) for run, page in zip(runs, shown)]
@@ -396,6 +467,8 @@ async def runs_of_booster(db: AsyncSession, who: User) -> list[RunForBooster]:
 
 async def crew_of(db: AsyncSession, number: int, who: User) -> RunCrew:
     """The page of a run for a booster, its leader or an admin."""
+    from app.services import raid_night  # it imports this module
+
     run = await run_of_number(db, number)
     shown, boosters = await as_public(db, [run]), (await _boosters_of(db, [run]))[run.id]
     signup = next((signup for signup, one in boosters if one.id == who.id), None)
@@ -404,6 +477,7 @@ async def crew_of(db: AsyncSession, number: int, who: User) -> RunCrew:
     common = _for_booster(run, shown[0], boosters, (await estimates(db, [run], shown))[run.id], who)
     manages = common["waiting"] is not None
     goes = manages or signup is not None and _reads_who_goes(signup, who)
+    mine = signup if signup and signup.status in WENT else None
     linked = await db.scalar(select(BoosterCharacter).where(
         BoosterCharacter.discord_id == who.discord_id, BoosterCharacter.region == run.region.value,
     ))
@@ -414,7 +488,16 @@ async def crew_of(db: AsyncSession, number: int, who: User) -> RunCrew:
         customers=[customer for customer, _ in (await _customers_of(db, [run]))[run.id]] if goes else None,
         table=_table(run, boosters, common["roles"]) if manages else None,
         seats=await _seats_for_admins(db, run) if (of_orders := has_permission(who, MANAGE_ORDERS)) else None,
-        version=run.version if of_orders else None,
+        version=run.version if manages else None, can_start_from=run.start_at - STARTS_BEFORE,
+        cannot_start=await raid_night.why_not_start(db, run, [
+            one.id for signup, one in boosters if signup.status == "accepted" and one.id != run.leader_id and why_not_play(one)
+        ]) if manages and run.status == "scheduled" else None,
+        unchecked_payments=(await people_in(db, [run]))[run.id].sent if manages and run.status == "scheduled" else None,
+        report=ReportRead(
+            bosses_killed=run.bosses_killed, bosses_total=run.bosses_total, note=run.report_note if manages else None, number=run.report_version,
+        ) if run.report_version and goes else None,
+        objection=mine.objection if mine else None, can_object=mine is not None and raid_night.can_object(run, mine),
+        closing=await raid_night.closing_of(db, run, by=who) if of_orders and run.status == "reported" else None,
     )
 
 
@@ -423,14 +506,14 @@ async def crew_of(db: AsyncSession, number: int, who: User) -> RunCrew:
 
 def _needs_channel(run: RaidRun, boosters: Boosters, customers: list) -> bool:
     """With the first booster who is accepted, or the first seat. A leader alone has nobody to talk to."""
-    return run.status not in ENDED and (bool(customers) or any(who.id != run.leader_id for _, who in _accepted(boosters)))
+    return run.status not in ENDED and (bool(customers) or any(who.id != run.leader_id for _, who in _in_it(boosters)))
 
 
 async def runs_for_discord(db: AsyncSession) -> list[BotRun]:
     """The runs that come, and every other one with something in Discord: until it is over, an admin can still move it or cancel it, and
     its channel is deleted some hours after that. Or one whose channel is not open yet."""
     now = _utc_now_naive()
-    goes = exists().where(RaidSignup.run_id == RaidRun.id, RaidSignup.status == "accepted")
+    goes = exists().where(RaidSignup.run_id == RaidRun.id, RaidSignup.status.in_(IN_THE_RUN))
     bought = exists().where(Order.raid_run_id == RaidRun.id, Order.status.in_(TAKES_A_SEAT))
     runs = await read_runs(db, or_(
         and_(*comes(now)), RaidRun.message_id.is_not(None), RaidRun.channel_id.is_not(None),

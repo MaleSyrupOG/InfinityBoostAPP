@@ -29,7 +29,7 @@ export const inDays = (days: number, hour = 19) => `${new Date(Date.now() + days
 
 export const RUN = {
   number: 12, name: 'RUN-12', status: 'scheduled', region: 'eu', armor: 'plate', service: ABYSS, start_at: inDays(9), cancel_until: inDays(8),
-  sales_close_at: inDays(9, 17), seats: 8, seats_left: 6, boosters: 20, sales: 'coming_soon', sale: null as null | { name: string; ends_at: string },
+  sales_close_at: inDays(9, 17), seats: 8, seats_left: 6, boosters: 20, sales: 'open', sale: null as null | { name: string; ends_at: string },
   sells: [
     { id: 'l-1', kind: 'seat', name: 'VIP', description: 'What VIP gives', price: 1200000, full_price: 1200000, left: 2 },
     { id: 'l-2', kind: 'seat', name: 'Shared loot', description: 'What Shared loot gives', price: 400000, full_price: 400000, left: 6 },
@@ -80,7 +80,7 @@ export const CREW = {
   can_choose_leader: false, crew: null as null | object[], customers: null as null | object[], table: null as null | object[],
 };
 export const THRALL = {
-  character_name: 'Thrall', character_realm: 'Draenor', character_class: 'shaman', armor: 'mail', seat: 'VIP', item: 'Voidheart',
+  seat_id: 'o-9', character_name: 'Thrall', character_realm: 'Draenor', character_class: 'shaman', armor: 'mail', seat: 'VIP', item: 'Voidheart',
 };
 /** As the leader reads it. */
 export const TABLE = {

@@ -252,8 +252,6 @@ class RaidsCog(BaseCog):
         embed = discord.Embed(title="📅 Raid Runs", color=discord.Color.gold())
         embed.set_footer(text=TIER_DISCOUNT)
         if coming:
-            if any(run["sales"] == "coming_soon" for run in coming):
-                embed.description = "Seats go on sale soon."
             add_all(embed, coming, run_summary)
         else:
             embed.description = "No run is scheduled now. The next ones are shown here and on the website."

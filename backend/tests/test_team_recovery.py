@@ -110,7 +110,7 @@ async def _paid_queue(admin_client, order: Order) -> dict[str, int]:
     queue = (await _ok(admin_client.get("/booster-payments/queue")))["queue"]
     return {
         row["booster_id"]: unpaid["payout_amount"]
-        for row in queue for unpaid in row["unpaid_orders"] if unpaid["order_id"] == str(order.id)
+        for row in queue for unpaid in row["unpaid_orders"] if unpaid["order_ids"] == [str(order.id)]
     }
 
 

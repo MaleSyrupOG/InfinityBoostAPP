@@ -71,13 +71,14 @@ async def log_assignment(db: AsyncSession, order: Order, booster: User, admin: U
 
 
 async def is_in_order(db: AsyncSession, order: Order, user: User) -> bool:
-    """Its booster, or anybody who is in its team: not who was only invited, nor who left it."""
-    return order.booster_id == user.id or bool(await db.scalar(
+    """Its booster, or anybody who is in its team: not who was only invited, nor who left it. Nobody is in a seat of a raid run: they are
+    in the run."""
+    return order.takes_a_booster and (order.booster_id == user.id or bool(await db.scalar(
         select(OrderBooster.id).where(
             OrderBooster.order_id == order.id, OrderBooster.booster_id == user.id,
             OrderBooster.status.in_((*IN_TEAM, OrderBoosterStatus.COMPLETED)),
         )
-    ))
+    )))
 
 
 async def refuse_unless_follows(db: AsyncSession, order: Order, user: User) -> None:
@@ -103,6 +104,8 @@ async def refuse_unless_doing(db: AsyncSession, order: Order, user: User) -> Non
             else "You are not assigned to this order",  # it was never theirs: in Discord they type the number
         )
     refuse_unless_booster(user)
+    if order.raid_run:
+        raise HTTPException(409, f"This order is a seat of {order.raid_run.name}: it starts and ends with the run")
 
 
 # ------------------------------------------------ the winner of a solo roll answers

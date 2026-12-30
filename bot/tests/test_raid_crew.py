@@ -125,7 +125,7 @@ def menu(view):
 async def test_the_message_of_a_run_has_its_buttons():
     shown = [getattr(one, "item", one) for one in run_view(run()).children]
 
-    assert [one.label for one in shown] == ["Coming soon", "Sign up", "My raid", "Manage", "See the Run"]
+    assert [one.label for one in shown] == ["Buy a seat", "Sign up", "My raid", "Manage", "See the Run"]
     assert [one.custom_id for one in shown[1:4]] == ["raid:signup:12", "raid:mine:12", "raid:manage:12"]
     assert len({one.row for one in shown}) == 1  # Discord takes five in a line
     over = [getattr(one, "item", one).label for one in run_view(run(**CANCELLED)).children]

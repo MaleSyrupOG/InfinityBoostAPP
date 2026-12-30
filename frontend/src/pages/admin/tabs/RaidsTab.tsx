@@ -35,7 +35,7 @@ function RunCard({ run, onOpen, onMove, onCancel }: {
         <StatusBadge kind="run" status={run.status} />
       </div>
       <p className="font-semibold">{formatMoment(run.start_at)}</p>
-      {isScheduled && utcDate(run.start_at) <= new Date() && <p className="text-sm text-yellow-400">Its time has come. Move it or cancel it.</p>}
+      {isScheduled && utcDate(run.start_at) <= new Date() && <p className="text-sm text-yellow-400">Its time has come. Start it on its page, move it or cancel it.</p>}
       <dl className="text-sm grid grid-cols-[auto_1fr] gap-x-3 gap-y-1">
         <dt className="text-gray-400">Seats</dt><dd>{run.seats_taken} of {run.seats}</dd>
         <dt className="text-gray-400">Boosters</dt><dd>{run.spots_taken} of {run.boosters}{run.roles && ` · ${rolesText(run.roles)}`}</dd>
@@ -116,8 +116,8 @@ export default function RaidsTab() {
         <div>
           <h2 className="text-lg sm:text-xl font-bold">Raid Runs</h2>
           <p className="text-sm text-gray-400 mt-1">
-            A run has a date, a leader and seats that customers buy. Seats are not sold yet: their button says &ldquo;Coming soon&rdquo;. The raids and
-            their price lists are in Services, and the payments of the seats in each run.
+            A run has a date, a leader and seats that customers buy. Its page starts it, says how it went and closes it. The raids and their price
+            lists are in Services, and the payments of the seats in each run.
           </p>
         </div>
         <button type="button" onClick={() => setOpen({})} className="btn-primary shrink-0">+ Schedule Run</button>

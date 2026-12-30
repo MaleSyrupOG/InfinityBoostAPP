@@ -1,7 +1,7 @@
 """The runs of a raid in Discord: a message for each one in its channel, /raids, and the raids in every list of services.
 
 Covers:
-- What the message of a run says, with its times on the clock of whoever reads and "Coming soon" in the place of its button
+- What the message of a run says, with its times on the clock of whoever reads, and what its button says when nobody can buy
 - It is posted once, edited only when something of it changes, and it says how the run ended, also after a restart, a message
   that somebody deleted or an API that fails in the middle
 - The notice of the backend is the fast way, and the pass of every 15 seconds finds whatever it missed
@@ -50,7 +50,7 @@ def run(number=12, **more) -> dict:
             "id": "s-9", "name": "The Venomous Abyss Heroic", "description": "Eight bosses", "image_url": None, "estimated_minutes": 180,
         },
         "start_at": "2100-01-02T20:00:00", "cancel_until": "2100-01-01T20:00:00", "sales_close_at": "2100-01-02T18:00:00",
-        "seats": 8, "seats_left": 8, "boosters": 20, "sales": "coming_soon", "sale": None,
+        "seats": 8, "seats_left": 8, "boosters": 20, "sales": "open", "sale": None,
         "sells": [sold(), sold("Shared loot", price=400_000, left=8), sold("Voidheart", "item", 200_000, 1)],
         "is_listed": True, "is_over": False, "message_id": None, "channel": None, **more,
     }
@@ -126,8 +126,7 @@ async def test_nothing_says_that_all_the_loot_will_be_of_one_armour():
         assert embed_fields(run_embed(run(armor=armor)))["Armor"] == f"All the {name} that drops is for the customers"
 
 
-async def test_coming_soon_is_in_the_place_of_the_button():
-    assert _buttons(run_view(run())) == [("Coming soon", True, None), ("See the Run", False, "https://app.test/raids/12")]
+async def test_what_the_button_says_when_nobody_can_buy():
     assert _buttons(run_view(run(sales="closed")))[0] == ("Sales closed", True, None)
     # What is over sells nothing
     assert _buttons(run_view(run(status="cancelled", sales="closed"))) == [("See the Run", False, "https://app.test/raids/12")]
@@ -432,7 +431,6 @@ async def test_the_list_of_the_runs(ask, api):
         f"<t:{START}:F> (<t:{START}:R>)\n3 of 8 seats left · Plate · from **400,000g**\n[See the run](https://app.test/raids/12)"
     )
     assert "\nSales closed · Full · from " in fields["RUN-13 · The Venomous Abyss Heroic · EU"]
-    assert said["embed"].description == "Seats go on sale soon."  # as the list of the web
     assert said["ephemeral"] and _buttons(said["view"]) == [("See Them on the Website", False, "https://app.test/raids")]
 
 

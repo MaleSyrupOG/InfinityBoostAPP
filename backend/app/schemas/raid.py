@@ -3,7 +3,7 @@ from datetime import datetime
 from typing import Annotated, Literal
 from uuid import UUID
 
-from pydantic import AfterValidator, BaseModel, ConfigDict, Field, model_validator
+from pydantic import AfterValidator, BaseModel, BeforeValidator, ConfigDict, Field, model_validator
 
 from app.models.order import Faction, OrderStatus, Region
 from app.models.service import MAX_RAID_PLAYERS
@@ -15,6 +15,8 @@ Price = Annotated[int, Field(ge=0, le=MAX_NUMBER)]
 BasisPoints = Annotated[int, Field(ge=0, le=10_000)]
 Kind = Literal["seat", "item"]
 MAX_LISTED = 50  # lines of a price list
+MAX_BOSSES = 50
+ItemResult = Literal["given", "not_given", "their_fault"]
 
 
 class RaidPriceFields(BaseModel):
@@ -135,6 +137,50 @@ class RunSeats(RunVersion):
     seats: int = Field(..., ge=1, le=MAX_RAID_PLAYERS)
 
 
+# ------------------------------------------------------------------------------------------- its night
+
+
+class RunStart(BaseModel):
+    """The run starts with everybody who has a spot, but for the ones who have not come."""
+    absent: list[UUID] = Field([], max_length=MAX_RAID_PLAYERS)
+    payments_seen: int = Field(0, ge=0, le=MAX_NUMBER)  # how many payments that nobody checked whoever starts it read of
+
+
+class SeatReport(BaseModel):
+    """How it went for a customer. `item`: only of who paid for one and came."""
+    seat_id: UUID
+    came: bool
+    item: ItemResult | None = None
+
+
+class RunReport(RunVersion):
+    """How the run went, by its leader or an admin: of the whole of it each time."""
+    bosses_killed: int = Field(..., ge=0, le=MAX_BOSSES)
+    bosses_total: int = Field(..., ge=1, le=MAX_BOSSES)
+    note: Annotated[str, AfterValidator(str.strip)] = Field("", max_length=500)
+    finished: list[UUID] = Field(..., max_length=MAX_RAID_PLAYERS)
+    seats: list[SeatReport] = Field(..., max_length=MAX_RAID_PLAYERS)
+
+
+class Objection(BaseModel):
+    """Why somebody does not agree with what the report says of them."""
+    objection: Annotated[str, BeforeValidator(lambda said: said.strip() if isinstance(said, str) else said)] = Field(..., min_length=1, max_length=500)
+
+
+class SeatReturn(BaseModel):
+    """What goes back of a seat, gold and balance, if it is not what the report says."""
+    seat_id: UUID
+    gold: Price
+
+
+class SeatReturns(BaseModel):
+    returns: list[SeatReturn] = Field([], max_length=MAX_RAID_PLAYERS)
+
+
+class RunClose(RunVersion, SeatReturns):
+    pass
+
+
 class RunRaid(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -177,7 +223,7 @@ class PublicRun(BaseModel):
     seats: int
     seats_left: int
     boosters: int
-    sales: Literal["open", "coming_soon", "closed"]  # what the button of a seat says
+    sales: Literal["open", "closed"]  # what the button of a seat says
     sale: RunSale | None
     sells: list[SoldInRun]
 
@@ -248,6 +294,15 @@ class SeatOfOrder(BaseModel):
     can_pay: bool  # they can send gold for it now. Not if they said that they sent it, nor with `hold`, nor once its sales are closed
     hold: bool  # they do not send the gold yet: somebody else says that they paid for the last one
     no_seat_left: str | None  # why its payment cannot be confirmed any more
+    # How it went, once its leader has said it
+    bosses_killed: int | None = None
+    bosses_total: int | None = None
+    item_result: ItemResult | None = None
+    objection: str | None = None  # why they do not agree with it
+    can_object: bool = False
+    returned: int = 0  # gold and balance that went back to them since the run was closed
+    return_why: str = ""
+    can_review: bool = False  # it is closed, and they came
 
 
 class MySeat(SeatOfOrder):
@@ -330,6 +385,7 @@ class RunPay(BaseModel):
     seats: int
     share: int  # each booster
     leader: int
+    is_final: bool = False  # it is closed with all of its seats: this is what each one who finished it earns
 
 
 class MySignup(BaseModel):
@@ -369,10 +425,13 @@ class TableRow(CrewMember):
     note: str
     problem: str | None  # why they cannot play any more
     warnings: list[str]  # what is odd if they get in. They still can
+    objection: str | None = None  # why they do not agree with the report
+    objected_before: bool = False  # with one of before: it was corrected since
 
 
 class RunCustomer(BaseModel):
     """A customer with a seat, for who goes. Never what they paid."""
+    seat_id: UUID
     character_name: str
     character_realm: str
     character_class: str | None
@@ -380,6 +439,7 @@ class RunCustomer(BaseModel):
     seat: str
     item: str | None
     is_absent: bool = False
+    item_result: ItemResult | None = None
 
 
 class SeatForAdmins(RunCustomer):
@@ -393,7 +453,8 @@ class SeatForAdmins(RunCustomer):
     is_reserved: bool
     is_sent: bool  # their customer says that they sent it
     no_seat_left: str | None
-    to_give_back: int  # it is cancelled, and this gold is still here
+    to_give_back: int  # this gold is still here, and it is not of the platform any more
+    returned: int  # gold and balance that went back when the run was closed, or since then
 
 
 class RunForBooster(BaseModel):
@@ -410,6 +471,54 @@ class RunForBooster(BaseModel):
     waiting: int | None  # for who answers them
 
 
+class ReportRead(BaseModel):
+    """How a run went, for who goes."""
+    bosses_killed: int
+    bosses_total: int
+    note: str | None  # for who manages it
+    number: int  # it was corrected if it is not the first one
+
+
+class ClosingSeat(BaseModel):
+    """A seat before the run is closed: what goes back and why."""
+    seat_id: UUID
+    order_number: str
+    customer: str
+    character_name: str
+    character_realm: str
+    seat: str
+    item: str | None
+    is_absent: bool
+    item_result: ItemResult | None
+    price: int  # gold and balance
+    gives_back: int
+    why: str
+    by_report: int | None = None  # a dispute decided another amount before: this is what the report gives back
+    objection: str | None
+    objected_before: bool = False  # of a report of before this one
+    dispute: str | None  # what an open one says
+
+
+class ClosingBooster(BaseModel):
+    booster_id: UUID
+    name: str
+    is_leader: bool
+    earns: int
+    problem: str | None  # an admin has to see it before anybody pays them
+    objection: str | None
+    objected_before: bool = False
+
+
+class RunClosing(BaseModel):
+    """What closing the run does, for the admin who does it. Nothing is saved until then."""
+    seats: list[ClosingSeat]
+    boosters: list[ClosingBooster]
+    given_back: int
+    stays: int
+    boosters_part: int
+    cannot_close: str | None
+
+
 class RunCrew(RunForBooster):
     """The page of a run for who boosts in it, leads it or manages it. What they may not read is null."""
     my_character: LinkedCharacter | None
@@ -420,7 +529,14 @@ class RunCrew(RunForBooster):
     customers: list[RunCustomer] | None
     table: list[TableRow] | None
     seats: list[SeatForAdmins] | None
-    version: int | None  # for who can move it, cancel it or make room in it
+    version: int | None  # for who manages it: what they send has it
+    can_start_from: datetime
+    cannot_start: str | None  # for who manages it: why it cannot start now, without the ones who cannot play any more
+    unchecked_payments: int | None  # for them too: whoever sent them gets no seat if it starts now
+    report: ReportRead | None
+    objection: str | None  # why whoever asks does not agree with it
+    can_object: bool
+    closing: RunClosing | None  # for the admins, once it has its report
 
 
 # ---------------------------------------------------------------------------------- what the bot shows

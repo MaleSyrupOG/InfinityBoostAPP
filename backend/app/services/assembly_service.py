@@ -24,7 +24,7 @@ from app.models.audit import AuditAction
 from app.models.user import User
 from app.schemas.user import ROLE_LABELS
 from app.services.audit_service import log_order_event
-from app.services.auth import has_role
+from app.services.auth import ACCOUNT_IS_SUSPENDED, has_role
 from app.services.booster_stats import refresh_completed_counts
 
 
@@ -39,13 +39,14 @@ def filled_team_slots(boosters) -> int:
 
 
 def booster_order_filter(user_id: uuid.UUID):
-    """Include accepted team members and regular solo assignments."""
+    """Include accepted team members and regular solo assignments. Not the seats of a raid run: whoever boosts in it reads the run, and not
+    its orders."""
     assignments = select(OrderBooster.order_id).where(
         OrderBooster.booster_id == user_id,
         OrderBooster.status.in_([OrderBoosterStatus.ACCEPTED, OrderBoosterStatus.ACTIVE,
                                 OrderBoosterStatus.COMPLETED]),
     )
-    return (Order.booster_id == user_id) | Order.id.in_(assignments)
+    return Order.takes_a_booster & ((Order.booster_id == user_id) | Order.id.in_(assignments))
 
 
 def free_roles(order: Order, places: Iterable[OrderBooster]) -> dict[str, int] | None:
@@ -115,7 +116,7 @@ def problem_of(place: OrderBooster) -> str | None:
     if place.status not in IN_TEAM:
         return None
     if place.booster.is_banned:
-        why = "Their account is suspended"
+        why = ACCOUNT_IS_SUSPENDED
     elif not has_role(place.booster, "booster"):
         why = "They no longer have the Booster role"
     else:

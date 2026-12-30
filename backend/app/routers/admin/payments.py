@@ -10,7 +10,7 @@ from uuid import UUID
 
 from app.config import get_settings
 from app.database import get_db
-from app.services.booster_payouts import open_payouts, reservations
+from app.services.booster_payouts import job_name, open_payouts, reservations
 from app.models.user import User
 from app.models.order import (
     Order, OrderStatus,
@@ -25,6 +25,11 @@ from app.services.assembly_service import booster_share, estimate_payout_per_boo
 logger = logging.getLogger(__name__)
 
 router = APIRouter()
+
+
+def _of_a_run(unpaid: int) -> str:
+    """How the row of a raid run is paid. A seat that went back whole pays nothing, so nobody confirms it: it does not count."""
+    return (PaymentStatus.UNPAID if unpaid else PaymentStatus.PAID).value
 
 
 @router.get("/booster-earnings")
@@ -90,6 +95,7 @@ async def get_booster_earnings(
             payout_map[payout.order_id] = payout_map.get(payout.order_id, 0) + payout.gold_amount
 
     earnings = []
+    of_a_run: dict[tuple[UUID, UUID], dict] = {}  # its row for each booster: all of its seats are one job, which is paid at once
     booster_totals: dict[str, dict] = {}
 
     reserved = reservations(await open_payouts(db))
@@ -123,8 +129,8 @@ async def get_booster_earnings(
                 "order_count": 0,
                 "unpaid_order_ids": [],
             }
-        summary = booster_totals[booster_id_str]
-        summary["order_count"] += 1
+        summary, run = booster_totals[booster_id_str], of_a_run.get((order.raid_run_id, ob.booster_id))
+        summary["order_count"] += run is None
         existing = reserved.get((ob.booster_id, order.id)) if unpaid else None
         if order.status == OrderStatus.COMPLETED and ob.status == OrderBoosterStatus.COMPLETED:
             summary["total_earnings"] += booster_earnings
@@ -136,13 +142,25 @@ async def get_booster_earnings(
                 summary["unpaid_order_ids"].append(str(order.id))
         else:
             summary["in_progress"] += booster_earnings
+        payout_status = ("expired" if existing.is_expired else existing.status.value) if existing else None
 
+        if run:
+            run["seats"] += 1
+            run["order_number"] = job_name(order.order_number, order.raid_run.number, run["seats"])
+            for name, more in (
+                ("gold_paid", order.gold_paid), ("booster_earnings", booster_earnings), ("paid_out", booster_earnings - unpaid), ("unpaid", unpaid),
+            ):
+                run[name] += more
+            run["payment_status"] = _of_a_run(run["unpaid"])
+            run["payout_status"] = run["payout_status"] or payout_status
+            continue
         earnings.append({
             "order_id": str(order.id),
             "order_booster_id": str(ob.id),
             "order_number": order.order_number,
+            "run_number": order.raid_run.number if order.raid_run else None,
             "status": order.status.value,
-            "service_name": order.sold_as(service) or "Unknown",
+            "service_name": (order.sold_as(service) if order.takes_a_booster else service.name) or "Unknown",
             "booster_id": booster_id_str,
             "booster_name": booster.discord_username,
             "booster_avatar": booster.discord_avatar,
@@ -151,11 +169,14 @@ async def get_booster_earnings(
             "paid_out": booster_earnings - unpaid,
             "unpaid": unpaid,
             "payment_status": ob.payment_status.value,
-            "payout_status": ("expired" if existing.is_expired else existing.status.value) if existing else None,
+            "payout_status": payout_status,
             "required_boosters": order.required_boosters,
             "created_at": order.created_at.isoformat(),
             "completed_at": order.completed_at.isoformat() if order.completed_at else None,
         })
+        if order.raid_run:
+            of_a_run[order.raid_run_id, ob.booster_id] = earnings[-1]
+            earnings[-1].update(seats=1, order_number=job_name(order.order_number, order.raid_run.number, 1), payment_status=_of_a_run(unpaid))
 
     # Process legacy orders (single-booster, no OrderBooster records)
     for order in legacy_orders:

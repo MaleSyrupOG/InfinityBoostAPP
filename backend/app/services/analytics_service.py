@@ -10,7 +10,7 @@ from app.models.marketing import TIER_ORDER
 from app.models.service import Service
 from app.models.user import User
 from app.services.assembly_service import estimated_share
-from app.services.booster_stats import counts_for_acceptance, minutes_to_answer
+from app.services.booster_stats import counts_for_acceptance, job, minutes_to_answer, was_accepted
 from app.services.commission_service import format_rate_display, order_rate_column, tier_rates
 
 
@@ -129,19 +129,19 @@ class AnalyticsService:
         }
 
     async def get_top_boosters(self, db: AsyncSession, limit: int) -> list[dict]:
-        """Who completed most orders, alone or in a team, and what they earned in them: each one their own share."""
+        """Who completed most orders, alone or in a team, and what they earned in them: each one their own share. A raid run is one."""
         done = Order.status == OrderStatus.COMPLETED
         finished = and_(OrderBooster.order_id == Order.id, OrderBooster.status == OrderBoosterStatus.COMPLETED)
         shares = union_all(
-            select(OrderBooster.booster_id, func.coalesce(OrderBooster.payout_amount, estimated_share()).label("gold"))
+            select(OrderBooster.booster_id, func.coalesce(OrderBooster.payout_amount, estimated_share()).label("gold"), job().label("job"))
             .join(Order, finished).where(done),
             # Discord used to name a booster without giving them a place.
-            select(Order.booster_id, estimated_share()).where(
+            select(Order.booster_id, estimated_share(), job()).where(
                 done, Order.booster_id.isnot(None),
                 ~select(OrderBooster.id).where(finished).correlate(Order).exists(),
             ),
         ).subquery()
-        orders, gold = func.count().label("orders"), func.sum(shares.c.gold).label("gold")
+        orders, gold = func.count(distinct(shares.c.job)).label("orders"), func.sum(shares.c.gold).label("gold")
         rows = await db.execute(
             select(User.discord_id, User.discord_username, orders, gold)
             .join(shares, shares.c.booster_id == User.id)
@@ -169,11 +169,7 @@ class AnalyticsService:
             select(
                 OrderBooster.booster_id,
                 func.count().filter(
-                    OrderBooster.status.in_([
-                        OrderBoosterStatus.ACCEPTED,
-                        OrderBoosterStatus.ACTIVE,
-                        OrderBoosterStatus.COMPLETED,
-                    ])
+                    was_accepted()
                 ).label("accepted_count"),
                 func.count().filter(
                     counts_for_acceptance()

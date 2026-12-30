@@ -5,7 +5,7 @@ from dataclasses import dataclass
 
 from fastapi import HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select, func, text
+from sqlalchemy import case, select, func, text
 from sqlalchemy.exc import IntegrityError
 from uuid import UUID
 from datetime import datetime, timezone
@@ -18,6 +18,7 @@ from app.models.marketing import (
 )
 from app.models.operations import Dispute, DisputeStatus
 from app.models.order import Order, OrderBooster, OrderBoosterStatus, OrderStatus, loyalty_discount_text
+from app.models.raid import NOT_CLOSED, RaidSeat
 from app.models.service import MAX_QUANTITY, OptionType, Service, ServiceOption
 from app.models.transaction import Transaction, TransactionType
 from app.models.user import User, UserRole
@@ -536,7 +537,10 @@ def _add_options(total: int, service: Service, selected_options: dict | None) ->
 async def owed_refunds(db: AsyncSession) -> int:
     """What the platform has to give back to the customers and still has: all that is left in the cancelled orders, and what the
     disputes of the others decided, less what was given back since they were opened: an admin can give it back first and close
-    the dispute later. Nobody is owed more than they sent."""
+    the dispute later. Nobody is owed more than they sent.
+
+    A seat of a raid run says it by itself: it costs less than what was paid, once it is closed (Order.gold_to_give_back). Until then it is
+    what a dispute decided."""
     cancelled = select(func.sum(Order.gold_paid)).where(Order.status == OrderStatus.CANCELLED, Order.gold_paid > 0)
     decided = (
         select(
@@ -552,9 +556,16 @@ async def owed_refunds(db: AsyncSession) -> int:
     )
     disputes = (
         select(func.sum(func.greatest(0, func.least(decided.c.gold - returned, Order.gold_paid))))
-        .select_from(Order).join(decided, decided.c.order_id == Order.id).where(Order.status != OrderStatus.CANCELLED)
+        .select_from(Order).join(decided, decided.c.order_id == Order.id)
+        .where(Order.status != OrderStatus.CANCELLED, Order.takes_a_booster)
     )
-    return sum([int(await db.scalar(figure) or 0) for figure in (cancelled, disputes)])
+    seats = select(func.sum(func.greatest(0, Order.gold_paid - Order.total_gold))).where(
+        Order.status == OrderStatus.COMPLETED, Order.raid_run_id.is_not(None),
+    )
+    waiting = select(func.sum(func.least(RaidSeat.to_return, Order.gold_paid))).join(Order, Order.id == RaidSeat.order_id).where(
+        Order.status.in_(NOT_CLOSED), RaidSeat.to_return.is_not(None),
+    )
+    return sum([int(await db.scalar(figure) or 0) for figure in (cancelled, disputes, seats, waiting)])
 
 
 async def platform_earnings(db: AsyncSession) -> int:
@@ -572,7 +583,9 @@ async def platform_earnings(db: AsyncSession) -> int:
     )
     boosters = func.coalesce(places, share * func.greatest(Order.required_boosters, 1))
     advertiser = func.coalesce(func.floor(Order.gold_paid * order_rate_column() / 10000), 0)  # none without one
-    paid = Order.gold_paid + Order.affiliate_balance_used + Order.loyalty_balance_used
+    # What goes back of a seat is of its customer since it is closed, and not since they have it
+    gold = case((Order.raid_run_id.is_not(None), func.least(Order.gold_paid, Order.total_gold)), else_=Order.gold_paid)
+    paid = gold + Order.affiliate_balance_used + Order.loyalty_balance_used
     kept = select(func.sum(paid - boosters - advertiser)).where(Order.status == OrderStatus.COMPLETED)
     affiliates = select(func.sum(AffiliateEarning.commission_gold)).where(AffiliateEarning.status != "cancelled")
     friends = select(func.sum(2 * Referral.reward_amount))  # each of the two gets it

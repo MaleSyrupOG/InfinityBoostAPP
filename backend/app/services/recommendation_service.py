@@ -20,7 +20,7 @@ from app.models.order import (
 )
 from app.models.service import Service
 from app.models.user import User
-from app.services.booster_stats import minutes_to_answer
+from app.services.booster_stats import jobs, minutes_to_answer
 from app.services.operations_service import current_orders_of
 
 if TYPE_CHECKING:
@@ -226,7 +226,7 @@ async def _get_booster_profile(
     cat_stmt = (
         select(
             Service.category,
-            func.count().label("cnt"),
+            jobs().label("cnt"),
         )
         .select_from(OrderBooster)
         .join(Order, Order.id == OrderBooster.order_id)

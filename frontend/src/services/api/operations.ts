@@ -34,6 +34,8 @@ export interface Dispute {
   booster_name: string | null
   /** Null if the order is for one booster. */
   team: DisputeTeamMember[] | null
+  /** It is about a seat of a raid run: what is decided goes back, now or when an admin closes the run. `price` is gold and balance. */
+  run?: { name: string; is_closed: boolean; price: number } | null
   category: string
   subject: string
   status: string

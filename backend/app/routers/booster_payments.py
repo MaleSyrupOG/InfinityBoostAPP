@@ -17,10 +17,11 @@ from app.database import get_db
 from app.own_days import FirstDay, LastDay
 from app.websocket import manager
 from app.services.booster_payouts import (
-    OWED, open_payout_filter, open_payouts, owed_places, paid_orders, payout_order_ids, payouts_to_send, reservations,
+    OWED, jobs_of, names_of, open_payout_filter, open_payouts, owed_places, paid_orders, payout_order_ids, payouts_to_send, reservations,
+    what_it_pays,
 )
 from app.middleware import rate_limit_payment_mutations
-from app.services.auth import get_current_user, get_admin_user, has_role
+from app.services.auth import ACCOUNT_IS_SUSPENDED, get_current_user, get_admin_user, has_role
 from app.permissions import discord_admin, discord_permission, refuse_to_pay_oneself, require_permission, MANAGE_PAYMENTS
 from app.services.audit_service import log_audit_event
 from app.services.bot_webhook import tell_bot
@@ -29,6 +30,7 @@ from app.models.audit import AuditAction, AuditLog
 from app.models.user import User, UserRole
 from app.models.booster_payment import BoosterPayment, PaymentStatus, generate_payment_code, _utc_now_naive
 from app.models.order import Order, OrderBooster, PaymentStatus as OrderPaymentStatus
+from app.models.raid import RaidRun
 from app.models.transaction import Transaction, TransactionType, PaymentMethod
 
 _settings = get_settings()
@@ -166,10 +168,9 @@ class BoosterPaymentHistoryResponse(BaseModel):
 
 
 class UnpaidOrderInfo(BaseModel):
-    model_config = ConfigDict(from_attributes=True)
-
-    order_id: str
-    order_number: str
+    """What is paid at once: an order, or a raid run with all of its seats."""
+    order_ids: list[str]
+    order_number: str  # or how the run is called: "RUN-12 (8 seats)"
     payout_amount: int
     completed_at: datetime | None
 
@@ -183,6 +184,7 @@ class PayoutQueueItem(BaseModel):
     total_unpaid_gold: int
     order_count: int
     unpaid_orders: list[UnpaidOrderInfo]
+    problem: str | None  # why whoever pays them has to look at their account first
 
 
 class PayoutQueueResponse(BaseModel):
@@ -212,10 +214,7 @@ class BulkInitiateResponse(BaseModel):
 async def _public_payments(db: AsyncSession, payments: list[BoosterPayment]) -> list[PaymentResponse]:
     """Resolve the order numbers in one query. Payment codes stay private."""
     ids = {p.id: payout_order_ids(p) for p in payments}
-    order_ids = {oid for values in ids.values() for oid in values}
-    numbers = dict((await db.execute(
-        select(Order.id, Order.order_number).where(Order.id.in_(order_ids))
-    )).all()) if order_ids else {}
+    names = await names_of(db, (oid for values in ids.values() for oid in values))
     wrong = await _wrong_amounts(db, list(ids))
     return [
         PaymentResponse(
@@ -224,7 +223,7 @@ async def _public_payments(db: AsyncSession, payments: list[BoosterPayment]) -> 
             status=PaymentStatus.EXPIRED.value if p.is_expired else p.status.value,
             created_at=p.created_at, sent_at=p.sent_at, confirmed_at=p.confirmed_at,
             expires_at=p.expires_at, notes=p.notes,
-            order_numbers=[numbers.get(oid, "Unknown") for oid in ids[p.id]], wrong_amount=wrong.get(str(p.id)),
+            order_numbers=what_it_pays([names.get(oid, ("Unknown", None)) for oid in ids[p.id]]), wrong_amount=wrong.get(str(p.id)),
         )
         for p in payments
     ]
@@ -256,6 +255,7 @@ async def _prepare_payment(
     order_ids = []
     # Both endpoints take the same participation locks before checking existing
     # reservations. A competing request sees the winner after it commits.
+    await _refuse_half_a_run(db, booster.id, data.order_ids or [])
     rows = await _locked_payout_rows(db, data.booster_id, data.amount, data.order_ids or [])
     reserved = reservations(await open_payouts(db, data.booster_id))
     for ob, number, _ in rows:
@@ -295,22 +295,24 @@ async def _refresh_payout_views(*discord_ids: str | None):
             logger.warning("Payout refresh failed. Clients will refresh on their next poll.")
 
 
+# Whose ticket hears that somebody was paid. A seat of a raid run has none
+OF_A_TEAM = (Order.required_boosters > 1, Order.takes_a_booster)
+
+
 async def tell_sent(db: AsyncSession, payment: BoosterPayment, tasks: BackgroundTasks, *admins: User) -> None:
     """After the commit: the gold was sent, or its receipt has another code. The booster reads the code in Discord with the
     button that confirms it, which works from now on. While an admin only prepares the payout, just the web shows it. `admins`: whose
     pages have changed too."""
     tasks.add_task(_refresh_payout_views, payment.booster.discord_id, *(admin.discord_id for admin in admins))
-    orders = (await db.execute(
-        select(Order.order_number, Order.required_boosters).where(Order.id.in_(payout_order_ids(payment)))
-        .order_by(Order.order_number)
-    )).all()
+    ids = payout_order_ids(payment)
+    teams = await db.scalars(select(Order.order_number).where(*OF_A_TEAM, Order.id.in_(ids)).order_by(Order.order_number))
     tasks.add_task(tell_bot, "payment-initiated", {
         "booster_discord_id": payment.booster.discord_id,
         "amount": payment.amount,
         "payment_code": payment.payment_code,
         "payment_id": str(payment.id),
-        "order_numbers": [order.order_number for order in orders],
-        "team_orders": [order.order_number for order in orders if order.required_boosters > 1],
+        "order_numbers": what_it_pays(sorted((await names_of(db, ids)).values())),
+        "team_orders": list(teams),
     })
     await db.commit()
 
@@ -337,31 +339,21 @@ async def get_payout_queue(
 ):
     """Get payout queue: unpaid completed OrderBoosters aggregated per booster."""
     active = await open_payouts(db)
-    # Aggregate per booster
-    booster_map: dict[str, PayoutQueueItem] = {}
-    for ob in await owed_places(db, active):
-        booster_id_str = str(ob.booster_id)
-        if booster_id_str not in booster_map:
-            booster_map[booster_id_str] = PayoutQueueItem(
-                booster_id=ob.booster_id,
-                booster_name=ob.booster.discord_username if ob.booster else "Unknown",
-                booster_discord_id=ob.booster.discord_id if ob.booster else "",
-                total_unpaid_gold=0,
-                order_count=0,
-                unpaid_orders=[],
-            )
-        item = booster_map[booster_id_str]
-        payout = ob.payout_amount or 0
-        item.total_unpaid_gold += payout
-        item.order_count += 1
-        item.unpaid_orders.append(UnpaidOrderInfo(
-            order_id=str(ob.order_id),
-            order_number=ob.order.order_number if ob.order else "N/A",
-            payout_amount=payout,
-            completed_at=ob.completed_at,
+    theirs: dict[UUID, list[OrderBooster]] = {}
+    for place in await owed_places(db, active):
+        theirs.setdefault(place.booster_id, []).append(place)
+    queue = []
+    for booster_id, places in theirs.items():
+        booster, jobs = places[0].booster, jobs_of(places)
+        queue.append(PayoutQueueItem(
+            booster_id=booster_id, booster_name=booster.discord_username, booster_discord_id=booster.discord_id,
+            total_unpaid_gold=sum(one.gold for one in jobs), order_count=len(jobs), problem=ACCOUNT_IS_SUSPENDED if booster.is_banned else None,
+            unpaid_orders=[UnpaidOrderInfo(
+                order_ids=[str(place.order_id) for place in one.places], order_number=one.name, payout_amount=one.gold,
+                completed_at=one.places[0].completed_at,
+            ) for one in jobs],
         ))
-
-    return PayoutQueueResponse(queue=list(booster_map.values()), active_payments=await _public_payments(db, active))
+    return PayoutQueueResponse(queue=queue, active_payments=await _public_payments(db, active))
 
 
 @router.post("/initiate", response_model=InitiatePaymentResponse)
@@ -984,12 +976,28 @@ async def _wrong_amounts(db: AsyncSession, payment_ids: list[UUID]) -> dict[str,
     return {payment_id: details["reason"] for payment_id, details in rows.all()}
 
 
+async def _refuse_half_a_run(db: AsyncSession, booster_id: UUID, order_ids: list[str]) -> None:
+    """A raid run is one amount, one code and one receipt."""
+    try:
+        ids = {UUID(one) for one in order_ids}
+    except (ValueError, TypeError):
+        return  # _locked_payout_rows says what is wrong with them
+    runs = select(Order.raid_run_id).where(Order.id.in_(ids), Order.raid_run_id.is_not(None))
+    owed = (await db.execute(
+        select(OrderBooster.order_id, OrderBooster.payout_amount, RaidRun.number).join(Order, Order.id == OrderBooster.order_id)
+        .join(RaidRun, RaidRun.id == Order.raid_run_id).where(*OWED, OrderBooster.booster_id == booster_id, Order.raid_run_id.in_(runs))
+    )).all()
+    if half := next((row.number for row in owed if row.order_id not in ids), None):
+        gold = sum(row.payout_amount for row in owed if row.number == half)
+        raise HTTPException(409, f"RUN-{half} is paid at once, with all of its seats: {gold:,}g")
+
+
 async def _locked_payout_rows(
     db: AsyncSession, booster_id: UUID, amount: int, order_ids: list[str],
-) -> list[tuple[OrderBooster, str, int]]:
+) -> list[tuple[OrderBooster, str, bool]]:
     """Lock the entire batch in deterministic order before changing any balances.
 
-    Each place with the number of its order and how many boosters it needs.
+    Each place with the number of its order and if a team did it.
     """
     try:
         if not isinstance(order_ids, list) or not all(isinstance(v, str) for v in order_ids):
@@ -1001,7 +1009,7 @@ async def _locked_payout_rows(
         raise HTTPException(422, "A payout has to name the orders that it pays, each one once. Start it in Booster Pays")
 
     result = await db.execute(
-        select(OrderBooster, Order.order_number, Order.required_boosters)
+        select(OrderBooster, Order.order_number, and_(*OF_A_TEAM))
         .join(Order, Order.id == OrderBooster.order_id)
         .where(*OWED, Order.id.in_(ids), OrderBooster.booster_id == booster_id)
         .order_by(OrderBooster.order_id)
@@ -1026,7 +1034,7 @@ async def _process_payment_confirmation(
     Returns the orders it pays, and which of them are of a team: the whole team reads their tickets.
     Does NOT commit — caller owns the commit.
     """
-    order_numbers: list[str] = []
+    paid: list[UUID] = []
     team_orders: list[str] = []
     # One that was sent before each one had to name its orders has none. Never infer them.
     if payment.order_ids is not None:
@@ -1035,9 +1043,9 @@ async def _process_payment_confirmation(
         except (json.JSONDecodeError, TypeError):
             raise HTTPException(422, "Invalid payout order list")
         rows = await _locked_payout_rows(db, payment.booster_id, payment.amount, order_ids)
-        for ob, number, boosters in rows:
-            order_numbers.append(number)
-            if boosters > 1:
+        for ob, number, is_team in rows:
+            paid.append(ob.order_id)
+            if is_team:
                 team_orders.append(number)
             db.add(Transaction(
                 order_id=ob.order_id,
@@ -1050,6 +1058,7 @@ async def _process_payment_confirmation(
             ))
             ob.payment_status = OrderPaymentStatus.PAID
 
+    order_numbers = what_it_pays(sorted((await names_of(db, paid)).values()))
     details = {
         "amount": payment.amount,
         "orders_updated": len(order_numbers),
@@ -1183,7 +1192,7 @@ async def bot_confirm_payment(
             "success": True,
             "message": "Payment already confirmed",
             "amount": payment.amount,
-            "orders_updated": len(paid),
+            "orders_updated": len(what_it_pays(list((await names_of(db, paid)).values()))),
             "all_confirmed": await _all_participations_paid(db, paid),
             "team_orders": [],
             "already_confirmed": True,
@@ -1315,9 +1324,7 @@ async def bot_get_pending_payments(
     # The gold of these was sent and still needs a receipt. The status only changes when somebody tries the old code.
     expired = [payment for payment in payments if payment.is_expired or payment.status == PaymentStatus.EXPIRED]
     order_ids = {payment.id: payout_order_ids(payment) for payment in payments}
-    numbers = dict((await db.execute(
-        select(Order.id, Order.order_number).where(Order.id.in_([one for ids in order_ids.values() for one in ids]))
-    )).all())
+    names = await names_of(db, (one for ids in order_ids.values() for one in ids))
 
     return {
         "pending": [
@@ -1329,7 +1336,7 @@ async def bot_get_pending_payments(
                 "expires_at": p.expires_at.isoformat(),
                 # Discord shows it only to them. One that has expired is of no use: an admin renews it.
                 "payment_code": None if p in expired else p.payment_code,
-                "order_numbers": [numbers[one] for one in order_ids[p.id] if one in numbers],
+                "order_numbers": what_it_pays([names[one] for one in order_ids[p.id] if one in names]),
             }
             for p in payments
         ]

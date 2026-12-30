@@ -1,11 +1,11 @@
 """What the figures of a booster count: the orders they really completed, their reviews and their answers."""
 from datetime import timedelta
 
-from sqlalchemy import and_, exists, func, or_, select, union_all
+from sqlalchemy import and_, distinct, exists, func, or_, select, union_all
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.customer import Review
-from app.models.order import SENT, Order, OrderBooster, OrderBoosterStatus, OrderStatus
+from app.models.order import SENT, BoosterRole, Order, OrderBooster, OrderBoosterStatus, OrderStatus
 from app.models.user import User
 
 # A seat that was only offered (INVITED), turned down (DECLINED) or handed over
@@ -18,6 +18,21 @@ CREDITED_SEATS = (
 )
 
 
+def job():
+    """Column for a query on Order: which job it is of. The seats of a raid run are one: whoever finished it played one night."""
+    return func.coalesce(Order.raid_run_id, Order.id)
+
+
+def jobs():
+    """How many of them there are."""
+    return func.count(distinct(job()))
+
+
+def _asked_for_it():
+    """Condition on OrderBooster: they answered for the order. Nobody is asked for each seat of a raid run: they signed up for all of it."""
+    return ~exists().where(Order.id == OrderBooster.order_id, Order.raid_run_id.is_not(None)).correlate(OrderBooster)
+
+
 def counts_for_acceptance():
     """Which places count for the acceptance rate, whether they were accepted or not.
 
@@ -26,8 +41,13 @@ def counts_for_acceptance():
     """
     return and_(
         OrderBooster.status != OrderBoosterStatus.REASSIGNED,
-        or_(OrderBooster.delivery.is_(None), OrderBooster.delivery == SENT),
+        or_(OrderBooster.delivery.is_(None), OrderBooster.delivery == SENT), _asked_for_it(),
     )
+
+
+def was_accepted():
+    """The ones of them that somebody took."""
+    return and_(OrderBooster.status.in_(CREDITED_SEATS), _asked_for_it())
 
 
 def minutes_to_answer():
@@ -38,6 +58,13 @@ def minutes_to_answer():
     """
     answer = OrderBooster.accepted_at - OrderBooster.invited_at
     return func.avg(func.extract("epoch", answer) / 60.0).filter(answer > timedelta(seconds=1))
+
+
+async def led_by(db: AsyncSession, order: Order):
+    """Who a review or a dispute of an order names: its booster, or whoever led its raid run, once it is closed."""
+    if order.takes_a_booster:
+        return order.booster_id
+    return await db.scalar(select(OrderBooster.booster_id).where(OrderBooster.order_id == order.id, OrderBooster.role == BoosterRole.LEAD))
 
 
 def review_of_place():
@@ -91,26 +118,14 @@ async def refresh_average_ratings(db: AsyncSession, review: Review) -> list[User
     return boosters
 
 
-def _completed_orders_of_user():
-    """Completed orders where the user holds a credited seat or is the order's booster."""
-    credited_seat = (
-        exists()
-        .where(
-            OrderBooster.order_id == Order.id,
-            OrderBooster.booster_id == User.id,
-            OrderBooster.status.in_(CREDITED_SEATS),
-        )
-        .correlate(Order, User)
-    )
-    return (
-        select(func.count())
-        .select_from(Order)
-        .where(
-            Order.status == OrderStatus.COMPLETED,
-            or_(Order.booster_id == User.id, credited_seat),
-        )
-        .correlate(User)
-        .scalar_subquery()
+def completed_jobs(booster_id):
+    """How many jobs somebody completed: the orders where they hold a credited seat or that are theirs, and each raid run once.
+    `booster_id`: of one account, or a column of a query."""
+    credited_seat = exists().where(
+        OrderBooster.order_id == Order.id, OrderBooster.booster_id == booster_id, OrderBooster.status.in_(CREDITED_SEATS),
+    ).correlate(Order, User)
+    return select(jobs()).select_from(Order).where(
+        Order.status == OrderStatus.COMPLETED, or_(Order.booster_id == booster_id, credited_seat),
     )
 
 
@@ -131,7 +146,7 @@ async def refresh_completed_counts(db: AsyncSession, order: Order) -> None:
         return
 
     rows = await db.execute(
-        select(User, _completed_orders_of_user()).where(User.id.in_(booster_ids))
+        select(User, completed_jobs(User.id).correlate(User).scalar_subquery()).where(User.id.in_(booster_ids))
     )
     for user, completed in rows.all():
         user.total_completed = completed

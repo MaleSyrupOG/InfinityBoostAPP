@@ -570,6 +570,17 @@ async def test_a_long_explanation_reaches_everybody_and_the_channel_closes(  # n
     assert tickets[0].deleted
 
 
+async def test_what_goes_back_of_a_seat_is_only_for_its_customer(api, tickets, customer_member):  # noqa: F811
+    """The boosters of its run read the channel, and not what each customer paid."""
+    says = "50,000g goes back to you when RUN-12 is closed."
+
+    await resolved(resolution_type="partial_refund", resolution_notes="We looked at it", refund_amount=None, for_customer=says)
+    await finish(tickets[0])
+
+    assert embed_fields(customer_member.dms[0]["embed"]) == {"Resolution": "Partial Refund", "Refund": says}
+    assert "50,000" not in str(tickets[0].sent[0].embed.to_dict())
+
+
 async def test_the_channel_closes_also_when_discord_refuses_its_message(api, tickets, monkeypatch):  # noqa: F811
     async def refuse(*args, **kwargs):
         raise forbidden()

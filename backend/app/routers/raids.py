@@ -19,11 +19,12 @@ from app.routers.bot import BotPerson, customer_account, verify_bot_key
 from app.routers.orders._helpers import announce_balance, announce_new_order
 from app.routers.orders.crud import cancel_own_order
 from app.schemas.raid import (
-    AcceptBooster, AdminRun, AdminRuns, BotRun, ChannelIds, LeaderChoice, PublicRun, RunCrew, RunEdit, RunForBooster, RunForm, RunMessage,
-    RunMove, RunSeats, RunVersion, RunWrite, SeatBuy, SeatBuyInDiscord, SeatChoice, SeatPage, SeatPrice, SignupWrite, SpecChange,
+    AcceptBooster, AdminRun, AdminRuns, BotRun, ChannelIds, LeaderChoice, Objection, PublicRun, RunClose, RunClosing, RunCrew, RunEdit,
+    RunForBooster, RunForm, RunMessage, RunMove, RunReport, RunSeats, RunStart, RunVersion, RunWrite, SeatBuy, SeatBuyInDiscord, SeatChoice,
+    SeatPage, SeatPrice, SeatReturns, SignupWrite, SpecChange,
 )
 from app.schemas.order import CheckoutOrderResponse, OrderOwnerResponse
-from app.services import raid_crew, raid_notices, raid_runs, raid_seats
+from app.services import raid_crew, raid_night, raid_notices, raid_runs, raid_seats
 from app.services.auth import discord_account, get_current_user
 from app.services.marketing_service import marketing_service
 from app.services.order_notices import open_payment_ticket
@@ -76,15 +77,15 @@ async def get_run_form(admin: User = require_permission(MANAGE_ORDERS), db: Asyn
     return await raid_runs.run_form(db)
 
 
-async def _save_as_admin(db: AsyncSession, run: RaidRun, admin: User, tasks: BackgroundTasks) -> None:
-    """The commit of what an admin changed in a run. Its seats follow it after that."""
-    await _save(db, run, admin, tasks)
+async def _save_and_follow(db: AsyncSession, run: RaidRun, by: User, tasks: BackgroundTasks) -> None:
+    """The commit of what changes the seats of a run. They follow it after that."""
+    await _save(db, run, by, tasks)
     await raid_seats.follow_run(db, run.id, tasks)
 
 
 async def _saved(db: AsyncSession, run: RaidRun, admin: User, tasks: BackgroundTasks) -> AdminRun:
     number = run.number
-    await _save_as_admin(db, run, admin, tasks)
+    await _save_and_follow(db, run, admin, tasks)
     answer, = await raid_runs.admin_runs(db, [await raid_runs.run_of_number(db, number)])  # again: its seats were read without its raid
     await db.commit()  # it only read: Discord is told after the answer, which can take seconds, and needs no connection
     return answer
@@ -123,6 +124,18 @@ async def cancel_run(
 ):
     """Cancel a run. It is final, and everybody who has a seat gets everything back."""
     return await _saved(db, await raid_runs.cancel_run(db, number, data, admin), admin, tasks)
+
+
+@admin_router.post("/{number}/boosters/{booster_id}/pay", response_model=RunCrew)
+async def pay_too(
+    number: RunNumber, booster_id: UUID, tasks: BackgroundTasks, admin: User = require_permission(MANAGE_ORDERS),
+    db: AsyncSession = Depends(get_db),
+):
+    """A run was closed without somebody who finished it: Booster Pays pays them the same as the others, and the platform puts it."""
+    run, who, gold = await raid_night.pay_too(db, number, booster_id, admin)
+    await db.commit()
+    await raid_notices.tell_paid_too(db, run, who, gold, tasks)
+    return await _as_they_read(db, number, admin)
 
 
 # ---------------------------------------------------------------------------------- who has a seat in one
@@ -214,6 +227,16 @@ def _add_seat_routes(to: APIRouter, asks: Callable, source: str) -> None:
     async def cannot_come(number: RunNumber, tasks: BackgroundTasks, who: User | None = Depends(asks), db: AsyncSession = Depends(get_db)):
         """After the limit: they say that they cannot come, and nothing is given back."""
         await raid_seats.say_absent(db, number, refuse_nobody(who), source, tasks)
+        return await _seat_as_they_read(db, number, who)
+
+    @to.post("/{number}/seat/wrong", response_model=SeatPage)
+    async def report_is_wrong(
+        number: RunNumber, data: Objection, tasks: BackgroundTasks, who: User | None = Depends(asks), db: AsyncSession = Depends(get_db),
+    ):
+        """What the report of the run says of them is not right: whoever leads it and the admins hear it before it is closed."""
+        run, character = await raid_night.object_as_customer(db, number, data.objection, refuse_nobody(who))
+        await _save(db, run, who, tasks)
+        await raid_notices.tell_objection(db, run, who, data.objection, tasks, character=character)
         return await _seat_as_they_read(db, number, who)
 
 
@@ -313,7 +336,7 @@ def _add_crew_routes(to: APIRouter, asks: Callable) -> None:
     ):
         """An admin makes room for more customers: for a payment that came without a seat, for example."""
         refuse_unless_can(who, MANAGE_ORDERS)
-        await _save_as_admin(db, await raid_runs.set_seats(db, number, data, who), who, tasks)
+        await _save_and_follow(db, await raid_runs.set_seats(db, number, data, who), who, tasks)
         return await _as_they_read(db, number, who)
 
     @to.post("/{number}/move", response_model=RunCrew)
@@ -322,7 +345,7 @@ def _add_crew_routes(to: APIRouter, asks: Callable) -> None:
     ):
         """An admin gives the run another date, as in the panel."""
         refuse_unless_can(who, MANAGE_ORDERS)
-        await _save_as_admin(db, await raid_runs.move_run(db, number, data, who), who, tasks)
+        await _save_and_follow(db, await raid_runs.move_run(db, number, data, who), who, tasks)
         return await _as_they_read(db, number, who)
 
     @to.post("/{number}/cancel", response_model=RunCrew)
@@ -331,7 +354,41 @@ def _add_crew_routes(to: APIRouter, asks: Callable) -> None:
     ):
         """An admin cancels the run, as in the panel. Everybody who has a seat gets everything back."""
         refuse_unless_can(who, MANAGE_ORDERS)
-        await _save_as_admin(db, await raid_runs.cancel_run(db, number, data, who), who, tasks)
+        await _save_and_follow(db, await raid_runs.cancel_run(db, number, data, who), who, tasks)
+        return await _as_they_read(db, number, who)
+
+    @to.post("/{number}/start", response_model=RunCrew)
+    async def start(number: RunNumber, data: RunStart, tasks: BackgroundTasks, who: User = Depends(asks), db: AsyncSession = Depends(get_db)):
+        """The leader or an admin starts the run, from an hour before, and says who has not come. 409 with what is missing, and once if
+        a payment waits for somebody to check it."""
+        await _save_and_follow(db, await raid_night.start_run(db, number, data, who), who, tasks)
+        return await _as_they_read(db, number, who)
+
+    @to.put("/{number}/report", response_model=RunCrew)
+    async def report(number: RunNumber, data: RunReport, tasks: BackgroundTasks, who: User = Depends(asks), db: AsyncSession = Depends(get_db)):
+        """The leader or an admin says how it went. It can be corrected until the run is closed."""
+        await _save(db, await raid_night.report_run(db, number, data, who), who, tasks)
+        return await _as_they_read(db, number, who)
+
+    @to.post("/{number}/wrong", response_model=RunCrew)
+    async def report_is_wrong(
+        number: RunNumber, data: Objection, tasks: BackgroundTasks, who: User = Depends(asks), db: AsyncSession = Depends(get_db),
+    ):
+        """What the report says of a booster is not right."""
+        run = await raid_night.object_as_booster(db, number, data.objection, who)
+        await _save(db, run, who, tasks)
+        await raid_notices.tell_objection(db, run, who, data.objection, tasks)
+        return await _as_they_read(db, number, who)
+
+    @to.post("/{number}/closing", response_model=RunClosing)
+    async def read_closing(number: RunNumber, data: SeatReturns, who: User = Depends(asks), db: AsyncSession = Depends(get_db)):
+        """What closing the run would do with these amounts: what goes back and what each one earns. It saves nothing."""
+        return await raid_night.preview(db, await raid_runs.run_of_number(db, number), data, who)
+
+    @to.post("/{number}/close", response_model=RunCrew)
+    async def close(number: RunNumber, data: RunClose, tasks: BackgroundTasks, who: User = Depends(asks), db: AsyncSession = Depends(get_db)):
+        """An admin closes the run. It is final: what goes back goes back, and the share of each booster is saved."""
+        await _save_and_follow(db, await raid_night.close_run(db, number, data, who), who, tasks)
         return await _as_they_read(db, number, who)
 
 

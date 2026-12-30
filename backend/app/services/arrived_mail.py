@@ -160,6 +160,8 @@ async def _what_happened(db: AsyncSession, order: Order, written: Written) -> tu
     if written.handed_over and order.gold_with_advertiser:
         left = (await summaries(db, [order]))[order.id].left
         return f"{left:,}g is left to hand over.", left
+    if order.gold_to_give_back:
+        return f"The run of this seat is over: {order.gold_to_give_back:,}g goes back to {customer}.", 0
     if (left := order.total_gold - order.gold_paid) > 0:
         return f"{left:,}g is left to pay.{moved}", left
     starts = "The order starts." if written.before == OrderStatus.PENDING else "The order is paid."

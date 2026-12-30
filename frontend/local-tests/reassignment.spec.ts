@@ -88,8 +88,8 @@ test('Reassign an active order across open sessions and queue one payout', { tag
     status: 'completed', booster_id: second.id, gold_paid: 50000,
   });
   const { queue } = await api(admin.page, '/booster-payments/queue');
-  const payouts = queue.flatMap((item: { booster_id: string; unpaid_orders: { order_id: string; payout_amount: number }[] }) =>
-    item.unpaid_orders.filter(o => o.order_id === order.id).map(o => [item.booster_id, o.payout_amount]));
+  const payouts = queue.flatMap((item: { booster_id: string; unpaid_orders: { order_ids: string[]; payout_amount: number }[] }) =>
+    item.unpaid_orders.filter(o => o.order_ids[0] === order.id).map(o => [item.booster_id, o.payout_amount]));
   expect(payouts).toEqual([[second.id, 32500]]);
   await test.step('One payout stays reserved until the correct booster confirms', async () => {
     const panel = admin.page;

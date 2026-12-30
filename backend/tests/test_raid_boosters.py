@@ -131,7 +131,7 @@ async def test_what_a_booster_reads_before_they_sign_up(side, schedule, ana, bea
     ]
     assert page["armor_filled"] == 1  # the paladin who leads
     # Nothing is sold, so all the seats count as the cheapest one: 8 x (260,000 - 13,000) // 20
-    assert page["pay"] == {"sold": 0, "seats": 8, "share": 98_800, "leader": 202_800}
+    assert page["pay"] == {"sold": 0, "seats": 8, "share": 98_800, "leader": 202_800, "is_final": False}
     assert page["cannot_sign_up"] is None
     # Who is in, who goes and who waits are not for somebody who is outside
     assert [page[what] for what in ("crew", "customers", "table", "waiting", "can_manage", "can_choose_leader")] == [None] * 4 + [False] * 2
@@ -146,7 +146,7 @@ async def test_what_it_pays_at_least_follows_what_is_sold(schedule, edit, buy, d
 
     pay = (await done("web", bea, "GET", run, "crew"))["pay"]
 
-    assert pay == {"sold": 1, "seats": 8, "share": 37_050 + 7 * 12_350, "leader": 37_050 + 7 * 12_350 + 39_000 + 7 * 13_000}
+    assert pay == {"sold": 1, "seats": 8, "share": 37_050 + 7 * 12_350, "leader": 37_050 + 7 * 12_350 + 39_000 + 7 * 13_000, "is_final": False}
 
 
 async def test_the_rest_of_the_seats_cost_what_can_still_be_sold(admin_client, schedule, edit, done, bea, raid, running, db_session):  # noqa: F811
@@ -164,7 +164,7 @@ async def test_the_rest_of_the_seats_cost_what_can_still_be_sold(admin_client, s
     row.cancel_until = row.sales_close_at = raid_runs._utc_now_naive()
     await db_session.commit()
 
-    assert (await done("web", bea, "GET", run, "crew"))["pay"] == {"sold": 0, "seats": 3, "share": 0, "leader": 0}
+    assert (await done("web", bea, "GET", run, "crew"))["pay"] == {"sold": 0, "seats": 3, "share": 0, "leader": 0, "is_final": False}
 
 
 async def test_the_form_comes_with_the_character_that_they_linked(schedule, bea, done, signs_up, db_session):
@@ -667,7 +667,7 @@ async def test_the_table_has_who_waits_and_who_goes(schedule, ana, bea, cruz, ad
     await signs_up(bea, run, note="Frost too", killed_bosses=True)
     await signs_up(cruz, run, plays=PRIEST)
     await accepts(ana, run, cruz)
-    await buy(await _row(db_session, run), "VIP", "Voidheart", character_name="Thrall", character_realm="Draenor", character_class="shaman")
+    seat = await buy(await _row(db_session, run), "VIP", "Voidheart", character_name="Thrall", character_realm="Draenor", character_class="shaman")
 
     for who in (ana, admin_user):
         page = await done("web", who, "GET", run, "crew")
@@ -680,8 +680,8 @@ async def test_the_table_has_who_waits_and_who_goes(schedule, ana, bea, cruz, ad
         }
         assert (page["waiting"], page["can_manage"], page["can_choose_leader"]) == (1, True, who is admin_user)
         assert page["customers"] == [{
-            "character_name": "Thrall", "character_realm": "Draenor", "character_class": "shaman", "armor": "mail", "seat": "VIP", "item": "Voidheart",
-            "is_absent": False,
+            "seat_id": str(seat.id), "character_name": "Thrall", "character_realm": "Draenor", "character_class": "shaman", "armor": "mail", "seat": "VIP", "item": "Voidheart",
+            "is_absent": False, "item_result": None,
         }]
 
 

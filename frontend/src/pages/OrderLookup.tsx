@@ -45,14 +45,16 @@ function OrderLookup() {
   const isOpen = !!order && !['completed', 'cancelled'].includes(order.status)
   // Gold can arrive for an order that was cancelled already, also after another refund, and then it is given back.
   const isCancelled = order?.status === 'cancelled'
-  const waitsForRefund = isCancelled && ((!!order.refund && order.refund.status !== 'refunded') || !!order.collected_by?.has)
+  // A seat of a raid run too, once it is closed: a part of it can go back, also later if a dispute decides it.
+  const canGoBack = isCancelled || !!order?.seat && order.status === 'completed'
+  const waitsForRefund = canGoBack && ((!!order.refund && order.refund.status !== 'refunded') || !!order.collected_by?.has)
   // Team changes and refund receipts may arrive from Discord while the lookup is open. An unpaid
   // order can be cancelled at its deadline: the page must not go on asking for gold.
   const asksByItself = waitsForRefund || (isOpen && (order.required_boosters > 1 || order.status === 'pending'))
   const { data: refreshed } = useQuery({
     queryKey: ['order-lookup', order?.id, user?.id],
     queryFn: async () => (await ordersApi.lookup(order!.order_number)).data as Order,
-    enabled: isAuthenticated && (isOpen || isCancelled),
+    enabled: isAuthenticated && (isOpen || canGoBack),
     refetchInterval: asksByItself ? 15000 : false,
   })
   useEffect(() => {
@@ -613,7 +615,7 @@ function OrderLookup() {
                   </p>
                 </div>
               )}
-              {order.status === 'completed' && (
+              {order.status === 'completed' && !order.seat && (
                 <div className="bg-wow-gold/10 border border-wow-gold/50 rounded p-4">
                   <p className="text-wow-gold">
                     <strong>Completed!</strong> Your boost has been completed. Thank you
@@ -621,11 +623,12 @@ function OrderLookup() {
                   </p>
                 </div>
               )}
-              {order.status === 'cancelled' && (
+              {canGoBack && (
                 <OrderRefund key={order.id} order={order} onConfirmed={user?.id === order.customer_id
                   ? refund => {
                     dropEarlierRead()
-                    setOrder(current => current?.id === order.id ? { ...current, refund, gold_paid: 0 } : current)
+                    const left = isCancelled ? 0 : Math.max(0, order.gold_paid - (order.refund?.amount ?? 0))
+                    setOrder(current => current?.id === order.id ? { ...current, refund, gold_paid: left } : current)
                   }
                   : undefined} />
               )}
@@ -648,7 +651,7 @@ function OrderLookup() {
         )}
 
         {/* Live Tracking for in-progress orders */}
-        {order && order.status === 'in_progress' && (
+        {order && order.status === 'in_progress' && !order.seat && (
           <div className="mt-8">
             <LiveTracker orderId={order.id} orderStatus={order.status} isWsConnected={isConnected} />
           </div>
@@ -662,7 +665,7 @@ function OrderLookup() {
         )}
 
         {/* Order Timeline for in-progress orders */}
-        {order && (order.status === 'in_progress' || order.status === 'completed') && (
+        {order && !order.seat && (order.status === 'in_progress' || order.status === 'completed') && (
           <div className="mt-8">
             <OrderTimeline
               orderId={order.id}
@@ -674,15 +677,17 @@ function OrderLookup() {
         )}
 
         {/* Feedback Survey for completed orders */}
-        {order && order.status === 'completed' && (
+        {order && order.status === 'completed' && (!order.seat || order.seat.can_review) && (
           <div className="mt-8">
             <FeedbackSurvey
               orderId={order.id}
               orderStatus={order.status}
-              boosters={order.required_boosters}
+              boosters={order.seat ? 1 : order.required_boosters}
               hasReview={hasReview}
               hasReviewLoaded={hasReviewFetched}
               onReviewSubmitted={() => refetchHasReview()}
+              // A part of a seat can still go back: its receipt is on this page, and the window would be over it
+              autoPopup={!order.refund || order.refund.status === 'refunded'}
             />
           </div>
         )}

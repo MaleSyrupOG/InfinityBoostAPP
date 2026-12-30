@@ -3,7 +3,7 @@ import logging
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import Float, case, func, select
+from sqlalchemy import Float, String, case, cast, func, select
 from sqlalchemy.orm import selectinload
 from uuid import UUID
 from datetime import timedelta
@@ -32,7 +32,9 @@ from app.services.bot_webhook import tell_ticket
 from app.services.notification_service import notify_booster_assigned, notify_order_status_change
 from app.services.team_sync import tell_customer
 from app.services.assembly_service import booster_share, estimated_share
-from app.services.booster_stats import counts_for_acceptance, minutes_to_answer, review_credits, review_of_place
+from app.services.booster_stats import (
+    counts_for_acceptance, job, jobs, minutes_to_answer, review_credits, review_of_place, was_accepted,
+)
 
 from app.routers.orders._helpers import (
     _fetch_queue_orders,
@@ -159,6 +161,18 @@ async def get_my_earnings(
     return await booster_earnings(db, user.id)
 
 
+async def _jobs_of(db: AsyncSession, order_ids: list[str]) -> dict[str, dict]:
+    """How a booster reads each job that they finished, by one of its orders: the order, or the raid run that it is a seat of. They open the
+    run, and not the orders of its customers."""
+    return {str(order.id): {
+        "order_id": str(order.id), "order_number": order.raid_run.name if order.raid_run else order.order_number,
+        "run_number": order.raid_run.number if order.raid_run else None, "completed_at": order.completed_at,
+        "service_name": (service.name if order.raid_run and service else order.sold_as(service)) or "[Deleted Service]",
+    } for order, service in await db.execute(
+        select(Order, Service).join(Service, Order.service_id == Service.id, isouter=True).where(Order.id.in_([UUID(one) for one in order_ids]))
+    )}
+
+
 async def booster_earnings(db: AsyncSession, user_id: UUID) -> BoosterEarningsResponse:
     """Shared by the web and Discord. A slot only earns gold on completion."""
     base_filter = [
@@ -190,37 +204,19 @@ async def booster_earnings(db: AsyncSession, user_id: UUID) -> BoosterEarningsRe
     pending_earnings = int(agg_row.pending_earnings)
     confirmed_earnings = int(agg_row.confirmed_earnings)
 
-    # Recent entries with SQL-level LIMIT
-    entries_result = await db.execute(
-        select(OrderBooster, Order, Service)
-        .join(Order, OrderBooster.order_id == Order.id)
-        .join(Service, Order.service_id == Service.id, isouter=True)
-        .where(*base_filter)
-        .order_by(Order.created_at.desc())
-        .limit(50)
-    )
-
-    entries: list[EarningsEntryResponse] = []
-    for ob, order, service in entries_result.all():
-        amount = booster_share(order, ob.payout_amount)
-
-        if ob.payment_status == PaymentStatus.PAID:
-            status_label = "confirmed"
-        elif ob.payment_status == PaymentStatus.UNPAID:
-            status_label = "pending"
-        else:
-            continue
-
-        entries.append(
-            EarningsEntryResponse(
-                order_id=str(order.id),
-                order_number=order.order_number,
-                service_name=order.sold_as(service) or "[Deleted Service]",
-                gold_amount=amount,
-                status=status_label,
-                completed_at=order.completed_at,
-            )
-        )
+    # Recent entries with SQL-level LIMIT. A raid run is one of them, with all of its seats: they are paid at once
+    # Nobody confirms a share of 0, as the one of a seat that went back whole: what has nothing to be paid waits for nothing
+    since = func.max(Order.created_at)
+    paid = func.coalesce(func.bool_and(OrderBooster.payment_status == PaymentStatus.PAID).filter(payout_expr > 0), True)
+    recent = (await db.execute(
+        select(func.min(cast(Order.id, String)), func.sum(payout_expr), paid)
+        .select_from(OrderBooster).join(Order, OrderBooster.order_id == Order.id).where(*base_filter)
+        .group_by(job()).order_by(since.desc()).limit(50)
+    )).all()
+    named = await _jobs_of(db, [order_id for order_id, *_ in recent])
+    entries = [EarningsEntryResponse(
+        **named[order_id], gold_amount=int(gold), status="confirmed" if is_paid else "pending",
+    ) for order_id, gold, is_paid in recent]
 
     return BoosterEarningsResponse(
         pending_earnings=pending_earnings,
@@ -244,11 +240,7 @@ async def get_my_performance(
     agg_result = await db.execute(
         select(
             func.count().filter(
-                OrderBooster.status.in_([
-                    OrderBoosterStatus.ACCEPTED,
-                    OrderBoosterStatus.ACTIVE,
-                    OrderBoosterStatus.COMPLETED,
-                ])
+                was_accepted()
             ).label("accepted_count"),
             func.count().filter(
                 counts_for_acceptance()
@@ -287,36 +279,21 @@ async def get_my_performance(
     total_completions = user.total_completed
 
     # 4. Recent completions with optional rating
-    completions_result = await db.execute(
-        select(OrderBooster, Order, Service, Review)
-        .join(Order, OrderBooster.order_id == Order.id)
-        .join(Service, Order.service_id == Service.id, isouter=True)
-        .outerjoin(Review, review_of_place())
+    finished_at = func.max(OrderBooster.completed_at)
+    recent = (await db.execute(
+        select(func.min(cast(Order.id, String)), finished_at, func.avg(Review.rating))
+        .select_from(OrderBooster).join(Order, OrderBooster.order_id == Order.id).outerjoin(Review, review_of_place())
         .where(
             OrderBooster.booster_id == user.id,
             OrderBooster.status == OrderBoosterStatus.COMPLETED,
             Order.status == OrderStatus.COMPLETED,  # as the total counts them
         )
-        .order_by(OrderBooster.completed_at.desc())
-        .limit(20)
-    )
-
-    recent_completions: list[RecentCompletionEntry] = []
-    seen_order_ids: set[str] = set()
-    for ob, order, service, review in completions_result.all():
-        oid = str(order.id)
-        if oid in seen_order_ids:
-            continue
-        seen_order_ids.add(oid)
-        recent_completions.append(
-            RecentCompletionEntry(
-                order_id=oid,
-                order_number=order.order_number,
-                service_name=order.sold_as(service) or "[Deleted Service]",
-                completed_at=ob.completed_at,
-                rating=review.rating if review else None,
-            )
-        )
+        .group_by(job()).order_by(finished_at.desc()).limit(20)
+    )).all()
+    named = await _jobs_of(db, [order_id for order_id, *_ in recent])
+    recent_completions = [RecentCompletionEntry(**{
+        **named[order_id], "completed_at": completed_at, "rating": round(rating) if rating is not None else None,
+    }) for order_id, completed_at, rating in recent]
 
     return BoosterPerformanceResponse(
         total_completions=total_completions,
@@ -362,7 +339,7 @@ async def get_performance_trends(
     data_result = await db.execute(
         select(
             trunc_expr.label("period"),
-            func.count().label("completions"),
+            jobs().label("completions"),
             func.avg(Review.rating).label("avg_rating"),
             minutes_to_answer().label("avg_response_minutes"),
             func.sum(payout_expr).label("earnings"),
@@ -397,7 +374,7 @@ async def get_performance_trends(
                 (OrderBooster.completed_at >= start_dt, "current"),
                 else_="previous",
             ).label("period_type"),
-            func.count().label("completions"),
+            jobs().label("completions"),
             func.avg(Review.rating).label("avg_rating"),
             minutes_to_answer().label("avg_response_minutes"),
             func.sum(payout_expr).label("earnings"),
@@ -455,9 +432,10 @@ async def get_performance_percentiles(
     booster_agg = (
         select(
             OrderBooster.booster_id,
-            func.count().label("completions"),
+            jobs().label("completions"),
             minutes_to_answer().label("avg_response_minutes"),
         )
+        .join(Order, Order.id == OrderBooster.order_id)
         .where(OrderBooster.status == OrderBoosterStatus.COMPLETED)
         .group_by(OrderBooster.booster_id)
         .having(func.count() >= 1)
@@ -478,11 +456,7 @@ async def get_performance_percentiles(
             OrderBooster.booster_id,
             (
                 func.count().filter(
-                    OrderBooster.status.in_([
-                        OrderBoosterStatus.ACCEPTED,
-                        OrderBoosterStatus.ACTIVE,
-                        OrderBoosterStatus.COMPLETED,
-                    ])
+                    was_accepted()
                 ).cast(Float)
                 / func.count().filter(
                     counts_for_acceptance()

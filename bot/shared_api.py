@@ -436,6 +436,28 @@ class SharedAPIClient:
     async def move_run(self, number: int, discord_id: int, changes: dict) -> dict | None:
         return await self._ask("post", f"/bot/raids/{number}/move?discord_id={discord_id}", changes)
 
+    async def start_run(self, number: int, discord_id: int, sent: dict) -> dict | None:
+        """POST /bot/raids/{number}/start: who has not come, and how many payments that nobody checked they read of."""
+        return await self._ask("post", f"/bot/raids/{number}/start?discord_id={discord_id}", sent)
+
+    async def report_run(self, number: int, discord_id: int, report: dict) -> dict | None:
+        """PUT /bot/raids/{number}/report: how the whole run went. It can be sent again until it is closed."""
+        return await self._ask("put", f"/bot/raids/{number}/report?discord_id={discord_id}", report)
+
+    async def report_is_wrong(self, number: int, discord_id: int, objection: str) -> dict | None:
+        return await self._ask("post", f"/bot/raids/{number}/wrong?discord_id={discord_id}", {"objection": objection})
+
+    async def seat_report_is_wrong(self, number: int, discord_id: int, objection: str) -> dict | None:
+        """The same for a customer."""
+        return await self._ask("post", f"/bot/raids/{number}/seat/wrong?discord_id={discord_id}", {"objection": objection})
+
+    async def read_closing(self, number: int, discord_id: int, returns: list[dict]) -> dict | None:
+        """POST /bot/raids/{number}/closing: what closing it does with these amounts. It saves nothing."""
+        return await self._ask("post", f"/bot/raids/{number}/closing?discord_id={discord_id}", {"returns": returns})
+
+    async def close_run(self, number: int, discord_id: int, sent: dict) -> dict | None:
+        return await self._ask("post", f"/bot/raids/{number}/close?discord_id={discord_id}", sent)
+
     async def cancel_run(self, number: int, discord_id: int, version: int) -> dict | None:
         return await self._ask("post", f"/bot/raids/{number}/cancel?discord_id={discord_id}", {"version": version})
 

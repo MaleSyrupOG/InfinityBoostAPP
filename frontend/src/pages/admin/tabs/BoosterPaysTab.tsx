@@ -29,6 +29,7 @@ interface EarningEntry {
   order_id: string
   order_booster_id: string | null
   order_number: string
+  run_number?: number | null
   status: string
   service_name: string
   booster_id: string

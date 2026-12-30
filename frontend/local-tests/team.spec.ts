@@ -126,7 +126,7 @@ test('Active Orders elects a leader who recruits three boosters', { tag: '@team'
   expect(payments).toHaveLength(4);
   for (const booster of boosters) {
     const payment = payments.find((row: { booster_id: string }) => row.booster_id === booster.id);
-    expect(payment.unpaid_orders).toContainEqual(expect.objectContaining({ order_id: order.id, payout_amount: 8125 }));
+    expect(payment.unpaid_orders).toContainEqual(expect.objectContaining({ order_ids: [order.id], payout_amount: 8125 }));
   }
   await Promise.all([admin, lead].map(({ page }) => page.close()));
 });

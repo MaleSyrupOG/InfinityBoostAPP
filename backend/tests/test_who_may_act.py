@@ -91,9 +91,12 @@ IN_THEIR_WAY = {
     **dict.fromkeys((
         "POST /booster/raids/{number}/boosters/{booster_id}/accept", "POST /booster/raids/{number}/boosters/{booster_id}/decline",
         "PUT /booster/raids/{number}/boosters/{booster_id}/spec",
+        "POST /booster/raids/{number}/start", "PUT /booster/raids/{number}/report",  # test_raid_night.py: test_who_starts_and_reports_it
     ), "the leader of the run, and the admins of the orders"),
     # test_raid_boosters.py: test_only_an_admin_of_the_orders_changes_the_run
     **{f"POST /booster/raids/{{number}}/{what}": "the admins of the orders" for what in ("leader", "seats", "move", "cancel")},
+    # test_raid_night.py: test_an_admin_reads_what_goes_back_and_what_each_one_earns, test_who_leads_it_does_not_close_it
+    **{f"POST /booster/raids/{{number}}/{what}": "the admins of the orders" for what in ("closing", "close")},
 }
 OF_WHOEVER_ASKS = {
     "their account": ("GET /auth/me", "PATCH /auth/me", "PATCH /admin/me/walkthrough", "POST /admin/me/walkthrough/reset"),
@@ -105,6 +108,7 @@ OF_WHOEVER_ASKS = {
         "GET /orders/my-performance/percentiles", "POST /orders/{order_id}/roll", "POST /orders/{order_id}/accept-assignment",
         "POST /orders/{order_id}/decline-assignment", "GET /operations/shifts/my",
         "GET /booster/raids", "GET /booster/raids/{number}/crew", "PUT /booster/raids/{number}/signup", "POST /booster/raids/{number}/withdraw",
+        "POST /booster/raids/{number}/wrong",
     ),
     "only the leader of the team": ("POST /orders/{order_id}/team/start",),
     "only the customer of the order": (
@@ -113,6 +117,7 @@ OF_WHOEVER_ASKS = {
         "GET /customer/orders/{order_id}/has-review", "GET /customer/orders/{order_id}/review",
         *(f"{method} /raids/{{number}}/{what}" for method, what in (
             ("GET", "seat"), ("POST", "seat"), ("POST", "seat/price"), ("POST", "seat/cancel"), ("POST", "seat/absent"),
+            ("POST", "seat/wrong"),
         )),
     ),
     "theirs as a customer": (

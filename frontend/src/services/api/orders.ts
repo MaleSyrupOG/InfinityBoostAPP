@@ -248,6 +248,8 @@ export interface AssignedOrder {
 export interface EarningsEntry {
   order_id: string
   order_number: string
+  /** It is a raid run, with all of its seats: a booster opens the run, and not the orders of its customers. */
+  run_number?: number | null
   service_name: string
   gold_amount: number
   status: 'pending' | 'confirmed'
@@ -264,6 +266,7 @@ export interface BoosterEarnings {
 export interface RecentCompletion {
   order_id: string
   order_number: string
+  run_number?: number | null
   service_name: string
   completed_at: string | null
   rating: number | null

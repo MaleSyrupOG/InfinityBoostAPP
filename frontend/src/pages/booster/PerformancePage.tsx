@@ -7,6 +7,7 @@ import { useAuth } from '../../context/AuthContext'
 import { hasRole } from '../../services/api/auth'
 import { ordersApi } from '../../services/api'
 import type { RecentCompletion } from '../../services/api'
+import { ROUTES } from '../../constants/routes'
 import { SEO } from '../../components/SEO'
 import { Star } from 'lucide-react'
 import CompletionsTrendChart from '../../components/booster/charts/CompletionsTrendChart'
@@ -295,7 +296,9 @@ export default function PerformancePage() {
                     {perf.recent_completions.map((entry: RecentCompletion) => (
                       <div key={entry.order_id} className="flex items-center justify-between py-2 border-b border-gray-700">
                         <div className="flex items-center gap-3">
-                          <span className="text-sm font-mono text-gray-300">{entry.order_number}</span>
+                          {entry.run_number
+                        ? <Link to={ROUTES.boosterRaidRun(entry.run_number)} className="text-sm font-mono text-wow-gold hover:underline">{entry.order_number}</Link>
+                        : <span className="text-sm font-mono text-gray-300">{entry.order_number}</span>}
                           <span className="text-sm text-gray-400">{entry.service_name}</span>
                         </div>
                         <div className="flex items-center gap-3">

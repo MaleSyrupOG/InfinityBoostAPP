@@ -48,11 +48,13 @@ export default function OrderRefund({ order, admin, onConfirmed }: Props) {
       </p>
     )
   }
-  if (!refund || order.status !== 'cancelled') return null
+  // A part of a seat goes back too, once its raid run is closed
+  if (!refund || order.status !== 'cancelled' && !order.seat) return null
 
   const done = refund.status === 'refunded'
   const expired = refund.status === 'expired'
   const reissue = refund.status !== 'pending'
+  const isPart = order.status !== 'cancelled'
   const amount = refund.amount.toLocaleString('en-US') + 'g'
   const allowConfirm = !admin && onConfirmed && refund.status === 'awaiting_confirmation'
   const currentCode = issued && !done && !expired &&
@@ -113,6 +115,7 @@ export default function OrderRefund({ order, admin, onConfirmed }: Props) {
         </div>
       ) : admin ? (
         <>
+          {isPart && order.seat?.return_why && <p className="text-gray-300 break-words">Return gold: a part of this seat. {order.seat.return_why}.</p>}
           <p className="text-gray-300">{reissue
             ? 'The return was already recorded. Replace the code only if needed. Do not send gold again.'
             : 'Return the gold in-game before generating a code. This button only records the return.'}</p>
