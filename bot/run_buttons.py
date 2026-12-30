@@ -17,7 +17,7 @@ from raid_embed import as_many as _as_many, class_name, lasts, plays, role_count
 from roll_embed import ROLE_LABELS, local_time
 from talk import NO_ANSWER, name_of as _name, refused_by_the_api as _refused, say as _say
 from validation import as_text
-from wording import counted, percent
+from wording import counted
 
 FIELD = 1024  # the characters that Discord takes in a field
 WHILE_THEY_GO = ("scheduled", "in_progress")  # somebody can still sign up, get in or leave
@@ -91,18 +91,19 @@ class RunButton(
 
 
 def _pay(page: dict) -> str:
+    """What whoever reads it gets, and nobody else: the web says the same (RunPay in components/raids/RunFacts.tsx)."""
     pay = page["pay"]
+    gold = pay["leader" if page["is_leader"] else "share"]
     if pay.get("is_final"):
-        gold = pay["leader" if page["is_leader"] else "share"]
         return f"**{gold:,}g**. An admin sends it to you, and you confirm it." if gold else "Nothing: everything went back to its customers."
     if page["run"]["status"] in ("in_progress", "reported", "completed"):
         sure = "The run is being closed now, and it is final after that." if page["run"]["status"] == "completed" \
             else "An admin says it when they close the run."
-        return f"About **{pay['share']:,}g**, and {pay['leader']:,}g for the leader. {sure}"
-    if not pay["share"]:
+        return f"About **{gold:,}g**. {sure}"
+    if not gold:
         return "Nothing yet: no seat is sold, and the sales are closed."
     sold = f"{pay['sold']} of {pay['seats']} seats {'is' if pay['sold'] == 1 else 'are'} sold"
-    return f"About **{pay['share']:,}g** at least, and {pay['leader']:,}g for the leader. {sold}" \
+    return f"About **{gold:,}g** at least. {sold}" \
         + (", and the others count at the cheapest price." if pay["sold"] < pay["seats"] else ".")
 
 
@@ -116,15 +117,13 @@ def _needs(embed: discord.Embed, page: dict) -> None:
 
 def offer_embed(page: dict) -> discord.Embed:
     """What a booster reads before they sign up."""
-    run, extra = page["run"], f"{percent(page['leader_extra_bp'] / 100)} of the part of the boosters for organizing it"
+    run = page["run"]
     embed = discord.Embed(title=f"Sign up for {run_title(run)}", color=looks.RUN[run["status"]].color, description="Read it, and then choose your class.")
     embed.add_field(name="When", value=when(run), inline=False)
     if run["service"]["estimated_minutes"]:
         embed.add_field(name="Lasts", value=lasts(run["service"]["estimated_minutes"]), inline=False)
     embed.add_field(name="Your Payout", value=_pay(page), inline=False)
-    embed.add_field(
-        name="Leader", inline=False, value=f"{as_text(page['leader'])}, who gets {extra}" if page["leader"] else f"Nobody yet. They get {extra}",
-    )
+    embed.add_field(name="Leader", value=as_text(page["leader"] or "Nobody yet"), inline=False)
     _needs(embed, page)
     embed.set_footer(text="An estimate until the run is closed. Who does not come, or leaves, is not paid.")
     return embed
@@ -177,11 +176,12 @@ class SignupModal(discord.ui.Modal):
                 for label, value in (("No", "no"), ("Yes", "yes"))
             ]),
         )
-        self.note = discord.ui.TextInput(
-            label="Note for the leader", style=discord.TextStyle.paragraph, required=False, max_length=300, default=me.get("note") or None,
+        self.written = me.get("note") or ""
+        self.note = None if page["is_leader"] else discord.ui.TextInput(  # it is for the leader, who does not write to themselves
+            label="Note for the leader", style=discord.TextStyle.paragraph, required=False, max_length=300, default=self.written or None,
             placeholder="What else you can play, for example",
         )
-        for part in (self.spec, self.character, self.realm, self.killed, self.note):
+        for part in filter(None, (self.spec, self.character, self.realm, self.killed, self.note)):
             self.add_item(part)
 
     async def on_submit(self, interaction: discord.Interaction) -> None:
@@ -189,7 +189,7 @@ class SignupModal(discord.ui.Modal):
         spec = self.spec.component.values[0]
         answer = await interaction.client.shared_api.sign_up_for_run(self.number, interaction.user.id, {
             "character_name": self.character.value, "character_realm": self.realm.value, "character_class": self.wow_class["key"], "spec": spec,
-            "killed_bosses": self.killed.component.values[0] == "yes", "note": self.note.value,
+            "killed_bosses": self.killed.component.values[0] == "yes", "note": self.note.value if self.note else self.written,
         })
         if await _refused(interaction, answer):
             return
@@ -251,28 +251,35 @@ async def _my_raid(interaction: discord.Interaction, page: dict, classes: list[d
         return
     embed = discord.Embed(title=run_title(run), description=_how_they_are(page), color=looks.RUN[run["status"]].color)
     embed.add_field(name="When", value=when(run), inline=False)
-    embed.add_field(name="You Play", value=f"{plays(me)} · {_character(me) or 'no character yet'}", inline=False)
+    view, character = MyRaidView(page, classes), _character(me)
+    embed.add_field(name="You Play", inline=False, value=(
+        f"{plays(me)}\nWrite your character, so that the others know whom to look for." if view.lacks_character
+        else f"{plays(me)} · {character or 'no character yet'}"
+    ))
     if me["status"] == "finished" and run["status"] != "cancelled" or me["status"] in ("applied", "accepted") and run["status"] in WHILE_THEY_GO:
         embed.add_field(name="Your Payout", value=_pay(page), inline=False)
         if not page["is_leader"]:
             embed.add_field(name="Leader", value=as_text(page["leader"] or "Nobody yet"), inline=False)
-    view = MyRaidView(page, classes)
     await _say(interaction, embed=embed, **({"view": view} if view.children else {}))
 
 
 class MyRaidView(discord.ui.View):
     def __init__(self, page: dict, classes: list[dict]) -> None:
         super().__init__(timeout=600)
-        self.page, self.classes, status = page, classes, page["me"]["status"]
+        self.page, self.classes, self.lacks_character, status = page, classes, False, page["me"]["status"]
         if page.get("can_object"):
             self.add_item(RunButton("wrong", page["run"]["number"]))
         if page["run"]["status"] not in WHILE_THEY_GO or status not in ("applied", "accepted"):
             return
         # Who waits, and whoever an admin named the leader, who did not write what they play
-        correct = [] if page["cannot_sign_up"] else [("Correct it", discord.ButtonStyle.primary, self.correct)]
-        add_buttons(self, [*correct, ("Withdraw" if status == "applied" else LABELS["leave"], discord.ButtonStyle.danger, self.leave)])
+        writes = []
+        if not page["cannot_sign_up"]:
+            self.lacks_character = not page["me"]["character_name"]
+            writes = [("Add your character", discord.ButtonStyle.primary, self.write) if self.lacks_character
+                      else ("Edit", discord.ButtonStyle.secondary, self.write)]
+        add_buttons(self, [*writes, ("Withdraw" if status == "applied" else LABELS["leave"], discord.ButtonStyle.danger, self.leave)])
 
-    async def correct(self, interaction: discord.Interaction) -> None:
+    async def write(self, interaction: discord.Interaction) -> None:
         await interaction.response.edit_message(embed=offer_embed(self.page), view=ClassView(self.page, self.classes))
 
     async def leave(self, interaction: discord.Interaction) -> None:

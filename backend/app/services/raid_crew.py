@@ -19,7 +19,7 @@ from app.models.booster_character import BoosterCharacter
 from app.models.order import Order, OrderBooster, OrderStatus, _utc_now_naive
 from app.models.raid import ENDED, IN_THE_RUN, TAKES_A_SEAT, WENT, RaidRun, RaidRunPrice, RaidSeat, RaidSignup
 from app.models.user import User
-from app.permissions import MANAGE_ORDERS, has_permission, refuse_unless_can
+from app.permissions import MANAGE_ORDERS, MANAGE_PAYMENTS, has_permission, refuse_unless_can
 from app.schemas.raid import (
     AcceptBooster, BotRun, ChannelMember, CrewMember, LeaderChoice, LinkedCharacter, MySignup, PaidTicket, PublicRun, ReportRead, RoleCount,
     RunChannel, RunCrew, RunCustomer, RunForBooster, RunLeader, RunPay, SeatForAdmins, SignupWrite, SpecChange, TableRow,
@@ -439,13 +439,20 @@ def _table(run: RaidRun, boosters: Boosters, roles: Sequence[RoleCount]) -> list
     ]
 
 
+def _reads_what_the_leader_earns(run: RaidRun, who: User) -> bool:
+    """Each booster reads what they get. That the leader gets another amount is for the leader, and for the admins who decide it or pay it."""
+    return run.leader_id == who.id or has_permission(who, MANAGE_ORDERS) or has_permission(who, MANAGE_PAYMENTS)
+
+
 def _for_booster(run: RaidRun, page: dict, boosters: Boosters, pay: RunPay, who: User) -> dict:
     """What every booster reads of a run, and how they are in it: a RunForBooster."""
     mine, going = next((signup for signup, one in boosters if one.id == who.id), None), _in_it(boosters)
     manages = leads_now(run, who) or has_permission(who, MANAGE_ORDERS)
+    reads_all = _reads_what_the_leader_earns(run, who)
     return dict(
         run=PublicRun(**page), leader=next((one.discord_username for _, one in boosters if one.id == run.leader_id), None),
-        leader_extra_bp=run.leader_extra_bp, spots_taken=len(going), roles=_roles(run, boosters), pay=pay,
+        leader_extra_bp=run.leader_extra_bp if reads_all else None, spots_taken=len(going), roles=_roles(run, boosters),
+        pay=pay if reads_all else pay.model_copy(update={"leader": None}),
         armor_filled=sum(CLASSES[signup.character_class].armor == run.armor for signup, _ in going) if run.armor else None,
         me=MySignup.model_validate(mine) if mine else None, is_leader=run.leader_id == who.id,
         waiting=sum(signup.status == "applied" for signup, _ in boosters) if manages else None,

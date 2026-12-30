@@ -39,16 +39,16 @@ logger = logging.getLogger(__name__)
 WAITS = timedelta(days=1)  # Discord says a notice of a run until it starts, and at least for this long
 IN_IT = ("applied", *IN_THE_RUN)
 
-# What each one reads of a change: the title, the text and how Discord shows it (NOTICES in bot/looks.py)
+# What each one reads of a change: the title, the text and how Discord shows it (NOTICES in bot/looks.py). None of them says that the leader
+# earns more: each one reads their own amount
 THEY_READ = {
     "leads": ("You Lead {run}", "You lead {run} ({raid}) as {plays}. It starts {when}. Accept there the boosters that it needs.", "run_leader"),
     "led": ("Another Leader in {run}", "{leader} leads {run} ({raid}) now. You keep your spot as {plays}.", "run_changed"),
     "in": ("You Are in {run}", "You have a spot in {run} ({raid}) as {plays}. It starts {when}.", "run_in"),
     "in_now": ("You Are in {run}", "You have a spot in {run} ({raid}) as {plays}. It has started: go now.", "run_in"),
-    "leads_now": (
-        "You Lead {run}", "You lead {run} ({raid}) now, so you say how it goes on its page, and the extra of its leader is yours.", "run_leader",
-    ),
-    "led_until_now": ("Another Leader in {run}", "{leader} leads {run} ({raid}) now, and the extra of its leader is theirs.", "run_changed"),
+    "leads_now": ("You Lead {run}", "You lead {run} ({raid}) now, so you say how it goes on its page.", "run_leader"),
+    "led_until_now": ("Another Leader in {run}", "{leader} leads {run} ({raid}) now. What you earn is on its page.", "run_changed"),
+    "led_unpaid": ("Another Leader in {run}", "{leader} leads {run} ({raid}) now.", "run_changed"),
     "not_there": (
         "You Are Not in {run}", "{run} ({raid}) goes on without you, so you are not paid for it. If you are there, tell its leader: they can "
         "take you back.", "run_out",
@@ -118,7 +118,9 @@ def _news(was: AsItIs, now: AsItIs, who, before: Place | None, after: Place) -> 
     if now.leader_id == who and was.leader_id != who:
         return ["leads" if now.status == "scheduled" else "leads_now"]
     if now.status == "reported":  # what it says of each one is told on its own (_tell_lines)
-        return ["led_until_now"] if was.leader_id == who and now.leader_id != who else []
+        if was.leader_id != who or now.leader_id == who:
+            return []
+        return ["led_until_now" if new == "finished" else "led_unpaid"]  # the page says what they earn only to who finished it
     if new == "accepted" and old != "accepted":
         return ["in" if now.status == "scheduled" else "in_now"]
     if new in ("absent", "left") and old == "accepted":
@@ -290,10 +292,9 @@ async def tell_it_is_over(db: AsyncSession, run: RaidRun, tasks: BackgroundTasks
     )]
     until = _utc_now_naive() + WAITS
     for who, gold in earned:
-        extra = ", with the extra of its leader" if who.id == run.leader_id else ""
         await _tell(
             db, run, who, f"{run.name} Is Over", f"{_called(run)} is over. " + (
-                f"You earn {gold:,}g{extra}. An admin sends it to you, and you confirm it as always." if gold
+                f"You earn {gold:,}g. An admin sends it to you, and you confirm it as always." if gold
                 else "Everything went back to its customers, so there is nothing to share."
             ), OrderStatus.COMPLETED.value, tasks, until=until,
         )

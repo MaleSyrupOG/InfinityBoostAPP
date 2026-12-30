@@ -61,12 +61,12 @@ export const MY_SIGNUP = {
   character_name: 'Mago', character_realm: 'Draenor', character_class: 'mage', spec: 'fire', killed_bosses: false, note: 'Frost too', status: 'applied',
 };
 export const RUN_FOR_BOOSTER = {
-  run: RUN, leader: 'Ana' as string | null, leader_extra_bp: 500, spots_taken: 2, armor_filled: 1 as number | null,
+  run: RUN, leader: 'Ana' as string | null, leader_extra_bp: null as number | null, spots_taken: 2, armor_filled: 1 as number | null,
   roles: [
     { role: 'tank', filled: 2, needed: 2 }, { role: 'healer', filled: 0, needed: 4 }, { role: 'mdps', filled: 0, needed: 6 },
     { role: 'rdps', filled: 0, needed: 8 },
   ],
-  pay: { sold: 2, seats: 8, share: 154375, leader: 316875 }, me: null as null | typeof MY_SIGNUP, is_leader: false, waiting: null as number | null,
+  pay: { sold: 2, seats: 8, share: 154375, leader: null as number | null }, me: null as null | typeof MY_SIGNUP, is_leader: false, waiting: null as number | null,
 };
 export const member = (booster_id: string, name: string, more: object = {}) => ({
   booster_id, name, character_name: 'Cruzada', character_realm: 'Draenor', character_class: 'paladin', spec: 'protection', role: 'tank', armor: 'plate',
@@ -82,9 +82,9 @@ export const CREW = {
 export const THRALL = {
   seat_id: 'o-9', character_name: 'Thrall', character_realm: 'Draenor', character_class: 'shaman', armor: 'mail', seat: 'VIP', item: 'Voidheart',
 };
-/** As the leader reads it. */
+/** As the leader reads it. The admins read what the leader earns too, and nobody else does. */
 export const TABLE = {
-  ...CREW, is_leader: true, can_manage: true, waiting: 1, me: { ...MY_SIGNUP, status: 'accepted' }, customers: [THRALL],
+  ...CREW, leader_extra_bp: 500, pay: { ...CREW.pay, leader: 316875 }, is_leader: true, can_manage: true, waiting: 1, me: { ...MY_SIGNUP, status: 'accepted' }, customers: [THRALL],
   crew: [member('b-1', 'Ana', { is_leader: true }), member('b-3', 'Cruz')], table: [
     row('b-2', 'Bea', {
       status: 'applied', character_class: 'mage', spec: 'fire', role: 'rdps', armor: 'cloth', killed_bosses: true, note: 'Frost too',

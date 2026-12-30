@@ -1,4 +1,4 @@
-import { useEffect, useId, useState, type FormEvent } from 'react'
+import { useEffect, useId, useState, type FormEvent, type Ref } from 'react'
 import { useNavigate } from 'react-router'
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import type { AxiosError } from 'axios'
@@ -26,7 +26,7 @@ function Line({ name, children, isTotal = false }: { name: string; children: str
 
 /** A customer chooses their seat, reads what it costs and orders it. It is theirs when its payment is confirmed: the page of the order says
  *  how to pay it. Discord asks for the same (bot/seat_buttons.py). */
-export default function BuySeat({ run, onCancel }: { run: RaidRun; onCancel: () => void }) {
+export default function BuySeat({ run, ref, onCancel }: { run: RaidRun; ref: Ref<HTMLFormElement>; onCancel: () => void }) {
   const id = useId(), navigate = useNavigate(), client = useQueryClient()
   const seats = run.sells.filter((sold) => sold.kind === 'seat'), items = run.sells.filter((sold) => sold.kind === 'item')
   const [choice, setChoice] = useState({
@@ -105,7 +105,7 @@ export default function BuySeat({ run, onCancel }: { run: RaidRun; onCancel: () 
   const input = 'input min-h-[44px]'
 
   return (
-    <form aria-label="Buy a seat" onSubmit={submit} className="card p-4 sm:p-6 space-y-5">
+    <form ref={ref} aria-label="Buy a seat" onSubmit={submit} className="card p-4 sm:p-6 space-y-5">
       <h2 className="font-bold text-lg">Buy a seat</h2>
 
       <fieldset className="space-y-2">

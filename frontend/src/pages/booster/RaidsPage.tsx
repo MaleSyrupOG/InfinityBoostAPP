@@ -6,7 +6,7 @@ import { ROUTES } from '../../constants/routes'
 import { SEO } from '../../components/SEO'
 import { FailedQuery } from '../../components/ui/QueryError'
 import StatusBadge from '../../components/ui/StatusBadge'
-import { about, paysThem } from '../../components/raids/RunFacts'
+import { about, paysThem, theirPay } from '../../components/raids/RunFacts'
 import { REGION_LABELS } from '../../types/region'
 import { formatDuration, formatMoment } from '../../utils/format'
 import { rolesMissing } from '../../utils/team'
@@ -51,7 +51,7 @@ function RunCard({ of }: { of: RunForBooster }) {
         {paysThem(of) ? (
           <p>
             <span className="block text-xs text-gray-400">{run.status === 'scheduled' ? 'your payout, at least' : 'your payout, about'}</span>
-            <span className="text-wow-gold text-xl font-black">{of.pay.share > 0 ? about(is_leader ? of.pay.leader : of.pay.share) : 'Nothing yet'}</span>
+            <span className="text-wow-gold text-xl font-black">{theirPay(of) > 0 ? about(theirPay(of)) : 'Nothing yet'}</span>
           </p>
         ) : <p className="text-sm text-gray-400">You are not paid for it</p>}
         <Link to={ROUTES.boosterRaidRun(run.number)} aria-label={`See ${run.name}`} className="btn-primary px-4 min-h-[44px] inline-flex items-center shrink-0">See Run</Link>

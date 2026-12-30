@@ -407,7 +407,7 @@ def test_the_private_message_of_the_report_has_its_button():
 ])
 async def test_my_raid_of_a_booster_in_each_moment(status, run_status, can, says, buttons, press, asked):  # noqa: F811
     asked.page = crew(me={**ME, "status": status}, can_object=can, cannot_sign_up="No", pay={
-        "sold": 2, "seats": 8, "share": 370_500, "leader": 409_500, "is_final": run_status == "completed"})
+        "sold": 2, "seats": 8, "share": 370_500, "leader": None, "is_final": run_status == "completed"})
     asked.page["run"] |= {"status": run_status, "sales": "closed"}
 
     _, sent = said(await press("mine"))
@@ -424,13 +424,13 @@ async def test_my_raid_of_a_booster_in_each_moment(status, run_status, can, says
 
 
 async def test_while_the_seats_are_closed_the_payout_is_not_final(press, asked):  # noqa: F811
-    asked.page = crew(me={**ME, "status": "finished"}, cannot_sign_up="No", pay={"sold": 2, "seats": 8, "share": 370_500, "leader": 409_500, "is_final": False})
+    asked.page = crew(me={**ME, "status": "finished"}, cannot_sign_up="No", pay={"sold": 2, "seats": 8, "share": 370_500, "leader": None, "is_final": False})
     asked.page["run"] |= {"status": "completed", "sales": "closed"}
 
     _, sent = said(await press("mine"))
 
     assert embed_fields(sent["embed"])["Your Payout"] == (
-        "About **370,500g**, and 409,500g for the leader. The run is being closed now, and it is final after that.")
+        "About **370,500g**. The run is being closed now, and it is final after that.")
 
 
 @pytest.mark.parametrize("status, run_status, says", [

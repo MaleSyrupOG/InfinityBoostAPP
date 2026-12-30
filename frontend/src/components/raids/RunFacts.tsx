@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react'
+import type { ReactNode, RefObject } from 'react'
 import { Link } from 'react-router'
 import type { CrewMember, RunCrew, RunForBooster, SeatForAdmins } from '../../services/api'
 import { REGION_LABELS } from '../../types/region'
@@ -25,6 +25,9 @@ export const paysThem = ({ run, me }: RunForBooster) => (
   ['scheduled', 'in_progress'].includes(run.status) ? !['absent', 'left'].includes(me?.status ?? '') : run.status !== 'cancelled' && me?.status === 'finished'
 )
 
+/** What whoever reads it gets. That the leader gets another amount is between them and the admins: the API does not say it to the others. */
+export const theirPay = ({ pay, is_leader }: RunForBooster) => (is_leader ? pay.leader : null) ?? pay.share
+
 /** An estimate, until the run is closed. */
 export const about = (gold: number) => `~${formatGold(gold)}`
 
@@ -35,9 +38,10 @@ const Fact = ({ name, children }: { name: string; children: ReactNode }) => (
   </div>
 )
 
-export function Section({ name, note, children }: { name: string; note?: ReactNode; children: ReactNode }) {
+/** `place`: a form opens in it (hooks/useInPlace.ts). */
+export function Section({ name, note, place, children }: { name: string; note?: ReactNode; place?: RefObject<HTMLDivElement | null>; children: ReactNode }) {
   return (
-    <section aria-label={name} className="card p-4 sm:p-6 min-w-0">
+    <section aria-label={name} ref={place} tabIndex={place && -1} className="card p-4 sm:p-6 min-w-0 scroll-my-4 outline-none">
       <h2 className="font-bold text-lg">{name}</h2>
       {note && <p className="text-sm text-gray-400 mt-1">{note}</p>}
       <div className="mt-3">{children}</div>
@@ -59,18 +63,17 @@ export function RunFacts({ crew: { run, leader } }: { crew: RunForBooster }) {
   )
 }
 
-/** What it pays at least, before anybody signs up for it. `isForAdmin`: they read what each one gets, also if they lead it. */
+/** What it pays at least, before anybody signs up for it. Each one reads what they get. `isForAdmin`: what a booster gets, and the leader. */
 export function RunPay({ crew, isForAdmin = false }: { crew: RunForBooster; isForAdmin?: boolean }) {
-  const { pay, leader_extra_bp } = crew, leads = crew.is_leader && !isForAdmin
-  const left = pay.seats - pay.sold, extra = `${formatPercent(leader_extra_bp / 100)} of the part of the boosters for organizing it`
+  const { pay } = crew, gold = isForAdmin ? pay.share : theirPay(crew), left = pay.seats - pay.sold
   if (pay.is_final) {
     return (
       <Section name={isForAdmin ? 'What it pays' : 'Your payout'}>
         <p className="text-wow-gold text-2xl font-black">
-          {formatGold(leads ? pay.leader : pay.share)}{isForAdmin && <span className="text-sm font-normal text-gray-400"> for each booster</span>}
+          {formatGold(gold)}{isForAdmin && <span className="text-sm font-normal text-gray-400"> for each booster</span>}
         </p>
         <p className="text-sm text-gray-400 mt-1">
-          {isForAdmin ? `Its leader gets ${formatGold(pay.leader)}. They are paid in Booster Payouts.` : 'An admin sends it to you, and you confirm it in Earnings or in Discord.'}
+          {isForAdmin ? `Its leader gets ${formatGold(pay.leader ?? 0)}. They are paid in Booster Payouts.` : 'An admin sends it to you, and you confirm it in Earnings or in Discord.'}
         </p>
       </Section>
     )
@@ -78,10 +81,10 @@ export function RunPay({ crew, isForAdmin = false }: { crew: RunForBooster; isFo
   const isPlayed = ['in_progress', 'reported', 'completed'].includes(crew.run.status)
   return (
     <Section name={isForAdmin ? 'What it pays' : 'Your payout'}>
-      {pay.share > 0 ? (
+      {gold > 0 ? (
         <>
           <p className="text-wow-gold text-2xl font-black">
-            {about(leads ? pay.leader : pay.share)}{isForAdmin && <span className="text-sm font-normal text-gray-400"> for each booster</span>}
+            {about(gold)}{isForAdmin && <span className="text-sm font-normal text-gray-400"> for each booster</span>}
           </p>
           <p className="text-sm text-gray-400 mt-1">
             {crew.run.status === 'completed' ? 'The run is being closed now, and it is final after that.' : isPlayed ? 'With who is in it now. An admin says it when they close the run.' : (
@@ -90,10 +93,11 @@ export function RunPay({ crew, isForAdmin = false }: { crew: RunForBooster; isFo
           </p>
         </>
       ) : <p>Nothing yet: no seat is sold, and the sales are closed.</p>}
-      <p className="text-sm text-gray-400 mt-2">
-        {leads ? `It has your ${extra}. Each of the others gets ${about(pay.share)}.`
-          : `The leader gets ${extra}${pay.leader > 0 ? `: ${about(pay.leader)} in all` : ''}.`}
-      </p>
+      {isForAdmin && (
+        <p className="text-sm text-gray-400 mt-2">
+          The leader gets {formatPercent((crew.leader_extra_bp ?? 0) / 100)} of the part of the boosters for organizing it{pay.leader ? `: ${about(pay.leader)} in all` : ''}.
+        </p>
+      )}
       <p className="text-sm text-gray-400 mt-2">
         It is an estimate until the run is closed: a discount or something that is given back lowers it. Who does not come, or leaves, is not paid.
       </p>

@@ -73,15 +73,15 @@ Una demo nueva empieza con `RUN-1`, de *The Venomous Abyss Heroic · Local*, den
 
 **En la run de ejemplo** cada perfil tiene algo que hacer:
 
-- **Booster**: en [Raid Runs](http://127.0.0.1:13000/booster/raids) responde a los tres que esperan. Lee qué roles faltan y cuánto cobraría cada uno.
-- **Booster 2**, **3** o **4**: abre la run desde esa misma lista, escribe qué juega y pulsa **Sign up**. Falta un tanque.
+- **Booster**: en [Raid Runs](http://127.0.0.1:13000/booster/raids) responde a los tres que esperan. Lee qué roles faltan y cuánto cobraría.
+- **Booster 2**, **3** o **4**: abre la run desde esa misma lista, pulsa **Sign up** y escribe qué juega. Falta un tanque.
 - **Cliente**: en [Raids](http://127.0.0.1:13000/raids) abre la run y pulsa **Buy a seat**.
 - **Administrador**: en [Raid Runs](http://127.0.0.1:13000/admin/raids), **Boosters and seats**, abre el pedido de quien dice que ha pagado y confírmalo con el código que enseña su página.
 
 **Una run entera en diez minutos**, con los perfiles de la demo:
 
 1. Como **Administrador**, pulsa **+ Schedule Run**. Pon la hora dentro de unos 50 minutos, 0,5 horas para cancelar y 0,25 para cerrar las ventas. Con los plazos normales no daría tiempo a comprar. Dos plazas, dos boosters, marca *VIP* y *Shared loot*, y elige a Local Booster como líder, por ejemplo paladín de protección.
-2. Como **Booster**, abre la run, pulsa **Correct it** y escribe tu personaje. Como **Booster 2**, apúntate. Vuelve a **Booster** y pulsa **Accept**.
+2. Como **Booster**, abre la run, pulsa **Add your character** y escribe tu personaje. Como **Booster 2**, apúntate. Vuelve a **Booster** y pulsa **Accept**.
 3. Como **Cliente**, compra la plaza *VIP* y pulsa **Mark Payment Submitted**. Como **Administrador**, confirma el pago: la plaza queda reservada.
 4. Como **Booster**, pulsa **Start the run**. Se puede desde una hora antes. Después rellena **How it went**: por ejemplo, 6 de 8 jefes.
 5. **Cliente** y **Booster 2** leen su línea en la página del pedido y en la de la run, y pueden decir **This is not right**.

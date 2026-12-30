@@ -59,7 +59,7 @@ def _nobody(says: str, missing: str, over: list[str], unnamed: list[str]) -> str
     """The answer when there is nobody to export, with everything that is known of why. `missing`: what was not found, with its title."""
     return " ".join(filter(None, [
         "There is nobody to invite." if over or unnamed else says, f"{_listed(over, 300)}." if over else "",
-        f"Without a character: {_listed(unnamed, 300)}. They write it with **My raid**, **Correct it**, or in the page of the run." if unnamed else "",
+        f"Without a character: {_listed(unnamed, 300)}. They write it with **My raid**, **Add your character**, or in the page of the run." if unnamed else "",
         missing,
     ]))
 

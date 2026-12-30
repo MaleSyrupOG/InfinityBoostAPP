@@ -384,7 +384,7 @@ class RunPay(BaseModel):
     sold: int
     seats: int
     share: int  # each booster
-    leader: int
+    leader: int | None  # only for whoever leads it now, and for the admins of the orders and of the payments
     is_final: bool = False  # it is closed with all of its seats: this is what each one who finished it earns
 
 
@@ -461,7 +461,7 @@ class RunForBooster(BaseModel):
     """A run in the list of a booster."""
     run: PublicRun
     leader: str | None
-    leader_extra_bp: int
+    leader_extra_bp: int | None  # for the ones who read pay.leader
     spots_taken: int
     roles: list[RoleCount]
     armor_filled: int | None  # who wears the one of the run

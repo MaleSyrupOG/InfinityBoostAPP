@@ -98,13 +98,14 @@ test('a raid run with eight customers and twenty boosters, from the calendar to 
   // The leader writes their character, which the admin did not know. The others sign up, one of them in their page
   const leader = await profile('booster');
   await leader.goto(path);
-  await region(leader, 'You').getByRole('button', { name: 'Correct it' }).click();
+  await region(leader, 'You').getByRole('button', { name: 'Add your character' }).click();
   await leader.getByLabel('Character', { exact: true }).fill(BOOSTERS.booster[0]);
   await leader.getByLabel('Realm').fill('Draenor');
   await leader.getByRole('button', { name: 'Save changes' }).click();
   await expect(region(leader, 'You')).toContainText('Protection Paladin · Cruzada-Draenor');
   const adela = await profile('booster5');
   await adela.goto(path);
+  await adela.getByRole('button', { name: 'Sign up' }).click();
   await adela.getByLabel('Class', { exact: true }).selectOption('monk');
   await adela.getByLabel('Specialization').selectOption('mistweaver');
   await adela.getByLabel('Character', { exact: true }).fill(BOOSTERS.booster5[0]);

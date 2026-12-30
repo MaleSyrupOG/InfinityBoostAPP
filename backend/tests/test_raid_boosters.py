@@ -1,8 +1,9 @@
 """The boosters of a run: they sign up, the leader or an admin answers them, and somebody leads it. The same on the web and in Discord.
 
 Covers:
-- What a booster reads before they sign up: the extra of the leader, how long it lasts and at least how much, worked out with what is
-  sold and with the rest of the seats at the cheapest price
+- What a booster reads before they sign up: how long it lasts and at least how much they get, worked out with what is sold and with the rest
+  of the seats at the cheapest price
+- What the leader earns is only for whoever leads the run now and for the admins of the orders and of the payments
 - Signing up, correcting it, withdrawing and "I can't come", and who cannot and why
 - The leader and the admins accept, decline, take out, swap in one step and change a specialization, and nobody else does
 - A role that is full and another armour are a warning. The number of spots is the only limit, with two accepted at once
@@ -25,7 +26,7 @@ from app.models.booster_character import BoosterCharacter
 from app.models.order import OrderStatus
 from app.models.raid import RaidRun, RaidSignup
 from app.models.user import User, UserRole
-from app.permissions import MANAGE_CATALOG
+from app.permissions import MANAGE_CATALOG, MANAGE_ORDERS, MANAGE_PAYMENTS
 from app.schemas.raid import AcceptBooster
 from app.services import raid_crew, raid_runs
 from app.services.raid_pay import share_of
@@ -123,7 +124,7 @@ async def test_what_a_booster_reads_before_they_sign_up(side, schedule, ana, bea
 
     page = await done(side, bea, "GET", run, "crew")
 
-    assert (page["run"]["name"], page["run"]["service"]["estimated_minutes"], page["leader_extra_bp"]) == (run["name"], 180, 500)
+    assert (page["run"]["name"], page["run"]["service"]["estimated_minutes"]) == (run["name"], 180)
     assert (page["leader"], page["spots_taken"], page["me"], page["is_leader"]) == ("Ana", 1, None, False)
     assert page["roles"] == [
         {"role": "tank", "filled": 1, "needed": 2}, {"role": "healer", "filled": 0, "needed": 4},
@@ -131,22 +132,56 @@ async def test_what_a_booster_reads_before_they_sign_up(side, schedule, ana, bea
     ]
     assert page["armor_filled"] == 1  # the paladin who leads
     # Nothing is sold, so all the seats count as the cheapest one: 8 x (260,000 - 13,000) // 20
-    assert page["pay"] == {"sold": 0, "seats": 8, "share": 98_800, "leader": 202_800, "is_final": False}
+    assert page["pay"] == {"sold": 0, "seats": 8, "share": 98_800, "leader": None, "is_final": False}
     assert page["cannot_sign_up"] is None
     # Who is in, who goes and who waits are not for somebody who is outside
     assert [page[what] for what in ("crew", "customers", "table", "waiting", "can_manage", "can_choose_leader")] == [None] * 4 + [False] * 2
 
 
-async def test_what_it_pays_at_least_follows_what_is_sold(schedule, edit, buy, done, bea, account, db_session):  # noqa: F811
-    run = await schedule()
+def _of_the_leader(page: dict) -> tuple:
+    return page["leader_extra_bp"], page["pay"]["leader"]
+
+
+@BOTH
+async def test_only_who_leads_it_and_the_admins_read_what_the_leader_earns(
+    side, web, schedule, ana, bea, cruz, account, admin_user, signs_up, accepts, done,  # noqa: F811
+):
+    """Everybody else reads what they would get, and nothing says that it is another amount for somebody. The answer to whatever they do is
+    the same page. Whoever stops leading it stops reading it."""
+    def admin(name: str, *permissions: str):
+        return account(name, role=UserRole.ADMIN, roles=["customer", "admin"], admin_permissions=list(permissions))
+
+    run, hidden, all_of_it = await schedule(leader=_leads(ana)), (None, None), (500, 202_800)
+    orders, payments, clerk = await admin("Orders", MANAGE_ORDERS), await admin("Payments", MANAGE_PAYMENTS), await admin("Clerk", MANAGE_CATALOG)
+
+    async def read(who: User) -> tuple:
+        page = await done(side, who, "GET", run, "crew")
+        listed = next(one for one in (await web(who, "GET", "/booster/raids")).json() if one["run"]["number"] == run["number"])
+        assert _of_the_leader(listed) == _of_the_leader(page) and listed["pay"]["share"] == page["pay"]["share"] == 98_800
+        return _of_the_leader(page)
+
+    assert [_of_the_leader(await signs_up(who, run, side)) for who in (bea, cruz)] == [hidden] * 2
+    assert _of_the_leader(await done(side, cruz, "POST", run, "withdraw")) == hidden
+    assert _of_the_leader(await accepts(ana, run, bea, side)) == all_of_it
+    assert [await read(who) for who in (ana, orders, payments, admin_user)] == [all_of_it] * 4
+    assert [await read(who) for who in (bea, cruz, clerk)] == [hidden] * 3
+
+    await done(side, orders, "POST", run, "leader", json={"user_id": str(bea.id), "keep": True})
+
+    assert (await read(bea), await read(ana), await read(orders)) == (all_of_it, hidden, all_of_it)
+
+
+async def test_what_it_pays_at_least_follows_what_is_sold(schedule, edit, buy, done, ana, bea, account, db_session):  # noqa: F811
+    run = await schedule(leader=_leads(ana))
     row = await _row(db_session, run)
     # Paid with balance or not, a booster is paid on the whole price
     await buy(row, "VIP", total_gold=1_000_000, affiliate_balance_used=150_000, loyalty_balance_used=50_000)
     await buy(row, "Shared loot", customer_id=(await account("Not paid")).id, status=OrderStatus.PENDING, total_gold=9_000_000)
 
-    pay = (await done("web", bea, "GET", run, "crew"))["pay"]
-
-    assert pay == {"sold": 1, "seats": 8, "share": 37_050 + 7 * 12_350, "leader": 37_050 + 7 * 12_350 + 39_000 + 7 * 13_000, "is_final": False}
+    share = 37_050 + 7 * 12_350
+    for who, leader in ((bea, None), (ana, share + 39_000 + 7 * 13_000)):
+        pay = (await done("web", who, "GET", run, "crew"))["pay"]
+        assert pay == {"sold": 1, "seats": 8, "share": share, "leader": leader, "is_final": False}
 
 
 async def test_the_rest_of_the_seats_cost_what_can_still_be_sold(admin_client, schedule, edit, done, bea, raid, running, db_session):  # noqa: F811
@@ -164,7 +199,7 @@ async def test_the_rest_of_the_seats_cost_what_can_still_be_sold(admin_client, s
     row.cancel_until = row.sales_close_at = raid_runs._utc_now_naive()
     await db_session.commit()
 
-    assert (await done("web", bea, "GET", run, "crew"))["pay"] == {"sold": 0, "seats": 3, "share": 0, "leader": 0, "is_final": False}
+    assert (await done("web", bea, "GET", run, "crew"))["pay"] == {"sold": 0, "seats": 3, "share": 0, "leader": None, "is_final": False}
 
 
 async def test_the_form_comes_with_the_character_that_they_linked(schedule, bea, done, signs_up, db_session):

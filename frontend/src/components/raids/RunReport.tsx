@@ -1,5 +1,6 @@
-import { useId, useState, type FormEvent } from 'react'
+import { useId, useState, type FormEvent, type Ref } from 'react'
 import { crewApi, type RunCrew, type RunCustomer, type TableRow } from '../../services/api'
+import { useInPlace } from '../../hooks/useInPlace'
 import { useCrewChange } from '../../hooks/useRunCrew'
 import { apiReason } from '../../utils/apiError'
 import { ITEM_RESULTS } from '../../utils/status'
@@ -11,7 +12,7 @@ const keyOf = (row: TableRow) => `${row.booster_id} ${isIn(row)}`
 
 /** What is written of a run. Whatever nobody has written here is as the run is now: what the report of before says, and who is in it. The run
  *  can change meanwhile, as when somebody takes the place of another one, and what was written stays. */
-function Form({ crew, number, onDone }: { crew: RunCrew; number: string; onDone: () => void }) {
+function Form({ crew, number, ref, onDone }: { crew: RunCrew; number: string; ref: Ref<HTMLFormElement>; onDone: () => void }) {
   const id = useId()
   const { report } = crew, went = (crew.table ?? []).filter((row) => WENT.includes(row.status)), customers = crew.customers ?? []
   const [written, setWritten] = useState<{ killed?: string; total?: string; note?: string }>({})
@@ -38,7 +39,7 @@ function Form({ crew, number, onDone }: { crew: RunCrew; number: string; onDone:
 
   const boxes = 'flex items-center gap-3 min-h-[44px] text-sm'
   return (
-    <form onSubmit={submit} aria-label="How it went" className="space-y-4">
+    <form ref={ref} onSubmit={submit} aria-label="How it went" className="space-y-4">
       <div className="grid grid-cols-2 gap-3">
         <div>
           <label htmlFor={`${id}-killed`} className="block text-sm mb-1">Bosses that died</label>
@@ -105,21 +106,24 @@ function Form({ crew, number, onDone }: { crew: RunCrew; number: string; onDone:
   )
 }
 
-/** How the run went, for who goes. Its leader and the admins write it, and correct it until it is closed. */
-export default function RunReport({ crew, number }: { crew: RunCrew; number: string }) {
-  const [isOpen, setIsOpen] = useState(!crew.report)
-  const { report, run } = crew, writes = crew.can_manage && ['in_progress', 'reported'].includes(run.status), isWriting = writes && isOpen
-  if (!report && !writes) return null
+function Report({ crew, number, writes }: { crew: RunCrew; number: string; writes: boolean }) {
+  const { report } = crew, form = useInPlace({ isPossible: writes, isOpenAtFirst: !report })
   return (
-    <Section name="How it went" note={writes && !report && 'Say it when the run ends. Everybody reads their own line, and can say that it is not right.'}>
-      {report && !isWriting && (
+    <Section name="How it went" place={form.place} note={writes && !report && 'Say it when the run ends. Everybody reads their own line, and can say that it is not right.'}>
+      {report && !form.isOpen && (
         <>
           <p className="text-lg font-bold">{report.bosses_killed} of {report.bosses_total} bosses died</p>
           {report.note && <p className="mt-1 text-sm text-gray-300 whitespace-pre-line break-words">“{report.note}”</p>}
-          {writes && <button type="button" onClick={() => setIsOpen(true)} className="mt-1 text-sm text-wow-gold hover:underline min-h-[44px]">Correct the report</button>}
+          {writes && <button ref={form.button} type="button" onClick={form.open} className="mt-1 text-sm text-wow-gold hover:underline min-h-[44px]">Correct the report</button>}
         </>
       )}
-      {isWriting && <Form crew={crew} number={number} onDone={() => setIsOpen(false)} />}
+      {form.isOpen && <Form crew={crew} number={number} ref={form.form} onDone={form.close} />}
     </Section>
   )
+}
+
+/** How the run went, for who goes. Its leader and the admins write it, and correct it until it is closed. */
+export default function RunReport({ crew, number }: { crew: RunCrew; number: string }) {
+  const writes = crew.can_manage && ['in_progress', 'reported'].includes(crew.run.status)
+  return crew.report || writes ? <Report crew={crew} number={number} writes={writes} /> : null
 }

@@ -1,9 +1,10 @@
-import { useState } from 'react'
+import { useLayoutEffect, useRef } from 'react'
 import { Link } from 'react-router'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import { seatsApi, type Order, type SeatOfOrder as Seat } from '../../services/api'
 import { ROUTES } from '../../constants/routes'
+import { useInPlace } from '../../hooks/useInPlace'
 import { apiReason } from '../../utils/apiError'
 import { BALANCE_KEYS } from '../../utils/balance'
 import { formatDuration, formatGold, formatMoment, utcDate } from '../../utils/format'
@@ -53,12 +54,12 @@ function howItIs(order: Order, seat: Seat): string {
  *  customer, and not an admin. */
 export default function SeatOfOrder({ order, seat, isTheirs, onChange }: { order: Order; seat: Seat; isTheirs: boolean; onChange: () => void }) {
   const client = useQueryClient()
-  const [isAsking, setIsAsking] = useState(false)
-  const cancels = seat.can_cancel
+  const asks = useInPlace(), section = useRef<HTMLElement>(null)
+  const cancels = seat.can_cancel, isOffered = isTheirs && (cancels || !!seat.can_say_absent)
   const change = useMutation({
     mutationFn: () => (cancels ? seatsApi.cancel : seatsApi.absent)(seat.run_number),
     onSuccess: () => {
-      setIsAsking(false)
+      asks.close()
       toast.success(cancels ? 'Your seat is cancelled' : 'Whoever leads the run knows that you cannot come')
     },
     onError: (error) => toast.error('Nothing was changed', { description: apiReason(error, 'Try again.') }),
@@ -68,6 +69,11 @@ export default function SeatOfOrder({ order, seat, isTheirs, onChange }: { order
       for (const queryKey of [['orders'], ['customer-orders'], ['raid-run'], ['raid-seat'], ...BALANCE_KEYS]) void client.invalidateQueries({ queryKey })
     },
   })
+  // Once the order is read again its button is not there. Whoever had it goes on from their seat, which says how it is now
+  const hadIt = asks.isOpen || !change.isIdle
+  useLayoutEffect(() => {
+    if (!isOffered && hadIt && document.activeElement === document.body) section.current?.focus({ preventScroll: true })
+  }, [isOffered, hadIt])
   const objects = useMutation({ mutationFn: (text: string) => seatsApi.isWrong(seat.run_number, text), onSettled: onChange })
   const balance = (order.affiliate_balance_used ?? 0) + (order.loyalty_balance_used ?? 0)
   const back = [
@@ -77,7 +83,7 @@ export default function SeatOfOrder({ order, seat, isTheirs, onChange }: { order
   ].filter(Boolean).join(' ')
 
   return (
-    <section aria-label="Your seat" className="min-w-0">
+    <section ref={section} tabIndex={-1} aria-label="Your seat" className="min-w-0 outline-none">
       <h3 className="text-base sm:text-lg font-bold">Your seat in <Link to={ROUTES.raidRun(seat.run_number)} className="text-wow-gold hover:underline">{seat.run_name}</Link></h3>
       <p aria-live="polite" className={`mt-1 ${seat.hold || seat.no_seat_left ? 'text-yellow-400' : 'text-gray-300'}`}>{howItIs(order, seat)}</p>
       <dl className="mt-3 text-sm sm:text-base">
@@ -94,17 +100,17 @@ export default function SeatOfOrder({ order, seat, isTheirs, onChange }: { order
           error={objects.isError ? apiReason(objects.error, 'It could not be sent. Try again.') : null} onSend={(text) => objects.mutate(text)}
         />
       )}
-      {isTheirs && (cancels || seat.can_say_absent) && (
-        <div className="mt-4">
-          {!isAsking ? (
+      {isOffered && (
+        <div ref={asks.place} className="mt-4 scroll-my-4">
+          {!asks.isOpen ? (
             <button
-              type="button" onClick={() => setIsAsking(true)}
+              ref={asks.button} type="button" onClick={asks.open}
               className="w-full bg-red-500/20 hover:bg-red-500/30 text-red-400 border border-red-500/50 font-medium py-2 px-4 rounded transition-colors min-h-[44px]"
             >
               {cancels ? CANCEL_SEAT : CANNOT_COME}
             </button>
           ) : (
-            <div role="alertdialog" aria-label={cancels ? CANCEL_SEAT : CANNOT_COME} className="bg-red-500/10 border border-red-500/50 rounded p-4">
+            <div ref={asks.form} role="alertdialog" tabIndex={-1} aria-label={cancels ? CANCEL_SEAT : CANNOT_COME} className="bg-red-500/10 border border-red-500/50 rounded p-4 outline-none">
               <p className="text-red-300 text-sm mb-3">
                 {cancels
                   ? `Your seat will be for somebody else. ${back}`.trim()
@@ -114,7 +120,7 @@ export default function SeatOfOrder({ order, seat, isTheirs, onChange }: { order
                 <button type="button" onClick={() => change.mutate()} disabled={change.isPending} className="flex-1 bg-red-500 hover:bg-red-600 text-white font-bold py-2 px-4 rounded disabled:opacity-50 min-h-[44px]">
                   {change.isPending ? 'Saving...' : cancels ? 'Yes, cancel my seat' : "Yes, I can't come"}
                 </button>
-                <button type="button" onClick={() => setIsAsking(false)} className="flex-1 bg-gray-600 hover:bg-gray-700 text-white font-medium py-2 px-4 rounded min-h-[44px]">Keep it</button>
+                <button type="button" onClick={asks.close} className="flex-1 bg-gray-600 hover:bg-gray-700 text-white font-medium py-2 px-4 rounded min-h-[44px]">Keep it</button>
               </div>
             </div>
           )}

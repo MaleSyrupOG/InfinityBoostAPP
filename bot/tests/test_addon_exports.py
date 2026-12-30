@@ -208,7 +208,7 @@ async def test_a_run_with_nobody_but_a_leader_without_a_character(command, expor
 
     message, _ = await export(command, "RUN-12,NOPE", known=0)
 
-    assert message["content"].startswith("There is nobody to invite. Without a character: Cruz. They write it with **My raid**, **Correct it**")
+    assert message["content"].startswith("There is nobody to invite. Without a character: Cruz. They write it with **My raid**, **Add your character**")
     assert message["content"].endswith("found: NOPE")
 
 

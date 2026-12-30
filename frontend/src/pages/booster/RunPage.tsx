@@ -1,15 +1,15 @@
-import { useState } from 'react'
+import { useState, type Ref } from 'react'
 import { crewApi, type RunCrew } from '../../services/api'
 import { ROUTES } from '../../constants/routes'
 import { SEO } from '../../components/SEO'
 import { ConfirmAction } from '../../components/admin/shared'
 import NotRight from '../../components/raids/NotRight'
 import RunHeading from '../../components/raids/RunHeading'
-import RunReport from '../../components/raids/RunReport'
+import RunNight from '../../components/raids/RunNight'
 import RunTable from '../../components/raids/RunTable'
 import SignupForm from '../../components/raids/SignupForm'
-import StartRun from '../../components/raids/StartRun'
 import { characterOf, paysThem, plays, RunCustomers, RunFacts, RunNeeds, RunPay, RunRoster, Section, WENT } from '../../components/raids/RunFacts'
+import { useInPlace } from '../../hooks/useInPlace'
 import { useCrewChange } from '../../hooks/useRunCrew'
 import { apiReason } from '../../utils/apiError'
 import { stateOf } from '../../utils/status'
@@ -18,7 +18,7 @@ const SAYS: Record<string, string> = {
   applied: 'You wait for an answer.',
   accepted: 'You have a spot.',
   declined: 'You were not chosen. You can still be accepted.',
-  withdrawn: 'You withdrew. You can sign up again.',
+  withdrawn: 'You withdrew.',
 }
 
 const NOT_PAID = 'You did not finish it, by the report of its leader, so you are not paid for it.'
@@ -51,24 +51,45 @@ function howTheyAre({ run, me, is_leader, cannot_sign_up }: RunCrew): string {
   return SAYS[status] ?? stateOf('signup', status).label
 }
 
-/** How somebody is in the run, and what they can do about it. */
-function Me({ crew, number, onCorrect }: { crew: RunCrew; number: string; onCorrect: () => void }) {
+const isGoing = ({ run }: RunCrew) => ['scheduled', 'in_progress'].includes(run.status)
+/** They wait for a spot or have one, in a run that is not over. */
+const isInLine = (crew: RunCrew) => isGoing(crew) && ['applied', 'accepted'].includes(crew.me?.status ?? '')
+/** They never signed up, or they can do it again. */
+const isOut = ({ me, cannot_sign_up }: RunCrew) => !me || me.status === 'withdrawn' || me.status === 'declined' && !cannot_sign_up
+const canWrite = (crew: RunCrew) => !crew.cannot_sign_up && (isInLine(crew) || isOut(crew))
+
+/** How somebody is in the run, and what they can do about it. `isLost`: the run took the form away with what they had written. */
+function Me({ crew, number, isLost, button, onWrite }: {
+  crew: RunCrew; number: string; isLost: boolean; button: Ref<HTMLButtonElement>; onWrite: () => void
+}) {
   const [isAsked, setIsAsked] = useState(false)
   const change = useCrewChange(number), objects = useCrewChange(number, true)
-  const me = crew.me!
-  const isWaiting = me.status === 'applied', isOpen = ['scheduled', 'in_progress'].includes(crew.run.status)
+  const { me, cannot_sign_up: whyNot } = crew
+  const isWaiting = me?.status === 'applied', isNew = isOut(crew), writes = canWrite(crew), character = me && characterOf(me)
   const leaves = isWaiting ? 'Withdraw' : "I can't come"
+  const isMissing = writes && !isNew && !character
   return (
     <Section name="You">
-      <p>{howTheyAre(crew)}</p>
-      <p className="text-sm text-gray-400 mt-1 break-words">{plays(me)} · {characterOf(me) ?? 'no character yet'}</p>
-      {me.note && <p className="text-sm text-gray-400 mt-1 whitespace-pre-line break-words">“{me.note}”</p>}
-      {isOpen && (isWaiting || me.status === 'accepted') && (
-        <div className="flex flex-wrap gap-x-5 mt-2">
-          {!crew.cannot_sign_up && (
-            <button type="button" onClick={onCorrect} className="text-sm text-wow-gold hover:underline min-h-[44px]">Correct it</button>
+      {me ? <p>{howTheyAre(crew)}</p> : !whyNot && <p>You are not in it.</p>}
+      {me && <p className="text-sm text-gray-400 mt-1 break-words">{plays(me)}{!isMissing && ` · ${character ?? 'no character yet'}`}</p>}
+      {me?.note && <p className="text-sm text-gray-400 mt-1 whitespace-pre-line break-words">“{me.note}”</p>}
+      {isMissing && <p className="text-yellow-400 mt-2">Write your character, so that the others know whom to look for.</p>}
+      {isLost ? <p role="alert" className="text-yellow-400 mt-2">What you wrote was not saved. {whyNot}</p>
+        : isNew && whyNot && (!me || isGoing(crew)) && <p className="text-yellow-400">{whyNot}</p>}
+      {(writes || isInLine(crew)) && (
+        <div className="flex flex-wrap items-center gap-x-5 gap-y-2 mt-2">
+          {/* The same button also once it says something else, so that whoever wrote is still on it */}
+          {writes && (
+            <button
+              ref={button} type="button" onClick={onWrite}
+              className={isNew || isMissing ? 'btn-primary min-h-[44px]' : 'text-sm text-wow-gold hover:underline min-h-[44px]'}
+            >
+              {isNew ? 'Sign up' : isMissing ? 'Add your character' : 'Edit'}
+            </button>
           )}
-          <button type="button" onClick={() => setIsAsked(true)} className="text-sm text-red-400 hover:underline min-h-[44px]">{leaves}</button>
+          {isInLine(crew) && (
+            <button type="button" onClick={() => setIsAsked(true)} className="text-sm text-red-400 hover:underline min-h-[44px]">{leaves}</button>
+          )}
         </div>
       )}
       <NotRight
@@ -93,19 +114,29 @@ function Me({ crew, number, onCorrect }: { crew: RunCrew; number: string; onCorr
   )
 }
 
+/** The card of whoever reads the run. It turns into their form and back, so what the run is and what it pays are still there to read. */
+function You({ crew, number }: { crew: RunCrew; number: string }) {
+  const form = useInPlace({ isPossible: canWrite(crew) }), change = useCrewChange(number, true)
+  const write = () => {
+    change.reset()
+    form.open()
+  }
+  return (
+    <div ref={form.place} tabIndex={-1} className="scroll-my-4 outline-none">
+      {form.isOpen ? <SignupForm crew={crew} number={number} isNew={isOut(crew)} change={change} ref={form.form} onDone={form.close} />
+        : <Me crew={crew} number={number} isLost={form.isCut && !change.isPending && !change.isSuccess} button={form.button} onWrite={write} />}
+    </div>
+  )
+}
+
 function Run({ crew, number }: { crew: RunCrew; number: string }) {
-  const [isCorrecting, setIsCorrecting] = useState(false)
-  const isOut = !crew.me || crew.me.status === 'withdrawn' || crew.me.status === 'declined' && !crew.cannot_sign_up
   return (
     <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 sm:gap-6 items-start">
       <div className="space-y-4 sm:space-y-6 min-w-0">
-        {crew.me && <Me crew={crew} number={number} onCorrect={() => setIsCorrecting(true)} />}
-        {crew.can_manage && crew.run.status === 'scheduled' && <StartRun crew={crew} number={number} />}
-        <RunReport crew={crew} number={number} />
+        <You crew={crew} number={number} />
+        <RunNight crew={crew} number={number} />
         <RunFacts crew={crew} />
         {paysThem(crew) && <RunPay crew={crew} />}
-        {isCorrecting ? <SignupForm crew={crew} number={number} onDone={() => setIsCorrecting(false)} onCancel={() => setIsCorrecting(false)} />
-          : isOut && (crew.cannot_sign_up ? <p className="card p-4 text-yellow-400">{crew.cannot_sign_up}</p> : <SignupForm crew={crew} number={number} />)}
       </div>
       <div className="space-y-4 sm:space-y-6 min-w-0">
         <RunNeeds crew={crew} />

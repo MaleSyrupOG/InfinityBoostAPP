@@ -210,7 +210,7 @@ Las reglas técnicas:
 | Desde que… | Ya no cambia | Se puede cambiar |
 |---|---|---|
 | Alguien compra | Raid, región, armadura, y el nombre y el texto de lo comprado. Su precio está en su pedido | Precios para los siguientes, añadir un tipo o dejar de vender uno |
-| Un booster se apunta | El extra del líder y el porcentaje de los boosters: ya los leyó | Roles y líder |
+| Un booster se apunta | El extra del líder y el porcentaje de los boosters: ya leyó lo que cobraría | Roles y líder |
 | Hay plazas o puestos ocupados | Plazas, boosters y máximos no bajan de lo ocupado | Subirlos |
 | Hay una plaza reservada | El límite para cancelar no se adelanta | La fecha, solo con **Move run** |
 
@@ -290,7 +290,7 @@ El pedido guarda que el objeto subió el precio 190.000, que es su plus con la f
 ## Los boosters y el líder
 
 - **El líder** lo nombra un administrador, al programar la run o después. Dice con qué clase y especialización va, y ocupa uno de los puestos. Sin líder la run admite apuntados, pero no empieza. Si se cambia, el administrador elige si el anterior se queda como booster. Si el nuevo viene de fuera y no hay puesto libre, el anterior sale. El extra es de quien lidera al cerrar, y tiene que ser uno de los que terminaron: si no lo es, la run no se cierra hasta elegir a otro entre ellos.
-- **Apuntarse.** Tiene que estar en el servidor de Discord. Antes lee el extra del líder, cuánto dura la run y lo que cobraría como mínimo: con lo vendido hasta ahora, y con el resto de las plazas al precio más barato y sin objetos. Puede corregir lo que puso hasta que le aceptan. No puede quien está suspendido, no tiene el rol de booster o tiene una plaza en esa run. Al revés tampoco: quien está apuntado no compra plaza.
+- **Apuntarse.** Tiene que estar en el servidor de Discord. Antes lee cuánto dura la run y lo que cobraría como mínimo: con lo vendido hasta ahora, y con el resto de las plazas al precio más barato y sin objetos. Puede corregir lo que puso hasta que le aceptan. No puede quien está suspendido, no tiene el rol de booster o tiene una plaza en esa run. Al revés tampoco: quien está apuntado no compra plaza.
 - **Aceptar.** El líder y los administradores aceptan, rechazan, sacan y cambian a uno por otro en un solo paso. El único límite duro es el número de boosters. Los roles y la armadura son un objetivo: un tercer tanque da un aviso, y se puede aceptar. También pueden cambiar la especialización de alguien aceptado, si juega dos.
 - **La tabla de la run** es la misma para el líder y para los administradores. Dice roles y armaduras que hay y que faltan, quién ya mató jefes esa semana, qué clientes van con su clase, tipo y objeto, y quién espera.
 - **Empezar con menos** no necesita permiso: a las 20:00 hay clientes esperando. El oro se reparte entre los que terminan. Hacen falta al menos dos boosters y una plaza reservada.
@@ -301,6 +301,7 @@ El pedido guarda que el objeto subió el precio 190.000, que es su plus con la f
 >
 > - Quien fue rechazado no puede volver a apuntarse solo: el líder le puede aceptar. Quien se retiró sí puede volver, al final de la espera.
 > - El líder corrige lo suyo también con su puesto, porque un administrador le nombra sin saber su personaje. Al hacerlo ha leído lo que se cobra, y desde entonces el extra y el porcentaje no cambian. Un líder nombrado que ya no lidera también puede escribirlo una vez: si se quedó como booster, su personaje, y si salió, apuntarse.
+> - **Cambio del 2026-12-30:** cada uno lee solo lo que cobraría él. El extra del líder y su cantidad los leen el líder de ese momento y los administradores de pedidos y de pagos, en la web y en Discord. A los demás la API no se los da, tampoco con la run cerrada.
 > - Con todos los puestos ocupados y sin líder, solo puede liderar uno de los que están. Para nombrar a alguien de fuera hay que sacar antes a alguien.
 > - «Como mínimo» cuenta las plazas que quedan al precio más barato que quede de verdad: si ese tipo tiene un máximo, las demás van al siguiente. Con las ventas cerradas solo cuenta lo vendido. Es una estimación, porque un descuento de fidelidad o una devolución la bajan.
 > - Apuntarse o entrar en una run que no ha empezado no cambia su versión, para no estropear el formulario que un administrador tiene abierto. Cambiar al líder o lo que juega sí.
@@ -402,7 +403,7 @@ share = (part − extra) // boosters que terminaron
 | Quién ve qué | Cliente | Booster aceptado | Líder | Administrador |
 |---|---|---|---|---|
 | Lo que paga o cobra él | Sí | Sí | Sí | Todo |
-| La parte de los boosters y el extra | No | Sí | Sí | Sí |
+| La parte de los boosters y el extra | No | No | Sí | Sí, los de pedidos y pagos |
 | Lo que ha pagado cada cliente | Lo suyo | No | No | Sí |
 | Personaje, clase, tipo y objeto de los clientes | Sí, dentro del canal | Sí | Sí | Sí |
 | Quién espera respuesta | No | No | Sí | Sí |

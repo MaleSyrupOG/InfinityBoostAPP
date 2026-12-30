@@ -253,14 +253,15 @@ export interface SeatForAdmins extends RunCustomer {
 export interface RunForBooster {
   run: RaidRun
   leader: string | null
-  leader_extra_bp: number
+  /** Only for whoever leads it and for the admins, as `pay.leader`. */
+  leader_extra_bp: number | null
   spots_taken: number
   roles: { role: string; filled: number; needed: number | null }[]
   /** Who wears the armor of the run. Null: it has none. */
   armor_filled: number | null
   /** At least: what is sold, and the rest of the seats at the cheapest price. */
   pay: {
-    sold: number; seats: number; share: number; leader: number
+    sold: number; seats: number; share: number; leader: number | null
     /** It is closed with all of its seats: until then it is an estimate. */
     is_final?: boolean
   }

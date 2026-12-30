@@ -1,14 +1,15 @@
-import { useId, useState, type FormEvent } from 'react'
+import { useId, useState, type FormEvent, type Ref } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { crewApi, raidsApi, type RunCrew } from '../../services/api'
 import { QUERY_KEYS } from '../../constants/queryKeys'
+import { useInPlace } from '../../hooks/useInPlace'
 import { useCrewChange } from '../../hooks/useRunCrew'
 import { apiReason } from '../../utils/apiError'
 import { FailedQuery } from '../ui/QueryError'
 import ClassAndSpec from './ClassAndSpec'
 import { Section } from './RunFacts'
 
-function Form({ crew, number, onDone }: { crew: RunCrew; number: string; onDone: () => void }) {
+function Form({ crew, number, ref, onDone }: { crew: RunCrew; number: string; ref: Ref<HTMLFormElement>; onDone: () => void }) {
   const id = useId()
   // After the report it is one of the ones who finished, and the one of before stays as it says
   const isPlayed = crew.run.status === 'reported'
@@ -34,7 +35,7 @@ function Form({ crew, number, onDone }: { crew: RunCrew; number: string; onDone:
   }
 
   return (
-    <form onSubmit={submit} className="space-y-3">
+    <form ref={ref} onSubmit={submit} className="space-y-3">
       <div>
         <label htmlFor={`${id}-who`} className="block text-sm mb-1">Who leads it</label>
         <select id={`${id}-who`} className="select" value={who} onChange={(e) => choose(e.target.value)} required>
@@ -60,16 +61,16 @@ function Form({ crew, number, onDone }: { crew: RunCrew; number: string; onDone:
 
 /** Who leads the run, for the admins, who choose it. */
 export default function LeaderForm({ crew, number }: { crew: RunCrew; number: string }) {
-  const [isOpen, setIsOpen] = useState(false)
+  const form = useInPlace()
   return (
-    <Section name="Leader">
+    <Section name="Leader" place={form.place}>
       <p className="break-words">{crew.leader ?? <span className="text-yellow-400">Nobody yet: the run cannot start without one.</span>}</p>
-      {['scheduled', 'in_progress', 'reported'].includes(crew.run.status) && !isOpen && (
-        <button type="button" onClick={() => setIsOpen(true)} className="text-sm text-wow-gold hover:underline min-h-[44px]">
+      {['scheduled', 'in_progress', 'reported'].includes(crew.run.status) && !form.isOpen && (
+        <button ref={form.button} type="button" onClick={form.open} className="text-sm text-wow-gold hover:underline min-h-[44px]">
           {crew.leader ? 'Choose another leader' : 'Choose a leader'}
         </button>
       )}
-      {isOpen && <div className="mt-3"><Form crew={crew} number={number} onDone={() => setIsOpen(false)} /></div>}
+      {form.isOpen && <div className="mt-3"><Form crew={crew} number={number} ref={form.form} onDone={form.close} /></div>}
     </Section>
   )
 }

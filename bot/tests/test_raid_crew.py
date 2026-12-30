@@ -2,7 +2,9 @@
 
 Covers:
 - Sign up: what is read before, the class, the form, and why somebody cannot. The rules are of the API, and the bot shows its reason
-- My raid: how somebody is in the run, with a button to correct it, to withdraw or to say that they cannot come, which asks first
+- My raid: how somebody is in the run, with a button to write their character or edit it, to withdraw or to say that they cannot come, which
+  asks first
+- Each one reads what they get, and nothing says that the leader gets another amount
 - Manage: the table, and every answer of the leader and of the admins, with more people than a menu takes
 - The channel: who gets in and who goes out, whoever is not in the server, one pinned message with 40 people, and its end
 - A bot that restarts, an API that fails in the middle and a server that does not let it: nothing is done twice nor forgotten
@@ -55,14 +57,22 @@ def row(name="Ana", ident="b-1", status="accepted", **more) -> dict:
 
 
 def crew(**more) -> dict:
-    """As GET /bot/raids/12/crew gives it (backend/tests/test_raid_boosters.py)."""
+    """As GET /bot/raids/12/crew gives it to a booster (backend/tests/test_raid_boosters.py)."""
     page = {name: value for name, value in run().items() if name not in ("is_listed", "is_over", "message_id", "channel")}
     return {
-        "run": page, "leader": "Ana", "leader_extra_bp": 500, "spots_taken": 4, "roles": ROLES, "armor_filled": 3,
-        "pay": {"sold": 2, "seats": 8, "share": 154_375, "leader": 316_875}, "me": None, "is_leader": False, "waiting": None,
+        "run": page, "leader": "Ana", "leader_extra_bp": None, "spots_taken": 4, "roles": ROLES, "armor_filled": 3,
+        "pay": {"sold": 2, "seats": 8, "share": 154_375, "leader": None}, "me": None, "is_leader": False, "waiting": None,
         "my_character": None, "cannot_sign_up": None, "can_manage": False, "can_choose_leader": False, "crew": None, "customers": None,
         "table": None, **more,
     }
+
+
+def leads(**more) -> dict:
+    """The same for who leads it, who reads what they get too."""
+    return crew(**{
+        "leader_extra_bp": 500, "pay": {"sold": 2, "seats": 8, "share": 154_375, "leader": 316_875}, "is_leader": True, "can_manage": True,
+        "waiting": 0, "me": {**ME, "status": "accepted"}, **more,
+    })
 
 
 @pytest.fixture
@@ -148,10 +158,8 @@ async def test_what_is_read_before_signing_up(press, asked):
     fields = embed_fields(sent["embed"])
     assert sent["embed"].title == "Sign up for RUN-12 · The Venomous Abyss Heroic"
     assert fields["When"].startswith(f"<t:{START}:F>") and fields["Lasts"] == "About 3h"
-    assert fields["Your Payout"] == (
-        "About **154,375g** at least, and 316,875g for the leader. 2 of 8 seats are sold, and the others count at the cheapest price."
-    )
-    assert fields["Leader"] == "Ana, who gets 5% of the part of the boosters for organizing it"
+    assert fields["Your Payout"] == "About **154,375g** at least. 2 of 8 seats are sold, and the others count at the cheapest price."
+    assert fields["Leader"] == "Ana"
     assert fields["Boosters"] == "4 of 20 · Tank 1 of 2 · Healer 3 of 4 · Melee DPS 0 of 6 · Ranged DPS 0 of 8"
     assert fields["Armor"] == "3 of 20 wear plate"
     assert [option.label for option in menu(sent["view"]).options] == ["Mage", "Paladin"]
@@ -226,7 +234,7 @@ async def test_my_raid_of_somebody_who_is_not_in_it(press, asked):
 
 
 @pytest.mark.parametrize("me, says, buttons", [
-    (ME, "You wait for an answer.", ["Correct it", "Withdraw"]),
+    (ME, "You wait for an answer.", ["Edit", "Withdraw"]),
     ({**ME, "status": "accepted"}, "You have a spot.", ["I can't come"]),
     ({**ME, "status": "declined"}, "You were not chosen. You can still be accepted.", []),
     ({**ME, "status": "withdrawn"}, "You withdrew. Press **Sign up** if you can come after all.", []),
@@ -265,9 +273,9 @@ async def test_a_leader_who_was_named_and_is_out_can_sign_up(press, asked):
 async def test_a_leader_who_was_named_and_stays_writes_their_character(press, asked, event):
     asked.page = crew(me={**ME, "status": "accepted", "character_name": None, "character_realm": None}, leader="Bea")
     _, sent = said(await press("mine"))
-    assert [one.label for one in sent["view"].children] == ["Correct it", "I can't come"]
+    assert [one.label for one in sent["view"].children] == ["Add your character", "I can't come"]
     click, chosen, sends = event(), event("mage"), event()
-    await button(sent["view"], "Correct it").callback(click)
+    await button(sent["view"], "Add your character").callback(click)
     await menu(click.response.edit_message.call_args.kwargs["view"]).callback(chosen)
     form = chosen.response.send_modal.call_args.args[0]
     fill(form, character="Mago", realm="Draenor", spec="fire", killed="no", note="")
@@ -276,13 +284,58 @@ async def test_a_leader_who_was_named_and_stays_writes_their_character(press, as
     assert said(sends)[0] == "You are in **RUN-12** as Fire Mage."
 
 
-async def test_the_leader_corrects_theirs_too(press, asked):
-    asked.page = crew(me={**ME, "status": "accepted", "character_name": None, "character_realm": None}, is_leader=True, can_manage=True, waiting=2)
+async def test_the_leader_writes_their_character_and_no_note(press, asked, event, fake_api):
+    """An admin named them. A note is for the leader, so nobody asks them for one, and the one of when somebody else led it stays."""
+    before = {**ME, "status": "accepted", "note": "Arcane too"}
+    asked.page = leads(me={**before, "character_name": None, "character_realm": None}, waiting=2)
     _, sent = said(await press("mine"))
 
     assert sent["embed"].description == "You lead it. 2 boosters wait for your answer: press **Manage**."
-    assert embed_fields(sent["embed"])["You Play"] == "Fire Mage · no character yet"
-    assert [one.label for one in sent["view"].children] == ["Correct it", "I can't come"]
+    assert embed_fields(sent["embed"])["You Play"] == "Fire Mage\nWrite your character, so that the others know whom to look for."
+    assert [one.label for one in sent["view"].children] == ["Add your character", "I can't come"]
+    click, chosen, sends = event(), event("mage"), event()
+    await button(sent["view"], "Add your character").callback(click)
+    await menu(click.response.edit_message.call_args.kwargs["view"]).callback(chosen)
+    form = chosen.response.send_modal.call_args.args[0]
+    assert form.note is None and form.children == [form.spec, form.character, form.realm, form.killed]
+    fill(form, character="Mago", realm="Draenor", spec="fire", killed="no")
+    asked.page = leads(me=before)
+    await form.on_submit(sends)
+
+    assert fake_api.called("sign_up_for_run")[0][0][2]["note"] == "Arcane too"
+    assert said(sends)[0] == "You lead **RUN-12** as Fire Mage."
+    _, sent = said(await press("mine"))
+    assert embed_fields(sent["embed"])["You Play"] == "Fire Mage · Mago-Draenor"
+    assert [one.label for one in sent["view"].children] == ["Edit", "I can't come"]
+
+
+async def test_nobody_writes_a_character_once_the_run_is_over(press, asked):
+    asked.page = leads(me={**ME, "status": "finished", "character_name": None, "character_realm": None}, cannot_sign_up="RUN-12 is over")
+    asked.page["run"] |= {"status": "completed", "sales": "closed"}
+    _, sent = said(await press("mine"))
+
+    assert embed_fields(sent["embed"])["You Play"] == "Fire Mage · no character yet" and "view" not in sent
+
+
+@pytest.mark.parametrize("status, final, gold, says", [
+    ("scheduled", False, 154_375, "About **{}g** at least. 2 of 8 seats are sold, and the others count at the cheapest price."),
+    ("scheduled", False, 0, "Nothing yet: no seat is sold, and the sales are closed."),
+    ("in_progress", False, 154_375, "About **{}g**. An admin says it when they close the run."),
+    ("completed", False, 154_375, "About **{}g**. The run is being closed now, and it is final after that."),
+    ("completed", True, 154_375, "**{}g**. An admin sends it to you, and you confirm it."),
+    ("completed", True, 0, "Nothing: everything went back to its customers."),
+])
+async def test_each_one_reads_what_they_get(status, final, gold, says, press, asked):
+    """Before they sign up and in My raid, from the first day to the payment."""
+    pay = {"sold": 2, "seats": 8, "share": gold, "is_final": final}
+    me = {**ME, "status": "finished" if status == "completed" else "accepted"}
+    for page, earns in ((crew(me=me, pay={**pay, "leader": None}), gold), (leads(me=me, pay={**pay, "leader": gold * 2}), gold * 2)):
+        page["run"] |= {"status": status}
+        asked.page = page
+        shown = [said(await press(what))[1]["embed"] for what in ("signup", "mine")]
+        for embed in shown:
+            assert embed_fields(embed)["Your Payout"] == says.format(f"{earns:,}")
+            assert not [word for word in ("extra", "organizing", "for the leader", "who gets", "%") if word in str(embed.to_dict())]
 
 
 @pytest.mark.parametrize("from_the_reminder", [True, False])

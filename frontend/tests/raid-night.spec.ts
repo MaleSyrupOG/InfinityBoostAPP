@@ -268,18 +268,18 @@ test('a booster reads their line, and says that it is not right', async ({ page 
 
 test('once it is closed a booster reads what they earn, and not an estimate', async ({ page }) => {
   await open(page, HERE, { answers: { [`${HERE}/crew`]: {
-    ...READS, run: as('completed'), can_object: false, me: { ...MY_SIGNUP, status: 'finished' }, pay: { sold: 2, seats: 8, share: 370500, leader: 409500, is_final: true },
+    ...READS, run: as('completed'), can_object: false, me: { ...MY_SIGNUP, status: 'finished' }, pay: { sold: 2, seats: 8, share: 370500, leader: null, is_final: true },
   } } });
 
   await expect(region(page, 'You')).toContainText('You finished it.');
   const pay = region(page, 'Your payout');
   await expect(pay).toContainText('370,500g');
-  await expect(pay).not.toContainText(/~|estimate|At least/);
+  await expect(pay).not.toContainText(/~|estimate|At least|leader|extra/i);
 });
 
 test('while its seats are closed the payout is not final yet', async ({ page }) => {
   await open(page, HERE, { answers: { [`${HERE}/crew`]: {
-    ...READS, run: as('completed'), can_object: false, me: { ...MY_SIGNUP, status: 'finished' }, pay: { sold: 2, seats: 8, share: 370500, leader: 409500, is_final: false },
+    ...READS, run: as('completed'), can_object: false, me: { ...MY_SIGNUP, status: 'finished' }, pay: { sold: 2, seats: 8, share: 370500, leader: null, is_final: false },
   } } });
 
   await expect(region(page, 'Your payout')).toContainText('~370,500gThe run is being closed now, and it is final after that.');
@@ -291,7 +291,7 @@ for (const [name, run, mine, says] of [
 ] as const) {
   test(`${name} reads no payout of a run that was played`, async ({ page }) => {
     await open(page, HERE, { answers: { [`${HERE}/crew`]: {
-      ...READS, run: as(run), can_object: false, me: mine && { ...MY_SIGNUP, status: mine }, pay: { sold: 2, seats: 8, share: 370500, leader: 409500, is_final: run === 'completed' },
+      ...READS, run: as(run), can_object: false, me: mine && { ...MY_SIGNUP, status: mine }, pay: { sold: 2, seats: 8, share: 370500, leader: null, is_final: run === 'completed' },
     } } });
 
     await expect(region(page, 'The run')).toBeVisible();

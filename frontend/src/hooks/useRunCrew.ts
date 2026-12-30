@@ -21,6 +21,8 @@ export function useCrewChange(number: string, isQuiet = false) {
     onSuccess: (answer) => {
       client.setQueryData(QUERY_KEYS.raidCrew(number), answer)
       for (const queryKey of [QUERY_KEYS.boosterRaids, QUERY_KEYS.adminRaidRuns()]) void client.invalidateQueries({ queryKey })
+      // The page shows the answer in the next turn. A form that closes with it comes back to what is there now
+      return new Promise<void>((done) => { setTimeout(done) })
     },
     onError: (error: unknown) => {
       void client.invalidateQueries({ queryKey: QUERY_KEYS.raidCrew(number) })

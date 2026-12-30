@@ -5,7 +5,7 @@ import { ConfirmAction } from '../admin/shared'
 import { plays, Section } from './RunFacts'
 
 /** The run starts with who came, for its leader and for the admins. Discord asks the same (bot/night_buttons.py). */
-export default function StartRun({ crew, number }: { crew: RunCrew; number: string }) {
+export default function StartRun({ crew, number, onStarted }: { crew: RunCrew; number: string; onStarted: () => void }) {
   const going = (crew.table ?? []).filter((row) => row.status === 'accepted' && !row.is_leader)
   // Whoever cannot play any more has not come: the run does not start with them
   const [absent, setAbsent] = useState<string[] | null>(null)
@@ -13,9 +13,10 @@ export default function StartRun({ crew, number }: { crew: RunCrew; number: stri
   const change = useCrewChange(number)
   const out = absent ?? going.filter((row) => row.problem).map((row) => row.booster_id)
   const payments = crew.unchecked_payments ?? 0
-  const start = () => change.mutate(() => crewApi.start(number, {
+  // Once it has started this is not in the page any more, so nothing that waits for `mutate` would hear it
+  const start = () => void change.mutateAsync(() => crewApi.start(number, {
     absent: going.filter((row) => out.includes(row.booster_id)).map((row) => row.booster_id), payments_seen: payments,
-  }), { onSettled: () => setIsAsked(false) })
+  })).then(onStarted, () => setIsAsked(false))
   const submit = (event: FormEvent) => {
     event.preventDefault()
     if (payments) setIsAsked(true)

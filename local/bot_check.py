@@ -2729,7 +2729,18 @@ async def check_raid_boosters():
             reads = await press_run("booster2", "signup", number)
             share = (1_000_000 * 65 // 100 * 95 // 100) // 2 * 8
             offer = {field.name: field.value for field in reads["embed"].fields}
-            assert f"**{share:,}g**" in offer["Your Payout"] and offer["Leader"].startswith("Local Booster, who gets 5%"), offer
+            assert offer["Your Payout"].startswith(f"About **{share:,}g** at least. 0 of 8") and offer["Leader"] == "Local Booster", offer
+            # What its leader earns is for them and for the admins, on both sides. Nobody has told the leader's character yet
+            leads = share + 1_000_000 * 65 // 100 * 5 // 100 * 8
+            mine = await press_run("booster", "mine", number)
+            assert mine["embed"].fields[2].value.startswith(f"About **{leads:,}g** at least"), mine["embed"].to_dict()
+            assert labels(mine["view"]) == ["Add your character", "I can't come"], labels(mine["view"])
+
+            async def of_the_leader(session):
+                page = await call("GET", f"/booster/raids/{number}/crew", session)
+                return page["leader_extra_bp"], page["pay"]["leader"]
+
+            assert [await of_the_leader(one) for one in (leader, boss, third)] == [(500, leads)] * 2 + [(None, None)]
             form = (await use("booster2", reads["view"], None, "mage")).response.send_modal.call_args.args[0]
             fill(form, character="Mago", realm="Draenor", spec="fire", killed="no", note="[Frost](https://evil.test) too")
             sends = event("booster2")
@@ -2789,6 +2800,7 @@ async def check_raid_boosters():
             await call("POST", f"/booster/raids/{number}/leader", user_id=second, keep=False)
             await cog.follow_runs(number)
             assert inside() == {"booster2"}, inside()
+            assert await of_the_leader(leader) == (None, None)  # they do not lead it any more
 
             # That one cannot come either: the channel of the admins says it once, and nobody had told it to the bot
             mine = await press_run("booster2", "mine", number)
@@ -3068,6 +3080,16 @@ async def check_raid_night():
                 await call("POST", f"/admin/orders/{orders[who]['id']}/confirm-payment", payment_code=orders[who]["verification_code"])
             await cog.follow_runs(number)
             room, = [room for room in guild.text_channels if room.name == f"raid-{number}"]
+
+            # An admin named its leader without a character, who writes it in Discord. A note is for the leader, so nobody asks them for one
+            asks = await use("booster", (await press_run("booster", "mine", number))["view"], "Add your character")
+            click = event("booster", "paladin")
+            await next(one for one in asks["view"].children if isinstance(one, discord.ui.Select)).callback(click)
+            form = click.response.send_modal.call_args.args[0]
+            assert form.note is None
+            await sends("booster", form, character="Cruzada", realm="Draenor", spec="protection", killed="no")
+            mine = await press_run("booster", "mine", number)
+            assert "Cruzada-Draenor" in fields(mine)["You Play"] and labels(mine["view"]) == ["Edit", "I can't come"], fields(mine)
 
             # Its leader starts it in Discord without somebody, who comes later and is taken back on the web
             table = await press_run("booster", "manage", number)

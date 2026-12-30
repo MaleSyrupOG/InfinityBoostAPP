@@ -580,8 +580,8 @@ async def test_an_admin_closes_it(side, started, night, reports, closes, ana, be
     assert "500,000g goes back to you" in said and "The item did not drop, and 2 of 8 bosses were left" in said
     seat = (await at(side, eva, "GET", night)).json()["seat"]
     assert (seat["returned"], seat["return_why"], seat["can_review"]) == (500_000, "The item did not drop, and 2 of 8 bosses were left", True)
-    pay = (await done(side, bea, "GET", night, "crew"))["pay"]
-    assert (pay["share"], pay["leader"], pay["is_final"]) == (370_500, 409_500, True)
+    pays = [(await done(side, who, "GET", night, "crew"))["pay"] for who in (bea, ana)]
+    assert [(pay["share"], pay["leader"], pay["is_final"]) for pay in pays] == [(370_500, None, True), (370_500, 409_500, True)]
     owed = [body["message"] for _, body in told if body.get("title") == "Payouts to Send"]
     assert owed == [f"{night['name']} is completed. To pay: Ana 409,500g and Bea 370,500g."]
     assert [title for title, *_ in in_the_channel(told)].count("Gold to Give Back") == 1
@@ -617,9 +617,12 @@ async def test_a_report_that_changed_is_not_closed(side, started, night, reports
 
 
 @BOTH
-async def test_only_who_finished_can_have_led_it(side, started, night, reports, closes, ana, bea, cruz, admin_user, done, ask, db_session):  # noqa: F811
+async def test_only_who_finished_can_have_led_it(
+    side, started, night, reports, closes, ana, bea, cruz, admin_user, raid, done, ask, told, db_session,  # noqa: F811
+):
     await started()
     await reports(by=admin_user, gone=("Ana", "Cruz"))
+    await _forget(db_session, told)
     why = f"Ana leads {night['name']} and did not finish it: choose a leader among the ones who did"
 
     assert (await done(side, admin_user, "GET", night, "crew"))["closing"]["cannot_close"] == why
@@ -628,10 +631,38 @@ async def test_only_who_finished_can_have_led_it(side, started, night, reports, 
     assert _why(other) == (409, f"Cruz did not finish {night['name']}: its leader is one of the ones who did")
     await done(side, admin_user, "POST", night, "leader", json={"user_id": str(bea.id)})
 
+    assert (await _bell(db_session, ana)).message == f"Bea leads {night['name']} ({raid['name']}) now."  # and nothing of a payout: they have none
     assert (await closes(side)).status_code == 200
     assert await _status(db_session, night) == {"Ana": "left", "Bea": "finished", "Cruz": "left"}
     first = (await _orders(db_session, night))[0]
     assert await _shares(db_session, first) == {"Bea": ("lead", "completed", 910_000)}  # alone: the share and the extra are the whole part
+
+
+@BOTH
+async def test_nobody_is_told_that_the_leader_earns_more(side, started, night, reports, closes, ana, bea, admin_user, raid, done, told, db_session):  # noqa: F811
+    """Somebody else leads it once it was played. Each one hears what they earn, and not why it is that amount."""
+    async def reads(who: User) -> str:
+        return (await _bell(db_session, who)).message
+
+    await started()
+    await reports(gone=("Cruz",))
+    await _forget(db_session, told)
+    called = f"{night['name']} ({raid['name']})"
+
+    await done(side, admin_user, "POST", night, "leader", json={"user_id": str(bea.id)})
+
+    assert await reads(bea) == f"You lead {called} now, so you say how it goes on its page."
+    assert await reads(ana) == f"Bea leads {called} now. What you earn is on its page."
+    pays = {who: (await done(side, who, "GET", night, "crew"))["pay"] for who in (bea, ana)}
+    assert pays[ana]["leader"] is None and pays[bea]["leader"] > pays[ana]["share"]
+    await _forget(db_session, told)
+
+    assert (await closes(side)).status_code == 200
+
+    for who, earns in ((bea, pays[bea]["leader"]), (ana, pays[ana]["share"])):
+        assert await reads(who) == f"{called} is over. You earn {earns:,}g. An admin sends it to you, and you confirm it as always."
+        page = await done(side, who, "GET", night, "crew")
+        assert (page["pay"]["leader"], page["leader_extra_bp"]) == ((earns, 500) if who is bea else (None, None))
 
 
 @BOTH

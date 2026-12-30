@@ -39,11 +39,14 @@ async function open(page: Page, path: string, more: Partial<Server> = {}): Promi
   return server;
 }
 
+/** What would tell a booster that somebody else gets another amount. */
+const ABOUT_THE_LEADER = /leader|extra|organizing|%|316,875/i;
+
 /** How this browser writes a moment of the API, with its zone. */
 const moment = (page: Page, value: string) => page.evaluate((at) => new Date(`${at}Z`).toLocaleString('en-US', {
   weekday: 'short', month: 'short', day: 'numeric', year: 'numeric', hour: '2-digit', minute: '2-digit', timeZoneName: 'short',
 }), value);
-const PAGE = '/booster/raids/12', HERE = '/booster/raids/12';
+const PAGE = '/booster/raids/12', HERE = '/booster/raids/12', LONG = 'Áccéntúatíon';
 const dialog = (page: Page) => page.getByRole('alertdialog');
 
 // ---------------------------------------------------------------------------------------------- the list
@@ -51,7 +54,7 @@ const dialog = (page: Page) => page.getByRole('alertdialog');
 test('a booster sees the runs that come, what they need and how they are in each one', async ({ page }) => {
   await open(page, '/booster/raids', { runs: [
     RUN_FOR_BOOSTER, { ...RUN_FOR_BOOSTER, run: { ...RUN, number: 13, name: 'RUN-13' }, me: { ...MY_SIGNUP, status: 'accepted' } },
-    { ...RUN_FOR_BOOSTER, run: { ...RUN, number: 14, name: 'RUN-14' }, me: { ...MY_SIGNUP, status: 'accepted' }, is_leader: true, waiting: 3 },
+    { ...TABLE, run: { ...RUN, number: 14, name: 'RUN-14' }, waiting: 3 },
   ] });
 
   const first = page.getByRole('article', { name: 'RUN-12' });
@@ -64,6 +67,7 @@ test('a booster sees the runs that come, what they need and how they are in each
   await expect(first).toContainText('your payout, at least');
   await expect(page.getByRole('article', { name: 'RUN-13' })).toContainText('You have a spot');
   await expect(page.getByRole('article', { name: 'RUN-14' })).toContainText('You lead it · 3 waiting');
+  await expect(page.getByRole('article', { name: 'RUN-14' })).toContainText('~316,875g');  // each one reads what they get
   await expect(page.getByRole('complementary').getByRole('link', { name: /Raid Runs/ })).toContainText('3');  // who waits for their answer
   await first.getByRole('link', { name: 'See RUN-12' }).click();
   await expect(page).toHaveURL(PAGE);
@@ -95,14 +99,17 @@ test('a booster reads what it pays before they sign up, and signs up', async ({ 
   const pay = page.getByRole('region', { name: 'Your payout' });
   await expect(pay).toContainText('~154,375g');
   await expect(pay).toContainText('2 of 8 seats are sold. The others count at the cheapest price.');
-  await expect(pay).toContainText('The leader gets 5% of the part of the boosters for organizing it: ~316,875g in all.');
+  await expect(pay).not.toContainText(ABOUT_THE_LEADER);
   const needs = page.getByRole('region', { name: 'Boosters' });
   await expect(needs).toContainText('2 of 20');
   await expect(needs.getByRole('listitem').filter({ hasText: 'Healer' })).toContainText('0 of 4');
   await expect(needs).toContainText('1 of 20 wear plate');
 
-  const form = page.getByRole('form', { name: 'Sign up' });
+  const mine = page.getByRole('region', { name: 'You', exact: true }), form = page.getByRole('form', { name: 'Sign up' });
+  await expect(mine).toContainText('You are not in it.');
+  await mine.getByRole('button', { name: 'Sign up' }).click();
   await expect(form.getByLabel('Character')).toHaveValue('Áccéntúatíon');  // the one that they linked
+  await expect(pay).toBeVisible();  // it is still there to read
   await form.getByLabel('Class').selectOption('Mage');
   await form.getByLabel('Specialization').selectOption('Fire · Ranged DPS');
   await form.getByLabel(/killed bosses/).check();
@@ -116,12 +123,13 @@ test('a booster reads what it pays before they sign up, and signs up', async ({ 
   await expect(form).toHaveCount(0);
 });
 
-test('who waits corrects what they wrote, or withdraws', async ({ page }) => {
+test('who waits edits what they wrote, or withdraws', async ({ page }) => {
   const server = await open(page, PAGE, { crew: { ...CREW, me: MY_SIGNUP } });
   const mine = page.getByRole('region', { name: 'You', exact: true });
   await expect(mine).toContainText('Fire Mage · Mago-Draenor');
-  await mine.getByRole('button', { name: 'Correct it' }).click();
-  const form = page.getByRole('form', { name: 'Correct it' });
+  await mine.getByRole('button', { name: 'Edit', exact: true }).click();
+  const form = page.getByRole('form', { name: 'Your character' });
+  await expect(mine).toHaveCount(0);  // the card is the form now
   await expect(form.getByLabel('Class')).toHaveValue('mage');
   await expect(form.getByLabel('Specialization')).toHaveValue('fire');
   await form.getByLabel('Class').selectOption('Paladin');
@@ -139,19 +147,21 @@ test('who waits corrects what they wrote, or withdraws', async ({ page }) => {
   await dialog(page).getByRole('button', { name: 'Withdraw' }).click();
   await expect(mine).toContainText('You withdrew.');
   expect(server.sent[1]).toEqual({ method: 'POST', path: `${HERE}/withdraw`, body: null });
-  await expect(page.getByRole('form', { name: 'Sign up' })).toBeVisible();  // they can come back
+  await expect(mine.getByRole('button', { name: 'Sign up' })).toBeVisible();  // they can come back
 });
 
 test('who cannot sign up reads why', async ({ page }) => {
   await open(page, PAGE, { crew: { ...CREW, cannot_sign_up: 'You have a seat in RUN-12, so you cannot be a booster of it too' } });
 
-  await expect(page.getByText('You have a seat in RUN-12, so you cannot be a booster of it too')).toBeVisible();
-  await expect(page.getByRole('form')).toHaveCount(0);
+  const mine = page.getByRole('region', { name: 'You', exact: true });
+  await expect(mine).toContainText('You have a seat in RUN-12, so you cannot be a booster of it too');
+  await expect(mine.getByRole('button')).toHaveCount(0);
 });
 
 test('what the API refuses is in the form, with what was written', async ({ page }) => {
   await open(page, PAGE, { refuse: 'The channel of the run is in our Discord server, so you have to be in it. Join it, and then sign up' });
   const form = page.getByRole('form', { name: 'Sign up' });
+  await page.getByRole('button', { name: 'Sign up' }).click();
   await form.getByLabel('Class').selectOption('Mage');
   await form.getByLabel('Specialization').selectOption('Fire · Ranged DPS');
   await form.getByLabel('Character').fill('Mago');
@@ -169,7 +179,7 @@ test('who has a spot sees who goes, and says that they cannot come', async ({ pa
   });
   const mine = page.getByRole('region', { name: 'You', exact: true });
   await expect(mine).toContainText('You have a spot.');
-  await expect(mine.getByRole('button', { name: 'Correct it' })).toHaveCount(0);  // its leader changes what they play
+  await expect(mine.getByRole('button', { name: /Edit|character/ })).toHaveCount(0);  // its leader changes what they play
   const team = page.getByRole('region', { name: 'Who goes' });
   await expect(team.getByRole('listitem').first()).toContainText('Ana');
   await expect(team.getByRole('listitem').first()).toContainText('Leader');
@@ -211,15 +221,47 @@ test('a leader that an admin named writes what they play, also when somebody els
   const server = await open(page, PAGE, { crew: { ...CREW, leader: 'Bea', me: named, crew: TABLE.crew, customers: [] } });
   const mine = page.getByRole('region', { name: 'You', exact: true });
   await expect(mine).toContainText('You have a spot.');
-  await expect(mine).toContainText('no character yet');
-  await mine.getByRole('button', { name: 'Correct it' }).click();
-  await expect(page.getByRole('form', { name: 'Correct it' })).toBeVisible();
+  await expect(mine).toContainText('Write your character, so that the others know whom to look for.');
+  await mine.getByRole('button', { name: 'Add your character' }).click();
+  await expect(page.getByRole('form', { name: 'Your character' }).getByLabel('Note for the leader')).toBeVisible();
 
   // And if they are out, they never signed up: they can
   server.crew = { ...CREW, leader: 'Bea', me: { ...named, status: 'declined' } };
   await page.reload();
   await expect(mine).toContainText('You are out of the run. You can sign up for it.');
+  await mine.getByRole('button', { name: 'Sign up' }).click();
   await expect(page.getByRole('form', { name: 'Sign up' })).toBeVisible();
+});
+
+test('who leads it writes their character before anything else, and no note for themselves', async ({ page }) => {
+  const named = { ...MY_SIGNUP, character_name: null, character_realm: null, status: 'accepted' };
+  const server = await open(page, PAGE, { crew: { ...TABLE, me: named, my_character: { name: LONG, realm: 'Argent Dawn' } }, after: { ...TABLE, me: { ...named, character_name: LONG, character_realm: 'Argent Dawn' } } });
+  const mine = page.getByRole('region', { name: 'You', exact: true });
+  await expect(mine).toContainText('You lead it.Fire Mage“Frost too”Write your character, so that the others know whom to look for.');
+  await mine.getByRole('button', { name: 'Add your character' }).click();
+  const form = page.getByRole('form', { name: 'Your character' });
+  await expect(form.locator('label')).toHaveText(['Character', 'Realm', 'Class', 'Specialization', /killed bosses of this raid this week/]);
+  await expect(form.getByLabel('Character')).toHaveValue(LONG);  // the one that they linked
+  await form.getByRole('button', { name: 'Save changes' }).click();
+
+  await expect(mine).toContainText(`Fire Mage · ${LONG}-Argent Dawn`);
+  await expect(mine.getByRole('button', { name: 'Edit', exact: true })).toBeVisible();
+  // What they had written when somebody else led it is as it was
+  expect(server.sent[0].body).toMatchObject({ character_name: LONG, character_realm: 'Argent Dawn', note: 'Frost too' });
+});
+
+test('once somebody else leads it, they read what they get and nothing of the leader', async ({ page }) => {
+  const mine = { ...MY_SIGNUP, status: 'accepted' };
+  const server = await open(page, PAGE, { crew: { ...TABLE, me: mine } });
+  const pay = page.getByRole('region', { name: 'Your payout' });
+  await expect(pay).toContainText('~316,875gAt least.');
+  await expect(pay).not.toContainText(/154,375|extra|organizing|%/i);
+
+  server.crew = { ...CREW, leader: 'Bea', me: mine, cannot_sign_up: 'You have a spot in RUN-12 already', crew: TABLE.crew, customers: [] };
+  await page.reload();
+
+  await expect(pay).toContainText('~154,375gAt least.');
+  await expect(pay).not.toContainText(ABOUT_THE_LEADER);
 });
 
 for (const [panel, user] of [['booster', BOOSTER], ['admin', ADMIN]] as const) {
@@ -245,7 +287,7 @@ test('the leader answers the boosters', async ({ page }) => {
   await expect(waiting).toContainText('Wears cloth, in a run of plate');
   await expect(waiting).toContainText('Has killed bosses this week');
   await expect(waiting).toContainText('Frost too');
-  await expect(page.getByRole('region', { name: 'Your payout' })).toContainText('~316,875gAt least.');  // with what they get for leading
+  await expect(page.getByRole('region', { name: 'Your payout' })).toContainText('~316,875gAt least.');  // what they get, and not what the others do
   const going = page.getByRole('region', { name: 'In the run' });
   await expect(going.getByRole('listitem', { name: 'Cruz' })).toContainText('Their account is suspended');
   await expect(going.getByRole('listitem', { name: 'Ana' }).getByRole('button', { name: 'Take out' })).toHaveCount(0);  // they lead
@@ -301,8 +343,9 @@ test('an admin opens the table from the panel, and chooses another leader', asyn
   await page.getByRole('link', { name: 'Boosters and seats of RUN-12' }).click();
   await expect(page).toHaveURL('/admin/raids/12');
   await expect(page.getByRole('region', { name: 'Waiting' }).getByRole('listitem', { name: 'Bea' })).toBeVisible();
-  await expect(page.getByRole('form', { name: 'Sign up' })).toHaveCount(0);  // here they manage it
+  await expect(page.getByRole('button', { name: 'Sign up' })).toHaveCount(0);  // here they manage it
   await expect(page.getByRole('region', { name: 'What it pays' })).toContainText('~154,375g for each booster');
+  await expect(page.getByRole('region', { name: 'What it pays' })).toContainText('The leader gets 5% of the part of the boosters for organizing it: ~316,875g in all.');
   await expect(page.getByRole('region', { name: 'Your payout' })).toHaveCount(0);  // they earn nothing in it
 
   const form = page.getByRole('region', { name: 'Leader' });
