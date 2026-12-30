@@ -152,14 +152,12 @@ async def test_a_dispute_that_is_solved_does_not_open_again(closed, started, nig
     assert (await disputes(leo, order, "partial_refund", 50_000)).status_code == 200
     path = f"/operations/disputes/{(await web(leo, 'GET', '/operations/disputes/my')).json()['disputes'][0]['id']}"
 
-    for status in ("open", "under_review", "awaiting_response", "escalated"):
+    for status in ("open", "under_review", "awaiting_response", "escalated", "closed", "resolved"):
         refused = await admin_client.patch(f"{path}/status", json={"status": status})
-        assert (refused.status_code, refused.json()["detail"]) == (409, "This dispute is resolved, so it does not open again"), status
+        assert (refused.status_code, refused.json()["detail"]) == (409, "Dispute is already resolved or closed"), status
     again = await admin_client.post(f"{path}/resolve", json={
         "resolution_type": "partial_refund", "resolution_notes": "We looked at the logs of the raid", "refund_amount": 50_000})
     assert again.status_code == 400
-    assert (await admin_client.patch(f"{path}/status", json={"status": "closed"})).status_code == 200  # it stays as it was decided
-    assert (await admin_client.patch(f"{path}/status", json={"status": "resolved"})).status_code == 409
 
     if not closed:
         await closes()
@@ -551,7 +549,7 @@ async def test_a_dispute_does_not_open_again_while_another_admin_solves_it(argue
 
     refused = await _second_waits(session_factory, argued.solve, looks_at_it)
 
-    assert (refused.status_code, refused.detail) == (409, "This dispute is resolved, so it does not open again")
+    assert (refused.status_code, refused.detail) == (409, "Dispute is already resolved or closed")
 
 
 @pytest.mark.parametrize("closes_first", [True, False])

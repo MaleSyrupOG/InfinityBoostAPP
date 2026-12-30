@@ -75,11 +75,20 @@ def takes_part(user_id: uuid.UUID):
     return or_(Dispute.customer_id == user_id, Dispute.booster_id == user_id, Dispute.order_id.in_(teams), Dispute.order_id.in_(runs))
 
 
+OVER = (DisputeStatus.RESOLVED, DisputeStatus.CLOSED)
+
+
+def _refuse_if_over(dispute: Dispute) -> None:
+    """Nobody changes nor solves one that is resolved or closed. Whoever asks has its order locked, and has read its status after that."""
+    if dispute.status in OVER:
+        raise ValueError("Dispute is already resolved or closed")
+
+
 def open_dispute():
     """Condition on Order: somebody is still talking about it."""
     return (
         select(Dispute.id)
-        .where(Dispute.order_id == Order.id, Dispute.status.not_in((DisputeStatus.RESOLVED, DisputeStatus.CLOSED)))
+        .where(Dispute.order_id == Order.id, Dispute.status.not_in(OVER))
         .correlate(Order)
         .exists()
     )
@@ -254,7 +263,7 @@ class OperationsService:
         existing = await db.execute(
             select(Dispute).where(
                 Dispute.order_id == order_id,
-                Dispute.status.notin_([DisputeStatus.CLOSED, DisputeStatus.RESOLVED]),
+                Dispute.status.not_in(OVER),
             )
         )
         existing_dispute = existing.scalars().first()
@@ -424,7 +433,7 @@ class OperationsService:
             query = query.where(Dispute.assigned_to == assigned_to)
 
         # The ones that somebody has to settle first: the limit must not leave one out because of old ones
-        is_over = Dispute.status.in_((DisputeStatus.RESOLVED, DisputeStatus.CLOSED))
+        is_over = Dispute.status.in_(OVER)
         query = query.order_by(is_over, Dispute.priority.desc(), Dispute.created_at.desc()).limit(limit)
         result = await db.execute(query)
         return list(result.scalars().all())
@@ -450,17 +459,19 @@ class OperationsService:
         status: DisputeStatus,
         assigned_to: Optional[uuid.UUID] = None
     ) -> Optional[Dispute]:
-        """Update dispute status. One that was solved is not opened again: what it decided is done, also gold that went back.
+        """Update dispute status. One that is over stays as it is: what it decided is done, also gold that went back. And one ends only with an
+        answer, which its customer hears (resolve_dispute).
 
-        The order is locked, as in resolve_dispute. Raises ValueError if it was solved.
+        The order is locked, as in resolve_dispute. Raises ValueError if it is resolved or closed, or if this would end it.
         """
         dispute = await self.get_dispute(db, dispute_id)
         if not dispute:
             return None
         await db.execute(select(Order.id).where(Order.id == dispute.order_id).with_for_update())
-        await db.refresh(dispute, ["status", "resolution_type"])
-        if dispute.resolution_type and (status != DisputeStatus.CLOSED or dispute.status != DisputeStatus.RESOLVED):
-            raise ValueError(f"This dispute is {dispute.status.value}, so it does not open again")
+        await db.refresh(dispute, ["status"])
+        _refuse_if_over(dispute)
+        if status in OVER:
+            raise ValueError("A dispute ends with an answer: solve it, also if nothing has to be done")
 
         dispute.status = status
         if assigned_to:
@@ -497,10 +508,7 @@ class OperationsService:
             select(Order).where(Order.id == dispute.order_id).with_for_update().execution_options(populate_existing=True)
         )
         await db.refresh(dispute, ["status"])
-
-        # Guard: prevent double resolution
-        if dispute.status in (DisputeStatus.RESOLVED, DisputeStatus.CLOSED):
-            raise ValueError("Dispute is already resolved or closed")
+        _refuse_if_over(dispute)
 
         # Reject negative refund_amount regardless of resolution type
         if refund_amount is not None and refund_amount < 0:

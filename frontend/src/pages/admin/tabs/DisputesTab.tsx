@@ -79,6 +79,7 @@ export default function DisputesTab() {
       addToast({ type: 'success', title: 'Dispute status updated' })
     },
     onError: (err: any) => {
+      refresh()  // another admin may have settled it meanwhile
       addToast({ type: 'error', title: 'Failed to update dispute', message: apiReason(err, err.message) })
     },
   })
@@ -92,7 +93,7 @@ export default function DisputesTab() {
       addToast({ type: 'success', title: 'Dispute resolved' })
     },
     onError: (err: any) => {
-      refresh()  // another admin may have settled it meanwhile
+      refresh()  // as above
       addToast({ type: 'error', title: 'Failed to resolve dispute', message: apiReason(err, err.message) })
     },
   })

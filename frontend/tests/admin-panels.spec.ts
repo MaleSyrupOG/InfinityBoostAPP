@@ -215,6 +215,20 @@ test('the panel says the state that an admin has just given to a dispute', async
   await expect(panel.getByText('Escalated', { exact: true })).toBeVisible();
 });
 
+test('when another admin has settled it meanwhile, the panel says why it did not change and how it ended', async ({ page }) => {
+  let isOver = false;
+  await as(page, '/admin/orders/disputes?dispute=dispute-1', {
+    '/operations/disputes/dispute-1': () => ({ json: isOver ? SETTLED : { ...DETAIL, ...DISPUTE } }),
+    'PATCH /operations/disputes/dispute-1/status': () => { isOver = true; return { status: 409, json: { detail: 'Dispute is already resolved or closed' } }; },
+  });
+  const panel = page.getByRole('dialog', { name: 'Half of the keys' });
+  await panel.getByRole('button', { name: 'Mark Under Review' }).click();
+
+  await expect(page.getByText('Dispute is already resolved or closed')).toBeVisible();
+  await expect(panel.getByText('They talked about it')).toBeVisible();
+  await expect(panel.getByRole('button', { name: /Resolve Dispute|Escalate|Mark Under Review/ })).toHaveCount(0);
+});
+
 const SETTLED = {
   ...DETAIL, ...DISPUTE, description: 'Only two of the four', status: 'resolved',
   resolution: { type: 'partial_refund', notes: 'They talked about it', refund_amount: 12500, resolved_at: '2026-12-27T10:00:00' },

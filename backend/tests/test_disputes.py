@@ -606,6 +606,35 @@ class TestDisputeResolution:
         assert settled == sorted(settled)
         assert [ours[one["id"]] for one in listed if one["id"] in ours][-2:] in (["closed", "resolved"], ["resolved", "closed"])
 
+    @pytest.mark.parametrize("over", ["resolved", "closed"])
+    async def test_one_that_is_over_stays_as_it_is(self, over, admin_client, admin_user, db_session, customer_user, test_service):
+        """Also if it was closed without an answer. The reason is the one that whoever solves it reads."""
+        one = (await self._one_of_each(db_session, customer_user, test_service))[over]
+        path = f"/operations/disputes/{one.id}"
+        solved = await admin_client.post(f"{path}/resolve", json={"resolution_type": "no_action", "resolution_notes": "They talked about it"})
+
+        for status in DisputeStatus:
+            refused = await admin_client.patch(f"{path}/status", json={"status": status.value, "assigned_to": str(admin_user.id)})
+            assert (refused.status_code, refused.json()["detail"]) == (409, solved.json()["detail"]), status
+
+        assert solved.json()["detail"] == "Dispute is already resolved or closed"
+        await db_session.refresh(one)
+        assert (one.status.value, one.assigned_to, one.resolution_type) == (over, None, None)
+
+    @pytest.mark.parametrize("status", ["resolved", "closed"])
+    async def test_one_ends_only_with_an_answer(self, status, admin_client, admin_user, db_session, customer_user, test_service):
+        """Without one its customer would hear nothing, and nobody could solve it after that."""
+        one = (await self._one_of_each(db_session, customer_user, test_service))["under_review"]
+        path = f"/operations/disputes/{one.id}"
+
+        refused = await admin_client.patch(f"{path}/status", json={"status": status, "assigned_to": str(admin_user.id)})
+
+        assert (refused.status_code, refused.json()["detail"]) == (409, "A dispute ends with an answer: solve it, also if nothing has to be done")
+        await db_session.refresh(one)
+        assert (one.status, one.assigned_to) == (DisputeStatus.UNDER_REVIEW, None)
+        solved = await admin_client.post(f"{path}/resolve", json={"resolution_type": "no_action", "resolution_notes": "They talked about it"})
+        assert solved.status_code == 200
+
     @pytest.mark.parametrize("status", [one.value for one in DisputeStatus])
     async def test_each_state_can_be_asked_for(self, status, admin_client, db_session, customer_user, test_service):
         made = await self._one_of_each(db_session, customer_user, test_service)
