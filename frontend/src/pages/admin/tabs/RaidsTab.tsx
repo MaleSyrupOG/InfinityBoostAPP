@@ -12,6 +12,7 @@ import StatusBadge from '../../../components/ui/StatusBadge'
 import { REGION_LABELS } from '../../../types/region'
 import { formatGold, formatMoment, utcDate } from '../../../utils/format'
 import { rolesText } from '../../../utils/team'
+import { onlyFaction } from '../../../utils/status'
 import { nameOfKey } from '../../../utils/wow-constants'
 import { apiReason } from '../../../utils/apiError'
 import { fieldTime, readFieldTime } from './fieldTime'
@@ -41,6 +42,7 @@ function RunCard({ run, onOpen, onMove, onCancel }: {
         <dt className="text-gray-400">Seats</dt><dd>{run.seats_taken} of {run.seats}</dd>
         <dt className="text-gray-400">Boosters</dt><dd>{run.spots_taken} of {run.boosters}{run.roles && ` · ${rolesText(run.roles)}`}</dd>
         {run.armor && <><dt className="text-gray-400">Armor</dt><dd>{nameOfKey(run.armor)}</dd></>}
+        {onlyFaction(run) && <><dt className="text-gray-400">Faction</dt><dd>{onlyFaction(run)}</dd></>}
         <dt className="text-gray-400">Leader</dt>
         <dd className="break-words min-w-0">
           {run.leader ? `${run.leader.name} · ${nameOfKey(run.leader.spec)} ${nameOfKey(run.leader.character_class)}` : <span className="text-yellow-400">Nobody yet</span>}

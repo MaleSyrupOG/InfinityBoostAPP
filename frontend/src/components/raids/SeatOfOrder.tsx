@@ -50,6 +50,14 @@ function howItIs(order: Order, seat: Seat): string {
   return 'It is not yours until its payment is confirmed.'
 }
 
+/** Who leads it, and who invites them or how they get in. Once the run is over, or if they cancelled, nobody invites them. */
+function whoInvites(order: Order, seat: Seat): string {
+  if (seat.gets_in) return [seat.leader, seat.gets_in].filter(Boolean).join('. ')
+  if (!seat.leader) return 'Nobody yet'
+  const invites = seat.leader_character && order.status !== 'cancelled' && ['scheduled', 'in_progress'].includes(seat.run_status)
+  return invites ? `${seat.leader}. ${seat.leader_character} invites you in the game` : seat.leader
+}
+
 /** The seat of an order in the run of a raid: when it is, who leads it, and the two ways of not going. `isTheirs`: whoever reads it is the
  *  customer, and not an admin. */
 export default function SeatOfOrder({ order, seat, isTheirs, onChange }: { order: Order; seat: Seat; isTheirs: boolean; onChange: () => void }) {
@@ -91,7 +99,7 @@ export default function SeatOfOrder({ order, seat, isTheirs, onChange }: { order
         <Fact name="Seat">{seat.seat}{seat.item && ` with ${seat.item}`}</Fact>
         <Fact name="Starts">{formatMoment(seat.start_at)}</Fact>
         {seat.estimated_minutes != null && <Fact name="Lasts about">{formatDuration(seat.estimated_minutes)}</Fact>}
-        <Fact name="Leader">{seat.leader ? `${seat.leader}${seat.leader_character ? `. ${seat.leader_character} invites you in the game` : ''}` : 'Nobody yet'}</Fact>
+        <Fact name="Leader">{whoInvites(order, seat)}</Fact>
         {['pending', 'confirmed'].includes(order.status) && seat.run_status === 'scheduled' && <Fact name="Cancel for your gold">{untilWhen(seat)}</Fact>}
       </dl>
       {isTheirs && (

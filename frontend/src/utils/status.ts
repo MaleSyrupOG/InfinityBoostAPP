@@ -76,7 +76,7 @@ export const WHO_GETS_WHAT = 'An item that two customers want is for the one who
 export const BEFORE_A_SEAT = [
   'What a boss drops is not guaranteed. If an item that you pay for does not drop, what you paid for it comes back.',
   'If the raid ends early, the part of the bosses that are missing comes back.',
-  'You play with your own character. Your faction does not matter.',
+  'You play with your own character.',
   'If your character has killed those bosses this week, it gets no loot from them.',
   'If you are late, what you miss is not given back. If you do not come, nothing is.',
 ]
@@ -89,6 +89,12 @@ export const CANNOT_COME = "I can't come (no gold back)"
 export const WAIT_FOR_A_SEAT = 'Wait, do not send the gold yet: somebody else says that they paid for the last one.'
 export const SALES_ARE_CLOSED = 'The sales are closed, so do not send the gold now. If you sent it already, tell an admin in your ticket.'
 
+/** A run that takes only one faction says it, in the words of Discord. One of both says nothing. */
+const RUN_FACTION: Record<string, string> = {
+  alliance: 'Only Alliance',
+  horde: 'Only Horde',
+}
+export const onlyFaction = (run: { faction?: string }): string | undefined => RUN_FACTION[run.faction ?? '']
 /** Of a run where most boosters wear one armor. What drops does not depend on who goes, so it does not say what will drop. */
 export const runLoot = (armor: string) => `All the ${armor} that drops is for the customers`
 

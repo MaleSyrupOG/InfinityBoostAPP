@@ -1,14 +1,14 @@
 # Runs de raid: diseño
 
 **Fecha:** 27 de diciembre de 2026
-**Estado:** aprobado por el dueño y construido entero. La parte 1, precios y calendario, el 29 de diciembre de 2026. La parte 2, los boosters, la parte 3, las plazas, la parte 4, la noche y el oro, y la parte 5, lo de alrededor, el 30 de diciembre de 2026. La venta está abierta en los dos lados. Falta probarlo en el servidor real de Discord y en el juego.
+**Estado:** aprobado por el dueño y construido entero. La parte 1, precios y calendario, el 29 de diciembre de 2026. La parte 2, los boosters, la parte 3, las plazas, la parte 4, la noche y el oro, y la parte 5, lo de alrededor, el 30 de diciembre de 2026. Ese día se añadió también [la facción de una run](#alianza-y-horda). La venta está abierta en los dos lados. Falta probarlo en el servidor real de Discord y en el juego.
 **La primera parte** se lee sin saber programar. Desde «La forma del diseño» es para quien lo construye.
 
 Una run de raid es una salida con fecha en la que van varios clientes a la vez. En este documento, **plaza** es siempre el sitio de un cliente. El sitio de un booster se llama **puesto**.
 
 ## Qué va a existir y cómo se usa
 
-- **El administrador** escribe una vez la lista de precios de cada raid: «VIP» vale tanto, «Loot compartido» vale otro tanto, y tal objeto tiene un plus de tanto. Después programa runs: raid, región, fecha, plazas, boosters, tipo de armadura, líder y qué se vende en ella.
+- **El administrador** escribe una vez la lista de precios de cada raid: «VIP» vale tanto, «Loot compartido» vale otro tanto, y tal objeto tiene un plus de tanto. Después programa runs: raid, región, fecha, plazas, boosters, tipo de armadura, facción, líder y qué se vende en ella.
 - **El cliente** ve las runs en la web y en Discord, con la fecha en su hora y las plazas que quedan. Compra una y su plaza queda reservada cuando se confirma el pago.
 - **El booster** se apunta con su clase y su especialización, por ejemplo Mago Fire. El rol y la armadura salen solos de ahí.
 - **El líder** acepta a quien necesita. Ve en una tabla lo que tiene y lo que falta: «Healers 3 de 4, 11 de 20 llevan placas».
@@ -64,6 +64,7 @@ En el ejemplo todos pagan con oro. Lo que un cliente paga con su saldo lo pone l
 | No se llena de clientes | Decide el administrador: ir así, moverla o cancelarla |
 | La raid se queda a medias | Se cierra así y se devuelve la parte de los jefes que faltaron |
 | Dos clientes quieren lo mismo | Hay un orden escrito, que todos leen antes de pagar |
+| Un cliente es de la otra facción que el líder | Lee antes de pagar cómo entra en la raid, y otra vez una hora antes |
 | El líder desaparece | Un administrador nombra a otro de los que juegan, que se lleva el extra |
 
 ### Una cosa que conviene saber del loot
@@ -132,10 +133,10 @@ Tres reglas para que encaje:
 
 - **`services.raid_max_players`**: cuántos jugadores caben, 40 como máximo. Un servicio con este dato es una raid y solo se vende en runs. Cada raid y dificultad es un servicio, por ejemplo «The Venomous Abyss Heroic». Así ya tiene nombre, imagen, ofertas y botón de desactivar. Si está vacío, es un servicio normal. En el catálogo, una raid enseña «desde» y el tipo más barato de cada región, y su botón lleva a las runs, en la web y en Discord. Ese precio se guarda en las columnas de precio del servicio cada vez que cambia la lista, así que los filtros y las ofertas valen también para una raid, y nadie lo escribe a mano. Caben 3 jugadores como mínimo: dos boosters y un cliente.
 - **`raid_prices`**, la lista de precios de una raid: `kind` (`seat` o `item`), nombre, texto de lo que recibe el cliente, precio por región y `is_active`.
-- **`raid_runs`**: número, raid, región, `status`, `start_at`, `cancel_until`, `sales_close_at`, `seats`, `boosters`, roles, armadura (o ninguna), líder, `leader_extra_bp`, `boosters_rate_bp`, jefes muertos y totales, nota del líder y versión de su informe, qué avisos con hora ya se dieron, y los identificadores de su canal y sus mensajes en Discord.
+- **`raid_runs`**: número, raid, región, `status`, `start_at`, `cancel_until`, `sales_close_at`, `seats`, `boosters`, roles, armadura (o ninguna), facción (`both`, `alliance` o `horde`), líder, `leader_extra_bp`, `boosters_rate_bp`, jefes muertos y totales, nota del líder y versión de su informe, qué avisos con hora ya se dieron, y los identificadores de su canal y sus mensajes en Discord.
 - **`raid_run_prices`**: lo que vende esa run, copiado de la lista al programarla. Nombre, texto, precio y `max_sold`, que es cuántas plazas de ese tipo hay. Un objeto se vende a un solo cliente por run.
 - **`raid_seats`**, una por pedido: tipo, objeto, cuánto subió el precio por el objeto (`item_gold`), si el cliente faltó, si recibió el objeto, y cuánto se le devuelve y por qué.
-- **`raid_signups`**, una por booster y run: personaje, reino, clase, especialización, si ya mató jefes esa semana, una nota (ahí dice qué otra especialización puede jugar), `status` y quién decidió.
+- **`raid_signups`**, una por booster y run: personaje, reino, facción (o ninguna, si se apuntó antes de que se preguntara), clase, especialización, si ya mató jefes esa semana, una nota (ahí dice qué otra especialización puede jugar), `status` y quién decidió.
 - **`orders.raid_run_id`**. Un cliente tiene como mucho una plaza viva por run, y la base de datos lo impide aunque compre dos veces a la vez.
 - **`notifications`** gana la run y si Discord ya envió el aviso.
 
@@ -207,20 +208,32 @@ Las reglas técnicas:
 | Desde que… | Ya no cambia | Se puede cambiar |
 |---|---|---|
 | Alguien compra | Raid, región, armadura, y el nombre y el texto de lo comprado. Su precio está en su pedido | Precios para los siguientes, añadir un tipo o dejar de vender uno |
+| Alguien compra o se apunta | La facción, si con la nueva se queda fuera alguno de ellos. El rechazo dice quién | La facción, si caben todos |
 | Un booster se apunta | El extra del líder y el porcentaje de los boosters: ya leyó lo que cobraría | Roles y líder |
 | Hay plazas o puestos ocupados | Plazas, boosters y máximos no bajan de lo ocupado | Subirlos |
 | Hay una plaza reservada | El límite para cancelar no se adelanta | La fecha, solo con **Move run** |
 
+## Alianza y Horda
+
+Las dos facciones pueden ir juntas a una raid, pero el juego solo deja invitar a alguien de la otra si los dos son amigos de BattleTag o están en la misma comunidad. Si no, esa persona entra por el Group Finder.
+
+- **Una run admite las dos, o solo una.** Lo elige el administrador al programarla, copiarla o editarla. Si no elige, admite las dos. Una de una sola lo dice en la web, en su mensaje de Discord, en `/raids`, antes de comprar o apuntarse, y en los avisos y correos que la nombran. Nadie de la otra compra plaza, se apunta, entra ni la lidera. La regla está una sola vez en la API, `refuse_other_faction` en `services/raid_runs.py`, y los dos lados enseñan su motivo.
+- **Cada booster dice la facción de su personaje** al apuntarse. Sale puesta la del personaje que enlazó. La de un personaje que enlazó un administrador no cuenta: `/admin-link` pone Horda si no se escribe, así que nadie la ha dicho. En una run de una sola solo se pregunta si el formulario sale con un personaje del que nadie la ha dicho: no se da por hecho que sea la de la run. Quien ya estaba apuntado no tiene ninguna, y puede añadirla también con su puesto, sin cambiar lo que juega. Un líder nombrado sin apuntarse lleva la de su personaje enlazado, si lo tiene. Las páginas de la run y el mensaje fijo de su canal dicen la del líder.
+- **El cliente que no es de la facción del líder lee cómo entra:** el líder pone la raid en el Group Finder y él se apunta ahí, o se hacen amigos de BattleTag. Lo lee antes de pagar, en su pedido, al reservar y una hora antes. Si la run no tiene líder, o su líder no ha dicho su facción, lee eso. El texto está una sola vez en la API, `how_they_get_in`. No se enseña el BattleTag de nadie.
+- **Quien responde a los boosters ve a quién puede no poder invitar:** en la tabla de la run, en la lista de clientes y en **Manage**. En el addon, el Group Inviter no los invita por sí solo, dice por qué y sigue con los demás. Compara con la facción de quien invita, que puede no ser el líder. `/order-export` y `/roster-export` llevan la facción de cada uno, si la ha dicho, y a esos clientes el mensaje no les promete una invitación. En un pedido normal tampoco, si el cliente no es de la facción de quien exporta. Un texto de antes invita a todos, como antes, y un addon de antes lee el texto nuevo.
+
+**Falta mirarlo en el juego.** Lo que hace con las invitaciones se leyó en páginas de 2022 y 2023. Los textos dicen «may not», así que valen también si el juego deja más.
+
 ## Comprar una plaza
 
-**El cliente elige** tipo y, si quiere, un objeto. **Da** personaje, reino, facción y clase, que aquí es obligatoria. La región es la de la run.
+**El cliente elige** tipo y, si quiere, un objeto. **Da** personaje, reino, clase, que aquí es obligatoria, y facción, si la run admite las dos. La región es la de la run.
 
 **Antes de pagar lee:**
 
 - la fecha en su hora, cuánto dura más o menos (el tiempo estimado del servicio), y hasta cuándo puede cancelar y recuperar el oro. Si ya pasó: «This seat can no longer be cancelled for gold»;
 - qué incluye su tipo, quién más hay y qué queda a la venta: «VIP: 1 de placas, 1 de tela. Todavía se puede vender: el objeto X»;
 - quién se queda cada cosa si la quieren dos, qué no está garantizado y qué se devuelve;
-- que juega con su propio personaje, y que da igual la facción;
+- que juega con su propio personaje, y cómo entra en la raid si no es de la facción del líder;
 - que su personaje no puede haber matado ya a esos jefes esa semana, o no recibirá su loot;
 - que si llega tarde, lo que se perdió no se devuelve.
 
@@ -289,7 +302,7 @@ El pedido guarda que el objeto subió el precio 190.000, que es su plus con la f
 - **El líder** lo nombra un administrador, al programar la run o después. Dice con qué clase y especialización va, y ocupa uno de los puestos. Sin líder la run admite apuntados, pero no empieza. Si se cambia, el administrador elige si el anterior se queda como booster. Si el nuevo viene de fuera y no hay puesto libre, el anterior sale. El extra es de quien lidera al cerrar, y tiene que ser uno de los que terminaron: si no lo es, la run no se cierra hasta elegir a otro entre ellos.
 - **Apuntarse.** Tiene que estar en el servidor de Discord. Antes lee cuánto dura la run y lo que cobraría como mínimo: con lo vendido hasta ahora, y con el resto de las plazas al precio más barato y sin objetos. Puede corregir lo que puso hasta que le aceptan. No puede quien está suspendido, no tiene el rol de booster o tiene una plaza en esa run. Al revés tampoco: quien está apuntado no compra plaza.
 - **Aceptar.** El líder y los administradores aceptan, rechazan, sacan y cambian a uno por otro en un solo paso. El único límite duro es el número de boosters. Los roles y la armadura son un objetivo: un tercer tanque da un aviso, y se puede aceptar. También pueden cambiar la especialización de alguien aceptado, si juega dos.
-- **La tabla de la run** es la misma para el líder y para los administradores. Dice roles y armaduras que hay y que faltan, quién ya mató jefes esa semana, qué clientes van con su clase, tipo y objeto, y quién espera.
+- **La tabla de la run** es la misma para el líder y para los administradores. Dice roles y armaduras que hay y que faltan, a quién puede no poder invitar el líder, quién ya mató jefes esa semana, qué clientes van con su clase, tipo y objeto, y quién espera.
 - **Empezar con menos** no necesita permiso: a las 20:00 hay clientes esperando. El oro se reparte entre los que terminan. Hacen falta al menos dos boosters y una plaza reservada.
 - **Después de Start** el líder marca quién falta o se va, y acepta a otro en el mismo paso. Las inscripciones siguen abiertas para eso. La run no se para. En un pedido de grupo sí se para, pero aquí dejaría parados a todos los clientes.
 - **Quien ya no puede jugar** (cuenta suspendida o sin el rol) conserva su puesto, la tabla lo dice y la run no empieza con él.
@@ -412,9 +425,9 @@ En el canal de la run no se escribe nunca un precio ni un pago.
 | Web | Discord |
 |---|---|
 | `/raids` y `/raids/:number`, sin iniciar sesión. Se leen otra vez cada 30 segundos. La raid del catálogo lleva ahí | Canal de runs (`RAIDS_CHANNEL_ID`), con un mensaje por run que se actualiza hasta que la run se cierra o se cancela, aunque ya no salga en la lista. `/raids` da la lista |
-| Ventana de compra | **Buy a seat**: menús de tipo, objeto, clase y facción, un formulario para el personaje, y un resumen privado con el precio antes de confirmar |
+| Ventana de compra | **Buy a seat**: menús de tipo, objeto, clase y, si la run admite las dos, facción, un formulario para el personaje, y un resumen privado con el precio antes de confirmar |
 | Página del pedido y Dashboard: plaza, fecha, límite, **Cancel seat** y resultado. Sin cola, etapas, repetir ni favorito | **My raid**: lo mismo, en privado |
-| `/booster/raids` y su página: apuntarse, retirarse y lo que cobra | **Sign up**: enseña en privado lo que cobraría, y pide clase, especialización, personaje, si ya mató jefes y una nota. **I can't come** |
+| `/booster/raids` y su página: apuntarse, retirarse y lo que cobra | **Sign up**: enseña en privado lo que cobraría, y pide clase, facción, especialización, personaje, si ya mató jefes y una nota. **I can't come** |
 | La tabla de la run, para el líder ahí mismo y para los administradores en `/admin/raids/:number` | **Manage**: aceptar, cambiar, sacar, elegir a otro líder, empezar y contar cómo acabó. Para los administradores, también plazas, líder, fecha, **Give the gold back**, cerrar y cancelar |
 
 Solo en la web, como hoy: la lista de precios, programar o editar una run, enviar una devolución y Booster Payouts.

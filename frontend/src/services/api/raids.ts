@@ -36,6 +36,12 @@ export interface RaidRun {
   service: RunRaid
   region: Region
   armor: string | null
+  /** Who can go: "both", "alliance" or "horde". */
+  faction?: string
+  /** Null: nobody leads it, or they have not said it. Not who they are. */
+  leader_faction?: string | null
+  /** By the faction of a customer: how they get in, if the leader may not be able to invite them. */
+  gets_in?: Record<string, string>
   start_at: string
   cancel_until: string
   sales_close_at: string
@@ -69,6 +75,8 @@ export interface SeatOfOrder {
   leader: string | null
   /** Who invites them, in the game. */
   leader_character: string | null
+  /** How they get in, if the leader may not be able to invite them. */
+  gets_in?: string | null
   /** Now, and everything that they paid comes back. */
   can_cancel: boolean
   /** It is too late for that: they can only say that they cannot come. */
@@ -134,7 +142,7 @@ export interface SeatPrice {
   to_pay: number
 }
 
-export interface AdminRun extends Omit<RaidRun, 'seats_left' | 'sales' | 'sale' | 'sells'> {
+export interface AdminRun extends Omit<RaidRun, 'seats_left' | 'sales' | 'sale' | 'sells' | 'leader_faction' | 'gets_in'> {
   version: number
   roles: Record<string, number> | null
   leader: { user_id: string; name: string; character_class: string; spec: string; problem: string | null } | null
@@ -161,6 +169,7 @@ export interface RunData {
   boosters: number
   roles: Record<string, number> | null
   armor: string | null
+  faction: string
   leader: { user_id: string; character_class: string; spec: string } | null
   leader_extra_bp: number
   boosters_rate_bp: number
@@ -180,16 +189,19 @@ export interface RunFormData {
 export interface SignupData {
   character_name: string
   character_realm: string
+  faction: string
   character_class: string
   spec: string
   killed_bosses: boolean
   note: string
 }
 
-export interface MySignup extends Omit<SignupData, 'character_name' | 'character_realm'> {
+export interface MySignup extends Omit<SignupData, 'character_name' | 'character_realm' | 'faction'> {
   /** Null: an admin named them the leader, and they have not written it. */
   character_name: string | null
   character_realm: string | null
+  /** Null: they signed up before anybody asked for it, too. */
+  faction?: string | null
   status: string
 }
 
@@ -199,6 +211,7 @@ export interface CrewMember {
   name: string
   character_name: string | null
   character_realm: string | null
+  faction?: string | null
   character_class: string
   spec: string
   role: string
@@ -213,6 +226,8 @@ export interface TableRow extends CrewMember {
   note: string
   problem: string | null
   warnings: string[]
+  /** Why the leader may not be able to invite them in the game. */
+  other_faction?: string | null
   /** Why they do not agree with the report. */
   objection?: string | null
   /** They said it of a report that was corrected since then. */
@@ -223,6 +238,9 @@ export interface RunCustomer {
   seat_id: string
   character_name: string
   character_realm: string
+  faction?: string
+  /** As in TableRow, and only for who answers the boosters. */
+  other_faction?: string | null
   character_class: string | null
   armor: string | null
   seat: string
@@ -271,9 +289,16 @@ export interface RunForBooster {
   waiting: number | null
 }
 
+/** A character that somebody linked. The faction is null if nobody has said it: they can have been linked by an admin. */
+export interface LinkedCharacter {
+  name: string
+  realm: string
+  faction?: string | null
+}
+
 /** The page of a run for who boosts in it, leads it or manages it. What they may not read is null. */
 export interface RunCrew extends RunForBooster {
-  my_character: { name: string; realm: string } | null
+  my_character: LinkedCharacter | null
   cannot_sign_up: string | null
   can_manage: boolean
   can_choose_leader: boolean

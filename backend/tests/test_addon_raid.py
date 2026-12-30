@@ -4,6 +4,7 @@ Covers:
 - The group of a run: four are invited, and once somebody accepts, the party is turned into a raid and the rest are invited
 - An order of a party stays a party, and whoever leads does not invite themselves
 - Somebody who says no leaves their place for another one, and a person who does not lead the party reads that its leader has to do it
+- Whoever plays the other faction is not invited by itself: the addon says who they are and why, goes on with the others, and sees them come
 - /order-export and /whisper-export of a run, or of several orders: each customer is invited and reads their own message, from every window that
   takes the text. One of an older bot, with one customer, still works
 - The text of a run of 28 people with accents fits in the small window too
@@ -101,6 +102,112 @@ def test_only_the_leader_turns_it_into_a_raid(addon):
 
     assert addon.game.converted == 0 and len(_invited(addon)) == 4
     assert sum("leader of the party" in line for line in addon.game.said.values()) == 1  # and not each second
+
+
+# --------------------------------------------------------------------------------------------- the other faction
+
+HERE = [{**one, "faction": "horde"} for one in RUN[:2]]  # whoever invites plays Horde
+OTHER = [{"name": "Ana", "realm": "Draenor", "role": "customer", "faction": "alliance"}, {"name": "Eva", "realm": "Azjol-Nerub", "role": "customer", "faction": "alliance"}]
+NAMES = ["Áccéntúatíon0-ArgentDawn", "Áccéntúatíon1-ArgentDawn"]
+
+
+def _table(addon: Addon) -> dict[str, str]:
+    """What the window says of each one."""
+    inviter = addon.IBGroupInviter
+    return {row.name: row.statusText for row in inviter.BuildInviteTableData(inviter).values()}
+
+
+def _complete(addon: Addon) -> list[str]:
+    return [line.rpartition("[Group Inviter] ")[2] for line in addon.said if "Complete." in line]
+
+
+@pytest.mark.parametrize("command", ["roster", "order"])
+def test_who_plays_the_other_faction_is_not_invited_by_itself(command, addon):
+    if command == "roster":
+        _import(addon, [OTHER[0], *HERE, OTHER[1]])
+    else:
+        everybody = [{name: value for name, value in one.items() if name != "role"} for one in (OTHER[0], *HERE, OTHER[1])]
+        _paste(addon, _order(HERE, OTHER, all_invite_targets=everybody), "/ib order")
+        _press(addon.IBGroupInviter, "parseBtn")
+    addon.wait(10)
+
+    assert _invited(addon) == NAMES  # and the first one of the list did not stop them
+    assert _table(addon) == {"Ana-Draenor": "Other faction", **dict.fromkeys(NAMES, "Invited"), "Eva-AzjolNerub": "Other faction"}
+    why = [line for line in addon.said if "Alliance" in line]
+    assert len(why) == 1 and "Ana-Draenor, Eva-AzjolNerub" in why[0] and "put your group in the Group Finder" in why[0] and "BattleTag" in why[0]
+
+
+def test_they_are_seen_when_they_come(addon):
+    """By the Group Finder, or invited by hand. Who has not come when the others have an answer is counted apart: they did not fail."""
+    _import(addon, [*HERE, *OTHER])
+    addon.wait(10)
+
+    addon.game.accepts("Ana-Draenor")
+    addon.game.accepts(NAMES[0])
+    addon.game.refuses(NAMES[1])
+
+    assert _table(addon) == {NAMES[0]: "Joined", NAMES[1]: "Declined", "Ana-Draenor": "Joined", "Eva-AzjolNerub": "Other faction"}
+    assert _complete(addon) == ["Complete. 2 joined, 1 failed, 1 of the other faction."]
+    _press(addon.IBGroupInviter, "reinviteBtn")  # only who said no
+    addon.wait(10)
+    assert _invited(addon) == [*NAMES, NAMES[1]]
+
+
+def test_when_all_of_them_play_the_other_one_it_ends_at_once(addon):
+    _import(addon, OTHER)
+    addon.wait(10)
+
+    assert _invited(addon) == [] and _complete(addon) == ["Complete. 0 joined, 0 failed, 2 of the other faction."]
+    addon.do("/ib roster")  # and other names can be there
+    _import(addon, HERE)
+    addon.wait(10)
+    assert _invited(addon) == NAMES
+
+
+@pytest.mark.parametrize("faction, invited", [("Horde", NAMES), ("Alliance", ["Ana-Draenor", "Eva-AzjolNerub"]), ("Neutral", [*NAMES, "Ana-Draenor", "Eva-AzjolNerub"])])
+def test_it_is_the_faction_of_whoever_invites(faction, invited, addon):
+    """Not the one of the leader: any booster of the run can do it. A Pandaren who has not chosen knows nothing."""
+    addon.game.faction = faction
+    _import(addon, [*HERE, *OTHER])
+    addon.wait(10)
+
+    assert _invited(addon) == invited
+
+
+def test_a_text_without_the_faction_invites_everybody(addon):
+    """One of before, and somebody who has not said theirs. What an older text said of the same person counts no more."""
+    _import(addon, OTHER)
+    addon.wait(5)
+    _import(addon, [{name: value for name, value in one.items() if name != "faction"} for one in OTHER])
+    addon.wait(5)
+
+    assert _invited(addon) == ["Ana-Draenor", "Eva-AzjolNerub"]
+
+
+def test_who_writes_the_names_invites_them(addon):
+    """They wrote them after the import: they know what they do, but for the ones that it said."""
+    _import(addon, HERE[:1])
+    addon.wait(5)
+    addon.game.accepts(NAMES[0])
+    box = addon.IBGroupInviter.nameInput.editBox
+    box.SetText(box, "")
+    box.Paste(box, "Ana-Draenor")
+    _press(addon.IBGroupInviter, "parseBtn")
+    addon.wait(5)
+
+    assert _invited(addon) == [NAMES[0], "Ana-Draenor"]
+
+
+def test_they_count_for_the_raid(addon):
+    """Four are invited and two more come by the Group Finder: they do not fit in a party."""
+    _import(addon, [*({**one, "faction": "horde"} for one in RUN[:4]), *OTHER])
+    addon.wait(5)
+    assert len(_invited(addon)) == 4
+
+    addon.game.accepts(_invited(addon)[0])
+    addon.wait(5)
+
+    assert addon.game.raid is True and addon.game.converted == 1
 
 
 # --------------------------------------------------------------------------- /order-export and /whisper-export of a run

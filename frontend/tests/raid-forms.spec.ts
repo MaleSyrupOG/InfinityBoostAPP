@@ -14,7 +14,7 @@ const CREW_OF_IT = '/booster/raids/12/crew', HERE = '/booster/raids/12', PANEL =
 
 const as = (status: string) => ({ ...RUN, status, sales: 'closed' });
 const GOES = ['Ana', 'Bea', 'Cruz', 'Dora', 'Eva', 'Fina', 'Gala', 'Hugo', 'Iris', 'Juno', 'Kira', 'Lea'].map((name, n) => row(`b-${n + 1}`, name, { is_leader: n === 0 }));
-const NAMED = { ...MY_SIGNUP, character_name: null, character_realm: null, note: '', status: 'accepted' };
+const NAMED = { ...MY_SIGNUP, character_name: null, character_realm: null, faction: null, note: '', status: 'accepted' };
 const NIGHT = {
   ...TABLE, waiting: 0, version: 4, table: GOES, crew: GOES, customers: [THRALL], cannot_start: null, unchecked_payments: 0, report: null as object | null, closing: null,
 };
@@ -124,7 +124,7 @@ for (const [width, height] of [[390, 844], [768, 1024], [1366, 768]]) {
     }
 
     test('the card turns into the form and back, and the run is still there to read', async ({ page }) => {
-      await open(page, HERE, BOOSTER, { [CREW_OF_IT]: { ...NIGHT, me: NAMED } }, { ...NIGHT, me: { ...NAMED, character_name: 'Cruzada', character_realm: 'Draenor' } });
+      await open(page, HERE, BOOSTER, { [CREW_OF_IT]: { ...NIGHT, me: NAMED } }, { ...NIGHT, me: { ...NAMED, character_name: 'Cruzada', character_realm: 'Draenor', faction: 'horde' } });
       const place = await topOf(you(page));
       await you(page).getByRole('button', { name: 'Add your character' }).click();
       const form = page.getByRole('form', { name: 'Your character' });
@@ -134,6 +134,7 @@ for (const [width, height] of [[390, 844], [768, 1024], [1366, 768]]) {
       await expect(page.getByRole('dialog')).toHaveCount(0);
       await form.getByLabel('Character').fill('Cruzada');
       await form.getByLabel('Realm').fill('Draenor');
+      await form.getByLabel('Faction').selectOption('Horde');
       await form.getByRole('button', { name: 'Save changes' }).click();
 
       await expect(you(page).getByRole('button', { name: 'Edit', exact: true })).toBeFocused();
@@ -147,6 +148,7 @@ for (const [width, height] of [[390, 844], [768, 1024], [1366, 768]]) {
       const form = page.getByRole('form', { name: 'Sign up' });
       await form.getByLabel('Character').fill('Mago');
       await form.getByLabel('Realm').fill('Draenor');
+      await form.getByLabel('Faction').selectOption('Horde');
       await form.getByLabel('Class').selectOption('Mage');
       await form.getByLabel('Specialization').selectOption('Fire · Ranged DPS');
       await form.getByRole('button', { name: 'Sign up' }).click();
@@ -181,11 +183,12 @@ for (const [width, height] of [[390, 844], [768, 1024], [1366, 768]]) {
 // --------------------------------------------------------------------------------- when there is no button any more
 
 test('a leader of before who wrote their character stays on their card', async ({ page }) => {
-  const mine = { ...NAMED, character_name: 'Cruzada', character_realm: 'Draenor' };
+  const mine = { ...NAMED, character_name: 'Cruzada', character_realm: 'Draenor', faction: 'horde' };
   await open(page, HERE, BOOSTER, { [CREW_OF_IT]: { ...CREW, leader: 'Bea', me: NAMED } }, { ...CREW, leader: 'Bea', me: mine, cannot_sign_up: 'You have a spot in RUN-12 already' });
   await page.getByRole('button', { name: 'Add your character' }).click();
   await page.getByLabel('Character', { exact: true }).fill('Cruzada');
   await page.getByLabel('Realm').fill('Draenor');
+  await page.getByLabel('Faction').selectOption('Horde');
   await page.getByRole('button', { name: 'Save changes' }).click();
 
   await expect(you(page)).toContainText('Fire Mage · Cruzada-Draenor');

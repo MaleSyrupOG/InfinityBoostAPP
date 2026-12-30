@@ -672,8 +672,9 @@ async def test_anybody_reads_the_run_without_what_is_of_the_people_who_work_in_i
 
     page = await _page(client, run)
 
+    assert set(page.pop("gets_in")) == {"alliance", "horde"}  # what it says is in test_raid_faction.py
     assert page == {
-        "number": run["number"], "name": run["name"], "status": "scheduled", "region": "eu", "armor": "plate",
+        "number": run["number"], "name": run["name"], "status": "scheduled", "region": "eu", "armor": "plate", "faction": "both", "leader_faction": None,
         "service": {
             "id": raid["id"], "name": raid["name"], "description": "Eight bosses", "image_url": None, "estimated_minutes": 180,
         },

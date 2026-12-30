@@ -82,6 +82,7 @@ def test_the_run_of_a_raid_has_the_names_the_colours_and_the_words_of_the_web():
     assert len(shared) == 3 and all(looks.RUN[status] is looks.ORDER[same] for status, same in shared)
     assert looks.RUN.keys() == {*web, *dict(shared)}
     assert looks.RUN_SALES == dict(re.findall(r"(\w+): '([^']+)'", _table("RUN_SALES")))
+    assert looks.RUN_FACTION == dict(re.findall(r"(\w+): '([^']+)'", _table("RUN_FACTION")))
     assert looks.RUN_LOOT == re.search(r"^export const runLoot = .*`(.+)`$", STATUS, re.M)[1].replace("${", "{")
 
 
@@ -165,8 +166,8 @@ def test_nobody_keeps_another_table():
 
 
 @pytest.mark.parametrize("instead_of, says", [
-    # A team and its leader, never a group, a party nor a lead. "Group" is a word of the game too: the addon and /invite there
-    (r"\b[Gg]roups?\b(?! invite)(?! Inviter)|\bparty\b|\bLead\b|\blead booster", "Team and Leader"),
+    # A team and its leader, never a group, a party nor a lead. "Group" is a word of the game too: the addon, /invite and the Group Finder there
+    (r"\b[Gg]roups?\b(?! invite)(?! Inviter)(?! Finder)|\bparty\b|\bLead\b|\blead booster", "Team and Leader"),
     (r"\bPayment Alt\b|\bpayment alt\b|/set-payment-alt", "Payout Character and /set-payout-alt"),
     (r"admin dashboard|Command Center", "admin panel"),
     (r"Your Earnings|Your share|Estimated Payout|Booster Earnings", "Your Payout"),

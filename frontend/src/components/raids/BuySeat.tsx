@@ -11,7 +11,8 @@ import { clearStoredReferralCode, getStoredReferralCode } from '../../hooks/useR
 import { apiReason } from '../../utils/apiError'
 import { BALANCE_KEYS } from '../../utils/balance'
 import { formatGold } from '../../utils/format'
-import { BEFORE_A_SEAT, WHO_GETS_WHAT } from '../../utils/status'
+import { BEFORE_A_SEAT, onlyFaction, WHO_GETS_WHAT } from '../../utils/status'
+import { nameOfKey } from '../../utils/wow-constants'
 
 const EMPTY = { character_name: '', character_realm: '', character_class: '', faction: '' }
 
@@ -36,7 +37,10 @@ export default function BuySeat({ run, ref, onCancel }: { run: RaidRun; ref: Ref
   const classes = useClasses().filter((one) => !run.armor || one.armor === run.armor)
 
   const { data: saved } = useQuery({ queryKey: ['saved-characters'], queryFn: () => customerApi.getCharacters() })
-  const characters: SavedCharacter[] = ((saved?.data ?? []) as SavedCharacter[]).filter((one) => one.region === run.region)
+  // In a run of only one faction there is nothing to choose
+  const isOfOne = !!onlyFaction(run), faction = isOfOne ? run.faction! : who.faction, howTheyGetIn = run.gets_in?.[faction]
+  if (isOfOne && who.faction && who.faction !== faction) setWho(EMPTY) // it changed while they wrote: that character does not go as if it played this one
+  const characters: SavedCharacter[] = ((saved?.data ?? []) as SavedCharacter[]).filter((one) => one.region === run.region && (!isOfOne || one.faction === faction))
 
   const chosen = { ...choice, item_id: choice.item_id || null }
   const priced = useQuery({
@@ -89,7 +93,7 @@ export default function BuySeat({ run, ref, onCancel }: { run: RaidRun; ref: Ref
     event.preventDefault()
     if (!price || isChecking) return
     buy.mutate({
-      ...chosen, ...who, character_name: who.character_name.trim(), character_realm: who.character_realm.trim(),
+      ...chosen, ...who, faction, character_name: who.character_name.trim(), character_realm: who.character_realm.trim(),
       expected_price: price.price, expected_to_pay: price.to_pay, referral_code: code ?? undefined,
     })
   }
@@ -163,15 +167,19 @@ export default function BuySeat({ run, ref, onCancel }: { run: RaidRun; ref: Ref
             </select>
             {run.armor && <p className="text-xs text-gray-400 mt-1">This run is for the classes that wear {run.armor}.</p>}
           </div>
-          <div className="min-w-0">
-            <label htmlFor={`${id}-faction`} className="block text-sm mb-1">Faction</label>
-            <select id={`${id}-faction`} className="select w-full min-h-[44px]" value={who.faction} onChange={(e) => setWho({ ...who, faction: e.target.value })} required>
-              <option value="">Choose your faction</option>
-              <option value="alliance">Alliance</option>
-              <option value="horde">Horde</option>
-            </select>
-          </div>
+          {!isOfOne && (
+            <div className="min-w-0">
+              <label htmlFor={`${id}-faction`} className="block text-sm mb-1">Faction</label>
+              <select id={`${id}-faction`} className="select w-full min-h-[44px]" value={who.faction} onChange={(e) => setWho({ ...who, faction: e.target.value })} required>
+                <option value="">Choose your faction</option>
+                <option value="alliance">Alliance</option>
+                <option value="horde">Horde</option>
+              </select>
+            </div>
+          )}
         </div>
+        {isOfOne && <p className="text-sm text-gray-400">This run is only for the {nameOfKey(faction)}.</p>}
+        <div role="status">{howTheyGetIn && <p className="text-sm text-yellow-400">{howTheyGetIn}</p>}</div>
       </div>
 
       {balances.map(([name, label, has]) => !!has && (

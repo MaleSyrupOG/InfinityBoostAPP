@@ -14,8 +14,8 @@ from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.notification import NotificationType
-from app.models.order import Order, OrderBooster, OrderStatus, OrderTransitionHistory, _utc_now_naive
-from app.models.raid import IN_THE_RUN, TAKES_A_SEAT, WENT, RaidRun, RaidRunPrice, RaidSeat, RaidSignup
+from app.models.order import Faction, Order, OrderBooster, OrderStatus, OrderTransitionHistory, _utc_now_naive
+from app.models.raid import BOTH, IN_THE_RUN, TAKES_A_SEAT, WENT, RaidRun, RaidRunPrice, RaidSeat, RaidSignup
 from app.models.user import User
 from app.permissions import MANAGE_ORDERS, MANAGE_PAYMENTS
 from app.services.admin_notices import Discord, tell_admins
@@ -27,7 +27,8 @@ from app.services.push_service import push_soon
 from app.services.raid_crew import estimates
 from app.services.raid_pay import Parts
 from app.services.raid_runs import (
-    LAST_CALL, REMINDED, WHILE_THEY_GO, WITH_ITS_RAID, AsItIs, Place, as_it_is, as_public, moments, why_not_play,
+    LAST_CALL, REMINDED, WHILE_THEY_GO, WITH_ITS_RAID, AsItIs, Place, as_it_is, as_public, faction_name, how_they_get_in, moments, people_in,
+    why_not_play,
 )
 from app.services.state_machine import FROM_DISCORD
 from app.websocket import manager
@@ -75,8 +76,13 @@ def admin_page(run: RaidRun) -> str:
     return f"/admin/raids/{run.number}"
 
 
+def _raid(run: RaidRun) -> str:
+    """Which raid it is, and the faction of a run of only one: whatever names the run says it."""
+    return run.service.name if run.faction == BOTH else f"{run.service.name}, only {faction_name(run.faction)}"
+
+
 def _called(run: RaidRun) -> str:
-    return f"{run.name} ({run.service.name})"
+    return f"{run.name} ({_raid(run)})"
 
 
 def _is_of_use_until(run: RaidRun) -> datetime:
@@ -150,7 +156,7 @@ async def tell_change(db: AsyncSession, run: RaidRun, now: AsItIs, by: User, tas
         if who.id == by.id:
             continue
         words = {
-            "run": run.name, "raid": run.service.name, "plays": plays(after.character_class, after.spec), "when": time_mark(run.start_at),
+            "run": run.name, "raid": _raid(run), "plays": plays(after.character_class, after.spec), "when": time_mark(run.start_at),
             "before": time_mark(was.start_at or run.start_at), "leader": leader.discord_username if leader else "Nobody",
         }
         for what in _news(was, now, who.id, before, after):
@@ -371,12 +377,20 @@ async def _run_of(db: AsyncSession, order: Order) -> RaidRun:
     return await db.scalar(select(RaidRun).where(RaidRun.id == order.raid_run_id).options(*WITH_ITS_RAID).execution_options(populate_existing=True))
 
 
-async def _who_invites(db: AsyncSession, run: RaidRun) -> str:
+async def _who_invites(db: AsyncSession, run: RaidRun) -> dict[Faction, str]:
+    """Who leads the run, and how a customer of each faction gets in the group."""
     leader = await db.get(User, run.leader_id) if run.leader_id else None
-    if leader is None:
-        return "It has no leader yet."
-    character = (await as_it_is(db, run)).places[leader.id].character
-    return f"{leader.discord_username} leads it" + (f", and {character} invites you in the game." if character else ".")
+    character = (await as_it_is(db, run)).places[leader.id].character if leader else None
+    leads, said = (await people_in(db, [run]))[run.id].leads, {}
+    for faction in Faction:
+        otherwise = how_they_get_in(run, leads, faction)
+        if leader is None:
+            said[faction] = otherwise or "It has no leader yet."
+        elif otherwise:
+            said[faction] = f"{leader.discord_username} leads it. {otherwise}"
+        else:
+            said[faction] = f"{leader.discord_username} leads it" + (f", and {character} invites you in the game." if character else ".")
+    return said
 
 
 async def tell_reserved(db: AsyncSession, order: Order, tasks: BackgroundTasks) -> None:
@@ -386,10 +400,10 @@ async def tell_reserved(db: AsyncSession, order: Order, tasks: BackgroundTasks) 
         select(RaidRunPrice.name).join(RaidSeat, or_(RaidSeat.run_price_id == RaidRunPrice.id, RaidSeat.item_id == RaidRunPrice.id))
         .where(RaidSeat.order_id == order.id).order_by(RaidRunPrice.kind.desc())
     )]
-    can_cancel = run.cancel_until > _utc_now_naive()
+    can_cancel, invites = run.cancel_until > _utc_now_naive(), await _who_invites(db, run)
     await _tell_customer(
         db, run, order, "Seat Reserved",
-        f"Your seat in {_called(run)} is reserved: {' with '.join(bought)}. It starts {time_mark(run.start_at)}. {await _who_invites(db, run)} "
+        f"Your seat in {_called(run)} is reserved: {' with '.join(bought)}. It starts {time_mark(run.start_at)}. {invites[order.faction]} "
         + (f"You can cancel it and get everything back until {time_mark(run.cancel_until)}." if can_cancel
            else "It can no longer be cancelled for gold."),
         "seat_reserved", tasks, kind=NotificationType.ORDER_CONFIRMED,
@@ -564,8 +578,8 @@ async def _tell_soon(db: AsyncSession, run: RaidRun, now: AsItIs, people: dict, 
             continue
         await _tell_customer(
             db, run, order, f"{run.name} Starts Soon",
-            f"{_called(run)} starts {time_mark(run.start_at)}. Be there with {order.character_name}-{order.character_realm}. {invites} What you miss "
-            "if you are late is not given back. If you cannot come, say it now.",
+            f"{_called(run)} starts {time_mark(run.start_at)}. Be there with {order.character_name}-{order.character_realm}. {invites[order.faction]} "
+            "What you miss if you are late is not given back. If you cannot come, say it now.",
             "seat_soon", tasks, until=run.start_at,
         )
 

@@ -67,13 +67,15 @@ function Me({ crew, number, isLost, button, onWrite }: {
   const { me, cannot_sign_up: whyNot } = crew
   const isWaiting = me?.status === 'applied', isNew = isOut(crew), writes = canWrite(crew), character = me && characterOf(me)
   const leaves = isWaiting ? 'Withdraw' : "I can't come"
-  const isMissing = writes && !isNew && !character
+  // Who signed up before anybody asked for their faction has none
+  const missing = !writes || isNew ? null : !character ? 'character' : me?.faction === null ? 'faction' : null
   return (
     <Section name="You">
       {me ? <p>{howTheyAre(crew)}</p> : !whyNot && <p>You are not in it.</p>}
-      {me && <p className="text-sm text-gray-400 mt-1 break-words">{plays(me)}{!isMissing && ` · ${character ?? 'no character yet'}`}</p>}
+      {me && <p className="text-sm text-gray-400 mt-1 break-words">{plays(me)}{missing !== 'character' && ` · ${character ?? 'no character yet'}`}</p>}
       {me?.note && <p className="text-sm text-gray-400 mt-1 whitespace-pre-line break-words">“{me.note}”</p>}
-      {isMissing && <p className="text-yellow-400 mt-2">Write your character, so that the others know whom to look for.</p>}
+      {missing === 'character' && <p className="text-yellow-400 mt-2">Write your character, so that the others know whom to look for.</p>}
+      {missing === 'faction' && <p className="text-yellow-400 mt-2">Say the faction of your character: the game may not let Alliance and Horde invite each other.</p>}
       {isLost ? <p role="alert" className="text-yellow-400 mt-2">What you wrote was not saved. {whyNot}</p>
         : isNew && whyNot && (!me || isGoing(crew)) && <p className="text-yellow-400">{whyNot}</p>}
       {(writes || isInLine(crew)) && (
@@ -82,9 +84,9 @@ function Me({ crew, number, isLost, button, onWrite }: {
           {writes && (
             <button
               ref={button} type="button" onClick={onWrite}
-              className={isNew || isMissing ? 'btn-primary min-h-[44px]' : 'text-sm text-wow-gold hover:underline min-h-[44px]'}
+              className={isNew || missing ? 'btn-primary min-h-[44px]' : 'text-sm text-wow-gold hover:underline min-h-[44px]'}
             >
-              {isNew ? 'Sign up' : isMissing ? 'Add your character' : 'Edit'}
+              {isNew ? 'Sign up' : missing ? `Add your ${missing}` : 'Edit'}
             </button>
           )}
           {isInLine(crew) && (

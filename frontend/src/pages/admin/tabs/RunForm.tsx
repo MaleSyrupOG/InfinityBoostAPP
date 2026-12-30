@@ -7,6 +7,7 @@ import { REGIONS, REGION_LABELS, getRegionPrice, type Region } from '../../../ty
 import { formatGold, formatMoment } from '../../../utils/format'
 import { nameOfKey } from '../../../utils/wow-constants'
 import { apiReason } from '../../../utils/apiError'
+import { onlyFaction } from '../../../utils/status'
 import { fieldTime, hoursBefore, readFieldTime, timeBefore } from './fieldTime'
 
 const ARMORS = ['plate', 'mail', 'leather', 'cloth']
@@ -83,6 +84,7 @@ export default function RunForm({ offers, run, isCopy = false, onSaved, onCancel
   const [boosters, setBoosters] = useState(String(run?.boosters ?? ''))
   const [roles, setRoles] = useState(run?.roles ?? null)
   const [armor, setArmor] = useState(run?.armor ?? '')
+  const [faction, setFaction] = useState(run?.faction ?? 'both')
   const [leader, setLeader] = useState(run?.leader ? { ...run.leader } : { user_id: '', character_class: '', spec: '' })
   const [keepsLeader, setKeepsLeader] = useState(false)
   const [extra, setExtra] = useState(percent(run?.leader_extra_bp ?? 500))
@@ -143,7 +145,7 @@ export default function RunForm({ offers, run, isCopy = false, onSaved, onCancel
     }
     save.mutate({
       service_id: raidId, region, start_at: startsAt, cancel_until: cancelUntil, sales_close_at: salesCloseAt, seats: Number(seats),
-      boosters: Number(boosters), roles, armor: armor || null, leader_extra_bp: basisPoints(extra), boosters_rate_bp: basisPoints(rate),
+      boosters: Number(boosters), roles, armor: armor || null, faction, leader_extra_bp: basisPoints(extra), boosters_rate_bp: basisPoints(rate),
       leader: leader.user_id ? { user_id: leader.user_id, character_class: leader.character_class, spec: leader.spec } : null,
       sells: lines.filter((line) => line.isSold).map((line) => ({
         ...line.source, price: Number(line.price), max_sold: line.kind === 'seat' && line.max ? Number(line.max) : null,
@@ -213,6 +215,12 @@ export default function RunForm({ offers, run, isCopy = false, onSaved, onCancel
         <select id={`${id}-armor`} className="select" value={armor} onChange={(e) => setArmor(e.target.value)} disabled={isBought}>
           <option value="">Any</option>
           {ARMORS.map((one) => <option key={one} value={one}>{nameOfKey(one)}</option>)}
+        </select>
+      </Field>
+      <Field label="Faction" id={`${id}-faction`} note="In a run of only one, nobody of the other buys a seat, signs up or leads it.">
+        <select id={`${id}-faction`} className="select" value={faction} onChange={(e) => setFaction(e.target.value)}>
+          <option value="both">Alliance and Horde</option>
+          {['alliance', 'horde'].map((one) => <option key={one} value={one}>{onlyFaction({ faction: one })}</option>)}
         </select>
       </Field>
 

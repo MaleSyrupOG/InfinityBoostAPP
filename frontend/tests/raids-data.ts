@@ -28,7 +28,8 @@ const DAY = 86_400_000;
 export const inDays = (days: number, hour = 19) => `${new Date(Date.now() + days * DAY).toISOString().slice(0, 10)}T${String(hour).padStart(2, '0')}:00:00`;
 
 export const RUN = {
-  number: 12, name: 'RUN-12', status: 'scheduled', region: 'eu', armor: 'plate', service: ABYSS, start_at: inDays(9), cancel_until: inDays(8),
+  number: 12, name: 'RUN-12', status: 'scheduled', region: 'eu', armor: 'plate', faction: 'both', leader_faction: null as string | null, gets_in: {} as Record<string, string>,
+  service: ABYSS, start_at: inDays(9), cancel_until: inDays(8),
   sales_close_at: inDays(9, 17), seats: 8, seats_left: 6, boosters: 20, sales: 'open', sale: null as null | { name: string; ends_at: string },
   sells: [
     { id: 'l-1', kind: 'seat', name: 'VIP', description: 'What VIP gives', price: 1200000, full_price: 1200000, left: 2 },
@@ -38,7 +39,7 @@ export const RUN = {
 };
 
 export const ADMIN_RUN = {
-  number: 12, name: 'RUN-12', status: 'scheduled', version: 3, region: 'eu', armor: 'plate' as string | null, service: ABYSS,
+  number: 12, name: 'RUN-12', status: 'scheduled', version: 3, region: 'eu', armor: 'plate' as string | null, faction: 'both', service: ABYSS,
   start_at: RUN.start_at, cancel_until: RUN.cancel_until, sales_close_at: RUN.sales_close_at, seats: 8, boosters: 20,
   roles: { tank: 2, healer: 4, mdps: 6, rdps: 8 }, leader_extra_bp: 500, boosters_rate_bp: 6500,
   leader: { user_id: 'b-1', name: 'Ana', character_class: 'paladin', spec: 'protection', problem: null as string | null },
@@ -59,6 +60,7 @@ export const ABYSS_NAME = ABYSS.name;
 
 export const MY_SIGNUP = {
   character_name: 'Mago', character_realm: 'Draenor', character_class: 'mage', spec: 'fire', killed_bosses: false, note: 'Frost too', status: 'applied',
+  faction: 'horde' as string | null,
 };
 export const RUN_FOR_BOOSTER = {
   run: RUN, leader: 'Ana' as string | null, leader_extra_bp: null as number | null, spots_taken: 2, armor_filled: 1 as number | null,
@@ -70,17 +72,18 @@ export const RUN_FOR_BOOSTER = {
 };
 export const member = (booster_id: string, name: string, more: object = {}) => ({
   booster_id, name, character_name: 'Cruzada', character_realm: 'Draenor', character_class: 'paladin', spec: 'protection', role: 'tank', armor: 'plate',
-  is_leader: false, ...more,
+  is_leader: false, faction: 'horde' as string | null, ...more,
 });
 export const row = (booster_id: string, name: string, more: object = {}) => ({
-  ...member(booster_id, name), status: 'accepted', killed_bosses: false, note: '', problem: null, warnings: [], ...more,
+  ...member(booster_id, name), status: 'accepted', killed_bosses: false, note: '', problem: null, warnings: [], other_faction: null, ...more,
 });
 export const CREW = {
-  ...RUN_FOR_BOOSTER, my_character: null as null | { name: string; realm: string }, cannot_sign_up: null as string | null, can_manage: false,
+  ...RUN_FOR_BOOSTER, my_character: null as null | { name: string; realm: string; faction?: string | null }, cannot_sign_up: null as string | null, can_manage: false,
   can_choose_leader: false, crew: null as null | object[], customers: null as null | object[], table: null as null | object[],
 };
 export const THRALL = {
   seat_id: 'o-9', character_name: 'Thrall', character_realm: 'Draenor', character_class: 'shaman', armor: 'mail', seat: 'VIP', item: 'Voidheart',
+  faction: 'horde', other_faction: null as string | null,
 };
 /** As the leader reads it. The admins read what the leader earns too, and nobody else does. */
 export const TABLE = {

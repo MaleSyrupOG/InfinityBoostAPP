@@ -23,6 +23,7 @@ const SEAT = {
   run_number: 12, run_name: 'RUN-12', run_status: 'scheduled', raid: ABYSS_NAME, start_at: RUN.start_at, estimated_minutes: 150, cancel_until: RUN.cancel_until,
   sales_close_at: RUN.sales_close_at, seat: 'VIP', description: 'All of it', item: 'Voidheart' as string | null, item_description: 'The trinket', leader: 'Ana' as string | null,
   leader_character: 'Cruzada-Draenor', can_cancel: true, can_say_absent: false, is_absent: false, can_pay: true, hold: false, no_seat_left: null as string | null,
+  gets_in: null as string | null,
 };
 const ORDER = {
   id: 'o-1', order_number: 'WOW-0042', verification_code: 'PAY-SEAT01', customer_id: 'user-001', booster_id: null, advertiser_id: null, service_id: RAID.id,

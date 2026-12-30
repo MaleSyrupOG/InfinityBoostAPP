@@ -154,7 +154,7 @@ test.describe('on the clock of the admin', () => {
     await expect(form).toHaveCount(0);
     expect(server.sent).toEqual([{ method: 'POST', path: '/admin/raids', body: {
       service_id: RAID.id, region: 'eu', start_at: '2099-07-05T00:00:00.000Z', cancel_until: '2099-07-04T00:00:00.000Z',
-      sales_close_at: '2099-07-04T22:00:00.000Z', seats: 8, boosters: 20, roles: { tank: 2, rdps: 18 }, armor: 'plate', leader_extra_bp: 500,
+      sales_close_at: '2099-07-04T22:00:00.000Z', seats: 8, boosters: 20, roles: { tank: 2, rdps: 18 }, armor: 'plate', faction: 'both', leader_extra_bp: 500,
       boosters_rate_bp: 6500, leader: { user_id: 'b-2', character_class: 'paladin', spec: 'protection' }, sells: [
         { raid_price_id: 'p-vip', price: 1200000, max_sold: 2 }, { raid_price_id: 'p-shared', price: 450000, max_sold: null },
         { raid_price_id: 'p-item', price: 200000, max_sold: null },

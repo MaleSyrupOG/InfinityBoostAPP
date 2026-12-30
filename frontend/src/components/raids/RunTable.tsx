@@ -22,6 +22,7 @@ function Person({ row, isOver, children }: { row: TableRow; isOver?: boolean; ch
       <p className="text-gray-400 break-words">{[plays(row), GAME_ROLE_LABELS[row.role], nameOfKey(row.armor), characterOf(row)].filter(Boolean).join(' · ')}</p>
       {row.problem && <p className="text-red-400">{row.problem}</p>}
       {row.warnings.map((warning) => <p key={warning} className="text-yellow-400">{warning}</p>)}
+      {row.other_faction && <p className="text-yellow-400">{row.other_faction}</p>}
       {row.killed_bosses && <p className="text-yellow-400">Has killed bosses this week</p>}
       {row.note && <p className="text-gray-300 whitespace-pre-line break-words">“{row.note}”</p>}
       {row.objection && <p className="text-yellow-400 break-words">{objects(row, isOver)}</p>}

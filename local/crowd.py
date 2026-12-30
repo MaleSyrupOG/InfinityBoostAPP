@@ -62,3 +62,11 @@ IN_THE_EXAMPLE = ("booster5", "booster7", "booster8", "booster9", "booster12", "
 WAIT_IN_THE_EXAMPLE = {"booster6": "I can play Devastation too", "booster10": "", "booster14": "I come from another raid, ten minutes late at most"}
 SEATS_OF_THE_EXAMPLE = {"customer2": ("VIP", "Trinket of the last boss"), "customer3": ("Shared loot", None), "customer4": ("Shared loot", None)}
 PAID_IN_THE_EXAMPLE = {"customer5": ("Shared loot", None)}
+
+# Local Booster, who leads it, plays Horde, and so do all but these. So the run has somebody whom its leader may not be able to invite: one who
+# goes, one who waits and one with a seat
+ALLIANCE = ("booster9", "booster10", "customer3", "customer7")
+
+
+def faction_of(key: str) -> str:
+    return "alliance" if key in ALLIANCE else "horde"

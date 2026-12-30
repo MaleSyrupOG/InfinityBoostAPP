@@ -12,7 +12,7 @@ from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database import Base
-from app.models.order import OrderStatus, Region, _utc_now_naive
+from app.models.order import Faction, OrderStatus, Region, _utc_now_naive
 
 RUN_STATUSES = ("scheduled", "in_progress", "reported", "completed", "cancelled")
 ENDED = ("completed", "cancelled")  # these are final
@@ -20,6 +20,7 @@ SIGNUP_STATUSES = ("applied", "accepted", "declined", "withdrawn", "absent", "le
 IN_THE_RUN = ("accepted", "finished")  # who has a spot, while it is played and after it
 WENT = (*IN_THE_RUN, "absent", "left")  # who had one when it started or since then: the report has a line for each of them
 KINDS = ("seat", "item")
+BOTH = "both"  # Alliance and Horde can raid together, and a run can be only for one of them
 # What happened with an item that a customer paid for. With "their_fault" they could not receive it because of something of theirs
 ITEM_RESULTS = ("given", "not_given", "their_fault")
 # How a seat that is taken is: its payment is confirmed, whether the run has been played or not.
@@ -76,6 +77,7 @@ class RaidRun(Base):
     boosters: Mapped[int] = mapped_column(Integer)
     roles: Mapped[dict | None] = mapped_column(JSONB, nullable=True)  # GameRole -> how many. None: any combination
     armor: Mapped[str | None] = mapped_column(String(10), nullable=True)
+    faction: Mapped[str] = mapped_column(String(10), default=BOTH, server_default=BOTH)
     leader_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), ForeignKey("users.id"), nullable=True, index=True)
     leader_extra_bp: Mapped[int] = mapped_column(Integer)  # of the part of the boosters
     boosters_rate_bp: Mapped[int] = mapped_column(Integer)  # of what the customers pay
@@ -109,6 +111,7 @@ class RaidRun(Base):
         CheckConstraint("seats >= 1 AND boosters >= 2", name="ck_raid_runs_people"),
         CheckConstraint("cancel_until <= sales_close_at AND sales_close_at <= start_at", name="ck_raid_runs_dates"),
         CheckConstraint("bosses_killed BETWEEN 0 AND bosses_total", name="ck_raid_runs_bosses"),
+        CheckConstraint(_one_of("faction", (BOTH, *(one.value for one in Faction))), name="ck_raid_runs_faction"),
     )
 
     # Not a column. How it was when it was locked to be changed, for who has to hear the change (services/raid_notices.py)
@@ -183,6 +186,7 @@ class RaidSignup(Base):
     # None: a leader that an admin named, who has not linked a character of that region
     character_name: Mapped[str | None] = mapped_column(String(50), nullable=True)
     character_realm: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    faction: Mapped[Faction | None] = mapped_column(Enum(Faction), nullable=True)  # None: they have not said it yet
     character_class: Mapped[str] = mapped_column(String(20))  # keys of app/wow_classes.py
     spec: Mapped[str] = mapped_column(String(20))
     killed_bosses: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")  # this week, so they bring less loot

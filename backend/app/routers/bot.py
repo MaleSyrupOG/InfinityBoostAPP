@@ -909,7 +909,7 @@ async def export_order(
 
     return {
         "order_number": order.order_number, "service_name": order.sold_as(order.service),
-        "character_name": order.character_name, "character_realm": order.character_realm, "boosters": boosters,
+        "character_name": order.character_name, "character_realm": order.character_realm, "faction": order.faction, "boosters": boosters,
     }
 
 

@@ -40,20 +40,21 @@ ROLES = [
 ]
 ME = {
     "character_name": "Mago", "character_realm": "Draenor", "character_class": "mage", "spec": "fire", "killed_bosses": False, "note": "",
-    "status": "applied",
+    "status": "applied", "faction": "horde",
 }
+NO_CHARACTER = {"character_name": None, "character_realm": None, "faction": None}  # a leader that an admin named
 EVIL, SEEN = "[Ana](https://evil.test)", r"[Ana]\(https://evil.test)"
 
 
 def member(name="Ana", ident="b-1", **more) -> dict:
     return {
         "booster_id": ident, "name": name, "character_name": "Cruzada", "character_realm": "Draenor", "character_class": "paladin",
-        "spec": "protection", "role": "tank", "armor": "plate", "is_leader": False, **more,
+        "spec": "protection", "role": "tank", "armor": "plate", "is_leader": False, "faction": "horde", **more,
     }
 
 
 def row(name="Ana", ident="b-1", status="accepted", **more) -> dict:
-    return {**member(name, ident), "status": status, "killed_bosses": False, "note": "", "problem": None, "warnings": [], **more}
+    return {**member(name, ident), "status": status, "killed_bosses": False, "note": "", "problem": None, "warnings": [], "other_faction": None, **more}
 
 
 def crew(**more) -> dict:
@@ -166,7 +167,7 @@ async def test_what_is_read_before_signing_up(press, asked):
 
 
 async def test_a_booster_signs_up(press, asked, event, fake_api):
-    asked.page = crew(my_character={"name": "Mago", "realm": "Draenor"})
+    asked.page = crew(my_character={"name": "Mago", "realm": "Draenor", "faction": "horde"})
     _, sent = said(await press("signup"))
     chosen = event("mage")
     await menu(sent["view"]).callback(chosen)
@@ -181,6 +182,7 @@ async def test_a_booster_signs_up(press, asked, event, fake_api):
 
     assert fake_api.called("sign_up_for_run") == [((12, 111, {
         "character_name": "Mago", "character_realm": "Draenor", "character_class": "mage", "spec": "fire", "killed_bosses": True, "note": "Arcane too",
+        "faction": "horde",
     }), {})]
     assert said(sends)[0] == "You signed up for **RUN-12** as Fire Mage. You will read here and on the website if you get a spot."
 
@@ -214,6 +216,7 @@ async def test_who_cannot_sign_up_reads_why(page, says, press, asked):
 
 
 async def test_the_reason_of_the_api_is_read_after_the_form_too(press, asked, event):
+    asked.page = crew(my_character={"name": "Mago", "realm": "Draenor", "faction": "horde"})
     _, sent = said(await press("signup"))
     chosen = event("mage")
     await menu(sent["view"]).callback(chosen)
@@ -271,12 +274,14 @@ async def test_a_leader_who_was_named_and_is_out_can_sign_up(press, asked):
 
 
 async def test_a_leader_who_was_named_and_stays_writes_their_character(press, asked, event):
-    asked.page = crew(me={**ME, "status": "accepted", "character_name": None, "character_realm": None}, leader="Bea")
+    asked.page = crew(me={**ME, "status": "accepted", **NO_CHARACTER}, leader="Bea")
     _, sent = said(await press("mine"))
     assert [one.label for one in sent["view"].children] == ["Add your character", "I can't come"]
     click, chosen, sends = event(), event("mage"), event()
     await button(sent["view"], "Add your character").callback(click)
-    await menu(click.response.edit_message.call_args.kwargs["view"]).callback(chosen)
+    asks = click.response.edit_message.call_args.kwargs["view"]
+    await next(one for one in asks.children if one.placeholder == "Your faction").callback(event("horde"))
+    await menu(asks).callback(chosen)
     form = chosen.response.send_modal.call_args.args[0]
     fill(form, character="Mago", realm="Draenor", spec="fire", killed="no", note="")
     await form.on_submit(sends)
@@ -287,7 +292,7 @@ async def test_a_leader_who_was_named_and_stays_writes_their_character(press, as
 async def test_the_leader_writes_their_character_and_no_note(press, asked, event, fake_api):
     """An admin named them. A note is for the leader, so nobody asks them for one, and the one of when somebody else led it stays."""
     before = {**ME, "status": "accepted", "note": "Arcane too"}
-    asked.page = leads(me={**before, "character_name": None, "character_realm": None}, waiting=2)
+    asked.page = leads(me={**before, **NO_CHARACTER}, waiting=2)
     _, sent = said(await press("mine"))
 
     assert sent["embed"].description == "You lead it. 2 boosters wait for your answer: press **Manage**."
@@ -295,7 +300,9 @@ async def test_the_leader_writes_their_character_and_no_note(press, asked, event
     assert [one.label for one in sent["view"].children] == ["Add your character", "I can't come"]
     click, chosen, sends = event(), event("mage"), event()
     await button(sent["view"], "Add your character").callback(click)
-    await menu(click.response.edit_message.call_args.kwargs["view"]).callback(chosen)
+    asks = click.response.edit_message.call_args.kwargs["view"]
+    await next(one for one in asks.children if one.placeholder == "Your faction").callback(event("horde"))
+    await menu(asks).callback(chosen)
     form = chosen.response.send_modal.call_args.args[0]
     assert form.note is None and form.children == [form.spec, form.character, form.realm, form.killed]
     fill(form, character="Mago", realm="Draenor", spec="fire", killed="no")
@@ -310,7 +317,7 @@ async def test_the_leader_writes_their_character_and_no_note(press, asked, event
 
 
 async def test_nobody_writes_a_character_once_the_run_is_over(press, asked):
-    asked.page = leads(me={**ME, "status": "finished", "character_name": None, "character_realm": None}, cannot_sign_up="RUN-12 is over")
+    asked.page = leads(me={**ME, "status": "finished", **NO_CHARACTER}, cannot_sign_up="RUN-12 is over")
     asked.page["run"] |= {"status": "completed", "sales": "closed"}
     _, sent = said(await press("mine"))
 

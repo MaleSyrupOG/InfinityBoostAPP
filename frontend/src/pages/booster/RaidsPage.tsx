@@ -10,6 +10,7 @@ import { about, paysThem, theirPay } from '../../components/raids/RunFacts'
 import { REGION_LABELS } from '../../types/region'
 import { formatDuration, formatMoment } from '../../utils/format'
 import { rolesMissing } from '../../utils/team'
+import { onlyFaction } from '../../utils/status'
 import { nameOfKey } from '../../utils/wow-constants'
 
 const MINE: Record<string, { says: string; className: string }> = {
@@ -33,7 +34,7 @@ function RunCard({ of }: { of: RunForBooster }) {
     <article aria-label={run.name} className="card p-4 sm:p-6 flex flex-col gap-3 min-w-0">
       <div className="flex items-start justify-between gap-3">
         <p className="text-xs text-gray-400">
-          {run.name} · {REGION_LABELS[run.region]}{run.armor && ` · ${nameOfKey(run.armor)}`} {run.status !== 'scheduled' && <StatusBadge kind="run" status={run.status} />}
+          {run.name} · {REGION_LABELS[run.region]}{run.armor && ` · ${nameOfKey(run.armor)}`}{onlyFaction(run) && ` · ${onlyFaction(run)}`} {run.status !== 'scheduled' && <StatusBadge kind="run" status={run.status} />}
         </p>
         <p className={`text-xs font-medium text-right ${mine.className}`}>{mine.says}</p>
       </div>

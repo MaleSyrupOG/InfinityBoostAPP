@@ -69,20 +69,20 @@ IB_DISPOSABLE_DEMO=1 npx playwright test --config playwright.local.config.ts --g
 
 ## Una run de raid
 
-Una demo nueva empieza con `RUN-1`, de *The Venomous Abyss Heroic · Local*, dentro de cinco días y a medio llenar: 12 de sus 20 boosters y 3 de sus 8 plazas. La lidera Local Booster. Los demás son personas inventadas que solo existen para llenarla y que no tienen botón en los perfiles. Una demo que ya tenía datos no recibe ni la run ni a esas personas: ahí se empieza por el segundo apartado.
+Una demo nueva empieza con `RUN-1`, de *The Venomous Abyss Heroic · Local*, dentro de cinco días y a medio llenar: 12 de sus 20 boosters y 3 de sus 8 plazas. La lidera Local Booster, que juega en la Horda. Uno de los que van, otro que espera y un cliente son de la Alianza, y la página de la run avisa de que quizá no los pueda invitar. Los demás son personas inventadas que solo existen para llenarla y que no tienen botón en los perfiles. Una demo que ya tenía datos no recibe ni la run ni a esas personas: ahí se empieza por el segundo apartado.
 
 **En la run de ejemplo** cada perfil tiene algo que hacer:
 
 - **Booster**: en [Raid Runs](http://127.0.0.1:13000/booster/raids) responde a los tres que esperan. Lee qué roles faltan y cuánto cobraría.
-- **Booster 2**, **3** o **4**: abre la run desde esa misma lista, pulsa **Sign up** y escribe qué juega. Falta un tanque.
+- **Booster 2**, **3** o **4**: abre la run desde esa misma lista, pulsa **Sign up** y escribe qué juega y su facción. Falta un tanque.
 - **Cliente**: en [Raids](http://127.0.0.1:13000/raids) abre la run y pulsa **Buy a seat**.
 - **Administrador**: en [Raid Runs](http://127.0.0.1:13000/admin/raids), **Boosters and seats**, abre el pedido de quien dice que ha pagado y confírmalo con el código que enseña su página.
 
 **Una run entera en diez minutos**, con los perfiles de la demo:
 
 1. Como **Administrador**, pulsa **+ Schedule Run**. Pon la hora dentro de unos 50 minutos, 0,5 horas para cancelar y 0,25 para cerrar las ventas. Con los plazos normales no daría tiempo a comprar. Dos plazas, dos boosters, marca *VIP* y *Shared loot*, y elige a Local Booster como líder, por ejemplo paladín de protección.
-2. Como **Booster**, abre la run, pulsa **Add your character** y escribe tu personaje. Como **Booster 2**, apúntate. Vuelve a **Booster** y pulsa **Accept**.
-3. Como **Cliente**, compra la plaza *VIP* y pulsa **Mark Payment Submitted**. Como **Administrador**, confirma el pago: la plaza queda reservada.
+2. Como **Booster**, abre la run, pulsa **Add your character** y escribe tu personaje y su facción. Como **Booster 2**, apúntate. Vuelve a **Booster** y pulsa **Accept**.
+3. Como **Cliente**, compra la plaza *VIP*. Si eliges la otra facción, lees cómo entras en la raid antes de pagar. Pulsa **Mark Payment Submitted**. Como **Administrador**, confirma el pago: la plaza queda reservada.
 4. Como **Booster**, pulsa **Start the run**. Se puede desde una hora antes. Después rellena **How it went**: por ejemplo, 6 de 8 jefes.
 5. **Cliente** y **Booster 2** leen su línea en la página del pedido y en la de la run, y pueden decir **This is not right**.
 6. Como **Administrador**, revisa **Close the run** en la página de la run y ciérrala. Con 6 de 8 jefes vuelven 300.000g de la plaza de 1.200.000g. Booster 2 y el líder se reparten 585.000g: primero la parte que el administrador puso para el líder, y el resto a medias. Con la raid entera serían 780.000g.

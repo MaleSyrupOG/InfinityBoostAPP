@@ -13,7 +13,7 @@ import discord
 import looks
 import night_buttons
 from menus import PagedMenu
-from raid_embed import as_many as _as_many, class_name, lasts, plays, role_counts, run_title, when
+from raid_embed import add_only_faction, as_many as _as_many, class_name, lasts, only_faction, plays, role_counts, run_title, when, who_leads
 from roll_embed import ROLE_LABELS, local_time
 from talk import NO_ANSWER, name_of as _name, refused_by_the_api as _refused, say as _say
 from validation import as_text
@@ -122,8 +122,9 @@ def offer_embed(page: dict) -> discord.Embed:
     embed.add_field(name="When", value=when(run), inline=False)
     if run["service"]["estimated_minutes"]:
         embed.add_field(name="Lasts", value=lasts(run["service"]["estimated_minutes"]), inline=False)
+    add_only_faction(embed, run)
     embed.add_field(name="Your Payout", value=_pay(page), inline=False)
-    embed.add_field(name="Leader", value=as_text(page["leader"] or "Nobody yet"), inline=False)
+    embed.add_field(name="Leader", value=who_leads(page), inline=False)
     _needs(embed, page)
     embed.set_footer(text="An estimate until the run is closed. Who does not come, or leaves, is not paid.")
     return embed
@@ -136,8 +137,19 @@ async def _sign_up(interaction: discord.Interaction, page: dict, classes: list[d
     await _say(interaction, embed=offer_embed(page), view=ClassView(page, classes))
 
 
+def _comes_with(page: dict) -> dict:
+    """The character that the form comes with: the one that they wrote, or the one that they linked. In a run of only one faction, not one of
+    the other. The web does the same (components/raids/SignupForm.tsx)."""
+    me, linked, run = page["me"] or {}, page["my_character"] or {}, page["run"]
+    wrote = {"name": me.get("character_name"), "realm": me.get("character_realm"), "faction": me.get("faction")}
+    return next((
+        one for one in (wrote, linked) if one.get("name") and (not only_faction(run) or one.get("faction") in (None, run["faction"]))
+    ), {})
+
+
 class ClassView(discord.ui.View):
-    """The class first: a form takes 25 choices in a list, and there are 40 specializations."""
+    """The class first: a form takes 25 choices in a list, and there are 40 specializations. The faction is here because a form takes five
+    questions, and it has them. It opens once both are chosen."""
 
     def __init__(self, page: dict, classes: list[dict]) -> None:
         super().__init__(timeout=600)
@@ -150,25 +162,50 @@ class ClassView(discord.ui.View):
         )
         menu.callback = self.chosen
         self.add_item(menu)
+        self.wow_class, comes, linked = None, _comes_with(page), page["my_character"] or {}
+        if only_faction(page["run"]) and (not comes or comes.get("faction")):
+            self.faction = page["run"]["faction"]
+            return
+        # Of a character that is written there and whose faction nobody has said, they are asked in a run of only one too
+        is_linked = bool(comes) and (comes["name"], comes["realm"]) == (linked.get("name"), linked.get("realm"))
+        self.faction = comes.get("faction") or (linked.get("faction") if is_linked else None)
+        factions = discord.ui.Select(placeholder="Your faction", options=[
+            discord.SelectOption(label=name.capitalize(), value=name, default=name == self.faction) for name in ("alliance", "horde")
+        ])
+        factions.callback = self.chosen_faction
+        self.add_item(factions)
 
     async def chosen(self, interaction: discord.Interaction) -> None:
-        await interaction.response.send_modal(SignupModal(self.page, self.classes[interaction.data["values"][0]]))
+        self.wow_class = self.classes[interaction.data["values"][0]]
+        if self.faction:
+            await interaction.response.send_modal(SignupModal(self.page, self.wow_class, self.faction))
+        else:
+            await interaction.response.send_message("Choose your faction too, and the form opens.", ephemeral=True)
+
+    async def chosen_faction(self, interaction: discord.Interaction) -> None:
+        self.faction = interaction.data["values"][0]
+        if self.wow_class:
+            await interaction.response.send_modal(SignupModal(self.page, self.wow_class, self.faction))
+        else:
+            await interaction.response.defer()
 
 
 class SignupModal(discord.ui.Modal):
-    def __init__(self, page: dict, wow_class: dict) -> None:
+    def __init__(self, page: dict, wow_class: dict, faction: str) -> None:
         super().__init__(title=f"{page['run']['name']} as {wow_class['name']}")
-        me, linked = page["me"] or {}, page["my_character"] or {}
-        self.number, self.wow_class = page["run"]["number"], wow_class
+        me, comes = page["me"] or {}, _comes_with(page)
+        if not me.get("character_name") and comes.get("faction") not in (None, faction):  # not with the one that they linked
+            comes = {}
+        self.number, self.wow_class, self.faction = page["run"]["number"], wow_class, faction
         spec_now = me.get("spec") if me.get("character_class") == wow_class["key"] else None
         self.spec = discord.ui.Label(text="Specialization", component=discord.ui.Select(options=[
             discord.SelectOption(label=f"{one['name']} · {ROLE_LABELS[one['role']]}", value=one["key"], default=one["key"] == spec_now)
             for one in wow_class["specs"]
         ]))
         self.character = discord.ui.TextInput(
-            label="Character", min_length=2, max_length=50, default=me.get("character_name") or linked.get("name"),
+            label="Character", min_length=2, max_length=50, default=comes.get("name"),
         )
-        self.realm = discord.ui.TextInput(label="Realm", min_length=2, max_length=50, default=me.get("character_realm") or linked.get("realm"))
+        self.realm = discord.ui.TextInput(label="Realm", min_length=2, max_length=50, default=comes.get("realm"))
         self.killed = discord.ui.Label(
             text="Has it killed bosses of this raid this week?", description="Then it brings less loot to the customers.",
             component=discord.ui.Select(options=[
@@ -190,6 +227,7 @@ class SignupModal(discord.ui.Modal):
         answer = await interaction.client.shared_api.sign_up_for_run(self.number, interaction.user.id, {
             "character_name": self.character.value, "character_realm": self.realm.value, "character_class": self.wow_class["key"], "spec": spec,
             "killed_bosses": self.killed.component.values[0] == "yes", "note": self.note.value if self.note else self.written,
+            "faction": self.faction,
         })
         if await _refused(interaction, answer):
             return
@@ -253,20 +291,21 @@ async def _my_raid(interaction: discord.Interaction, page: dict, classes: list[d
     embed.add_field(name="When", value=when(run), inline=False)
     view, character = MyRaidView(page, classes), _character(me)
     embed.add_field(name="You Play", inline=False, value=(
-        f"{plays(me)}\nWrite your character, so that the others know whom to look for." if view.lacks_character
+        f"{plays(me)}\nWrite your character, so that the others know whom to look for." if view.lacks == "character"
         else f"{plays(me)} · {character or 'no character yet'}"
+        + ("\nSay the faction of your character: the game may not let Alliance and Horde invite each other." if view.lacks == "faction" else "")
     ))
     if me["status"] == "finished" and run["status"] != "cancelled" or me["status"] in ("applied", "accepted") and run["status"] in WHILE_THEY_GO:
         embed.add_field(name="Your Payout", value=_pay(page), inline=False)
         if not page["is_leader"]:
-            embed.add_field(name="Leader", value=as_text(page["leader"] or "Nobody yet"), inline=False)
+            embed.add_field(name="Leader", value=who_leads(page), inline=False)
     await _say(interaction, embed=embed, **({"view": view} if view.children else {}))
 
 
 class MyRaidView(discord.ui.View):
     def __init__(self, page: dict, classes: list[dict]) -> None:
         super().__init__(timeout=600)
-        self.page, self.classes, self.lacks_character, status = page, classes, False, page["me"]["status"]
+        self.page, self.classes, self.lacks, status = page, classes, None, page["me"]["status"]
         if page.get("can_object"):
             self.add_item(RunButton("wrong", page["run"]["number"]))
         if page["run"]["status"] not in WHILE_THEY_GO or status not in ("applied", "accepted"):
@@ -274,8 +313,9 @@ class MyRaidView(discord.ui.View):
         # Who waits, and whoever an admin named the leader, who did not write what they play
         writes = []
         if not page["cannot_sign_up"]:
-            self.lacks_character = not page["me"]["character_name"]
-            writes = [("Add your character", discord.ButtonStyle.primary, self.write) if self.lacks_character
+            # Who signed up before anybody asked for their faction has none
+            self.lacks = "character" if not page["me"]["character_name"] else None if page["me"].get("faction") else "faction"
+            writes = [(f"Add your {self.lacks}", discord.ButtonStyle.primary, self.write) if self.lacks
                       else ("Edit", discord.ButtonStyle.secondary, self.write)]
         add_buttons(self, [*writes, ("Withdraw" if status == "applied" else LABELS["leave"], discord.ButtonStyle.danger, self.leave)])
 
@@ -347,7 +387,19 @@ def _place(row: dict) -> str:
 
 
 def _as_line(row: dict) -> str:
-    return " · ".join([as_text(row["name"]), plays(row), *row["warnings"], *([KILLED] if row["killed_bosses"] else [])])
+    other = [f"plays {row['faction'].capitalize()}"] if row.get("other_faction") else []
+    return " · ".join([as_text(row["name"]), plays(row), *row["warnings"], *other, *([KILLED] if row["killed_bosses"] else [])])
+
+
+def _not_invited(page: dict) -> str | None:
+    """Who goes and may not be invited by the leader. There are two factions, so the reason is the same for all of them."""
+    going = [(row["other_faction"], f"{as_text(row['name'])} · {_character(row) or 'no character yet'}") for row in page["table"]
+             if row["status"] == "accepted" and row.get("other_faction")]
+    going += [(one["other_faction"], _character(one)) for one in page["customers"] or () if one.get("other_faction")]
+    if not going:
+        return None
+    why = going[0][0]
+    return f"{why}\n{_as_many([name for _, name in going], FIELD // 2 - len(why), 'on the website')}"
 
 
 def _customer(customer: dict, is_reported: bool) -> str:
@@ -380,7 +432,7 @@ def table_embed(page: dict) -> discord.Embed:
         description="Choose somebody to answer them or to change them." if table else "Nobody has signed up yet.",
     )
     embed.add_field(name="When", value=when(run), inline=False)
-    embed.add_field(name="Leader", value=as_text(page["leader"] or "Nobody yet"), inline=False)
+    embed.add_field(name="Leader", value=who_leads(page), inline=False)
     if report := page.get("report"):
         note = f"\n“{as_text(report['note'], 300)}”" if report["note"] else ""
         embed.add_field(name="How It Went", value=f"{report['bosses_killed']} of {report['bosses_total']} bosses died{note}", inline=False)
@@ -390,6 +442,8 @@ def table_embed(page: dict) -> discord.Embed:
     cannot = [f"{as_text(row['name'])}: {row['problem']}" for row in table if row["status"] in ("accepted", "finished") and row["problem"]]
     if cannot:
         embed.add_field(name="Cannot Play", value=_as_many(cannot, FIELD, "in the menu"), inline=False)
+    if not_invited := _not_invited(page):
+        embed.add_field(name="May Not Be Invited", value=not_invited, inline=False)
     if disagree := [f"{as_text(row['name'])} {night_buttons.objects(row, is_over=run['status'] == 'completed')}" for row in table if row.get("objection")]:
         embed.add_field(name="This Is Not Right", value=_as_many(disagree, FIELD // 2, "on the website"), inline=False)
     if page["customers"]:
@@ -544,7 +598,10 @@ def person_embed(page: dict, row: dict) -> discord.Embed:
     embed.add_field(
         name="Plays", value=" · ".join(filter(None, (plays(row), ROLE_LABELS[row["role"]], row["armor"], _character(row)))), inline=False,
     )
-    look_at = [*filter(None, [row["problem"]]), *row["warnings"], *(["Has killed bosses of it this week"] if row["killed_bosses"] else [])]
+    look_at = [
+        *filter(None, [row["problem"]]), *row["warnings"], *filter(None, [row.get("other_faction")]),
+        *(["Has killed bosses of it this week"] if row["killed_bosses"] else []),
+    ]
     if look_at:
         embed.add_field(name="Look at This", value="\n".join(look_at), inline=False)
     if row["note"]:

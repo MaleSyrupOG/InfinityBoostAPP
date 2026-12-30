@@ -102,6 +102,7 @@ test('a raid run with eight customers and twenty boosters, from the calendar to 
   await region(leader, 'You').getByRole('button', { name: 'Add your character' }).click();
   await leader.getByLabel('Character', { exact: true }).fill(BOOSTERS.booster[0]);
   await leader.getByLabel('Realm').fill('Draenor');
+  await leader.getByLabel('Faction').selectOption('alliance');
   await leader.getByRole('button', { name: 'Save changes' }).click();
   await expect(region(leader, 'You')).toContainText('Protection Paladin · Cruzada-Draenor');
   const adela = await profile('booster5');
@@ -111,11 +112,12 @@ test('a raid run with eight customers and twenty boosters, from the calendar to 
   await adela.getByLabel('Specialization').selectOption('mistweaver');
   await adela.getByLabel('Character', { exact: true }).fill(BOOSTERS.booster5[0]);
   await adela.getByLabel('Realm').fill('Argent Dawn');
+  await adela.getByLabel('Faction').selectOption('alliance');
   await adela.getByRole('button', { name: 'Sign up' }).click();
   await expect(region(adela, 'You')).toContainText('You wait for an answer.');
   for (const [key, [character_name, character_class, spec]] of Object.entries(BOOSTERS)) {
     if (['booster', 'booster5'].includes(key)) continue;
-    await as(key, 'PUT', `${path}/signup`, { character_name, character_realm: 'Draenor', character_class, spec });
+    await as(key, 'PUT', `${path}/signup`, { character_name, character_realm: 'Draenor', character_class, spec, faction: 'alliance' });
   }
 
   // They are in the page of the leader without loading it again, and the leader takes all of them
@@ -139,10 +141,12 @@ test('a raid run with eight customers and twenty boosters, from the calendar to 
   await form.getByLabel('Realm').fill('Draenor');
   await form.getByLabel('Class', { exact: true }).selectOption('paladin');
   await form.getByLabel('Faction').selectOption('horde');
+  await expect(form.getByRole('status')).toContainText('Its leader plays Alliance and you Horde');  // before they pay, and in their order
   await form.getByRole('button', { name: 'Order for 1,200,000g' }).click();
   await expect(customer).toHaveURL(/\/lookup\?order=WOW-/);
   const seat = region(customer, 'Your seat');
   await expect(seat).toContainText('It is not yours until its payment is confirmed.');
+  await expect(seat).toContainText('they put the raid in the Group Finder and you apply to it');
   await customer.getByRole('button', { name: 'Mark payment as submitted' }).click();
   await customer.getByRole('button', { name: "Yes, I've Paid" }).click();
   await expect(seat).toContainText('The seat is yours when an admin confirms your payment.');
@@ -179,6 +183,7 @@ test('a raid run with eight customers and twenty boosters, from the calendar to 
   await anybody.goto(`/raids/${run.number}`);
   await expect(anybody.getByRole('button', { name: 'Full' })).toBeDisabled();
   await expect(region(leader, 'Customers').getByRole('listitem')).toHaveCount(8, { timeout: 15_000 });
+  await expect(region(leader, 'Customers').getByText('Plays Horde and the leader Alliance')).toHaveCount(8);
 
   // The night: everybody came. The leader starts it and says how it went, and each one reads their line
   await leader.getByRole('button', { name: 'Start the run' }).click();

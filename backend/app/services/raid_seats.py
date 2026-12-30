@@ -38,7 +38,8 @@ from app.services.payment_deadline import UNPAID_REASON, full_period, restart_pe
 from app.services.raid_night import can_object
 from app.services.raid_pay import Parts, parts_of, share_of
 from app.services.raid_runs import (
-    IS_OVER, People, WITH_ITS_RAID, as_public, how_it_is, is_coming, left_to_buy, lock_run, people_in, places_left, run_of_number,
+    IS_OVER, People, WITH_ITS_RAID, as_public, how_it_is, how_they_get_in, is_coming, left_to_buy, lock_run, people_in, places_left,
+    refuse_other_faction, run_of_number,
 )
 from app.services.marketing_service import marketing_service
 from app.services.referral_service import use_friend_code
@@ -278,6 +279,7 @@ async def buy_seat(db: AsyncSession, number: int, data: SeatBuy, who: User, sour
     if run.armor and CLASSES[data.character_class].armor != run.armor:
         names = ", ".join(one.name for one in CLASSES.values() if one.armor == run.armor)
         raise HTTPException(400, f"{run.name} is only for the classes that wear {run.armor}: {names}")
+    refuse_other_faction(run.faction, data.faction)
     try:
         price = await take_the_sale(db, lambda: _price_of(db, run, line, item), customer_id=who.id)
     except ValueError as e:
@@ -674,6 +676,7 @@ async def seats_of(db: AsyncSession, orders: Sequence[Order]) -> dict[uuid.UUID,
             estimated_minutes=run.service.estimated_minutes, cancel_until=run.cancel_until, sales_close_at=run.sales_close_at,
             seat=bought.name, description=bought.description, item=extra.name if extra else None,
             item_description=extra.description if extra else None, leader=leads, leader_character=f"{character}-{realm}" if character else None,
+            gets_in=how_they_get_in(run, there.leads, order.faction) if order.status in LIVE else None,
             can_cancel=waits or order.status == OrderStatus.CONFIRMED and comes and run.cancel_until > now,
             can_say_absent=order.status == OrderStatus.CONFIRMED and comes and run.cancel_until <= now and not seat.is_absent,
             is_absent=seat.is_absent, can_pay=pays and not hold, hold=pays and hold,

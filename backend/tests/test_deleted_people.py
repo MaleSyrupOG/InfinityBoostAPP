@@ -84,7 +84,7 @@ OF_NOBODY = {
     "order_boosters.game_role", "order_boosters.delivery", "order_rolls.role", "order_screenshots.discord_channel_id",
     "order_screenshots.discord_message_id", "order_screenshots.image_url", "dispute_evidence.file_url", "order_transition_history.from_value",
     "order_transition_history.to_value", "orders.order_number", "orders.verification_code", "orders.selected_options", "orders.discord_channel_id",
-    "orders.loyalty_tier_at_creation", "orders.role_template_override", "raid_runs.status", "raid_runs.roles", "raid_runs.armor",
+    "orders.loyalty_tier_at_creation", "orders.role_template_override", "raid_runs.status", "raid_runs.roles", "raid_runs.armor", "raid_runs.faction",
     "raid_runs.message_id", "raid_runs.channel_id", "raid_runs.pinned_id", "raid_runs.told", "raid_seats.item_result",
     "raid_signups.character_class", "raid_signups.spec", "raid_signups.status", "sla_breaches.breach_type", "admin_notices.url",
     "referrals.referral_code", "affiliates.referral_code",  # drawn by the app

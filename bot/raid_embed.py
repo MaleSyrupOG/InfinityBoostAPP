@@ -42,6 +42,22 @@ def role_counts(roles: list[dict]) -> list[str]:
     ]
 
 
+def only_faction(run: dict) -> str | None:
+    """Which one a run takes, if it takes only one."""
+    return looks.RUN_FACTION.get(run.get("faction"))
+
+
+def add_only_faction(embed: discord.Embed, run: dict) -> None:
+    if only := only_faction(run):
+        embed.add_field(name="Faction", value=only)
+
+
+def who_leads(page: dict) -> str:
+    """The leader of a run with their faction, once they have said it, for who boosts in it."""
+    faction = page["run"].get("leader_faction") if page["leader"] else None
+    return as_text(page["leader"] or "Nobody yet") + (f" · {faction.capitalize()}" if faction else "")
+
+
 def lasts(minutes: int) -> str:
     hours, rest = divmod(minutes, 60)
     return "About " + " ".join(filter(None, (f"{hours}h" if hours else "", f"{rest}m" if rest else "")))
@@ -126,6 +142,7 @@ def run_embed(run: dict) -> discord.Embed:
     embed.add_field(name="Boosters", value=str(run["boosters"]))
     if run["service"]["estimated_minutes"]:
         embed.add_field(name="Lasts", value=lasts(run["service"]["estimated_minutes"]))
+    add_only_faction(embed, run)
     if run["armor"]:
         embed.add_field(name="Armor", value=looks.RUN_LOOT.format(armor=run["armor"]), inline=False)
     add_what_is_sold(embed, run)
@@ -191,6 +208,8 @@ def channel_embed(run: dict, absent: frozenset[str] | set[str] = frozenset()) ->
     text = "\n".join(lines)
     embed = discord.Embed(title=run_title(run), url=run_page(run), color=look.color, description=text if len(text) <= LIST else f"{text[:LIST - 1]}…")
     embed.add_field(name="When", value=when(run), inline=False)
+    if faction := run.get("leader_faction"):  # not in the list, where 40 people just fit
+        embed.add_field(name="Faction of the Leader", value=faction.capitalize(), inline=False)
     embed.add_field(name="Who Gets What", value=looks.WHO_GETS_WHAT, inline=False)
     embed.set_footer(text="This channel is deleted a day after the run ends.")
     return embed
@@ -207,5 +226,5 @@ def run_summary(run: dict) -> tuple[str, str]:
     seats = [sold["price"] for sold in run["sells"] if sold["kind"] == "seat"]
     left = f"{run['seats_left']} of {run['seats']} seats left" if run["seats_left"] else "Full"
     closed = looks.RUN_SALES["closed"] if run["sales"] == "closed" else ""
-    what = " · ".join(filter(None, (closed, left, (run["armor"] or "").title(), f"from **{min(seats):,}g**" if seats else "")))
+    what = " · ".join(filter(None, (closed, left, (run["armor"] or "").title(), only_faction(run), f"from **{min(seats):,}g**" if seats else "")))
     return f"{run_title(run)} · {run['region'].upper()}", f"{when(run)}\n{what}\n[See the run]({run_page(run)})"

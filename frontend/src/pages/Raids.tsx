@@ -8,7 +8,7 @@ import InfinityLoader from '../components/InfinityLoader'
 import { FailedQuery } from '../components/ui/QueryError'
 import { REGIONS, REGION_LABELS } from '../types/region'
 import { formatGold, formatMoment } from '../utils/format'
-import { runSales } from '../utils/status'
+import { onlyFaction, runSales } from '../utils/status'
 import { nameOfKey } from '../utils/wow-constants'
 
 function RunCard({ run }: { run: RaidRun }) {
@@ -30,6 +30,7 @@ function RunCard({ run }: { run: RaidRun }) {
           {run.sales === 'closed' && `${runSales(run.sales)} · `}
           {run.seats_left > 0 ? `${run.seats_left} of ${run.seats} seats left` : 'Full'}
           {run.armor && ` · ${nameOfKey(run.armor)}`}
+          {onlyFaction(run) && ` · ${onlyFaction(run)}`}
         </p>
         <div className="flex items-end justify-between gap-3 mt-auto">
           <p>

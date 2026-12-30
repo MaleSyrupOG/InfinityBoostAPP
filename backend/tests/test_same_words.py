@@ -69,7 +69,7 @@ def _texts(path: Path) -> list[str]:
 
 
 @pytest.mark.parametrize("instead_of", [
-    r"\b[Gg]roups?\b|\blead booster\b|\bLEAD\b|\bassembly\b|\bnot assembling\b", r"discord\.gg/",
+    r"\b[Gg]roups?\b(?! Finder)|\blead booster\b|\bLEAD\b|\bassembly\b|\bnot assembling\b", r"discord\.gg/",
     r"(Booster|Advertiser) Pays\b|write it in Payments\b|\bflagged for\b",
 ], ids=["Team and Leader", "the invitation of the settings", "the pages of the payouts"])
 def test_every_text_has_the_same_names(instead_of):

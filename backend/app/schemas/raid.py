@@ -17,6 +17,7 @@ Kind = Literal["seat", "item"]
 MAX_LISTED = 50  # lines of a price list
 MAX_BOSSES = 50
 ItemResult = Literal["given", "not_given", "their_fault"]
+RunFaction = Literal["both", "alliance", "horde"]
 
 
 class RaidPriceFields(BaseModel):
@@ -105,6 +106,7 @@ class RunWrite(BaseModel):
     boosters: int = Field(..., ge=2, le=MAX_RAID_PLAYERS)
     roles: TeamRoles | None = None
     armor: Armor | None = None
+    faction: RunFaction = "both"
     leader: RunLeader | None = None
     leader_extra_bp: BasisPoints = 500
     boosters_rate_bp: BasisPoints | None = None  # none: what the boosters earn in every other order
@@ -217,6 +219,9 @@ class PublicRun(BaseModel):
     service: RunRaid
     region: Region
     armor: Armor | None
+    faction: RunFaction
+    leader_faction: Faction | None  # none: nobody leads it, or they have not said it
+    gets_in: dict[Faction, str]  # what a customer of that faction reads if the leader may not be able to invite them
     start_at: datetime
     cancel_until: datetime
     sales_close_at: datetime
@@ -288,6 +293,7 @@ class SeatOfOrder(BaseModel):
     item_description: str | None
     leader: str | None
     leader_character: str | None  # who invites them, in the game
+    gets_in: str | None  # how they get in, if the leader may not be able to invite them
     can_cancel: bool  # now, and everything that they paid comes back
     can_say_absent: bool  # it is too late for that: they can only say that they cannot come
     is_absent: bool
@@ -334,6 +340,7 @@ class SignupWrite(BaseModel):
     """What a booster writes to sign up for a run, or to correct it."""
     character_name: CharacterName
     character_realm: RealmName
+    faction: Faction
     character_class: ClassName = Field(..., min_length=1)
     spec: str = Field(..., max_length=20)
     killed_bosses: bool = False
@@ -393,6 +400,7 @@ class MySignup(BaseModel):
 
     character_name: str | None
     character_realm: str | None
+    faction: Faction | None
     character_class: str
     spec: str
     killed_bosses: bool
@@ -403,6 +411,7 @@ class MySignup(BaseModel):
 class LinkedCharacter(BaseModel):
     name: str
     realm: str
+    faction: Faction | None
 
 
 class CrewMember(BaseModel):
@@ -411,6 +420,7 @@ class CrewMember(BaseModel):
     name: str
     character_name: str | None
     character_realm: str | None
+    faction: Faction | None  # none: they have not said it
     character_class: str
     spec: str
     role: str
@@ -425,6 +435,7 @@ class TableRow(CrewMember):
     note: str
     problem: str | None  # why they cannot play any more
     warnings: list[str]  # what is odd if they get in. They still can
+    other_faction: str | None  # why the leader may not be able to invite them in the game
     objection: str | None = None  # why they do not agree with the report
     objected_before: bool = False  # with one of before: it was corrected since
 
@@ -434,6 +445,8 @@ class RunCustomer(BaseModel):
     seat_id: UUID
     character_name: str
     character_realm: str
+    faction: Faction
+    other_faction: str | None = None  # as in TableRow, and only for who reads that
     character_class: str | None
     armor: str | None
     seat: str
@@ -612,6 +625,7 @@ class AdminRun(BaseModel):
     service: RunRaid
     region: Region
     armor: Armor | None
+    faction: RunFaction
     start_at: datetime
     cancel_until: datetime
     sales_close_at: datetime

@@ -2387,11 +2387,12 @@ async def check_unlock_code():
             assert before in (None, await written()) and (await written())["verified"], (before, await written())
         said = await verifies("IBV-Another-Draenor-EU-Horde-68c7bd6219")
         assert said.args and f"You already have {name}-{realm} verified" in said.args[0] and "/admin-link" in said.args[0], said
-        assert await written() == before
+        assert await written() == before and before["known_faction"] == "horde"
         done = await invoke("admin-link", "admin", who, "Another", "Draenor")
         assert done.followup.send.call_args.kwargs["embed"].title == "Admin Character Link", done.followup.send.call_args
         told, = who.dms
         assert code(told["embed"]) == code_of("Another", "Draenor") and (await written())["character_name"] == "Another", told
+        assert (await written())["known_faction"] is None  # the admin did not write it: the addon does not go by it, nor does a run
         assert code((await verifies("IBV-Another-Draenor-US-Alliance-68c7bd6219")).kwargs["embed"]) == "68c7bd6219"
     finally:
         async with bot.api_client.session.delete(f"/bot/characters/{who.id}?admin_discord_id={ADMIN}") as response:
@@ -2713,9 +2714,17 @@ async def check_raid_runs():
             assert f"{sold['VIP']['price']:,}g · 2 left" in fields["Seats for Sale"], fields
             assert labels(message().view) == ["Buy a seat", "Sign up", "My raid", "Manage", "See the Run"]
 
-            run = await call("PUT", f"/admin/raids/{number}", **{**form, "seats": 10, "version": run["version"]})
+            assert "Faction" not in fields
+            run = await call("PUT", f"/admin/raids/{number}", **{**form, "seats": 10, "faction": "horde", "version": run["version"]})
             await told(number, 2)
-            assert shows()["Seats"] == "10 of 10 left"
+            assert (shows()["Seats"], shows()["Faction"]) == ("10 of 10 left", "Only Horde")
+            async with web_client() as sellers:  # nobody of the other one buys in it
+                buyer, _ = await sign_in(sellers, "customer")
+                async with sellers.post(f"/raids/{number}/seat", headers=buyer, json={
+                    "price_id": page["sells"][1]["id"], "character_name": "Aliada", "character_realm": "Draenor", "character_class": "paladin", "faction": "alliance",
+                    "expected_price": sold["Shared loot"]["price"], "expected_to_pay": sold["Shared loot"]["price"],
+                }) as response:
+                    assert (response.status, (await response.json())["detail"]) == (409, "This run is only for the Horde")
             later = start + timedelta(days=1)
             run = await call("POST", f"/admin/raids/{number}/move", start_at=later.isoformat(), version=run["version"])
             await told(number, 3)
@@ -2723,7 +2732,7 @@ async def check_raid_runs():
 
             listed = {field.name: field.value for field in (await invoke("raids")).followup.send.call_args.kwargs["embed"].fields}
             mine = next(value for name, value in listed.items() if name.startswith(f"RUN-{number} · "))
-            assert f"10 of 10 seats left · Plate · from **{sold['Shared loot']['price']:,}g**" in mine, listed
+            assert f"10 of 10 seats left · Plate · Only Horde · from **{sold['Shared loot']['price']:,}g**" in mine, listed
 
             event = await invoke("services")
             view = event.followup.send.call_args.kwargs["view"]
@@ -2826,13 +2835,19 @@ async def check_raid_boosters():
                 return page["leader_extra_bp"], page["pay"]["leader"]
 
             assert [await of_the_leader(one) for one in (leader, boss, third)] == [(500, leads)] * 2 + [(None, None)]
-            form = (await use("booster2", reads["view"], None, "mage")).response.send_modal.call_args.args[0]
+            # They have linked no character, so the form waits for their faction
+            asks = (await use("booster2", reads["view"], None, "mage")).response
+            assert asks.send_message.call_args.args[0].startswith("Choose your faction") and not asks.send_modal.called
+            factions, click = next(one for one in reads["view"].children if getattr(one, "placeholder", "") == "Your faction"), event("booster2", "alliance")
+            await factions.callback(click)
+            form = click.response.send_modal.call_args.args[0]
             fill(form, character="Mago", realm="Draenor", spec="fire", killed="no", note="[Frost](https://evil.test) too")
             sends = event("booster2")
             await form.on_submit(sends)
             assert "You signed up for" in sends.followup.send.call_args.kwargs["content"], sends.followup.send.call_args
             page = await call(
                 "PUT", f"/booster/raids/{number}/signup", third, character_name="Salva", character_realm="Draenor", character_class="priest", spec="holy",
+                faction="horde",
             )
             assert page["me"]["status"] == "applied" and page["table"] is None and "Mago" not in str(page), page
             async with asyncio.timeout(10):  # the page of the leader, which is open, hears it at once
@@ -2886,6 +2901,10 @@ async def check_raid_boosters():
             await cog.follow_runs(number)
             assert inside() == {"booster2"}, inside()
             assert await of_the_leader(leader) == (None, None)  # they do not lead it any more
+            async with web.get(f"/raids/{number}") as response:  # and a customer who plays Horde reads how they get in with this one
+                page = await response.json()
+            assert page["leader_faction"] == "alliance" and list(page["gets_in"]) == ["horde"] and "Group Finder" in page["gets_in"]["horde"], page
+            assert {field.name: field.value for field in room.sent[0].embed.fields}["Faction of the Leader"] == "Alliance"
 
             # That one cannot come either: the channel of the admins says it once, and nobody had told it to the bot
             mine = await press_run("booster2", "mine", number)
@@ -2898,6 +2917,7 @@ async def check_raid_boosters():
             assert inside() == set() and said.title == f"{name} Has No Leader" and f"/admin/raids/{number})" in str(said.to_dict()), said.to_dict()
             page = await call(
                 "PUT", f"/booster/raids/{number}/signup", leader, character_name="Cruzada", character_realm="Draenor", character_class="paladin", spec="holy",
+                faction="horde",
             )
             assert page["me"]["status"] == "applied", page["me"]
 
@@ -2961,6 +2981,8 @@ async def check_raid_seats():
         await form.on_submit(sends)
         review = sends.followup.send.call_args.kwargs
         assert review["embed"].title == "Review Your Seat", review["embed"].to_dict()
+        how = {field.name: field.value for field in review["embed"].fields}["How You Get In"]  # it is what the page says too
+        assert how.startswith("It has no leader yet.") and "Group Finder" in how, how
         confirms = await use("customer", review["view"], "Order for 1,000,000g")
         made = confirms.edit_original_response.call_args.kwargs["embed"]
         return re.search(r"WOW-\d+", made.description)[0]
@@ -3149,7 +3171,7 @@ async def check_raid_night():
             )
             number, name, lines = run["number"], run["name"], {one["name"]: one["id"] for one in run["sells"]}
             for session, character, plays, spec in ((second, "Mago", "mage", "fire"), (third, "Salva", "priest", "holy")):
-                await call("PUT", f"/booster/raids/{number}/signup", session, character_name=character, character_realm="Draenor", character_class=plays, spec=spec)
+                await call("PUT", f"/booster/raids/{number}/signup", session, character_name=character, character_realm="Draenor", character_class=plays, spec=spec, faction="alliance")
             for row in (await call("GET", f"/booster/raids/{number}/crew", leader))["table"]:
                 if row["status"] == "applied":
                     await call("POST", f"/booster/raids/{number}/boosters/{row['booster_id']}/accept", leader, instead_of=None)
@@ -3168,16 +3190,25 @@ async def check_raid_night():
 
             # An admin named its leader without a character, who writes it in Discord. A note is for the leader, so nobody asks them for one
             asks = await use("booster", (await press_run("booster", "mine", number))["view"], "Add your character")
+            chooses, factions = [one for one in asks["view"].children if isinstance(one, discord.ui.Select)]
+            await factions.callback(event("booster", "alliance"))
             click = event("booster", "paladin")
-            await next(one for one in asks["view"].children if isinstance(one, discord.ui.Select)).callback(click)
+            await chooses.callback(click)
             form = click.response.send_modal.call_args.args[0]
             assert form.note is None
             await sends("booster", form, character="Cruzada", realm="Draenor", spec="protection", killed="no")
             mine = await press_run("booster", "mine", number)
             assert "Cruzada-Draenor" in fields(mine)["You Play"] and labels(mine["view"]) == ["Edit", "I can't come"], fields(mine)
 
-            # Its leader starts it in Discord without somebody, who comes later and is taken back on the web
+            # Its two customers play Horde, and the leader does not. The leader reads who they are, and each of them how they get in
             table = await press_run("booster", "manage", number)
+            not_invited = fields(table)["May Not Be Invited"]
+            assert not_invited.splitlines()[1:] == ["Compra-Draenor", "Weber-Draenor"] and "Group Finder" in not_invited, not_invited
+            seat = fields(await press_run("customer", "mine", number))["Leader"]
+            assert seat.startswith("Local Booster. Its leader plays Alliance and you Horde") and "BattleTag friends" in seat, seat
+            assert (await call("GET", f"/raids/{number}/seat", other))["seat"]["gets_in"] in seat
+
+            # Its leader starts it in Discord without somebody, who comes later and is taken back on the web
             asks = await use("booster", table["view"], "Start")
             menu = next(one for one in asks["view"].children if isinstance(one, discord.ui.Select))
             late = of(menu, "Local Booster 3")
@@ -3197,6 +3228,7 @@ async def check_raid_night():
             text = fields(export.followup.send.call_args.kwargs)["String"]
             going = json.loads(base64.b64decode(text.removeprefix("```\n[IBRoster:1]").removesuffix("\n```")))["players"]
             assert {one["name"] for one in going} >= {"Mago", "Salva", "Compra", "Weber"}, going
+            assert {one["faction"] for one in going if one["role"] == "customer"} == {"horde"} and {one["faction"] for one in going if one["role"] != "customer"} == {"alliance"}, going
 
             # How it went, in Discord. Somebody leaves and is back while it is written: that report is refused, and the table is the one of now
             async def tells(table):
@@ -3341,6 +3373,12 @@ async def check_example_run():
     assert [(one["seat"], one["item"]) for one in reads["customers"]] == [
         ("VIP", "Trinket of the last boss"), ("Shared loot", None), ("Shared loot", None)], reads["customers"]
     leads = await api.get_run_crew(1, 900000000000000002)
+    if leads["me"]["faction"] is None:
+        print("SKIPPED The example run: this database is older than the factions")
+        return
+    # Its leader plays Horde, and three of them do not: one who waits, one who goes and one with a seat
+    marked = [one["name"] for one in leads["table"] if one["other_faction"]] + [one["character_name"] for one in leads["customers"] if one["other_faction"]]
+    assert (run["faction"], run["leader_faction"], marked) == ("both", "horde", ["Fermin", "Elsa", "Rosalía"]), marked
     assert leads["waiting"] == 3 and leads["seats"] is None and not leads["cannot_sign_up"], leads
     assert [(one["customer"], one["is_sent"], one["total_gold"]) for one in reads["seats"] if not one["is_reserved"]] == [("Teresa", True, 400_000)], reads["seats"]
     assert (await api.get_seat(1, 900000000000000001))["cannot_buy"] is None  # Local Customer can have one
@@ -3432,7 +3470,7 @@ async def check_whole_run():
 
                 # Everybody signs up, the leader too: an admin named them without knowing their character. Then the leader takes them all
                 for n, (key, who) in enumerate(boosters.items()):
-                    plays = {"character_name": who.character, "character_realm": who.realm, "character_class": who.character_class, "spec": who.spec}
+                    plays = {"character_name": who.character, "character_realm": who.realm, "character_class": who.character_class, "spec": who.spec, "faction": crowd.faction_of(key)}
                     if n % 2:
                         await as_themselves(key, "PUT", f"/booster/raids/{number}/signup", **plays)
                     else:
@@ -3458,7 +3496,7 @@ async def check_whole_run():
                     price = (1_200_000 if seat == "VIP" else 400_000) + (200_000 if item else 0)
                     order = {
                         "price_id": lines[seat], "item_id": item and lines[item], "character_name": who.character, "character_realm": who.realm,
-                        "character_class": who.character_class, "faction": "horde", "expected_price": price, "expected_to_pay": price,
+                        "character_class": who.character_class, "faction": crowd.faction_of(key), "expected_price": price, "expected_to_pay": price,
                     }
                     made = await as_themselves(key, "POST", f"/raids/{number}/seat", **order) if n % 2 else await ok(api.buy_seat(number, people[key], order))
                     bought[key] = made["order_number"], price
@@ -3487,7 +3525,14 @@ async def check_whole_run():
                 whispers = (await exports(OrderExportCog.whisper_export, name))["targets"]
                 assert {(one["name"], one["realm"]) for one in roster} == {(one["name"], one["realm"]) for one in order["all_invite_targets"]} == everybody
                 assert order["targets"] == whispers and {one["name"] for one in whispers} == {f"{who.character}-{who.realm}" for who in customers.values()}, whispers
-                assert {one["message"] for one in whispers} == {"Hi! Raid check is about to start. Please accept the group invite!"}
+                # Its leader plays Horde: the addon does not invite who plays Alliance, and they read what to do
+                said = {one["name"]: one["message"].removeprefix("Hi! Raid check is about to start. ") for one in whispers}
+                assert said == {f"{who.character}-{who.realm}": "Please accept the group invite!" if crowd.faction_of(key) == "horde"
+                                else "If you get no invite, apply to us in the Group Finder!" for key, who in customers.items()}, said
+                plays = {who.character: crowd.faction_of(key) for key, who in {**boosters, **customers}.items()}
+                assert {one["name"]: one["faction"] for one in roster} == {one["name"]: one["faction"] for one in order["all_invite_targets"]} == plays
+                marked = {one["character_name"] for one in (*page["table"], *(await api.get_run_crew(number, leads))["customers"]) if one["other_faction"]}
+                assert marked == {name for name, faction in plays.items() if faction == "alliance"} and len(marked) == 4, marked
 
                 # The night: one does not come, eight bosses die, and the item does not drop
                 ids = {row["name"]: row["booster_id"] for row in page["table"]}

@@ -89,7 +89,7 @@ test('no runs, and runs that cannot be read', async ({ page }) => {
 
 test('a booster reads what it pays before they sign up, and signs up', async ({ page }) => {
   const server = await open(page, PAGE, {
-    crew: { ...CREW, my_character: { name: 'Áccéntúatíon', realm: 'Argent Dawn' } }, after: { ...CREW, me: { ...MY_SIGNUP, note: '' } },
+    crew: { ...CREW, my_character: { name: 'Áccéntúatíon', realm: 'Argent Dawn', faction: 'horde' } }, after: { ...CREW, me: { ...MY_SIGNUP, note: '' } },
   });
 
   const facts = page.getByRole('region', { name: 'The run' });
@@ -119,6 +119,7 @@ test('a booster reads what it pays before they sign up, and signs up', async ({ 
   await expect(page.getByText('You wait for an answer.')).toBeVisible();
   expect(server.sent).toEqual([{ method: 'PUT', path: `${HERE}/signup`, body: {
     character_name: 'Áccéntúatíon', character_realm: 'Argent Dawn', character_class: 'mage', spec: 'fire', killed_bosses: true, note: 'Frost too',
+    faction: 'horde',
   } }]);
   await expect(form).toHaveCount(0);
 });
@@ -138,7 +139,7 @@ test('who waits edits what they wrote, or withdraws', async ({ page }) => {
   await form.getByRole('button', { name: 'Save changes' }).click();
   await expect(form).toHaveCount(0);
   expect(server.sent[0].body).toEqual({
-    character_name: 'Mago', character_realm: 'Draenor', character_class: 'paladin', spec: 'holy', killed_bosses: false, note: 'Frost too',
+    character_name: 'Mago', character_realm: 'Draenor', character_class: 'paladin', spec: 'holy', killed_bosses: false, note: 'Frost too', faction: 'horde',
   });
 
   server.after = { ...CREW, me: { ...MY_SIGNUP, status: 'withdrawn' } };
@@ -166,6 +167,7 @@ test('what the API refuses is in the form, with what was written', async ({ page
   await form.getByLabel('Specialization').selectOption('Fire · Ranged DPS');
   await form.getByLabel('Character').fill('Mago');
   await form.getByLabel('Realm').fill('Draenor');
+  await form.getByLabel('Faction').selectOption('Horde');
   await form.getByRole('button', { name: 'Sign up' }).click();
 
   await expect(form.getByRole('alert')).toContainText('Join it, and then sign up');
@@ -217,7 +219,7 @@ for (const [status, says] of [
 }
 
 test('a leader that an admin named writes what they play, also when somebody else leads it', async ({ page }) => {
-  const named = { ...MY_SIGNUP, character_name: null, character_realm: null, note: '', status: 'accepted' };
+  const named = { ...MY_SIGNUP, character_name: null, character_realm: null, faction: null, note: '', status: 'accepted' };
   const server = await open(page, PAGE, { crew: { ...CREW, leader: 'Bea', me: named, crew: TABLE.crew, customers: [] } });
   const mine = page.getByRole('region', { name: 'You', exact: true });
   await expect(mine).toContainText('You have a spot.');
@@ -234,20 +236,20 @@ test('a leader that an admin named writes what they play, also when somebody els
 });
 
 test('who leads it writes their character before anything else, and no note for themselves', async ({ page }) => {
-  const named = { ...MY_SIGNUP, character_name: null, character_realm: null, status: 'accepted' };
-  const server = await open(page, PAGE, { crew: { ...TABLE, me: named, my_character: { name: LONG, realm: 'Argent Dawn' } }, after: { ...TABLE, me: { ...named, character_name: LONG, character_realm: 'Argent Dawn' } } });
+  const named = { ...MY_SIGNUP, character_name: null, character_realm: null, faction: null, status: 'accepted' };
+  const server = await open(page, PAGE, { crew: { ...TABLE, me: named, my_character: { name: LONG, realm: 'Argent Dawn', faction: 'horde' } }, after: { ...TABLE, me: { ...named, character_name: LONG, character_realm: 'Argent Dawn', faction: 'horde' } } });
   const mine = page.getByRole('region', { name: 'You', exact: true });
   await expect(mine).toContainText('You lead it.Fire Mage“Frost too”Write your character, so that the others know whom to look for.');
   await mine.getByRole('button', { name: 'Add your character' }).click();
   const form = page.getByRole('form', { name: 'Your character' });
-  await expect(form.locator('label')).toHaveText(['Character', 'Realm', 'Class', 'Specialization', /killed bosses of this raid this week/]);
+  await expect(form.locator('label')).toHaveText(['Character', 'Realm', 'Faction', 'Class', 'Specialization', /killed bosses of this raid this week/]);
   await expect(form.getByLabel('Character')).toHaveValue(LONG);  // the one that they linked
   await form.getByRole('button', { name: 'Save changes' }).click();
 
   await expect(mine).toContainText(`Fire Mage · ${LONG}-Argent Dawn`);
   await expect(mine.getByRole('button', { name: 'Edit', exact: true })).toBeVisible();
   // What they had written when somebody else led it is as it was
-  expect(server.sent[0].body).toMatchObject({ character_name: LONG, character_realm: 'Argent Dawn', note: 'Frost too' });
+  expect(server.sent[0].body).toMatchObject({ character_name: LONG, character_realm: 'Argent Dawn', faction: 'horde', note: 'Frost too' });
 });
 
 test('once somebody else leads it, they read what they get and nothing of the leader', async ({ page }) => {

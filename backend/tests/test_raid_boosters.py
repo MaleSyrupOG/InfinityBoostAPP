@@ -44,7 +44,7 @@ SIDES = ("web", "discord")
 BOTH = pytest.mark.parametrize("side", SIDES)
 MAGE = {
     "character_name": "Áccéntúatíon", "character_realm": "Argent Dawn", "character_class": "mage", "spec": "fire", "killed_bosses": False,
-    "note": "",
+    "note": "", "faction": "horde",
 }
 PRIEST = {**MAGE, "character_name": "Salvadora", "character_class": "priest", "spec": "holy"}
 PALADIN = {**MAGE, "character_name": "Cruzada", "character_class": "paladin", "spec": "protection"}
@@ -207,7 +207,7 @@ async def test_the_form_comes_with_the_character_that_they_linked(schedule, bea,
     await db_session.commit()
     here, away = await schedule(), await schedule(region="us")
 
-    assert (await done("web", bea, "GET", here, "crew"))["my_character"] == {"name": "Beasalva", "realm": "Draenor"}
+    assert (await done("web", bea, "GET", here, "crew"))["my_character"] == {"name": "Beasalva", "realm": "Draenor", "faction": "horde"}
     assert (await done("web", bea, "GET", away, "crew"))["my_character"] is None
 
 
@@ -333,7 +333,7 @@ async def test_the_leader_writes_what_the_admin_did_not_know(schedule, edit, ana
     assert run["leader_extra_bp"] == 400
     assert (await done("web", ana, "GET", run, "crew"))["me"] == {
         "character_name": None, "character_realm": None, "character_class": "paladin", "spec": "protection", "killed_bosses": False, "note": "",
-        "status": "accepted",
+        "status": "accepted", "faction": None,
     }
 
     page = await signs_up(ana, run, plays=PALADIN)
@@ -716,7 +716,7 @@ async def test_the_table_has_who_waits_and_who_goes(schedule, ana, bea, cruz, ad
         assert (page["waiting"], page["can_manage"], page["can_choose_leader"]) == (1, True, who is admin_user)
         assert page["customers"] == [{
             "seat_id": str(seat.id), "character_name": "Thrall", "character_realm": "Draenor", "character_class": "shaman", "armor": "mail", "seat": "VIP", "item": "Voidheart",
-            "is_absent": False, "item_result": None,
+            "is_absent": False, "item_result": None, "faction": "horde", "other_faction": None,
         }]
 
 

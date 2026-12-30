@@ -813,7 +813,7 @@ end
 IsLoggedIn = function() return Game.loggedIn end
 GetRealmName = function() return Game.realm end
 GetNormalizedRealmName = function() return (Game.realm:gsub("[%s%-]", "")) end
-UnitFactionGroup, UnitClass, UnitRace = function() return "Horde", "Horde" end, function() return "Mage", "MAGE", 8 end, function() return "Orc", "Orc" end
+UnitFactionGroup, UnitClass, UnitRace = function() return Game.faction or "Horde", Game.faction or "Horde" end, function() return "Mage", "MAGE", 8 end, function() return "Orc", "Orc" end
 GetCurrentRegion, GetLocale, GetMoney = function() return 3 end, function() return "enUS" end, function() return Game.money end
 GetCVar, InCombatLockdown = function() return "0" end, function() return false end
 C_AddOns = { GetAddOnMetadata = function(_, what) return what == "Version" and Game.version or nil end, IsAddOnLoaded = function() return false end }

@@ -11,7 +11,7 @@ This guide walks you through setting up the addon and linking your WoW character
    World of Warcraft/_retail_/Interface/AddOns/InfinityBoostTools/
    ```
 2. Restart WoW or type `/reload` in chat.
-3. You should see **IB v1.5.0 loaded** in chat and a minimap button.
+3. You should see **IB v1.6.0 loaded** in chat and a minimap button.
 
 > All features are **locked** until you complete verification (Step 2-4).
 > Only `/ib verify`, `/ib unlock`, `/ib version`, and `/ib help` work before that.
@@ -215,6 +215,9 @@ Make sure you're copying the full code including `IBOK-` prefix. The addon lower
 
 **"Unlock code does not match"**
 Each character has its own code, and this one is of another. Log into the character that you want to unlock, type `/ib verify` and follow the steps. If an admin linked you by hand, a letter of the name or of the realm can be wrong: `/my-character` shows them.
+
+**"Other faction" in Group Inviter**
+The game may not let you invite somebody who does not play your faction, so the addon does not do it by itself and goes on with the others. Put your group in the Group Finder and they apply to it, or become BattleTag friends and invite them with `/invite`. The addon marks them as joined when they come. It knows the faction from `/order-export` and `/roster-export` since version 1.6.0, of who has said it: a name that you write is invited.
 
 **The code of `/admin-link` does not work**
 The addon takes it since version 1.5.0. Install the new one, or do steps 2 to 4 with that character.

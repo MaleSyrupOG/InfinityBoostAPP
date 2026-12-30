@@ -39,7 +39,7 @@ def seat(**more) -> dict:
         "estimated_minutes": 180, "cancel_until": "2100-01-01T20:00:00", "sales_close_at": "2100-01-02T18:00:00", "seat": "VIP",
         "description": "All the loot of your armor", "item": "Voidheart", "item_description": "The trinket", "leader": "Ana",
         "leader_character": "Cruzada-Draenor", "can_cancel": True, "can_say_absent": False, "is_absent": False, "can_pay": False,
-        "hold": False, "no_seat_left": None, **more,
+        "hold": False, "no_seat_left": None, "gets_in": None, **more,
     }
 
 
@@ -147,7 +147,7 @@ async def test_what_is_read_before_paying(shop, press):  # noqa: F811
     assert fields["Cancel for Your Gold"].startswith(f"Until <t:{CANCEL}:f>")
     assert "VIP" in fields["Seats for Sale"] and "Voidheart" in fields["On Top of a Seat"]
     assert fields["Who Gets What"] == looks.WHO_GETS_WHAT and fields["Before You Pay"] == "\n".join(f"• {line}" for line in looks.BEFORE_A_SEAT)
-    for said_there in ("not guaranteed", "your own character", "faction", "this week", "late"):
+    for said_there in ("not guaranteed", "your own character", "this week", "late"):
         assert said_there in fields["Before You Pay"]
     assert "Nothing is ordered" in text
     # Only the classes that wear the armor of the run

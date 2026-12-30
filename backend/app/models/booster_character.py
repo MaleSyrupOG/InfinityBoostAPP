@@ -14,6 +14,7 @@ from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.database import Base
+from app.models.order import Faction
 
 
 def _utc_now_naive() -> datetime:
@@ -63,6 +64,12 @@ class BoosterCharacter(Base):
     updated_at: Mapped[datetime] = mapped_column(
         DateTime, default=_utc_now_naive, onupdate=_utc_now_naive
     )
+
+    @property
+    def known_faction(self) -> Faction | None:
+        """The one that they said, or the game for them. Not the one that an admin linked: it is Horde whenever the admin leaves it out."""
+        said = self.faction.lower() if self.faction and self.linked_by != LinkedBy.ADMIN.value else None
+        return next((one for one in Faction if one.value == said), None)
 
     @property
     def payout_name(self) -> str:

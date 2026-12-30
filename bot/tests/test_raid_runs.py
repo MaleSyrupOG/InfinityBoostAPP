@@ -46,7 +46,7 @@ def run(number=12, **more) -> dict:
     """As GET /bot/raids gives it (backend/tests/test_raid_runs.py)."""
     return {
         "number": number, "name": f"RUN-{number}", "status": "scheduled", "region": "eu", "armor": "plate",
-        "service": {
+        "faction": "both", "leader_faction": None, "gets_in": {}, "service": {
             "id": "s-9", "name": "The Venomous Abyss Heroic", "description": "Eight bosses", "image_url": None, "estimated_minutes": 180,
         },
         "start_at": "2100-01-02T20:00:00", "cancel_until": "2100-01-01T20:00:00", "sales_close_at": "2100-01-02T18:00:00",

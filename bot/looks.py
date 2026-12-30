@@ -49,6 +49,8 @@ RUN = {
 RUN_SALES = {"open": "Buy a seat", "closed": "Sales closed", "full": "Full"}
 # What everybody reads of a run where most boosters wear one armour. What drops is not said: it does not depend on who goes
 RUN_LOOT = "All the {armor} that drops is for the customers"
+# A run that takes only one faction says it. One of both says nothing
+RUN_FACTION = {"alliance": "Only Alliance", "horde": "Only Horde"}
 
 # How a booster is in a run
 SIGNUP = {
@@ -83,7 +85,7 @@ WHO_GETS_WHAT = (
 BEFORE_A_SEAT = (
     "What a boss drops is not guaranteed. If an item that you pay for does not drop, what you paid for it comes back.",
     "If the raid ends early, the part of the bosses that are missing comes back.",
-    "You play with your own character. Your faction does not matter.",
+    "You play with your own character.",
     "If your character has killed those bosses this week, it gets no loot from them.",
     "If you are late, what you miss is not given back. If you do not come, nothing is.",
 )

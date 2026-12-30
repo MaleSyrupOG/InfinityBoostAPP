@@ -3,7 +3,7 @@
 📘 **InfinityBoost Tools — Addon Guide**
 
 **📥 Installation**
-1. Download `InfinityBoostTools-v1.5.0.zip`
+1. Download `InfinityBoostTools-v1.6.0.zip`
 2. Extract `InfinityBoostTools` folder to: `World of Warcraft/_retail_/Interface/AddOns/`
 3. Restart WoW or `/reload`
 
@@ -158,8 +158,9 @@ The stats count as gold sent what you give in trades and what the Mail Sender se
 **"Unlock code does not match"** → It is the code of another character. Type `/ib verify` with the one that you play and follow the steps.
 **"You already have X linked"** or **"verified"** → Ask admin: `/admin-link @you NewName NewRealm`. Your invites and payouts go to the new one, and you get its code in private.
 **"Unlinked boosters"** or **"without a character"** → They need `/link-character` in Discord.
+**"Other faction" in Group Inviter** → The game may not let you invite who does not play yours. Put your group in the Group Finder and they apply to it, or become BattleTag friends and `/invite` them. The addon invites the others.
 **Only the first customer was invited or got a message** → Your addon is older than 1.3.0. Install the new one.
 **The addon is locked after a name change** → It is unlocked for each character. Ask admin for `/admin-link` with the new name, and type the code that you get. Meanwhile `/ib gold-list` and `/ib arrived` still work.
 **The code of `/admin-link` does not work** → Your addon is older than 1.5.0. Install the new one, or do the three steps of `/ib verify`.
 
-*InfinityBoost Tools v1.5.0* 🚀
+*InfinityBoost Tools v1.6.0* 🚀

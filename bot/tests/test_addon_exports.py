@@ -22,19 +22,19 @@ PEOPLE = {ORDER: "all_invite_targets", ROSTER: "players", WHISPER: "targets"}
 
 @pytest.fixture
 def export(fake_bot):
-    """Run the command for these orders. Each one has a buyer and a booster of its own."""
-    async def run(command, orders: str, known: int, linked=True, buyer="Buyer", booster="Booster"):
+    """Run the command for these orders. Each one has a buyer and a booster of its own. `plays`: the faction of who boosts, None if nobody said it."""
+    async def run(command, orders: str, known: int, linked=True, buyer="Buyer", booster="Booster", plays="horde"):
         def get(url, params=None):
             what, _, number = url.removeprefix("/bot/").partition("/")
             n = int("".join(filter(str.isdigit, number)) or 0)
             if what == "characters":
-                character = {"character_name": f"{booster}{n}", "character_realm": "Twisting Nether"}
+                character = {"character_name": f"{booster}{n}", "character_realm": "Twisting Nether", "faction": "horde", "known_faction": plays}
                 return FakeReply(200, character) if linked else FakeReply(404, {})
             if not 0 < n <= known:
                 return FakeReply(404, {"detail": "Order not found"})
             assert number.endswith("/export") and params == {"discord_id": "1"}
             return FakeReply(200, {
-                "character_name": f"{buyer}{n}", "character_realm": "Argent Dawn", "service_name": "Mythic+ 10",
+                "character_name": f"{buyer}{n}", "character_realm": "Argent Dawn", "faction": "alliance", "service_name": "Mythic+ 10",
                 "boosters": [{"discord_id": str(n), "discord_username": f"somebody-with-a-long-name-{n}"}],
             })
 

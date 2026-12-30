@@ -8,7 +8,9 @@ import discord
 import looks
 from cogs.orders import BalanceView, region_and_faction
 from menus import MENU
-from raid_embed import add_what_is_sold, class_name, lasts, run_title, until_when_it_is_cancelled, when, your_seat
+from raid_embed import (
+    add_only_faction, add_what_is_sold, class_name, lasts, only_faction, run_title, until_when_it_is_cancelled, when, your_seat,
+)
 from roll_embed import local_time
 from run_buttons import RunButton
 from service_prices import add_total
@@ -39,6 +41,7 @@ def before_embed(page: dict) -> discord.Embed:
     embed.add_field(name="When", value=when(run), inline=False)
     if run["service"]["estimated_minutes"]:
         embed.add_field(name="Lasts", value=lasts(run["service"]["estimated_minutes"]), inline=False)
+    add_only_faction(embed, run)
     embed.add_field(name="Cancel for Your Gold", value=until_when_it_is_cancelled(run), inline=False)
     add_what_is_sold(embed, run)
     embed.add_field(name="Who Gets What", value=looks.WHO_GETS_WHAT, inline=False)
@@ -64,7 +67,7 @@ def _options(sells: list[dict], kind: str) -> list[discord.SelectOption]:
 
 
 class ChooseSeatView(discord.ui.View):
-    """The type of seat, an item if they want one, their class and their faction. Then a form asks for the character."""
+    """The type of seat, an item if they want one, their class and, if the run takes both, their faction. Then a form asks for the character."""
 
     def __init__(self, page: dict, classes: list[dict]) -> None:
         super().__init__(timeout=600)
@@ -76,9 +79,12 @@ class ChooseSeatView(discord.ui.View):
             none = discord.SelectOption(label="No item, only the seat", value=NO_ITEM)
             self._menu("item", "An item on top of it, if you want one", [none, *items[:MENU - 1]])
         self._menu("class", "Your class", [discord.SelectOption(label=one["name"], value=one["key"]) for one in worn])
-        self._menu("faction", "Your faction", [
-            discord.SelectOption(label=name.capitalize(), value=name) for name in ("alliance", "horde")
-        ])
+        if only_faction(run):
+            self.chosen["faction"] = run["faction"]
+        else:
+            self._menu("faction", "Your faction", [
+                discord.SelectOption(label=name.capitalize(), value=name) for name in ("alliance", "horde")
+            ])
         _add_buttons(self, [("Next", discord.ButtonStyle.success, self.write)])
 
     def _menu(self, what: str, asks: str, options: list[discord.SelectOption]) -> None:
@@ -93,7 +99,8 @@ class ChooseSeatView(discord.ui.View):
 
     async def write(self, interaction: discord.Interaction) -> None:
         if not {"seat", "class", "faction"} <= self.chosen.keys():
-            await interaction.response.send_message("Choose your type of seat, your class and your faction first.", ephemeral=True)
+            what = "your type of seat and your class" if only_faction(self.page["run"]) else "your type of seat, your class and your faction"
+            await interaction.response.send_message(f"Choose {what} first.", ephemeral=True)
             return
         await interaction.response.send_modal(SeatModal(self.page, self.chosen))
 
@@ -153,6 +160,8 @@ class ReviewSeatView(BalanceView):
             value=as_text(f"{order['character_name']}-{order['character_realm']}")
             + f" ({region_and_faction(order['region'], order['faction'])}), {class_name(order['character_class'])}",
         )
+        if how := (self.run.get("gets_in") or {}).get(order["faction"]):
+            embed.add_field(name="How You Get In", value=as_text(how), inline=False)
         embed.add_field(name="Cancel for Your Gold", value=until_when_it_is_cancelled(self.run), inline=False)
         add_total(embed, {**quote, "total_gold": quote["to_pay"]})
         return embed
@@ -205,6 +214,15 @@ def _how_it_is(seat: dict) -> str:
     return f"It is not yours until its payment is confirmed. {seat['total_gold'] - seat['gold_paid']:,}g is left to pay{due}: its order says how."
 
 
+def _who_invites(seat: dict) -> str:
+    """As the page of the order says it (components/raids/SeatOfOrder.tsx). Once the run is over nobody invites them."""
+    how, name = as_text(seat.get("gets_in") or ""), as_text(seat["leader"] or "")
+    if how or not name:
+        return ". ".join(filter(None, (name, how))) or "Nobody yet"
+    invites = seat["leader_character"] and seat["run_status"] in ("scheduled", "in_progress")
+    return f"{name}. {as_text(seat['leader_character'])} invites you in the game" if invites else name
+
+
 def seat_embed(page: dict) -> discord.Embed:
     run, seat = page["run"], page["seat"]
     embed = discord.Embed(title=run_title(run), description=_how_it_is(seat), color=looks.RUN[run["status"]].color)
@@ -216,8 +234,7 @@ def seat_embed(page: dict) -> discord.Embed:
             class_name(seat["character_class"]) if seat["character_class"] else None,
         ))),
     )
-    invites = f". {as_text(seat['leader_character'])} invites you in the game" if seat["leader_character"] else ""
-    embed.add_field(name="Leader", value=as_text(seat["leader"]) + invites if seat["leader"] else "Nobody yet", inline=False)
+    embed.add_field(name="Leader", value=_who_invites(seat), inline=False)
     if seat["run_status"] == "scheduled":
         embed.add_field(name="Cancel for Your Gold", value=until_when_it_is_cancelled(run), inline=False)
     embed.add_field(name="Order", value=seat["order_number"], inline=True)

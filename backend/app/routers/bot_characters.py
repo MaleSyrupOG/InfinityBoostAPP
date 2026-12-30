@@ -11,6 +11,7 @@ from datetime import datetime
 from app.config import get_settings
 from app.database import get_db
 from app.models.audit import AuditAction
+from app.models.order import Faction
 from app.models.user import User
 from app.owner import refuse_to_touch
 from app.permissions import MANAGE_USERS, discord_permission
@@ -91,6 +92,7 @@ class CharacterResponse(BaseModel):
     character_realm: str
     region: str
     faction: str
+    known_faction: Faction | None  # none: nobody has said it, whatever `faction` says
     verified: bool
     verified_at: datetime | None = None
     linked_by: str

@@ -16,6 +16,7 @@ local INVITE_STATUS = {
     DECLINED  = "Declined",
     OFFLINE   = "Offline",
     NOT_FOUND = "NotFound",
+    OTHER_FACTION = "Other faction",
 }
 
 local RealmOfAName = IBTools.RealmOfAName
@@ -80,21 +81,38 @@ end
 
 --- Creates the invite list from parsed entries. All entries start as Waiting.
 --- Whoever invites is in the list of their own order or run: they are in the group already.
+--- Who plays the other faction does not wait for an invite: the game may refuse it, unless they are BattleTag friends. The import says
+--- the faction of each one, if they have said it. A name that a person writes has none, and is invited.
 function Module:BuildInviteList(parsedEntries)
     local me = IBTools:WhoAmI():lower()
+    local mine = (UnitFactionGroup("player") or ""):lower()
+    if mine ~= "alliance" and mine ~= "horde" then mine = nil end -- a Pandaren who has not chosen yet
     self.inviteList = {}
     for _, entry in ipairs(parsedEntries) do
         if entry.fullName:lower() ~= me then
+            local theirs = self.factions[entry.fullName:lower()]
             self.inviteList[#self.inviteList + 1] = {
                 name = entry.name,
                 realm = entry.realm,
                 fullName = entry.fullName,
-                status = INVITE_STATUS.WAITING,
+                status = mine and theirs and theirs ~= mine and INVITE_STATUS.OTHER_FACTION or INVITE_STATUS.WAITING,
                 invitedAt = nil,
             }
         end
     end
     return self.inviteList
+end
+
+--- Says once who is not invited and how they get in.
+function Module:TellOtherFaction()
+    local names = {}
+    for _, entry in ipairs(self.inviteList) do
+        if entry.status == INVITE_STATUS.OTHER_FACTION then names[#names + 1] = entry.fullName end
+    end
+    if #names == 0 then return end
+    local other = UnitFactionGroup("player") == "Horde" and "Alliance" or "Horde"
+    print(IBTools.colorString .. " [Group Inviter] Not invited, because they play " .. other .. ": " .. table.concat(names, ", ")
+        .. ". The game may not let you invite them: put your group in the Group Finder and they apply to it, or become BattleTag friends and invite them by hand.")
 end
 
 --- Finds an invite entry by fullName (case-insensitive).
@@ -139,6 +157,7 @@ function Module:GetInviteStats()
         declined = 0,
         offline = 0,
         notFound = 0,
+        otherFaction = 0,
     }
     for _, entry in ipairs(self.inviteList) do
         if entry.status == INVITE_STATUS.WAITING then
@@ -153,6 +172,8 @@ function Module:GetInviteStats()
             stats.offline = stats.offline + 1
         elseif entry.status == INVITE_STATUS.NOT_FOUND then
             stats.notFound = stats.notFound + 1
+        elseif entry.status == INVITE_STATUS.OTHER_FACTION then
+            stats.otherFaction = stats.otherFaction + 1
         end
     end
     stats.failed = stats.declined + stats.offline + stats.notFound
@@ -193,17 +214,19 @@ function Module:CheckGroupFull()
     return numMembers >= maxSize
 end
 
---- How many people of the list can still come.
+--- How many people of the list can still come. The ones of the other faction come by themselves.
 local function ToCome(list)
-    local waiting, invited = 0, 0
+    local waiting, invited, others = 0, 0, 0
     for _, entry in ipairs(list) do
         if entry.status == INVITE_STATUS.WAITING then
             waiting = waiting + 1
         elseif entry.status == INVITE_STATUS.INVITED then
             invited = invited + 1
+        elseif entry.status == INVITE_STATUS.OTHER_FACTION then
+            others = others + 1
         end
     end
-    return waiting, invited
+    return waiting, invited, others
 end
 
 --- More people than a party takes, like the ones of a raid run: the party is turned into a raid, and the others are invited then.
@@ -212,9 +235,9 @@ end
 --- from a timer as here. It was not seen in the real game.
 function Module:WaitForRaid()
     if IsInRaid() then return false end
-    local waiting, invited = ToCome(self.inviteList)
+    local waiting, invited, others = ToCome(self.inviteList)
     local here = math.max(GetNumGroupMembers(), 1)
-    if here + invited + waiting <= 5 then return false end
+    if here + invited + waiting + others <= 5 then return false end
 
     if IsInGroup() and UnitIsGroupLeader("player") then
         C_PartyInfo.ConvertToRaid()
@@ -263,6 +286,10 @@ function Module:StartInviting()
 
     local cs = IBTools.colorString
     local stats = self:GetInviteStats()
+    if stats.waiting == 0 then -- all of them play the other faction
+        self:CheckCompletion()
+        return
+    end
     print(cs .. " [Group Inviter] Starting invites for " .. stats.waiting .. " player(s)...")
 
     self:InviteNextEntry()
@@ -453,7 +480,7 @@ function Module:OnGroupRosterUpdate()
 
         if memberName then
             for _, entry in ipairs(self.inviteList) do
-                if entry.status == INVITE_STATUS.INVITED then
+                if entry.status == INVITE_STATUS.INVITED or entry.status == INVITE_STATUS.OTHER_FACTION then
                     if entry.fullName:lower() == memberFullName:lower()
                         or entry.name:lower() == memberName:lower() then
                         self:SetEntryStatus(entry.fullName, INVITE_STATUS.JOINED)
@@ -484,8 +511,8 @@ end
 --- Checks if all entries have reached a terminal state.
 function Module:CheckCompletion()
     local stats = self:GetInviteStats()
-    -- Terminal states: Joined + Declined + Offline + NotFound
-    local terminal = stats.joined + stats.failed
+    -- Terminal states: Joined + Declined + Offline + NotFound + Other faction, who can come later and nobody waits for them
+    local terminal = stats.joined + stats.failed + stats.otherFaction
     if terminal >= stats.total then
         self:UnregisterInviteEvents()
         if self.inviteTimer then
@@ -497,7 +524,8 @@ function Module:CheckCompletion()
         self:UpdateInviteButtonStates() -- other names can be there already
 
         local cs = IBTools.colorString
-        print(cs .. " [Group Inviter] Complete. " .. stats.joined .. " joined, " .. stats.failed .. " failed.")
+        print(cs .. " [Group Inviter] Complete. " .. stats.joined .. " joined, " .. stats.failed .. " failed"
+            .. (stats.otherFaction > 0 and ", " .. stats.otherFaction .. " of the other faction." or "."))
     end
 end
 
@@ -513,6 +541,7 @@ local STATUS_COLORS = {
     [INVITE_STATUS.DECLINED]  = { r = 1.0, g = 0.0, b = 0.0, a = 1.0 },
     [INVITE_STATUS.OFFLINE]   = { r = 1.0, g = 0.53, b = 0.0, a = 1.0 },
     [INVITE_STATUS.NOT_FOUND] = { r = 1.0, g = 0.0, b = 0.0, a = 1.0 },
+    [INVITE_STATUS.OTHER_FACTION] = { r = 1.0, g = 0.53, b = 0.0, a = 1.0 },
 }
 
 --- Formats elapsed seconds since invitedAt as "M:SS".
@@ -587,6 +616,7 @@ function Module:DrawInviteWindow()
             return
         end
         self:BuildInviteList(parsed)
+        self:TellOtherFaction()
         self:StartInviting()
         self:RefreshInviteTable()
     end)
@@ -751,6 +781,7 @@ end
 function Module:OnEnable()
     -- Runtime state (session-only, not persisted)
     self.inviteList = {}
+    self.factions = {} -- of who came in the last import, by their name
     self.inviteWindow = nil
     self.inviteInProgress = false
     self.invitePaused = false
@@ -783,8 +814,14 @@ end
 --- Pre-fill the name input box with a list of names.
 --- Called by IBMacros ProcessImport routing for [IBOrder:1] and [IBRoster:1].
 --- @param names table Array of "Name-Realm" strings
-function Module:PreFillNames(names)
+--- @param factions table|nil The faction of each one, "alliance" or "horde", in the same place. A text of before 1.6.0 has none
+function Module:PreFillNames(names, factions)
     if not names or #names == 0 then return end
+    self.factions = {}
+    for i, name in ipairs(names) do
+        local who = factions and factions[i] and self:ParseInviteInput(name)[1]
+        if who then self.factions[who.fullName:lower()] = factions[i] end
+    end
     -- Ensure window exists
     if not self.inviteWindow then
         self:DrawInviteWindow()
@@ -812,6 +849,7 @@ function Module:Toggle()
         if self.nameInput then
             self.nameInput.editBox:SetText("")
         end
+        self.factions = {}
         if self.inviteScrollTable then
             self.inviteScrollTable:SetData({})
         end

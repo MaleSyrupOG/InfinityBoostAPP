@@ -3,7 +3,7 @@ import { Link } from 'react-router'
 import type { CrewMember, RunCrew, RunForBooster, SeatForAdmins } from '../../services/api'
 import { REGION_LABELS } from '../../types/region'
 import { formatDuration, formatGold, formatMoment, formatPercent } from '../../utils/format'
-import { ITEM_RESULTS } from '../../utils/status'
+import { ITEM_RESULTS, onlyFaction } from '../../utils/status'
 import { GAME_ROLE_LABELS, nameOfKey } from '../../utils/wow-constants'
 
 /** "Fire Mage". */
@@ -57,7 +57,8 @@ export function RunFacts({ crew: { run, leader } }: { crew: RunForBooster }) {
         <Fact name="Starts">{formatMoment(run.start_at)}</Fact>
         {run.service.estimated_minutes != null && <Fact name="Lasts about">{formatDuration(run.service.estimated_minutes)}</Fact>}
         <Fact name="Region">{REGION_LABELS[run.region]}</Fact>
-        <Fact name="Leader">{leader ?? 'Nobody yet'}</Fact>
+        {onlyFaction(run) && <Fact name="Faction">{onlyFaction(run)}</Fact>}
+        <Fact name="Leader">{leader ?? 'Nobody yet'}{leader && run.leader_faction && ` · ${nameOfKey(run.leader_faction)}`}</Fact>
       </dl>
     </Section>
   )
@@ -153,6 +154,7 @@ export function RunCustomers({ customers, isReported = false }: { customers: Non
               <span className="block text-gray-400">
                 {[one.character_class && nameOfKey(one.character_class), one.armor && nameOfKey(one.armor), [one.seat, one.item].filter(Boolean).join(' · ')].filter(Boolean).join(' · ')}
               </span>
+              {one.other_faction && <span className="block text-yellow-400">{one.other_faction}</span>}
               {one.is_absent && <span className="block text-yellow-400">{isReported ? 'Did not come' : 'Cannot come'}</span>}
               {one.item_result && <span className="block text-gray-300">{ITEM_RESULTS[one.item_result]}</span>}
             </li>

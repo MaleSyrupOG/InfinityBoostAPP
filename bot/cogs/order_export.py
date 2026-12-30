@@ -31,17 +31,37 @@ def _key(one: dict) -> str:
     return f"{one['name']}-{one['realm']}"
 
 
-def _whisper(to: dict, says: str) -> dict:
-    return {"name": _key(to), "realm": to["realm"], "message": f"Hi! {says} Please accept the group invite!"}
+def _with_faction(one: dict, faction: str | None) -> dict:
+    """The addon does not invite by itself who plays the other one. Of who has not said it, it knows as much as an older text says."""
+    return {**one, "faction": faction} if faction else one
+
+
+def _whisper(to: dict, says: str, *, may_apply: bool = False) -> dict:
+    """`may_apply`: whoever invites may not be able to invite them, because they play the other faction."""
+    ends = "If you get no invite, apply to us in the Group Finder!" if may_apply else "Please accept the group invite!"
+    return {"name": _key(to), "realm": to["realm"], "message": f"Hi! {says} {ends}"}
+
+
+def _customer(order: dict, exports: dict | None) -> tuple[dict, dict]:
+    """Who bought an order, and what they are told. `exports`: the character of whoever exports it, who invites them. If nobody has said its
+    faction, they are told what is true with both."""
+    faction = order.get("faction")
+    buyer = _with_faction({"name": order.get("character_name", "Unknown"), "realm": order.get("character_realm", "Unknown")}, faction)
+    may_apply = bool(faction) and faction != (exports or {}).get("known_faction")
+    return buyer, _whisper(buyer, f"Your {order.get('service_name', looks.CUSTOM_ORDER)} boost is ready.", may_apply=may_apply)
 
 
 class RunPeople(NamedTuple):
     """Who goes in the run of a raid, each one with the character that they said for it."""
     raid: str
-    boosters: list[dict]  # name, realm, role
+    boosters: list[dict]  # name, realm, role and faction, if they have said it
     customers: list[dict]
     unnamed: list[str]  # a booster writes it when they sign up, and an admin can name a leader who did not
     over: str | None  # why nobody is called to it any more, or None
+    may_apply: frozenset[str]  # the factions that its leader may not be able to invite
+
+    def whisper(self, one: dict) -> dict:
+        return _whisper(one, f"{self.raid} is about to start.", may_apply=one.get("faction") in self.may_apply)
 
 
 def _listed(names: list[str], limit: int = FIELD) -> str:
@@ -111,7 +131,7 @@ class OrderExportCog(BaseCog):
         if did:
             ch = await self._get_character(did)
             if ch:
-                return {"name": ch["character_name"], "realm": ch["character_realm"]}
+                return _with_faction({"name": ch["character_name"], "realm": ch["character_realm"]}, ch.get("known_faction"))
         # Fallback
         bname = booster.get("character_name") or booster.get("discord_username")
         if bname:
@@ -125,13 +145,14 @@ class OrderExportCog(BaseCog):
             return None
 
         def named(one: dict, role: str) -> dict:
-            return {"name": one["character_name"], "realm": one["character_realm"], "role": role}
+            return _with_faction({"name": one["character_name"], "realm": one["character_realm"], "role": role}, one.get("faction"))
 
         status = page["run"]["status"]
         return RunPeople(
             page["run"]["service"]["name"], [named(one, one["role"]) for one in page["crew"] if one["character_name"]],
             [named(one, "customer") for one in page["customers"] or ()], [one["name"] for one in page["crew"] if not one["character_name"]],
             None if status in ("scheduled", "in_progress") else f"{page['run']['name']} is {'cancelled' if status == 'cancelled' else 'over'}",
+            frozenset(page["run"].get("gets_in") or ()),
         )
 
     # ------------------------------------------------------------------
@@ -152,7 +173,7 @@ class OrderExportCog(BaseCog):
 
         await interaction.response.defer(ephemeral=True)
 
-        characters_cog = self.bot.get_cog("CharactersCog")
+        characters_cog, char = self.bot.get_cog("CharactersCog"), None
         if characters_cog:
             char = await characters_cog._require_linked_character(interaction)
             if not char:
@@ -184,8 +205,8 @@ class OrderExportCog(BaseCog):
                 has_run = True
                 all_boosters |= {_key(one): one for one in going.boosters}
                 for one in going.customers:
-                    all_buyers[_key(one)] = {"name": one["name"], "realm": one["realm"]}
-                    whispers.setdefault(_key(one), _whisper(one, f"{going.raid} is about to start."))
+                    all_buyers[_key(one)] = {name: value for name, value in one.items() if name != "role"}
+                    whispers.setdefault(_key(one), going.whisper(one))
                 without_character += going.unnamed
                 continue
             order = await self._fetch_order(on, interaction.user)
@@ -193,9 +214,9 @@ class OrderExportCog(BaseCog):
                 not_found.append(on)
                 continue
 
-            buyer = {"name": order.get("character_name", "Unknown"), "realm": order.get("character_realm", "Unknown")}
+            buyer, whisper = _customer(order, char)
             all_buyers[_key(buyer)] = buyer
-            whispers.setdefault(_key(buyer), _whisper(buyer, f"Your {order.get('service_name', looks.CUSTOM_ORDER)} boost is ready."))
+            whispers.setdefault(_key(buyer), whisper)
 
             for b in order["boosters"]:
                 resolved = await self._resolve_booster_name(b)
@@ -214,7 +235,8 @@ class OrderExportCog(BaseCog):
         payload = {
             "version": 1,
             "order_numbers": order_numbers,
-            "all_invite_targets": [{"name": one["name"], "realm": one["realm"]} for group in groups for one in group.values()],
+            "all_invite_targets": [
+                {name: value for name, value in one.items() if name != "role"} for group in groups for one in group.values()],
             "targets": targets,
             # An addon from before 1.3.0 reads one buyer, and what they are told
             "buyer": next(iter(all_buyers.values()), None),
@@ -309,11 +331,11 @@ class OrderExportCog(BaseCog):
                 if ch:
                     key = f"{ch['character_name']}-{ch['character_realm']}"
                     if key not in all_players:
-                        all_players[key] = {
+                        all_players[key] = _with_faction({
                             "name": ch["character_name"],
                             "realm": ch["character_realm"],
                             "role": b.get("role", "dps"),
-                        }
+                        }, ch.get("known_faction"))
                 else:
                     uname = b.get("discord_username", did)
                     if uname not in unlinked:
@@ -375,7 +397,7 @@ class OrderExportCog(BaseCog):
 
         await interaction.response.defer(ephemeral=True)
 
-        characters_cog = self.bot.get_cog("CharactersCog")
+        characters_cog, char = self.bot.get_cog("CharactersCog"), None
         if characters_cog:
             char = await characters_cog._require_linked_character(interaction)
             if not char:
@@ -403,15 +425,15 @@ class OrderExportCog(BaseCog):
                 if not going.customers:
                     no_customers.append(on)
                 for one in going.customers:
-                    targets.setdefault(_key(one), _whisper(one, f"{going.raid} is about to start."))
+                    targets.setdefault(_key(one), going.whisper(one))
                 continue
             order = await self._fetch_order(on, interaction.user)
             if not order:
                 not_found.append(on)
                 continue
 
-            buyer = {"name": order.get("character_name", "Unknown"), "realm": order.get("character_realm", "Unknown")}
-            targets.setdefault(_key(buyer), _whisper(buyer, f"Your {order.get('service_name', looks.CUSTOM_ORDER)} boost is ready."))
+            buyer, whisper = _customer(order, char)
+            targets.setdefault(_key(buyer), whisper)
 
         if not targets:
             msg = "No whisper targets found."

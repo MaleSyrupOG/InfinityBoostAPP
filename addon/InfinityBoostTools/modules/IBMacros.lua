@@ -3254,9 +3254,10 @@ function Module:LoadOrder(data)
         everybody = { data.buyer }
         for _, booster in ipairs(data.boosters or {}) do everybody[#everybody + 1] = booster end
     end
-    local names = {}
+    local names, factions = {}, {}
     for _, who in ipairs(everybody) do
         names[#names + 1] = FullName(who)
+        factions[#names] = who.faction
     end
     local targets = data.targets
     if not targets then
@@ -3265,7 +3266,7 @@ function Module:LoadOrder(data)
 
     local inviter = IBTools:GetModule("IBGroupInviter", true)
     if inviter and #names > 0 then
-        inviter:PreFillNames(names)
+        inviter:PreFillNames(names, factions)
         inviter.inviteWindow:Show()
     end
     local whisperer = IBTools:GetModule("IBBuyerWhisperer", true)
@@ -3353,11 +3354,12 @@ function Module:ProcessImport()
         self.importDialog:Hide()
         local inviter = IBTools:GetModule("IBGroupInviter", true)
         if inviter and data.players then
-            local names = {}
+            local names, factions = {}, {}
             for _, p in ipairs(data.players) do
                 names[#names + 1] = p.name .. "-" .. p.realm
+                factions[#names] = p.faction
             end
-            inviter:PreFillNames(names)
+            inviter:PreFillNames(names, factions)
             if inviter.inviteWindow then inviter.inviteWindow:Show() end
         end
         print(cs .. " [Roster] Loaded " .. (data.players and #data.players or 0) .. " player(s).")

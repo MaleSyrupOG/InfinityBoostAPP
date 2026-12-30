@@ -15,7 +15,8 @@ import { REGION_LABELS } from '../types/region'
 import { formatDuration, formatGold, formatMoment, utcDate } from '../utils/format'
 import { runNumber } from '../utils/raids'
 import { loginAndGoTo } from '../utils/discordLogin'
-import { runLoot, runSales, salesOf } from '../utils/status'
+import { onlyFaction, runLoot, runSales, salesOf } from '../utils/status'
+import { nameOfKey } from '../utils/wow-constants'
 
 const Fact = ({ name, children }: { name: string; children: ReactNode }) => (
   <div className="flex flex-col sm:flex-row sm:justify-between gap-x-4 py-2 border-b border-midnight-void/40 last:border-0">
@@ -158,6 +159,8 @@ function RaidRunPage() {
                 <Fact name="Starts">{formatMoment(run.start_at)}</Fact>
                 {run.service.estimated_minutes != null && <Fact name="Lasts about">{formatDuration(run.service.estimated_minutes)}</Fact>}
                 <Fact name="Region">{REGION_LABELS[run.region]}</Fact>
+                {onlyFaction(run) ? <Fact name="Faction">{onlyFaction(run)}</Fact>
+                  : isScheduled && run.leader_faction && <Fact name="Faction of the leader">{nameOfKey(run.leader_faction)}</Fact>}
                 {isScheduled && <Fact name="Seats">{run.seats_left > 0 ? `${run.seats_left} of ${run.seats} left` : 'Full'}</Fact>}
                 <Fact name="Boosters">{run.boosters}</Fact>
                 {isScheduled && run.armor && <Fact name="Loot">{runLoot(run.armor)}</Fact>}
