@@ -58,7 +58,6 @@ export const ROUTES = {
   adminAnalyticsOperations: '/admin/analytics/operations',
   adminCatalogGames: '/admin/catalog/games',
   adminCatalogServices: '/admin/catalog/services',
-  adminSystemWebhooks: '/admin/system/webhooks',
   adminSystemAudit: '/admin/system/audit',
   adminStats: '/admin/stats',
 

@@ -40,7 +40,7 @@ Quien deja de cumplirlo no vuelve a salir como quien cobra: sus pedidos sin paga
 
 La palabra del cliente o del anunciante no apunta oro: solo lo hace el administrador que lo tiene, y dice quién se lo dio. Cuando falta como mucho la comisión, lo que falta es lo que el anunciante se quedó. Se apunta como pagado y como un pago que ya tiene, así que las demás cuentas de un pedido valen aquí sin cambiarlas.
 
-Lo que un administrador puede decir además, siempre con motivo: que se pagó al anunciante, que la entrega no llegó, que nadie pagó, que la plataforma devuelve el oro de un pedido cancelado, o que lo apuntado fue un error. Nadie decide sobre sus propios pedidos. Mientras el anunciante tiene el oro no se confirma el pedido a mano, no cambia el precio y no se reembolsa una parte.
+Lo que un administrador puede decir además, siempre con motivo: que se pagó al anunciante, que la entrega no llegó, que nadie pagó, que la plataforma devuelve el oro de un pedido cancelado, o que lo apuntado fue un error. Nadie decide sobre sus propios pedidos, ni como anunciante ni como cliente, salvo el dueño. Mientras el anunciante tiene el oro no se confirma el pedido a mano, no cambia el precio y no se reembolsa una parte.
 
 ## Las cuentas
 
@@ -103,6 +103,7 @@ Todo se puede hacer a mano. Con el addon del juego, el oro de una lista se enví
 - **Ningún oro sale dos veces.** Una fila se conoce por su identificador en todos los personajes de la cuenta. Si el juego no contesta, lo dice el dinero del personaje, y si no, la persona. Un pago se abre antes de enviar su oro, y solo está en la lista de quien lo abrió. Si su código caduca mientras tanto, recibe otro y no vuelve a la cola. Si alguien había abierto otro pago para lo mismo, se cancela, y quien lo abrió oye que no lo envíe.
 - **Lo que llegó no se apunta al pegarlo.** Se enseña qué haría cada correo, y el administrador elige. El mismo correo no se apunta dos veces: se guarda quién lo envió y cuándo llegó, y uno que se parece a otro sale sin marcar.
 - **Nadie se paga a sí mismo**, ni como booster ni como anunciante, a mano, en Booster Pays, en Advertiser Pays o con el addon: lo hace otro administrador. El dueño sí puede, porque puede ser el único.
+- **Nadie apunta el oro de su propio pedido**, como cliente ni como anunciante, con ninguna de las formas de hacerlo: es la misma regla para los correos, los formularios y los comandos.
 
 El formato está en `backend/app/services/addon_codes.py`. `backend/tests/test_addon.py` ejecuta los archivos reales del addon con una copia pequeña del juego, y `test_addon_and_api.py` lleva los códigos de la API al addon y de vuelta. Lo que el juego real hace con un correo se ha leído, no visto: está al principio de `IBMailSender.lua`.
 

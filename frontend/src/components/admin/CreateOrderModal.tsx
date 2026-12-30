@@ -8,6 +8,8 @@ import { useBoosterEarningsRate, calculatePayout } from '../../hooks/useConfig'
 import { useOrderId } from '../../hooks/useOrderId'
 import TeamFields from './TeamFields'
 import ClassSelect from '../ClassSelect'
+import { useAuth } from '../../context/AuthContext'
+import { ANOTHER_ADMIN_WRITES } from '../../utils/permissions'
 import { SOLO, teamProblem, teamToSave } from '../../utils/team'
 import { apiReason } from '../../utils/apiError'
 
@@ -21,6 +23,7 @@ interface CreateOrderModalProps {
 export default function CreateOrderModal({ isOpen, onClose }: CreateOrderModalProps) {
   const queryClient = useQueryClient()
   const { addToast } = useToast()
+  const { user } = useAuth()
   const earningsRate = useBoosterEarningsRate()
 
   // Form state
@@ -53,12 +56,13 @@ export default function CreateOrderModal({ isOpen, onClose }: CreateOrderModalPr
     : 0
 
   // Validation
+  const isForThemselves = !user?.is_owner && customerDiscordId.trim() === user?.discord_id  // it starts paid
   const isValid = useMemo(() => {
-    if (!DISCORD_ID.test(customerDiscordId.trim())) return false
+    if (!DISCORD_ID.test(customerDiscordId.trim()) || isForThemselves) return false
     if (!serviceId || !totalGold || goldNum < 1) return false
     if (!characterName.trim() || !characterRealm.trim()) return false
     return !teamProblem(team)
-  }, [customerDiscordId, serviceId, totalGold, goldNum, characterName, characterRealm, team])
+  }, [customerDiscordId, isForThemselves, serviceId, totalGold, goldNum, characterName, characterRealm, team])
 
   // Mutation
   const askFor = useOrderId(`admin/${customerDiscordId.trim()}/${serviceId}`)
@@ -158,6 +162,7 @@ export default function CreateOrderModal({ isOpen, onClose }: CreateOrderModalPr
           {customerDiscordId.trim() && !DISCORD_ID.test(customerDiscordId.trim()) && (
             <p className="text-xs text-red-400 mt-1">A Discord ID has 17 to 20 digits</p>
           )}
+          {isForThemselves && <p className="text-xs text-red-400 mt-1">{ANOTHER_ADMIN_WRITES}</p>}
         </div>
 
         {/* Service Selection */}

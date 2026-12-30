@@ -169,8 +169,8 @@ async def test_nobody_asks_for_a_code_where_no_gold_arrives(values, confirm, ord
 
 
 @pytest.mark.parametrize("kind", ["payout", "refund"])
-async def test_a_payout_and_a_refund_have_no_code(kind, confirm, order, db_session):
-    order.status, order.gold_paid = OrderStatus.COMPLETED, 100_000
+async def test_a_payout_and_a_refund_have_no_code(kind, confirm, order, booster_user, db_session):
+    order.status, order.gold_paid, order.booster_id = OrderStatus.COMPLETED, 100_000, booster_user.id
     await db_session.commit()
 
     await _ok(confirm("Record Payment", 1_000, type=kind))
@@ -429,12 +429,12 @@ async def test_a_refund_of_all_of_it_leaves_nothing_in_the_order(way, confirm, o
 
 
 @pytest.mark.parametrize("way", WAYS[1:])
-async def test_a_payout_can_be_of_more_than_the_customer_has_in_it(way, confirm, order, db_session):
+async def test_a_payout_can_be_of_more_than_the_customer_has_in_it(way, confirm, order, booster_user, db_session):
     """It is the gold of the platform: an order paid with a balance pays its booster too."""
     order.status, order.gold_paid = OrderStatus.COMPLETED, 0
     await db_session.commit()
 
-    await _ok(confirm(way, 1_000, type="payout"))
+    await _ok(confirm(way, 1_000, type="payout", booster_discord_id=booster_user.discord_id))
 
 
 async def test_the_bot_cannot_say_how_much_is_paid(bot_client, order, db_session):

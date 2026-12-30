@@ -20,7 +20,7 @@ from app.models.order import Order, OrderStatus
 from app.models.raid import RaidRun
 from app.models.transaction import PaymentMethod, Transaction, TransactionType
 from app.models.user import User
-from app.owner import is_owner
+from app.permissions import is_their_own
 from app.schemas.transaction import TransactionCreate
 from app.services.addon_codes import COPPER, MOST, ArrivedCode, ArrivedMail, Name
 from app.services.character_service import get_character_by_discord_id, same_character
@@ -33,7 +33,6 @@ logger = logging.getLogger(__name__)
 
 # When a mail arrived is worked out from the days that it has left, and each computer looks at it at another moment
 ABOUT_THE_SAME_TIME = timedelta(hours=2)
-YOUR_OWN = "It is your own order: another admin writes down its gold."
 WITH_THE_OTHERS = "This counts with the mails of this order that are before it here."
 
 Giver = Literal["customer", "advertiser"]
@@ -122,10 +121,6 @@ async def _looks_like(db: AsyncSession, order: Order, mail: ArrivedMail, now: se
     return None
 
 
-def _is_their_own(order: Order, admin: User) -> bool:
-    return admin.id in (order.customer_id, order.advertiser_id)
-
-
 async def _write(
     db: AsyncSession, order: Order, mail: ArrivedMail, receiver: str, admin: User, given_by: Giver | None, arrived_before: int, *,
     give_back: bool = False,
@@ -133,8 +128,6 @@ async def _write(
     """As with the form. The caller has locked the order."""
     if mail.copper < COPPER:
         raise HTTPException(400, "It is less than 1g.")
-    if _is_their_own(order, admin) and not is_owner(admin.discord_id):
-        raise HTTPException(403, YOUR_OWN)
     refuse_if_it_changed(order, arrived_before)
     (sender, _, realm), (character, _, at_realm) = mail.sender.partition("-"), receiver.partition("-")
     return await write_down(db, order, TransactionCreate(
@@ -235,7 +228,7 @@ async def _look(db: AsyncSession, order_id: UUID, mail: ArrivedMail, row: MailSe
         row.notes.append(WITH_THE_OTHERS)
     if mail.copper % COPPER:
         row.notes.append("It has some silver too, which is not written down.")
-    if _is_their_own(order, admin):
+    if is_their_own(admin, order):
         row.doubts.append("It is your own order.")
     if not advertiser:
         row.given_by = "customer"

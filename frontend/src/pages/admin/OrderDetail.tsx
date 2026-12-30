@@ -27,7 +27,7 @@ import NoSeatLeft, { seatGone } from '../../components/admin/NoSeatLeft'
 import LateGold from '../../components/admin/LateGold'
 import { formatUtcTime } from '../../utils/orderTime'
 import { isCollected, isWhole } from '../../utils/handOver'
-import { whoGives } from '../../utils/permissions'
+import { ANOTHER_ADMIN_WRITES, hasGoldToWrite, leavesItsGold, whoGives } from '../../utils/permissions'
 import { ArrowLeft } from 'lucide-react'
 import { useOrderDetailMutations } from './useOrderDetailMutations'
 import OrderActionButtons from './OrderActionButtons'
@@ -226,10 +226,12 @@ export default function OrderDetail() {
   // Only orders from before the checkout confirmed these by itself
   const isWaitingWithBalance = order.status === 'pending' && isPaidWithBalance(order)
   const managesPayments = hasPermission(user, 'MANAGE_PAYMENTS')
-  const canRecordManualPayment = managesPayments && order.status === 'pending' && (!order.payment_submitted_at || collected) && !isWaitingWithBalance
-  const canUndo = managesPayments && !!gold && order.gold_paid > 0 && !order.refund?.sent_at && ['pending', 'confirmed', 'rolling', 'cancelled'].includes(order.status)
+  const isOwn = leavesItsGold(user, order)
+  const writesGold = managesPayments && !isOwn
+  const canRecordManualPayment = writesGold && order.status === 'pending' && (!order.payment_submitted_at || collected) && !isWaitingWithBalance
+  const canUndo = writesGold && !!gold && order.gold_paid > 0 && !order.refund?.sent_at && ['pending', 'confirmed', 'rolling', 'cancelled'].includes(order.status)
   // Somebody paid the advertiser, and an admin collects it since
-  const canBePaid = managesPayments && !!gold && !order.gold_paid && !order.refund?.sent_at && ['to_collect', 'moved', 'closed'].includes(gold.state) && ['pending', 'cancelled'].includes(order.status)
+  const canBePaid = writesGold && !!gold && !order.gold_paid && !order.refund?.sent_at && ['to_collect', 'moved', 'closed'].includes(gold.state) && ['pending', 'cancelled'].includes(order.status)
   const canAssign = !order.seat && !(order.required_boosters > 1) && !order.booster_id && order.status !== 'cancelled' && order.status !== 'completed'
   const canReassign = canReassignBooster(order)
   const canSetTeam = canChangeTeam(order)
@@ -246,6 +248,8 @@ export default function OrderDetail() {
   // A seat starts and ends with its run, and one that is reserved does not go back
   const refusedTargets = order.seat ? ['pending', 'rolling', 'in_progress', 'completed'] : needsBooster ? ['in_progress'] : !isMultiBoosterOrder(order) ? []
     : order.status === 'in_progress' ? ['rolling'] : ['rolling', 'in_progress', 'completed']
+  // Without its gold, that it is paid is for another admin to say
+  const cannotConfirm = isOwn && order.status === 'pending' && order.gold_paid < order.total_gold
   const isBeingDone = order.status === 'in_progress' && !order.seat
   const canCancel = !['cancelled', 'completed'].includes(order.status) && !(order.seat && order.status === 'in_progress')
 
@@ -277,7 +281,7 @@ export default function OrderDetail() {
 
           <OrderActionButtons
             order={order}
-            hasPaymentSubmission={hasPaymentSubmission}
+            hasPaymentSubmission={hasPaymentSubmission && !isOwn}
             isWaitingWithBalance={isWaitingWithBalance}
             canRecordManualPayment={canRecordManualPayment}
             canChangeTeam={canSetTeam}
@@ -400,12 +404,13 @@ export default function OrderDetail() {
                 )}
                 {gold?.state === 'handed_over' && <p className="text-sm text-blue-400">{names.advertiser} says that they handed it over.</p>}
                 {gold && gold.kept > 0 && <DetailRow label="Kept by its advertiser" value={formatGold(gold.kept)} />}
-                {gold && !managesPayments && (collected ? gold.state !== 'arrived' : gold.can_say_paid) && (
+                {isOwn && hasGoldToWrite(order) && !isPaidWithBalance(order) && <p className="text-sm text-gray-400">{ANOTHER_ADMIN_WRITES}</p>}
+                {gold && !managesPayments && !isOwn && (collected ? gold.state !== 'arrived' : gold.can_say_paid) && (
                   <p className="text-xs text-gray-400">An admin of the payments writes down this gold. {whoGives('MANAGE_PAYMENTS')}</p>
                 )}
                 {order.status !== 'cancelled' && !(collected && gold && gold.state !== 'arrived') && <DetailRow label="Remaining" value={`${formatGold(Math.max(0, order.total_gold - order.gold_paid))}`} className={order.total_gold - order.gold_paid > 0 ? 'text-yellow-400' : 'text-green-400'} />}
-                <OrderRefund key={order.id} order={order} admin={managesPayments} />
-                {managesPayments && <LateGold key={`late-${order.id}`} order={order} />}
+                <OrderRefund key={order.id} order={order} admin={writesGold} />
+                {writesGold && <LateGold key={`late-${order.id}`} order={order} />}
                 {order.status === 'pending' && !order.needs_price && order.total_gold > order.gold_paid && (
                   <DetailRow label="Gold goes to">
                     {order.pay_to ? (
@@ -708,7 +713,7 @@ export default function OrderDetail() {
                 >
                   <option value="">Select status...</option>
                   {['pending', 'confirmed', 'rolling', 'in_progress', 'completed', 'cancelled']
-                    .filter((s) => s !== order.status && !refusedTargets.includes(s))
+                    .filter((s) => s !== order.status && !refusedTargets.includes(s) && !(cannotConfirm && s === 'confirmed'))
                     .map((s) => (
                       <option key={s} value={s}>
                         {orderStatus(s).label}

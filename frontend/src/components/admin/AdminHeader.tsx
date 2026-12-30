@@ -22,7 +22,6 @@ const ROUTE_TITLES: Record<string, string> = {
   '/admin/analytics/revenue': 'Revenue & Trends',
   '/admin/analytics/operations': 'Operations & SLA',
   '/admin/system/services': 'Services',
-  '/admin/system/webhooks': 'Webhooks',
   '/admin/system/audit': 'Audit Log',
 }
 

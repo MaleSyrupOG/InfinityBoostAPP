@@ -18,6 +18,7 @@ from tests.test_who_hears import (  # noqa: F401  most of them are fixtures
 
 pytestmark = pytest.mark.asyncio(loop_scope="session")
 MONEY = {"character_received": "Bank", "realm_received": "Draenor", "without_code": True}
+PAYOUT = {**MONEY, "type": "payout", "gold_amount": 5, "booster_discord_id": "900000000000100002"}  # to the booster of the tests
 
 
 @pytest.fixture
@@ -53,7 +54,7 @@ async def test_the_price_of_what_was_paid_confirms_the_order(owed, bot_client, a
 async def test_so_does_a_movement_that_brings_another_price(where, owed, bot_client, admin_client, admin_user, db_session):
     """A movement that is no payment can bring a price too."""
     order = await owed(60_000)
-    sent = {**MONEY, "type": "payout", "gold_amount": 5, "total_gold": 60_000}
+    sent = {**PAYOUT, "total_gold": 60_000}
 
     await _ok(
         admin_client.post("/transactions", json={**sent, "order_id": str(order.id)}) if where == "web" else
@@ -75,7 +76,7 @@ PLACES = ["/admin setprice", "a movement in Discord", "a movement on the web"]
 @pytest.fixture
 def give_price(bot_client, admin_client, admin_user):
     async def give(place: str, order: Order, price: int, **movement):
-        sent = {**MONEY, "type": "payout", "gold_amount": 5, "total_gold": price, **movement}
+        sent = {**PAYOUT, "total_gold": price, **movement}
         if place == "/admin setprice":
             return await bot_client.patch(f"/bot/orders/{order.order_number}", json={"total_gold": price})
         if place == "a movement in Discord":

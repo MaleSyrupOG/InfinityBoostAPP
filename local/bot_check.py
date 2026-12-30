@@ -2187,7 +2187,7 @@ async def check_permissions():
         # The setting reaches the API and the bot, and it is enough: nothing in the account nor in the server says it.
         owner = await call("GET", "/auth/me")
         assert (owner["is_owner"], owner["discord_id"]) == (True, str(ADMIN)), "Local Admin is not the owner"
-        for path in ("stats", "users", "webhooks", "partners", "audit-logs", "tiers", "booster-applications", "gold-receivers"):
+        for path in ("stats", "users", "partners", "audit-logs", "tiers", "booster-applications", "gold-receivers"):
             await call("GET", f"/admin/{path}")
         for name in ("admin stats", "applications", "report"):
             assert (await may_use(name, ADMIN), await may_use(name, who)) == (True, False), name
@@ -2228,12 +2228,37 @@ async def check_permissions():
             assert (await says("admin payments", number)) == f"Payment History: {number}"
             async with web.get("/admin/stats", headers=page) as response:  # the same as on the web
                 assert response.status == 403
-            for path in ("/admin/webhooks", "/admin/partners"):
-                async with web.get(path, headers=page) as response:
-                    assert response.status == 403 and "manage webhooks and partners" in (await response.json())["detail"], path
+            async with web.get("/admin/partners", headers=page) as response:
+                assert response.status == 403 and "manage partners" in (await response.json())["detail"]
             async with web.get("/transactions", headers=page) as response:
                 assert response.status == 200
             assert (await api.get_order(number))["status"] == "pending"
+
+            # They manage the payments, and what they buy themselves is for another admin. The owner is one.
+            mine = (await api.create_order({
+                "discord_id": str(who), "discord_username": "Local Booster 4", "service_name": "[CUSTOM] My own", "total_gold": 0,
+                "character_name": "Permissions", "character_realm": "Silvermoon", "region": "eu",
+            }))["order_number"]
+            try:
+                own = "It is your own order: another admin, or the owner, writes down its gold and its price."
+                for name, *written in (("admin confirm", mine, 5, "Bank", "Draenor"), ("admin refund", mine), ("admin setprice", mine, 5)):
+                    said = await says(name, *written)
+                    assert said == own, (name, said)
+                assert await says("admin setprice", mine, 5, user_id=ADMIN) == "Price Set"
+            finally:
+                await cancel(mine)
+            # A payout by hand says whom it pays, if the order does not, and the payments of the order keep it
+            by_hand = {
+                "order_number": number, "gold_amount": 5, "type": "payout", "character_received": "Alt", "realm_received": "Draenor",
+                "confirmed_by_discord_id": str(ADMIN),
+            }
+            refused = await api.create_transaction(by_hand)
+            assert refused == {"error": "This order names no booster: say which one this payout is for."}, refused
+            paid = await api.create_transaction({**by_hand, "booster_discord_id": str(who)})
+            assert paid.get("success"), paid
+            listed = (await invoke("admin payments", "admin", number)).followup.send.call_args.kwargs["embed"]
+            assert [field.value.splitlines()[0] for field in listed.fields if "Payout" in field.name] == [
+                f"To: Alt-Draenor ({user['discord_username']})"], listed.to_dict()
 
             # Nobody becomes a booster because an admin names them.
             buyer = FakeMember(interaction().user.id, "Local Customer")

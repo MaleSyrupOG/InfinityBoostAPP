@@ -287,11 +287,12 @@ class AdminCog(BaseCog):
             for i, t in enumerate(result["transactions"][:10], 1):
                 method = t.get("payment_method", "unknown").title()
                 confirmed_at = local_time(t["confirmed_at"], "D") if t.get("confirmed_at") else "Unknown"
+                whom = f" ({named(t['booster_discord_username'])})" if t.get("booster_discord_username") else ""  # of a payout by hand
                 stayed = STAYED[t["notes"]] if t["realm_received"] == "N/A" and t.get("notes") in STAYED else None  # no character has it
                 embed.add_field(
                     name=f"#{i} - {t['gold_amount']:,}g ({t['type'].title()})",
                     value=f"{stayed}\nDate: {confirmed_at}" if stayed else
-                          f"To: {as_text(t['character_received'] + '-' + t['realm_received'])}\n"
+                          f"To: {as_text(t['character_received'] + '-' + t['realm_received'])}{whom}\n"
                           f"Method: {method} | Date: {confirmed_at}" + (" | Without a code" if WITHOUT_CODE in (t.get("notes") or "") else ""),
                     inline=False
                 )
@@ -498,7 +499,8 @@ class AdminCog(BaseCog):
         order_number="Order number (e.g., WOW-0001)",
         gold_amount="Amount of gold paid to booster",
         booster_character="Booster's character that received the gold",
-        booster_realm="Realm of the booster's character"
+        booster_realm="Realm of the booster's character",
+        booster="Only for an old order that names no booster: who did it, and gets this gold"
     )
     async def record_payout(
         self,
@@ -506,7 +508,8 @@ class AdminCog(BaseCog):
         order_number: str,
         gold_amount: int,
         booster_character: str,
-        booster_realm: str
+        booster_realm: str,
+        booster: discord.User = None  # and not a member: they can have left the server
     ):
         order_number = validate_order_number(order_number)
         if not order_number:
@@ -518,7 +521,7 @@ class AdminCog(BaseCog):
             await interaction.followup.send("Order not found.", ephemeral=True)
             return
 
-        if not order.get("booster_discord_id"):
+        if not order.get("booster_discord_id") and order["status"] != "completed":
             await interaction.followup.send("This order has no booster assigned.", ephemeral=True)
             return
 
@@ -540,7 +543,10 @@ class AdminCog(BaseCog):
             "confirmed_by_discord_id": str(interaction.user.id),
             "notes": f"Payout to booster for order {order_number}"
         }
+        if booster:
+            transaction_data["booster_discord_id"] = str(booster.id)
 
+        # Without a booster it is sent too: the API says that one is missing only if there is nothing else to say
         result = await self.api.create_transaction(transaction_data)
         if not result or "error" in result:
             reason = result["error"] if result else "Failed to record payout."
@@ -555,7 +561,7 @@ class AdminCog(BaseCog):
         embed.add_field(name="Amount Paid", value=f"{gold_amount:,}g", inline=True)
         embed.add_field(name="Booster Payout", value=f"{booster_earnings:,}g", inline=True)
         embed.add_field(name="Sent To", value=as_text(f"{booster_character}-{booster_realm}"), inline=True)
-        embed.add_field(name="Booster", value=f"<@{order['booster_discord_id']}>", inline=True)
+        embed.add_field(name="Booster", value=f"<@{booster.id if booster else order['booster_discord_id']}>", inline=True)
 
         await interaction.followup.send(embed=embed, ephemeral=True)
 

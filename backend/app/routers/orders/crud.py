@@ -40,7 +40,7 @@ from app.services.audit_service import log_order_event
 from app.services.booster_payouts import refuse_if_paid
 from app.services.collected_notices import announce_handed_over, announce_paid_to_advertiser
 from app.services.collected_orders import say_it_was_handed_over, say_it_was_paid, say_who_collects
-from app.services.payment_confirmation import confirm_payment
+from app.services.payment_confirmation import confirm_payment, refuse_to_confirm_ones_own
 from app.services.payment_deadline import refuse_without_price
 from app.services.raid_prices import refuse_raids
 from app.services.raid_seats import refuse_to_cancel, say_which_seat
@@ -765,6 +765,7 @@ async def update_order(
             refuse_if_assigned(order, data.booster_id)
         elif data.status == OrderStatus.IN_PROGRESS and not names_booster:
             refuse_without_booster(order)
+        refuse_to_confirm_ones_own(order, data.status, user)
         await execute_status_transition(
             db=db,
             order=order,

@@ -270,11 +270,6 @@ async def handle_booster_payout(request):
         embed.add_field(name="Sent To", value=as_text(f"{character_received}-{realm_received}"), inline=True)
         if service_name:
             embed.add_field(name="Service", value=as_text(service_name), inline=True)
-        embed.add_field(
-            name="View Earnings",
-            value=f"[Earnings Dashboard]({Config.FRONTEND_URL}/booster/earnings)",
-            inline=False,
-        )
         embed.set_footer(text="Thank you for boosting with Infinity Boost!")
         return web.json_response({"success": True, "delivered": await _send_private(booster_discord_id, embed=embed)})
     except (json.JSONDecodeError, KeyError, ValueError) as e:

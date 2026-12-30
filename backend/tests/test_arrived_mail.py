@@ -27,6 +27,7 @@ from app.models.customer import Referral
 from app.models.order import Order, OrderStatus
 from app.models.transaction import PaymentMethod, Transaction, TransactionType
 from app.models.user import User
+from app.permissions import GOLD_OF_YOUR_OWN
 from app.services.addon_codes import ARRIVED
 from tests.test_addon_codes import made as coded
 from tests.test_advertiser_collects import PAYING, account, made, places, us  # noqa: F401  fixtures
@@ -229,9 +230,9 @@ async def test_another_admin_writes_down_the_gold_of_ones_own_order(which, look,
 
     row, = await look(mail(order, 100_000))
 
-    assert (row["why_not"], row["tick"]) == ("It is your own order: another admin writes down its gold.", False)
+    assert (row["why_not"], row["tick"]) == (GOLD_OF_YOUR_OWN, False)
     answer = await write(yes({**row, "given_by": "customer"}))
-    assert [(one["outcome"], one["says"]) for one in answer["rows"]] == [("refused", "It is your own order: another admin writes down its gold.")]
+    assert [(one["outcome"], one["says"]) for one in answer["rows"]] == [("refused", GOLD_OF_YOUR_OWN)]
 
     monkeypatch.setattr(get_settings(), "owner_discord_id", us.goldie.discord_id)  # who may be the only admin
     row, = await look(mail(order, 100_000))

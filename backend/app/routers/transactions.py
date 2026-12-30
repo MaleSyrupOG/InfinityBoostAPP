@@ -19,7 +19,7 @@ from app.schemas.transaction import (
     TransactionListResponse
 )
 from app.services.auth import get_current_user
-from app.permissions import MANAGE_PAYMENTS, has_permission, refuse_unless_can, require_permission
+from app.permissions import MANAGE_PAYMENTS, has_permission, leaves_its_gold, refuse_unless_can, require_permission
 
 router = APIRouter(prefix="/transactions", tags=["Transactions"])
 
@@ -37,6 +37,7 @@ async def list_transactions(
     query = select(Transaction).options(
         selectinload(Transaction.order).selectinload(Order.service),
         selectinload(Transaction.order).selectinload(Order.customer),
+        selectinload(Transaction.booster),
     )
 
     if order_id:
@@ -87,7 +88,8 @@ async def list_transactions(
             "order_number": t.order.order_number if t.order else None,
             "service_name": None,
             "customer_discord_id": None,
-            "confirmed_by_discord_username": None
+            "confirmed_by_discord_username": None,
+            "booster_discord_username": t.booster and t.booster.discord_username,
         }
 
         # Get confirmer's Discord username (batch loaded below)
@@ -99,7 +101,8 @@ async def list_transactions(
         # Get order details from eagerly loaded relations
         if t.order:
             t_dict["service_name"] = t.order.sold_as(t.order.service)
-            t_dict["can_undo"] = t.type == TransactionType.PAYMENT and may_undo(t.order)
+            undone, is_own = t.type == TransactionType.PAYMENT and may_undo(t.order), leaves_its_gold(user, t.order)
+            t_dict["can_undo"], t_dict["another_undoes"] = undone and not is_own, undone and is_own
             if t.order.customer:
                 t_dict["customer_discord_id"] = t.order.customer.discord_id
 
@@ -122,7 +125,7 @@ async def get_transaction(
     """Get a specific transaction."""
     result = await db.execute(
         select(Transaction)
-        .options(selectinload(Transaction.order))
+        .options(selectinload(Transaction.order), selectinload(Transaction.booster))
         .where(Transaction.id == transaction_id)
     )
     transaction = result.scalar_one_or_none()
@@ -149,7 +152,8 @@ async def get_transaction(
         "created_at": transaction.created_at,
         "order_number": transaction.order.order_number if transaction.order else None,
         "service_name": None,
-        "customer_discord_id": None
+        "customer_discord_id": None,
+        "booster_discord_username": transaction.booster and transaction.booster.discord_username,
     }
 
     return TransactionWithOrderResponse(**t_dict)

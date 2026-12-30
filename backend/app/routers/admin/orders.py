@@ -30,14 +30,14 @@ from app.schemas.order import (
     PartialCompletionReviewRequest, AdminOrderCreate, AdminOrderResponse,
     ExtendTimeoutRequest,
 )
-from app.permissions import require_permission, MANAGE_ORDERS
+from app.permissions import refuse_gold_of_ones_own, require_permission, MANAGE_ORDERS
 from app.services.state_machine import execute_status_transition, execute_step_transition, record_transition
 from app.services.order_service import (
     Team, check_choices, find_or_create_customer, generate_order_number, given_before, team_for, unique_verification_code,
 )
 from app.services.assignment_service import log_assignment, refuse_if_finished, refuse_unfit_booster
 from app.services.booster_payouts import refuse_if_paid
-from app.services.payment_confirmation import confirm_payment
+from app.services.payment_confirmation import confirm_payment, refuse_to_confirm_ones_own
 from app.services.payment_deadline import restart_period
 from app.services.raid_prices import refuse_raids
 from app.services.roll_service import give_order, hand_over, refuse_if_assigned, refuse_without_booster, reset_round
@@ -131,6 +131,7 @@ async def create_admin_order(
         required_boosters=team.boosters,
         role_template_override=team.roles,
     )
+    refuse_gold_of_ones_own(admin, order)
 
     db.add(order)
     await db.flush()
@@ -551,6 +552,7 @@ async def reject_order_payment(
     _refuse_collected(order)
     if order.payment_submitted_at is None:
         raise HTTPException(status_code=400, detail="Payment has not been submitted by customer")
+    refuse_gold_of_ones_own(admin, order)  # whoever looks for the gold says both things: that it is there, or that it is not
 
     # Reject payment — clear submission, record reason
     order.payment_submitted_at = None
@@ -634,6 +636,8 @@ async def override_order_status(
         refuse_without_booster(order)
     elif data.status == OrderStatus.PENDING and order.advertiser_collects:
         raise HTTPException(409, "If its gold has to go back, cancel the order. If the hand-over was a mistake, undo it in Transactions.")
+
+    refuse_to_confirm_ones_own(order, data.status, admin)
 
     old_status, earned = order.status, None
 

@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.models.order import Order, OrderStatus, _utc_now_naive
 from app.models.transaction import Transaction, TransactionType
 from app.models.user import User
+from app.permissions import refuse_gold_of_ones_own
 from app.schemas.transaction import TransactionCreate
 from app.services.audit_service import log_transaction_event
 from app.services.booster_payouts import guard_manual_payout
@@ -48,6 +49,7 @@ async def write_down(
     """A payment, a refund or a payout by hand. The caller has locked the order, commits, and tells it (announce_written). `mail`: who
     sent it and when it arrived, if the addon saw it."""
     before = order.status
+    refuse_gold_of_ones_own(admin, order)
     if data.give_back and (data.type != TransactionType.PAYMENT or data.total_gold is not None):
         raise HTTPException(400, "Only gold that arrived for a seat goes back like this, and its price does not change")
     if data.type == TransactionType.PAYMENT and not data.give_back:
@@ -55,13 +57,14 @@ async def write_down(
     refuse_on_cancelled(order, data.type, data.total_gold)
     refuse_refund_of_more(order, data.type, data.gold_amount)
     refuse_refund_of_a_seat(order, data.type, data.gold_amount)
-    giver = await who_gave_it(db, order, data.type, data.gold_amount, data, data.total_gold, admin)
+    giver = await who_gave_it(db, order, data.type, data.gold_amount, data, data.total_gold)
     handed_over = giver is not None and giver.id == order.advertiser_id
     without_code = data.type == TransactionType.PAYMENT and came_without_code(order, data)
     if data.give_back:
         await end_without_seat(db, order, admin)
+    booster = None  # of a payout, if the order names none
     if data.type == TransactionType.PAYOUT:
-        await guard_manual_payout(db, order, admin, data.character_received, data.realm_received)
+        booster = await guard_manual_payout(db, order, admin, data.character_received, data.realm_received, data.booster_discord_id)
 
     transaction = Transaction(
         order_id=order.id,
@@ -74,6 +77,7 @@ async def write_down(
         realm_received=data.realm_received,
         payment_method=data.payment_method,
         screenshot_url=data.screenshot_url,
+        booster_id=booster and booster.id,
         confirmed_by=admin.id,
         confirmed_by_discord_id=admin.discord_id,
         confirmed_at=_utc_now_naive(),
@@ -105,14 +109,13 @@ async def write_down(
     if data.type == TransactionType.PAYMENT or data.total_gold is not None:
         await confirm_if_paid(db, order, admin, _CONFIRMED.get(source))
 
-    await log_transaction_event(db, transaction, order, admin, source, without_code=without_code, kept=kept)
+    await log_transaction_event(db, transaction, order, admin, source, without_code=without_code, kept=kept, booster=booster)
     return Written(transaction, before, handed_over, changed_hands, kept, reward, data.give_back)
 
 
 async def announce_written(db: AsyncSession, order: Order, written: Written, tasks: BackgroundTasks) -> None:
     """After the commit: each one hears what is theirs of it."""
     kind, gold = written.transaction.type, written.transaction.gold_amount
-    received = written.transaction.character_received, written.transaction.realm_received
     if written.gave_back:
         from app.routers.orders._settlement import announce_end  # it imports what imports this module
 
@@ -125,7 +128,7 @@ async def announce_written(db: AsyncSession, order: Order, written: Written, tas
         if written.changed_hands:
             await announce_customer_paid_an_admin(db, order, tasks)
     elif kind == TransactionType.PAYOUT:
-        await announce_payout_by_hand(db, order, gold, *received, tasks)
+        await announce_payout_by_hand(db, order, written.transaction, tasks)
     if kind != TransactionType.PAYMENT:
         await announce_status(db, order, written.before, tasks)  # its new price can be what was paid already
     if kind == TransactionType.REFUND:

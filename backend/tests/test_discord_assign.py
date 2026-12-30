@@ -81,11 +81,11 @@ async def _add_slot(db_session, order: Order, booster, status: OrderBoosterStatu
     return slot
 
 
-async def _pay_by_hand(bot_client, order: Order, admin, gold: int = 65000):
-    """What /admin payout sends."""
+async def _pay_by_hand(bot_client, order: Order, admin, gold: int = 65000, **named):
+    """What /admin payout sends. `named`: whom it pays, if the order does not say it."""
     return await bot_client.post("/bot/transactions", json={
         "order_number": order.order_number, "gold_amount": gold, "type": "payout",
-        "character_received": "Alt", "realm_received": "Silvermoon", "confirmed_by_discord_id": admin.discord_id,
+        "character_received": "Alt", "realm_received": "Silvermoon", "confirmed_by_discord_id": admin.discord_id, **named,
     })
 
 
@@ -480,7 +480,7 @@ async def test_the_web_names_nobody_on_an_order_paid_by_hand(
 ):
     """The payout can be recorded before the order has a booster. They would be paid on top of it."""
     order = await _order(db_session, customer_user, test_service, was)
-    assert (await _pay_by_hand(bot_client, order, admin_user)).status_code == 200
+    assert (await _pay_by_hand(bot_client, order, admin_user, booster_discord_id=booster_user.discord_id)).status_code == 200
     before = await _picture(db_session, order)
 
     if by == "assign":

@@ -19,7 +19,7 @@ import NoSeatLeft, { GAVE_IT_BACK, seatGone } from '../../../components/admin/No
 import LateGold from '../../../components/admin/LateGold'
 import HandOverForm from '../../../components/admin/HandOverForm'
 import { isCollected } from '../../../utils/handOver'
-import { whoGives } from '../../../utils/permissions'
+import { ANOTHER_ADMIN_WRITES, hasGoldToWrite, leavesItsGold, whoGives } from '../../../utils/permissions'
 import { formatUtcTime } from '../../../utils/orderTime'
 import { canChangeTeam, canReassignBooster, isCurrentBooster, orderTeam } from '../../../utils/orderBoosters'
 import { sameTeam, teamProblem, teamToSave, type Team } from '../../../utils/team'
@@ -413,9 +413,12 @@ export default function OrdersTab() {
     onSettled: () => queryClient.invalidateQueries({ queryKey: ['admin-orders'] }),
   })
 
+  const isOwn = !!panelOrder && leavesItsGold(user, panelOrder)
+  const writesGold = managesPayments && !isOwn
+
   function panelFooter(order: Order) {
     const canConfirmPayment = order.status === 'pending' && (
-      managesPayments || isPaidWithBalance(order) || (!!order.payment_submitted_at && !isCollected(order))
+      isPaidWithBalance(order) || writesGold || (!isOwn && !!order.payment_submitted_at && !isCollected(order))
     )
     const canAssign = !order.seat && !isMultiBoosterOrder(order) && !order.booster_id && order.status !== 'cancelled' && order.status !== 'completed'
     const isPlayed = !!order.seat && order.status === 'in_progress' // a seat starts and ends with its run
@@ -442,7 +445,7 @@ export default function OrdersTab() {
             {order.hand_over && managesPayments ? 'Record Payment' : 'Confirm Payment'}
           </button>
         )}
-        {order.status === 'pending' && isCollected(order) && !managesPayments && (
+        {order.status === 'pending' && isCollected(order) && !managesPayments && !isOwn && (
           <span className="text-xs text-gray-400 self-center">An admin of the payments writes down its gold. {whoGives('MANAGE_PAYMENTS')}</span>
         )}
         {isMultiBoosterOrder(order) && !order.booster_id && ['confirmed', 'rolling'].includes(order.status) && (
@@ -656,8 +659,9 @@ export default function OrdersTab() {
                   <DetailRow label="Left to hand over" value={formatGold(panelOrder.hand_over.left)} className="text-yellow-400" />
                 )}
                 {panelOrder.status !== 'cancelled' && !(isCollected(panelOrder) && panelOrder.hand_over?.state !== 'arrived') && <DetailRow label="Remaining" value={`${formatGold(Math.max(0, panelOrder.total_gold - panelOrder.gold_paid))}`} className={panelOrder.total_gold - panelOrder.gold_paid > 0 ? 'text-yellow-400' : 'text-green-400'} />}
-                <OrderRefund key={panelOrder.id} order={panelOrder} admin={managesPayments} />
-                {managesPayments && <LateGold key={`late-${panelOrder.id}`} order={panelOrder} />}
+                {isOwn && hasGoldToWrite(panelOrder) && !isPaidWithBalance(panelOrder) && <p className="text-sm text-gray-400">{ANOTHER_ADMIN_WRITES}</p>}
+                <OrderRefund key={panelOrder.id} order={panelOrder} admin={writesGold} />
+                {writesGold && <LateGold key={`late-${panelOrder.id}`} order={panelOrder} />}
                 {!panelOrder.seat && <DetailRow label="Booster" value={
                   panelOrder.booster_id
                     ? boosterMap.get(panelOrder.booster_id)?.discord_username ?? 'Unknown'

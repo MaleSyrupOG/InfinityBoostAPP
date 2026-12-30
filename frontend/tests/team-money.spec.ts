@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { expect, test, type Page } from '@playwright/test';
 import { ORDER, open } from './team-page';
 
@@ -109,6 +110,17 @@ test('a dispute with one booster is as before', async ({ page }) => {
   await expect(panel.getByText('Booster:', { exact: true })).toBeVisible();
   await expect(panel.getByRole('list', { name: 'Team' })).toHaveCount(0);
   await expect(panel.locator('option', { hasText: 'Booster Warning' })).toHaveText('Booster Warning');
+  await expect(panel.locator('option', { hasText: 'Refund' })).toHaveText(['Full Refund', 'Partial Refund']);
+  await expect(panel.getByPlaceholder('Gold amount')).toBeVisible();
+});
+
+test('a dispute of an order of theirs gives gold back with another admin', async ({ page }) => {
+  const panel = await openDispute(page, { is_own: true });
+
+  await expect(panel).toContainText(readFileSync('../backend/app/permissions.py', 'utf8').match(/^GOLD_OF_YOUR_OWN = "(.+?)"/m)![1]);
+  await expect(panel.locator('option', { hasText: 'Refund' })).toHaveCount(0);
+  await expect(panel.getByPlaceholder('Gold amount')).toHaveCount(0);
+  await expect(panel.getByRole('button', { name: 'Resolve Dispute' })).toBeVisible();
 });
 
 const KEY = {

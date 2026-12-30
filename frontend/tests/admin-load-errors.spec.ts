@@ -52,7 +52,6 @@ for (const [name, path, whats, lies] of [
   ['the services', '/admin/catalog/services', ['the services', 'the bundles', 'the flash sales'],
     ['No services created yet', 'No bundles created yet', 'No flash sales created yet']],
   ['the games', '/admin/catalog/games', ['the games'], ['No games yet. Add your first game to start organizing services.']],
-  ['the webhooks', '/admin/system/webhooks', ['the webhooks'], ['No webhooks configured. Create one to receive real-time events.']],
   ['the partners', '/admin/system/partners', ['the API partners'], ['No API partners']],
   ['the operations', '/admin/analytics/operations', ['the SLA figures', 'the SLA rules', 'the SLA breaches', 'the disputes', 'the booster shifts'],
     ['No SLA rules configured. Add one to start monitoring.', 'No SLA breaches', 'No disputes found', 'No shifts scheduled']],

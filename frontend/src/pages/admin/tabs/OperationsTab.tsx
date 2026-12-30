@@ -12,6 +12,7 @@ import StatusBadge from '../../../components/ui/StatusBadge'
 import { stateOf } from '../../../utils/status'
 import { apiReason } from '../../../utils/apiError'
 import { formatGold, utcDate } from '../../../utils/format'
+import { ANOTHER_ADMIN_WRITES } from '../../../utils/permissions'
 
 const TEAM_STATES = { leader: 'Leader', member: null, former: 'Former member' }
 
@@ -745,18 +746,20 @@ export default function OperationsTab() {
                       <label className="block text-sm text-gray-400 mb-1">Resolution Type</label>
                       <select name="resolution_type" required className="select w-full">
                         <option value="">Select resolution...</option>
-                        <option value="full_refund">Full Refund</option>
-                        <option value="partial_refund">Partial Refund</option>
+                        {!selectedDispute.is_own && <option value="full_refund">Full Refund</option>}
+                        {!selectedDispute.is_own && <option value="partial_refund">Partial Refund</option>}
                         <option value="redo_service">Redo Service</option>
                         <option value="booster_warning">Booster Warning{whoIsWarned}</option>
                         <option value="booster_suspended">Booster Suspended{whoIsWarned}</option>
                         <option value="no_action">No Action Needed</option>
                       </select>
                     </div>
-                    <div>
-                      <label className="block text-sm text-gray-400 mb-1">Refund Amount (if applicable)</label>
-                      <input type="number" name="refund_amount" placeholder="Gold amount" min={0} className="input w-full" />
-                    </div>
+                    {selectedDispute.is_own ? <p className="text-sm text-gray-400">{ANOTHER_ADMIN_WRITES}</p> : (
+                      <div>
+                        <label className="block text-sm text-gray-400 mb-1">Refund Amount (if applicable)</label>
+                        <input type="number" name="refund_amount" placeholder="Gold amount" min={0} className="input w-full" />
+                      </div>
+                    )}
                     <div>
                       <label className="block text-sm text-gray-400 mb-1">Resolution Notes (min 10 characters)</label>
                       <textarea name="resolution_notes" required minLength={10} rows={3} className="input w-full" placeholder="Describe the resolution in detail..." />

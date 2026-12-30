@@ -21,13 +21,15 @@ from app.models.order import (
     _utc_now_naive,
 )
 from sqlalchemy import select
+from tests.conftest import make_token
 
 pytestmark = pytest.mark.asyncio(loop_scope="session")
 
 
 async def _create_confirmed_order(admin_client, test_service, region="eu"):
-    """Helper: create and confirm an order via API."""
-    create_resp = await admin_client.post("/orders", json={
+    """Helper: the customer of the tests creates an order via API, and the admin confirms it."""
+    buyer = {"Authorization": f"Bearer {make_token('900000000000100001')}"}
+    create_resp = await admin_client.post("/orders", headers=buyer, json={
         "service_id": str(test_service.id),
         "character_name": "AssignTest",
         "character_realm": "Silvermoon",

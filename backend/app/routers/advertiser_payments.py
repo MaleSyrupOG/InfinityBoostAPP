@@ -16,7 +16,7 @@ logger = logging.getLogger(__name__)
 from app.database import get_db
 from app.middleware import rate_limit_payment_mutations
 from app.services.auth import get_advertiser_or_admin, has_role
-from app.permissions import refuse_to_pay_oneself, require_permission, MANAGE_PAYMENTS
+from app.permissions import pays_themselves, refuse_to_pay_oneself, require_permission, MANAGE_PAYMENTS
 from app.models.audit import AuditAction
 from app.models.user import User
 from app.models.advertiser_payment import AdvertiserPayment, AdvertiserPaymentStatus, _utc_now_naive, generate_payment_code
@@ -347,7 +347,7 @@ async def write_down_paid_back(
     advertiser = await db.scalar(select(User).where(User.id == data.advertiser_id).with_for_update(key_share=True))
     if not advertiser:
         raise HTTPException(404, "Advertiser not found")
-    if advertiser.id == admin.id:
+    if pays_themselves(admin, advertiser.id):
         raise HTTPException(403, "Another admin writes down the gold that you pay back.")
     had = int(await db.scalar(select(func.sum(AdvertiserPayment.amount)).where(
         AdvertiserPayment.advertiser_id == advertiser.id, AdvertiserPayment.status == AdvertiserPaymentStatus.CONFIRMED.value,

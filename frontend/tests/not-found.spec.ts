@@ -7,7 +7,9 @@ test('an unknown address explains itself and leads back', async ({ page }) => {
   await expect(page).toHaveURL(/\/$/);
 });
 
-test('the old login address is not a blank page', async ({ page }) => {
-  await page.goto('/login');
-  await expect(page.getByRole('heading', { level: 1, name: 'Page not found' })).toBeVisible();
-});
+for (const [name, path] of [['login', '/login'], ['webhooks', '/admin/system/webhooks']]) {
+  test(`the old ${name} address is not a blank page`, async ({ page }) => {
+    await page.goto(path);
+    await expect(page.getByRole('heading', { level: 1, name: 'Page not found' })).toBeVisible();
+  });
+}

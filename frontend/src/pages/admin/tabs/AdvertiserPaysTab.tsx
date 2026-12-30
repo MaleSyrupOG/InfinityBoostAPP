@@ -412,7 +412,10 @@ export default function AdvertiserPaysTab() {
             Pay Advertiser
           </button>
         )}
-        {row.had > 0 && (
+        {row.had > 0 && paysThemselves(user, row.id) && (
+          <p className="w-full text-sm text-gray-400">Another admin writes down the gold that you pay back.</p>
+        )}
+        {row.had > 0 && !paysThemselves(user, row.id) && (
           <button
             onClick={() => {
               setSelectedEarning(null)

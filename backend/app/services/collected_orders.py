@@ -28,7 +28,7 @@ from app.models.order import (
 )
 from app.models.transaction import PaymentMethod, Transaction, TransactionType
 from app.models.user import User
-from app.permissions import MANAGE_ORDERS, MANAGE_PAYMENTS, has_permission
+from app.permissions import MANAGE_ORDERS, MANAGE_PAYMENTS, has_permission, refuse_gold_of_ones_own
 from app.schemas.order import CollectedBy, HandOver, HandOverSummary, PayTo
 from app.schemas.transaction import GivenBy
 from app.services.audit_service import log_order_event
@@ -324,7 +324,7 @@ def refuse_if_it_changed(order: Order, arrived_before: int) -> None:
 
 
 async def who_gave_it(
-    db: AsyncSession, order: Order, kind: TransactionType, gold: int, said: GivenBy, total_gold: int | None, admin: User,
+    db: AsyncSession, order: Order, kind: TransactionType, gold: int, said: GivenBy, total_gold: int | None,
 ) -> User | None:
     """Whose word an admin writes down with this gold: the customer or the advertiser of an order that is or was collected. None in
     any other order, and for what is no payment. Refused if it is not clear, or if it cannot be true."""
@@ -350,8 +350,6 @@ async def who_gave_it(
                      "Nobody Paid first.",
             )
         return customer
-    if admin.id == advertiser.id:
-        raise HTTPException(403, "Another admin writes down the gold of your own orders.")
     most = await _missing(db, order)
     if order.hand_over_state == State.ARRIVED or order.status not in (OrderStatus.PENDING, OrderStatus.CANCELLED) or most <= 0:
         raise HTTPException(
@@ -435,8 +433,7 @@ async def decide(db: AsyncSession, order: Order, what: What, reason: str, admin:
     """The five answers of an admin of the payments about gold that they cannot write down. Never of their own orders."""
     if not order.was_collected:
         raise HTTPException(409, "An admin collects the gold of this order.")
-    if admin.id == order.advertiser_id:
-        raise HTTPException(403, "Another admin decides about the gold of your own orders.")
+    refuse_gold_of_ones_own(admin, order)
     decided, details = Decided(what, order.status), {}
     if what == "paid":
         _paid(order)

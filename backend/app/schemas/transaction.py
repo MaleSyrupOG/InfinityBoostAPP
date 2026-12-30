@@ -49,6 +49,7 @@ class TransactionCreate(CameWith, GivenBy, TransactionBase):
     payment_method: PaymentMethod = PaymentMethod.TRADE
     screenshot_url: str | None = Field(None, max_length=500)
     total_gold: int | None = Field(None, gt=0, le=999_999_999)
+    booster_discord_id: str | None = Field(None, max_length=50)  # whom a payout pays, if its order names no booster
 
 
 class TransactionResponse(TransactionBase):
@@ -73,7 +74,9 @@ class TransactionWithOrderResponse(TransactionResponse):
     service_name: str | None = None
     customer_discord_id: str | None = None
     confirmed_by_discord_username: str | None = None
+    booster_discord_username: str | None = None  # whom a payout by hand pays, if its order names no booster
     can_undo: bool = False  # it is of a collected order, and what was written down in it can be taken off
+    another_undoes: bool = False  # the same, and the order is of whoever asks: another admin does it
 
 
 class TransactionListResponse(BaseModel):

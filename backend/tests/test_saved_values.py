@@ -57,7 +57,6 @@ TABLES = {
     "ServiceOptionCreate": "ServiceOption", "ServiceUpdate": "Service", "ShiftCreate": "BoosterShift",
     "ShiftUpdate": "BoosterShift", "TierConfigUpdateRequest": "TierConfig", "TierOverrideRequest": "TierHistory",
     "TransactionCreate": "Transaction", "UpdatePartnerRequest": "ApiPartner", "UserSelfUpdate": "User",
-    "WebhookCreate": "Webhook", "WebhookUpdate": "Webhook",
 }
 ELSEWHERE = {
     "MailTicked.sender": "Transaction.mail_sender",
@@ -103,7 +102,7 @@ ELSEWHERE = {
 NOT_SAVED = {
     # They say who or what to look for.
     "BotOrderUpdate.booster_discord_id", "BotFriendCode.code", "/customer/referral/apply?code",
-    "/bot/orders/{order_number}?admin_discord_id",
+    "/bot/orders/{order_number}?admin_discord_id", "BotTransactionCreate.booster_discord_id", "TransactionCreate.booster_discord_id",
     "AssignmentBotRequest.discord_id", "PaidFromDiscord.discord_id", "BotProgressCreate.booster_discord_id", "BotReceipt.code", "BotReceipt.discord_id",
     "BotFlagRequest.discord_id", "BotFlagRequest.payment_code",
     "BotTrackingUpdate.discord_id", "BotTransactionCreate.order_number", "CharacterVerifyRequest.character_name",
@@ -329,7 +328,6 @@ async def test_a_bundle_only_has_services_and_a_game_that_exist(admin_client, te
     ("/customer/characters", {"name": "Thrall", "realm": "Illidan", "region": "eu", "faction": "horde"}, (
         "name", "realm", "region", "faction", "is_default",
     )),
-    ("/admin/webhooks", {"name": "Mine", "url": "https://example.com/hook", "events": []}, ("name", "url", "is_active")),
 ], ids=lambda value: value if isinstance(value, str) else "")
 async def test_an_edit_says_what_cannot_be_empty(admin_client, path, body, fields):
     created = await admin_client.post(path, json=body)

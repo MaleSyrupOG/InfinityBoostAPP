@@ -7,7 +7,7 @@ Covers:
   is missing and who gives it
 - An admin who is also the booster, the leader or the customer keeps what that is, with its rules and written as that
 - The list of the orders has the ones of everybody only for who manages them
-- Everything in Webhooks and Partners is for who connects the platform to other services, and the Audit Log for who reads it
+- Everything in Partners is for who connects the platform to other services, and the Audit Log for who reads it
 
 What the commands of Discord ask for is in test_discord_admins.py.
 """
@@ -41,7 +41,7 @@ APP = Path(package.__file__).resolve().parent
 
 
 def _why(permission: str) -> str:
-    what = "manage webhooks and partners" if permission == permissions.MANAGE_SYSTEM else permission.replace("_", " ").lower()
+    what = "manage partners" if permission == permissions.MANAGE_SYSTEM else permission.replace("_", " ").lower()
     return f"Your admin account has no permission to {what}. The owner of the website can give it to you in Users"
 
 
@@ -190,6 +190,7 @@ ONLY_THE_ROLE = {
     "routers/advertiser_payments.py": {"_start_payout"}, "routers/booster_payments.py": {  # who gets it, or their own pages
         "_prepare_payment", "get_my_payments", "get_my_history",
     },
+    "services/booster_payouts.py": {"_whom_it_pays"},  # and who gets one that is paid by hand
     "routers/bot.py": {  # their own availability and orders, and /admin complete for what is not theirs
         "complete_bot_order", "toggle_booster_availability", "set_booster_availability", "get_booster_info", "get_booster_orders",
         "bot_roll_on_order",
@@ -325,8 +326,7 @@ async def test_a_note_for_the_admins_is_only_for_the_ones_who_can_read_it(web, s
 
 NOTHING = str(uuid.uuid4())
 OUTSIDE = {
-    "/admin/webhooks": permissions.MANAGE_SYSTEM, "/admin/partners": permissions.MANAGE_SYSTEM,
-    "/admin/audit-logs": permissions.VIEW_AUDIT_LOGS,
+    "/admin/partners": permissions.MANAGE_SYSTEM, "/admin/audit-logs": permissions.VIEW_AUDIT_LOGS,
 }
 CONNECTS = sorted(
     (method, route.path, permission) for start, permission in OUTSIDE.items() for route in app.routes
@@ -335,13 +335,13 @@ CONNECTS = sorted(
 
 
 def test_the_two_pages_have_all_their_routes():
-    """The list, one, making it, changing it, turning it off, trying it and what was sent: none of them is left out."""
-    assert [sum(path.startswith(start) for _, path, _ in CONNECTS) for start in OUTSIDE] == [8, 4, 3]
+    """The list, one, making it, changing it and turning it off: none of them is left out."""
+    assert [sum(path.startswith(start) for _, path, _ in CONNECTS) for start in OUTSIDE] == [4, 3]
 
 
 @pytest.mark.parametrize("method, path, permission", CONNECTS, ids=lambda value: value)
 async def test_what_connects_the_platform_asks_for_its_own_permission(method, path, permission, web, staff):  # noqa: F811
-    path = path.replace("{webhook_id}", NOTHING).replace("{partner_id}", NOTHING)
+    path = path.replace("{partner_id}", NOTHING)
     everything_else = await staff(*(one for one in permissions.ALL_PERMISSIONS if one != permission))
 
     refused = await web(everything_else, method, path)

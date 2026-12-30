@@ -21,7 +21,7 @@ const ROUTES: Record<string, string[]> = {
   MANAGE_RECRUITMENT: ['/admin/booster-applications', '/admin/advertiser-applications'],
   MANAGE_TIERS: ['/admin/tiers', '/admin/loyalty-tiers', '/admin/milestone-configs', '/admin/referral-reward'],
   VIEW_AUDIT_LOGS: ['/admin/audit-logs'],
-  MANAGE_SYSTEM: ['/admin/webhooks', '/admin/partners'],
+  MANAGE_SYSTEM: ['/admin/partners'],
   MANAGE_CATALOG: ['/games/all', '/marketing/bundles/all', '/marketing/flash-sales/all'],
 };
 
@@ -63,7 +63,7 @@ const PAGES: Record<string, Record<string, string>> = {
   MANAGE_TIERS: { 'Rates & Rewards': '/admin/payments/rates' },
   VIEW_AUDIT_LOGS: { 'Audit Log': '/admin/system/audit' },
   MANAGE_CATALOG: { Games: '/admin/catalog/games', Services: '/admin/catalog/services' },
-  MANAGE_SYSTEM: { Webhooks: '/admin/system/webhooks', Partners: '/admin/system/partners' },
+  MANAGE_SYSTEM: { Partners: '/admin/system/partners' },
 };
 const CARDS: Record<string, string[]> = {
   MANAGE_ORDERS: ['Pending Orders', 'SLA Alerts', 'Active Disputes'],
@@ -112,7 +112,7 @@ test('the permissions have the names of the API, and each one says what it opens
 
   expect(Object.keys(PERMISSIONS)).toEqual(all);
   for (const name of all) expect(PERMISSIONS[name].toLowerCase()).toBe(words[name] ?? name.replace(/_/g, ' ').toLowerCase());
-  expect(PERMISSIONS.MANAGE_SYSTEM).toBe('Manage Webhooks and Partners');
+  expect(PERMISSIONS.MANAGE_SYSTEM).toBe('Manage Partners');
 });
 
 test('the owner has the whole panel without any permission in their account', async ({ page }) => {

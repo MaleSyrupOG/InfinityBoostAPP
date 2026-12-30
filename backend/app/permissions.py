@@ -17,6 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.database import get_db
 from app.owner import is_owner
 from app.services.auth import get_admin_user, has_role
+from app.models.order import Order
 from app.models.user import User
 
 logger = logging.getLogger(__name__)
@@ -46,7 +47,7 @@ ALL_PERMISSIONS = [
 ]
 
 # What an admin reads that one lets them do, when its name does not say it. The web has the same names (utils/permissions.ts).
-WHAT_IT_OPENS = {MANAGE_SYSTEM: "manage webhooks and partners"}
+WHAT_IT_OPENS = {MANAGE_SYSTEM: "manage partners"}
 
 
 # ---------------------------------------------------------------------------
@@ -94,6 +95,26 @@ def pays_themselves(admin: User, who: UUID | None) -> bool:
 def refuse_to_pay_oneself(admin: User, who: UUID | None) -> None:
     if pays_themselves(admin, who):
         raise HTTPException(403, NOBODY_PAYS_THEMSELVES)
+
+
+GOLD_OF_YOUR_OWN = "It is your own order: another admin, or the owner, writes down its gold and its price."
+
+
+def is_their_own(who: User, order: Order) -> bool:
+    """Are they the customer of the order, or its advertiser?"""
+    return who.id in (order.customer_id, order.advertiser_id)
+
+
+def leaves_its_gold(admin: User, order: Order) -> bool:
+    """Has another admin to say what gold came for this order, or goes back, and what it costs? One rule for every way of writing it
+    down: the ledger, the buttons of a payment, a refund, the one that a dispute decides, what an advertiser hands over and the price.
+    Not for the owner, who may be the only admin."""
+    return is_their_own(admin, order) and not is_owner(admin.discord_id)
+
+
+def refuse_gold_of_ones_own(admin: User, order: Order) -> None:
+    if leaves_its_gold(admin, order):
+        raise HTTPException(403, GOLD_OF_YOUR_OWN)
 
 
 async def discord_admin(db: AsyncSession, discord_id: str | None, permission: str) -> User:

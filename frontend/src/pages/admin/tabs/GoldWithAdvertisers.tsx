@@ -13,7 +13,7 @@ import OrderRefund from '../../../components/OrderRefund'
 import { FailedQuery } from '../../../components/ui/QueryError'
 import { formatDateTime, formatGold } from '../../../utils/format'
 import { characterName } from '../../../utils/handOver'
-import { whoGives } from '../../../utils/permissions'
+import { ANOTHER_ADMIN_WRITES, leavesItsGold, whoGives } from '../../../utils/permissions'
 
 /** The part of an order that the form and the refund read: whoever only manages the payments cannot ask for the order. */
 const asOrder = (row: HandOverRow) => ({
@@ -32,6 +32,7 @@ function Row({ row, onDecide }: { row: HandOverRow; onDecide: (what: Deciding['w
   const { user } = useAuth()
   const [isWriting, setIsWriting] = useState(false)
   const gold = row.hand_over
+  const isOwn = leavesItsGold(user, { customer_id: row.customer_id, advertiser_id: row.advertiser.id })
   const button = 'text-xs px-3 py-1.5 rounded font-medium transition-colors'
   const quiet = `${button} bg-wow-accent hover:bg-gray-600`
   return (
@@ -61,7 +62,8 @@ function Row({ row, onDecide }: { row: HandOverRow; onDecide: (what: Deciding['w
             ? <Link to={`/admin/orders/${row.id}`} className="text-wow-gold hover:underline">Open the order</Link> : whoGives('MANAGE_ORDERS')}
         </p>
       )}
-      {gold.since && !isWriting && (
+      {isOwn && <p className="text-sm text-gray-400">{ANOTHER_ADMIN_WRITES}</p>}
+      {gold.since && !isWriting && !isOwn && (
         <div className="flex flex-wrap gap-2">
           <button type="button" onClick={() => setIsWriting(true)} className={`${button} bg-green-600 hover:bg-green-700`}>Write It Down</button>
           {gold.state === 'handed_over' && <button type="button" onClick={() => onDecide('not_arrived')} className={quiet}>It Did Not Arrive</button>}
@@ -76,7 +78,7 @@ function Row({ row, onDecide }: { row: HandOverRow; onDecide: (what: Deciding['w
       {isWriting && (
         <HandOverForm order={asOrder(row)} title="Write It Down" onDone={() => setIsWriting(false)} onCancel={() => setIsWriting(false)} />
       )}
-      {row.refund && <OrderRefund key={row.id} order={asOrder(row)} admin />}
+      {row.refund && !isOwn && <OrderRefund key={row.id} order={asOrder(row)} admin />}
     </li>
   )
 }

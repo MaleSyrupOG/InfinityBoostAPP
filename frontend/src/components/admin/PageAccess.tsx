@@ -20,7 +20,6 @@ const PAGES: Record<string, { permission: string; does: string }> = {
   '/admin/people/reviews': { permission: 'MANAGE_ORDERS', does: 'view the reviews' },
   '/admin/analytics': { permission: 'MANAGE_ORDERS', does: 'view the analytics' },
   '/admin/catalog': { permission: 'MANAGE_CATALOG', does: 'manage the catalog' },
-  '/admin/system/webhooks': { permission: 'MANAGE_SYSTEM', does: 'manage the webhooks' },
   '/admin/system/audit': { permission: 'VIEW_AUDIT_LOGS', does: 'view the audit log' },
   '/admin/system/partners': { permission: 'MANAGE_SYSTEM', does: 'manage the partners' },
 }

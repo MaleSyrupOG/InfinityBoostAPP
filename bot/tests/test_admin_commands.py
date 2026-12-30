@@ -257,3 +257,87 @@ async def test_the_prices_are_posted_by_whoever_can_change_them(run, api):
 
     assert api.asked[0].query == {"permission": "MANAGE_CATALOG", "admin_discord_id": BOSS}
     assert said[0].startswith("Price announcement posted.") and len(channel) == 1
+
+
+# ------------------------------------------------------------------- whom a payout pays, if the order does not say it
+
+PAYS = (NUMBER, 5000, "Alt", "Draenor")
+
+
+@pytest.fixture
+def finished(api, make_order):
+    api.answers["post", "/bot/transactions"] = (200, {"success": True, "transaction_id": "t-12345678"})
+
+    def order(**values) -> None:
+        api.answers["/bot/orders/WOW-0001"] = (200, make_order(**{"status": "completed", **values}))
+        api.answers["/bot/orders/WOW-0001/group"] = (404, {"detail": "Not a group"})
+    return order
+
+
+def _sent(api) -> list[dict]:
+    return [one.body for one in api.asked if one.method == "post"]
+
+
+async def test_a_payout_of_an_order_without_a_booster_says_whom_it_pays(run, api, finished):
+    finished()
+
+    (shown,), _ = await run(AdminCog.record_payout, *PAYS, SOMEBODY)
+
+    assert [one["booster_discord_id"] for one in _sent(api)] == ["111"]
+    assert embed_fields(shown)["Booster"] == "<@111>"
+
+
+@pytest.mark.parametrize("status, why", [
+    (400, "This order names no booster: say which one this payout is for."), (409, "This order is a seat of Friday: nobody is paid by hand for it."),
+    (403, "It is your own order: another admin, or the owner, writes down its gold and its price."),
+])
+async def test_nobody_is_asked_for_a_booster_that_changes_nothing(status, why, run, api, finished):
+    """The API looks at the rest first, and says who is missing if that is all."""
+    finished()
+    api.answers["post", "/bot/transactions"] = (status, {"detail": why})
+
+    said, _ = await run(AdminCog.record_payout, *PAYS)
+
+    assert said == [why] and "booster_discord_id" not in _sent(api)[0]
+
+
+async def test_an_order_with_places_is_paid_in_booster_pays_whoever_is_named(run, api, finished):
+    finished(required_boosters=5)
+
+    for more in ((), (SOMEBODY,)):
+        said, _ = await run(AdminCog.record_payout, *PAYS, *more)
+        assert said == ["Use Booster Pays in the admin panel. Each booster confirms their own payout code."]
+    assert _sent(api) == []
+
+
+async def test_an_order_that_waits_for_its_booster_is_not_paid_yet(run, api, finished):
+    """Nobody has done it. With a payout in it, nobody could be assigned."""
+    finished(status="confirmed")
+
+    said, _ = await run(AdminCog.record_payout, *PAYS, SOMEBODY)
+
+    assert said == ["This order has no booster assigned."] and _sent(api) == []
+
+
+async def test_an_order_with_its_booster_asks_for_nothing_more(run, api, finished):
+    finished(booster_discord_id="333")
+
+    (shown,), _ = await run(AdminCog.record_payout, *PAYS)
+
+    assert "booster_discord_id" not in _sent(api)[0] and embed_fields(shown)["Booster"] == "<@333>"
+
+    # The API says whose it is, if they name somebody else
+    api.answers["post", "/bot/transactions"] = (409, {"detail": "This order has its booster, and a payout of it is theirs: Leo."})
+    said, _ = await run(AdminCog.record_payout, *PAYS, SOMEBODY)
+    assert _sent(api)[1]["booster_discord_id"] == "111" and said == ["This order has its booster, and a payout of it is theirs: Leo."]
+
+
+async def test_the_payments_say_whom_a_payout_paid(run, api):
+    row = {"gold_amount": 5, "type": "payout", "character_received": "Alt", "realm_received": "Draenor", "payment_method": "trade",
+           "confirmed_at": iso_in(-60)}
+    api.answers["get", "/bot/transactions/WOW-0001"] = (200, {"gold_paid": 5, "total_gold": 5, "transactions": [
+        {**row, "booster_discord_username": "_leo_*"}, {**row, "booster_discord_username": None}]})
+
+    (shown,), _ = await run(AdminCog.view_payments, NUMBER)
+
+    assert [field.value.splitlines()[0] for field in shown.fields] == [r"To: Alt-Draenor (\_leo\_\*)", "To: Alt-Draenor"]

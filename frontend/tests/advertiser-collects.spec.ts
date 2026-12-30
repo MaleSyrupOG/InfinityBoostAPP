@@ -14,6 +14,7 @@ const PEOPLE = {
   booster: { id: 'boris', discord_id: '3', discord_username: 'Boris', role: 'booster', roles: ['customer', 'booster'] },
   admin: { id: 'boss', discord_id: '4', discord_username: 'Boss', role: 'admin', roles: ['customer', 'admin'], is_owner: true },
   clerk: { id: 'clerk', discord_id: '5', discord_username: 'Clerk', role: 'admin', roles: ['customer', 'admin'], admin_permissions: ['MANAGE_PAYMENTS'] },
+  both: { id: 'both', discord_id: '7', discord_username: 'Bea', role: 'admin', roles: ['customer', 'admin'], admin_permissions: ['MANAGE_ORDERS', 'MANAGE_PAYMENTS'] },
   orders: { id: 'orders', discord_id: '6', discord_username: 'Oda', role: 'admin', roles: ['customer', 'admin'], admin_permissions: ['MANAGE_ORDERS'] },
 };
 type Who = keyof typeof PEOPLE;
@@ -42,7 +43,7 @@ interface Case { order?: object; gold?: Partial<typeof GOLD>; collected?: Partia
 /** The order as each one gets it from the API. */
 function seenBy(who: Who, { order = {}, gold = {}, collected = {}, pay_to = TO_BANK }: Case) {
   const shown: Record<string, unknown> = { ...ORDER, ...order };
-  const isAdmin = who === 'admin' || who === 'orders';
+  const isAdmin = ['admin', 'orders', 'both'].includes(who);
   if (who === 'customer' || isAdmin) Object.assign(shown, { verification_code: CODE, pay_to, payment_due_at: at(20), collected_by: { ...COLLECTED, ...collected } });
   if (who === 'advertiser' || isAdmin) shown.hand_over = { ...GOLD, ...gold };
   return shown;
@@ -629,6 +630,25 @@ for (const [button, what, row, title] of [
   });
 }
 
+/** The words of the API. */
+const another = readFileSync('../backend/app/permissions.py', 'utf8').match(/^GOLD_OF_YOUR_OWN = "(.+?)"/m)![1];
+
+test('the gold of their own order is of another admin', async ({ page }) => {
+  const back = { status: 'pending', amount: 100000, sent_at: null, expires_at: null, confirmed_at: null };
+  await pays(page, [
+    { ...ROW, customer_id: 'clerk' }, { ...ROW, id: 'order-2', order_number: 'WOW-0013', customer_id: 'ana', advertiser: { ...ROW.advertiser, id: 'clerk' } },
+    { ...CANCELLED_ROW, id: 'order-3', order_number: 'WOW-0014', customer_id: 'clerk', refund: back, hand_over: { ...CANCELLED_ROW.hand_over, since: null } },
+    { ...ROW, id: 'order-4', order_number: 'WOW-0015', customer_id: 'ana' },
+  ], []);
+
+  for (const number of ['WOW-0012', 'WOW-0013', 'WOW-0014']) {
+    await expect(listed(page, number)).toContainText(another);
+    await expect(listed(page, number).getByRole('button')).toHaveCount(0);
+  }
+  await expect(listed(page, 'WOW-0015')).not.toContainText(another);
+  await expect(listed(page, 'WOW-0015').getByRole('button', { name: 'Write It Down' })).toBeVisible();
+});
+
 test('a part that arrived is not one that nobody paid', async ({ page }) => {
   await pays(page, [{ ...ROW, gold_paid: 50000, hand_over: { ...ROW.hand_over, arrived: 50000, left: 30000 } }], []);
 
@@ -684,6 +704,15 @@ test('the gold that is brought back before the order ends is written down too', 
 
   await page.getByRole('row').filter({ hasText: 'Clara' }).click();
   await expect(page.getByRole('button', { name: 'Pay Advertiser' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Write Down Gold Paid Back' })).toHaveCount(0);
+});
+
+test('what they pay back themselves is written down by another admin', async ({ page }) => {
+  await pays(page, [], [{ ...EARNER, id: 'clerk', discord_username: 'Clerk', unpaid: 0 }]);
+
+  await page.getByRole('row').filter({ hasText: 'Clerk' }).click();
+
+  await expect(page.getByText('Another admin writes down the gold that you pay back.')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Write Down Gold Paid Back' })).toHaveCount(0);
 });
 
@@ -763,6 +792,23 @@ test('an order that an admin took says until when, and that it was paid to its a
   await expect.poll(() => server.sent).toEqual([{ path: '/admin/hand-overs/WOW-0012', body: { what: 'paid', reason: 'She shows a screenshot' } }]);
 });
 
+for (const [button, what] of [
+  ['This Was a Mistake', { ...STATES['an admin has it'].what }], [`It Was Paid to ${BRUNO}`, { ...STATES['an admin collects it now'].what, order: MARKED }],
+] as const) {
+  test(`“${button}” is not for whoever has the order`, async ({ page }) => {
+    await ofAdmin(page, what, 'both');
+    await expect(page.getByRole('button', { name: button })).toBeVisible();
+    await expect(page.getByText(another)).toHaveCount(0);
+
+    for (const theirs of ['customer_id', 'advertiser_id']) {
+      await page.unrouteAll();
+      await ofAdmin(page, { ...what, order: { ...what.order, [theirs]: 'both' } }, 'both');
+      await expect(page.getByText(another)).toBeVisible();
+      await expect(page.getByRole('button', { name: button })).toHaveCount(0);
+    }
+  });
+}
+
 test('whoever cancels it reads who has the gold, or what was kept', async ({ page }) => {
   await ofAdmin(page, STATES['the advertiser has the gold'].what);
   await page.getByRole('button', { name: 'Cancel', exact: true }).click();
@@ -828,6 +874,38 @@ test('a mistake is undone in the ledger, which says what was paid to the adverti
   await page.getByRole('button', { name: 'Confirm', exact: true }).click();
 
   await expect.poll(() => server.sent).toEqual([{ path: '/admin/hand-overs/WOW-0012', body: { what: 'undo', reason: 'Only 50,000g arrived' } }]);
+});
+
+test('the ledger says who undoes a mistake in an order of theirs', async ({ page }) => {
+  const row = {
+    id: 't-1', order_id: 'order-1', type: 'payment', gold_amount: 80000, paid_by_discord_id: '2', paid_by_character: null, paid_by_realm: null, character_received: VAULT,
+    realm_received: REALM, payment_method: 'trade', confirmed_by_discord_id: '4', confirmed_by_discord_username: 'Boss', confirmed_at: at(-1), notes: null, created_at: at(-1),
+    order_number: 'WOW-0012', service_name: 'Mythic+ 10 Carry', can_undo: false, another_undoes: true,
+  };
+  await open(page, 'clerk', '/admin/payments/transactions', { '/transactions': { transactions: [row], total: 1, page: 1, page_size: 100 } });
+
+  await page.getByRole('row').filter({ hasText: VAULT }).click();
+
+  await expect(page.getByRole('dialog')).toContainText(another);
+  await expect(page.getByRole('button', { name: 'This Was a Mistake' })).toHaveCount(0);
+});
+
+test('the ledger says whom a payout by hand pays, if its order does not', async ({ page }) => {
+  const row = {
+    id: 't-1', order_id: 'order-1', type: 'payout', gold_amount: 65000, paid_by_discord_id: null, paid_by_character: null, paid_by_realm: null, character_received: BANK,
+    realm_received: REALM, payment_method: 'trade', confirmed_by_discord_id: '4', confirmed_by_discord_username: 'Boss', confirmed_at: at(-1), notes: null, created_at: at(-1),
+    order_number: 'WOW-0012', service_name: 'Mythic+ 10 Carry', can_undo: false, booster_discord_username: 'Boris',
+  };
+  await open(page, 'clerk', '/admin/payments/transactions', {
+    '/transactions': { transactions: [row, { ...row, id: 't-2', gold_amount: 64000, booster_discord_username: null }], total: 2, page: 1, page_size: 100 },
+  });
+
+  await page.getByRole('row').filter({ hasText: '65,000g' }).click();
+  await expect(page.getByRole('dialog')).toContainText('BoosterBoris');
+  await page.keyboard.press('Escape');
+  await page.getByRole('row').filter({ hasText: '64,000g' }).click();
+  await expect(page.getByRole('dialog')).toContainText('64,000g');
+  await expect(page.getByRole('dialog')).not.toContainText('Booster');
 });
 
 test('an admin who bans an advertiser reads what they still have', async ({ page }) => {

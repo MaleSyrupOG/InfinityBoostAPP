@@ -456,7 +456,7 @@ async def test_who_had_every_permission_keeps_them(account, helper, web, db_sess
     assert [(await _saved(db_session, one.discord_id)).admin_permissions for one in (had_all, some, none)] == [
         ALL_PERMISSIONS, [MANAGE_ORDERS], None,
     ]
-    for path in ("/admin/stats", "/admin/users", "/admin/webhooks", "/admin/audit-logs"):
+    for path in ("/admin/stats", "/admin/users", "/admin/partners", "/admin/audit-logs"):
         assert (await web(had_all, "GET", path)).status_code == 200, path
     refused = await web(had_all, "PATCH", f"/admin/users/{helper.id}/permissions", json={"permissions": [MANAGE_ORDERS]})
     assert (refused.status_code, refused.json()["detail"]) == (403, ONLY_THE_OWNER)

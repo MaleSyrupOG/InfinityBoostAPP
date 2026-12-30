@@ -36,6 +36,8 @@ export interface Dispute {
   team: DisputeTeamMember[] | null
   /** It is about a seat of a raid run: what is decided goes back, now or when an admin closes the run. `price` is gold and balance. */
   run?: { name: string; is_closed: boolean; price: number } | null
+  /** The order is of the admin who looks at it, so another one decides what gold it gives back. */
+  is_own?: boolean
   category: string
   subject: string
   status: string

@@ -20,6 +20,7 @@ from app.models.audit import AuditAction
 from app.models.order import Order, OrderStatus, OrderTransitionHistory, _utc_now_naive
 from app.models.raid import RaidSeat
 from app.models.user import User
+from app.permissions import refuse_gold_of_ones_own
 from app.services.audit_service import log_order_event
 
 # Saved in the history of the order. It is also how the bot knows what to tell the customer.
@@ -83,6 +84,7 @@ async def set_price(
         )
     if total_gold == order.total_gold:
         return False
+    refuse_gold_of_ones_own(admin, order)
     if order.gold_with_advertiser:
         customer, advertiser = await db.get(User, order.customer_id), await db.get(User, order.advertiser_id)
         raise HTTPException(

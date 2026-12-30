@@ -35,7 +35,7 @@ from app.models.marketing import AdvertiserTier
 from app.models.order import Faction, Order, OrderStatus, Region
 from app.models.transaction import PaymentMethod, Transaction, TransactionType
 from app.models.user import User, UserRole
-from app.permissions import MANAGE_PAYMENTS
+from app.permissions import GOLD_OF_YOUR_OWN, MANAGE_PAYMENTS
 from app.services import owed_gold
 from app.services.collected_orders import KEPT, NOT_HANDED_OVER
 from app.services.commission_service import waiting_commissions
@@ -1157,6 +1157,17 @@ async def test_what_cannot_be_paid_back(gold, who, status, says, desk, as_user, 
     assert _refusal(answer) == (status, says)
 
 
+async def test_the_owner_writes_down_what_they_pay_back(desk, as_user, us, monkeypatch, db_session):  # noqa: F811
+    """They may be the only admin, as with the rest of the gold of their orders."""
+    await desk.open()
+    await desk.hand(80_000)
+    us.bruno.roles = [*us.bruno.roles, "admin"]
+    await db_session.commit()
+    monkeypatch.setattr(get_settings(), "owner_discord_id", us.bruno.discord_id)
+
+    await _ok(as_user(us.bruno).post("/advertiser-payments/paid-back", json={"advertiser_id": str(us.bruno.id), "amount": 5_000}))
+
+
 async def test_gold_that_was_paid_back_is_in_the_audit_log(desk, us, db_session):
     await desk.open()
     await desk.hand(80_000)
@@ -1229,10 +1240,10 @@ async def test_nobody_hands_gold_over_to_themselves(side, desk, us, refused, as_
     us.bruno.roles, us.bruno.admin_permissions = [*us.bruno.roles, "admin"], [MANAGE_PAYMENTS]
     await db_session.commit()
 
-    await refused(403, "Another admin writes down the gold of your own orders.", who=us.bruno)
+    await refused(403, GOLD_OF_YOUR_OWN, who=us.bruno)
     for what in ("paid", "not_paid", "covered", "undo", "not_arrived"):
         answer = await as_user(us.bruno).post(f"/admin/hand-overs/{desk.order.order_number}", json={"what": what, "reason": "Mine"})
-        assert _refusal(answer) == (403, "Another admin decides about the gold of your own orders.")
+        assert _refusal(answer) == (403, GOLD_OF_YOUR_OWN)
 
 
 @pytest.mark.parametrize("side", SIDES)

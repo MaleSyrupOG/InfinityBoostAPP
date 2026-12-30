@@ -22,8 +22,9 @@ from app.models.order import PaymentStatus as SharePaymentStatus
 from app.models.raid import NOT_CLOSED, RaidRun
 from app.models.transaction import Transaction, TransactionType
 from app.models.user import User
-from app.permissions import NOBODY_PAYS_THEMSELVES, pays_themselves, refuse_to_pay_oneself
+from app.permissions import NOBODY_PAYS_THEMSELVES, is_their_own, pays_themselves, refuse_to_pay_oneself
 from app.services.assembly_service import estimated_share
+from app.services.auth import has_role
 from app.services.character_service import get_character_by_discord_id, same_character
 
 
@@ -247,16 +248,40 @@ async def characters_of(db: AsyncSession, people: Iterable[User]) -> dict[str, s
         select(BoosterCharacter).where(BoosterCharacter.discord_id.in_(ids)))} if ids else {}
 
 
-async def guard_manual_payout(db: AsyncSession, order: Order, admin: User, character: str, realm: str) -> None:
+async def _whom_it_pays(db: AsyncSession, order: Order, discord_id: str | None) -> User | None:
+    """The booster of an old order that names none, as the admin says it. None: the order says who it is."""
+    if order.raid_run:
+        raise HTTPException(409, f"This order is a seat of {order.raid_run.name}: nobody is paid by hand for it.")
+    if order.booster_id:
+        booster = await db.get(User, order.booster_id)
+        if discord_id and discord_id != booster.discord_id:
+            raise HTTPException(409, f"This order has its booster, and a payout of it is theirs: {booster.discord_username}.")
+        return None
+    if not discord_id:
+        raise HTTPException(400, "This order names no booster: say which one this payout is for.")
+    booster = await db.scalar(select(User).where(User.discord_id == discord_id))
+    # Whoever did it long ago can have lost the role since
+    if not booster or not (has_role(booster, "booster") or has_role(booster, "admin") or booster.total_completed):
+        raise HTTPException(400, "Say a booster of the website: this payout is for whoever did the order.")
+    if is_their_own(booster, order):  # as when an admin assigns one
+        raise HTTPException(400, "Say who did the order: its customer and its advertiser cannot be its booster.")
+    return booster
+
+
+async def guard_manual_payout(
+    db: AsyncSession, order: Order, admin: User, character: str, realm: str, booster_discord_id: str | None,
+) -> User | None:
     """A payout by hand is only of an order without places, and not of the admin who writes it down: that is whose the order is, or
-    whose the character that gets the gold."""
+    whose the character that gets the gold. Returns whom it pays if the order does not say it."""
     if order.raid_run_id:
         raise HTTPException(409, "This order is a seat of a raid run. Booster Pays pays its boosters, once the run is closed")
     if await db.scalar(select(OrderBooster.id).where(OrderBooster.order_id == order.id).limit(1)):
         raise HTTPException(409, "Use Booster Pays. Only the recipient can confirm this payout.")
+    named = await _whom_it_pays(db, order, booster_discord_id)
     theirs = await get_character_by_discord_id(db, admin.discord_id)
     is_theirs = theirs and same_character(f"{character}-{realm}", *theirs.names)
-    refuse_to_pay_oneself(admin, admin.id if is_theirs else order.booster_id)
+    refuse_to_pay_oneself(admin, admin.id if is_theirs else named.id if named else order.booster_id)
+    return named
 
 
 async def payout_recorded(db: AsyncSession, order_id: UUID) -> bool:

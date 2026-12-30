@@ -4,7 +4,7 @@ export interface StatusStyle { label: string; className: string; icon?: string }
 /** Staff read the queue names. Customers read what the status means for them. */
 export type StatusAudience = 'staff' | 'customer'
 
-export type StateOf = 'application' | 'dispute' | 'sla' | 'shift' | 'earning' | 'payout' | 'delivery' | 'place' | 'signup'
+export type StateOf = 'application' | 'dispute' | 'sla' | 'shift' | 'earning' | 'payout' | 'place' | 'signup'
 
 const ORDER: Record<string, StatusStyle> = {
   pending: { label: 'Pending', className: 'bg-yellow-500/20 text-yellow-400', icon: '⏳' },
@@ -95,7 +95,7 @@ export const runLoot = (armor: string) => `All the ${armor} that drops is for th
 export const assemblyStatus = (status: string): StatusStyle => ASSEMBLY[status] ?? fallback(status)
 
 /** What has a state and is not an order: an application, a dispute, the record of a time limit, a shift, what a booster earns, a
- *  payout, a message to a webhook and the place of somebody in a team. */
+ *  payout and the place of somebody in a team. */
 const OTHERS: Record<StateOf, Record<string, StatusStyle>> = {
   application: {
     pending: ORDER.pending,
@@ -133,12 +133,6 @@ const OTHERS: Record<StateOf, Record<string, StatusStyle>> = {
     confirmed: { label: 'Confirmed', className: 'bg-green-500/20 text-green-400' },
     expired: { label: 'Expired', className: 'bg-red-500/20 text-red-400' },
     cancelled: { label: 'Cancelled attempt', className: 'bg-red-500/20 text-red-400' },
-  },
-  delivery: {
-    pending: ORDER.pending,
-    success: { label: 'Delivered', className: 'bg-green-500/20 text-green-400' },
-    failed: { label: 'Failed', className: 'bg-red-500/20 text-red-400' },
-    retrying: { label: 'Retrying', className: 'bg-yellow-500/20 text-yellow-400' },
   },
   // A booster in a raid run
   signup: {

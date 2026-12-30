@@ -17,7 +17,7 @@ from app.models.audit import AuditAction
 from app.models.order import Order, OrderStatus, _utc_now_naive
 from app.models.transaction import PaymentMethod, Transaction, TransactionType
 from app.models.user import User
-from app.permissions import MANAGE_PAYMENTS, require_permission
+from app.permissions import MANAGE_PAYMENTS, refuse_gold_of_ones_own, require_permission
 from app.schemas.order import RefundSummary
 from app.services.audit_service import log_audit_event
 from app.services.auth import get_current_user
@@ -88,6 +88,7 @@ async def send_discord(db: AsyncSession, number: str, data: SendRefund, admin: U
 
 
 async def _send(db: AsyncSession, order: Order, data: SendRefund, admin: User, channel: str, response: Response) -> dict:
+    refuse_gold_of_ones_own(admin, order)
     await refuse_while_they_have_it(db, order)
     refund = order.refund
     if not refund or refund["status"] == "refunded" or refund["amount"] != data.amount:

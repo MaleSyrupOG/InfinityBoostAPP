@@ -73,6 +73,3 @@
 **Incoming:**
 - `http://bot:8080/webhook/*` - The Discord bot receives internal webhooks from the backend for events like SLA alerts, new orders, payouts, and notifications.
 - `/auth/callback` - OAuth callback for Discord login.
-
-**Outgoing:**
-- Admin-configured webhooks via `/admin/webhooks` endpoint in the backend. Allows system administrators to configure custom endpoints to receive JSON payloads for system events (`WebhookEventType`).

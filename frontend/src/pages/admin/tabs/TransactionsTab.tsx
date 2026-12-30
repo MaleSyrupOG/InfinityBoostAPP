@@ -8,6 +8,7 @@ import { DataTable, type Column, SlidePanel } from '../../../components/admin/sh
 import QueryError from '../../../components/ui/QueryError'
 import ArrivedMail from '../../../components/addon/ArrivedMail'
 import HandOverDecision, { type Deciding } from '../../../components/admin/HandOverDecision'
+import { ANOTHER_ADMIN_WRITES } from '../../../utils/permissions'
 interface Transaction {
   id: string
   order_id: string
@@ -26,8 +27,12 @@ interface Transaction {
   created_at: string
   order_number: string | null
   service_name: string | null
+  /** Whom a payout by hand pays, if its order names no booster. */
+  booster_discord_username?: string | null
   /** It is of an order that its advertiser collects, and what is written down in it can still be taken off. */
   can_undo?: boolean
+  /** The same, and the order is of whoever looks at it: another admin does it. */
+  another_undoes?: boolean
 }
 
 interface TopCharacter {
@@ -219,6 +224,7 @@ export default function TransactionsTab() {
                 This Was a Mistake
               </button>
             )}
+            {selectedTransaction.another_undoes && <p className="mt-6 text-sm text-gray-400">{ANOTHER_ADMIN_WRITES}</p>}
           </>
         )}
       </SlidePanel>
@@ -235,6 +241,7 @@ function TransactionDetail({ transaction }: { transaction: Transaction }) {
     { label: 'Date', value: formatDateTime(transaction.created_at) },
     { label: 'Character', value: transaction.character_received },
     { label: 'Realm', value: transaction.realm_received },
+    ...(transaction.booster_discord_username ? [{ label: 'Booster', value: transaction.booster_discord_username }] : []),
     { label: 'Payment Method', value: transaction.payment_method },
     { label: 'Confirmed By', value: transaction.confirmed_by_discord_username },
     { label: 'Confirmed At', value: transaction.confirmed_at ? formatDateTime(transaction.confirmed_at) : null },

@@ -6,7 +6,7 @@ export const PERMISSIONS: Record<string, string> = {
   MANAGE_RECRUITMENT: 'Manage Recruitment',
   MANAGE_TIERS: 'Manage Tiers',
   VIEW_AUDIT_LOGS: 'View Audit Logs',
-  MANAGE_SYSTEM: 'Manage Webhooks and Partners',
+  MANAGE_SYSTEM: 'Manage Partners',
   MANAGE_CATALOG: 'Manage Catalog',
 }
 
@@ -15,6 +15,17 @@ export const paysThemselves = (user: { id: string; is_owner?: boolean } | null, 
 
 /** What they read where the button would be. */
 export const ANOTHER_ADMIN_PAYS = 'Another admin of the payments has to pay you'
+
+/** Nobody writes down the gold of their own order, as its customer or its advertiser, gives it back or changes its price. The owner can. */
+export const leavesItsGold = (
+  user: { id: string; is_owner?: boolean } | null, order: { customer_id: string; advertiser_id: string | null },
+) => !!user && !user.is_owner && [order.customer_id, order.advertiser_id].includes(user.id)
+
+/** What they read where the buttons would be, in the words of the API (GOLD_OF_YOUR_OWN). */
+export const ANOTHER_ADMIN_WRITES = 'It is your own order: another admin, or the owner, writes down its gold and its price.'
+
+/** Once it is being done, there is no gold to write down in an order, nor a price to change. */
+export const hasGoldToWrite = (order: { status: string }) => !['in_progress', 'completed'].includes(order.status)
 
 /** For whoever cannot do something: who gives the permission, and where. */
 export const whoGives = (permission: string) => (

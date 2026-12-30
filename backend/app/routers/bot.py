@@ -31,7 +31,7 @@ from app.models.order import TransitionType, without_marks
 from app.models.order import FORMER_BOOSTER_STATUSES, Delivery, OrderBooster, BoosterRole, OrderBoosterStatus, AssemblyStatus
 from app.models.order import _utc_now_naive
 from app.permissions import (
-    ALL_PERMISSIONS, MANAGE_ORDERS, MANAGE_PAYMENTS, discord_admin, discord_permission, has_permission,
+    ALL_PERMISSIONS, MANAGE_ORDERS, MANAGE_PAYMENTS, discord_admin, discord_permission, has_permission, refuse_gold_of_ones_own,
 )
 from app.services.state_machine import (
     FROM_DISCORD, cancel_reason, execute_status_transition, execute_step_transition, first_started_at, record_transition, sent_back,
@@ -75,7 +75,7 @@ from app.services.order_service import (
     refuse_options_to_choose, refuse_suspended, required_options, service_price, team_for, who_earns,
 )
 from app.services.ledger import announce_written, write_down
-from app.services.payment_confirmation import confirm_if_paid, confirm_payment
+from app.services.payment_confirmation import confirm_if_paid, confirm_payment, refuse_to_confirm_ones_own
 from app.services.operations_service import current_orders_of, open_dispute
 from app.services.payment_deadline import (
     asks_for_gold, cancelled_since, latest_schedule, payment_expired, set_price, waits_for_receiver,
@@ -812,6 +812,7 @@ async def bot_order_gold(order_number: str, db: AsyncSession = Depends(get_db), 
     )
     if not order:
         raise HTTPException(404, "Order not found")
+    refuse_gold_of_ones_own(admin, order)  # here, and not after they have written the code in a window
     paid = order.gold_paid or 0
     return BotGold(
         order_number=order.order_number, status=order.status, service_name=order.sold_as(order.service) or "[Deleted Service]",
@@ -1175,6 +1176,7 @@ async def update_bot_order(
                 raise HTTPException(409, "An admin took this order back: its booster starts it")
         if new_status == OrderStatus.ROLLING:
             refuse_if_assigned(order, data.booster_discord_id)
+        refuse_to_confirm_ones_own(order, new_status, admin)
         await execute_status_transition(
             db=db,
             order=order,
@@ -1531,6 +1533,7 @@ class BotTransactionCreate(CameWith, GivenBy):
     notes: str | None = Field(None, max_length=2000)
     screenshot_url: str | None = Field(None, max_length=500)
     total_gold: int | None = Field(None, gt=0, le=999_999_999)
+    booster_discord_id: str | None = Field(None, max_length=50)  # as in TransactionCreate
 
 
 @router.post("/transactions")
@@ -1599,7 +1602,7 @@ async def get_bot_order_transactions(
 
     # Get transactions
     trans_result = await db.execute(
-        select(Transaction)
+        select(Transaction).options(selectinload(Transaction.booster))
         .where(Transaction.order_id == order.id)
         .order_by(Transaction.created_at.desc())
     )
@@ -1619,6 +1622,7 @@ async def get_bot_order_transactions(
                 "character_received": t.character_received,
                 "realm_received": t.realm_received,
                 "payment_method": t.payment_method.value if t.payment_method else None,
+                "booster_discord_username": t.booster and t.booster.discord_username,
                 "confirmed_by_discord_id": t.confirmed_by_discord_id,
                 "confirmed_at": t.confirmed_at.isoformat() if t.confirmed_at else None,
                 "notes": t.notes,

@@ -49,6 +49,7 @@ class HandOverRow(BaseModel):
     gold_paid: int
     created_at: datetime
     customer: str
+    customer_id: UUID
     advertiser: HandOverPerson
     refund: RefundSummary | None
     hand_over: HandOver
@@ -70,6 +71,7 @@ async def _rows(db: AsyncSession, *which) -> list[HandOverRow]:
         required_boosters=order.required_boosters or 1,
         character_name=order.character_name, character_realm=order.character_realm, region=order.region, faction=order.faction,
         total_gold=order.total_gold, gold_paid=order.gold_paid or 0, created_at=order.created_at, customer=order.customer.discord_username,
+        customer_id=order.customer_id,
         advertiser=HandOverPerson(
             id=order.advertiser.id, name=order.advertiser.discord_username, is_advertiser=has_role(order.advertiser, "advertiser"),
             is_banned=order.advertiser.is_banned,

@@ -13,7 +13,6 @@ import {
   TrendingUp,
   Activity,
   Settings,
-  Webhook,
   ScrollText,
   ChevronsLeft,
   ChevronsRight,
@@ -108,9 +107,8 @@ const NAV_SECTIONS: NavSection[] = [
   },
   {
     title: 'SYSTEM',
-    helpText: 'Webhooks, audit logs, and system configuration.',
+    helpText: 'Partners and audit logs.',
     items: [
-      { label: 'Webhooks', to: '/admin/system/webhooks', icon: Webhook },
       { label: 'Partners', to: '/admin/system/partners', icon: KeyRound },
       { label: 'Audit Log', to: '/admin/system/audit', icon: ScrollText },
     ],

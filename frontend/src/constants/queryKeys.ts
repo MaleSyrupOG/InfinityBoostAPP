@@ -186,14 +186,6 @@ export const QUERY_KEYS = {
     ['advertiser-application-status', discordId] as const,
 
   // ---------------------------------------------------------------------------
-  // Webhooks
-  // ---------------------------------------------------------------------------
-  webhooks: ['webhooks'] as const,
-  webhookEventTypes: ['webhook-event-types'] as const,
-  webhookDeliveries: (webhookId: string) =>
-    ['webhook-deliveries', webhookId] as const,
-
-  // ---------------------------------------------------------------------------
   // Import
   // ---------------------------------------------------------------------------
   importTemplate: ['import-template'] as const,

@@ -22,7 +22,9 @@ from app.models.operations import (
 )
 from app.routers.orders._helpers import announce_balance
 from app.services.auth import get_current_user, has_role
-from app.permissions import MANAGE_ORDERS, MANAGE_USERS, has_permission, refuse_unless_can, require_permission
+from app.permissions import (
+    MANAGE_ORDERS, MANAGE_USERS, has_permission, leaves_its_gold, refuse_gold_of_ones_own, refuse_unless_can, require_permission,
+)
 from app.services.admin_notices import Discord, tell_admins
 from app.services.bot_webhook import has_bot, tell_bot
 from app.services.operations_service import WITH_TEAM, operations_service, takes_part, team_of
@@ -462,6 +464,7 @@ async def list_disputes(
                 "run": {
                     "name": d.order.raid_run.name, "is_closed": d.order.status == OrderStatus.COMPLETED, "price": d.order.booster_pay_base,
                 } if d.order and d.order.raid_run else None,
+                "is_own": leaves_its_gold(current_user, d.order),  # another admin decides what gold it gives back
                 "category": d.category.value,
                 "subject": d.subject,
                 "status": d.status.value,
@@ -774,6 +777,10 @@ async def resolve_dispute(
     current_user: User = require_permission(MANAGE_ORDERS)
 ):
     """Resolve a dispute (admin only)."""
+    if data.refund_amount or data.resolution_type in (DisputeResolution.FULL_REFUND, DisputeResolution.PARTIAL_REFUND):
+        order = await db.scalar(select(Order).join(Dispute, Dispute.order_id == Order.id).where(Dispute.id == dispute_id))
+        if order:
+            refuse_gold_of_ones_own(current_user, order)
     try:
         dispute = await operations_service.resolve_dispute(
             db, dispute_id,

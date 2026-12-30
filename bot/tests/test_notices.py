@@ -178,6 +178,16 @@ async def test_a_notice_leads_to_its_page(api, customer_member):  # noqa: F811
     assert second == {}
 
 
+async def test_a_payout_by_hand_says_all_of_it_and_leads_nowhere(api, booster_member):  # noqa: F811
+    """No page of theirs has it, and whoever has left the boosters since could not open one."""
+    await ask(webhook_handlers.handle_booster_payout, booster_discord_id="111", order_number=NUMBER, gold_amount=5000,
+              character_received="Alt", realm_received="Draenor", service_name="Mythic+ 10")
+
+    sent, = booster_member.dms
+    assert NUMBER in sent["embed"].description
+    assert embed_fields(sent["embed"]) == {"Amount": "5,000g", "Sent To": "Alt-Draenor", "Service": "Mythic+ 10"}
+
+
 @pytest.mark.parametrize("arrives", [True, False])
 async def test_the_backend_knows_what_discord_did_not_deliver(  # noqa: F811
     arrives, api, customer_member, booster_member, fake_guild, monkeypatch,

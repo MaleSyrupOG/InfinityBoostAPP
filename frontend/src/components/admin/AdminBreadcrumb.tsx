@@ -23,7 +23,6 @@ const ROUTE_MAP: Record<string, RouteInfo> = {
   '/admin/analytics/revenue': { title: 'Revenue & Trends', breadcrumb: ['Analytics', 'Revenue & Trends'] },
   '/admin/analytics/operations': { title: 'Operations & SLA', breadcrumb: ['Analytics', 'Operations & SLA'] },
   '/admin/system/services': { title: 'Services', breadcrumb: ['System', 'Services'] },
-  '/admin/system/webhooks': { title: 'Webhooks', breadcrumb: ['System', 'Webhooks'] },
   '/admin/system/audit': { title: 'Audit Log', breadcrumb: ['System', 'Audit Log'] },
 }
 

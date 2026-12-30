@@ -193,6 +193,7 @@ export interface HandOverRow extends Pick<
 > {
   service_name: string
   customer: string
+  customer_id: string
   advertiser: { id: string; name: string; is_advertiser: boolean; is_banned: boolean }
   refund: Refund | null
   hand_over: HandOver
@@ -270,22 +271,6 @@ export const adminApi = {
     api.get('/admin/audit-logs/actions'),
   getResourceTypes: () =>
     api.get('/admin/audit-logs/resource-types'),
-
-  // Webhooks
-  getWebhooks: (activeOnly?: boolean) =>
-    api.get('/admin/webhooks', { params: { active_only: activeOnly } }),
-  createWebhook: (data: { name: string; url: string; events: string[]; secret?: string; description?: string }) =>
-    api.post('/admin/webhooks', data),
-  updateWebhook: (id: string, data: { name?: string; url?: string; events?: string[]; secret?: string; description?: string; is_active?: boolean }) =>
-    api.patch(`/admin/webhooks/${id}`, data),
-  deleteWebhook: (id: string) =>
-    api.delete(`/admin/webhooks/${id}`),
-  getWebhookEventTypes: () =>
-    api.get('/admin/webhooks/event-types'),
-  getWebhookDeliveries: (webhookId: string, params?: { status?: string; limit?: number; offset?: number }) =>
-    api.get(`/admin/webhooks/${webhookId}/deliveries`, { params }),
-  testWebhook: (webhookId: string) =>
-    api.post(`/admin/webhooks/${webhookId}/test`),
 
   // Bulk Import
   bulkImportOrders: (file: File) => {

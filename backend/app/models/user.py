@@ -119,7 +119,7 @@ class User(Base):
         "Order", back_populates="advertiser", foreign_keys="Order.advertiser_id"
     )
     confirmed_transactions: Mapped[list["Transaction"]] = relationship(
-        "Transaction", back_populates="confirmed_by_user"
+        "Transaction", back_populates="confirmed_by_user", foreign_keys="Transaction.confirmed_by"
     )
     notifications: Mapped[list["Notification"]] = relationship(
         "Notification", back_populates="user", cascade="all, delete-orphan"

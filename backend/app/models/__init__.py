@@ -26,10 +26,7 @@ from app.models.operations import (
     SLAConfig, SLABreachStatus, SLABreach,
     DISPUTE_PRIORITY_LABELS, SLA_BREACH_TYPES
 )
-from app.models.audit import (
-    AuditAction, AuditLog,
-    WebhookEventType, Webhook, WebhookDeliveryStatus, WebhookDelivery
-)
+from app.models.audit import AuditAction, AuditLog
 from app.models.booster_payment import BoosterPayment, PaymentStatus
 from app.utils.code_generation import generate_payment_code
 from app.models.advertiser_payment import AdvertiserPayment, AdvertiserPaymentStatus
@@ -62,9 +59,8 @@ __all__ = [
     "ServiceCapacity", "BoosterCapacity",
     "SLAConfig", "SLABreachStatus", "SLABreach",
     "DISPUTE_PRIORITY_LABELS", "SLA_BREACH_TYPES",
-    # Audit & Webhooks
+    # Audit
     "AuditAction", "AuditLog",
-    "WebhookEventType", "Webhook", "WebhookDeliveryStatus", "WebhookDelivery",
     # Booster Payments
     "BoosterPayment", "PaymentStatus", "generate_payment_code",
     # Advertiser Payments

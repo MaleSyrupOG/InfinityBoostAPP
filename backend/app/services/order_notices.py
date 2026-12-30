@@ -16,6 +16,7 @@ from app.models.customer_experience import STEP_INFO
 from app.models.notification import NotificationType
 from app.models.order import Order, OrderBooster, OrderBoosterStatus, OrderStatus
 from app.models.service import Service
+from app.models.transaction import Transaction
 from app.models.user import User
 from app.permissions import MANAGE_ORDERS
 from app.services.admin_notices import Discord, tell_admins
@@ -301,15 +302,14 @@ async def announce_progress(db: AsyncSession, order: Order, message: str, percen
 # ------------------------------------------------------------------------------------------ a payout by hand
 
 
-async def announce_payout_by_hand(
-    db: AsyncSession, order: Order, gold: int, character: str, realm: str, tasks: BackgroundTasks,
-) -> None:
+async def announce_payout_by_hand(db: AsyncSession, order: Order, paid: Transaction, tasks: BackgroundTasks) -> None:
     """An admin wrote down that they paid the booster of an order from before the payouts with a code."""
-    booster = await db.get(User, order.booster_id) if order.booster_id else None
+    who = paid.booster_id or order.booster_id
+    booster = await db.get(User, who) if who else None
     if booster:
         body = {
-            "booster_discord_id": booster.discord_id, "order_number": order.order_number, "gold_amount": gold,
-            "character_received": character, "realm_received": realm, "service_name": await _name_of(db, order),
+            "booster_discord_id": booster.discord_id, "order_number": order.order_number, "gold_amount": paid.gold_amount,
+            "character_received": paid.character_received, "realm_received": paid.realm_received, "service_name": await _name_of(db, order),
         }
         tasks.add_task(tell_bot, "booster-payout", body)
     await db.commit()
