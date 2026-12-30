@@ -15,10 +15,12 @@ import discord
 import pytest
 
 import looks
+from cogs.applications import SPECIALTIES
 
 BOT = Path(__file__).resolve().parents[1]
-WEB = BOT.parent / "frontend" / "src" / "utils"  # in the container, two files that checks.yaml puts there
-STATUS, STAGES = [(WEB / name).read_text(encoding="utf-8") for name in ("status.ts", "boostSteps.ts")]
+WEB = BOT.parent / "frontend" / "src" / "utils"  # in the container, the files that checks.yaml puts there
+STATUS, STAGES, PAYOUTS = [(WEB / name).read_text(encoding="utf-8") for name in ("status.ts", "boostSteps.ts", "payouts.ts")]
+CATEGORIES = (WEB.parent / "services" / "api" / "services.ts").read_text(encoding="utf-8")
 
 
 def _table(name: str) -> str:
@@ -83,10 +85,35 @@ def test_the_run_of_a_raid_has_the_names_the_colours_and_the_words_of_the_web():
     assert looks.RUN_LOOT == re.search(r"^export const runLoot = .*`(.+)`$", STATUS, re.M)[1].replace("${", "{")
 
 
-def test_who_boosts_in_a_run_is_as_on_the_web():
-    rows = re.search(r"^  signup: \{$(.*?)^  \},$", STATUS, re.S | re.M)[1]
+def test_the_same_thing_has_the_same_name_on_the_web():
+    """Whoever takes no orders was "Unavailable", "Currently Busy" and "away", and a review was "Leave Feedback" and "Rate Now"."""
+    assert looks.BOOSTER == _others("booster") == {"available": "Available", "unavailable": "Unavailable"}
+    for name in ("LEAVE_A_REVIEW", "CUSTOM_ORDER"):
+        assert getattr(looks, name) == re.search(rf"^export const {name} = '(.+)'$", STATUS, re.M)[1], name
 
-    assert looks.SIGNUP == dict(re.findall(r"(\w+): \{ label: '([^']+)'", rows)) and "declined" in looks.SIGNUP
+
+def test_what_a_booster_does_is_called_as_the_services():
+    names = dict(re.findall(r"^  (\w+): '([^']+)',$", re.search(r"^export const CATEGORY_DISPLAY.*?^\}", CATEGORIES, re.S | re.M)[0], re.M))
+
+    assert {one: name for one, (name, _) in SPECIALTIES.items()} == {one: names[one.upper()] for one in SPECIALTIES} and len(SPECIALTIES) == 5
+
+
+def _others(kind: str) -> dict[str, str]:
+    """The names of the states of what is not an order, in status.ts."""
+    rows = re.search(rf"^  {kind}: \{{$(.*?)^  \}},$", STATUS, re.S | re.M)[1]
+    return dict(re.findall(r"(\w+): \{ label: '([^']+)'", rows))
+
+
+def test_who_boosts_in_a_run_is_as_on_the_web():
+    assert looks.SIGNUP == _others("signup") and "declined" in looks.SIGNUP
+
+
+def test_a_payout_is_as_on_the_web():
+    """A code that was ready was "Pending" here, and a wrong amount was flagged there."""
+    assert looks.PAYOUT == _others("payout") and "expired" in looks.PAYOUT
+    said = re.search(r"^export const WRONG_AMOUNT = \{$(.*?)^\}$", PAYOUTS, re.S | re.M)[1]
+    assert looks.WRONG_AMOUNT == dict(re.findall(r"(\w+): '([^']+)'", said)) and len(looks.WRONG_AMOUNT) == 4
+    assert looks.PAYOUT_CODE == re.search(r"PAY-\w+", PAYOUTS)[0]
 
 
 def test_each_stage_has_the_name_and_the_icon_of_the_web():
@@ -145,6 +172,13 @@ def test_nobody_keeps_another_table():
     (r"Your Earnings|Your share|Estimated Payout|Booster Earnings", "Your Payout"),
     (r"Verification Code|verification code", "Payout Code"),
     (r"Total Gold Earned", "Value of Completed Orders"),
+    # A payment is what a customer sends, and a payout what the platform sends
+    (r"\b(Booster|Advertiser) Pays\b", "Booster Payouts and Advertiser Payouts"),
+    (r"Currently Busy|Available Now|\baway\b", "Available and Unavailable"),
+    (r"\bfeedback\b|[Ll]eave Feedback|Rate Now", "Leave a Review"),
+    (r"\[Custom( Order)?\]|Unknown Service|Boost Service", "Custom Order"),
+    (r"Payment Pref|payment method\b", "Payout Preference"),
+    (r"PAY-X|Amount Disputed|Pending Payouts|[Ee]nter Code\b|/my-earnings", "the words of the payouts of the web"),
     (r"To Be Discussed", "Price TBD"),
     (r"\d ?% cut", "the rate that the API gives"),
     (r"Create Order\b", "Browse Services or Custom Order"),

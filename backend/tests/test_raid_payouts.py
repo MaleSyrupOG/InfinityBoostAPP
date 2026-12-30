@@ -1,4 +1,4 @@
-"""After a run: Booster Pays, the reviews, the figures, and what a booster reads.
+"""After a run: Booster Payouts, the reviews, the figures, and what a booster reads.
 
 Covers:
 - One line for each booster and run, once all of its seats are closed: one amount, one code and one receipt. Nobody is paid half of it
@@ -69,7 +69,7 @@ async def _line(admin_client, who: User) -> dict | None:
     return next((one for one in queue if one["booster_id"] == str(who.id)), None)
 
 
-# ----------------------------------------------------------------------------------------- Booster Pays
+# ----------------------------------------------------------------------------------------- Booster Payouts
 
 
 async def test_a_run_is_one_line_one_code_and_one_receipt(closed, night, bea, admin_client, web, told, db_session):  # noqa: F811
@@ -81,12 +81,14 @@ async def test_a_run_is_one_line_one_code_and_one_receipt(closed, night, bea, ad
     assert (line["total_unpaid_gold"], line["order_count"], line["problem"]) == (EARNS, 1, None)
     assert [(one["order_number"], one["payout_amount"], set(one["order_ids"])) for one in line["unpaid_orders"]] == [
         (f"{night['name']} (2 seats)", EARNS, {str(first.id), str(second.id)})]
+    assert line["unpaid_orders"][0]["run_number"] == night["number"]  # the list opens the run, and not one of its seats
     opened = await admin_client.post("/booster-payments/initiate", json={
         "booster_id": str(bea.id), "amount": EARNS, "order_ids": line["unpaid_orders"][0]["order_ids"],
     })
     assert opened.status_code == 200, opened.text
     active = (await admin_client.get("/booster-payments/queue")).json()["active_payments"]
     assert [one["order_numbers"] for one in active] == [[f"{night['name']} (2 seats)"]]
+    assert active[0]["orders"] == [{"order_number": f"{night['name']} (2 seats)", "order_id": None, "run_number": night["number"]}]
     told.clear()
     assert (await admin_client.post(f"/booster-payments/{opened.json()['id']}/mark-sent")).status_code == 200
     said = told.of("payment-initiated")[0]
@@ -131,7 +133,7 @@ async def test_a_suspended_account_is_said_before_it_is_paid(started, night, rep
 
 @pytest.mark.parametrize("finished", [("Cruz",), ("Bea", "Cruz")], ids=["with another", "the leader alone"])
 async def test_who_was_left_out_is_paid_too_by_the_platform(finished, started, night, reports, closes, ana, cruz, admin_client, booster_client, heard, told, db_session):  # noqa: F811
-    """Everybody else earns the same, and it is one more line of Booster Pays."""
+    """Everybody else earns the same, and it is one more line of Booster Payouts."""
     await started()
     await reports(gone=finished)
     path = f"/admin/raids/{night['number']}/boosters/{cruz.id}/pay"
@@ -424,6 +426,11 @@ async def test_a_dispute_after_it_names_the_leader_and_the_others_read_it(closed
     assert (await web(eva, "GET", path)).json()["booster"]["name"] == "Ana"
     assert set(told.of("dispute-created")[0]["booster_discord_ids"]) == {ana.discord_id, bea.discord_id}
     assert [(await web(who, "GET", path)).status_code for who in (ana, bea, cruz)] == [200, 200, 403]
+    # Its page says what the customer paid, so the ones who boosted in the run do not open it, and their list says so
+    for who, opens in ((eva, True), (ana, False), (bea, False)):
+        listed, = (await web(who, "GET", "/operations/disputes/my")).json()["disputes"]
+        assert listed["can_open"] is (await web(who, "GET", path)).json()["can_open"] is opens
+        assert (await web(who, "GET", f"/orders/lookup/{first.order_number}")).status_code == (200 if opens else 403)
 
 
 # ----------------------------------------------------------------------------------------------- figures

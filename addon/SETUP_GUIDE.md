@@ -103,7 +103,7 @@ Shows your main character, verification status, and payout character.
 
 For advertisers who hand over the gold of their customers, and for admins who send payouts. Everything works without the addon too, with the buttons of the website and of Discord.
 
-1. **Copy the list.** Advertisers: **Copy for the Addon** in the page of the order or in My Orders, or the button under `/hand-over` in Discord. Admins: the same button in Booster Pays and Advertiser Pays, or `/payout-export` in Discord.
+1. **Copy the list.** Advertisers: **Copy for the Addon** in the page of the order or in My Orders, or the button under `/hand-over` in Discord. Admins: the same button in Booster Payouts and Advertiser Payouts, or `/payout-export` in Discord.
 2. **In WoW**, open a mailbox, type `/ib gold-list`, paste the list and press **Load**. Press **Send**: it says how many mails, how much gold and to how many characters, and asks once. Each order or payout is one mail.
 3. **Copy the code that it gives back** and paste it where you copied the list, in **Paste the Code of the Addon**, or in Discord with `/gold-sent`. It marks them all at once.
 
@@ -116,7 +116,7 @@ Good to know:
 - If a mail comes back to you, send it by hand: for the addon it was sent.
 - Gold can only go to characters of your realm, or of one that is connected to it. For the rest, trade it.
 
-**What arrived (admins).** The addon keeps the mails with gold and the code of an order (`PAY-...`) as their subject from when you open the mailbox, also if you take the gold first. Type `/ib arrived`, press **Copy the New Ones**, and paste the code in **Paste What Arrived in Your Mail** (Advertiser Pays or Transactions, on the website) or in Discord with `/admin arrived`. You read what each mail would do, and nothing is written down until you say yes.
+**What arrived (admins).** The addon keeps the mails with gold and the code of an order (`PAY-...`) as their subject from when you open the mailbox, also if you take the gold first. Type `/ib arrived`, press **Copy the New Ones**, and paste the code in **Paste What Arrived in Your Mail** (Advertiser Payouts or Transactions, on the website) or in Discord with `/admin arrived`. You read what each mail would do, and nothing is written down until you say yes.
 
 ---
 

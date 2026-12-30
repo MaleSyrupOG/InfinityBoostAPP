@@ -2,6 +2,8 @@ import logging
 
 import discord
 from discord.ext import commands
+
+import looks
 from cogs.base import BaseCog
 from discord import app_commands
 from config import Config
@@ -16,7 +18,7 @@ class PaymentsCog(BaseCog):
 
     @app_commands.command(name="confirm-payout", description="Confirm you received a payout")
     @app_commands.checks.cooldown(1, 60.0)
-    @app_commands.describe(code="The payout code that you received (PAY-XXXXXX)")
+    @app_commands.describe(code=f"The payout code that you received (e.g., {looks.PAYOUT_CODE})")
     async def confirm_payout(self, interaction: discord.Interaction, code: str):
         await interaction.response.defer(ephemeral=True)
 

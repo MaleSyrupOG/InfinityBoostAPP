@@ -216,6 +216,6 @@ test('the shifts of the boosters are read as UTC', async ({ page }) => {
   await openCatalogue(page);
   await page.goto('/admin/analytics/operations');
 
-  await expect(page.getByRole('row', { name: /Ana/ })).toContainText('3/28/2027, 12:30:00 AM');
-  await expect(page.getByRole('row', { name: /Ana/ })).toContainText('3/28/2027, 5:00:00 AM');
+  await expect(page.getByRole('row', { name: /Ana/ })).toContainText('Mar 28, 12:30 AM');
+  await expect(page.getByRole('row', { name: /Ana/ })).toContainText('Mar 28, 05:00 AM');
 });

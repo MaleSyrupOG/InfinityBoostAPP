@@ -19,7 +19,6 @@ from app.services.booster_payouts import paid_orders, refuse_if_paid
 from app.routers.orders.completion import complete
 from app.routers.orders.crud import mark_handed_over, mark_payment_sent
 from app.routers.orders.refunds import BotReceipt, SendRefund, confirm_discord, send_discord
-from app.routers.services import category_name
 from app.schemas.order import CollectedBy, HandOver, PayTo, RefundSummary
 from app.schemas.raid import SeatOfOrder
 from app.schemas.transaction import CameWith, GivenBy, TransactionCreate
@@ -108,6 +107,7 @@ from app.routers.orders._helpers import (
 from app.services.audit_service import log_audit_event, log_order_event
 from app.services.screenshots import CAPTION_LENGTH, add_screenshot, announce_screenshots, waiting_for_discord
 from app.models.audit import AuditAction
+from app.wording import category_name, counted
 
 logger = logging.getLogger(__name__)
 
@@ -445,7 +445,7 @@ async def create_bot_order(
             raise HTTPException(422, "Provide a future time with a UTC offset")
         if requested > latest_schedule().replace(tzinfo=timezone.utc):
             days = get_settings().schedule_max_days
-            raise HTTPException(422, f"Provide a time within the next {days} day{'' if days == 1 else 's'}")
+            raise HTTPException(422, f"Provide a time within the next {counted(days, 'day')}")
         scheduled_for = requested.astimezone(timezone.utc).replace(tzinfo=None)
 
     # Validate region and faction -- reject invalid values instead of silently
@@ -635,7 +635,7 @@ async def create_bot_order(
     )
     await log_audit_event(
         db, AuditAction.ORDER_CREATED, author, resource_type="order", resource_id=order_number,
-        resource_name=f"{order_number} - {order.sold_as(service) or data.service_name}",
+        resource_name=f"{order_number} - {order.sold_as(service)}",
         details={
             "source": "discord", "service_id": str(service.id) if service else None, "character_name": data.character_name,
             "region": region.value, "total_gold": total_gold, **({"advertiser_collects": True} if data.advertiser_collects else {}),
@@ -700,7 +700,7 @@ async def get_bot_order(
         if booster:
             booster_discord_id = booster.discord_id
 
-    service_name = order.sold_as(service) or "Custom Order"  # as on its page
+    service_name = order.sold_as(service)  # as on its page
 
     return BotOrderResponse(
         id=str(order.id),
@@ -818,7 +818,7 @@ async def bot_order_gold(order_number: str, db: AsyncSession = Depends(get_db), 
     refuse_gold_of_ones_own(admin, order)  # here, and not after they have written the code in a window
     paid = order.gold_paid or 0
     return BotGold(
-        order_number=order.order_number, status=order.status, service_name=order.sold_as(order.service) or "[Deleted Service]",
+        order_number=order.order_number, status=order.status, service_name=order.sold_as(order.service),
         character_name=order.character_name, character_realm=order.character_realm, total_gold=order.total_gold, gold_paid=paid,
         left=max(0, order.total_gold - paid), is_sent=order.payment_submitted_at is not None, code=order.verification_code,
         refund=order.refund, customer_discord_id=order.customer.discord_id,
@@ -907,7 +907,7 @@ async def export_order(
             })
 
     return {
-        "order_number": order.order_number, "service_name": order.sold_as(order.service) or "[Deleted Service]",
+        "order_number": order.order_number, "service_name": order.sold_as(order.service),
         "character_name": order.character_name, "character_realm": order.character_realm, "boosters": boosters,
     }
 
@@ -1009,7 +1009,7 @@ async def list_bot_orders(
         service = order.service
         booster_discord_id = order.booster.discord_id if order.booster else None
 
-        service_name = order.sold_as(service) or "Custom Order"
+        service_name = order.sold_as(service)
 
         response.append({
             "id": str(order.id),
@@ -1564,7 +1564,7 @@ async def create_bot_transaction(
     payment_method = validate_enum(data.payment_method.lower(), PaymentMethod, "payment_method")
     transaction_type = validate_enum(data.type.lower(), TransactionType, "type")
     if transaction_type == TransactionType.PAYOUT and order.required_boosters > 1:
-        raise HTTPException(409, "Use Booster Pays to pay each team member individually")
+        raise HTTPException(409, "Use Booster Payouts to pay each team member individually")
     asked = TransactionCreate(**{
         **data.model_dump(exclude={"confirmed_by_discord_id"}), "payment_method": payment_method, "type": transaction_type,
     })
@@ -1890,7 +1890,7 @@ async def get_booster_orders(
     for order in orders:
         # Get service name
         service = await db.get(Service, order.service_id) if order.service_id else None
-        service_name = order.sold_as(service) or "[Unknown]"
+        service_name = order.sold_as(service)
 
         # Get customer info
         customer_result = await db.execute(select(User).where(User.id == order.customer_id))
@@ -1955,7 +1955,7 @@ async def bot_start_roll(
 
     # Get service name
     service = await db.get(Service, order.service_id) if order.service_id else None
-    service_name = order.sold_as(service) or "[Unknown]"
+    service_name = order.sold_as(service)
 
     await reset_round(db, order)
 
@@ -2237,7 +2237,7 @@ async def bot_get_advertiser_orders(
     for order in orders:
         # Get service name
         service = await db.get(Service, order.service_id) if order.service_id else None
-        service_name = order.sold_as(service) or "[Unknown]"
+        service_name = order.sold_as(service)
 
         response.append({
             "advertiser_cut": order_commission(order, current_rate_bp),
@@ -2536,7 +2536,7 @@ async def bot_accept_invitation(
     order, ob = await _lock_invitation(db, order_booster_id)
 
     # Capture service name before refresh() invalidates the eagerly-loaded relationship
-    service_name = order.sold_as(order.service) or "N/A"
+    service_name = order.sold_as(order.service)
 
     try:
         await assembly_service.accept_invitation(db, ob, order=order)

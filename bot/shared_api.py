@@ -14,6 +14,7 @@ from urllib.parse import urlencode
 import aiohttp
 
 from validation import as_text
+from wording import percent
 
 logger = logging.getLogger(__name__)
 
@@ -501,7 +502,7 @@ class SharedAPIClient:
     async def get_booster_rate(self) -> str:
         """What the boosters of an order earn of its price: "65%". Empty if the API does not say it."""
         rate = (await self._get_config()).get("booster_earnings_rate")
-        return f"{rate * 100:g}%" if rate else ""
+        return percent(rate * 100) if rate else ""
 
     async def get_friend_reward(self) -> str | None:
         """What the code of a friend gives now, in the words of the API. None while it is off, or if the API does not say."""

@@ -7,7 +7,7 @@ import { QUERY_KEYS } from '../../../constants/queryKeys'
 import { ConfirmAction, useToast } from '../../../components/admin/shared'
 import QueryError from '../../../components/ui/QueryError'
 import { apiReason } from '../../../utils/apiError'
-import { regionAndFaction } from '../../../utils/format'
+import { counted, regionAndFaction } from '../../../utils/format'
 
 const REGIONS = ['eu', 'us', 'kr', 'tw'] as const
 const FACTIONS = ['alliance', 'horde'] as const
@@ -228,7 +228,7 @@ export default function ReceiversTab() {
                 {none && (
                   <p className={`text-sm mt-1 ${none.waiting ? 'text-yellow-400' : 'text-gray-500'}`}>
                     No character. {none.waiting
-                      ? `${none.waiting} unpaid order${none.waiting === 1 ? ' waits' : 's wait'} for one.`
+                      ? `${counted(none.waiting, 'unpaid order waits', 'unpaid orders wait')} for one.`
                       : 'Its customers wait for an admin in their ticket.'}
                   </p>
                 )}

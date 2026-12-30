@@ -17,6 +17,7 @@ from app.schemas.game import GameCreate, GameUpdate, GameResponse
 from app.services.auth import get_admin_user
 from app.permissions import require_permission, MANAGE_CATALOG
 from app.models.user import User
+from app.wording import counted
 
 logger = logging.getLogger(__name__)
 
@@ -212,7 +213,7 @@ async def delete_game(
     if service_count > 0:
         raise HTTPException(
             status_code=400,
-            detail=f"Cannot delete game: {service_count} service(s) are assigned to it. Reassign or remove them first.",
+            detail=f"Cannot delete game: {counted(service_count, 'service is', 'services are')} assigned to it. Reassign or remove them first.",
         )
 
     await db.delete(game)

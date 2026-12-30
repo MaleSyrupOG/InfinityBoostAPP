@@ -152,7 +152,7 @@ async def test_a_seat_of_a_run_is_not_paid_like_this(side, pays, schedule, leo, 
     order = await reserved(leo, run)
 
     assert _refusal(await pays(side, order, boris)) == (
-        409, f"This order is a seat of {run['name']}. Booster Pays pays its boosters, once the run is closed")
+        409, f"This order is a seat of {run['name']}. Booster Payouts pays its boosters, once the run is closed")
     assert await db_session.scalar(select(func.count(Transaction.id)).where(
         Transaction.order_id == order.id, Transaction.type == "PAYOUT")) == 0
 

@@ -466,7 +466,7 @@ async def test_the_admins_read_all_of_them_in_one_notice(says, with_them, places
     assert (notice["title"], notice["call_admins"], notice["ticket"]) == ("Hand-over Marked as Sent", True, None)
     assert notice["message"] == (
         "Bruno says that they mailed 160,000g of 2 orders. It can take an hour to arrive. Look for it in the mail, and write it down in "
-        f"Advertiser Pays.\n{first.order_number}: 80,000g to Goldvault-Draenor\n{second.order_number}: 80,000g to Goldvault-Draenor")
+        f"Advertiser Payouts.\n{first.order_number}: 80,000g to Goldvault-Draenor\n{second.order_number}: 80,000g to Goldvault-Draenor")
 
 
 async def test_one_that_is_refused_does_not_stop_the_others(says, with_them, made, places, us, db_session):  # noqa: F811
@@ -681,7 +681,7 @@ async def test_a_payout_whose_code_ran_out_is_sent_with_another_one(known, kind,
         payment.expire()
     await db_session.commit()
 
-    new_code = "" if kind == "booster" else " Give it to them: it is in Advertiser Pays, in View Code."  # a booster gets it in Discord
+    new_code = "" if kind == "booster" else " Give it to them: it is in Advertiser Payouts, in View Code."  # a booster gets it in Discord
     assert await says(us.goldie, sent((row, 10_000))) == [(
         "done", f"Its 10,000g is marked as sent. Its code had run out, so it has a new one.{new_code} They confirm it with their code once they "
         "have it.")]
@@ -720,7 +720,7 @@ async def test_only_who_opened_a_payout_can_give_its_new_code(to_send, says, us,
 
     (_, text), = await says(admin_user, sent((row, 10_000)))
 
-    assert "so it has a new one. Goldie gives it to them: only they see it, in Advertiser Pays." in text
+    assert "so it has a new one. Goldie gives it to them: only they see it, in Advertiser Payouts." in text
 
 
 async def test_who_opened_again_what_they_had_sent_reads_that_it_was_them(to_send, says, us, as_user, db_session):  # noqa: F811

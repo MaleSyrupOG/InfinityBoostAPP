@@ -1,5 +1,5 @@
 import StatusBadge from '../../components/ui/StatusBadge'
-import { formatGold } from '../../utils/format'
+import { counted, formatGold } from '../../utils/format'
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { useAuth } from '../../context/AuthContext'
@@ -7,8 +7,10 @@ import { hasRole } from '../../services/api/auth'
 import { advertiserApi } from '../../services/api'
 import type { CommissionEntry } from '../../services/api'
 import EmptyState from '../../components/EmptyState'
+import OrderNumber from '../../components/OrderNumber'
 import { SEO } from '../../components/SEO'
 import { parseDiscordRoles } from '../../utils/discord'
+import { soldAs } from '../../utils/status'
 
 interface SectionCardProps {
   title: string
@@ -25,7 +27,7 @@ function SectionCard({ title, count, totalCommissionGold, colorClass, bgClass }:
         {formatGold(totalCommissionGold)}
       </div>
       <div className="text-gray-400 mt-1">{title}</div>
-      <div className="text-gray-500 text-sm mt-0.5">{count} order{count !== 1 ? 's' : ''}</div>
+      <div className="text-gray-500 text-sm mt-0.5">{counted(count, 'order')}</div>
     </div>
   )
 }
@@ -36,10 +38,10 @@ interface EntryRowProps {
 
 function EntryRow({ entry }: EntryRowProps) {
   return (
-    <div className="flex items-center justify-between py-2 border-b border-gray-700 last:border-b-0">
+    <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 py-2 border-b border-gray-700 last:border-b-0">
       <div className="flex items-center gap-3 min-w-0">
-        <span className="text-sm font-mono text-gray-300 shrink-0">{entry.order_number}</span>
-        <span className="text-sm text-gray-400 truncate">{entry.service_name ?? '[Custom]'}</span>
+        <OrderNumber number={entry.order_number} className="text-sm shrink-0" />
+        <span className="text-sm text-gray-400 truncate">{soldAs(entry)}</span>
       </div>
       <div className="flex items-center gap-3 shrink-0">
         <span className="text-sm text-gray-400">{formatGold(entry.order_gold)}</span>
@@ -69,7 +71,7 @@ function CollapsibleSection({ title, colorClass, entries }: CollapsibleSectionPr
       >
         <span className={`font-bold ${colorClass}`}>{title}</span>
         <span className="text-gray-400 text-sm">
-          {entries.length} entr{entries.length !== 1 ? 'ies' : 'y'} {expanded ? '▾' : '▸'}
+          {counted(entries.length, 'entry', 'entries')} {expanded ? '▾' : '▸'}
         </span>
       </button>
       {expanded && (

@@ -1,4 +1,4 @@
-import { formatGold } from '../../utils/format'
+import { counted, formatGold, formatPercent } from '../../utils/format'
 import { useQuery } from '@tanstack/react-query'
 import { customerApi } from '../../services/api'
 import type { MilestoneProgress } from '../../services/api'
@@ -24,7 +24,7 @@ function MilestoneItem({ milestone, completedOrders }: { milestone: MilestonePro
   const rewardLabel = milestone.reward_type === 'bonus_gold'
     ? `${formatGold(milestone.reward_value)} bonus`
     : milestone.reward_type === 'discount_code'
-    ? `${milestone.reward_value}% code`
+    ? `${formatPercent(milestone.reward_value)} code`
     : 'Recognition'
 
   return (
@@ -40,7 +40,7 @@ function MilestoneItem({ milestone, completedOrders }: { milestone: MilestonePro
         {milestone.label}
       </div>
       <div className="text-xs text-gray-500 mt-0.5">
-        {milestone.order_threshold} orders
+        {counted(milestone.order_threshold, 'order')}
       </div>
 
       {/* Progress bar */}

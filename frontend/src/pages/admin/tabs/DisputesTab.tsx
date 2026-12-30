@@ -1,17 +1,18 @@
 import { useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
-import { Link, useSearchParams } from 'react-router'
+import { useSearchParams } from 'react-router'
 import { operationsApi, Dispute } from '../../../services/api'
 import { QUERY_KEYS } from '../../../constants/queryKeys'
-import { ROUTES } from '../../../constants/routes'
 import { DataTable, type Column, SlidePanel, useToast } from '../../../components/admin/shared'
 import { GAME_ROLE_LABELS } from '../../../utils/wow-constants'
+import OrderLink from '../../../components/admin/OrderLink'
 import DisputeEvidence, { useDisputeDetail } from '../../../components/DisputeEvidence'
 import { FailedQuery } from '../../../components/ui/QueryError'
 import StatusBadge from '../../../components/ui/StatusBadge'
 import { DISPUTE_STATES, stateOf } from '../../../utils/status'
 import { apiReason } from '../../../utils/apiError'
-import { formatGold, refunded, utcDate } from '../../../utils/format'
+import { formatGold, formatPercent, refunded } from '../../../utils/format'
+import { formatLocalTime } from '../../../utils/orderTime'
 import { ANOTHER_ADMIN_WRITES } from '../../../utils/permissions'
 
 const TEAM_STATES = { leader: 'Leader', member: null, former: 'Former member' }
@@ -103,7 +104,7 @@ export default function DisputesTab() {
       key: 'order_number',
       header: 'Order',
       sortable: true,
-      render: (dispute) => <span className="font-medium">{dispute.order_number || '-'}</span>,
+      render: (dispute) => (dispute.order_number ? <OrderLink number={dispute.order_number} id={dispute.order_id} /> : <span>-</span>),
     },
     {
       key: 'customer_name',
@@ -182,7 +183,7 @@ export default function DisputesTab() {
               <div className="text-xs text-gray-400">Resolved</div>
             </div>
             <div className="bg-midnight-deep rounded-lg p-4 text-center">
-              <div className="text-2xl font-bold text-wow-gold">{disputeStatsData.data.resolution_rate}%</div>
+              <div className="text-2xl font-bold text-wow-gold">{formatPercent(disputeStatsData.data.resolution_rate)}</div>
               <div className="text-xs text-gray-400">Resolution Rate</div>
             </div>
           </div>
@@ -214,9 +215,7 @@ export default function DisputesTab() {
           : <p className="text-gray-400">Loading…</p>)}
         {dispute && (
           <div className="space-y-4">
-            <p className="text-sm text-gray-400">
-              Order: <Link to={ROUTES.adminOrderDetail(dispute.order_id)} className="text-wow-gold hover:underline">{dispute.order_number || dispute.order_id}</Link>
-            </p>
+            <p className="text-sm text-gray-400">Order: <OrderLink number={dispute.order_number || dispute.order_id} id={dispute.order_id} /></p>
 
             <div className="grid grid-cols-2 gap-4 text-sm">
               <div>
@@ -245,7 +244,7 @@ export default function DisputesTab() {
               </div>
               <div>
                 <span className="text-gray-400">Created:</span>
-                <span className="ml-2">{utcDate(dispute.created_at).toLocaleString('en-US')}</span>
+                <span className="ml-2">{formatLocalTime(dispute.created_at)}</span>
               </div>
             </div>
 
@@ -360,7 +359,7 @@ export default function DisputesTab() {
                   <p className="text-sm whitespace-pre-wrap break-words"><span className="text-gray-400">Notes:</span> {detail.resolution.notes}</p>
                 )}
                 {dispute.resolved_at && (
-                  <p className="text-sm"><span className="text-gray-400">Resolved:</span> {utcDate(dispute.resolved_at).toLocaleString('en-US')}</p>
+                  <p className="text-sm"><span className="text-gray-400">Resolved:</span> {formatLocalTime(dispute.resolved_at)}</p>
                 )}
               </div>
             )}

@@ -1,4 +1,4 @@
-import { formatGold } from '../../utils/format'
+import { counted, formatGold } from '../../utils/format'
 import { useQuery } from '@tanstack/react-query'
 import { Link } from 'react-router'
 import { advertiserApi } from '../../services/api'
@@ -41,7 +41,7 @@ function AdvertiserStatsBar() {
   // Each one opens the page that says what to do
   const debts = [
     ...(owes > 0 ? [{ name: 'You Owe', what: formatGold(owes), to: ROUTES.advertiserEarnings }] : []),
-    ...(orders > 0 ? [{ name: 'To Hand Over', what: `${formatGold(gold)}, ${orders} order${orders === 1 ? '' : 's'}`, to: ROUTES.advertiserOrders }] : []),
+    ...(orders > 0 ? [{ name: 'To Hand Over', what: `${formatGold(gold)}, ${counted(orders, 'order')}`, to: ROUTES.advertiserOrders }] : []),
   ]
 
   return (

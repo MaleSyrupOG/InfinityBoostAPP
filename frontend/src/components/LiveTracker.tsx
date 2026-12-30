@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { customerExperienceApi, LiveTracking } from '../services/api'
 import { BOOST_STEPS } from '../utils/boostSteps'
-import { utcDate } from '../utils/format'
+import { formatDateTime, formatDuration, formatPercent } from '../utils/format'
 
 interface LiveTrackerProps {
   orderId: string
@@ -41,13 +41,7 @@ export default function LiveTracker({ orderId, orderStatus, isWsConnected = fals
 
   const currentStepIndex = BOOST_STEPS.findIndex(step => step.value === (tracking.current_step || 'waiting'))
 
-  const formatTime = (dateString: string | null) => {
-    if (!dateString) return 'N/A'
-    return utcDate(dateString).toLocaleTimeString('en-US', {
-      hour: '2-digit',
-      minute: '2-digit',
-    })
-  }
+  const moment = (value: string | null) => (value ? formatDateTime(value) : 'N/A')
 
   return (
     <div className="card p-6">
@@ -61,7 +55,7 @@ export default function LiveTracker({ orderId, orderStatus, isWsConnected = fals
           )}
         </h3>
         {eta?.progress_percent !== null && eta?.progress_percent !== undefined && (
-          <span className="text-wow-gold font-bold">{eta.progress_percent}% Complete</span>
+          <span className="text-wow-gold font-bold">{formatPercent(eta.progress_percent)} Complete</span>
         )}
       </div>
 
@@ -71,7 +65,7 @@ export default function LiveTracker({ orderId, orderStatus, isWsConnected = fals
         <div className="text-gray-400">{tracking.step_description}</div>
         {tracking.step_updated_at && (
           <div className="text-xs text-gray-500 mt-2">
-            Updated at {formatTime(tracking.step_updated_at)}
+            Updated at {moment(tracking.step_updated_at)}
           </div>
         )}
       </div>
@@ -110,17 +104,17 @@ export default function LiveTracker({ orderId, orderStatus, isWsConnected = fals
         <div className="grid grid-cols-2 gap-4 pt-4 border-t border-gray-700">
           <div>
             <div className="text-gray-400 text-sm">Started At</div>
-            <div className="font-medium">{formatTime(eta.started_at)}</div>
+            <div className="font-medium">{moment(eta.started_at)}</div>
           </div>
           <div>
             <div className="text-gray-400 text-sm">Est. Completion</div>
-            <div className="font-medium text-wow-gold">{formatTime(eta.estimated_completion)}</div>
+            <div className="font-medium text-wow-gold">{moment(eta.estimated_completion)}</div>
           </div>
           {eta.remaining_minutes !== null && eta.remaining_minutes > 0 && (
             <div className="col-span-2">
               <div className="text-gray-400 text-sm">Time Remaining</div>
               <div className="font-medium text-green-400">
-                ~{eta.remaining_minutes} minute{eta.remaining_minutes !== 1 ? 's' : ''}
+                {formatDuration(eta.remaining_minutes)}
               </div>
             </div>
           )}

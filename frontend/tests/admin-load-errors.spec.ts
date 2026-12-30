@@ -58,8 +58,8 @@ for (const [name, path, whats, lies] of [
   ['the operations', '/admin/analytics/operations', ['the SLA figures', 'the SLA rules', 'the SLA breaches', 'how the boosters are ranked', 'the booster shifts'],
     ['No SLA rules configured. Add one to start monitoring.', 'No SLA breaches', 'No boosters available', 'No shifts scheduled']],
   ['the disputes', '/admin/orders/disputes', ['the disputes'], ['No disputes found']],
-  ['the pays of the advertisers', '/admin/payments/advertiser', ['the advertiser earnings', 'the advertiser payments'],
-    ['No unpaid advertisers in the queue', 'No advertiser earnings yet', 'No advertiser payments yet', '0g']],
+  ['the payouts of the advertisers', '/admin/payments/advertiser', ['the advertiser earnings', 'the advertiser payouts'],
+    ['No unpaid advertisers in the queue', 'No advertiser earnings yet', 'No advertiser payouts yet', '0g']],
   ['the analytics', '/admin/analytics/revenue', ['the order volume', 'the revenue', 'the services by revenue', 'the peak hours',
     'the customer retention', 'the customer lifetime value', 'the advertiser analytics', 'the booster performance'], ['No boosters found']],
 ] as const) {
@@ -117,7 +117,7 @@ for (const [name, path, asked, answer, shown, message] of [
 /** What the audit log, the transactions, the statistics, the receivers and the rates say when it works. */
 const TIER = {
   id: 'silver', tier_level: 'silver', display_name: 'Silver', min_orders_30d: 10, min_completion_rate: 0.8, how_to_reach: '10 completed orders in 30 days',
-  commission_rate_bp: 2000, commission_rate_display: '20.00%', booster_rate_bp: 6500, platform_rate_bp: 1500, color: '#C0C0C0', sort_order: 1,
+  commission_rate_bp: 2000, commission_rate_display: '20%', booster_rate_bp: 6500, platform_rate_bp: 1500, color: '#C0C0C0', sort_order: 1,
   is_active: true, updated_at: '2026-12-28T10:00:00.123456',
 };
 for (const [name, path, asked, answer, shown] of [

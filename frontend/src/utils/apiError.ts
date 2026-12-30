@@ -1,3 +1,5 @@
+import { showTimes } from './format'
+
 interface FieldReason {
   type?: string
   loc?: (string | number)[]
@@ -21,7 +23,8 @@ interface NamedReason {
 }
 
 /** Why the API refused something: a text, a list with one reason for each field with a wrong value, or an object with
- *  the reason and what it is about. Never show `detail` as it comes: a list of objects breaks the page. */
+ *  the reason and what it is about. Never show `detail` as it comes: a list of objects breaks the page. An hour in it is said on the
+ *  clock of who reads it. */
 export function apiReason(error: unknown, fallback: string): string {
   const detail = (error as { response?: { data?: { detail?: unknown } } } | null)?.response?.data?.detail
   let reason = Array.isArray(detail) ? fieldReasons(detail) : detail
@@ -29,5 +32,5 @@ export function apiReason(error: unknown, fallback: string): string {
     const { message, conflicting_sale: sale } = reason as NamedReason
     reason = message && sale ? `${message}: ${sale.name}` : message
   }
-  return typeof reason === 'string' && reason ? reason : fallback
+  return typeof reason === 'string' && reason ? showTimes(reason) : fallback
 }

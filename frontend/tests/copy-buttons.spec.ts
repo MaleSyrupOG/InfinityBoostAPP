@@ -16,7 +16,7 @@ const EARNING = {
 };
 const PAYOUT = {
   id: 'pay-1', amount: 8000, status: 'awaiting_confirmation', admin_id: 'admin-1', admin_name: 'Boss', created_at: at, sent_at: at, confirmed_at: null,
-  expires_at: '2126-12-27T18:30:00', order_ids: [], order_numbers: [], wrong_amount: null, payment_code: null, notes: null,
+  expires_at: '2126-12-27T18:30:00', order_ids: [], order_numbers: [], orders: [], wrong_amount: null, payment_code: null, notes: null,
 };
 
 /** Answers a POST of the API, which the others do not. */
@@ -49,10 +49,10 @@ const PLACES: { what: string; copied: string; said: string; show: (page: Page) =
     },
   },
   {
-    what: 'the code of a payment to an advertiser', copied: 'ADV-VIEW42', said: 'Code copied',
+    what: 'the code of a payout to an advertiser', copied: 'ADV-VIEW42', said: 'Code copied',
     show: async (page) => {
       await open(page, 'admin', '/admin/payments/advertiser', { answers: advertiserPays });
-      await page.getByRole('row').filter({ hasText: 'Awaiting Advertiser' }).click();
+      await page.getByRole('row').filter({ hasText: 'Awaiting Confirmation' }).click();
       await page.getByRole('button', { name: 'View Code' }).click();
     },
   },
@@ -64,7 +64,7 @@ const PLACES: { what: string; copied: string; said: string; show: (page: Page) =
         '/booster-payments': { payments: [{ ...PAYOUT, booster_id: 'booster-1', booster_name: 'Ana' }], total: 1 },
         '/booster-payments/pay-1/code': { payment_code: 'PAY-VIEW42', expires_at: PAYOUT.expires_at },
       } });
-      await page.getByRole('row').filter({ hasText: 'Awaiting Booster' }).click();
+      await page.getByRole('row').filter({ hasText: 'Awaiting Confirmation' }).click();
       await page.getByRole('button', { name: 'View Code' }).click();
     },
   },

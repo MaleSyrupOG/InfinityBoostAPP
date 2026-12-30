@@ -42,7 +42,7 @@ async def get_public_config(db: AsyncSession = Depends(get_db)) -> PublicConfigR
         schedule_max_days=settings.schedule_max_days,
         advertiser_rates=[
             AdvertiserRate(
-                tier=config.tier_level.value, name=config.display_name, rate_display=f"{config.commission_rate_bp / 100:g}%",
+                tier=config.tier_level.value, name=config.display_name, rate_display=config.commission_rate_display,
                 how_to_reach=how_to_reach(config),
             ) for config in await get_active_configs(db)
         ],

@@ -26,6 +26,7 @@ from app.services.audit_service import log_audit_event
 from app.services.collected_notices import announce_paid_back, tell_not_to_send
 from app.services.commission_service import ENDED, advertiser_totals, kept_while_they_go_on, paid_commissions
 from app.services.notification_service import notify_person, send_discord_notification
+from app.wording import PAYOUT_STATES
 
 router = APIRouter(
     prefix="/advertiser-payments",
@@ -74,6 +75,7 @@ class PaymentResponse(BaseModel):
     notes: str | None
     kind: str  # AdvertiserPayment.kind
     kept_order_number: str | None  # what was kept of that order, or paid back of it
+    kept_order_id: UUID | None
 
 
 class AdvertiserPaymentResponse(BaseModel):
@@ -147,7 +149,7 @@ STARTED = (AdvertiserPaymentStatus.PENDING.value, AdvertiserPaymentStatus.AWAITI
 
 def _in_place_of(replaced: Sequence[int]) -> str:
     others = " and ".join(f"{gold:,}g" for gold in replaced)
-    return f", in place of the one{'s' if len(replaced) > 1 else ''} of {others}" if replaced else ""
+    return f", in place of {'the ones' if len(replaced) > 1 else 'the one'} of {others}" if replaced else ""
 
 
 async def _tell_started(
@@ -162,7 +164,7 @@ async def _tell_started(
     await notify_person(
         db, advertiser, NotificationType.PAYMENT_RECEIVED, "Payout Replaced" if replaced else "Payout Started",
         f"An admin has started a payout of {payment.amount:,}g for you{_in_place_of([one.amount for one, _ in replaced])}. "
-        "They give you its code: write it in Payments once you have the gold.",
+        "They give you its code: write it in Payouts once you have the gold.",
         tasks, status="payout_started", url="/advertiser/earnings",
     )
     for one, opener in replaced:
@@ -302,7 +304,7 @@ async def tell_sent_late(
     await notify_person(
         db, payment.advertiser, NotificationType.PAYMENT_RECEIVED, "New Payout Code",
         f"Your payout of {payment.amount:,}g was sent{_in_place_of(known)}. Its code had run out, so it has a new one, and no other works. An "
-        "admin gives it to you: write it in Payments once you have the gold. A mail can take an hour to arrive.",
+        "admin gives it to you: write it in Payouts once you have the gold. A mail can take an hour to arrive.",
         tasks, status="payout_started", url="/advertiser/earnings",
     )
 
@@ -407,22 +409,22 @@ async def mark_payment_sent(
     payment = result.scalar_one_or_none()
 
     if not payment:
-        raise HTTPException(status_code=404, detail="Payment not found")
+        raise HTTPException(status_code=404, detail="Payout not found")
     refuse_to_pay_oneself(admin, payment.advertiser_id)
 
     if payment.status != AdvertiserPaymentStatus.PENDING.value:
-        raise HTTPException(status_code=400, detail=f"Payment is already {payment.status}")
+        raise HTTPException(status_code=400, detail=f"This payout cannot be marked as sent: it is {PAYOUT_STATES[payment.status]}")
 
     if payment.is_expired:
         payment.expire()
         await db.commit()
-        raise HTTPException(status_code=400, detail="Payment code has expired")
+        raise HTTPException(status_code=400, detail="Payout code has expired")
 
     payment.mark_as_sent()
     await db.commit()
 
     return {
-        "message": "Payment marked as sent",
+        "message": "Payout marked as sent",
         "status": payment.status,
         "awaiting_confirmation_from": payment.advertiser.discord_username
     }
@@ -441,13 +443,13 @@ async def get_payment_code(
     payment = result.scalar_one_or_none()
 
     if not payment:
-        raise HTTPException(status_code=404, detail="Payment not found")
+        raise HTTPException(status_code=404, detail="Payout not found")
 
     if payment.admin_id != admin.id:
         raise HTTPException(status_code=403, detail="Only the initiating admin can view this code")
 
     if payment.is_expired:
-        raise HTTPException(status_code=400, detail="Payment code has expired")
+        raise HTTPException(status_code=400, detail="Payout code has expired")
 
     return {
         "payment_code": payment.payment_code,
@@ -472,10 +474,10 @@ async def cancel_payment(
     payment = result.scalar_one_or_none()
 
     if not payment:
-        raise HTTPException(status_code=404, detail="Payment not found")
+        raise HTTPException(status_code=404, detail="Payout not found")
 
     if payment.status == AdvertiserPaymentStatus.CONFIRMED.value:
-        raise HTTPException(status_code=400, detail="Cannot cancel a confirmed payment")
+        raise HTTPException(status_code=400, detail="Cannot cancel a confirmed payout")
 
     was_started = payment.status in STARTED and not payment.is_expired
     payment.cancel()
@@ -487,7 +489,7 @@ async def cancel_payment(
             background_tasks, status="payout_cancelled", url="/advertiser/earnings",
         )
 
-    return {"message": "Payment cancelled", "status": payment.status}
+    return {"message": "Payout cancelled", "status": payment.status}
 
 
 @router.get("", response_model=PaymentListResponse)
@@ -542,6 +544,7 @@ async def list_payments(
                 notes=p.notes,
                 kind=p.kind,
                 kept_order_number=numbers[p.of_order_id].order_number if p.of_order_id else None,
+                kept_order_id=p.of_order_id,
             )
             for p in payments
         ],
@@ -662,21 +665,21 @@ async def confirm_payment(
     payment = result.scalar_one_or_none()
 
     if not payment:
-        raise HTTPException(status_code=404, detail="Invalid payment code")
+        raise HTTPException(status_code=404, detail="Invalid payout code")
 
     if payment.advertiser_id != user.id:
-        raise HTTPException(status_code=403, detail="This payment code is not for you")
+        raise HTTPException(status_code=403, detail="This payout code is not for you")
 
     if payment.status == AdvertiserPaymentStatus.CONFIRMED.value:
-        raise HTTPException(status_code=400, detail="Payment already confirmed")
+        raise HTTPException(status_code=400, detail="Payout already confirmed")
 
     if payment.status == AdvertiserPaymentStatus.CANCELLED.value:
-        raise HTTPException(status_code=400, detail="Payment was cancelled")
+        raise HTTPException(status_code=400, detail="Payout was cancelled")
 
     if payment.status == AdvertiserPaymentStatus.EXPIRED.value or payment.is_expired:
         payment.expire()
         await db.commit()
-        raise HTTPException(status_code=400, detail="Payment code has expired")
+        raise HTTPException(status_code=400, detail="Payout code has expired")
 
     payment.confirm()
     await db.commit()
@@ -687,7 +690,7 @@ async def confirm_payment(
     )
 
     return {
-        "message": "Payment confirmed successfully",
+        "message": "Payout confirmed",
         "amount": payment.amount,
         "confirmed_at": payment.confirmed_at.isoformat()
     }

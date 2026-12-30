@@ -3,7 +3,7 @@ import { Link } from 'react-router'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import { useAuth } from '../context/AuthContext'
-import { boosterApplicationsApi, CreateBoosterApplication } from '../services/api'
+import { boosterApplicationsApi, categoryOptions, CreateBoosterApplication } from '../services/api'
 import { hasRole } from '../services/api/auth'
 import { SEO } from '../components/SEO'
 import StatusBadge from '../components/ui/StatusBadge'
@@ -11,7 +11,7 @@ import InfinityLoader from '../components/InfinityLoader'
 import { apiReason } from '../utils/apiError'
 import { buildOAuthState } from '../utils/security'
 import { DISCORD_INVITE_URL } from '../constants'
-import { utcDate } from '../utils/format'
+import { formatDate } from '../utils/format'
 
 const DISCORD_CLIENT_ID = import.meta.env.VITE_DISCORD_CLIENT_ID || ''
 const getDiscordRedirectUri = () => {
@@ -23,13 +23,8 @@ const getDiscordRedirectUri = () => {
 
 type RoleSelection = 'booster' | 'advertiser' | 'both' | null
 
-const specialtyOptions = [
-  { value: 'mythic_plus', label: 'Mythic+ Dungeons' },
-  { value: 'raid', label: 'Raid Boosts' },
-  { value: 'pvp', label: 'PvP Services' },
-  { value: 'leveling', label: 'Leveling' },
-  { value: 'achievement', label: 'Achievements' },
-]
+/** What somebody can say that they boost: the kinds of service, with the word of their profile. */
+const specialtyOptions = categoryOptions().map(({ value, label }) => ({ value: value.toLowerCase(), label }))
 
 const regionOptions = [
   { value: 'EU', label: 'Europe (EU)' },
@@ -201,7 +196,7 @@ function JoinTeam() {
               <StatusBadge kind="application" size="md" status={status} />
               {statusCheck.data.applied_at && (
                 <p className="text-gray-500 text-sm mt-2">
-                  Applied on {utcDate(statusCheck.data.applied_at).toLocaleDateString('en-US')}
+                  Applied on {formatDate(statusCheck.data.applied_at)}
                 </p>
               )}
             </div>
@@ -660,7 +655,7 @@ function JoinTeam() {
 
               {/* Payment Preference */}
               <div>
-                <label className="block text-gray-300 mb-2">Preferred Payment Method *</label>
+                <label className="block text-gray-300 mb-2">Preferred Payout Method *</label>
                 <select
                   value={formData.payment_preference}
                   onChange={e => setFormData({ ...formData, payment_preference: e.target.value as 'trade' | 'mail' | 'auction' })}

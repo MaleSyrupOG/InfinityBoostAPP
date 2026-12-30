@@ -305,7 +305,6 @@ async def create_order(
     service = None
     bundle = None
     sale = None
-    service_name = "[Custom Order]"
 
     # Handle bundle orders
     if data.bundle_id:
@@ -321,7 +320,6 @@ async def create_order(
         refuse_raids(*(item.service for item in bundle.sorted_items))
 
         total_gold = bundle.get_price(data.region.value)
-        service_name = f"[BUNDLE] {bundle.name}"
 
         # A bundle is sold as it is: the booster would read anything else in the order, which nobody paid.
         if data.selected_options:
@@ -368,7 +366,6 @@ async def create_order(
         except ValueError as e:
             raise HTTPException(status_code=400, detail=str(e))
         total_gold, sale = price.total, price.sale
-        service_name = service.name
         team = team_for(service)
     else:
         # Custom order -- price TBD by admin
@@ -378,7 +375,6 @@ async def create_order(
             )
         await refuse_more_requests(db, user)
         total_gold = 0
-        service_name = "[Custom Order]"
         team = team_for()
 
     # Validate reorder_from_id if provided (one-click reorder)
@@ -480,7 +476,7 @@ async def create_order(
         action=AuditAction.ORDER_CREATED,
         resource_type="order",
         resource_id=order_number,
-        resource_name=f"{order_number} - {service_name}",
+        resource_name=f"{order_number} - {order.sold_as(service)}",
         details={
             "service_id": str(data.service_id) if data.service_id else None,
             "bundle_id": str(data.bundle_id) if data.bundle_id else None,
@@ -527,7 +523,7 @@ async def create_order(
             url=order_page(order.order_number),
         )
     elif user.discord_id:
-        background_tasks.add_task(open_payment_ticket, db, order, service_name)
+        background_tasks.add_task(open_payment_ticket, db, order, order.sold_as(service))
 
     return CheckoutOrderResponse.model_validate(order)
 

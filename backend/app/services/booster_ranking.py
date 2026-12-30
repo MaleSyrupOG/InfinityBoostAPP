@@ -14,6 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.order import Order, OrderBooster
 from app.models.user import BOOSTER_SPECIALTIES, User
+from app.wording import percent
 from app.services.assignment_service import why_unfit
 from app.services.booster_stats import minutes_to_answer
 from app.services.operations_service import current_orders_of
@@ -52,7 +53,7 @@ FACTORS = {
 # has shown that they are good, and before who has shown the opposite.
 UNKNOWN = 0.5
 ABOUT_UNKNOWN = (
-    f"What nobody knows yet gives {UNKNOWN:.0%} of its points: whoever starts goes behind who has shown that they are good, and "
+    f"What nobody knows yet gives {percent(UNKNOWN * 100)} of its points: whoever starts goes behind who has shown that they are good, and "
     "before who has shown the opposite."
 )
 

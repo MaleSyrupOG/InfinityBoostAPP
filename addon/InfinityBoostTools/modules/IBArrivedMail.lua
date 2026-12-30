@@ -148,7 +148,7 @@ function Module:Copy(onlyNew)
     local code = self:Code(onlyNew)
     if not code then return end
     local long = #code > DISCORD and " It is longer than what Discord takes, so paste it on the website." or ""
-    self.text = "Copy this code (Ctrl+A and Ctrl+C) and paste it on the website, in Advertiser Pays or Transactions, or in Discord with /admin arrived."
+    self.text = "Copy this code (Ctrl+A and Ctrl+C) and paste it on the website, in Advertiser Payouts or Transactions, or in Discord with /admin arrived."
         .. " Nothing is written down until you say yes there." .. long
     self.codeBox.editBox:SetText(code)
     self.codeBox.editBox:SetFocus()

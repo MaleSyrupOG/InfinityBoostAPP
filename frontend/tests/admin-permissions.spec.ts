@@ -55,7 +55,7 @@ const PAGES: Record<string, Record<string, string>> = {
     'Revenue & Trends': '/admin/analytics/revenue', 'Operations & SLA': '/admin/analytics/operations',
   },
   MANAGE_PAYMENTS: {
-    'Booster Pays': '/admin/payments/booster', 'Advertiser Pays': '/admin/payments/advertiser', Transactions: '/admin/payments/transactions',
+    'Booster Payouts': '/admin/payments/booster', 'Advertiser Payouts': '/admin/payments/advertiser', Transactions: '/admin/payments/transactions',
     'Gold Receivers': '/admin/payments/receivers',
   },
   MANAGE_USERS: { Users: '/admin/people/users' },
@@ -67,7 +67,7 @@ const PAGES: Record<string, Record<string, string>> = {
 };
 const CARDS: Record<string, string[]> = {
   MANAGE_ORDERS: ['Pending Orders', 'SLA Alerts', 'Active Disputes'],
-  MANAGE_PAYMENTS: ['Payment Queue', 'Unpaid Boosters'],
+  MANAGE_PAYMENTS: ['Payout Queue', 'Unpaid Boosters'],
   MANAGE_RECRUITMENT: ['Open Applications'],
 };
 const EVERY_CARD = Object.values(CARDS).flat();
@@ -413,21 +413,21 @@ for (const sent of [true, false]) {
         created_at: '2026-12-20T10:00:00', sent_at: sent ? '2026-12-20T11:00:00' : null, confirmed_at: null, expires_at: '2026-12-22T10:00:00',
         is_expired: true, order_ids: ['order-1'],
       }] },
-      'POST /advertiser-payments/pay-1/cancel': { message: 'Payment cancelled', status: 'cancelled' },
+      'POST /advertiser-payments/pay-1/cancel': { message: 'Payout cancelled', status: 'cancelled' },
     });
     await page.getByRole('row').filter({ hasText: '12,000g' }).click();
 
     await expect(page.getByRole('button', { name: 'Close', exact: true }).last()).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Cancel Payment' })).toHaveCount(sent ? 1 : 0);
+    await expect(page.getByRole('button', { name: 'Cancel Payout' })).toHaveCount(sent ? 1 : 0);
     if (!sent) return;
-    await page.getByRole('button', { name: 'Cancel Payment' }).click();
-    await expect(page.getByText('Payment cancelled')).toBeVisible();
+    await page.getByRole('button', { name: 'Cancel Payout' }).click();
+    await expect(page.getByText('Payout cancelled')).toBeVisible();
   });
 }
 
 // ------------------------------------------------------------------------------------------- an order for somebody
 
-const RATE = { '/advertiser/earnings': { current_rate: 0.15, current_rate_display: '15.00%', current_tier: 'Bronze' }, '/services': [], '/marketing/bundles': { bundles: [] } };
+const RATE = { '/advertiser/earnings': { current_rate: 0.15, current_rate_display: '15%', current_tier: 'Bronze' }, '/services': [], '/marketing/bundles': { bundles: [] } };
 
 test.describe('the form of the advertisers', () => {
   const gold = (page: Page) => page.locator('input[type="number"]');
@@ -453,7 +453,7 @@ test.describe('the form of the advertisers', () => {
     await open(page, '/advertiser/create', ['MANAGE_USERS'], RATE, { ...ADMIN, roles: ['customer', 'advertiser', 'admin'] });
     await gold(page).fill('70000');
 
-    await expect(page.getByText('Your earnings: 10,500g (15.00%, Bronze)')).toBeVisible();
+    await expect(page.getByText('Your earnings: 10,500g (15%, Bronze)')).toBeVisible();
     await expect(send(page)).toBeEnabled();
   });
 });

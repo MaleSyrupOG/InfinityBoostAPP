@@ -520,5 +520,5 @@ def test_both_exports_of_prices_say_from(changes, shown):
     """/macro-export and /announce-prices write the same macros."""
     raid, other = MacroExportCog(None)._build_macro_templates([listed_service(**{**RAID, **changes}), listed_service()])
 
-    assert raid["macrotext"].startswith(f"WTS [Raid] The Venomous Abyss Heroic! {shown}")
-    assert other["macrotext"].startswith("WTS [M+] Mythic+ 10! EU: 100k | US: 90k | ")
+    assert raid["macrotext"].startswith(f"WTS [Raids] The Venomous Abyss Heroic! {shown}")
+    assert other["macrotext"].startswith("WTS [Mythic+] Mythic+ 10! EU: 100k | US: 90k | ")

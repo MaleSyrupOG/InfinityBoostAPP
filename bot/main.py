@@ -184,7 +184,7 @@ async def help_command(interaction: discord.Interaction):
                 "`/booster complete` - Complete your order at its last stage\n"
                 "`/booster progress` - Post a progress update\n"
                 "`/booster earnings` - View your earnings stats\n"
-                "`/my-earnings` - View the payouts to confirm\n"
+                "`/my-payouts` - View the payouts to confirm\n"
                 "`/confirm-payout` - Confirm payout receipt\n"
                 "`/link-character` - Link your WoW character\n"
                 "`/verify-character` - Verify a linked character\n"

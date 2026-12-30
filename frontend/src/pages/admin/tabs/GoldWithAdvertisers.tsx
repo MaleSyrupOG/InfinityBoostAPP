@@ -9,6 +9,7 @@ import ArrivedMail from '../../../components/addon/ArrivedMail'
 import HandOverDecision, { type Deciding } from '../../../components/admin/HandOverDecision'
 import HandOverForm from '../../../components/admin/HandOverForm'
 import { ConfirmAction } from '../../../components/admin/shared'
+import OrderLink from '../../../components/admin/OrderLink'
 import OrderRefund from '../../../components/OrderRefund'
 import { FailedQuery } from '../../../components/ui/QueryError'
 import { formatDateTime, formatGold } from '../../../utils/format'
@@ -44,7 +45,7 @@ function Row({ row, onDecide }: { row: HandOverRow; onDecide: (what: Deciding['w
             {row.advertiser.is_banned ? <span className="ml-2 text-xs text-red-400">Banned</span>
               : !row.advertiser.is_advertiser && <span className="ml-2 text-xs text-red-400">Not an advertiser now</span>}
           </p>
-          <p className="text-xs text-gray-400"><span className="font-mono">{row.order_number}</span> of {row.customer} · {row.service_name}</p>
+          <p className="text-xs text-gray-400"><OrderLink number={row.order_number} id={row.id} /> of {row.customer} · {row.service_name}</p>
         </div>
         <div className="text-right">
           {gold.since && <p className="font-bold text-wow-gold">{formatGold(gold.left)} has to come</p>}

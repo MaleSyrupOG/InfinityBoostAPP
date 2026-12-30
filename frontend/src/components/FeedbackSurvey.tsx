@@ -2,7 +2,8 @@ import { useState, useEffect } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { customerApi, CreateReviewData, UpdateReviewData, Review } from '../services/api'
 import InfinityLoader from './InfinityLoader'
-import { utcDate } from '../utils/format'
+import { formatDate } from '../utils/format'
+import { LEAVE_A_REVIEW } from '../utils/status'
 
 interface FeedbackSurveyProps {
   orderId: string
@@ -288,7 +289,7 @@ export default function FeedbackSurvey({
             {isEditing ? 'Review Updated!' : 'Thank You!'}
           </h3>
           <p className="text-gray-400 mb-6">
-            Your feedback helps us maintain high-quality service and reward our best boosters.
+            Your review helps us maintain high-quality service and reward our best boosters.
           </p>
           <button
             onClick={() => setShowModal(false)}
@@ -346,7 +347,7 @@ export default function FeedbackSurvey({
         )}
         {existingReviewData.updated_at && (
           <p className="text-xs text-gray-500">
-            Edited {utcDate(existingReviewData.updated_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}
+            Edited {formatDate(existingReviewData.updated_at)}
           </p>
         )}
       </div>
@@ -366,14 +367,14 @@ export default function FeedbackSurvey({
           <div className="text-center sm:text-left flex-1">
             <h3 className="text-lg font-bold mb-1">How was your experience?</h3>
             <p className="text-gray-400 text-sm">
-              Your feedback helps us improve and reward great boosters
+              Your review helps us improve and reward great boosters
             </p>
           </div>
           <button
             onClick={() => setShowModal(true)}
             className="btn-primary px-6 py-2.5 whitespace-nowrap"
           >
-            Rate Now
+            {LEAVE_A_REVIEW}
           </button>
         </div>
       </div>
@@ -393,7 +394,7 @@ export default function FeedbackSurvey({
               </svg>
             </div>
             <h3 className="text-xl font-bold">
-              {isEditing ? 'Edit Your Review' : 'Rate Your Experience'}
+              {isEditing ? 'Edit Your Review' : LEAVE_A_REVIEW}
             </h3>
           </div>
           <button

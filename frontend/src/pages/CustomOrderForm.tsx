@@ -3,7 +3,7 @@ import { useState } from 'react'
 import { useMutation } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import { useAuth } from '../context/AuthContext'
-import { ordersApi } from '../services/api'
+import { categoryName, categoryOptions, ordersApi } from '../services/api'
 import { useGoToOrder } from '../hooks/useGoToOrder'
 import { useOrderId } from '../hooks/useOrderId'
 import RegionSelector from '../components/RegionSelector'
@@ -55,7 +55,7 @@ export default function CustomOrderForm({ selectedRegion, onRegionChange }: Cust
 ━━━━━━━━━━━━━━━━━━━━━━━
 
 📋 Title: ${customOrderForm.title}
-📁 Category: ${customOrderForm.category}
+📁 Category: ${customOrderForm.category === 'OTHER' ? 'Other' : categoryName(customOrderForm.category)}
 💰 Budget: ${customOrderForm.budget || 'Not specified'}
 
 📝 Request Details:
@@ -147,11 +147,7 @@ ${customOrderForm.description}
                 onChange={(e) => setCustomOrderForm({ ...customOrderForm, category: e.target.value })}
                 className="select w-full"
               >
-                <option value="MYTHIC_PLUS">Mythic+</option>
-                <option value="RAID">Raids</option>
-                <option value="PVP">PvP</option>
-                <option value="LEVELING">Leveling</option>
-                <option value="ACHIEVEMENT">Achievements</option>
+                {categoryOptions().map(({ value, label }) => <option key={value} value={value}>{label}</option>)}
                 <option value="OTHER">Other</option>
               </select>
             </div>

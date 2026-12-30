@@ -3,6 +3,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { adminApi } from '../../../services/api'
 import { useToast } from '../../../components/admin/shared'
 import { apiReason } from '../../../utils/apiError'
+import { counted } from '../../../utils/format'
 
 interface ImportResult {
   total_rows: number
@@ -41,7 +42,7 @@ export default function BulkImportTab() {
       addToast({
         type: 'success',
         title: 'Import complete',
-        message: `${res.data.successful} of ${res.data.total_rows} orders imported successfully`,
+        message: `${res.data.successful} of ${counted(res.data.total_rows, 'order')} imported successfully`,
       })
     },
     // Here and not in a notice that goes away: it says what to correct in the file.

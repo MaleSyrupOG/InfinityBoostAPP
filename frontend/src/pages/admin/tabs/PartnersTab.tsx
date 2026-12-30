@@ -7,7 +7,8 @@ import { SlidePanel } from '../../../components/admin/shared/SlidePanel'
 import { Copy, ShieldAlert, ShieldCheck } from 'lucide-react'
 import { apiReason } from '../../../utils/apiError'
 import { copy } from '../../../utils/copy'
-import { utcDate } from '../../../utils/format'
+import { formatDate } from '../../../utils/format'
+import { formatLocalTime } from '../../../utils/orderTime'
 
 interface Partner {
   id: string
@@ -148,7 +149,7 @@ export default function PartnersTab() {
     {
       key: 'last_used_at', header: 'Last Used', sortable: true,
       render: (row) => row.last_used_at
-        ? <span className="text-sm text-gray-400">{utcDate(row.last_used_at).toLocaleDateString('en-US')}</span>
+        ? <span className="text-sm text-gray-400">{formatDate(row.last_used_at)}</span>
         : <span className="text-gray-500 text-sm">Never</span>,
     },
     {
@@ -267,10 +268,10 @@ export default function PartnersTab() {
             <UnpaidOrdersField value={editingPartner.max_unpaid_orders} />
 
             <div className="pt-2 border-t border-gray-700 text-xs text-gray-400 space-y-1">
-              <div>Created: {utcDate(editingPartner.created_at).toLocaleString('en-US')}</div>
-              <div>Last used: {editingPartner.last_used_at ? utcDate(editingPartner.last_used_at).toLocaleString('en-US') : 'Never'}</div>
+              <div>Created: {formatLocalTime(editingPartner.created_at)}</div>
+              <div>Last used: {editingPartner.last_used_at ? formatLocalTime(editingPartner.last_used_at) : 'Never'}</div>
               <div>Orders: {editingPartner.order_count}</div>
-              {editingPartner.revoked_at && <div className="text-red-400">Revoked: {utcDate(editingPartner.revoked_at).toLocaleString('en-US')}</div>}
+              {editingPartner.revoked_at && <div className="text-red-400">Revoked: {formatLocalTime(editingPartner.revoked_at)}</div>}
             </div>
 
             <button type="submit" disabled={updateMutation.isPending || !editingPartner.is_active} className="btn-primary w-full">

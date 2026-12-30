@@ -56,6 +56,21 @@ SIGNUP = {
     "finished": "Finished",
 }
 
+# If a booster takes orders now: they say it with /booster available
+BOOSTER = {"available": "Available", "unavailable": "Unavailable"}
+LEAVE_A_REVIEW = "Leave a Review"  # what a customer says of an order that is done
+CUSTOM_ORDER = "Custom Order"  # an order made to measure, when nobody wrote what it is
+
+# A payout, for whoever gets it: the name of its state, its code, and what they say when the amount is wrong
+PAYOUT = {
+    "pending": "Code Ready", "awaiting_confirmation": "Awaiting Confirmation", "confirmed": "Confirmed", "expired": "Expired", "cancelled": "Cancelled",
+}
+PAYOUT_CODE = "PAY-7K3MQW9X"  # as long as a real one
+WRONG_AMOUNT = {
+    "button": "Amount Is Wrong", "asks": "What did you get?", "example": "I got 80,000g and the message says 86,000g",
+    "thanks": "An admin will look at it. Confirm the payout when the gold is right.",
+}
+
 WENT = ("accepted", "finished", "absent", "left")  # who had a spot when it started or since then
 
 # Written in the channel of each run. The web says it before somebody buys a seat

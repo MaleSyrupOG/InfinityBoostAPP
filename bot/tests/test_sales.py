@@ -460,7 +460,7 @@ async def test_the_export_says_when_its_sales_end(fake_bot, sells, staff):
 
     first, _ = _macros(embed)
     assert first == (
-        "WTS [M+] Mythic+ 10! EU: 80k | US: 72k | Fast & Safe! discord.gg/sNNhdhGRXB Whisper ..pname.. on ..realm..!"
+        "WTS [Mythic+] Mythic+ 10! EU: 80k | US: 72k | Fast & Safe! discord.gg/sNNhdhGRXB Whisper ..pname.. on ..realm..!"
     )
     assert embed_fields(embed)["Sales in These Prices"] == NOTICE  # once, though two services have it
 
@@ -496,7 +496,7 @@ async def test_a_region_where_it_is_not_sold_has_no_price(fake_bot, sells, staff
 
     (macro,) = _macros(channel[0].embed if channel else private[0])
     assert macro == (
-        f"WTS [M+] Mythic+ 10! {prices} | Fast & Safe! discord.gg/sNNhdhGRXB Whisper ..pname.. on ..realm..!"
+        f"WTS [Mythic+] Mythic+ 10! {prices} | Fast & Safe! discord.gg/sNNhdhGRXB Whisper ..pname.. on ..realm..!"
     )
 
 
@@ -557,7 +557,7 @@ async def test_the_text_to_import_goes_in_a_file_when_it_does_not_fit(fake_bot, 
         macros = [macro["macrotext"] for macro in json.loads(base64.b64decode(text))["macros"]]
     else:
         macros = _macros(message["embed"])
-    assert [macro.split("!")[0] for macro in macros] == [f"WTS [M+] Mythic+ {n}" for n in range(services)]
+    assert [macro.split("!")[0] for macro in macros] == [f"WTS [Mythic+] Mythic+ {n}" for n in range(services)]
 
 
 async def test_the_announcement_says_it_only_to_who_posts_it(fake_bot, sells, staff):

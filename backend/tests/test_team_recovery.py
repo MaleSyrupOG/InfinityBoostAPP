@@ -106,7 +106,7 @@ async def _state(db_session, order: Order) -> tuple:
 
 
 async def _paid_queue(admin_client, order: Order) -> dict[str, int]:
-    """Who has to be paid for this order in Booster Pays, and how much."""
+    """Who has to be paid for this order in Booster Payouts, and how much."""
     queue = (await _ok(admin_client.get("/booster-payments/queue")))["queue"]
     return {
         row["booster_id"]: unpaid["payout_amount"]
@@ -115,7 +115,7 @@ async def _paid_queue(admin_client, order: Order) -> dict[str, int]:
 
 
 async def _pay_everybody(admin_client, as_user, db_session, order: Order, people: list[User]) -> list[int]:  # noqa: F811
-    """The admin pays what Booster Pays asks for, and everybody confirms it. Returns the gold of each payment."""
+    """The admin pays what Booster Payouts asks for, and everybody confirms it. Returns the gold of each payment."""
     due = await _paid_queue(admin_client, order)
     batch = await _ok(admin_client.post("/booster-payments/initiate-bulk", json={"items": [
         {"booster_id": booster_id, "amount": amount, "order_ids": [str(order.id)]} for booster_id, amount in due.items()

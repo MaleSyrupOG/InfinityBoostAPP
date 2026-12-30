@@ -21,9 +21,9 @@ from app.permissions import MANAGE_ORDERS, MANAGE_PAYMENTS
 from app.services.admin_notices import Discord, tell_admins
 from app.services.bot_webhook import TICKET_RETRIES, tell_bot
 from app.services import email_service
-from app.services.notification_service import notify_person, order_page, time_mark
+from app.services.notification_service import notify_person, order_page
 from app.services.payment_deadline import waits_for_receiver
-from app.services.push_service import in_utc, push_soon
+from app.services.push_service import push_soon
 from app.services.raid_crew import estimates
 from app.services.raid_pay import Parts
 from app.services.raid_runs import (
@@ -32,6 +32,7 @@ from app.services.raid_runs import (
 from app.services.state_machine import FROM_DISCORD
 from app.websocket import manager
 from app.wow_classes import plays
+from app.wording import counted, time_mark
 
 logger = logging.getLogger(__name__)
 
@@ -180,7 +181,7 @@ async def _tell_who_left(
     message = (
         f"{who.discord_username} ({plays(before.character_class, before.spec)}) cannot come to {_called(run)}, of {time_mark(run.start_at)}. "
         f"It has {sum(place.status in IN_THE_RUN for place in now.places.values())} of {run.boosters} boosters, and "
-        + (f"{waiting} wait{'s' if waiting == 1 else ''} for an answer." if waiting else "nobody waits for an answer.")
+        + (f"{counted(waiting, 'waits', 'wait')} for an answer." if waiting else "nobody waits for an answer.")
     )
     title = f"{who.discord_username} Cannot Come to {run.name}"
     if leader and why_not_play(leader) is None:
@@ -348,7 +349,7 @@ async def _tell_customer(
     if who.email and who.email_order_updates:
         email_service.mail_soon(
             email_service.send_seat_notice, to_email=who.email, customer_name=who.discord_username, order_number=number,
-            service_name=_called(run), title=title, message=in_utc(message),
+            service_name=_called(run), title=title, message=message,
         )
 
 
@@ -527,8 +528,8 @@ async def _tell_sales(db: AsyncSession, run: RaidRun, now: AsItIs, people: dict,
     )).one()
     if unchecked or in_part:
         what = " and ".join(filter(None, (
-            unchecked and f"{unchecked} payment{'s' if unchecked > 1 else ''} that nobody has checked",
-            in_part and ("1 seat that is paid only in part" if in_part == 1 else f"{in_part} seats that are paid only in part"),
+            unchecked and f"{counted(unchecked, 'payment')} that nobody has checked",
+            in_part and f"{counted(in_part, 'seat that is', 'seats that are')} paid only in part",
         )))
         await _tell_admins(
             db, run, f"{run.name} Has Payments to Check",

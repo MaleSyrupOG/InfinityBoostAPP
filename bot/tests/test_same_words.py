@@ -226,7 +226,7 @@ async def test_every_message_of_a_payout_calls_it_a_payout(api, tickets, fake_bo
     await ask(webhook_handlers.handle_payout_confirmed_admin, **paid, admin_discord_id="222")
     api.answers["/booster-payments/bot/pending/111"] = pending()
     click = Click(booster_member, guild=fake_guild)
-    await OrdersCog.my_earnings.callback(OrdersCog(fake_bot), click)
+    await OrdersCog.my_payouts.callback(OrdersCog(fake_bot), click)
 
     messages = [*booster_member.dms, *customer_member.dms, *click.said, *(m.sent_with for channel in tickets for m in channel.sent)]
     texts = [re.sub(r"\(https://\S+\)", "", str(message["embed"].to_dict())) for message in messages]
@@ -239,14 +239,14 @@ async def test_every_message_of_a_payout_calls_it_a_payout(api, tickets, fake_bo
     assert "[Earnings](https://app.test/booster/earnings)" in embed_fields(stale)["Action Required"]
 
 
-async def test_my_earnings_promises_what_it_shows(api, fake_bot, booster_member, fake_guild):  # noqa: F811
+async def test_my_payouts_promises_what_it_shows(api, fake_bot, booster_member, fake_guild):  # noqa: F811
     """It said that it had the confirmed ones too. The totals are in the other command, and it says so."""
     api.answers["/booster-payments/bot/pending/111"] = pending()
     click = Click(booster_member, guild=fake_guild)
 
-    await OrdersCog.my_earnings.callback(OrdersCog(fake_bot), click)
+    await OrdersCog.my_payouts.callback(OrdersCog(fake_bot), click)
 
-    assert OrdersCog.my_earnings.description == "View the payouts that wait for you to confirm them"
+    assert OrdersCog.my_payouts.description == "View the payouts that wait for you to confirm them"
     assert "`/booster earnings`" in click.said[0]["embed"].description
 
 
@@ -254,8 +254,8 @@ async def test_my_earnings_promises_what_it_shows(api, fake_bot, booster_member,
 
 EARNS = {
     "total_orders": 0, "completed_orders": 0, "total_earnings": 0, "pending_earnings": 0, "unpaid": 0, "current_tier": "Bronze",
-    "current_rate_display": "17.50%",
-    "next_tier": {"name": "Silver", "rate_display": "21.00%", "how_to_reach": "9 completed orders in 30 days"},
+    "current_rate_display": "17.5%",
+    "next_tier": {"name": "Silver", "rate_display": "21%", "how_to_reach": "9 completed orders in 30 days"},
 }
 
 
@@ -296,7 +296,7 @@ async def test_an_advertiser_gets_one_welcome_wherever_they_were_approved(approv
     text = str(on_the_web)
     assert "`/book-order`" in text and "`/ad-earnings`" in text and "/advertiser earnings" not in text
     assert "that you book" in text and "refer" not in text
-    assert ("17.50%" in text and "Silver (21.00%): 9 completed orders in 30 days" in text) is figures
+    assert ("17.5%" in text and "Silver (21%): 9 completed orders in 30 days" in text) is figures
     assert "https://app.test/advertiser/orders" in text
 
 
@@ -457,7 +457,7 @@ async def test_the_figures_have_every_status_and_every_order(command, run, admin
         (None, None) if command is UtilitiesCog.manual_report else ("9,500,000g", "1,800,000g")
     )
     if command is AdminCog.view_summary:
-        assert fields["Completion Rate"] == "50.0%"
+        assert fields["Completion Rate"] == "50%"
         assert re.fullmatch(r"As of <t:\d+:f>", shown.description)
     assert [one.path for one in admin_api.asked if one.path == "/bot/orders"] == []
 

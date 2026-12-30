@@ -12,6 +12,7 @@ from menus import PickMany
 from raid_embed import as_many, plays, run_title
 from talk import name_of, refused_by_the_api, say
 from validation import as_text
+from wording import counted
 
 FIELD = 1024  # the characters that Discord takes in a field
 NOBODY = "Nobody: all of them did"
@@ -96,7 +97,7 @@ async def start(interaction: discord.Interaction, page: dict, classes: list[dict
         if not (waiting := page["unchecked_payments"]):
             await _start(event, page, classes, absent)
             return
-        what = "1 payment waits for an admin to check it" if waiting == 1 else f"{waiting} payments wait for an admin to check them"
+        what = counted(waiting, "payment waits for an admin to check it", "payments wait for an admin to check them")
         await _show(event, f"{what}. If **{name_of(page)}** starts now, whoever sent them gets no seat and their gold goes back. Is it right?", _sure(
             "Yes, start it", lambda last: _start(last, page, classes, absent), page, classes))
 
@@ -327,7 +328,7 @@ class CloseView(discord.ui.View):
     async def ask(self, interaction: discord.Interaction) -> None:
         await _show(interaction, (
             f"**{name_of(self.page)}** is closed for good: {self.closing['given_back']:,}g goes back to its customers, and what each booster earns is saved. "
-            "Booster Pays pays them after that. Is it right?"
+            "They are paid in Booster Payouts after that. Is it right?"
         ), _sure("Yes, close it", self.close, self.page, self.classes))
 
     async def close(self, interaction: discord.Interaction) -> None:

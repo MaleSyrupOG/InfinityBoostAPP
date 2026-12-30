@@ -429,7 +429,7 @@ async def get_order_tracking(
 
     # Get service name
     service = await db.get(Service, order.service_id) if order.service_id else None
-    service_name = order.sold_as(service) or "[Deleted Service]"
+    service_name = order.sold_as(service)
 
     # Get step info
     current_step = order.current_step.value if order.current_step else "waiting"

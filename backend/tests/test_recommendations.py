@@ -323,8 +323,8 @@ class TestTopReasons:
         }
         reasons = _top_reasons(scores, "MYTHIC_PLUS")
         assert len(reasons) == 2
-        assert reasons[0] == "Available Now"
-        assert reasons[1] == "Mythic Plus Specialist"
+        assert reasons[0] == "Available"
+        assert reasons[1] == "Specialist in Mythic+"
 
     def test_skips_zero_scores(self):
         scores = {
@@ -336,7 +336,7 @@ class TestTopReasons:
         }
         reasons = _top_reasons(scores, "RAID")
         assert len(reasons) == 1
-        assert "Raid Specialist" in reasons[0]
+        assert reasons == ["Specialist in Raids"]
 
     def test_role_match_reason(self):
         scores = {

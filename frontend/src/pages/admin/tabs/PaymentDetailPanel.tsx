@@ -2,9 +2,11 @@ import { formatGold } from '../../../utils/format'
 import { copy } from '../../../utils/copy'
 import { useState } from 'react'
 import { Copy, Check, Eye } from 'lucide-react'
+import { PaidOrders } from '../../../components/admin/OrderLink'
 import { SlidePanel } from '../../../components/admin/shared'
 import { ANOTHER_ADMIN_PAYS, paysThemselves } from '../../../utils/permissions'
-import { DetailRow, historyStatusBadge, LifecycleStep } from './BoosterPaysHelpers'
+import StatusBadge from '../../../components/ui/StatusBadge'
+import { DetailRow, LifecycleStep } from './BoosterPaysHelpers'
 
 import type { AdminPayout as PaymentRow } from '../../../services/api/payments'
 
@@ -86,7 +88,7 @@ export default function PaymentDetailPanel({
             disabled={updating}
             className="text-sm bg-red-600 hover:bg-red-700 px-4 py-2 rounded font-medium disabled:opacity-50 transition-colors"
           >
-            Cancel Draft
+            Cancel Payout
           </button>
         )}
         <button
@@ -103,16 +105,16 @@ export default function PaymentDetailPanel({
     <SlidePanel
       isOpen={selectedPayment !== null}
       onClose={handleClose}
-      title="Payment Detail"
+      title="Payout Detail"
       footer={selectedPayment ? paymentPanelFooter(selectedPayment) : undefined}
     >
       {selectedPayment && (
         <div className="space-y-4">
           <div className="space-y-3">
             <DetailRow label="Booster" value={selectedPayment.booster_name} />
-            <DetailRow label="Orders" value={selectedPayment.order_numbers?.join(', ') || 'Manual payout'} />
+            <DetailRow label="Orders"><span className="text-sm text-white text-right break-words"><PaidOrders orders={selectedPayment.orders} /></span></DetailRow>
             <DetailRow label="Amount" value={`${formatGold(selectedPayment.amount)}`} gold />
-            <DetailRow label="Status">{historyStatusBadge(selectedPayment.status)}</DetailRow>
+            <DetailRow label="Status"><StatusBadge kind="payout" status={selectedPayment.status} /></DetailRow>
           </div>
 
           {selectedPayment.wrong_amount && (
@@ -129,7 +131,7 @@ export default function PaymentDetailPanel({
 
           {/* Lifecycle Timeline */}
           <div className="bg-wow-accent rounded-lg p-4">
-            <h4 className="text-xs font-semibold text-gray-400 uppercase tracking-wider mb-3">Payment Lifecycle</h4>
+            <h4 className="text-xs font-semibold text-gray-400 uppercase tracking-wider mb-3">Payout Lifecycle</h4>
             <div className="space-y-3">
               <LifecycleStep
                 label="Created"
@@ -162,13 +164,13 @@ export default function PaymentDetailPanel({
               <p className="text-xs text-yellow-400 mt-3">Gold marked as sent. Wait for the booster to confirm. Do not send gold again.</p>
             )}
             {selectedPayment.status === 'confirmed' && (
-              <p className="text-xs text-green-400 mt-3">Payment complete</p>
+              <p className="text-xs text-green-400 mt-3">Payout complete</p>
             )}
             {selectedPayment.status === 'cancelled' && (
               <p className="text-sm text-amber-400 mt-3">
                 {selectedPayment.sent_at
-                  ? 'This attempt was cancelled after it was marked sent. Check the in-game trade and other attempts for this order before sending any gold.'
-                  : 'Cancelled attempt. This code did not record a payout.'}
+                  ? 'This payout was cancelled after it was marked as sent. Check the in-game trade and the other payouts of this order before sending any gold.'
+                  : 'This payout was cancelled before it was marked as sent.'}
               </p>
             )}
             {selectedPayment.status === 'expired' && (
@@ -180,11 +182,11 @@ export default function PaymentDetailPanel({
             )}
           </div>
 
-          {/* Payment Code (shown after View Code click) */}
+          {/* Payout Code (shown after View Code click) */}
           {viewedCode && viewedCode.paymentId === selectedPayment.id &&
             ['pending', 'awaiting_confirmation'].includes(selectedPayment.status) && (
             <div className="p-4 bg-wow-accent rounded-lg text-center">
-              <p className="text-sm text-gray-400 mb-2">Payment Code</p>
+              <p className="text-sm text-gray-400 mb-2">Payout Code</p>
               <div className="flex items-center justify-center gap-2">
                 <span className="text-2xl font-mono font-bold text-wow-gold tracking-wider">
                   {viewedCode.code}

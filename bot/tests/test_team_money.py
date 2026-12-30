@@ -10,6 +10,7 @@ from urllib.parse import parse_qs, urlsplit
 import aiohttp
 import pytest
 
+import looks
 import views
 import webhook_handlers
 from cogs.admin import AdminCog
@@ -136,8 +137,8 @@ async def test_the_payouts_are_opened_as_the_api_said(export, api):
 
 @pytest.mark.parametrize("answer, reason", [
     (DOWN, "I could not read the payouts. Try again later."),
-    ((409, {"detail": "Invalid payment allocation. Review the payout record before continuing."}),
-     "Invalid payment allocation. Review the payout record before continuing."),
+    ((409, {"detail": "Invalid payout allocation. Review the payout record before continuing."}),
+     "Invalid payout allocation. Review the payout record before continuing."),
     ((403, {"detail": "Your admin account has no permission to manage payments"}),
      "Your admin account has no permission to manage payments"),
 ], ids=["no connection", "refused", "no permission"])
@@ -184,8 +185,8 @@ async def test_an_empty_leaderboard_is_not_one_that_failed(answer, text, api, fa
 
 
 @pytest.mark.parametrize("team, text", [
-    (True, "Click the button below to rate the team. Your review counts for everybody in it."),
-    (False, "Click the button below to rate your booster."),
+    (True, "Click the button below to review the team. Your review counts for everybody in it."),
+    (False, "Click the button below to review your booster."),
 ])
 async def test_the_customer_rates_the_team(team, text, api, customer_member):
     assert await hook(
@@ -193,7 +194,7 @@ async def test_the_customer_rates_the_team(team, text, api, customer_member):
     ) == 200
 
     asked = embed_fields(customer_member.dms[0]["embed"])
-    assert asked["\u2b50 Leave Feedback"] == f"We'd love to hear about your experience! {text}"
+    assert asked[f"\u2b50 {looks.LEAVE_A_REVIEW}"] == f"We'd love to hear about your experience! {text}"
 
 
 @pytest.mark.parametrize("team, text", [
@@ -394,41 +395,52 @@ async def test_the_button_says_why_there_is_nothing_to_show(answer, text, api, t
     assert [said["content"] for said in click.said] == [text]
 
 
-async def test_my_earnings_says_which_code_has_expired(api, fake_bot, fake_guild, booster_member):
+async def test_my_payouts_says_which_code_has_expired(api, fake_bot, fake_guild, booster_member):
     api.answers["/booster-payments/bot/pending/111"] = (200, {"pending": [
         {"amount": 86666, "status": "expired", "payment_code": None, "created_at": "2026-12-27T10:00:00"},
         {"amount": 500, "status": "awaiting_confirmation", "payment_code": CODE, "created_at": "2026-12-27T10:00:00"},
     ]})
     click = Click(booster_member, guild=fake_guild)
 
-    await OrdersCog.my_earnings.callback(OrdersCog(fake_bot), click)
+    await OrdersCog.my_payouts.callback(OrdersCog(fake_bot), click)
 
     fields = embed_fields(click.said[0]["embed"])
-    assert fields["86,666g"].split("\n")[0] == "Status: Code expired. Ask an admin for a new one"
-    assert fields["500g"].split("\n")[0] == "Status: Enter Code"
+    assert fields["86,666g"].split("\n")[0] == f"Status: {looks.PAYOUT['expired']}. Ask an admin for a new code"
+    assert fields["500g"].split("\n")[0] == f"Status: {looks.PAYOUT['awaiting_confirmation']}"
+
+
+async def test_my_payouts_says_how_many_more_there_are(api, fake_bot, fake_guild, booster_member):
+    """They were "more pending", which is not a state of a payout any more."""
+    one = {"amount": 500, "status": "awaiting_confirmation", "payment_code": CODE, "created_at": "2026-12-27T10:00:00"}
+    api.answers["/booster-payments/bot/pending/111"] = (200, {"pending": [one] * 7})
+    click = Click(booster_member, guild=fake_guild)
+
+    await OrdersCog.my_payouts.callback(OrdersCog(fake_bot), click)
+
+    assert "*...and 2 more*" in [field.value for field in click.said[0]["embed"].fields]
 
 
 @pytest.mark.parametrize("answer", [DOWN, (500, {"detail": "Internal error"})], ids=["no connection", "error"])
-async def test_my_earnings_does_not_say_that_there_are_none_when_it_could_not_read_them(
+async def test_my_payouts_does_not_say_that_there_are_none_when_it_could_not_read_them(
     answer, api, fake_bot, fake_guild, booster_member,
 ):
     api.answers["/booster-payments/bot/pending/111"] = answer
     click = Click(booster_member, guild=fake_guild)
 
-    await OrdersCog.my_earnings.callback(OrdersCog(fake_bot), click)
+    await OrdersCog.my_payouts.callback(OrdersCog(fake_bot), click)
 
     assert [(said["content"], "embed" in said) for said in click.said] == [
         ("Your payouts could not be read. Please try again later.", False),
     ]
 
 
-async def test_my_earnings_says_that_there_are_none(api, fake_bot, fake_guild, booster_member):
+async def test_my_payouts_says_that_there_are_none(api, fake_bot, fake_guild, booster_member):
     api.answers["/booster-payments/bot/pending/111"] = (200, {"pending": []})
     click = Click(booster_member, guild=fake_guild)
 
-    await OrdersCog.my_earnings.callback(OrdersCog(fake_bot), click)
+    await OrdersCog.my_payouts.callback(OrdersCog(fake_bot), click)
 
-    assert "No Pending Payouts" in embed_fields(click.said[0]["embed"])
+    assert "No Active Payouts" in embed_fields(click.said[0]["embed"])
 
 
 PAID = (200, {"success": True, "amount": 86666, "orders_updated": 1, "all_confirmed": True, "team_orders": []})

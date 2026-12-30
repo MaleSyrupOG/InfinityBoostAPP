@@ -1,6 +1,6 @@
 """Payout export cog for addon integration.
 
-/payout-export opens in Booster Pays the payouts of some orders and raid runs and gives the list of their mails for the addon, and /gold-sent takes the
+/payout-export opens in Booster Payouts the payouts of some orders and raid runs and gives the list of their mails for the addon, and /gold-sent takes the
 code that the addon gives back. The API makes the one and reads the other.
 """
 
@@ -45,7 +45,7 @@ class PayoutExportCog(BaseCog):
             await interaction.followup.send("Provide at least one order number.", ephemeral=True)
             return
 
-        # Booster Pays knows who is owed what: the share that was saved, and not the ones paid or on their way
+        # Booster Payouts knows who is owed what: the share that was saved, and not the ones paid or on their way
         api = self.bot.shared_api
         seen = await api.payouts_to_send(order_numbers, str(interaction.user.id))
         if not seen or "error" in seen:

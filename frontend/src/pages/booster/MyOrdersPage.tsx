@@ -1,4 +1,4 @@
-import { formatQuotedGold } from '../../utils/format'
+import { counted, formatQuotedGold } from '../../utils/format'
 import { useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { useAuth } from '../../context/AuthContext'
@@ -11,7 +11,7 @@ import OrderDetailPanel from './shared/OrderDetailPanel'
 import EmptyState from '../../components/EmptyState'
 import { SEO } from '../../components/SEO'
 import StatusBadge from '../../components/ui/StatusBadge'
-import { orderStatus } from '../../utils/status'
+import { orderStatus, soldAs } from '../../utils/status'
 import { apiReason } from '../../utils/apiError'
 
 export default function MyOrdersPage() {
@@ -125,7 +125,7 @@ export default function MyOrdersPage() {
                     <div className="flex items-start justify-between gap-2">
                       <div className="flex-1 min-w-0">
                         <div className="font-bold text-wow-gold">{order.order_number}</div>
-                        <div className="text-sm text-gray-300 truncate">{order.service_name || '[Custom]'}</div>
+                        <div className="text-sm text-gray-300 truncate">{soldAs(order)}</div>
                         <div className="text-xs text-gray-500 mt-1">
                           {order.character_name}-{order.character_realm} ({order.region.toUpperCase()})
                         </div>
@@ -163,7 +163,7 @@ export default function MyOrdersPage() {
                     <div className="flex items-start justify-between gap-2">
                       <div className="flex-1 min-w-0">
                         <div className="font-bold text-wow-gold">{order.order_number}</div>
-                        <div className="text-sm text-gray-300 truncate">{order.service_name || '[Custom]'}</div>
+                        <div className="text-sm text-gray-300 truncate">{soldAs(order)}</div>
                         <div className="text-xs text-gray-500 mt-1">
                           {order.character_name}-{order.character_realm} ({order.region.toUpperCase()})
                         </div>
@@ -199,7 +199,7 @@ export default function MyOrdersPage() {
                     <div className="flex items-start justify-between gap-2">
                       <div className="flex-1 min-w-0">
                         <div className="font-bold text-gray-400">{order.order_number}</div>
-                        <div className="text-sm text-gray-500 truncate">{order.service_name || '[Custom]'}</div>
+                        <div className="text-sm text-gray-500 truncate">{soldAs(order)}</div>
                         <div className="text-xs text-gray-500 mt-1">
                           {order.character_name}-{order.character_realm}
                         </div>
@@ -215,7 +215,7 @@ export default function MyOrdersPage() {
                 ))}
                 {myOrdersCompleted.length > 10 && (
                   <div className="text-center text-xs text-gray-500 mt-2">
-                    +{myOrdersCompleted.length - 10} more completed orders
+                    +{counted(myOrdersCompleted.length - 10, 'more completed order')}
                   </div>
                 )}
               </div>

@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { adminApi, ordersApi, type Order } from '../../services/api'
 import { apiReason } from '../../utils/apiError'
 import { isBundleOrder } from '../../utils/bundle'
-import { formatGold } from '../../utils/format'
+import { counted, formatGold } from '../../utils/format'
 import { isWhole, refreshHandOvers } from '../../utils/handOver'
 import { canChangeTeam } from '../../utils/orderBoosters'
 import GoldCode, { NO_CODE, cameWith, saysCode } from './GoldCode'
@@ -85,7 +85,7 @@ export default function HandOverForm({ order: listed, title = 'Record Payment', 
       {/* The services of the catalogue say how many it needs, and here nobody has */}
       {!order.service_id && !isBundleOrder(order) && order.status === 'pending' && canChangeTeam(order) && (
         <p className="text-gray-300">
-          It has no service: when it is paid its roll opens at once, for {boosters} booster{boosters > 1 ? 's' : ''}. If that is wrong, change
+          It has no service: when it is paid its roll opens at once, for {counted(boosters, 'booster')}. If that is wrong, change
           Boosters Needed in its page first.
         </p>
       )}

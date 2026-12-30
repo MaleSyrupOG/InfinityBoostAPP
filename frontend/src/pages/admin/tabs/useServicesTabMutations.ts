@@ -2,6 +2,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { servicesApi, marketingApi, CreateServiceData, FlashSale } from '../../../services/api'
 import type { Toast } from '../../../components/admin/shared'
 import { apiReason } from '../../../utils/apiError'
+import { counted } from '../../../utils/format'
 
 interface UseServicesTabMutationsParams {
   addToast: (toast: Omit<Toast, 'id'>) => void
@@ -66,7 +67,7 @@ export function useServicesTabMutations({
         const names = affected.map((b: { name: string }) => b.name).join(', ')
         addToast({
           type: 'warning',
-          title: `Service disabled — ${affected.length} bundle(s) hidden from catalog`,
+          title: `Service disabled — ${counted(affected.length, 'bundle')} hidden from catalog`,
           message: names,
         })
         await refetchBundles()

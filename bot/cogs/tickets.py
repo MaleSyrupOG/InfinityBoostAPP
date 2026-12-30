@@ -25,6 +25,7 @@ from roll_embed import (
 )
 from validation import as_text, validate_order_number
 from views import AlreadyPaidView, PaymentSentView
+from wording import counted, percent as as_percent  # the command has a `percent` too
 
 logger = logging.getLogger(__name__)
 
@@ -315,7 +316,7 @@ class TicketsCog(BaseCog):
             embed.add_field(
                 name="When It Closes",
                 value=(
-                    f"If we have answered and nobody writes here for {hours} hours, this ticket closes by itself. "
+                    f"If we have answered and nobody writes here for {counted(hours, 'hour')}, this ticket closes by itself. "
                     f"We mention you {hours / 2:g} hours before. It does not close while you wait for our answer."
                 ),
                 inline=False,
@@ -532,7 +533,7 @@ class TicketsCog(BaseCog):
                     return
                 embed = discord.Embed(
                     title="Ticket Auto-Closed",
-                    description=f"Nobody has written here for {Config.TICKET_INACTIVE_HOURS} hours.",
+                    description=f"Nobody has written here for {counted(Config.TICKET_INACTIVE_HOURS, 'hour')}.",
                     color=discord.Color.orange()
                 )
                 embed.add_field(name="Transcript", value=self._transcript_text(saved), inline=False)
@@ -884,7 +885,7 @@ class OrderRollView(discord.ui.View):
 
         # Send public announcement. The first roll starts the countdown to the deadline the API stored.
         if len(all_rolls) == 1:
-            note = f"Timer started - {seconds_left(result.get('roll_ends_at'))} seconds remaining!"
+            note = f"Timer started - {counted(seconds_left(result.get('roll_ends_at')), 'second')} remaining!"
         else:
             note = f"({len(all_rolls)} boosters in the roll)"
         msg = await interaction.channel.send(
@@ -1698,7 +1699,7 @@ class BoosterCog(BaseCog):
             embed.add_field(
                 name="Next Steps",
                 value=(
-                    f"Use `/invite @booster1 @booster2` to invite {required - 1} more booster(s).\n"
+                    f"Use `/invite @booster1 @booster2` to invite {counted(required - 1, 'more booster')}.\n"
                     "Use `/invite` (no mentions) to see available boosters.\n"
                     "Use `/start` when the team is ready."
                 ),
@@ -2431,14 +2432,14 @@ class BoosterCog(BaseCog):
                     "**Your status:** Available for orders\n\n"
                     "✓ You are suggested to the admins for the orders that fit you\n"
                     "✓ You are among the first candidates for a team\n"
-                    "✓ Your public profile says **Available Now**\n"
+                    f"✓ Your public profile says **{looks.BOOSTER['available']}**\n"
                     "✓ You can roll for orders in the orders channel"
                 ),
                 color=discord.Color.green()
             )
             embed.add_field(
                 name="💡 What's Next?",
-                value="Watch the orders channel and click **Roll** to claim orders!",
+                value="Watch the orders channel, and press your role in an order that you want.",
                 inline=False
             )
         else:
@@ -2448,7 +2449,7 @@ class BoosterCog(BaseCog):
                     "**Your status:** Unavailable for orders\n\n"
                     "✗ You are not suggested to the admins. They can still choose you\n"
                     "✗ You are among the last candidates for a team\n"
-                    "✗ Your public profile says **Currently Busy**\n"
+                    f"✗ Your public profile says **{looks.BOOSTER['unavailable']}**\n"
                     "✓ You can still roll for orders"
                 ),
                 color=discord.Color.red()
@@ -2461,7 +2462,7 @@ class BoosterCog(BaseCog):
 
         embed.add_field(
             name="⏱️ For How Long",
-            value=f"After {Config.PRESENCE_MANUAL_OVERRIDE_MINUTES} minutes it goes back to following your status in Discord.",
+            value=f"After {counted(Config.PRESENCE_MANUAL_OVERRIDE_MINUTES, 'minute')} it goes back to following your status in Discord.",
             inline=False,
         )
         embed.set_footer(text=f"Status changed for {interaction.user.display_name}")
@@ -2641,7 +2642,7 @@ class BoosterCog(BaseCog):
                     progress_embed.add_field(name="Order", value=order_number, inline=True)
                     if percent is not None:
                         progress_bar = "█" * (percent // 10) + "░" * (10 - percent // 10)
-                        progress_embed.add_field(name="Progress", value=f"{progress_bar} {percent}%", inline=True)
+                        progress_embed.add_field(name="Progress", value=f"{progress_bar} {as_percent(percent)}", inline=True)
                     progress_embed.set_footer(text=f"Posted by {interaction.user.display_name}")
                     await ticket_channel.send(embed=progress_embed)
             except discord.HTTPException as e:

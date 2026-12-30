@@ -4,7 +4,7 @@ import type { AxiosResponse } from 'axios'
 import { addonApi, type GoldList, type SentAnswer } from '../../services/api'
 import { apiReason } from '../../utils/apiError'
 import { copy } from '../../utils/copy'
-import { formatGold } from '../../utils/format'
+import { counted, formatGold, showTimes } from '../../utils/format'
 
 const button = 'text-xs px-3 py-2 rounded font-medium transition-colors disabled:opacity-50 min-h-[36px]'
 export const QUIET = `${button} bg-wow-accent hover:bg-gray-600`
@@ -21,7 +21,7 @@ function List({ list }: { list: GoldList }) {
     <section aria-label="Gold list for the addon" className={BOX}>
       {list.code === null ? <p>There is nothing to send with the addon now.</p> : (
         <>
-          <p className="font-medium text-white">{list.mails.length} mail{list.mails.length === 1 ? '' : 's'}, {formatGold(list.total)}</p>
+          <p className="font-medium text-white">{counted(list.mails.length, 'mail')}, {formatGold(list.total)}</p>
           <ul className="space-y-1 max-h-48 overflow-y-auto">
             {list.mails.map((mail) => (
               <li key={`${mail.what}-${mail.subject}`}>
@@ -81,7 +81,7 @@ function Paste({ onSaid }: { onSaid: () => void }) {
           <p role="status" className="font-medium text-white">{[answer.says, answer.left].filter(Boolean).join(' ')}</p>
           <ul className="space-y-1">
             {answer.rows.map((row, at) => (
-              <li key={at}><span className="text-white">{row.what}</span> {formatGold(row.gold)} <span className={OUTCOMES[row.outcome]}>{row.says}</span></li>
+              <li key={at}><span className="text-white">{row.what}</span> {formatGold(row.gold)} <span className={OUTCOMES[row.outcome]}>{showTimes(row.says)}</span></li>
             ))}
           </ul>
         </>

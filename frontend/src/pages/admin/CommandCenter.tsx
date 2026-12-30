@@ -1,4 +1,4 @@
-import { formatGold } from '../../utils/format'
+import { formatGold, formatPercent, timeAgo } from '../../utils/format'
 import { useQuery } from '@tanstack/react-query'
 import { Link } from 'react-router'
 import {
@@ -107,15 +107,6 @@ export default function CommandCenter() {
   })
   const disputeStats = disputeStatsData?.data ?? { total: 0, open: 0, resolved: 0, resolution_rate: 0 }
 
-  // --- Helper: time since ---
-  const timeSince = (dateStr: string) => {
-    const diff = Date.now() - deadline(dateStr).getTime()
-    const hours = Math.floor(diff / 3600000)
-    if (hours < 1) return 'just now'
-    if (hours < 24) return `${hours}h ago`
-    return `${Math.floor(hours / 24)}d ago`
-  }
-
   return (
     <div className="space-y-6">
       {/* Main action cards */}
@@ -148,7 +139,7 @@ export default function CommandCenter() {
                   <span className={`text-gray-500 ${
                     Date.now() - deadline(o.created_at).getTime() > 86400000 ? 'text-amber-400' : ''
                   }`}>
-                    {timeSince(o.created_at)}
+                    {timeAgo(o.created_at)}
                   </span>
                 </div>
               ))}
@@ -168,7 +159,7 @@ export default function CommandCenter() {
                 <CreditCard className="text-red-400" size={24} />
               </div>
               <div>
-                <div className="text-sm text-gray-400 flex items-center gap-1">Payment Queue <HelpTooltip content="Boosters with completed orders awaiting gold payout. Initiate payouts from this section." /></div>
+                <div className="text-sm text-gray-400 flex items-center gap-1">Payout Queue <HelpTooltip content="Boosters with completed orders awaiting gold payout. Initiate payouts from this section." /></div>
                 <div className={`text-3xl font-bold ${payoutQueue.length > 0 ? 'text-red-400' : 'text-gray-500'}`}>
                   <Count loading={payoutLoading} failed={payoutFailed} value={payoutQueue.length} />
                 </div>
@@ -252,7 +243,7 @@ export default function CommandCenter() {
           </div>
           {disputeStats.total > 0 && (
             <div className="mt-3 text-xs text-gray-500">
-              {disputeStats.resolved} resolved ({disputeStats.resolution_rate}% rate)
+              {disputeStats.resolved} resolved ({formatPercent(disputeStats.resolution_rate)} rate)
             </div>
           )}
           <Clear loading={disputesLoading} failed={disputesFailed} value={disputeStats.open} />

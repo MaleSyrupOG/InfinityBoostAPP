@@ -105,7 +105,7 @@ def owes(db_session, customer_user, test_service):
 # What a payout pays
 # ---------------------------------------------------------------------------
 
-UNNAMED = "A payout has to name the orders that it pays, each one once. Start it in Booster Pays"
+UNNAMED = "A payout has to name the orders that it pays, each one once. Start it in Booster Payouts"
 MISMATCH = "This payout no longer matches what is owed for its orders. An admin has to check it"
 
 
@@ -273,6 +273,7 @@ async def test_open_payment_reserves_only_its_orders_across_single_and_bulk(
     current = state["active_payments"][0]
     assert current["id"] == original["id"] and "payment_code" not in current
     assert current["order_numbers"] == [first.order_number]
+    assert current["orders"] == [{"order_number": first.order_number, "order_id": str(first.id), "run_number": None}]  # what opens it
     assert current["status"] == ("awaiting_confirmation" if sent else "pending")
     totals = (await admin_client.get("/admin/booster-earnings")).json()["booster_totals"][0]
     assert totals["total_unpaid"] == 7000 and totals["pending_payout"] == 32500
@@ -595,7 +596,7 @@ async def test_confirm_transitions_and_links(
         json={"payment_code": code},
     )
     assert confirm_resp.status_code == 200
-    assert confirm_resp.json()["message"] == "Payment confirmed successfully"
+    assert confirm_resp.json()["message"] == "Payout confirmed"
 
     # Verify OrderBooster payment_status updated
     await db_session.refresh(ob)
@@ -679,8 +680,18 @@ async def test_cancel_confirmed_rejected(
 
     # Try to cancel
     resp = await admin_client.post(f"/booster-payments/{payment_id}/cancel")
-    assert resp.status_code == 400
-    assert "confirmed" in resp.json()["detail"].lower()
+    assert (resp.status_code, resp.json()["detail"]) == (400, "This payout cannot be cancelled: it is Confirmed")
+
+
+async def test_two_admins_who_mark_a_payout_as_sent(admin_client, booster_user, owes):
+    """The second one read "awaiting_confirmation", which is the word of the program."""
+    made = await admin_client.post("/booster-payments/initiate", json=await owes(booster_user, 4000))
+    path = f"/booster-payments/{made.json()['id']}/mark-sent"
+    assert (await admin_client.post(path)).status_code == 200
+
+    again = await admin_client.post(path)
+
+    assert (again.status_code, again.json()["detail"]) == (400, "This payout cannot be marked as sent: it is Awaiting Confirmation")
 
 
 async def test_cancel_audit_logged(admin_client, booster_user, db_session, owes):
@@ -935,7 +946,7 @@ async def test_lifecycle_pending_to_confirmed_rejected(
         json={"payment_code": code},
     )
     assert resp.status_code == 400
-    assert "cannot be confirmed" in resp.json()["detail"].lower()
+    assert resp.json()["detail"] == "The gold of this payout has not been sent yet. You will get a message when it is on its way"
 
 
 async def test_lifecycle_full_flow(
@@ -1109,7 +1120,7 @@ async def test_flag_amount_success(
         json={"reason": "Expected 15000g not 14000g"},
     )
     assert resp.status_code == 200
-    assert resp.json()["message"] == "Payment flagged for review"
+    assert resp.json()["message"] == "The amount is marked as wrong"
 
     # Verify audit entry
     result = await db_session.execute(

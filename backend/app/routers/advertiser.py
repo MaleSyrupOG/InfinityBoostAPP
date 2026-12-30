@@ -37,6 +37,7 @@ from app.services.commission_service import (
 from app.validation import (
     MAX_NUMBER, CharacterName, ClassName, DiscordId, OrderNotes, RealmName, as_written, refuse_bundle_mark,
 )
+from app.wording import percent
 
 router = APIRouter(prefix="/advertiser", tags=["Advertiser"])
 
@@ -56,7 +57,7 @@ class AdvertiserOrderResponse(BaseModel):
     gold_paid: int
     advertiser_cut: int
     commission_rate: float
-    commission_rate_display: str  # Pre-formatted: e.g., "25.00%"
+    commission_rate_display: str  # "25%"
     character_name: str
     character_realm: str
     region: str
@@ -243,7 +244,7 @@ async def list_my_orders(
         order_responses.append(AdvertiserOrderResponse(
             id=o.id,
             order_number=o.order_number,
-            service_name=o.sold_as(o.service) or "[Custom]",
+            service_name=o.sold_as(o.service),
             customer_name=o.customer.discord_username if o.customer else "Unknown",
             booster_name=o.booster.discord_username if o.booster else None,
             status=o.status.value,
@@ -412,7 +413,7 @@ async def get_tier_progress(
         current_color=current_config.color,
         orders_30d=orders_30d,
         completion_rate=round(completion_rate, 4),
-        completion_rate_display=f"{completion_rate * 100:.1f}%",
+        completion_rate_display=percent(completion_rate * 100),
         next_tier=next_config.tier_level.value if next_config else None,
         next_tier_display=next_config.display_name if next_config else None,
         next_tier_orders_required=next_config.min_orders_30d if next_config else None,
@@ -545,16 +546,11 @@ async def create_order_for_customer(
             raise HTTPException(status_code=400, detail=str(e))
         team = team_for(*(item.service for item in bundle.sorted_items))
     notes = f"{booked_by}\n{data.notes or ''}"
-    if service:
-        service_name = service.name
-    elif bundle:
-        service_name = f"[BUNDLE] {bundle.name}"
-        notes = f"{CUSTOM_REQUEST}{service_name}\n\n{bundle_contents(bundle)}\n\n{notes}"
-    elif asked:
-        # Nothing else in the order says what was sold: whoever does it reads it here.
-        service_name, notes = asked, f"{CUSTOM_REQUEST}{asked}\n\n{notes}"
-    else:
-        service_name = "[Custom Order]"
+    if bundle:
+        notes = f"{CUSTOM_REQUEST}[BUNDLE] {bundle.name}\n\n{bundle_contents(bundle)}\n\n{notes}"
+    elif asked and not service:
+        # Nothing else in the order says what was sold: whoever does it reads it here, and its name comes from here (sold_as).
+        notes = f"{CUSTOM_REQUEST}{asked}\n\n{notes}"
 
     # Generate order number (centralised helper, uses MAX to avoid race conditions)
     order_number = await generate_order_number(db)
@@ -595,7 +591,7 @@ async def create_order_for_customer(
     )
     await log_audit_event(
         db, AuditAction.ORDER_CREATED, user, resource_type="order", resource_id=order_number,
-        resource_name=f"{order_number} - {service_name}",
+        resource_name=f"{order_number} - {order.sold_as(service)}",
         details={
             "source": "web", "service_id": str(service.id) if service else None, "character_name": data.character_name,
             "region": data.region.value, "total_gold": data.total_gold,
@@ -606,6 +602,6 @@ async def create_order_for_customer(
     await db.refresh(order)
     await announce_new_order(order)
 
-    background_tasks.add_task(open_payment_ticket, db, order, service_name)
+    background_tasks.add_task(open_payment_ticket, db, order, order.sold_as(service))
 
     return _booked(order)

@@ -131,7 +131,7 @@ async def pay_too(
     number: RunNumber, booster_id: UUID, tasks: BackgroundTasks, admin: User = require_permission(MANAGE_ORDERS),
     db: AsyncSession = Depends(get_db),
 ):
-    """A run was closed without somebody who finished it: Booster Pays pays them the same as the others, and the platform puts it."""
+    """A run was closed without somebody who finished it: Booster Payouts pays them the same as the others, and the platform puts it."""
     run, who, gold = await raid_night.pay_too(db, number, booster_id, admin)
     await db.commit()
     await raid_notices.tell_paid_too(db, run, who, gold, tasks)

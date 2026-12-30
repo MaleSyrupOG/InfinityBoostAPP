@@ -1,4 +1,4 @@
-import { formatGold } from '../utils/format'
+import { counted, formatDate, formatGold, formatPercent } from '../utils/format'
 import { useParams, Link, useSearchParams } from 'react-router'
 import { useQuery, useMutation } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
@@ -17,7 +17,6 @@ import RegionSelector from '../components/RegionSelector'
 import TeamNotice from '../components/TeamNotice'
 import { Shield, Zap, MessageCircle } from 'lucide-react'
 import { SEO } from '../components/SEO'
-import { deadline } from './booster/shared/RollCountdown'
 
 function resolveImageUrl(url: string | null): string | null {
   if (!url) return null
@@ -224,7 +223,7 @@ function BundleDetail() {
               </div>
               {isSoldHere && saving && (
                 <div className="absolute top-4 right-4 bg-red-500 text-white text-sm font-bold px-3 py-1 rounded-full shimmer-on-hover">
-                  SAVE {saving.percentage ? `${saving.percentage}%` : formatGold(saving.gold)}
+                  SAVE {saving.percentage ? formatPercent(saving.percentage) : formatGold(saving.gold)}
                 </div>
               )}
               {bundle.times_purchased >= 5 && (
@@ -247,7 +246,7 @@ function BundleDetail() {
                     <span className="font-semibold">Limited Availability</span>
                   </div>
                   <p className="text-sm text-gray-400 mt-1">
-                    Only {Math.max(0, bundle.max_purchases - bundle.times_purchased)} of {bundle.max_purchases} bundles remaining!
+                    Only {Math.max(0, bundle.max_purchases - bundle.times_purchased)} of {counted(bundle.max_purchases, 'bundle')} remaining!
                   </p>
                 </div>
               )}
@@ -260,7 +259,7 @@ function BundleDetail() {
                     <span className="font-semibold">Limited Time Offer</span>
                   </div>
                   <p className="text-sm text-gray-400 mt-1">
-                    Available until {deadline(bundle.ends_at).toLocaleDateString('en-US')}
+                    Available until {formatDate(bundle.ends_at)}
                   </p>
                 </div>
               )}
@@ -311,12 +310,12 @@ function BundleDetail() {
                 </div>
                 {saving && <div className="bg-green-500/10 border border-green-500/30 rounded-lg p-3 text-center pulse-glow">
                   <span className="text-green-400 font-bold text-lg">
-                    You save {formatGold(saving.gold)}{saving.percentage && ` (${saving.percentage}% off)`}!
+                    You save {formatGold(saving.gold)}{saving.percentage && ` (${formatPercent(saving.percentage)} off)`}!
                   </span>
                 </div>}
                 {loyaltyDiscount > 0 && (
                   <div className="mt-3 text-center text-sm font-semibold" style={{ color: loyaltyTierColor || '#4ade80' }}>
-                    Your {loyaltyTierDisplay} tier adds an extra {loyaltyDiscount}% discount at checkout (-{formatGold(Math.floor(bundle.price * loyaltyDiscount / 100))})
+                    Your {loyaltyTierDisplay} tier adds an extra {formatPercent(loyaltyDiscount)} discount at checkout (-{formatGold(Math.floor(bundle.price * loyaltyDiscount / 100))})
                   </div>
                 )}
 
@@ -324,7 +323,7 @@ function BundleDetail() {
                 {bundle.times_purchased > 0 && (
                   <div className="flex items-center justify-center gap-2 mt-3 text-sm text-gray-400">
                     <span className="w-2 h-2 bg-green-400 rounded-full live-dot" />
-                    <span>{bundle.times_purchased} players bought this bundle</span>
+                    <span>{counted(bundle.times_purchased, 'player')} bought this bundle</span>
                   </div>
                 )}
               </div>

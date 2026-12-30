@@ -1,7 +1,7 @@
 import { BOOST_STEPS } from '../utils/boostSteps'
 import { customerStatus, orderStatus } from '../utils/status'
 import type { Order, OrderTransitionHistory } from '../services/api'
-import { formatUtcTime } from '../utils/orderTime'
+import { formatLocalTime } from '../utils/orderTime'
 
 interface ProgressStage {
   key: string
@@ -150,8 +150,8 @@ export default function OrderProgressTracker({ order, history, compact }: OrderP
               {stage.key === 'confirmed' && hadNoCode && <p className="text-xs text-yellow-400">{WITHOUT_CODE}</p>}
             </div>
             {stage.timestamp && (
-              <time dateTime={stage.timestamp} className="text-xs text-gray-500 flex-shrink-0">
-                {formatUtcTime(stage.timestamp)}
+              <time dateTime={stage.timestamp + 'Z'} className="text-xs text-gray-500 flex-shrink-0">
+                {formatLocalTime(stage.timestamp)}
               </time>
             )}
           </div>
@@ -206,8 +206,8 @@ export default function OrderProgressTracker({ order, history, compact }: OrderP
               {stage.label}
             </div>
             {stage.timestamp && (
-              <time dateTime={stage.timestamp} className="text-[10px] text-gray-500 block">
-                {formatUtcTime(stage.timestamp)}
+              <time dateTime={stage.timestamp + 'Z'} className="text-[10px] text-gray-500 block">
+                {formatLocalTime(stage.timestamp)}
               </time>
             )}
           </div>

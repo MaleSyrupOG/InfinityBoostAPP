@@ -3,7 +3,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { BOOST_STEPS } from '../src/utils/boostSteps';
-import { assemblyStatus, orderStatus } from '../src/utils/status';
+import { assemblyStatus, orderStatus, stateOf } from '../src/utils/status';
 import { LEADER, ORDER, TEAM_PATH, member, open, panel } from './team-page';
 
 /** The same thing has the same name, colour and icon on every page, and in Discord: bot/tests/test_looks.py reads the tables of
@@ -34,6 +34,141 @@ test('no text calls a team a group or a party, nor its leader a lead', () => {
 
   expect(sources.length).toBeGreaterThan(100);
   expect(found).toEqual([]);
+});
+
+/** What people read of a file: between tags or between quotes, without its comments and its imports. */
+function said(file: string): string[] {
+  const text = readFileSync(file, 'utf8').replace(/\{?\/\*[\s\S]*?\*\/\}?|(?<!:)\/\/.*$|^import .*$/gm, '');
+  return [...text.matchAll(/>([^<>{}]+)[<{]|(['"`])((?:(?!\2)[^\n])+)\2/g)].map((match) => (match[1] ?? match[3]).replace(/\$\{[^}]*(\}|$)/g, '…').trim())
+    .filter((words) => /\s/.test(words) || words !== words.toLowerCase());
+}
+const SOURCES = readdirSync('src', { recursive: true, encoding: 'utf8' }).map((file) => join('src', file)).filter((file) => /\.tsx?$/.test(file));
+
+test('a payment is what a customer sends, and a payout what the platform sends', () => {
+  // The pages of what the platform sends: none of their texts calls it a payment
+  const payouts = SOURCES.filter((file) => /(EarningsPage|PaymentsPage|BoosterPays\w*|AdvertiserPaysTab|PaymentDetailPanel|PayoutQueue|PayBoosterPanel|EarningDetailPanel|BoosterEarningsSummary)\.tsx$/.test(file));
+  expect(payouts.length).toBe(11);
+  expect(payouts.flatMap((file) => said(file).filter((words) => /\bpayments?\b/i.test(words)).map((words) => `${file}: ${words}`))).toEqual([]);
+
+  // And no page has the names of before
+  const before = /(Booster|Advertiser) Pays\b|Payment Queue|Flag Amount|Submit Flag|Paid to Advertisers|Payment Preference|Preferred Payment|Cancel Draft|[Cc]ancelled attempt/;
+  expect(SOURCES.flatMap((file) => said(file).filter((words) => before.test(words)).map((words) => `${file}: ${words}`))).toEqual([]);
+});
+
+test('the state of a payout has one name, for a booster, for an advertiser and for the admins', async ({ page }) => {
+  const states = ['pending', 'awaiting_confirmation', 'confirmed', 'expired', 'cancelled'];
+  const at = ORDER.created_at;
+  const row = (status: string, more: object) => ({
+    id: `p-${status}`, amount: 5000, admin_id: 'admin-9', admin_name: `By ${status}`, booster_id: `b-${status}`, booster_name: `Who ${status}`, advertiser_id: `a-${status}`,
+    advertiser_name: `Who ${status}`, status, payment_code: null, order_numbers: ['WOW-1'], orders: [{ order_number: 'WOW-1', order_id: 'order-1', run_number: null }], wrong_amount: null, created_at: at, sent_at: at, confirmed_at: null,
+    expires_at: '2126-12-27T18:30:00', ...more,
+  });
+  const rows = states.map((status) => row(status, {})), colourOf = (status: string) => /bg-(\w+)-/.exec(stateOf('payout', status).className)![1];
+
+  await open(page, 'booster', '/booster/earnings', { answers: {
+    '/orders/my-earnings': { pending_earnings: 0, confirmed_earnings: 0, lifetime_earnings: 0, recent_entries: [] },
+    '/booster-payments/my-payments': { total_earned: 0, pending: rows.filter(({ status }) => status !== 'confirmed' && status !== 'cancelled'), confirmed: [] },
+    '/booster-payments/my-history': { payments: rows, total: 5, page: 1, page_size: 20 },
+  } });
+  for (const status of states) await reads(page.getByText(`from By ${status}`, { exact: true }).locator('../..'), stateOf('payout', status).label, colourOf(status));
+  // The ones that wait for them are said in the same words, also the one whose code ran out
+  const waiting = page.locator('.card').filter({ has: page.getByRole('heading', { name: 'Active Payouts' }) });
+  for (const status of ['pending', 'awaiting_confirmation', 'expired']) await reads(waiting, stateOf('payout', status).label, colourOf(status));
+  await expect(waiting).toContainText('Ask an admin for a new code');
+
+  await open(page, 'advertiser', '/advertiser/earnings', { answers: { '/advertiser-payments/my-payments': {
+    total_earned: 5000, pending: rows.slice(0, 2), confirmed: [{ ...rows[2], confirmed_at: at }],
+  } } });
+  for (const status of states.slice(0, 3)) await reads(page.locator('main'), stateOf('payout', status).label, colourOf(status));
+
+  for (const kind of ['booster', 'advertiser']) {
+    await open(page, 'admin', `/admin/payments/${kind}`, { answers: {
+      '/booster-payments/queue': { queue: [], active_payments: [] }, '/admin/booster-earnings': { orders: [], booster_totals: [] }, '/admin/advertiser-earnings': { advertisers: [] },
+      [`/${kind}-payments`]: { payments: rows, total: 5 },
+    } });
+    for (const status of states) await reads(page.getByRole('row').filter({ hasText: `Who ${status}` }), stateOf('payout', status).label, colourOf(status));
+  }
+});
+
+test('a booster says that the amount of a payout is wrong with the words of Discord', async ({ page }) => {
+  const payout = {
+    id: 'p-1', amount: 86000, admin_name: 'Boss', status: 'awaiting_confirmation', created_at: ORDER.created_at, sent_at: ORDER.created_at, confirmed_at: null,
+    expires_at: '2126-12-27T18:30:00',
+  };
+  const { sent } = await open(page, 'booster', '/booster/earnings', { answers: {
+    '/orders/my-earnings': { pending_earnings: 0, confirmed_earnings: 0, lifetime_earnings: 0, recent_entries: [] },
+    '/booster-payments/my-payments': { total_earned: 0, pending: [payout], confirmed: [] },
+    '/booster-payments/my-history': { payments: [], total: 0, page: 1, page_size: 20 },
+  } });
+
+  await page.getByRole('button', { name: 'Amount Is Wrong' }).click();
+  await page.getByLabel('What did you get?').fill('I got 80,000g');
+  await page.getByRole('button', { name: 'Send', exact: true }).click();
+
+  await expect(page.getByText('An admin will look at it. Confirm the payout when the gold is right.')).toBeVisible();
+  expect(sent[sent.length - 1]).toEqual({ path: '/booster-payments/p-1/flag-amount', body: { reason: 'I got 80,000g' } });
+});
+
+test('the example of a code is as long as a real one', async ({ page }) => {
+  for (const [role, path] of [['booster', '/booster/earnings'], ['advertiser', '/advertiser/earnings']]) {
+    await open(page, role, path, { answers: { '/advertiser-payments/my-payments': { total_earned: 0, pending: [], confirmed: [] } } });
+    await expect(page.getByPlaceholder(/^e\.g\., PAY-[A-HJKMNP-Z2-9]{8}$/)).toBeVisible();
+  }
+});
+
+test('who takes no orders, a review and an order made to measure have one name each', () => {
+  const before = /Currently Busy|Available Now|^Busy$|Rate Now|Rate Your|[Ff]eedback|\[Custom( Order)?\]|Unknown Service/;
+  expect(SOURCES.flatMap((file) => said(file).filter((words) => before.test(words)).map((words) => `${file}: ${words}`))).toEqual([]);
+  // The name of an order is the one of the API, and what it is called without one is written once
+  const own = /service_name(?:!|\?)? *(?:\?\?|\|\|) *'|service\?\.name \|\| '|'away'/;
+  expect(SOURCES.filter((file) => !file.endsWith('status.ts')).flatMap((file) => readFileSync(file, 'utf8').split('\n')
+    .flatMap((line, at) => (own.test(line) ? [`${file}:${at + 1} ${line.trim()}`] : [])))).toEqual([]);
+});
+
+test('a count, a percentage and a category are written in one way', () => {
+  const lines = (own: RegExp, but?: RegExp) => SOURCES.filter((file) => !/utils.format\.ts$/.test(file)).flatMap((file) => readFileSync(file, 'utf8').split('\n')
+    .flatMap((line, at) => (own.test(line) && !but?.test(line) ? [`${file}:${at + 1} ${line.trim()}`] : [])));
+
+  expect(lines(/[a-z]\$?\{[^{}]*\? (?:'' : '[a-z]|'[a-z]+' : '')|\} [a-z]+\(s\)/)).toEqual([]);  // order{n === 1 ? '' : 's'} and bundle(s)
+  // {n} orders. Not the {total} of "2 of 8 orders", nor what is never one: a limit, the points of a weight, and the minutes of a list
+  const many = /(?<!\} of \$?|\/\$?)\{[^{}]+\} (?:(?:more|completed|custom) )*(?:orders|services|uses|rolls|minutes|days|payments|payouts|customers|reviews|items|points|transactions)\b/;
+  expect(lines(many, /max_rows|max_orders|\{points\}|\{value\} more minutes|\{payments\} payments wait|cat\.name\} services|seats_taken === 1/)).toEqual([]);
+  expect(lines(/\}%|toFixed\(\d\)%/, /width|height|style|left:/)).toEqual([]);
+  expect(lines(/'MYTHIC_PLUS', label|>Mythic\+<|ategory[\w?!.]*\.replace\(|c\.replace\(\/_/, /dispute/i)).toEqual([]);
+});
+
+test('one order is not "1 orders", and a category has its name', async ({ page }) => {
+  await open(page, 'admin', '/admin/payments/transactions', { answers: {
+    '/transactions': { transactions: [], total: 0 },
+    '/transactions/stats/summary': { total_payments_received: 1, top_receiving_characters: [{ character: 'Bank', realm: 'Draenor', total_gold: 5000, transaction_count: 1 }] },
+  } });
+  await expect(page.getByText('1 transaction', { exact: true })).toBeVisible();
+
+  const sale = {
+    id: 'sale-1', name: 'Weekend', description: null, banner_image_url: null, discount_type: 'percentage', discount_value: 15, applies_to: 'category', category: 'MYTHIC_PLUS',
+    service_ids: null, starts_at: '2026-12-01T10:00:00', ends_at: '2126-12-01T10:00:00', is_active: true, max_uses: null, times_used: 1, show_on_homepage: true, homepage_priority: 0,
+    time_remaining_seconds: 1800, is_available: true, created_at: '2026-12-01T10:00:00',
+  };
+  await open(page, 'admin', '/admin/catalog/services', { answers: { '/marketing/flash-sales/all': { flash_sales: [sale, { ...sale, id: 'sale-2', name: 'Winter', category: 'GIFT_CARD' }] }, '/marketing/bundles/all': { bundles: [] } } });
+  const card = page.locator('.bg-wow-accent').filter({ hasText: 'Weekend' });
+  await expect(card).toContainText('Applies to: Mythic+');
+  await expect(card).toContainText('15% off');
+  await expect(card.getByText('1 use', { exact: true })).toBeVisible();
+  // One that is not sold any more has no name in the table, and the word of the program is not one
+  await expect(page.locator('.bg-wow-accent').filter({ hasText: 'Winter' })).toContainText('Applies to: Gift Card');
+});
+
+test('a list says who takes orders now with the words of Discord', async ({ page }) => {
+  const booster = (name: string, is_available: boolean) => ({
+    id: name, discord_username: name, discord_avatar: null, is_available, average_rating: 5, total_completed: 1, booster_bio: null, booster_specialties: ['mythic_plus'], badges: [], trust_score: null,
+  });
+  await open(page, 'customer', '/', { answers: { '/customer/boosters': [booster('Áña', true), booster('Bruno', false)] } });
+
+  const card = (name: string) => page.getByRole('link').filter({ hasText: name });
+  await reads(card('Áña'), 'Available', 'green');
+  await reads(card('Bruno'), 'Unavailable', 'gray');
+  await expect(card('Áña')).toContainText('1 order completed');
+  await expect(card('Áña')).toContainText('Mythic+');
 });
 
 test('no page shows the word of the program for a state', () => {
@@ -124,7 +259,7 @@ test('a booster reads the name of the state of what they earn and of what they a
   const entry = { order_id: 'o-1', order_number: 'WOW-E1', service_name: 'Heroic Raid', gold_amount: 13000, status: 'pending', completed_at: null };
   const payout = { amount: 5000, admin_name: 'Boss', payment_code: null, sent_at: null, confirmed_at: null, created_at: ORDER.created_at, expires_at: null };
   const payments = [
-    ['awaiting_confirmation', 'Awaiting Confirmation', 'yellow'], ['confirmed', 'Confirmed', 'green'], ['cancelled', 'Cancelled attempt', 'red'],
+    ['awaiting_confirmation', 'Awaiting Confirmation', 'yellow'], ['confirmed', 'Confirmed', 'green'], ['cancelled', 'Cancelled', 'red'],
   ];
   await open(page, 'booster', '/booster/earnings', { answers: {
     '/orders/my-earnings': {
@@ -283,7 +418,7 @@ test('a booster leaves a team', async ({ page }) => {
   await expect.poll(() => sent.map(({ path }) => path)).toEqual([`${TEAM_PATH}/place-2/leave`]);
 });
 
-test('the pays of the boosters say the status of an order as the orders do', async ({ page }) => {
+test('the payouts of the boosters say the status of an order as the orders do', async ({ page }) => {
   // It had its own colours, and the word of the program.
   const orders = ['completed', 'in_progress'].map((status) => ({
     id: status, order_id: status, order_booster_id: null, order_number: `WOW-${status}`, status, service_name: 'Heroic Raid', booster_id: 'booster-1',
@@ -299,7 +434,7 @@ test('the pays of the boosters say the status of an order as the orders do', asy
     const { label, className } = orderStatus(status);
     const colour = new RegExp(className.replace(/\//g, '\\/'));
     await expect(page.getByRole('row').filter({ hasText: order_number }).getByText(label, { exact: true })).toHaveClass(colour);
-    await page.getByText(order_number, { exact: true }).first().click();
+    await page.getByRole('row').filter({ hasText: order_number }).getByText('Heroic Raid').click();  // its number opens the order
     const detail = page.getByText('Order Status', { exact: true }).locator('..');
     await expect(detail.getByText(label, { exact: true })).toHaveClass(colour);
     await page.getByRole('button', { name: 'Close panel' }).click();
@@ -309,8 +444,8 @@ test('the pays of the boosters say the status of an order as the orders do', asy
 test('the admin can list the orders of every status', async ({ page }) => {
   await open(page, 'admin', '/admin/orders');
 
-  const filter = page.getByRole('combobox').filter({ hasText: 'All Status' });
-  await expect(filter.locator('option')).toHaveText(['All Status', ...STATES.map((status) => orderStatus(status).label)]);
+  const filter = page.getByRole('combobox').filter({ hasText: 'All Statuses' });
+  await expect(filter.locator('option')).toHaveText(['All Statuses', ...STATES.map((status) => orderStatus(status).label)]);
 });
 
 test('the page has the invitation to the Discord server', async ({ page }) => {

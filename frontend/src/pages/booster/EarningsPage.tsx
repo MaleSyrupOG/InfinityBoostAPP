@@ -1,4 +1,4 @@
-import { dayBegins, dayEnds, formatGold, utcDate } from '../../utils/format'
+import { counted, dayBegins, dayEnds, formatDate, formatGold } from '../../utils/format'
 import { useState, useEffect } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { useAuth } from '../../context/AuthContext'
@@ -11,6 +11,7 @@ import { ROUTES } from '../../constants/routes'
 import { SEO } from '../../components/SEO'
 import StatusBadge from '../../components/ui/StatusBadge'
 import { apiReason } from '../../utils/apiError'
+import { CODE_EXAMPLE, WRONG_AMOUNT } from '../../utils/payouts'
 
 const HISTORY_PAGE_SIZE = 20
 
@@ -98,7 +99,7 @@ export default function EarningsPage() {
 
   return (
     <div className="space-y-6">
-      <SEO title="Earnings" description="View your booster earnings and payments." keywords="earnings, payments" noIndex />
+      <SEO title="Earnings" description="View your booster earnings and payouts." keywords="earnings, payouts" noIndex />
 
       {/* Earnings Dashboard (Story 3.6) */}
       <div className="card p-6">
@@ -156,7 +157,7 @@ export default function EarningsPage() {
             {(earnings?.recent_entries?.length ?? 0) > 0 ? (
               <div className="space-y-2">
                 {earnings?.recent_entries?.map((entry: EarningsEntry) => (
-                  <div key={entry.order_id} className="flex items-center justify-between py-2 border-b border-gray-700">
+                  <div key={entry.order_id} className="flex flex-wrap items-center justify-between gap-2 py-2 border-b border-gray-700">
                     <div className="flex items-center gap-3">
                       {entry.run_number
                         ? <Link to={ROUTES.boosterRaidRun(entry.run_number)} className="text-sm font-mono text-wow-gold hover:underline whitespace-nowrap">{entry.order_number}</Link>
@@ -181,11 +182,11 @@ export default function EarningsPage() {
         )}
       </div>
 
-      {/* Confirm Payment Card (existing) */}
+      {/* Confirm Payout Card */}
       <div className="card p-6">
-        <h2 className="text-xl font-bold mb-4">Confirm Payment</h2>
+        <h2 className="text-xl font-bold mb-4">Confirm Payout</h2>
         <p className="text-gray-400 mb-4">
-          Enter the payment code you received from the admin to confirm your payment.
+          Enter the payout code you received from the admin to confirm your payout.
         </p>
 
         <form
@@ -201,7 +202,7 @@ export default function EarningsPage() {
             type="text"
             value={paymentCode}
             onChange={(e) => setPaymentCode(e.target.value.toUpperCase())}
-            placeholder="Enter code (e.g., PAY-ABC123)"
+            placeholder={CODE_EXAMPLE}
             className="flex-1 min-w-0 bg-wow-accent border border-gray-600 rounded px-4 py-3 font-mono text-lg tracking-wider"
           />
           <button
@@ -215,21 +216,21 @@ export default function EarningsPage() {
 
         {confirmPaymentMutation.isError && (
           <div className="mt-3 text-red-400 text-sm">
-            {apiReason(confirmPaymentMutation.error, 'Failed to confirm payment')}
+            {apiReason(confirmPaymentMutation.error, 'Failed to confirm payout')}
           </div>
         )}
 
         {confirmPaymentMutation.isSuccess && (
           <div className="mt-3 bg-green-500/10 border border-green-500/30 rounded-lg p-3 text-green-400 text-sm">
             {confirmedAmount
-              ? `Payment of ${formatGold(confirmedAmount)} confirmed! Your earnings have been updated.`
-              : 'Payment confirmed successfully!'}
+              ? `Payout of ${formatGold(confirmedAmount)} confirmed! Your earnings have been updated.`
+              : 'Payout confirmed!'}
           </div>
         )}
       </div>
 
-      {/* Payment Summary (from history endpoint) */}
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+      {/* Payout Summary (from history endpoint) */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
         <div className="card p-4 text-center">
           <div className="text-2xl font-bold text-green-400">
             {formatGold(history?.summary?.total_confirmed_gold ?? 0)}
@@ -246,20 +247,20 @@ export default function EarningsPage() {
           <div className="text-2xl font-bold text-blue-400">
             {history?.summary?.confirmed_count ?? 0}
           </div>
-          <div className="text-gray-400 text-sm mt-1">Completed Payouts</div>
+          <div className="text-gray-400 text-sm mt-1">Confirmed Payouts</div>
         </div>
         <div className="card p-4 text-center">
           <div className="text-2xl font-bold text-orange-400">
             {history?.summary?.pending_count ?? 0}
           </div>
-          <div className="text-gray-400 text-sm mt-1">Pending Payouts</div>
+          <div className="text-gray-400 text-sm mt-1">Active Payouts</div>
         </div>
       </div>
 
-      {/* Pending Payments (existing) */}
+      {/* Active Payouts */}
       {(myPaymentsData?.data?.pending?.length ?? 0) > 0 && (
         <div className="card p-6">
-          <h3 className="text-lg font-bold mb-4 text-yellow-400">Pending Payments</h3>
+          <h3 className="text-lg font-bold mb-4 text-yellow-400">Active Payouts</h3>
           <div className="space-y-3">
             {myPaymentsData?.data?.pending?.map((payment: any) => (
               <div
@@ -268,24 +269,18 @@ export default function EarningsPage() {
                   payment.status === 'awaiting_confirmation' ? 'border border-yellow-500/40' : ''
                 }`}
               >
-                <div className="flex items-center justify-between mb-2">
+                <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
                   <div className={`font-bold text-lg ${
                     payment.status === 'awaiting_confirmation' ? 'text-yellow-400' : 'text-wow-gold'
                   }`}>
-                    {payment.amount?.toLocaleString('en-US')}g
+                    {formatGold(payment.amount)}
                   </div>
-                  <span className={`px-3 py-1 rounded text-sm font-medium ${
-                    payment.status === 'awaiting_confirmation'
-                      ? 'bg-yellow-500/20 text-yellow-400 animate-pulse'
-                      : 'bg-blue-500/20 text-blue-400'
-                  }`}>
-                    {payment.status === 'expired' ? 'Sent · Ask the admin to renew the code'
-                      : payment.status === 'awaiting_confirmation' ? 'Enter Code' : 'Code ready'}
-                  </span>
+                  <StatusBadge kind="payout" status={payment.status} size="md" />
                 </div>
                 <div className="text-sm text-gray-400 mb-2">
-                  From {payment.admin_name} - {utcDate(payment.created_at).toLocaleDateString('en-US')}
+                  From {payment.admin_name} - {formatDate(payment.created_at)}
                 </div>
+                {payment.status === 'expired' && <p className="text-sm text-amber-400 mb-2">Its gold was sent. Ask an admin for a new code.</p>}
                 {/* Mini lifecycle indicator */}
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-1 text-xs">
@@ -302,7 +297,7 @@ export default function EarningsPage() {
                       onClick={() => setFlaggingPaymentId(payment.id)}
                       className="text-xs text-red-400 hover:text-red-300"
                     >
-                      Flag Amount
+                      {WRONG_AMOUNT.button}
                     </button>
                   )}
                 </div>
@@ -310,9 +305,10 @@ export default function EarningsPage() {
                 {flaggingPaymentId === payment.id && (
                   <div className="mt-2 p-3 bg-red-500/10 border border-red-500/30 rounded-lg">
                     <textarea
+                      aria-label={WRONG_AMOUNT.asks}
                       value={flagReason}
                       onChange={(e) => setFlagReason(e.target.value)}
-                      placeholder="Describe the issue with the amount..."
+                      placeholder={WRONG_AMOUNT.example}
                       maxLength={500}
                       rows={2}
                       className="w-full bg-wow-accent border border-gray-600 rounded px-3 py-2 text-sm mb-2"
@@ -332,18 +328,18 @@ export default function EarningsPage() {
                         disabled={!flagReason.trim() || flagAmountMutation.isPending}
                         className="text-xs bg-red-600 hover:bg-red-700 px-3 py-1 rounded disabled:opacity-50"
                       >
-                        {flagAmountMutation.isPending ? 'Sending...' : 'Submit Flag'}
+                        {flagAmountMutation.isPending ? 'Sending...' : 'Send'}
                       </button>
                     </div>
                     {flagAmountMutation.isError && (
                       <div className="text-xs text-red-400 mt-1">
-                        {apiReason(flagAmountMutation.error, 'Failed to flag payment')}
+                        {apiReason(flagAmountMutation.error, 'The message was not sent')}
                       </div>
                     )}
-                    {flagAmountMutation.isSuccess && (
-                      <div className="text-xs text-green-400 mt-1">Payment flagged for admin review</div>
-                    )}
                   </div>
+                )}
+                {flagAmountMutation.isSuccess && flagAmountMutation.variables.paymentId === payment.id && (
+                  <p role="status" className="text-xs text-green-400 mt-2">{WRONG_AMOUNT.thanks}</p>
                 )}
               </div>
             ))}
@@ -351,12 +347,12 @@ export default function EarningsPage() {
         </div>
       )}
 
-      {/* Full Payment History */}
+      {/* Payout History */}
       <div className="card p-6">
-        <h3 className="text-lg font-bold mb-4 text-green-400">Payment History</h3>
+        <h3 className="text-lg font-bold mb-4 text-green-400">Payout History</h3>
 
         {/* Search and date filters */}
-        <div className="flex flex-col sm:flex-row gap-3 mb-4">
+        <div className="flex flex-col sm:flex-row sm:flex-wrap gap-3 mb-4">
           <input
             type="text"
             value={historySearchInput}
@@ -390,14 +386,14 @@ export default function EarningsPage() {
           <div className="text-center py-8 text-gray-400">Loading...</div>
         ) : (history?.payments?.length ?? 0) > 0 ? (
           <>
-            <div className="text-xs text-gray-500 mb-3">{history?.total ?? 0} total payments</div>
+            <div className="text-xs text-gray-500 mb-3">{counted(history?.total ?? 0, 'payout')} in all</div>
             <div className="space-y-2">
               {history?.payments?.map((payment: any) => (
                 <div key={payment.id} className="py-3 border-b border-gray-700">
                   <div className="flex items-center justify-between">
                     <div className="flex items-center gap-3">
                       <span className={payment.status === 'confirmed' ? 'text-green-400' : 'text-gray-400'}>
-                        {payment.status === 'confirmed' ? '+' : ''}{payment.amount?.toLocaleString('en-US')}g
+                        {payment.status === 'confirmed' ? '+' : ''}{formatGold(payment.amount)}
                       </span>
                       <span className="text-gray-500 text-sm">from {payment.admin_name}</span>
                       {payment.payment_code && (
@@ -407,12 +403,12 @@ export default function EarningsPage() {
                     <StatusBadge kind="payout" status={payment.status} />
                   </div>
                   <div className="flex items-center gap-1 text-xs text-gray-500 mt-1">
-                    <span>{utcDate(payment.created_at).toLocaleDateString('en-US')}</span>
+                    <span>{formatDate(payment.created_at)}</span>
                     {payment.sent_at && (
-                      <><span className="text-gray-500">›</span><span>{utcDate(payment.sent_at).toLocaleDateString('en-US')}</span></>
+                      <><span className="text-gray-500">›</span><span>{formatDate(payment.sent_at)}</span></>
                     )}
                     {payment.confirmed_at && (
-                      <><span className="text-gray-500">›</span><span className="text-green-500">{utcDate(payment.confirmed_at).toLocaleDateString('en-US')}</span></>
+                      <><span className="text-gray-500">›</span><span className="text-green-500">{formatDate(payment.confirmed_at)}</span></>
                     )}
                   </div>
                 </div>
@@ -445,8 +441,8 @@ export default function EarningsPage() {
         ) : (
           <EmptyState
             variant="earnings"
-            title="No Payments Yet"
-            description="Complete orders and confirm payments to see your earnings history here."
+            title="No Payouts Yet"
+            description="Complete orders and confirm payouts to see your earnings history here."
           />
         )}
       </div>

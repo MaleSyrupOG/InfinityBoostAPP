@@ -3,9 +3,10 @@ import { useQuery } from '@tanstack/react-query'
 import { useAuth } from '../../../context/AuthContext'
 import { hasRole } from '../../../services/api/auth'
 import { adminApi, AdminReview } from '../../../services/api'
+import OrderLink from '../../../components/admin/OrderLink'
 import { SlidePanel } from '../../../components/admin/shared'
 import { FailedQuery } from '../../../components/ui/QueryError'
-import { utcDate } from '../../../utils/format'
+import { formatDate, formatPercent } from '../../../utils/format'
 
 export default function ReviewsTab() {
   const { user, isAuthenticated } = useAuth()
@@ -67,7 +68,7 @@ export default function ReviewsTab() {
           </div>
           <div className="card p-4 sm:p-6">
             <div className="text-lg sm:text-2xl font-bold text-green-400">
-              {stats.recommend_rate.toFixed(0)}%
+              {formatPercent(stats.recommend_rate)}
             </div>
             <div className="text-gray-400 text-xs sm:text-sm">Would Recommend</div>
           </div>
@@ -102,7 +103,7 @@ export default function ReviewsTab() {
 
       {/* Reviews List */}
       <div className="card p-4 sm:p-6">
-        <h2 className="text-lg sm:text-xl font-bold mb-4">Customer Feedback</h2>
+        <h2 className="text-lg sm:text-xl font-bold mb-4">Reviews</h2>
         {reviewsLoading ? (
           <div className="space-y-4">
             {[...Array(4)].map((_, i) => (
@@ -145,11 +146,11 @@ export default function ReviewsTab() {
                     <div>
                       <div className="font-medium">{review.customer_name}</div>
                       <div className="text-xs text-gray-400">
-                        Order: {review.order_number || 'N/A'} | {review.service_name}
+                        Order: {review.order_number ? <OrderLink number={review.order_number} id={review.order_id} /> : 'N/A'} | {review.service_name}
                       </div>
                     </div>
                   </div>
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
                     <div className="flex">
                       {[1, 2, 3, 4, 5].map((star) => (
                         <span key={star} className="text-lg">
@@ -196,11 +197,7 @@ export default function ReviewsTab() {
                     )}
                   </div>
                   <div>
-                    {utcDate(review.created_at).toLocaleDateString('en-US', {
-                      month: 'short',
-                      day: 'numeric',
-                      year: 'numeric',
-                    })}
+                    {formatDate(review.created_at)}
                   </div>
                 </div>
               </div>
@@ -230,7 +227,7 @@ export default function ReviewsTab() {
               <div>
                 <div className="font-bold text-white">{selectedReview.customer_name}</div>
                 <div className="text-sm text-gray-400">
-                  Order: {selectedReview.order_number || 'N/A'} | {selectedReview.service_name}
+                  Order: {selectedReview.order_number ? <OrderLink number={selectedReview.order_number} id={selectedReview.order_id} /> : 'N/A'} | {selectedReview.service_name}
                 </div>
               </div>
             </div>
@@ -324,22 +321,14 @@ export default function ReviewsTab() {
               <div>
                 <div className="text-xs text-gray-500 uppercase mb-1">Date</div>
                 <div className="text-gray-300">
-                  {utcDate(selectedReview.created_at).toLocaleDateString('en-US', {
-                    month: 'long',
-                    day: 'numeric',
-                    year: 'numeric',
-                  })}
+                  {formatDate(selectedReview.created_at)}
                 </div>
               </div>
               {selectedReview.updated_at && (
                 <div>
                   <div className="text-xs text-gray-500 uppercase mb-1">Last Edited</div>
                   <div className="text-yellow-400">
-                    {utcDate(selectedReview.updated_at).toLocaleDateString('en-US', {
-                      month: 'long',
-                      day: 'numeric',
-                      year: 'numeric',
-                    })}
+                    {formatDate(selectedReview.updated_at)}
                   </div>
                 </div>
               )}

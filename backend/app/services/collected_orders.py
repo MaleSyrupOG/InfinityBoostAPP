@@ -39,6 +39,7 @@ from app.services.payment_confirmation import confirm_if_paid, write_down_late_g
 from app.services.payment_deadline import refuse_without_price, restart_period
 from app.services.roll_service import reset_round
 from app.services.state_machine import execute_status_transition
+from app.wording import counted, time_mark
 
 logger = logging.getLogger(__name__)
 
@@ -57,11 +58,6 @@ LOAD_AGAIN = (
 )
 
 State = HandOverState
-
-
-def when(at: datetime) -> str:
-    """An hour of these last days, for a text that does not know the zone of whoever reads it."""
-    return f"{at:%d %b, %H:%M} UTC"
 
 
 def named(who: PayTo | None) -> str | None:
@@ -129,7 +125,7 @@ async def collects_with(db: AsyncSession, advertiser: User | None, region: Regio
                  "the one who collects, or tell an admin.",
         )
     if late := await late_order(db, advertiser.id):
-        since = when(late.payment_submitted_at)
+        since = time_mark(late.payment_submitted_at)
         if late.collected_at:
             raise HTTPException(
                 409, f"You have had the gold of {late.order_number} since {since}. Hand it over before you collect another order.",
@@ -353,7 +349,7 @@ async def who_gave_it(
     most = await _missing(db, order)
     if order.hand_over_state == State.ARRIVED or order.status not in (OrderStatus.PENDING, OrderStatus.CANCELLED) or most <= 0:
         raise HTTPException(
-            409, f"An admin has all the gold of this order already. What {name} pays back is written down in Advertiser Pays.",
+            409, f"An admin has all the gold of this order already. What {name} pays back is written down in Advertiser Payouts.",
         )
     if gold > most:
         raise HTTPException(409, f"Only {most:,}g can arrive for this order.")
@@ -657,9 +653,9 @@ async def what_they_have(db: AsyncSession, user: User) -> str | None:
     sums = await _sums(db, orders)
     gold, customers = sum(sums.missing(order) for order in orders), len({order.customer_id for order in orders})
     owes = (await debts(db, user.id)).get(user.id, 0)
-    has = f"has {gold:,}g of {customers} customer{'s' if customers != 1 else ''}" if gold else None
+    has = f"has {gold:,}g of {counted(customers, 'customer')}" if gold else None
     parts = ", and ".join(filter(None, [has, f"owes {owes:,}g" if owes else None]))
-    return f"{user.discord_username} {parts}. See Advertiser Pays." if parts else None
+    return f"{user.discord_username} {parts}. See Advertiser Payouts." if parts else None
 
 
 async def pay_back_to(db: AsyncSession, advertiser_id: UUID) -> PayTo | None:

@@ -11,6 +11,7 @@ from config import Config
 from menus import PagedMenu, game_options
 from service_prices import NOT_SOLD, REGIONS, TIER_DISCOUNT, WHOLE_TEAM, embed_price, with_team
 from validation import as_text
+from wording import percent
 
 logger = logging.getLogger(__name__)
 
@@ -174,7 +175,7 @@ class ServiceCategoryView(discord.ui.View):
         ) or NOT_SOLD
         discount = ""
         if bundle.get("discount_type") == "percentage":
-            discount = f" (-{bundle.get('discount_value', 0)}%)"
+            discount = f" (-{percent(bundle.get('discount_value', 0))})"
         elif bundle.get("discount_type") == "flat":
             discount = f" (-{bundle.get('discount_value', 0):,}g)"
         return with_team(as_text(f"{bundle['name']}{discount}"), bundle), f"{price}\n_{as_text(bundle.get('description', '')[:60])}_"

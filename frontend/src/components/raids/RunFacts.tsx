@@ -2,7 +2,7 @@ import type { ReactNode } from 'react'
 import { Link } from 'react-router'
 import type { CrewMember, RunCrew, RunForBooster, SeatForAdmins } from '../../services/api'
 import { REGION_LABELS } from '../../types/region'
-import { formatDuration, formatGold, formatMoment } from '../../utils/format'
+import { formatDuration, formatGold, formatMoment, formatPercent } from '../../utils/format'
 import { ITEM_RESULTS } from '../../utils/status'
 import { GAME_ROLE_LABELS, nameOfKey } from '../../utils/wow-constants'
 
@@ -62,7 +62,7 @@ export function RunFacts({ crew: { run, leader } }: { crew: RunForBooster }) {
 /** What it pays at least, before anybody signs up for it. `isForAdmin`: they read what each one gets, also if they lead it. */
 export function RunPay({ crew, isForAdmin = false }: { crew: RunForBooster; isForAdmin?: boolean }) {
   const { pay, leader_extra_bp } = crew, leads = crew.is_leader && !isForAdmin
-  const left = pay.seats - pay.sold, extra = `${leader_extra_bp / 100}% of the part of the boosters for organizing it`
+  const left = pay.seats - pay.sold, extra = `${formatPercent(leader_extra_bp / 100)} of the part of the boosters for organizing it`
   if (pay.is_final) {
     return (
       <Section name={isForAdmin ? 'What it pays' : 'Your payout'}>
@@ -70,7 +70,7 @@ export function RunPay({ crew, isForAdmin = false }: { crew: RunForBooster; isFo
           {formatGold(leads ? pay.leader : pay.share)}{isForAdmin && <span className="text-sm font-normal text-gray-400"> for each booster</span>}
         </p>
         <p className="text-sm text-gray-400 mt-1">
-          {isForAdmin ? `Its leader gets ${formatGold(pay.leader)}. Booster Pays pays them.` : 'An admin sends it to you, and you confirm it in Earnings or in Discord.'}
+          {isForAdmin ? `Its leader gets ${formatGold(pay.leader)}. They are paid in Booster Payouts.` : 'An admin sends it to you, and you confirm it in Earnings or in Discord.'}
         </p>
       </Section>
     )

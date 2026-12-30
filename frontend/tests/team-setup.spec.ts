@@ -180,7 +180,7 @@ test.describe('A service', () => {
 test('A bundle says its team in the list of the admin', async ({ page }) => {
   await open(page, '/admin/catalog/services');
 
-  await expect(page.getByText('1 services included · Team of 5')).toBeVisible();
+  await expect(page.getByText('1 service included · Team of 5')).toBeVisible();
 });
 
 test.describe('An order made by an admin', () => {

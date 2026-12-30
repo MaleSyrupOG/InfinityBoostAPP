@@ -83,7 +83,7 @@ const MOCK_RECOMMENDATIONS = [
     required_roles: null,
     filled_roles: null,
     match_score: 87,
-    reasons: ['Mythic Plus Specialist', 'Top Rated'],
+    reasons: ['Specialist in Mythic+', 'Top Rated'],
   },
   {
     id: '00000000-0000-0000-0000-000000000502',
@@ -106,7 +106,7 @@ const MOCK_RECOMMENDATIONS = [
     required_roles: null,
     filled_roles: null,
     match_score: 62,
-    reasons: ['Available Now', 'Fast Responder'],
+    reasons: ['Available', 'Fast Responder'],
   },
 ];
 
@@ -132,7 +132,7 @@ const MOCK_ROLE_RECOMMENDATIONS = [
     required_roles: { tank: 1, healer: 1, dps: 3 },
     filled_roles: { tank: 1, dps: 1 },
     match_score: 91,
-    reasons: ['Role Match', 'Mythic Plus Specialist'],
+    reasons: ['Role Match', 'Specialist in Mythic+'],
   },
 ];
 
@@ -210,11 +210,11 @@ test.describe('QueuePage — Recommendations', () => {
     await page.waitForSelector('text=Recommended For You');
 
     // Reason tags from first recommendation
-    await expect(page.getByText('Mythic Plus Specialist').first()).toBeVisible();
+    await expect(page.getByText('Specialist in Mythic+').first()).toBeVisible();
     await expect(page.getByText('Top Rated').first()).toBeVisible();
 
     // Reason tags from second recommendation
-    await expect(page.getByText('Available Now').first()).toBeVisible();
+    await expect(page.getByText('Available', { exact: true }).first()).toBeVisible();
     await expect(page.getByText('Fast Responder').first()).toBeVisible();
   });
 

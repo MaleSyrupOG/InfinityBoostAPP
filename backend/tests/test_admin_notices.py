@@ -29,6 +29,7 @@ from app.models.notification import Notification
 from app.models.order import BoosterRole, Faction, Order, OrderBooster, OrderBoosterStatus, OrderStatus, Region
 from app.models.user import User, UserRole
 from app.services import gold_receivers, owed_gold
+from app.wording import time_mark
 from tests.test_roll_expiry import _new_order, _now
 from tests.test_team_invitations import _ok, _pushed, as_user, build, invite, invited, pages, person, pushes  # noqa: F401  fixtures
 from tests.test_team_recovery import _late, team  # noqa: F401
@@ -67,7 +68,7 @@ async def test_the_hour_of_an_order_that_cannot_be_paid_is_told(world, people, c
     await _pass(db_session)
 
     message = (
-        f"Order {w.number} of Carla was for {at:%d %b %Y, %H:%M} UTC, and no character receives the gold of US Alliance, so it cannot be "
+        f"Order {w.number} of Carla was for {time_mark(at)}, and no character receives the gold of US Alliance, so it cannot be "
         "paid. Write one in Gold Receivers: its time to pay starts then."
     )
     note, = told.of("admin-notice")
@@ -125,7 +126,7 @@ async def test_it_is_told_once_for_each_hour(world, told, db_session):  # noqa: 
     await _pass(db_session)
 
     first, second = told.of("admin-notice")
-    assert f"{later:%d %b %Y, %H:%M} UTC" in second["message"] and first["message"] != second["message"]
+    assert time_mark(later) in second["message"] and first["message"] != second["message"]
 
 
 async def test_an_order_that_gets_its_character_in_that_pass_is_not_told(world, told, db_session):  # noqa: F811
@@ -284,7 +285,7 @@ async def _remind(db_session, now: datetime = NOON) -> None:
 
 
 def _since(hours: float) -> str:
-    return f"{NOON - timedelta(hours=hours):%d %b %Y, %H:%M} UTC"
+    return time_mark(NOON - timedelta(hours=hours))
 
 
 async def test_whoever_waits_for_more_than_a_day_is_in_the_reminder(owes, people, clerk, told, db_session):  # noqa: F811
@@ -411,7 +412,7 @@ async def test_an_advertiser_waits_until_the_gold_is_sent(status, sent, named, l
 @pytest.mark.parametrize("hours, payouts, left, orders, since", [
     ((70,), [(5_000, "confirmed", (70,))], "10,000g", "the oldest", 70),
     ((70,), [(5_000, "awaiting_confirmation", (70,))], "10,000g", "the oldest", 70),
-    # Advertiser Pays names every order that is not paid, whatever its gold is: it is of the oldest ones
+    # Advertiser Payouts names every order that is not paid, whatever its gold is: it is of the oldest ones
     ((70, 60, 50, 40), [(20_000, "confirmed", (70, 60, 50, 40))], "40,000g", "3 orders", 60),
     ((70, 60), [(5_000, "confirmed", (60,))], "25,000g", "2 orders", 70),
     # What is left of an order that was paid in part has no order to name, alone or with the next one

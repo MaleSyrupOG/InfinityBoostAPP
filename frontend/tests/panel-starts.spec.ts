@@ -14,22 +14,22 @@ const FOR_BOOSTERS = {
 };
 const TIERS = [['bronze', 'Bronze', 15], ['silver', 'Silver', 18], ['gold', 'Gold', 20]] as const;
 const tier = (current: number) => ({
-  current_tier: TIERS[current][0], current_tier_display: TIERS[current][1], current_rate_bp: TIERS[current][2] * 100, current_rate_display: `${TIERS[current][2]}.00%`,
+  current_tier: TIERS[current][0], current_tier_display: TIERS[current][1], current_rate_bp: TIERS[current][2] * 100, current_rate_display: `${TIERS[current][2]}%`,
   current_color: '#C0C0C0', orders_30d: 14, completion_rate: 0.875, completion_rate_display: '87.5%', next_tier: 'gold', next_tier_display: 'Gold',
   next_tier_orders_required: 30, next_tier_completion_required: 0.85, orders_progress_pct: 46, completion_progress_pct: 100,
   tier_benefits: TIERS.map(([one, display_name, rate], n) => ({
-    tier: one, display_name, commission_rate_display: `${rate}.00%`, how_to_reach: 'Some orders', color: '#C0C0C0', is_current: n === current, is_next: n === current + 1,
+    tier: one, display_name, commission_rate_display: `${rate}%`, how_to_reach: 'Some orders', color: '#C0C0C0', is_current: n === current, is_next: n === current + 1,
   })),
 });
 const EARNINGS = {
   total_orders: 46, completed_orders: 38, total_gold_generated: 3_800_000, total_earnings: 684_000, pending_earnings: 0, paid_out: 612_000, unpaid: 72_000, owes: 0,
-  pay_back_to: null, to_hand_over: { gold: 0, orders: 0 }, collects_in: [], current_tier: 'Silver', current_rate: 0.18, current_rate_display: '18.00%',
+  pay_back_to: null, to_hand_over: { gold: 0, orders: 0 }, collects_in: [], current_tier: 'Silver', current_rate: 0.18, current_rate_display: '18%',
 };
 const FOR_SELLERS = {
   '/advertiser/orders': listOf([]), '/advertiser/earnings': EARNINGS, '/advertiser/tier': tier(1), '/advertiser/tier/history': { items: [], total_count: 0, page: 1, page_size: 20 },
   '/advertiser/commission-pipeline': {
     pending: { count: 0, total_commission_gold: 0, entries: [] }, confirmed: { count: 0, total_commission_gold: 0, entries: [] }, paid: { count: 0, total_commission_gold: 0, entries: [] },
-    current_tier: 'Silver', current_rate_display: '18.00%',
+    current_tier: 'Silver', current_rate_display: '18%',
   },
   '/advertiser-payments/my-payments': { pending: [], confirmed: [], total_earned: 0 },
 };
@@ -70,7 +70,7 @@ test('the card of the tier is only in Tier Progress, and the other pages have on
     await open(page, path, { user: SELLER, answers: FOR_SELLERS });
     const line = page.getByRole('region', { name: 'Your commission' });
 
-    await expect(line).toHaveText(/^Silver\s*18\.00%\s*Unpaid\s*72,000g$/);
+    await expect(line).toHaveText(/^Silver\s*18%\s*Unpaid\s*72,000g$/);
     await expect(page.getByRole('region', { name: 'Your tier status' })).toHaveCount(path.endsWith('/tier/history') ? 1 : 0);
     for (const name of ['Total Orders', 'Completed', 'Earnings']) await expect(line.getByText(name, { exact: true })).toHaveCount(0);
     await expect(debts(page)).toHaveCount(0);
@@ -96,7 +96,7 @@ for (const [before, after, says] of [[1, 2, "Congratulations! You've been promot
     let now = before as number;
     await open(page, '/advertiser/create', { user: SELLER, answers: { ...FOR_SELLERS, '/advertiser/tier': () => ({ json: tier(now) }) } });
     await expect(page.getByRole('region', { name: 'Your commission' })).toContainText(TIERS[before][1]);
-    await page.locator('aside').getByRole('link', { name: 'Payments' }).filter({ visible: true }).click();
+    await page.locator('aside').getByRole('link', { name: 'Payouts' }).filter({ visible: true }).click();
     await expect(page.getByText(says)).toHaveCount(0);  // going to another page is not a change
 
     now = after;

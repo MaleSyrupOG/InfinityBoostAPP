@@ -66,7 +66,7 @@ async def _rows(db: AsyncSession, *which) -> list[HandOverRow]:
     )).all()
     views = await hand_overs(db, orders)
     return [HandOverRow(
-        id=order.id, order_number=order.order_number, status=order.status, service_name=order.sold_as(order.service) or "[Deleted Service]",
+        id=order.id, order_number=order.order_number, status=order.status, service_name=order.sold_as(order.service),
         service_id=order.service_id, bundle_id=order.bundle_id, booster_id=order.booster_id,
         required_boosters=order.required_boosters or 1,
         character_name=order.character_name, character_realm=order.character_realm, region=order.region, faction=order.faction,

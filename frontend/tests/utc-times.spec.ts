@@ -2,6 +2,8 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test, expect, type Page } from '@playwright/test';
+import { apiReason } from '../src/utils/apiError';
+import { formatMoment } from '../src/utils/format';
 
 // The API sends UTC times without a zone. In Spain the browser would read them one or two hours early.
 test.use({ timezoneId: 'Europe/Madrid' });
@@ -35,7 +37,7 @@ const SERVICE = {
 };
 const paid = (id: string, minutes: number) => ({
   id, payment_id: id, created_at: at(minutes), status: 'confirmed', amount: 5000, booster_name: `Name ${id}`, advertiser_name: `Name ${id}`,
-  order_numbers: ['WOW-0500'], admin_name: 'Admin', order_id: id, booster_id: id, order_number: `WOW-${id}`, service_name: 'Heroic Raid',
+  order_numbers: ['WOW-0500'], orders: [{ order_number: 'WOW-0500', order_id: id, run_number: null }], admin_name: 'Admin', order_id: id, booster_id: id, order_number: `WOW-${id}`, service_name: 'Heroic Raid',
   payment_status: 'unpaid', sent_at: null, confirmed_at: null, gold_paid: 8000, booster_earnings: 5000,
   paid_out: 0, unpaid: 5000, required_boosters: 1, completed_at: null,
 });
@@ -95,7 +97,7 @@ test('a bundle says the day on which it ends in Spain', async ({ page }) => {
   } });
   await page.goto('/bundle/bundle-1');
 
-  await expect(page.getByText('Available until 3/29/2027')).toBeVisible();
+  await expect(page.getByText('Available until Mar 29, 2027')).toBeVisible();
 });
 
 test('a sale that is running is active in the admin catalog', async ({ page }) => {
@@ -131,7 +133,7 @@ test('the command center does not age a new order', async ({ page }) => {
   await mockApi(page, 'admin', { '/orders/': { orders: [{ ...ORDER, status: 'pending' }], total: 1, page: 1, page_size: 20 } });
   await page.goto('/admin');
 
-  await expect(page.getByText('just now')).toBeVisible();
+  await expect(page.getByText('5m ago')).toBeVisible();
 });
 
 for (const { name, path, answers, tab } of [
@@ -175,6 +177,10 @@ const REVIEW = {
   id: 'r1', order_id: ORDER_ID, order_number: 'WOW-0500', rating: 5, comment: 'Great', customer_name: 'Buyer', booster_name: 'Boo', is_public: true,
   created_at: LATE, updated_at: null, service_name: 'Heroic Raid',
 };
+const REFUNDED = { ...DONE, status: 'cancelled', completed_at: null, refund: { status: 'refunded', amount: 100000, confirmed_at: LATE, expires_at: null, returned_at: LATE } };
+const PARTNER = {
+  id: 'k1', name: 'Shop', key_prefix: 'ib_1234', permissions: [], rate_limit_per_minute: 60, is_active: true, created_at: LATE, last_used_at: LATE, revoked_at: null,
+};
 
 for (const { name, role, path, answers, says, first } of [
   { name: 'the dashboard', role: 'customer', path: '/dashboard', answers: { '/orders/': { orders: [DONE], total: 1, page: 1, page_size: 25 }, '/customer/tier': LEVEL }, says: 'Dec 27, 12:30 AM' },
@@ -184,12 +190,20 @@ for (const { name, role, path, answers, says, first } of [
     name: 'an order of the queue', role: 'booster', path: '/booster/queue', says: 'Dec 27, 12:30 AM', first: 'WOW-0500',
     answers: { '/orders/queue': [{ ...ORDER, created_at: LATE, payout_gold: 65000, service_category: 'RAID', estimated_minutes: 60, required_roles: null, filled_roles: null }] },
   },
-  { name: 'the payouts of a booster', role: 'booster', path: '/booster/earnings', answers: { '/booster-payments/my-history': { payments: [PAYOUT], total: 1 } }, says: '12/27/2026' },
-  { name: 'the disputes', role: 'customer', path: '/disputes', answers: { '/operations/disputes/my': { disputes: [DISPUTE] } }, says: '12/27/2026' },
+  { name: 'the payouts of a booster', role: 'booster', path: '/booster/earnings', answers: { '/booster-payments/my-history': { payments: [PAYOUT], total: 1 } }, says: 'Dec 27, 2026' },
+  { name: 'the disputes', role: 'customer', path: '/disputes', answers: { '/operations/disputes/my': { disputes: [DISPUTE] } }, says: 'Dec 27, 2026' },
   { name: 'the levels of a customer', role: 'customer', path: '/dashboard/tier/history', answers: { '/customer/tier/history': { items: [TIER_CHANGE], total: 1, page: 1, page_size: 20 } }, says: 'Dec 27, 2026, 12:30 AM' },
   { name: 'the levels of an advertiser', role: 'advertiser', path: '/advertiser/tier/history', answers: { '/advertiser/tier/history': { items: [TIER_CHANGE], total: 1, page: 1, page_size: 20 } }, says: 'Dec 27, 2026, 12:30 AM' },
   { name: 'the users', role: 'admin', path: '/admin/people/users', answers: { '/admin/users': [PERSON] }, says: 'Dec 27, 12:30 AM' },
   { name: 'the orders of the admins', role: 'admin', path: '/admin/orders', answers: { '/orders/': { orders: [DONE], total: 1, page: 1, page_size: 100 } }, says: 'Dec 27, 12:30 AM' },
+  // The same order: its page had the hour of UTC for the admins, and the list the one of who looks
+  { name: 'the page of an order of the admins', role: 'admin', path: `/admin/orders/${ORDER_ID}`, answers: { [`/orders/${ORDER_ID}`]: DONE }, says: 'Dec 27, 2026, 12:30 AM' },
+  {
+    name: 'the panel of an order of the admins', role: 'admin', path: '/admin/orders', first: 'WOW-0500', says: 'Dec 27, 2026, 12:30 AM',
+    answers: { '/orders/': { orders: [{ ...DONE, scheduled_for: LATE }], total: 1, page: 1, page_size: 100 }, [`/orders/${ORDER_ID}`]: { ...DONE, scheduled_for: LATE } },
+  },
+  { name: 'the receipt of a refund', role: 'customer', path: '/lookup?order=WOW-0500', answers: { '/orders/lookup/WOW-0500': REFUNDED }, says: 'Receipt confirmed · Dec 27, 2026, 12:30 AM' },
+  { name: 'the partners', role: 'admin', path: '/admin/system/partners', answers: { '/admin/partners': [PARTNER] }, says: 'Dec 27, 2026' },
   { name: 'the reviews', role: 'admin', path: '/admin/people/reviews', answers: { '/admin/reviews': { reviews: [REVIEW] } }, says: 'Dec 27, 2026' },
 ] as { name: string; role: string; path: string; answers: Record<string, unknown>; says: string; first?: string }[]) {
   test(`${name}: a time of the API is on the clock of whoever reads it`, async ({ page }) => {
@@ -198,7 +212,7 @@ for (const { name, role, path, answers, says, first } of [
     if (first) await page.getByText(first).first().click();
 
     await expect(page.getByText(says).first()).toBeVisible();
-    await expect(page.getByText(/Dec 26|12\/26\/2026/)).toHaveCount(0);
+    await expect(page.getByText(/Dec 26|12\/2[67]\/2026|2026-12-2[67]| UTC/)).toHaveCount(0);
   });
 }
 
@@ -214,4 +228,22 @@ test('no page reads a time of the API by itself', () => {
     'components/InstallPrompt.tsx', 'components/NotificationPrompt.tsx', 'components/admin/shared/DateRangePicker.tsx',
     'components/booster/DateRangeFilter.tsx', 'pages/admin/tabs/fieldTime.ts', 'pages/booster/PerformancePage.tsx', 'utils/format.ts',
   ]);
+});
+
+test('no page has its own way of writing a date, nor how long something lasts', () => {
+  const files = readdirSync('src', { recursive: true, encoding: 'utf8' }).filter((name) => /\.tsx?$/.test(name)).map((name) => name.replace(/\\/g, '/'));
+  // A date of the browser, the hour of UTC, "5m ago", and "~45m", "3h" or "~45 minutes" by hand
+  const own = /toLocale(?:Date|Time)?String\(|' UTC'|[mhd] ago[`']|\}(?:m|h| ?min)`|\}(?:m| ?min)<|~\{/;
+  const found = files.filter((name) => name !== 'utils/format.ts').flatMap((name) => readFileSync(join('src', name), 'utf8').split('\n')
+    .flatMap((line, index) => (own.test(line) ? [`${name}:${index + 1} ${line.trim()}`] : [])));
+
+  for (const before of ["new Date(at).toLocaleDateString('en-US')", "value.slice(0, 16) + ' UTC'", '`${minutes}m ago`', '`~${minutes}m`', '~{eta.remaining} minutes']) expect(before).toMatch(own);
+  expect(files.length).toBeGreaterThan(100);
+  expect(found).toEqual([]);
+});
+
+test('an hour in what the API refuses is on the clock of whoever reads it', () => {
+  const refusal = { response: { data: { detail: 'You have had the gold of WOW-0012 since <t:4071067200:f>. Hand it over before you collect another order.' } } };
+
+  expect(apiReason(refusal, '')).toBe(`You have had the gold of WOW-0012 since ${formatMoment('2099-01-02T20:00:00')}. Hand it over before you collect another order.`);
 });

@@ -70,7 +70,7 @@ async def test_the_staff_gets_the_session(paste):
 async def test_the_staff_gets_the_trades(paste):
     said, (embed,) = await paste(TRADES, pasted(TRADES, trades=[TRADE, {**TRADE, "gold_in": 0, "gold_out": 90_000_000}]))
 
-    assert said == "Trade log submitted: 2 trade(s)."
+    assert said == "Trade log submitted: 2 trades."
     assert embed_fields(embed) == {
         "Character": "Thrall-Draenor", "Trades": "2", "Gold In": "7,000g", "Gold Out": "11,000g", "Net": "-4,000g",
     }

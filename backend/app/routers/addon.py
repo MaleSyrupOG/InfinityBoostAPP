@@ -33,6 +33,7 @@ from app.services.collected_notices import announce_handed_over, tell_gold_out_o
 from app.services.collected_orders import say_it_was_handed_over, summaries, to_hand_over
 from app.services.gold_by_mail import ForTheAddon, Kind, hand_overs_by_mail, left_to_send, payouts_by_mail
 from app.services.order_service import refuse_suspended
+from app.wording import counted
 
 logger = logging.getLogger(__name__)
 
@@ -159,12 +160,11 @@ async def _what_is_left(db: AsyncSession, person: User, kinds: set[str]) -> str 
     parts = []
     if "order" in kinds:
         left = await to_hand_over(db, person.id)
-        orders = f"{left['orders']} order{'s' if left['orders'] != 1 else ''}"
-        parts.append(f"{left['gold']:,}g of {orders} is left to hand over." if left["orders"] else "You have no gold left to hand over.")
+        parts.append(f"{left['gold']:,}g of {counted(left['orders'], 'order')} is left to hand over." if left["orders"] else "You have no gold left to hand over.")
     if kinds - {"order"} and has_permission(person, MANAGE_PAYMENTS):
         left = await left_to_send(db, person)
         parts.append(
-            f"{left} payout{'s' if left != 1 else ''} that you opened {'are' if left != 1 else 'is'} left to send." if left
+            f"{counted(left, 'payout that you opened is', 'payouts that you opened are')} left to send." if left
             else "No payout that you opened is left to send.")
     return " ".join(parts) or None
 
@@ -247,8 +247,8 @@ async def _payout_was_sent(
     if late:
         new_code = " Its code had run out, so it has a new one."
         if not is_booster:  # and only an admin gives it to them
-            new_code += " Give it to them: it is in Advertiser Pays, in View Code." if payment.admin_id == admin.id else \
-                f" {payment.admin.discord_username} gives it to them: only they see it, in Advertiser Pays."
+            new_code += " Give it to them: it is in Advertiser Payouts, in View Code." if payment.admin_id == admin.id else \
+                f" {payment.admin.discord_username} gives it to them: only they see it, in Advertiser Payouts."
     for one, opener in zip(replaced, openers):
         by = "you" if opener.id == admin.id else opener.discord_username
         meanwhile += f" The one of {one.amount:,}g that {by} had opened meanwhile is cancelled: do not send it."

@@ -702,7 +702,7 @@ async def check_team_money():
             # A member reads the dispute, and an admin sees who they are.
             opened = (await call(buyer, "POST", "/operations/disputes", order_id=order_id, category="behavior",
                                  subject="One of them", description="Somebody of the team was rude"))["id"]
-            assert opened in [row["id"] for row in (await call(heals, "GET", "/operations/disputes/my"))["disputes"]]
+            assert (opened, True) in [(row["id"], row["can_open"]) for row in (await call(heals, "GET", "/operations/disputes/my"))["disputes"]]
             # Discord has no channel for it here, and that channel is what calls the admins: they read it on the web
             bell = (await call(boss, "GET", "/notifications"))["notifications"]
             assert ("No Dispute Ticket", number, f"/admin/orders/disputes?dispute={opened}") in [
@@ -926,9 +926,9 @@ async def check_notices():
                 form.reason._value = "I got less"
                 await form.on_submit(click)
                 assert "An admin will look at it" in click.followup.send.call_args.args[0], click.followup.send.call_args
-                marked = [row["wrong_amount"] for row in (await call(boss, "GET", "/booster-payments/queue"))["active_payments"]
+                marked = [(row["wrong_amount"], row["orders"]) for row in (await call(boss, "GET", "/booster-payments/queue"))["active_payments"]
                           if row["id"] == payout["id"]]
-                assert marked == ["I got less"], marked
+                assert marked == [("I got less", [{"order_number": number, "order_id": order_id, "run_number": None}])], marked
                 await buttons[0].callback(click)
                 assert click.followup.send.call_args.args[0] == "Payout confirmed!", click.followup.send.call_args
         finally:
@@ -1831,7 +1831,7 @@ async def check_advertiser_rates():
             await set_rate(name, before)
 
         try:
-            assert (await shown("ad-earnings"))["Your Rate"] == f"{before / 100:.2f}% of the gold paid ({name})"
+            assert (await shown("ad-earnings"))["Your Rate"] == f"{before / 100:g}% of the gold paid ({name})"
             listed = next(value for title, value in (await shown("my-ad-orders")).items() if number in title)
             assert listed.endswith("Total: 100,000g | Your cut: 12,340g (12.34%)"), listed
             async with web.get("/advertiser/orders", headers=seller) as response:
@@ -1984,7 +1984,11 @@ async def check_advertiser_collects():
             return answer.args[0], None, None
         fields = {field.name: field.value for field in answer.kwargs["embed"].fields}
         numbers.append(fields["Order Number"])
-        return fields["Order Number"], fields, guild.created[-1]["channel"]
+        ticket = guild.created[-1]["channel"]
+        first = ticket.sent[0].embed  # it has the name of the order on the web, and all that was asked
+        assert {field.name: field.value for field in first.fields}["Service"] == "[Custom] Collected check", text(ticket.sent[0])
+        assert "**Request**\nCollected check" in first.description, first.description
+        return fields["Order Number"], fields, ticket
 
     async def confirm(number, gold):
         """/admin confirm: gold that the advertiser handed over, without a code."""
@@ -2974,7 +2978,7 @@ async def check_raid_seats():
 async def check_raid_night():
     """A whole run against the real API, from the day it is scheduled to its last payment, with each step on one side or the other: the leader
     starts it and says how it went in Discord, a customer and a booster do not agree, the leader corrects it on the web, and an admin closes it
-    in Discord with another amount. What goes back has its receipt, Booster Pays pays the run at once, and a dispute gives back a bit more."""
+    in Discord with another amount. What goes back has its receipt, Booster Payouts pays the run at once, and a dispute gives back a bit more."""
     from cogs.order_export import OrderExportCog
     from run_buttons import RunButton
 
@@ -3184,7 +3188,7 @@ async def check_raid_night():
             )
             await gives_back("booster4", 50_000)
 
-            # Booster Pays pays the run at once, to each one with one code. The one who did not finish it is not there
+            # Booster Payouts pays the run at once, to each one with one code. The one who did not finish it is not there
             queue = {one["booster_name"]: one for one in (await call("GET", "/booster-payments/queue"))["queue"]}
             assert "Local Booster 3" not in queue or name not in str(queue["Local Booster 3"]), queue
             for who, profile, gold in (("Local Booster", "booster", leads), ("Local Booster 2", "booster2", share)):
@@ -3569,7 +3573,7 @@ async def main():
         await check_missed_hour(missed)
         for role, command, title in (
             (None, "profile", "Customer Profile"),
-            ("booster", "my-earnings", "Payouts to Confirm"),
+            ("booster", "my-payouts", "Payouts to Confirm"),
             ("advertiser", "ad-earnings", "Your Advertiser Earnings"),
             ("admin", "admin stats", "Order Statistics"),
         ):

@@ -20,6 +20,7 @@ from app.models.advertiser_payment import AdvertiserPayment, AdvertiserPaymentSt
 from app.models.marketing import AFFILIATE_TIERS, AdvertiserTier, TierConfig
 from app.models.order import Order, OrderStatus, OrderTransitionHistory
 from app.models.user import User
+from app.wording import percent
 
 
 def calculate_commission(gold: int, rate_bp: int) -> int:
@@ -281,15 +282,12 @@ def refuse_reward_at_a_loss(rate_bp: int) -> None:
     if left < 0:
         boosters = get_settings().booster_earnings_rate_bp
         raise ValueError(
-            f"The boosters get {boosters / 100:g}% of the price and an affiliate up to {HIGHEST_AFFILIATE_RATE_BP / 100:g}%, so "
-            f"each of the two can get {(left + 2 * rate_bp) // 2 / 100:g}% at most: with {rate_bp / 100:g}% the platform would "
-            f"lose {-left / 100:g}% of the order"
+            f"The boosters get {format_rate_display(boosters)} of the price and an affiliate up to {format_rate_display(HIGHEST_AFFILIATE_RATE_BP)}, so "
+            f"each of the two can get {format_rate_display((left + 2 * rate_bp) // 2)} at most: with {format_rate_display(rate_bp)} the platform would "
+            f"lose {format_rate_display(-left)} of the order"
         )
 
 
 def format_rate_display(rate_bp: int) -> str:
-    """Format basis points as a percentage display string.
-
-    Example: format_rate_display(2500) → "25.00%"
-    """
-    return f"{rate_bp / 100:.2f}%"
+    """A rate, which is saved in hundredths of 1%: "25%" for 2500."""
+    return percent(rate_bp / 100)

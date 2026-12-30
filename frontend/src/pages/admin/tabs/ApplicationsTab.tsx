@@ -9,7 +9,7 @@ import {
   BoosterApplication,
   AdvertiserApplication,
   BoosterApplicationStats,
-  AdvertiserApplicationStats,
+  AdvertiserApplicationStats, categoryName,
 } from '../../../services/api'
 import { DataTable, type Column, SlidePanel, ConfirmAction, useToast } from '../../../components/admin/shared'
 import StatusBadge from '../../../components/ui/StatusBadge'
@@ -203,8 +203,8 @@ export default function ApplicationsTab() {
         render: (app) => (
           <div className="flex flex-wrap gap-1">
             {app.specialties.slice(0, 2).map((s) => (
-              <span key={s} className="text-xs bg-wow-accent px-2 py-0.5 rounded capitalize">
-                {s.replace('_', ' ')}
+              <span key={s} className="text-xs bg-wow-accent px-2 py-0.5 rounded">
+                {categoryName(s)}
               </span>
             ))}
             {app.specialties.length > 2 && (
@@ -212,7 +212,7 @@ export default function ApplicationsTab() {
             )}
           </div>
         ),
-        csvValue: (app) => app.specialties.join(', '),
+        csvValue: (app) => app.specialties.map(categoryName).join(', '),
       },
       {
         key: 'hours_per_week',
@@ -447,7 +447,7 @@ export default function ApplicationsTab() {
               onChange={(e) => setBoosterStatusFilter(e.target.value)}
               className="select text-sm w-full sm:w-40"
             >
-              <option value="">All Status</option>
+              <option value="">All Statuses</option>
               {STATUS_OPTIONS.map((s) => (
                 <option key={s} value={s}>
                   {stateOf('application', s).label}
@@ -489,7 +489,7 @@ export default function ApplicationsTab() {
               onChange={(e) => setAdvertiserStatusFilter(e.target.value)}
               className="select text-sm w-full sm:w-40"
             >
-              <option value="">All Status</option>
+              <option value="">All Statuses</option>
               {STATUS_OPTIONS.map((s) => (
                 <option key={s} value={s}>
                   {stateOf('application', s).label}
@@ -543,14 +543,14 @@ export default function ApplicationsTab() {
               <DetailField label="Hours/Week">
                 <p className="text-white">{selectedBoosterApp.hours_per_week}h</p>
               </DetailField>
-              <DetailField label="Payment Preference">
+              <DetailField label="Payout Preference">
                 <p className="text-white capitalize">{selectedBoosterApp.payment_preference}</p>
               </DetailField>
               <DetailField label="Specialties">
                 <div className="flex flex-wrap gap-1 mt-1">
                   {selectedBoosterApp.specialties.map((s) => (
-                    <span key={s} className="text-xs bg-wow-accent px-2 py-1 rounded capitalize">
-                      {s.replace('_', ' ')}
+                    <span key={s} className="text-xs bg-wow-accent px-2 py-1 rounded">
+                      {categoryName(s)}
                     </span>
                   ))}
                 </div>

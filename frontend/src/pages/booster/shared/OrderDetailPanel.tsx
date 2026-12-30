@@ -1,5 +1,5 @@
 import StatusBadge from '../../../components/ui/StatusBadge'
-import { formatQuotedGold, orderPrice } from '../../../utils/format'
+import { counted, formatQuotedGold, orderPrice } from '../../../utils/format'
 import { useRef, useState } from 'react'
 import { UseMutationResult } from '@tanstack/react-query'
 import { toast } from 'sonner'
@@ -7,10 +7,11 @@ import TeamPanel from './TeamPanel'
 import { Order, OrderBooster, OrderRoll, OrderScreenshot, LiveTracking } from '../../../services/api'
 import GroupComposition from '../../../components/GroupComposition'
 import { BOOST_STEPS } from './boosterHelpers'
-import { formatUtcTime } from '../../../utils/orderTime'
+import { formatLocalTime } from '../../../utils/orderTime'
 import RollCountdown, { deadline } from './RollCountdown'
 import ScreenshotGrid from '../../../components/ScreenshotGrid'
 import { GAME_ROLES, GAME_ROLE_LABELS, GameRole } from '../../../utils/wow-constants'
+import { soldAs } from '../../../utils/status'
 
 const MAX_SCREENSHOT_SIZE = 10 * 1024 * 1024
 
@@ -85,7 +86,7 @@ export default function OrderDetailPanel({
         <div className="flex items-start justify-between gap-4 mb-4">
           <div>
             <h2 className="text-xl font-bold text-wow-gold">{selectedOrder.order_number}</h2>
-            <p className="text-gray-400">{selectedOrder.service_name || '[Custom Order]'}</p>
+            <p className="text-gray-400">{soldAs(selectedOrder)}</p>
           </div>
           <StatusBadge status={selectedOrder.status} size="md" />
         </div>
@@ -135,7 +136,7 @@ export default function OrderDetailPanel({
           )}
           <div className="col-span-2">
             <span className="text-gray-500">Created:</span>
-            <div className="font-medium">{formatUtcTime(selectedOrder.created_at)}</div>
+            <div className="font-medium">{formatLocalTime(selectedOrder.created_at)}</div>
           </div>
           {selectedOrder.notes && (
             <div className="col-span-2">
@@ -235,7 +236,7 @@ export default function OrderDetailPanel({
             {!rollsLoading && allRolls && allRolls.length > 0 && (
               <div className="mt-4">
                 <div className="text-sm text-gray-400 mb-2">
-                  {allRolls.length} booster{allRolls.length !== 1 ? 's have' : ' has'} rolled
+                  {counted(allRolls.length, 'booster has', 'boosters have')} rolled
                 </div>
                 <div className="space-y-1">
                   {allRolls.map((roll, index) => (
@@ -346,7 +347,7 @@ export default function OrderDetailPanel({
 
           {tracking?.step_updated_at && (
             <div className="text-xs text-gray-500 mt-4 text-center">
-              Last updated: {formatUtcTime(tracking.step_updated_at)}
+              Last updated: {formatLocalTime(tracking.step_updated_at)}
             </div>
           )}
         </div>

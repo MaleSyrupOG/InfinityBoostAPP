@@ -306,7 +306,7 @@ async def test_an_order_with_places_is_paid_in_booster_pays_whoever_is_named(run
 
     for more in ((), (SOMEBODY,)):
         said, _ = await run(AdminCog.record_payout, *PAYS, *more)
-        assert said == ["Use Booster Pays in the admin panel. Each booster confirms their own payout code."]
+        assert said == ["Use Booster Payouts in the admin panel. Each booster confirms their own payout code."]
     assert _sent(api) == []
 
 

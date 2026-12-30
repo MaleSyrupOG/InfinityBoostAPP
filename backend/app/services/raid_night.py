@@ -27,6 +27,7 @@ from app.services.operations_service import open_dispute
 from app.services.raid_crew import by_the_report, objected_before, refuse_unless_manager, what_goes_back
 from app.services.raid_pay import share_of
 from app.services.raid_runs import IS_OVER, STARTS_BEFORE, how_it_is, lock_run, log_run, people_in, signups_of, why_not_play
+from app.wording import counted
 from app.wow_classes import role_of
 
 BY_AN_ADMIN = "An admin decided it"
@@ -73,9 +74,9 @@ async def start_run(db: AsyncSession, number: int, data: RunStart, by: User) -> 
         raise HTTPException(409, why)
     waiting = (await people_in(db, [run]))[run.id].sent
     if waiting > data.payments_seen:
-        what = "1 payment of {} waits for an admin to check it" if waiting == 1 else f"{waiting} payments of {{}} wait for an admin to check them"
+        what = counted(waiting, f"payment of {run.name} waits for an admin to check it", f"payments of {run.name} wait for an admin to check them")
         raise HTTPException(
-            409, f"{what.format(run.name)}. If it starts now, they get no seat and their gold goes back",
+            409, f"{what}. If it starts now, they get no seat and their gold goes back",
         )
     out = [signup for signup in (await signups_of(db, run)).values() if signup.booster_id in data.absent and signup.status == "accepted"]
     for signup in out:
@@ -298,7 +299,7 @@ async def close_run(db: AsyncSession, number: int, data: RunClose, by: User) -> 
 
 
 async def pay_too(db: AsyncSession, number: int, booster_id: uuid.UUID, admin: User) -> tuple[RaidRun, User, int]:
-    """Somebody finished a run that was closed without them. They get the same share as the others and Booster Pays pays it: the platform puts
+    """Somebody finished a run that was closed without them. They get the same share as the others and Booster Payouts pays it: the platform puts
     it, and nobody else earns less. The caller commits, and tells it. Returns what they earn."""
     if pays_themselves(admin, booster_id):
         raise HTTPException(403, f"You were in RUN-{number}, so another admin says that you finished it")

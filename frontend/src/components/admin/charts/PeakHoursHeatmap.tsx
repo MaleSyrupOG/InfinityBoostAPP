@@ -1,4 +1,5 @@
 import { CHART_COLORS } from './chartTheme'
+import { counted } from '../../../utils/format'
 
 interface HeatmapDataPoint {
   day: number
@@ -88,7 +89,7 @@ export function PeakHoursHeatmap({ data }: PeakHoursHeatmapProps) {
                   key={`${dayName}-${hour}`}
                   className="aspect-square rounded-sm m-0.5 transition-opacity hover:opacity-80"
                   style={{ backgroundColor: getGoldIntensity(orders, maxOrders) }}
-                  title={`${dayName} ${String(hour).padStart(2, '0')}:00 - ${orders} orders`}
+                  title={`${dayName} ${String(hour).padStart(2, '0')}:00 - ${counted(orders, 'order')}`}
                 />
               )
             })}

@@ -8,6 +8,7 @@ from sqlalchemy import String, Enum, DateTime, Text, Integer, BigInteger, Float,
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from sqlalchemy.dialects.postgresql import UUID, JSONB, ARRAY
 from app.database import Base
+from app.wording import percent
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
@@ -107,7 +108,7 @@ class TierConfig(Base):
     @property
     def commission_rate_display(self) -> str:
         """Format basis points as percentage string."""
-        return f"{self.commission_rate_bp / 100:.2f}%"
+        return percent(self.commission_rate_bp / 100)
 
 
 class TierHistory(Base):

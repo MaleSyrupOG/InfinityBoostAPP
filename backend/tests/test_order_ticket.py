@@ -159,7 +159,7 @@ WITH_BALANCE = {"total_gold": 40000, "affiliate_balance_used": 50000, "loyalty_b
     ({}, WITH_BALANCE, [26000], False),  # the share of the gold that arrived: the booster is paid for the whole price
     ({}, WITH_BALANCE, [65000], True),
     ({}, {"total_gold": 0, "loyalty_balance_used": 100000}, [1], False),
-    ({"payout_amount": 65000}, {}, [65000], False),  # Booster Pays owes it, and only its booster confirms it
+    ({"payout_amount": 65000}, {}, [65000], False),  # Booster Payouts owes it, and only its booster confirms it
 ], ids=[
     "paid", "paid in two times", "a part of it", "a part, with balance", "paid, with balance", "a part, only balance", "with a place",
 ])

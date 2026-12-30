@@ -94,8 +94,8 @@ for (const { name, path, order, act } of [
     await page.getByRole('button', { name: 'Mark Order Complete' }).click();
     await page.getByRole('button', { name: 'Complete Order', exact: true }).click();
   } },
-  { name: 'a payment that an advertiser confirms', path: '/advertiser/earnings', order: SOLO, act: async (page: Page) => {
-    await page.getByPlaceholder('PAY-XXXXXX').fill('PAY-1');
+  { name: 'a payout that an advertiser confirms', path: '/advertiser/earnings', order: SOLO, act: async (page: Page) => {
+    await page.getByPlaceholder(/^e\.g\., PAY-/).fill('PAY-1');
     await page.getByRole('button', { name: 'Confirm', exact: true }).click();
   } },
   { name: 'a new partner', path: '/admin/system/partners', order: SOLO, act: async (page: Page) => {

@@ -138,7 +138,7 @@ test.describe('Booster profile page (Story 1.4)', () => {
     await expect(page.getByText('Expert M+ and Raid booster')).toBeVisible();
     await expect(page.getByText('42')).toBeVisible(); // total completed
     await expect(page.getByText('4.8').first()).toBeVisible(); // avg rating (shown in profile card + stats)
-    await expect(page.getByText('Available Now')).toBeVisible();
+    await expect(page.getByText('Available', { exact: true })).toBeVisible();
 
     // Verify specialties (use exact to avoid matching review service names)
     await expect(page.getByText('Mythic+', { exact: true })).toBeVisible();

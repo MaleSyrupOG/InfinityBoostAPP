@@ -16,6 +16,8 @@ from addon_codes import addon_code
 from addon_text import FIELD, WHICH, add_import_text
 from cogs.base import BaseCog, has_admin_role
 from discord import app_commands
+
+import looks
 from config import Config
 from validation import as_text
 
@@ -193,7 +195,7 @@ class OrderExportCog(BaseCog):
 
             buyer = {"name": order.get("character_name", "Unknown"), "realm": order.get("character_realm", "Unknown")}
             all_buyers[_key(buyer)] = buyer
-            whispers.setdefault(_key(buyer), _whisper(buyer, f"Your {order.get('service_name', 'Unknown Service')} boost is ready."))
+            whispers.setdefault(_key(buyer), _whisper(buyer, f"Your {order.get('service_name', looks.CUSTOM_ORDER)} boost is ready."))
 
             for b in order["boosters"]:
                 resolved = await self._resolve_booster_name(b)
@@ -409,7 +411,7 @@ class OrderExportCog(BaseCog):
                 continue
 
             buyer = {"name": order.get("character_name", "Unknown"), "realm": order.get("character_realm", "Unknown")}
-            targets.setdefault(_key(buyer), _whisper(buyer, f"Your {order.get('service_name', 'Unknown Service')} boost is ready."))
+            targets.setdefault(_key(buyer), _whisper(buyer, f"Your {order.get('service_name', looks.CUSTOM_ORDER)} boost is ready."))
 
         if not targets:
             msg = "No whisper targets found."

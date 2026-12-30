@@ -105,7 +105,7 @@ test('Reassign an active order across open sessions and queue one payout', { tag
     const initiated = panel.waitForResponse(r => r.url().endsWith('/booster-payments/initiate'));
     await panel.getByRole('button', { name: 'Generate Code' }).click();
     const { id, payment_code } = await (await initiated).json();
-    await expect(panel.getByText('Payment Detail', { exact: true })).toBeVisible();
+    await expect(panel.getByText('Payout Detail', { exact: true })).toBeVisible();
     await expect(pay).toHaveCount(0);
     await panel.reload();
     const active = panel.getByRole('region', { name: 'Active Payouts' });
@@ -117,11 +117,11 @@ test('Reassign an active order across open sessions and queue one payout', { tag
     const sent = panel.waitForResponse(r => r.url().endsWith('/' + id + '/mark-sent'));
     await panel.getByRole('button', { name: 'Mark as Sent', exact: true }).click();
     expect((await sent).status()).toBe(200);
-    await expect(active).toContainText('Awaiting Booster');
+    await expect(active).toContainText('Awaiting Confirmation');
     await expect(pay).toHaveCount(0);
     for (const [page, expected] of [[first.page, 403], [second.page, 200]] as const) {
       await page.goto('/booster/earnings');
-      await page.getByPlaceholder(/Enter code/).fill(payment_code);
+      await page.getByPlaceholder(/^e\.g\., PAY-/).fill(payment_code);
       const confirmation = page.waitForResponse(r => r.url().endsWith('/booster-payments/confirm'));
       await page.getByRole('button', { name: 'Confirm', exact: true }).click();
       expect((await confirmation).status()).toBe(expected);

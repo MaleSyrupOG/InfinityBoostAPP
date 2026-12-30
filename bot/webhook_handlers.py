@@ -15,6 +15,7 @@ from config import Config
 from ticket_access import kind_of_ticket, order_ticket, saved_channel, take_out
 from validation import as_text
 from views import FeedbackView, PayoutConfirmView, PayoutShowView, payout_embed, receipt_embed
+from wording import counted, percent
 
 logger = logging.getLogger(__name__)
 
@@ -93,19 +94,19 @@ async def handle_order_complete(request):
                 description=f"Your order **{order_number}** has been completed successfully!",
                 color=looks.ORDER["completed"].color
             )
-            embed.add_field(name="Service", value=as_text(service_name or "N/A"), inline=True)
+            embed.add_field(name="Service", value=as_text(service_name or looks.CUSTOM_ORDER), inline=True)
             embed.add_field(
                 name="Thank You!",
                 value="Thank you for using our boosting service. We hope you're satisfied with the results!",
                 inline=False
             )
-            rate = "rate the team. Your review counts for everybody in it" if data.get("team") else "rate your booster"
+            rate = "review the team. Your review counts for everybody in it" if data.get("team") else "review your booster"
             embed.add_field(
-                name="\u2b50 Leave Feedback",
+                name=f"\u2b50 {looks.LEAVE_A_REVIEW}",
                 value=f"We'd love to hear about your experience! Click the button below to {rate}.",
                 inline=False
             )
-            embed.set_footer(text="Your feedback helps us improve!")
+            embed.set_footer(text="Your review helps us improve!")
             delivered = await _send_private(customer_discord_id, embed=embed, view=FeedbackView(order_number))
 
         # Transition ticket to payout phase: remove customer, keep channel for booster + admin
@@ -506,7 +507,7 @@ async def handle_new_review(request):
             color=discord.Color.gold() if rating >= 4 else discord.Color.orange() if rating >= 3 else discord.Color.red()
         )
         embed.add_field(name="Overall Rating", value=stars, inline=True)
-        embed.add_field(name="Service", value=as_text(service_name or "N/A"), inline=True)
+        embed.add_field(name="Service", value=as_text(service_name or looks.CUSTOM_ORDER), inline=True)
 
         # Add detailed ratings if available
         if communication_rating or speed_rating or skill_rating:
@@ -592,7 +593,7 @@ async def handle_tracking_update(request):
             description=f"Your order **{order_number}** has been updated!",
             color=discord.Color.blue()
         )
-        embed.add_field(name="Service", value=as_text(data.get("service_name") or "N/A"), inline=True)
+        embed.add_field(name="Service", value=as_text(data.get("service_name") or looks.CUSTOM_ORDER), inline=True)
         embed.add_field(name="Booster", value=as_text(data.get("booster_name") or "N/A"), inline=True)
         embed.add_field(name="Current Step", value=f"**{step_name}**\n{data.get('step_description') or ''}".strip(), inline=False)
         embed.add_field(
@@ -1302,7 +1303,7 @@ async def handle_payment_stale(request):
             )
             embed.add_field(name="Amount", value=f"{amount:,}g", inline=True)
             embed.add_field(name="Payout Code", value=f"`{payment_code}`", inline=True)
-            embed.add_field(name="Waiting", value=f"{hours_stale:.0f} hours", inline=True)
+            embed.add_field(name="Waiting", value=counted(round(hours_stale), "hour"), inline=True)
             embed.add_field(
                 name="Action Required",
                 value=f"Use `/confirm-payout` in Discord or confirm it in [Earnings]({Config.FRONTEND_URL}/booster/earnings).",
@@ -1323,7 +1324,7 @@ async def handle_payment_stale(request):
                 embed.add_field(name="Booster", value=as_text(booster_name), inline=True)
                 embed.add_field(name="Amount", value=f"{amount:,}g", inline=True)
                 embed.add_field(name="Payout Code", value=f"`{payment_code}`", inline=True)
-                embed.add_field(name="Waiting", value=f"{hours_stale:.0f} hours", inline=True)
+                embed.add_field(name="Waiting", value=counted(round(hours_stale), "hour"), inline=True)
                 delivered = await _send_private(admin_discord_id, embed=embed) and delivered
 
         return web.json_response({"success": True, "delivered": delivered})
@@ -1358,7 +1359,7 @@ async def handle_payment_flagged(request):
                 logger.warning("[Webhook] Invalid admin_discord_id: %s", admin_discord_id)
                 return web.json_response({"error": "Invalid admin_discord_id"}, status=400)
             embed = discord.Embed(
-                title="Payout Amount Disputed",
+                title=f"Payout: {looks.WRONG_AMOUNT['button']}",
                 description="A booster says that the amount of a payout is wrong.",
                 color=discord.Color.red(),
             )
@@ -1371,7 +1372,7 @@ async def handle_payment_flagged(request):
                 value=(
                     "The gold was sent, so the payout cannot be cancelled any more: talk to the booster and, if gold is "
                     "missing, send the difference. They confirm it when it is right. "
-                    f"It is marked in [Booster Pays]({Config.FRONTEND_URL}/admin/payments/booster)."
+                    f"It is marked in [Booster Payouts]({Config.FRONTEND_URL}/admin/payments/booster)."
                 ),
                 inline=False,
             )
@@ -1521,7 +1522,7 @@ async def handle_sla_alert(request):
         order_number = data.get("order_number")
         booster_discord_id = data.get("booster_discord_id")
         booster_name = data.get("booster_name") or "Unknown"
-        service = as_text(data.get("service_name") or "Unknown Service")
+        service = as_text(data.get("service_name") or looks.CUSTOM_ORDER)
         breach_type = data.get("breach_type")  # assignment, start, completion
         alert_status = data.get("alert_status")  # warning, critical, breached
         percentage = data.get("percentage")
@@ -1593,9 +1594,9 @@ async def handle_sla_alert(request):
                 embed.add_field(name="Service", value=service, inline=True)
 
                 if alert_status == "breached" and minutes_over is not None:
-                    embed.add_field(name="Time Over", value=f"{minutes_over} minutes", inline=True)
+                    embed.add_field(name="Time Over", value=counted(minutes_over, "minute"), inline=True)
                 elif percentage is not None:
-                    embed.add_field(name="SLA Usage", value=f"{percentage:.0f}%", inline=True)
+                    embed.add_field(name="SLA Usage", value=percent(round(percentage)), inline=True)
 
                 if elapsed_minutes is not None and expected_minutes is not None:
                     elapsed_h, elapsed_m = divmod(int(elapsed_minutes), 60)
@@ -1633,9 +1634,9 @@ async def handle_sla_alert(request):
                         embed.add_field(name="Booster", value="Not assigned", inline=True)
 
                     if alert_status == "breached" and minutes_over is not None:
-                        embed.add_field(name="Time Over", value=f"{minutes_over} minutes", inline=True)
+                        embed.add_field(name="Time Over", value=counted(minutes_over, "minute"), inline=True)
                     elif percentage is not None:
-                        embed.add_field(name="SLA Usage", value=f"{percentage:.0f}%", inline=True)
+                        embed.add_field(name="SLA Usage", value=percent(round(percentage)), inline=True)
 
                     if elapsed_minutes is not None and expected_minutes is not None:
                         elapsed_h, elapsed_m = divmod(int(elapsed_minutes), 60)
@@ -1687,7 +1688,7 @@ async def handle_stuck_order(request):
         order_number = data.get("order_number")
         booster_discord_id = data.get("booster_discord_id")
         booster_name = data.get("booster_name")
-        service = as_text(data.get("service_name") or "Unknown")
+        service = as_text(data.get("service_name") or looks.CUSTOM_ORDER)
         hours_stuck = data.get("hours_stuck", 0)
         status = data.get("status")
         reason = data.get("reason", "Order stuck")
@@ -1802,13 +1803,13 @@ async def handle_review_reminder(request):
         data = await request.json()
         customer_discord_id = data.get("customer_discord_id")
         order_number = data.get("order_number")
-        service = as_text(data.get("service_name") or "N/A")
+        service = as_text(data.get("service_name") or looks.CUSTOM_ORDER)
 
         delivered = False
         if _validate_discord_id(customer_discord_id):
             embed = discord.Embed(
                 title="How was your boost?",
-                description=f"Your order **{order_number}** was completed recently. We'd love to hear your feedback!",
+                description=f"Your order **{order_number}** was completed recently. We'd love to read your review!",
                 color=discord.Color.blue()
             )
             embed.add_field(name="Service", value=service, inline=True)

@@ -1,7 +1,7 @@
-import { formatGold } from '../utils/format'
+import { formatGold, formatPercent } from '../utils/format'
 import { useQuery } from '@tanstack/react-query'
 import { Link } from 'react-router'
-import { marketingApi, FlashSale } from '../services/api'
+import { categoryName, FlashSale, marketingApi } from '../services/api'
 import CountdownTimer from './CountdownTimer'
 
 function FlashSaleBanner() {
@@ -32,7 +32,7 @@ function FlashSaleBanner() {
             <div className="flex items-center gap-2">
               <span className="text-2xl font-bold text-white">FLASH SALE</span>
               <span className="bg-white text-red-600 px-2 py-0.5 rounded-full text-sm font-bold animate-pulse">
-                {sale.discount_type === 'percentage' ? `${sale.discount_value}% OFF` : `${formatGold(sale.discount_value)} OFF`}
+                {sale.discount_type === 'percentage' ? `${formatPercent(sale.discount_value)} OFF` : `${formatGold(sale.discount_value)} OFF`}
               </span>
             </div>
             <p className="text-white/90 text-sm mt-1">
@@ -40,7 +40,7 @@ function FlashSaleBanner() {
             </p>
             {sale.applies_to === 'category' && (
               <span className="text-white/80 text-xs">
-                Applies to: {sale.category?.replace('_', ' ').toUpperCase()}
+                Applies to: {categoryName(sale.category ?? '')}
               </span>
             )}
           </div>

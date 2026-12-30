@@ -3,9 +3,8 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { notificationsApi, Notification } from '../services/api'
 import { Link } from 'react-router'
 import { ROUTES } from '../constants/routes'
-import { deadline } from '../pages/booster/shared/RollCountdown'
 import { orderStatus } from '../utils/status'
-import { showTimes } from '../utils/format'
+import { showTimes, timeAgo } from '../utils/format'
 
 /** A notice of a change of an order looks like its status, as its message of Discord does. */
 const ofStatus = (status: string) => {
@@ -87,21 +86,6 @@ export default function NotificationBell() {
 
   const unreadCount = unreadData?.data?.unread_count || 0
   const notifications: Notification[] = notificationsData?.data?.notifications || []
-
-  const formatTime = (dateString: string) => {
-    const date = deadline(dateString)
-    const now = new Date()
-    const diff = now.getTime() - date.getTime()
-    const minutes = Math.floor(diff / 60000)
-    const hours = Math.floor(diff / 3600000)
-    const days = Math.floor(diff / 86400000)
-
-    if (minutes < 1) return 'Just now'
-    if (minutes < 60) return `${minutes}m ago`
-    if (hours < 24) return `${hours}h ago`
-    if (days < 7) return `${days}d ago`
-    return date.toLocaleDateString('en-US')
-  }
 
   const handleNotificationClick = (notification: Notification) => {
     if (!notification.is_read) {
@@ -213,7 +197,7 @@ export default function NotificationBell() {
                             </Link>
                           )}
                           <span className="text-xs text-gray-500">
-                            {formatTime(notification.created_at)}
+                            {timeAgo(notification.created_at)}
                           </span>
                         </div>
                       </div>

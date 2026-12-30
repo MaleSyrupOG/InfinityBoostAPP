@@ -135,7 +135,7 @@ for (const place of PLACES) {
         const later = new Date(Date.parse(now) + 5 * 60_000).toISOString().replace('Z', '');  // after the click
         const row = {
           id: 'p-1', [`${who}_id`]: 'b-1', [`${who}_name`]: 'Bruno', admin_id: 'u1', admin_name: 'Someone', amount: 32500, status: 'confirmed',
-          created_at: later, sent_at: later, confirmed_at: later, expires_at: later, notes: null, order_numbers: ['WOW-1'],
+          created_at: later, sent_at: later, confirmed_at: later, expires_at: later, notes: null, order_numbers: ['WOW-1'], orders: [{ order_number: 'WOW-1', order_id: 'order-1', run_number: null }],
         };
         await open(page, now, 'admin', path, {
           [`/${who}-payments`]: { payments: [row], total: 1 }, '/booster-payments/queue': { queue: [], active_payments: [] },

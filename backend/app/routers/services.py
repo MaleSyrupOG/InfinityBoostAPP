@@ -44,6 +44,7 @@ from app.schemas.team import check_roles
 from app.services.auth import get_admin_user
 from app.permissions import require_permission, MANAGE_CATALOG
 from app.models.user import User
+from app.wording import category_name
 
 router = APIRouter(prefix="/services", tags=["Services"])
 
@@ -152,20 +153,15 @@ async def list_services(
     return response_data
 
 
-CATEGORY_DISPLAY = {
-    ServiceCategory.MYTHIC_PLUS: {"name": "Mythic+", "icon": "\U0001f511"},
-    ServiceCategory.RAID: {"name": "Raids", "icon": "\u2694\ufe0f"},
-    ServiceCategory.PVP: {"name": "PvP", "icon": "\U0001f3c6"},
-    ServiceCategory.LEVELING: {"name": "Leveling", "icon": "\U0001f4c8"},
-    ServiceCategory.ACHIEVEMENT: {"name": "Achievements", "icon": "\U0001f396\ufe0f"},
-    ServiceCategory.GOLD: {"name": "Gold", "icon": "\U0001f4b0"},
+# The ones that are sold, in the order of the web
+CATEGORY_ICONS = {
+    ServiceCategory.MYTHIC_PLUS: "\U0001f511",
+    ServiceCategory.RAID: "\u2694\ufe0f",
+    ServiceCategory.PVP: "\U0001f3c6",
+    ServiceCategory.LEVELING: "\U0001f4c8",
+    ServiceCategory.ACHIEVEMENT: "\U0001f396\ufe0f",
+    ServiceCategory.GOLD: "\U0001f4b0",
 }
-
-
-def category_name(category: ServiceCategory) -> str:
-    """The name of a category, also of one that is not sold any more."""
-    known = CATEGORY_DISPLAY.get(category)
-    return known["name"] if known else category.value.replace("_", " ").title()
 
 
 @router.get("/categories", response_model=list[CategoryResponse])
@@ -195,11 +191,11 @@ async def list_categories(
     counts = dict(result.all())
 
     categories = []
-    for cat, display in CATEGORY_DISPLAY.items():
+    for cat, icon in CATEGORY_ICONS.items():
         categories.append(CategoryResponse(
-            name=display["name"],
+            name=category_name(cat),
             slug=cat.value,
-            icon=display["icon"],
+            icon=icon,
             service_count=counts.get(cat, 0),
         ))
 
@@ -1023,7 +1019,7 @@ async def get_import_template(
             }
         ],
         "_documentation": {
-            "categories": [category.value for category in CATEGORY_DISPLAY],
+            "categories": [category.value for category in CATEGORY_ICONS],
             "option_types": ["select", "number", "boolean"],
             "prices": "All prices are in gold (integer values)",
             "default_boosters_required": f"How many boosters do it, from 1 to {MAX_BOOSTERS}, the leader included (1 if missing)",

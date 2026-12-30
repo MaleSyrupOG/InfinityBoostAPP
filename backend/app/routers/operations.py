@@ -20,7 +20,7 @@ from app.models.user import Specialty, User
 from app.models.operations import (
     Dispute, ShiftStatus, DisputeStatus, DisputeCategory, DisputeResolution, SLABreachStatus
 )
-from app.routers.orders._helpers import announce_balance
+from app.routers.orders._helpers import announce_balance, may_open
 from app.services.auth import get_current_user, has_role
 from app.permissions import (
     MANAGE_ORDERS, MANAGE_USERS, has_permission, leaves_its_gold, refuse_gold_of_ones_own, refuse_unless_can, require_permission,
@@ -452,7 +452,7 @@ async def get_my_disputes(
     from sqlalchemy.orm import selectinload
 
     query = select(Dispute).options(
-        selectinload(Dispute.order),
+        selectinload(Dispute.order).selectinload(Order.order_boosters),
     )
     query = query.where(takes_part(current_user.id))
     if status:
@@ -467,6 +467,7 @@ async def get_my_disputes(
                 "id": str(d.id),
                 "order_id": str(d.order_id),
                 "order_number": d.order.order_number if d.order else None,
+                "can_open": may_open(d.order, current_user),
                 "category": d.category.value,
                 "subject": d.subject,
                 "description": d.description,
@@ -514,6 +515,7 @@ async def get_dispute(
         "id": str(dispute.id),
         "order_id": str(dispute.order_id),
         "order_number": dispute.order.order_number if dispute.order else None,
+        "can_open": may_open(dispute.order, current_user),  # who boosted in a run reads the dispute, and not the page of the order
         "customer": {
             "id": str(dispute.customer_id),
             "name": dispute.customer.discord_username if dispute.customer else None,
@@ -716,7 +718,7 @@ async def create_dispute(
         "customer_name": current_user.discord_username,
         "booster_discord_ids": [booster.discord_id for booster in boosters],
         "order_number": order.order_number,
-        "service_name": order.sold_as(order.service) or "Custom Order",
+        "service_name": order.sold_as(order.service),
         "category": data.category,
         "subject": data.subject,
         "description": data.description,

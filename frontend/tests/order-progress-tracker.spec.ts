@@ -1,4 +1,5 @@
 import { test, expect, type ConsoleMessage, type Page } from '@playwright/test';
+import { formatLocalTime } from '../src/utils/orderTime';
 
 test.beforeEach(async ({ page }) => {
   await page.routeWebSocket('**/ws/orders', () => {});
@@ -333,8 +334,8 @@ test.describe('Order Progress Tracker (Story 2.6)', () => {
     await page.getByText('WOW-0060', { exact: true }).first().click();
     const stage = page.getByRole('status', { name: 'Current stage' });
     await expect(stage).toContainText('Waiting to Start');
-    await expect(page.getByText('2026-03-01 11:00 UTC', { exact: true })).toBeVisible();
-    await expect(page.getByText('2026-03-01 12:44 UTC', { exact: true })).toHaveCount(0);
+    await expect(page.getByText(formatLocalTime('2026-03-01T11:00:00'), { exact: true })).toBeVisible();
+    await expect(page.getByText(formatLocalTime('2026-03-01T12:44:00'), { exact: true })).toHaveCount(0);
     await expect.poll(() => !!sendUpdate).toBe(true);
     order.current_step = 'preparing';
     sendUpdate!();

@@ -1,38 +1,16 @@
 import StatusBadge from '../../components/ui/StatusBadge'
-import { formatQuotedGold, orderPrice, formatDateTime } from '../../utils/format'
+import { formatQuotedGold, orderPrice, formatDateTime, formatDuration, timeAgo } from '../../utils/format'
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { useAuth } from '../../context/AuthContext'
 import { hasRole } from '../../services/api/auth'
-import { ordersApi, QueueOrder, CATEGORY_DISPLAY } from '../../services/api'
+import { ordersApi, QueueOrder, categoryName } from '../../services/api'
 import { ROLE_DISPLAY } from './shared/boosterHelpers'
 import EmptyState from '../../components/EmptyState'
 import BoosterPageSkeleton from '../../components/booster/BoosterPageSkeleton'
 import RecommendedOrders from '../../components/booster/RecommendedOrders'
 import { SEO } from '../../components/SEO'
-import { deadline } from './shared/RollCountdown'
-
-function formatDuration(minutes: number): string {
-  if (minutes >= 60) {
-    const h = Math.floor(minutes / 60)
-    const m = minutes % 60
-    return m > 0 ? `~${h}h ${m}m` : `~${h}h`
-  }
-  return `~${minutes}m`
-}
-
-function formatRelativeTime(dateString: string): string {
-  const now = Date.now()
-  const then = deadline(dateString).getTime()
-  const diffMs = now - then
-  const diffMin = Math.floor(diffMs / 60000)
-  if (diffMin < 1) return 'just now'
-  if (diffMin < 60) return `${diffMin}m ago`
-  const diffHours = Math.floor(diffMin / 60)
-  if (diffHours < 24) return `${diffHours}h ago`
-  const diffDays = Math.floor(diffHours / 24)
-  return `${diffDays}d ago`
-}
+import { soldAs } from '../../utils/status'
 
 function FactionIcon({ faction }: { faction: string }) {
   if (faction === 'horde') {
@@ -146,7 +124,7 @@ export default function QueuePage() {
                 <div className="flex items-start justify-between gap-2 mb-2">
                   <div className="flex-1 min-w-0">
                     <div className="font-bold text-white truncate">
-                      {order.service_name || 'Custom Order'}
+                      {soldAs(order)}
                     </div>
                     <div className="text-xs text-gray-500">{order.order_number}</div>
                   </div>
@@ -173,7 +151,7 @@ export default function QueuePage() {
                       <span>{formatDuration(order.estimated_minutes)}</span>
                     )}
                   </div>
-                  <span>{formatRelativeTime(order.created_at)}</span>
+                  <span>{timeAgo(order.created_at)}</span>
                 </div>
 
                 {/* Mobile: show extra info inline */}
@@ -226,10 +204,10 @@ function QueueOrderDetail({ order }: { order: QueueOrder }) {
       <div className="flex items-start justify-between gap-4 mb-6">
         <div>
           <h2 className="text-xl font-bold text-wow-gold">{order.order_number}</h2>
-          <p className="text-gray-400">{order.service_name || 'Custom Order'}</p>
+          <p className="text-gray-400">{soldAs(order)}</p>
           {order.service_category && (
             <span className="text-xs px-2 py-0.5 rounded bg-purple-500/20 text-purple-400 mt-1 inline-block">
-              {CATEGORY_DISPLAY[order.service_category] || order.service_category}
+              {categoryName(order.service_category)}
             </span>
           )}
         </div>

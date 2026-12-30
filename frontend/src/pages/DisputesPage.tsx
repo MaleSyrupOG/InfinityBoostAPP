@@ -1,4 +1,5 @@
-import { formatGold, refunded, utcDate } from '../utils/format'
+import { formatDate, formatGold, refunded } from '../utils/format'
+import { formatLocalTime } from '../utils/orderTime'
 import { useState, useEffect, useRef } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { Navigate, useSearchParams } from 'react-router'
@@ -8,12 +9,13 @@ import { operationsApi, ordersApi, Order } from '../services/api'
 import { hasPermission } from '../services/api/auth'
 import { ROUTES } from '../constants/routes'
 import DisputeEvidence, { useDisputeDetail } from '../components/DisputeEvidence'
+import OrderNumber from '../components/OrderNumber'
 import { SEO } from '../components/SEO'
 import { FailedQuery } from '../components/ui/QueryError'
 import StatusBadge from '../components/ui/StatusBadge'
 import { apiReason } from '../utils/apiError'
 import { BOOST_STEPS } from '../utils/boostSteps'
-import { customerStatus, orderStatus } from '../utils/status'
+import { customerStatus, orderStatus, soldAs } from '../utils/status'
 
 const MAX_EVIDENCE_SIZE = 10 * 1024 * 1024 // 10 MB
 const ALLOWED_EVIDENCE_TYPES = ['image/jpeg', 'image/png', 'image/gif', 'image/webp', 'application/pdf']
@@ -22,6 +24,7 @@ interface CustomerDispute {
   id: string
   order_id: string
   order_number: string
+  can_open: boolean  // the order: not everybody who reads the dispute opens its page
   category: string
   subject: string
   description: string
@@ -310,16 +313,14 @@ export default function DisputesPage() {
                     <span className={`text-xs ${PRIORITY_LABELS[dispute.priority]?.color}`}>
                       {PRIORITY_LABELS[dispute.priority]?.label} Priority
                     </span>
-                    <span className="text-xs text-gray-500">
-                      Order: {dispute.order_number}
-                    </span>
+                    <span className="text-xs text-gray-500">Order: <OrderNumber number={dispute.order_number} opens={dispute.can_open} /></span>
                   </div>
                   <h3 className="font-semibold">{dispute.subject}</h3>
                   <p className="text-sm text-gray-400 mt-1 line-clamp-2">{dispute.description}</p>
                 </div>
                 <div className="text-right">
                   <div className="text-sm text-gray-400">
-                    {utcDate(dispute.created_at).toLocaleDateString('en-US')}
+                    {formatDate(dispute.created_at)}
                   </div>
                   <div className="text-xs text-gray-500 mt-1">
                     {dispute.category.replace('_', ' ').toUpperCase()}
@@ -365,7 +366,7 @@ export default function DisputesPage() {
                   <option value="">Select an order...</option>
                   {eligibleOrders.map((order: Order) => (
                     <option key={order.id} value={order.id}>
-                      {order.order_number} - {(order as any).service?.name || 'Custom Order'} ({orderStatus(order.status, 'customer').label})
+                      {order.order_number} - {soldAs(order)} ({orderStatus(order.status, 'customer').label})
                     </option>
                   ))}
                 </select>
@@ -563,7 +564,7 @@ export default function DisputesPage() {
               <div className="grid grid-cols-2 gap-4">
                 <div>
                   <div className="text-sm text-gray-400">Order</div>
-                  <div className="font-medium">{viewingDispute.order_number}</div>
+                  <OrderNumber number={viewingDispute.order_number} opens={viewingDispute.can_open} />
                 </div>
                 <div>
                   <div className="text-sm text-gray-400">Category</div>
@@ -572,13 +573,13 @@ export default function DisputesPage() {
                 <div>
                   <div className="text-sm text-gray-400">Created</div>
                   <div className="font-medium">
-                    {utcDate(viewingDispute.created_at).toLocaleString('en-US')}
+                    {formatLocalTime(viewingDispute.created_at)}
                   </div>
                 </div>
                 <div>
                   <div className="text-sm text-gray-400">Last Updated</div>
                   <div className="font-medium">
-                    {utcDate(viewingDispute.updated_at).toLocaleString('en-US')}
+                    {formatLocalTime(viewingDispute.updated_at)}
                   </div>
                 </div>
               </div>
@@ -606,7 +607,7 @@ export default function DisputesPage() {
                           {ctx.timeline.map((t: any, i: number) => (
                             <div key={i} className="flex items-center gap-3 text-sm">
                               <div className="text-xs text-gray-500 w-28 flex-shrink-0">
-                                {t.created_at ? utcDate(t.created_at).toLocaleString('en-US') : '—'}
+                                {t.created_at ? formatLocalTime(t.created_at) : '—'}
                               </div>
                               <div className="w-2 h-2 rounded-full bg-blue-400 flex-shrink-0" />
                               <div>
@@ -674,7 +675,7 @@ export default function DisputesPage() {
                           {ctx.reassignment_history.map((r: any, i: number) => (
                             <div key={i} className="text-sm">
                               <div className="text-xs text-gray-500">
-                                {r.created_at ? utcDate(r.created_at).toLocaleString('en-US') : '—'}
+                                {r.created_at ? formatLocalTime(r.created_at) : '—'}
                               </div>
                               {r.old_booster_name && (
                                 <div className="text-gray-300">
@@ -736,7 +737,7 @@ export default function DisputesPage() {
                     )}
                     {viewingDispute.resolved_at && (
                       <div className="mt-2 text-xs text-gray-500">
-                        Resolved on {utcDate(viewingDispute.resolved_at).toLocaleString('en-US')}
+                        Resolved on {formatLocalTime(viewingDispute.resolved_at)}
                       </div>
                     )}
                   </div>

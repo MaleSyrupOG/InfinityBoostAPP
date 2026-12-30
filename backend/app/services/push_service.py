@@ -16,6 +16,7 @@ from pywebpush import webpush, WebPushException
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
 from app.models.notification import PushSubscription
+from app.wording import in_utc
 
 logger = logging.getLogger(__name__)
 
@@ -169,13 +170,6 @@ async def send_push_notification(
         "deleted_expired": len(subscriptions_to_delete),
         "errors": errors if errors else None
     }
-
-
-def in_utc(text: str) -> str:
-    """The notification of a phone, or an email, cannot say a time on the clock of who reads it (notification_service.time_mark)."""
-    return re.sub(
-        r"<t:(\d+):\w>", lambda mark: f"{datetime.fromtimestamp(int(mark[1]), timezone.utc):%d %b %Y, %H:%M} UTC", text,
-    )
 
 
 # Pushes still on their way: asyncio only keeps a weak reference to a task. Each one holds a connection

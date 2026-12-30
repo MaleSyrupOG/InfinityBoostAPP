@@ -426,6 +426,19 @@ async def test_every_alert_is_in_the_channel_of_the_audit_log_without_one_of_its
     assert len(audit.sent) == 4
 
 
+@pytest.mark.parametrize("minutes_over, said", [(1, "1 minute"), (0, "0 minutes"), (125, "125 minutes")])
+async def test_an_order_that_is_late_says_by_how_long(minutes_over, said, api, fake_guild, booster_member, monkeypatch):  # noqa: F811
+    """The first alert of an order can come one minute after its limit."""
+    monkeypatch.setattr(webhook_handlers.Config, "SLA_ALERT_CHANNEL_ID", 60)
+    alerts = fake_guild.add_channel(FakeChannel(60, "alerts"))
+
+    await ask(webhook_handlers.handle_sla_alert, order_number=NUMBER, booster_discord_id="111", booster_name="Ana", service_name="M+",
+              breach_type="start", alert_status="breached", minutes_over=minutes_over)
+
+    (private,), (public,) = booster_member.dms, alerts.sent
+    assert [embed_fields(one)["Time Over"] for one in (private["embed"], public.embed)] == [said] * 2
+
+
 async def test_the_ticket_says_that_it_will_be_deleted(api, tickets, fake_bot, fake_guild):  # noqa: F811
     """It said archived, and it is deleted."""
     fake_bot.guilds = [fake_guild]
@@ -508,7 +521,7 @@ def wrong(tickets, booster_member):  # noqa: F811
 
 
 async def test_a_booster_says_in_discord_that_the_amount_is_wrong(wrong, api):  # noqa: F811
-    api.answers["/booster-payments/bot/flag"] = (200, {"message": "Payment flagged for review"})
+    api.answers["/booster-payments/bot/flag"] = (200, {"message": "The amount is marked as wrong"})
 
     assert await wrong() == ["An admin will look at it. Confirm the payout when the gold is right."]
 

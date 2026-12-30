@@ -33,7 +33,7 @@ const ORDER = {
 };
 const GOLD = {
   state: 'to_collect', is_cancelled: false, kept: 0, left: 80000, before: null as string | null, customer: ANA, price: 100000, keep: 20000, commission: 20000,
-  rate_display: '20.00%', arrived: 0, code: CODE, collect_with: TO_BANK as object | null, to: TO_VAULT as object | null, since: null as string | null, is_late: false,
+  rate_display: '20%', arrived: 0, code: CODE, collect_with: TO_BANK as object | null, to: TO_VAULT as object | null, since: null as string | null, is_late: false,
   only_customer_says: false, can_say_paid: false, owes: 0, pay_back_to: null as object | null,
 };
 const COLLECTED = { name: BRUNO, has: 0, before: null as string | null, until: null as string | null, can_say_paid: false };
@@ -103,7 +103,7 @@ const STATES: Record<string, { what: Case; advertiser: string[]; button?: string
   'nobody has paid': {
     what: {}, button: 'I Have the Gold',
     advertiser: [`Collect 100,000g from ${ANA} with ${BANK}-${REALM} (EU Horde). They whisper you the code ${CODE}.`,
-      'You keep 20,000g (20.00%) and hand over 80,000g to an admin. The order starts then.'],
+      'You keep 20,000g (20%) and hand over 80,000g to an admin. The order starts then.'],
     customer: [`Trade 100,000g to ${BANK}-${REALM} (EU Horde), the character of ${BRUNO}, your advertiser`,
       `Pay only this amount, and only to this character. ${BRUNO} hands your gold to an admin, and your order starts then.`],
     customerButton: 'Mark payment as submitted',
@@ -331,7 +331,7 @@ for (const [state, button, path, body] of [
 
 const EARNINGS = {
   total_orders: 3, completed_orders: 2, total_gold_generated: 300000, total_earnings: 40000, pending_earnings: 0, paid_out: 40000, unpaid: 0, owes: 0,
-  pay_back_to: null as object | null, to_hand_over: { gold: 0, orders: 0 }, collects_in: [] as object[], current_tier: 'Silver', current_rate: 0.2, current_rate_display: '20.00%',
+  pay_back_to: null as object | null, to_hand_over: { gold: 0, orders: 0 }, collects_in: [] as object[], current_tier: 'Silver', current_rate: 0.2, current_rate_display: '20%',
 };
 const booking = (page: Page, collects_in: object[], width?: number) => open(page, 'advertiser', '/advertiser/create', {
   '/advertiser/earnings': { ...EARNINGS, collects_in }, '/marketing/bundles': { bundles: [] },
@@ -391,7 +391,7 @@ test('whoever may not collect anywhere is not asked', async ({ page }) => {
 
 const LISTED = {
   id: 'order-1', order_number: 'WOW-0012', service_name: 'Mythic+ 10 Carry', customer_name: ANA, booster_name: null, status: 'pending', total_gold: 100000, gold_paid: 0,
-  advertiser_cut: 20000, commission_rate: 0.2, commission_rate_display: '20.00%', character_name: 'Ánnabél', character_realm: REALM, ...EU_HORDE, created_at: at(-2), completed_at: null,
+  advertiser_cut: 20000, commission_rate: 0.2, commission_rate_display: '20%', character_name: 'Ánnabél', character_realm: REALM, ...EU_HORDE, created_at: at(-2), completed_at: null,
 };
 const SUMMARY = { state: 'to_hand_over', is_cancelled: false, kept: 0, left: 80000, before: at(22) };
 
@@ -408,7 +408,7 @@ test('the list of their orders says what to do with the gold', async ({ page }) 
   await expect(row('WOW-0012').getByRole('link', { name: 'Hand over 80,000g' })).toHaveAttribute('href', '/lookup?order=WOW-0012');
   await expect(row('WOW-0013')).toContainText('Being checked');
   await expect(row('WOW-0014')).toContainText('Kept 20,000g');
-  await expect(row('WOW-0015').getByRole('link')).toHaveCount(0);
+  await expect(row('WOW-0015').getByRole('link')).toHaveText(['WOW-0015']); // nothing to do: only its number, which opens it
   await expect(page.getByText('To Hand Over')).toBeVisible();
   await expect(page.getByText('80,000g, 1 order')).toBeVisible();
 });
@@ -484,7 +484,7 @@ for (const width of WIDTHS) {
   });
 }
 
-// ----------------------------------------------------------------------------------------------- Advertiser Pays
+// ----------------------------------------------------------------------------------------------- Advertiser Payouts
 
 const ROW = {
   id: 'order-1', order_number: 'WOW-0012', status: 'pending', service_name: 'Mythic+ 10 Carry', character_name: 'Ánnabél', character_realm: REALM, ...EU_HORDE, total_gold: 100000,
@@ -505,7 +505,7 @@ const withThem = (page: Page) => page.getByRole('region', { name: 'Gold With Adv
 const listed = (page: Page, number = 'WOW-0012') => withThem(page).getByRole('listitem', { name: number });
 
 for (const width of WIDTHS) {
-  test(`whoever only manages the payments does all of it in Advertiser Pays, at ${width} px`, async ({ page }) => {
+  test(`whoever only manages the payments does all of it in Advertiser Payouts, at ${width} px`, async ({ page }) => {
     const server = await pays(page, [ROW], [EARNER], 'clerk', width);
 
     await expect(listed(page)).toContainText('80,000g has to come');
@@ -862,7 +862,7 @@ test('a mistake is undone in the ledger, which says what was paid to the adverti
       total_payments_received: 100000, total_refunds: 0, total_payouts: 0, total_advertiser_payouts: 20000, net_gold: 80000, pending_refunds: 0, available_gold: 80000, top_receiving_characters: [],
     },
   });
-  await expect(page.locator('.card').filter({ hasText: 'Paid to Advertisers' })).toContainText('20,000g');
+  await expect(page.locator('.card').filter({ hasText: 'Advertiser Payouts' })).toContainText('20,000g');
 
   await page.getByRole('row').filter({ hasText: BRUNO }).click();
   await expect(page.getByText('Kept by its advertiser as their commission')).toBeVisible();
@@ -914,13 +914,13 @@ test('an admin who bans an advertiser reads what they still have', async ({ page
     advertiser_tier: 'silver', battle_tag: null, email: null, total_advertised_gold: 0, admin_permissions: null,
   };
   const server = await open(page, 'admin', '/admin/people/users', { '/admin/users': [bruno] });
-  server.replies['/admin/users/bruno/ban'] = { message: `${BRUNO} has been banned, here and in Discord`, discord: true, has_gold: `${BRUNO} has 300,000g of 3 customers, and owes 20,000g. See Advertiser Pays.` };
+  server.replies['/admin/users/bruno/ban'] = { message: `${BRUNO} has been banned, here and in Discord`, discord: true, has_gold: `${BRUNO} has 300,000g of 3 customers, and owes 20,000g. See Advertiser Payouts.` };
 
   await page.getByRole('row').filter({ hasText: BRUNO }).click();
   await page.getByRole('button', { name: /^Ban/ }).first().click();
   await page.getByRole('button', { name: 'Ban User' }).first().click();  // the one of the window
 
-  await expect(page.getByText(`${BRUNO} has 300,000g of 3 customers, and owes 20,000g. See Advertiser Pays.`)).toBeVisible();
+  await expect(page.getByText(`${BRUNO} has 300,000g of 3 customers, and owes 20,000g. See Advertiser Payouts.`)).toBeVisible();
 });
 
 // ---------------------------------------------------------------------------------------------- everybody else

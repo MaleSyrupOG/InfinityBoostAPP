@@ -1,36 +1,26 @@
+import StatusBadge from '../../../components/ui/StatusBadge'
 import { formatDateTime } from '../../../utils/format'
+import { WRONG_AMOUNT } from '../../../utils/payouts'
 // ---------------------------------------------------------------------------
 // Badge helpers (unified: green=paid/confirmed, yellow=pending/awaiting, red=unpaid/overdue)
 // ---------------------------------------------------------------------------
 
 export function paymentStatusBadge(status: 'paid' | 'unpaid', payoutStatus?: string | null) {
-  if (payoutStatus) return historyStatusBadge(payoutStatus)
+  if (payoutStatus) return <StatusBadge kind="payout" status={payoutStatus} />
   if (status === 'paid') {
     return <span className="px-2 py-1 rounded text-xs font-medium bg-green-500/20 text-green-400">Paid</span>
   }
   return <span className="px-2 py-1 rounded text-xs font-medium bg-red-500/20 text-red-400">Unpaid</span>
 }
 
-export function historyStatusBadge(status: string) {
-  const map: Record<string, { label: string; cls: string }> = {
-    confirmed: { label: 'Confirmed', cls: 'bg-green-500/20 text-green-400' },
-    awaiting_confirmation: { label: 'Awaiting Booster', cls: 'bg-yellow-500/20 text-yellow-400' },
-    pending: { label: 'Code ready', cls: 'bg-yellow-500/20 text-yellow-400' },
-    expired: { label: 'Expired', cls: 'bg-red-500/20 text-red-400' },
-    cancelled: { label: 'Cancelled attempt', cls: 'bg-red-500/20 text-red-400' },
-  }
-  const cfg = map[status] ?? { label: status, cls: 'bg-gray-500/20 text-gray-400' }
-  return <span className={`px-2 py-1 rounded text-xs font-medium ${cfg.cls}`}>{cfg.label}</span>
-}
-
 /** A payout with its status, and whether the booster says that the amount is wrong. Once they confirm it, it was put right. */
 export function payoutBadges({ status, wrong_amount }: { status: string; wrong_amount?: string | null }) {
   return (
     <span className="inline-flex flex-wrap items-center gap-1.5">
-      {historyStatusBadge(status)}
+      <StatusBadge kind="payout" status={status} />
       {wrong_amount && status !== 'confirmed' && (
         <span title={wrong_amount} className="px-2 py-1 rounded text-xs font-medium bg-red-500/20 text-red-400 whitespace-nowrap">
-          Amount is wrong
+          {WRONG_AMOUNT.button}
         </span>
       )}
     </span>

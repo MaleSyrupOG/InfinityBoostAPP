@@ -442,23 +442,29 @@ async def test_whoever_was_refused_can_apply_again(cog, command, check, can_reap
     assert use.said[0].title.endswith(title)
 
 
-async def test_the_ticket_of_a_booked_order_has_no_mark_of_the_bot(fake_bot, fake_api, fake_guild, click, booster_member, make_order):
+async def test_the_ticket_of_a_booked_order_has_its_name_and_the_whole_request(fake_bot, fake_api, fake_guild, click, booster_member, make_order):
+    """The name is the one of every page, which is only the beginning of what was asked, and without the mark of the bot."""
+    asked = "A raid with all of its bosses, on two evenings, and the loot of a tank"
     fake_guild.add_channel(FakeChannel(id=Config.WFPAYMENT_CATEGORY_ID, name="Payments"))
     fake_bot.cogs["OrdersCog"] = OrdersCog(fake_bot)
     fake_api.responses.update(
         create_order={"order_number": NUMBER, "advertiser_cut": 1, "commission_rate_display": "15%"},
-        get_order=make_order(status="pending", total_gold=70000), get_payment=PAYMENT,
+        get_order=make_order(
+            status="pending", total_gold=70000, service_name=f"[Custom] {asked[:50]}", notes=f"Custom Request: {asked}\n\n[Booked by advertiser: Ana]\n",
+        ), get_payment=PAYMENT,
     )
     form = BookOrderModal(SimpleNamespace(api=fake_api, bot=fake_bot))
     for name, value in {
-        "customer_discord_id": "222", "service_description": "A raid", "character_info": "Thrall - Draenor", "total_gold": "70000",
+        "customer_discord_id": "222", "service_description": asked, "character_info": "Thrall - Draenor", "total_gold": "70000",
         "notes": "",
     }.items():
         getattr(form, name)._value = value
 
     await form.on_submit(click(booster_member))
 
-    assert embed_fields(fake_guild.created[0]["channel"].sent[0].embed)["Service"] == "A raid"
+    ticket = fake_guild.created[0]["channel"].sent[0].embed
+    assert embed_fields(ticket)["Service"] == f"[Custom] {asked[:50]}"
+    assert f"**Request**\n{asked}" in ticket.description
 
 
 # ------------------------------------------------------------------------------- the roles, and being available
@@ -515,7 +521,8 @@ async def test_being_available_says_what_it_does(available, booster_cog, fake_ap
 
     text = str(use.said[0].to_dict())
     assert "will NOT appear" not in text and "assign booster list" not in text
-    assert ("Available Now" if available else "Currently Busy") in text
+    assert f"Your public profile says **{looks.BOOSTER['available' if available else 'unavailable']}**" in text
+    assert "click **Roll**" not in text  # the buttons are the roles of the order
     assert "goes back to following your status in Discord" in text
     if not available:
         assert "can still choose you" in text

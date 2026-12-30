@@ -165,6 +165,19 @@ test.describe('PerformancePage — Trends Tab', () => {
     expect(errors).toEqual([]);
   });
 
+  test('a fast booster reads each time once', async ({ page }) => {
+    // The axis had a label for each half minute, and they are written in whole minutes
+    const data = MOCK_TRENDS.data.map((week, at) => ({ ...week, avg_response_time_minutes: [1.2, 0.4, 1.9][at] }));
+    await setupTrendsMocks(page, { trends: { ...MOCK_TRENDS, data } });
+    await page.goto('/booster/performance?tab=trends');
+
+    const times = page.getByRole('heading', { name: 'Response Time' }).locator('../..').getByText(/^~\d+ min$/);
+    await expect(times.first()).toBeVisible();
+    const said = await times.allTextContents();
+    expect(said.length).toBeGreaterThan(1);
+    expect(new Set(said).size).toBe(said.length);
+  });
+
   test('delta badges display percentage changes', async ({ page }) => {
     await setupTrendsMocks(page);
     const errors = collectErrors(page);
@@ -172,7 +185,7 @@ test.describe('PerformancePage — Trends Tab', () => {
     await page.goto('/booster/performance?tab=trends');
     await page.waitForSelector('text=Performance Metrics');
 
-    await expect(page.getByText('+20.0%')).toBeVisible();
+    await expect(page.getByText('+20%')).toBeVisible();
     await expect(page.getByText('+18.3%')).toBeVisible();
 
     expect(errors).toEqual([]);

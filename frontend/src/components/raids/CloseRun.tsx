@@ -95,7 +95,7 @@ function Closing({ crew, closing, number }: { crew: RunCrew; closing: RunClosing
           version: crew.version!, returns: now.seats.map((one) => ({ seat_id: one.seat_id, gold: one.gives_back })),
         }), { onSettled: () => setIsAsked(false) })}
         title={`Close ${crew.run.name}`}
-        message={`${formatGold(now.given_back)} goes back to its customers, and what each booster earns is saved. It is final. Booster Pays pays them after that.`}
+        message={`${formatGold(now.given_back)} goes back to its customers, and what each booster earns is saved. It is final. They are paid in Booster Payouts after that.`}
         confirmLabel="Close the run"
         variant="warning"
         isPending={change.isPending}

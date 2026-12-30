@@ -1,4 +1,4 @@
-import { formatGold, utcDate } from '../utils/format'
+import { formatDate, formatGold, formatPercent } from '../utils/format'
 import { useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
@@ -256,7 +256,7 @@ function Affiliate() {
           </div>
           <div className="card p-4 text-center">
             <p className="text-gray-500 text-xs mb-1">Conversion Rate</p>
-            <p className="text-2xl font-bold text-purple-400">{affiliateData?.data?.conversion_rate || 0}%</p>
+            <p className="text-2xl font-bold text-purple-400">{formatPercent(affiliateData?.data?.conversion_rate || 0)}</p>
           </div>
           <div className="card p-4 text-center">
             <p className="text-gray-500 text-xs mb-1">Pending Earnings</p>
@@ -348,7 +348,7 @@ function Affiliate() {
                 <tbody>
                   {(affiliateData?.data?.referrals || []).map((ref: AffiliateReferral) => (
                     <tr key={ref.id} className="border-b border-gray-800 hover:bg-gray-800/50">
-                      <td className="py-2 px-3 text-gray-400">{ref.created_at ? utcDate(ref.created_at).toLocaleDateString('en-US') : '—'}</td>
+                      <td className="py-2 px-3 text-gray-400">{ref.created_at ? formatDate(ref.created_at) : '—'}</td>
                       <td className="py-2 px-3 font-mono text-xs">{ref.customer_name}</td>
                       <td className="py-2 px-3 text-center">{ref.has_purchased ? <span className="text-green-400">Yes</span> : <span className="text-gray-500">No</span>}</td>
                       <td className="py-2 px-3 text-right">{ref.total_purchases}</td>

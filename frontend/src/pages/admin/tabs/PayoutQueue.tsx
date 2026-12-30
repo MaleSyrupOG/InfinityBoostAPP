@@ -2,6 +2,7 @@ import { formatGold } from '../../../utils/format'
 import { Send } from 'lucide-react'
 import { addonApi, type PayoutQueueItem, type BulkInitiateResult } from '../../../services/api'
 import GoldByMail from '../../../components/addon/GoldByMail'
+import { PaidOrders } from '../../../components/admin/OrderLink'
 import { useAuth } from '../../../context/AuthContext'
 import { ANOTHER_ADMIN_PAYS, paysThemselves } from '../../../utils/permissions'
 
@@ -94,7 +95,7 @@ export default function PayoutQueue({
             {payoutQueue.map((item) => (
               <div
                 key={item.booster_id}
-                className={`flex items-center gap-3 p-3 rounded-lg border transition-colors ${
+                className={`flex flex-wrap items-center gap-3 p-3 rounded-lg border transition-colors ${
                   selectedQueueIds.has(item.booster_id)
                     ? 'border-green-500/50 bg-green-900/10'
                     : 'border-gray-700/50 bg-wow-accent/40'
@@ -116,9 +117,9 @@ export default function PayoutQueue({
                   }}
                   className="rounded border-gray-600 bg-wow-accent"
                 />
-                <div className="flex-1 min-w-0">
+                <div className="flex-1 min-w-36">
                   <div className="font-medium truncate">{item.booster_name}</div>
-                  <div className="text-xs text-gray-400 break-words">{item.unpaid_orders.map(o => o.order_number).join(', ')}</div>
+                  <div className="text-xs text-gray-400 break-words"><PaidOrders orders={item.unpaid_orders.map(({ order_ids, order_number, run_number }) => ({ order_number, order_id: order_ids[0], run_number }))} /></div>
                   {item.problem && <div className="text-xs text-red-400">{item.problem}</div>}
                 </div>
                 <div className="text-right">

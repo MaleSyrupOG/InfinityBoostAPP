@@ -77,7 +77,7 @@ async def start_roll(
     saved_order_number = order.order_number
     saved_roll_ends_at = order.roll_ends_at
     saved_total_gold = order.total_gold
-    service_name = order.sold_as(order.service) or "[Unknown Service]"
+    service_name = order.sold_as(order.service)
 
     await db.commit()
     await db.refresh(order)

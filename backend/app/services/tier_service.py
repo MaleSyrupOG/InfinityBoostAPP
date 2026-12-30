@@ -16,6 +16,7 @@ from app.models.user import User
 from app.models.audit import AuditAction
 from app.services.audit_service import log_audit_event
 from app.validation import refuse_out_of_order
+from app.wording import counted, percent
 
 
 def _utc_now_naive() -> datetime:
@@ -41,8 +42,8 @@ def how_to_reach(config: TierConfig) -> str:
         return "From the start"
     if config.min_orders_30d is None:
         return "Given by an admin"
-    orders = f"{config.min_orders_30d} completed order{'' if config.min_orders_30d == 1 else 's'} in 30 days"
-    return orders + (f", with a completion rate of {config.min_completion_rate * 100:g}%" if config.min_completion_rate else "")
+    orders = f"{counted(config.min_orders_30d, 'completed order')} in 30 days"
+    return orders + (f", with a completion rate of {percent(config.min_completion_rate * 100)}" if config.min_completion_rate else "")
 
 
 def next_by_orders(configs: list[TierConfig], current: TierConfig) -> TierConfig | None:
@@ -211,5 +212,5 @@ def validate_configs(configs: list[dict]) -> None:
         if tier["min_completion_rate"] < lower["min_completion_rate"]:
             raise ValueError(
                 f"{tier['name']} cannot ask for a lower completion rate than {lower['name']}: "
-                f"{tier['min_completion_rate'] * 100:g}% is less than {lower['min_completion_rate'] * 100:g}%"
+                f"{percent(tier['min_completion_rate'] * 100)} is less than {percent(lower['min_completion_rate'] * 100)}"
             )

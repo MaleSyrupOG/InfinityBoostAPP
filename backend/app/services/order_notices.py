@@ -27,6 +27,7 @@ from app.services.notification_service import notify_booster_assigned, notify_pe
 from app.services.payment_deadline import waits_for_receiver
 from app.services.team_sync import MY_ORDERS, announce_status, tell, tell_customer
 from app.websocket import manager
+from app.wording import percent, time_mark
 
 logger = logging.getLogger(__name__)
 
@@ -34,7 +35,7 @@ logger = logging.getLogger(__name__)
 LATE_TICKET = 15
 
 
-async def _name_of(db: AsyncSession, order: Order) -> str | None:
+async def _name_of(db: AsyncSession, order: Order) -> str:
     return order.sold_as(await db.get(Service, order.service_id) if order.service_id else None)
 
 
@@ -66,7 +67,7 @@ async def announce_booster(
 ) -> None:
     """An admin named the booster of an order, or gave it to another one. The customer, the booster and whoever had it hear
     it, and its ticket follows."""
-    number, name = order.order_number, await _name_of(db, order) or "Custom Order"
+    number, name = order.order_number, await _name_of(db, order)
     now = {
         OrderStatus.IN_PROGRESS: "It is in progress: follow it in My Orders.",
         OrderStatus.PENDING: "It starts when it is paid.",
@@ -152,7 +153,7 @@ async def announce_refused_payment(db: AsyncSession, order: Order, tasks: Backgr
     elif waits_for_receiver(order):
         todo = "An admin will tell you which character receives the gold. Send it then, and mark it as sent again."
     else:
-        due = f" before {order.pay_before:%d %b %Y, %H:%M} UTC" if order.pay_before else ""
+        due = f" before {time_mark(order.pay_before)}" if order.pay_before else ""
         to = f" to {order.pay_to_character}-{order.pay_to_realm}" if order.was_collected and order.pay_to_character else ""
         todo = f"Send it{to} and mark it as sent again{due}."
     await notify_person(
@@ -269,7 +270,7 @@ async def announce_stage(db: AsyncSession, order: Order, by: User, tasks: Backgr
     customer, booster = await db.get(User, order.customer_id), await db.get(User, order.booster_id) if order.booster_id else None
     body = {
         "customer_discord_id": customer.discord_id, "order_number": order.order_number,
-        "service_name": await _name_of(db, order) or "Unknown", "step_name": step["name"],
+        "service_name": await _name_of(db, order), "step_name": step["name"],
         "step_description": step["description"], "step_order": step["order"], "total_steps": len(STEP_INFO),
         "booster_name": booster.discord_username if booster else None, "channel_id": order.discord_channel_id,
         # None: an admin moved it, and which one is only in the history of the admins
@@ -284,18 +285,18 @@ async def announce_ready(db: AsyncSession, order: Order, tasks: BackgroundTasks)
     booster = await db.get(User, order.booster_id) if order.booster_id else None
     await tell_admins(
         db, MANAGE_ORDERS, "Order Ready for Completion",
-        f"Order {order.order_number} ({await _name_of(db, order) or 'Unknown'}) is ready to be marked complete. Booster: "
+        f"Order {order.order_number} ({await _name_of(db, order)}) is ready to be marked complete. Booster: "
         f"{booster.discord_username if booster else 'Unknown'}",
         f"/admin/orders/{order.id}", kind=NotificationType.ORDER_READY_FOR_COMPLETION, order=order, tasks=tasks, discord=Discord.CHANNEL,
         call=True,
     )
 
 
-async def announce_progress(db: AsyncSession, order: Order, message: str, percent: int | None, tasks: BackgroundTasks) -> None:
+async def announce_progress(db: AsyncSession, order: Order, message: str, done: int | None, tasks: BackgroundTasks) -> None:
     """A booster wrote how the order goes: the customer hears it, and the pages that show the order read it again."""
     await notify_person(
         db, await db.get(User, order.customer_id), NotificationType.PROGRESS_UPDATE, "Progress Update",
-        f"Order {order.order_number}: {message}" + (f" ({percent}%)" if percent is not None else ""),
+        f"Order {order.order_number}: {message}" + (f" ({percent(done)})" if done is not None else ""),
         tasks, order=order, url=order_page(order.order_number),
     )
     await tell_followers(db, order, {"type": "progress_update", "data": {"order_id": str(order.id)}})

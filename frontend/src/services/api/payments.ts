@@ -20,6 +20,9 @@ export interface AdvertiserPayment {
   kept_order_cancelled?: boolean
 }
 
+/** What a payout pays, and what opens it: an order, or the raid run of some seats. */
+export interface PaidOrder { order_number: string; order_id: string | null; run_number: number | null }
+
 export interface AdminPayout {
   id: string
   booster_id: string
@@ -33,6 +36,7 @@ export interface AdminPayout {
   confirmed_at: string | null
   expires_at: string
   order_numbers: string[]
+  orders: PaidOrder[]
   /** What the booster says that they got, when it is not this amount. */
   wrong_amount?: string | null
 }
@@ -44,7 +48,7 @@ export interface PayoutQueueItem {
   total_unpaid_gold: number
   order_count: number
   /** What is paid at once: an order, or a raid run with all of its seats, which is called "RUN-12 (8 seats)". */
-  unpaid_orders: { order_ids: string[]; order_number: string; payout_amount: number; completed_at: string | null }[]
+  unpaid_orders: { order_ids: string[]; order_number: string; run_number: number | null; payout_amount: number; completed_at: string | null }[]
   /** Why whoever pays them has to look at their account first. */
   problem?: string | null
 }

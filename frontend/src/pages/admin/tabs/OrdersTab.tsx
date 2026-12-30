@@ -1,13 +1,13 @@
 import StatusBadge, { TeamStatusBadge } from '../../../components/ui/StatusBadge'
 import { formatDateTime, formatGold, goldPaid, isPaidWithBalance, orderPrice } from '../../../utils/format'
-import { orderStatus } from '../../../utils/status'
+import { orderStatus, soldAs } from '../../../utils/status'
 import { useState, useEffect, useMemo } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate } from 'react-router'
 import { ROUTES } from '../../../constants/routes'
 import { useAuth } from '../../../context/AuthContext'
 import { hasPermission, hasRole } from '../../../services/api/auth'
-import { ordersApi, adminApi, operationsApi, Order, OrderPayment, OrderTransitionHistory, User } from '../../../services/api'
+import { adminApi, categoryName, operationsApi, Order, OrderPayment, ordersApi, OrderTransitionHistory, User } from '../../../services/api'
 import CurrentStage from '../../../components/admin/CurrentStage'
 import OrderRefund, { RefundBadge } from '../../../components/OrderRefund'
 import type { SLAActiveOrder } from '../../../services/api'
@@ -20,7 +20,7 @@ import LateGold from '../../../components/admin/LateGold'
 import HandOverForm from '../../../components/admin/HandOverForm'
 import { isCollected } from '../../../utils/handOver'
 import { ANOTHER_ADMIN_WRITES, hasGoldToWrite, leavesItsGold, whoGives } from '../../../utils/permissions'
-import { formatUtcTime } from '../../../utils/orderTime'
+import { formatLocalTime } from '../../../utils/orderTime'
 import { canChangeTeam, canReassignBooster, isCurrentBooster, orderTeam } from '../../../utils/orderBoosters'
 import { sameTeam, teamProblem, teamToSave, type Team } from '../../../utils/team'
 import TeamFields from '../../../components/admin/TeamFields'
@@ -310,9 +310,9 @@ export default function OrdersTab() {
         header: 'Service',
         sortable: true,
         render: (row) => (
-          <span className="text-sm">{row.service_name ?? 'Unknown'}</span>
+          <span className="text-sm">{soldAs(row)}</span>
         ),
-        csvValue: (row) => row.service_name ?? '',
+        csvValue: (row) => soldAs(row),
       },
       {
         key: 'customer_discord_username',
@@ -527,7 +527,7 @@ export default function OrdersTab() {
               onChange={(e) => setStatusFilter(e.target.value)}
               className="select w-full sm:w-40"
             >
-              <option value="">All Status</option>
+              <option value="">All Statuses</option>
               {['pending', 'confirmed', 'rolling', 'in_progress', 'completed', 'cancelled'].map((status) => (
                 <option key={status} value={status}>{orderStatus(status).label}</option>
               ))}
@@ -616,7 +616,7 @@ export default function OrdersTab() {
                           {step.label}
                         </p>
                         {step.timestamp && (
-                          <p className="text-xs text-gray-500 mt-0.5">{formatUtcTime(step.timestamp)}</p>
+                          <p className="text-xs text-gray-500 mt-0.5">{formatLocalTime(step.timestamp)}</p>
                         )}
                       </div>
                     </div>
@@ -629,12 +629,12 @@ export default function OrdersTab() {
             <div>
               <h3 className="text-sm font-semibold text-gray-400 uppercase tracking-wider mb-3">Details</h3>
               <div className="space-y-3">
-                <DetailRow label="Service" value={panelOrder.service_name ?? 'Unknown'} />
+                <DetailRow label="Service" value={soldAs(panelOrder)} />
                 {panelOrder.seat && (
                   <>
                     <DetailRow label="Seat" value={`${panelOrder.seat.seat}${panelOrder.seat.item ? ` with ${panelOrder.seat.item}` : ''}${panelOrder.seat.is_absent ? panelOrder.seat.bosses_total ? ' · did not come' : ' · cannot come' : ''}`} />
-                    <DetailRow label="Run starts" value={formatUtcTime(panelOrder.seat.start_at)} />
-                    {panelOrder.seat.run_status === 'scheduled' && <DetailRow label="Cancel for the gold until" value={formatUtcTime(panelOrder.seat.cancel_until)} />}
+                    <DetailRow label="Run starts" value={formatLocalTime(panelOrder.seat.start_at)} />
+                    {panelOrder.seat.run_status === 'scheduled' && <DetailRow label="Cancel for the gold until" value={formatLocalTime(panelOrder.seat.cancel_until)} />}
                     {!!panelOrder.seat.returned && <DetailRow label="Went back" value={`${formatGold(panelOrder.seat.returned)}. ${panelOrder.seat.return_why}`} />}
                     <Link to={ROUTES.adminRaidRun(panelOrder.seat.run_number)} className="text-sm text-wow-gold hover:underline">See {panelOrder.seat.run_name}</Link>
                   </>
@@ -643,7 +643,7 @@ export default function OrdersTab() {
                 <DetailRow label="Faction" value={panelOrder.faction.toUpperCase()} />
                 <DetailRow label="Region" value={panelOrder.region.toUpperCase()} />
                 {panelOrder.scheduled_for && (
-                  <DetailRow label="Requested time" value={formatUtcTime(panelOrder.scheduled_for)} />
+                  <DetailRow label="Requested time" value={formatLocalTime(panelOrder.scheduled_for)} />
                 )}
                 {panelOrder.notes && <DetailRow label="Notes" value={panelOrder.notes} />}
               </div>
@@ -773,9 +773,9 @@ export default function OrdersTab() {
                 {recommendationsData?.data && (
                   <div className="bg-midnight-deep rounded-lg p-3 mb-3 text-sm">
                     <p className="text-gray-400">
-                      Service: <span className="text-white">{recommendationsData.data.service_name || 'Unknown'}</span>
+                      Service: <span className="text-white">{soldAs(recommendationsData.data)}</span>
                       {recommendationsData.data.service_category && (
-                        <span className="ml-2 text-xs px-2 py-0.5 bg-gray-700 rounded">{recommendationsData.data.service_category}</span>
+                        <span className="ml-2 text-xs px-2 py-0.5 bg-gray-700 rounded">{categoryName(recommendationsData.data.service_category)}</span>
                       )}
                     </p>
                     <p className="text-gray-400">

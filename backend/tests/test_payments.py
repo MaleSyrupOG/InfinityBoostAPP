@@ -67,7 +67,7 @@ async def test_booster_can_confirm_payment_with_code(
     )
     assert confirm_resp.status_code == 200
     body = confirm_resp.json()
-    assert body["message"] == "Payment confirmed successfully"
+    assert body["message"] == "Payout confirmed"
     assert body["amount"] == 50000
 
 
@@ -97,7 +97,7 @@ async def test_double_confirm_rejected(
         json={"payment_code": code},
     )
     assert second.status_code == 400
-    assert second.json()["detail"].lower() == "payment cannot be confirmed from confirmed status"
+    assert second.json()["detail"] == "You have already confirmed this payout"
 
 
 async def test_customer_cannot_access_booster_payments(customer_client):

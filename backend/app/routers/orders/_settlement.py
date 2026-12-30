@@ -87,7 +87,7 @@ async def announce_end(
     service = await db.get(Service, order.service_id) if order.service_id else None
     await tell_customer(db, order, notify_order_status_change(
         db, order, OrderStatus.IN_PROGRESS if completed else OrderStatus.PENDING, order.status,
-        order.sold_as(service) or "[Deleted Service]",
+        order.sold_as(service),
         discord_dm=completed, tasks=tasks, note=None if completed else await _where_the_gold_is(db, order),
     ))
     await db.commit()

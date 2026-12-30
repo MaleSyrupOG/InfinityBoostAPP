@@ -1,4 +1,5 @@
 import { expect, test, type Page, type WebSocketRoute } from '@playwright/test';
+import { formatMoment } from '../src/utils/format';
 
 /** Gold by mail with the addon of the game: somebody copies a list, pastes the code that the addon gives back, and an admin pastes what arrived
  *  in their mail. The API is mocked: it makes the codes and reads them (backend/tests/test_gold_by_mail.py and test_arrived_mail.py). */
@@ -69,7 +70,7 @@ const paste = (page: Page) => page.getByRole('region', { name: 'The code of the 
 // ------------------------------------------------------------------------------------------------ an advertiser
 
 const GOLD = {
-  state: 'to_hand_over', is_cancelled: false, kept: 0, left: 80000, before: at(22), customer: ANA, price: 100000, keep: 20000, commission: 20000, rate_display: '20.00%', arrived: 0,
+  state: 'to_hand_over', is_cancelled: false, kept: 0, left: 80000, before: at(22), customer: ANA, price: 100000, keep: 20000, commission: 20000, rate_display: '20%', arrived: 0,
   code: 'PAY-7F3K9Q2M', collect_with: null, to: { character: 'Gôldväûltêrö', realm: 'Pozzodell’Eternità', region: 'eu', faction: 'horde' }, since: at(-2), is_late: false,
   only_customer_says: false, can_say_paid: false, owes: 0, pay_back_to: null,
 };
@@ -80,7 +81,7 @@ const ORDER = {
   roll_ends_at: null, assembly_status: null, required_boosters: 1, role_template_override: null, current_step: null, version: 1, order_boosters: [], booster: null, service: null, hand_over: GOLD,
 };
 const LISTED = {
-  id: 'order-1', order_number: 'WOW-0012', status: 'pending', total_gold: 100000, advertiser_cut: 20000, commission_rate_display: '20.00%', service_name: 'Mythic+ 10 Carry', customer_name: ANA,
+  id: 'order-1', order_number: 'WOW-0012', status: 'pending', total_gold: 100000, advertiser_cut: 20000, commission_rate_display: '20%', service_name: 'Mythic+ 10 Carry', customer_name: ANA,
   character_name: 'Ánnabél', character_realm: 'Draenor', created_at: at(-30), completed_at: null, hand_over: { state: 'to_hand_over', is_cancelled: false, kept: 0, left: 80000, before: at(22) },
 };
 const LOOKUP = '/orders/lookup/WOW-0012', MINE = '/advertiser/orders', EARNINGS = '/advertiser/earnings';
@@ -200,7 +201,7 @@ test('a list with nothing to send says why, and a code that is not one says it t
 
 const PAYOUT = {
   id: 'p-1', booster_id: 'boris', booster_name: 'Boris', admin_id: 'clerk', admin_name: 'Clerk', amount: 65000, status: 'pending', created_at: at(-1), sent_at: null, confirmed_at: null,
-  expires_at: at(23), order_numbers: ['WOW-0012'], wrong_amount: null,
+  expires_at: at(23), order_numbers: ['WOW-0012'], orders: [{ order_number: 'WOW-0012', order_id: 'order-1', run_number: null }], wrong_amount: null,
 };
 const QUEUED = {
   booster_id: 'boris', booster_name: 'Boris', booster_discord_id: '3', total_unpaid_gold: 65000, order_count: 1,
@@ -352,14 +353,16 @@ const STRANGER = {
     { given_by: 'advertiser', happens: '30,000g is left to hand over.', left: 30000, why_not: null }, { given_by: 'customer', happens: '20,000g is left to pay.', left: 20000, why_not: null },
   ],
 };
-const AGAIN = { ...MAIL, order_number: 'WOW-0014', tick: false, doubts: ['It looks like the one that Local Admin wrote down on 28 Dec.'],
+/** As the API writes one, and as each one reads it. */
+const AN_HOUR = formatMoment('2099-01-02T20:00:00');
+const AGAIN = { ...MAIL, order_number: 'WOW-0014', tick: false, doubts: ['It looks like the one that Local Admin wrote down on <t:4071067200:f>.'],
   // What a mail for a seat of a run that somebody else has says: the admin reads it, and it is sent with what they said yes to
   outcomes: [{ ...MAIL.outcomes[0], gives_back: true }, MAIL.outcomes[1]] };
 const NOBODY = { ...MAIL, order_number: null, service: null, customer: null, advertiser: null, tick: false, given_by: null, outcomes: [], why_not: 'No order has this code.' };
 const ARRIVED = { character: VAULT, mails: [MAIL, STRANGER, AGAIN, NOBODY] };
 
 for (const [name, path, width] of [['Transactions', '/admin/payments/transactions', 390], ['Transactions', '/admin/payments/transactions', 1440],
-  ['Advertiser Pays', '/admin/payments/advertiser', 390], ['Advertiser Pays', '/admin/payments/advertiser', 1440]] as const) {
+  ['Advertiser Payouts', '/admin/payments/advertiser', 390], ['Advertiser Payouts', '/admin/payments/advertiser', 1440]] as const) {
   test(`an admin says yes to what arrived in their mail, in ${name} at ${width} px`, async ({ page }) => {
     const server = await open(page, 'clerk', path, { '/admin/hand-overs': { orders: [] }, '/admin/advertiser-earnings': { orders: [], advertisers: [] }, '/advertiser-payments': { payments: [], total: 0 },
       '/transactions': { transactions: [], total: 0, page: 1, page_size: 50 }, '/transactions/stats/summary': STATS }, width);
@@ -377,7 +380,7 @@ for (const [name, path, width] of [['Transactions', '/admin/payments/transaction
     await expect(row('WOW-0012')).toContainText(`The order starts. ${BRUNO} keeps 20,000g.`);
     await expect(row('WOW-0012')).toContainText(`Mythic+ 10 Carry, of ${ANA}`);
     await expect(row('WOW-0014').getByRole('checkbox')).not.toBeChecked();
-    await expect(row('WOW-0014')).toContainText('It looks like the one that Local Admin wrote down on 28 Dec.');
+    await expect(row('WOW-0014')).toContainText(`It looks like the one that Local Admin wrote down on ${AN_HOUR}.`);
     await expect(row('No order has this code.').getByRole('checkbox')).toHaveCount(0);
     // Nobody knows who gave the second one: it cannot be ticked until somebody says it
     await expect(row('WOW-0013').getByRole('checkbox')).toBeDisabled();

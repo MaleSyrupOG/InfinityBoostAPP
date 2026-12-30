@@ -1,4 +1,5 @@
 import type { BoosterRecommendation } from '../../services/api'
+import { counted } from '../../utils/format'
 
 interface RecommendedBoostersProps {
   boosters: BoosterRecommendation[]
@@ -43,7 +44,7 @@ export default function RecommendedBoosters({ boosters, assign, className = 'gri
                 )}
               </div>
               <div className="flex flex-wrap items-center gap-x-2 text-xs text-gray-400 mt-0.5">
-                <span className="text-white">{rec.score} points</span>
+                <span className="text-white">{counted(rec.score, 'point')}</span>
                 <span>Rating: {rec.rating ? rec.rating.toFixed(1) : 'N/A'}</span>
                 <span className={rec.flags.capacity_warning ? 'text-orange-400' : ''}>{rec.current_orders}/{rec.max_concurrent}</span>
               </div>

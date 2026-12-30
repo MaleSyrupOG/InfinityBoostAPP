@@ -36,7 +36,7 @@ async def _delete(admin_client, who: User) -> tuple[int, str]:
 
 
 async def test_an_advertiser_who_is_owed_gold_is_not_deleted(admin_client, account, bought, customer_user, db_session):  # noqa: F811
-    """Their orders lost them, and what they were owed left Advertiser Pays."""
+    """Their orders lost them, and what they were owed left Advertiser Payouts."""
     seller = await account("Seller", role=UserRole.ADVERTISER, roles=["customer", "advertiser"])
     order = await bought(customer_user, 100_000, status=OrderStatus.COMPLETED, booster_id=None, advertiser_id=seller.id, advertiser_commission_rate_bp=2000)
 

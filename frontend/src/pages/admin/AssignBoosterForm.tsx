@@ -1,5 +1,7 @@
 import type { BoosterRecommendationsResponse, Order } from '../../services/api'
 import RecommendedBoosters from '../../components/admin/RecommendedBoosters'
+import { categoryName } from '../../services/api'
+import { soldAs } from '../../utils/status'
 
 interface AssignBoosterFormProps {
   order: Order
@@ -34,9 +36,9 @@ export default function AssignBoosterForm({
       {recommendationsData?.data && (
         <div className="bg-midnight-deep rounded-lg p-3 mb-4 text-sm">
           <p className="text-gray-400">
-            Service: <span className="text-white">{recommendationsData.data.service_name || 'Unknown'}</span>
+            Service: <span className="text-white">{soldAs(recommendationsData.data)}</span>
             {recommendationsData.data.service_category && (
-              <span className="ml-2 text-xs px-2 py-0.5 bg-gray-700 rounded">{recommendationsData.data.service_category}</span>
+              <span className="ml-2 text-xs px-2 py-0.5 bg-gray-700 rounded">{categoryName(recommendationsData.data.service_category)}</span>
             )}
           </p>
           <p className="text-gray-400">

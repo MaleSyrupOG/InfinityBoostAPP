@@ -19,6 +19,7 @@ from app.services.admin_notices import Discord, tell_admins
 from app.services.bot_webhook import TICKET_RETRIES, tell_bot
 from app.services.payment_deadline import restart_period
 from app.websocket import manager
+from app.wording import time_mark
 
 logger = logging.getLogger(__name__)
 
@@ -97,7 +98,7 @@ async def tell_missed_hours(db: AsyncSession, tasks: BackgroundTasks) -> None:
             customer = await db.get(User, order.customer_id)
             await tell_admins(
                 db, MANAGE_PAYMENTS, "No Gold Receiver for a Scheduled Order",
-                f"Order {order.order_number} of {customer.discord_username} was for {order.scheduled_for:%d %b %Y, %H:%M} UTC, and no "
+                f"Order {order.order_number} of {customer.discord_username} was for {time_mark(order.scheduled_for)}, and no "
                 f"character receives the gold of {place(order.region, order.faction)}, so it cannot be paid. Write one in Gold Receivers: "
                 "its time to pay starts then.",
                 PAGE, order=order, tasks=tasks, discord=Discord.CHANNEL, call=True,

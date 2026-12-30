@@ -27,6 +27,7 @@ import OrderRefund from '../components/OrderRefund'
 import { useWsStatus } from '../context/WebSocketContext'
 import { nameOfKey } from '../utils/wow-constants'
 import { SEO } from '../components/SEO'
+import { soldAs } from '../utils/status'
 
 // As /my-status says it (bot/cogs/orders.py)
 const NOBODY_YET = 'Not assigned yet'
@@ -214,8 +215,6 @@ function OrderLookup() {
   const canPay = (order: Order) => !order.seat || order.seat.can_pay
   const isToPay = (order: Order) => order.status === 'pending' && hasPayment(order) && !order.payment_submitted_at
     && !!order.verification_code && canPay(order)
-  // The API has no name for a request that somebody wrote on the web
-  const soldAs = order?.service_name || 'Custom Order'
 
   /** Why the API did not take what they said. It stays when the order that is read then has nothing to pay any more. */
   const whyNotSaid = paymentError && failedHere && (
@@ -408,7 +407,7 @@ function OrderLookup() {
                   {order.service_id && !order.seat && !isBundleOrder(order) && (
                     <SaveAsFavorite
                       serviceId={order.service_id}
-                      serviceName={soldAs}
+                      serviceName={soldAs(order)}
                       characterName={order.character_name}
                       characterRealm={order.character_realm}
                       characterClass={order.character_class || undefined}
@@ -419,7 +418,7 @@ function OrderLookup() {
                     />
                   )}
                 </div>
-                {!order.seat && <p className="text-gray-300 mt-1 break-words">{soldAs}</p>}
+                {!order.seat && <p className="text-gray-300 mt-1 break-words">{soldAs(order)}</p>}
               </div>
               <CustomerStatusBadge order={order} size="md" />
             </div>

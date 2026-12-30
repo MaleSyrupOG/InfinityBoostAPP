@@ -263,7 +263,7 @@ async def test_the_name_of_a_tier(world):  # noqa: F811
     """An admin writes them. The API sends the one that somebody has with another key than the next one."""
     earns = {
         "total_orders": 0, "completed_orders": 0, "total_earnings": 0, "pending_earnings": 0, "unpaid": 0, "current_tier": NAME,
-        "current_rate_display": "15.00%", "next_tier": {"name": NAME, "rate_display": "21.00%", "how_to_reach": "9 orders"},
+        "current_rate_display": "15%", "next_tier": {"name": NAME, "rate_display": "21%", "how_to_reach": "9 orders"},
     }
     world.api.responses.update(get_advertiser_earnings=earns, get_profile={
         "total_orders": 9, "completed_orders": 7, "total_gold_spent": 9, "tier": NAME, "color": "#C0C0C0", "discount": 4,

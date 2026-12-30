@@ -6,7 +6,7 @@ from fastapi import BackgroundTasks
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
 from uuid import UUID
-from datetime import datetime, timezone
+from datetime import datetime
 
 logger = logging.getLogger(__name__)
 
@@ -19,6 +19,7 @@ from app.services import email_service, push_service
 from app.services.bot_webhook import tell_bot
 from app.services.payment_deadline import waits_for_receiver
 from app.websocket import manager
+from app.wording import time_mark
 
 FRONTEND_URL = get_settings().frontend_url
 
@@ -79,12 +80,6 @@ async def create_notification(
     db.add(notification)
     await db.flush()
     return notification
-
-
-def time_mark(at: datetime) -> str:
-    """A time in the text of a notice. Discord shows it on the clock of whoever reads it, and so does the web (showTimes in
-    utils/format.ts). A phone gets it in UTC (push_service.py)."""
-    return f"<t:{int(at.replace(tzinfo=timezone.utc).timestamp())}:f>"
 
 
 def order_page(order_number: str) -> str:
@@ -173,7 +168,7 @@ async def _tell_customer(
     if customer.email and customer.email_order_updates:
         email_service.mail_soon(
             send_mail, to_email=customer.email, customer_name=customer.discord_username, order_number=order.order_number,
-            service_name=service_name or "Boost Service", **mail,
+            service_name=service_name, **mail,
         )
     return customer, service_name
 
@@ -272,7 +267,7 @@ async def notify_payment_again(db: AsyncSession, order: Order, tasks: Background
     if left <= 0:
         todo = "An admin is looking at its payment."
     elif due:
-        todo = f"{left:,}g is left to pay before {due:%d %b %Y, %H:%M} UTC. If it does not arrive by then, the order is cancelled."
+        todo = f"{left:,}g is left to pay before {time_mark(due)}. If it does not arrive by then, the order is cancelled."
     else:
         todo = f"{left:,}g is left to pay."
         if waits_for_receiver(order):

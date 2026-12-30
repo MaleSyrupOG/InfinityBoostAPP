@@ -27,6 +27,7 @@ from app.services.booster_payouts import open_payouts, owed_places
 from app.services.collected_notices import remind_late
 from app.services.collected_orders import ADVERTISER_PAYS, LATE, hand_overs
 from app.services.commission_service import waiting_commissions
+from app.wording import counted, time_mark
 
 BOOSTER_PAYS = "/admin/payments/booster"
 # The hour (UTC) of the reminder of whoever has waited for more than LATE. If nobody waits then, it goes when somebody does, on the
@@ -84,13 +85,13 @@ class Waiting:
     how: str | None = None  # what else an admin has to know
 
     def __str__(self) -> str:
-        return " · ".join(filter(None, [self.name, f"{self.gold:,}g {self.of}", f"since {self.since:%d %b %Y, %H:%M} UTC", self.how]))
+        return " · ".join(filter(None, [self.name, f"{self.gold:,}g {self.of}", f"since {time_mark(self.since)}", self.how]))
 
 
 def _of(numbers: Sequence[str]) -> str:
     """The seats of a raid run have its name, and are one."""
     numbers = list(dict.fromkeys(numbers))
-    return f"of {numbers[0]}" if len(numbers) == 1 else f"of {len(numbers)} orders"
+    return f"of {numbers[0]}" if len(numbers) == 1 else f"of {counted(len(numbers), 'order')}"
 
 
 async def _boosters(db: AsyncSession, before: datetime) -> list[Waiting]:
@@ -209,7 +210,7 @@ async def remind_owed(db: AsyncSession, tasks: BackgroundTasks, now: datetime | 
     )
     await db.commit()
 
-    who = f"{people} people have" if people > 1 else "1 person has"
+    who = counted(people, "person has", "people have")
     parts = [
         (f"{who} waited for their gold for more than 24 hours: {gold:,}g in all.", waiting),
         (f"Gold that advertisers have not handed over for more than 24 hours: {with_them:,}g in all.", [one for _, one in late]),

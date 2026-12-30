@@ -1,7 +1,7 @@
-import { formatGold } from '../../utils/format'
+import { formatGold, formatPercent } from '../../utils/format'
 import { useState, useMemo } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
-import { servicesApi, adminApi } from '../../services/api'
+import { adminApi, categoryName, servicesApi } from '../../services/api'
 import type { Service, AdminCreateOrderData } from '../../services/api'
 import { SlidePanel, useToast } from './shared'
 import { useBoosterEarningsRate, calculatePayout } from '../../hooks/useConfig'
@@ -177,7 +177,7 @@ export default function CreateOrderModal({ isOpen, onClose }: CreateOrderModalPr
             <option value="">Select a service...</option>
             {activeServices.map((s) => (
               <option key={s.id} value={s.id}>
-                {s.name} ({s.category})
+                {s.name} ({categoryName(s.category)})
               </option>
             ))}
           </select>
@@ -271,7 +271,7 @@ export default function CreateOrderModal({ isOpen, onClose }: CreateOrderModalPr
             </div>
             <div className="flex justify-between text-sm border-t border-gray-700 pt-2">
               <span className="text-gray-400">
-                Per Booster ({Math.round(earningsRate * 100)}%{requiredBoosters > 1 && ` split between ${requiredBoosters}`})
+                Per Booster ({formatPercent(earningsRate * 100)}{requiredBoosters > 1 && ` split between ${requiredBoosters}`})
               </span>
               <span className="text-green-400 font-medium">{formatGold(payoutPerBooster)}</span>
             </div>

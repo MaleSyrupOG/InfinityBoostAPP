@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useDeleteScreenshot } from '../hooks/useScreenshots'
 import type { OrderScreenshot } from '../services/api'
-import { formatUtcTime } from '../utils/orderTime'
+import { formatLocalTime } from '../utils/orderTime'
 import PrivateImage from './PrivateImage'
 
 const nameOf = (screenshot: OrderScreenshot) => screenshot.caption || 'Progress screenshot'
@@ -75,7 +75,7 @@ function LargeScreenshot({ screenshot, renew, onClose }: {
           <div className="min-w-0">
             <div className="text-white font-medium break-words">{nameOf(screenshot)}</div>
             <div className="text-sm text-gray-400">
-              By {screenshot.booster_name} • {formatUtcTime(screenshot.created_at)}
+              By {screenshot.booster_name} • {formatLocalTime(screenshot.created_at)}
             </div>
           </div>
           <div className="flex items-center gap-2 flex-shrink-0">

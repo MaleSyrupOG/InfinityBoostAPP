@@ -449,7 +449,7 @@ def _refuse_collected(order: Order) -> None:
     if order.advertiser_collects:
         raise HTTPException(
             409, "Its advertiser collects the gold of this order. An admin of the payments writes down what they hand over, or closes it, in "
-                 "Advertiser Pays.",
+                 "Advertiser Payouts.",
         )
 
 

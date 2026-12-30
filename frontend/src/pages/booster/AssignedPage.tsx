@@ -1,10 +1,10 @@
-import { formatDateTime, formatQuotedGold, orderPrice } from '../../utils/format'
+import { formatDateTime, formatDuration, formatQuotedGold, orderPrice } from '../../utils/format'
 import { useState, useEffect } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import { useAuth } from '../../context/AuthContext'
 import { hasRole } from '../../services/api/auth'
-import { ordersApi, AssignedOrder, CATEGORY_DISPLAY } from '../../services/api'
+import { ordersApi, AssignedOrder, categoryName } from '../../services/api'
 import { dismissAssigned, dismissInvitation } from '../../utils/liveNotices'
 import { GAME_ROLE_LABELS, nameOfKey } from '../../utils/wow-constants'
 import RollCountdown, { deadline } from './shared/RollCountdown'
@@ -12,6 +12,7 @@ import EmptyState from '../../components/EmptyState'
 import BoosterPageSkeleton from '../../components/booster/BoosterPageSkeleton'
 import { SEO } from '../../components/SEO'
 import { apiReason } from '../../utils/apiError'
+import { soldAs } from '../../utils/status'
 
 function isExpired(expiresAt: string | null): boolean {
   if (!expiresAt) return false
@@ -145,7 +146,7 @@ export default function AssignedPage() {
                   <div className="flex items-start justify-between gap-2 mb-2">
                     <div className="flex-1 min-w-0">
                       <div className="font-bold text-white truncate">
-                        {order.service_name || 'Custom Order'}
+                        {soldAs(order)}
                       </div>
                       <div className="text-xs text-gray-500">{order.order_number}</div>
                     </div>
@@ -258,7 +259,7 @@ function AssignedOrderDetail({ order, onAccept, onDecline, isAccepting, isDeclin
       <div className="flex items-start justify-between gap-4 mb-6">
         <div>
           <h2 className="text-xl font-bold text-wow-gold">{order.order_number}</h2>
-          <p className="text-gray-400">{order.service_name || 'Custom Order'}</p>
+          <p className="text-gray-400">{soldAs(order)}</p>
           {order.required_boosters > 1 && (
             <p className="text-sm text-wow-gold mt-1">
               {order.invited_by ? `${order.invited_by} invites you` : 'Team invitation'} as {GAME_ROLE_LABELS[order.invitation_role ?? '']} · {order.required_boosters} boosters
@@ -266,7 +267,7 @@ function AssignedOrderDetail({ order, onAccept, onDecline, isAccepting, isDeclin
           )}
           {order.service_category && (
             <span className="text-xs px-2 py-0.5 rounded bg-purple-500/20 text-purple-400 mt-1 inline-block">
-              {CATEGORY_DISPLAY[order.service_category] || order.service_category}
+              {categoryName(order.service_category)}
             </span>
           )}
         </div>
@@ -336,11 +337,7 @@ function AssignedOrderDetail({ order, onAccept, onDecline, isAccepting, isDeclin
         {order.estimated_minutes != null && (
           <div>
             <span className="text-gray-500">Est. Duration:</span>
-            <div className="font-medium">
-              {order.estimated_minutes >= 60
-                ? `~${Math.floor(order.estimated_minutes / 60)}h ${order.estimated_minutes % 60 > 0 ? `${order.estimated_minutes % 60}m` : ''}`
-                : `~${order.estimated_minutes}m`}
-            </div>
+            <div className="font-medium">{formatDuration(order.estimated_minutes)}</div>
           </div>
         )}
         <div className="col-span-2">

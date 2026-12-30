@@ -1,4 +1,4 @@
-import { formatGold } from '../../../utils/format'
+import { formatGold, formatPercent } from '../../../utils/format'
 import { ReactNode } from 'react'
 import {
   AreaChart,
@@ -36,9 +36,8 @@ function renderRevenueTooltip(props: { active?: boolean; payload?: ReadonlyArray
   let comparison: { text: string; className: string } | null = null
   if (previousRevenue !== undefined && previousRevenue > 0) {
     const change = ((revenue - previousRevenue) / previousRevenue) * 100
-    const sign = change >= 0 ? '+' : ''
     comparison = {
-      text: `${sign}${change.toFixed(1)}% vs prev`,
+      text: `${formatPercent(change, true)} vs prev`,
       className: change >= 0 ? 'text-green-400' : 'text-red-400',
     }
   }

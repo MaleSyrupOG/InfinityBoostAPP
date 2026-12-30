@@ -1,7 +1,7 @@
 import { untilWhen } from '../components/raids/SeatOfOrder'
-import { CANCEL_SEAT, orderStatus } from '../utils/status'
+import { CANCEL_SEAT, orderStatus, soldAs } from '../utils/status'
 import { CustomerStatusBadge } from '../components/ui/StatusBadge'
-import { dayBegins, dayEnds, formatGold, formatMoment, goldPaid, orderPrice, utcDate, formatDateTime } from '../utils/format'
+import { dayBegins, dayEnds, formatDate, formatGold, formatMoment, goldPaid, orderPrice, formatDateTime } from '../utils/format'
 import { isBundleOrder } from '../utils/bundle'
 import { Fragment, useState, useEffect, useRef } from 'react'
 import { useQuery } from '@tanstack/react-query'
@@ -10,6 +10,7 @@ import { ordersApi, customerApi, Order } from '../services/api'
 import { Link, Navigate, useNavigate, useSearchParams } from 'react-router'
 import SavedCharacters from '../components/SavedCharacters'
 import OrderFavorites from '../components/OrderFavorites'
+import OrderNumber from '../components/OrderNumber'
 import ScreenshotGallery from '../components/ScreenshotGallery'
 import CustomerTierCard from '../components/customer/CustomerTierCard'
 import CustomerMilestoneCard from '../components/customer/CustomerMilestoneCard'
@@ -72,13 +73,6 @@ function Dashboard() {
   const totalPages = Math.ceil(totalOrders / pageSize) || 1
   const stats = statsData?.data
 
-  const formatMemberSince = (dateString: string) => {
-    return utcDate(dateString).toLocaleDateString('en-US', {
-      month: 'short',
-      year: 'numeric',
-    })
-  }
-
   const handleFilterChange = (setter: (v: string) => void) => (e: React.ChangeEvent<HTMLSelectElement | HTMLInputElement>) => {
     setter(e.target.value)
     setPage(1)
@@ -100,7 +94,7 @@ function Dashboard() {
             <p className="text-sm sm:text-base text-gray-400">
               Welcome back, {user?.discord_username}
               {stats?.member_since && (
-                <span className="ml-2 text-gray-500">· Member since {formatMemberSince(stats.member_since)}</span>
+                <span className="ml-2 text-gray-500">· Member since {formatDate(stats.member_since)}</span>
               )}
             </p>
           </div>
@@ -219,10 +213,10 @@ function Dashboard() {
                       <Fragment key={order.id}>
                       <tr className="border-b border-gray-800 hover:bg-white/5 transition-colors duration-200 cursor-pointer">
                         <td className="py-4 pr-4">
-                          <span className="font-mono font-bold">{order.order_number}</span>
+                          <OrderNumber number={order.order_number} className="font-bold" />
                         </td>
                         <td className="py-4 pr-4 text-sm">
-                          {order.service_name || 'Custom Order'}
+                          {soldAs(order)}
                           {order.seat && (
                             <div className="text-xs text-gray-400">
                               {order.seat.seat}{order.seat.item && ` with ${order.seat.item}`} · {formatMoment(order.seat.start_at)}

@@ -76,9 +76,9 @@ def book(ask, backend, fake_bot):  # noqa: F811
 
 
 async def test_a_booked_order_says_the_cut_that_it_saved(book, backend):  # noqa: F811
-    embed = await book(advertiser_cut=160000, commission_rate_display="32.00%")
+    embed = await book(advertiser_cut=160000, commission_rate_display="32%")
 
-    assert embed_fields(embed)["Your Cut"] == "160,000g (32.00%)"
+    assert embed_fields(embed)["Your Cut"] == "160,000g (32%)"
     # Here nobody opens tickets, and the backend hears it.
     assert [path for _, path, _ in backend.asked] == ["/bot/orders", f"/bot/orders/{NUMBER}/no-ticket"]
 
@@ -88,7 +88,7 @@ async def test_the_api_hears_if_whoever_books_is_an_advertiser(roles, is_adverti
     """/book-order lets an admin in too, and their account on the website can say nothing of it: there may be none."""
     seller.roles = [FakeRole(role) for role in roles]
 
-    await book(advertiser_cut=1, commission_rate_display="15.00%")
+    await book(advertiser_cut=1, commission_rate_display="15%")
 
     (_, _, sent), *_ = backend.asked
     assert (sent["advertiser_discord_id"], sent["is_advertiser"]) == ("111", is_advertiser)
@@ -104,33 +104,33 @@ async def test_an_admin_who_books_an_order_reads_no_cut(book):
 async def test_my_orders_say_the_cut_of_each_one(ask, backend, fake_bot):  # noqa: F811
     order = {"service_name": "A raid", "status": "pending", "total_gold": 100000}
     backend.answers["get", "/bot/advertiser/orders/111"] = (200, {"orders": [
-        {**order, "order_number": "WOW-0002", "advertiser_cut": 15000, "commission_rate_display": "15.00%"},
-        {**order, "order_number": "WOW-0001", "advertiser_cut": 38000, "commission_rate_display": "38.00%"},
-        {**order, "order_number": "WOW-0003", "status": "cancelled", "advertiser_cut": 0, "commission_rate_display": "15.00%"},
+        {**order, "order_number": "WOW-0002", "advertiser_cut": 15000, "commission_rate_display": "15%"},
+        {**order, "order_number": "WOW-0001", "advertiser_cut": 38000, "commission_rate_display": "38%"},
+        {**order, "order_number": "WOW-0003", "status": "cancelled", "advertiser_cut": 0, "commission_rate_display": "15%"},
     ]})
 
     embed = await ask(Advertiser.my_ad_orders.callback, Advertiser(fake_bot))
 
     assert [field.value.splitlines()[1] for field in embed.fields] == [
-        "Total: 100,000g | Your cut: 15,000g (15.00%)", "Total: 100,000g | Your cut: 38,000g (38.00%)",
+        "Total: 100,000g | Your cut: 15,000g (15%)", "Total: 100,000g | Your cut: 38,000g (38%)",
         "Total: 100,000g | Your cut: 0g",
     ]
 
 
 @pytest.mark.parametrize("above, said", [
-    ({"name": "Silver", "rate_display": "20.00%", "how_to_reach": "10 completed orders in 30 days, with a completion rate of 80%"},
-     "Silver (20.00%): 10 completed orders in 30 days, with a completion rate of 80%"),
+    ({"name": "Silver", "rate_display": "20%", "how_to_reach": "10 completed orders in 30 days, with a completion rate of 80%"},
+     "Silver (20%): 10 completed orders in 30 days, with a completion rate of 80%"),
     (None, None),
 ], ids=["another tier", "no other"])
 async def test_my_earnings_say_the_tier_and_how_to_go_up(ask, backend, fake_bot, above, said):  # noqa: F811
     backend.answers["get", "/bot/advertiser/earnings/111"] = (200, {
         "total_orders": 3, "completed_orders": 1, "total_earnings": 15000, "pending_earnings": 20000, "unpaid": 15000,
-        "current_tier": "Bronze", "current_rate_display": "15.00%", "next_tier": above,
+        "current_tier": "Bronze", "current_rate_display": "15%", "next_tier": above,
     })
 
     fields = embed_fields(await ask(Advertiser.ad_earnings.callback, Advertiser(fake_bot)))
 
-    assert fields["Your Rate"] == "15.00% of the gold paid (Bronze)"
+    assert fields["Your Rate"] == "15% of the gold paid (Bronze)"
     assert fields.get("Next Tier") == said
 
 

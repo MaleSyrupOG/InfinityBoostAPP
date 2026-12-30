@@ -33,7 +33,7 @@ OF_A_TEAM = {"invite", "remove", "start", "leave"}
 BOOSTER, ADVERTISER, ADMIN = ("Booster",), ("Advertiser",), ("dmin",)
 ROLES = {
     **dict.fromkeys(("booster available", "booster my-orders", "booster track", "booster complete", "booster progress"), BOOSTER),
-    **dict.fromkeys(("booster earnings", "my-earnings", "close-ticket"), BOOSTER),
+    **dict.fromkeys(("booster earnings", "my-payouts", "close-ticket"), BOOSTER),
     **dict.fromkeys(("book-order", "my-ad-orders", "ad-earnings", "macro-export"), ADVERTISER),
     **dict.fromkeys(("order-export", "roster-export", "whisper-export", "report-session", "log-trades"), (*BOOSTER, *ADVERTISER)),
     **dict.fromkeys(("payout-export", "announce-prices", "admin-link", "leader"), ADMIN),

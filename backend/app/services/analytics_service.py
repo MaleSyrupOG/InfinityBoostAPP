@@ -12,6 +12,7 @@ from app.models.user import User
 from app.services.assembly_service import estimated_share
 from app.services.booster_stats import counts_for_acceptance, job, minutes_to_answer, was_accepted
 from app.services.commission_service import format_rate_display, order_rate_column, tier_rates
+from app.wording import counted
 
 
 class AnalyticsService:
@@ -575,8 +576,8 @@ class AnalyticsService:
             'peak_hour': peak_hour['hour_label'],
             'peak_day': peak_day['day_name'],
             'insights': {
-                'busiest_hour': f"{peak_hour['hour_label']} with {peak_hour['orders']} orders",
-                'busiest_day': f"{peak_day['day_name']} with {peak_day['orders']} orders",
+                'busiest_hour': f"{peak_hour['hour_label']} with {counted(peak_hour['orders'], 'order')}",
+                'busiest_day': f"{peak_day['day_name']} with {counted(peak_day['orders'], 'order')}",
             }
         }
 

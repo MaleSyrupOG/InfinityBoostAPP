@@ -4,7 +4,7 @@ import string
 
 
 def generate_payment_code() -> str:
-    """Generate a unique payment code like PAY-XXXXXX.
+    """Generate a unique payment code like PAY-7K3MQW9X, for an order or for a payout.
 
     Uses cryptographically secure random selection.
     Excludes visually confusing characters: O, 0, I, 1, L.

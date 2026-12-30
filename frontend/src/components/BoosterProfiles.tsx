@@ -1,8 +1,11 @@
 import { useQuery } from '@tanstack/react-query'
 import { Link } from 'react-router'
-import { customerApi, specialtyName, BoosterProfile } from '../services/api'
+import { customerApi, categoryName, BoosterProfile } from '../services/api'
 import { StarRatingNumeric as StarRating } from './StarRating'
+import StatusBadge from './ui/StatusBadge'
 import BoosterBadge from './BoosterBadge'
+import { availability, stateOf } from '../utils/status'
+import { counted } from '../utils/format'
 
 const HOMEPAGE_DISPLAY_LIMIT = 6
 
@@ -58,7 +61,7 @@ function BoosterProfiles() {
                     className={`w-3 h-3 rounded-full ${
                       booster.is_available ? 'bg-green-500' : 'bg-gray-500'
                     }`}
-                    title={booster.is_available ? 'Available' : 'Busy'}
+                    title={stateOf('booster', availability(booster.is_available)).label}
                   />
                 </div>
                 <StarRating rating={booster.average_rating} />
@@ -75,7 +78,7 @@ function BoosterProfiles() {
                   key={index}
                   className="px-2 py-1 bg-wow-accent/30 text-wow-gold text-xs rounded"
                 >
-                  {specialtyName(specialty)}
+                  {categoryName(specialty)}
                 </span>
               ))}
             </div>
@@ -90,17 +93,9 @@ function BoosterProfiles() {
 
             <div className="mt-4 pt-4 border-t border-gray-700 flex items-center justify-between text-sm">
               <span className="text-gray-400">
-                {booster.total_completed} orders completed
+                {counted(booster.total_completed, 'order')} completed
               </span>
-              <span
-                className={`px-2 py-1 rounded text-xs ${
-                  booster.is_available
-                    ? 'bg-green-500/20 text-green-400'
-                    : 'bg-gray-500/20 text-gray-400'
-                }`}
-              >
-                {booster.is_available ? 'Available Now' : 'Currently Busy'}
-              </span>
+              <StatusBadge kind="booster" status={availability(booster.is_available)} />
             </div>
           </Link>
         ))}

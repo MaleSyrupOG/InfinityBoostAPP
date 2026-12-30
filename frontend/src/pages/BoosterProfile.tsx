@@ -1,23 +1,21 @@
 import { useParams, useSearchParams, Link } from 'react-router'
 import { useQuery } from '@tanstack/react-query'
-import { customerApi, specialtyName, BoosterProfile as BoosterProfileType, BoosterReviewsResponse, Review } from '../services/api'
+import { customerApi, categoryName, BoosterProfile as BoosterProfileType, BoosterReviewsResponse, Review } from '../services/api'
 import InfinityLoader from '../components/InfinityLoader'
 import { SEO } from '../components/SEO'
 import StarRating from '../components/StarRating'
+import StatusBadge from '../components/ui/StatusBadge'
 import BoosterBadge from '../components/BoosterBadge'
 import TrustScoreBreakdown from '../components/TrustScoreBreakdown'
-import { utcDate } from '../utils/format'
+import { formatDate } from '../utils/format'
+import { availability, stateOf } from '../utils/status'
 
 interface ReviewCardProps {
   review: Review
 }
 
 function ReviewCard({ review }: ReviewCardProps) {
-  const date = utcDate(review.created_at).toLocaleDateString('en-US', {
-    month: 'short',
-    day: 'numeric',
-    year: 'numeric',
-  })
+  const date = formatDate(review.created_at)
 
   return (
     <div className="card p-5">
@@ -200,7 +198,7 @@ function BoosterProfile() {
     "@context": "https://schema.org",
     "@type": "Person",
     "name": booster.discord_username,
-    ...(booster.booster_specialties.length > 0 ? { "knowsAbout": booster.booster_specialties.map(specialtyName) } : {}),
+    ...(booster.booster_specialties.length > 0 ? { "knowsAbout": booster.booster_specialties.map(categoryName) } : {}),
     ...(booster.average_rating !== null && reviewsResponse && reviewsResponse.total > 0
       ? {
           "aggregateRating": {
@@ -262,7 +260,7 @@ function BoosterProfile() {
                       className={`w-3 h-3 rounded-full flex-shrink-0 ${
                         booster.is_available ? 'bg-green-500' : 'bg-gray-500'
                       }`}
-                      title={booster.is_available ? 'Available' : 'Busy'}
+                      title={stateOf('booster', availability(booster.is_available)).label}
                     />
                   </div>
                   {isNewBooster ? (
@@ -291,7 +289,7 @@ function BoosterProfile() {
                       key={index}
                       className="px-2 py-1 bg-wow-accent/30 text-wow-gold text-xs rounded"
                     >
-                      {specialtyName(specialty)}
+                      {categoryName(specialty)}
                     </span>
                   ))}
                 </div>
@@ -325,15 +323,7 @@ function BoosterProfile() {
             </div>
 
             <div className="mt-4">
-              <span
-                className={`inline-block px-3 py-1.5 rounded text-sm font-medium ${
-                  booster.is_available
-                    ? 'bg-green-500/20 text-green-400'
-                    : 'bg-gray-500/20 text-gray-400'
-                }`}
-              >
-                {booster.is_available ? 'Available Now' : 'Currently Busy'}
-              </span>
+              <StatusBadge kind="booster" status={availability(booster.is_available)} size="md" />
             </div>
           </div>
         </div>

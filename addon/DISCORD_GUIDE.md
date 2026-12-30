@@ -81,7 +81,7 @@ Paste any encoded string → addon auto-detects format and opens the right tool.
 💡 **Bulk support:** comma-separate orders: `/roster-export WOW-0001,WOW-0002`
 
 💰 **Gold by Mail** — `/ib gold-list`
-Admins: `/payout-export WOW-0001,WOW-0002,WOW-0003`, `/payout-export RUN-12` for everybody who finished a raid run, or **Copy for the Addon** in Booster Pays and Advertiser Pays.
+Admins: `/payout-export WOW-0001,WOW-0002,WOW-0003`, `/payout-export RUN-12` for everybody who finished a raid run, or **Copy for the Addon** in Booster Payouts and Advertiser Payouts.
 Advertisers: the button under `/hand-over`, or **Copy for the Addon** in My Orders.
 Open a mailbox → paste → Load → Send. One mail for each order or payout, and it asks once.
 Then paste the code that it gives with `/gold-sent`, or on the website: it marks them all at once.

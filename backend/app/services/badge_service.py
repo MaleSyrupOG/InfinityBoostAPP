@@ -6,6 +6,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.models.order import OrderBooster, OrderBoosterStatus, Order, OrderStatus
 from app.models.service import Service
 from app.services.booster_stats import counts_for_acceptance, jobs, minutes_to_answer, was_accepted
+from app.wording import category_name
 
 # Badge definitions: computed from existing data, never stored
 COMPLETION_BADGES = [
@@ -49,7 +50,7 @@ def compute_badges(total_completed: int, category_counts: dict[str, int]) -> lis
                 "key": badge_def["key"],
                 "name": badge_def["name"],
                 "icon": badge_def["icon"],
-                "description": f"Completed {badge_def['threshold']}+ {category.replace('_', ' ').title()} orders",
+                "description": f"Completed {badge_def['threshold']}+ orders of {category_name(category)}",
             })
 
     return badges

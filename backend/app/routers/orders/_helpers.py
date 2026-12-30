@@ -38,6 +38,7 @@ from app.services.push_service import push_soon
 from app.services.recommendation_service import _compute_filled_roles
 from app.services.assembly_service import booster_share
 from app.services.team_sync import tell_customer, tell_leader
+from app.wording import percent
 
 logger = logging.getLogger(__name__)
 
@@ -168,7 +169,7 @@ async def _process_customer_loyalty_tier(
             new_tier = next(c for c in await get_active_loyalty_configs(db) if c.tier_level == evaluated_tier)
             off = new_tier.discount_percentage
             earned.tiers.append((
-                customer, new_tier.display_name, f"so your next orders cost {off}% less" if off else None, "/dashboard",
+                customer, new_tier.display_name, f"so your next orders cost {percent(off)} less" if off else None, "/dashboard",
             ))
     except Exception:
         logger.exception("Customer loyalty tier processing failed for customer_id=%s", order.customer_id)

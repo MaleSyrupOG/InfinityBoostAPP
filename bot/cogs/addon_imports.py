@@ -14,6 +14,7 @@ from cogs.base import BaseCog, is_booster_advertiser_or_admin
 from discord import app_commands
 from config import Config
 from validation import as_text
+from wording import counted
 
 logger = logging.getLogger(__name__)
 
@@ -208,7 +209,7 @@ class AddonImportsCog(BaseCog):
         embed.add_field(name="Gold In", value=_gold(total_in), inline=True)
         embed.add_field(name="Gold Out", value=_gold(total_out), inline=True)
         embed.add_field(name="Net", value=_gold(total_in - total_out), inline=True)
-        await self._send_to_the_staff(interaction, embed, "trade log", f"Trade log submitted: {len(trades)} trade(s).")
+        await self._send_to_the_staff(interaction, embed, "trade log", f"Trade log submitted: {counted(len(trades), 'trade')}.")
 
 
 async def setup(bot):

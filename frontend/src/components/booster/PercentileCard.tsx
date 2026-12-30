@@ -1,4 +1,5 @@
 import type { BoosterPercentiles } from '../../services/api'
+import { counted, formatPercent } from '../../utils/format'
 
 interface PercentileBarProps {
   label: string
@@ -29,7 +30,7 @@ function PercentileBar({ label, percentile, color }: PercentileBarProps) {
           style={{ width: `${widthPercent}%` }}
         />
       </div>
-      <span className="text-xs text-white font-semibold w-16 text-right">Top {topPercent}%</span>
+      <span className="text-xs text-white font-semibold w-16 text-right">Top {formatPercent(topPercent)}</span>
     </div>
   )
 }
@@ -44,7 +45,7 @@ function PercentileCard({ percentiles }: PercentileCardProps) {
       <div className="flex items-center justify-between mb-4">
         <h3 className="text-sm font-bold text-white uppercase tracking-wide">Your Rankings</h3>
         <span className="text-xs text-gray-500">
-          vs. {percentiles.peer_count} active booster{percentiles.peer_count !== 1 ? 's' : ''}
+          vs. {counted(percentiles.peer_count, 'active booster')}
         </span>
       </div>
       <div className="space-y-3">

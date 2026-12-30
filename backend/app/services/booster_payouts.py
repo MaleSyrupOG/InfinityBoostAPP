@@ -27,10 +27,11 @@ from app.permissions import NOBODY_PAYS_THEMSELVES, is_their_own, pays_themselve
 from app.services.assembly_service import estimated_share
 from app.services.auth import ACCOUNT_IS_SUSPENDED, has_role
 from app.services.character_service import get_character_by_discord_id, same_character
+from app.wording import counted
 
 
 _seat = aliased(Order)
-# What Booster Pays owes: the share that was saved for each booster who finished an order, until they confirm it. A raid run is owed once all
+# What Booster Payouts owes: the share that was saved for each booster who finished an order, until they confirm it. A raid run is owed once all
 # of its seats are closed, so that nobody is paid half of it.
 OWED = (
     ~select(_seat.id).where(_seat.raid_run_id == Order.raid_run_id, _seat.status.in_(NOT_CLOSED)).correlate(Order).exists(),
@@ -53,7 +54,7 @@ class Job:
 
 
 def job_name(number: str, run: int | None, seats: int) -> str:
-    return number if run is None else f"RUN-{run} ({seats} seat{'' if seats == 1 else 's'})"
+    return number if run is None else f"RUN-{run} ({counted(seats, 'seat')})"
 
 
 def jobs_of(places: Iterable[OrderBooster]) -> list[Job]:
@@ -80,6 +81,14 @@ def what_it_pays(names: Sequence[tuple[str, int | None]]) -> list[str]:
     return list(dict.fromkeys(job_name(number, run, seats[run]) for number, run in names))
 
 
+def what_opens_it(orders: dict[UUID, tuple[str, int | None]]) -> list[dict]:
+    """The same, each one with what opens it: its order, or the raid run of its seats. `orders`: names_of, in the order of the payout."""
+    seats = Counter(run for _, run in orders.values() if run is not None)
+    return list({run or order_id: {
+        "order_number": job_name(number, run, seats[run]), "order_id": order_id if run is None else None, "run_number": run,
+    } for order_id, (number, run) in orders.items()}.values())
+
+
 def payout_order_ids(payment: BoosterPayment) -> list[UUID]:
     if payment.order_ids is None:
         return []  # From before a payout had to name its orders.
@@ -89,7 +98,7 @@ def payout_order_ids(payment: BoosterPayment) -> list[UUID]:
             raise ValueError
         return [UUID(value) for value in values]
     except (ValueError, TypeError):
-        raise HTTPException(409, "Invalid payment allocation. Review the payout record before continuing.")
+        raise HTTPException(409, "Invalid payout allocation. Review the payout record before continuing.")
 
 
 def open_payout_filter():
@@ -237,8 +246,8 @@ async def payouts_to_send(db: AsyncSession, numbers: list[str], admin: User) -> 
             # With any place at all, guard_manual_payout refuses to pay it by hand
             order = what.orders[0]
             leave(what.name, "already paid by hand" if await payout_recorded(db, order.id)
-                  else "nobody has a share of it in Booster Pays" if order.order_boosters
-                  else "not in Booster Pays: pay it by hand")
+                  else "nobody has a share of it in Booster Payouts" if order.order_boosters
+                  else "not in Booster Payouts: pay it by hand")
         why: dict[str, list[str]] = {}
         for mine in sorted(places.values(), key=lambda one: one[0].booster.discord_username.casefold()):  # twenty can be in a run
             who = mine[0].booster
@@ -269,7 +278,7 @@ async def payouts_to_send(db: AsyncSession, numbers: list[str], admin: User) -> 
                 continue
             else:
                 reason = (
-                    "no share saved in Booster Pays" if any(place.payout_amount is None for place in mine)
+                    "no share saved in Booster Payouts" if any(place.payout_amount is None for place in mine)
                     else "already paid" if any(place.payout_amount for place in mine) else "its share is 0g"
                 )
             why.setdefault(reason, []).append(who.discord_username)
@@ -310,9 +319,9 @@ async def guard_manual_payout(
     """A payout by hand is only of an order without places, and not of the admin who writes it down: that is whose the order is, or
     whose the character that gets the gold. Returns whom it pays if the order does not say it."""
     if order.raid_run:
-        raise HTTPException(409, f"This order is a seat of {order.raid_run.name}. Booster Pays pays its boosters, once the run is closed")
+        raise HTTPException(409, f"This order is a seat of {order.raid_run.name}. Booster Payouts pays its boosters, once the run is closed")
     if await db.scalar(select(OrderBooster.id).where(OrderBooster.order_id == order.id).limit(1)):
-        raise HTTPException(409, "Use Booster Pays. Only the recipient can confirm this payout.")
+        raise HTTPException(409, "Use Booster Payouts. Only the recipient can confirm this payout.")
     named = await _whom_it_pays(db, order, booster_discord_id)
     theirs = await get_character_by_discord_id(db, admin.discord_id)
     is_theirs = theirs and same_character(f"{character}-{realm}", *theirs.names)

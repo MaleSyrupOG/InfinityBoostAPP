@@ -17,6 +17,7 @@ from raid_embed import as_many as _as_many, class_name, lasts, plays, role_count
 from roll_embed import ROLE_LABELS, local_time
 from talk import NO_ANSWER, name_of as _name, refused_by_the_api as _refused, say as _say
 from validation import as_text
+from wording import counted, percent
 
 FIELD = 1024  # the characters that Discord takes in a field
 WHILE_THEY_GO = ("scheduled", "in_progress")  # somebody can still sign up, get in or leave
@@ -115,7 +116,7 @@ def _needs(embed: discord.Embed, page: dict) -> None:
 
 def offer_embed(page: dict) -> discord.Embed:
     """What a booster reads before they sign up."""
-    run, extra = page["run"], f"{page['leader_extra_bp'] / 100:g}% of the part of the boosters for organizing it"
+    run, extra = page["run"], f"{percent(page['leader_extra_bp'] / 100)} of the part of the boosters for organizing it"
     embed = discord.Embed(title=f"Sign up for {run_title(run)}", color=looks.RUN[run["status"]].color, description="Read it, and then choose your class.")
     embed.add_field(name="When", value=when(run), inline=False)
     if run["service"]["estimated_minutes"]:
@@ -232,7 +233,7 @@ def _how_they_are(page: dict) -> str:
         return ("You lead it. " if page["is_leader"] else "") + how
     if page["is_leader"]:
         return "You lead it. " + (
-            f"{waiting} booster{'s wait' if waiting != 1 else ' waits'} for your answer: press **Manage**." if waiting else "Nobody waits for your answer."
+            f"{counted(waiting, 'booster waits', 'boosters wait')} for your answer: press **Manage**." if waiting else "Nobody waits for your answer."
         )
     if status == "declined" and not page["cannot_sign_up"]:  # an admin named them the leader, and it is somebody else now
         return "You are out of it. Press **Sign up** to boost in it."
@@ -450,7 +451,7 @@ class TableView(PagedMenu):
 
     async def cancel(self, interaction: discord.Interaction) -> None:
         number, version, going = self.page["run"]["number"], self.page["version"], sum(not one["to_give_back"] for one in self.page["seats"])
-        back = f"Its {going} customer{'s get' if going != 1 else ' gets'} everything back. " if going else ""
+        back = f"Its {counted(going, 'customer gets', 'customers get')} everything back. " if going else ""
         await interaction.response.edit_message(
             content=f"**{_name(self.page)}** is cancelled for good. {back}Everybody who is in it hears it. Is it right?", embed=None,
             view=SureView("Yes, cancel it", lambda event: event.client.shared_api.cancel_run(number, event.user.id, version), self.page, self.classes),

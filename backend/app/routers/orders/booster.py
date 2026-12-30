@@ -167,7 +167,7 @@ async def _jobs_of(db: AsyncSession, order_ids: list[str]) -> dict[str, dict]:
     return {str(order.id): {
         "order_id": str(order.id), "order_number": order.raid_run.name if order.raid_run else order.order_number,
         "run_number": order.raid_run.number if order.raid_run else None, "completed_at": order.completed_at,
-        "service_name": (service.name if order.raid_run and service else order.sold_as(service)) or "[Deleted Service]",
+        "service_name": service.name if order.raid_run and service else order.sold_as(service),
     } for order, service in await db.execute(
         select(Order, Service).join(Service, Order.service_id == Service.id, isouter=True).where(Order.id.in_([UUID(one) for one in order_ids]))
     )}

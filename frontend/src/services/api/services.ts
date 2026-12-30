@@ -98,8 +98,16 @@ export const CATEGORY_DISPLAY: Record<string, string> = {
   ACHIEVEMENT: 'Achievements',
   GOLD: 'Gold',
 }
-/** What a booster does, as the services are called: their profile has the word of the program. */
-export const specialtyName = (specialty: string) => CATEGORY_DISPLAY[specialty.toUpperCase()] ?? specialty
+/** The name of a kind of service, and of what a booster says that they do, which has the word of the program in small letters. One that is
+ *  not sold any more is not in the table: "Gift Card", as in Discord. */
+export const categoryName = (category: string) => CATEGORY_DISPLAY[category.toUpperCase()]
+  ?? category.toLowerCase().replace(/_/g, ' ').replace(/\b[a-z]/g, (letter) => letter.toUpperCase())
+
+/** The kinds of work for a booster, to choose one. A game can have only some of them. */
+export const WORK_CATEGORIES = ['MYTHIC_PLUS', 'RAID', 'PVP', 'LEVELING', 'ACHIEVEMENT']
+export function categoryOptions(game?: { categories: string[] | null }): { value: string; label: string }[] {
+  return (game?.categories?.length ? game.categories : WORK_CATEGORIES).map((value) => ({ value, label: categoryName(value) }))
+}
 
 export const categoriesApi = {
   list: (game_id?: string) =>

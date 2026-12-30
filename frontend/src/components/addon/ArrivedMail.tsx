@@ -2,7 +2,7 @@ import { useId, useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { addonApi, type ArrivedMail as Mail, type Giver } from '../../services/api'
 import { apiReason } from '../../utils/apiError'
-import { formatDateTime, formatGold } from '../../utils/format'
+import { formatDateTime, formatGold, showTimes } from '../../utils/format'
 import { refreshHandOvers } from '../../utils/handOver'
 import { BOX, CODE, MAIN, QUIET } from './GoldByMail'
 
@@ -48,7 +48,7 @@ function Row({ mail, choice, onChange }: { mail: Mail; choice: Choice; onChange:
           </fieldset>
         )}
         {!mail.why_not && outcome && <p className={outcome.why_not ? 'text-red-400' : 'text-green-400'}>{outcome.why_not ?? outcome.happens}</p>}
-        {mail.doubts.map((doubt) => <p key={doubt} className="text-yellow-300">{doubt}</p>)}
+        {mail.doubts.map((doubt) => <p key={doubt} className="text-yellow-300">{showTimes(doubt)}</p>)}
         {mail.notes.map((note) => <p key={note} className="text-gray-400">{note}</p>)}
       </div>
     </li>
@@ -131,7 +131,7 @@ export default function ArrivedMail() {
                 {answer.rows.map((row, at) => (
                   <li key={at}>
                     <span className="font-mono text-white">{row.order_number ?? 'A mail'}</span> {formatGold(row.gold)}{' '}
-                    <span className={row.outcome === 'done' ? 'text-green-400' : 'text-red-400'}>{row.says}</span>
+                    <span className={row.outcome === 'done' ? 'text-green-400' : 'text-red-400'}>{showTimes(row.says)}</span>
                   </li>
                 ))}
               </ul>

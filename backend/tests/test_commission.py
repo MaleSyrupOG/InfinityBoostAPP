@@ -59,20 +59,20 @@ def test_commission_all_tiers():
 
 
 def test_format_rate_display_bronze():
-    assert format_rate_display(1500) == "15.00%"
+    assert format_rate_display(1500) == "15%"
 
 
 def test_format_rate_display_silver():
-    assert format_rate_display(2000) == "20.00%"
+    assert format_rate_display(2000) == "20%"
 
 
 def test_format_rate_display_gold():
-    assert format_rate_display(2500) == "25.00%"
+    assert format_rate_display(2500) == "25%"
 
 
 def test_format_rate_display_platinum():
-    assert format_rate_display(3000) == "30.00%"
+    assert format_rate_display(3000) == "30%"
 
 
 def test_format_rate_display_diamond():
-    assert format_rate_display(3200) == "32.00%"
+    assert format_rate_display(3200) == "32%"

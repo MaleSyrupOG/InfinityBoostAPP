@@ -69,7 +69,7 @@ async def _booster_guide(api) -> discord.Embed:
         "`/booster track` - Say which stage your order is at\n"
         "`/booster progress` - Tell the customer how it goes\n"
         "`/booster earnings` - Check your earnings\n"
-        "`/my-earnings` - The payouts that wait for you to confirm them\n"
+        "`/my-payouts` - The payouts that wait for you to confirm them\n"
         "`/ticket` - Ask us anything"
     ))
     embed.add_field(
@@ -138,11 +138,11 @@ async def welcome(client: discord.Client, guild: discord.Guild, discord_id: str,
         return False
 
 
-# What somebody can say that they boost, with the names of the form of the web (JoinTeam.tsx)
+# What somebody can say that they boost, with the names of the services (CATEGORY_DISPLAY on the web)
 SPECIALTIES = {
-    "mythic_plus": ("Mythic+ Dungeons", "M+ key boosting"),
-    "raid": ("Raid Boosts", "Normal/Heroic/Mythic raids"),
-    "pvp": ("PvP Services", "Arena, RBG, Honor"),
+    "mythic_plus": ("Mythic+", "M+ key boosting"),
+    "raid": ("Raids", "Normal/Heroic/Mythic raids"),
+    "pvp": ("PvP", "Arena, RBG, Honor"),
     "leveling": ("Leveling", "Character leveling"),
     "achievement": ("Achievements", "Achievement hunting"),
 }
@@ -197,7 +197,7 @@ def booster_application(application: dict, face: str | None = None) -> discord.E
         "Booster", application, f"**Experience**\n{as_text(application['experience_description'])}", face, discord.Color.blue(),
     )
     embed.add_field(name="Hours/Week", value=str(application["hours_per_week"]), inline=True)
-    embed.add_field(name="Payment Pref", value=application["payment_preference"].title(), inline=True)
+    embed.add_field(name="Payout Preference", value=application["payment_preference"].title(), inline=True)
     embed.add_field(name="Specialties", value=specialties_text(application["specialties"]), inline=True)
     for name, link in (("Raider.io", "raiderio_url"), ("Warcraftlogs", "warcraftlogs_url")):
         if application[link]:
@@ -479,7 +479,7 @@ class SpecialtySelectView(ui.View):
         await interaction.response.defer()
 
     @ui.select(
-        placeholder="Preferred payment method",
+        placeholder="Preferred payout method",
         options=[
             discord.SelectOption(label="Direct Trade", value="trade", description="In-person gold trade"),
             discord.SelectOption(label="In-game Mail", value="mail", description="Gold via mailbox"),

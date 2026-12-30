@@ -191,7 +191,7 @@ async def test_an_order_keeps_the_rate_that_it_saved(
     ):
         assert (earned["total_earnings"], earned["pending_earnings"], earned["unpaid"]) == (25_000, 25_000, 25_000)
     listed = (await advertiser_client.get("/advertiser/orders")).json()["orders"]
-    assert {o["commission_rate_display"] for o in listed} == {"25.00%"}
+    assert {o["commission_rate_display"] for o in listed} == {"25%"}
     analytics = (await admin_client.get("/analytics/advertiser-performance")).json()
     assert analytics["summary"]["total_commission_gold"] == 25_000
 
@@ -227,7 +227,7 @@ async def test_what_the_platform_earns_comes_from_what_each_order_saved(db_sessi
     assert await left(_order(customer_user, None, required_boosters=2), 30_000, 30_000) == 7_000 + 40_000
     # Older than the saved shares, and with the rate of when it was completed.
     assert await left(_order(customer_user, seller, commission_rate_at_completion=0.27), None) == 47_000 + 8_000
-    # It saved nothing at all: what an advertiser earns now in their tier, as in Advertiser Pays.
+    # It saved nothing at all: what an advertiser earns now in their tier, as in Advertiser Payouts.
     assert await left(_order(customer_user, seller), 65_000) == 55_000 + 10_000
 
 
@@ -336,7 +336,7 @@ async def test_every_place_says_the_rule_that_decides_the_tier(admin_client, bot
     page = await progress_of(AdvertiserTier.BRONZE)
     assert {row["tier"]: row["how_to_reach"] for row in page["tier_benefits"]} == rule
     in_discord = (await bot_client.get(f"/bot/advertiser/earnings/{seller.discord_id}")).json()
-    assert in_discord["next_tier"] == {"name": "Platinum", "rate_display": "30.00%", "how_to_reach": rule["platinum"]}
+    assert in_discord["next_tier"] == {"name": "Platinum", "rate_display": "30%", "how_to_reach": rule["platinum"]}
 
 
 async def test_only_an_admin_gives_diamond(admin_client, bot_client, db_session, customer_user, progress_of, seller):
@@ -346,7 +346,7 @@ async def test_only_an_admin_gives_diamond(admin_client, bot_client, db_session,
     assert await tier_service.evaluate_advertiser(db_session, seller.id) == AdvertiserTier.PLATINUM
 
     diamond, platinum = await progress_of(AdvertiserTier.DIAMOND), await progress_of(AdvertiserTier.PLATINUM)
-    assert (diamond["current_rate_display"], diamond["next_tier"]) == ("32.00%", None)
+    assert (diamond["current_rate_display"], diamond["next_tier"]) == ("32%", None)
     assert (platinum["next_tier"], platinum["next_tier_orders_required"]) == (None, None)
 
     # The owner decides how many orders lead to it, in the panel.
@@ -423,8 +423,8 @@ async def test_a_rate_that_takes_more_than_the_price_is_refused(admin_client, mo
 
     assert refused.status_code == 422
     assert refused.json()["detail"] == (
-        f"The boosters get {boosters / 100:.2f}% of the price, so an advertiser can get {most / 100:.2f}% at most: "
-        f"with {(most + 1) / 100:.2f}% the platform would lose 0.01% of each order"
+        f"The boosters get {boosters / 100:g}% of the price, so an advertiser can get {most / 100:g}% at most: "
+        f"with {(most + 1) / 100:g}% the platform would lose 0.01% of each order"
     )
     assert (await _row(admin_client, "diamond"))["commission_rate_bp"] == 3200
     if most:

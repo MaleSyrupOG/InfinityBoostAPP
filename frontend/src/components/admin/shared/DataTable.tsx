@@ -10,6 +10,7 @@ import {
   ChevronRight,
 } from 'lucide-react'
 import { FailedQuery, type Loading } from '../../ui/QueryError'
+import { counted } from '../../../utils/format'
 
 export interface Column<T> {
   key: string
@@ -389,7 +390,7 @@ export function DataTable<T extends { id: string }>({
       {sortedData.length > 0 && (
         <div className="flex flex-col sm:flex-row items-center justify-between gap-3 mt-4">
           <div className="text-sm text-gray-400">
-            Showing {startIndex + 1}-{endIndex} of {sortedData.length} results
+            Showing {startIndex + 1}-{endIndex} of {counted(sortedData.length, 'result')}
           </div>
           <div className="flex items-center gap-1">
             <button

@@ -23,7 +23,7 @@ from app.schemas.order import HandOver, PayTo
 from app.services.admin_notices import Discord, tell_admins
 from app.services.bot_webhook import TICKET_RETRIES, tell_bot
 from app.services.collected_orders import (
-    ADVERTISER_PAYS, Decided, Moved, collecting_character, hand_over_of, hand_overs, named, pay_back_to, when, why_they_cannot_collect,
+    ADVERTISER_PAYS, Decided, Moved, collecting_character, hand_over_of, hand_overs, named, pay_back_to, why_they_cannot_collect,
 )
 from app.services.commission_service import advertiser_totals, kept_of
 from app.services.gold_receivers import place
@@ -32,6 +32,7 @@ from app.services.order_notices import announce_refused_payment, open_payment_ti
 from app.services.push_service import push_soon
 from app.services.team_sync import announce_status, announce_team, notify_team
 from app.websocket import manager
+from app.wording import time_mark
 
 logger = logging.getLogger(__name__)
 
@@ -83,11 +84,11 @@ def what_to_hand_over(order: HandOver) -> str:
         kept = f" If you keep your {order.commission:,}g, you owe them, and they come off your next commissions." if order.commission else ""
         what = "the other" if order.arrived else "all"
         return (
-            f"It was cancelled, so its customer gets everything back. Hand over {what} {order.left:,}g {by} {when(order.before)}. "
+            f"It was cancelled, so its customer gets everything back. Hand over {what} {order.left:,}g {by} {time_mark(order.before)}. "
             f"{_to_whom(order.to, order.code)}{kept}"
         )
     keep = f" You keep {order.keep:,}g: it is your commission." if order.keep else ""
-    return f"Hand over {order.left:,}g {by} {when(order.before)}. {_to_whom(order.to, order.code)}{keep}"
+    return f"Hand over {order.left:,}g {by} {time_mark(order.before)}. {_to_whom(order.to, order.code)}{keep}"
 
 
 def is_being_checked(order: HandOver) -> str:
@@ -230,7 +231,7 @@ async def announce_handed_over(
     # Without the order, or the bell would open the page of its customer
     await tell_admins(
         db, MANAGE_PAYMENTS, "Hand-over Marked as Sent",
-        "\n".join([f"{advertiser.discord_username} says that they {how} {what}.{where}, and write it down in Advertiser Pays.", *lines]),
+        "\n".join([f"{advertiser.discord_username} says that they {how} {what}.{where}, and write it down in Advertiser Payouts.", *lines]),
         ADVERTISER_PAYS, tasks=tasks, discord=Discord.CHANNEL, call=True,
     )
     for order in orders:
@@ -399,7 +400,7 @@ async def announce_decision(db: AsyncSession, order: Order, decided: Decided, re
         await announce_refused_payment(db, order, tasks)
         # Its ticket says that they had paid, or it was deleted when the order was confirmed: it is asked for again, there or in another
         service = await db.get(Service, order.service_id) if order.service_id else None
-        tasks.add_task(open_payment_ticket, db, order, order.sold_as(service) or "Custom Order", again=True)
+        tasks.add_task(open_payment_ticket, db, order, order.sold_as(service), again=True)
         todo = f"If they pay you, say it on the page of the order: collect {view.price:,}g with {named(view.collect_with)}." \
             if view.collect_with else "An admin collects this order now. Do not take its gold."
         await _tell(

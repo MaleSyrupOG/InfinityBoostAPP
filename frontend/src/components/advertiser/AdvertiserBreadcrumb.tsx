@@ -8,7 +8,7 @@ interface RouteInfo {
 const ROUTE_MAP: Record<string, RouteInfo> = {
   '/advertiser/orders': { title: 'My Orders', breadcrumb: ['My Orders'] },
   '/advertiser/create': { title: 'Create Order', breadcrumb: ['Create Order'] },
-  '/advertiser/earnings': { title: 'Payments', breadcrumb: ['Payments'] },
+  '/advertiser/earnings': { title: 'Payouts', breadcrumb: ['Payouts'] },
 }
 
 function deriveFromPathname(pathname: string): RouteInfo {

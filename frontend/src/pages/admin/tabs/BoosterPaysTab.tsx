@@ -6,6 +6,7 @@ import { useAuth } from '../../../context/AuthContext'
 import { hasRole } from '../../../services/api/auth'
 import { adminApi, boosterPaymentsApi } from '../../../services/api'
 import PayoutsToSend from '../../../components/addon/PayoutsToSend'
+import OrderLink, { PaidOrders } from '../../../components/admin/OrderLink'
 import { DataTable, type Column, DateRangePicker, type DateRange, useToast } from '../../../components/admin/shared'
 import type { PayoutQueueItem, BulkInitiateResult } from '../../../services/api'
 import StatusBadge from '../../../components/ui/StatusBadge'
@@ -157,7 +158,7 @@ export default function BoosterPaysTab() {
       if (action !== 'renew') setSelectedPaymentId(null)
       const title = {
         send: 'Gold marked as sent. Awaiting booster confirmation.',
-        cancel: 'Draft cancelled. The orders are back in the queue.',
+        cancel: 'Payout cancelled. The orders are back in the queue.',
         renew: 'Receipt code renewed. Do not send gold again.',
       }[action]
       addToast({ type: 'success', title })
@@ -247,7 +248,7 @@ export default function BoosterPaysTab() {
         sortable: true,
         render: (row) => (
           <div>
-            <span className="font-mono text-sm">{row.order_number}</span>
+            <OrderLink number={row.order_number} id={row.order_id} run={row.run_number} />
             {row.required_boosters > 1 && (
               <span className="block text-xs text-gray-500 mt-0.5">{row.required_boosters} boosters</span>
             )}
@@ -279,7 +280,7 @@ export default function BoosterPaysTab() {
       },
       {
         key: 'payment_status',
-        header: 'Payment',
+        header: 'Payout',
         sortable: true,
         render: (row) => paymentStatusBadge(row.payment_status, row.payout_status),
         csvValue: (row) => row.payout_status ?? row.payment_status,
@@ -319,8 +320,8 @@ export default function BoosterPaysTab() {
       {
         key: 'order_numbers',
         header: 'Orders',
-        render: row => row.order_numbers?.join(', ') || 'Manual payout',
-        csvValue: row => row.order_numbers?.join(', ') || 'Manual payout',
+        render: row => <PaidOrders orders={row.orders} />,
+        csvValue: row => row.order_numbers.join(', ') || 'Manual payout',
       },
       {
         key: 'amount',
@@ -411,14 +412,14 @@ export default function BoosterPaysTab() {
           <section aria-label="Active Payouts" className="card p-4 sm:p-6">
             <h2 className="text-lg sm:text-xl font-bold">Active Payouts</h2>
             <p className="text-sm text-gray-400 mt-1 mb-4">
-              These orders already have a payment code. Only send gold once.
+              These orders already have a payout code. Only send gold once.
             </p>
             <div className="space-y-2">
               {activePayments.map(payment => (
                 <div key={payment.id} className="flex flex-wrap items-center gap-3 p-3 rounded-lg border border-gray-700/50 bg-wow-accent/40">
                   <div className="flex-1 min-w-36">
                     <div className="font-medium">{payment.booster_name}</div>
-                    <div className="text-xs text-gray-400">{payment.order_numbers.join(', ') || 'Manual payout'}</div>
+                    <div className="text-xs text-gray-400"><PaidOrders orders={payment.orders} /></div>
                   </div>
                   {payoutBadges(payment)}
                   <span className="text-wow-gold font-bold">{formatGold(payment.amount)}</span>
@@ -456,11 +457,11 @@ export default function BoosterPaysTab() {
           />
         </div>
 
-        {/* Payment History */}
+        {/* Payout History */}
         <div className="card p-4 sm:p-6">
-          <h2 className="text-lg sm:text-xl font-bold">Payment History</h2>
+          <h2 className="text-lg sm:text-xl font-bold">Payout History</h2>
           <p className="text-sm text-gray-400 mt-1 mb-4">
-            Only confirmed payouts count toward Total Paid. If a cancelled attempt was marked sent, verify the in-game trade before sending gold again.
+            Only confirmed payouts count toward Total Paid. If a cancelled payout was marked as sent, verify the in-game trade before sending gold again.
           </p>
           <DateRangePicker value={paymentsDateRange} onChange={setPaymentsDateRange} className="mb-4" />
           <DataTable<PaymentRow>
@@ -470,9 +471,9 @@ export default function BoosterPaysTab() {
             searchPlaceholder="Search by booster or order..."
             searchKeys={['booster_name', 'order_numbers']}
             onRowClick={openPayment}
-            emptyMessage="No payments yet"
-            emptyDescription="Initiated payments will appear here"
-            exportFilename="booster-payments"
+            emptyMessage="No payouts yet"
+            emptyDescription="Initiated payouts will appear here"
+            exportFilename="booster-payouts"
           />
         </div>
       </div>

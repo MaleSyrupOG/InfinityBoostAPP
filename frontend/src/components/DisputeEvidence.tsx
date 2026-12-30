@@ -3,7 +3,7 @@ import { useQuery } from '@tanstack/react-query'
 import { operationsApi, type DisputeEvidenceFile } from '../services/api'
 import { resolveUploadUrl } from '../services/api/client'
 import PrivateImage from './PrivateImage'
-import { utcDate } from '../utils/format'
+import { formatDate } from '../utils/format'
 
 /** Without the signature of its link, which opens the file. */
 const fileName = (file: DisputeEvidenceFile) => file.file_url.split('?')[0].split('/').pop() ?? ''
@@ -69,7 +69,7 @@ export default function DisputeEvidence({ disputeId, children }: DisputeEvidence
                 )}
               </div>
               <div className="text-xs text-gray-500 flex-shrink-0">
-                {utcDate(file.uploaded_at).toLocaleDateString('en-US')}
+                {formatDate(file.uploaded_at)}
               </div>
             </div>
           ))}

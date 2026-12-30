@@ -50,7 +50,7 @@ async def test_advertiser_order_snapshots_bp(
     assert our_order is not None
     # Bronze rate = 15%, commission on 50000g = 50000 * 1500 // 10000 = 7500g
     assert our_order["advertiser_cut"] == 7500
-    assert our_order["commission_rate_display"] == "15.00%"
+    assert our_order["commission_rate_display"] == "15%"
 
 
 async def test_non_advertiser_order_no_bp(
@@ -130,8 +130,8 @@ async def test_commission_rate_display(
     assert our_order is not None
     assert "commission_rate_display" in our_order
     assert "%" in our_order["commission_rate_display"]
-    # Bronze = 15.00%
-    assert our_order["commission_rate_display"] == "15.00%"
+    # Bronze = 15%
+    assert our_order["commission_rate_display"] == "15%"
 
 
 # ---------------------------------------------------------------------------
@@ -148,7 +148,7 @@ async def test_commission_pipeline_structure(advertiser_client):
     assert "confirmed" in body
     assert "paid" in body
     assert body["current_tier"] == "Bronze"
-    assert body["current_rate_display"] == "15.00%"
+    assert body["current_rate_display"] == "15%"
     for section_key in ("pending", "confirmed", "paid"):
         section = body[section_key]
         assert "count" in section
@@ -222,7 +222,7 @@ async def test_commission_pipeline_pending(advertiser_client, test_service):
     assert our_entry is not None, "New order should appear in pending pipeline"
     # Bronze = 15%, commission on 100000g = 100000 * 1500 // 10000 = 15000g
     assert our_entry["commission_gold"] == 15000
-    assert our_entry["commission_rate_display"] == "15.00%"
+    assert our_entry["commission_rate_display"] == "15%"
     assert our_entry["order_gold"] == 100000
     assert our_entry["status"] == "pending"
 
@@ -300,11 +300,11 @@ async def test_commission_pipeline_display_fields(advertiser_client, test_servic
     pending_entries = body["pending"]["entries"]
     our_entry = next((e for e in pending_entries if e["order_id"] == order_id), None)
     assert our_entry is not None
-    assert our_entry["commission_rate_display"] == "15.00%"
+    assert our_entry["commission_rate_display"] == "15%"
     assert "%" in our_entry["commission_rate_display"]
 
     # Also check top-level display field
-    assert body["current_rate_display"] == "15.00%"
+    assert body["current_rate_display"] == "15%"
 
 
 async def test_commission_pipeline_non_advertiser_rejected(customer_client):
@@ -340,7 +340,7 @@ async def test_earnings_uses_bp_math(
     earn_resp = await advertiser_client.get("/advertiser/earnings")
     assert earn_resp.status_code == 200
     body = earn_resp.json()
-    assert body["current_rate_display"] == "15.00%"
+    assert body["current_rate_display"] == "15%"
     assert body["current_rate"] == 0.15
 
 
@@ -366,7 +366,7 @@ async def test_admin_get_tier_configs(admin_client, db_session):
     # Check Bronze config
     bronze = next(c for c in configs if c["tier_level"] == "bronze")
     assert bronze["commission_rate_bp"] == 1500
-    assert bronze["commission_rate_display"] == "15.00%"
+    assert bronze["commission_rate_display"] == "15%"
     assert bronze["min_orders_30d"] == 0
     # Check ordering
     sort_orders = [c["sort_order"] for c in configs]
@@ -389,7 +389,7 @@ async def test_admin_update_tier_config(admin_client, db_session):
     assert data["min_orders_30d"] == 15
     assert data["min_completion_rate"] == 0.85
     assert data["commission_rate_bp"] == 3200
-    assert data["commission_rate_display"] == "32.00%"
+    assert data["commission_rate_display"] == "32%"
 
     # Revert to original values for other tests
     await admin_client.put(
@@ -557,7 +557,7 @@ async def test_get_tier_progress_bronze_default(
     assert body["current_tier"] == "bronze"
     assert body["current_tier_display"] == "Bronze"
     assert body["current_rate_bp"] == 1500
-    assert body["current_rate_display"] == "15.00%"
+    assert body["current_rate_display"] == "15%"
     assert body["next_tier"] == "silver"
     assert body["next_tier_display"] == "Silver"
     assert isinstance(body["tier_benefits"], list)

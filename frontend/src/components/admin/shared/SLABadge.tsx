@@ -1,3 +1,5 @@
+import { formatPercent } from '../../../utils/format'
+
 interface SLABadgeProps {
   status: 'ok' | 'warning' | 'critical' | 'breached' | 'no_sla'
   percentage?: number
@@ -17,12 +19,12 @@ export function SLABadge({ status, percentage }: SLABadgeProps) {
 
   const displayText = status === 'breached'
     ? cfg.label
-    : `${cfg.label} ${percentage != null ? `${Math.round(percentage)}%` : ''}`
+    : `${cfg.label} ${percentage != null ? formatPercent(Math.round(percentage)) : ''}`
 
   return (
     <span
       role="status"
-      aria-label={`SLA ${status}${percentage != null ? ` at ${Math.round(percentage)}%` : ''}`}
+      aria-label={`SLA ${status}${percentage != null ? ` at ${formatPercent(Math.round(percentage))}` : ''}`}
       className={`px-1.5 py-0.5 rounded text-[10px] font-semibold inline-block ${cfg.bg} ${cfg.color} ${cfg.pulse ? 'animate-pulse' : ''}`}
     >
       {displayText}

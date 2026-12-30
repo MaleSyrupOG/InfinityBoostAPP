@@ -90,6 +90,7 @@ from app.services.auth import decode_token
 from app.services.bot_webhook import tell_bot
 from app.models.user import User
 from app.owner import say_if_there_is_none
+from app.wording import counted, percent
 
 
 # Security headers middleware
@@ -297,7 +298,7 @@ async def _send_sla_alert_to_bot(db, alert_id, details: dict, order, breach: dic
                     "order_number": order.order_number,
                     "booster_discord_id": order.booster.discord_id if order.booster else None,
                     "booster_name": order.booster.discord_username if order.booster else None,
-                    "service_name": order.sold_as(order.service) or "Custom Order",
+                    "service_name": order.sold_as(order.service),
                     "breach_type": breach["type"],
                     "alert_status": breach["status"],
                     "percentage": breach.get("percentage"),
@@ -369,7 +370,7 @@ async def sla_monitoring_task():
         if await _already_notified(db, order_id_str, breach_type, alert_status):
             return
 
-        service_name = order.sold_as(order.service) or "Custom Order"
+        service_name = order.sold_as(order.service)
         booster_name = order.booster.discord_username if order.booster else None
         details = {
             "breach_type": breach_type,
@@ -395,7 +396,7 @@ async def sla_monitoring_task():
         await db.commit()
 
         try:
-            pct_str = f"{percentage:.0f}%" if percentage is not None else ""
+            pct_str = percent(round(percentage)) if percentage is not None else ""
             over_str = f"{minutes_over} min over" if minutes_over is not None else ""
             detail = pct_str or over_str
             await tell_admins(  # Discord: the alert below, which is sent again until the bot has it
@@ -447,7 +448,7 @@ async def sla_monitoring_task():
                                 )
                                 audit_logger.warning(
                                     f"[SLA] Breach detected for order {order.order_number}: "
-                                    f"{breach['type']} - {breach['minutes_over']} minutes over"
+                                    f"{breach['type']} - {counted(breach['minutes_over'], 'minute')} over"
                                 )
                             await send_sla_alert(db, order, breach)
 
@@ -1180,7 +1181,7 @@ async def lifespan(app: FastAPI):
                 await tell_bot("recovery-scan", {
                     "flagged_count": len(recovery_flagged),
                     "breakdown": breakdown,
-                    "message": f"Startup recovery scan flagged {len(recovery_flagged)} orders for admin review.",
+                    "message": f"Startup recovery scan flagged {counted(len(recovery_flagged), 'order')} for admin review.",
                 })
     except Exception as e:
         logger.error("Recovery scan failed: %s", e, exc_info=True)

@@ -6,6 +6,7 @@ import { gamesApi, Game, CreateGameData, API_URL } from '../../../services/api'
 import { SlidePanel, ConfirmAction, useToast } from '../../../components/admin/shared'
 import { FailedQuery } from '../../../components/ui/QueryError'
 import { apiReason } from '../../../utils/apiError'
+import { counted } from '../../../utils/format'
 
 function CardGridSkeleton({ count }: { count: number }) {
   return (
@@ -205,7 +206,7 @@ export default function GamesTab() {
                   <div className="flex items-center gap-3 text-xs text-gray-500 mb-3">
                     <span>Slug: <code className="text-gray-300">{game.slug}</code></span>
                     <span>Order: {game.sort_order}</span>
-                    <span>{game.service_count} service{game.service_count !== 1 ? 's' : ''}</span>
+                    <span>{counted(game.service_count, 'service')}</span>
                   </div>
 
                   {/* Actions */}

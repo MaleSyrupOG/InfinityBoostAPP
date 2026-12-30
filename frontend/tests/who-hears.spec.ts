@@ -69,14 +69,14 @@ test('the list of orders says which payment waits for an admin', async ({ page }
   await expect(row('WOW-3')).not.toContainText('Payment to check'); // it was checked
 });
 
-test('Booster Pays shows the payout with the wrong amount, and why', async ({ page }) => {
+test('Booster Payouts shows the payout with the wrong amount, and why', async ({ page }) => {
   const payout = (changes: object) => ({
     id: 'p-1', booster_id: 'b-1', booster_name: 'Bruno', admin_id: 'admin-1', admin_name: 'Live Person', amount: 86000,
     status: 'awaiting_confirmation', created_at: '2026-12-28T10:00:00', sent_at: '2026-12-28T11:00:00', confirmed_at: null,
-    expires_at: '2099-12-29T10:00:00', order_numbers: ['WOW-1'], wrong_amount: null, ...changes,
+    expires_at: '2099-12-29T10:00:00', order_numbers: ['WOW-1'], orders: [{ order_number: 'WOW-1', order_id: 'order-1', run_number: null }], wrong_amount: null, ...changes,
   });
   const payouts = [
-    payout({ wrong_amount: 'I got 80,000g' }), payout({ id: 'p-2', booster_name: 'Fede', order_numbers: ['WOW-2'] }),
+    payout({ wrong_amount: 'I got 80,000g' }), payout({ id: 'p-2', booster_name: 'Fede', order_numbers: ['WOW-2'], orders: [{ order_number: 'WOW-2', order_id: 'order-2', run_number: null }] }),
   ];
   await open(page, 'admin', '/admin/payments/booster', {
     '/booster-payments/queue': { queue: [], active_payments: payouts },
@@ -84,10 +84,10 @@ test('Booster Pays shows the payout with the wrong amount, and why', async ({ pa
     '/admin/booster-earnings': { orders: [], booster_totals: [] },
   });
 
-  await expect(page.getByText('Amount is wrong')).not.toHaveCount(0);
+  await expect(page.getByText('Amount Is Wrong')).not.toHaveCount(0);
   const row = page.getByRole('row').filter({ hasText: 'WOW-1' });
-  await expect(row).toContainText('Amount is wrong');
-  await expect(page.getByRole('row').filter({ hasText: 'WOW-2' })).not.toContainText('Amount is wrong');
+  await expect(row).toContainText('Amount Is Wrong');
+  await expect(page.getByRole('row').filter({ hasText: 'WOW-2' })).not.toContainText('Amount Is Wrong');
 
   await row.click();
   await expect(page.getByText('Bruno says that they got another amount: I got 80,000g')).toBeVisible();

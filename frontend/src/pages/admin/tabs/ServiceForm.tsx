@@ -1,30 +1,10 @@
 import { useEffect, useState } from 'react'
-import { Service, CreateServiceData, Game, API_URL } from '../../../services/api'
+import { API_URL, categoryOptions, CreateServiceData, Game, Service } from '../../../services/api'
 import { SlidePanel } from '../../../components/admin/shared'
 import TeamFields from '../../../components/admin/TeamFields'
 import { SOLO, teamProblem, teamToSave } from '../../../utils/team'
 import RaidPriceFields, { rowsOf, rowsToSave, sellsASeat, type PriceRow } from './RaidPriceFields'
 import type { Toast } from '../../../components/admin/shared'
-
-const DEFAULT_CATEGORIES = [
-  { value: 'MYTHIC_PLUS', label: 'Mythic+' },
-  { value: 'RAID', label: 'Raids' },
-  { value: 'PVP', label: 'PvP' },
-  { value: 'LEVELING', label: 'Leveling' },
-  { value: 'ACHIEVEMENT', label: 'Achievements' },
-]
-
-function getCategoryOptions(games: Game[], gameId: string | null | undefined) {
-  if (!gameId) return DEFAULT_CATEGORIES
-  const game = games.find(g => g.id === gameId)
-  if (game?.categories && game.categories.length > 0) {
-    return game.categories.map(c => ({
-      value: c,
-      label: c.replace(/_/g, ' ').replace(/\b\w/g, l => l.toUpperCase()),
-    }))
-  }
-  return DEFAULT_CATEGORIES
-}
 
 interface ServiceFormProps {
   isOpen: boolean
@@ -205,7 +185,7 @@ export default function ServiceForm({
         <div>
           <label className="block text-sm mb-1">Category</label>
           <select name="category" className="select" defaultValue={editingService?.category} required>
-            {getCategoryOptions(games, editingService?.game_id).map(opt => (
+            {categoryOptions(games.find((game) => game.id === editingService?.game_id)).map(opt => (
               <option key={opt.value} value={opt.value}>{opt.label}</option>
             ))}
           </select>

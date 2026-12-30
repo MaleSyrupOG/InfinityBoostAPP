@@ -4,7 +4,7 @@ Covers:
 - An order whose payout was confirmed, or whose gold was sent, does not go in another one, and the refusal says its number
 - One that was only prepared is replaced by the new one, started in either way
 - Two payouts of the same order that start at once: only one goes on
-- Advertiser Pays offers only the orders that are not in a confirmed payout. What is left of one that was paid in part has no
+- Advertiser Payouts offers only the orders that are not in a confirmed payout. What is left of one that was paid in part has no
   order to name, and it is not paid twice either: nobody gets more than they earned
 - Only the completed orders of that advertiser go in it
 - What fails in a batch stops none of the others, and the ones that started are answered and told
@@ -311,7 +311,7 @@ async def test_marking_it_as_sent_waits_for_the_other_change(change, session_fac
             await asyncio.wait_for(sending, timeout=10)
         await second.rollback()
 
-    assert refused.value.detail == f"Payment is already {after}"
+    assert refused.value.detail == f"This payout cannot be marked as sent: it is {after.capitalize()}"
     assert await _status_of(session_factory, saved) == after
 
 

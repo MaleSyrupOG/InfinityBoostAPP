@@ -20,6 +20,7 @@ from service_prices import (
 )
 from validation import as_text, validate_order_number
 from views import AlreadyPaidButton, PaymentSentButton, PaymentSentView
+from wording import counted, percent
 
 logger = logging.getLogger(__name__)
 
@@ -328,7 +329,7 @@ class OrdersCog(BaseCog):
             # If it does not answer, the name says it: the form gives one of these and the web the other.
             order, view, advertiser = await self.api.get_order(order_number), None, None
             needs_price = (
-                order.get("needs_price") if order else service_name.startswith(("[CUSTOM]", "[Custom Order]"))
+                order.get("needs_price") if order else service_name.startswith("[CUSTOM]") or service_name == looks.CUSTOM_ORDER
             )
 
             if needs_price:
@@ -402,7 +403,10 @@ class OrdersCog(BaseCog):
         embed = discord.Embed(
             title=f"{title}: {order_number}", description=f"Hello {customer.mention}!\n\n{now}", color=discord.Color.gold(),
         )
-        embed.add_field(name="Service", value=as_text(service_name or "N/A"), inline=True)
+        if order:  # its name is the one of its page. What was asked for can be longer
+            service_name = order.get("service_name") or service_name
+            add_custom_request(embed, order)
+        embed.add_field(name="Service", value=as_text(service_name or looks.CUSTOM_ORDER), inline=True)
         # With balance, the staff has to know why less gold than the price arrives.
         add_total(embed, order if balance_used(order) else {"total_gold": total_gold})
         embed.add_field(name="Region", value=region.upper(), inline=True)
@@ -647,7 +651,7 @@ class OrdersCog(BaseCog):
         )
 
         embed.add_field(name="Loyalty Tier", value=as_text(profile["tier"]), inline=True)
-        embed.add_field(name="Current Discount", value=f"{profile['discount']}%", inline=True)
+        embed.add_field(name="Current Discount", value=percent(profile["discount"]), inline=True)
         embed.add_field(name="\u200b", value="\u200b", inline=True)
 
         embed.add_field(name="Total Orders", value=str(profile["total_orders"]), inline=True)
@@ -657,11 +661,11 @@ class OrdersCog(BaseCog):
         if profile["next_tier"]:
             left, done = profile["orders_left"], int(profile["progress"] // 10)
             embed.add_field(
-                name="Next Tier", value=f"{left} more completed order{'' if left == 1 else 's'} to {as_text(profile['next_tier'])}",
+                name="Next Tier", value=f"{counted(left, 'more completed order')} to {as_text(profile['next_tier'])}",
                 inline=False,
             )
             embed.add_field(
-                name="Progress", value=f"`{'█' * done}{'░' * (10 - done)}` {int(profile['progress'])}%", inline=False,
+                name="Progress", value=f"`{'█' * done}{'░' * (10 - done)}` {percent(int(profile['progress']))}", inline=False,
             )
 
         embed.set_thumbnail(url=interaction.user.display_avatar.url)
@@ -731,11 +735,11 @@ class OrdersCog(BaseCog):
 
     # /confirm-payout REMOVED — duplicate of /confirm-payout in payments.py (same endpoint)
 
-    @app_commands.command(name="my-earnings", description="View the payouts that wait for you to confirm them")
+    @app_commands.command(name="my-payouts", description="View the payouts that wait for you to confirm them")
     @app_commands.checks.cooldown(2, 15.0)
     @app_commands.guild_only()
     @is_booster_or_admin()
-    async def my_earnings(self, interaction: discord.Interaction):
+    async def my_payouts(self, interaction: discord.Interaction):
         """The payouts that wait for a booster. Their totals are in /booster earnings."""
         await interaction.response.defer(ephemeral=True)
 
@@ -756,15 +760,15 @@ class OrdersCog(BaseCog):
         if pending:
             pending_total = sum(p.get("amount", 0) for p in pending)
             embed.add_field(
-                name=f"Pending Payouts ({len(pending)})",
+                name=f"Active Payouts ({len(pending)})",
                 value=f"**Total Awaiting Confirmation: {pending_total:,}g**",
                 inline=False
             )
 
             for p in pending[:5]:  # Show max 5 pending
-                status = {
-                    "awaiting_confirmation": "Enter Code", "expired": "Code expired. Ask an admin for a new one",
-                }.get(p.get("status"), "Pending")
+                status = looks.PAYOUT.get(p.get("status"), looks.PAYOUT["pending"])
+                if p.get("status") == "expired":
+                    status += ". Ask an admin for a new code"
                 lines = [f"Status: {status}"]
                 if p.get("created_at"):
                     lines.append(f"Created: {local_time(p['created_at'], 'D')}")
@@ -773,12 +777,12 @@ class OrdersCog(BaseCog):
             if len(pending) > 5:
                 embed.add_field(
                     name="\u200b",
-                    value=f"*...and {len(pending) - 5} more pending*",
+                    value=f"*...and {len(pending) - 5} more*",
                     inline=False
                 )
         else:
             embed.add_field(
-                name="No Pending Payouts",
+                name="No Active Payouts",
                 value="No payout is waiting for you. Keep boosting!",
                 inline=False
             )
@@ -1113,7 +1117,7 @@ class OrderModalWithService(discord.ui.Modal):
         if scheduled:
             placeholder, days = "YYYY-MM-DD HH:MM", cog.schedule_max_days
             if days:
-                placeholder += f", within the next {days} day{'' if days == 1 else 's'}"
+                placeholder += f", within the next {counted(days, 'day')}"
             self.schedule_time = discord.ui.TextInput(
                 label="Preferred date and time (UTC)", placeholder=placeholder, max_length=16,
             )

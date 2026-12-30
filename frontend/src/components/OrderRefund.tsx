@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { CheckCircle, Copy, RotateCcw } from 'lucide-react'
 import { ordersApi, type Refund, type Order } from '../services/api/orders'
-import { formatUtcTime } from '../utils/orderTime'
+import { formatLocalTime } from '../utils/orderTime'
 import { formatGold } from '../utils/format'
 import { ADVERTISER_KEYS, isWhole } from '../utils/handOver'
 import { apiReason } from '../utils/apiError'
@@ -55,7 +55,7 @@ export default function OrderRefund({ order, admin, onConfirmed }: Props) {
   const expired = refund.status === 'expired'
   const reissue = refund.status !== 'pending'
   const isPart = order.status !== 'cancelled'
-  const amount = refund.amount.toLocaleString('en-US') + 'g'
+  const amount = formatGold(refund.amount)
   const allowConfirm = !admin && onConfirmed && refund.status === 'awaiting_confirmation'
   const currentCode = issued && !done && !expired &&
     (refund.status === 'pending' ? !wasRead : issued.refund.expires_at === refund.expires_at) ? issued : undefined
@@ -98,7 +98,7 @@ export default function OrderRefund({ order, admin, onConfirmed }: Props) {
         <strong className="text-base text-wow-gold tabular-nums">{amount}</strong>
       </div>
       {done ? (
-        <p className="text-emerald-200">Receipt confirmed{refund.confirmed_at && ' · ' + formatUtcTime(refund.confirmed_at)}</p>
+        <p className="text-emerald-200">Receipt confirmed{refund.confirmed_at && ' · ' + formatLocalTime(refund.confirmed_at)}</p>
       ) : currentCode ? (
         <div className="space-y-2" role="status">
           <p>Share this one-time code privately with the customer. It is only shown here once.</p>
@@ -111,7 +111,7 @@ export default function OrderRefund({ order, admin, onConfirmed }: Props) {
               } catch { setError('Select the code and copy it manually.') }
             }}>{copied ? 'Copied' : <Copy size={18} />}</button>
           </div>
-          {currentCode.refund.expires_at && <p className="text-xs text-gray-400">Expires {formatUtcTime(currentCode.refund.expires_at)}</p>}
+          {currentCode.refund.expires_at && <p className="text-xs text-gray-400">Expires {formatLocalTime(currentCode.refund.expires_at)}</p>}
         </div>
       ) : admin ? (
         <>
@@ -125,7 +125,7 @@ export default function OrderRefund({ order, admin, onConfirmed }: Props) {
               {isWhole(order.hand_over) && order.hand_over.owes > 0 && ` They owe ${formatGold(order.hand_over.owes)} now in all.`}
             </p>
           )}
-          {refund.expires_at && <p className="text-xs text-gray-400">Code expiry · {formatUtcTime(refund.expires_at)}</p>}
+          {refund.expires_at && <p className="text-xs text-gray-400">Code expiry · {formatLocalTime(refund.expires_at)}</p>}
           <label className="flex items-start gap-2">
             <input className="mt-1 accent-wow-gold" type="checkbox" checked={accepted} onChange={e => setAccepted(e.target.checked)} />
             {reissue ? 'Invalidate the previous code' : `I returned ${amount} for ${order.order_number}`}

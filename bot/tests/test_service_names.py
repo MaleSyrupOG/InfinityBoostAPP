@@ -372,13 +372,13 @@ async def test_a_link_in_the_name_is_read_as_text(place, name, world, monkeypatc
     assert_shown(await MESSAGES[place](world))
 
 
-async def test_an_order_without_a_name_is_still_told(world):
-    """The API has none for a custom order that says nothing of what it is."""
+async def test_an_order_without_a_name_is_a_custom_order(world):
+    """The API always gives one. Without it, it is called as it calls an order that says nothing of what it is."""
     for handler in (HOOKS.handle_order_complete, HOOKS.handle_review_reminder):
         assert (await ask(handler, order_number=NUMBER, service_name=None, customer_discord_id="222"))[0] == 200
     embed = _build_invite_embed({"order_number": NUMBER, "order": {**world.order(), "service_name": None, "payout_per_booster": 5}}, invited())
 
-    assert [embed_fields(one)["Service"] for one in (*(dm["embed"] for dm in world.customer.dms), embed)] == ["N/A"] * 3
+    assert [embed_fields(one)["Service"] for one in (*(dm["embed"] for dm in world.customer.dms), embed)] == ["Custom Order"] * 3
 
 
 # ---------------------------------------------------------------------------------------------- in the code

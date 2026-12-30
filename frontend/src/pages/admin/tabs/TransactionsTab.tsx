@@ -1,10 +1,11 @@
-import { formatDateTime, formatGold } from '../../../utils/format'
-import { useState } from 'react'
+import { counted, formatDateTime, formatGold } from '../../../utils/format'
+import { useState, type ReactNode } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { useAuth } from '../../../context/AuthContext'
 import { hasRole } from '../../../services/api/auth'
 import { adminApi } from '../../../services/api'
 import { DataTable, type Column, SlidePanel } from '../../../components/admin/shared'
+import OrderLink from '../../../components/admin/OrderLink'
 import QueryError from '../../../components/ui/QueryError'
 import ArrivedMail from '../../../components/addon/ArrivedMail'
 import HandOverDecision, { type Deciding } from '../../../components/admin/HandOverDecision'
@@ -63,7 +64,7 @@ const columns: Column<Transaction>[] = [
     header: 'Order',
     sortable: true,
     render: (row) => (
-      <span className="font-mono">{row.order_number ?? '-'}</span>
+      row.order_number ? <OrderLink number={row.order_number} id={row.order_id} /> : <span>-</span>
     ),
   },
   {
@@ -142,7 +143,7 @@ export default function TransactionsTab() {
     { label: 'Payments Received', value: transactionStatsData?.data?.total_payments_received ?? 0, color: 'text-green-400' },
     { label: 'Refunds', value: transactionStatsData?.data?.total_refunds ?? 0, color: 'text-red-400' },
     { label: 'Booster Payouts', value: transactionStatsData?.data?.total_payouts ?? 0, color: 'text-blue-400' },
-    { label: 'Paid to Advertisers', value: transactionStatsData?.data?.total_advertiser_payouts ?? 0, color: 'text-purple-400' },
+    { label: 'Advertiser Payouts', value: transactionStatsData?.data?.total_advertiser_payouts ?? 0, color: 'text-purple-400' },
     { label: 'Net Gold', value: transactionStatsData?.data?.net_gold ?? 0, color: 'text-wow-gold' },
     { label: 'Pending Refunds', value: transactionStatsData?.data?.pending_refunds ?? 0, color: 'text-amber-300' },
     { label: 'Net after pending refunds', value: transactionStatsData?.data?.available_gold ?? 0, color: 'text-emerald-400' },
@@ -175,7 +176,7 @@ export default function TransactionsTab() {
               <div key={i} className="bg-wow-accent rounded p-3">
                 <div className="font-bold">{char.character}-{char.realm}</div>
                 <div className="text-wow-gold">{formatGold(char.total_gold)}</div>
-                <div className="text-xs text-gray-400">{char.transaction_count} transactions</div>
+                <div className="text-xs text-gray-400">{counted(char.transaction_count, 'transaction')}</div>
               </div>
             ))}
           </div>
@@ -236,8 +237,8 @@ export default function TransactionsTab() {
 function TransactionDetail({ transaction }: { transaction: Transaction }) {
   const typeBadge = typeStyles[transaction.type] ?? 'bg-gray-500/20 text-gray-400'
 
-  const fields: Array<{ label: string; value: string | null }> = [
-    { label: 'Order Number', value: transaction.order_number },
+  const fields: Array<{ label: string; value: ReactNode }> = [
+    { label: 'Order Number', value: transaction.order_number && <OrderLink number={transaction.order_number} id={transaction.order_id} /> },
     { label: 'Date', value: formatDateTime(transaction.created_at) },
     { label: 'Character', value: transaction.character_received },
     { label: 'Realm', value: transaction.realm_received },

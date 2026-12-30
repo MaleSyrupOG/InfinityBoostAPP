@@ -11,7 +11,7 @@ import { apiReason } from '../utils/apiError'
 import { buildOAuthState } from '../utils/security'
 import { DISCORD_INVITE_URL } from '../constants'
 import { useAdvertiserRates } from '../hooks/useConfig'
-import { utcDate } from '../utils/format'
+import { formatDate } from '../utils/format'
 
 const DISCORD_CLIENT_ID = import.meta.env.VITE_DISCORD_CLIENT_ID || ''
 const getDiscordRedirectUri = () => {
@@ -184,7 +184,7 @@ function BecomeAdvertiser() {
                 <StatusBadge kind="application" size="md" status={status} />
                 {statusCheck.data.applied_at && (
                   <p className="text-gray-500 text-sm mt-2">
-                    Applied on {utcDate(statusCheck.data.applied_at).toLocaleDateString('en-US')}
+                    Applied on {formatDate(statusCheck.data.applied_at)}
                   </p>
                 )}
               </div>

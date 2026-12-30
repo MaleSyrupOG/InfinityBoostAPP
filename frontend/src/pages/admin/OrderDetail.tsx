@@ -1,6 +1,6 @@
-import { orderStatus } from '../../utils/status'
+import { orderStatus, soldAs } from '../../utils/status'
 import StatusBadge, { TeamStatusBadge } from '../../components/ui/StatusBadge'
-import { formatGold, goldPaid, isPaidWithBalance, orderPrice, receiverName, regionAndFaction } from '../../utils/format'
+import { counted, formatGold, goldPaid, isPaidWithBalance, orderPrice, receiverName, regionAndFaction } from '../../utils/format'
 import { ROUTES } from '../../constants/routes'
 import { useEffect, useRef, useState, useMemo } from 'react'
 import { Link, useLocation, useParams, useNavigate } from 'react-router'
@@ -26,7 +26,7 @@ import GoldCode, { NO_CODE, cameWith, saysCode } from '../../components/admin/Go
 import NoSeatLeft, { seatGone } from '../../components/admin/NoSeatLeft'
 import DisputeRefund from '../../components/admin/DisputeRefund'
 import LateGold from '../../components/admin/LateGold'
-import { formatUtcTime } from '../../utils/orderTime'
+import { formatLocalTime } from '../../utils/orderTime'
 import { isCollected, isWhole } from '../../utils/handOver'
 import { ANOTHER_ADMIN_WRITES, hasGoldToWrite, leavesItsGold, whoGives } from '../../utils/permissions'
 import { ArrowLeft } from 'lucide-react'
@@ -259,7 +259,7 @@ export default function OrderDetail() {
   const teamWithPayment = canSetTeam && !order.service_id ? paymentTeam ?? orderTeam(order) : null
   // The customer can say that they paid before anybody has looked at the team.
   const teamToCheck = teamWithPayment
-    ? ` Its roll opens at once, for ${order.required_boosters} booster${order.required_boosters > 1 ? 's' : ''}. If that is wrong, change Boosters Needed first.`
+    ? ` Its roll opens at once, for ${counted(order.required_boosters, 'booster')}. If that is wrong, change Boosters Needed first.`
     : ''
   // While it can be changed, a team is shown with the panel that changes it.
   const hasOpenTeam = isMultiBoosterOrder(order) && !!order.booster_id && ['confirmed', 'in_progress'].includes(order.status)
@@ -296,7 +296,7 @@ export default function OrderDetail() {
               <TeamStatusBadge order={order} />
             </h1>
             <p className="text-gray-400 text-sm mt-1">
-              {order.service_name ?? 'Unknown Service'} &bull; {order.character_name}-{order.character_realm}
+              {soldAs(order)} &bull; {order.character_name}-{order.character_realm}
             </p>
           </div>
 
@@ -582,12 +582,12 @@ export default function OrderDetail() {
               <h2 className="text-sm font-semibold text-gray-400 uppercase tracking-wider mb-4">Order Details</h2>
               <div className="space-y-3">
                 <DetailRow label="Verification Code" value={order.verification_code} mono gold />
-                <DetailRow label="Service" value={order.service_name ?? 'Unknown'} />
+                <DetailRow label="Service" value={soldAs(order)} />
                 {order.seat ? (
                   <>
                     <DetailRow label="Seat" value={`${order.seat.seat}${order.seat.item ? ` with ${order.seat.item}` : ''}${order.seat.is_absent ? order.seat.bosses_total ? ' · did not come' : ' · cannot come' : ''}`} />
-                    <DetailRow label="Run starts" value={formatUtcTime(order.seat.start_at)} />
-                    {order.seat.run_status === 'scheduled' && <DetailRow label="Cancel for the gold until" value={formatUtcTime(order.seat.cancel_until)} />}
+                    <DetailRow label="Run starts" value={formatLocalTime(order.seat.start_at)} />
+                    {order.seat.run_status === 'scheduled' && <DetailRow label="Cancel for the gold until" value={formatLocalTime(order.seat.cancel_until)} />}
                     {!!order.seat.returned && <DetailRow label="Went back" value={`${formatGold(order.seat.returned)}. ${order.seat.return_why}`} />}
                     <Link to={ROUTES.adminRaidRun(order.seat.run_number)} className="block text-sm text-wow-gold hover:underline">See {order.seat.run_name}</Link>
                   </>
@@ -599,14 +599,14 @@ export default function OrderDetail() {
                 <DetailRow label="Character" value={`${order.character_name}-${order.character_realm}`} />
                 <DetailRow label="Faction" value={order.faction.toUpperCase()} />
                 <DetailRow label="Region" value={order.region.toUpperCase()} />
-                <DetailRow label="Created" value={formatUtcTime(order.created_at)} />
+                <DetailRow label="Created" value={formatLocalTime(order.created_at)} />
                 {order.scheduled_for && (
-                  <DetailRow label="Requested time" value={formatUtcTime(order.scheduled_for)} />
+                  <DetailRow label="Requested time" value={formatLocalTime(order.scheduled_for)} />
                 )}
                 {order.payment_submitted_at && (
                   <DetailRow label="Payment Submitted">
                     <span className="text-sm text-blue-400 font-medium">
-                      <time dateTime={order.payment_submitted_at}>{formatUtcTime(order.payment_submitted_at)}</time>
+                      <time dateTime={order.payment_submitted_at + 'Z'}>{formatLocalTime(order.payment_submitted_at)}</time>
                     </span>
                   </DetailRow>
                 )}
@@ -615,7 +615,7 @@ export default function OrderDetail() {
                     <span className="text-sm text-red-400">{order.payment_rejection_reason}</span>
                   </DetailRow>
                 )}
-                {order.completed_at && <DetailRow label="Completed" value={formatUtcTime(order.completed_at)} green />}
+                {order.completed_at && <DetailRow label="Completed" value={formatLocalTime(order.completed_at)} green />}
                 {order.notes && <DetailRow label="Notes" value={order.notes} />}
               </div>
             </div>
@@ -626,7 +626,7 @@ export default function OrderDetail() {
                 <DetailRow label="Total Price" value={orderPrice(order)} gold={!order.needs_price} className={order.needs_price ? 'text-purple-400' : undefined} />
                 <DetailRow label={order.refund ? 'Net Gold Paid' : 'Gold Paid'} value={goldPaid(order)} green />
                 {who && <DetailRow label={who.until ? 'Collected until' : 'Collected by'}
-                  value={who.until ? `${formatUtcTime(who.until)} by ${who.name}` : who.name} />}
+                  value={who.until ? `${formatLocalTime(who.until)} by ${who.name}` : who.name} />}
                 {gold && collected && gold.state !== 'arrived' && gold.state !== 'closed' && (
                   <DetailRow label="Left to hand over" value={formatGold(gold.left)} className={gold.is_late ? 'text-red-400' : 'text-yellow-400'} />
                 )}
@@ -710,7 +710,7 @@ export default function OrderDetail() {
               <div>
                 <span className="text-xs text-gray-400">Submitted</span>
                 <p className="text-white">
-                  <time dateTime={order.payment_submitted_at!}>{formatUtcTime(order.payment_submitted_at!)}</time>
+                  <time dateTime={order.payment_submitted_at + 'Z'}>{formatLocalTime(order.payment_submitted_at!)}</time>
                 </p>
               </div>
             </div>

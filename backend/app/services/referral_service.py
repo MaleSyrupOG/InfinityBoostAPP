@@ -27,6 +27,7 @@ from app.services.marketing_service import marketing_service
 from app.services.notification_service import notify_person
 from app.services.order_service import refuse_suspended
 from app.websocket import manager
+from app.wording import percent
 
 logger = logging.getLogger(__name__)
 
@@ -45,7 +46,7 @@ OF_AN_AFFILIATE = "This is the code of an affiliate, not of a friend. Write it i
 
 def reward_text(rate_bp: int, limit: int, who: str = THEIRS) -> str:
     """The rule in words. Every page and message shows this one."""
-    return f"{rate_bp / 100:g}% of the first order that {who}, for each of you, up to {limit:,}g"
+    return f"{percent(rate_bp / 100)} of the first order that {who}, for each of you, up to {limit:,}g"
 
 
 def promise_text(referral: Referral, who: str = THEIRS) -> str:
@@ -53,7 +54,7 @@ def promise_text(referral: Referral, who: str = THEIRS) -> str:
     if not referral.any_order:
         return reward_text(referral.reward_rate_bp, referral.reward_limit, who)
     whose = "your" if who == YOURS else "their"
-    return (f"{referral.reward_rate_bp / 100:g}% of {whose} first order for each of you, up to {referral.reward_limit:,}g, "
+    return (f"{percent(referral.reward_rate_bp / 100)} of {whose} first order for each of you, up to {referral.reward_limit:,}g, "
             "also if an advertiser books it")
 
 

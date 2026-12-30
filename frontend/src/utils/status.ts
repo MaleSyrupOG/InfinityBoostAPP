@@ -4,7 +4,7 @@ export interface StatusStyle { label: string; className: string; icon?: string }
 /** Staff read the queue names. Customers read what the status means for them. */
 export type StatusAudience = 'staff' | 'customer'
 
-export type StateOf = 'application' | 'dispute' | 'sla' | 'shift' | 'earning' | 'payout' | 'place' | 'signup'
+export type StateOf = 'booster' | 'application' | 'dispute' | 'sla' | 'shift' | 'earning' | 'payout' | 'place' | 'signup'
 
 const ORDER: Record<string, StatusStyle> = {
   pending: { label: 'Pending', className: 'bg-yellow-500/20 text-yellow-400', icon: '⏳' },
@@ -97,6 +97,11 @@ export const assemblyStatus = (status: string): StatusStyle => ASSEMBLY[status] 
 /** What has a state and is not an order: an application, a dispute, the record of a time limit, a shift, what a booster earns, a
  *  payout and the place of somebody in a team. */
 const OTHERS: Record<StateOf, Record<string, StatusStyle>> = {
+  // If they take orders now. They say it with /booster available
+  booster: {
+    available: { label: 'Available', className: 'bg-green-500/20 text-green-400' },
+    unavailable: { label: 'Unavailable', className: 'bg-gray-500/20 text-gray-400' },
+  },
   application: {
     pending: ORDER.pending,
     reviewing: { label: 'Reviewing', className: 'bg-blue-500/20 text-blue-400' },
@@ -126,13 +131,13 @@ const OTHERS: Record<StateOf, Record<string, StatusStyle>> = {
     pending: ORDER.pending,
     confirmed: { label: 'Confirmed', className: 'bg-green-500/20 text-green-400' },
   },
-  // As whoever is paid reads it. The admins read whom each one waits for (historyStatusBadge).
+  // A payout, for whoever gets it and for the admins
   payout: {
-    pending: { label: 'Code ready', className: 'bg-blue-500/20 text-blue-400' },
+    pending: { label: 'Code Ready', className: 'bg-blue-500/20 text-blue-400' },
     awaiting_confirmation: { label: 'Awaiting Confirmation', className: 'bg-yellow-500/20 text-yellow-400' },
     confirmed: { label: 'Confirmed', className: 'bg-green-500/20 text-green-400' },
     expired: { label: 'Expired', className: 'bg-red-500/20 text-red-400' },
-    cancelled: { label: 'Cancelled attempt', className: 'bg-red-500/20 text-red-400' },
+    cancelled: { label: 'Cancelled', className: 'bg-red-500/20 text-red-400' },
   },
   // A booster in a raid run
   signup: {
@@ -152,6 +157,17 @@ const OTHERS: Record<StateOf, Record<string, StatusStyle>> = {
     completed: { label: 'Completed', className: 'bg-gray-500/20 text-gray-400' },
   },
 }
+
+/** The state of a booster, from what the API says of them. */
+export const availability = (isAvailable: boolean) => (isAvailable ? 'available' : 'unavailable')
+
+/** What a customer does with an order that is done. */
+export const LEAVE_A_REVIEW = 'Leave a Review'
+
+/** An order made to measure, when nobody wrote what it is. */
+export const CUSTOM_ORDER = 'Custom Order'
+/** What was bought, as the API names it for everybody (Order.sold_as). */
+export const soldAs = (order: { service_name?: string | null }): string => order.service_name || CUSTOM_ORDER
 
 /** All of them, for the filter of the admins: first the ones that somebody has to settle. */
 export const DISPUTE_STATES = Object.keys(OTHERS.dispute)

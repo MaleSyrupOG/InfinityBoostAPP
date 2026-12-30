@@ -40,6 +40,7 @@ from app.services import owed_gold
 from app.services.collected_orders import KEPT, NOT_HANDED_OVER
 from app.services.commission_service import waiting_commissions
 from app.services.order_service import platform_earnings
+from app.wording import time_mark
 from tests.test_roll_expiry import _new_order, _now
 from tests.test_team_invitations import _ok, _refusal, as_user, person  # noqa: F401  fixtures
 
@@ -311,7 +312,7 @@ async def test_nobody_paid_an_order_without_a_price(what, made, us, as_user, db_
 
 
 def _when(at: datetime) -> str:
-    return f"{at:%d %b, %H:%M} UTC"
+    return time_mark(at)
 
 
 @pytest.mark.parametrize("side", SIDES)
@@ -774,7 +775,7 @@ async def test_what_was_paid_back_of_a_hand_over_that_was_undone_is_owed_too(the
     assert await desk.money() == (unpaid, 0)
     assert await owed_gold._advertisers(db_session, _now() - timedelta(hours=1)) == []  # it has not been a day
     waiting, = await owed_gold._advertisers(db_session, _now() + timedelta(minutes=1))
-    since = f"{waiting.since:%d %b %Y, %H:%M} UTC"
+    since = time_mark(waiting.since)
     assert str(waiting) == f"Bruno (advertiser) · {says.format(number=desk.order.order_number, since=since)}"
     await _ok(desk.pay(unpaid))
     assert _refusal(await desk.pay(unpaid + 1)) == (409, f"Only {unpaid:,}g is left to pay to this advertiser")
@@ -949,7 +950,7 @@ async def test_the_platform_gives_back_what_its_advertiser_does_not_bring(desk, 
     assert await desk.net() == -100_000
     # What he brings later is of his debt
     assert _refusal(await desk.write(100_000)) == (
-        409, "An admin has all the gold of this order already. What Bruno pays back is written down in Advertiser Pays.")
+        409, "An admin has all the gold of this order already. What Bruno pays back is written down in Advertiser Payouts.")
 
 
 async def test_a_debt_comes_off_the_next_commissions(desk):
@@ -1116,8 +1117,8 @@ async def test_the_payouts_say_what_each_one_is(desk, as_user, us, db_session): 
         ("kept", 20_000, number, True), ("paid_back", -5_000, None, False), ("payout", 7_000, None, False)]
     assert mine["total_earned"] == 7_000  # what an admin gave him
     listed = await _ok(as_user(us.admin).get("/advertiser-payments", params={"advertiser_id": str(us.bruno.id)}))
-    assert {(one["kind"], one["kept_order_number"]) for one in listed["payments"]} == {
-        ("kept", number), ("paid_back", None), ("payout", None)}
+    assert {(one["kind"], one["kept_order_number"], one["kept_order_id"]) for one in listed["payments"]} == {
+        ("kept", number, str(desk.order.id)), ("paid_back", None, None), ("payout", None, None)}
 
 
 async def test_gold_that_is_paid_back_says_of_which_orders_it_was_kept(desk, as_user, us, booked):  # noqa: F811
@@ -1255,7 +1256,7 @@ async def test_no_more_gold_arrives_than_what_is_left(side, desk, refused):
     await refused(409, "Only 50,000g can arrive for this order.", 50_001)
     await desk.hand(30_000)
     await refused(
-        409, "An admin has all the gold of this order already. What Bruno pays back is written down in Advertiser Pays.", 20_000)
+        409, "An admin has all the gold of this order already. What Bruno pays back is written down in Advertiser Payouts.", 20_000)
 
 
 @pytest.mark.parametrize("side", SIDES)
@@ -1276,7 +1277,7 @@ async def test_an_ordinary_order_has_no_hand_over(side, desk, as_user, us):  # n
 
 CONFIRMED_LATER = "The gold of this order is with its advertiser. It is confirmed when an admin of the payments writes it down."
 IN_ITS_PLACE = ("Its advertiser collects the gold of this order. An admin of the payments writes down what they hand over, or closes it, in "
-                "Advertiser Pays.")
+                "Advertiser Payouts.")
 HAS_PAID = ("Ana has paid 100,000g to Bruno already. An admin of the payments writes down the hand-over first, and then the price can "
             "change.")
 STILL_HAS = "Bruno still has 100,000g of this order. Write it down first."
@@ -1672,7 +1673,7 @@ async def test_an_admin_who_takes_an_advertiser_out_reads_what_they_have(how, de
     else:
         said = await _ok(as_user(us.admin).patch(f"/admin/users/{us.bruno.id}", json={"roles": ["customer"]}))
 
-    assert said["has_gold"] == "Bruno has 170,000g of 1 customer, and owes 20,000g. See Advertiser Pays."
+    assert said["has_gold"] == "Bruno has 170,000g of 1 customer, and owes 20,000g. See Advertiser Payouts."
     listed = {one["id"]: one for one in (await _ok(as_user(us.admin).get("/admin/advertiser-earnings")))["advertisers"]}
     bruno = listed[str(us.bruno.id)]  # with no order that goes on
     assert (bruno["owes"], bruno["is_banned"], bruno["is_advertiser"]) == (20_000, how == "ban", how == "ban")

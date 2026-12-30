@@ -22,7 +22,7 @@ function advertiserTiers(): Row[] {
   ] as const;
   return levels.map(([level, rate, orders, completed, reached]) => ({
     id: level, tier_level: level, display_name: level[0].toUpperCase() + level.slice(1), min_orders_30d: orders,
-    min_completion_rate: completed, how_to_reach: reached, commission_rate_bp: rate, commission_rate_display: `${rate / 100}.00%`,
+    min_completion_rate: completed, how_to_reach: reached, commission_rate_bp: rate, commission_rate_display: `${rate / 100}%`,
     booster_rate_bp: 6500, platform_rate_bp: 3500 - rate, color: '#C0C0C0', sort_order: 1, is_active: true, updated_at: AT,
   }));
 }

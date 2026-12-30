@@ -28,7 +28,7 @@ async function open(page: Page, ...answers: { status: number; json: object }[]) 
   await page.getByRole('button', { name: /^⚔️ Booster/ }).click();
   await page.getByPlaceholder('Character name').fill('Thrall');
   await page.getByPlaceholder('e.g., Illidan').fill('Illidan');
-  await page.getByText('Raid Boosts').click();
+  await page.getByRole('main').getByText('Raids', { exact: true }).click();
   await page.getByPlaceholder(/^Describe your experience/).fill('Ten years of keys and raids');
   return sent;
 }

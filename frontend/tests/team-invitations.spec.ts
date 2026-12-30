@@ -125,7 +125,7 @@ test.describe('The panel of the team', () => {
     const section = await panel(page);
 
     expect(await section.getByLabel('Team booster').locator('option').allTextContents())
-      .toEqual(['Select booster', 'Bea · healer', 'Cid · away · in 1 active order', 'Dan · in 2 active orders']);
+      .toEqual(['Select booster', 'Bea · healer', 'Cid · unavailable · in 1 active order', 'Dan · in 2 active orders']);
     await section.getByLabel('Team booster').selectOption('booster-4');
     await section.getByLabel('Team role').selectOption('rdps');
     await expect(section.getByText('Dan is in 2 active orders now. You can invite them all the same.')).toBeVisible();

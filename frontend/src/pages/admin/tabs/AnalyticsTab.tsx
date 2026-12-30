@@ -1,9 +1,9 @@
-import { formatGold } from '../../../utils/format'
+import { counted, formatDuration, formatGold, formatPercent } from '../../../utils/format'
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { useAuth } from '../../../context/AuthContext'
 import { hasRole } from '../../../services/api/auth'
-import { analyticsApi } from '../../../services/api'
+import { analyticsApi, categoryName } from '../../../services/api'
 import type { BoosterPerformanceEntry, AdvertiserEntry, CustomerLTVEntry } from '../../../services/api/analytics'
 import {
   BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer,
@@ -168,13 +168,13 @@ export default function AnalyticsTab() {
     {
       key: 'avg_response_minutes', header: 'Avg Response', sortable: true,
       render: (row) => row.avg_response_minutes !== null
-        ? <span>{row.avg_response_minutes < 60 ? `${row.avg_response_minutes.toFixed(0)}m` : `${(row.avg_response_minutes / 60).toFixed(1)}h`}</span>
+        ? <span>{formatDuration(row.avg_response_minutes)}</span>
         : <span className="text-gray-500">N/A</span>,
     },
     {
       key: 'acceptance_rate', header: 'Accept Rate', sortable: true,
       render: (row) => row.acceptance_rate !== null
-        ? <span>{(row.acceptance_rate * 100).toFixed(0)}%</span>
+        ? <span>{formatPercent(row.acceptance_rate * 100)}</span>
         : <span className="text-gray-500">N/A</span>,
     },
     {
@@ -212,7 +212,7 @@ export default function AnalyticsTab() {
     },
     {
       key: 'conversion_rate', header: 'Conv. Rate', sortable: true,
-      render: (row) => <span>{row.conversion_rate}%</span>,
+      render: (row) => <span>{formatPercent(row.conversion_rate)}</span>,
     },
     {
       key: 'total_commission', header: 'Commission', sortable: true,
@@ -277,25 +277,25 @@ export default function AnalyticsTab() {
             </div>
             <div className="bg-midnight-deep rounded-lg p-4 text-center">
               <div className="text-2xl font-bold text-green-400">
-                {orderVolumeData.data.completion_rate}%
+                {formatPercent(orderVolumeData.data.completion_rate)}
               </div>
               <div className="text-xs text-gray-400">Completion Rate</div>
             </div>
             <div className="bg-midnight-deep rounded-lg p-4 text-center">
               <div className="text-2xl font-bold text-red-400">
-                {orderVolumeData.data.cancellation_rate}%
+                {formatPercent(orderVolumeData.data.cancellation_rate)}
               </div>
               <div className="text-xs text-gray-400">Cancellation Rate</div>
             </div>
             <div className="bg-midnight-deep rounded-lg p-4 text-center">
               <div className={`text-2xl font-bold ${orderVolumeData.data.orders_change_percent >= 0 ? 'text-green-400' : 'text-red-400'}`}>
-                {orderVolumeData.data.orders_change_percent >= 0 ? '+' : ''}{orderVolumeData.data.orders_change_percent}%
+                {formatPercent(orderVolumeData.data.orders_change_percent, true)}
               </div>
               <div className="text-xs text-gray-400">vs Previous Period</div>
             </div>
             <div className="bg-midnight-deep rounded-lg p-4 text-center">
               <div className={`text-2xl font-bold ${orderVolumeData.data.completion_rate_change >= 0 ? 'text-green-400' : 'text-red-400'}`}>
-                {orderVolumeData.data.completion_rate_change >= 0 ? '+' : ''}{orderVolumeData.data.completion_rate_change}%
+                {formatPercent(orderVolumeData.data.completion_rate_change, true)}
               </div>
               <div className="text-xs text-gray-400">Completion Rate Change</div>
             </div>
@@ -337,7 +337,7 @@ export default function AnalyticsTab() {
             </div>
             <div className="bg-midnight-deep rounded-lg p-4 text-center">
               <div className={`text-2xl font-bold ${revenueData.data.revenue_change_percent >= 0 ? 'text-green-400' : 'text-red-400'}`}>
-                {revenueData.data.revenue_change_percent >= 0 ? '+' : ''}{revenueData.data.revenue_change_percent}%
+                {formatPercent(revenueData.data.revenue_change_percent, true)}
               </div>
               <div className="text-xs text-gray-400">vs Previous Period</div>
             </div>
@@ -374,8 +374,8 @@ export default function AnalyticsTab() {
                 return (
                   <div key={cat.category}>
                     <div className="flex justify-between text-sm mb-1">
-                      <span className="capitalize">{cat.category.replace('_', ' ')}</span>
-                      <span className="text-wow-gold">{formatGold(cat.revenue)} ({cat.orders} orders)</span>
+                      <span>{categoryName(cat.category)}</span>
+                      <span className="text-wow-gold">{formatGold(cat.revenue)} ({counted(cat.orders, 'order')})</span>
                     </div>
                     <div className="w-full bg-gray-700 rounded-full h-2">
                       <div
@@ -470,7 +470,7 @@ export default function AnalyticsTab() {
             </div>
             <div className="bg-midnight-deep rounded-lg p-4 text-center">
               <div className="text-2xl font-bold text-green-400">
-                {retentionData.data.return_rate}%
+                {formatPercent(retentionData.data.return_rate)}
               </div>
               <div className="text-xs text-gray-400">Return Rate</div>
             </div>
@@ -482,7 +482,7 @@ export default function AnalyticsTab() {
             </div>
             <div className="bg-midnight-deep rounded-lg p-4 text-center">
               <div className={`text-2xl font-bold ${retentionData.data.churn_rate_30d > 50 ? 'text-red-400' : 'text-green-400'}`}>
-                {retentionData.data.churn_rate_30d}%
+                {formatPercent(retentionData.data.churn_rate_30d)}
               </div>
               <div className="text-xs text-gray-400">30-Day Churn</div>
             </div>
@@ -539,7 +539,7 @@ export default function AnalyticsTab() {
                             cohort.retention_rate >= 15 ? 'bg-yellow-500/20 text-yellow-400' :
                             'bg-red-500/20 text-red-400'
                           }`}>
-                            {cohort.retention_rate}%
+                            {formatPercent(cohort.retention_rate)}
                           </span>
                         </td>
                       </tr>
@@ -572,11 +572,11 @@ export default function AnalyticsTab() {
               <div className="text-xs text-gray-400">Avg Orders/Customer</div>
             </div>
             <div className="bg-midnight-deep rounded-lg p-4 text-center">
-              <div className="text-2xl font-bold text-green-400">{customerLtvData.data.summary.retention_30d}%</div>
+              <div className="text-2xl font-bold text-green-400">{formatPercent(customerLtvData.data.summary.retention_30d)}</div>
               <div className="text-xs text-gray-400">30-Day Retention</div>
             </div>
             <div className="bg-midnight-deep rounded-lg p-4 text-center">
-              <div className="text-2xl font-bold text-purple-400">{customerLtvData.data.summary.retention_90d}%</div>
+              <div className="text-2xl font-bold text-purple-400">{formatPercent(customerLtvData.data.summary.retention_90d)}</div>
               <div className="text-xs text-gray-400">90-Day Retention</div>
             </div>
           </div>
@@ -618,10 +618,10 @@ export default function AnalyticsTab() {
                     tick={{ fill: CHART_COLORS.axisText, fontSize: 11 }}
                     tickLine={false}
                     axisLine={false}
-                    tickFormatter={(v: number) => `${v}%`}
+                    tickFormatter={(v: number) => formatPercent(v)}
                     domain={[0, 100]}
                   />
-                  <Tooltip contentStyle={TOOLTIP_STYLE} formatter={(value) => [`${value}%`, 'Customers']} />
+                  <Tooltip contentStyle={TOOLTIP_STYLE} formatter={(value) => [formatPercent(Number(value)), 'Customers']} />
                   <Bar
                     dataKey="percentage"
                     fill={CHART_COLORS.gold}
@@ -664,7 +664,7 @@ export default function AnalyticsTab() {
               <div className="text-xs text-gray-400">Orders Sourced</div>
             </div>
             <div className="bg-midnight-deep rounded-lg p-4 text-center">
-              <div className="text-2xl font-bold text-green-400">{advertiserData.data.summary.conversion_rate}%</div>
+              <div className="text-2xl font-bold text-green-400">{formatPercent(advertiserData.data.summary.conversion_rate)}</div>
               <div className="text-xs text-gray-400">Conversion Rate</div>
             </div>
             <div className="bg-midnight-deep rounded-lg p-4 text-center">
@@ -689,8 +689,8 @@ export default function AnalyticsTab() {
                 {advertiserData.data.tier_summary.map((ts) => (
                   <div key={ts.tier} className={`rounded-lg p-3 text-center ${tierColors[ts.tier] || 'bg-gray-700/50'}`}>
                     <div className="text-sm font-bold capitalize">{ts.tier}</div>
-                    <div className="text-xs mt-1">{ts.count} advertisers</div>
-                    <div className="text-xs">{ts.orders} orders</div>
+                    <div className="text-xs mt-1">{counted(ts.count, 'advertiser')}</div>
+                    <div className="text-xs">{counted(ts.orders, 'order')}</div>
                     <div className="text-xs text-wow-gold">{formatGold(ts.commission)}</div>
                     <div className="text-[10px] text-gray-400 mt-1">Rate: {ts.rate_display}</div>
                   </div>

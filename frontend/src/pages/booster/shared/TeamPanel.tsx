@@ -12,6 +12,7 @@ import { stateOf } from '../../../utils/status'
 import { rolesText } from '../../../utils/team'
 import RollCountdown, { deadline } from './RollCountdown'
 import { apiReason } from '../../../utils/apiError'
+import { counted } from '../../../utils/format'
 
 interface Team {
   leader: boolean
@@ -56,7 +57,7 @@ const DELIVERY: Record<string, string> = {
 /** By the width of the panel, not of the screen: on the page of the admins it has a narrow column. */
 const COLUMNS = 'grid grid-cols-[repeat(auto-fill,minmax(13rem,1fr))]'
 
-const activeOrders = (count: number) => `in ${count} active order${count > 1 ? 's' : ''}`
+const activeOrders = (count: number) => `in ${counted(count, 'active order')}`
 
 /** The team of an order, for whoever is in it and for the admins, who read the gold of each one too. */
 export default function TeamPanel({ order, showGold = false }: { order: Order; showGold?: boolean }) {
@@ -203,7 +204,7 @@ export default function TeamPanel({ order, showGold = false }: { order: Order; s
             <select className="input w-full" aria-label="Team booster" value={choice} onChange={e => setChoice(e.target.value)}>
               <option value="">Select booster</option>
               {team.candidates.map(c => <option key={c.id} value={c.id}>
-                {[c.name, c.roles.join(', '), !c.available && 'away', c.open_orders > 0 && activeOrders(c.open_orders)].filter(Boolean).join(' · ')}
+                {[c.name, c.roles.join(', '), !c.available && stateOf('booster', 'unavailable').label.toLowerCase(), c.open_orders > 0 && activeOrders(c.open_orders)].filter(Boolean).join(' · ')}
               </option>)}
             </select>
             <select className="input w-full" aria-label="Team role" value={role} onChange={e => setRole(e.target.value)}>
@@ -264,7 +265,7 @@ export default function TeamPanel({ order, showGold = false }: { order: Order; s
             </optgroup>
             <optgroup label="Other boosters">
               {team.candidates.map(c => <option key={c.id} value={c.id}>
-                {[c.name, !c.available && 'away', c.open_orders > 0 && activeOrders(c.open_orders)].filter(Boolean).join(' · ')}
+                {[c.name, !c.available && stateOf('booster', 'unavailable').label.toLowerCase(), c.open_orders > 0 && activeOrders(c.open_orders)].filter(Boolean).join(' · ')}
               </option>)}
             </optgroup>
           </select>

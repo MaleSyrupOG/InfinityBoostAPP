@@ -1,4 +1,4 @@
-import { formatGold } from '../utils/format'
+import { formatGold, formatPercent } from '../utils/format'
 import { Link } from 'react-router'
 import { Service, FlashSale } from '../services/api'
 import TeamNotice from './TeamNotice'
@@ -118,7 +118,7 @@ export default function ServiceCard({
       {flashSale && (
         <div className="mb-2 inline-flex items-center gap-1.5 bg-red-600/90 text-white text-xs font-bold px-2 py-1 rounded-full animate-pulse">
           {flashSale.discount_type === 'percentage'
-            ? `${flashSale.discount_value}% OFF`
+            ? `${formatPercent(flashSale.discount_value)} OFF`
             : `${formatGold(flashSale.discount_value)} OFF`}
         </div>
       )}
@@ -138,7 +138,7 @@ export default function ServiceCard({
               </div>
               {!!loyaltyDiscount && (
                 <span className="text-xs font-semibold" style={{ color: loyaltyTierColor || '#4ade80' }}>
-                  {loyaltyTierDisplay} -{loyaltyDiscount}%
+                  {loyaltyTierDisplay} -{formatPercent(loyaltyDiscount)}
                 </span>
               )}
             </div>

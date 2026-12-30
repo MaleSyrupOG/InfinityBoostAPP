@@ -10,6 +10,7 @@ import {
   Legend,
 } from 'recharts'
 import { CHART_COLORS, CHART_MARGINS, TOOLTIP_STYLE, ANIMATION_DURATION } from './chartTheme'
+import { counted } from '../../../utils/format'
 
 interface DailyVolume {
   date: string
@@ -32,7 +33,7 @@ function renderVolumeTooltip(props: { active?: boolean; payload?: ReadonlyArray<
   return (
     <div style={TOOLTIP_STYLE}>
       <div className="text-[11px] text-gray-400">{point.date}</div>
-      <div className="font-bold text-white">{point.total} orders</div>
+      <div className="font-bold text-white">{counted(point.total, 'order')}</div>
       <div className="text-[11px] text-green-400">{point.completed} completed</div>
       {point.cancelled > 0 && (
         <div className="text-[11px] text-red-400">{point.cancelled} cancelled</div>

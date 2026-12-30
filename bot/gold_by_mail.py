@@ -11,6 +11,7 @@ import discord
 from addon_text import FIELD, add_import_text
 from gold import OnceView
 from validation import as_text
+from wording import counted, in_utc
 
 MENU, MENUS = 25, 4  # the options of a menu of Discord, and how many go in a message with a row for the buttons
 TEXT = 4000  # Discord takes 4,096 in the text of a message
@@ -36,7 +37,7 @@ def _fit(lines: list[str], most: int, filename: str) -> str:
 
 
 def _file(lines: list[str], most: int, filename: str) -> list[discord.File]:
-    return [discord.File(BytesIO("\n".join(lines).encode()), filename=filename)] if len("\n".join(lines)) > most else []
+    return [discord.File(BytesIO(in_utc("\n".join(lines)).encode()), filename=filename)] if len("\n".join(lines)) > most else []
 
 
 # ------------------------------------------------------------------------------------------------ a list to send
@@ -53,7 +54,7 @@ def the_list(answer: dict) -> dict:
     if not answer["code"]:
         embed.description = "There is nothing to send with the addon now."
     else:
-        title = f"{len(mails)} Mail{'s' if len(mails) != 1 else ''}, {answer['total']:,}g"
+        title = f"{counted(len(mails), 'Mail')}, {answer['total']:,}g"
         embed.add_field(name=title, value=_fit(mails, FIELD, "ib_mails.txt"), inline=False)
     if left_out:
         embed.add_field(name="Not in the List", value=_fit(left_out, FIELD, "ib_mails.txt"), inline=False)
@@ -123,7 +124,7 @@ def what_it_opens(seen: dict) -> dict:
     if new:
         several = len(new) != 1
         embed.description = (
-            f"This opens {len(new)} payout{'s' if several else ''} of {sum(one['amount'] for one in new):,}g in all: "
+            f"This opens {counted(len(new), 'payout')} of {sum(one['amount'] for one in new):,}g in all: "
             f"{'their' if several else 'its'} orders are yours to pay, and nobody else pays them. Then you get the list for the addon."
         )
     elif not old:
@@ -144,7 +145,7 @@ class OpenPayoutsView(OnceView):
         super().__init__(api)
         self.seen = seen
         count = len(seen["to_open"])
-        self.open.label = f"Open {count} Payout{'s' if count != 1 else ''}"
+        self.open.label = f"Open {counted(count, 'Payout')}"
 
     @discord.ui.button(style=discord.ButtonStyle.success)
     async def open(self, interaction: discord.Interaction, button: discord.ui.Button):
@@ -199,7 +200,7 @@ class ArrivedView(OnceView):
         options = [
             discord.SelectOption(
                 label=f"{mail['order_number']}, {mail['gold']:,}g from {mail[one['given_by']]}"[:100], value=f"{n}:{one['given_by']}",
-                description=" ".join([one["happens"], *mail["doubts"]])[:100], default=mail["tick"] and one["given_by"] == mail["given_by"],
+                description=in_utc(" ".join([one["happens"], *mail["doubts"]]))[:100], default=mail["tick"] and one["given_by"] == mail["given_by"],
             )
             for n, mail in enumerate(self.mails) for one in mail["outcomes"] if not mail["why_not"] and not one["why_not"]
         ]

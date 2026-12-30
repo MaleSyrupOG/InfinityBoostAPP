@@ -16,6 +16,7 @@ The codes are in test_addon_codes.py, and the addon in test_addon.py.
 from __future__ import annotations
 
 import calendar
+import re
 from datetime import datetime, timedelta, timezone
 
 import pytest
@@ -29,6 +30,7 @@ from app.models.transaction import PaymentMethod, Transaction, TransactionType
 from app.models.user import User
 from app.permissions import GOLD_OF_YOUR_OWN
 from app.services.addon_codes import ARRIVED
+from app.wording import time_mark
 from tests.test_addon_codes import made as coded
 from tests.test_advertiser_collects import PAYING, account, made, places, us  # noqa: F401  fixtures
 from tests.test_collects_at_once import apart  # noqa: F401  fixture
@@ -357,8 +359,9 @@ async def test_one_that_is_refused_does_not_stop_the_others(look, write, with_th
 # ------------------------------------------------------------------------------------------- the same mail, twice
 
 
-def _looks_like(who: str) -> str:
-    return f"It looks like the one that {who} wrote down on {_now():%d %b}."
+async def _looks_like(db_session, order, who: str) -> str:
+    written = await db_session.scalar(select(Transaction.created_at).where(Transaction.order_id == order.id).order_by(Transaction.created_at).limit(1))
+    return f"It looks like the one that {who} wrote down on {time_mark(written)}."
 
 
 async def test_a_mail_that_was_written_down_has_no_tick(look, write, with_them, places, db_session):  # noqa: F811
@@ -370,9 +373,10 @@ async def test_a_mail_that_was_written_down_has_no_tick(look, write, with_them, 
 
     again, = await look({**seen, "sender": "Brunobank-Ragnaros", "at": seen["at"] + 1_800})  # another computer works it out a bit later
 
-    assert (again["doubts"], again["tick"]) == ([_looks_like("Goldie")], False)
+    doubt = await _looks_like(db_session, order, "Goldie")
+    assert (again["doubts"], again["tick"]) == ([doubt], False)
     refused = await write({**yes(again), "sure": False})
-    assert [(one["outcome"], one["says"]) for one in refused["rows"]] == [("refused", _looks_like("Goldie"))]
+    assert [(one["outcome"], one["says"]) for one in refused["rows"]] == [("refused", doubt)]
     assert await _ledger(db_session, order) == [(40_000, BRUNO)]
 
     other_day, = await look({**seen, "at": seen["at"] - 86_400})
@@ -381,7 +385,7 @@ async def test_a_mail_that_was_written_down_has_no_tick(look, write, with_them, 
     assert of_another["doubts"] == []
 
 
-async def test_one_that_was_written_with_the_form_is_known_too(look, with_them, as_user, us, places):  # noqa: F811
+async def test_one_that_was_written_with_the_form_is_known_too(look, with_them, as_user, us, places, db_session):  # noqa: F811
     order = await with_them()
     await _ok(as_user(us.admin).post("/transactions", json={
         **PAYING, "order_number": order.order_number, "gold_amount": 40_000, "payment_code": order.verification_code, "given_by": "advertiser",
@@ -390,7 +394,7 @@ async def test_one_that_was_written_with_the_form_is_known_too(look, with_them, 
 
     row, = await look(mail(order, 40_000))
 
-    assert row["doubts"] == [_looks_like("TestAdmin")]
+    assert row["doubts"] == [await _looks_like(db_session, order, "TestAdmin")]
 
 
 async def test_one_of_other_days_is_another_one(look, with_them, as_user, us, places, db_session):  # noqa: F811
@@ -447,7 +451,7 @@ async def test_two_admins_at_once_write_it_once(apart):  # noqa: F811
         lambda: apart.bot.post("/bot/addon/arrived/write", params={"admin_discord_id": apart.admin_user.discord_id}, json=body))
 
     assert [one.json()["rows"][0]["outcome"] for one in (first, second)] == ["done", "refused"]
-    assert second.json()["rows"][0]["says"] == _looks_like("TestAdmin")
+    assert re.fullmatch(r"It looks like the one that TestAdmin wrote down on <t:\d+:f>\.", second.json()["rows"][0]["says"])
     assert await apart.ledger() == [("payment", 40_000, False)]
 
 

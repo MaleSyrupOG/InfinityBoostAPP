@@ -1,4 +1,4 @@
-import { formatGold } from '../utils/format'
+import { formatGold, formatPercent } from '../utils/format'
 import { useState, useEffect } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Link } from 'react-router'
@@ -44,7 +44,7 @@ function CountdownTimer({ endTime }: { endTime: string }) {
       {timeLeft.days > 0 && (
         <div className="bg-black/30 rounded px-2 py-1">
           <span className="font-bold">{timeLeft.days}</span>
-          <span className="text-xs ml-1 opacity-80">days</span>
+          <span className="text-xs ml-1 opacity-80">{timeLeft.days === 1 ? 'day' : 'days'}</span>
         </div>
       )}
       <div className="bg-black/30 rounded px-2 py-1 font-mono">
@@ -130,7 +130,7 @@ function SeasonalEventBanner() {
               {event.global_discount_value && (
                 <span className="bg-white/20 backdrop-blur-sm px-2 py-0.5 rounded-full text-sm font-bold text-white">
                   {event.global_discount_type === 'percentage'
-                    ? `${event.global_discount_value}% OFF ALL`
+                    ? `${formatPercent(event.global_discount_value)} OFF ALL`
                     : `${formatGold(event.global_discount_value)} OFF`}
                 </span>
               )}

@@ -19,6 +19,7 @@ from config import Config
 from roll_embed import local_time, order_price
 from ticket_access import kind_of_ticket, saved_channel
 from validation import as_text, validate_order_number
+from wording import counted, percent
 
 logger = logging.getLogger(__name__)
 
@@ -527,7 +528,7 @@ class AdminCog(BaseCog):
 
         if order.get("required_boosters", 1) > 1 or (await self.api.get_group(order_number) or {}).get("boosters"):
             await interaction.followup.send(
-                "Use Booster Pays in the admin panel. Each booster confirms their own payout code.",
+                "Use Booster Payouts in the admin panel. Each booster confirms their own payout code.",
                 ephemeral=True,
             )
             return
@@ -601,7 +602,7 @@ class AdminCog(BaseCog):
         add_orders(embed, stats)
         add_earnings(embed, stats)
         completed, total_orders = stats["counts"]["completed"], sum(stats["counts"].values())
-        embed.add_field(name="Completion Rate", value=f"{completed / total_orders * 100 if total_orders else 0:.1f}%", inline=True)
+        embed.add_field(name="Completion Rate", value=percent(completed / total_orders * 100 if total_orders else 0), inline=True)
 
         # Top boosters leaderboard
         if top_boosters:
@@ -610,7 +611,7 @@ class AdminCog(BaseCog):
             for i, row in enumerate(top_boosters):
                 medal = medals[i] if i < 3 else "▫️"
                 name = as_text(discord.utils.escape_markdown(row["discord_username"]))
-                count = f"{row['orders']} order{'s' if row['orders'] != 1 else ''}"
+                count = counted(row["orders"], "order")
                 leaderboard.append(f"{medal} **{name}** - {count} ({row['gold']:,}g)")
 
             embed.add_field(name="Top Boosters", value="\n".join(leaderboard), inline=False)

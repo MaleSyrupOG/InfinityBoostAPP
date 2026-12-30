@@ -1,7 +1,7 @@
 """What a team earns, how it is rated and who answers for it: everybody who finished the order counts, and nobody else.
 
 Covers:
-- What /payout-export sends: what Booster Pays owes with the saved shares, and what is left out and why
+- What /payout-export sends: what Booster Payouts owes with the saved shares, and what is left out and why
 - Exported, reserved and paid add up to what is owed, and nobody is exported twice, with real transactions
 - The payout of a member of a team is private: its ticket gets neither the amount nor the code
 - The review of a team counts for each one who finished it, now and in the reviews of before
@@ -126,7 +126,7 @@ def _left_out(answer: dict) -> list[tuple]:
 
 @pytest.fixture
 def pay(admin_client, as_user):  # noqa: F811
-    """A payout in Booster Pays, as far as the case needs: open, sent or confirmed by who gets it."""
+    """A payout in Booster Payouts, as far as the case needs: open, sent or confirmed by who gets it."""
     async def make(booster: User, *orders: Order, until: str = "confirmed", amount: int = SHARE) -> dict:
         payment = await _ok(admin_client.post("/booster-payments/initiate", json={
             "booster_id": str(booster.id), "amount": amount, "order_ids": [str(order.id) for order in orders],
@@ -230,9 +230,9 @@ async def test_what_booster_pays_does_not_know_is_paid_by_hand(solo, exported, b
 
     assert answer["to_open"] == []
     assert _left_out(answer) == [
-        (old.order_number, "not in Booster Pays: pay it by hand", []),
+        (old.order_number, "not in Booster Payouts: pay it by hand", []),
         (settled.order_number, "already paid by hand", []),
-        (without_share.order_number, "no share saved in Booster Pays", [booster_user.discord_username]),
+        (without_share.order_number, "no share saved in Booster Payouts", [booster_user.discord_username]),
     ]
 
 
@@ -242,7 +242,7 @@ async def test_nobody_is_told_to_pay_by_hand_what_cannot_be(solo, exported, admi
     order.booster_id = booster2_user.id
     await db_session.commit()
 
-    assert _left_out(await exported(order)) == [(order.order_number, "nobody has a share of it in Booster Pays", [])]
+    assert _left_out(await exported(order)) == [(order.order_number, "nobody has a share of it in Booster Payouts", [])]
     by_hand = await admin_client.post("/transactions", json={
         "order_id": str(order.id), "type": "payout", "gold_amount": 65000, "character_received": "Alt",
         "realm_received": "Silvermoon",
@@ -368,7 +368,7 @@ class Books:
         return _due(await _ok(self.web.get(EXPORT, params=asked, headers=self.bot)))
 
     async def queue(self) -> dict[tuple[str, str], int]:
-        """The same from the queue of Booster Pays."""
+        """The same from the queue of Booster Payouts."""
         rows = (await _ok(self.web.get("/booster-payments/queue", headers=self.admin)))["queue"]
         ours = {order.order_number for order in self.orders}
         return {
@@ -430,7 +430,7 @@ async def test_exported_reserved_and_paid_are_what_is_owed(books):
     }
     assert sum(left.values()) + sum(await books.paid_and_reserved()) == owed
 
-    # What was exported is what Booster Pays takes for each one, and then there is nothing left to export.
+    # What was exported is what Booster Payouts takes for each one, and then there is nothing left to export.
     by_id, by_number = {user.discord_id: user for user in books.boosters}, {o.order_number: o for o in books.orders}
     for discord_id in {discord_id for _, discord_id in left}:
         mine = {number: gold for (number, who), gold in left.items() if who == discord_id}
@@ -872,8 +872,9 @@ async def test_a_dispute_follows_the_team_and_whoever_led_it_when_it_was_opened(
     assert [(row["name"], row["state"]) for row in page["team"]] == [
         (healer.discord_username, "leader"), (mdps.discord_username, "member"), (booster_user.discord_username, "former"),
     ]
-    for user in (healer, mdps, booster_user):
-        assert (await as_user(user).get(f"/operations/disputes/{opened.id}")).status_code == 200
+    for user, opens in ((healer, True), (mdps, True), (booster_user, False)):  # whoever left reads it, and does not open the order
+        assert (await _ok(as_user(user).get(f"/operations/disputes/{opened.id}")))["can_open"] is opens
+        assert (await as_user(user).get(f"/orders/lookup/{order.order_number}")).status_code == (200 if opens else 403)
 
 
 async def test_a_dispute_says_who_led_the_team_before(team, lead, dispute, admin_client, as_user, booster_user):  # noqa: F811

@@ -3,9 +3,10 @@
 Covers:
 - The stages of an order have one text, the one of the web, whoever moves them
 - What the platform keeps is one figure, for the panel and for the commands of the admins
-- Discord names a category as the web does, and what is wrong with a payout as its messages do
+- Everybody names a category as the web does, and the state and what is wrong with a payout as its messages do
 - The board of the orders in Discord counts all of them, also the ones that it does not list
 - A team is a team and has a leader, in every refusal and in every notice
+- What the platform sends is a payout, and the example of its code looks like a real one
 - The invitation to the Discord server is one setting
 """
 
@@ -19,10 +20,13 @@ from pathlib import Path
 import pytest
 
 import app
+from app.models.advertiser_payment import AdvertiserPaymentStatus
 from app.models.booster_payment import BoosterPayment, PaymentStatus
 from app.models.customer_experience import STEP_INFO
 from app.models.order import BoostStep, OrderStatus
 from app.models.service import ServiceCategory
+from app.utils.code_generation import generate_payment_code
+from app.wording import CATEGORY_NAMES, PAYOUT_STATES, category_name
 from tests.test_advertiser_rates import _order
 from tests.test_booster_payments import _create_completed_order_with_booster
 from tests.test_sales_everywhere import catalogue, clients  # noqa: F401  fixtures
@@ -66,7 +70,8 @@ def _texts(path: Path) -> list[str]:
 
 @pytest.mark.parametrize("instead_of", [
     r"\b[Gg]roups?\b|\blead booster\b|\bLEAD\b|\bassembly\b|\bnot assembling\b", r"discord\.gg/",
-], ids=["Team and Leader", "the invitation of the settings"])
+    r"(Booster|Advertiser) Pays\b|write it in Payments\b|\bflagged for\b",
+], ids=["Team and Leader", "the invitation of the settings", "the pages of the payouts"])
 def test_every_text_has_the_same_names(instead_of):
     found = [
         (path.name, text) for path in sorted(APP.rglob("*.py")) if path.name != "config.py" for text in _texts(path)
@@ -74,6 +79,38 @@ def test_every_text_has_the_same_names(instead_of):
     ]
 
     assert found == []
+
+
+def test_a_payment_is_what_a_customer_sends_and_a_payout_what_the_platform_sends():
+    """A booster read "Payment not found" of what everything else calls their payout."""
+    of_payouts = [APP / "routers" / "booster_payments.py", APP / "routers" / "advertiser_payments.py", APP / "services" / "booster_payouts.py"]
+    found = [
+        (path.name, text) for path in of_payouts for text in _texts(path)
+        if re.search(r"\bpayments?\b", text, re.I) and re.search(r"\s", text) and not text.endswith(" Payments")  # the title of their routes
+    ]
+
+    assert found == []
+
+
+def test_nobody_gives_an_order_another_name():
+    """Order.sold_as always has one. Each route put its own in place of a missing one: "[Custom]", "[Unknown]", "[Deleted Service]"."""
+    found = [
+        (path.name, line.strip()) for path in sorted(APP.rglob("*.py")) for line in path.read_text(encoding="utf-8").splitlines()
+        if re.search(r"""(sold_as|_name_of)\(.*\)\)? or ["']|["']\[(Custom Order|Custom|Unknown|Unknown Service)\]["']""", line)
+    ]
+
+    assert found == []
+
+
+def test_the_example_of_a_payout_code_is_a_real_one():
+    """The ones of the forms had six characters, and the real ones have eight."""
+    web = (REPOSITORY / "frontend" / "src" / "utils" / "payouts.ts").read_text(encoding="utf-8")
+    code = generate_payment_code()
+
+    example = re.search(r"PAY-\w+", web)[0]
+
+    assert len(example) == len(code)
+    assert set(example.removeprefix("PAY-")) <= set("ABCDEFGHJKMNPQRSTUVWXYZ23456789") >= set(code.removeprefix("PAY-"))
 
 
 async def test_the_admins_read_the_same_earnings_in_discord_as_in_the_panel(bot_client, admin_client, db_session, customer_user):
@@ -122,6 +159,22 @@ async def test_discord_calls_a_payout_that_changed_a_payout(
     assert (refused.status_code, refused.json()["detail"]) == (
         409, "This payout no longer matches what is owed for its orders. An admin has to check it",
     )
+
+
+def test_a_category_has_the_name_of_the_web():
+    web = (REPOSITORY / "frontend" / "src" / "services" / "api" / "services.ts").read_text(encoding="utf-8")
+    table = re.search(r"^export const CATEGORY_DISPLAY.*?^\}", web, re.S | re.M)[0]
+
+    assert CATEGORY_NAMES == dict(re.findall(r"^  (\w+): '([^']+)',$", table, re.M)) and len(CATEGORY_NAMES) == 6
+    assert category_name(ServiceCategory.GIFT_CARD) == "Gift Card"  # it is not sold any more, and old orders have it
+
+
+def test_the_state_of_a_payout_has_the_name_of_discord_and_of_the_web():
+    """A refusal said "Payout is already awaiting_confirmation". bot/tests/test_looks.py compares the ones of Discord with the web."""
+    of_the_bot = re.search(r"^PAYOUT = (\{.*?^\})", (REPOSITORY / "bot" / "looks.py").read_text(encoding="utf-8"), re.S | re.M)[1]
+
+    assert PAYOUT_STATES == ast.literal_eval(of_the_bot)
+    assert PAYOUT_STATES.keys() == {status.value for status in PaymentStatus} == {status.value for status in AdvertiserPaymentStatus}
 
 
 async def test_discord_names_a_category_as_the_web(clients, catalogue):  # noqa: F811

@@ -1,4 +1,4 @@
-import { dayBegins, dayEnds, dayOf, formatDateTime } from '../../utils/format'
+import { counted, dayBegins, dayEnds, dayOf, formatDateTime, formatDuration, formatPercent } from '../../utils/format'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useSearchParams } from 'react-router'
 import { motion, type Variants } from 'framer-motion'
@@ -70,7 +70,7 @@ function DeltaBadge({ delta, invertColor = false }: DeltaBadgeProps) {
   return (
     <span className={`inline-flex items-center gap-1 text-xs font-semibold ${isGood ? 'text-green-400' : 'text-red-400'}`}>
       <Icon size={12} />
-      {isPositive ? '+' : ''}{delta.toFixed(1)}%
+      {formatPercent(delta, true)}
     </span>
   )
 }
@@ -260,7 +260,6 @@ export default function PerformancePage() {
                     <MetricCard
                       label="Total Completions"
                       value={String(perf.total_completions)}
-                      subtitle="orders"
                       color="text-wow-gold"
                     />
                   </motion.div>
@@ -268,23 +267,21 @@ export default function PerformancePage() {
                     <MetricCard
                       label="Average Rating"
                       value={perf.average_rating !== null ? `${perf.average_rating.toFixed(1)}` : '\u2014'}
-                      subtitle={perf.review_count > 0 ? `${perf.review_count} reviews` : undefined}
+                      subtitle={perf.review_count > 0 ? counted(perf.review_count, 'review') : undefined}
                       color="text-yellow-400"
                     />
                   </motion.div>
                   <motion.div variants={itemVariants}>
                     <MetricCard
                       label="Avg Response Time"
-                      value={perf.avg_response_time_minutes !== null ? `${perf.avg_response_time_minutes.toFixed(1)} min` : '\u2014'}
-                      subtitle="avg time"
+                      value={perf.avg_response_time_minutes !== null ? formatDuration(perf.avg_response_time_minutes) : '\u2014'}
                       color="text-blue-400"
                     />
                   </motion.div>
                   <motion.div variants={itemVariants}>
                     <MetricCard
                       label="Acceptance Rate"
-                      value={perf.acceptance_rate !== null ? `${Math.round(perf.acceptance_rate * 100)}%` : '\u2014'}
-                      subtitle="rate"
+                      value={perf.acceptance_rate !== null ? formatPercent(perf.acceptance_rate * 100) : '\u2014'}
                       color="text-green-400"
                     />
                   </motion.div>

@@ -15,6 +15,7 @@ from datetime import datetime, timedelta
 import pytest
 from sqlalchemy import select
 
+from app.models.audit import AuditLog
 from app.models.customer import Review
 from app.models.order import (
     AssemblyStatus, BoosterRole, Faction, Order, OrderBooster, OrderBoosterStatus as Place, OrderStatus, Region,
@@ -23,6 +24,7 @@ from app.models.user import User, UserRole
 from tests.test_bundle_orders import _bought, on_sale  # noqa: F401  a fixture
 from tests.test_order_price import _order
 from tests.test_price_guards import clients  # noqa: F401  a fixture
+from tests.test_who_hears import told  # noqa: F401  a fixture
 
 NOW = datetime(2026, 12, 30, 12)
 
@@ -145,12 +147,68 @@ async def test_the_page_of_an_order_names_what_was_bought_as_the_list_does(  # n
 
     for number, name in {
         bundle.order_number: "[BUNDLE] Weekly pack", service: test_service.name, asked.order_number: "[Custom] A heroic raid",
-        unnamed.order_number: None,
+        unnamed.order_number: "Custom Order",  # a request that was written on the web, where nobody asks for a name
     }.items():
         page = await _ok(customer.get(f"/orders/lookup/{number}"))
-        assert (page.get("service_name"), listed[number]) == (name, name)
-        # A request that was written on the web has no name of its own: Discord says what the web does (OrderLookup.tsx, Dashboard.tsx)
-        assert (await _ok(bot_client.get(f"/bot/orders/{number}")))["service_name"] == in_discord[number] == (name or "Custom Order")
+        assert page["service_name"] == listed[number] == name
+        assert (await _ok(bot_client.get(f"/bot/orders/{number}")))["service_name"] == in_discord[number] == name
+
+
+@pytest.mark.parametrize("asked, name", [
+    ("A heroic raid with two evenings, all the bosses and the loot of a tank", "[Custom] A heroic raid with two evenings, all the bosses an"),
+    (None, "Custom Order"),
+], ids=["what they wrote", "nothing written"])
+async def test_what_an_advertiser_books_has_that_name_in_its_ticket_and_in_the_audit_log(  # noqa: F811
+    asked, name, advertiser_client, bot_client, told, db_session,
+):
+    made = await _ok(advertiser_client.post("/advertiser/orders", json={
+        "customer_discord_id": "900000000000000555", "service_name": asked, "total_gold": 70_000, "character_name": "Thrall",
+        "character_realm": "Draenor", "region": "eu", "faction": "horde",
+    }))
+
+    ticket, = told.of("order-created")
+    written = await db_session.scalar(select(AuditLog.resource_name).where(AuditLog.resource_id == made["order_number"]))
+    seen = await _ok(bot_client.get(f"/bot/orders/{made['order_number']}"))
+    assert ticket["service_name"] == seen["service_name"] == name and written == f"{made['order_number']} - {name}"
+
+
+async def test_an_order_made_to_measure_has_one_name_for_everybody(
+    make, admin_client, advertiser_client, booster_client, bot_client, advertiser_user, booster_user, customer_client, db_session,
+):
+    """It was "[Custom]" for an advertiser, "[Unknown]" for a booster in Discord and "Unknown" for the admins who pay it."""
+    order = await make(
+        service=None, notes="Something else", advertiser_id=advertiser_user.id, booster_id=booster_user.id, status=OrderStatus.COMPLETED,
+        completed_at=NOW, advertiser_commission_rate_bp=1500,
+    )
+    place = OrderBooster(
+        order_id=order.id, booster_id=booster_user.id, role=BoosterRole.LEAD, status=Place.COMPLETED, payout_amount=650, accepted_at=NOW, completed_at=NOW,
+    )
+    db_session.add_all([place, Review(
+        id=uuid.uuid4(), order_id=order.id, customer_id=order.customer_id, booster_id=booster_user.id, rating=5, comment="Good", is_public=True,
+    )])
+    await db_session.commit()
+
+    def names(answer) -> set:
+        """What this order is called, however deep the answer has it."""
+        if isinstance(answer, list):
+            return set().union(*map(names, answer))
+        if not isinstance(answer, dict):
+            return set()
+        inside = set().union(*map(names, answer.values()))
+        is_this = order.order_number in (answer.get("order_number"), answer.get("number")) or answer.get("order_id") == str(order.id)
+        return inside | ({answer["service_name"]} if is_this and "service_name" in answer else set())
+
+    seen = {
+        path: names(await _ok(who.get(path))) for who, path in [
+            (admin_client, f"/orders/{order.id}"), (admin_client, "/orders/?page_size=100"), (admin_client, "/admin/booster-earnings"),
+            (admin_client, "/admin/advertiser-earnings"), (admin_client, "/admin/reviews"), (advertiser_client, "/advertiser/orders"),
+            (advertiser_client, "/advertiser/commission-pipeline"), (booster_client, "/orders/my-earnings"),
+            (customer_client, f"/customer/orders/{order.id}/review"), (bot_client, f"/bot/orders/{order.order_number}"),
+            (bot_client, f"/bot/boosters/{booster_user.discord_id}/orders"), (bot_client, f"/bot/advertiser/orders/{advertiser_user.discord_id}"),
+        ]
+    }
+
+    assert seen == dict.fromkeys(seen, {"Custom Order"})
 
 
 @pytest.mark.parametrize("what", ["submit-payment", "cancel"])

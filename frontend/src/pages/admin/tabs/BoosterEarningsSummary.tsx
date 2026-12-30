@@ -1,4 +1,4 @@
-import { formatGold } from '../../../utils/format'
+import { counted, formatGold } from '../../../utils/format'
 interface BoosterTotal {
   booster_id: string
   booster_name: string
@@ -56,7 +56,7 @@ export default function BoosterEarningsSummary({ boosterTotals, earningsLoading 
                   )}
                   <div>
                     <div className="font-bold">{booster.booster_name}</div>
-                    <div className="text-sm text-gray-400">{booster.order_count} {booster.order_count === 1 ? 'order' : 'orders'}</div>
+                    <div className="text-sm text-gray-400">{counted(booster.order_count, 'order')}</div>
                   </div>
                 </div>
               </div>

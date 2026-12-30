@@ -22,6 +22,7 @@ from app.models.service import Service
 from app.models.user import User
 from app.services.booster_stats import jobs, minutes_to_answer
 from app.services.operations_service import current_orders_of
+from app.wording import category_name
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -42,10 +43,10 @@ WEIGHT_ROLE_MATCH: float = 0.10
 
 # Reason display labels
 REASON_LABELS: dict[str, str] = {
-    "specialty": "{category} Specialist",
+    "specialty": "Specialist in {category}",
     "rating": "Top Rated",
     "workload": "Low Workload",
-    "availability": "Available Now",
+    "availability": "Available",
     "response_time": "Fast Responder",
     "role_match": "Role Match",
 }
@@ -206,7 +207,7 @@ def _top_reasons(
             continue
         label = REASON_LABELS[factor]
         if factor == "specialty" and order_category:
-            label = label.format(category=order_category.replace("_", " ").title())
+            label = label.format(category=category_name(order_category))
         reasons.append(label)
     return reasons
 

@@ -22,6 +22,7 @@ from config import Config
 from roll_embed import ROLE_LABELS, countdown, order_price, seconds_left
 from ticket_access import is_of, named_channels, take_out
 from validation import as_text
+from wording import counted
 
 logger = logging.getLogger(__name__)
 
@@ -494,7 +495,7 @@ def _build_invite_embed(team: dict, place: dict) -> discord.Embed:
     # Service, Character, Region from order_context
     embed.add_field(
         name="Service",
-        value=as_text(order_context.get("service_name") or "N/A"),
+        value=as_text(order_context.get("service_name") or looks.CUSTOM_ORDER),
         inline=True,
     )
     char_name = order_context.get("character_name", "?")
@@ -1146,7 +1147,7 @@ class RecruitmentCog(BaseCog):
         channel = ticket or guild.get_channel(Config.alerts_channel_id())
         embed = discord.Embed(
             title="The team is not complete",
-            description=f"The time to build the team for order **{number}** ({as_text(item['service_name'] or 'Custom Order')}) ran out.",
+            description=f"The time to build the team for order **{number}** ({as_text(item['service_name'] or looks.CUSTOM_ORDER)}) ran out.",
             color=discord.Color.orange(),
         )
         embed.add_field(name="Fill Status", value=f"{filled}/{required} slots filled", inline=True)
@@ -1264,7 +1265,7 @@ class RecruitmentCog(BaseCog):
 
         remaining = team["required_boosters"] - team["filled_slots"]
         if remaining > 0:
-            embed.set_footer(text=f"{remaining} slot(s) remaining | Use /invite @user1 @user2 to invite")
+            embed.set_footer(text=f"{counted(remaining, 'slot')} remaining | Use /invite @user1 @user2 to invite")
         else:
             embed.set_footer(text="All slots filled! Use /start to begin")
 

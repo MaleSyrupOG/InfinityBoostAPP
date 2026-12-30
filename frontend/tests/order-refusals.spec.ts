@@ -51,7 +51,7 @@ async function open(page: Page, path: string, answer: object) {
     const answers: Record<string, unknown> = {
       '/auth/me': USER, '/services': [SERVICE], '/services/s1': SERVICE, '/marketing/bundles': { bundles: [BUNDLE] },
       '/services/s1/price': { total_gold: 50000, full_price: 50000, sale_name: null }, '/marketing/bundles/bundle-1': BUNDLE,
-      '/advertiser/earnings': { current_rate: 0.15, current_rate_display: '15.00%', current_tier: 'Bronze' }, '/orders/lookup/WOW-0042': ORDER, '/games': [GAME],
+      '/advertiser/earnings': { current_rate: 0.15, current_rate_display: '15%', current_tier: 'Bronze' }, '/orders/lookup/WOW-0042': ORDER, '/games': [GAME],
       '/customer/orders/o1/has-review': { has_review: true },  // or its window opens by itself
       '/marketing/affiliate/balance': { balance: 0, has_balance: false }, '/customer/loyalty-balance': { balance: 0, has_balance: false },
       '/customer/discount-preview': { discount_percentage: 0 }, '/customer/characters': [CHARACTER], '/customer/favorites': [],

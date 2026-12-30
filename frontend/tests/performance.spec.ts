@@ -120,7 +120,7 @@ test.describe('PerformancePage — Performance Metrics', () => {
     await expect(page.getByText('Average Rating')).toBeVisible();
     await expect(page.getByText('23 reviews')).toBeVisible();
 
-    await expect(page.getByText('3.2 min')).toBeVisible();
+    await expect(page.getByText('~3 min')).toBeVisible();
     await expect(page.getByText('Avg Response Time')).toBeVisible();
 
     await expect(page.getByText('92%')).toBeVisible();

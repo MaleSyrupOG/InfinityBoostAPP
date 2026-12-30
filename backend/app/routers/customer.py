@@ -670,11 +670,11 @@ async def create_review(
     if order.service_id:
         service_result = await db.execute(select(Service).where(Service.id == order.service_id))
         service = service_result.scalar_one_or_none()
-    service_name = order.sold_as(service) or "[Deleted Service]"
+    service_name = order.sold_as(service)
 
     background_tasks.add_task(notify_bot_new_review, [one.discord_id for one in boosters if one.discord_id], {
         "order_number": order.raid_run.name if order.raid_run else order.order_number,  # who boosted in a run knows it by its name
-        "service_name": order.sold_as(service) or "Unknown",
+        "service_name": order.sold_as(service),
         "team": order.team_size > 1,
         "rating": review.rating,
         "communication_rating": review.communication_rating,
@@ -782,7 +782,7 @@ async def get_order_review(
         booster_id=review.booster_id,
         booster_name=booster_name,
         team_size=order.team_size,
-        service_name=order.sold_as(service) or "[Deleted Service]",
+        service_name=order.sold_as(service),
         created_at=review.created_at,
         updated_at=review.updated_at,
         communication_rating=review.communication_rating,
@@ -870,7 +870,7 @@ async def update_review(
         booster_id=review.booster_id,
         booster_name=booster_name,
         team_size=order.team_size,
-        service_name=order.sold_as(service) or "[Deleted Service]",
+        service_name=order.sold_as(service),
         created_at=review.created_at,
         updated_at=review.updated_at,
         communication_rating=review.communication_rating,
@@ -947,7 +947,7 @@ async def get_public_reviews(
             booster_id=review.booster_id,
             booster_name=booster.discord_username if booster else None,
             team_size=order.team_size,
-            service_name=order.sold_as(service) or "[Deleted Service]",
+            service_name=order.sold_as(service),
             created_at=review.created_at,
             updated_at=review.updated_at,
             communication_rating=review.communication_rating,
@@ -1349,7 +1349,7 @@ async def get_booster_reviews(
             booster_id=booster.id,
             booster_name=booster.discord_username,
             team_size=order.team_size,
-            service_name=order.sold_as(service) or "[Deleted Service]",
+            service_name=order.sold_as(service),
             created_at=review.created_at,
             updated_at=review.updated_at,
             communication_rating=review.communication_rating,

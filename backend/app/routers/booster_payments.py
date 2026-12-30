@@ -18,7 +18,7 @@ from app.own_days import FirstDay, LastDay
 from app.websocket import manager
 from app.services.booster_payouts import (
     OWED, jobs_of, names_of, open_payout_filter, open_payouts, owed_places, paid_orders, payout_order_ids, payouts_to_send, reservations,
-    what_it_pays,
+    what_it_pays, what_opens_it,
 )
 from app.middleware import rate_limit_payment_mutations
 from app.services.auth import ACCOUNT_IS_SUSPENDED, get_current_user, get_admin_user, has_role
@@ -32,6 +32,7 @@ from app.models.booster_payment import BoosterPayment, PaymentStatus, generate_p
 from app.models.order import Order, OrderBooster, PaymentStatus as OrderPaymentStatus
 from app.models.raid import RaidRun
 from app.models.transaction import Transaction, TransactionType, PaymentMethod
+from app.wording import PAYOUT_STATES
 
 _settings = get_settings()
 
@@ -80,6 +81,13 @@ class InitiatePaymentResponse(BaseModel):
     created_at: datetime
 
 
+class PaidOrder(BaseModel):
+    """What a payout pays, and what opens it: an order, or the raid run of some seats."""
+    order_number: str
+    order_id: UUID | None
+    run_number: int | None
+
+
 class PaymentResponse(BaseModel):
     """Public payment response - code is hidden."""
     model_config = ConfigDict(from_attributes=True)
@@ -97,6 +105,7 @@ class PaymentResponse(BaseModel):
     expires_at: datetime
     notes: str | None
     order_numbers: list[str]
+    orders: list[PaidOrder]
     wrong_amount: str | None = None  # why the booster says that they got another one
 
 
@@ -171,6 +180,7 @@ class UnpaidOrderInfo(BaseModel):
     """What is paid at once: an order, or a raid run with all of its seats."""
     order_ids: list[str]
     order_number: str  # or how the run is called: "RUN-12 (8 seats)"
+    run_number: int | None
     payout_amount: int
     completed_at: datetime | None
 
@@ -223,7 +233,8 @@ async def _public_payments(db: AsyncSession, payments: list[BoosterPayment]) -> 
             status=PaymentStatus.EXPIRED.value if p.is_expired else p.status.value,
             created_at=p.created_at, sent_at=p.sent_at, confirmed_at=p.confirmed_at,
             expires_at=p.expires_at, notes=p.notes,
-            order_numbers=what_it_pays([names.get(oid, ("Unknown", None)) for oid in ids[p.id]]), wrong_amount=wrong.get(str(p.id)),
+            order_numbers=what_it_pays([names.get(oid, ("Unknown", None)) for oid in ids[p.id]]),
+            orders=what_opens_it({oid: names[oid] for oid in ids[p.id] if oid in names}), wrong_amount=wrong.get(str(p.id)),
         )
         for p in payments
     ]
@@ -350,6 +361,7 @@ async def get_payout_queue(
             total_unpaid_gold=sum(one.gold for one in jobs), order_count=len(jobs), problem=ACCOUNT_IS_SUSPENDED if booster.is_banned else None,
             unpaid_orders=[UnpaidOrderInfo(
                 order_ids=[str(place.order_id) for place in one.places], order_number=one.name, payout_amount=one.gold,
+                run_number=run.number if (run := one.places[0].order.raid_run) else None,
                 completed_at=one.places[0].completed_at,
             ) for one in jobs],
         ))
@@ -404,20 +416,20 @@ async def mark_payment_sent(
     payment = result.scalar_one_or_none()
 
     if not payment:
-        raise HTTPException(status_code=404, detail="Payment not found")
+        raise HTTPException(status_code=404, detail="Payout not found")
     refuse_to_pay_oneself(admin, payment.booster_id)
 
     if payment.is_expired:
         payment.expire()
         await db.commit()
-        raise HTTPException(status_code=400, detail="Payment code has expired")
+        raise HTTPException(status_code=400, detail="Payout code has expired")
 
     await mark_sent(db, payment, admin, request)
     await db.commit()
     await tell_sent(db, payment, background_tasks, admin)
 
     return {
-        "message": "Payment marked as sent",
+        "message": "Payout marked as sent",
         "status": payment.status.value,
         "awaiting_confirmation_from": payment.booster.discord_username
     }
@@ -434,7 +446,7 @@ async def mark_sent(db: AsyncSession, payment: BoosterPayment, admin: User, requ
     try:
         payment.mark_as_sent()
     except ValueError:
-        raise HTTPException(status_code=400, detail=f"Payment cannot be marked sent from {payment.status.value} status")
+        raise HTTPException(status_code=400, detail=f"This payout cannot be marked as sent: it is {PAYOUT_STATES[payment.status.value]}")
 
     await log_audit_event(
         db=db,
@@ -502,14 +514,14 @@ async def get_payment_code(
     payment = result.scalar_one_or_none()
 
     if not payment:
-        raise HTTPException(status_code=404, detail="Payment not found")
+        raise HTTPException(status_code=404, detail="Payout not found")
 
     # Only the initiating admin can see the code
     if payment.admin_id != admin.id:
         raise HTTPException(status_code=403, detail="Only the initiating admin can view this code")
 
     if payment.status not in (PaymentStatus.PENDING, PaymentStatus.AWAITING_CONFIRMATION) or payment.is_expired:
-        raise HTTPException(status_code=400, detail="Payment code is no longer active")
+        raise HTTPException(status_code=400, detail="Payout code is no longer active")
 
     return {
         "payment_code": payment.payment_code,
@@ -532,11 +544,11 @@ async def renew_expired_code(
         .where(BoosterPayment.id == payment_id).with_for_update()
     )
     if not payment:
-        raise HTTPException(404, "Payment not found")
+        raise HTTPException(404, "Payout not found")
     if payment.admin_id != admin.id:
         raise HTTPException(403, "Only the initiating admin can renew this code")
     if not payment.sent_at or not (payment.is_expired or payment.status == PaymentStatus.EXPIRED):
-        raise HTTPException(409, "Only expired codes on sent payments can be renewed")
+        raise HTTPException(409, "Only expired codes on sent payouts can be renewed")
     if payment.order_ids is not None:
         await _locked_payout_rows(db, payment.booster_id, payment.amount, [str(i) for i in payout_order_ids(payment)])
     previous = payment.status.value
@@ -574,14 +586,14 @@ async def cancel_payment(
     payment = result.scalar_one_or_none()
 
     if not payment:
-        raise HTTPException(status_code=404, detail="Payment not found")
+        raise HTTPException(status_code=404, detail="Payout not found")
 
     if payment.sent_at and payment.status in (PaymentStatus.AWAITING_CONFIRMATION, PaymentStatus.EXPIRED):
         raise HTTPException(409, "Gold already marked sent. Confirm receipt or renew the expired code.")
     try:
         payment.cancel()
     except ValueError:
-        raise HTTPException(status_code=400, detail=f"Cannot cancel a {payment.status.value} payment")
+        raise HTTPException(status_code=400, detail=f"This payout cannot be cancelled: it is {PAYOUT_STATES[payment.status.value]}")
 
     await log_audit_event(
         db=db,
@@ -600,7 +612,7 @@ async def cancel_payment(
     await db.commit()
     background_tasks.add_task(_refresh_payout_views, payment.booster.discord_id, admin.discord_id)
 
-    return {"message": "Payment cancelled", "status": payment.status.value}
+    return {"message": "Payout cancelled", "status": payment.status.value}
 
 
 @router.get("", response_model=PaymentListResponse)
@@ -706,7 +718,7 @@ async def get_my_payments(
 ):
     """Get the current booster's payments. Codes are NOT included."""
     if not (has_role(user, "booster") or has_role(user, "admin")):
-        raise HTTPException(status_code=403, detail="Only boosters can view their payments")
+        raise HTTPException(status_code=403, detail="Only boosters can view their payouts")
 
     result = await db.execute(
         select(BoosterPayment)
@@ -771,7 +783,7 @@ async def get_my_history(
 ):
     """Get paginated payout history with search, date filtering, and summary stats."""
     if not (has_role(user, "booster") or has_role(user, "admin")):
-        raise HTTPException(status_code=403, detail="Only boosters can view their payments")
+        raise HTTPException(status_code=403, detail="Only boosters can view their payouts")
 
     base_filter = [BoosterPayment.booster_id == user.id]
 
@@ -920,16 +932,16 @@ async def flag_payment_amount(
         .where(BoosterPayment.id == payment_id).with_for_update(of=BoosterPayment)
     )
     if not payment:
-        raise HTTPException(status_code=404, detail="Payment not found")
+        raise HTTPException(status_code=404, detail="Payout not found")
     if payment.booster_id != user.id:
-        raise HTTPException(status_code=403, detail="This payment is not yours")
+        raise HTTPException(status_code=403, detail="This payout is not yours")
     return await _say_wrong_amount(db, payment, user, data.reason, background_tasks)
 
 
 async def _say_wrong_amount(
     db: AsyncSession, payment: BoosterPayment, user: User, reason: str, background_tasks: BackgroundTasks,
 ) -> dict:
-    """The booster got another amount: the admin who sent it hears it, and Booster Pays shows it. The caller locked the payment."""
+    """The booster got another amount: the admin who sent it hears it, and Booster Payouts shows it. The caller locked the payment."""
     # The code can have run out: that says nothing about the gold.
     if payment.status != PaymentStatus.AWAITING_CONFIRMATION:
         raise HTTPException(status_code=400, detail=_why_not(payment))
@@ -963,7 +975,7 @@ async def _say_wrong_amount(
         )
 
     return {
-        "message": "Payment flagged for review",
+        "message": "The amount is marked as wrong",
         "payment_id": str(payment.id),
     }
 
@@ -1006,7 +1018,7 @@ async def _locked_payout_rows(
     except (ValueError, TypeError):
         raise HTTPException(422, "Invalid payout order identifiers")
     if not ids or len(ids) != len(set(ids)):
-        raise HTTPException(422, "A payout has to name the orders that it pays, each one once. Start it in Booster Pays")
+        raise HTTPException(422, "A payout has to name the orders that it pays, each one once. Start it in Booster Payouts")
 
     result = await db.execute(
         select(OrderBooster, Order.order_number, and_(*OF_A_TEAM))
@@ -1054,7 +1066,7 @@ async def _process_payment_confirmation(
                 payment_method=PaymentMethod.TRADE,
                 character_received="Booster Payout",
                 realm_received="N/A",
-                notes=f"Booster payment {payment.id} / participation {ob.id}",
+                notes=f"Booster payout {payment.id} / participation {ob.id}",
             ))
             ob.payment_status = OrderPaymentStatus.PAID
 
@@ -1101,22 +1113,22 @@ async def confirm_payment(
     payment = result.scalar_one_or_none()
 
     if not payment:
-        raise HTTPException(status_code=404, detail="Invalid payment code")
+        raise HTTPException(status_code=404, detail="Invalid payout code")
 
     if payment.booster_id != user.id:
-        raise HTTPException(status_code=403, detail="This payment code is not for you")
+        raise HTTPException(status_code=403, detail="This payout code is not for you")
 
     # Check expiry before model validation (expire needs special handling: commit + raise)
     if payment.is_expired:
         payment.expire()
         await db.commit()
-        raise HTTPException(status_code=400, detail="Payment code has expired")
+        raise HTTPException(status_code=400, detail="Payout code has expired")
 
     # Model validates transition (only AWAITING_CONFIRMATION -> CONFIRMED is allowed)
     try:
         payment.confirm()
     except ValueError:
-        raise HTTPException(status_code=400, detail=f"Payment cannot be confirmed from {payment.status.value} status")
+        raise HTTPException(status_code=400, detail=_why_not(payment))
 
     order_numbers, team_orders = await _process_payment_confirmation(payment, user, db)
     await db.commit()
@@ -1143,7 +1155,7 @@ async def confirm_payment(
         )
 
     return {
-        "message": "Payment confirmed successfully",
+        "message": "Payout confirmed",
         "amount": payment.amount,
         "confirmed_at": payment.confirmed_at.isoformat(),
         "orders_updated": len(order_numbers)
@@ -1190,7 +1202,7 @@ async def bot_confirm_payment(
         paid = payout_order_ids(payment)
         return {
             "success": True,
-            "message": "Payment already confirmed",
+            "message": "Payout already confirmed",
             "amount": payment.amount,
             "orders_updated": len(what_it_pays(list((await names_of(db, paid)).values()))),
             "all_confirmed": await _all_participations_paid(db, paid),
@@ -1231,7 +1243,7 @@ async def bot_confirm_payment(
 
     return {
         "success": True,
-        "message": "Payment confirmed!",
+        "message": "Payout confirmed!",
         "amount": payment.amount,
         "orders_updated": len(order_numbers),
         "all_confirmed": all_confirmed,
@@ -1270,9 +1282,9 @@ async def bot_payouts_to_send(
     db: AsyncSession = Depends(get_db),
     _: bool = Depends(_verify_bot_key),
 ):
-    """What /payout-export pays for these orders and raid runs: what Booster Pays owes and nobody has paid or reserved.
+    """What /payout-export pays for these orders and raid runs: what Booster Payouts owes and nobody has paid or reserved.
 
-    For the admins who open Booster Pays on the web: the role of Discord says nothing about their permissions.
+    For the admins who open Booster Payouts on the web: the role of Discord says nothing about their permissions.
     """
     return await payouts_to_send(db, orders, await discord_admin(db, admin_discord_id, MANAGE_PAYMENTS))
 
@@ -1288,7 +1300,7 @@ async def bot_open_payouts(
     data: ExportRequest, request: Request, background_tasks: BackgroundTasks, db: AsyncSession = Depends(get_db),
     admin: User = discord_permission(MANAGE_PAYMENTS),
 ):
-    """Open them, with the rules of Booster Pays, and give the list for the addon: opening them is what reserves their orders, so it comes
+    """Open them, with the rules of Booster Payouts, and give the list for the addon: opening them is what reserves their orders, so it comes
     before their gold. One that another admin has opened meanwhile is left out, with who has it."""
     results = await _open_each(db, data.items, admin, request, background_tasks)
     names = dict((await db.execute(select(User.id, User.discord_username).where(User.id.in_([one.booster_id for one in results])))).all())

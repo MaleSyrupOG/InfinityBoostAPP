@@ -51,6 +51,9 @@ services:
       - ../frontend/src/App.tsx:/frontend/src/App.tsx:ro
       # The stages of an order, which have the same words on both sides
       - ../frontend/src/utils/boostSteps.ts:/frontend/src/utils/boostSteps.ts:ro
+      # The words of a payout, and the names of the categories
+      - ../frontend/src/utils/payouts.ts:/frontend/src/utils/payouts.ts:ro
+      - ../frontend/src/services/api/services.ts:/frontend/src/services/api/services.ts:ro
       # What a real server gives to the backend and to the bot, and what the bot reads
       - ../docker-compose.yml:/docker-compose.yml:ro
       - ../bot/config.py:/bot/config.py:ro
@@ -79,6 +82,8 @@ services:
       # The names and the colours of the web, which are the ones of the bot, and the list of its commands
       - ../frontend/src/utils/status.ts:/frontend/src/utils/status.ts:ro
       - ../frontend/src/utils/boostSteps.ts:/frontend/src/utils/boostSteps.ts:ro
+      - ../frontend/src/utils/payouts.ts:/frontend/src/utils/payouts.ts:ro
+      - ../frontend/src/services/api/services.ts:/frontend/src/services/api/services.ts:ro
       - ../docs/discord-bot-commands.md:/docs/discord-bot-commands.md:ro
       # The guides of the addon name them too, and the bot names what the addon exports
       - ../addon/DISCORD_GUIDE.md:/addon/DISCORD_GUIDE.md:ro

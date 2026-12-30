@@ -18,6 +18,7 @@ from discord import app_commands
 
 from cogs.base import RoleNeeded
 from config import Config
+from wording import counted
 
 logger = logging.getLogger(__name__)
 
@@ -69,7 +70,7 @@ class ErrorAlertTracker:
         """Return a human-readable summary for the given category."""
         count = len(self.errors.get(category, []))
         minutes = self.window_seconds // 60
-        return f"{count} errors in the last {minutes} minutes"
+        return f"{counted(count, 'error')} in the last {counted(minutes, 'minute')}"
 
 
 async def _send_alert(

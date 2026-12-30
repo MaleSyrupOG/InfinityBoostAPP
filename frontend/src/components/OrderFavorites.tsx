@@ -1,4 +1,4 @@
-import { utcDate } from '../utils/format'
+import { formatDate } from '../utils/format'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import { useGoToOrder } from '../hooks/useGoToOrder'
@@ -73,14 +73,6 @@ export default function OrderFavorites() {
     )
   }
 
-  const formatDate = (dateString: string | null) => {
-    if (!dateString) return 'Never used'
-    return utcDate(dateString).toLocaleDateString('en-US', {
-      month: 'short',
-      day: 'numeric',
-    })
-  }
-
   return (
     <div className="card p-6">
       <h3 className="text-lg font-bold mb-4 flex items-center gap-2">
@@ -104,7 +96,7 @@ export default function OrderFavorites() {
                 </div>
                 <div className="flex items-center gap-3 mt-2 text-xs text-gray-500">
                   <span>Used {favorite.times_used}x</span>
-                  <span>Last: {formatDate(favorite.last_used_at)}</span>
+                  <span>Last: {favorite.last_used_at ? formatDate(favorite.last_used_at) : 'Never used'}</span>
                 </div>
               </div>
 

@@ -104,7 +104,7 @@ async def test_an_admin_earns_nothing_with_the_orders_that_they_book(
     assert order.by_advertiser is earns
     assert ("[Booked by an admin]" in order.notes) is (not earns)
     if how == "/book-order":
-        assert (made.json()["advertiser_cut"], made.json()["commission_rate_display"]) == ((15_000, "15.00%") if earns else (0, None))
+        assert (made.json()["advertiser_cut"], made.json()["commission_rate_display"]) == ((15_000, "15%") if earns else (0, None))
 
 
 async def test_an_admin_without_the_permission_of_the_orders_books_nothing(book, account, customer_user, db_session):  # noqa: F811

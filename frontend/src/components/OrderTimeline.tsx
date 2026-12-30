@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { customerApi, OrderProgress } from '../services/api'
 import { orderStatus } from '../utils/status'
-import { formatDateTime } from '../utils/format'
+import { formatDateTime, formatPercent } from '../utils/format'
 
 interface OrderTimelineProps {
   orderId: string
@@ -98,7 +98,7 @@ function OrderTimeline({ orderId, orderStatus, createdAt, completedAt }: OrderTi
                   {update.progress_percent !== null && (
                     <div className="ml-4">
                       <div className="text-2xl font-bold text-wow-gold">
-                        {update.progress_percent}%
+                        {formatPercent(update.progress_percent)}
                       </div>
                     </div>
                   )}

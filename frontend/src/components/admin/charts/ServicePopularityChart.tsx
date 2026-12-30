@@ -1,4 +1,4 @@
-import { formatGold } from '../../../utils/format'
+import { counted, formatGold } from '../../../utils/format'
 import { ReactNode } from 'react'
 import {
   BarChart,
@@ -32,7 +32,7 @@ function renderServiceTooltip(props: { active?: boolean; payload?: ReadonlyArray
     <div style={TOOLTIP_STYLE}>
       <div className="font-bold text-white mb-1">{service.name}</div>
       <div className="text-wow-gold">{formatGold(service.total_revenue)}</div>
-      <div className="text-[11px] text-gray-400">{service.total_orders} orders</div>
+      <div className="text-[11px] text-gray-400">{counted(service.total_orders, 'order')}</div>
     </div>
   )
 }

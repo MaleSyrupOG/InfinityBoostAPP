@@ -5,6 +5,7 @@ import re
 
 import aiohttp
 
+import looks
 from config import Config
 from paid_to_advertiser import SAY_IT, they_know
 from shared_api import SharedAPIClient
@@ -23,15 +24,15 @@ def set_bot(bot_instance):
     _bot = bot_instance
 
 
-# Feedback button view for order completion
+# The button to review an order that is completed
 class FeedbackView(discord.ui.View):
     def __init__(self, order_number: str):
         super().__init__(timeout=None)  # Persistent view
         self.order_number = order_number
-        # Add link button to leave feedback on web app
+        # It opens the page of the order, where the review is written
         feedback_url = f"{Config.FRONTEND_URL}/lookup?order={order_number}"
         self.add_item(discord.ui.Button(
-            label="Leave Feedback",
+            label=looks.LEAVE_A_REVIEW,
             style=discord.ButtonStyle.primary,
             emoji="\u2b50",
             url=feedback_url
@@ -181,7 +182,7 @@ class PayoutConfirmButton(discord.ui.DynamicItem[discord.ui.Button],
         if not _PAYMENT_CODE_RE.match(self.payment_code):
             logger.warning("[Payout] Invalid payment code format: %s", self.payment_code)
             await interaction.followup.send(
-                "Invalid payout code format. Expected PAY-XXXXXX. Please try `/confirm-payout` instead.",
+                f"Invalid payout code format. Expected {looks.PAYOUT_CODE}. Please try `/confirm-payout` instead.",
                 ephemeral=True,
             )
             return
@@ -299,9 +300,9 @@ class PayoutShowButton(discord.ui.DynamicItem[discord.ui.Button],
             )
 
 
-class WrongAmountModal(discord.ui.Modal, title="The amount is wrong"):
+class WrongAmountModal(discord.ui.Modal, title=looks.WRONG_AMOUNT["button"]):
     reason = discord.ui.TextInput(
-        label="What did you get?", placeholder="I got 80,000g and the message says 86,000g", max_length=500,
+        label=looks.WRONG_AMOUNT["asks"], placeholder=looks.WRONG_AMOUNT["example"], max_length=500,
         style=discord.TextStyle.paragraph,
     )
 
@@ -315,7 +316,7 @@ class WrongAmountModal(discord.ui.Modal, title="The amount is wrong"):
         if answer is None:
             text = "Could not reach the server. Please try again later."
         else:
-            text = answer.get("error") or "An admin will look at it. Confirm the payout when the gold is right."
+            text = answer.get("error") or looks.WRONG_AMOUNT["thanks"]
         await interaction.followup.send(text, ephemeral=True)
 
 
@@ -325,7 +326,7 @@ class PayoutFlagButton(discord.ui.DynamicItem[discord.ui.Button],
 
     def __init__(self, payment_code: str, booster_discord_id: str):
         super().__init__(discord.ui.Button(
-            label="Amount Is Wrong", style=discord.ButtonStyle.secondary,
+            label=looks.WRONG_AMOUNT["button"], style=discord.ButtonStyle.secondary,
             custom_id=f"payout:flag:{payment_code}:{booster_discord_id}",
         ))
         self.payment_code = payment_code

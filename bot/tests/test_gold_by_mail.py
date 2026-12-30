@@ -278,7 +278,8 @@ STRANGER = _arrived(
     "WOW-0015", given_by=None, tick=False, notes=["Stranger-Draenor is not a character of Bruno that we know. Say who gave it."], outcomes=[
         {"given_by": "advertiser", "happens": "The order starts.", "left": 0, "why_not": None},
         {"given_by": "customer", "happens": "20,000g is left to pay.", "left": 20_000, "why_not": None}])
-AGAIN = _arrived("WOW-0016", tick=False, doubts=["It looks like the one that Goldie wrote down on 28 Dec."])
+AT = "<t:4071067200:f>"  # 2 January 2099, 20:00 UTC
+AGAIN = _arrived("WOW-0016", tick=False, doubts=[f"It looks like the one that Goldie wrote down on {AT}."])
 NOBODY = _arrived(None, tick=False, outcomes=[], why_not="No order has this code.")
 
 
@@ -308,11 +309,13 @@ async def test_it_shows_what_each_mail_would_do(arrived, fake_api):
     assert text.startswith("Nothing is written down yet.")
     assert "☑️ **WOW-0012**, 80,000g from `Brunobank-Ragnaros`: The order starts. Bruno keeps 20,000g." in text
     assert "▫️ **WOW-0015**, 80,000g from `Brunobank-Ragnaros`: Stranger-Draenor is not a character of Bruno that we know." in text
-    assert "It looks like the one that Goldie wrote down on 28 Dec." in text and "**PAY-7F3K9Q2M**, 80,000g" in text and "No order has this code." in text
+    assert f"It looks like the one that Goldie wrote down on {AT}." in text and "**PAY-7F3K9Q2M**, 80,000g" in text and "No order has this code." in text
     options = [(option.label, option.value, option.default) for option in _menu(shown).options]
     assert options == [
         ("WOW-0012, 80,000g from Bruno", "0:advertiser", True), ("WOW-0015, 80,000g from Bruno", "1:advertiser", False),
         ("WOW-0015, 80,000g from Ana", "1:customer", False), ("WOW-0016, 80,000g from Bruno", "2:advertiser", False)]
+    # Discord writes an hour on the clock of who reads it in a message, and not in a menu
+    assert "wrote down on 02 Jan 2099" in _menu(shown).options[-1].description and "<t:" not in str(shown.view.to_components())
     assert all(shown.private)
 
 

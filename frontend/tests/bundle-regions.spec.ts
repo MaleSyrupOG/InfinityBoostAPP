@@ -142,7 +142,7 @@ test('the page says how many are left, until when, and how many were sold', asyn
   await open(page, '/bundle/bundle-1', { bundle: { max_purchases: 9, times_purchased: 6, ends_at: '2099-01-15T12:00:00' } });
 
   await expect(page.getByText('Only 3 of 9 bundles remaining!')).toBeVisible();
-  await expect(page.getByText('Available until 1/15/2099')).toBeVisible();
+  await expect(page.getByText('Available until Jan 15, 2099')).toBeVisible();
   await expect(page.getByText('6 players bought this bundle')).toBeVisible();
 });
 

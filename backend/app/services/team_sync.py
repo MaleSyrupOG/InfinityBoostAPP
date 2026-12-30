@@ -26,6 +26,7 @@ from app.services.notification_service import (
 )
 from app.services.push_service import push_soon
 from app.websocket import manager
+from app.wording import counted
 
 logger = logging.getLogger(__name__)
 
@@ -109,7 +110,7 @@ def team_state(order: Order) -> dict:
         "customer_discord_id": order.customer.discord_id,
         # What the message of an invitation says of the order, whoever sends it
         "order": {
-            "service_name": order.sold_as(service) or "Unknown",
+            "service_name": order.sold_as(service),
             "total_gold": order.total_gold,
             "needs_price": order.needs_price,
             "paid_with_balance": order.paid_with_balance,
@@ -216,7 +217,7 @@ async def tell_invited(db: AsyncSession, order: Order, slot: OrderBooster, guest
     await tell(
         db, order, guest, "Team Invitation",
         f"{sender.discord_username} invites you to order {order.order_number} as {ROLE_LABELS[slot.role.value]}. "
-        f"You have {minutes} minute{'s' if minutes != 1 else ''} to answer in Assigned.",
+        f"You have {counted(minutes, 'minute')} to answer in Assigned.",
         "/booster/assigned",
         {"type": "team_invitation", "data": {
             "order_id": str(order.id), "order_number": order.order_number, "invitation_id": str(slot.id),
@@ -233,7 +234,7 @@ async def tell_leader(db: AsyncSession, order: Order, leader: User, *, chosen: b
     comes with its places.
     """
     missing = order.required_boosters - (filled_team_slots(order.order_boosters) if chosen else 1)
-    todo = f"Invite {missing} more booster{'s' if missing > 1 else ''} in My Orders to start it." if missing \
+    todo = f"Invite {counted(missing, 'more booster')} in My Orders to start it." if missing \
         else "It is complete: start it in My Orders."
     await tell(
         db, order, leader, "You Lead a Team",
@@ -365,7 +366,7 @@ async def announce_status(
 
         await tell_customer(db, order, notify_payment_again(db, order, tasks))
         name = order.sold_as(await db.get(Service, order.service_id) if order.service_id else None)
-        tasks.add_task(open_payment_ticket, db, order, name or "Custom Order", again=True)
+        tasks.add_task(open_payment_ticket, db, order, name, again=True)
     elif now == OrderStatus.IN_PROGRESS and order.booster_id:
         await tell_customer(db, order, notify_order_status_change(db, order, before, order.status, tasks=tasks))
         booster = await db.get(User, order.booster_id)

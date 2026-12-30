@@ -2,7 +2,7 @@ import { expect, test, type Page, type WebSocketRoute } from '@playwright/test';
 import { ABYSS_NAME, CLASSES, CREW, inDays, member, MY_SIGNUP, RAID, row, RUN, TABLE } from './raids-data';
 
 /** The night of a raid run on the web: its leader starts it and says how it went, each one reads their line and can say that it is not right, an
- *  admin closes it, and Booster Pays pays it at once. The API is mocked: its rules and its gold are in backend/tests/test_raid_night.py,
+ *  admin closes it, and Booster Payouts pays it at once. The API is mocked: its rules and its gold are in backend/tests/test_raid_night.py,
  *  test_raid_returns.py and test_raid_payouts.py, and the same steps in Discord in bot/tests/test_raid_night.py. */
 
 const BOOSTER = {
@@ -386,7 +386,7 @@ test('a part of a seat goes back with its receipt once the run is closed', async
   await expect(refund).toContainText('Receipt confirmed');
   expect(server.sent[0]).toEqual({ method: 'POST', path: '/orders/o-1/refund/confirm', body: { code: 'REF-ABCDEF123456' } });
   // A seat has no team, and its opinion is of who boosted in the run
-  await expect(page.getByText(/feedback/i).first()).toBeVisible();
+  await expect(page.getByText('How was your experience?')).toBeVisible();
   await expect(page.locator('body')).not.toContainText(/a team of|this team/i);
 });
 
@@ -552,12 +552,12 @@ test('whoever finished it and was left out is paid too', async ({ page }) => {
   expect(server.sent[0].path).toBe('/admin/raids/12/boosters/b-3/pay');
 });
 
-// ----------------------------------------------------------------------------------------- Booster Pays
+// ----------------------------------------------------------------------------------------- Booster Payouts
 
-test('a run is one line of Booster Pays, and it is paid at once', async ({ page }) => {
+test('a run is one line of Booster Payouts, and it is paid at once', async ({ page }) => {
   const item = {
     booster_id: 'b-2', booster_name: 'Bea', booster_discord_id: '2', total_unpaid_gold: 370500, order_count: 1, problem: 'Their account is suspended',
-    unpaid_orders: [{ order_ids: ['o-1', 'o-2'], order_number: 'RUN-12 (2 seats)', payout_amount: 370500, completed_at: '2026-12-30T10:00:00' }],
+    unpaid_orders: [{ order_ids: ['o-1', 'o-2'], order_number: 'RUN-12 (2 seats)', run_number: 12, payout_amount: 370500, completed_at: '2026-12-30T10:00:00' }],
   };
   const server = await open(page, '/admin/payments/booster', {
     user: ADMIN, answers: {

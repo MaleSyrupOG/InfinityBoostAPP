@@ -1,5 +1,13 @@
 const LOCALE = 'en-US'
 const compact = new Intl.NumberFormat(LOCALE, { notation: 'compact', maximumFractionDigits: 1 })
+const percent = new Intl.NumberFormat(LOCALE, { maximumFractionDigits: 2 })
+const change = new Intl.NumberFormat(LOCALE, { maximumFractionDigits: 2, signDisplay: 'exceptZero' })
+
+/** "1 order" and "2 orders". `many` is for a word that does not only take an s: entries. The backend and the bot have it too. */
+export const counted = (count: number, one: string, many = `${one}s`) => `${count.toLocaleString(LOCALE)} ${count === 1 ? one : many}`
+
+/** "15%" and "87.5%". `signed` is for how much something went up or down: "+12.5%". */
+export const formatPercent = (value: number, signed = false) => `${(signed ? change : percent).format(value)}%`
 
 export function formatGold(amount: number): string {
   return `${amount.toLocaleString(LOCALE)}g`
@@ -93,9 +101,18 @@ export const showTimes = (text: string): string =>
 
 /** About how long something lasts: "~2h 30m". */
 export function formatDuration(minutes: number): string {
-  const hours = Math.floor(minutes / 60), rest = minutes % 60
-  if (!hours) return `~${minutes} min`
+  const whole = Math.round(minutes), hours = Math.floor(whole / 60), rest = whole % 60
+  if (!hours) return `~${whole} min`
   return rest ? `~${hours}h ${rest}m` : `~${hours}h`
+}
+
+/** How long ago something was: "5m ago". After a week it says the day. */
+export function timeAgo(value: string): string {
+  const minutes = Math.floor((Date.now() - utcDate(value).getTime()) / 60_000), hours = Math.floor(minutes / 60), days = Math.floor(hours / 24)
+  if (minutes < 1) return 'just now'
+  if (hours < 1) return `${minutes}m ago`
+  if (days < 1) return `${hours}h ago`
+  return days < 7 ? `${days}d ago` : formatDate(value)
 }
 
 export function formatDateTime(value: string, year?: 'numeric'): string {

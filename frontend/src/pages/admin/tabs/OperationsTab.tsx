@@ -4,22 +4,14 @@ import { Navigate, useSearchParams } from 'react-router'
 import { useAuth } from '../../../context/AuthContext'
 import { hasRole } from '../../../services/api/auth'
 import { ROUTES } from '../../../constants/routes'
-import { operationsApi, SLAConfig, SLABreach, BoosterShift } from '../../../services/api'
+import { BoosterShift, categoryName, categoryOptions, operationsApi, SLABreach, SLAConfig } from '../../../services/api'
 import BoosterRanking from './BoosterRanking'
-import { deadline } from '../../booster/shared/RollCountdown'
 import { DataTable, type Column, SlidePanel, ConfirmAction, useToast } from '../../../components/admin/shared'
 import { FailedQuery } from '../../../components/ui/QueryError'
+import OrderLink from '../../../components/admin/OrderLink'
 import StatusBadge from '../../../components/ui/StatusBadge'
 import { apiReason } from '../../../utils/apiError'
-import { utcDate } from '../../../utils/format'
-
-const categoryOptions = [
-  { value: 'MYTHIC_PLUS', label: 'Mythic+' },
-  { value: 'RAID', label: 'Raids' },
-  { value: 'PVP', label: 'PvP' },
-  { value: 'LEVELING', label: 'Leveling' },
-  { value: 'ACHIEVEMENT', label: 'Achievements' },
-]
+import { formatDateTime, formatDuration, formatPercent } from '../../../utils/format'
 
 export default function OperationsTab() {
   const { user, isAuthenticated } = useAuth()
@@ -104,7 +96,7 @@ export default function OperationsTab() {
       header: 'Order',
       sortable: true,
       render: (breach) => (
-        <span className="font-medium">{breach.order_number || breach.order_id.slice(0, 8)}</span>
+        <OrderLink number={breach.order_number || breach.order_id.slice(0, 8)} id={breach.order_id} />
       ),
     },
     {
@@ -126,7 +118,7 @@ export default function OperationsTab() {
       header: 'Expected By',
       sortable: true,
       render: (breach) => (
-        <span className="text-gray-400">{utcDate(breach.expected_by).toLocaleString('en-US')}</span>
+        <span className="text-gray-400">{formatDateTime(breach.expected_by)}</span>
       ),
     },
     {
@@ -135,7 +127,7 @@ export default function OperationsTab() {
       sortable: true,
       render: (breach) => (
         <span className="text-red-400">
-          {breach.time_over_minutes ? `+${breach.time_over_minutes}min` : '-'}
+          {breach.time_over_minutes ? formatDuration(breach.time_over_minutes) : '-'}
         </span>
       ),
     },
@@ -152,19 +144,19 @@ export default function OperationsTab() {
       key: 'start_time',
       header: 'Start',
       sortable: true,
-      render: (shift) => <span>{deadline(shift.start_time).toLocaleString('en-US')}</span>,
+      render: (shift) => <span>{formatDateTime(shift.start_time)}</span>,
     },
     {
       key: 'end_time',
       header: 'End',
       sortable: true,
-      render: (shift) => <span>{deadline(shift.end_time).toLocaleString('en-US')}</span>,
+      render: (shift) => <span>{formatDateTime(shift.end_time)}</span>,
     },
     {
       key: 'specialties',
       header: 'Specialties',
       render: (shift) => (
-        <span>{shift.specialties.length > 0 ? shift.specialties.join(', ') : 'Any'}</span>
+        <span>{shift.specialties.length > 0 ? shift.specialties.map(categoryName).join(', ') : 'Any'}</span>
       ),
     },
     {
@@ -243,7 +235,7 @@ export default function OperationsTab() {
               </div>
               <div className="bg-midnight-deep rounded-lg p-4 text-center">
                 <div className={`text-2xl font-bold ${slaStatsData.data.breach_rate > 10 ? 'text-red-400' : slaStatsData.data.breach_rate > 5 ? 'text-yellow-400' : 'text-green-400'}`}>
-                  {slaStatsData.data.breach_rate}%
+                  {formatPercent(slaStatsData.data.breach_rate)}
                 </div>
                 <div className="text-xs text-gray-400">Breach Rate</div>
               </div>
@@ -266,13 +258,13 @@ export default function OperationsTab() {
                 <div key={config.id} className="bg-midnight-deep rounded-lg p-3 flex items-center justify-between">
                   <div className="flex-1">
                     <span className="font-medium">
-                      {config.is_global ? 'Global Default' : config.category ? `Category: ${config.category}` : `Service: ${config.service_id?.slice(0, 8)}...`}
+                      {config.is_global ? 'Global Default' : config.category ? `Category: ${categoryName(config.category)}` : `Service: ${config.service_id?.slice(0, 8)}...`}
                     </span>
                     <div className="text-xs text-gray-400 mt-1">
                       Assign: {config.max_assignment_time}min | Start: {config.max_start_time}min | Complete: {config.max_completion_time || 'N/A'}min
                     </div>
                     <div className="text-xs text-gray-500 mt-0.5">
-                      Warn: {config.warning_threshold}% | Critical: {config.critical_threshold}%
+                      Warn: {formatPercent(config.warning_threshold)} | Critical: {formatPercent(config.critical_threshold)}
                     </div>
                   </div>
                   <div className="flex items-center gap-2">
@@ -358,7 +350,7 @@ export default function OperationsTab() {
             <label className="block text-sm text-gray-400 mb-1">Category (leave empty for global)</label>
             <select name="category" className="select w-full">
               <option value="">Global (All Services)</option>
-              {categoryOptions.map(cat => (
+              {categoryOptions().map(cat => (
                 <option key={cat.value} value={cat.value}>{cat.label}</option>
               ))}
             </select>
@@ -395,7 +387,7 @@ export default function OperationsTab() {
         {editingSLAConfig && (
           <>
             <p className="text-sm text-gray-400 mb-4">
-              {editingSLAConfig.is_global ? 'Global Default' : editingSLAConfig.category ? `Category: ${editingSLAConfig.category}` : `Service: ${editingSLAConfig.service_id?.slice(0, 8)}...`}
+              {editingSLAConfig.is_global ? 'Global Default' : editingSLAConfig.category ? `Category: ${categoryName(editingSLAConfig.category)}` : `Service: ${editingSLAConfig.service_id?.slice(0, 8)}...`}
             </p>
             <form onSubmit={(e) => {
               e.preventDefault()

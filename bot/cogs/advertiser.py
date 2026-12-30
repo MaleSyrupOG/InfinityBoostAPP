@@ -13,6 +13,7 @@ from config import Config
 from gold_by_mail import CopyButton
 from hand_over import debt, in_a_list, its_button, the_gold_of
 from validation import as_text, validate_order_number
+from wording import counted
 
 logger = logging.getLogger(__name__)
 
@@ -261,7 +262,7 @@ class Advertiser(BaseCog):
             to_do = in_a_list(order)
             embed.add_field(
                 name=f"{looks.of(order['status']).icon} {order['order_number']}",
-                value=f"**{as_text(order.get('service_name', '[Custom]'), 50)}**\n"
+                value=f"**{as_text(order['service_name'], 50)}**\n"
                       f"Total: {order.get('total_gold', 0):,}g | Your cut: {cut}" + (f"\n{to_do}" if to_do else ""),
                 inline=False
             )
@@ -308,7 +309,7 @@ class Advertiser(BaseCog):
         if theirs["orders"]:
             embed.add_field(
                 name="To Hand Over", inline=False,
-                value=f"{theirs['gold']:,}g, {theirs['orders']} order{'' if theirs['orders'] == 1 else 's'}. `/hand-over` says which",
+                value=f"{theirs['gold']:,}g, {counted(theirs['orders'], 'order')}. `/hand-over` says which",
             )
         if owes:
             embed.add_field(name="What You Owe", value=debt(owes, earnings.get("pay_back_to")), inline=False)

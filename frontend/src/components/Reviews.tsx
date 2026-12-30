@@ -2,7 +2,7 @@ import { useQuery } from '@tanstack/react-query'
 import { Link } from 'react-router'
 import { customerApi, Review } from '../services/api'
 import StarRating from './StarRating'
-import { utcDate } from '../utils/format'
+import { formatDate } from '../utils/format'
 
 function Reviews() {
   const { data: reviews, isLoading } = useQuery({
@@ -12,14 +12,6 @@ function Reviews() {
       return res.data as Review[]
     },
   })
-
-  const formatDate = (dateString: string) => {
-    return utcDate(dateString).toLocaleDateString('en-US', {
-      month: 'short',
-      day: 'numeric',
-      year: 'numeric',
-    })
-  }
 
   if (isLoading) {
     return (

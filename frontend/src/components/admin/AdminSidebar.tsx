@@ -75,8 +75,8 @@ const NAV_SECTIONS: NavSection[] = [
     title: 'PAYMENTS',
     helpText: 'Process booster payouts and advertiser commissions, and set who receives the gold, the rates and the rewards.',
     items: [
-      { label: 'Booster Pays', to: '/admin/payments/booster', icon: Wallet },
-      { label: 'Advertiser Pays', to: '/admin/payments/advertiser', icon: CreditCard },
+      { label: 'Booster Payouts', to: '/admin/payments/booster', icon: Wallet },
+      { label: 'Advertiser Payouts', to: '/admin/payments/advertiser', icon: CreditCard },
       { label: 'Transactions', to: '/admin/payments/transactions', icon: ArrowLeftRight },
       { label: 'Gold Receivers', to: '/admin/payments/receivers', icon: HandCoins },
       { label: 'Rates & Rewards', to: '/admin/payments/rates', icon: Percent },

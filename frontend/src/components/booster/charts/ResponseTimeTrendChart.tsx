@@ -8,6 +8,7 @@ import {
   ResponsiveContainer,
 } from 'recharts'
 import type { PerformanceTrendPoint } from '../../../services/api'
+import { formatDuration } from '../../../utils/format'
 import ChartTooltip from './ChartTooltip'
 
 interface ResponseTimeTrendChartProps {
@@ -17,7 +18,7 @@ interface ResponseTimeTrendChartProps {
 function renderValue(point: PerformanceTrendPoint) {
   return {
     text: point.avg_response_time_minutes !== null
-      ? `${point.avg_response_time_minutes.toFixed(1)} min`
+      ? formatDuration(point.avg_response_time_minutes)
       : 'No data',
     color: 'text-blue-400',
   }
@@ -43,7 +44,8 @@ function ResponseTimeTrendChart({ data }: ResponseTimeTrendChartProps) {
           axisLine={false}
         />
         <YAxis
-          tickFormatter={(v: number) => `${v}m`}
+          tickFormatter={formatDuration}
+          allowDecimals={false}
           tick={{ fill: '#9CA3AF', fontSize: 11 }}
           tickLine={false}
           axisLine={false}

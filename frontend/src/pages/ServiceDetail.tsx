@@ -1,8 +1,8 @@
-import { formatDuration, formatGold } from '../utils/format'
+import { formatDuration, formatGold, formatPercent } from '../utils/format'
 import { useParams, Link, useNavigate, useSearchParams } from 'react-router'
 import { useQuery } from '@tanstack/react-query'
 import { useState, useEffect } from 'react'
-import { servicesApi, marketingApi, ordersApi, CATEGORY_DISPLAY, Service, ServiceOption, ChoiceItem, FlashSale, Order, API_URL } from '../services/api'
+import { servicesApi, marketingApi, ordersApi, categoryName, Service, ServiceOption, ChoiceItem, FlashSale, Order, API_URL } from '../services/api'
 import { customerApi } from '../services/api/customer'
 import { useAuth } from '../context/AuthContext'
 import { useRegion } from '../hooks/useRegion'
@@ -195,7 +195,7 @@ function ServiceDetail() {
               to={`/services?category=${service.category}`}
               className="btn-primary"
             >
-              Browse {CATEGORY_DISPLAY[service.category] || service.category} Services
+              Browse {categoryName(service.category)} Services
             </Link>
           </div>
         </div>
@@ -211,7 +211,7 @@ function ServiceDetail() {
       Your {loyaltyTierDisplay} tier saves you {formatGold(discountedPrice - customerPrice)} on this service
     </div>
   )
-  const categoryName = CATEGORY_DISPLAY[service.category] || service.category
+  const category = categoryName(service.category)
   const duration = service.estimated_minutes == null ? null : formatDuration(service.estimated_minutes)
   // A raid is only sold in its runs: this page says what a seat is and what it costs, and leads there
   const isRaid = !!service.raid_max_players
@@ -222,7 +222,7 @@ function ServiceDetail() {
     "@type": "Product",
     "name": service.name,
     "description": service.plain_description || service.description?.slice(0, 300) || `${service.name} boost service from Infinity Boost.`,
-    "category": categoryName,
+    "category": category,
     "brand": { "@type": "Organization", "name": "Infinity Boost" },
     // Without a price it is not sold in this region, and it would be offered for nothing
     ...(originalPrice > 0 ? {
@@ -242,7 +242,7 @@ function ServiceDetail() {
       <SEO
         title={`${service.name} | Infinity Boost`}
         description={service.plain_description || service.description?.slice(0, 160) || `${service.name} boost service from Infinity Boost.`}
-        keywords={`WoW boost, ${categoryName}, World of Warcraft, ${service.name}`}
+        keywords={`WoW boost, ${category}, World of Warcraft, ${service.name}`}
         canonical={`https://infinityboost.me/service/${service.id}`}
         ogImage={service.image_url ? `${API_URL}${service.image_url}` : undefined}
         jsonLd={serviceJsonLd}
@@ -273,7 +273,7 @@ function ServiceDetail() {
                 </div>
               )}
               <div className="absolute top-4 left-4 bg-wow-gold text-black text-sm font-bold px-3 py-1 rounded-full">
-                {categoryName}
+                {category}
               </div>
               {service.game && (
                 <div className="absolute top-4 right-4 bg-black/70 text-white text-sm px-3 py-1 rounded-full backdrop-blur-sm">
@@ -328,7 +328,7 @@ function ServiceDetail() {
                     </div>
                     <span className="inline-block bg-red-600 text-white text-sm px-3 py-1 rounded-full font-bold">
                       {flashSale.discount_type === 'percentage'
-                        ? `${flashSale.discount_value}% OFF`
+                        ? `${formatPercent(flashSale.discount_value)} OFF`
                         : `${formatGold(flashSale.discount_value)} OFF`}
                     </span>
                     {tierSaving}

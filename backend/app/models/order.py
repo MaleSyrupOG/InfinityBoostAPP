@@ -12,6 +12,7 @@ from sqlalchemy.dialects.postgresql import UUID, JSONB
 from app.database import Base
 from app.models.service import MAX_BOOSTERS
 from app.models.written import WrittenText
+from app.wording import percent
 
 
 def _utc_now_naive() -> datetime:
@@ -136,6 +137,8 @@ def _first_payment_deadline(context) -> datetime | None:
 
 # How the notes of an order start when it has no service of the catalogue: what was asked for goes on that line.
 CUSTOM_REQUEST = "Custom Request: "
+# What an order made to measure is called when nobody wrote what it is. The web and the bot have it too (status.ts, looks.py)
+CUSTOM_ORDER = "Custom Order"
 
 
 def without_marks(name: str) -> str:
@@ -147,7 +150,7 @@ def without_marks(name: str) -> str:
 
 def loyalty_discount_text(percentage: int, tier: str, gold: int) -> str:
     """The discount as the customer reads it, before and after they order."""
-    return f"{percentage}% {tier.capitalize()} tier discount (-{gold:,}g)"
+    return f"{percent(percentage)} {tier.capitalize()} tier discount (-{gold:,}g)"
 
 
 class Order(Base):
@@ -461,8 +464,9 @@ class Order(Base):
         "Order", remote_side="Order.id", foreign_keys="Order.reorder_from_id",
     )
 
-    def sold_as(self, service: "Service | None") -> str | None:
-        """What was bought, for whoever delivers the order and whoever paid it. `service` is the one of the order.
+    def sold_as(self, service: "Service | None") -> str:
+        """What was bought, for whoever delivers the order and whoever paid it: always, and the same for everybody. `service` is the one
+        of the order.
 
         A bundle comes first: its order has the first of its services too. It is never read from the notes, where
         anybody can write.
@@ -471,7 +475,7 @@ class Order(Base):
             return f"[BUNDLE] {self.bundle.name}"
         if self.raid_run and service:
             return f"{service.name} · {self.raid_run.name}"
-        return service.name if service else self.custom_name
+        return service.name if service else self.custom_name or CUSTOM_ORDER
 
     @property
     def custom_name(self) -> str | None:

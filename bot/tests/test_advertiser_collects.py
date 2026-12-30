@@ -383,7 +383,7 @@ async def test_a_name_shows_where_its_links_go(read, told, after, handing, confi
 
 GOLD = {
     "state": "to_collect", "is_cancelled": False, "kept": 0, "left": 80_000, "before": None, "customer": "Ana", "price": 100_000, "keep": 20_000,
-    "commission": 20_000, "rate_display": "20.00%", "arrived": 0, "code": "PAY-7F3K9Q2M", "collect_with": BANK, "to": VAULT, "since": None,
+    "commission": 20_000, "rate_display": "20%", "arrived": 0, "code": "PAY-7F3K9Q2M", "collect_with": BANK, "to": VAULT, "since": None,
     "is_late": False, "only_customer_says": False, "can_say_paid": False, "owes": 0, "pay_back_to": None,
 }
 WITH_THEM = {**GOLD, "state": "to_hand_over", "collect_with": None, "before": BEFORE, "since": iso_in(-3600)}
@@ -395,7 +395,7 @@ CLOSED = {**GOLD, "state": "closed", "is_cancelled": True, "keep": 0, "left": 10
 STATES = {
     "to collect": (GOLD, [
         "Collect **100,000g** from Ana with **Brunobank-Ragnaros** (EU Horde). They whisper you the code `PAY-7F3K9Q2M`.",
-        "You keep 20,000g (20.00%) and hand over 80,000g to an admin. The order starts then."], "I Have the Gold"),
+        "You keep 20,000g (20%) and hand over 80,000g to an admin. The order starts then."], "I Have the Gold"),
     "to hand over": (WITH_THEM, [
         f"**Hand over 80,000g before {at(BEFORE)}.**", TO_VAULT, "You keep 20,000g: it is your commission."], "I Handed It Over"),
     "a part arrived": ({**WITH_THEM, "arrived": 50_000, "left": 30_000}, [
@@ -602,7 +602,7 @@ def book(fake_bot, fake_api, click, seller):  # noqa: F811
     return send
 
 
-MADE = {"order_number": NUMBER, "advertiser_cut": 20_000, "commission_rate_display": "20.00%"}
+MADE = {"order_number": NUMBER, "advertiser_cut": 20_000, "commission_rate_display": "20%"}
 
 
 async def test_whoever_books_it_says_if_they_collect(book, fake_api):
@@ -610,7 +610,7 @@ async def test_whoever_books_it_says_if_they_collect(book, fake_api):
 
     (sent,), _ = fake_api.called("create_order")[0]
     assert sent["advertiser_collects"] is True and "Your Cut" not in fields
-    assert (fields["Collect"], fields["You Keep"]) == ("100,000g with **Brunobank-Ragnaros** (EU Horde)", "20,000g (20.00%)")
+    assert (fields["Collect"], fields["You Keep"]) == ("100,000g with **Brunobank-Ragnaros** (EU Horde)", "20,000g (20%)")
     assert fields["Hand Over"].startswith("80,000g to an admin, within 24 hours") and f"`/hand-over {NUMBER}`" in fields["Hand Over"]
 
 
@@ -618,7 +618,7 @@ async def test_an_admin_collects_if_they_say_nothing(book, fake_api):
     fields = embed_fields(await book(False, {**MADE, "hand_over": None}))
 
     (sent,), _ = fake_api.called("create_order")[0]
-    assert sent["advertiser_collects"] is False and fields["Your Cut"] == "20,000g (20.00%)" and not {"Collect", "You Keep", "Hand Over"} & fields.keys()
+    assert sent["advertiser_collects"] is False and fields["Your Cut"] == "20,000g (20%)" and not {"Collect", "You Keep", "Hand Over"} & fields.keys()
 
 
 async def test_whoever_may_not_collect_reads_why(book, fake_api):
@@ -628,7 +628,7 @@ async def test_whoever_may_not_collect_reads_why(book, fake_api):
 
 
 async def test_my_orders_say_what_to_do_with_each_one(fake_bot, fake_api, click, seller):  # noqa: F811
-    order = {"service_name": "A raid", "status": "pending", "total_gold": 100_000, "advertiser_cut": 20_000, "commission_rate_display": "20.00%"}
+    order = {"service_name": "A raid", "status": "pending", "total_gold": 100_000, "advertiser_cut": 20_000, "commission_rate_display": "20%"}
     fake_api.responses["get_advertiser_orders"] = [
         {**order, **_listed("WOW-0002")}, {**order, **_listed("WOW-0003", state="arrived", kept=20_000, before=None)},
         {**order, "order_number": "WOW-0004", "hand_over": None},
@@ -638,15 +638,15 @@ async def test_my_orders_say_what_to_do_with_each_one(fake_bot, fake_api, click,
     await Advertiser.my_ad_orders.callback(Advertiser(fake_bot), event)
 
     assert [field.value.splitlines()[1:] for field in event.said[0].fields] == [
-        ["Total: 100,000g | Your cut: 20,000g (20.00%)", f"Hand over 80,000g, before {at(BEFORE)}: `/hand-over WOW-0002`"],
-        ["Total: 100,000g | Your cut: 20,000g (20.00%)", "Kept 20,000g"], ["Total: 100,000g | Your cut: 20,000g (20.00%)"],
+        ["Total: 100,000g | Your cut: 20,000g (20%)", f"Hand over 80,000g, before {at(BEFORE)}: `/hand-over WOW-0002`"],
+        ["Total: 100,000g | Your cut: 20,000g (20%)", "Kept 20,000g"], ["Total: 100,000g | Your cut: 20,000g (20%)"],
     ]
 
 
 async def test_my_earnings_say_what_to_hand_over_and_what_they_owe(fake_bot, fake_api, click, seller):  # noqa: F811
     earnings = {
         "total_orders": 3, "completed_orders": 1, "total_earnings": 15_000, "pending_earnings": 0, "unpaid": 5_000, "owes": 0, "pay_back_to": None,
-        "to_hand_over": {"gold": 0, "orders": 0}, "current_tier": "Silver", "current_rate_display": "20.00%", "next_tier": None,
+        "to_hand_over": {"gold": 0, "orders": 0}, "current_tier": "Silver", "current_rate_display": "20%", "next_tier": None,
     }
 
     async def read(**changes) -> dict:
@@ -771,13 +771,13 @@ async def test_what_comes_after_the_hand_over_is_of_the_customer(confirm):
 
 @pytest.mark.parametrize("why, has_link", [
     ("This order says that its gold is with Bruno. If Ana never paid them, close it with Nobody Paid first.", True),
-    ("An admin has all the gold of this order already. What Bruno pays back is written down in Advertiser Pays.", True),
+    ("An admin has all the gold of this order already. What Bruno pays back is written down in Advertiser Payouts.", True),
     ("Only 80,000g can arrive for this order.", False),
 ])
 async def test_a_refusal_that_sends_them_to_the_web_has_the_link(why, has_link, confirm):
     shown = await confirm(80_000, saved={"error": why}, given_by="advertiser", code="PAY-7F3K9Q2M")
 
-    assert shown.said == [why + ("\n[Advertiser Pays](https://app.test/admin/payments/advertiser)" if has_link else "")]
+    assert shown.said == [why + ("\n[Advertiser Payouts](https://app.test/admin/payments/advertiser)" if has_link else "")]
 
 
 async def test_an_ordinary_order_is_asked_nothing_new(confirm, fake_api):

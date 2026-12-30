@@ -4,14 +4,14 @@ import { adminApi, type AdvertiserTier, type LoyaltyTier, type MilestoneConfig, 
 import { hasPermission } from '../../../services/api/auth'
 import { QUERY_KEYS } from '../../../constants/queryKeys'
 import { ROUTES } from '../../../constants/routes'
-import { formatGold } from '../../../utils/format'
+import { counted, formatGold, formatPercent } from '../../../utils/format'
 import RatesSection, { Check, Field } from './RatesSection'
 
 /** The order of the examples. Rates are in basis points: 100 of them are 1%. */
 const EXAMPLE = 1_000_000
 const part = (rateBp: number) => formatGold((EXAMPLE * rateBp) / 10_000)
-const percent = (rateBp: number) => `${rateBp / 100}%`
-const orders = (count: number) => `${count} completed order${count === 1 ? '' : 's'}`
+const percent = (rateBp: number) => formatPercent(rateBp / 100)
+const orders = (count: number) => counted(count, 'completed order')
 
 /** A whole number that somebody wrote, or null. */
 const whole = (text: string) => (/^\d+$/.test(text.trim()) ? Number(text) : null)
@@ -114,7 +114,7 @@ function LoyaltyTiers() {
       summary={(tier) => ({
         name: tier.display_name, color: tier.color,
         rule: tier.tier_level === 'bronze' ? 'From the start' : orders(tier.min_completed_orders),
-        value: tier.discount_percentage ? `${tier.discount_percentage}% off` : 'No discount',
+        value: tier.discount_percentage ? `${formatPercent(tier.discount_percentage)} off` : 'No discount',
         meaning: `An order of ${formatGold(EXAMPLE)} costs them ${part(10_000 - tier.discount_percentage * 100)}`,
       })}
       draftOf={(tier) => ({ discount: String(tier.discount_percentage), orders: String(tier.min_completed_orders) })}

@@ -1,18 +1,10 @@
 import { useEffect, useState } from 'react'
-import { Service, FlashSale } from '../../../services/api'
+import { categoryName, categoryOptions, FlashSale, Service } from '../../../services/api'
 import { SlidePanel } from '../../../components/admin/shared'
 import { marketingApi } from '../../../services/api'
 import { deadline } from '../../booster/shared/RollCountdown'
 import { fieldTime, readFieldTime } from './fieldTime'
 import { apiReason } from '../../../utils/apiError'
-
-const DEFAULT_CATEGORIES = [
-  { value: 'MYTHIC_PLUS', label: 'Mythic+' },
-  { value: 'RAID', label: 'Raids' },
-  { value: 'PVP', label: 'PvP' },
-  { value: 'LEVELING', label: 'Leveling' },
-  { value: 'ACHIEVEMENT', label: 'Achievements' },
-]
 
 interface SaveOptions {
   onError: (error: unknown) => void
@@ -184,7 +176,7 @@ export default function FlashSaleForm({
           <label htmlFor="sale-category" className="block text-sm mb-1">Category</label>
           <select id="sale-category" name="category" className="select" defaultValue={editingFlashSale?.category || ''}>
             <option value="">Select category...</option>
-            {DEFAULT_CATEGORIES.map(opt => (
+            {categoryOptions().map(opt => (
               <option key={opt.value} value={opt.value}>{opt.label}</option>
             ))}
           </select>
@@ -205,7 +197,7 @@ export default function FlashSaleForm({
                     className="rounded"
                   />
                   <span>{service.name}</span>
-                  <span className="text-gray-400 text-sm">({service.category})</span>
+                  <span className="text-gray-400 text-sm">({categoryName(service.category)})</span>
                 </label>
               ))
             )}

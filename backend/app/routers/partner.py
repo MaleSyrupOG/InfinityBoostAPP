@@ -31,6 +31,7 @@ from app.services.order_service import (
 from app.services.raid_prices import refuse_raids
 from app.services.state_machine import record_transition
 from app.validation import CharacterName, ClassName, DiscordId, OrderNotes, RealmName, as_written
+from app.wording import counted
 
 logger = logging.getLogger(__name__)
 
@@ -68,7 +69,7 @@ async def get_partner(request: Request, db: AsyncSession = Depends(get_db)) -> A
     limit = partner.rate_limit_per_minute
     if wait := rate_limit_partner.seconds_to_wait(str(partner.id), limit):
         raise HTTPException(
-            429, f"Too many requests: this key can make {limit} a minute. Try again in {wait} second{'' if wait == 1 else 's'}",
+            429, f"Too many requests: this key can make {limit} a minute. Try again in {counted(wait, 'second')}",
             headers={"Retry-After": str(wait)},
         )
     rate_limit_partner.count(str(partner.id))
@@ -201,7 +202,7 @@ async def refuse_more_orders(db: AsyncSession, partner: ApiPartner) -> None:
     waiting = await db.scalar(select(func.count(Order.id)).where(Order.partner_id == partner.id, WAITING_FOR_PAYMENT))
     if waiting >= most:
         raise HTTPException(
-            409, f"You already have {waiting} order{'' if waiting == 1 else 's'} waiting for payment, and you can have {most} at "
+            409, f"You already have {counted(waiting, 'order')} waiting for payment, and you can have {most} at "
                  "once. You can make another one when one of them is paid or cancelled",
         )
 
@@ -234,7 +235,7 @@ class PartnerOrderResponse(BaseModel):
 def _as_it_is(order: Order, service: Service | None) -> PartnerOrderResponse:
     return PartnerOrderResponse(
         id=order.id, order_number=order.order_number, status=order.status.value,
-        service_name=order.sold_as(service) or "Unknown", total_gold=order.total_gold,
+        service_name=order.sold_as(service), total_gold=order.total_gold,
         verification_code=order.verification_code, created_at=order.created_at,
     )
 

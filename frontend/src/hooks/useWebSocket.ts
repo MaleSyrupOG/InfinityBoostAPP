@@ -9,7 +9,7 @@ import { BALANCE_KEYS } from '../utils/balance'
 import { createLiveRefresh } from '../utils/liveRefresh'
 import { ADVERTISER_KEYS } from '../utils/handOver'
 import { PAYOUT_KEYS } from '../utils/payouts'
-import { showTimes } from '../utils/format'
+import { counted, formatPercent, showTimes } from '../utils/format'
 
 interface WebSocketMessage {
   /** `connected`: the server took this page. Until it says so it can still close it. */
@@ -223,8 +223,7 @@ export function useOrderWebSocket() {
             if (hasRole(latest.current.user, 'admin')) {
               const { imported } = message.data
               if (imported) {
-                showNotice('info', 'New Orders', imported === 1
-                  ? '1 order has been imported' : `${imported} orders have been imported`)
+                showNotice('info', 'New Orders', `${counted(imported, 'order has', 'orders have')} been imported`)
               } else {
                 showNotice('info', 'New Order', `Order ${message.data.order_number} has been created`,
                   message.data.order_id ?? message.data.id)
@@ -273,7 +272,7 @@ export function useOrderWebSocket() {
             live.refresh(['sla-active'])
             const alertLevel = message.data.alert_status === 'breached' ? 'error' :
               message.data.alert_status === 'critical' ? 'error' : 'warning'
-            const pct = message.data.percentage ? ` at ${message.data.percentage.toFixed(0)}%` : ''
+            const pct = message.data.percentage ? ` at ${formatPercent(Math.round(message.data.percentage))}` : ''
             const over = message.data.minutes_over ? ` (${message.data.minutes_over} min over)` : ''
             if (alertLevel === 'error') {
               showNotice('error', `SLA ${message.data.alert_status?.toUpperCase()}: Order #${message.data.order_number}`,

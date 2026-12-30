@@ -167,7 +167,7 @@ async def test_an_order_that_costs_nothing_asks_for_no_price_and_no_gold(read, t
 async def test_a_custom_order_of_the_web_asks_for_a_price_too(read, ticket_of, make_order):
     order = make_order(status="pending", total_gold=0, needs_price=True) if read else None
 
-    details, ping = await ticket_of(order, "[Custom Order]", 0)
+    details, ping = await ticket_of(order, "Custom Order", 0)
 
     assert details.title == f"✨ Custom Order: {NUMBER}" and ping == ASK_FOR_A_PRICE
 

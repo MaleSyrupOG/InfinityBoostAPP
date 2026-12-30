@@ -160,7 +160,7 @@ async def get_booster_earnings(
             "order_number": order.order_number,
             "run_number": order.raid_run.number if order.raid_run else None,
             "status": order.status.value,
-            "service_name": (order.sold_as(service) if order.takes_a_booster else service.name) or "Unknown",
+            "service_name": order.sold_as(service) if order.takes_a_booster else service.name,
             "booster_id": booster_id_str,
             "booster_name": booster.discord_username,
             "booster_avatar": booster.discord_avatar,
@@ -225,7 +225,7 @@ async def get_booster_earnings(
             "order_booster_id": None,
             "order_number": order.order_number,
             "status": order.status.value,
-            "service_name": order.sold_as(service) or "Unknown",
+            "service_name": order.sold_as(service),
             "booster_id": booster_id_str,
             "booster_name": booster.discord_username,
             "booster_avatar": booster.discord_avatar,
@@ -253,7 +253,7 @@ async def update_booster_payment_status(
     db: AsyncSession = Depends(get_db),
 ):
     # Keep a clear conflict response for stale clients with the former shortcuts.
-    raise HTTPException(409, "Use Booster Pays. Payment status follows the booster receipt.")
+    raise HTTPException(409, "Use Booster Payouts. A share is paid once its booster confirms the payout.")
 
 
 @router.post("/orders/{order_id}/pay-all")
@@ -338,7 +338,7 @@ async def get_advertiser_earnings(
             "order_id": str(order.id),
             "order_number": order.order_number,
             "status": order.status.value,
-            "service_name": order.sold_as(service) or "[Custom]",
+            "service_name": order.sold_as(service),
             "advertiser_id": str(advertiser.id),
             "advertiser_name": advertiser.discord_username,
             "gold_paid": order.gold_paid,

@@ -53,6 +53,7 @@ from app.services.addon_codes import SENT
 from app.services.notification_service import order_page
 from app.services.payment_deadline import overdue
 from app.services.referral_service import use_friend_code
+from app.wording import time_mark
 from tests.test_addon_codes import NOW, made as coded
 from tests.test_booster_payments import _create_completed_order_with_booster
 from tests.test_disputes import VALID_PNG
@@ -671,7 +672,7 @@ TABLE = {
     ),
     "an advertiser pays gold back": Row(
         order={**ARRIVED, **ENDED}, advertiser=hears("Gold Paid Back"),
-        ways={"Advertiser Pays": lambda w: w.admin.post("/advertiser-payments/paid-back", json={
+        ways={"Advertiser Payouts": lambda w: w.admin.post("/advertiser-payments/paid-back", json={
             "advertiser_id": str(w.people.advertiser.id), "amount": 5_000})},
     ),
 }
@@ -838,7 +839,7 @@ async def test_gold_for_a_cancelled_order_says_that_it_comes_back(world, people,
 
 
 @pytest.mark.parametrize("paid, says", [
-    (0, "100,000g is left to pay before {due} UTC. If it does not arrive by then, the order is cancelled."),
+    (0, "100,000g is left to pay before {due}. If it does not arrive by then, the order is cancelled."),
     (30_000, "70,000g is left to pay."),  # nobody loses an order that they paid a part of
     (100_000, "An admin is looking at its payment."),
 ])
@@ -849,7 +850,7 @@ async def test_an_order_that_waits_for_its_payment_again_says_what_is_left_and_u
 
     due = await db_session.scalar(select(Order.payment_due_at).where(Order.id == w.order.id))
     assert (due is not None) == (paid == 0)
-    message = f"Order {w.number} waits for its payment again. " + says.format(due=due and f"{due:%d %b %Y, %H:%M}")
+    message = f"Order {w.number} waits for its payment again. " + says.format(due=due and time_mark(due))
     assert await _messages_of(db_session, people.customer) == [message]
     private, = told.of("notification")
     assert (private["message"], private["status"], private["url"]) == (message, "pending", order_page(w.number))
@@ -953,7 +954,7 @@ async def test_a_refused_payment_gets_the_character_that_was_added_meanwhile(wor
     assert w.order.pay_to_character == "Bankalt"
     assert await _messages_of(db_session, people.customer) == [
         f"We could not confirm your payment for order {w.number}: No trade arrived. Send it and mark it as sent again before "
-        f"{w.order.payment_due_at:%d %b %Y, %H:%M} UTC."
+        f"{time_mark(w.order.payment_due_at)}."
     ]
     assert told.of("payment-details") == [{"order_number": w.number}]  # its ticket said to wait for an admin
 
@@ -993,7 +994,7 @@ async def test_a_refused_payment_says_why_and_until_when_and_the_page_shows_it(w
     message, = await _messages_of(db_session, people.customer)
     assert message == (
         f"We could not confirm your payment for order {w.number}: No trade arrived. Send it and mark it as sent again before "
-        f"{due:%d %b %Y, %H:%M} UTC."
+        f"{time_mark(due)}."
     )
     private, = told.of("notification")
     assert (private["message"], private["status"]) == (message, "payment_rejected")
@@ -1529,7 +1530,7 @@ async def test_a_cancelled_payout_says_so(payout):
 
 @pytest.mark.parametrize("side", SIDES)
 async def test_a_wrong_amount_is_said_from_both_sides(side, payout, as_user, people, told, heard, db_session):  # noqa: F811
-    """The admin who sent it hears it, and Booster Pays shows it next to the payout with the reason."""
+    """The admin who sent it hears it, and Booster Payouts shows it next to the payout with the reason."""
     async def flag(reason: str = "Expected 15,000g"):
         if side == "web":
             return await as_user(people.booster).post(f"{payout.path}/flag-amount", json={"reason": reason})
@@ -1607,7 +1608,7 @@ async def test_an_advertiser_hears_when_their_payout_starts_and_when_it_is_confi
     payment = await db_session.scalar(select(AdvertiserPayment).where(AdvertiserPayment.advertiser_id == people.advertiser.id))
     assert await heard(people.advertiser) == hears("Payout Started")
     assert await _messages_of(db_session, people.advertiser) == [
-        "An admin has started a payout of 12,000g for you. They give you its code: write it in Payments once you have the gold.",
+        "An admin has started a payout of 12,000g for you. They give you its code: write it in Payouts once you have the gold.",
     ]
 
     await _ok(as_user(people.admin).post(f"/advertiser-payments/{payment.id}/mark-sent"))
@@ -1662,7 +1663,7 @@ async def test_an_advertiser_hears_that_a_payout_was_replaced_once(people, as_us
     assert [body["title"] for body in told.of("notification")] == ["Payout Replaced"]
     assert (await _messages_of(db_session, people.advertiser))[3:] == [
         "An admin has started a payout of 17,000g for you, in place of the ones of 12,000g and 5,000g. "
-        "They give you its code: write it in Payments once you have the gold.",
+        "They give you its code: write it in Payouts once you have the gold.",
     ]
     assert (await heard(people.advertiser))["bell"] == ["Payout Started"] * 3 + ["Payout Replaced"]
 
@@ -1794,7 +1795,7 @@ async def test_an_advertiser_hears_that_their_payout_has_another_code(again, lat
     assert [body["title"] for body in told.of("notification") if body["discord_id"] == people.advertiser.discord_id] == ["New Payout Code"]
     assert (await _messages_of(db_session, people.advertiser))[-1] == (
         f"Your payout of 12,000g was sent{', in place of the one of 12,000g' if again else ''}. Its code had run out, so it has a new one, and "
-        "no other works. An admin gives it to you: write it in Payments once you have the gold. A mail can take an hour to arrive."
+        "no other works. An admin gives it to you: write it in Payouts once you have the gold. A mail can take an hour to arrive."
     )
     assert done.payout.payment_code not in json.dumps(told) and people.admin.discord_username not in (
         await _messages_of(db_session, people.advertiser))[-1]
@@ -1903,7 +1904,7 @@ async def test_a_payout_confirmed_twice_at_once_is_confirmed_and_told_once(sessi
 
             with pytest.raises(HTTPException) as refused:
                 await asyncio.wait_for(waiting, timeout=10)
-            assert refused.value.detail == "Payment already confirmed"
+            assert refused.value.detail == "Payout already confirmed"
             await other.rollback()
         assert (len(first.tasks), len(second.tasks)) == (1, 0)
 

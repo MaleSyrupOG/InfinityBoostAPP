@@ -1,9 +1,9 @@
-import { dayOf, formatGold } from '../../../utils/format'
+import { counted, dayOf, formatGold, formatPercent } from '../../../utils/format'
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { useAuth } from '../../../context/AuthContext'
 import { hasRole } from '../../../services/api/auth'
-import { servicesApi, marketingApi, gamesApi, Service, Game, FlashSale, API_URL } from '../../../services/api'
+import { API_URL, categoryName, FlashSale, Game, gamesApi, marketingApi, Service, servicesApi } from '../../../services/api'
 import { ConfirmAction, useToast } from '../../../components/admin/shared'
 import CountdownTimer from '../../../components/CountdownTimer'
 import { useServicesTabMutations } from './useServicesTabMutations'
@@ -15,26 +15,6 @@ import { deadline } from '../../booster/shared/RollCountdown'
 import { rolesText } from '../../../utils/team'
 import { FailedQuery } from '../../../components/ui/QueryError'
 import { apiReason } from '../../../utils/apiError'
-
-const DEFAULT_CATEGORIES = [
-  { value: 'MYTHIC_PLUS', label: 'Mythic+' },
-  { value: 'RAID', label: 'Raids' },
-  { value: 'PVP', label: 'PvP' },
-  { value: 'LEVELING', label: 'Leveling' },
-  { value: 'ACHIEVEMENT', label: 'Achievements' },
-]
-
-function getCategoryOptions(games: Game[], gameId: string | null | undefined) {
-  if (!gameId) return DEFAULT_CATEGORIES
-  const game = games.find(g => g.id === gameId)
-  if (game?.categories && game.categories.length > 0) {
-    return game.categories.map(c => ({
-      value: c,
-      label: c.replace(/_/g, ' ').replace(/\b\w/g, l => l.toUpperCase()),
-    }))
-  }
-  return DEFAULT_CATEGORIES
-}
 
 function CardGridSkeleton({ count }: { count: number }) {
   return (
@@ -312,7 +292,7 @@ export default function ServicesTab() {
                   <div className="flex-1">
                     <h3 className="font-bold">{service.name}</h3>
                     <p className="text-sm text-gray-400">
-                      {getCategoryOptions(availableGames, service.game_id).find(c => c.value === service.category)?.label || service.category}
+                      {categoryName(service.category)}
                     </p>
                     {service.game && (
                       <p className="text-xs text-purple-400 mt-0.5">
@@ -434,10 +414,10 @@ export default function ServicesTab() {
                         ].filter(Boolean).join(' | ')}
                       </p>
                       <p className="text-xs text-gray-500 mt-1">
-                        {bundle.discount_type === 'percentage' ? `${bundle.discount_value}% off` : `${bundle.discount_value}g off`}
+                        {bundle.discount_type === 'percentage' ? `${formatPercent(bundle.discount_value)} off` : `${formatGold(bundle.discount_value)} off`}
                       </p>
                       <p className="text-xs text-gray-500">
-                        {bundle.items?.length || 0} services included
+                        {counted(bundle.items?.length || 0, 'service')} included
                         {bundle.required_boosters > 1 && ` · Team of ${bundle.required_boosters}`}
                       </p>
                     </div>
@@ -521,13 +501,13 @@ export default function ServicesTab() {
                           <p className="text-sm text-gray-400 line-clamp-2">{sale.description}</p>
                         )}
                         <p className="text-wow-gold text-sm mt-1">
-                          {sale.discount_type === 'percentage' ? `${sale.discount_value}% off` : `${formatGold(sale.discount_value)} off`}
+                          {sale.discount_type === 'percentage' ? `${formatPercent(sale.discount_value)} off` : `${formatGold(sale.discount_value)} off`}
                         </p>
                         <p className="text-xs text-gray-500 mt-0.5">
-                          Applies to: {sale.applies_to === 'all' ? 'All services' : sale.applies_to === 'category' ? sale.category : `${sale.service_ids?.length || 0} services`}
+                          Applies to: {sale.applies_to === 'all' ? 'All services' : sale.applies_to === 'category' ? categoryName(sale.category ?? '') : counted(sale.service_ids?.length || 0, 'service')}
                         </p>
                         {sale.times_used > 0 && (
-                          <p className="text-xs text-gray-500">{sale.times_used} uses</p>
+                          <p className="text-xs text-gray-500">{counted(sale.times_used, 'use')}</p>
                         )}
                       </div>
                       <div className="flex flex-col gap-1 items-end">

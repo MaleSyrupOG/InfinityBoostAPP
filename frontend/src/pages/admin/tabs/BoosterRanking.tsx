@@ -1,12 +1,12 @@
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { CATEGORY_DISPLAY, operationsApi } from '../../../services/api'
+import { categoryName, operationsApi, WORK_CATEGORIES } from '../../../services/api'
 import { QUERY_KEYS } from '../../../constants/queryKeys'
 import RecommendedBoosters from '../../../components/admin/RecommendedBoosters'
 import { FailedQuery } from '../../../components/ui/QueryError'
 
-/** What a booster can say that they boost. */
-const KINDS = ['mythic_plus', 'raid', 'pvp', 'leveling', 'achievement']
+/** What a booster can say that they boost, with the word of their profile. */
+const KINDS = WORK_CATEGORIES.map((category) => category.toLowerCase())
 
 /** How the list of Assign Booster is made, with the points of the API, and who would be first in it for each kind of order. */
 export default function BoosterRanking() {
@@ -41,7 +41,7 @@ export default function BoosterRanking() {
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-3">
             <h4 className="text-sm font-bold text-gray-400">Who would be first now</h4>
             <select value={category} onChange={(e) => setCategory(e.target.value)} aria-label="Kind of order" className="select text-sm w-full sm:w-48">
-              {KINDS.map((kind) => <option key={kind} value={kind}>{CATEGORY_DISPLAY[kind.toUpperCase()]}</option>)}
+              {KINDS.map((kind) => <option key={kind} value={kind}>{categoryName(kind)}</option>)}
             </select>
           </div>
           <RecommendedBoosters boosters={ranking.recommendations} />

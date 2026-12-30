@@ -140,7 +140,7 @@ test('the card of the pending orders has no arrow', async ({ page }) => {
   await page.reload();
 
   const card = (name: string) => page.getByText(name, { exact: true }).locator('xpath=ancestor::div[contains(@class, "bg-wow-card")][1]');
-  await expect(card('Total Orders')).toContainText('+200.0%');
+  await expect(card('Total Orders')).toContainText('+200%');
   await expect(card('Pending')).toContainText('4');
   await expect(card('Pending')).not.toContainText('%');
 });

@@ -16,6 +16,8 @@ from functools import wraps
 from html import escape
 from typing import Callable, Optional
 
+from app.wording import in_utc
+
 logger = logging.getLogger(__name__)
 
 # SMTP Configuration
@@ -101,7 +103,8 @@ async def _mail(send: Callable[..., bool], message: dict) -> None:
 
 def mail_soon(send: Callable[..., bool], **message) -> None:
     """An email on its own, with one of the functions below. In a thread: it waits for the mail server, and the whole API
-    would wait with it."""
+    would wait with it. A time goes in UTC: an email does not know the clock of who reads it."""
+    message = {name: in_utc(value) if isinstance(value, str) else value for name, value in message.items()}
     email = asyncio.create_task(_mail(send, message))
     on_their_way.add(email)
     email.add_done_callback(on_their_way.discard)

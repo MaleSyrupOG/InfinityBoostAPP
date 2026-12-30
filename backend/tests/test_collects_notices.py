@@ -24,6 +24,7 @@ from app.models.audit import AuditAction, AuditLog
 from app.models.order import AssemblyStatus, Order, OrderStatus, OrderTransitionHistory
 from app.models.transaction import Transaction, TransactionType
 from app.services import email_service, owed_gold
+from app.wording import time_mark
 from tests.test_roll_expiry import _now
 from tests.test_team_invitations import _pushed, as_user, pages, person, pushes  # noqa: F401  fixtures
 from tests.test_who_hears import (  # noqa: F401  most of them are fixtures
@@ -35,7 +36,7 @@ pytestmark = pytest.mark.asyncio(loop_scope="session")
 
 
 def _when(at: datetime) -> str:
-    return f"{at:%d %b, %H:%M} UTC"
+    return time_mark(at)
 
 
 @pytest.fixture
@@ -283,7 +284,7 @@ async def test_nobody_paid(world, reads, told):  # noqa: F811
     due = w.order.payment_due_at
     assert await reads("customer") == (
         f"We could not confirm your payment for order {w.number}: I looked at it. Send it to Adabank-Ragnaros and mark it as sent again before "
-        f"{due:%d %b %Y, %H:%M} UTC.")
+        f"{time_mark(due)}.")
     assert await reads("advertiser") == (
         f"An admin looked at the payment of order {w.number}: I looked at it. Carla has to pay it again. If they pay you, say it on the page of the "
         "order: collect 100,000g with Adabank-Ragnaros.")
@@ -338,7 +339,7 @@ async def test_the_admins_hear_what_to_look_for(world, reads, told):  # noqa: F8
     note, = told.of("admin-notice")
     assert note["message"] == await reads("admin") == (
         f"Ada says that they handed over 85,000g of order {w.number} to Goldvault-Draenor. Look for it in the trades and in the mail, and write it "
-        "down in Advertiser Pays.")
+        "down in Advertiser Payouts.")
     # The customer reads the ticket, and the link of an order is the page of its customer
     assert (note["ticket"], note["order_number"], note["url"]) == (None, None, "/admin/payments/advertiser")
 
@@ -489,7 +490,7 @@ def _since(hours: float) -> datetime:
 
 
 def _line(at: datetime) -> str:
-    return f"since {at:%d %b %Y, %H:%M} UTC"
+    return f"since {time_mark(at)}"
 
 
 LATE_TITLE = "Gold Not Handed Over"

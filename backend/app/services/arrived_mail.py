@@ -28,6 +28,7 @@ from app.services.collected_orders import never_arrived, refuse_if_it_changed, s
 from app.services.commission_service import kept_of
 from app.services.ledger import Written, announce_written, write_down
 from app.services.raid_seats import seat_is_taken
+from app.wording import time_mark
 
 logger = logging.getLogger(__name__)
 
@@ -117,7 +118,7 @@ async def _looks_like(db: AsyncSession, order: Order, mail: ArrivedMail, now: se
         if row.mail_sender is None or same_character(row.mail_sender, mail.sender):
             if row.id in now:
                 return "It looks like another one of this code."
-            return f"It looks like the one that {who or 'somebody'} wrote down on {row.created_at:%d %b}."
+            return f"It looks like the one that {who or 'somebody'} wrote down on {time_mark(row.created_at)}."
     return None
 
 
@@ -221,7 +222,7 @@ def _what_is_odd(order: Order, gold: int) -> str | None:
 async def _look(db: AsyncSession, order_id: UUID, mail: ArrivedMail, row: MailSeen, receiver: str, admin: User, now: set) -> None:
     order = await _again(db, order_id)
     advertiser = order.advertiser if order.was_collected else None
-    row.order_number, row.service = order.order_number, order.sold_as(order.service) or "Custom Order"
+    row.order_number, row.service = order.order_number, order.sold_as(order.service)
     row.customer, row.advertiser = order.customer.discord_username, advertiser and advertiser.discord_username
     has = order.gold_paid or 0  # with the mails before this one
     if has != row.arrived_before:

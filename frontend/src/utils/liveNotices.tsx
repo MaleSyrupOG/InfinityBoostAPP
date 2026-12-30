@@ -2,6 +2,7 @@ import type { ReactNode } from 'react'
 import { toast } from 'sonner'
 import RollCountdown from '../pages/booster/shared/RollCountdown'
 import { GAME_ROLE_LABELS } from './wow-constants'
+import { counted } from './format'
 
 const ASSIGNED = 'assigned-'
 const INVITED = 'invited-'
@@ -107,6 +108,6 @@ interface Lead {
 /** Tells whoever leads a team, by its roll or because an admin chose them: they have nothing to accept. */
 export function showLead({ order_id, order_number, required_boosters = 2, missing = required_boosters - 1 }: Lead, onBuild: () => void) {
   showTask(`lead-${order_id}`, 'You Lead a Team', `You lead order ${order_number}. ${missing
-    ? `Invite ${missing} more booster${missing > 1 ? 's' : ''} to start it.`
+    ? `Invite ${counted(missing, 'more booster')} to start it.`
     : 'The team is complete: start it when everybody is ready.'}`, missing ? 'Build Team' : 'Open Team', onBuild)
 }

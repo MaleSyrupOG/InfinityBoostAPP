@@ -1,4 +1,4 @@
-import { formatGold } from '../utils/format'
+import { counted, formatGold, formatPercent } from '../utils/format'
 import { Bundle, API_URL } from '../services/api'
 import TeamNotice from './TeamNotice'
 import { Link } from 'react-router'
@@ -79,7 +79,7 @@ function BundleCard({ bundle, region }: BundleCardProps) {
           ))}
           {bundle.items.length > 3 && (
             <li className="text-xs text-gray-500">
-              +{bundle.items.length - 3} more services
+              +{counted(bundle.items.length - 3, 'more service')}
             </li>
           )}
         </ul>
@@ -99,7 +99,7 @@ function BundleCard({ bundle, region }: BundleCardProps) {
               </span>
             </div>
             {saving && <div className="bg-red-500/20 text-red-400 text-xs font-bold px-2 py-1 rounded">
-              SAVE {saving.percentage ? `${saving.percentage}%` : formatGold(saving.gold)}
+              SAVE {saving.percentage ? formatPercent(saving.percentage) : formatGold(saving.gold)}
             </div>}
           </div>
         ) : (

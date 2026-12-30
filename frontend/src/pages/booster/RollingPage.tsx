@@ -1,5 +1,5 @@
 import StatusBadge from '../../components/ui/StatusBadge'
-import { formatQuotedGold } from '../../utils/format'
+import { counted, formatQuotedGold } from '../../utils/format'
 import { useState, useEffect } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
@@ -14,6 +14,7 @@ import EmptyState from '../../components/EmptyState'
 import { SEO } from '../../components/SEO'
 import { GAME_ROLE_LABELS, GameRole } from '../../utils/wow-constants'
 import { apiReason } from '../../utils/apiError'
+import { soldAs } from '../../utils/status'
 
 export default function RollingPage() {
   const { user, isAuthenticated } = useAuth()
@@ -116,7 +117,7 @@ export default function RollingPage() {
                 <div className="flex items-start justify-between gap-2 mb-2">
                   <div className="flex-1 min-w-0">
                     <div className="font-bold text-wow-gold">{order.order_number}</div>
-                    <div className="text-sm text-gray-300 truncate">{order.service_name || '[Custom]'}</div>
+                    <div className="text-sm text-gray-300 truncate">{soldAs(order)}</div>
                     {order.required_boosters > 1 && <div className="text-xs text-purple-300 mt-1">Leader roll · Team of {order.required_boosters}</div>}
                   </div>
                   <div className="text-right">
@@ -134,7 +135,7 @@ export default function RollingPage() {
                 )}
                 <div className="flex items-center justify-between text-xs text-gray-500 mt-1">
                   <span>{order.character_realm} ({order.region.toUpperCase()})</span>
-                  <span>{order.roll_count || 0} rolls</span>
+                  <span>{counted(order.roll_count || 0, 'roll')}</span>
                 </div>
               </div>
             ))}

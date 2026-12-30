@@ -7,7 +7,7 @@ import NotificationBell from '../NotificationBell'
 const ROUTE_TITLES: Record<string, string> = {
   '/advertiser/orders': 'My Orders',
   '/advertiser/create': 'Create Order',
-  '/advertiser/earnings': 'Payments',
+  '/advertiser/earnings': 'Payouts',
 }
 
 function deriveTitle(pathname: string): string {

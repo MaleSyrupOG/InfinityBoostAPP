@@ -1,10 +1,12 @@
-import { formatDateTime, formatGold } from '../../../utils/format'
-import { useState, useMemo } from 'react'
+import { counted, formatDateTime, formatGold } from '../../../utils/format'
+import { useState, useMemo, type ReactNode } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { useAuth } from '../../../context/AuthContext'
 import { hasRole } from '../../../services/api/auth'
 import { addonApi, adminApi, advertiserPaymentsApi } from '../../../services/api'
 import type { AdvertiserBulkInitiateResult, HandOverRow } from '../../../services/api'
+import OrderLink from '../../../components/admin/OrderLink'
+import StatusBadge from '../../../components/ui/StatusBadge'
 import GoldByMail from '../../../components/addon/GoldByMail'
 import PayoutsToSend from '../../../components/addon/PayoutsToSend'
 import { ANOTHER_ADMIN_PAYS, paysThemselves } from '../../../utils/permissions'
@@ -50,6 +52,7 @@ interface AdvertiserPaymentRow {
   payment_code?: string
   kind?: 'payout' | 'kept' | 'paid_back'
   kept_order_number?: string | null
+  kept_order_id?: string | null
 }
 
 // ---------------------------------------------------------------------------
@@ -67,27 +70,16 @@ function earningStatusBadge({ unpaid, owes = 0 }: AdvertiserEarning) {
 }
 
 /** What a payout was, if it was not one that an admin sent. */
-function historyKind({ kind, kept_order_number }: AdvertiserPaymentRow): string | null {
-  if (kind === 'paid_back') return `Paid back${kept_order_number ? `, kept from ${kept_order_number}` : ''}`
-  return kind === 'kept' ? `Kept from ${kept_order_number}` : null
+function historyKind({ kind, kept_order_number, kept_order_id }: AdvertiserPaymentRow): ReactNode {
+  const order = kept_order_number && <OrderLink number={kept_order_number} id={kept_order_id} />
+  if (kind === 'paid_back') return <>Paid back{order && <>, kept from {order}</>}</>
+  return kind === 'kept' ? <>Kept from {order}</> : null
 }
 
 /** Whoever cannot collect any more, with gold in their hands or a debt. */
 function FormerMark({ one }: { one: AdvertiserEarning }) {
   const mark = one.is_banned ? 'Banned' : one.is_advertiser === false ? 'Not an advertiser now' : null
   return mark && <span className="ml-2 text-xs text-red-400">{mark}</span>
-}
-
-function historyStatusBadge(status: string) {
-  const map: Record<string, { label: string; cls: string }> = {
-    confirmed: { label: 'Confirmed', cls: 'bg-green-500/20 text-green-400' },
-    awaiting_confirmation: { label: 'Awaiting Advertiser', cls: 'bg-yellow-500/20 text-yellow-400' },
-    pending: { label: 'Pending', cls: 'bg-yellow-500/20 text-yellow-400' },
-    expired: { label: 'Expired', cls: 'bg-red-500/20 text-red-400' },
-    cancelled: { label: 'Cancelled', cls: 'bg-red-500/20 text-red-400' },
-  }
-  const cfg = map[status] ?? { label: status, cls: 'bg-gray-500/20 text-gray-400' }
-  return <span className={`px-2 py-1 rounded text-xs font-medium ${cfg.cls}`}>{cfg.label}</span>
 }
 
 // ---------------------------------------------------------------------------
@@ -151,14 +143,14 @@ export default function AdvertiserPaysTab() {
       queryClient.invalidateQueries({ queryKey: ['admin-advertiser-payments'] })
     },
     onError: (error: Error) => {
-      addToast({ type: 'error', title: 'Payment initiation failed', message: apiReason(error, error.message || 'Failed to initiate payment') })
+      addToast({ type: 'error', title: 'Payout initiation failed', message: apiReason(error, error.message || 'Failed to initiate payout') })
     },
   })
 
   const markAdvertiserPaymentSentMutation = useMutation({
     mutationFn: (paymentId: string) => advertiserPaymentsApi.markSent(paymentId),
     onSuccess: () => {
-      addToast({ type: 'success', title: 'Payment marked as sent' })
+      addToast({ type: 'success', title: 'Payout marked as sent' })
       setPayAdvertiser(null)
       setGeneratedPaymentCode(null)
       queryClient.invalidateQueries({ queryKey: ['admin-advertiser-payments'] })
@@ -187,7 +179,7 @@ export default function AdvertiserPaysTab() {
   const cancelAdvertiserPaymentMutation = useMutation({
     mutationFn: (paymentId: string) => advertiserPaymentsApi.cancel(paymentId),
     onSuccess: () => {
-      addToast({ type: 'success', title: 'Payment cancelled' })
+      addToast({ type: 'success', title: 'Payout cancelled' })
       setSelectedPayment(null)
       queryClient.invalidateQueries({ queryKey: ['admin-advertiser-payments'] })
     },
@@ -200,7 +192,7 @@ export default function AdvertiserPaysTab() {
   const markSentFromHistoryMutation = useMutation({
     mutationFn: (paymentId: string) => advertiserPaymentsApi.markSent(paymentId),
     onSuccess: () => {
-      addToast({ type: 'success', title: 'Payment marked as sent — awaiting advertiser confirmation' })
+      addToast({ type: 'success', title: 'Payout marked as sent — awaiting advertiser confirmation' })
       setSelectedPayment(null)
       queryClient.invalidateQueries({ queryKey: ['admin-advertiser-payments'] })
       queryClient.invalidateQueries({ queryKey: ['admin-advertiser-earnings'] })
@@ -230,7 +222,7 @@ export default function AdvertiserPaysTab() {
       const results = response.data.results
       setBulkResults(results)
       const successCount = results.filter((r) => r.success).length
-      addToast({ type: 'success', title: `${successCount} payout(s) initiated` })
+      addToast({ type: 'success', title: `${counted(successCount, 'payout')} initiated` })
       setSelectedQueueIds(new Set())
       queryClient.invalidateQueries({ queryKey: ['admin-advertiser-payments'] })
       queryClient.invalidateQueries({ queryKey: ['admin-advertiser-earnings'] })
@@ -367,7 +359,7 @@ export default function AdvertiserPaysTab() {
         key: 'status',
         header: 'Status',
         sortable: true,
-        render: (row) => historyStatusBadge(row.status),
+        render: (row) => <StatusBadge kind="payout" status={row.status} />,
         csvValue: (row) => row.status,
       },
       {
@@ -470,7 +462,7 @@ export default function AdvertiserPaysTab() {
             disabled={cancelAdvertiserPaymentMutation.isPending}
             className="text-sm bg-red-600 hover:bg-red-700 px-4 py-2 rounded font-medium disabled:opacity-50 transition-colors"
           >
-            {cancelAdvertiserPaymentMutation.isPending ? 'Cancelling...' : 'Cancel Payment'}
+            {cancelAdvertiserPaymentMutation.isPending ? 'Cancelling...' : 'Cancel Payout'}
           </button>
         )}
         <button
@@ -536,7 +528,7 @@ export default function AdvertiserPaysTab() {
             <div className="text-xl font-bold text-green-400 mt-1">{earningsQuery.isLoadingError ? '—' : formatGold(totalPaid)}</div>
           </div>
           <div className="bg-wow-accent/40 border border-gray-700/50 rounded-lg px-4 py-3">
-            <div className="text-xs text-gray-400 uppercase tracking-wider">Pending Payouts</div>
+            <div className="text-xs text-gray-400 uppercase tracking-wider">Active Payouts</div>
             <div className="text-xl font-bold text-yellow-400 mt-1">{paymentsQuery.isLoadingError ? '—' : pendingPayments}</div>
           </div>
         </div>
@@ -606,7 +598,7 @@ export default function AdvertiserPaysTab() {
                 {payoutQueue.map((item) => (
                   <div
                     key={item.id}
-                    className={`flex items-center gap-3 p-3 rounded-lg border transition-colors ${
+                    className={`flex flex-wrap items-center gap-3 p-3 rounded-lg border transition-colors ${
                       selectedQueueIds.has(item.id)
                         ? 'border-green-500/50 bg-green-900/10'
                         : 'border-gray-700/50 bg-wow-accent/40'
@@ -628,9 +620,9 @@ export default function AdvertiserPaysTab() {
                       }}
                       className="rounded border-gray-600 bg-wow-accent"
                     />
-                    <div className="flex-1 min-w-0">
+                    <div className="flex-1 min-w-36">
                       <div className="font-medium truncate">{item.discord_username}</div>
-                      <div className="text-xs text-gray-400">{item.completed_orders} completed order{item.completed_orders !== 1 ? 's' : ''}</div>
+                      <div className="text-xs text-gray-400">{counted(item.completed_orders, 'completed order')}</div>
                       <LateMark row={lateOf(item.id)} />
                     </div>
                     <div className="text-right">
@@ -707,21 +699,21 @@ export default function AdvertiserPaysTab() {
           />
         </div>
 
-        {/* Payment History */}
+        {/* Payout History */}
         <div className="card p-4 sm:p-6">
-          <h2 className="text-lg sm:text-xl font-bold mb-4">Advertiser Payment History</h2>
+          <h2 className="text-lg sm:text-xl font-bold mb-4">Payout History</h2>
           <DateRangePicker value={paymentsDateRange} onChange={setPaymentsDateRange} className="mb-4" />
           <DataTable<AdvertiserPaymentRow>
             columns={paymentColumns}
             data={paymentRows}
             isLoading={paymentsLoading}
-            from={{ query: paymentsQuery, what: 'the advertiser payments' }}
+            from={{ query: paymentsQuery, what: 'the advertiser payouts' }}
             searchPlaceholder="Search by advertiser..."
             searchKeys={['advertiser_name']}
             onRowClick={setSelectedPayment}
-            emptyMessage="No advertiser payments yet"
-            emptyDescription="Initiated payments will appear here"
-            exportFilename="advertiser-payments"
+            emptyMessage="No advertiser payouts yet"
+            emptyDescription="Initiated payouts will appear here"
+            exportFilename="advertiser-payouts"
           />
         </div>
       </div>
@@ -748,7 +740,7 @@ export default function AdvertiserPaysTab() {
               {!!selectedEarning.owes && <DetailRow label="Owes" value={formatGold(selectedEarning.owes)} className="text-orange-400 font-bold" />}
             </div>
             <div className="border-t border-gray-700 pt-4">
-              <DetailRow label="Payment Status">
+              <DetailRow label="Payout Status">
                 {earningStatusBadge(selectedEarning)}
               </DetailRow>
             </div>
@@ -756,7 +748,7 @@ export default function AdvertiserPaysTab() {
         )}
       </SlidePanel>
 
-      {/* Payment Detail SlidePanel */}
+      {/* Payout Detail SlidePanel */}
       <SlidePanel
         isOpen={selectedPayment !== null}
         onClose={() => {
@@ -764,15 +756,15 @@ export default function AdvertiserPaysTab() {
           setViewedCode(null)
           setCodeCopied(false)
         }}
-        title="Payment Detail"
+        title="Payout Detail"
         footer={selectedPayment ? paymentPanelFooter(selectedPayment) : undefined}
       >
         {selectedPayment && (
           <div className="space-y-4">
-            {/* Payment Code (shown after View Code click) */}
+            {/* Payout Code (shown after View Code click) */}
             {viewedCode && viewedCode.paymentId === selectedPayment.id && (
               <div className="p-4 bg-wow-accent rounded-lg text-center">
-                <p className="text-sm text-gray-400 mb-2">Payment Code</p>
+                <p className="text-sm text-gray-400 mb-2">Payout Code</p>
                 <div className="flex items-center justify-center gap-2">
                   <span className="text-2xl font-mono font-bold text-wow-gold tracking-wider">
                     {viewedCode.code}
@@ -798,8 +790,8 @@ export default function AdvertiserPaysTab() {
 
             <DetailRow label="Advertiser" value={selectedPayment.advertiser_name || 'Unknown'} />
             <DetailRow label="Amount" value={`${formatGold(selectedPayment.amount)}`} gold />
-            {historyKind(selectedPayment) && <DetailRow label="What it is" value={historyKind(selectedPayment)!} />}
-            <DetailRow label="Status">{historyStatusBadge(selectedPayment.status)}</DetailRow>
+            {historyKind(selectedPayment) && <DetailRow label="What it is"><span className="text-sm text-white">{historyKind(selectedPayment)}</span></DetailRow>}
+            <DetailRow label="Status"><StatusBadge kind="payout" status={selectedPayment.status} /></DetailRow>
             <DetailRow label="Initiated" value={formatDateTime(selectedPayment.created_at)} />
             <DetailRow
               label="Confirmed"
@@ -867,7 +859,7 @@ export default function AdvertiserPaysTab() {
               initiateAdvertiserPaymentMutation.mutate({
                 advertiser_id: payAdvertiser.id,
                 amount,
-                notes: `Payment to ${payAdvertiser.discord_username}`,
+                notes: `Payout to ${payAdvertiser.discord_username}`,
                 order_ids: payAdvertiser.unpaid_order_ids ?? [],
               })
             }}
@@ -920,7 +912,7 @@ export default function AdvertiserPaysTab() {
         {payAdvertiser && generatedPaymentCode && (
           <div className="space-y-4">
             <div className="p-4 bg-wow-accent rounded-lg text-center">
-              <p className="text-sm text-gray-400 mb-2">Payment Code for Advertiser</p>
+              <p className="text-sm text-gray-400 mb-2">Payout Code for Advertiser</p>
               <div className="flex items-center justify-center gap-2">
                 <span className="text-3xl font-mono font-bold text-wow-gold tracking-wider">
                   {generatedPaymentCode}
@@ -947,7 +939,7 @@ export default function AdvertiserPaysTab() {
               <h3 className="font-bold text-blue-400 mb-2">Instructions:</h3>
               <ol className="text-sm text-gray-300 space-y-1 list-decimal list-inside">
                 <li>Trade the gold to the advertiser in-game</li>
-                <li>Ask them to confirm it in their Advertiser Dashboard, under Payments, with code <code className="bg-wow-accent px-1 rounded">{generatedPaymentCode}</code></li>
+                <li>Ask them to confirm it in their Advertiser Dashboard, under Payouts, with code <code className="bg-wow-accent px-1 rounded">{generatedPaymentCode}</code></li>
               </ol>
             </div>
           </div>
@@ -965,7 +957,7 @@ function LateMark({ row }: { row?: HandOverRow }) {
   if (!row) return null
   return (
     <div className="text-xs text-red-400 break-words">
-      Has {formatGold(goldWith(row))} of {row.order_number} since {formatDateTime(row.hand_over.since!)}
+      Has {formatGold(goldWith(row))} of <OrderLink number={row.order_number} id={row.id} /> since {formatDateTime(row.hand_over.since!)}
     </div>
   )
 }

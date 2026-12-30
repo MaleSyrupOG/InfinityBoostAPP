@@ -1,5 +1,6 @@
 import type { Service, ServicePrice } from '../services/api'
 import TeamNotice from './TeamNotice'
+import { formatPercent } from '../utils/format'
 
 interface OrderPricingSectionProps {
   service: Service
@@ -127,7 +128,7 @@ export default function OrderPricingSection({
               </div>
               {loyaltyDiscountGold > 0 && (
                 <div className="flex justify-between text-green-400">
-                  <span>{loyaltyTierDisplay} discount ({loyaltyDiscount}%):</span>
+                  <span>{loyaltyTierDisplay} discount ({formatPercent(loyaltyDiscount)}):</span>
                   <span>-{formatGold(loyaltyDiscountGold)}</span>
                 </div>
               )}
@@ -194,7 +195,7 @@ export default function OrderPricingSection({
           </div>
           {loyaltyDiscountGold > 0 && (
             <div className="flex justify-between text-green-400">
-              <span>{loyaltyTierDisplay} discount ({loyaltyDiscount}%):</span>
+              <span>{loyaltyTierDisplay} discount ({formatPercent(loyaltyDiscount)}):</span>
               <span>-{formatGold(loyaltyDiscountGold)}</span>
             </div>
           )}

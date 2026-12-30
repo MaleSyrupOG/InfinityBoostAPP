@@ -28,15 +28,6 @@ def _format_gold(amount: int) -> str:
 # Default localvars for macro templates
 _DEFAULT_LOCALVARS = "local pname = UnitName('player')\nlocal realm = GetRealmName()"
 
-# Category display names for macrotext
-_CATEGORY_LABELS = {
-    "MYTHIC_PLUS": "M+",
-    "RAID": "Raid",
-    "PVP": "PvP",
-    "LEVELING": "Leveling",
-    "BUNDLES": "Bundle",
-}
-
 
 class MacroExportCog(BaseCog):
     """Commands for exporting service macros to the addon."""
@@ -55,14 +46,13 @@ class MacroExportCog(BaseCog):
         """Convert services to addon macro template dicts."""
         macros = []
         for svc in services:
-            name = svc.get("name", "Unknown Service")
+            name = svc["name"]
             category = svc.get("category", "OTHER")
             least = "from " if svc["is_raid"] else ""  # a raid has the price of its cheapest seat
             prices = "".join(f"{region.upper()}: {least}{_format_gold(svc[f'price_{region}'])} | " for region in sold_in(svc))
-            cat_label = _CATEGORY_LABELS.get(category, category.title())
 
             macrotext = (
-                f"WTS [{cat_label}] {name}! {prices}"
+                f"WTS [{svc['category_name']}] {name}! {prices}"
                 f"Fast & Safe! {Config.DISCORD_INVITE_URL.removeprefix('https://')} "
                 "Whisper ..pname.. on ..realm..!"
             )

@@ -7,17 +7,17 @@ const ADVERTISER = {
   is_guild_member: true, has_seen_walkthrough: true,
 };
 const RULES = {
-  Bronze: ['15.00%', 'From the start'],
-  Silver: ['20.00%', '10 completed orders in 30 days, with a completion rate of 80%'],
-  Platinum: ['30.00%', '50 completed orders in 30 days, with a completion rate of 90%'],
-  Diamond: ['32.00%', 'Given by an admin'],
+  Bronze: ['15%', 'From the start'],
+  Silver: ['20%', '10 completed orders in 30 days, with a completion rate of 80%'],
+  Platinum: ['30%', '50 completed orders in 30 days, with a completion rate of 90%'],
+  Diamond: ['32%', 'Given by an admin'],
 };
 type Tier = keyof typeof RULES;
 
 function progress(current: Tier, next: Tier | null) {
   return {
     current_tier: current.toLowerCase(), current_tier_display: current, current_rate_bp: 1500, current_rate_display: RULES[current][0],
-    current_color: '#CD7F32', orders_30d: 4, completion_rate: 0.5, completion_rate_display: '50.0%', next_tier: next?.toLowerCase() ?? null,
+    current_color: '#CD7F32', orders_30d: 4, completion_rate: 0.5, completion_rate_display: '50%', next_tier: next?.toLowerCase() ?? null,
     next_tier_display: next, next_tier_orders_required: next && 10, next_tier_completion_required: next && 0.8,
     orders_progress_pct: next ? 40 : 0, completion_progress_pct: next ? 62.5 : 0,
     tier_benefits: (Object.keys(RULES) as Tier[]).map((name) => ({
@@ -92,19 +92,19 @@ test('an advertiser reads the name of the state of what they are paid', async ({
     confirmed: [{ ...payment, id: 'p-3', status: 'confirmed' }],
   } });
 
-  for (const [name, colour] of [['Awaiting Confirmation', 'yellow'], ['Code ready', 'blue'], ['Confirmed', 'green']]) {
+  for (const [name, colour] of [['Awaiting Confirmation', 'yellow'], ['Code Ready', 'blue'], ['Confirmed', 'green']]) {
     await expect(page.locator('main').getByText(name, { exact: true })).toHaveClass(new RegExp(`bg-${colour}-500/20 text-${colour}-400`));
   }
 });
 
 test('the form of an order says what the advertiser earns with the rate of their tier', async ({ page }) => {
   await open(page, '/advertiser/create', {
-    '/advertiser/earnings': { current_rate: 0.29, current_rate_display: '29.00%', current_tier: 'Platinum' },
+    '/advertiser/earnings': { current_rate: 0.29, current_rate_display: '29%', current_tier: 'Platinum' },
   });
   await page.locator('input[type=number]').first().fill('100');
 
   // 0.29 times 100 is a little less than 29 for the browser, and the API says 29.
-  await expect(page.getByText('Your earnings: 29g (29.00%, Platinum)')).toBeVisible();
+  await expect(page.getByText('Your earnings: 29g (29%, Platinum)')).toBeVisible();
 });
 
 test('without the rate, the form of an order guesses nothing', async ({ page }) => {

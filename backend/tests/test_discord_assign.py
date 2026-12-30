@@ -228,7 +228,7 @@ async def test_the_named_booster_does_the_order_and_is_paid_once(
     left = {booster2_user.id: others} if others else {}
     assert await _who(db_session, order) == {booster_user.id: ACTIVE, **left}
     assert await _exported(bot_client, order) == [booster_user.discord_id]
-    # Booster Pays is where they get paid, so nobody pays them by hand too.
+    # Booster Payouts is where they get paid, so nobody pays them by hand too.
     assert (await _pay_by_hand(bot_client, order, admin_user)).status_code == 409
 
     await _finish("discord", order, admin_client, bot_client)
@@ -406,7 +406,7 @@ async def test_a_finished_order_keeps_its_booster(
     payout, admin_client, booster2_client, bot_client, db_session,
     customer_user, booster_user, booster2_user, test_service,
 ):
-    """The web's reassign refuses it too. Booster Pays only reserves and pays finished orders."""
+    """The web's reassign refuses it too. Booster Payouts only reserves and pays finished orders."""
     order = await _in_progress_with_another(
         db_session, bot_client, customer_user, booster_user, booster2_user, test_service,
     )

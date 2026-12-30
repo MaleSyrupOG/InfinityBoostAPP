@@ -1,4 +1,4 @@
-import { formatGold } from '../../utils/format'
+import { formatGold, formatPercent } from '../../utils/format'
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Package, Calendar, Clock, Coins, Minus, ArrowUp, ArrowDown } from 'lucide-react'
@@ -33,7 +33,7 @@ function TrendIndicator({ currentValue, previousValue, invertPolarity = false }:
   const isPositive = invertPolarity ? !isUp : isUp
   const Icon = isUp ? ArrowUp : ArrowDown
   const colorClass = isPositive ? 'text-green-400' : 'text-red-400'
-  const formatted = `${isUp ? '+' : ''}${changePercent.toFixed(1)}%`
+  const formatted = formatPercent(changePercent, true)
 
   return (
     <div className={`flex items-center gap-0.5 ${colorClass}`}>

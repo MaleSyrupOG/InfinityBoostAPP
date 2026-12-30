@@ -57,7 +57,7 @@ test('payout instructions point the advertiser to where they can confirm', async
 
   const instructions = page.getByRole('list').filter({ hasText: 'Trade the gold to the advertiser in-game' });
   await expect(instructions).toContainText(
-    'Ask them to confirm it in their Advertiser Dashboard, under Payments, with code ADV-TEST42',
+    'Ask them to confirm it in their Advertiser Dashboard, under Payouts, with code ADV-TEST42',
   );
   // The bot has no such command; the only way to confirm is the dashboard.
   await expect(instructions).not.toContainText('/confirm-payment');

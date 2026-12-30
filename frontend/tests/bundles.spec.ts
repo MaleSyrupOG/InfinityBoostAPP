@@ -293,7 +293,7 @@ test.describe('Admin Bundles (Story 1.6)', () => {
 
     // Check discount display
     await expect(page.getByText('15% off')).toBeVisible({ timeout: 10000 });
-    await expect(page.getByText('20000g off')).toBeVisible();
+    await expect(page.getByText('20,000g off')).toBeVisible();
     expect(errors).toEqual([]);
   });
 
@@ -306,7 +306,7 @@ test.describe('Admin Bundles (Story 1.6)', () => {
     await page.waitForLoadState('networkidle');
 
     // Check service counts
-    await expect(page.getByText('1 services included')).toBeVisible({ timeout: 10000 });
+    await expect(page.getByText('1 service included')).toBeVisible({ timeout: 10000 });
     await expect(page.getByText('2 services included')).toBeVisible();
     expect(errors).toEqual([]);
   });

@@ -8,6 +8,7 @@ import { QUERY_KEYS } from '../../constants/queryKeys'
 import { ROUTES } from '../../constants/routes'
 import TierBadge from '../advertiser/TierBadge'
 import TierProgressBar from '../advertiser/TierProgressBar'
+import { counted, formatPercent } from '../../utils/format'
 
 function CustomerTierCardSkeleton() {
   return (
@@ -50,7 +51,7 @@ function CustomerTierCard() {
       if (currIdx > prevIdx) {
         setJustPromoted(true)
         toast.success(
-          `Congratulations! You've reached ${currentTier} tier! You now get ${tier.current_discount}% off all orders.`,
+          `Congratulations! You've reached ${currentTier} tier! You now get ${formatPercent(tier.current_discount)} off all orders.`,
           {
             icon: <Shield size={20} style={{ color: tier.current_color }} />,
             style: { borderLeft: `4px solid ${tier.current_color}` },
@@ -90,7 +91,7 @@ function CustomerTierCard() {
           <TierBadge tier={tier.current_tier_display} color={tier.current_color} size="lg" animate={justPromoted} />
           <div>
             <div className="text-lg font-bold text-white">
-              {tier.current_discount > 0 ? `${tier.current_discount}% discount` : 'No discount yet'}
+              {tier.current_discount > 0 ? `${formatPercent(tier.current_discount)} discount` : 'No discount yet'}
             </div>
             <div className="text-sm text-gray-400">Loyalty reward</div>
           </div>
@@ -119,7 +120,7 @@ function CustomerTierCard() {
         <div className="text-sm text-gray-400">
           Next tier: <span className="text-white font-medium">{tier.next_tier_display}</span>
           {' — '}
-          {tier.next_tier_orders_required} completed orders needed
+          {counted(tier.next_tier_orders_required ?? 0, 'completed order')} needed
         </div>
       )}
 
@@ -154,7 +155,7 @@ function CustomerTierCard() {
                 {b.display_name}
               </div>
               <div className="text-gray-300 text-sm mt-1">
-                {b.discount_percentage > 0 ? `${b.discount_percentage}% off` : 'No discount'}
+                {b.discount_percentage > 0 ? `${formatPercent(b.discount_percentage)} off` : 'No discount'}
               </div>
               <div className="text-gray-500 text-xs mt-1">
                 {b.min_completed_orders}+ orders
