@@ -5,6 +5,7 @@ import { refreshPayouts } from '../../../utils/payouts'
 import { useAuth } from '../../../context/AuthContext'
 import { hasRole } from '../../../services/api/auth'
 import { adminApi, boosterPaymentsApi } from '../../../services/api'
+import PayoutsToSend from '../../../components/addon/PayoutsToSend'
 import { DataTable, type Column, DateRangePicker, type DateRange, useToast } from '../../../components/admin/shared'
 import type { PayoutQueueItem, BulkInitiateResult } from '../../../services/api'
 import StatusBadge from '../../../components/ui/StatusBadge'
@@ -400,7 +401,10 @@ export default function BoosterPaysTab() {
           onBulkInitiate={(items) => bulkInitiateMutation.mutate(items)}
           bulkInitiating={bulkInitiateMutation.isPending || initiatePaymentMutation.isPending}
           onPayBooster={setPayBooster}
+          onSent={() => void refresh()}
         />
+
+        <PayoutsToSend kind="booster" open={activePayments.filter(row => row.status === 'pending').length} onSaid={() => void refresh()} />
 
         {activePayments.length > 0 && (
           <section aria-label="Active Payouts" className="card p-4 sm:p-6">
@@ -479,7 +483,7 @@ export default function BoosterPaysTab() {
 
       <PaymentDetailPanel
         selectedPayment={selectedPayment}
-        currentAdminId={user?.id}
+        currentAdmin={user}
         onClose={() => setSelectedPaymentId(null)}
         onAction={(id, action) => updatePayment.mutate({ id, action })}
         updating={updatePayment.isPending}

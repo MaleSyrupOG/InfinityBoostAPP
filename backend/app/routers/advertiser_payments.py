@@ -2,7 +2,7 @@
 import json
 from typing import Sequence
 from uuid import UUID
-from datetime import datetime
+from datetime import datetime, timedelta
 from fastapi import APIRouter, Depends, HTTPException, Query, BackgroundTasks
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import Row, and_, func, or_, select
@@ -16,7 +16,7 @@ logger = logging.getLogger(__name__)
 from app.database import get_db
 from app.middleware import rate_limit_payment_mutations
 from app.services.auth import get_advertiser_or_admin, has_role
-from app.permissions import require_permission, MANAGE_PAYMENTS
+from app.permissions import refuse_to_pay_oneself, require_permission, MANAGE_PAYMENTS
 from app.models.audit import AuditAction
 from app.models.user import User
 from app.models.advertiser_payment import AdvertiserPayment, AdvertiserPaymentStatus, _utc_now_naive, generate_payment_code
@@ -145,6 +145,11 @@ class PaidBackResponse(BaseModel):
 STARTED = (AdvertiserPaymentStatus.PENDING.value, AdvertiserPaymentStatus.AWAITING_CONFIRMATION.value)
 
 
+def _in_place_of(replaced: Sequence[int]) -> str:
+    others = " and ".join(f"{gold:,}g" for gold in replaced)
+    return f", in place of the one{'s' if len(replaced) > 1 else ''} of {others}" if replaced else ""
+
+
 async def _tell_started(
     db: AsyncSession, advertiser: User, amount: int, tasks: BackgroundTasks, replaced: Sequence[int] = (),
 ) -> None:
@@ -152,11 +157,9 @@ async def _tell_started(
 
     `replaced` are the payouts that this one takes the place of: they had been told of them.
     """
-    others = " and ".join(f"{gold:,}g" for gold in replaced)
-    instead = f", in place of the one{'s' if len(replaced) > 1 else ''} of {others}" if replaced else ""
     await notify_person(
         db, advertiser, NotificationType.PAYMENT_RECEIVED, "Payout Replaced" if replaced else "Payout Started",
-        f"An admin has started a payout of {amount:,}g for you{instead}. "
+        f"An admin has started a payout of {amount:,}g for you{_in_place_of(replaced)}. "
         "They give you its code: write it in Payments once you have the gold.",
         tasks, status="payout_started", url="/advertiser/earnings",
     )
@@ -188,16 +191,45 @@ async def _start_payout(
     advertiser = await db.scalar(select(User).where(User.id == data.advertiser_id).with_for_update(key_share=True))
     if not advertiser:
         raise HTTPException(status_code=404, detail="Advertiser not found")
+    refuse_to_pay_oneself(admin, advertiser.id)
 
     # Check if user has advertiser role OR has orders as advertiser (allowing boosters who also advertise)
     if not (has_role(advertiser, "advertiser") or has_role(advertiser, "admin") or has_role(advertiser, "booster")):
         if not await db.scalar(select(Order.id).where(Order.advertiser_id == advertiser.id).limit(1)):
             raise HTTPException(status_code=400, detail="User has no advertiser earnings")
 
-    orders = {str(order.id): order for order in await db.execute(
-        select(Order.id, Order.order_number, Order.advertiser_id, Order.status).where(Order.id.in_(data.order_ids or ()))
-    )}
     asked = {str(one) for one in data.order_ids or ()}
+    replaced = await _make_room(db, advertiser, data.amount, asked)
+    told = [payment.amount for payment in replaced if not payment.is_expired]
+    for payment in replaced:
+        if payment.is_expired:  # its gold can be on its way, and the code of the addon says so later: see mark_sent_late
+            payment.expire()
+        else:
+            payment.cancel()
+        logger.info("Advertiser payment %s is replaced by another one", payment.id)
+
+    payment = AdvertiserPayment(
+        advertiser_id=advertiser.id,
+        admin_id=admin.id,
+        amount=data.amount,
+        payment_code=await _new_code(db),
+        notes=data.notes,
+        order_ids=json.dumps(sorted(asked)) if asked else None,
+        status=AdvertiserPaymentStatus.PENDING.value,
+    )
+    db.add(payment)
+    await db.flush()
+    return payment, advertiser, told
+
+
+async def _make_room(
+    db: AsyncSession, advertiser: User, amount: int, asked: set[str], but: AdvertiserPayment | None = None,
+) -> list[AdvertiserPayment]:
+    """Can this gold be paid for these orders? Refused if not. If it can, the payouts that were only prepared and that it takes the place
+    of. The caller has locked the advertiser. `but`: the payout itself, if it is there already."""
+    orders = {str(order.id): order for order in await db.execute(
+        select(Order.id, Order.order_number, Order.advertiser_id, Order.status).where(Order.id.in_(asked))
+    )}
     if asked - orders.keys():
         raise HTTPException(404, "Order not found")
 
@@ -210,6 +242,7 @@ async def _start_payout(
     others = (await db.scalars(
         select(AdvertiserPayment).where(
             AdvertiserPayment.advertiser_id == advertiser.id, AdvertiserPayment.status != AdvertiserPaymentStatus.CANCELLED.value,
+            AdvertiserPayment.id != (but and but.id),
         ).order_by(AdvertiserPayment.created_at).with_for_update().execution_options(populate_existing=True)
     )).all()
     confirmed = [payment for payment in others if payment.status == AdvertiserPaymentStatus.CONFIRMED.value]
@@ -231,27 +264,37 @@ async def _start_payout(
         payment in prepared and payment not in replaced and not payment.is_expired
     ))
     left = (await advertiser_totals(db, advertiser))["unpaid"] - waiting
-    if data.amount > left:
+    if amount > left:
         most = f"Only {left:,}g is" if left > 0 else "Nothing is"
         why = f": {waiting:,}g is in payouts that are not confirmed yet. If that gold never arrived, cancel them first"
         raise HTTPException(409, f"{most} left to pay to this advertiser{why if waiting else ''}")
-    told = [payment.amount for payment in replaced if not payment.is_expired]
-    for payment in replaced:
-        payment.cancel()
-        logger.info("Advertiser payment %s is replaced by another one", payment.id)
+    return replaced
 
-    payment = AdvertiserPayment(
-        advertiser_id=advertiser.id,
-        admin_id=admin.id,
-        amount=data.amount,
-        payment_code=await _new_code(db),
-        notes=data.notes,
-        order_ids=json.dumps(sorted(asked)) if asked else None,
-        status=AdvertiserPaymentStatus.PENDING.value,
+
+async def mark_sent_late(db: AsyncSession, payment: AdvertiserPayment) -> list[AdvertiserPayment]:
+    """The gold of a payout went out, and its code has run out meanwhile: it gets another code, and it is not paid again. What somebody
+    has only opened for the same gold since then is cancelled, and returned. The caller has locked it, and its advertiser first."""
+    replaced = await _make_room(db, payment.advertiser, payment.amount, _orders_of(payment), payment)
+    for one in replaced:
+        one.cancel()
+        logger.info("Advertiser payment %s is replaced by %s, whose gold went out already", one.id, payment.id)
+    payment.payment_code, payment.expires_at = await _new_code(db), _utc_now_naive() + timedelta(hours=24)
+    payment.mark_as_sent()
+    return replaced
+
+
+async def tell_sent_late(
+    db: AsyncSession, payment: AdvertiserPayment, replaced: Sequence[AdvertiserPayment], tasks: BackgroundTasks,
+) -> None:
+    """After the commit of mark_sent_late: the code that an admin gave them does not work any more, nor the one of what was opened
+    again. Of one that had run out too there is nothing to say. Without the new one, as in _tell_started."""
+    known = [one.amount for one in replaced if one.expires_at >= _utc_now_naive()]
+    await notify_person(
+        db, payment.advertiser, NotificationType.PAYMENT_RECEIVED, "New Payout Code",
+        f"Your payout of {payment.amount:,}g was sent{_in_place_of(known)}. Its code had run out, so it has a new one, and no other works. An "
+        "admin gives it to you: write it in Payments once you have the gold. A mail can take an hour to arrive.",
+        tasks, status="payout_started", url="/advertiser/earnings",
     )
-    db.add(payment)
-    await db.flush()
-    return payment, advertiser, told
 
 
 @router.post("/initiate", response_model=InitiatePaymentResponse)
@@ -355,6 +398,7 @@ async def mark_payment_sent(
 
     if not payment:
         raise HTTPException(status_code=404, detail="Payment not found")
+    refuse_to_pay_oneself(admin, payment.advertiser_id)
 
     if payment.status != AdvertiserPaymentStatus.PENDING.value:
         raise HTTPException(status_code=400, detail=f"Payment is already {payment.status}")

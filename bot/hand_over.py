@@ -6,6 +6,7 @@ The API says everything (shared_api.get_hand_over), and only to the advertiser o
 import discord
 
 from cogs.orders import receiver
+from gold_by_mail import CopyButton
 from paid_to_advertiser import is_over, named
 from roll_embed import local_time
 
@@ -19,7 +20,7 @@ def _g(gold: int) -> str:
 def _to_whom(order: dict) -> str:
     if not order["to"]:
         return "An admin will tell you which character receives it."
-    return f"Trade it to {receiver(order['to'])} and whisper the code `{order['code']}`, or mail it with the code as the subject."
+    return f"Trade it to {receiver(order['to'])} and whisper the code `{order['code']}`, or mail it with the code as the subject, or let the addon do it."
 
 
 def _to_hand_over(order: dict) -> list[str]:
@@ -135,6 +136,8 @@ class HandOverView(discord.ui.View):
         super().__init__(timeout=600)
         self.api, self.number, self.question = api, number, question
         self.say.label = label
+        if label == HANDED_IT:
+            self.add_item(CopyButton(api, number))
 
     @discord.ui.button(style=discord.ButtonStyle.success)
     async def say(self, interaction: discord.Interaction, button: discord.ui.Button):

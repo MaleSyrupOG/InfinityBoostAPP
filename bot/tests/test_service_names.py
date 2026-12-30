@@ -28,7 +28,7 @@ from roll_embed import build_roll_embed, empty_roll_state
 from tests.fakes import FakeChannel, FakeMember, FakeReply, embed_fields, fill, iso_in
 from tests.test_notices import ask
 from tests.test_team_invitations import invited
-from tests.test_team_money import NUMBER, api, export  # noqa: F401  fixtures
+from tests.test_team_money import NUMBER, api, export, to_open  # noqa: F401  most of them are fixtures
 
 BOT = Path(__file__).resolve().parents[1]
 # As the API names it: "[Custom] " and the first 50 characters. Cut after a parenthesis, the one of a message closes the link.
@@ -465,13 +465,12 @@ HIS = {"character_name": "[a](https://a.test)", "character_realm": "[b](https://
 
 
 async def test_the_character_of_somebody_who_is_paid(export, api):  # noqa: F811
-    """An admin reads it. The text for the addon has the name as it is: it is the one that the gold is sent to."""
-    api.answers["/bot/characters/111"] = (200, HIS)
+    """An admin reads it, when they are asked and in the list. The code for the addon has the name as it is, and the API makes it."""
+    said = await export(to_open=[to_open(NUMBER, "b-1", 5, to="-".join(HIS.values()))])
 
-    sent = await export(payouts=[{"discord_id": "111", "discord_username": "Ana", "order_number": NUMBER, "amount": 5}])
-
-    assert_shown([sent.embed])
-    assert sent.payload["payouts"] == [{"name": HIS["character_name"], "realm": HIS["character_realm"], "amount": 5}]
+    assert len(said) == 2
+    for one in said:
+        assert_shown([one["embed"]])
 
 
 async def test_the_character_that_received_a_payout(world):

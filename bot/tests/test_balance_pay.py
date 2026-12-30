@@ -4,7 +4,6 @@ from types import SimpleNamespace
 import pytest
 
 from cogs.admin import AdminCog
-from cogs.payout_export import PayoutExportCog
 from cogs.recruitment import _build_invite_embed
 from cogs.utilities import UtilitiesCog
 from config import Config
@@ -27,39 +26,6 @@ async def test_the_booster_named_before_the_payment_is_told_the_whole_pay(
     await booster_cog.check_orders_task.coro(booster_cog)
     ready = next(m["embed"] for m in booster_member.dms if m["embed"].title.endswith("Order Ready to Start!"))
     assert _field(ready, "Your Payout") == "65,000g"
-
-
-async def test_the_payout_list_takes_each_share_from_the_api(monkeypatch, fake_api):
-    """The mail of the addon pays what was settled: it does not divide the total again."""
-    due = [
-        {"order_number": "WOW-0001", "discord_id": discord_id, "discord_username": "Ana", "amount": 32500}
-        for discord_id in ("111", "333")
-    ]
-    fake_api.responses["payouts_to_send"] = {
-        "orders": [{"order_number": "WOW-0001", "total_gold": 0}], "payouts": due, "left_out": [],
-    }
-    cog = PayoutExportCog(SimpleNamespace(get_cog=lambda name: None, shared_api=fake_api))
-    sent, exported = [], []
-
-    async def answer(value):
-        return value
-
-    async def send(*args, **kwargs):
-        sent.append(kwargs.get("embed"))
-
-    monkeypatch.setattr(cog, "_get_payout_character", lambda discord_id: answer(
-        {"character_name": f"Char{discord_id}", "character_realm": "Draenor"}
-    ))
-    monkeypatch.setattr("cogs.payout_export._encode", lambda prefix, payload: exported.append(payload) or "code")
-    interaction = SimpleNamespace(
-        user=SimpleNamespace(id=1, roles=[], guild_permissions=SimpleNamespace(administrator=True)),
-        response=SimpleNamespace(defer=send), followup=SimpleNamespace(send=send),
-    )
-    await cog.payout_export.callback(cog, interaction, "WOW-0001")
-
-    assert [p["amount"] for p in exported[0]["payouts"]] == [32500, 32500]
-    assert _field(sent[-1], "Booster Cut") == "65,000g"
-    assert _field(sent[-1], "Gold from Customers") == "0g"  # the balance paid the rest of the price
 
 
 PRICES = pytest.mark.parametrize("order, text", [

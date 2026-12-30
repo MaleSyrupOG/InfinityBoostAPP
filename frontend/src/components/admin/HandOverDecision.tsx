@@ -23,7 +23,7 @@ const WORDS: Record<What, (one: Deciding) => { title: string; message: string; d
   }),
   not_arrived: ({ orderNumber, advertiser }) => ({
     title: 'It Did Not Arrive', done: `${advertiser} hands over ${orderNumber} again`,
-    message: `You did not find what ${advertiser} says that they handed over of order ${orderNumber}. They read your reason, and the order goes on waiting.`,
+    message: `You did not find what ${advertiser} says that they handed over of order ${orderNumber}. A mail can take an hour to arrive, so look again if it was sent just now. They read your reason, and the order goes on waiting.`,
   }),
   not_paid: ({ orderNumber, advertiser, customer, isCancelled }) => isCancelled ? {
     title: 'No Gold to Give Back', done: `Order ${orderNumber} is closed`,

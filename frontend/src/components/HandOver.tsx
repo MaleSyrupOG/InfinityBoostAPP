@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { ordersApi, type HandOver as Gold, type Order } from '../services/api'
+import { addonApi, ordersApi, type HandOver as Gold, type Order } from '../services/api'
+import GoldByMail from './addon/GoldByMail'
 import { apiReason } from '../utils/apiError'
 import { formatGold, receiverName } from '../utils/format'
 import { characterName, debtText, refreshHandOvers } from '../utils/handOver'
@@ -14,7 +15,7 @@ function ToWhom({ gold }: { gold: Gold }) {
   return gold.to ? (
     <p>
       Trade it to <strong className="text-white">{receiverName(gold.to)}</strong> and whisper the code <Code gold={gold} />, or mail it with the
-      code as the subject.
+      code as the subject, or let the addon do it.
     </p>
   ) : <p>An admin will tell you which character receives it.</p>
 }
@@ -115,6 +116,12 @@ export default function HandOver({ order, gold, onChange }: { order: Order; gold
       <h4 className="text-wow-gold font-bold">The Gold of This Order</h4>
       {TEXTS[gold.state](gold)}
       {gold.owes > 0 && <p className="text-red-400">{debtText(gold.owes, gold.pay_back_to)}</p>}
+      {(gold.state === 'to_hand_over' || gold.state === 'handed_over') && (
+        <GoldByMail
+          load={() => addonApi.handOvers(order.order_number)} canCopy={gold.state === 'to_hand_over'}
+          onSaid={() => { refreshHandOvers(queryClient); queryClient.invalidateQueries({ queryKey: ['order-lookup'] }) }}
+        />
+      )}
       {say.isError && <p role="alert" className="text-red-400">{apiReason(say.error, 'It could not be saved. Try again.')}</p>}
       {button && !isAsking && (
         <button

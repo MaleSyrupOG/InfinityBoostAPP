@@ -6,6 +6,7 @@ import { hasRole } from '../../../services/api/auth'
 import { adminApi } from '../../../services/api'
 import { DataTable, type Column, SlidePanel } from '../../../components/admin/shared'
 import QueryError from '../../../components/ui/QueryError'
+import ArrivedMail from '../../../components/addon/ArrivedMail'
 import HandOverDecision, { type Deciding } from '../../../components/admin/HandOverDecision'
 interface Transaction {
   id: string
@@ -148,10 +149,10 @@ export default function TransactionsTab() {
       {statsLoading ? (
         <StatsCardSkeleton />
       ) : transactionStatsData?.data ? (
-        <div className="grid grid-cols-2 md:grid-cols-4 xl:grid-cols-7 gap-3 sm:gap-4">
+        <div className="grid grid-cols-2 xl:grid-cols-4 gap-3 sm:gap-4">
           {statsCards.map((card) => (
-            <div key={card.label} className="card p-4 sm:p-6">
-              <div className={`text-lg sm:text-2xl font-bold ${card.color}`}>
+            <div key={card.label} className="card p-3 sm:p-5">
+              <div className={`text-base sm:text-2xl font-bold ${card.color}`}>
                 {formatGold(card.value)}
               </div>
               <div className="text-gray-400 text-xs sm:text-sm">{card.label}</div>
@@ -179,6 +180,7 @@ export default function TransactionsTab() {
       {/* Transactions DataTable */}
       <div className="card p-4 sm:p-6">
         <h2 className="text-lg sm:text-xl font-bold mb-4">Transaction History</h2>
+        <div className="mb-4"><ArrivedMail /></div>
         {isLoadingError ? (
           <QueryError error={error} onRetry={() => refetch()} what="the transactions" retrying={isFetching} />
         ) : (

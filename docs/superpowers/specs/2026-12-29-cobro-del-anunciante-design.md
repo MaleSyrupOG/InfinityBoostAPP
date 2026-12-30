@@ -89,10 +89,27 @@ Dice lo mismo que la web y con las mismas palabras: `bot/paid_to_advertiser.py` 
 
 Quién oye qué está en la tabla A4 de `2026-12-26-coherencia-bot-design.md`. En el registro de auditoría hay dos acciones nuevas, `hand_over` y `gold_paid_back`, sin el código del pago.
 
+## Con el addon
+
+Todo se puede hacer a mano. Con el addon del juego, el oro de una lista se envía por correo y lo que se envió se apunta de una vez. Vale para lo que entrega un anunciante y para los pagos que abre un administrador.
+
+| Código | Quién lo hace | Qué dice |
+|---|---|---|
+| `[IBGold:1]` | la web o Discord | un correo por fila: para quién, cuánto y con qué asunto. De un pedido, su código; de un pago, sus pedidos |
+| `[IBSent:1]` | el addon de quien envió | qué correos salieron. Al pegarlo, cada uno hace lo mismo que su botón: «I Handed It Over» o «Mark as Sent» |
+| `[IBArrived:1]` | el addon de un administrador | qué correos con el código de un pedido llegaron a su buzón |
+
+- **Un código no prueba nada.** El addon está en el ordenador de quien lo usa. El de un anunciante dice que lo entregó, y nada más: el pedido empieza cuando un administrador apunta el oro. El de un administrador rellena el formulario que ya podía rellenar.
+- **Ningún oro sale dos veces.** Una fila se conoce por su identificador en todos los personajes de la cuenta. Si el juego no contesta, lo dice el dinero del personaje, y si no, la persona. Un pago se abre antes de enviar su oro, y solo está en la lista de quien lo abrió. Si su código caduca mientras tanto, recibe otro y no vuelve a la cola. Si alguien había abierto otro pago para lo mismo, se cancela, y quien lo abrió oye que no lo envíe.
+- **Lo que llegó no se apunta al pegarlo.** Se enseña qué haría cada correo, y el administrador elige. El mismo correo no se apunta dos veces: se guarda quién lo envió y cuándo llegó, y uno que se parece a otro sale sin marcar.
+- **Nadie se paga a sí mismo**, ni como booster ni como anunciante, a mano, en Booster Pays, en Advertiser Pays o con el addon: lo hace otro administrador. El dueño sí puede, porque puede ser el único.
+
+El formato está en `backend/app/services/addon_codes.py`. `backend/tests/test_addon.py` ejecuta los archivos reales del addon con una copia pequeña del juego, y `test_addon_and_api.py` lleva los códigos de la API al addon y de vuelta. Lo que el juego real hace con un correo se ha leído, no visto: está al principio de `IBMailSender.lua`.
+
 ## Qué queda fuera
 
 - Dar el permiso, las respuestas del administrador y apuntar lo que devuelven: solo en la web.
-- Una sola entrega, o un solo código, para varios pedidos: cada pedido se apunta en su línea.
+- Una sola entrega para varios pedidos: cada pedido es un correo, y se apunta en su línea.
 - Que el cliente pague al anunciante por partes: un pedido se cobra entero.
 - Cobrar los pedidos de un socio, de un archivo, de un administrador o de un cliente, y las plazas de las raids.
-- El addon: la entrega por correo se escribe a mano.
+- El addon no saca el oro del correo, no devuelve nada y no lee los intercambios.

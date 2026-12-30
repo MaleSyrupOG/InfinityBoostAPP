@@ -9,6 +9,7 @@ from cogs.orders import add_how_to_pay, add_payment_deadline, asks_for_gold, sen
 from gold import (
     STAYED, WITHOUT_CODE, CodeView, GiverView, ReturnView, ask_for_code, ask_to_return, ask_who_gave_it, nothing_to_return, write_down,
 )
+from gold_by_mail import ArrivedView, what_arrived
 from paid_to_advertiser import named
 from service_prices import add_team
 from discord import app_commands
@@ -556,6 +557,19 @@ class AdminCog(BaseCog):
         await interaction.followup.send(embed=embed, ephemeral=True)
 
         # The backend tells the booster
+
+    @admin_group.command(name="arrived", description="Write down the gold that the addon saw in your mail")
+    @is_admin()
+    @app_commands.checks.cooldown(3, 30.0)
+    @app_commands.describe(code="What /ib arrived gives in the game. If it is longer than what Discord takes, paste it on the website")
+    async def arrived(self, interaction: discord.Interaction, code: app_commands.Range[str, 1, 6000]):
+        """It says what each mail would do, and writes down only the ones that the admin chooses."""
+        await interaction.response.defer(ephemeral=True)
+        answer = await self.api.what_arrived(code, interaction.user.id)
+        if await refused(interaction, answer, NOT_READ):
+            return
+        view = ArrivedView(self.api, answer)
+        await interaction.followup.send(**what_arrived(answer), view=view, ephemeral=True)
 
     @admin_group.command(name="summary", description="View the figures and the best boosters")
     @is_admin()

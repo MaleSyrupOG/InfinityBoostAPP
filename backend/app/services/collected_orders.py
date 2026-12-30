@@ -315,6 +315,14 @@ async def refuse_while_they_have_it(db: AsyncSession, order: Order) -> None:
         )
 
 
+def refuse_if_it_changed(order: Order, arrived_before: int) -> None:
+    """`arrived_before`: what whoever writes gold down saw in the order. Two admins who write the same part would start it with half of
+    its gold."""
+    if meanwhile := (order.gold_paid or 0) - arrived_before:
+        what = f"{meanwhile:,}g of this order was written down a moment ago" if meanwhile > 0 else "The gold of this order changed a moment ago"
+        raise HTTPException(409, f"{what}. Look at it again before you write more.")
+
+
 async def who_gave_it(
     db: AsyncSession, order: Order, kind: TransactionType, gold: int, said: GivenBy, total_gold: int | None, admin: User,
 ) -> User | None:
@@ -332,10 +340,7 @@ async def who_gave_it(
         raise HTTPException(409, LOAD_AGAIN)
     if total_gold is not None and total_gold != order.total_gold:
         raise HTTPException(409, "Change the price on its own, before the gold is written down.")
-    if meanwhile := (order.gold_paid or 0) - said.arrived_before:
-        # Two admins who write the same part would start the order with half of its gold
-        what = f"{meanwhile:,}g of this order was written down a moment ago" if meanwhile > 0 else "The gold of this order changed a moment ago"
-        raise HTTPException(409, f"{what}. Look at it again before you write more.")
+    refuse_if_it_changed(order, said.arrived_before)
     customer, advertiser = await _people(db, order)
     name = advertiser.discord_username
     if said.given_by == "customer":

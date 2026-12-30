@@ -43,6 +43,9 @@ local defaults = {
         payoutSettings = {
             boosterRate = 0.65,
         },
+        -- Of all the characters of the account: what one of them sent, the others do not send again
+        goldMail = { rows = {}, lists = {} },
+        arrivedMail = {},
     },
     char = {
         windowPositions = {},
@@ -145,6 +148,43 @@ function IBTools:RegisterWindow(window, posKey)
         entry[6] = entry[6] or math.floor(frame:GetHeight())
         IBTools.db.char.windowPositions[posKey] = entry
     end)
+end
+
+--- The time of the game, which is the same in every computer.
+function IBTools:Now()
+    return GetServerTime and GetServerTime() or time()
+end
+
+--- A realm as the game writes it after a name: without its spaces and hyphens.
+local function RealmOfAName(realm)
+    return ((realm or ""):gsub("[%s%-]", ""))
+end
+
+--- "Name-Realm" of this character.
+function IBTools:WhoAmI()
+    return (UnitName("player") or "?") .. "-" .. RealmOfAName(GetNormalizedRealmName and GetNormalizedRealmName() or GetRealmName())
+end
+
+--- Who a mail goes to, as the game takes it. A name has no hyphen, and a realm can have one: Azjol-Nerub.
+function IBTools:MailTarget(fullName)
+    local name, realm = fullName:match("^(.-)%s*%-%s*(.+)$")
+    if not name then return fullName end
+    return name .. "-" .. RealmOfAName(realm)
+end
+
+--- A button that can be pressed or not. The library draws the difference in these two only.
+function IBTools:SetEnabled(button, yes)
+    if yes then button:Enable() else button:Disable() end
+end
+
+--- 80000 as 80,000
+function IBTools:WithCommas(amount)
+    local text = string.format("%d", amount)
+    local parts = 1
+    while parts > 0 do
+        text, parts = text:gsub("^(%-?%d+)(%d%d%d)", "%1,%2")
+    end
+    return text
 end
 
 function IBTools:FormatGoldShort(amount)
@@ -278,9 +318,15 @@ end
 
 local REGION_MAP = { [1] = "US", [2] = "KR", [3] = "EU", [4] = "TW", [5] = "CN" }
 
-function IBTools:RequireVerified()
+--- `anyCharacter`: the gold can be with another character of the account than the one that somebody linked.
+function IBTools:RequireVerified(anyCharacter)
     if self.db and self.db.char.verified then
         return true
+    end
+    if self.db and anyCharacter then
+        for _, charData in pairs(self.db.sv.char or {}) do
+            if charData.verified then return true end
+        end
     end
     print(self.colorString .. " You must verify your character first. Type |cff00d4ff/ib verify|r")
     return false
@@ -460,7 +506,12 @@ local moduleDispatch = {
     quickimport = { "IBQuickImport",    "Quick Import" },
     queue       = { "IBOrderQueue",     "Order Queue" },
     goldchart   = { "IBGoldChart",      "Gold Chart" },
+    ["gold-list"] = { "IBGoldList",     "Gold List" },
+    goldlist    = { "IBGoldList",       "Gold List" },
+    arrived     = { "IBArrivedMail",    "What Arrived" },
 }
+-- For every character of the account of whoever was verified with one
+local OF_THE_ACCOUNT = { ["gold-list"] = true, goldlist = true, arrived = true }
 
 SLASH_IB1 = "/ib"
 function SlashCmdList.IB(input)
@@ -480,6 +531,8 @@ function SlashCmdList.IB(input)
         print("  /ib invite (inv)    - Group Inviter")
         print("  /ib whisper (w)     - Buyer Whisperer")
         print("  /ib buyeralert (ba) - Buyer Alert (whisper notifications)")
+        print("  /ib gold-list       - Send the gold of a list by mail (paste it from the website or Discord)")
+        print("  /ib arrived         - What arrived in your mail with the code of an order")
         print("  /ib mail            - Mail Sender")
         print("  /ib maillog         - Mail Log")
         print("  /ib tradelog        - Trade Log")
@@ -513,7 +566,7 @@ function SlashCmdList.IB(input)
     end
 
     -- All other commands require verification
-    if not addon:RequireVerified() then return end
+    if not addon:RequireVerified(OF_THE_ACCOUNT[cmd]) then return end
 
     -- Import commands — open import dialog directly with contextual title
     local IMPORT_TITLES = {
@@ -576,6 +629,8 @@ local MENU_ITEMS = {
     { label = "Group Inviter",      cmd = "invite" },
     { label = "Buyer Whisperer",    cmd = "whisper" },
     { label = "Buyer Alert",        cmd = "buyeralert" },
+    { label = "Gold List",          cmd = "gold-list" },
+    { label = "What Arrived",       cmd = "arrived" },
     { label = "Mail Sender",        cmd = "mail" },
     { label = "Mail Log",           cmd = "maillog" },
     { label = "Trade Log",          cmd = "tradelog" },

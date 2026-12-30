@@ -35,7 +35,7 @@ from tests.test_admin_commands import STATS
 from tests.test_notices import ask, resolved, work  # noqa: F401
 from tests.test_service_names import texts, world  # noqa: F401
 from tests.test_team_invitations import MATE, backend, cog, guest, invited, place, start, ticket, web  # noqa: F401
-from tests.test_team_money import NUMBER, Click, api, dispute, due, export, tickets  # noqa: F401
+from tests.test_team_money import NUMBER, Click, api, dispute, export, tickets, to_open  # noqa: F401
 from tests.test_team_recovery import known, mate, said, told  # noqa: F401
 from validation import as_text
 
@@ -424,16 +424,12 @@ async def test_the_name_of_somebody_of_a_team(known, web, backend, ticket, mate,
 
 
 async def test_the_names_of_whoever_is_not_in_the_list_of_payouts(export, api):  # noqa: F811
-    api.answers["/bot/characters/333"] = (404, {})
-
-    sent = await export(
-        payouts=[due(NUMBER, 111, 5), due(NUMBER, 333, 5, NAME)],
-        left_out=[{"order_number": "WOW-0002", "reason": "It is paid already", "boosters": [NAME]}],
+    asks, gives = await export(
+        to_open=[to_open(NUMBER, "b-1", 5, NAME)], left_out=[{"order_number": "WOW-0002", "reason": "It is paid already", "boosters": [NAME]}],
+        answer={"code": None, "mails": [], "total": 0, "how": [], "left_out": [{"what": NAME, "gold": 5, "why": "They have no character"}]},
     )
 
-    lines = sent.fields["Not Exported"].split("\n")
-    assert len(lines) == 2
-    for line in lines:
+    for line in (*map(embed_fields(asks["embed"]).get, ("To Open", "Not Exported")), embed_fields(gives["embed"])["Not in the List"]):
         assert_named(line)
 
 

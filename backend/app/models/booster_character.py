@@ -75,6 +75,12 @@ class BoosterCharacter(Base):
         return self.payment_character_realm or self.character_realm
 
     @property
+    def names(self) -> list[str]:
+        """The characters that are theirs, as the game writes them."""
+        alt = [f"{self.payment_character_name}-{self.payment_character_realm}"] if self.payment_character_name else []
+        return [f"{self.character_name}-{self.character_realm}", *alt]
+
+    @property
     def has_payment_alt(self) -> bool:
         return self.payment_character_name is not None
 

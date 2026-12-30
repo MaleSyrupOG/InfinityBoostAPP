@@ -1,5 +1,7 @@
 """Exercise the actual slash command callbacks against the isolated API."""
 import asyncio
+import base64
+import json
 import time
 import uuid
 from collections import Counter
@@ -72,6 +74,21 @@ async def invoke(name, role=None, *written, user_id=None):
     args = [command.binding] if command.binding else []
     await command.callback(*args, event, *written)
     return event
+
+
+def as_the_addon(message, character="Localbank-Draenor"):
+    """The addon of the game in this check: it takes the list of a message, sends every mail of it, and says so. Returns the list and the
+    code that it gives back. The real one runs in backend/tests/test_addon_and_api.py."""
+    code = next(field.value for field in message["embed"].fields if field.name == "Code").strip("`\n")
+    if not code.startswith("[IBGold:1]"):  # it is too long for the message
+        code = message["files"][-1].fp.read().decode()
+    said = json.loads(base64.b64decode(code.removeprefix("[IBGold:1]")))
+    return said["rows"], addon_code("[IBSent:1]", {"list": said["list"], "character": character, "sent": [
+        {"id": row["id"], "gold": row["gold"], "at": int(time.time())} for row in said["rows"]]})
+
+
+def addon_code(prefix, said):
+    return prefix + base64.b64encode(json.dumps(said).encode()).decode()
 
 
 async def check_status_embed():
@@ -622,19 +639,22 @@ async def check_team_money():
             """What /payout-export sends for this order, and what it says of the rest."""
             event = interaction()
             event.guild, event.user = guild, admin
-            character = AsyncMock(return_value={"character_name": "Alt", "character_realm": "Silvermoon"})
-            with patch.object(export, "_get_payout_character", character), \
-                    patch.object(bot.get_cog("CharactersCog"), "_require_linked_character", AsyncMock(return_value=True)), \
-                    patch("cogs.payout_export._encode", side_effect=lambda prefix, payload: str(payload["payouts"])):
+            with patch.object(bot.get_cog("CharactersCog"), "_require_linked_character", AsyncMock(return_value=True)):
                 await export.payout_export.callback(export, event, number)
-            said = event.followup.send.call_args
-            return str(said.args) + str(said.kwargs["embed"].to_dict() if "embed" in said.kwargs else "")
+            return event, str(event.followup.send.call_args.kwargs["embed"].to_dict())
 
         async def start_payout(member):
             return await call(boss, "POST", "/booster-payments/initiate", booster_id=people[member.name],
                               amount=share, order_ids=[order_id])
 
+        linked = []
         try:
+            for member in team:  # without a character nobody can mail them anything
+                async with bot.api_client.session.post("/bot/characters/link", json={
+                    "discord_id": str(member.id), "character_name": "Alt", "character_realm": "Silvermoon", "region": "eu", "faction": "horde",
+                }) as response:
+                    if response.status == 200:
+                        linked.append(member.id)
             assert (await api.create_transaction({**gold, "type": "payment", "without_code": True}))["order_status"] == "confirmed"
             async with asyncio.timeout(15):  # offline_bot.py opens the round
                 while (await api.get_order(number))["status"] != "rolling":
@@ -649,7 +669,7 @@ async def check_team_money():
             people[leader.name] = (await call(leads, "GET", "/auth/me"))["id"]
             await call(boss, "POST", f"/admin/orders/{order_id}/assembly/partial-approve")
             await call(leads, "POST", f"/orders/{order_id}/team/start")
-            assert "not completed yet" in await exported()
+            assert "not completed yet" in (await exported())[1]
             refused = await api.payouts_to_send([number], str(leader.id))
             assert refused["error"].startswith("Only an admin with permission to manage payments can do this."), refused
             share = (await api.get_group(number))["order"]["payout_per_booster"]
@@ -685,13 +705,13 @@ async def check_team_money():
                        resolution_type="no_action", resolution_notes="They talked about it")
 
             # Everybody is owed the same, until somebody is paid or has a payout on its way.
-            assert f"{3 * share:,}g" in await exported()
+            assert f"This opens 3 payouts of {3 * share:,}g in all" in (await exported())[1]
             payments = {member.name: await start_payout(member) for member in (healer, tank)}
             await call(boss, "POST", f"/booster-payments/{payments[healer.name]['id']}/mark-sent")
-            said = await exported()
-            assert f"{{'name': 'Alt', 'realm': 'Silvermoon', 'amount': {share}}}]" in said, said
-            assert f"sent, and not confirmed yet ({healer.name})" in said, said
-            assert f"their payout is open in Booster Pays ({tank.name})" in said, said
+            event, said = await exported()
+            assert f"This opens 1 payout of {share:,}g in all" in said and f"sent, and not confirmed yet ({healer.name})" in said, said
+            fields = {field.name: field.value for field in event.followup.send.call_args.kwargs["embed"].fields}
+            assert leader.name in fields["To Open"] and tank.name in fields["Open Already"], fields
 
             # The ticket of the team has a button instead of the code, and only who is paid sees what is behind it.
             code = payments[healer.name]["payment_code"]
@@ -719,15 +739,20 @@ async def check_team_money():
                            for line in ticket.sent])
             assert code not in written and f"{share:,}" not in written, written
 
-            # The others are paid too, and then there is nothing left to export.
-            payments[leader.name] = await start_payout(leader)
+            # The others are paid with the addon: the admin says yes to the one that is not open, and what comes back marks both as sent.
+            await event.followup.send.call_args.kwargs["view"].open.callback(event)
+            mails, code = as_the_addon(event.followup.send.call_args.kwargs)
+            assert [(mail["gold"], mail["subject"]) for mail in mails] == [(share, f"InfinityBoost {number}")] * 2, mails
+            for outcome in ("2 written down.", "2 were there already."):
+                event = await invoke("gold-sent", "admin", code)
+                assert event.followup.send.call_args.kwargs["embed"].description.startswith(outcome), event.followup.send.call_args
             for member in (tank, leader):
-                await call(boss, "POST", f"/booster-payments/{payments[member.name]['id']}/mark-sent")
+                waits, = [one for one in await api.get_pending_payments(str(member.id)) if number in one["order_numbers"]]
                 for again in (False, True):  # Discord can lose the first answer: it is confirmed, and paid once
-                    receipt = await api.confirm_booster_payment(str(member.id), payments[member.name]["payment_code"])
+                    receipt = await api.confirm_booster_payment(str(member.id), waits["payment_code"])
                     assert (receipt["success"], receipt["already_confirmed"], receipt["amount"]) == (True, again, share), receipt
             assert [ended["status"] for ended in await api.ended_tickets(tickets)] == ["completed"]
-            said = await exported()
+            _, said = await exported()
             assert "No payouts to export." in said and "already paid" in said, said
 
             top = {row["discord_id"]: row for row in await api.top_boosters(ADMIN, limit=50)}
@@ -746,7 +771,10 @@ async def check_team_money():
             if (await api.get_order(number))["status"] != "completed":  # as in the other checks
                 assert (await api.create_transaction({**gold, "type": "refund"}))["success"]
                 await cancel(number)
-    print("OK The review, the dispute, the payouts, their export and the leaderboard of a team")
+            for one in linked:
+                async with bot.api_client.session.delete(f"/bot/characters/{one}?admin_discord_id={ADMIN}") as response:
+                    assert response.status == 200, await response.text()
+    print("OK The review, the dispute, the payouts, their export with the codes of the addon and the leaderboard of a team")
 
 
 async def check_notices():
@@ -2020,13 +2048,33 @@ async def check_advertiser_collects():
                 assert len(payment.sent) == 2
 
                 # 4. A part arrives, and the order waits. With the rest it starts, and nothing is owed for it
-                half = left // 2
-                assert (await confirm(number, half)).description == f"Partial hand-over recorded. {left - half:,}g is left."
+                part = left // 4  # not half of it: two mails of the same gold look like one
+                assert (await confirm(number, part)).description == f"Partial hand-over recorded. {left - part:,}g is left."
                 await asyncio.sleep(5)  # offline_bot.py opens the round of a paid order each four seconds
                 assert (await api.get_order(number))["status"] == "pending"
-                whole = await confirm(number, left - half)
-                assert "fully confirmed" in whole.description and {field.name: field.value for field in whole.fields}["Kept by Local Advertiser"] == f"{keep:,}g"
+                # The rest goes with the addon: the list of /hand-over, what was sent with /gold-sent, and what arrived with /admin arrived
+                event = await invoke("hand-over", None, number, user_id=seller)
+                view = event.followup.send.call_args.kwargs["view"]
+                await next(one for one in view.children if one.label == "Copy for the Addon").callback(event)
+                (mail,), code = as_the_addon(event.followup.send.call_args.kwargs)
+                its_code = (await api.get_gold(number, ADMIN))["code"]
+                assert (mail["to"], mail["gold"], mail["subject"]) == ("Checkvault-Draenor", left - part, its_code), mail
+                event = await invoke("gold-sent", None, code, user_id=seller)
+                assert event.followup.send.call_args.kwargs["embed"].description.startswith("1 written down."), event.followup.send.call_args
+                note = await show(webhook_handlers.handle_admin_notice, "admin-notice", number, times=2)
+                assert "says that they mailed" in note["message"] and "It can take an hour to arrive." in note["message"], note
+                assert (await api.get_order(number))["status"] == "pending"  # their word starts nothing
+                arrived = addon_code("[IBArrived:1]", {"character": "Checkvault-Draenor", "mails": [
+                    {"sender": "Sellerbank-Ragnaros", "code": its_code, "copper": mail["gold"] * 10_000, "at": int(time.time())}]})
+                event = await invoke("admin arrived", "admin", arrived)
+                said = event.followup.send.call_args.kwargs
+                assert f"The order starts. Local Advertiser keeps {keep:,}g." in said["embed"].description, said["embed"].description
+                assert (await api.get_order(number))["gold_paid"] == part  # nothing is written down yet
+                await said["view"].write.callback(event)
+                assert event.followup.send.call_args.kwargs["embed"].description.startswith("1 written down."), event.followup.send.call_args
                 assert (await api.get_order(number))["status"] in ("confirmed", "rolling") and await unpaid() == before
+                again = (await invoke("admin arrived", "admin", arrived)).followup.send.call_args.kwargs
+                assert "It looks like the one that Local Admin wrote down on" in again["embed"].description, again["embed"].description
                 history = await shown("admin payments", number, role="admin")
                 assert [value.splitlines()[0] for value in history.values()].count("Kept by its advertiser") == 1, history
 
@@ -2314,8 +2362,8 @@ async def check_friend_reward():
                     if one["order_number"] == booked["Order Number"])
         assert booked["Your Cut"].startswith(f"{sold['advertiser_cut']:,}g ("), booked
         # Both orders in one payment: the API takes ten calls about payments in a minute, and the team has made six.
-        to_send = await api.payouts_to_send([number, sold["order_number"]], str(ADMIN))
-        shares = [one["amount"] for one in to_send["payouts"]]
+        owed = {one["booster_discord_id"]: one for one in (await call(boss, "GET", "/booster-payments/queue"))["queue"]}[str(boosts)]
+        shares = [one["payout_amount"] for one in owed["unpaid_orders"] if one["order_id"] in (order_id, sold["id"])]
         assert len(shares) == 2, shares
         payment = await call(boss, "POST", "/booster-payments/initiate", json={
             "booster_id": booster["id"], "amount": sum(shares), "order_ids": [order_id, sold["id"]],

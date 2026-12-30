@@ -2,8 +2,6 @@
 
 The commands, the webhooks, the buttons and the API client are the real ones. Only Discord and the network are not.
 """
-import base64
-import json
 import re
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
@@ -95,18 +93,14 @@ async def hook(handler, **payload):
 
 @pytest.fixture
 def export(api, fake_bot, fake_guild):
-    """/payout-export as an admin. Tells the message, its list of gold and the files."""
+    """/payout-export as an admin, who says yes to what it opens. Tells the two messages: what it opens, and the list for the addon."""
     admin = fake_guild.add_member(FakeMember(888, "Boss", role_ids=(40,)))
-    api.answers |= {
-        f"/bot/characters/{n}": (200, {"character_name": f"Char{n}", "character_realm": "Draenor"}) for n in (111, 333)
-    }
 
-    async def run(orders=NUMBER, payouts=(), left_out=(), gold=100000):
-        numbers = dict.fromkeys(row["order_number"] for row in payouts)
-        api.answers["/booster-payments/bot/to-send"] = (200, {
-            "orders": [{"order_number": number, "total_gold": gold} for number in numbers],
-            "payouts": list(payouts), "left_out": list(left_out),
-        })
+    async def run(orders=NUMBER, to_open=(), left_out=(), answer=None):
+        api.answers["/booster-payments/bot/to-send"] = (200, {"to_open": list(to_open), "open_already": [], "left_out": list(left_out)})
+        api.answers["/booster-payments/bot/open"] = (200, answer or {
+            "code": "[IBGold:1]abcd", "total": 5, "how": ["Paste it"], "left_out": [],
+            "mails": [{"what": one["name"], "to": one["to"], "gold": one["amount"], "subject": NUMBER} for one in to_open]})
         return await _export(fake_bot, fake_guild, admin, orders)
     return run
 
@@ -114,62 +108,30 @@ def export(api, fake_bot, fake_guild):
 async def _export(fake_bot, fake_guild, admin, orders):
     click = Click(admin, guild=fake_guild)
     await PayoutExportCog.payout_export.callback(PayoutExportCog(fake_bot), click, orders)
-    said, = click.said
-    files = {file.filename: file.fp.read().decode() for file in said.get("files", [])}
-    fields = embed_fields(said["embed"]) if said.get("embed") else {}
-    string = files.get("ib_payouts.txt") or fields.get("String", "").strip("`\n")
-    assert string.startswith("[IBPayout:1]") or not string
-    payload = json.loads(base64.b64decode(string.removeprefix("[IBPayout:1]"))) if string else None
-    return SimpleNamespace(text=said["content"], fields=fields, payload=payload, files=files, embed=said.get("embed"))
+    if view := click.said[0].get("view"):
+        await view.open.callback(click)
+    return click.said
 
 
-def due(number, discord_id, amount, name="Ana"):
-    return {"order_number": number, "discord_id": str(discord_id), "discord_username": name, "amount": amount}
+def to_open(number, booster, amount, name="Ana", to="Ana-Draenor"):
+    return {
+        "booster_id": booster, "discord_id": "111", "name": name, "to": to, "amount": amount, "order_ids": [f"id-of-{number}"],
+        "orders": [{"order_number": number, "amount": amount}]}
 
 
-async def test_each_one_gets_what_the_api_says_for_all_their_orders(export, api):
-    sent = await export("wow-0001, WOW-0002,", payouts=[
-        due(NUMBER, 111, 21666), due(NUMBER, 333, 21666, "Bea"), due("WOW-0002", 111, 65000),
-    ])
+async def test_the_payouts_are_opened_as_the_api_said(export, api):
+    first, second = to_open(NUMBER, "b-1", 21666), to_open("WOW-0002", "b-2", 65000, "Bea")
+
+    asks, gives = await export("wow-0001, WOW-0002,", to_open=[first, second])
 
     assert api.asked[0] == (
         "get", "/booster-payments/bot/to-send", None, {"orders": ["WOW-0001", "WOW-0002"], "admin_discord_id": ["888"]},
     )
-    assert sent.payload == {"version": 1, "orders": [NUMBER, "WOW-0002"], "payouts": [
-        {"name": "Char111", "realm": "Draenor", "amount": 86666}, {"name": "Char333", "realm": "Draenor", "amount": 21666},
-    ]}
-    assert sent.fields["Booster Cut"] == "108,332g" and sent.fields["Gold from Customers"] == "200,000g"
-    assert "`Char111-Draenor`: **86,666g** (WOW-0001, WOW-0002)" in sent.fields["Breakdown (per booster)"]
-    assert "Not Exported" not in sent.fields
-    assert "Booster Pays" in sent.fields["After Sending It"]
-
-
-async def test_whoever_is_left_out_is_named_with_the_reason(export, api):
-    api.answers |= {"/bot/characters/555": DOWN, "/bot/characters/666": (500, {"detail": "Internal error"})}
-    sent = await export(payouts=[
-        due(NUMBER, 111, 21666), due("WOW-0003", 444, 65000, "Cid_"), due("WOW-0004", 444, 21666, "Cid_"),
-        due("WOW-0005", 555, 100, "Eva"), due("WOW-0006", 666, 200, "Fay"),
-    ], left_out=[
-        {"order_number": NUMBER, "reason": "already paid", "boosters": ["Bea", "Dan"]},
-        {"order_number": "WOW-0002", "reason": "not completed yet", "boosters": []},
-    ])
-
-    assert [row["amount"] for row in sent.payload["payouts"]] == [21666]
-    assert sent.fields["Not Exported"].split("\n") == [
-        "**WOW-0001**: already paid (Bea, Dan)", "**WOW-0002**: not completed yet",
-        r"Cid\_: 86,666g (WOW-0003, WOW-0004), without a character. They need `/link-character`",
-        "Eva: 100g (WOW-0005), their character could not be read. Try again later",
-        "Fay: 200g (WOW-0006), their character could not be read. Try again later",
-    ]
-    assert sent.payload["orders"] == [NUMBER]  # nobody is sent the gold of the others
-    assert (sent.fields["Booster Cut"], sent.fields["Gold from Customers"]) == ("21,666g", "100,000g")
-
-
-async def test_nothing_to_export_says_why(export):
-    sent = await export(left_out=[{"order_number": NUMBER, "reason": "not found", "boosters": []}])
-
-    assert sent.payload is None
-    assert sent.text == "No payouts to export.\n**WOW-0001**: not found"
+    assert asks["embed"].description.startswith("This opens 2 payouts of 86,666g in all")
+    assert api.asked[1] == ("post", "/booster-payments/bot/open", {"open_already": [], "items": [
+        {"booster_id": one["booster_id"], "amount": one["amount"], "order_ids": one["order_ids"]} for one in (first, second)]},
+        {"admin_discord_id": ["888"]})
+    assert "[IBGold:1]abcd" in embed_fields(gives["embed"])["Code"]
 
 
 @pytest.mark.parametrize("answer, reason", [
@@ -182,42 +144,9 @@ async def test_nothing_to_export_says_why(export):
 async def test_without_the_api_nobody_says_that_nothing_is_owed(answer, reason, export, api, fake_bot, fake_guild):
     api.answers["/booster-payments/bot/to-send"] = answer
 
-    sent = await _export(fake_bot, fake_guild, fake_guild.get_member(888), NUMBER)
+    said, = await _export(fake_bot, fake_guild, fake_guild.get_member(888), NUMBER)
 
-    assert sent.payload is None and sent.text == f"Nothing was exported. {reason}"
-
-
-async def test_the_list_of_a_big_team_fits_in_discord(export, api):
-    """Over 1,024 characters in a field, or 6,000 in all, Discord refuses the whole message."""
-    people = range(500, 540)
-    api.answers |= {
-        f"/bot/characters/{n}": (200, {"character_name": f"Longcharacter{n}", "character_realm": "Twisting Nether"})
-        for n in people
-    }
-    gone = [f"somebody-with-a-long-name-{n}" for n in range(40)]
-
-    sent = await export(payouts=[due(NUMBER, n, 1625) for n in people], left_out=[
-        {"order_number": "WOW-0002", "reason": "already paid", "boosters": gone},
-    ])
-
-    assert len(sent.payload["payouts"]) == 40
-    assert all(len(value) <= 1024 for value in sent.fields.values()) and len(sent.embed) <= 6000
-    details = sent.files["ib_payouts_details.txt"]
-    assert all(name in details for name in gone) and all(f"Longcharacter{n}" in details for n in people)
-
-
-@pytest.mark.parametrize("people", [8, 12, 20])
-async def test_the_string_is_in_the_message_only_if_it_fits(people, export, api):
-    ids = range(500, 500 + people)
-    api.answers |= {
-        f"/bot/characters/{n}": (200, {"character_name": f"Longcharacter{n}", "character_realm": "Twisting Nether"})
-        for n in ids
-    }
-
-    sent = await export(payouts=[due(NUMBER, n, 1625) for n in ids])
-
-    assert len(sent.payload["payouts"]) == people
-    assert all(len(value) <= 1024 for value in sent.fields.values())
+    assert said["content"] == f"Nothing was exported. {reason}"
 
 
 # ------------------------------------------------------------------- /admin summary

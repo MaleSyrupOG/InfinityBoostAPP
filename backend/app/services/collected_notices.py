@@ -7,6 +7,7 @@ in collected_orders.py.
 """
 import logging
 from typing import Sequence
+from uuid import UUID
 
 from fastapi import BackgroundTasks
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -20,7 +21,7 @@ from app.schemas.order import HandOver, PayTo
 from app.services.admin_notices import Discord, tell_admins
 from app.services.bot_webhook import TICKET_RETRIES, tell_bot
 from app.services.collected_orders import (
-    ADVERTISER_PAYS, Decided, Moved, collecting_character, hand_over_of, named, pay_back_to, when, why_they_cannot_collect,
+    ADVERTISER_PAYS, Decided, Moved, collecting_character, hand_over_of, hand_overs, named, pay_back_to, when, why_they_cannot_collect,
 )
 from app.services.commission_service import advertiser_totals, kept_of
 from app.services.gold_receivers import place
@@ -203,22 +204,57 @@ async def announce_paid_to_advertiser(db: AsyncSession, order: Order, by: User, 
     await _refresh(order)
 
 
-async def announce_handed_over(db: AsyncSession, order: Order, first: bool, tasks: BackgroundTasks) -> None:
-    """The advertiser says that they handed it over: an admin of the payments looks for it. `first`: nobody had said before that the
-    customer paid them, so the customer hears that too."""
-    _, advertiser = await _people(db, order)
-    if first:
-        await announce_paid_to_advertiser(db, order, advertiser, tasks)
-    number, view = order.order_number, await hand_over_of(db, order)
-    to = f" to {named(view.to)}" if view.to else ""
+async def announce_handed_over(
+    db: AsyncSession, said: Sequence[tuple[Order, bool]], tasks: BackgroundTasks, *, mailed: dict[UUID, int] | None = None,
+) -> None:
+    """The advertiser says that they handed over the gold of these orders: an admin of the payments looks for it, and reads all of them in
+    one notice. With each one, whether nobody had said before that its customer paid them: then the customer hears that too. `mailed`:
+    the gold of each one that the addon sent."""
+    orders = [order for order, _ in said]
+    _, advertiser = await _people(db, orders[0])
+    for order, first in said:
+        if first:
+            await announce_paid_to_advertiser(db, order, advertiser, tasks)
+    views = await hand_overs(db, orders)
+    gold_of = mailed or {order.id: views[order.id].left for order in orders}
+    each = [(order.order_number, gold_of[order.id], f" to {named(to)}" if (to := views[order.id].to) else "") for order in orders]
+    how = "mailed" if mailed else "handed over"
+    where = " It can take an hour to arrive. Look for it in the mail" if mailed else " Look for it in the trades and in the mail"
+    if len(each) == 1:
+        (number, gold, to), = each
+        what, lines = f"{gold:,}g of order {number}{to}", []
+    else:
+        what, lines = f"{sum(gold for _, gold, _ in each):,}g of {len(each)} orders", [f"{number}: {gold:,}g{to}" for number, gold, to in each]
     # Without the order, or the bell would open the page of its customer
     await tell_admins(
         db, MANAGE_PAYMENTS, "Hand-over Marked as Sent",
-        f"{advertiser.discord_username} says that they handed over {view.left:,}g of order {number}{to}. Look for it in the trades and in "
-        "the mail, and write it down in Advertiser Pays.",
+        "\n".join([f"{advertiser.discord_username} says that they {how} {what}.{where}, and write it down in Advertiser Pays.", *lines]),
         ADVERTISER_PAYS, tasks=tasks, discord=Discord.CHANNEL, call=True,
     )
-    await _refresh(order)
+    for order in orders:
+        await _refresh(order)
+
+
+async def tell_gold_out_of_place(
+    db: AsyncSession, admin: User, name: str, gold: int, why: str, kind: str, tasks: BackgroundTasks,
+) -> None:
+    """An admin sent the gold of a payout that nobody waited for: somebody has to ask for it back, or to count it in the next one."""
+    await tell_admins(
+        db, MANAGE_PAYMENTS, "Gold Out of Place",
+        f"{admin.discord_username} sent {gold:,}g to {name}, and {why}. Ask for it back, or pay less the next time.",
+        f"/admin/payments/{kind}", tasks=tasks, discord=Discord.CHANNEL, call=True,
+    )
+
+
+async def tell_not_to_send(db: AsyncSession, opener: User, name: str, gold: int, kind: str, tasks: BackgroundTasks) -> None:
+    """Somebody opened a payout again while the gold of the one before it was on its way. Only they can have it in a list of the addon."""
+    title, page, user_id = "Do Not Send This Payout", f"/admin/payments/{kind}", opener.id
+    message = (
+        f"The payout of {gold:,}g to {name} that you opened is cancelled: its gold went out already, with another one. If you copied a list "
+        "for the addon with it, do not send that list: copy another one."
+    )
+    await notify_person(db, opener, INFO, title, message, tasks, status="payout_cancelled", url=page)
+    push_soon(user_id=user_id, title=title, body=message, url=page, tag=f"payout-{kind}")
 
 
 # ------------------------------------------------------------------------------------------ what an admin writes down

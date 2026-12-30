@@ -15,13 +15,13 @@ from app.config import get_settings
 from app.database import get_db
 from app.middleware import rate_limit_payment_mutations
 from app.routers.orders.booster import answer_assignment, booster_earnings
-from app.services.booster_payouts import guard_manual_payout, paid_orders, refuse_if_paid
+from app.services.booster_payouts import paid_orders, refuse_if_paid
 from app.routers.orders.completion import complete
 from app.routers.orders.crud import mark_handed_over, mark_payment_sent
 from app.routers.orders.refunds import BotReceipt, SendRefund, confirm_discord, send_discord
 from app.routers.services import category_name
 from app.schemas.order import CollectedBy, HandOver, PayTo, RefundSummary
-from app.schemas.transaction import CameWith, GivenBy
+from app.schemas.transaction import CameWith, GivenBy, TransactionCreate
 from app.schemas.user import GameRole
 from app.routers.orders._settlement import announce_end, finish_order, settle_cancellation
 from app.errors import validate_enum
@@ -58,16 +58,12 @@ from app.models.customer_experience import STEP_INFO, OrderScreenshot
 from app.models.transaction import Transaction, TransactionType, PaymentMethod
 from app.services.notification_service import notify_price_set
 from app.services.order_notices import (
-    announce_booster, announce_no_order_ticket, announce_no_ticket, announce_payment, announce_payout_by_hand, announce_progress,
-    announce_ready, announce_stage,
+    announce_booster, announce_no_order_ticket, announce_no_ticket, announce_progress, announce_ready, announce_stage,
 )
 from app.services.analytics_service import analytics_service
-from app.services.collected_notices import (
-    announce_customer_paid_an_admin, announce_hand_over, announce_lower_commission, announce_new_price,
-)
+from app.services.collected_notices import announce_new_price
 from app.services.collected_orders import (
-    collected_by, collects_with, hand_over_of, not_allowed, pay_back_to, summaries, take_from_advertiser, to_hand_over, who_gave_it,
-    write_hand_over,
+    collected_by, collects_with, hand_over_of, not_allowed, pay_back_to, summaries, to_hand_over,
 )
 from app.services.commission_service import advertiser_totals, format_rate_display, kept_of, order_commission, order_rate_bp, tier_rate
 from app.services.customer_tier_service import order_totals, tier_progress
@@ -77,17 +73,15 @@ from app.services.order_service import (
     pay_with_balance, platform_earnings, refuse_another_price, refuse_booking_for_oneself, refuse_more_requests,
     refuse_options_to_choose, refuse_suspended, required_options, service_price, team_for, who_earns,
 )
-from app.services.payment_confirmation import (
-    came_without_code, confirm_if_paid, confirm_payment, refuse_on_cancelled, refuse_refund_of_more, with_mark, write_down_gold,
-    write_down_late_gold,
-)
+from app.services.ledger import announce_written, write_down
+from app.services.payment_confirmation import confirm_if_paid, confirm_payment
 from app.services.operations_service import open_dispute
 from app.services.payment_deadline import (
-    asks_for_gold, cancelled_since, latest_schedule, payment_expired, restart_period, set_price, waits_for_receiver,
+    asks_for_gold, cancelled_since, latest_schedule, payment_expired, set_price, waits_for_receiver,
 )
 from app.services.raid_prices import refuse_raids
 from app.services.referral_service import (
-    HOW_IT_WORKS, YOURS, announce_reward, pay_reward, promise_text, referral_info, use_friend_code,
+    HOW_IT_WORKS, YOURS, promise_text, referral_info, use_friend_code,
 )
 from app.validation import CharacterName, DiscordId, OrderNotes, RealmName, refuse_bundle_mark
 from app.websocket import manager
@@ -107,7 +101,7 @@ from app.routers.orders._helpers import (
     announce_assigned_over_roll, announce_balance, announce_new_order, announce_roll_closed_by_request,
     notify_bot_roll_state, tell_paid_with_balance,
 )
-from app.services.audit_service import log_audit_event, log_order_event, log_transaction_event
+from app.services.audit_service import log_audit_event, log_order_event
 from app.services.screenshots import CAPTION_LENGTH, add_screenshot, announce_screenshots, waiting_for_discord
 from app.models.audit import AuditAction
 
@@ -1545,86 +1539,19 @@ async def create_bot_transaction(
     # instead of silently defaulting to TRADE/PAYMENT.
     payment_method = validate_enum(data.payment_method.lower(), PaymentMethod, "payment_method")
     transaction_type = validate_enum(data.type.lower(), TransactionType, "type")
-    refuse_on_cancelled(order, transaction_type, data.total_gold)
-    refuse_refund_of_more(order, transaction_type, data.gold_amount)
-    giver = await who_gave_it(db, order, transaction_type, data.gold_amount, data, data.total_gold, admin)
-    handed_over = giver is not None and giver.id == order.advertiser_id
-    without_code = transaction_type == TransactionType.PAYMENT and came_without_code(order, data)
-    if transaction_type == TransactionType.PAYOUT:
-        if order.required_boosters > 1:
-            raise HTTPException(409, "Use Booster Pays to pay each team member individually")
-        await guard_manual_payout(db, order.id)
-
-    # Create transaction
-    transaction = Transaction(
-        order_id=order.id,
-        type=transaction_type,
-        gold_amount=data.gold_amount,
-        paid_by_discord_id=giver.discord_id if giver else data.paid_by_discord_id,
-        paid_by_character=data.paid_by_character,
-        paid_by_realm=data.paid_by_realm,
-        character_received=data.character_received,
-        realm_received=data.realm_received,
-        payment_method=payment_method,
-        screenshot_url=data.screenshot_url,
-        confirmed_by=admin.id,
-        confirmed_by_discord_id=data.confirmed_by_discord_id,
-        confirmed_at=_utc_now_naive(),
-        notes=with_mark(data.notes, without_code),
-    )
-
-    db.add(transaction)
-
-    # Track old status for notification
-    old_status = order.status
-
-    # Update total_gold if provided (price negotiation)
-    if data.total_gold is not None:
-        await set_price(
-            db, order, data.total_gold, admin, "bot_transaction", transaction_type=transaction_type.value,
-            confirmed_by_discord_id=data.confirmed_by_discord_id,
-            given_back=data.gold_amount if transaction_type == TransactionType.REFUND else 0,
-        )
-
-    # Only update order gold_paid for payment transactions
-    given = kept = 0
-    changed_hands = giver is not None and not handed_over and await take_from_advertiser(db, order, admin)
-    if handed_over:
-        kept = await write_hand_over(db, order, data.gold_amount, admin)
-    elif order.status == OrderStatus.CANCELLED:
-        write_down_late_gold(order, data.gold_amount)
-    elif transaction_type == TransactionType.PAYMENT:
-        write_down_gold(order, data.gold_amount)
-        given = await pay_reward(db, order)  # the order can be completed already
-    elif transaction_type == TransactionType.REFUND:
-        order.gold_paid -= data.gold_amount  # there is as much: refuse_refund_of_more
-        restart_period(order)  # what was given back has to be paid again
-    # PAYOUT transactions don't affect order.gold_paid - they track booster payments separately
-    if transaction_type == TransactionType.PAYMENT or data.total_gold is not None:
-        await confirm_if_paid(db, order, admin, "Auto-confirmed: fully paid via bot transaction")
-
-    await log_transaction_event(db, transaction, order, admin, "discord", without_code=without_code, kept=kept)
+    if transaction_type == TransactionType.PAYOUT and order.required_boosters > 1:
+        raise HTTPException(409, "Use Booster Pays to pay each team member individually")
+    asked = TransactionCreate(**{
+        **data.model_dump(exclude={"confirmed_by_discord_id"}), "payment_method": payment_method, "type": transaction_type,
+    })
+    written = await write_down(db, order, asked, admin, "discord")
     await db.commit()
-    await db.refresh(transaction)
-    if handed_over:
-        await announce_hand_over(db, order, old_status, data.gold_amount, background_tasks)
-    elif transaction_type == TransactionType.PAYMENT:
-        await announce_payment(db, order, old_status, data.gold_amount, background_tasks, not_to=changed_hands)
-        if changed_hands:
-            await announce_customer_paid_an_admin(db, order, background_tasks)
-    elif transaction_type == TransactionType.PAYOUT:
-        await announce_payout_by_hand(
-            db, order, data.gold_amount, data.character_received, data.realm_received, background_tasks,
-        )
-    if transaction_type != TransactionType.PAYMENT:
-        await announce_status(db, order, old_status, background_tasks)  # its new price can be what was paid already
-    if transaction_type == TransactionType.REFUND:
-        await announce_lower_commission(db, order, background_tasks, data.gold_amount)
-    await announce_reward(db, order, background_tasks, given)
+    await db.refresh(written.transaction)
+    await announce_written(db, order, written, background_tasks)
 
     return {
         "success": True,
-        "transaction_id": str(transaction.id),
+        "transaction_id": str(written.transaction.id),
         "transaction_type": transaction_type.value,
         "order_number": order.order_number,
         "order_status": order.status.value,

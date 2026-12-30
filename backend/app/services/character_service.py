@@ -1,5 +1,6 @@
 """CRUD operations for booster character linking and verification."""
 
+import re
 from datetime import datetime, timezone
 
 from fastapi import HTTPException
@@ -11,6 +12,18 @@ from app.models.booster_character import BoosterCharacter, LinkedBy
 
 def _utc_now_naive() -> datetime:
     return datetime.now(timezone.utc).replace(tzinfo=None)
+
+
+def _as_the_game_compares(name: str) -> str:
+    """The game writes a realm without its spaces and hyphens where a name goes with it, and capitals do not matter."""
+    character, _, realm = name.partition("-")
+    letters = re.sub(r"[\W_]", "", realm)
+    return f"{character.strip()}-{letters}".casefold()
+
+
+def same_character(name: str, *others: str) -> bool:
+    """Is this character, with its realm, one of those?"""
+    return _as_the_game_compares(name) in map(_as_the_game_compares, others)
 
 
 async def get_character_by_discord_id(

@@ -1,6 +1,9 @@
 import { formatGold } from '../../../utils/format'
 import { Send } from 'lucide-react'
-import type { PayoutQueueItem, BulkInitiateResult } from '../../../services/api'
+import { addonApi, type PayoutQueueItem, type BulkInitiateResult } from '../../../services/api'
+import GoldByMail from '../../../components/addon/GoldByMail'
+import { useAuth } from '../../../context/AuthContext'
+import { ANOTHER_ADMIN_PAYS, paysThemselves } from '../../../utils/permissions'
 
 interface PayoutQueueProps {
   payoutQueue: PayoutQueueItem[]
@@ -12,6 +15,8 @@ interface PayoutQueueProps {
   onBulkInitiate: (items: { booster_id: string; amount: number; order_ids: string[] }[]) => void
   bulkInitiating: boolean
   onPayBooster: (booster: PayoutQueueItem) => void
+  /** Some of them were marked as sent with the code of the addon. */
+  onSent: () => void
 }
 
 export default function PayoutQueue({
@@ -24,8 +29,12 @@ export default function PayoutQueue({
   onBulkInitiate,
   bulkInitiating,
   onPayBooster,
+  onSent,
 }: PayoutQueueProps) {
-  const selected = payoutQueue.filter(q => selectedQueueIds.has(q.booster_id))
+  const { user } = useAuth()
+  const payable = payoutQueue.filter(q => !paysThemselves(user, q.booster_id))
+  const selected = payable.filter(q => selectedQueueIds.has(q.booster_id))
+  const opened = (bulkResults ?? []).flatMap(r => (r.success && r.payment_id ? [r.payment_id] : []))
 
   return (
     <div className="card p-4 sm:p-6">
@@ -34,8 +43,7 @@ export default function PayoutQueue({
         {selected.length > 0 && (
           <button
             onClick={() => {
-              const items = payoutQueue
-                .filter((q) => selectedQueueIds.has(q.booster_id))
+              const items = selected
                 .map((q) => ({
                   booster_id: q.booster_id,
                   amount: q.total_unpaid_gold,
@@ -67,10 +75,11 @@ export default function PayoutQueue({
             <label className="flex items-center gap-2 text-sm text-gray-400 cursor-pointer">
               <input
                 type="checkbox"
-                checked={selected.length === payoutQueue.length && payoutQueue.length > 0}
+                checked={selected.length === payable.length && payable.length > 0}
+                disabled={payable.length === 0}
                 onChange={(e) => {
                   if (e.target.checked) {
-                    onSelectedQueueIdsChange(new Set(payoutQueue.map((q) => q.booster_id)))
+                    onSelectedQueueIdsChange(new Set(payable.map((q) => q.booster_id)))
                   } else {
                     onSelectedQueueIdsChange(new Set())
                   }
@@ -93,7 +102,9 @@ export default function PayoutQueue({
               >
                 <input
                   type="checkbox"
-                  checked={selectedQueueIds.has(item.booster_id)}
+                  aria-label={`Select ${item.booster_name}`}
+                  checked={selectedQueueIds.has(item.booster_id) && !paysThemselves(user, item.booster_id)}
+                  disabled={paysThemselves(user, item.booster_id)}
                   onChange={(e) => {
                     const next = new Set(selectedQueueIds)
                     if (e.target.checked) {
@@ -112,13 +123,17 @@ export default function PayoutQueue({
                 <div className="text-right">
                   <div className="text-wow-gold font-bold">{formatGold(item.total_unpaid_gold)}</div>
                 </div>
-                <button
-                  disabled={bulkInitiating}
-                  onClick={() => onPayBooster(item)}
-                  className="text-xs bg-wow-accent hover:bg-gray-600 px-3 py-1.5 rounded font-medium transition-colors whitespace-nowrap"
-                >
-                  Pay Now
-                </button>
+                {paysThemselves(user, item.booster_id) ? (
+                  <span className="text-xs text-gray-400 max-w-32 text-right">{ANOTHER_ADMIN_PAYS}</span>
+                ) : (
+                  <button
+                    disabled={bulkInitiating}
+                    onClick={() => onPayBooster(item)}
+                    className="text-xs bg-wow-accent hover:bg-gray-600 px-3 py-1.5 rounded font-medium transition-colors whitespace-nowrap"
+                  >
+                    Pay Now
+                  </button>
+                )}
               </div>
             ))}
           </div>
@@ -127,7 +142,7 @@ export default function PayoutQueue({
 
       {/* Bulk initiation results modal */}
       {bulkResults && (
-        <div className="mt-4 p-4 bg-wow-accent rounded-lg border border-gray-700/50">
+        <section aria-label="Initiation Results" className="mt-4 p-4 bg-wow-accent rounded-lg border border-gray-700/50">
           <div className="flex items-center justify-between mb-3">
             <h3 className="font-bold">Initiation Results</h3>
             <button
@@ -149,7 +164,12 @@ export default function PayoutQueue({
               </div>
             ))}
           </div>
-        </div>
+          {opened.length > 0 && (
+            <div className="mt-3">
+              <GoldByMail key={opened.join()} load={() => addonApi.payouts('booster', opened)} onSaid={onSent} />
+            </div>
+          )}
+        </section>
       )}
     </div>
   )

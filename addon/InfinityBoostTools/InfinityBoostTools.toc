@@ -2,7 +2,7 @@
 ## Title: InfinityBoostTools |TInterface\AddOns\InfinityBoostTools\media\IBLogoNew:0|t
 ## Notes: Boosting toolkit for InfinityBoost members. Built for WoW: Midnight (12.0.x).
 ## Author: InfinityBoost
-## Version: 1.0.1
+## Version: 1.1.0
 ## IconTexture: Interface\AddOns\InfinityBoostTools\media\IBLogoNew.tga
 ## SavedVariables: InfinityBoostToolsDB, IBMacrosDB
 ## OptionalDeps: Ace3, LibDataBroker-1.1, LibDBIcon-1.0
@@ -22,7 +22,9 @@ modules\IBMacros.lua
 modules\IBGroupInviter.lua
 modules\IBBuyerWhisperer.lua
 modules\IBMailSender.lua
+modules\IBGoldList.lua
 modules\IBMailLog.lua
+modules\IBArrivedMail.lua
 modules\IBTradeLog.lua
 modules\IBGoldPanel.lua
 modules\IBLiveOrders.lua

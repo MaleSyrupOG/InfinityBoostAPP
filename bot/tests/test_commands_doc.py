@@ -65,7 +65,8 @@ async def test_help_has_them_too(helped):
 def test_a_guide_of_the_addon_names_no_command_that_is_gone(guide):
     named = set(re.findall(r"(?<![\w/._])/([a-z]+(?:-[a-z]+)*)\b(?!/)", GUIDES[guide])) - {"ib", "reload"}  # those are of the game
 
-    assert named - every_command().keys() == set() and len(named) > 10
+    known = every_command().keys() | {name.split()[0] for name in every_command()}  # /admin, of /admin arrived
+    assert named - known == set() and len(named) > 10
 
 
 def test_what_the_addon_exports_is_what_the_bot_takes():

@@ -14,6 +14,7 @@ from types import SimpleNamespace
 import pytest
 from sqlalchemy.exc import IntegrityError
 
+from app.config import get_settings
 from app.main import app
 from app.models.marketing import Bundle, BundleItem
 from app.models.operations import Dispute, DisputeCategory, ServiceCapacity
@@ -64,6 +65,7 @@ BODIES = {
     "POST /operations/sla/config": {},
     "POST /booster-payments/initiate": PAYOUT,
     "POST /booster-payments/initiate-bulk": {"items": [PAYOUT]},
+    "POST /booster-payments/bot/open": {"items": [PAYOUT], "open_already": []},
     "POST /advertiser-payments/initiate": AD_PAYOUT,
     "POST /advertiser-payments/initiate-bulk": {"items": [AD_PAYOUT]},
     "POST /advertiser-payments/paid-back": PAYOUT,
@@ -76,6 +78,7 @@ NO_REFERENCE = {
     ("POST /orders/", "order_id"), ("POST /admin/orders", "order_id"), ("POST /advertiser/orders", "order_id"),
     ("POST /partner/orders", "order_id"),
     ("POST /admin/orders", "bundle_id"), ("PATCH /orders/{order}", "advertiser_id"), ("POST /services", "id"),
+    ("POST /booster-payments/bot/open", "open_already"),  # one that is not open any more is not in the list
 }
 # Where a body has an id that is not at its beginning: in the first one of a list, or in something of it.
 INSIDE = {"id": ("raid_prices", "sells"), "raid_price_id": ("sells",), "user_id": ("leader",)}
@@ -156,6 +159,8 @@ def _with(body, field: str):
             # A line of a run is named by one of its two ids
             changed = {**({name: value for name, value in one.items() if name != "raid_price_id"} if field == "id" else one), field: MISSING}
             return {**body, inside: [changed] if isinstance(body[inside], list) else changed}
+    if field == "open_already":
+        return {**body, "items": [], field: [MISSING]}
     if "items" in body or "service_items" in body and field == "service_id":
         inside = "items" if "items" in body else "service_items"
         return {**body, inside: [_with(body[inside][0], field)]}
@@ -178,11 +183,15 @@ async def test_an_id_of_nothing_is_refused_with_its_reason(route, field, things,
     send = customer_client if route in ("POST /orders/", "POST /customer/reviews", "POST /customer/favorites") else admin_client
 
     answer = await send.request(
-        method, path, json=_filled(_with(BODIES[route], field), things), headers={"X-Partner-Key": "missing-ids"},
+        method, path, json=_filled(_with(BODIES[route], field), things),
+        **({"headers": {"X-Bot-Key": get_settings().bot_api_key}, "params": {"admin_discord_id": things["admin"].discord_id}}
+           if "/bot/" in route else {"headers": {"X-Partner-Key": "missing-ids"}}),
     )
 
     if (route, field) in NO_REFERENCE:
         assert answer.status_code < 400, answer.text
+    elif route.endswith("bot/open"):
+        assert "not found" in answer.json()["left_out"][0]["why"], answer.text
     elif route.endswith("initiate-bulk"):
         assert [one["success"] for one in answer.json()["results"]] == [False], answer.text
         assert "not found" in answer.json()["results"][0]["error"]

@@ -56,6 +56,10 @@ export type {
 export { notificationsApi } from './api/notifications'
 export type { Notification } from './api/notifications'
 
+// The addon of the game
+export { addonApi } from './api/addon'
+export type { Arrived, ArrivedAnswer, ArrivedMail, Giver, GoldList, SentAnswer, TickedMail } from './api/addon'
+
 // Payments
 export { boosterPaymentsApi, advertiserPaymentsApi } from './api/payments'
 export type { AdvertiserPayment, PayoutQueueItem, BulkInitiateResult, AdvertiserBulkInitiateResult } from './api/payments'

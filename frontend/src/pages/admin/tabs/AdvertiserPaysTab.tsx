@@ -3,8 +3,11 @@ import { useState, useMemo } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { useAuth } from '../../../context/AuthContext'
 import { hasRole } from '../../../services/api/auth'
-import { adminApi, advertiserPaymentsApi } from '../../../services/api'
+import { addonApi, adminApi, advertiserPaymentsApi } from '../../../services/api'
 import type { AdvertiserBulkInitiateResult, HandOverRow } from '../../../services/api'
+import GoldByMail from '../../../components/addon/GoldByMail'
+import PayoutsToSend from '../../../components/addon/PayoutsToSend'
+import { ANOTHER_ADMIN_PAYS, paysThemselves } from '../../../utils/permissions'
 import { DataTable, type Column, SlidePanel, DateRangePicker, type DateRange, useToast } from '../../../components/admin/shared'
 import { Copy, Check, Eye, Send } from 'lucide-react'
 import { deadline } from '../../booster/shared/RollCountdown'
@@ -37,6 +40,7 @@ interface AdvertiserEarning {
 
 interface AdvertiserPaymentRow {
   id: string
+  advertiser_id: string
   advertiser_name: string
   amount: number
   status: string
@@ -269,6 +273,15 @@ export default function AdvertiserPaysTab() {
     })
   }, [advertiserPaymentsData, paymentsDateRange])
 
+  /** The payouts that are open and that nobody has sent. */
+  const toSend = ((advertiserPaymentsData?.data?.payments ?? []) as AdvertiserPaymentRow[]).filter((p) => p.status === 'pending').length
+  const payable = payoutQueue.filter((q) => !paysThemselves(user, q.id))
+  const opened = (bulkResults ?? []).flatMap((r) => (r.success && r.payment_id ? [r.payment_id] : []))
+  const onSent = () => {
+    queryClient.invalidateQueries({ queryKey: ['admin-advertiser-payments'] })
+    queryClient.invalidateQueries({ queryKey: ['admin-advertiser-earnings'] })
+  }
+
   // Summary stats
   const totalUnpaid = useMemo(() => earningRows.reduce((sum, e) => sum + e.unpaid, 0), [earningRows])
   const totalPaid = useMemo(() => earningRows.reduce((sum, e) => sum + e.total_paid, 0), [earningRows])
@@ -387,7 +400,8 @@ export default function AdvertiserPaysTab() {
   function earningPanelFooter(row: AdvertiserEarning) {
     return (
       <div className="flex flex-wrap gap-2">
-        {row.unpaid > 0 && (
+        {row.unpaid > 0 && paysThemselves(user, row.id) && <p className="w-full text-sm text-gray-400">{ANOTHER_ADMIN_PAYS}</p>}
+        {row.unpaid > 0 && !paysThemselves(user, row.id) && (
           <button
             onClick={() => {
               setSelectedEarning(null)
@@ -427,7 +441,8 @@ export default function AdvertiserPaysTab() {
     const canViewCode = row.status === 'pending' || row.status === 'awaiting_confirmation'
     return (
       <div className="flex flex-wrap gap-2">
-        {canMarkSent && (
+        {canMarkSent && paysThemselves(user, row.advertiser_id) && <p className="w-full text-sm text-gray-400">{ANOTHER_ADMIN_PAYS}</p>}
+        {canMarkSent && !paysThemselves(user, row.advertiser_id) && (
           <button
             onClick={() => markSentFromHistoryMutation.mutate(row.id)}
             disabled={markSentFromHistoryMutation.isPending}
@@ -525,6 +540,8 @@ export default function AdvertiserPaysTab() {
 
         <GoldWithAdvertisers />
 
+        <PayoutsToSend kind="advertiser" open={toSend} onSaid={onSent} />
+
         {/* Payout Queue */}
         <div className="card p-4 sm:p-6">
           <div className="flex items-center justify-between mb-4">
@@ -532,7 +549,7 @@ export default function AdvertiserPaysTab() {
             {selectedQueueIds.size > 0 && (
               <button
                 onClick={() => {
-                  const items = payoutQueue
+                  const items = payable
                     .filter((q) => selectedQueueIds.has(q.id))
                     .map((q) => ({
                       advertiser_id: q.id,
@@ -566,11 +583,12 @@ export default function AdvertiserPaysTab() {
                 <label className="flex items-center gap-2 text-sm text-gray-400 cursor-pointer">
                   <input
                     type="checkbox"
-                    checked={selectedQueueIds.size > 0 && payoutQueue.every((q) => selectedQueueIds.has(q.id) || lateOf(q.id))}
+                    checked={selectedQueueIds.size > 0 && payable.every((q) => selectedQueueIds.has(q.id) || lateOf(q.id))}
+                    disabled={payable.length === 0}
                     onChange={(e) => {
                       if (e.target.checked) {
                         // Whoever is late with the gold of a customer is chosen one by one: the admin decides
-                        setSelectedQueueIds(new Set(payoutQueue.filter((q) => !lateOf(q.id)).map((q) => q.id)))
+                        setSelectedQueueIds(new Set(payable.filter((q) => !lateOf(q.id)).map((q) => q.id)))
                       } else {
                         setSelectedQueueIds(new Set())
                       }
@@ -593,7 +611,9 @@ export default function AdvertiserPaysTab() {
                   >
                     <input
                       type="checkbox"
+                      aria-label={`Select ${item.discord_username}`}
                       checked={selectedQueueIds.has(item.id)}
+                      disabled={paysThemselves(user, item.id)}
                       onChange={(e) => {
                         const next = new Set(selectedQueueIds)
                         if (e.target.checked) {
@@ -613,14 +633,18 @@ export default function AdvertiserPaysTab() {
                     <div className="text-right">
                       <div className="text-wow-gold font-bold">{formatGold(item.unpaid)}</div>
                     </div>
-                    <button
-                      onClick={() => {
-                        setPayAdvertiser(item)
-                      }}
-                      className="text-xs bg-wow-accent hover:bg-gray-600 px-3 py-1.5 rounded font-medium transition-colors whitespace-nowrap"
-                    >
-                      Pay Now
-                    </button>
+                    {paysThemselves(user, item.id) ? (
+                      <span className="text-xs text-gray-400 max-w-32 text-right">{ANOTHER_ADMIN_PAYS}</span>
+                    ) : (
+                      <button
+                        onClick={() => {
+                          setPayAdvertiser(item)
+                        }}
+                        className="text-xs bg-wow-accent hover:bg-gray-600 px-3 py-1.5 rounded font-medium transition-colors whitespace-nowrap"
+                      >
+                        Pay Now
+                      </button>
+                    )}
                   </div>
                 ))}
               </div>
@@ -629,7 +653,7 @@ export default function AdvertiserPaysTab() {
 
           {/* Bulk initiation results modal */}
           {bulkResults && (
-            <div className="mt-4 p-4 bg-wow-accent rounded-lg border border-gray-700/50">
+            <section aria-label="Initiation Results" className="mt-4 p-4 bg-wow-accent rounded-lg border border-gray-700/50">
               <div className="flex items-center justify-between mb-3">
                 <h3 className="font-bold">Initiation Results</h3>
                 <button
@@ -653,7 +677,12 @@ export default function AdvertiserPaysTab() {
                   </div>
                 ))}
               </div>
-            </div>
+              {opened.length > 0 && (
+                <div className="mt-3">
+                  <GoldByMail key={opened.join()} load={() => addonApi.payouts('advertiser', opened)} onSaid={onSent} />
+                </div>
+              )}
+            </section>
           )}
         </div>
 

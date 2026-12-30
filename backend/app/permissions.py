@@ -8,6 +8,8 @@ The owner (app/owner.py) has all of them, and nothing is saved for it: they are 
 from __future__ import annotations
 
 import logging
+from uuid import UUID
+
 from fastapi import Depends, HTTPException, Query
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -78,6 +80,20 @@ def refuse_unless_can(user: User, permission: str, otherwise: str | None = None)
     """
     if not has_permission(user, permission):
         raise HTTPException(403, otherwise if otherwise and not has_role(user, "admin") else why_not(user, permission))
+
+
+NOBODY_PAYS_THEMSELVES = "Nobody pays themselves: another admin of the payments has to do it."
+
+
+def pays_themselves(admin: User, who: UUID | None) -> bool:
+    """Would this admin pay their own payout? One rule for every way of paying: opening it, marking it as sent, writing it down by hand
+    and the codes of the addon. Not for the owner, who may be the only admin."""
+    return who == admin.id and not is_owner(admin.discord_id)
+
+
+def refuse_to_pay_oneself(admin: User, who: UUID | None) -> None:
+    if pays_themselves(admin, who):
+        raise HTTPException(403, NOBODY_PAYS_THEMSELVES)
 
 
 async def discord_admin(db: AsyncSession, discord_id: str | None, permission: str) -> User:

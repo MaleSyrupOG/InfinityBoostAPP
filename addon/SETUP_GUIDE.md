@@ -11,7 +11,7 @@ This guide walks you through setting up the addon and linking your WoW character
    World of Warcraft/_retail_/Interface/AddOns/InfinityBoostTools/
    ```
 2. Restart WoW or type `/reload` in chat.
-3. You should see **IB v1.0.0 loaded** in chat and a minimap button.
+3. You should see **IB v1.1.0 loaded** in chat and a minimap button.
 
 > All features are **locked** until you complete verification (Step 2-4).
 > Only `/ib verify`, `/ib unlock`, `/ib version`, and `/ib help` work before that.
@@ -64,6 +64,7 @@ This guide walks you through setting up the addon and linking your WoW character
 
 > The unlock is **permanent** — it persists across sessions and game restarts.
 > You never need to verify again unless you reset it from Settings.
+> `/ib gold-list` and `/ib arrived` work on every character of an account where one was unlocked: the gold can be with another one.
 
 ---
 
@@ -98,6 +99,27 @@ Shows your main character, verification status, and payout character.
 
 ---
 
+## Sending Gold by Mail
+
+For advertisers who hand over the gold of their customers, and for admins who send payouts. Everything works without the addon too, with the buttons of the website and of Discord.
+
+1. **Copy the list.** Advertisers: **Copy for the Addon** in the page of the order or in My Orders, or the button under `/hand-over` in Discord. Admins: the same button in Booster Pays and Advertiser Pays, or `/payout-export` in Discord.
+2. **In WoW**, open a mailbox, type `/ib gold-list`, paste the list and press **Load**. Press **Send**: it says how many mails, how much gold and to how many characters, and asks once. Each order or payout is one mail.
+3. **Copy the code that it gives back** and paste it where you copied the list, in **Paste the Code of the Addon**, or in Discord with `/gold-sent`. It marks them all at once.
+
+Good to know:
+- A mail with gold from another account takes about an hour to arrive.
+- The game asks before it sends gold to somebody who is not in your guild, your friends list or your account. Only you can press its button: the addon waits.
+- If the row says **Not sure**, nobody knows if that mail was sent. Look at your gold, and press **Sent It** or **Did Not**. The addon never sends it again by itself.
+- You can paste the same list again, also with another character of the account: what was sent is not sent again. If you copy the code later, it is still there: **Older List** has the ones of before.
+- The game saves this when you leave or type `/reload`. If the game crashes in the middle, look at your gold before you send the rest.
+- If a mail comes back to you, send it by hand: for the addon it was sent.
+- Gold can only go to characters of your realm, or of one that is connected to it. For the rest, trade it.
+
+**What arrived (admins).** The addon keeps the mails with gold and the code of an order (`PAY-...`) as their subject from when you open the mailbox, also if you take the gold first. Type `/ib arrived`, press **Copy the New Ones**, and paste the code in **Paste What Arrived in Your Mail** (Advertiser Pays or Transactions, on the website) or in Discord with `/admin arrived`. You read what each mail would do, and nothing is written down until you say yes.
+
+---
+
 ## For Boosters Who Don't Use the Addon
 
 If you only boost (don't advertise), you **don't need the addon**. Just link your character in Discord:
@@ -126,14 +148,16 @@ You can still set a payout character with `/set-payment-alt`.
 | `/ib macro` | Open Macro Manager |
 | `/ib invite` | Open Group Inviter |
 | `/ib whisper` | Open Buyer Whisperer |
-| `/ib mail` | Open Mail Sender |
+| `/ib gold-list` | Send the gold of a list by mail, and get the code that says it |
+| `/ib arrived` | What arrived in your mail with the code of an order, to copy it |
+| `/ib mail` | Open Mail Sender, for mails that you write yourself |
 | `/ib maillog` | Open Mail Log |
 | `/ib tradelog` | Open Trade Log |
 | `/ib gold` | Open Gold Panel |
 | `/ib import` | Import any encoded string (auto-detects format) |
 | `/ib pricelist` | Import price list from Discord |
 | `/ib order` | Import order data |
-| `/ib payout` | Import payout list |
+| `/ib payout` | Import a payout list of before (`[IBPayout:1]`) |
 | `/ib roster` | Import boost roster |
 | `/ib stats export` | Export session stats to Discord |
 | `/ib tradelog export` | Export trade log to Discord |
@@ -153,7 +177,9 @@ You can still set a payout character with `/set-payment-alt`.
 | `/announce-prices` | Admins | Post price macros in a channel |
 | `/order-export <orders>` | Boosters, advertisers and admins | Export order data for Group Inviter |
 | `/roster-export <orders>` | Boosters, advertisers and admins | Export booster roster for Group Inviter |
-| `/payout-export <orders>` | Admins | Export gold payout list for Mail Sender |
+| `/payout-export <orders>` | Admins | Open the payouts of some orders, and get their list for `/ib gold-list` |
+| `/hand-over [order]` | Everyone | What an advertiser hands over, with a button that gives its list for `/ib gold-list` |
+| `/gold-sent <code>` | Everyone | Paste the code that `/ib gold-list` gives once the mails were sent |
 | `/whisper-export <orders>` | Boosters, advertisers and admins | Export whisper templates for Buyer Whisperer |
 | `/report-session <string>` | Boosters, advertisers and admins | Submit addon session stats to the staff |
 | `/log-trades <string>` | Boosters, advertisers and admins | Submit addon trade log to the staff |
@@ -180,6 +206,9 @@ Each user can only have one linked character. Ask an admin to run `/admin-link @
 
 **"These boosters have no linked character"**
 Some boosters on the order haven't run `/link-character`. They need to do that before roster/payout exports work.
+
+**"Unknown import type: Gold"**
+Your addon is older than the list. Install version 1.1.0 or a newer one: nothing was sent.
 
 **Addon features stopped working after name change**
 Run `/ib verify` again to generate a new token, then re-verify in Discord.

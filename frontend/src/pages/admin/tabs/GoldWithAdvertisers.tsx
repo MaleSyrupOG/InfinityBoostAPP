@@ -5,6 +5,7 @@ import { useAuth } from '../../../context/AuthContext'
 import { adminApi, type HandOverRow, type Order } from '../../../services/api'
 import { hasPermission } from '../../../services/api/auth'
 import { QUERY_KEYS } from '../../../constants/queryKeys'
+import ArrivedMail from '../../../components/addon/ArrivedMail'
 import HandOverDecision, { type Deciding } from '../../../components/admin/HandOverDecision'
 import HandOverForm from '../../../components/admin/HandOverForm'
 import { ConfirmAction } from '../../../components/admin/shared'
@@ -103,6 +104,7 @@ export default function GoldWithAdvertisers() {
       <p className="text-sm text-gray-400 mb-4">
         The orders whose advertiser collects the gold. Each order starts when you have the gold and write it down here.
       </p>
+      <div className="mb-4"><ArrivedMail /></div>
       {query.isLoading ? <div className="h-16 bg-wow-accent/50 rounded animate-pulse" />
         : query.isLoadingError ? <FailedQuery query={query} what="the gold with advertisers" />
           : rows.length === 0 ? <p className="text-gray-400 text-center py-6">No advertiser has gold of a customer</p>

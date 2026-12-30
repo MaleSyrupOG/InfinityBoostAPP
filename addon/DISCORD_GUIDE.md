@@ -3,7 +3,7 @@
 📘 **InfinityBoost Tools — Addon Guide**
 
 **📥 Installation**
-1. Download `InfinityBoostTools-v1.0.0.zip`
+1. Download `InfinityBoostTools-v1.1.0.zip`
 2. Extract `InfinityBoostTools` folder to: `World of Warcraft/_retail_/Interface/AddOns/`
 3. Restart WoW or `/reload`
 
@@ -80,9 +80,16 @@ Paste any encoded string → addon auto-detects format and opens the right tool.
 
 💡 **Bulk support:** comma-separate orders: `/roster-export WOW-0001,WOW-0002`
 
-💰 **Payout Import (Admin Only)** — `/ib payout`
-From: `/payout-export WOW-0001,WOW-0002,WOW-0003` *(admin only)*
-Opens Mail Sender with each booster's name and gold amount. Go to mailbox → Send.
+💰 **Gold by Mail** — `/ib gold-list`
+Admins: `/payout-export WOW-0001,WOW-0002,WOW-0003`, or **Copy for the Addon** in Booster Pays and Advertiser Pays.
+Advertisers: the button under `/hand-over`, or **Copy for the Addon** in My Orders.
+Open a mailbox → paste → Load → Send. One mail for each order or payout, and it asks once.
+Then paste the code that it gives with `/gold-sent`, or on the website: it marks them all at once.
+⚠️ **Not sure** next to a mail? Look at your gold and say **Sent It** or **Did Not**. It never sends it again by itself.
+⏳ A mail with gold can take an hour to arrive.
+
+📬 **What Arrived (Admin Only)** — `/ib arrived`
+Open your mailbox, press **Copy the New Ones** and paste the code with `/admin arrived` or on the website. You say yes to each one before anything is written down.
 
 ---
 # 4 — All Commands & Tools
@@ -92,6 +99,8 @@ Opens Mail Sender with each booster's name and gold amount. Go to mailbox → Se
 /ib macro      - Macro Manager
 /ib invite     - Group Inviter
 /ib whisper    - Buyer Whisperer
+/ib gold-list  - Send the gold of a list (needs mailbox)
+/ib arrived    - What arrived with the code of an order
 /ib mail       - Mail Sender (needs mailbox)
 /ib maillog    - Mail Log
 /ib tradelog   - Trade Log
@@ -100,7 +109,7 @@ Opens Mail Sender with each booster's name and gold amount. Go to mailbox → Se
 /ib import     - Import any string
 /ib pricelist  - Import price list
 /ib order      - Import order data
-/ib payout     - Import payout list
+/ib payout     - Import a payout list of before
 /ib roster     - Import roster
 /ib settings   - Settings
 /ib verify     - Generate verify token
@@ -120,7 +129,7 @@ The stats count as gold sent what you give in trades and what the Mail Sender se
 
 🤖 **Discord Bot Commands**
 
-**Everyone:** `/link-character` `/verify-character` `/my-character` `/set-payment-alt`
+**Everyone:** `/link-character` `/verify-character` `/my-character` `/set-payment-alt` `/hand-over` `/gold-sent`
 
 **Boosters, advertisers and admins:** `/order-export` `/roster-export` `/whisper-export` `/report-session` `/log-trades`
 
@@ -137,4 +146,4 @@ The stats count as gold sent what you give in trades and what the Mail Sender se
 **"Boosters have no linked character"** → They need `/link-character` in Discord.
 **Features broke after name change** → Admin runs `/admin-link`, then `/ib verify` again.
 
-*InfinityBoost Tools v1.0.0* 🚀
+*InfinityBoost Tools v1.1.0* 🚀

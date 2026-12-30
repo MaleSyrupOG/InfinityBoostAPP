@@ -111,6 +111,7 @@ COMMANDS = {
     ApplicationsCog.view_applications: ((), "get", "/bot/booster-applications"),
     CharactersCog.admin_link: ((SOMEBODY, "Thrall", "Draenor"), "post", "/bot/characters/admin-link"),
     MacroExportCog.announce_prices: ((), "get", "/bot/permission"),
+    AdminCog.arrived: (("[IBArrived:1]abcd",), "post", "/bot/addon/arrived"),
     PayoutExportCog.payout_export: ((NUMBER,), "get", "/booster-payments/bot/to-send"),
     RecruitmentCog.leader: ((SOMEBODY,), "post", "/bot/orders/WOW-0001/leader"),
     # Of the leader of a team too, who needs no permission.

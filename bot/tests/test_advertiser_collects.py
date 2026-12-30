@@ -389,7 +389,7 @@ GOLD = {
 WITH_THEM = {**GOLD, "state": "to_hand_over", "collect_with": None, "before": BEFORE, "since": iso_in(-3600)}
 CANCELLED = {"is_cancelled": True, "keep": 0, "left": 100_000}
 ARRIVED = {**GOLD, "state": "arrived", "collect_with": None, "left": 0, "arrived": 80_000, "kept": 20_000}
-TO_VAULT = "Trade it to **Goldvault-Draenor** (EU Horde) and whisper the code `PAY-7F3K9Q2M`, or mail it with the code as the subject."
+TO_VAULT = "Trade it to **Goldvault-Draenor** (EU Horde) and whisper the code `PAY-7F3K9Q2M`, or mail it with the code as the subject, or let the addon do it."
 CLOSED = {**GOLD, "state": "closed", "is_cancelled": True, "keep": 0, "left": 100_000, "collect_with": None, "code": None}
 
 STATES = {
@@ -459,7 +459,8 @@ async def test_what_to_do_with_the_gold(name, handing, fake_api):
     said, view, is_private = await handing(" wow-0001 ", order)
 
     assert (said.title, said.description.split("\n\n"), is_private) == (f"The Gold of {NUMBER}", lines, True)
-    assert [one.label for one in view.children] == [label] if label else view is None
+    copies = ["Copy for the Addon"] if label == "I Handed It Over" else []
+    assert [one.label for one in view.children] == [label, *copies] if label else view is None
     assert fake_api.called("get_hand_over") == [((NUMBER, "333"), {})]
 
 
@@ -490,7 +491,8 @@ async def test_without_a_number_it_lists_what_they_have_and_have_to_collect(hand
         "WOW-0005": "You collect it, and hand over 80,000g: `/hand-over WOW-0005`",
     }
     assert said.description == "You owe 20,000g in all. It comes off your next commissions. To pay it back now, ask an admin which character receives it."
-    assert is_private and view is None and fake_api.called("gold_to_hand_over") == [(("333",), {})]
+    assert [one.label for one in view.children] == ["Copy for the Addon"]  # of all the ones that they have to hand over
+    assert is_private and fake_api.called("gold_to_hand_over") == [(("333",), {})]
 
 
 async def test_a_long_list_says_how_many_more_there_are(handing, fake_api):
@@ -538,7 +540,8 @@ async def test_they_say_that_they_have_the_gold(sure, fake_api):
 
     assert asked == "Has Ana given you the 100,000g? They hear that you have it, and you have 24 hours to hand it over."
     assert fake_api.called("submit_payment") == [((NUMBER, "333"), {"paid_advertiser": True})]
-    assert after["embed"].description.startswith("**Hand over 80,000g before ") and [one.label for one in after["view"].children] == ["I Handed It Over"]
+    assert after["embed"].description.startswith("**Hand over 80,000g before ") and [one.label for one in after["view"].children] == [
+        "I Handed It Over", "Copy for the Addon"]
 
 
 async def test_they_say_that_they_handed_it_over(sure, fake_api):

@@ -3085,6 +3085,7 @@ function Module:DecodeImportPayload(text)
         Discord = "discord",
         Order = "order",
         Payout = "payout",
+        Gold = "gold",
         Roster = "roster",
         Whisper = "whisper",
     }
@@ -3459,6 +3460,15 @@ function Module:ProcessImport()
             if mailSender.mailWindow then mailSender.mailWindow:Show() end
         end
         print(cs .. " [Payout] Loaded " .. (data.payouts and #data.payouts or 0) .. " payout(s).")
+
+    elseif importType == "gold" then
+        -- Route to the Gold List, which reads it whole and says what is wrong with it
+        self.importDialog:Hide()
+        local goldList = IBTools:GetModule("IBGoldList", true)
+        if goldList then
+            goldList:Open()
+            goldList:Load(text)
+        end
 
     elseif importType == "roster" then
         -- Route to Group Inviter

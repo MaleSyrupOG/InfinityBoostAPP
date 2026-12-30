@@ -57,6 +57,7 @@ TABLES = {
     "WebhookCreate": "Webhook", "WebhookUpdate": "Webhook",
 }
 ELSEWHERE = {
+    "MailTicked.sender": "Transaction.mail_sender",
     "BotOrderCreate.discord_username": "User.discord_username", "BotOrderCreate.discord_avatar": "User.discord_avatar",
     "BotOrderCreate.discord_id": "User.discord_id", "BotOrderCreate.advertiser_discord_id": "User.discord_id",
     "BotOrderCreate.affiliate_balance": "Order.affiliate_balance_used",
@@ -107,7 +108,10 @@ NOT_SAVED = {
     "/booster-payments/bot/confirm?discord_id", "/booster-payments/bot/confirm?payment_code",
     "/bot/advertiser-applications/{app_id}/review?admin_discord_id",
     "/bot/booster-applications/{app_id}/review?admin_discord_id", "/push/unsubscribe?endpoint",
-    "OpenTicket.channel_id", "OpenTicket.order_number",
+    "OpenTicket.channel_id", "OpenTicket.order_number", "PastedInDiscord.discord_id",
+    # A code of the addon, which is not saved: what is inside is looked at one by one (test_addon_codes.py)
+    "Pasted.code", "PastedInDiscord.code", "MailTicked.code", "MailTicked.at", "MailTicked.arrived_before", "MailTicked.copper",
+    "ArrivedTicked.character",
     # They are compared with what is saved, and another one is refused or changes nothing.
     "OrderCreate.expected_price", "OrderCreate.expected_to_pay", "BotOrderCreate.expected_to_pay", "SendRefund.amount",
     "BotOrderUpdate.deleted_channel_id", "ConfirmPayment.payment_code", "TransactionCreate.payment_code",

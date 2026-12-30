@@ -101,6 +101,7 @@ class AuditAction(str, enum.Enum):
     PAYOUT_REMINDER_SENT = "payout_reminder_sent"
     HAND_OVER = "hand_over"  # what was said and decided of the gold that an advertiser collected: `step` in its details
     GOLD_PAID_BACK = "gold_paid_back"
+    GOLD_OUT_OF_PLACE = "gold_out_of_place"  # an admin sent it, and no payout waited for it
     PAYOUT_AMOUNT_FLAGGED = "payout_amount_flagged"
 
     # Tier actions

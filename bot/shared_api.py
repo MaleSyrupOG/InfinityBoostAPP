@@ -519,10 +519,36 @@ class SharedAPIClient:
         return next((payment for payment in pending if payment["id"] == payment_id), {})
 
     async def payouts_to_send(self, order_numbers: list[str], admin_discord_id: str) -> dict | None:
-        """GET /booster-payments/bot/to-send: what is owed for these orders, and what is left out and why. The API
-        decides if this admin manages payments."""
+        """GET /booster-payments/bot/to-send: which payouts these orders need, which ones this admin has open already, and what is
+        left out and why. The API decides if they manage payments."""
         asked = [*(("orders", number) for number in order_numbers), ("admin_discord_id", admin_discord_id)]
         return await self._ask("get", f"/booster-payments/bot/to-send?{urlencode(asked)}")
+
+    async def open_payouts(self, seen: dict, admin_id: int) -> dict | None:
+        """POST /booster-payments/bot/open: what payouts_to_send gave, and the admin said yes to. The list for the addon."""
+        return await self._ask("post", f"/booster-payments/bot/open?admin_discord_id={admin_id}", {
+            "items": [{name: one[name] for name in ("booster_id", "amount", "order_ids")} for one in seen["to_open"]],
+            "open_already": [one["payment_id"] for one in seen["open_already"]],
+        })
+
+    # ======================== The addon of the game ========================
+
+    async def hand_overs_by_mail(self, discord_id: str, order_number: str | None = None) -> dict | None:
+        """GET /bot/addon/hand-overs: the gold that an advertiser has to hand over, as a list for the addon."""
+        which = {"discord_id": discord_id, **({"order": order_number} if order_number else {})}
+        return await self._ask("get", f"/bot/addon/hand-overs?{urlencode(which)}")
+
+    async def gold_sent(self, discord_id: str, code: str) -> dict | None:
+        """POST /bot/addon/sent: the code that the addon gave once it sent the mails."""
+        return await self._ask("post", "/bot/addon/sent", {"discord_id": discord_id, "code": code})
+
+    async def what_arrived(self, code: str, admin_id: int) -> dict | None:
+        """POST /bot/addon/arrived: what the addon of an admin saw in their mailbox, and what each mail would do. It writes nothing."""
+        return await self._ask("post", f"/bot/addon/arrived?admin_discord_id={admin_id}", {"code": code})
+
+    async def write_arrived(self, character: str, mails: list[dict], admin_id: int) -> dict | None:
+        """POST /bot/addon/arrived/write: the ones that the admin chose."""
+        return await self._ask("post", f"/bot/addon/arrived/write?admin_discord_id={admin_id}", {"character": character, "mails": mails})
 
     # ======================== Rolls ========================
 

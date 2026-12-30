@@ -1,9 +1,11 @@
 import StatusBadge from '../../components/ui/StatusBadge'
 import { formatDateTime, formatGold } from '../../utils/format'
 import { useState } from 'react'
-import { useQuery } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link } from 'react-router'
-import { advertiserApi } from '../../services/api'
+import { addonApi, advertiserApi } from '../../services/api'
+import GoldByMail from '../../components/addon/GoldByMail'
+import { refreshHandOvers } from '../../utils/handOver'
 import { useAuth } from '../../context/AuthContext'
 import { parseDiscordRoles } from '../../utils/discord'
 import { hasRole } from '../../services/api/auth'
@@ -30,6 +32,7 @@ function CollectedMark({ order }: { order: AdvertiserOrder }) {
 
 function MyOrdersPage() {
   const { isAuthenticated, user } = useAuth()
+  const queryClient = useQueryClient()
   const [orderStatusFilter, setOrderStatusFilter] = useState<string>('')
 
   const hasAccess = isAuthenticated && (
@@ -44,6 +47,13 @@ function MyOrdersPage() {
   })
 
   const orders = ordersData?.data?.orders || []
+
+  // The gold that they have is of all their orders, whatever the filter says. The menu and the list without a filter ask for the same
+  const { data: earnings } = useQuery({ queryKey: ['advertiser-earnings'], queryFn: () => advertiserApi.getEarnings(), enabled: hasAccess })
+  const { data: latest } = useQuery({ queryKey: ['advertiser-orders', ''], queryFn: () => advertiserApi.getMyOrders({}), enabled: hasAccess })
+  const [wasSaid, setWasSaid] = useState(false) // what the addon sent: its answer stays there
+  const canCopy = !!earnings?.data.to_hand_over?.orders
+  const isChecked = !!latest?.data.orders.some((order) => order.hand_over?.state === 'handed_over')
 
   return (
     <div>
@@ -63,6 +73,13 @@ function MyOrdersPage() {
           <option value="completed">Completed</option>
         </select>
       </div>
+
+      {(canCopy || isChecked || wasSaid) && (
+        <div className="mb-4">
+          <p className="text-sm text-gray-400 mb-2">The addon of the game mails the gold of your customers to the admins, one mail for each order:</p>
+          <GoldByMail load={() => addonApi.handOvers()} canCopy={canCopy} onSaid={() => { setWasSaid(true); refreshHandOvers(queryClient) }} />
+        </div>
+      )}
 
       {ordersLoading ? (
         <div className="text-center py-8 text-gray-400">Loading orders...</div>

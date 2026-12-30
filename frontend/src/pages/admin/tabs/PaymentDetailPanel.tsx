@@ -3,6 +3,7 @@ import { copy } from '../../../utils/copy'
 import { useState } from 'react'
 import { Copy, Check, Eye } from 'lucide-react'
 import { SlidePanel } from '../../../components/admin/shared'
+import { ANOTHER_ADMIN_PAYS, paysThemselves } from '../../../utils/permissions'
 import { DetailRow, historyStatusBadge, LifecycleStep } from './BoosterPaysHelpers'
 
 import type { AdminPayout as PaymentRow } from '../../../services/api/payments'
@@ -10,7 +11,7 @@ import type { AdminPayout as PaymentRow } from '../../../services/api/payments'
 interface PaymentDetailPanelProps {
   selectedPayment: PaymentRow | null
   onClose: () => void
-  currentAdminId?: string
+  currentAdmin: { id: string; is_owner?: boolean } | null
   onAction: (id: string, action: 'send' | 'cancel' | 'renew') => void
   updating: boolean
   onViewCode: (paymentId: string) => void
@@ -22,7 +23,7 @@ interface PaymentDetailPanelProps {
 export default function PaymentDetailPanel({
   selectedPayment,
   onClose,
-  currentAdminId,
+  currentAdmin,
   onAction,
   updating,
   onViewCode,
@@ -39,13 +40,15 @@ export default function PaymentDetailPanel({
   }
 
   function paymentPanelFooter(row: PaymentRow) {
-    const owner = currentAdminId === row.admin_id
+    const owner = currentAdmin?.id === row.admin_id
     const draft = row.status === 'pending'
     const canViewCode = owner && (draft || row.status === 'awaiting_confirmation')
     const canRenew = owner && row.status === 'expired' && !!row.sent_at
     return (
       <div className="flex flex-wrap gap-2">
-        {draft && (
+        {draft && (paysThemselves(currentAdmin, row.booster_id) ? (
+          <p className="w-full text-sm text-gray-400">{ANOTHER_ADMIN_PAYS}</p>
+        ) : (
           <button
             onClick={() => onAction(row.id, 'send')}
             disabled={updating}
@@ -53,7 +56,7 @@ export default function PaymentDetailPanel({
           >
             {updating ? 'Saving...' : 'Mark as Sent'}
           </button>
-        )}
+        ))}
         {canViewCode && (
           <button
             onClick={() => onViewCode(row.id)}

@@ -8,11 +8,15 @@ from sqlalchemy import and_, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
+from app.models.booster_character import BoosterCharacter
 from app.models.booster_payment import BoosterPayment, PaymentStatus, _utc_now_naive
 from app.models.order import Order, OrderBooster, OrderBoosterStatus, OrderStatus
 from app.models.order import PaymentStatus as SharePaymentStatus
 from app.models.transaction import Transaction, TransactionType
+from app.models.user import User
+from app.permissions import NOBODY_PAYS_THEMSELVES, pays_themselves, refuse_to_pay_oneself
 from app.services.assembly_service import estimated_share
+from app.services.character_service import get_character_by_discord_id, same_character
 
 
 # What Booster Pays owes: the share that was saved for each booster who finished an order, until they confirm it.
@@ -108,10 +112,11 @@ async def owed_places(db: AsyncSession, open_now: list[BoosterPayment], *only) -
     return [place for place in places if (place.booster_id, place.order_id) not in reserved]
 
 
-async def payouts_to_send(db: AsyncSession, numbers: list[str]) -> dict:
-    """What to send for these orders, and what is left out and why: nobody is forgotten nor paid twice.
+async def payouts_to_send(db: AsyncSession, numbers: list[str], admin: User) -> dict:
+    """What /payout-export pays for these orders, and what is left out and why: nobody is forgotten nor paid twice.
 
-    It reserves nothing. Until an admin opens the payouts in Booster Pays, it gives the same again.
+    `to_open` are the payouts that it opens if the admin says so, one for each booster, and `open_already` the ones that this admin has
+    opened and not sent. It changes nothing by itself.
     """
     numbers = list(dict.fromkeys(number.strip().upper() for number in numbers))
     orders = {order.order_number: order for order in await db.scalars(
@@ -121,8 +126,11 @@ async def payouts_to_send(db: AsyncSession, numbers: list[str]) -> dict:
     open_now = await open_payouts(db)
     reserved = reservations(open_now)
     due = {place.id for place in await owed_places(db, open_now, Order.order_number.in_(numbers))}
+    characters = await characters_of(db, [place.booster for order in orders.values() for place in order.order_boosters])
 
-    payouts, left_out = [], []
+    to_open: dict[UUID, dict] = {}
+    theirs: dict[UUID, dict] = {}
+    left_out = []
 
     def leave(number: str, reason: str, boosters: Iterable[str] = ()) -> None:
         left_out.append({"order_number": number, "reason": reason, "boosters": list(boosters)})
@@ -142,14 +150,31 @@ async def payouts_to_send(db: AsyncSession, numbers: list[str]) -> dict:
         why: dict[str, list[str]] = {}
         for place in places:
             payment = reserved.get((place.booster_id, order.id))
-            if place.id in due:
-                payouts.append({
-                    "order_number": number, "discord_id": place.booster.discord_id,
-                    "discord_username": place.booster.discord_username, "amount": place.payout_amount,
+            who = place.booster
+            to = characters.get(who.discord_id)
+            if payment and payment.sent_at:
+                reason = "sent, and not confirmed yet"
+            elif (payment or place.id in due) and pays_themselves(admin, who.id):
+                reason = NOBODY_PAYS_THEMSELVES
+            elif payment and payment.admin_id != admin.id:
+                reason = f"{payment.admin.discord_username} opened their payout, so they send it"
+            elif (payment or place.id in due) and not to:
+                reason = "without a character. They need /link-character"
+            elif payment:
+                one = theirs.setdefault(payment.id, {
+                    "payment_id": str(payment.id), "name": who.discord_username, "to": to, "amount": payment.amount, "orders": [],
                 })
+                one["orders"].append({"order_number": number, "amount": place.payout_amount})
                 continue
-            if payment:
-                reason = "sent, and not confirmed yet" if payment.sent_at else "their payout is open in Booster Pays"
+            elif place.id in due:
+                one = to_open.setdefault(who.id, {
+                    "booster_id": str(who.id), "discord_id": who.discord_id, "name": who.discord_username, "to": to, "amount": 0, "orders": [],
+                    "order_ids": [],
+                })
+                one["amount"] += place.payout_amount
+                one["orders"].append({"order_number": number, "amount": place.payout_amount})
+                one["order_ids"].append(str(order.id))
+                continue
             else:
                 reason = (
                     "no share saved in Booster Pays" if place.payout_amount is None
@@ -159,20 +184,24 @@ async def payouts_to_send(db: AsyncSession, numbers: list[str]) -> dict:
         for reason, boosters in why.items():
             leave(number, reason, boosters)
 
-    to_send = {payout["order_number"] for payout in payouts}
-    return {
-        "orders": [
-            {"order_number": number, "total_gold": orders[number].total_gold} for number in numbers if number in to_send
-        ],
-        "payouts": payouts,
-        "left_out": left_out,
-    }
+    return {"to_open": list(to_open.values()), "open_already": list(theirs.values()), "left_out": left_out}
 
 
-async def guard_manual_payout(db: AsyncSession, order_id: UUID) -> None:
-    # Preserve manual reconciliation for legacy orders without participation rows.
-    if await db.scalar(select(OrderBooster.id).where(OrderBooster.order_id == order_id).limit(1)):
+async def characters_of(db: AsyncSession, people: Iterable[User]) -> dict[str, str]:
+    """The character that gets the payouts of each one, by their Discord ID. Whoever has none is not there."""
+    ids = {one.discord_id for one in people}
+    return {one.discord_id: f"{one.payout_name}-{one.payout_realm}" for one in await db.scalars(
+        select(BoosterCharacter).where(BoosterCharacter.discord_id.in_(ids)))} if ids else {}
+
+
+async def guard_manual_payout(db: AsyncSession, order: Order, admin: User, character: str, realm: str) -> None:
+    """A payout by hand is only of an order without places, and not of the admin who writes it down: that is whose the order is, or
+    whose the character that gets the gold."""
+    if await db.scalar(select(OrderBooster.id).where(OrderBooster.order_id == order.id).limit(1)):
         raise HTTPException(409, "Use Booster Pays. Only the recipient can confirm this payout.")
+    theirs = await get_character_by_discord_id(db, admin.discord_id)
+    is_theirs = theirs and same_character(f"{character}-{realm}", *theirs.names)
+    refuse_to_pay_oneself(admin, admin.id if is_theirs else order.booster_id)
 
 
 async def payout_recorded(db: AsyncSession, order_id: UUID) -> bool:

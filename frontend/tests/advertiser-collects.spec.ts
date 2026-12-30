@@ -109,7 +109,7 @@ const STATES: Record<string, { what: Case; advertiser: string[]; button?: string
   },
   'the advertiser has the gold': {
     what: { order: MARKED, gold: { state: 'to_hand_over', ...SINCE }, collected: { has: 100000, before: SINCE.before } }, button: 'I Handed It Over',
-    advertiser: ['Hand over 80,000g before', `Trade it to ${VAULT}-${REALM} (EU Horde) and whisper the code ${CODE}, or mail it with the code as the subject.`,
+    advertiser: ['Hand over 80,000g before', `Trade it to ${VAULT}-${REALM} (EU Horde) and whisper the code ${CODE}, or mail it with the code as the subject, or let the addon do it.`,
       'You keep 20,000g: it is your commission.'],
     customer: [new RegExp(`Paid to ${BRUNO} — ${BRUNO} hands your gold to an admin, and has until`), `100,000g, to ${BRUNO}`,
       `You can also cancel it: an admin gives your gold back to you when ${BRUNO} hands it over.`],
@@ -186,7 +186,8 @@ for (const width of WIDTHS) {
     test(`${name}: each one reads what is theirs, at ${width} px`, async ({ page }) => {
       await lookup(page, 'advertiser', what, width);
       for (const text of advertiser) await expect(gold(page)).toContainText(text);
-      await expect(gold(page).getByRole('button')).toHaveCount(button ? 1 : 0);
+      // The buttons of the addon are in addon.spec.ts
+      await expect(gold(page).getByRole('button').filter({ hasNotText: 'Addon' })).toHaveCount(button ? 1 : 0);
       if (button) await expect(gold(page).getByRole('button', { name: button })).toBeVisible();
       await expect(page.getByText('How to Pay:')).toHaveCount(0);
       await fits(page);

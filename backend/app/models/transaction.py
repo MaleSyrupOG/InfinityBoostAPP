@@ -55,6 +55,10 @@ class Transaction(Base):
     confirmed_by_discord_id: Mapped[str | None] = mapped_column(String(50), nullable=True)
     confirmed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
 
+    # Of what the addon of an admin saw in their mailbox: the same mail is not written down twice (services/arrived_mail.py)
+    mail_sender: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    mail_arrived_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+
     notes: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime, default=lambda: datetime.now(timezone.utc).replace(tzinfo=None)

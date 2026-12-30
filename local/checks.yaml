@@ -59,6 +59,8 @@ services:
       - ../whitelabel/templates:/whitelabel/templates:ro
       - ../whitelabel/lib:/whitelabel/lib:ro
       - ../whitelabel/tenants/example:/whitelabel/tenants/example:ro
+      # The addon reads what the backend writes, and the other way round: test_addon.py runs its files
+      - ../addon/InfinityBoostTools:/addon/InfinityBoostTools:ro
     command: ["python", "-m", "pytest", "-p", "no:cacheprovider", "--tb=short", "-q"]
   bot-test:
     # Pure unit tests: no database, no Redis, no Discord. The image is rebuilt

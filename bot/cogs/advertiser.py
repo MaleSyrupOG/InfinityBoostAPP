@@ -10,6 +10,7 @@ from cogs.orders import receiver
 from discord import app_commands
 from datetime import datetime, timezone
 from config import Config
+from gold_by_mail import CopyButton
 from hand_over import debt, in_a_list, its_button, the_gold_of
 from validation import as_text, validate_order_number
 
@@ -358,7 +359,10 @@ class Advertiser(BaseCog):
             embed.add_field(name=order["order_number"], value=in_a_list(order), inline=False)
         if len(orders) > MOST:
             embed.set_footer(text=f"And {len(orders) - MOST} more in My Orders, on the website")
-        await interaction.followup.send(embed=embed, ephemeral=True)
+        more = {}
+        if any(order["hand_over"]["state"] == "to_hand_over" for order in orders):
+            more["view"] = discord.ui.View(timeout=600).add_item(CopyButton(self.api))
+        await interaction.followup.send(embed=embed, ephemeral=True, **more)
 
 
 async def setup(bot):

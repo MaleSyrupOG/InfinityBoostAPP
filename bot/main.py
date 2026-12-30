@@ -204,6 +204,7 @@ async def help_command(interaction: discord.Interaction):
                 "`/my-ad-orders` - View orders you've booked\n"
                 "`/ad-earnings` - View your advertiser earnings\n"
                 "`/hand-over` - The gold that you collect for an order\n"
+                "`/gold-sent` - Say what the addon sent by mail\n"
                 "`/macro-export` - Generate addon price list"
             ),
             inline=False
@@ -217,6 +218,7 @@ async def help_command(interaction: discord.Interaction):
                 "`/admin assign` - Assign booster to order\n"
                 "`/admin confirm` - Confirm payment received\n"
                 "`/admin refund` - Give back the gold of a cancelled order\n"
+                "`/admin arrived` - Write down what the addon saw in your mail\n"
                 "`/admin cancel` - Cancel an order\n"
                 "`/admin complete` - Mark order completed\n"
                 "`/admin setprice` - Set custom order price\n"
@@ -228,7 +230,7 @@ async def help_command(interaction: discord.Interaction):
                 "`/report` - Generate performance report\n"
                 "`/applications` - View pending applications\n"
                 "`/announce-prices` - Post price list in channel\n"
-                "`/payout-export` - Export payout list for addon\n"
+                "`/payout-export` - Open payouts, and get their list for the addon\n"
                 "`/admin-link` - Link character for another user\n"
                 "`/close-ticket` - Close a support ticket"
             ),

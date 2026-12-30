@@ -21,9 +21,10 @@ from app.services.booster_payouts import (
 )
 from app.middleware import rate_limit_payment_mutations
 from app.services.auth import get_current_user, get_admin_user, has_role
-from app.permissions import discord_admin, require_permission, MANAGE_PAYMENTS
+from app.permissions import discord_admin, discord_permission, refuse_to_pay_oneself, require_permission, MANAGE_PAYMENTS
 from app.services.audit_service import log_audit_event
 from app.services.bot_webhook import tell_bot
+from app.services.gold_by_mail import ForTheAddon, LeftOut, payouts_by_mail
 from app.models.audit import AuditAction, AuditLog
 from app.models.user import User, UserRole
 from app.models.booster_payment import BoosterPayment, PaymentStatus, generate_payment_code, _utc_now_naive
@@ -250,6 +251,7 @@ async def _prepare_payment(
         raise HTTPException(404, "Booster not found")
     if not (has_role(booster, "booster") or has_role(booster, "admin")):
         raise HTTPException(400, "User is not a booster")
+    refuse_to_pay_oneself(admin, booster.id)
 
     order_ids = []
     # Both endpoints take the same participation locks before checking existing
@@ -257,8 +259,11 @@ async def _prepare_payment(
     rows = await _locked_payout_rows(db, data.booster_id, data.amount, data.order_ids or [])
     reserved = reservations(await open_payouts(db, data.booster_id))
     for ob, number, _ in rows:
-        if (ob.booster_id, ob.order_id) in reserved:
-            raise HTTPException(409, f"{number} already has a payout in progress. Open Active Payouts.")
+        if other := reserved.get((ob.booster_id, ob.order_id)):
+            who = await db.get(User, other.admin_id)
+            raise HTTPException(
+                409, f"{who.discord_username} opened a payout of {number}: it already has a payout in progress. Open Active Payouts.",
+            )
         order_ids.append(str(ob.order_id))
 
     payment = BoosterPayment(
@@ -278,18 +283,23 @@ async def _prepare_payment(
     return payment, booster
 
 
-async def _refresh_payout_views(*accounts: User):
-    """Refresh connected sessions after commit without broadcasting payment details."""
-    for account_id in {u.discord_id for u in accounts if u and u.discord_id}:
+async def _refresh_payout_views(*discord_ids: str | None):
+    """Refresh connected sessions after commit without broadcasting payment details.
+
+    With their IDs, and not with their accounts: it can run after the answer, and what fails meanwhile forgets what was read of them.
+    """
+    for account_id in filter(None, set(discord_ids)):
         try:
             await manager.send_personal({"type": "payout_update", "data": {}}, account_id)
         except Exception:
             logger.warning("Payout refresh failed. Clients will refresh on their next poll.")
 
 
-async def _tell_sent(db: AsyncSession, payment: BoosterPayment, tasks: BackgroundTasks) -> None:
+async def tell_sent(db: AsyncSession, payment: BoosterPayment, tasks: BackgroundTasks, *admins: User) -> None:
     """After the commit: the gold was sent, or its receipt has another code. The booster reads the code in Discord with the
-    button that confirms it, which works from now on. While an admin only prepares the payout, just the web shows it."""
+    button that confirms it, which works from now on. While an admin only prepares the payout, just the web shows it. `admins`: whose
+    pages have changed too."""
+    tasks.add_task(_refresh_payout_views, payment.booster.discord_id, *(admin.discord_id for admin in admins))
     orders = (await db.execute(
         select(Order.order_number, Order.required_boosters).where(Order.id.in_(payout_order_ids(payment)))
         .order_by(Order.order_number)
@@ -369,7 +379,7 @@ async def initiate_payment(
     """
     payment, booster = await _prepare_payment(db, data, admin, request)
     await db.commit()
-    background_tasks.add_task(_refresh_payout_views, admin, booster)
+    background_tasks.add_task(_refresh_payout_views, admin.discord_id, booster.discord_id)
 
     return InitiatePaymentResponse(
         id=payment.id,
@@ -403,12 +413,26 @@ async def mark_payment_sent(
 
     if not payment:
         raise HTTPException(status_code=404, detail="Payment not found")
+    refuse_to_pay_oneself(admin, payment.booster_id)
 
     if payment.is_expired:
         payment.expire()
         await db.commit()
         raise HTTPException(status_code=400, detail="Payment code has expired")
 
+    await mark_sent(db, payment, admin, request)
+    await db.commit()
+    await tell_sent(db, payment, background_tasks, admin)
+
+    return {
+        "message": "Payment marked as sent",
+        "status": payment.status.value,
+        "awaiting_confirmation_from": payment.booster.discord_username
+    }
+
+
+async def mark_sent(db: AsyncSession, payment: BoosterPayment, admin: User, request: Request, **details) -> None:
+    """The gold of a payout went out. The caller has locked it and seen that its code has not run out, and commits and tells it."""
     if payment.status == PaymentStatus.PENDING:
         if payment.order_ids is None:  # from before a payout had to name them
             raise HTTPException(
@@ -429,19 +453,45 @@ async def mark_payment_sent(
         details={
             "booster_name": payment.booster.discord_username if payment.booster else "Unknown",
             "amount": payment.amount,
+            **details,
         },
         ip_address=request.client.host if request.client else None,
     )
 
-    await db.commit()
-    background_tasks.add_task(_refresh_payout_views, payment.booster, admin)
-    await _tell_sent(db, payment, background_tasks)
 
-    return {
-        "message": "Payment marked as sent",
-        "status": payment.status.value,
-        "awaiting_confirmation_from": payment.booster.discord_username
-    }
+class OpenedMeanwhile(HTTPException):
+    """Somebody opened a payout of the same orders at this moment. Asked again, it is seen from the beginning."""
+
+    def __init__(self):
+        super().__init__(409, "Somebody opened a payout of its orders at this moment. Paste the code again.")
+
+
+async def mark_sent_late(db: AsyncSession, payment: BoosterPayment, admin: User, request: Request) -> list[BoosterPayment]:
+    """The same for one whose code ran out while its gold was on its way: it gets another code, and its orders are not paid again. What
+    somebody has only opened for the same orders since then is cancelled, and returned. The caller has locked it, and its booster first."""
+    asked = set(payout_order_ids(payment))
+    others = [one for one in await db.scalars(
+        select(BoosterPayment).options(selectinload(BoosterPayment.admin)).where(
+            BoosterPayment.booster_id == payment.booster_id, BoosterPayment.id != payment.id, open_payout_filter(),
+        ).order_by(BoosterPayment.id).with_for_update(of=BoosterPayment)
+    ) if asked & set(payout_order_ids(one))]
+    if any(one.sent_at for one in others):
+        raise HTTPException(409, "Its orders are in another payout that was sent since then")
+    await _locked_payout_rows(db, payment.booster_id, payment.amount, [str(one) for one in asked])
+    # Whoever opens a payout locks those places first. One that came while this waited for them is not in `others`
+    known = {payment.id, *(one.id for one in others)}
+    if any(one.id not in known and asked & set(payout_order_ids(one)) for one in await open_payouts(db, payment.booster_id)):
+        raise OpenedMeanwhile
+    for one in others:
+        one.cancel()
+        await log_audit_event(
+            db=db, action=AuditAction.PAYOUT_CANCELLED, user=admin, resource_type="booster_payment", resource_id=str(one.id),
+            details={"booster_name": payment.booster.discord_username, "amount": one.amount, "reason": "its_orders_were_paid_already"},
+        )
+    payment.status, payment.payment_code = PaymentStatus.PENDING, await _new_code(db)
+    payment.expires_at = _utc_now_naive() + timedelta(hours=24)
+    await mark_sent(db, payment, admin, request, new_code=True)
+    return others
 
 
 @router.get("/{payment_id}/code")
@@ -509,8 +559,7 @@ async def renew_expired_code(
         ip_address=request.client.host if request.client else None,
     )
     await db.commit()
-    background_tasks.add_task(_refresh_payout_views, payment.booster, admin)
-    await _tell_sent(db, payment, background_tasks)
+    await tell_sent(db, payment, background_tasks, admin)
     return {"payment_code": payment.payment_code, "expires_at": payment.expires_at}
 
 
@@ -557,7 +606,7 @@ async def cancel_payment(
     )
 
     await db.commit()
-    background_tasks.add_task(_refresh_payout_views, payment.booster, admin)
+    background_tasks.add_task(_refresh_payout_views, payment.booster.discord_id, admin.discord_id)
 
     return {"message": "Payment cancelled", "status": payment.status.value}
 
@@ -617,9 +666,16 @@ async def initiate_bulk_payments(
     _rl=Depends(rate_limit_payment_mutations),
 ):
     """Initiate multiple booster payments at once. Each item succeeds or fails independently."""
+    return BulkInitiateResponse(results=await _open_each(db, data.items, admin, request, background_tasks))
+
+
+async def _open_each(
+    db: AsyncSession, items: list[InitiatePaymentRequest], admin: User, request: Request, background_tasks: BackgroundTasks,
+) -> list[BulkInitiateResult]:
+    """One by one, each one saved before the next: what fails stops none of the others."""
     results: list[BulkInitiateResult] = []
 
-    for item in data.items:
+    for item in items:
         try:
             # Release locks per item, so inverse batch order cannot deadlock.
             async with db.begin_nested():
@@ -642,11 +698,11 @@ async def initiate_bulk_payments(
                 payment_id=payment.id, payment_code=payment.payment_code,
             ))
             # Now, and not after the last one: if one of those fails, what was read before is no longer there.
-            await _refresh_payout_views(booster)
+            await _refresh_payout_views(booster.discord_id)
 
     if any(item.success for item in results):
-        background_tasks.add_task(_refresh_payout_views, admin)
-    return BulkInitiateResponse(results=results)
+        background_tasks.add_task(_refresh_payout_views, admin.discord_id)
+    return results
 
 
 # === Booster Endpoints ===
@@ -902,7 +958,7 @@ async def _say_wrong_amount(
     )
 
     await db.commit()
-    background_tasks.add_task(_refresh_payout_views, payment.admin)
+    background_tasks.add_task(_refresh_payout_views, payment.admin.discord_id)
 
     if payment.admin and payment.admin.discord_id:
         background_tasks.add_task(
@@ -1055,7 +1111,7 @@ async def confirm_payment(
 
     order_numbers, team_orders = await _process_payment_confirmation(payment, user, db)
     await db.commit()
-    background_tasks.add_task(_refresh_payout_views, payment.admin, user)
+    background_tasks.add_task(_refresh_payout_views, payment.admin.discord_id, user.discord_id)
 
     if user.discord_id:
         background_tasks.add_task(
@@ -1150,7 +1206,7 @@ async def bot_confirm_payment(
         payment, user, db, audit_extra={"via": "discord_bot"},
     )
     await db.commit()
-    background_tasks.add_task(_refresh_payout_views, payment.admin, user)
+    background_tasks.add_task(_refresh_payout_views, payment.admin.discord_id, user.discord_id)
 
     if payment.admin and payment.admin.discord_id:
         background_tasks.add_task(
@@ -1205,12 +1261,33 @@ async def bot_payouts_to_send(
     db: AsyncSession = Depends(get_db),
     _: bool = Depends(_verify_bot_key),
 ):
-    """What /payout-export sends for these orders: what Booster Pays owes and nobody has paid or reserved.
+    """What /payout-export pays for these orders: what Booster Pays owes and nobody has paid or reserved.
 
     For the admins who open Booster Pays on the web: the role of Discord says nothing about their permissions.
     """
-    await discord_admin(db, admin_discord_id, MANAGE_PAYMENTS)
-    return await payouts_to_send(db, orders)
+    return await payouts_to_send(db, orders, await discord_admin(db, admin_discord_id, MANAGE_PAYMENTS))
+
+
+class ExportRequest(BaseModel):
+    """What /payout-export showed, and the admin said yes to."""
+    items: list[InitiatePaymentRequest] = Field(max_length=200)
+    open_already: list[UUID] = Field(max_length=200)
+
+
+@router.post("/bot/open", response_model=ForTheAddon, dependencies=[Depends(_verify_bot_key)])
+async def bot_open_payouts(
+    data: ExportRequest, request: Request, background_tasks: BackgroundTasks, db: AsyncSession = Depends(get_db),
+    admin: User = discord_permission(MANAGE_PAYMENTS),
+):
+    """Open them, with the rules of Booster Pays, and give the list for the addon: opening them is what reserves their orders, so it comes
+    before their gold. One that another admin has opened meanwhile is left out, with who has it."""
+    results = await _open_each(db, data.items, admin, request, background_tasks)
+    names = dict((await db.execute(select(User.id, User.discord_username).where(User.id.in_([one.booster_id for one in results])))).all())
+    answer = await payouts_by_mail(db, admin, "booster", [*data.open_already, *(one.payment_id for one in results if one.success)])
+    answer.left_out[:0] = [
+        LeftOut(what=names.get(one.booster_id, "Unknown"), gold=item.amount, why=one.error)
+        for item, one in zip(data.items, results) if not one.success]
+    return answer
 
 
 async def _all_participations_paid(db: AsyncSession, order_ids: list[UUID]) -> bool:

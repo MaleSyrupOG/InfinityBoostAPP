@@ -25,7 +25,9 @@ from app.models.order import (
 )
 from app.models.transaction import Transaction
 from app.models.user import User, UserRole
+from app.services.addon_codes import ARRIVED
 from tests.conftest import channel_id
+from tests.test_addon_codes import made as coded
 from tests.test_friend_reward import account, bought, web  # noqa: F401  fixtures
 
 pytestmark = pytest.mark.asyncio(loop_scope="session")
@@ -54,6 +56,7 @@ ASKS = {
     ("GET", "/bot/orders/{order_number}/gold"): (PAYMENTS, {}),
     ("POST", "/bot/orders/{order_number}/refund/send"): (PAYMENTS, {"json": {"amount": 5}}),
     ("GET", "/booster-payments/bot/to-send"): (PAYMENTS, {"params": {"orders": "WOW-NONE"}}),
+    ("POST", "/booster-payments/bot/open"): (PAYMENTS, {"json": {"items": [], "open_already": []}}),
     ("GET", "/bot/booster-applications"): (RECRUITMENT, {}),
     ("PATCH", "/bot/booster-applications/{app_id}/review"): (RECRUITMENT, {"json": {"approved": True}}),
     ("PATCH", "/bot/advertiser-applications/{app_id}/review"): (RECRUITMENT, {"json": {"approved": True}}),
@@ -61,6 +64,10 @@ ASKS = {
         "discord_id": "900000000000000660", "character_name": "Thrall", "character_realm": "Draenor",
     }}),
     ("DELETE", "/bot/characters/{discord_id}"): (USERS, {}),
+    ("POST", "/bot/addon/arrived"): (PAYMENTS, {"json": {"code": coded(ARRIVED, {"character": "Bank-Draenor", "mails": [
+        {"sender": "Ana-Draenor", "code": "PAY-NOBODY22", "copper": 50_000, "at": 1_798_600_000}]})}}),
+    ("POST", "/bot/addon/arrived/write"): (PAYMENTS, {"json": {"character": "Bank-Draenor", "mails": [
+        {"sender": "Ana-Draenor", "code": "PAY-NOBODY22", "copper": 50_000, "at": 1_798_600_000, "arrived_before": 0}]}}),
     ("GET", "/bot/permission"): (CATALOG, {"params": {"permission": CATALOG}}),
 }
 # Of a customer, a booster or an advertiser, who can only do what is theirs, or of the bot itself.
@@ -84,6 +91,8 @@ OF_OTHERS = {
     "POST /bot/characters/payment-alt",
     "GET /bot/orders/{order_number}", "GET /bot/orders/{order_number}/payment", "POST /bot/tickets/ended",
     "GET /bot/orders/{order_number}/hand-over", "POST /bot/orders/{order_number}/handed-over",
+    # Each mail of a code of the addon is looked at on its own: test_gold_by_mail
+    "GET /bot/addon/hand-overs", "POST /bot/addon/sent",
     # Whoever is in the order, or an admin of the orders: test_same_actions
     "GET /bot/orders/{order_number}/export", "POST /bot/orders/{order_number}/complete",
     "GET /bot/screenshots", "POST /bot/screenshots/{screenshot_id}/message", "DELETE /bot/screenshots/{screenshot_id}/message",

@@ -49,9 +49,11 @@ from app.models.user import User, UserRole
 from app.routers import advertiser_payments
 from app.routers.orders import _settlement
 from app.services import collected_orders, email_service, order_notices, push_service
+from app.services.addon_codes import SENT
 from app.services.notification_service import order_page
 from app.services.payment_deadline import overdue
 from app.services.referral_service import use_friend_code
+from tests.test_addon_codes import NOW, made as coded
 from tests.test_booster_payments import _create_completed_order_with_booster
 from tests.test_disputes import VALID_PNG
 from tests.test_rates_and_rewards import saved  # noqa: F401  the tiers and the milestones of a new database
@@ -345,6 +347,29 @@ def _says(what: str, who: str = "advertiser"):
     }
 
 
+def _pastes(where: str, who: str, what: str = "order"):
+    """The code that the addon gives once it sent the mails: of the order, or of a payout that nobody waits for."""
+    def do(w):
+        one = f"o:{w.number}:{w.order.gold_paid or 0}" if what == "order" else f"b:{uuid.uuid4().hex}"
+        code = coded(SENT, {"list": "0123456789ab", "character": "Adabank-Ragnaros", "sent": [{"id": one, "gold": 85_000, "at": NOW}]})
+        person = getattr(w.people, who)
+        return w.as_user(person).post("/addon/sent", json={"code": code}) if where == "web" else \
+            w.bot.post("/bot/addon/sent", json={"discord_id": person.discord_id, "code": code})
+    return do
+
+
+def _arrived(where: str):
+    """What the addon of an admin saw in their mail, and they said yes to."""
+    def do(w):
+        said = {"character": "Goldvault-Draenor", "mails": [{
+            "sender": "Adabank-Ragnaros", "code": w.order.verification_code, "copper": 850_000_000, "at": NOW, "given_by": "advertiser",
+            "arrived_before": w.order.gold_paid or 0,
+        }]}
+        return w.admin.post("/addon/arrived/write", json=said) if where == "web" else \
+            w.bot.post("/bot/addon/arrived/write", params={"admin_discord_id": w.people.admin.discord_id}, json=said)
+    return do
+
+
 def _take_off(w):
     return w.admin.delete(f"/admin/gold-receivers/{w.bank.id}")
 
@@ -573,7 +598,11 @@ TABLE = {
     ),
     "the advertiser says that they handed it over": Row(
         order=WITH_THEM, admin=hears("Hand-over Marked as Sent", discord=False), channel=(("Hand-over Marked as Sent", "channel", True),),
-        ways=_says("handed-over"),
+        ways={**_says("handed-over"), "the code of the addon": _pastes("web", "advertiser"), "/gold-sent": _pastes("discord", "advertiser")},
+    ),
+    "an admin sent gold that no payout waits for": Row(
+        admin=hears("Gold Out of Place", discord=False), channel=(("Gold Out of Place", "channel", True),),
+        ways={"the code of the addon": _pastes("web", "admin", "payout"), "/gold-sent": _pastes("discord", "admin", "payout")},
     ),
     "the advertiser handed it over at once": Row(
         order=TO_COLLECT, customer=hears("Your Advertiser Has the Gold"), admin=hears("Hand-over Marked as Sent", discord=False),
@@ -585,7 +614,8 @@ TABLE = {
     ),
     "a hand-over arrives": Row(
         order=HANDED_OVER, customer=PAID, advertiser=hears("Hand-over Received"),
-        ways={"Record Payment": _hand_over("/transactions"), "/admin confirm": _hand_over("discord")},
+        ways={"Record Payment": _hand_over("/transactions"), "/admin confirm": _hand_over("discord"),
+              "what arrived in the mail": _arrived("web"), "/admin arrived": _arrived("discord")},
     ),
     "a hand-over did not arrive": Row(order=HANDED_OVER, advertiser=hears("Hand-over Not Found"), ways={"an admin": _collected("not_arrived")}),
     "a hand-over was written down by mistake": Row(
@@ -1625,6 +1655,92 @@ async def test_an_advertiser_hears_that_a_payout_was_replaced_once(people, as_us
         "They give you its code: write it in Payments once you have the gold.",
     ]
     assert (await heard(people.advertiser))["bell"] == ["Payout Started"] * 3 + ["Payout Replaced"]
+
+
+# ----------------------------------------------------- a payout whose code ran out while its gold was on its way
+
+
+@pytest.fixture
+def late(people, person, as_user, db_session, told):  # noqa: F811
+    """The code of a payout ran out, and its gold was on its way. `opens` is what pays its orders. Then the code of the addon says that
+    it was sent. Another admin can have opened it again meanwhile."""
+    async def paste(kind: str, opens: dict, again: bool) -> SimpleNamespace:
+        boss = await person(
+            "Goldie", "admin", role=UserRole.ADMIN, admin_permissions=["MANAGE_PAYMENTS"], discord_id=f"9{uuid.uuid4().int % 10**17:017d}")
+        model = BoosterPayment if kind == "booster" else AdvertiserPayment
+        payout = await db_session.scalar(select(model.id)) or (
+            await _ok(as_user(people.admin).post(f"/{kind}-payments/initiate", json=opens)))["id"]
+        await db_session.execute(update(model).values(expires_at=_now() - timedelta(minutes=1)))
+        await db_session.commit()
+        if again:
+            await _ok(as_user(boss).post(f"/{kind}-payments/initiate", json=opens))
+        told.clear()
+        code = coded(SENT, {"list": "0123456789ab", "character": "Bossbank-Draenor", "sent": [
+            {"id": f"{kind[0]}:{uuid.UUID(str(payout)).hex}", "gold": opens["amount"], "at": NOW}]})
+        said, = (await _ok(as_user(people.admin).post("/addon/sent", json={"code": code})))["rows"]
+        assert said["outcome"] == "done", said
+        assert told.early == []
+        return SimpleNamespace(boss=boss, payout=await db_session.get(model, payout, populate_existing=True))
+    return paste
+
+
+DO_NOT_SEND = "Do Not Send This Payout"
+
+
+@pytest.mark.parametrize("again", [False, True], ids=["nobody opened another", "another admin did"])
+async def test_an_advertiser_hears_that_their_payout_has_another_code(again, late, people, heard, told, db_session, earned, pushes):  # noqa: F811
+    """The one that an admin gave them does not work any more, and neither does the one of what was opened again."""
+    opens = {"advertiser_id": str(people.advertiser.id), "amount": 12_000, "order_ids": earned[:1]}
+
+    done = await late("advertiser", opens, again)
+
+    assert (await heard(people.advertiser))["bell"] == ["Payout Started"] * (2 if again else 1) + ["New Payout Code"]
+    assert [body["title"] for body in told.of("notification") if body["discord_id"] == people.advertiser.discord_id] == ["New Payout Code"]
+    assert (await _messages_of(db_session, people.advertiser))[-1] == (
+        f"Your payout of 12,000g was sent{', in place of the one of 12,000g' if again else ''}. Its code had run out, so it has a new one, and "
+        "no other works. An admin gives it to you: write it in Payments once you have the gold. A mail can take an hour to arrive."
+    )
+    assert done.payout.payment_code not in json.dumps(told) and people.admin.discord_username not in (
+        await _messages_of(db_session, people.advertiser))[-1]
+    assert await heard(done.boss) == (hears(DO_NOT_SEND) if again else {})
+    assert await heard(people.admin) == {}  # who pasted it reads it there
+
+
+@pytest.mark.parametrize("kind", ["booster", "advertiser"])
+async def test_who_opened_a_payout_again_hears_not_to_send_it(kind, late, people, payout, heard, told, db_session, earned, pages, pushes):  # noqa: F811
+    """Only they can have it in a list of the addon, and its gold went out already."""
+    opens = {"advertiser_id": str(people.advertiser.id), "amount": 12_000, "order_ids": earned[:1]} if kind == "advertiser" else {
+        "booster_id": str(people.booster.id), "amount": payout.amount,
+        "order_ids": json.loads((await db_session.get(BoosterPayment, uuid.UUID(payout.id))).order_ids)}
+    name = "Ada" if kind == "advertiser" else "Bruno"
+
+    done = await late(kind, opens, True)
+
+    assert await heard(done.boss) == hears(DO_NOT_SEND)
+    text = (
+        f"The payout of {opens['amount']:,}g to {name} that you opened is cancelled: its gold went out already, with another one. If you copied a "
+        "list for the addon with it, do not send that list: copy another one.")
+    assert await _messages_of(db_session, done.boss) == [text]
+    assert [(title, body, link) for who, title, body, link in pushes if who == done.boss.id] == [(DO_NOT_SEND, text, f"/admin/payments/{kind}")]
+    if kind == "booster":
+        assert [body["payment_code"] for body in told.of("payment-initiated")] == [done.payout.payment_code]
+
+
+async def test_the_page_of_who_opened_it_again_is_read_again(late, people, payout, db_session, monkeypatch):
+    from app.routers import booster_payments
+
+    asked = []
+
+    async def send_personal(message, account):
+        asked.append((message["type"], account))
+    monkeypatch.setattr(booster_payments.manager, "send_personal", send_personal)
+
+    done = await late("booster", {
+        "booster_id": str(people.booster.id), "amount": payout.amount,
+        "order_ids": json.loads((await db_session.get(BoosterPayment, uuid.UUID(payout.id))).order_ids)}, True)
+
+    # Once when they opened it, and once now
+    assert [account for kind, account in asked if kind == "payout_update"].count(done.boss.discord_id) == 2
 
 
 @asynccontextmanager

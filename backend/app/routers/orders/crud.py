@@ -630,7 +630,7 @@ async def mark_handed_over(db: AsyncSession, which, advertiser: User, background
     first = await say_it_was_handed_over(db, order, advertiser)
     await db.commit()
     await db.refresh(order)
-    await announce_handed_over(db, order, first, background_tasks)
+    await announce_handed_over(db, [(order, first)], background_tasks)
     return order
 
 

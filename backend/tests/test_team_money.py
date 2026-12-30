@@ -23,6 +23,7 @@ from sqlalchemy import delete, func, select, text
 from app.config import get_settings
 from app.database import get_db
 from app.models.audit import AuditLog
+from app.models.booster_character import BoosterCharacter
 from app.models.booster_payment import BoosterPayment
 from app.models.customer import Review
 from app.models.notification import Notification
@@ -92,18 +93,29 @@ def solo(db_session, customer_user, test_service):
     return make
 
 
+def _characters(*people: User) -> list[BoosterCharacter]:
+    """Without one, nobody can mail them anything (test_gold_by_mail.py)."""
+    return [BoosterCharacter(
+        discord_id=one.discord_id, character_name="Bank", character_realm="Draenor", region="eu", faction="horde",
+    ) for one in people]
+
+
 @pytest.fixture
-def exported(bot_client, admin_user):
-    """What /payout-export is told to send for these orders."""
+def exported(bot_client, admin_user, db_session):
+    """What /payout-export is told to pay for these orders. Everybody has a character."""
     async def ask(*orders: Order | str) -> dict:
+        linked = select(BoosterCharacter.discord_id)
+        db_session.add_all(_characters(*await db_session.scalars(select(User).where(User.discord_id.not_in(linked)))))
+        await db_session.commit()
         numbers = [order if isinstance(order, str) else order.order_number for order in orders]
         return await _ok(bot_client.get(EXPORT, params={"orders": numbers, "admin_discord_id": admin_user.discord_id}))
     return ask
 
 
 def _due(answer: dict) -> dict[tuple[str, str], int]:
-    """(order, booster) -> gold. It fails if somebody is twice."""
-    rows = [((row["order_number"], row["discord_id"]), row["amount"]) for row in answer["payouts"]]
+    """(order, booster) -> gold, of the payouts that it would open. It fails if somebody is twice."""
+    rows = [((order["order_number"], one["discord_id"]), order["amount"]) for one in answer["to_open"] for order in one["orders"]]
+    assert all(one["amount"] == sum(order["amount"] for order in one["orders"]) for one in answer["to_open"])
     assert len(dict(rows)) == len(rows), rows
     return dict(rows)
 
@@ -140,10 +152,7 @@ async def test_the_export_has_the_saved_share_of_each_one(finished, exported, bo
 
     number = order.order_number
     assert _due(answer) == {(number, user.discord_id): SHARE for user in (booster_user, healer, mdps)}
-    assert {row["discord_username"] for row in answer["payouts"]} == {
-        user.discord_username for user in (booster_user, healer, mdps)
-    }
-    assert answer["orders"] == [{"order_number": number, "total_gold": 100000}]
+    assert {one["name"] for one in answer["to_open"]} == {user.discord_username for user in (booster_user, healer, mdps)}
     assert answer["left_out"] == []
 
 
@@ -166,10 +175,9 @@ async def test_who_was_replaced_is_not_exported_and_who_came_has_the_whole_share
 
 
 @pytest.mark.parametrize("until, reason", [
-    ("open", "their payout is open in Booster Pays"), ("sent", "sent, and not confirmed yet"),
-    ("confirmed", "already paid"),
+    ("sent", "sent, and not confirmed yet"), ("confirmed", "already paid"),
 ])
-async def test_whoever_is_paid_or_reserved_is_named_and_not_exported(
+async def test_whoever_is_paid_or_was_sent_it_is_named_and_not_exported(
     until, reason, finished, exported, pay, booster_user,
 ):
     order, healer, mdps = await finished()
@@ -200,7 +208,7 @@ async def test_an_order_that_is_not_finished_says_so(team, build, invited, expor
 
     answer = await exported(plays, building, cancelled, "WOW-NONE")
 
-    assert answer["payouts"] == [] and answer["orders"] == []
+    assert answer["to_open"] == [] and answer["open_already"] == []
     assert _left_out(answer) == [
         (plays.order_number, "not completed yet", []), (building.order_number, "not completed yet", []),
         (cancelled.order_number, "cancelled", []), ("WOW-NONE", "not found", []),
@@ -220,7 +228,7 @@ async def test_what_booster_pays_does_not_know_is_paid_by_hand(solo, exported, b
 
     answer = await exported(old, settled, without_share)
 
-    assert answer["payouts"] == []
+    assert answer["to_open"] == []
     assert _left_out(answer) == [
         (old.order_number, "not in Booster Pays: pay it by hand", []),
         (settled.order_number, "already paid by hand", []),
@@ -247,7 +255,7 @@ async def test_an_order_written_twice_is_sent_once(finished, exported):
 
     answer = await exported(order, f" {order.order_number.lower()} ", order)
 
-    assert len(_due(answer)) == 3 and len(answer["orders"]) == 1
+    assert len(_due(answer)) == 3
 
 
 async def test_only_the_bot_reads_what_is_owed(admin_client, admin_user):
@@ -311,6 +319,7 @@ async def books(session_factory, test_app, test_service, admin_user):
                 order_id=order.id, booster_id=user.id, status=COMPLETED, payout_amount=share, completed_at=_now(),
                 role=BoosterRole.LEAD if user is boosters[0] else BoosterRole.MDPS,
             ) for user in places)
+        session.add_all(_characters(*boosters))
         await session.commit()
     ids, orders = [user.id for user in people], [group.id, alone.id]
 
@@ -337,6 +346,7 @@ async def books(session_factory, test_app, test_service, admin_user):
             await session.execute(delete(Notification).where(Notification.user_id.in_(ids)))
             await session.execute(delete(Review).where(Review.order_id.in_(orders)))
             await session.execute(delete(Order).where(Order.id.in_(orders)))
+            await session.execute(delete(BoosterCharacter).where(BoosterCharacter.discord_id.in_([one.discord_id for one in boosters])))
             await session.execute(delete(User).where(User.id.in_(ids)))
             await session.commit()
 

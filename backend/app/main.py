@@ -74,6 +74,7 @@ from app.routers.push import router as push_router
 from app.routers.booster_payments import router as booster_payments_router
 from app.routers.advertiser import router as advertiser_router
 from app.routers.advertiser_payments import router as advertiser_payments_router
+from app.routers.addon import router as addon_router, bot_router as addon_bot_router
 from app.routers.config import router as config_router
 from app.routers.bot_characters import router as bot_characters_router
 from app.routers.seo import router as seo_router
@@ -1381,6 +1382,8 @@ app.include_router(push_router)
 app.include_router(booster_payments_router)
 app.include_router(advertiser_router)
 app.include_router(advertiser_payments_router)
+app.include_router(addon_router)
+app.include_router(addon_bot_router)
 app.include_router(config_router)
 app.include_router(bot_characters_router)
 app.include_router(seo_router)

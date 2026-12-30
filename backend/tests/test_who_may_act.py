@@ -114,7 +114,8 @@ OF_WHOEVER_ASKS = {
         "POST /marketing/affiliate/custom-code", "POST /marketing/affiliate/track-referral",
         "POST /marketing/events/rewards/{reward_id}/claim", "GET /operations/disputes/my",
     ),
-    "only the advertiser of the order": ("POST /orders/{order_id}/handed-over",),
+    "only the advertiser of the order": ("POST /orders/{order_id}/handed-over", "GET /addon/hand-overs"),
+    "each mail of the code of the addon, by the rules of its button": ("POST /addon/sent",),
     "their notices": (
         "GET /notifications", "GET /notifications/unread-count", "POST /notifications/{notification_id}/read",
         "POST /notifications/read-all", "DELETE /notifications/{notification_id}", "POST /push/subscribe",

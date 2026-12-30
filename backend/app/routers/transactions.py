@@ -3,27 +3,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import selectinload
 from uuid import UUID
-from datetime import datetime, timezone
 
 from app.database import get_db
-from app.services.audit_service import log_transaction_event
-from app.services.booster_payouts import guard_manual_payout
-from app.services.collected_notices import (
-    announce_customer_paid_an_admin, announce_hand_over, announce_lower_commission,
-)
-from app.services.collected_orders import may_undo, never_arrived, take_from_advertiser, who_gave_it, write_hand_over
+from app.services.collected_orders import may_undo, never_arrived
 from app.models.advertiser_payment import AdvertiserPayment, AdvertiserPaymentStatus
 from app.models.user import User, UserRole
-from app.models.order import Order, OrderStatus, OrderBooster, FORMER_BOOSTER_STATUSES
-from app.services.payment_confirmation import (
-    came_without_code, confirm_if_paid, refuse_on_cancelled, refuse_refund_of_more, with_mark, write_down_gold,
-    write_down_late_gold,
-)
-from app.services.payment_deadline import restart_period, set_price
+from app.models.order import Order, OrderBooster, FORMER_BOOSTER_STATUSES
+from app.services.ledger import announce_written, write_down
 from app.services.order_service import owed_refunds
-from app.services.referral_service import announce_reward, pay_reward
-from app.services.order_notices import announce_payment, announce_payout_by_hand
-from app.services.team_sync import announce_status
 from app.models.transaction import Transaction, TransactionType
 from app.schemas.transaction import (
     TransactionCreate,
@@ -190,80 +177,12 @@ async def create_transaction(
     if not order:
         raise HTTPException(status_code=404, detail="Order not found")
 
-    refuse_on_cancelled(order, data.type, data.total_gold)
-    refuse_refund_of_more(order, data.type, data.gold_amount)
-    giver = await who_gave_it(db, order, data.type, data.gold_amount, data, data.total_gold, user)
-    handed_over = giver is not None and giver.id == order.advertiser_id
-    without_code = data.type == TransactionType.PAYMENT and came_without_code(order, data)
-
-    if data.type == TransactionType.PAYOUT:
-        await guard_manual_payout(db, order.id)
-
-    # Create transaction
-    transaction = Transaction(
-        order_id=order.id,
-        type=data.type,
-        gold_amount=data.gold_amount,
-        paid_by_discord_id=giver.discord_id if giver else data.paid_by_discord_id,
-        paid_by_character=data.paid_by_character,
-        paid_by_realm=data.paid_by_realm,
-        character_received=data.character_received,
-        realm_received=data.realm_received,
-        payment_method=data.payment_method,
-        screenshot_url=data.screenshot_url,
-        confirmed_by=user.id,
-        confirmed_by_discord_id=user.discord_id,
-        confirmed_at=datetime.now(timezone.utc).replace(tzinfo=None),
-        notes=with_mark(data.notes, without_code),
-    )
-
-    db.add(transaction)
-
-    # Update total_gold if provided (price negotiation)
-    if data.total_gold is not None:
-        await set_price(
-            db, order, data.total_gold, user, "web_transaction", transaction_type=data.type.value,
-            given_back=data.gold_amount if data.type == TransactionType.REFUND else 0,
-        )
-
-    # Handle different transaction types
-    old_status = order.status
-    given = kept = 0
-    changed_hands = giver is not None and not handed_over and await take_from_advertiser(db, order, user)
-    if handed_over:
-        kept = await write_hand_over(db, order, data.gold_amount, user)
-    elif order.status == OrderStatus.CANCELLED:
-        write_down_late_gold(order, data.gold_amount)
-    elif data.type == TransactionType.PAYMENT:
-        write_down_gold(order, data.gold_amount)
-        given = await pay_reward(db, order)  # the order can be completed already
-    elif data.type == TransactionType.REFUND:
-        order.gold_paid -= data.gold_amount  # there is as much: refuse_refund_of_more
-        restart_period(order)  # what was given back has to be paid again
-    # PAYOUT doesn't modify order.gold_paid
-    if data.type == TransactionType.PAYMENT or data.total_gold is not None:
-        await confirm_if_paid(db, order, user)
-
-    await log_transaction_event(db, transaction, order, user, "web", without_code=without_code, kept=kept)
+    written = await write_down(db, order, data, user, "web")
     await db.commit()
-    await db.refresh(transaction)
-    if handed_over:
-        await announce_hand_over(db, order, old_status, data.gold_amount, background_tasks)
-    elif data.type == TransactionType.PAYMENT:
-        await announce_payment(db, order, old_status, data.gold_amount, background_tasks, not_to=changed_hands)
-        if changed_hands:
-            await announce_customer_paid_an_admin(db, order, background_tasks)
-    elif data.type == TransactionType.PAYOUT:
-        await announce_payout_by_hand(
-            db, order, data.gold_amount, data.character_received, data.realm_received, background_tasks,
-        )
-    if data.type != TransactionType.PAYMENT:
-        await announce_status(db, order, old_status, background_tasks)  # its new price can be what was paid already
-    if data.type == TransactionType.REFUND:
-        await announce_lower_commission(db, order, background_tasks, data.gold_amount)
-    await announce_reward(db, order, background_tasks, given)
+    await db.refresh(written.transaction)
+    await announce_written(db, order, written, background_tasks)
 
-    return TransactionResponse.model_validate(transaction)
+    return TransactionResponse.model_validate(written.transaction)
 
 
 @router.get("/order/{order_number}", response_model=list[TransactionResponse])
