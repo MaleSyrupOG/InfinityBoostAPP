@@ -123,6 +123,15 @@ async def announce_payment(
         + (f" Pay the rest to {await _an_admin(db, order)}." if not_to and left > 0 else ""),
         tasks, order=order, url=order_page(order.order_number),
     )
+    await _others_of_its_run(db, order, tasks)
+
+
+async def _others_of_its_run(db: AsyncSession, order: Order, tasks: BackgroundTasks) -> None:
+    """Gold that was sent for a seat, or that did not arrive, changes what the others can buy and pay in its run."""
+    if order.raid_run_id:
+        from app.services.raid_seats import seat_changed  # it imports what imports this module
+
+        await seat_changed(db, order, tasks)
 
 
 async def _an_admin(db: AsyncSession, order: Order) -> str:
@@ -133,7 +142,11 @@ async def _an_admin(db: AsyncSession, order: Order) -> str:
 
 async def announce_refused_payment(db: AsyncSession, order: Order, tasks: BackgroundTasks) -> None:
     """An admin did not find the payment that the customer marked as sent: they have the whole time again."""
-    if waits_for_receiver(order):
+    from app.services.raid_seats import why_not_send_it_again  # it imports what imports this module
+
+    if order.raid_run_id and (why := await why_not_send_it_again(db, order)):
+        todo = why
+    elif waits_for_receiver(order):
         todo = "An admin will tell you which character receives the gold. Send it then, and mark it as sent again."
     else:
         due = f" before {order.pay_before:%d %b %Y, %H:%M} UTC" if order.pay_before else ""
@@ -144,6 +157,7 @@ async def announce_refused_payment(db: AsyncSession, order: Order, tasks: Backgr
         f"We could not confirm your payment for order {order.order_number}: {order.payment_rejection_reason}. {todo}",
         tasks, order=order, status="payment_rejected", url=order_page(order.order_number),
     )
+    await _others_of_its_run(db, order, tasks)
 
 
 async def announce_submitted_payment(db: AsyncSession, order: Order, tasks: BackgroundTasks) -> None:
@@ -156,6 +170,7 @@ async def announce_submitted_payment(db: AsyncSession, order: Order, tasks: Back
         f"/admin/orders/{order.id}", kind=NotificationType.PAYMENT_RECEIVED, order=order, tasks=tasks, discord=Discord.CHANNEL, call=True,
         in_ticket=f"The customer says that they sent {left:,}g for order **{number}**. An admin will check it and answer here.",
     )
+    await _others_of_its_run(db, order, tasks)
 
 
 async def open_payment_ticket(db: AsyncSession, order: Order, service_name: str, *, again: bool = False) -> None:

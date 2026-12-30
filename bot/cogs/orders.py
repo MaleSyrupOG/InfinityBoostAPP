@@ -13,6 +13,7 @@ from discord import app_commands
 from config import Config
 from menus import PagedMenu, game_options
 from paid_to_advertiser import IT_WAS_PAID, add_already_paid, collector, comes_back, named, paid_to, who_has_it
+from raid_embed import about_a_seat
 from roll_embed import NO_PRICE, local_time, order_price, requested_time
 from service_prices import (
     REGIONS, add_team, add_total, balance_used, loyalty_notice, menu_price, options_notice, raid_notice, with_team,
@@ -26,6 +27,10 @@ TRY_LATER = "Failed to create order. Please try again later."
 FRIENDS_SHOWN = 5  # of the ones whose order has not come yet, in /referral: Discord takes 1024 characters in a field
 
 ANOTHER_ONE = "Another Character Receives Your Gold"  # the title of what a payment ticket says then
+# The titles of what the ticket of a seat says, and how its steps begin: the pass of every minute reads there what it said last (cogs/tickets.py)
+WAIT_WITH_THE_GOLD, SEAT_IS_FREE, HOW_TO_PAY = "Wait, Do Not Send the Gold Yet", "Your Seat Is Free Again", "📋 How to Pay"
+NOT_YET = "Do not send the gold yet"
+MADE_IT_ALREADY = f"If you had made the trade already, press **{PaymentSentButton.LABEL}**: an admin looks for it."
 COSTS_NOTHING = "The total is 0g: there is no gold to trade now. An admin will review your order."  # a sale can take the whole price off
 
 REFUND_LABELS = {
@@ -89,9 +94,11 @@ class RefundView(discord.ui.View):
 def customer_look(order: dict) -> tuple[str, str]:
     """The icon and the name of how an order is, for its customer: the booster's current step only while it is active."""
     status, look = order["status"], looks.of(order["status"])
-    if status == "in_progress":
+    if status == "in_progress" and not order.get("seat"):
         name, icon = looks.STAGES.get(order.get("current_step") or "waiting", look[:2])
         return icon, name
+    if order.get("seat") and status in ("confirmed", "in_progress"):
+        return look.icon, looks.FOR_CUSTOMERS["reserved"] if status == "confirmed" else look.name
     if status == "cancelled" and order.get("refund"):
         return look.icon, f"{look.name} · {REFUND_LABELS[order['refund']['status']]}"
     return look.icon, looks.FOR_CUSTOMERS.get("nothing_to_pay" if looks.nothing_to_pay(order) else status, look.name)
@@ -117,8 +124,9 @@ def asks_for_gold(payment: dict | None) -> bool:
 
 def sent_button(order_number: str, customer_discord_id: int | str, payment: dict | None) -> discord.ui.View | None:
     """For every message that asks for the gold of an order in the ticket where it is paid. With the one that says that they had
-    paid its advertiser, if an admin collects it now: add_how_to_pay says it."""
-    view = PaymentSentView(order_number, str(customer_discord_id)) if asks_for_gold(payment) else None
+    paid its advertiser, if an admin collects it now: add_how_to_pay says it. And for the one that says to wait with it: they can have made
+    the trade before they read it."""
+    view = PaymentSentView(order_number, str(customer_discord_id)) if asks_for_gold(payment) or (payment or {}).get("hold") else None
     if payment and payment.get("collected_by") and payment["collected_by"]["can_say_paid"]:
         view = view or discord.ui.View(timeout=None)
         view.add_item(AlreadyPaidButton(order_number, str(customer_discord_id)))
@@ -170,17 +178,26 @@ def receiver(pay_to: dict) -> str:
     return f"**{name}** ({region_and_faction(pay_to['region'], pay_to['faction'])})"
 
 
-def add_how_to_pay(embed: discord.Embed, order_number: str, payment: dict | None) -> None:
+def add_how_to_pay(embed: discord.Embed, order_number: str, payment: dict | None, *, is_seat: bool = False) -> None:
     """The steps of the web to pay an order. Only for the ticket where its customer pays: `payment` (shared_api.get_payment)
     has the code that proves that the gold is theirs. None: the API does not say.
 
     While no character receives that gold, no time runs: the API gives no date then (add_payment_deadline), and `waits`. If its
     advertiser receives it they hand it to an admin, and if they did until now the customer can have paid them already."""
     payment = payment or {}
+    if payment.get("hold"):
+        embed.add_field(
+            name=HOW_TO_PAY, inline=False,
+            value=f"{NOT_YET}: somebody else says that they paid for the last seat that you can have. This ticket says it when it is free, and no time "
+                  f"to pay runs meanwhile. {MADE_IT_ALREADY}",
+        )
+        return
     advertiser = collector(payment)
     whose = f", the character of {named(advertiser['name'])}, your advertiser" if advertiser else ""
     then = f"{named(advertiser['name'])} hands it to an admin, and your order starts then. Pay only this amount, and only to this character" \
         if advertiser else "An admin will confirm it. You can post a screenshot of the trade here, but you do not need one"
+    if is_seat:
+        then = "An admin will confirm it, and your seat is reserved then. It is not yours before that"
     add_already_paid(embed, payment.get("collected_by"))
     pay_to, code = payment.get("pay_to"), payment.get("code")
     how = f"Press **{PaymentSentButton.LABEL}** below, or mark it" if asks_for_gold(payment) else "Mark the payment as sent"
@@ -192,7 +209,7 @@ def add_how_to_pay(embed: discord.Embed, order_number: str, payment: dict | None
         f"{how} on [your order page]({Config.FRONTEND_URL}/lookup?order={order_number})",
         then,
     ]
-    embed.add_field(name="📋 How to Pay", value="\n".join(f"{n}. {step}" for n, step in enumerate(steps, 1)), inline=False)
+    embed.add_field(name=HOW_TO_PAY, value="\n".join(f"{n}. {step}" for n, step in enumerate(steps, 1)), inline=False)
 
 
 def how_its_payment_is(number: str, order: dict, payment: dict, not_to: str | None) -> tuple[str | None, dict] | None:
@@ -201,8 +218,23 @@ def how_its_payment_is(number: str, order: dict, payment: dict, not_to: str | No
     if who := who_has_it(payment):  # they said it, or an admin did. Nobody has anything to do in the ticket
         text = comes_back(who) if order["status"] == "cancelled" else paid_to(who)
         return None, {"embed": discord.Embed(title=f"Paid to {as_text(who['name'])}", description=text, color=discord.Color.gold())}
-    if not payment.get("left") or not (payment.get("pay_to") or not_to):
+    if payment.get("hold"):
+        embed = discord.Embed(
+            title=WAIT_WITH_THE_GOLD, color=discord.Color.gold(),
+            description=f"{looks.WAIT_FOR_A_SEAT} You will read here if it is free. No time to pay runs meanwhile.\n\n{MADE_IT_ALREADY}",
+        )
+        return f"<@{order['customer_discord_id']}>", {"embed": embed, "view": sent_button(number, order["customer_discord_id"], payment)}
+    if not payment.get("left"):
         return None
+    if not (payment.get("pay_to") or not_to):
+        if not order.get("seat"):
+            return None
+        embed = discord.Embed(  # it had to wait until now, and nobody can be paid
+            title=SEAT_IS_FREE, color=discord.Color.gold(),
+            description=f"The seat of order **{number}** is free. An admin will tell you which character receives its gold: do not send it before that. "
+                        "Your time to pay starts then.",
+        )
+        return f"<@{order['customer_discord_id']}>", {"embed": embed}
     text = f"You can pay order **{number}** now."
     if not_to:
         former = named(not_to)
@@ -211,7 +243,7 @@ def how_its_payment_is(number: str, order: dict, payment: dict, not_to: str | No
     embed = discord.Embed(
         title=ANOTHER_ONE if not_to else "Where to Send Your Gold", description=text, color=discord.Color.gold(),
     )
-    add_how_to_pay(embed, number, payment)
+    add_how_to_pay(embed, number, payment, is_seat=bool(order.get("seat")))
     add_payment_deadline(embed, order, has_button=asks_for_gold(payment))
     return f"<@{order['customer_discord_id']}>", {"embed": embed, "view": sent_button(number, order["customer_discord_id"], payment)}
 
@@ -375,6 +407,9 @@ class OrdersCog(BaseCog):
         embed.add_field(name="Region", value=region.upper(), inline=True)
         embed.add_field(name="Character", value=as_text(character), inline=False)
         add_team(embed, order)
+        seat = order.get("seat") if order else None
+        if seat:
+            embed.add_field(name="Your Seat", value=about_a_seat(order), inline=False)
         if total_gold and not is_paid:
             payment = await self.api.get_payment(order_number)
             advertiser = collector(payment)
@@ -382,8 +417,9 @@ class OrdersCog(BaseCog):
                 embed.add_field(name=f"Paid to {named(has_it['name'])}", value=paid_to(has_it), inline=False)
                 return embed, None, advertiser
             view = sent_button(order_number, customer.id, payment)
-            add_how_to_pay(embed, order_number, payment)
-            add_payment_deadline(embed, order, has_button=asks_for_gold(payment))
+            add_how_to_pay(embed, order_number, payment, is_seat=bool(seat))
+            if not (payment or {}).get("hold"):
+                add_payment_deadline(embed, order, has_button=asks_for_gold(payment))
         else:
             embed.add_field(
                 name="📋 What Happens Next", inline=False,
@@ -796,6 +832,8 @@ class OrdersCog(BaseCog):
         embed.add_field(name="Realm", value=as_text(order["character_realm"]), inline=True)
         embed.add_field(name="Region", value=order["region"].upper(), inline=True)
 
+        if order.get("seat"):
+            embed.add_field(name="Your Seat", value=about_a_seat(order), inline=False)
         if order.get("scheduled_for"):
             embed.add_field(name="Requested Time", value=requested_time(order["scheduled_for"]))
         if order.get("booster_id") or order.get("booster_discord_id"):
@@ -1264,6 +1302,13 @@ class BalanceView(discord.ui.View):
     async def ask(self, uses: dict) -> dict | None:
         return await self.cog.api.get_quote(self.order["discord_id"], self.service["id"], self.order["region"], **uses)
 
+    async def place(self) -> dict | None:
+        """Order it, as they read it. None if no answer came."""
+        return await self.cog.api.create_order({
+            **self.order, "total_gold": self.quote["price"], "affiliate_balance": self.quote["affiliate_balance_used"],
+            "loyalty_balance": self.quote["loyalty_balance_used"], "expected_to_pay": self.quote["to_pay"],
+        })
+
     async def show(self, interaction: discord.Interaction, content: str | None = None) -> None:
         await self._put(interaction, content, self.review(), self)
 
@@ -1296,10 +1341,7 @@ class BalanceView(discord.ui.View):
         for button in self.children:
             button.disabled = True
         await interaction.response.edit_message(view=self)
-        result = await self.cog.api.create_order({
-            **self.order, "total_gold": self.quote["price"], "affiliate_balance": self.quote["affiliate_balance_used"],
-            "loyalty_balance": self.quote["loyalty_balance_used"], "expected_to_pay": self.quote["to_pay"],
-        })
+        result = await self.place()
         self.unanswered = result is None
         if result is None:
             self.show_buttons()
@@ -1323,7 +1365,7 @@ class BalanceView(discord.ui.View):
             async def tell(embed: discord.Embed) -> None:
                 await self.end(interaction, embed=embed)
 
-            await order_made(self.cog, interaction, self.service["name"], self.order, result, tell)
+            await order_made(self.cog, interaction, result.get("service_name") or self.service["name"], self.order, result, tell)
 
     async def leave(self, interaction: discord.Interaction) -> None:
         await interaction.response.defer()
@@ -1351,7 +1393,9 @@ async def order_made(cog, interaction: discord.Interaction, service_name: str, o
         embed.add_field(name="Requested Time", value=requested_time(result["scheduled_for"]))
     next_steps = COSTS_NOTHING if costs_nothing else "Wait for payment instructions from staff."
     if paid:
-        next_steps = "Your balance covers this order, so there is no gold to send. It is confirmed and goes to our boosters now."
+        next_steps = "Your balance covers this order, so there is no gold to send. " + (
+            "It is confirmed, and your seat is reserved." if result.get("seat") else "It is confirmed and goes to our boosters now."
+        )
     embed.add_field(
         name="Next Steps",
         value=f"{next_steps} Check your order with `/my-status {order_number}`.",

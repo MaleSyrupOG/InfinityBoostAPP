@@ -13,6 +13,7 @@ from config import Config
 from raid_embed import channel_embed, channel_view, run_embed, run_summary, run_view
 from service_prices import TIER_DISCOUNT
 from ticket_access import is_of, take_out
+from validation import as_text
 
 logger = logging.getLogger(__name__)
 
@@ -49,20 +50,24 @@ class RaidsCog(BaseCog):
 
     async def follow_runs(self, only: int | None = None) -> bool:
         """Every run, or `only` the one with this number, in its message and in its channel. False if something is left for the next
-        pass."""
-        if not Config.RAIDS_CHANNEL_ID:
+        pass. Without the channel of the runs they are only on the website, and the payment tickets of their seats close all the same."""
+        if not (Config.RAIDS_CHANNEL_ID or Config.WFPAYMENT_CATEGORY_ID):
             return True
         guild = server(self.bot)
-        channel = guild.get_channel(Config.RAIDS_CHANNEL_ID) if guild else None
-        if not channel:
+        if not guild:
             return False
+        channel = guild.get_channel(Config.RAIDS_CHANNEL_ID)
         async with self._lock:
             runs = await self.api.get_raid_runs()
             if runs is None:
                 return False
-            done = True
+            done = channel is not None or not Config.RAIDS_CHANNEL_ID
             for run in runs:
-                if only in (None, run["number"]):
+                if only not in (None, run["number"]):
+                    continue
+                if channel is None:
+                    self._close_paid_tickets(guild, run, None)
+                else:
                     for show in (self.sync_run(channel, run), self.sync_channel(guild, channel, run)):
                         try:
                             await show
@@ -110,6 +115,19 @@ class RaidsCog(BaseCog):
 
     # -- the private channel of a run -------------------------------------------------------------------
 
+    def _close_paid_tickets(self, guild: discord.Guild, run: dict, room: discord.TextChannel | None) -> None:
+        """A seat that is reserved needs its payment ticket no more. The passes of the orders do not see it: they are of the work of the
+        boosters. Each ticket waits before it is deleted, so nobody waits for it here."""
+        boosters = self.bot.get_cog("BoosterCog")
+        for order in (run["channel"] or {}).get("paid_tickets") or () if boosters else ():
+            ticket = order["discord_channel_id"]
+            now = f"Who goes talks in {room.mention}." if room else \
+                f"See it on [your order page]({Config.FRONTEND_URL}/lookup?order={order['order_number']})."
+            if guild.get_channel(int(ticket)) is None:  # somebody deleted it: the order forgets it, and it is not here again
+                boosters._in_the_background(boosters._forget_ticket(order["order_number"], ticket))
+                continue
+            boosters._in_the_background(boosters._close_payment_ticket(guild, order, f"Your seat in **{as_text(run['name'])}** is reserved. {now}"))
+
     async def sync_channel(self, guild: discord.Guild, beside: discord.TextChannel, run: dict) -> None:
         """The channel of a run has who goes in it, and one pinned message that says it. The API says when it opens and when it ends."""
         about, number = run["channel"], run["number"]
@@ -125,8 +143,9 @@ class RaidsCog(BaseCog):
             return
         if room is None:
             room = await self._open_room(guild, beside, run)
-            if room is None:
-                return
+        self._close_paid_tickets(guild, run, room)
+        if room is None:
+            return
         await self._match_people(guild, room, run)
         pinned_id = await self._pin(guild, room, run)
         if (str(room.id), pinned_id) != (about["id"], about["pinned_id"]):

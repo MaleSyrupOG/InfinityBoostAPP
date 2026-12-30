@@ -470,7 +470,7 @@ async def test_the_ticket_of_the_payment_reads_what_to_pay(add, waiting, bot_cli
 
     assert read == {
         "order_number": order.order_number, "left": 70_000, "pay_to": SHOWN, "code": order.verification_code, "is_sent": False,
-        "waits": False, "collected_by": None,
+        "waits": False, "collected_by": None, "hold": False,
     }
     everything_else = await bot_client.get(f"/bot/orders/{order.order_number}")
     assert order.verification_code not in everything_else.text

@@ -17,6 +17,7 @@ from sqlalchemy.orm import selectinload
 
 from app.models.gold_receiver import GoldReceiver
 from app.models.order import Order, OrderStatus
+from app.models.raid import RaidRun
 from app.models.transaction import PaymentMethod, Transaction, TransactionType
 from app.models.user import User
 from app.owner import is_owner
@@ -26,6 +27,7 @@ from app.services.character_service import get_character_by_discord_id, same_cha
 from app.services.collected_orders import never_arrived, refuse_if_it_changed, summaries
 from app.services.commission_service import kept_of
 from app.services.ledger import Written, announce_written, write_down
+from app.services.raid_seats import seat_is_taken
 
 logger = logging.getLogger(__name__)
 
@@ -42,6 +44,7 @@ class Outcome(BaseModel):
     given_by: Giver
     happens: str | None = None
     left: int | None = None  # of the order, afterwards
+    gives_back: bool = False  # it is for a seat of a run that somebody else has: the order ends, and its gold goes back
     why_not: str | None = None
 
 
@@ -76,6 +79,7 @@ class MailTicked(ArrivedMail):
     given_by: Giver | None = None
     arrived_before: Annotated[int, Field(ge=0)]
     sure: bool = False  # they read a doubt, and it is right
+    give_back: bool = False  # they read that the seat is taken and its gold goes back (Outcome.gives_back)
 
 
 class ArrivedTicked(BaseModel):
@@ -123,7 +127,8 @@ def _is_their_own(order: Order, admin: User) -> bool:
 
 
 async def _write(
-    db: AsyncSession, order: Order, mail: ArrivedMail, receiver: str, admin: User, given_by: Giver | None, arrived_before: int,
+    db: AsyncSession, order: Order, mail: ArrivedMail, receiver: str, admin: User, given_by: Giver | None, arrived_before: int, *,
+    give_back: bool = False,
 ) -> Written:
     """As with the form. The caller has locked the order."""
     if mail.copper < COPPER:
@@ -135,13 +140,15 @@ async def _write(
     return await write_down(db, order, TransactionCreate(
         order_number=order.order_number, gold_amount=mail.copper // COPPER, payment_code=order.verification_code, given_by=given_by,
         arrived_before=arrived_before, paid_by_character=sender[:50], paid_by_realm=realm[:100], character_received=character[:50],
-        realm_received=(at_realm or "Unknown")[:100], payment_method=PaymentMethod.MAIL,
+        realm_received=(at_realm or "Unknown")[:100], payment_method=PaymentMethod.MAIL, give_back=give_back,
     ), admin, "addon", mail_sender=mail.sender, mail_arrived_at=mail.arrived_at)
 
 
 async def _what_happened(db: AsyncSession, order: Order, written: Written) -> tuple[str, int]:
     """In the words of the page, and what is left of the order."""
     customer = (await db.get(User, order.customer_id)).discord_username
+    if written.gave_back:
+        return f"The seat is taken: the order is cancelled, and {order.gold_paid:,}g goes back to {customer}.", 0
     advertiser = (await db.get(User, order.advertiser_id)).discord_username if order.was_collected else None
     if order.status == OrderStatus.CANCELLED:
         if order.gold_with_advertiser:
@@ -156,6 +163,8 @@ async def _what_happened(db: AsyncSession, order: Order, written: Written) -> tu
     if (left := order.total_gold - order.gold_paid) > 0:
         return f"{left:,}g is left to pay.{moved}", left
     starts = "The order starts." if written.before == OrderStatus.PENDING else "The order is paid."
+    if order.raid_run_id:
+        starts = "The seat is reserved."
     kept = f" {advertiser} keeps {written.kept:,}g." if written.kept else ""
     return f"{starts}{kept}{moved}", 0
 
@@ -165,10 +174,14 @@ async def _what_happened(db: AsyncSession, order: Order, written: Written) -> tu
 
 async def look_at(db: AsyncSession, code: ArrivedCode, admin: User) -> Arrived:
     """What each mail would do, one after the other as they arrived. Nothing of it stays."""
-    # All of them at once and always in the same order: two admins who look at the same ones do not wait for each other
-    orders = {order.verification_code: (order.id, order.gold_paid or 0) for order in await db.scalars(
+    # All of them at once and always in the same order, and then the runs of the ones that are seats: two admins who look at the same ones, or at
+    # other seats of the same runs, do not wait for each other
+    found = list(await db.scalars(
         select(Order).where(Order.verification_code.in_({mail.code for mail in code.mails})).order_by(Order.id).with_for_update()
-        .execution_options(populate_existing=True))}
+        .execution_options(populate_existing=True)))
+    if runs := {order.raid_run_id for order in found if order.raid_run_id}:
+        await db.execute(select(RaidRun.id).where(RaidRun.id.in_(runs)).order_by(RaidRun.id).with_for_update())
+    orders = {order.verification_code: (order.id, order.gold_paid or 0) for order in found}
     seen, now = [], set()
     try:
         for mail in sorted(code.mails, key=lambda mail: mail.at):
@@ -229,14 +242,16 @@ async def _look(db: AsyncSession, order_id: UUID, mail: ArrivedMail, row: MailSe
     else:
         row.notes.append(f"{mail.sender} is not a character of {advertiser.discord_username} that we know. Say who gave it.")
     odd = _what_is_odd(order, row.gold) if row.given_by != "advertiser" else None
-    row.doubts += filter(None, [odd, await _looks_like(db, order, mail, now)])
+    taken = await seat_is_taken(db, order)
+    row.doubts += filter(None, [odd, taken, await _looks_like(db, order, mail, now)])
 
     for given_by in ("advertiser", "customer") if advertiser else ("customer",):
         outcome = Outcome(given_by=given_by)
         step = await db.begin_nested()
         try:
-            written = await _write(db, order, mail, receiver, admin, given_by, has)
+            written = await _write(db, order, mail, receiver, admin, given_by, has, give_back=taken is not None)
             outcome.happens, outcome.left = await _what_happened(db, order, written)
+            outcome.gives_back = written.gave_back
         except HTTPException as refused:
             outcome.why_not = str(refused.detail)
         await step.rollback()
@@ -268,7 +283,9 @@ async def write_down_arrived(db: AsyncSession, said: ArrivedTicked, admin: User,
             if not mail.sure and (like := await _looks_like(db, order, mail, now)):
                 raise HTTPException(409, like)
             # What this same paste wrote down of it is not something that changed
-            written = await _write(db, order, mail, said.character, admin, mail.given_by, paid.get(mail.code, mail.arrived_before))
+            written = await _write(
+                db, order, mail, said.character, admin, mail.given_by, paid.get(mail.code, mail.arrived_before), give_back=mail.give_back,
+            )
             happens, _ = await _what_happened(db, order, written)
             await db.commit()
         except HTTPException as refused:

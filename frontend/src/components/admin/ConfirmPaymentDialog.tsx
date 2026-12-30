@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import type { CameWith, Order } from '../../services/api'
 import { isPaidWithBalance } from '../../utils/format'
 import GoldCode, { NO_CODE, cameWith, saysCode } from './GoldCode'
+import NoSeatLeft, { seatGone } from './NoSeatLeft'
 import { ConfirmAction } from './shared'
 
 interface ConfirmPaymentDialogProps {
@@ -23,6 +24,7 @@ export default function ConfirmPaymentDialog({ order, team, isPending, onConfirm
   }, [order])
 
   const gold = order ? order.total_gold - order.gold_paid : 0
+  const isGone = !!seatGone(order)  // somebody else has the seat: this gold goes back
   const what = !order ? '' : isPaidWithBalance(order)
     ? `The balance of the customer covers order ${order.order_number}. There is no gold to receive.`
     : `Confirm that gold was received for order ${order.order_number}?`
@@ -30,17 +32,18 @@ export default function ConfirmPaymentDialog({ order, team, isPending, onConfirm
   return (
     <ConfirmAction
       isOpen={order !== null}
-      onConfirm={() => order && onConfirm({ orderId: order.id, came: gold > 0 ? cameWith(value) : undefined })}
+      onConfirm={() => order && onConfirm({ orderId: order.id, came: gold > 0 ? { ...cameWith(value), ...(isGone ? { give_back: true } : {}) } : undefined })}
       onCancel={onClose}
-      title="Confirm Payment"
-      message={`${what} This will advance the order to Confirmed.${team}`}
-      confirmLabel="Confirm Payment"
+      title={isGone ? 'Give the Gold Back' : 'Confirm Payment'}
+      message={isGone ? `No seat is left for order ${order?.order_number}.` : `${what} ${order?.seat ? 'Its seat is reserved then.' : `This will advance the order to Confirmed.${team}`}`}
+      confirmLabel={isGone ? 'Give the Gold Back' : 'Confirm Payment'}
       variant="warning"
       isReady={gold <= 0 || saysCode(value)}
       isPending={isPending}
     >
       {order && gold > 0 && (
-        <div className="mt-4 text-left">
+        <div className="mt-4 text-left space-y-3">
+          <NoSeatLeft order={order} />
           <GoldCode order={order} gold={gold} value={value} onChange={setValue} />
         </div>
       )}

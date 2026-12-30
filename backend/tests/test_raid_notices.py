@@ -244,6 +244,7 @@ async def _at(db_session, run: dict, **start) -> None:
     row = await _row(db_session, run)
     later = _now().replace(microsecond=0) + timedelta(**start) - row.start_at
     row.start_at, row.cancel_until, row.sales_close_at = [when + later for when in (row.start_at, row.cancel_until, row.sales_close_at)]
+    row.agreed_start_at = row.start_at
     await db_session.commit()
 
 

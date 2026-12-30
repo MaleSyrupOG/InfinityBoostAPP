@@ -26,6 +26,7 @@ ORDER = {
 # The staff reads the names above, and a customer what the status means for them
 FOR_CUSTOMERS = {
     "pending": "Pending Payment", "nothing_to_pay": "Pending", "confirmed": "Payment Confirmed", "rolling": "Finding Booster",
+    "reserved": "Seat Reserved",  # a seat in the run of a raid, once it is paid
 }
 
 # How far a team is. An order that takes nobody has its own status instead
@@ -44,8 +45,8 @@ RUN = {
     "completed": ORDER["completed"],
     "cancelled": ORDER["cancelled"],
 }
-# What the button of a seat says when it sells none
-RUN_SALES = {"coming_soon": "Coming soon", "closed": "Sales closed"}
+# What the button of a seat says: only "open" sells one
+RUN_SALES = {"open": "Buy a seat", "coming_soon": "Coming soon", "closed": "Sales closed", "full": "Full"}
 # What everybody reads of a run where most boosters wear one armour. What drops is not said: it does not depend on who goes
 RUN_LOOT = "All the {armor} that drops is for the customers"
 
@@ -57,6 +58,18 @@ WHO_GETS_WHAT = (
     "An item that two customers want is for the one who paid for it. After that, for the VIPs who wear its armor, and then for the others. "
     "If they are the same, they roll dice."
 )
+
+# What a customer reads before they pay a seat, besides who gets what
+BEFORE_A_SEAT = (
+    "What a boss drops is not guaranteed. If an item that you pay for does not drop, what you paid for it comes back.",
+    "If the raid ends early, the part of the bosses that are missing comes back.",
+    "You play with your own character. Your faction does not matter.",
+    "If your character has killed those bosses this week, it gets no loot from them.",
+    "If you are late, what you miss is not given back. If you do not come, nothing is.",
+)
+CANCEL_SEAT, CANNOT_COME = "Cancel seat", "I can't come (no gold back)"
+WAIT_FOR_A_SEAT = "Wait, do not send the gold yet: somebody else says that they paid for the last one."
+SALES_ARE_CLOSED = "The sales are closed, so do not send the gold now. If you sent it already, tell an admin in your ticket."
 
 # Where the booster is while the order is in progress
 STAGES = {
@@ -101,6 +114,12 @@ NOTICES = {
     "run_moved": ("📅", discord.Color.gold()),
     "run_soon": ("⏰", discord.Color.gold()),
     "run_late": ("⚠️", discord.Color.red()),
+    # The same, for a customer with a seat in it
+    "seat_reserved": ("🎟️", discord.Color.green()),
+    "seat_wait": ("✋", discord.Color.gold()),
+    "seat_free": ("💰", discord.Color.green()),
+    "seat_last_call": ("⏳", discord.Color.gold()),
+    "seat_soon": ("⏰", discord.Color.gold()),
 }
 
 

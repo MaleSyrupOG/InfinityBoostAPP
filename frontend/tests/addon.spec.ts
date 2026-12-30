@@ -339,7 +339,9 @@ const STRANGER = {
     { given_by: 'advertiser', happens: '30,000g is left to hand over.', left: 30000, why_not: null }, { given_by: 'customer', happens: '20,000g is left to pay.', left: 20000, why_not: null },
   ],
 };
-const AGAIN = { ...MAIL, order_number: 'WOW-0014', tick: false, doubts: ['It looks like the one that Local Admin wrote down on 28 Dec.'] };
+const AGAIN = { ...MAIL, order_number: 'WOW-0014', tick: false, doubts: ['It looks like the one that Local Admin wrote down on 28 Dec.'],
+  // What a mail for a seat of a run that somebody else has says: the admin reads it, and it is sent with what they said yes to
+  outcomes: [{ ...MAIL.outcomes[0], gives_back: true }, MAIL.outcomes[1]] };
 const NOBODY = { ...MAIL, order_number: null, service: null, customer: null, advertiser: null, tick: false, given_by: null, outcomes: [], why_not: 'No order has this code.' };
 const ARRIVED = { character: VAULT, mails: [MAIL, STRANGER, AGAIN, NOBODY] };
 
@@ -381,7 +383,7 @@ for (const [name, path, width] of [['Transactions', '/admin/payments/transaction
     await expect(arrived.getByRole('status')).toHaveText('1 written down, 1 refused.');
     await expect(arrived.getByRole('listitem')).toHaveText(['WOW-0013 80,000g 80,000g written down. 20,000g is left to pay.', 'WOW-0014 80,000g It looks like the one that Boss wrote down on 30 Dec.']);
     const sent = { sender: BANK, code: 'PAY-7F3K9Q2M', copper: 800000000, at: MAIL.at, arrived_before: 0 };
-    expect(server.sent[server.sent.length - 1]).toEqual({ path: '/addon/arrived/write', body: { character: VAULT, mails: [{ ...sent, given_by: 'customer', sure: false }, { ...sent, given_by: 'advertiser', sure: true }] } });
+    expect(server.sent[server.sent.length - 1]).toEqual({ path: '/addon/arrived/write', body: { character: VAULT, mails: [{ ...sent, given_by: 'customer', sure: false, give_back: false }, { ...sent, given_by: 'advertiser', sure: true, give_back: true }] } });
     // The addon does not copy these mails again by itself, and one of them was left without a tick
     await expect(arrived.getByLabel('Code of /ib arrived')).toHaveValue('[IBArrived:1]abcd');
     await arrived.getByRole('button', { name: 'Look at It' }).click();

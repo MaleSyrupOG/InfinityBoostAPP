@@ -10,6 +10,7 @@ from app.models import User
 from app.models.user import compute_primary_role
 from demo_profiles import PROFILES
 from app.redis import redis_client
+from app.services import raid_runs
 from app.services.auth import create_access_token, create_refresh_token
 
 ORIGIN = "http://127.0.0.1:13000"
@@ -40,6 +41,17 @@ async def local_server_admin(profile: str, admin: bool, request: Request):
         user.roles = [role for role in user.roles if role != "admin"] + (["admin"] if admin else [])
         user.role = compute_primary_role(user.roles)
     return {"roles": user.roles}
+
+
+@app.post("/local/raid-seats/{profile}", include_in_schema=False)
+async def local_raid_seats(profile: str, on_sale: bool, request: Request):
+    """An admin opens the sale of the seats of the raid runs, or closes it. Everywhere else it says "Coming soon" until a run can be played
+    to its end: this is for bot_check.py."""
+    _, role, _ = _demo_account(profile, request)
+    if role.value != "admin":
+        raise HTTPException(403, "Only an admin opens the sale")
+    raid_runs.SEATS_ON_SALE = on_sale
+    return {"on_sale": raid_runs.SEATS_ON_SALE}
 
 
 @app.post("/local/session/{profile}", include_in_schema=False)

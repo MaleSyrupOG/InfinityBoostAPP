@@ -352,6 +352,12 @@ async def announce_status(
     now = now or order.status
     if now == before:
         return
+    if order.raid_run_id:
+        from app.services import raid_notices, raid_seats  # they import what imports this module
+
+        await raid_notices.tell_reserved(db, order, tasks)  # a seat goes nowhere else on its own
+        await raid_seats.seat_changed(db, order, tasks)
+        return
     if (before, now) == (OrderStatus.PENDING, OrderStatus.CONFIRMED):
         await tell_customer(db, order, notify_order_status_change(db, order, before, now, tasks=tasks))
     elif now == OrderStatus.PENDING:

@@ -113,10 +113,15 @@ async def confirm_payment(
     """PENDING to CONFIRMED. No admin: the balance covers the order, so nobody has to check a payment.
 
     Only gold that the customer sent counts as received: the balance is never in gold_paid nor in
-    the ledger, and cancelling the order gives it back on its own.
+    the ledger, and cancelling the order gives it back on its own. With `give_back` the gold is for a seat that somebody else has:
+    the order ends, and its gold goes back.
     """
     outstanding = order.total_gold - (order.gold_paid or 0)
     without_code = outstanding > 0 and came_without_code(order, said)
+    if order.raid_run_id or said.give_back:  # before anything is written: the change of its status looks at it again
+        from app.services.raid_seats import end_without_seat, refuse_without_seat  # it imports this module
+
+        await (end_without_seat(db, order, admin) if said.give_back else refuse_without_seat(db, order))
     if outstanding > 0:
         db.add(Transaction(
             order_id=order.id, type=TransactionType.PAYMENT, gold_amount=outstanding,
@@ -125,6 +130,8 @@ async def confirm_payment(
             notes=with_mark("Customer payment verified by administrator", without_code),
         ))
         order.gold_paid = order.total_gold
+    if said.give_back:
+        return  # it waits for the receipt of every refund
     await execute_status_transition(
         db=db,
         order=order,

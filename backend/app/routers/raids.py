@@ -1,4 +1,5 @@
-"""The runs of a raid: their public pages, the panel of the admins of the orders, who boosts in them and what the bot shows in Discord."""
+"""The runs of a raid: their public pages, who has a seat in them, the panel of the admins of the orders, who boosts in them and what the bot
+shows in Discord."""
 from collections.abc import Callable
 from typing import Annotated
 from uuid import UUID
@@ -8,17 +9,26 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database import get_db
-from app.models.order import Region
+from app.middleware import rate_limit_orders
+from app.models.order import Order, OrderStatus, Region
 from app.models.raid import RaidRun
+from app.models.service import Service
 from app.models.user import User
-from app.permissions import MANAGE_ORDERS, require_permission
-from app.routers.bot import verify_bot_key
+from app.permissions import MANAGE_ORDERS, refuse_unless_can, require_permission
+from app.routers.bot import BotPerson, customer_account, verify_bot_key
+from app.routers.orders._helpers import announce_balance, announce_new_order
+from app.routers.orders.crud import cancel_own_order
 from app.schemas.raid import (
     AcceptBooster, AdminRun, AdminRuns, BotRun, ChannelIds, LeaderChoice, PublicRun, RunCrew, RunEdit, RunForBooster, RunForm, RunMessage,
-    RunMove, RunVersion, RunWrite, SignupWrite, SpecChange,
+    RunMove, RunSeats, RunVersion, RunWrite, SeatBuy, SeatBuyInDiscord, SeatChoice, SeatPage, SeatPrice, SignupWrite, SpecChange,
 )
-from app.services import raid_crew, raid_notices, raid_runs
+from app.schemas.order import CheckoutOrderResponse, OrderOwnerResponse
+from app.services import raid_crew, raid_notices, raid_runs, raid_seats
 from app.services.auth import discord_account, get_current_user
+from app.services.marketing_service import marketing_service
+from app.services.order_notices import open_payment_ticket
+from app.services.referral_service import read_code
+from app.services.team_sync import announce_status
 from app.validation import MAX_NUMBER, DiscordId
 
 router = APIRouter(prefix="/raids", tags=["Raid runs"])
@@ -66,9 +76,16 @@ async def get_run_form(admin: User = require_permission(MANAGE_ORDERS), db: Asyn
     return await raid_runs.run_form(db)
 
 
-async def _saved(db: AsyncSession, run: RaidRun, admin: User, tasks: BackgroundTasks) -> AdminRun:
+async def _save_as_admin(db: AsyncSession, run: RaidRun, admin: User, tasks: BackgroundTasks) -> None:
+    """The commit of what an admin changed in a run. Its seats follow it after that."""
     await _save(db, run, admin, tasks)
-    answer, = await raid_runs.admin_runs(db, [run])
+    await raid_seats.follow_run(db, run.id, tasks)
+
+
+async def _saved(db: AsyncSession, run: RaidRun, admin: User, tasks: BackgroundTasks) -> AdminRun:
+    number = run.number
+    await _save_as_admin(db, run, admin, tasks)
+    answer, = await raid_runs.admin_runs(db, [await raid_runs.run_of_number(db, number)])  # again: its seats were read without its raid
     await db.commit()  # it only read: Discord is told after the answer, which can take seconds, and needs no connection
     return answer
 
@@ -104,8 +121,110 @@ async def cancel_run(
     number: RunNumber, data: RunVersion, tasks: BackgroundTasks, admin: User = require_permission(MANAGE_ORDERS),
     db: AsyncSession = Depends(get_db),
 ):
-    """Cancel a run. It is final."""
+    """Cancel a run. It is final, and everybody who has a seat gets everything back."""
     return await _saved(db, await raid_runs.cancel_run(db, number, data, admin), admin, tasks)
+
+
+# ---------------------------------------------------------------------------------- who has a seat in one
+
+
+async def _announce_seat(db: AsyncSession, order: Order, tasks: BackgroundTasks) -> None:
+    """After the commit of a purchase. With balance for all of it, the seat is reserved already."""
+    await announce_new_order(order)
+    await announce_balance(order)
+    if order.status == OrderStatus.CONFIRMED:
+        await announce_status(db, order, OrderStatus.PENDING, tasks)
+
+
+async def _seat_order(db: AsyncSession, number: int, data: SeatBuy, who: User, source: str, tasks: BackgroundTasks) -> tuple[Order, bool]:
+    """The order of a seat, and if it is new: the page can ask for it again."""
+    if made := await raid_seats.asked_before(db, number, data, who):
+        return made, False
+    # Refused before anything is taken: ignored, the customer would think that it counts
+    code = await read_code(db, who, data.referral_code) if data.referral_code else None
+    order = await raid_seats.buy_seat(db, number, data, who, source, code.text if code and not code.affiliate else None)
+    await db.commit()
+    if code and code.affiliate:
+        await marketing_service.track_referral(db, affiliate_code=code.text, referred_user_id=who.id, source="raid_seat")
+    await db.refresh(order)
+    await _announce_seat(db, order, tasks)
+    return order, True
+
+
+@router.post("/{number}/seat", response_model=CheckoutOrderResponse, dependencies=[Depends(rate_limit_orders)])
+async def buy_seat(
+    number: RunNumber, data: SeatBuy, tasks: BackgroundTasks, who: User = Depends(get_current_user), db: AsyncSession = Depends(get_db),
+):
+    """Order a seat of a run. It is theirs when its payment is confirmed. 409 with the reason why they cannot have it."""
+    order, is_new = await _seat_order(db, number, data, who, "web", tasks)
+    if is_new and order.status == OrderStatus.PENDING and who.discord_id:
+        tasks.add_task(open_payment_ticket, db, order, order.sold_as(await db.get(Service, order.service_id)))
+    answer = CheckoutOrderResponse.model_validate(order)
+    await raid_seats.say_which_seat(db, (order, answer))
+    return answer
+
+
+@bot_router.post("/{number}/seat", response_model=OrderOwnerResponse)
+async def buy_seat_in_discord(
+    number: RunNumber, data: SeatBuyInDiscord, discord_id: DiscordId, tasks: BackgroundTasks, db: AsyncSession = Depends(get_db),
+):
+    """The same with the button of Discord. Their first seat makes their account, as their first order does. The bot opens its ticket."""
+    if data.discord_username:
+        who = await customer_account(db, discord_id, BotPerson(discord_username=data.discord_username, discord_avatar=data.discord_avatar))
+    else:
+        who = await discord_account(db, discord_id)
+    order, _ = await _seat_order(db, number, data, who, "discord", tasks)
+    answer = OrderOwnerResponse.model_validate(order)
+    answer.service_name = order.sold_as(await db.get(Service, order.service_id))
+    await raid_seats.say_which_seat(db, (order, answer))
+    return answer
+
+
+async def _who_asks_in_discord(discord_id: DiscordId, db: AsyncSession = Depends(get_db)) -> User | None:
+    """None: they have no account yet, and can read what a seat is before they have one."""
+    return await db.scalar(select(User).where(User.discord_id == discord_id))
+
+
+def _add_seat_routes(to: APIRouter, asks: Callable, source: str) -> None:
+    """The same routes for the web and for Discord: only how each one says who asks is different."""
+
+    @to.get("/{number}/seat", response_model=SeatPage)
+    async def get_seat(number: RunNumber, who: User | None = Depends(asks), db: AsyncSession = Depends(get_db)):
+        """A run for whoever wants a seat in it, or has one: what is left, why they cannot buy, and theirs."""
+        return await raid_seats.seat_page(db, number, who)
+
+    @to.post("/{number}/seat/price", response_model=SeatPrice)
+    async def get_seat_price(number: RunNumber, data: SeatChoice, who: User | None = Depends(asks), db: AsyncSession = Depends(get_db)):
+        """What a type of seat costs them now, with an item and with their balance. It takes nothing."""
+        return await raid_seats.seat_price(db, number, data, who)
+
+    def refuse_nobody(who: User | None) -> User:
+        if who is None:
+            raise HTTPException(403, "You have no account, so you have no seat")
+        raid_seats.refuse_suspended(who)
+        return who
+
+    @to.post("/{number}/seat/cancel", response_model=SeatPage)
+    async def cancel_seat(number: RunNumber, tasks: BackgroundTasks, who: User | None = Depends(asks), db: AsyncSession = Depends(get_db)):
+        """Cancel it and get everything back: before it is paid, and after that until the limit of the run."""
+        await cancel_own_order(db, (await raid_seats.order_in(db, number, refuse_nobody(who))).id, who, tasks)
+        return await _seat_as_they_read(db, number, who)
+
+    @to.post("/{number}/seat/absent", response_model=SeatPage)
+    async def cannot_come(number: RunNumber, tasks: BackgroundTasks, who: User | None = Depends(asks), db: AsyncSession = Depends(get_db)):
+        """After the limit: they say that they cannot come, and nothing is given back."""
+        await raid_seats.say_absent(db, number, refuse_nobody(who), source, tasks)
+        return await _seat_as_they_read(db, number, who)
+
+
+async def _seat_as_they_read(db: AsyncSession, number: int, who: User) -> SeatPage:
+    page = await raid_seats.seat_page(db, number, who)
+    await db.commit()  # as in _saved
+    return page
+
+
+_add_seat_routes(router, get_current_user, "web")
+_add_seat_routes(bot_router, _who_asks_in_discord, "discord")
 
 
 # ------------------------------------------------------------------------------------- who boosts in one
@@ -186,6 +305,33 @@ def _add_crew_routes(to: APIRouter, asks: Callable) -> None:
     ):
         """An admin chooses who leads the run from now on."""
         await _save(db, await raid_crew.choose_leader(db, number, data, who), who, tasks)
+        return await _as_they_read(db, number, who)
+
+    @to.post("/{number}/seats", response_model=RunCrew)
+    async def set_seats(
+        number: RunNumber, data: RunSeats, tasks: BackgroundTasks, who: User = Depends(asks), db: AsyncSession = Depends(get_db),
+    ):
+        """An admin makes room for more customers: for a payment that came without a seat, for example."""
+        refuse_unless_can(who, MANAGE_ORDERS)
+        await _save_as_admin(db, await raid_runs.set_seats(db, number, data, who), who, tasks)
+        return await _as_they_read(db, number, who)
+
+    @to.post("/{number}/move", response_model=RunCrew)
+    async def move_from_here(
+        number: RunNumber, data: RunMove, tasks: BackgroundTasks, who: User = Depends(asks), db: AsyncSession = Depends(get_db),
+    ):
+        """An admin gives the run another date, as in the panel."""
+        refuse_unless_can(who, MANAGE_ORDERS)
+        await _save_as_admin(db, await raid_runs.move_run(db, number, data, who), who, tasks)
+        return await _as_they_read(db, number, who)
+
+    @to.post("/{number}/cancel", response_model=RunCrew)
+    async def cancel_from_here(
+        number: RunNumber, data: RunVersion, tasks: BackgroundTasks, who: User = Depends(asks), db: AsyncSession = Depends(get_db),
+    ):
+        """An admin cancels the run, as in the panel. Everybody who has a seat gets everything back."""
+        refuse_unless_can(who, MANAGE_ORDERS)
+        await _save_as_admin(db, await raid_runs.cancel_run(db, number, data, who), who, tasks)
         return await _as_they_read(db, number, who)
 
 

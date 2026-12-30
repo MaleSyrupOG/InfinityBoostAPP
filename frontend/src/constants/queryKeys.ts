@@ -61,6 +61,7 @@ export const QUERY_KEYS = {
   raidRuns: (raidId?: string) =>
     raidId ? (['raid-runs', raidId] as const) : (['raid-runs'] as const),
   raidRun: (number: string) => ['raid-run', number] as const,
+  raidSeat: (number: string) => ['raid-seat', number] as const,
   adminRaidRuns: (ended?: boolean) =>
     ended === undefined ? (['admin-raid-runs'] as const) : (['admin-raid-runs', ended] as const),
   raidRunForm: ['raid-run-form'] as const,

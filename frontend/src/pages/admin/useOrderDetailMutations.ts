@@ -2,6 +2,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { ordersApi, adminApi, customerExperienceApi } from '../../services/api'
 import type { CameWith, OrderPayment } from '../../services/api'
 import type { Toast } from '../../components/admin/shared'
+import { GAVE_IT_BACK } from '../../components/admin/NoSeatLeft'
 import type { Team } from '../../utils/team'
 import { apiReason } from '../../utils/apiError'
 
@@ -93,10 +94,10 @@ export function useOrderDetailMutations({
 
   const recordPaymentMutation = useMutation({
     mutationFn: (data: OrderPayment) => adminApi.recordPayment(data),
-    onSuccess: () => {
+    onSuccess: (_answer, { give_back }) => {
       invalidateAll()
       setShowPaymentForm(false)
-      addToast({ type: 'success', title: 'Payment recorded' })
+      addToast(give_back ? GAVE_IT_BACK : { type: 'success', title: 'Payment recorded' })
     },
     onError: (error: any) => {
       invalidateAll()  // the team goes first and can be saved already
@@ -145,13 +146,13 @@ export function useOrderDetailMutations({
 
   const confirmPaymentMutation = useMutation({
     mutationFn: ({ orderId, came }: { orderId: string; came?: CameWith }) => adminApi.confirmPayment(orderId, came),
-    onSuccess: () => {
+    onSuccess: (_answer, { came }) => {
       invalidateAll()
       setConfirmPaymentTarget(null)
-      addToast({ type: 'success', title: 'Payment confirmed', message: 'Order advanced to CONFIRMED' })
+      addToast(came?.give_back ? GAVE_IT_BACK : { type: 'success', title: 'Payment confirmed', message: 'Order advanced to CONFIRMED' })
     },
-    onError: (error: Error) => {
-      addToast({ type: 'error', title: 'Confirm payment failed', message: apiReason(error, error.message) })
+    onError: (error: any) => {
+      refused('Confirm payment failed', error)  // a seat can be taken meanwhile: the window offers to give the gold back
     },
   })
 

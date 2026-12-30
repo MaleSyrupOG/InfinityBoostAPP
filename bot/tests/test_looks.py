@@ -168,3 +168,12 @@ def test_the_links_are_the_ones_of_the_settings():
     ]
 
     assert found == []
+
+
+def test_a_customer_reads_the_same_before_they_pay_a_seat():
+    """What is said of the gold that does not come back cannot be another thing on each side."""
+    listed = re.search(r"^export const BEFORE_A_SEAT = \[\n(.+?)\n\]", STATUS, re.M | re.S)[1]
+
+    assert list(looks.BEFORE_A_SEAT) == re.findall(r"^  '(.+)',$", listed, re.M) and len(looks.BEFORE_A_SEAT) == 5
+    for name in ("WHO_GETS_WHAT", "CANCEL_SEAT", "CANNOT_COME", "WAIT_FOR_A_SEAT", "SALES_ARE_CLOSED"):
+        assert getattr(looks, name) == re.search(rf"""^export const {name} = (['"])(.+)\1$""", STATUS, re.M)[2], name

@@ -78,6 +78,8 @@ OF_OTHERS = {
     *(f"{method} /bot/raids/{{number}}/{what}" for method, what in (
         ("GET", "crew"), ("PUT", "signup"), ("POST", "withdraw"), ("POST", "leader"), ("POST", "boosters/{booster_id}/accept"),
         ("POST", "boosters/{booster_id}/decline"), ("PUT", "boosters/{booster_id}/spec"),
+        ("GET", "seat"), ("POST", "seat"), ("POST", "seat/price"), ("POST", "seat/cancel"), ("POST", "seat/absent"),
+        ("POST", "seats"), ("POST", "move"), ("POST", "cancel"),  # for an admin, with the same permission
     )),
     "GET /bot/services", "GET /bot/quote", "POST /bot/orders", "POST /bot/orders/{order_number}/no-ticket",
     "POST /bot/orders/{order_number}/refund/confirm", "POST /bot/orders/{order_number}/submit-payment",

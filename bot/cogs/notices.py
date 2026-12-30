@@ -20,6 +20,9 @@ from validation import as_text
 logger = logging.getLogger(__name__)
 
 _RUN_PAGE = re.compile(r"/booster/raids/(\d+)")
+# A customer opens the page of their order, and the notice names the run
+_RUN_NAME = re.compile(r"\bRUN-(\d{1,9})\b")
+_SEAT_BUTTONS = {"seat_soon": "absent", "seat_last_call": "mine", "seat_reserved": "mine"}
 
 
 async def send_private(bot: discord.Client, discord_id: str, **message) -> bool | None:
@@ -78,6 +81,10 @@ def notice_message(notice: dict) -> dict:
     if notice.get("status") == "run_soon" and (page := _RUN_PAGE.fullmatch(notice.get("url") or "")):
         view = discord.ui.View(timeout=None)
         view.add_item(RunButton("leave", int(page[1])))
+        message["view"] = view
+    elif (what := _SEAT_BUTTONS.get(notice.get("status"))) and (name := _RUN_NAME.search(f"{notice['title']} {notice['message']}")):
+        view = discord.ui.View(timeout=None)
+        view.add_item(RunButton(what, int(name[1])))
         message["view"] = view
     return message
 

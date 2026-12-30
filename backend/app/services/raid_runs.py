@@ -1,20 +1,22 @@
 """The runs of a raid: what an admin writes in one, what cannot change any more and since when, and what each one reads of it.
 
 One set of rules for the panel, the public pages and Discord. The routes commit, and after that announce_run tells the bot and
-raid_notices.py whoever has to hear it. Who signs up and who gets in is in raid_crew.py.
+raid_notices.py whoever has to hear it. Who signs up and who gets in is in raid_crew.py, and who buys a seat in raid_seats.py.
 
 The order of the locks: whoever changes a run locks its raid and then the run, or only the run. Whoever changes a raid
 (routers/services.py) locks it first and then looks at its runs. A seat is an order: it is locked before its run. Nobody who has a run
-locks a raid or an order after it, so nobody waits in a circle.
+locks a raid or an order after it, so nobody waits in a circle. Whoever needs several runs at once takes them by their id, after all the
+orders (arrived_mail.look_at). What a change of a run does to its seats is done after its commit, each
+seat on its own (raid_seats.follow_run). The sale and the balances of a customer come after the run, as they come after an order.
 """
 import uuid
-from collections import Counter
+from collections import Counter, defaultdict
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 
 from fastapi import BackgroundTasks, HTTPException
-from sqlalchemy import func, or_, select, update
+from sqlalchemy import and_, func, or_, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -26,19 +28,27 @@ from app.models.raid import ENDED, TAKES_A_SEAT, RaidRun, RaidRunPrice, RaidSeat
 from app.models.service import Service
 from app.models.user import User
 from app.schemas.raid import (
-    AdminRun, FormBooster, FormRaid, LeaderResponse, PublicRun, RunEdit, RunForm, RunLeader, RunMove, RunRaid, RunSale, RunSellsResponse,
-    RunVersion, RunWrite, SoldInRun,
+    AdminRun, FormBooster, FormRaid, LeaderResponse, PublicRun, RunEdit, RunForm, RunLeader, RunMove, RunRaid, RunSale, RunSeats,
+    RunSellsResponse, RunVersion, RunWrite, SoldInRun,
 )
 from app.services.audit_service import log_audit_event
 from app.services.auth import NOT_A_BOOSTER, has_role
 from app.services.bot_webhook import tell_bot
 from app.services.marketing_service import marketing_service
 from app.services.order_service import sale_price
+from app.wow_classes import CLASSES
+
+# Nobody can buy a seat until a run can be played to its end, which is part 4 of the design: until then it says "Coming soon". Only the
+# tests and the checks of the demo open it (local/demo.py).
+SEATS_ON_SALE = False
 
 # What an admin gets without writing anything else.
 CANCEL_BEFORE, SALES_CLOSE_BEFORE = timedelta(hours=24), timedelta(hours=2)
 LISTED = 100  # of the runs that ended, the last ones
 REMINDED, LATE = timedelta(hours=1), timedelta(minutes=30)  # before the run starts, and after it had to
+LAST_CALL = timedelta(hours=12)  # before the limit to cancel
+SHORT_DELAY = timedelta(hours=3)  # a run that starts so much later is the same night: its limit to cancel stays as it was
+TO_DECIDE = timedelta(hours=48)  # what the customers of a run have to cancel, once it gets another date
 NO_CHANNEL = "no_channel"  # in `told`, until its channel opens
 
 WITH_ITS_RAID = (selectinload(RaidRun.service), selectinload(RaidRun.prices))
@@ -53,17 +63,30 @@ class People:
     seats: int = 0  # with their payment confirmed
     spots: int = 0  # boosters who are in, the leader included
     taken: Counter = field(default_factory=Counter)  # of each line that the run sells
+    sent: int = 0  # seats whose customer says that they paid: nobody else buys them meanwhile, and only an admin takes them off
+    sent_of: Counter = field(default_factory=Counter)
+    armors: dict[uuid.UUID, Counter] = field(default_factory=lambda: defaultdict(Counter))  # who has each line
     bought: set[uuid.UUID] = field(default_factory=set)  # the lines that somebody has bought at any time
     was_bought: bool = False
     signed_up: bool = False  # a booster read what it pays and signed up, whatever happened since. A leader that was named did not
 
 
+def is_sent():
+    """Condition on Order: it waits for its payment, and its customer says that they sent it or a part of it arrived."""
+    return and_(Order.status == OrderStatus.PENDING, or_(Order.payment_submitted_at.is_not(None), Order.gold_paid > 0))
+
+
 async def people_in(db: AsyncSession, runs: Sequence[RaidRun]) -> dict[uuid.UUID, People]:
     found = {run.id: People() for run in runs}
-    for run_id, status, line, item, number in await db.execute(
-        select(Order.raid_run_id, Order.status, RaidSeat.run_price_id, RaidSeat.item_id, func.count())
+    for run_id, status, sent, character_class, line, item, number in await db.execute(
+        select(
+            Order.raid_run_id, Order.status, is_sent().label("sent"), Order.character_class, RaidSeat.run_price_id, RaidSeat.item_id,
+            func.count(),
+        )
         .outerjoin(RaidSeat, RaidSeat.order_id == Order.id).where(Order.raid_run_id.in_(list(found)))
-        .group_by(Order.raid_run_id, Order.status, RaidSeat.run_price_id, RaidSeat.item_id)
+        .group_by(
+            Order.raid_run_id, Order.status, text("sent"), Order.character_class, RaidSeat.run_price_id, RaidSeat.item_id,
+        )
     ):
         people, lines = found[run_id], [one for one in (line, item) if one]
         people.was_bought = True
@@ -71,12 +94,33 @@ async def people_in(db: AsyncSession, runs: Sequence[RaidRun]) -> dict[uuid.UUID
         if status in TAKES_A_SEAT:
             people.seats += number
             people.taken.update(dict.fromkeys(lines, number))
+            if wears := CLASSES.get(character_class or ""):
+                for one in lines:
+                    people.armors[one][wears.armor] += number
+        elif sent:
+            people.sent += number
+            people.sent_of.update(dict.fromkeys(lines, number))
     for run_id, status, is_named in await db.execute(
         select(RaidSignup.run_id, RaidSignup.status, RaidSignup.is_named).where(RaidSignup.run_id.in_(list(found)))
     ):
         found[run_id].spots += status == "accepted"
         found[run_id].signed_up |= not is_named
     return found
+
+
+def places_left(run: RaidRun, people: People, line: RaidRunPrice | None = None, *, but_sent: bool = True) -> int:
+    """How many seats of a run are left, or how many of a line that it sells. With `but_sent` the payments that were sent hold theirs:
+    it is what can be bought. Without it, only who is confirmed does: it is what can be taken."""
+    left = run.seats - people.seats - (people.sent if but_sent else 0)
+    if line is not None and line.max_sold is not None:
+        left = min(left, line.max_sold - people.taken[line.id] - (people.sent_of[line.id] if but_sent else 0))
+    return max(0, left)
+
+
+def left_to_buy(run: RaidRun, people: People) -> int:
+    """How many seats somebody can still buy. The maximums of the types can add up to fewer than the seats of the run, and a type can be off."""
+    types = sum(places_left(run, people, line) for line in run.prices if line.kind == "seat" and line.is_active)
+    return min(places_left(run, people), types)
 
 
 @dataclass
@@ -111,7 +155,8 @@ async def as_it_is(db: AsyncSession, run: RaidRun) -> AsItIs:
 def moments(run: RaidRun) -> dict[str, tuple[datetime, datetime | None]]:
     """When each notice with an hour is told, and until when it is of any use (raid_notices.py says them)."""
     return {
-        "limit": (run.cancel_until, run.start_at), "sales": (run.sales_close_at, run.start_at),
+        "last_call": (run.cancel_until - LAST_CALL, run.cancel_until), "limit": (run.cancel_until, run.start_at),
+        "sales": (run.sales_close_at, run.start_at),
         "soon": (run.start_at - REMINDED, run.start_at), "late": (run.start_at + LATE, None),
     }
 
@@ -344,6 +389,8 @@ def _write(run: RaidRun, raid: Service, data: RunWrite) -> None:
     """What the form says, but for what the run sells and who leads it."""
     before, now = (run.start_at, run.cancel_until, run.sales_close_at), _dates(data)
     run.start_at, run.cancel_until, run.sales_close_at = now
+    if now[:2] != before[:2]:  # and not for the sales alone: the next delay would count from now, and not from the date of the limit
+        run.agreed_start_at = run.start_at
     if now != before:
         _start_the_notices_again(run)
     run.service, run.region, run.armor = raid, data.region, data.armor
@@ -419,22 +466,63 @@ async def edit_run(db: AsyncSession, number: int, data: RunEdit, admin: User) ->
     return run
 
 
-async def _refuse_with_customers(db: AsyncSession, run: RaidRun, what: str) -> None:
-    """Moving a run or cancelling it gives the customers their gold back, and there is no way to do that for a seat yet."""
-    if await db.scalar(
+async def set_seats(db: AsyncSession, number: int, data: RunSeats, admin: User) -> RaidRun:
+    """Room for more customers, or for fewer, without the rest of the form. The caller commits."""
+    run = await lock_run(db, number, data)
+    taken, before = (await people_in(db, [run]))[run.id].seats, run.seats
+    if data.seats < taken:
+        raise HTTPException(409, f"{taken} seats of {run.name} are taken: it cannot have fewer")
+    if (people := data.seats + run.boosters) > run.service.raid_max_players:
+        raise HTTPException(
+            400, f"{data.seats} seats and {run.boosters} boosters are {people} people, and {run.service.raid_max_players} fit in "
+            f"{run.service.name}",
+        )
+    if high := next((line for line in run.prices if line.is_active and line.kind == "seat" and (line.max_sold or 0) > data.seats), None):
+        raise HTTPException(409, f"“{high.name}” has a maximum of {high.max_sold}: change it on the website first")
+    if data.seats == before:
+        return run
+    run.seats = data.seats
+    run.version += 1
+    await log_run(db, AuditAction.RAID_RUN_UPDATED, run, admin, {"changes": {"seats": {"old": before, "new": run.seats}}})
+    return run
+
+
+async def _has_customers(db: AsyncSession, run: RaidRun) -> bool:
+    return await db.scalar(
         select(Order.id).where(Order.raid_run_id == run.id, Order.status != OrderStatus.CANCELLED).limit(1)
-    ):
-        raise HTTPException(409, f"{run.name} has customers, so it cannot be {what}")
+    ) is not None
+
+
+def _with_another_date(run: RaidRun, start_at: datetime, now: datetime, has_customers: bool) -> tuple[datetime, datetime, datetime]:
+    """The limits keep their distance. Who has a seat gets TO_DECIDE at least to cancel it, until the sales close."""
+    closes, limit = run.sales_close_at + (start_at - run.start_at), start_at - (run.agreed_start_at - run.cancel_until)
+    if has_customers and closes <= now:
+        raise HTTPException(
+            400, f"{run.name} would start too soon: its customers need time to cancel, and its sales would have closed already. Choose a "
+            "later date, or cancel it",
+        )
+    dates = start_at, min(closes, max(limit, now + TO_DECIDE) if has_customers else limit), closes
+    _check_dates(*dates)
+    return dates
 
 
 async def move_run(db: AsyncSession, number: int, data: RunMove, admin: User) -> RaidRun:
-    """Another date. Its limits stay at the same distance from it. The caller commits."""
+    """Another date. A short delay is counted from the date that the limit to cancel was agreed with, so several of them are not a longer
+    one. The caller commits."""
     run = await lock_run(db, number, data)
-    await _refuse_with_customers(db, run, "moved")
     _refuse_past(data.start_at)
-    before, later = run.start_at, data.start_at - run.start_at
-    dates = (data.start_at, run.cancel_until + later, run.sales_close_at + later)
-    _check_dates(*dates)
+    before, now, has_customers = run.start_at, _utc_now_naive(), await _has_customers(db, run)
+    is_short, later = has_customers and timedelta() <= data.start_at - run.agreed_start_at <= SHORT_DELAY, data.start_at - before
+    if is_short and run.cancel_until <= now:
+        # The same night. Who had lost the right to their gold does not have it again for it, and sales that were closed stay closed
+        dates = data.start_at, run.cancel_until, run.sales_close_at + (later if run.sales_close_at > now else timedelta())
+    elif is_short:  # nobody has lost anything yet: the limit goes with the run
+        dates, run.agreed_start_at = (data.start_at, run.cancel_until + later, run.sales_close_at + later), data.start_at
+    else:
+        dates, run.agreed_start_at = _with_another_date(run, data.start_at, now, has_customers), data.start_at
+        # Who could not come said it of the other date. With this one they decide again
+        seats = select(Order.id).where(Order.raid_run_id == run.id)
+        await db.execute(update(RaidSeat).where(RaidSeat.order_id.in_(seats), RaidSeat.is_absent).values(is_absent=False))
     run.start_at, run.cancel_until, run.sales_close_at = dates
     _start_the_notices_again(run)
     run.version += 1
@@ -443,9 +531,9 @@ async def move_run(db: AsyncSession, number: int, data: RunMove, admin: User) ->
 
 
 async def cancel_run(db: AsyncSession, number: int, data: RunVersion, admin: User) -> RaidRun:
-    """It is final. Whoever waited for an answer to their sign-up has one. The caller commits."""
+    """It is final. Whoever waited for an answer to their sign-up has one, and who has a seat gets everything back after the commit
+    (raid_seats.follow_run). The caller commits."""
     run = await lock_run(db, number, data)
-    await _refuse_with_customers(db, run, "cancelled")
     run.status, run.ended_at = "cancelled", _utc_now_naive()
     run.version += 1
     await db.execute(
@@ -487,22 +575,18 @@ async def as_public(db: AsyncSession, runs: Sequence[RaidRun]) -> list[dict]:
     now, shown = _utc_now_naive(), []
     for run in runs:
         there, sale = people[run.id], sales[run.service_id]
-        seats_left = max(0, run.seats - there.seats)
-
-        def left(line: RaidRunPrice) -> int:
-            return seats_left if line.max_sold is None else max(0, min(line.max_sold - there.taken[line.id], seats_left))
-
         is_on = is_coming(run, now) and run.sales_close_at > now
         shown.append({
             **{name: getattr(run, name) for name in (
                 "number", "name", "status", "region", "armor", "start_at", "cancel_until", "sales_close_at", "seats", "boosters",
             )},
-            "service": RunRaid.model_validate(run.service), "seats_left": seats_left,
-            "sales": "coming_soon" if is_on else "closed",  # nobody can buy a seat until a run can be played to its end
+            "service": RunRaid.model_validate(run.service), "seats_left": left_to_buy(run, there),
+            "sales": ("open" if SEATS_ON_SALE else "coming_soon") if is_on else "closed",
             "sale": RunSale.model_validate(sale) if sale and is_on else None,
             "sells": [
                 SoldInRun(
-                    id=line.id, kind=line.kind, name=line.name, description=line.description, full_price=line.price, left=left(line),
+                    id=line.id, kind=line.kind, name=line.name, description=line.description, full_price=line.price,
+                    left=places_left(run, there, line), armors=there.armors[line.id],
                     # An item adds its whole price: the sale is of the raid
                     price=sale_price(line.price, sale) if sale and is_on and line.kind == "seat" else line.price,
                 ) for line in run.prices if line.is_active

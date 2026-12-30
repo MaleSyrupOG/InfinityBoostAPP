@@ -199,6 +199,8 @@ async def set_order_team(
         raise HTTPException(status_code=404, detail="Order not found")
     if order.status not in (OrderStatus.PENDING, OrderStatus.CONFIRMED):
         raise HTTPException(409, "The boosters needed can only change before the roll")
+    if order.raid_run:
+        raise HTTPException(409, f"This order is a seat of {order.raid_run.name}: the run says how many boosters go")
     in_the_order = await db.scalar(select(OrderBooster.id).where(
         OrderBooster.order_id == order.id, OrderBooster.status.notin_(FORMER_BOOSTER_STATUSES),
     ).limit(1))
@@ -498,7 +500,10 @@ async def confirm_order_payment(
     response = OrderOwnerResponse.model_validate(order)
 
     await db.commit()
-    await announce_status(db, order, OrderStatus.PENDING, background_tasks)
+    if order.status == OrderStatus.CANCELLED:  # no seat was left for it, and the admin gives the gold back
+        await announce_end(db, order, background_tasks)
+    else:
+        await announce_status(db, order, OrderStatus.PENDING, background_tasks)
 
     # Fire-and-forget WebSocket notification
     try:

@@ -1,3 +1,4 @@
+import type { SeatOfOrder } from './raids'
 import { api } from './client'
 import type { GameRole } from '../../utils/wow-constants'
 
@@ -149,10 +150,13 @@ export interface Order {
   reorder_from_id: string | null
   // Loyalty discount snapshot
   affiliate_balance_used?: number
+  loyalty_balance_used?: number
   loyalty_discount_percentage?: number | null
   loyalty_tier_at_creation?: string | null
   loyalty_discount_gold?: number | null
   loyalty_discount_display?: string | null
+  /** What it bought in the run of a raid. Null: it is any other order. */
+  seat?: SeatOfOrder | null
 }
 
 export type TransitionType = 'status' | 'step'

@@ -23,6 +23,7 @@ import HandOverDecision, { type Deciding } from '../../components/admin/HandOver
 import HandOverForm from '../../components/admin/HandOverForm'
 import ConfirmPaymentDialog from '../../components/admin/ConfirmPaymentDialog'
 import GoldCode, { NO_CODE, cameWith, saysCode } from '../../components/admin/GoldCode'
+import NoSeatLeft, { seatGone } from '../../components/admin/NoSeatLeft'
 import LateGold from '../../components/admin/LateGold'
 import { formatUtcTime } from '../../utils/orderTime'
 import { isCollected, isWhole } from '../../utils/handOver'
@@ -67,9 +68,9 @@ function DetailRow({
 }) {
   const valueClass = className ?? (gold ? 'text-wow-gold' : green ? 'text-green-400' : 'text-white')
   return (
-    <div className="flex justify-between items-center">
+    <div className="flex justify-between items-center gap-3">
       <span className="text-gray-400 text-sm">{label}</span>
-      {children ?? <span className={`text-sm ${mono ? 'font-mono' : ''} ${valueClass}`}>{value}</span>}
+      {children ?? <span className={`text-sm text-right min-w-0 break-words ${mono ? 'font-mono' : ''} ${valueClass}`}>{value}</span>}
     </div>
   )
 }
@@ -228,7 +229,7 @@ export default function OrderDetail() {
   const canUndo = managesPayments && !!gold && order.gold_paid > 0 && !order.refund?.sent_at && ['pending', 'confirmed', 'rolling', 'cancelled'].includes(order.status)
   // Somebody paid the advertiser, and an admin collects it since
   const canBePaid = managesPayments && !!gold && !order.gold_paid && !order.refund?.sent_at && ['to_collect', 'moved', 'closed'].includes(gold.state) && ['pending', 'cancelled'].includes(order.status)
-  const canAssign = !(order.required_boosters > 1) && !order.booster_id && order.status !== 'cancelled' && order.status !== 'completed'
+  const canAssign = !order.seat && !(order.required_boosters > 1) && !order.booster_id && order.status !== 'cancelled' && order.status !== 'completed'
   const canReassign = canReassignBooster(order)
   const canSetTeam = canChangeTeam(order)
   // A service says what it needs. Without one, whoever sets the price knows it.
@@ -240,8 +241,9 @@ export default function OrderDetail() {
   // While it can be changed, a team is shown with the panel that changes it.
   const hasOpenTeam = isMultiBoosterOrder(order) && !!order.booster_id && ['confirmed', 'in_progress'].includes(order.status)
   // A team starts when its leader says so, and any other order with whoever does it: the API refuses these.
-  const needsBooster = !isMultiBoosterOrder(order) && !order.booster_id && ['confirmed', 'rolling'].includes(order.status)
-  const refusedTargets = needsBooster ? ['in_progress'] : !isMultiBoosterOrder(order) ? []
+  const needsBooster = !order.seat && !isMultiBoosterOrder(order) && !order.booster_id && ['confirmed', 'rolling'].includes(order.status)
+  // A seat starts and ends with its run, and one that is reserved does not go back
+  const refusedTargets = order.seat ? ['pending', 'rolling', 'in_progress', 'completed'] : needsBooster ? ['in_progress'] : !isMultiBoosterOrder(order) ? []
     : order.status === 'in_progress' ? ['rolling'] : ['rolling', 'in_progress', 'completed']
   const canComplete = order.status === 'in_progress'
   const canCancel = order.status !== 'cancelled' && order.status !== 'completed'
@@ -348,9 +350,18 @@ export default function OrderDetail() {
               <div className="space-y-3">
                 <DetailRow label="Verification Code" value={order.verification_code} mono gold />
                 <DetailRow label="Service" value={order.service_name ?? 'Unknown'} />
-                <DetailRow label="Boosters needed" value={order.required_boosters > 1 && order.role_template_override
-                  ? `${order.required_boosters} (${rolesText(order.role_template_override)})`
-                  : String(order.required_boosters || 1)} />
+                {order.seat ? (
+                  <>
+                    <DetailRow label="Seat" value={`${order.seat.seat}${order.seat.item ? ` with ${order.seat.item}` : ''}${order.seat.is_absent ? ' · cannot come' : ''}`} />
+                    <DetailRow label="Run starts" value={formatUtcTime(order.seat.start_at)} />
+                    <DetailRow label="Cancel for the gold until" value={formatUtcTime(order.seat.cancel_until)} />
+                    <Link to={ROUTES.adminRaidRun(order.seat.run_number)} className="text-sm text-wow-gold hover:underline">See {order.seat.run_name}</Link>
+                  </>
+                ) : (
+                  <DetailRow label="Boosters needed" value={order.required_boosters > 1 && order.role_template_override
+                    ? `${order.required_boosters} (${rolesText(order.role_template_override)})`
+                    : String(order.required_boosters || 1)} />
+                )}
                 <DetailRow label="Character" value={`${order.character_name}-${order.character_realm}`} />
                 <DetailRow label="Faction" value={order.faction.toUpperCase()} />
                 <DetailRow label="Region" value={order.region.toUpperCase()} />
@@ -425,11 +436,11 @@ export default function OrderDetail() {
                     )}
                   </div>
                 )}
-                <DetailRow label="Booster" value={
+                {!order.seat && <DetailRow label="Booster" value={
                   order.booster_id
                     ? order.booster_discord_username ?? boosterMap.get(order.booster_id)?.discord_username ?? 'Unknown'
                     : 'Unassigned'
-                } />
+                } />}
               </div>
             </div>
           </div>
@@ -532,6 +543,7 @@ export default function OrderDetail() {
                   character_received: formData.get('character') as string,
                   realm_received: formData.get('realm') as string,
                   ...cameWith(goldCode),
+                  ...(seatGone(order) ? { give_back: true } : {}),
                 }
                 if (totalGoldValue && parseInt(totalGoldValue) !== order.total_gold) {
                   data.total_gold = parseInt(totalGoldValue)
@@ -543,11 +555,12 @@ export default function OrderDetail() {
               }}
               className="grid grid-cols-1 sm:grid-cols-2 gap-4"
             >
-              <div>
+              {/* An order that ends with its gold given back keeps its price */}
+              {!seatGone(order) && <div>
                 <label className="block text-xs text-gray-400 mb-1">Total Gold for Order</label>
                 <input type="number" name="total_gold" defaultValue={order.total_gold} className="input w-full" />
                 <p className="text-xs text-gray-500 mt-1">Change if final price differs (affects booster cut)</p>
-              </div>
+              </div>}
               <div>
                 <label className="block text-xs text-gray-400 mb-1">Gold Amount Received Now</label>
                 <input type="number" name="amount" defaultValue={order.total_gold - order.gold_paid} className="input w-full" required />
@@ -560,7 +573,8 @@ export default function OrderDetail() {
                 <label className="block text-xs text-gray-400 mb-1">Realm</label>
                 <input type="text" name="realm" className="input w-full" required placeholder="Realm" />
               </div>
-              <div className="sm:col-span-2">
+              <div className="sm:col-span-2 space-y-3">
+                <NoSeatLeft order={order} />
                 <GoldCode order={order} value={goldCode} onChange={setGoldCode} />
               </div>
               {teamWithPayment && (
@@ -581,7 +595,7 @@ export default function OrderDetail() {
                   disabled={mutations.recordPaymentMutation.isPending || !saysCode(goldCode) || (!!teamWithPayment && !!teamProblem(teamWithPayment))}
                   className="text-sm bg-green-600 hover:bg-green-700 px-4 py-2 rounded font-medium disabled:opacity-50 transition-colors"
                 >
-                  {mutations.recordPaymentMutation.isPending ? 'Saving...' : 'Confirm Payment'}
+                  {mutations.recordPaymentMutation.isPending ? 'Saving...' : seatGone(order) ? 'Give the Gold Back' : 'Confirm Payment'}
                 </button>
               </div>
             </form>
@@ -778,7 +792,7 @@ export default function OrderDetail() {
 
       {/* Confirm Payment Confirmation */}
       <ConfirmPaymentDialog
-        order={confirmPaymentTarget}
+        order={confirmPaymentTarget && order}
         team={teamToCheck}
         isPending={mutations.confirmPaymentMutation.isPending}
         onConfirm={mutations.confirmPaymentMutation.mutate}

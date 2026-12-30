@@ -73,6 +73,7 @@ def asked(fake_bot, fake_api, cog):  # noqa: F811
         "get_run_crew", "sign_up_for_run", "withdraw_from_run", "accept_booster", "decline_booster", "change_run_spec", "choose_run_leader",
     )}
     fake_api.responses["get_classes"] = CLASSES
+    fake_api.responses["get_seat"] = lambda *_: {"run": state.page["run"], "cannot_buy": None, "seat": None}  # test_seats.py has the customers
     return state
 
 

@@ -348,6 +348,7 @@ async def _its_time_came(db_session, run: dict) -> None:
     row = await _row(db_session, run)
     later = _now() - timedelta(minutes=1) - row.start_at
     row.start_at, row.cancel_until, row.sales_close_at = [when + later for when in (row.start_at, row.cancel_until, row.sales_close_at)]
+    row.agreed_start_at = row.start_at
     await db_session.commit()
 
 
@@ -619,24 +620,6 @@ async def test_cancelling_is_final(admin_client, schedule, edit, ana, account, d
         assert _why(refused) == (409, f"{run['name']} is cancelled, so it cannot change")
 
 
-@pytest.mark.parametrize("status, is_refused", [
-    (OrderStatus.PENDING, True), (OrderStatus.CONFIRMED, True), (OrderStatus.CANCELLED, False),
-])
-async def test_a_run_with_customers_waits_for_what_gives_their_gold_back(
-    admin_client, schedule, buy, db_session, status, is_refused,  # noqa: F811
-):
-    """Nothing sells a seat yet. Until there is a way to give it back, neither of the two leaves somebody without theirs."""
-    run = await schedule()
-    await buy(await _row(db_session, run), status=status)
-
-    moved, cancelled = await _move(admin_client, run, _in(days=9)), None
-    if is_refused:
-        cancelled = await _cancel(admin_client, run)
-        assert moved.status_code == cancelled.status_code == 409 and "customers" in moved.text + cancelled.text
-    else:
-        assert moved.status_code == 200 and (await _cancel(admin_client, moved.json())).status_code == 200
-
-
 # ------------------------------------------------------------------------------------- who reads what
 
 
@@ -698,11 +681,11 @@ async def test_anybody_reads_the_run_without_what_is_of_the_people_who_work_in_i
         "seats": 8, "seats_left": 8, "boosters": 20, "sales": "coming_soon", "sale": None,
         "sells": [
             {"id": run["sells"][0]["id"], "kind": "seat", "name": "VIP", "description": VIP["description"], "price": 1_200_000,
-             "full_price": 1_200_000, "left": 2},
+             "full_price": 1_200_000, "left": 2, "armors": {}},
             {"id": run["sells"][1]["id"], "kind": "seat", "name": "Shared loot", "description": SHARED["description"],
-             "price": 400_000, "full_price": 400_000, "left": 8},
+             "price": 400_000, "full_price": 400_000, "left": 8, "armors": {}},
             {"id": run["sells"][2]["id"], "kind": "item", "name": "Voidheart", "description": TRINKET["description"],
-             "price": 200_000, "full_price": 200_000, "left": 1},
+             "price": 200_000, "full_price": 200_000, "left": 1, "armors": {}},
         ],
     }
 

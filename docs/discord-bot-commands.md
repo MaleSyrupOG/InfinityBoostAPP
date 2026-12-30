@@ -169,15 +169,26 @@ can do is of the account on the web: they do the same as `/booster/raids` and `/
 
 | Button | Who | What it does |
 |--------|-----|--------------|
+| **Buy a seat** | Everybody but the boosters of the run | Says everything that a customer has to know before they pay: the date, until when a seat is cancelled for its gold, what is left, who gets what and what is not given back. Then it asks for the type of seat, an item if they want one, the class, the faction and the character, and shows the price with the balance that they choose to use. Nothing is ordered before they confirm it. The seat is theirs when its payment is confirmed. **It says "Coming soon" until a run can be played to its end**, "Full" when no seat is left and "Sales closed" after its hour |
 | **Sign up** | Boosters and admins | Says what the run pays at least, what the leader gets, how long it lasts and what is missing. Then it asks for the class, the specialization, the character, whether it has killed bosses of the raid this week, and a note. It also corrects what was written while nobody has answered. Whoever an admin named the leader writes theirs here too |
-| **My raid** | Whoever signed up | How they are in the run, with **Correct it**, **Withdraw** or **I can't come**, which asks first |
-| **Manage** | The leader of the run and the admins with the permission of the orders | Who waits, who goes and what is missing. Accept, accept instead of somebody, decline, take out and another specialization. An admin also chooses another leader. A role that is full or another armor is a warning, and the number of spots the only limit |
-| **I can't come** | Who goes | Under the private message of an hour before |
+| **My raid** | Whoever signed up or has a seat | A booster reads how they are in the run, with **Correct it**, **Withdraw** or **I can't come**, which asks first. A customer reads how their seat is, who leads the run and who invites them, with **Cancel seat** until the limit of the run (they get everything back) and **I can't come (no gold back)** after it |
+| **Manage** | The leader of the run and the admins with the permission of the orders | Who waits, who goes and what is missing. Accept, accept instead of somebody, decline, take out and another specialization. An admin also chooses another leader, reads the payments that wait and the gold that has to go back, changes the number of seats (**Seats**), gives the run another date (**Move**) and cancels it (**Cancel the run**), which gives everything back to its customers. A role that is full or another armor is a warning, and the number of spots the only limit |
+| **I can't come** | Who goes | Under the private message of an hour before. A customer who can still cancel is offered that, and does not lose their gold with it |
+
+A seat has a payment ticket, as any other order, which says what was bought and until when it is cancelled. While somebody else says that
+they paid for the last seat, the ticket says not to send the gold yet, and when it is free again it says how to pay. Who had made the trade
+before they read it can still press **I Sent the Gold**. It closes when the seat is reserved, also without `RAIDS_CHANNEL_ID`, and the customer
+gets in the channel of the run. Paid seats are not in the queue, the rolls nor the lists of orders of the bot:
+the boosters of the run do them.
+
+If gold comes for a seat that somebody else has, `/admin confirm` says so before it asks for anything, and offers **Give the Gold Back**: the
+gold is written down, the order is cancelled, and `/admin refund` gives its customer the receipt. If there is room for one more in the run, an
+admin makes it with **Manage**, and confirms the payment. `/admin arrived` says the same of a mail.
 
 The private channel of a run (`raid-12`) opens in the category of `RAIDS_CHANNEL_ID` with the first booster who is accepted besides the
 leader, or with the first seat. It has who goes and the admins, and one pinned message with all of them. Whoever leaves the run leaves
 the channel, and whoever was not in the server gets in when they join. It is deleted a day after the run ends. No price and no payment is
 ever written there. If Discord does not let the bot open it, the admins hear it once and it is tried again every 10 minutes.
 
-What the boosters and the admins hear of a run is kept until Discord says it: if the bot was off, it says it once when it is back. The
-boosters read it in private, and the admins in the channel of their alerts (`SLA_ALERT_CHANNEL_ID`, or `AUDIT_LOG_CHANNEL_ID`).
+What everybody hears of a run is kept until Discord says it: if the bot was off, it says it once when it is back. The boosters and the
+customers read it in private, and the admins in the channel of their alerts (`SLA_ALERT_CHANNEL_ID`, or `AUDIT_LOG_CHANNEL_ID`).

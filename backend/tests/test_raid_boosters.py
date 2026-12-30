@@ -358,6 +358,47 @@ async def test_nobody_else_answers(side, schedule, ana, bea, cruz, account, ask,
     assert (await ask(side, ana, "POST", run, "leader", json={"user_id": str(bea.id)})).status_code == 403
 
 
+@BOTH
+async def test_only_an_admin_of_the_orders_changes_the_run(side, schedule, ana, bea, account, admin_user, ask, done):  # noqa: F811
+    """Its seats, its date and its end: the leader does not, nor an admin of other things."""
+    run = await schedule(leader=_leads(ana))
+    clerk = await account("Clerk", role=UserRole.ADMIN, roles=["customer", "admin"], admin_permissions=[MANAGE_CATALOG])
+    later = _in(days=9)
+
+    for path, body in (("seats", {"seats": 9}), ("move", {"start_at": later}), ("cancel", {})):
+        for who in (ana, bea, clerk):
+            assert (await ask(side, who, "POST", run, path, json={**body, "version": run["version"]})).status_code == 403
+    page = await done(side, admin_user, "POST", run, "seats", json={"seats": 9, "version": run["version"]})
+    assert (page["run"]["seats"], page["version"]) == (9, run["version"] + 1)
+    stale = await ask(side, admin_user, "POST", run, "move", json={"start_at": later, "version": run["version"]})
+    assert stale.status_code == 409 and "Somebody has changed" in stale.json()["detail"]
+    page = await done(side, admin_user, "POST", run, "move", json={"start_at": later, "version": page["version"]})
+    assert page["run"]["start_at"] == later
+    page = await done(side, admin_user, "POST", run, "cancel", json={"version": page["version"]})
+    assert page["run"]["status"] == "cancelled"
+
+
+@pytest.mark.parametrize("seats, says", [
+    (11, "11 seats and 20 boosters are 31 people, and 30 fit in"), (1, "“VIP” has a maximum of 2: change it on the website first"),
+])
+async def test_the_seats_that_do_not_fit_are_refused(seats, says, schedule, admin_user, ask):
+    run = await schedule()
+
+    status, why = _why(await ask("web", admin_user, "POST", run, "seats", json={"seats": seats, "version": run["version"]}))
+
+    assert status in (400, 409) and says in why
+
+
+async def test_there_are_no_fewer_seats_than_customers(schedule, form, buy, account, admin_user, ask, db_session):  # noqa: F811
+    run = await schedule(sells=[form()["sells"][1]])
+    for number in range(2):
+        await buy(await _row(db_session, run), "Shared loot", customer_id=(await account(f"C{number}")).id)
+
+    status, why = _why(await ask("web", admin_user, "POST", run, "seats", json={"seats": 1, "version": run["version"]}))
+
+    assert (status, why) == (409, f"2 seats of {run['name']} are taken: it cannot have fewer")
+
+
 async def test_a_leader_who_cannot_play_any_more_answers_nobody(schedule, ana, bea, ask, signs_up, db_session):
     run = await schedule(leader=_leads(ana))
     await signs_up(bea, run)
@@ -640,6 +681,7 @@ async def test_the_table_has_who_waits_and_who_goes(schedule, ana, bea, cruz, ad
         assert (page["waiting"], page["can_manage"], page["can_choose_leader"]) == (1, True, who is admin_user)
         assert page["customers"] == [{
             "character_name": "Thrall", "character_realm": "Draenor", "character_class": "shaman", "armor": "mail", "seat": "VIP", "item": "Voidheart",
+            "is_absent": False,
         }]
 
 

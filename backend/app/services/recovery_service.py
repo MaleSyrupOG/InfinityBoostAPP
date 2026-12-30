@@ -29,6 +29,7 @@ async def scan_transitional_orders(db: AsyncSession) -> list[dict]:
     # 1. Expired rolls: ROLLING with roll_ends_at in the past
     expired_rolls = await db.execute(
         select(Order).where(
+            Order.takes_a_booster,
             Order.status == OrderStatus.ROLLING,
             Order.roll_ends_at.isnot(None),
             Order.roll_ends_at < now,
@@ -47,6 +48,7 @@ async def scan_transitional_orders(db: AsyncSession) -> list[dict]:
     stale_assigned_threshold = now - timedelta(hours=24)
     stale_assigned = await db.execute(
         select(Order).where(
+            Order.takes_a_booster,
             Order.status == OrderStatus.CONFIRMED,
             Order.booster_id.isnot(None),
             Order.updated_at < stale_assigned_threshold,
@@ -66,6 +68,7 @@ async def scan_transitional_orders(db: AsyncSession) -> list[dict]:
     stale_progress_threshold = now - timedelta(hours=24)
     stale_progress = await db.execute(
         select(Order).where(
+            Order.takes_a_booster,
             Order.status == OrderStatus.IN_PROGRESS,
             or_(
                 and_(Order.step_updated_at.isnot(None), Order.step_updated_at < stale_progress_threshold),
@@ -88,6 +91,7 @@ async def scan_transitional_orders(db: AsyncSession) -> list[dict]:
     terminal_statuses = [OrderStatus.COMPLETED, OrderStatus.CANCELLED]
     very_old = await db.execute(
         select(Order).where(
+            Order.takes_a_booster,
             Order.status.notin_(terminal_statuses),
             Order.updated_at < very_old_threshold,
         )

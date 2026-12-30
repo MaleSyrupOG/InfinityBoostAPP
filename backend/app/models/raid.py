@@ -22,6 +22,10 @@ KINDS = ("seat", "item")
 TAKES_A_SEAT = (OrderStatus.CONFIRMED, OrderStatus.IN_PROGRESS, OrderStatus.COMPLETED)
 
 
+def _its_start(context) -> datetime:
+    return context.get_current_parameters()["start_at"]
+
+
 def _one_of(column: str, values: tuple[str, ...]) -> str:
     return f"{column} IN ({', '.join(repr(value) for value in values)})"
 
@@ -60,6 +64,8 @@ class RaidRun(Base):
     status: Mapped[str] = mapped_column(String(20), default="scheduled", server_default="scheduled", index=True)
     start_at: Mapped[datetime] = mapped_column(DateTime, index=True)
     cancel_until: Mapped[datetime] = mapped_column(DateTime)
+    # The start that its limit to cancel was counted from. A short delay does not open the limit again, so the start can be later
+    agreed_start_at: Mapped[datetime] = mapped_column(DateTime, default=_its_start)
     sales_close_at: Mapped[datetime] = mapped_column(DateTime)
     seats: Mapped[int] = mapped_column(Integer)
     boosters: Mapped[int] = mapped_column(Integer)
@@ -139,6 +145,12 @@ class RaidSeat(Base):
     item_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True), ForeignKey("raid_run_prices.id"), nullable=True, index=True
     )
+    # What the item added to the price of the order, with the loyalty discount off: it goes back if the item does not drop
+    item_gold: Mapped[int] = mapped_column(BigInteger, default=0, server_default="0")
+    # Their customer said, too late to cancel, that they cannot come
+    is_absent: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
+    # They read that they do not send the gold yet: somebody else says that they paid for the same. No time to pay runs meanwhile
+    told_to_wait: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
 
 
 class RaidSignup(Base):

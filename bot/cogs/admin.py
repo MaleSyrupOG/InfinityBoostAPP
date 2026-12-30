@@ -7,7 +7,8 @@ from discord.ext import commands
 from cogs.base import BaseCog, is_admin, refused
 from cogs.orders import add_how_to_pay, add_payment_deadline, asks_for_gold, sent_button
 from gold import (
-    STAYED, WITHOUT_CODE, CodeView, GiverView, ReturnView, ask_for_code, ask_to_return, ask_who_gave_it, nothing_to_return, write_down,
+    STAYED, WITHOUT_CODE, CodeView, GiveBackView, GiverView, ReturnView, ask_for_code, ask_to_give_back, ask_to_return, ask_who_gave_it,
+    nothing_to_return, write_down,
 )
 from gold_by_mail import ArrivedView, what_arrived
 from paid_to_advertiser import named
@@ -228,6 +229,8 @@ class AdminCog(BaseCog):
             sent["arrived_before"] = gold["gold_paid"]  # what they read here: another admin can write the same gold meanwhile
         if gold.get("collected_by") and not given_by:
             await interaction.followup.send(embed=ask_who_gave_it(gold, sent), view=GiverView(self.api, gold, sent), ephemeral=True)
+        elif (gold.get("seat") or {}).get("no_seat_left"):
+            await interaction.followup.send(embed=ask_to_give_back(gold, sent), view=GiveBackView(self.api, gold, sent), ephemeral=True)
         elif code:
             await write_down(interaction, self.api, gold, sent)
         else:

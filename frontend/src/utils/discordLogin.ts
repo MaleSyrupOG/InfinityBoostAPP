@@ -21,7 +21,10 @@ const getDiscordRedirectUri = () => {
 }
 
 /** The one way into the app: every login button calls this. */
-export async function loginWithDiscord(): Promise<void> {
+export const loginWithDiscord = (): Promise<void> => loginAndGoTo('/dashboard')
+
+/** The same, for a page that somebody wants to go on with. */
+export async function loginAndGoTo(page: string): Promise<void> {
   if (localDemo) {
     window.location.assign('/local/')
     return
@@ -31,7 +34,7 @@ export async function loginWithDiscord(): Promise<void> {
     return
   }
   try {
-    const state = await buildOAuthState('/dashboard')
+    const state = await buildOAuthState(page)
     const params = new URLSearchParams({
       client_id: DISCORD_CLIENT_ID,
       redirect_uri: getDiscordRedirectUri(),

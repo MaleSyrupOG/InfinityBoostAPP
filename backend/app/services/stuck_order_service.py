@@ -42,6 +42,7 @@ async def check_stuck_orders(db: AsyncSession) -> list[dict]:
         select(Order)
         .options(selectinload(Order.booster), selectinload(Order.service))
         .where(
+            Order.takes_a_booster,
             Order.status == OrderStatus.CONFIRMED,
             Order.booster_id.isnot(None),
             Order.updated_at < start_threshold,
@@ -68,6 +69,7 @@ async def check_stuck_orders(db: AsyncSession) -> list[dict]:
         select(Order)
         .options(selectinload(Order.booster), selectinload(Order.service))
         .where(
+            Order.takes_a_booster,
             Order.status == OrderStatus.IN_PROGRESS,
             or_(
                 Order.step_updated_at < completion_threshold,
@@ -95,6 +97,7 @@ async def check_stuck_orders(db: AsyncSession) -> list[dict]:
         select(Order)
         .options(selectinload(Order.booster), selectinload(Order.service))
         .where(
+            Order.takes_a_booster,
             Order.status == OrderStatus.ROLLING,
             Order.roll_ends_at.isnot(None),
             Order.roll_ends_at < now,

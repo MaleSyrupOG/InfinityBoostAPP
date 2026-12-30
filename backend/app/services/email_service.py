@@ -291,6 +291,27 @@ def send_order_status_update(
 
 
 @_as_text
+def send_seat_notice(to_email: str, customer_name: str, order_number: str, service_name: str, title: str, message: str) -> bool:
+    """Send email about a seat in the run of a raid, in the words of the bell and of Discord (raid_notices.py)."""
+    content = f"""
+    <h1 style="margin: 0 0 16px; font-size: 20px; font-weight: 600; color: #ffffff;">
+        {title}
+    </h1>
+    <p style="margin: 0 0 24px; font-size: 14px; color: #9ca3af; line-height: 1.6;">
+        Hi {customer_name}, this is about your order <span style="color: #d4a017; font-weight: 600;">{order_number}</span>. {message}
+    </p>
+
+    {get_button_html("See Your Seat", f"{FRONTEND_URL}/lookup?order={order_number}")}
+    """
+
+    return send_email(
+        to_email=to_email,
+        subject=f"{title} - {order_number}",
+        html_content=get_base_template(content, f"{title}: {service_name}")
+    )
+
+
+@_as_text
 def send_payment_again(to_email: str, customer_name: str, order_number: str, service_name: str, todo: str) -> bool:
     """Send email when an order goes back to wait for its payment."""
     content = f"""

@@ -1,6 +1,7 @@
 """What the people of a run are told: each one once, on the web and in Discord, whoever changed the run and from wherever.
 
 tell_change compares how the run was when it was locked with how it is, so a new way of changing it says the same without asking for it.
+What a customer hears of their seat is here too, and it opens the page of their order.
 run_raid_notices is the pass that tells the ones with an hour. The table of who hears what is in
 docs/superpowers/specs/2026-12-27-runs-de-raid-design.md.
 """
@@ -13,15 +14,19 @@ from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.notification import NotificationType
-from app.models.order import Order, OrderStatus, _utc_now_naive
-from app.models.raid import RaidRun
+from app.models.order import Order, OrderStatus, OrderTransitionHistory, _utc_now_naive
+from app.models.raid import TAKES_A_SEAT, RaidRun, RaidRunPrice, RaidSeat
 from app.models.user import User
-from app.permissions import MANAGE_ORDERS
+from app.permissions import MANAGE_ORDERS, MANAGE_PAYMENTS
 from app.services.admin_notices import Discord, tell_admins
-from app.services.notification_service import notify_person, time_mark
-from app.services.push_service import push_soon
+from app.services.bot_webhook import TICKET_RETRIES, tell_bot
+from app.services import email_service
+from app.services.notification_service import notify_person, order_page, time_mark
+from app.services.payment_deadline import waits_for_receiver
+from app.services.push_service import in_utc, push_soon
 from app.services.raid_crew import estimates
-from app.services.raid_runs import REMINDED, WITH_ITS_RAID, AsItIs, Place, as_it_is, as_public, moments, why_not_play
+from app.services.raid_runs import LAST_CALL, REMINDED, WITH_ITS_RAID, AsItIs, Place, as_it_is, as_public, moments, why_not_play
+from app.services.state_machine import FROM_DISCORD
 from app.websocket import manager
 from app.wow_classes import plays
 
@@ -116,7 +121,7 @@ async def tell_change(db: AsyncSession, run: RaidRun, now: AsItIs, by: User, tas
     was = run.was or AsItIs()
     people = {who.id: who for who in await db.scalars(select(User).where(User.id.in_(list(now.places))).order_by(User.discord_username))}
     in_it = {who for places in (was.places, now.places) for who, place in places.items() if place.status in IN_IT}
-    await _refresh_pages(db, run, [people[who] for who in in_it])
+    await refresh_pages(db, run, [people[who] for who in in_it])
     leader = people.get(now.leader_id)
     for who in people.values():
         before, after = was.places.get(who.id), now.places[who.id]
@@ -139,6 +144,8 @@ async def tell_change(db: AsyncSession, run: RaidRun, now: AsItIs, by: User, tas
             "led it until now. Choose another one.",
             tasks, call=False, but=by,
         )
+    if was.start_at and now.start_at != was.start_at:
+        await _tell_customers_the_date(db, run, was.start_at, tasks)
     await db.commit()
 
 
@@ -160,7 +167,7 @@ async def _tell_who_left(
     await _tell_admins(db, run, f"{run.name} Has No Leader" if led else title, f"{message} {why}: choose another one.", tasks, but=who)
 
 
-async def _refresh_pages(db: AsyncSession, run: RaidRun, people: list[User]) -> None:
+async def refresh_pages(db: AsyncSession, run: RaidRun, people: list[User]) -> None:
     """A live message for who is in the run, or was until now, and for the admins. It only says which run: each page reads what it may."""
     message, reached = {"type": "raid_update", "data": {"run_number": run.number}}, set()
     customers = await db.scalars(
@@ -185,7 +192,178 @@ async def tell_no_channel(db: AsyncSession, run: RaidRun, tasks: BackgroundTasks
     )
 
 
+# ------------------------------------------------------------------------------------------ the customers
+
+
+def _in_its_page(run: RaidRun) -> str:
+    return f"{_called(run)}, of {time_mark(run.start_at)}"
+
+
+async def _tell_customer(
+    db: AsyncSession, run: RaidRun, order: Order, title: str, message: str, look: str, tasks: BackgroundTasks, *,
+    kind: NotificationType = NotificationType.PROGRESS_UPDATE, until: datetime | None = None,
+) -> None:
+    """The customer of a seat: in the bell, in their open pages, on their phone, by email and in Discord, also if the bot is off now."""
+    who, url, number = await db.get(User, order.customer_id), order_page(order.order_number), order.order_number
+    await notify_person(db, who, kind, title, message, tasks, order=order, status=look, url=url, until=until or _is_of_use_until(run))
+    push_soon(user_id=who.id, title=title, body=message, url=url, tag=f"run-{run.number}")
+    if who.email and who.email_order_updates:
+        email_service.mail_soon(
+            email_service.send_seat_notice, to_email=who.email, customer_name=who.discord_username, order_number=number,
+            service_name=_called(run), title=title, message=in_utc(message),
+        )
+
+
+async def _with_a_seat(db: AsyncSession, run: RaidRun, *, paid: bool) -> list[Order]:
+    """The orders of the customers of a run: the ones whose seat is reserved, or all that are not cancelled."""
+    status = Order.status.in_(TAKES_A_SEAT) if paid else Order.status != OrderStatus.CANCELLED
+    return list(await db.scalars(select(Order).where(Order.raid_run_id == run.id, status).order_by(Order.created_at)))
+
+
+async def _cannot_come(db: AsyncSession, run: RaidRun) -> set[UUID]:
+    """The orders of the customers who said that they cannot come."""
+    return set(await db.scalars(
+        select(RaidSeat.order_id).join(Order, Order.id == RaidSeat.order_id).where(Order.raid_run_id == run.id, RaidSeat.is_absent)
+    ))
+
+
+async def _run_of(db: AsyncSession, order: Order) -> RaidRun:
+    return await db.scalar(select(RaidRun).where(RaidRun.id == order.raid_run_id).options(*WITH_ITS_RAID).execution_options(populate_existing=True))
+
+
+async def _who_invites(db: AsyncSession, run: RaidRun) -> str:
+    leader = await db.get(User, run.leader_id) if run.leader_id else None
+    if leader is None:
+        return "It has no leader yet."
+    character = (await as_it_is(db, run)).places[leader.id].character
+    return f"{leader.discord_username} leads it" + (f", and {character} invites you in the game." if character else ".")
+
+
+async def tell_reserved(db: AsyncSession, order: Order, tasks: BackgroundTasks) -> None:
+    """The payment of a seat is confirmed, or the balance covers it."""
+    run = await _run_of(db, order)
+    bought = [name for name, in await db.execute(
+        select(RaidRunPrice.name).join(RaidSeat, or_(RaidSeat.run_price_id == RaidRunPrice.id, RaidSeat.item_id == RaidRunPrice.id))
+        .where(RaidSeat.order_id == order.id).order_by(RaidRunPrice.kind.desc())
+    )]
+    can_cancel = run.cancel_until > _utc_now_naive()
+    await _tell_customer(
+        db, run, order, "Seat Reserved",
+        f"Your seat in {_called(run)} is reserved: {' with '.join(bought)}. It starts {time_mark(run.start_at)}. {await _who_invites(db, run)} "
+        + (f"You can cancel it and get everything back until {time_mark(run.cancel_until)}." if can_cancel
+           else "It can no longer be cancelled for gold."),
+        "seat_reserved", tasks, kind=NotificationType.ORDER_CONFIRMED,
+    )
+
+
+async def tell_seat_ended(db: AsyncSession, order: Order, tasks: BackgroundTasks) -> None:
+    """A seat is cancelled, whoever did it and why. What they read says what comes back to them and how."""
+    run = await _run_of(db, order)
+    reason = await db.scalar(
+        select(OrderTransitionHistory.reason).where(
+            OrderTransitionHistory.order_id == order.id, OrderTransitionHistory.to_value == OrderStatus.CANCELLED.value,
+            OrderTransitionHistory.reason.is_distinct_from(FROM_DISCORD),  # it says from where, and not why
+        ).order_by(OrderTransitionHistory.created_at.desc()).limit(1)
+    )
+    reason, title = (reason or "").rstrip("."), "Seat Cancelled"
+    if run.status == "cancelled":
+        title, message = f"{run.name} Is Cancelled", f"{_in_its_page(run)}, is cancelled, and your seat with it."
+    elif reason.startswith("Do not send the gold"):
+        title, message = "Do Not Send the Gold", f"{reason}. Your order {order.order_number} is cancelled, and you owe nothing."
+    else:
+        message = f"Your seat in {_in_its_page(run)}, is cancelled{f': {reason}' if reason else ''}."
+    if order.gold_paid:
+        message += f" An admin gives you your {order.gold_paid:,}g back in the game, with a code to confirm that you have it."
+    elif order.payment_submitted_at:  # no admin had found it yet
+        message += " If you sent its gold already, an admin gives it back when it arrives."
+    if order.balance_used:
+        message += f" {order.balance_used:,}g of balance is in your account again."
+    await _tell_customer(
+        db, run, order, title, message, OrderStatus.CANCELLED.value, tasks, kind=NotificationType.ORDER_CANCELLED,
+        until=_utc_now_naive() + WAITS,
+    )
+
+
+async def tell_gold_to_give_back(db: AsyncSession, order_ids: list[UUID], tasks: BackgroundTasks) -> None:
+    """The gold of some seats of a run that are cancelled: who pays hears it once for all of them."""
+    rows = (await db.execute(
+        select(Order, User.discord_username).join(User, User.id == Order.customer_id).where(Order.id.in_(order_ids)).order_by(Order.created_at)
+    )).all()
+    if not rows:
+        return
+    run, whose = await _run_of(db, rows[0][0]), ", ".join(f"{order.order_number} ({name}) {order.gold_paid:,}g" for order, name in rows)
+    total = sum(order.gold_paid for order, _ in rows)
+    what = "a seat that is" if len(rows) == 1 else f"{len(rows)} seats that are"
+    await tell_admins(
+        db, MANAGE_PAYMENTS, "Gold to Give Back",
+        f"{total:,}g of {what} cancelled in {_called(run)} goes back to {'its customer' if len(rows) == 1 else 'their customers'}: {whose}. "
+        "Open each order to give it back with its code.",
+        f"/admin/orders/{rows[0][0].id}" if len(rows) == 1 else admin_page(run), tasks=tasks, discord=Discord.CHANNEL, call=True,
+        until=_utc_now_naive() + WAITS,
+    )
+
+
+async def tell_to_wait(db: AsyncSession, run: RaidRun, order: Order, waits: bool, tasks: BackgroundTasks) -> None:
+    """Who has not paid yet: somebody else says that they paid for the last one, or it is free again. Their payment ticket says it too."""
+    if order.discord_channel_id:
+        tasks.add_task(tell_bot, "payment-details", {"order_number": order.order_number}, again_after=TICKET_RETRIES)
+    if waits:
+        await _tell_customer(
+            db, run, order, "Wait, Do Not Send the Gold Yet",
+            f"Somebody says that they paid for the last seat of {_called(run)} that you can have. Do not send the gold of order "
+            f"{order.order_number} yet: you will read here if it is free. No time to pay runs meanwhile. If you have made the trade already, say it on "
+            "the page of the order.",
+            "seat_wait", tasks, until=run.sales_close_at,
+        )
+        return
+    title, due = "You Can Send the Gold Now", f" before {time_mark(order.pay_before)}" if order.pay_before else ""
+    todo = f"Send {'the rest of its gold' if order.gold_paid else 'its gold'}{due}, and it is yours when an admin confirms it."
+    if waits_for_receiver(order):
+        title, todo = "Your Seat Is Free Again", "An admin will tell you which character receives its gold: your time to pay starts then."
+    await _tell_customer(
+        db, run, order, title, f"The seat of order {order.order_number} in {_called(run)} is free. {todo}", "seat_free", tasks, until=run.sales_close_at,
+    )
+
+
+async def tell_absent_customer(db: AsyncSession, run: RaidRun, order: Order, tasks: BackgroundTasks) -> None:
+    """A customer cannot come and does not get their gold back: whoever invites them knows not to wait."""
+    leader = await db.get(User, run.leader_id) if run.leader_id else None
+    title = f"A Customer Cannot Come to {run.name}"
+    message = f"{order.character_name}-{order.character_realm} cannot come to {_in_its_page(run)}. Their seat is paid and stays in the run."
+    if leader and why_not_play(leader) is None:
+        await _tell(db, run, leader, title, message, "run_out", tasks)
+    else:
+        await _tell_admins(db, run, title, message, tasks, call=False)
+
+
+async def _tell_customers_the_date(db: AsyncSession, run: RaidRun, before: datetime, tasks: BackgroundTasks) -> None:
+    now = _utc_now_naive()
+    for order in await _with_a_seat(db, run, paid=False):
+        if order.status == OrderStatus.PENDING and order.payment_submitted_at is None and not order.gold_paid:
+            what = "If you cannot come then, cancel it: you have not paid it yet."
+        elif order.status == OrderStatus.PENDING:
+            what = "If you cannot come then, cancel your order, and you get everything back."
+        elif run.cancel_until > now:
+            what = f"If you cannot come then, cancel your seat before {time_mark(run.cancel_until)}, and you get everything back."
+        else:
+            what = "The limit to cancel for your gold has passed, and it stays as it was."
+        await _tell_customer(
+            db, run, order, f"{run.name} Has Another Date", f"{_called(run)} starts {time_mark(run.start_at)} now, and not {time_mark(before)}. {what}",
+            "run_moved", tasks,
+        )
+
+
 # ------------------------------------------------------------------------------- the notices with an hour
+
+
+async def _tell_last_call(db: AsyncSession, run: RaidRun, now: AsItIs, people: dict, tasks: BackgroundTasks) -> None:
+    for order in await _with_a_seat(db, run, paid=True):
+        await _tell_customer(
+            db, run, order, f"Last Hours to Cancel {run.name}",
+            f"You can cancel your seat in {_in_its_page(run)}, and get everything back, until {time_mark(run.cancel_until)}. After that it is not "
+            "given back, also if you cannot come.",
+            "seat_last_call", tasks, until=run.cancel_until,
+        )
 
 
 async def _tell_limit(db: AsyncSession, run: RaidRun, now: AsItIs, people: dict, tasks: BackgroundTasks) -> None:
@@ -202,11 +380,16 @@ async def _tell_limit(db: AsyncSession, run: RaidRun, now: AsItIs, people: dict,
 
 
 async def _tell_sales(db: AsyncSession, run: RaidRun, now: AsItIs, people: dict, tasks: BackgroundTasks) -> None:
-    unchecked = await db.scalar(select(func.count()).select_from(Order).where(
-        Order.raid_run_id == run.id, Order.status == OrderStatus.PENDING, Order.payment_submitted_at.is_not(None),
-    ))
-    if unchecked:
-        what = "1 payment that nobody has checked" if unchecked == 1 else f"{unchecked} payments that nobody has checked"
+    said = Order.payment_submitted_at.is_not(None)
+    unchecked, in_part = (await db.execute(
+        select(func.count().filter(said), func.count().filter(~said, Order.gold_paid > 0))
+        .where(Order.raid_run_id == run.id, Order.status == OrderStatus.PENDING)
+    )).one()
+    if unchecked or in_part:
+        what = " and ".join(filter(None, (
+            unchecked and f"{unchecked} payment{'s' if unchecked > 1 else ''} that nobody has checked",
+            in_part and ("1 seat that is paid only in part" if in_part == 1 else f"{in_part} seats that are paid only in part"),
+        )))
         await _tell_admins(
             db, run, f"{run.name} Has Payments to Check",
             f"The sales of {_called(run)} are closed, and it has {what}. Check them before it starts, {time_mark(run.start_at)}.",
@@ -229,6 +412,16 @@ async def _tell_soon(db: AsyncSession, run: RaidRun, now: AsItIs, people: dict, 
             "you cannot come, say it now.",
             "run_soon", tasks, until=run.start_at,
         )
+    invites, absent = await _who_invites(db, run), await _cannot_come(db, run)
+    for order in await _with_a_seat(db, run, paid=True):
+        if order.id in absent:
+            continue
+        await _tell_customer(
+            db, run, order, f"{run.name} Starts Soon",
+            f"{_called(run)} starts {time_mark(run.start_at)}. Be there with {order.character_name}-{order.character_realm}. {invites} What you miss "
+            "if you are late is not given back. If you cannot come, say it now.",
+            "seat_soon", tasks, until=run.start_at,
+        )
 
 
 async def _tell_late(db: AsyncSession, run: RaidRun, now: AsItIs, people: dict, tasks: BackgroundTasks) -> None:
@@ -239,7 +432,7 @@ async def _tell_late(db: AsyncSession, run: RaidRun, now: AsItIs, people: dict, 
     await _tell_admins(db, run, title, message, tasks, but=leader)
 
 
-TELL = {"limit": _tell_limit, "sales": _tell_sales, "soon": _tell_soon, "late": _tell_late}
+TELL = {"last_call": _tell_last_call, "limit": _tell_limit, "sales": _tell_sales, "soon": _tell_soon, "late": _tell_late}
 
 
 def _due(run: RaidRun, now: datetime) -> list[str]:
@@ -253,7 +446,7 @@ async def run_raid_notices(db: AsyncSession) -> None:
     them again (services/raid_runs.py)."""
     now = _utc_now_naive()
     runs = await db.scalars(select(RaidRun).where(
-        RaidRun.status == "scheduled", or_(RaidRun.cancel_until <= now, RaidRun.start_at <= now + REMINDED),
+        RaidRun.status == "scheduled", or_(RaidRun.cancel_until <= now + LAST_CALL, RaidRun.start_at <= now + REMINDED),
     ).order_by(RaidRun.start_at))
     due = [(run.id, name) for run in runs for name in _due(run, now)]  # plain ids: a rollback expires every object of the session
     await db.commit()

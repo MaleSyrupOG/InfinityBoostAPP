@@ -410,6 +410,35 @@ class SharedAPIClient:
     async def change_run_spec(self, number: int, booster_id: str, discord_id: int, spec: str) -> dict | None:
         return await self._ask("put", f"/bot/raids/{number}/boosters/{booster_id}/spec?discord_id={discord_id}", {"spec": spec})
 
+    async def get_seat(self, number: int, discord_id: int) -> dict | None:
+        """GET /bot/raids/{number}/seat: the run for whoever wants a seat in it, or has one."""
+        return await self._ask("get", f"/bot/raids/{number}/seat?discord_id={discord_id}")
+
+    async def get_seat_price(self, number: int, discord_id: int, choice: dict) -> dict | None:
+        """POST /bot/raids/{number}/seat/price: what it costs them now. It takes nothing."""
+        return await self._ask("post", f"/bot/raids/{number}/seat/price?discord_id={discord_id}", choice)
+
+    async def buy_seat(self, number: int, user, order: dict) -> dict | None:
+        """POST /bot/raids/{number}/seat. None if no answer came: the order may exist, and asking again with its id gives it."""
+        return await self._ask("post", f"/bot/raids/{number}/seat?discord_id={user.id}", {**order, **self._person(user)})
+
+    async def cancel_seat(self, number: int, discord_id: int) -> dict | None:
+        return await self._ask("post", f"/bot/raids/{number}/seat/cancel?discord_id={discord_id}")
+
+    async def cannot_come_to_run(self, number: int, discord_id: int) -> dict | None:
+        """POST /bot/raids/{number}/seat/absent: it is too late to cancel, and nothing is given back."""
+        return await self._ask("post", f"/bot/raids/{number}/seat/absent?discord_id={discord_id}")
+
+    async def set_run_seats(self, number: int, discord_id: int, changes: dict) -> dict | None:
+        """An admin of the orders. `changes` has the version of the run that they read, as in the two that follow."""
+        return await self._ask("post", f"/bot/raids/{number}/seats?discord_id={discord_id}", changes)
+
+    async def move_run(self, number: int, discord_id: int, changes: dict) -> dict | None:
+        return await self._ask("post", f"/bot/raids/{number}/move?discord_id={discord_id}", changes)
+
+    async def cancel_run(self, number: int, discord_id: int, version: int) -> dict | None:
+        return await self._ask("post", f"/bot/raids/{number}/cancel?discord_id={discord_id}", {"version": version})
+
     async def choose_run_leader(self, number: int, discord_id: int, choice: dict) -> dict | None:
         return await self._ask("post", f"/bot/raids/{number}/leader?discord_id={discord_id}", choice)
 

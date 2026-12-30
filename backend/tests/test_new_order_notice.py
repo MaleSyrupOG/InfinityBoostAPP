@@ -151,4 +151,6 @@ async def test_a_new_route_cannot_forget_it():
 
     # The import from a file sends one message for all its orders, not one each: see test_bulk_import.py.
     assert creators.pop(("services/order_import.py", "_create_order")) is False
+    # Nor the seat of a run: its route tells the admins once it is saved. See test_raid_seats_end.py.
+    assert creators.pop(("services/raid_seats.py", "buy_seat")) is False
     assert creators and all(creators.values()), creators

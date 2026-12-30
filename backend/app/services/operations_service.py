@@ -60,7 +60,7 @@ def when_paid():
 async def current_orders_of(db: AsyncSession, booster_id: uuid.UUID) -> int:
     """How busy a booster is: their own orders and the teams they are in."""
     return await db.scalar(select(func.count(Order.id)).where(
-        booster_order_filter(booster_id), Order.status.in_([OrderStatus.CONFIRMED, OrderStatus.IN_PROGRESS]),
+        booster_order_filter(booster_id), Order.status.in_([OrderStatus.CONFIRMED, OrderStatus.IN_PROGRESS]), Order.takes_a_booster,
     ))
 
 
@@ -1016,7 +1016,9 @@ class OperationsService:
         query = (
             select(Order, when_paid())
             .options(selectinload(Order.service), selectinload(Order.booster))
-            .where(Order.status.in_([OrderStatus.CONFIRMED, OrderStatus.ROLLING, OrderStatus.IN_PROGRESS]))
+            .where(
+                Order.status.in_([OrderStatus.CONFIRMED, OrderStatus.ROLLING, OrderStatus.IN_PROGRESS]), Order.takes_a_booster,
+            )
         )
         if order_id:
             query = query.where(Order.id == order_id)

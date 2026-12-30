@@ -297,7 +297,7 @@ test('why the API refuses an answer is said, and the table is read again', async
 test('an admin opens the table from the panel, and chooses another leader', async ({ page }) => {
   const admin = { ...TABLE, me: null, is_leader: false, can_choose_leader: true };
   const server = await open(page, '/admin/raids', { user: ADMIN, crew: admin });
-  await page.getByRole('link', { name: 'Boosters of RUN-12' }).click();
+  await page.getByRole('link', { name: 'Boosters and seats of RUN-12' }).click();
   await expect(page).toHaveURL('/admin/raids/12');
   await expect(page.getByRole('region', { name: 'Waiting' }).getByRole('listitem', { name: 'Bea' })).toBeVisible();
   await expect(page.getByRole('form', { name: 'Sign up' })).toHaveCount(0);  // here they manage it

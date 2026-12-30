@@ -45,7 +45,81 @@ export interface RaidRun {
   /** What the button of a seat says. */
   sales: string
   sale: { name: string; ends_at: string } | null
-  sells: { id: string; kind: RaidPriceKind; name: string; description: string; price: number; full_price: number; left: number }[]
+  sells: {
+    id: string; kind: RaidPriceKind; name: string; description: string; price: number; full_price: number; left: number
+    /** How many of the customers who have it wear each one. */
+    armors?: Record<string, number>
+  }[]
+}
+
+/** What an order bought in a run, and how that is now. */
+export interface SeatOfOrder {
+  run_number: number
+  run_name: string
+  run_status: string
+  raid: string
+  start_at: string
+  estimated_minutes: number | null
+  cancel_until: string
+  sales_close_at: string
+  seat: string
+  description: string
+  item: string | null
+  item_description: string | null
+  leader: string | null
+  /** Who invites them, in the game. */
+  leader_character: string | null
+  /** Now, and everything that they paid comes back. */
+  can_cancel: boolean
+  /** It is too late for that: they can only say that they cannot come. */
+  can_say_absent: boolean
+  is_absent: boolean
+  /** Its customer can send gold for it now. Not if they said that they sent it, nor with `hold`, nor once its sales are closed. */
+  can_pay: boolean
+  /** They do not send the gold yet: somebody else says that they paid for the last one. */
+  hold: boolean
+  /** Why its payment cannot be confirmed any more. */
+  no_seat_left: string | null
+}
+
+/** A run for whoever wants a seat in it, or has one. */
+export interface SeatPage {
+  run: RaidRun
+  cannot_buy: string | null
+  seat: (SeatOfOrder & { order_id: string; order_number: string; status: string }) | null
+}
+
+export interface SeatChoice {
+  price_id: string
+  item_id: string | null
+  use_affiliate_balance: boolean
+  use_loyalty_balance: boolean
+}
+
+export interface SeatData extends SeatChoice {
+  character_name: string
+  character_realm: string
+  character_class: string
+  faction: string
+  expected_price: number
+  expected_to_pay: number
+  referral_code?: string
+  order_id?: string
+}
+
+/** What a seat costs now to whoever asks. */
+export interface SeatPrice {
+  seat: number
+  full_seat: number
+  item: number
+  price: number
+  loyalty_discount_gold: number
+  loyalty_discount_display: string | null
+  affiliate_balance: number
+  loyalty_balance: number
+  affiliate_balance_used: number
+  loyalty_balance_used: number
+  to_pay: number
 }
 
 export interface AdminRun extends Omit<RaidRun, 'seats_left' | 'sales' | 'sale' | 'sells'> {
@@ -136,6 +210,23 @@ export interface RunCustomer {
   armor: string | null
   seat: string
   item: string | null
+  is_absent?: boolean
+}
+
+/** A seat with its order, reserved or not. Only for the admins of the orders. */
+export interface SeatForAdmins extends RunCustomer {
+  order_id: string
+  order_number: string
+  customer: string
+  total_gold: number
+  /** What arrived: a part of it, if the seat is not reserved. */
+  gold_paid: number
+  balance_used: number
+  is_reserved: boolean
+  is_sent: boolean
+  no_seat_left: string | null
+  /** It is cancelled, and this gold has to go back. */
+  to_give_back: number
 }
 
 /** A run as a booster reads it before they sign up. */
@@ -164,6 +255,7 @@ export interface RunCrew extends RunForBooster {
   crew: CrewMember[] | null
   customers: RunCustomer[] | null
   table: TableRow[] | null
+  seats?: SeatForAdmins[] | null
 }
 
 export interface LeaderData {
@@ -183,6 +275,15 @@ export const crewApi = {
   decline: (number: string, boosterId: string) => api.post<RunCrew>(`/booster/raids/${number}/boosters/${boosterId}/decline`),
   changeSpec: (number: string, boosterId: string, spec: string) => api.put<RunCrew>(`/booster/raids/${number}/boosters/${boosterId}/spec`, { spec }),
   chooseLeader: (number: string, data: LeaderData) => api.post<RunCrew>(`/booster/raids/${number}/leader`, data),
+}
+
+/** The seat of a customer in a run. */
+export const seatsApi = {
+  get: (number: string) => api.get<SeatPage>(`/raids/${number}/seat`),
+  price: (number: number, choice: SeatChoice) => api.post<SeatPrice>(`/raids/${number}/seat/price`, choice),
+  buy: (number: number, data: SeatData) => api.post<{ order_number: string; status: string }>(`/raids/${number}/seat`, data),
+  cancel: (number: number) => api.post<SeatPage>(`/raids/${number}/seat/cancel`),
+  absent: (number: number) => api.post<SeatPage>(`/raids/${number}/seat/absent`),
 }
 
 export const raidsApi = {

@@ -22,6 +22,7 @@ from app.services.collected_orders import collected_by
 from app.services.customer_tier_service import get_customer_completed_count
 from app.services.marketing_service import marketing_service
 from app.services.notification_service import notify_order_status_change
+from app.services import raid_notices, raid_seats
 from app.services.owed_gold import announce_owed
 from app.services.referral_service import announce_reward, pay_reward
 from app.services.roll_service import hand_over
@@ -49,7 +50,9 @@ async def finish_order(db: AsyncSession, order: Order, actor_type: ActorType, ac
     return await settle_completion(db, order)
 
 
-async def announce_end(db: AsyncSession, order: Order, tasks: BackgroundTasks, earned: Earned | None = None) -> None:
+async def announce_end(
+    db: AsyncSession, order: Order, tasks: BackgroundTasks, earned: Earned | None = None, *, by_its_run: bool = False,
+) -> None:
     """After the commit: an order was completed or cancelled, and the same people hear it whoever did it.
 
     The customer reads that it is completed, with the message of Discord that asks for their opinion and closes the
@@ -58,8 +61,19 @@ async def announce_end(db: AsyncSession, order: Order, tasks: BackgroundTasks, e
     cancelled, to the customer and to the boosters, because it closes the ticket with the reason. And the admins of the payments
     read who has to be paid for it, and its advertiser if they kept more than they earned.
     The order is saved, so a notice that fails is only logged.
+
+    A seat of a raid run has its own words, and the others of its run follow. `by_its_run`: it is the run that ended it, and it
+    tells the admins once whose gold goes back.
     """
     completed = order.status == OrderStatus.COMPLETED
+    if order.raid_run_id and not completed:
+        await raid_notices.tell_seat_ended(db, order, tasks)
+        await announce_balance(order)
+        if not by_its_run:
+            if order.gold_paid:
+                await raid_notices.tell_gold_to_give_back(db, [order.id], tasks)
+            await raid_seats.seat_changed(db, order, tasks)
+        return
     service = await db.get(Service, order.service_id) if order.service_id else None
     await tell_customer(db, order, notify_order_status_change(
         db, order, OrderStatus.IN_PROGRESS if completed else OrderStatus.PENDING, order.status,
@@ -193,6 +207,8 @@ async def settle_completion(db: AsyncSession, order: Order) -> Earned:
 async def settle_cancellation(
     db: AsyncSession, order: Order, actor: User | None, actor_name: str = "Discord bot"
 ) -> None:
+    if order.raid_run_id:
+        order.cancellation_dm_sent = True  # raid_notices.tell_seat_ended says it in Discord too, so the bot does not say it by itself
     if order.was_collected:
         # From now on it says why an admin closed it. What was not found before is no answer to who says later that it was paid
         order.payment_rejection_reason = None

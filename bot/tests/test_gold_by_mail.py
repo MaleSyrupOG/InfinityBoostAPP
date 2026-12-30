@@ -312,7 +312,7 @@ async def test_only_what_is_chosen_is_written_down(arrived, fake_api):
     assert (character, admin) == ("Goldvault-Draenor", 888)
     assert mails == [
         {"sender": "Brunobank-Ragnaros", "code": "PAY-7F3K9Q2M", "copper": 800_000_000, "at": 1_798_600_000, "arrived_before": 0,
-         "given_by": given_by, "sure": sure} for given_by, sure in (("customer", False), ("advertiser", True))]
+         "given_by": given_by, "sure": sure, "give_back": False} for given_by, sure in (("customer", False), ("advertiser", True))]
     assert shown.said[-1].description.startswith("2 written down.") and shown.closed == 1
     await _press(shown, "Write Them Down")
     assert len(fake_api.called("write_arrived")) == 1

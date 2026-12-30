@@ -1,0 +1,103 @@
+import { useState } from 'react'
+import { Link } from 'react-router'
+import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { toast } from 'sonner'
+import { seatsApi, type Order, type SeatOfOrder as Seat } from '../../services/api'
+import { ROUTES } from '../../constants/routes'
+import { apiReason } from '../../utils/apiError'
+import { BALANCE_KEYS } from '../../utils/balance'
+import { formatDuration, formatGold, formatMoment, utcDate } from '../../utils/format'
+import { CANCEL_SEAT, CANNOT_COME, SALES_ARE_CLOSED, WAIT_FOR_A_SEAT } from '../../utils/status'
+
+const Fact = ({ name, children }: { name: string; children: React.ReactNode }) => (
+  <div className="flex flex-col sm:flex-row sm:justify-between gap-x-4 py-2 border-b border-midnight-void/40 last:border-0">
+    <dt className="text-gray-400 shrink-0">{name}</dt>
+    <dd className="sm:text-right break-words min-w-0">{children}</dd>
+  </div>
+)
+
+/** Until when a seat is cancelled for its gold, for whatever shows one. */
+export const untilWhen = ({ cancel_until }: Pick<Seat, 'cancel_until'>): string =>
+  utcDate(cancel_until) > new Date() ? `Until ${formatMoment(cancel_until)}` : 'This seat can no longer be cancelled for gold'
+
+/** What its customer has to know now. Discord says the same (bot/seat_buttons.py). */
+function howItIs(order: Order, seat: Seat): string {
+  if (order.status === 'cancelled') return seat.run_status === 'cancelled' ? 'This run is cancelled, and your seat with it.' : 'This seat is cancelled.'
+  if (order.status !== 'pending') {
+    if (seat.is_absent) return 'You said that you cannot come. Its leader knows it.'
+    return order.status === 'completed' ? 'This run is over.' : 'Your seat is reserved.'
+  }
+  if (seat.no_seat_left) return `${seat.no_seat_left}. An admin looks at your payment and gives your gold back.`
+  if (order.payment_submitted_at) return 'The seat is yours when an admin confirms your payment.'
+  if (seat.hold) return `${WAIT_FOR_A_SEAT} You will read here if it is free, and no time to pay runs meanwhile.`
+  if (!seat.can_pay) return `${SALES_ARE_CLOSED}${order.gold_paid ? ` An admin decides about the ${formatGold(order.gold_paid)} that arrived.` : ''}`
+  return 'It is not yours until its payment is confirmed.'
+}
+
+/** The seat of an order in the run of a raid: when it is, who leads it, and the two ways of not going. `isTheirs`: whoever reads it is the
+ *  customer, and not an admin. */
+export default function SeatOfOrder({ order, seat, isTheirs, onChange }: { order: Order; seat: Seat; isTheirs: boolean; onChange: () => void }) {
+  const client = useQueryClient()
+  const [isAsking, setIsAsking] = useState(false)
+  const cancels = seat.can_cancel
+  const change = useMutation({
+    mutationFn: () => (cancels ? seatsApi.cancel : seatsApi.absent)(seat.run_number),
+    onSuccess: () => {
+      setIsAsking(false)
+      toast.success(cancels ? 'Your seat is cancelled' : 'Whoever leads the run knows that you cannot come')
+    },
+    onError: (error) => toast.error('Nothing was changed', { description: apiReason(error, 'Try again.') }),
+    // Also after an error: the limit can have passed while the page was open
+    onSettled: () => {
+      onChange()
+      for (const queryKey of [['orders'], ['customer-orders'], ['raid-run'], ['raid-seat'], ...BALANCE_KEYS]) void client.invalidateQueries({ queryKey })
+    },
+  })
+  const balance = (order.affiliate_balance_used ?? 0) + (order.loyalty_balance_used ?? 0)
+  const back = [
+    order.gold_paid > 0 && `An admin gives you your ${formatGold(order.gold_paid)} back in the game.`,
+    balance > 0 && `You have your ${formatGold(balance)} of balance again at once.`,
+    order.status === 'pending' && order.payment_submitted_at && !order.gold_paid && 'If you sent its gold already, an admin gives it back when it arrives.',
+  ].filter(Boolean).join(' ')
+
+  return (
+    <section aria-label="Your seat" className="min-w-0">
+      <h3 className="text-base sm:text-lg font-bold">Your seat in <Link to={ROUTES.raidRun(seat.run_number)} className="text-wow-gold hover:underline">{seat.run_name}</Link></h3>
+      <p aria-live="polite" className={`mt-1 ${seat.hold || seat.no_seat_left ? 'text-yellow-400' : 'text-gray-300'}`}>{howItIs(order, seat)}</p>
+      <dl className="mt-3 text-sm sm:text-base">
+        <Fact name="Raid">{seat.raid}</Fact>
+        <Fact name="Seat">{seat.seat}{seat.item && ` with ${seat.item}`}</Fact>
+        <Fact name="Starts">{formatMoment(seat.start_at)}</Fact>
+        {seat.estimated_minutes != null && <Fact name="Lasts about">{formatDuration(seat.estimated_minutes)}</Fact>}
+        <Fact name="Leader">{seat.leader ? `${seat.leader}${seat.leader_character ? `. ${seat.leader_character} invites you in the game` : ''}` : 'Nobody yet'}</Fact>
+        {['pending', 'confirmed'].includes(order.status) && seat.run_status === 'scheduled' && <Fact name="Cancel for your gold">{untilWhen(seat)}</Fact>}
+      </dl>
+      {isTheirs && (cancels || seat.can_say_absent) && (
+        <div className="mt-4">
+          {!isAsking ? (
+            <button
+              type="button" onClick={() => setIsAsking(true)}
+              className="w-full bg-red-500/20 hover:bg-red-500/30 text-red-400 border border-red-500/50 font-medium py-2 px-4 rounded transition-colors min-h-[44px]"
+            >
+              {cancels ? CANCEL_SEAT : CANNOT_COME}
+            </button>
+          ) : (
+            <div role="alertdialog" aria-label={cancels ? CANCEL_SEAT : CANNOT_COME} className="bg-red-500/10 border border-red-500/50 rounded p-4">
+              <p className="text-red-300 text-sm mb-3">
+                {cancels
+                  ? `Your seat will be for somebody else. ${back}`.trim()
+                  : 'The limit to cancel has passed, so your gold is not given back. Its leader will know that you cannot come, and your seat stays in the run.'}
+              </p>
+              <div className="flex gap-3">
+                <button type="button" onClick={() => change.mutate()} disabled={change.isPending} className="flex-1 bg-red-500 hover:bg-red-600 text-white font-bold py-2 px-4 rounded disabled:opacity-50 min-h-[44px]">
+                  {change.isPending ? 'Saving...' : cancels ? 'Yes, cancel my seat' : "Yes, I can't come"}
+                </button>
+                <button type="button" onClick={() => setIsAsking(false)} className="flex-1 bg-gray-600 hover:bg-gray-700 text-white font-medium py-2 px-4 rounded min-h-[44px]">Keep it</button>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+    </section>
+  )
+}

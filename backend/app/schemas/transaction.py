@@ -18,6 +18,8 @@ class CameWith(BaseModel):
     """What whoever writes down the gold of a customer says of it: one of the two (services/payment_confirmation.py)."""
     payment_code: str | None = Field(None, max_length=64)
     without_code: bool = False
+    # It is for a seat of a run that somebody else has: the order is cancelled, and this gold goes back to its customer
+    give_back: bool = False
 
 
 class GivenBy(BaseModel):

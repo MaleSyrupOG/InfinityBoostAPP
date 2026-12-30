@@ -13,8 +13,8 @@ export function orderTeam(order: Order): Team {
   return { boosters: order.required_boosters || 1, roles: order.role_template_override }
 }
 
-/** As the API: the boosters needed can change until somebody has the order. */
+/** As the API: the boosters needed can change until somebody has the order. A seat has the ones of its run. */
 export function canChangeTeam(order: Order) {
-  return ['pending', 'confirmed'].includes(order.status) && !order.booster_id && !order.roll_winner_id
+  return ['pending', 'confirmed'].includes(order.status) && !order.seat && !order.booster_id && !order.roll_winner_id
     && !order.order_boosters?.some(isCurrentBooster)
 }

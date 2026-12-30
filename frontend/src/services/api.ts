@@ -17,10 +17,10 @@ export { servicesApi, categoriesApi, CATEGORY_DISPLAY } from './api/services'
 export type { Service, ServiceOption, ChoiceItem, ServicePrice, GameBrief, Category, CreateServiceData } from './api/services'
 
 // Raid runs
-export { crewApi, raidsApi } from './api/raids'
+export { crewApi, raidsApi, seatsApi } from './api/raids'
 export type {
   AdminRun, CrewMember, LeaderData, MySignup, RaidPrice, RaidPriceData, RaidPriceKind, RaidRun, RunCrew, RunData, RunForBooster, RunFormData,
-  SignupData, TableRow,
+  SeatChoice, SeatData, SeatForAdmins, SeatOfOrder, SeatPage, SeatPrice, SignupData, TableRow,
 } from './api/raids'
 
 // Orders

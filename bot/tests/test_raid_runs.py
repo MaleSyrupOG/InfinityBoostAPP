@@ -327,12 +327,16 @@ async def test_one_run_that_fails_does_not_stop_the_others(cog, channel, api, mo
     assert [message.embed.title[:6] for message in channel.sent] == ["RUN-13", "RUN-12"]
 
 
-async def test_without_a_channel_nothing_is_asked(cog, api, fake_api, monkeypatch):
+async def test_without_a_channel_no_run_is_shown(cog, api, fake_api, fake_guild, monkeypatch):
+    """They are only read for the payment tickets of their seats (test_seats.py), and without those nothing is asked."""
     monkeypatch.setattr(Config, "RAIDS_CHANNEL_ID", 0)
 
     await _pass(cog)
+    assert [name for name, *_ in fake_api.calls] == ["get_raid_runs"] and all(channel.sent == [] for channel in fake_guild.text_channels)
 
-    assert fake_api.calls == []
+    monkeypatch.setattr(Config, "WFPAYMENT_CATEGORY_ID", 0)
+    await _pass(cog)
+    assert len(fake_api.calls) == 1
 
 
 async def test_a_message_of_somebody_else_is_not_the_one_of_the_run(cog, channel, api, fake_bot):

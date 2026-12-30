@@ -43,6 +43,7 @@ from app.services.collected_orders import say_it_was_handed_over, say_it_was_pai
 from app.services.payment_confirmation import confirm_payment
 from app.services.payment_deadline import refuse_without_price
 from app.services.raid_prices import refuse_raids
+from app.services.raid_seats import refuse_to_cancel, say_which_seat
 from app.services.roll_service import (
     give_order, hand_over, lead_slot, refuse_if_assigned, refuse_without_booster, reset_round,
 )
@@ -130,6 +131,7 @@ async def list_orders(
                     and_(
                         Order.booster_id.is_(None),
                         Order.status.in_([OrderStatus.CONFIRMED, OrderStatus.ROLLING]),
+                        Order.takes_a_booster,
                     ),
                 ))
             if has_role(user, "advertiser"):
@@ -198,6 +200,7 @@ async def list_orders(
         order_responses.append(resp)
     if not booster_orders:
         await say_who_collects(db, user, *zip(orders, order_responses), brief=True)
+    await say_which_seat(db, *zip(orders, order_responses))
 
     return OrderListResponse(
         orders=order_responses,
@@ -232,6 +235,7 @@ async def get_order(
     resp = view.model_validate(order)
     resp.my_payout = my_share(order, user.id)
     await say_who_collects(db, user, (order, resp))
+    await say_which_seat(db, (order, resp))
     resp.service_name = order.sold_as(order.service)
     if order.customer:
         resp.customer_discord_username = order.customer.discord_username
@@ -274,6 +278,7 @@ async def _as_looked_up(db: AsyncSession, order: Order, user: User) -> CheckoutO
     if order.required_boosters > 1:
         response.filled_slots = filled_team_slots(order.order_boosters)
     await say_who_collects(db, user, (order, response))
+    await say_which_seat(db, (order, response))
     return response
 
 
@@ -564,6 +569,7 @@ async def submit_payment(
         return await _as_looked_up(db, order, current_user)
     response = OrderOwnerResponse.model_validate(order)
     await say_who_collects(db, current_user, (order, response))
+    await say_which_seat(db, (order, response))
     return response
 
 
@@ -594,6 +600,11 @@ async def mark_payment_sent(
     if order.payment_submitted_at is not None:
         raise HTTPException(status_code=409, detail="Payment already marked as submitted")
     refuse_without_price(order)
+    if order.raid_run and order.raid_run.sales_close_at <= _utc_now_naive():
+        raise HTTPException(
+            409, f"The sales of {order.raid_run.name} are closed, so do not send the gold. If you sent it already, tell an admin in your "
+                 "ticket: it goes back to you",
+        )
 
     order.payment_submitted_at = _utc_now_naive()
     order.payment_rejection_reason = None  # Clear any previous rejection on resubmission
@@ -641,19 +652,29 @@ async def cancel_order(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    """Cancel a pending order.
+    """Cancel a pending order, or a seat of a raid run until the limit of its run.
 
-    Only the order's customer can cancel, and only while the order is in PENDING status.
+    Only the order's customer can cancel, and only while the order is in PENDING status. A seat that is paid gives everything back.
     Records a transition history entry, tells it after saving, and returns the updated order.
     """
-    result = await db.execute(select(Order).where(Order.id == order_id).with_for_update())
-    order = result.scalar_one_or_none()
+    order = await cancel_own_order(db, order_id, current_user, background_tasks)
+    response = OrderOwnerResponse.model_validate(order)
+    await say_who_collects(db, current_user, (order, response))
+    await say_which_seat(db, (order, response))
+    return response
+
+
+async def cancel_own_order(db: AsyncSession, order_id: UUID, current_user: User, background_tasks: BackgroundTasks) -> Order:
+    """The same, on the web and with the button of a seat in Discord."""
+    order = await db.scalar(select(Order).where(Order.id == order_id).with_for_update().execution_options(populate_existing=True))
 
     if not order:
         raise HTTPException(status_code=404, detail="Order not found")
     if order.customer_id != current_user.id:
         raise HTTPException(status_code=403, detail="You can only cancel your own orders")
-    if order.status != OrderStatus.PENDING:
+    if order.raid_run_id and order.status != OrderStatus.CANCELLED:
+        await refuse_to_cancel(db, order)
+    elif order.status != OrderStatus.PENDING:
         raise HTTPException(
             status_code=400,
             detail="Only pending orders can be cancelled",
@@ -686,9 +707,7 @@ async def cancel_order(
         logger.debug("WebSocket notification failed for cancelled order %s", ws_order_id, exc_info=True)
 
     await db.refresh(order)
-    response = OrderOwnerResponse.model_validate(order)
-    await say_who_collects(db, current_user, (order, response))
-    return response
+    return order
 
 
 @router.patch("/{order_id}", response_model=OrderOwnerResponse)

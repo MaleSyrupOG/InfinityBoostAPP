@@ -4,7 +4,7 @@ from collections import Counter
 from datetime import datetime, timedelta, timezone
 from typing import Iterable, TypedDict
 
-from sqlalchemy import func, literal, select, update
+from sqlalchemy import and_, func, literal, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -64,14 +64,14 @@ def role_names(roles: Iterable[str]) -> str:
 async def open_orders(db: AsyncSession, booster_ids: Iterable[uuid.UUID]) -> Counter:
     """In how many orders each of these boosters is now. To warn whoever invites them: nobody is refused for it."""
     booster_ids = list(booster_ids)
-    is_open = Order.status.in_([OrderStatus.CONFIRMED, OrderStatus.IN_PROGRESS])
+    is_open = and_(Order.status.in_([OrderStatus.CONFIRMED, OrderStatus.IN_PROGRESS]), Order.takes_a_booster)
     places = select(OrderBooster.booster_id, Order.id).join(Order, Order.id == OrderBooster.order_id).where(
         OrderBooster.booster_id.in_(booster_ids), is_open,
         OrderBooster.status.in_([OrderBoosterStatus.ACCEPTED, OrderBoosterStatus.ACTIVE]),
     )
     # Discord used to name a booster without giving them a place.
     named = select(Order.booster_id, Order.id).where(
-        Order.booster_id.in_(booster_ids), Order.status == OrderStatus.IN_PROGRESS,
+        Order.booster_id.in_(booster_ids), Order.status == OrderStatus.IN_PROGRESS, Order.takes_a_booster,
     )
     return Counter(booster_id for booster_id, _ in await db.execute(places.union(named)))
 

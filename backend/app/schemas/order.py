@@ -7,6 +7,7 @@ from app.models.order import OrderStatus, BoostStep, Faction, Region, BoosterRol
 from app.models.order import HandOverState
 from app.schemas.user import GameRole, UserResponse
 from app.schemas.service import ServiceResponse
+from app.schemas.raid import SeatOfOrder
 from app.schemas.team import TeamRoles, TeamSize, check_roles
 from app.validation import (
     CharacterName, ClassName, DiscordId, OrderNotes, OrderVersion, RealmName, sanitize_string, validate_dict_size,
@@ -306,6 +307,7 @@ class CustomerMoney(BaseModel):
     payment_rejection_reason: str | None = None
     pay_to: PayTo | None = None  # none while it has to be paid: an admin says it in the ticket
     affiliate_balance_used: int = 0
+    loyalty_balance_used: int = 0
     # Loyalty discount snapshot
     loyalty_discount_percentage: int | None = None
     loyalty_tier_at_creation: str | None = None
@@ -361,6 +363,8 @@ class OrderResponse(OrderBase):
     service_name: str | None = None  # what was bought: Order.sold_as
     booster_discord_username: str | None = None
     booster_discord_avatar: str | None = None
+    # What it bought in the run of a raid. Not in the order: raid_seats.say_which_seat writes it
+    seat: SeatOfOrder | None = None
 
 
 class OrderOwnerResponse(CustomerMoney, OrderResponse):

@@ -3,7 +3,8 @@ import { formatDateTime, formatGold, goldPaid, isPaidWithBalance, orderPrice } f
 import { orderStatus, teamStatusToShow } from '../../../utils/status'
 import { useState, useEffect, useMemo } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
-import { useNavigate } from 'react-router'
+import { Link, useNavigate } from 'react-router'
+import { ROUTES } from '../../../constants/routes'
 import { useAuth } from '../../../context/AuthContext'
 import { hasPermission, hasRole } from '../../../services/api/auth'
 import { ordersApi, adminApi, operationsApi, Order, OrderPayment, OrderTransitionHistory, User } from '../../../services/api'
@@ -14,6 +15,7 @@ import GroupComposition from '../../../components/GroupComposition'
 import { DataTable, type Column, SlidePanel, useToast, SLABadge } from '../../../components/admin/shared'
 import CancelOrderDialog from '../../../components/admin/CancelOrderDialog'
 import GoldCode, { NO_CODE, cameWith, saysCode } from '../../../components/admin/GoldCode'
+import NoSeatLeft, { GAVE_IT_BACK, seatGone } from '../../../components/admin/NoSeatLeft'
 import LateGold from '../../../components/admin/LateGold'
 import HandOverForm from '../../../components/admin/HandOverForm'
 import { isCollected } from '../../../utils/handOver'
@@ -69,12 +71,13 @@ function buildTimeline(order: Order, history: OrderTransitionHistory[]): Timelin
       active: order.status === 'confirmed',
       completed: ['confirmed', 'rolling', 'in_progress', 'completed'].includes(order.status),
     },
-    {
+    // Nobody is assigned to a seat: the boosters of its run do it
+    ...(order.seat ? [] : [{
       label: 'Assigned',
       timestamp: null,
       active: order.status === 'rolling',
       completed: ['in_progress', 'completed'].includes(order.status) && !!order.booster_id,
-    },
+    }]),
     {
       label: 'In Progress',
       timestamp: transitions.get('in_progress') ?? null,
@@ -126,9 +129,9 @@ function DetailRow({
 }) {
   const valueClass = className ?? (gold ? 'text-wow-gold' : green ? 'text-green-400' : 'text-white')
   return (
-    <div className="flex justify-between items-center">
+    <div className="flex justify-between items-center gap-3">
       <span className="text-gray-400 text-sm">{label}</span>
-      {children ?? <span className={`text-sm ${mono ? 'font-mono' : ''} ${valueClass}`}>{value}</span>}
+      {children ?? <span className={`text-sm text-right min-w-0 break-words ${mono ? 'font-mono' : ''} ${valueClass}`}>{value}</span>}
     </div>
   )
 }
@@ -239,10 +242,10 @@ export default function OrdersTab() {
 
   const recordPaymentMutation = useMutation({
     mutationFn: (data: OrderPayment) => adminApi.recordPayment(data),
-    onSuccess: () => {
+    onSuccess: (_answer, { give_back }) => {
       invalidateAll()
       setShowPaymentForm(false)
-      addToast({ type: 'success', title: 'Payment recorded' })
+      addToast(give_back ? GAVE_IT_BACK : { type: 'success', title: 'Payment recorded' })
     },
     onError: (error: any) => {
       invalidateAll()  // the team goes first and can be saved already
@@ -358,6 +361,7 @@ export default function OrdersTab() {
         header: 'Booster',
         sortable: false,
         render: (row) => {
+          if (row.seat) return <span className="text-gray-400 text-sm">Its run: {row.seat.run_name}</span>
           if (isMultiBoosterOrder(row)) {
             const filled = getFilledBoosterCount(row)
             return (
@@ -380,6 +384,7 @@ export default function OrdersTab() {
           return <span className="text-gray-500 text-sm">Unassigned</span>
         },
         csvValue: (row) => {
+          if (row.seat) return row.seat.run_name
           if (isMultiBoosterOrder(row)) return `${getFilledBoosterCount(row)}/${row.required_boosters}`
           return boosterMap.get(row.booster_id ?? '')?.discord_username ?? 'Unassigned'
         },
@@ -411,7 +416,7 @@ export default function OrdersTab() {
     const canConfirmPayment = order.status === 'pending' && (
       managesPayments || isPaidWithBalance(order) || (!!order.payment_submitted_at && !isCollected(order))
     )
-    const canAssign = !isMultiBoosterOrder(order) && !order.booster_id && order.status !== 'cancelled' && order.status !== 'completed'
+    const canAssign = !order.seat && !isMultiBoosterOrder(order) && !order.booster_id && order.status !== 'cancelled' && order.status !== 'completed'
     const canComplete = order.status === 'in_progress'
     const canCancel = order.status !== 'cancelled' && order.status !== 'completed'
 
@@ -619,6 +624,14 @@ export default function OrdersTab() {
               <h3 className="text-sm font-semibold text-gray-400 uppercase tracking-wider mb-3">Details</h3>
               <div className="space-y-3">
                 <DetailRow label="Service" value={panelOrder.service_name ?? 'Unknown'} />
+                {panelOrder.seat && (
+                  <>
+                    <DetailRow label="Seat" value={`${panelOrder.seat.seat}${panelOrder.seat.item ? ` with ${panelOrder.seat.item}` : ''}${panelOrder.seat.is_absent ? ' · cannot come' : ''}`} />
+                    <DetailRow label="Run starts" value={formatUtcTime(panelOrder.seat.start_at)} />
+                    <DetailRow label="Cancel for the gold until" value={formatUtcTime(panelOrder.seat.cancel_until)} />
+                    <Link to={ROUTES.adminRaidRun(panelOrder.seat.run_number)} className="text-sm text-wow-gold hover:underline">See {panelOrder.seat.run_name}</Link>
+                  </>
+                )}
                 <DetailRow label="Character" value={`${panelOrder.character_name}-${panelOrder.character_realm}`} />
                 <DetailRow label="Faction" value={panelOrder.faction.toUpperCase()} />
                 <DetailRow label="Region" value={panelOrder.region.toUpperCase()} />
@@ -642,11 +655,11 @@ export default function OrdersTab() {
                 {panelOrder.status !== 'cancelled' && !(isCollected(panelOrder) && panelOrder.hand_over?.state !== 'arrived') && <DetailRow label="Remaining" value={`${formatGold(Math.max(0, panelOrder.total_gold - panelOrder.gold_paid))}`} className={panelOrder.total_gold - panelOrder.gold_paid > 0 ? 'text-yellow-400' : 'text-green-400'} />}
                 <OrderRefund key={panelOrder.id} order={panelOrder} admin={managesPayments} />
                 {managesPayments && <LateGold key={`late-${panelOrder.id}`} order={panelOrder} />}
-                <DetailRow label="Booster" value={
+                {!panelOrder.seat && <DetailRow label="Booster" value={
                   panelOrder.booster_id
                     ? boosterMap.get(panelOrder.booster_id)?.discord_username ?? 'Unknown'
                     : 'Unassigned'
-                } />
+                } />}
               </div>
             </div>
 
@@ -714,6 +727,7 @@ export default function OrdersTab() {
                       character_received: formData.get('character') as string,
                       realm_received: formData.get('realm') as string,
                       ...cameWith(goldCode),
+                      ...(seatGone(panelOrder) ? { give_back: true } : {}),
                     }
                     if (totalGoldValue && parseInt(totalGoldValue) !== panelOrder.total_gold) {
                       data.total_gold = parseInt(totalGoldValue)
@@ -725,7 +739,8 @@ export default function OrdersTab() {
                   }}
                   className="space-y-3"
                 >
-                  <div>
+                  {/* An order that ends with its gold given back keeps its price */}
+                  {!seatGone(panelOrder) && <div>
                     <label className="block text-xs text-gray-400 mb-1">Total Gold for Order</label>
                     <input
                       type="number"
@@ -733,7 +748,8 @@ export default function OrdersTab() {
                       defaultValue={panelOrder.total_gold}
                       className="input w-full"
                     />
-                                         <p className="text-xs text-gray-500 mt-1">Change if final price differs (affects booster cut)</p>                  </div>
+                    <p className="text-xs text-gray-500 mt-1">Change if final price differs (affects booster cut)</p>
+                  </div>}
                   <div>
                     <label className="block text-xs text-gray-400 mb-1">Gold Amount Received Now</label>
                     <input
@@ -752,6 +768,7 @@ export default function OrdersTab() {
                     <label className="block text-xs text-gray-400 mb-1">Realm</label>
                     <input type="text" name="realm" className="input w-full" required placeholder="Realm" />
                   </div>
+                  <NoSeatLeft order={panelOrder} />
                   <GoldCode order={panelOrder} value={goldCode} onChange={setGoldCode} />
                   {teamWithPayment && <TeamFields value={teamWithPayment} onChange={setPaymentTeam} />}
                   <div className="flex gap-2">
@@ -767,7 +784,7 @@ export default function OrdersTab() {
                       disabled={recordPaymentMutation.isPending || !saysCode(goldCode) || (!!teamWithPayment && !!teamProblem(teamWithPayment))}
                       className="flex-1 text-sm bg-green-600 hover:bg-green-700 px-4 py-2 rounded font-medium disabled:opacity-50 transition-colors"
                     >
-                      {recordPaymentMutation.isPending ? 'Saving...' : 'Confirm Payment'}
+                      {recordPaymentMutation.isPending ? 'Saving...' : seatGone(panelOrder) ? 'Give the Gold Back' : 'Confirm Payment'}
                     </button>
                   </div>
                 </form>

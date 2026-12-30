@@ -49,6 +49,7 @@ TABLES = {
     "ReviewCreate": "Review", "ReviewUpdate": "Review",
     "RaidPriceWrite": "RaidPrice", "RunEdit": "RaidRun", "RunLeader": "RaidSignup", "RunMessage": "RaidRun", "RunMove": "RaidRun",
     "RunSells": "RaidRunPrice", "RunVersion": "RaidRun", "RunWrite": "RaidRun",
+    "SeatBuy": "Order", "SeatBuyInDiscord": "Order", "RunSeats": "RaidRun",
     "ChannelIds": "RaidRun", "LeaderChoice": "RaidSignup", "SignupWrite": "RaidSignup", "SpecChange": "RaidSignup",
     "SLAConfigCreate": "SLAConfig", "SLAConfigUpdate": "SLAConfig", "SavedCharacterCreate": "SavedCharacter",
     "SavedCharacterUpdate": "SavedCharacter", "ServiceCapacityUpdate": "ServiceCapacity", "ServiceCreate": "Service",
@@ -59,6 +60,11 @@ TABLES = {
 }
 ELSEWHERE = {
     "MailTicked.sender": "Transaction.mail_sender",
+    **{f"{model}.{field}": column for model in ("SeatBuy", "SeatBuyInDiscord") for field, column in (
+        ("expected_price", "Order.total_gold"), ("expected_to_pay", "Order.total_gold"), ("referral_code", "AffiliateReferral.referral_code_used"),
+    )},
+    "SeatBuyInDiscord.discord_username": "User.discord_username", "SeatBuyInDiscord.discord_avatar": "User.discord_avatar",
+    "/bot/raids/{number}/seat?discord_id": "User.discord_id",  # their first seat makes their account
     "BotOrderCreate.discord_username": "User.discord_username", "BotOrderCreate.discord_avatar": "User.discord_avatar",
     "BotOrderCreate.discord_id": "User.discord_id", "BotOrderCreate.advertiser_discord_id": "User.discord_id",
     "BotOrderCreate.affiliate_balance": "Order.affiliate_balance_used",
@@ -112,6 +118,7 @@ NOT_SAVED = {
     "OpenTicket.channel_id", "OpenTicket.order_number", "PastedInDiscord.discord_id", "LeaderChoice.discord_id",
     *(f"/bot/raids/{{number}}/{what}?discord_id" for what in (
         "signup", "withdraw", "leader", "boosters/{booster_id}/accept", "boosters/{booster_id}/decline", "boosters/{booster_id}/spec",
+        "seats", "move", "cancel", "seat/price", "seat/cancel", "seat/absent",
     )),
     # A code of the addon, which is not saved: what is inside is looked at one by one (test_addon_codes.py)
     "Pasted.code", "PastedInDiscord.code", "MailTicked.code", "MailTicked.at", "MailTicked.arrived_before", "MailTicked.copper",
@@ -137,7 +144,7 @@ NULL_IS_NOT_SAVED = {
     "AdminOrderCreate", "AutoAssignConfigUpdate", "BotOrderCreate", "BotOrderUpdate", "BotTransactionCreate", "BundleUpdate",
     "FlashSaleUpdate", "LoyaltyTierConfigUpdateRequest", "MilestoneConfigUpdateRequest", "OrderCreate", "OrderUpdate",
     "OverrideStatusRequest", "PartialCompletionReviewRequest", "PushSubscriptionUpdate", "RaidPriceWrite", "ReassignBoosterRequest",
-    "RunEdit", "RunSells", "RunWrite", "LeaderChoice",
+    "RunEdit", "RunSells", "RunWrite", "LeaderChoice", "SeatBuy", "SeatBuyInDiscord",
     "ReviewUpdate", "SLAConfigUpdate", "ShiftUpdate", "TierConfigUpdateRequest", "TransactionCreate", "UpdatePartnerRequest",
     "UserSelfUpdate",
 }

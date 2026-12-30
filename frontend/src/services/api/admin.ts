@@ -6,6 +6,8 @@ import type { HandOver, Order, Refund } from './orders'
 export interface CameWith {
   payment_code?: string
   without_code?: boolean
+  /** It came for a seat of a run that somebody else has: the order is cancelled, and this gold goes back to its customer. */
+  give_back?: boolean
 }
 
 export interface CreateTransactionData extends CameWith {

@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react'
-import type { CrewMember, RunCrew, RunForBooster } from '../../services/api'
+import { Link } from 'react-router'
+import type { CrewMember, RunCrew, RunForBooster, SeatForAdmins } from '../../services/api'
 import { REGION_LABELS } from '../../types/region'
 import { formatDuration, formatGold, formatMoment } from '../../utils/format'
 import { GAME_ROLE_LABELS, nameOfKey } from '../../utils/wow-constants'
@@ -120,8 +121,41 @@ export function RunCustomers({ customers }: { customers: NonNullable<RunCrew['cu
               <span className="block text-gray-400">
                 {[one.character_class && nameOfKey(one.character_class), one.armor && nameOfKey(one.armor), [one.seat, one.item].filter(Boolean).join(' · ')].filter(Boolean).join(' · ')}
               </span>
+              {one.is_absent && <span className="block text-yellow-400">Cannot come</span>}
             </li>
           ))}
+        </ul>
+      )}
+    </Section>
+  )
+}
+
+/** The seats with their orders, for the admins: which payments wait for one of them, and whose gold has to go back. */
+export function RunSeats({ seats }: { seats: SeatForAdmins[] }) {
+  const how = (one: SeatForAdmins): [string, string] => {
+    if (one.to_give_back) return [`Cancelled: ${formatGold(one.to_give_back)} to give back`, 'text-yellow-400']
+    if (one.is_reserved) return ['Reserved', 'text-green-400']
+    if (one.no_seat_left) return [`${one.no_seat_left}. Give its gold back, or make room for it`, 'text-red-400']
+    if (one.is_sent) return ['They say that they paid: check it', 'text-yellow-400']
+    return one.gold_paid ? [`Only ${formatGold(one.gold_paid)} of it arrived`, 'text-yellow-400'] : ['Not paid', 'text-gray-400']
+  }
+  return (
+    <Section name="Seats and payments" note="Only the admins read this.">
+      {seats.length === 0 ? <p className="text-sm text-gray-400">Nobody has ordered a seat.</p> : (
+        <ul className="space-y-2">
+          {seats.map((one) => {
+            const [says, color] = how(one)
+            return (
+              <li key={one.order_id} aria-label={one.order_number} className="bg-gray-800/50 rounded-lg px-3 py-2 text-sm break-words">
+                <div className="flex flex-wrap justify-between gap-x-3">
+                  <Link to={`/admin/orders/${one.order_id}`} className="font-semibold text-wow-gold hover:underline">{one.order_number}</Link>
+                  <span>{formatGold(one.total_gold)}{one.balance_used > 0 && ` + ${formatGold(one.balance_used)} of balance`}</span>
+                </div>
+                <span className="block text-gray-400">{[one.customer, characterOf(one), one.seat, one.item].filter(Boolean).join(' · ')}</span>
+                <span className={`block ${color}`}>{says}</span>
+              </li>
+            )
+          })}
         </ul>
       )}
     </Section>

@@ -58,7 +58,7 @@ function RunCard({ run, onOpen, onMove, onCancel }: {
         </dd>
       </dl>
       <div className="flex flex-wrap gap-x-5 border-t border-gray-700 pt-1">
-        <Link to={ROUTES.adminRaidRun(run.number)} aria-label={`Boosters of ${run.name}`} className={`${action} text-wow-gold inline-flex items-center`}>Boosters</Link>
+        <Link to={ROUTES.adminRaidRun(run.number)} aria-label={`Boosters and seats of ${run.name}`} className={`${action} text-wow-gold inline-flex items-center`}>Boosters and seats</Link>
         {isScheduled && <button type="button" aria-label={`Edit ${run.name}`} className={`${action} text-wow-gold`} onClick={() => onOpen({ run })}>Edit</button>}
         <button type="button" aria-label={`Copy ${run.name}`} className={`${action} text-wow-gold`} onClick={() => onOpen({ run, isCopy: true })}>Copy run</button>
         {isScheduled && <button type="button" aria-label={`Move ${run.name}`} className={`${action} text-wow-gold`} onClick={onMove}>Move run</button>}
@@ -117,7 +117,7 @@ export default function RaidsTab() {
           <h2 className="text-lg sm:text-xl font-bold">Raid Runs</h2>
           <p className="text-sm text-gray-400 mt-1">
             A run has a date, a leader and seats that customers buy. Seats are not sold yet: their button says &ldquo;Coming soon&rdquo;. The raids and
-            their price lists are in Services.
+            their price lists are in Services, and the payments of the seats in each run.
           </p>
         </div>
         <button type="button" onClick={() => setOpen({})} className="btn-primary shrink-0">+ Schedule Run</button>
@@ -174,8 +174,8 @@ export default function RaidsTab() {
         onCancel={() => setTarget(null)}
         title={target?.what === 'cancel' ? `Cancel ${target.run.name}` : `Move ${target?.run.name}`}
         message={target?.what === 'cancel'
-          ? `Cancel the run of ${target.run.service.name}, ${formatMoment(target.run.start_at)}? It is final. Its boosters hear it, and its page and its message in Discord will say it.`
-          : 'The limit to cancel and the close of the sales keep their distance from the new date. Its boosters hear the new date.'}
+          ? `Cancel the run of ${target.run.service.name}, ${formatMoment(target.run.start_at)}? It is final. Everybody in it hears it, and its page and its message in Discord will say it.${target.run.seats_taken ? ` ${target.run.seats_taken === 1 ? 'The customer gets' : `The ${target.run.seats_taken} customers get`} everything back: the balance at once, and the gold when an admin returns it.` : ''}`
+          : `The limit to cancel and the close of the sales keep their distance from the new date. Everybody in it hears it.${target?.run.seats_taken ? ' Its customers get 48 hours at least to cancel for their gold, until the sales close. A delay of up to 3 hours does not give them that again.' : ''}`}
         confirmLabel={target?.what === 'cancel' ? 'Cancel run' : 'Move run'}
         cancelLabel={target?.what === 'cancel' ? 'Keep it' : 'Cancel'}
         variant={target?.what === 'cancel' ? 'danger' : 'warning'}

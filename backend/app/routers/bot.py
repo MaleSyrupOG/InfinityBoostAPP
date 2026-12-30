@@ -21,6 +21,7 @@ from app.routers.orders.crud import mark_handed_over, mark_payment_sent
 from app.routers.orders.refunds import BotReceipt, SendRefund, confirm_discord, send_discord
 from app.routers.services import category_name
 from app.schemas.order import CollectedBy, HandOver, PayTo, RefundSummary
+from app.schemas.raid import SeatOfOrder
 from app.schemas.transaction import CameWith, GivenBy, TransactionCreate
 from app.schemas.user import GameRole
 from app.routers.orders._settlement import announce_end, finish_order, settle_cancellation
@@ -75,11 +76,12 @@ from app.services.order_service import (
 )
 from app.services.ledger import announce_written, write_down
 from app.services.payment_confirmation import confirm_if_paid, confirm_payment
-from app.services.operations_service import open_dispute
+from app.services.operations_service import current_orders_of, open_dispute
 from app.services.payment_deadline import (
     asks_for_gold, cancelled_since, latest_schedule, payment_expired, set_price, waits_for_receiver,
 )
 from app.services.raid_prices import refuse_raids
+from app.services.raid_seats import seats_of
 from app.services.referral_service import (
     HOW_IT_WORKS, YOURS, promise_text, referral_info, use_friend_code,
 )
@@ -355,6 +357,7 @@ class BotOrderResponse(BaseModel):
     commission_rate_display: str | None = None
     hand_over: HandOver | None = None  # and that they collect
     collected_by: CollectedBy | None = None  # what its customer reads, if its advertiser collects it or did
+    seat: SeatOfOrder | None = None  # what it bought in the run of a raid
 
 
 class BotOrderUpdate(BaseModel):
@@ -731,6 +734,7 @@ async def get_bot_order(
         first_started_at=first_start,
         former_boosters=former,
         collected_by=(await collected_by(db, [order])).get(order.id),
+        seat=(await seats_of(db, [order])).get(order.id),
     )
 
 
@@ -755,6 +759,7 @@ class BotPayment(BaseModel):
     waits: bool = False  # nobody can be paid yet, so no time runs (payment_deadline.py)
     code: str | None = None
     collected_by: CollectedBy | None = None  # its advertiser receives it, and not an admin
+    hold: bool = False  # a seat of a run: somebody else says that they paid for the last one, so this gold is not sent yet
 
 
 @router.get("/orders/{order_number}/payment", response_model=BotPayment)
@@ -766,6 +771,9 @@ async def bot_order_payment(order_number: str, db: AsyncSession = Depends(get_db
     left = order.total_gold - (order.gold_paid or 0) if order.status == OrderStatus.PENDING else 0
     is_sent = left > 0 and order.payment_submitted_at is not None
     who = (await collected_by(db, [order])).get(order.id)
+    seat = (await seats_of(db, [order])).get(order.id)
+    if left > 0 and not is_sent and seat and not seat.can_pay:
+        return BotPayment(order_number=order.order_number, hold=seat.hold)
     if left <= 0 or is_sent:
         return BotPayment(order_number=order.order_number, is_sent=is_sent, collected_by=who)
     return BotPayment(
@@ -791,6 +799,7 @@ class BotGold(BaseModel):
     customer_discord_id: str
     collected_by: CollectedBy | None = None
     hand_over: HandOver | None = None  # what its advertiser has to give to an admin
+    seat: SeatOfOrder | None = None  # what it bought in the run of a raid, and if it is taken
 
 
 @router.get("/orders/{order_number}/gold", response_model=BotGold, dependencies=[Depends(verify_bot_key)])
@@ -809,6 +818,7 @@ async def bot_order_gold(order_number: str, db: AsyncSession = Depends(get_db), 
         left=max(0, order.total_gold - paid), is_sent=order.payment_submitted_at is not None, code=order.verification_code,
         refund=order.refund, customer_discord_id=order.customer.discord_id,
         collected_by=(await collected_by(db, [order])).get(order.id), hand_over=await hand_over_of(db, order),
+        seat=(await seats_of(db, [order])).get(order.id),
     )
 
 
@@ -971,6 +981,10 @@ async def list_bot_orders(
                 Order.cancellation_dm_sent.is_(False), or_(payment_expired(), cancelled_since(timedelta(days=7))),
             ).desc())
 
+    if customer_discord_id is None:
+        # A seat of a run that is paid is of its run (GET /bot/raids). Before that it has a payment ticket as any other order, and
+        # after it is cancelled that ticket closes
+        wanted.append(or_(Order.takes_a_booster, Order.status.in_([OrderStatus.PENDING, OrderStatus.CANCELLED])))
     if customer_discord_id is not None:
         # A first-time Discord user may have no local account yet. Only an
         # omitted filter denotes the staff listing.
@@ -982,7 +996,7 @@ async def list_bot_orders(
 
     query = query.where(*wanted).order_by(Order.created_at.desc(), Order.id.desc()).offset(offset).limit(limit)
     result = (await db.execute(query)).all()
-    who_collects = await collected_by(db, [row[0] for row in result])
+    who_collects, seats = await collected_by(db, [row[0] for row in result]), await seats_of(db, [row[0] for row in result])
 
     response = []
     for order, pending_acceptance, invitation_expires_at, expired_unpaid, locked, disputed, why, former, back, first_start in result:
@@ -999,9 +1013,11 @@ async def list_bot_orders(
             "total_gold": order.total_gold,
             "needs_price": order.needs_price,
             "paid_with_balance": order.paid_with_balance,
-            "asks_for_gold": asks_for_gold(order),  # its payment ticket has the button that says that it was sent
+            # Its payment ticket has the button that says that it was sent
+            "asks_for_gold": asks_for_gold(order) and (order.id not in seats or seats[order.id].can_pay),
             "gold_paid": order.gold_paid,
             "collected_by": who_collects.get(order.id),
+            "seat": seats.get(order.id),
             "refund": order.refund,
             "customer_discord_id": customer.discord_id,
             "customer_name": customer.discord_username,
@@ -1459,7 +1475,7 @@ class BotFriendCode(BotPerson):
     code: str = Field(..., max_length=20)
 
 
-async def _customer(db: AsyncSession, discord_id: str, who: BotPerson) -> User:
+async def customer_account(db: AsyncSession, discord_id: str, who: BotPerson) -> User:
     """Their account, or a new one, as their first order makes it."""
     user = await db.scalar(select(User).where(User.discord_id == discord_id))
     if not user:
@@ -1480,7 +1496,7 @@ async def get_bot_referral(
     _: bool = Depends(verify_bot_key)
 ):
     """What /referral shows. A post, because whoever only uses Discord gets their account, and their code, here."""
-    info = await referral_info(db, await _customer(db, discord_id, data))
+    info = await referral_info(db, await customer_account(db, discord_id, data))
     await db.commit()
     return info
 
@@ -1493,7 +1509,7 @@ async def bot_apply_referral_code(
     _: bool = Depends(verify_bot_key),
 ):
     """Use the code of a friend, with the rules of the web. A code that is refused makes no account."""
-    referral = await use_friend_code(db, await _customer(db, discord_id, data), data.code)
+    referral = await use_friend_code(db, await customer_account(db, discord_id, data), data.code)
     await db.commit()
     return {"success": True, "reward": promise_text(referral, YOURS), "how_it_works": HOW_IT_WORKS}
 
@@ -1812,13 +1828,7 @@ async def get_booster_info(
         raise HTTPException(status_code=403, detail="User is not a booster or admin")
 
     # Count orders
-    in_progress_result = await db.execute(
-        select(func.count(Order.id)).where(
-            booster_order_filter(user.id),
-            Order.status.in_([OrderStatus.CONFIRMED, OrderStatus.IN_PROGRESS])
-        )
-    )
-    in_progress_count = in_progress_result.scalar() or 0
+    in_progress_count = await current_orders_of(db, user.id)
 
     completed_result = await db.execute(
         select(func.count(Order.id)).where(

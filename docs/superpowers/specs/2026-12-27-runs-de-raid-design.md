@@ -1,7 +1,7 @@
 # Runs de raid: diseño
 
 **Fecha:** 27 de diciembre de 2026
-**Estado:** aprobado por el dueño. Construidas la parte 1, precios y calendario (29 de diciembre de 2026), y la parte 2, los boosters (30 de diciembre de 2026). Las plazas no se venden: el botón dice «Coming soon». Faltan las partes 3 a 5.
+**Estado:** aprobado por el dueño. Construidas la parte 1, precios y calendario (29 de diciembre de 2026), la parte 2, los boosters, y la parte 3, las plazas (30 de diciembre de 2026). La compra está completa y cerrada: el botón dice «Coming soon» hasta la parte 4. Faltan las partes 4 y 5.
 **La primera parte** se lee sin saber programar. Desde «La forma del diseño» es para quien lo construye.
 
 Una run de raid es una salida con fecha en la que van varios clientes a la vez. En este documento, **plaza** es siempre el sitio de un cliente. El sitio de un booster se llama **puesto**.
@@ -129,6 +129,8 @@ Tres reglas para que encaje:
 
 > **Construido en la parte 2:** `raid_signups` gana `killed_bosses` y `note`. `raid_runs` gana `channel_id` y `pinned_id` (su canal y su mensaje fijo), `ended_at` y `told`, que dice qué avisos con hora ya se dieron. `notifications` no gana la run: su `url` ya dice qué página abre. Gana `discord_until`, hasta cuándo tiene que decirlo Discord (vacío: ya lo dijo, o no se guarda), y `look`, cómo se ve allí. Lo que lee el canal de los administradores se guarda una sola vez, y no una por administrador, en una tabla nueva, `admin_notices`. Los demás avisos de la app siguen saliendo solo en el momento. La fila de un líder nombrado que sale de la run ya no se borra: queda en `declined`, y así se sabe a quién sacar del canal.
 
+> **Construido en la parte 3:** `raid_seats` gana `item_gold`, `is_absent` (el cliente dijo tarde que no viene) y `told_to_wait` (leyó que no envíe el oro todavía). `raid_runs` gana `agreed_start_at`, la fecha desde la que se cuenta el límite para cancelar: con ella, varios retrasos cortos no suman uno largo. El índice único `uq_orders_one_seat` impide dos plazas vivas del mismo cliente en una run. `orders.takes_a_booster` dice qué pedidos son trabajo para un booster, y no es una columna. Lo que se devuelve al cerrar llega con la parte 4.
+
 - **`services.raid_max_players`**: cuántos jugadores caben, 40 como máximo. Un servicio con este dato es una raid y solo se vende en runs. Cada raid y dificultad es un servicio, por ejemplo «The Venomous Abyss Heroic». Así ya tiene nombre, imagen, ofertas y botón de desactivar. Si está vacío, es un servicio normal. En el catálogo, una raid enseña «desde» y el tipo más barato de cada región, y su botón lleva a las runs, en la web y en Discord. Ese precio se guarda en las columnas de precio del servicio cada vez que cambia la lista, así que los filtros y las ofertas valen también para una raid, y nadie lo escribe a mano. Caben 3 jugadores como mínimo: dos boosters y un cliente.
 - **`raid_prices`**, la lista de precios de una raid: `kind` (`seat` o `item`), nombre, texto de lo que recibe el cliente, precio por región y `is_active`.
 - **`raid_runs`**: número, raid, región, `status`, `start_at`, `cancel_until`, `sales_close_at`, `seats`, `boosters`, roles, armadura (o ninguna), líder, `leader_extra_bp`, `boosters_rate_bp`, jefes muertos y totales, nota del líder y versión de su informe, qué avisos con hora ya se dieron, y los identificadores de su canal y sus mensajes en Discord.
@@ -200,7 +202,6 @@ Las reglas técnicas:
 - **Los precios se copian al programar.** Cambiar la lista no cambia las runs ya anunciadas. El administrador también puede cambiar el precio de una run concreta.
 - **Dos administradores a la vez.** El formulario envía la versión de la run que tiene delante. Si otro la ha cambiado, se rechaza y lo dice.
 - **Los límites se escriben en horas antes de empezar:** 24 para cancelar y 2 para cerrar las ventas, si nadie pone otra cosa. El formulario enseña la fecha que sale. **Move run** y **Copy run** guardan esa distancia.
-- **Hasta la parte 3, una run con clientes no se mueve ni se cancela:** todavía no hay forma de devolverles su oro. Nadie puede comprar una plaza hasta entonces, así que no afecta a ninguna.
 - **Plazas y boosters juntos no pasan de los jugadores que caben.** En una raid de 30, con 20 boosters hay sitio para 10 clientes.
 - **Una run de placas solo se vende a clases que llevan placas.** Para los boosters es un aviso al líder y no un bloqueo. Se decidió «en su mayoría», y además no puede ser de otra forma: ninguna clase de placas pelea a distancia, ninguna de malla es tanque, y ninguna de tela es tanque ni melee.
 
@@ -258,6 +259,21 @@ El pedido guarda que el objeto subió el precio 190.000, que es su plus con la f
 
 **Las plazas no se mezclan con el trabajo normal.** No salen en la cola, las tiradas, las recomendaciones, la carga de trabajo, las alertas de retraso ni las listas generales del bot. Una sola condición lo dice (`takes_a_booster`), y otra prueba pone una plaza pagada delante de cada lista.
 
+> **Construido en la parte 3,** con estas concreciones:
+>
+> - La venta se abre en un solo sitio, `SEATS_ON_SALE` (`services/raid_runs.py`). Hasta la parte 4 solo la abren las pruebas y `bot_check.py`, con una ruta que existe solo en la demo local.
+> - La comprobación de la plaza está en `allow_change` (`services/raid_seats.py`), que `execute_status_transition` llama antes de sus reglas generales. Una parte de un pago tampoco se anota si ya no hay plaza.
+> - «Wait, do not send the gold yet» para el plazo de pago. Cuando la plaza vuelve a estar libre, el cliente tiene el plazo entero, sin pasar del cierre de ventas. Lo lee en la web, en privado y en su ticket, una vez cada cambio. Si el bot estaba apagado, el ticket lo dice en el repaso de cada minuto. Quien ya había entregado el oro puede decirlo también mientras espera, en los dos lados.
+> - Quien solo ha pagado una parte también espera mientras otro dice que ha pagado la última plaza. Si la plaza es de otro, su pedido se cancela y recupera lo que dio. Si se cierran las ventas, nadie le pide el resto, y un administrador lo lee y decide: el resto puede estar ya en el correo.
+> - Una run está llena cuando no queda ningún tipo que comprar, aunque sus máximos sumen menos que sus plazas. Las plazas que quedan son las que todavía se pueden comprar.
+> - Quien no ha pagado cuando se cierran las ventas sale, también si nadie podía recibir su oro y no corría ningún plazo. Después de esa hora ya no puede decir que ha pagado.
+> - Un pago que no se encontró se dice con lo que pasa después: que lo envíe otra vez, que espere, o que la plaza ya es de otro.
+> - Al cliente le cuentan lo suyo `raid_notices.py`, y no los avisos de un pedido normal: plaza reservada, espera, ya puedes pagar, no envíes el oro, cancelada, otra fecha, 12 horas antes del límite y una hora antes. Cada uno, una vez en la web y otra en Discord, también si el bot estaba apagado, y por correo si lo tiene activado.
+> - Quien paga lee una vez de quién es el oro que hay que devolver: por plaza, o todas juntas si se cancela la run. Su lista está en la página de la run para administradores, con los pagos que esperan.
+> - El ticket de pago de una plaza reservada lo cierra el repaso de las runs (`sync_channel`), porque una plaza pagada no está en las listas generales del bot. Lo hace también sin el canal de las runs. Esas listas siguen teniendo las que esperan su pago y las canceladas.
+> - En `/admin confirm` y en `/admin arrived`, **Give the gold back** sale solo cuando no queda plaza. Desde **Manage**, un administrador ve qué pagos esperan, cambia el número de plazas, mueve la run y la cancela.
+> - La web enseña la compra dentro de la página de la run, y al terminar abre la página del pedido, que dice cómo pagar.
+
 ## Cancelar, no venir, mover y no llenar
 
 - **Cancelar a tiempo.** Hasta `cancel_until`, el cliente tiene **Cancel seat**. El saldo vuelve al momento. El oro se lo entrega un administrador en el juego, con el recibo de siempre. La plaza y el objeto quedan libres.
@@ -266,6 +282,8 @@ El pedido guarda que el objeto subió el precio 190.000, que es su plus con la f
 - **No llenarse.** Al llegar el límite para cancelar, los administradores leen plazas, boosters y cuánto cobraría cada uno. Pueden moverla, cancelarla o no hacer nada, y entonces la run va con lo que hay. Las ventas siguen abiertas hasta su hora.
 - **Moverla.** Se avisa a todos. Un retraso de hasta 3 horas en el mismo día no reabre el límite para cancelar: quien ya había perdido el oro no lo recupera por eso. Con un cambio mayor, el límite guarda la misma distancia con la fecha nueva, y como mínimo se dan 48 horas desde el aviso, sin pasar del cierre de ventas. Quien no pueda ir cancela y lo recupera todo. Los boosters aceptados siguen y pueden retirarse. Un pedido sin pagar conserva su plazo, sin pasar del nuevo cierre de ventas.
 - **Cancelarla.** Se devuelve todo a todos, también a quien no vino, y nadie cobra. Solo se puede si no ha muerto ningún jefe: antes de empezar, o después con un informe de 0 jefes. Con un jefe muerto, la run solo se cierra, con sus devoluciones.
+
+> **Construido en la parte 3:** un retraso de hasta 3 horas cuenta igual si pasa de medianoche, porque el día depende de la zona de quien lo mira. Adelantar la run es siempre un cambio mayor. Con un retraso corto, las ventas que ya estaban cerradas siguen cerradas. Una run con clientes no se mueve a una hora en la que sus ventas ya estarían cerradas: no tendrían tiempo de cancelar. Con el límite sin pasar, un retraso corto lo atrasa lo mismo que la run. Los retrasos cortos se cuentan desde la fecha con la que se fijó el límite, y guardar el formulario por las ventas no la cambia. «I can't come» vale para la fecha en la que se dijo: con un cambio mayor se borra, y el cliente decide otra vez. Un administrador cancela una plaza en cualquier momento antes de empezar, con devolución. Después de empezar, una plaza solo se cancela con su run.
 
 ## Los boosters y el líder
 
@@ -285,7 +303,7 @@ El pedido guarda que el objeto subió el precio 190.000, que es su plus con la f
 > - «Como mínimo» cuenta las plazas que quedan al precio más barato que quede de verdad: si ese tipo tiene un máximo, las demás van al siguiente. Con las ventas cerradas solo cuenta lo vendido. Es una estimación, porque un descuento de fidelidad o una devolución la bajan.
 > - Apuntarse o entrar en una run no cambia su versión, para no estropear el formulario que un administrador tiene abierto. Cambiar al líder o lo que juega sí.
 > - El canal se abre con el primer aceptado además del líder: solo, no tiene con quién hablar.
-> - Los avisos con hora para clientes llegan con la parte 3, y **Start** con la 4: hasta entonces, el de media hora después dice que un administrador puede moverla o cancelarla.
+> - **Start** llega con la parte 4: hasta entonces, el de media hora después dice que un administrador puede moverla o cancelarla.
 > - Un aviso cuya hora ya ha pasado cuando se programa o se mueve la run no se da. Uno que ya no sirve tampoco: nadie recibe un recordatorio de una run que ya empezó.
 
 | Qué pasa | Quién lo lee, una vez en la web y otra en Discord |

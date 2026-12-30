@@ -229,6 +229,8 @@ class ArrivedView(OnceView):
             ticked.append({
                 **{name: mail[name] for name in ("sender", "code", "copper", "at", "arrived_before")}, "given_by": given_by,
                 "sure": bool(mail["doubts"]),
+                # The seat is taken, and they read that its gold goes back
+                "give_back": any(one["given_by"] == given_by and one.get("gives_back") for one in mail["outcomes"]),
             })
         await self.once(interaction, lambda event: self._send(event, ticked))
 

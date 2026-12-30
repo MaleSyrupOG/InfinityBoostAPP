@@ -154,7 +154,8 @@ def test_a_new_way_to_sell_cannot_forget_it():
         if {"refuse_raids", "only_in_runs"} & functions[where[0], looks_before.get(where, where[1])]
     }
 
-    assert creators == asks and len(creators) == 7, creators - asks
+    # The one way that sells them: a seat of a run
+    assert creators - asks == {("services/raid_seats.py", "buy_seat")} and len(asks) == 7, creators - asks
 
 
 # ---------------------------------------------------------------------------------------------- "from"

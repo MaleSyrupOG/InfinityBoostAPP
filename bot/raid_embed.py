@@ -50,8 +50,9 @@ def lasts(minutes: int) -> str:
 def _line(sold: dict) -> str:
     before = f"~~{sold['full_price']:,}g~~ " if sold["full_price"] != sold["price"] else ""
     left = f"{sold['left']} left" if sold["left"] else "sold out"
+    who = f" · bought by {', '.join(f'{number} {armor}' for armor, number in sold['armors'].items())}" if sold.get("armors") else ""
     text = f"\n{as_text(sold['description'], TEXT)}" if sold["description"] else ""
-    return f"**{as_text(sold['name'])}** · {before}{sold['price']:,}g · {left}{text}"
+    return f"**{as_text(sold['name'])}** · {before}{sold['price']:,}g · {left}{who}{text}"
 
 
 def _lines(sells: list[dict]) -> str:
@@ -62,6 +63,39 @@ def _lines(sells: list[dict]) -> str:
         if len(text := "\n".join([*lines[:shown], *rest])) <= FIELD:
             break
     return text
+
+
+def add_what_is_sold(embed: discord.Embed, run: dict) -> None:
+    for name, kind in (("Seats for Sale", "seat"), ("On Top of a Seat", "item")):
+        if sells := [sold for sold in run["sells"] if sold["kind"] == kind]:
+            embed.add_field(name=name, value=_lines(sells), inline=False)
+
+
+def can_be_cancelled(run: dict) -> bool:
+    """A seat of a run, for its gold. It works with a run, and with the seat of an order."""
+    return datetime.fromisoformat(run["cancel_until"]).replace(tzinfo=timezone.utc) > discord.utils.utcnow()
+
+
+def until_when_it_is_cancelled(run: dict, which: str = "This seat") -> str:
+    return f"Until {local_time(run['cancel_until'])}" if can_be_cancelled(run) else f"{which} can no longer be cancelled for gold"
+
+
+def your_seat(seat: dict) -> str:
+    """What somebody bought: its type, with its item."""
+    return as_text(seat["seat"]) + (f" with {as_text(seat['item'])}" if seat["item"] else "")
+
+
+def about_a_seat(order: dict) -> str:
+    """The seat of an order, wherever Discord shows the order. Until when it is cancelled is only for who has it, or can still have it."""
+    seat, status, said = order["seat"], order["status"], []
+    if status in ("pending", "confirmed"):
+        if can_be_cancelled(seat):
+            said.append(f"You can cancel it and get everything back until {local_time(seat['cancel_until'])}.")
+        else:
+            said.append(f"{'Once it is paid, it' if status == 'pending' else 'It'} can no longer be cancelled for gold.")
+    if status not in ("cancelled", "completed"):
+        said.append("In its run, **My raid** says how it is.")
+    return "\n".join(filter(None, (f"{your_seat(seat)}. It starts {local_time(seat['start_at'], 'F')}.", " ".join(said))))
 
 
 def run_title(run: dict) -> str:
@@ -85,18 +119,12 @@ def run_embed(run: dict) -> discord.Embed:
         embed.add_field(name="Lasts", value=lasts(run["service"]["estimated_minutes"]))
     if run["armor"]:
         embed.add_field(name="Armor", value=looks.RUN_LOOT.format(armor=run["armor"]), inline=False)
-    for name, kind in (("Seats for Sale", "seat"), ("On Top of a Seat", "item")):
-        if sells := [sold for sold in run["sells"] if sold["kind"] == kind]:
-            embed.add_field(name=name, value=_lines(sells), inline=False)
+    add_what_is_sold(embed, run)
     if run["sale"]:
         embed.add_field(
             name="Sale", value=f"🔥 {as_text(run['sale']['name'], 100)}, until {local_time(run['sale']['ends_at'])}", inline=False,
         )
-    can_cancel = datetime.fromisoformat(run["cancel_until"]).replace(tzinfo=timezone.utc) > discord.utils.utcnow()
-    embed.add_field(
-        name="Cancel for Your Gold", inline=False,
-        value=f"Until {local_time(run['cancel_until'])}" if can_cancel else "A seat can no longer be cancelled for gold",
-    )
+    embed.add_field(name="Cancel for Your Gold", value=until_when_it_is_cancelled(run, "A seat"), inline=False)
     embed.set_footer(text=TIER_DISCOUNT)
     return embed
 
@@ -110,11 +138,12 @@ def _view(run: dict, *buttons: discord.ui.Item) -> discord.ui.View:
 
 
 def run_view(run: dict) -> discord.ui.View:
-    """The button of a seat, which sells none yet, the ones of the boosters and the page of the run."""
+    """The button of a seat, which only opens while there is one to buy, the ones of the boosters and the page of the run."""
     from run_buttons import RunButton  # it shows the run with what is here
 
-    number = run["number"]
-    seat = discord.ui.Button(label=looks.RUN_SALES[run["sales"]], disabled=True, custom_id=f"raid_seat:{number}")
+    number, sales = run["number"], "full" if run["sales"] == "open" and not run["seats_left"] else run["sales"]
+    seat = RunButton("seat", number) if sales == "open" else \
+        discord.ui.Button(label=looks.RUN_SALES[sales], disabled=True, custom_id=f"raid_seat:{number}")
     return _view(run, seat, *(RunButton(what, number) for what in ("signup", "mine", "manage")))
 
 
@@ -132,7 +161,7 @@ def _customer(who: dict) -> str:
     return " · ".join(filter(None, (
         as_text(f"{who['character_name']}-{who['character_realm']}", CHARACTER),
         class_name(who["character_class"]) if who["character_class"] else None,
-        as_text(who["seat"], BOUGHT), as_text(who["item"], BOUGHT) if who["item"] else None,
+        as_text(who["seat"], BOUGHT), as_text(who["item"], BOUGHT) if who["item"] else None, "cannot come" if who.get("is_absent") else None,
     )))
 
 

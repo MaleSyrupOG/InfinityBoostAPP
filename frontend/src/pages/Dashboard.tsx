@@ -1,6 +1,7 @@
-import { orderStatus } from '../utils/status'
+import { untilWhen } from '../components/raids/SeatOfOrder'
+import { CANCEL_SEAT, orderStatus } from '../utils/status'
 import { CustomerStatusBadge } from '../components/ui/StatusBadge'
-import { dayBegins, dayEnds, formatGold, goldPaid, orderPrice, utcDate, formatDateTime } from '../utils/format'
+import { dayBegins, dayEnds, formatGold, formatMoment, goldPaid, orderPrice, utcDate, formatDateTime } from '../utils/format'
 import { isBundleOrder } from '../utils/bundle'
 import { Fragment, useState, useEffect, useRef } from 'react'
 import { useQuery } from '@tanstack/react-query'
@@ -222,9 +223,20 @@ function Dashboard() {
                         </td>
                         <td className="py-4 pr-4 text-sm">
                           {order.service_name || '—'}
+                          {order.seat && (
+                            <div className="text-xs text-gray-400">
+                              {order.seat.seat}{order.seat.item && ` with ${order.seat.item}`} · {formatMoment(order.seat.start_at)}
+                              {['pending', 'confirmed'].includes(order.status) && order.seat.run_status === 'scheduled' && (
+                                <span className="block">Cancel for your gold: {untilWhen(order.seat)}</span>
+                              )}
+                              {order.seat.is_absent && <span className="block text-yellow-400">You cannot come</span>}
+                              {order.seat.hold && order.status === 'pending' && <span className="block text-yellow-400">Do not send the gold yet</span>}
+                            </div>
+                          )}
                         </td>
                         <td className="py-4 pr-4 text-sm">
-                          {order.booster_discord_username || 'Unassigned'}
+                          {/* A seat has the boosters of its run, and somebody leads them */}
+                          {order.seat ? order.seat.leader ?? 'No leader yet' : order.booster_discord_username || 'Unassigned'}
                         </td>
                         <td className="py-4 pr-4">
                           <CustomerStatusBadge order={order} />
@@ -256,8 +268,11 @@ function Dashboard() {
                             >
                               View
                             </Link>
-                            {/* A bundle is bought whole, on its page. The window of a service would sell the first one of its services. */}
-                            {order.status === 'completed' && (isBundleOrder(order) ? order.bundle_on_sale : order.service_id) && (
+                            {order.seat?.can_cancel && (
+                              <Link to={`/lookup?order=${order.order_number}`} className="text-xs text-red-400 hover:text-red-300 hover:underline">{CANCEL_SEAT}</Link>
+                            )}
+                            {/* A bundle is bought whole, on its page. The window of a service would sell the first one of its services. A seat is of one run. */}
+                            {order.status === 'completed' && !order.seat && (isBundleOrder(order) ? order.bundle_on_sale : order.service_id) && (
                               <button
                                 onClick={() => navigate(isBundleOrder(order)
                                   ? `/bundle/${order.bundle_id}?region=${order.region}`

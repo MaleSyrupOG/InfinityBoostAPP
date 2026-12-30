@@ -74,7 +74,7 @@ const BELL_KEYS = [['notifications-unread-count'], ['notifications']] as const
 /** Everything that a message can refresh: a message cannot name a query that is not here. When a connection that was lost comes
  *  back all of it is read again, because nobody knows which messages did not arrive. */
 const LIVE_KEYS = [
-  ...PAYOUT_KEYS, ...BALANCE_KEYS, ...BELL_KEYS, ...ADVERTISER_KEYS, ['raid-crew'], ['raid-run'], ['raid-runs'], ['booster-raids'], ['admin-raid-runs'],
+  ...PAYOUT_KEYS, ...BALANCE_KEYS, ...BELL_KEYS, ...ADVERTISER_KEYS, ['raid-crew'], ['raid-run'], ['raid-seat'], ['raid-runs'], ['booster-raids'], ['admin-raid-runs'],
   ['orders'], ['my-orders'], ['admin-stats'], ['rolling-orders'], ['rolls'], ['booster-orders'], ['order-lookup'], ['order-history'],
   ['order-progress'], ['tracking'], ['eta'], ['team'], ['screenshots'], ['customer-milestones'], ['sla-active'],
 ] as const
@@ -160,7 +160,9 @@ export function useOrderWebSocket() {
 
           // Somebody signed up for a raid run, was answered or left it, or an admin changed it.
           case 'raid_update':
-            live.refresh(['raid-crew', String(message.data.run_number)], ['raid-run', String(message.data.run_number)])
+            live.refresh(['raid-crew', String(message.data.run_number)], ['raid-run', String(message.data.run_number)], ['raid-seat', String(message.data.run_number)])
+            // What a seat says of its run, on the page of its order, in the Dashboard and for the admins
+            live.refresh(['order-lookup'], ['orders'], ['my-orders'], ['admin-orders'], ['order'])
             live.refresh(['raid-runs'], ['booster-raids'], ['admin-raid-runs'])
             break
 

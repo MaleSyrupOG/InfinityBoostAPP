@@ -199,13 +199,13 @@ class ConnectionManager:
 
         return count
 
-    async def notify_new_order(self, order_data: dict):
+    async def notify_new_order(self, order_data: dict, audience: Iterable[str] = STAFF_ROLES):
         """Broadcast new order to staff."""
         message = {
             "type": "new_order",
             "data": order_data
         }
-        await self.broadcast(message)
+        await self.broadcast(message, audience=audience)
 
 
 # Global connection manager

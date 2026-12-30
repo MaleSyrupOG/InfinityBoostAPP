@@ -8,6 +8,7 @@ import discord
 
 from config import Config
 from paid_to_advertiser import named, who_has_it
+from raid_embed import your_seat
 from validation import as_text
 
 WITHOUT_CODE = "The gold came without the payment code"  # as the API writes it in the notes of a payment (payment_confirmation.py)
@@ -24,6 +25,8 @@ def whose(title: str, gold: dict, text: str) -> discord.Embed:
     embed = discord.Embed(title=title, description=text, color=discord.Color.gold())
     embed.add_field(name="Character", value=as_text(f"{gold['character_name']}-{gold['character_realm']}"), inline=True)
     embed.add_field(name="Service", value=as_text(gold["service_name"], 1024), inline=True)
+    if seat := gold.get("seat"):
+        embed.add_field(name="Seat", value=f"{your_seat(seat)} in {seat['run_name']}", inline=False)
     return embed
 
 
@@ -76,10 +79,39 @@ def ask_who_gave_it(gold: dict, sent: dict) -> discord.Embed:
     return embed
 
 
+def ask_to_give_back(gold: dict, sent: dict) -> discord.Embed:
+    """The gold is for a seat of a run that somebody else has. Before anything is saved."""
+    return whose(
+        f"No Seat Left: {gold['order_number']}", gold,
+        f"{gold['seat']['no_seat_left']}. If there is room for one more in the run, make it with **Manage**, and use this command again.\n\nIf not, give "
+        f"the gold back: the {sent['gold_amount']:,}g that arrived is written down, the order is cancelled, and `/admin refund` gives its customer "
+        "the receipt.",
+    )
+
+
+class GiveBackView(OnceView):
+    """The gold came without a seat for it. With the code of the order, as any other gold."""
+
+    def __init__(self, api, gold: dict, sent: dict):
+        super().__init__(api)
+        # Another price that they wrote was for the order to go on
+        self.gold, self.sent = gold, {**{name: value for name, value in sent.items() if name != "total_gold"}, "give_back": True}
+
+    @discord.ui.button(label="Give the Gold Back", style=discord.ButtonStyle.danger)
+    async def give_back(self, interaction: discord.Interaction, button: discord.ui.Button):
+        if self.sent["payment_code"]:
+            await self.once(interaction, lambda event: write_down(event, self.api, self.gold, self.sent))
+            return
+        await interaction.response.send_message(
+            embed=ask_for_code(self.gold, self.sent), view=CodeView(self.api, self.gold, self.sent), ephemeral=True)
+
+
 def ask_for_code(gold: dict, sent: dict) -> discord.Embed:
     """Before anything is saved."""
     number, order, arrived = gold["order_number"], gold.get("hand_over"), f"{sent['gold_amount']:,}g arrived."
     text = "This order is cancelled, and stays so. The gold is written down to give it back.\n\n" if gold["status"] == "cancelled" else ""
+    if sent.get("give_back"):
+        text = "No seat is left for it: the order is cancelled, and the gold is written down to give it back.\n\n"
     if order and sent.get("given_by") == "advertiser":
         name = named(gold["collected_by"]["name"])
         if order["is_cancelled"]:
@@ -88,7 +120,7 @@ def ask_for_code(gold: dict, sent: dict) -> discord.Embed:
                 money += f". If they keep {order['commission']:,}g, they owe them"
         else:
             money = f"{arrived} {name} keeps {order['keep']:,}g of the {order['price']:,}g, and {order['left']:,}g is left to hand over"
-    elif gold["status"] == "cancelled":
+    elif gold["status"] == "cancelled" or sent.get("give_back"):
         money = f"{arrived} It will be given back"
     else:
         total = sent.get("total_gold") or gold["total_gold"]
@@ -127,11 +159,11 @@ async def write_down(interaction: discord.Interaction, api, gold: dict, sent: di
     # What did not arrive is what they kept, once nothing more has to come from them
     kept = result["gold_paid"] - gold["gold_paid"] - sent["gold_amount"] if order else 0
     if late and is_open:
-        text = f"Order **{number}** stays cancelled. Trade the gold back in the game, and then use `/admin refund`."
+        text = f"Order **{number}** {'is' if sent.get('give_back') else 'stays'} cancelled. Trade the gold back in the game, and then use `/admin refund`."
     elif late:
         text = f"Order **{number}** stays cancelled. **Do not give anything back yet: {result['with_advertiser']:,}g is still with {name}.**"
     elif result.get("fully_paid"):
-        text = "Payment fully confirmed! Order is ready for boosting."
+        text = "Payment fully confirmed! The seat is reserved." if gold.get("seat") else "Payment fully confirmed! Order is ready for boosting."
     elif order:
         text = f"Partial hand-over recorded. {result['with_advertiser'] - order['keep']:,}g is left."
     else:

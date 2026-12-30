@@ -20,6 +20,7 @@ const CUSTOMER_LABELS: Record<string, string> = {
   nothing_to_pay: 'Pending',
   confirmed: 'Payment Confirmed',
   rolling: 'Finding Booster',
+  reserved: 'Seat Reserved',
 }
 
 const ASSEMBLY: Record<string, StatusStyle> = {
@@ -43,9 +44,10 @@ export function orderStatus(status: string, audience: StatusAudience = 'staff'):
 /** It is not paid, and there is nothing to pay yet: it costs 0g, or it waits for its price. The bot has this rule too (looks.py). */
 export const nothingToPay = (order: { status: string; total_gold: number }) => order.status === 'pending' && order.total_gold === 0
 
-/** How an order is for its customer. */
-export function customerStatus(order: { status: string; total_gold: number }): StatusStyle {
+/** How an order is for its customer. A seat in the run of a raid is reserved once it is paid. */
+export function customerStatus(order: { status: string; total_gold: number; seat?: unknown }): StatusStyle {
   const style = orderStatus(order.status, 'customer')
+  if (order.seat && order.status === 'confirmed') return { ...style, label: CUSTOMER_LABELS.reserved }
   return nothingToPay(order) ? { ...style, label: CUSTOMER_LABELS.nothing_to_pay } : style
 }
 
@@ -59,12 +61,30 @@ const RUN: Record<string, StatusStyle> = {
 }
 export const runStatus = (status: string): StatusStyle => RUN[status] ?? fallback(status)
 
-/** What the button of a seat says when it sells none. */
+/** What the button of a seat says. Only "open" sells one. */
 const RUN_SALES: Record<string, string> = {
+  open: 'Buy a seat',
   coming_soon: 'Coming soon',
   closed: 'Sales closed',
+  full: 'Full',
 }
+/** The key of what the button says: a run that sells and has no seat left is full. */
+export const salesOf = (run: { sales: string; seats_left: number }): string => (run.sales === 'open' && run.seats_left === 0 ? 'full' : run.sales)
 export const runSales = (sales: string): string => RUN_SALES[sales] ?? RUN_SALES.closed
+
+/** What a customer reads before they pay a seat, in the words of Discord. */
+export const WHO_GETS_WHAT = 'An item that two customers want is for the one who paid for it. After that, for the VIPs who wear its armor, and then for the others. If they are the same, they roll dice.'
+export const BEFORE_A_SEAT = [
+  'What a boss drops is not guaranteed. If an item that you pay for does not drop, what you paid for it comes back.',
+  'If the raid ends early, the part of the bosses that are missing comes back.',
+  'You play with your own character. Your faction does not matter.',
+  'If your character has killed those bosses this week, it gets no loot from them.',
+  'If you are late, what you miss is not given back. If you do not come, nothing is.',
+]
+export const CANCEL_SEAT = 'Cancel seat'
+export const CANNOT_COME = "I can't come (no gold back)"
+export const WAIT_FOR_A_SEAT = 'Wait, do not send the gold yet: somebody else says that they paid for the last one.'
+export const SALES_ARE_CLOSED = 'The sales are closed, so do not send the gold now. If you sent it already, tell an admin in your ticket.'
 
 /** Of a run where most boosters wear one armor. What drops does not depend on who goes, so it does not say what will drop. */
 export const runLoot = (armor: string) => `All the ${armor} that drops is for the customers`

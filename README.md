@@ -28,7 +28,8 @@ needs no Discord account. It is not deployed at the moment.
 
 **On the way**
 
-- Raid runs: buying a seat, and the night of the run. Until then the seats say "Coming soon".
+- Raid runs: the night of the run, with its report and its payouts. Buying a seat, moving a run and giving the gold back are built and tested
+  on both sides, and stay closed until then: the seats say "Coming soon".
 - Gold sent by mail with the addon. It is built, and tested against a small copy of the game: the real game is next.
 
 ## What each person does

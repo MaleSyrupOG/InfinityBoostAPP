@@ -260,12 +260,13 @@ async def announce_new_order(order: Order) -> None:
     """Tell the web sessions of the staff that an order exists, after the commit of whatever created it.
 
     The order is saved, so a message that fails is only logged. Every booster and
-    advertiser gets it too, so it only says which order: the API gives each one what they may see.
+    advertiser gets it too, so it only says which order: the API gives each one what they may see. A seat of a raid run is no work
+    for any of them, so only the admins hear of it.
     """
     try:
         await manager.notify_new_order({
             "id": str(order.id), "order_number": order.order_number, "status": order.status.value,
-        })
+        }, **({} if order.takes_a_booster else {"audience": {"admin"}}))
     except Exception:
         logger.warning("Could not announce the new order %s", order.order_number, exc_info=True)
 
@@ -433,6 +434,7 @@ async def _fetch_queue_orders(db: AsyncSession) -> list[Order]:
         .where(
             Order.status == OrderStatus.CONFIRMED,
             Order.booster_id.is_(None),
+            Order.takes_a_booster,
         )
         .order_by(Order.created_at.asc())
         .limit(100)

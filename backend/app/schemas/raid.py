@@ -5,7 +5,7 @@ from uuid import UUID
 
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, model_validator
 
-from app.models.order import Region
+from app.models.order import Faction, OrderStatus, Region
 from app.models.service import MAX_RAID_PLAYERS
 from app.schemas.team import TeamRoles
 from app.validation import MAX_NUMBER, CharacterName, ClassName, DiscordId, Name, RealmName, UtcDateTime
@@ -130,6 +130,11 @@ class RunMove(RunVersion):
     start_at: UtcDateTime
 
 
+class RunSeats(RunVersion):
+    """More seats, or fewer, and nothing else of the form."""
+    seats: int = Field(..., ge=1, le=MAX_RAID_PLAYERS)
+
+
 class RunRaid(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -154,7 +159,8 @@ class SoldInRun(BaseModel):
     description: str
     price: int  # now, with the sale of the raid. An item has none
     full_price: int
-    left: int
+    left: int  # of what can be bought: a payment that was sent holds its place
+    armors: dict[str, int]  # how many of the customers who have it wear each one
 
 
 class PublicRun(BaseModel):
@@ -171,9 +177,99 @@ class PublicRun(BaseModel):
     seats: int
     seats_left: int
     boosters: int
-    sales: Literal["coming_soon", "closed"]  # what the button of a seat says
+    sales: Literal["open", "coming_soon", "closed"]  # what the button of a seat says
     sale: RunSale | None
     sells: list[SoldInRun]
+
+
+# ------------------------------------------------------------------------------------------ the seats
+
+
+class SeatChoice(BaseModel):
+    """A type of seat of a run and, if they want one, an item. With the balances that they use."""
+    price_id: UUID
+    item_id: UUID | None = None
+    use_affiliate_balance: bool = False
+    use_loyalty_balance: bool = False
+
+
+class SeatBuy(SeatChoice):
+    character_name: CharacterName
+    character_realm: RealmName
+    character_class: ClassName = Field(..., min_length=1)  # what they can wear depends on it
+    faction: Faction
+    # What they read before they said yes: the price of the seat with its item, and what is left to pay
+    expected_price: Price
+    expected_to_pay: Price
+    order_id: UUID | None = None  # the page names the order before it asks for it: asking again gives the one that was made
+    referral_code: str | None = Field(None, max_length=20)  # as in any other order: who brought them
+
+
+class SeatBuyInDiscord(SeatBuy):
+    """With who presses the button, for the account that is made if they have none."""
+    discord_username: str | None = Field(None, max_length=100)
+    discord_avatar: str | None = Field(None, max_length=255)
+
+
+class SeatPrice(BaseModel):
+    """What a seat costs now to whoever asks. Reading it takes nothing."""
+    seat: int  # with the sale of the raid
+    full_seat: int
+    item: int
+    price: int  # both. The boosters are paid on it, less the discount
+    loyalty_discount_gold: int
+    loyalty_discount_display: str | None
+    affiliate_balance: int  # what they have
+    loyalty_balance: int
+    affiliate_balance_used: int
+    loyalty_balance_used: int
+    to_pay: int
+
+
+class SeatOfOrder(BaseModel):
+    """What an order bought in a run, and how that is now. It goes with the order wherever it is read."""
+    run_number: int
+    run_name: str
+    run_status: str
+    raid: str
+    start_at: datetime
+    estimated_minutes: int | None
+    cancel_until: datetime
+    sales_close_at: datetime
+    seat: str
+    description: str
+    item: str | None
+    item_description: str | None
+    leader: str | None
+    leader_character: str | None  # who invites them, in the game
+    can_cancel: bool  # now, and everything that they paid comes back
+    can_say_absent: bool  # it is too late for that: they can only say that they cannot come
+    is_absent: bool
+    can_pay: bool  # they can send gold for it now. Not if they said that they sent it, nor with `hold`, nor once its sales are closed
+    hold: bool  # they do not send the gold yet: somebody else says that they paid for the last one
+    no_seat_left: str | None  # why its payment cannot be confirmed any more
+
+
+class MySeat(SeatOfOrder):
+    """The same with its order, for whoever opens the run and not the order."""
+    order_id: UUID
+    order_number: str
+    status: OrderStatus
+    character_name: str
+    character_realm: str
+    character_class: str | None
+    total_gold: int
+    gold_paid: int
+    balance_used: int
+    is_sent: bool  # they said that they sent the gold, and an admin has not looked for it yet
+    pay_before: datetime | None
+
+
+class SeatPage(BaseModel):
+    """A run for whoever wants a seat in it, or has one."""
+    run: PublicRun
+    cannot_buy: str | None
+    seat: MySeat | None
 
 
 # ------------------------------------------------------------------------------- who boosts in a run
@@ -283,6 +379,21 @@ class RunCustomer(BaseModel):
     armor: str | None
     seat: str
     item: str | None
+    is_absent: bool = False
+
+
+class SeatForAdmins(RunCustomer):
+    """A seat with its order and what it costs, reserved or not: only for who manages the orders."""
+    order_id: UUID
+    order_number: str
+    customer: str
+    total_gold: int
+    gold_paid: int  # what arrived. A part of it, if the seat is not reserved
+    balance_used: int
+    is_reserved: bool
+    is_sent: bool  # their customer says that they sent it
+    no_seat_left: str | None
+    to_give_back: int  # it is cancelled, and this gold is still here
 
 
 class RunForBooster(BaseModel):
@@ -308,6 +419,8 @@ class RunCrew(RunForBooster):
     crew: list[CrewMember] | None
     customers: list[RunCustomer] | None
     table: list[TableRow] | None
+    seats: list[SeatForAdmins] | None
+    version: int | None  # for who can move it, cancel it or make room in it
 
 
 # ---------------------------------------------------------------------------------- what the bot shows
@@ -315,6 +428,14 @@ class RunCrew(RunForBooster):
 
 class ChannelMember(CrewMember):
     discord_id: str
+
+
+class PaidTicket(BaseModel):
+    """The payment ticket of a seat that is reserved, as any order says its own: it closes. A channel that is older than the order is of
+    another one."""
+    order_number: str
+    discord_channel_id: str
+    created_at: datetime
 
 
 class RunChannel(BaseModel):
@@ -326,6 +447,7 @@ class RunChannel(BaseModel):
     crew: list[ChannelMember]
     roles: list[RoleCount]
     customers: list[RunCustomer]
+    paid_tickets: list[PaidTicket]
     inside: list[str]  # Discord ids
     outside: list[str]  # of who was in the run or waited, and is not in it
 

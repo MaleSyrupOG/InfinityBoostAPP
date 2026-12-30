@@ -1,6 +1,6 @@
 import logging
 import re
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 
 from fastapi import HTTPException
@@ -252,8 +252,17 @@ async def charge_order_total(
     if service.get_price(region) <= 0:  # not a free order: a sale is the only thing that can leave it at 0
         raise ValueError(f"This service is not available in {region.upper()}")
     check_options(service, selected_options)
+    return await take_the_sale(
+        db, lambda: calculate_order_total(db, service, region, selected_options), customer_id=customer_id, by_import=by_import,
+    )
+
+
+async def take_the_sale(
+    db: AsyncSession, work_out: Callable[[], Awaitable[OrderPrice]], *, customer_id: UUID | None, by_import: bool = False,
+) -> OrderPrice:
+    """The price that `work_out` gives, with the use of its sale counted. As charge_order_total, whatever is sold: a seat of a run too."""
     while True:
-        price = await calculate_order_total(db, service, region, selected_options)
+        price = await work_out()
         if price.sale is None:
             return price
         if not await marketing_service.use_flash_sale(db, price.sale.id):

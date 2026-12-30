@@ -83,7 +83,8 @@ def buy(db_session, customer_user):
     async def make(run: RaidRun, name: str = "VIP", item: str | None = None, **changes):
         by_name = {price.name: price for price in run.prices}
         order = _new_order(changes.pop("customer_id", customer_user.id), run.service_id, raid_run_id=run.id, **{
-            "status": OrderStatus.CONFIRMED, "gold_paid": 100_000, "payment_due_at": None, **changes,
+            "status": OrderStatus.CONFIRMED, "payment_due_at": None, **changes,
+            "gold_paid": changes.get("gold_paid", 0 if changes.get("status") == OrderStatus.PENDING else 100_000),
         })
         db_session.add(order)
         await db_session.flush()

@@ -187,6 +187,11 @@ async def execute_status_transition(
     """
     old_status = order.status
 
+    if order.raid_run_id:  # before the general rules: they allow what a seat of a run never does
+        from app.services.raid_seats import allow_change  # it imports this module
+
+        if old_status not in (OrderStatus.COMPLETED, OrderStatus.CANCELLED):
+            await allow_change(db, order, new_status)
     validate_status_transition(old_status, new_status, is_override=is_override)
     if old_status == OrderStatus.PENDING and new_status == OrderStatus.CONFIRMED:
         refuse_without_price(order)

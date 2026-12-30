@@ -1,17 +1,20 @@
-import type { ReactNode } from 'react'
+import { useState, type ReactNode } from 'react'
 import { Link, useParams } from 'react-router'
 import { useQuery } from '@tanstack/react-query'
-import { raidsApi, type RaidRun } from '../services/api'
+import { useAuth } from '../context/AuthContext'
+import { raidsApi, seatsApi, type RaidRun } from '../services/api'
 import { QUERY_KEYS } from '../constants/queryKeys'
 import { ROUTES } from '../constants/routes'
 import { SEO } from '../components/SEO'
+import BuySeat from '../components/raids/BuySeat'
 import InfinityLoader from '../components/InfinityLoader'
 import StatusBadge from '../components/ui/StatusBadge'
 import { FailedQuery } from '../components/ui/QueryError'
 import { REGION_LABELS } from '../types/region'
 import { formatDuration, formatGold, formatMoment, utcDate } from '../utils/format'
 import { runNumber } from '../utils/raids'
-import { runLoot, runSales } from '../utils/status'
+import { loginAndGoTo } from '../utils/discordLogin'
+import { runLoot, runSales, salesOf } from '../utils/status'
 
 const Fact = ({ name, children }: { name: string; children: ReactNode }) => (
   <div className="flex flex-col sm:flex-row sm:justify-between gap-x-4 py-2 border-b border-midnight-void/40 last:border-0">
@@ -37,7 +40,11 @@ function Sold({ title, note, sells }: { title: string; note?: string; sells: Rai
               </p>
             </div>
             {sold.description && <p className="text-sm text-gray-400 mt-1 whitespace-pre-line break-words">{sold.description}</p>}
-            <p className="text-xs text-gray-400 mt-1">{sold.left > 0 ? `${sold.left} left` : 'Sold out'}</p>
+            <p className="text-xs text-gray-400 mt-1">
+              {sold.left > 0 ? `${sold.left} left` : 'Sold out'}
+              {/* Before they pay, a customer reads who else can want the same */}
+              {Object.keys(sold.armors ?? {}).length > 0 && ` · Bought by ${Object.entries(sold.armors!).map(([armor, count]) => `${count} ${armor}`).join(', ')}`}
+            </p>
           </li>
         ))}
       </ul>
@@ -46,6 +53,39 @@ function Sold({ title, note, sells }: { title: string; note?: string; sells: Rai
 }
 
 const isNotThere = (error: unknown) => (error as { response?: { status?: number } } | null)?.response?.status === 404
+
+/** The seat of whoever reads the run, or the button that buys one. */
+function MySeat({ run }: { run: RaidRun }) {
+  const { isAuthenticated } = useAuth()
+  const [isBuying, setIsBuying] = useState(false)
+  const number = String(run.number)
+  const query = useQuery({ queryKey: QUERY_KEYS.raidSeat(number), queryFn: () => seatsApi.get(number), enabled: isAuthenticated })
+  const { data } = query
+  const mine = data?.data.seat, sales = salesOf(run)
+  const wide = 'w-full btn-primary py-4 text-lg min-h-[44px]'
+
+  if (mine) {
+    return (
+      <section aria-label="Your seat" className="card p-6">
+        <h2 className="font-bold text-lg">{mine.status === 'pending' ? 'You ordered a seat' : 'You have a seat'}</h2>
+        <p className="text-gray-400 mt-1">{mine.seat}{mine.item && ` with ${mine.item}`}{mine.status === 'pending' && '. It is yours when its payment is confirmed'}</p>
+        <Link to={`/lookup?order=${mine.order_number}`} className="btn-primary mt-4 inline-flex items-center min-h-[44px]">See your seat</Link>
+      </section>
+    )
+  }
+  if (sales !== 'open') return <button type="button" disabled className={`${wide} opacity-60 cursor-not-allowed`}>{runSales(sales)}</button>
+  if (!isAuthenticated) return <button type="button" className={wide} onClick={() => loginAndGoTo(ROUTES.raidRun(run.number))}>Sign in to buy a seat</button>
+  if (query.isLoadingError) return <FailedQuery query={query} what="the seats that you can buy" />
+  if (isBuying) return <BuySeat run={run} onCancel={() => setIsBuying(false)} />
+  return (
+    <div>
+      <button type="button" disabled={!data || !!data.data.cannot_buy} className={`${wide} disabled:opacity-60 disabled:cursor-not-allowed`} onClick={() => setIsBuying(true)}>
+        {runSales(sales)}
+      </button>
+      {data?.data.cannot_buy && <p className="text-sm text-gray-400 mt-2">{data.data.cannot_buy}</p>}
+    </div>
+  )
+}
 
 /** One run, for anybody. It is read again every 30 seconds. */
 function RaidRunPage() {
@@ -111,7 +151,7 @@ function RaidRunPage() {
                 <Fact name="Starts">{formatMoment(run.start_at)}</Fact>
                 {run.service.estimated_minutes != null && <Fact name="Lasts about">{formatDuration(run.service.estimated_minutes)}</Fact>}
                 <Fact name="Region">{REGION_LABELS[run.region]}</Fact>
-                {isScheduled && <Fact name="Seats">{run.seats_left > 0 ? `${run.seats_left} of ${run.seats} left` : `Full: ${run.seats} of ${run.seats}`}</Fact>}
+                {isScheduled && <Fact name="Seats">{run.seats_left > 0 ? `${run.seats_left} of ${run.seats} left` : 'Full'}</Fact>}
                 <Fact name="Boosters">{run.boosters}</Fact>
                 {isScheduled && run.armor && <Fact name="Loot">{runLoot(run.armor)}</Fact>}
                 {isScheduled && (
@@ -121,11 +161,7 @@ function RaidRunPage() {
                 )}
               </dl>
             </section>
-            {isScheduled && (
-              <button type="button" disabled className="w-full btn-primary py-4 text-lg min-h-[44px] opacity-60 cursor-not-allowed">
-                {runSales(run.sales)}
-              </button>
-            )}
+            {isScheduled && <MySeat run={run} />}
           </div>
           {isScheduled && (
             <div className="space-y-6">

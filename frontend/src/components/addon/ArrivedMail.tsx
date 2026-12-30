@@ -70,6 +70,7 @@ export default function ArrivedMail() {
         if (!yes || !givenBy || outcomeOf(mail, givenBy)?.why_not !== null) return []
         return [{
           sender: mail.sender, code: mail.code, copper: mail.copper, at: mail.at, arrived_before: mail.arrived_before ?? 0, given_by: givenBy, sure: mail.doubts.length > 0,
+          give_back: !!outcomeOf(mail, givenBy)?.gives_back,
         }]
       })
       return addonApi.writeArrived(character, ticked)

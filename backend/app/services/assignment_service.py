@@ -25,6 +25,8 @@ from app.services.state_machine import execute_status_transition, execute_step_t
 
 def why_unfit(order: Order, booster: User | None) -> str | None:
     """Why somebody cannot be named as the booster of this order. None: they can."""
+    if order.raid_run:
+        return f"This order is a seat of {order.raid_run.name}: the boosters of the run do it, and nobody else"
     if not booster or not (has_role(booster, "booster") or has_role(booster, "admin")):
         return NOT_A_BOOSTER
 

@@ -245,7 +245,7 @@ async def get_active_rolls(
     result = await db.execute(
         select(Order)
         .options(selectinload(Order.rolls), selectinload(Order.service))
-        .where(Order.status == OrderStatus.ROLLING)
+        .where(Order.status == OrderStatus.ROLLING, Order.takes_a_booster)
         .order_by(Order.roll_ends_at.asc())
         .limit(100)
     )

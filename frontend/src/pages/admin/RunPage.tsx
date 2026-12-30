@@ -3,9 +3,9 @@ import { ROUTES } from '../../constants/routes'
 import LeaderForm from '../../components/raids/LeaderForm'
 import RunHeading from '../../components/raids/RunHeading'
 import RunTable from '../../components/raids/RunTable'
-import { RunCustomers, RunFacts, RunNeeds, RunPay } from '../../components/raids/RunFacts'
+import { RunCustomers, RunFacts, RunNeeds, RunPay, RunSeats } from '../../components/raids/RunFacts'
 
-/** The boosters of a run for the admins: the table of its leader, and who leads it. */
+/** A run for the admins: the table of its leader, who leads it, and its seats with their payments. */
 export default function AdminRunPage() {
   return (
     <RunHeading back={{ to: ROUTES.adminRaids, label: 'Raid Runs' }}>
@@ -23,6 +23,7 @@ export default function AdminRunPage() {
           <div className="space-y-4 sm:space-y-6 min-w-0">
             <RunTable crew={crew} number={number} />
             {crew.customers && <RunCustomers customers={crew.customers} />}
+            {crew.seats && <RunSeats seats={crew.seats} />}
           </div>
         </div>
       )}

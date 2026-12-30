@@ -23,6 +23,7 @@ from app.models.partner import ApiPartner
 from app.models.raid import RaidSignup
 from app.models.service import Service, ServiceCategory
 from app.models.user import User
+from app.services import raid_runs
 from tests.test_friend_reward import bought  # noqa: F401  fixture
 from tests.test_raid_prices import new_raid, raid, run_of  # noqa: F401  fixtures
 
@@ -51,6 +52,11 @@ BODIES = {
     "POST /admin/raids": RUN,
     "PUT /admin/raids/{run}": {**RUN, "version": 1},
     **{f"POST /{side}/raids/{{run}}/{what}": {} for side in ("booster", "bot") for what in ("boosters/{seller}/accept", "leader")},
+    **{f"POST {side}/raids/{{run}}/seat": {
+        "price_id": "{line}", "character_name": "Thrall", "character_realm": "Draenor", "character_class": "shaman", "faction": "horde",
+        "expected_price": 1_200_000, "expected_to_pay": 1_200_000,
+    } for side in ("", "/bot")},
+    **{f"POST {side}/raids/{{run}}/seat/price": {"price_id": "{line}"} for side in ("", "/bot")},
     "POST /orders/": CHARACTER,
     "PATCH /orders/{order}": {},
     "POST /orders/{team}/team/invite": {"role": "healer"},
@@ -78,7 +84,7 @@ BODIES = {
 # These name nothing that has to exist: the page gives a new order its id, and nobody reads the others.
 NO_REFERENCE = {
     ("POST /orders/", "order_id"), ("POST /admin/orders", "order_id"), ("POST /advertiser/orders", "order_id"),
-    ("POST /partner/orders", "order_id"),
+    ("POST /partner/orders", "order_id"), ("POST /raids/{run}/seat", "order_id"), ("POST /bot/raids/{run}/seat", "order_id"),
     ("POST /admin/orders", "bundle_id"), ("PATCH /orders/{order}", "advertiser_id"), ("POST /services", "id"),
     ("POST /booster-payments/bot/open", "open_already"),  # one that is not open any more is not in the list
 }
@@ -123,8 +129,9 @@ def test_every_route_that_takes_an_id_in_its_body_is_here():
 
 
 @pytest.fixture
-async def things(db_session, bought, customer_user, admin_user, advertiser_user, test_service, raid, run_of):  # noqa: F811
+async def things(db_session, bought, customer_user, admin_user, advertiser_user, test_service, raid, run_of, monkeypatch):  # noqa: F811
     """One of each thing that the paths name, and a partner."""
+    monkeypatch.setattr(raid_runs, "SEATS_ON_SALE", True)
     order = await bought(customer_user, status=OrderStatus.CONFIRMED, booster_id=None)
     played, team = await bought(customer_user), await bought(customer_user, required_boosters=5)
     bundle = Bundle(
@@ -144,6 +151,7 @@ async def things(db_session, bought, customer_user, admin_user, advertiser_user,
         "order": order, "played": played, "team": team, "bundle": bundle, "dispute": dispute, "service": test_service,
         "seller": advertiser_user, "admin": admin_user, "raid": SimpleNamespace(id=raid["id"]),
         "seat": SimpleNamespace(id=raid["raid_prices"][0]["id"]), "run": SimpleNamespace(id=run.number),
+        "line": next(line for line in run.prices if line.name == "VIP"),
     }
 
 

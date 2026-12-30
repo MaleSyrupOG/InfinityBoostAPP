@@ -36,7 +36,11 @@ export interface ArrivedMail {
   advertiser: string | null
   arrived_before: number | null
   given_by: Giver | null
-  outcomes: { given_by: Giver; happens: string | null; left: number | null; why_not: string | null }[]
+  outcomes: {
+    given_by: Giver; happens: string | null; left: number | null; why_not: string | null
+    /** It is for a seat that somebody else has: its order ends, and its gold goes back. */
+    gives_back?: boolean
+  }[]
   notes: string[]
   /** Why it has no tick. An admin who knows better can tick it. */
   doubts: string[]
@@ -54,6 +58,8 @@ export interface TickedMail extends Pick<ArrivedMail, 'sender' | 'code' | 'coppe
   arrived_before: number
   given_by: Giver
   sure: boolean
+  /** They read that the seat is taken and its gold goes back. */
+  give_back: boolean
 }
 
 export interface ArrivedAnswer {

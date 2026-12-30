@@ -16,6 +16,7 @@ import OrderProgressTracker from '../components/OrderProgressTracker'
 import OrderTimeline from '../components/OrderTimeline'
 import PaymentDeadline from '../components/PaymentDeadline'
 import LiveTracker from '../components/LiveTracker'
+import SeatOfOrder from '../components/raids/SeatOfOrder'
 import ScreenshotGallery from '../components/ScreenshotGallery'
 import FeedbackSurvey from '../components/FeedbackSurvey'
 import SaveAsFavorite from '../components/SaveAsFavorite'
@@ -75,7 +76,9 @@ function OrderLookup() {
       if (toAdvertiser) {
         setPaymentError(apiReason(err, 'Failed to submit payment. Please try again.'))
       } else if (err.response?.status === 409) {
-        setPaymentError('Payment has already been marked as submitted.')
+        // They said it already, or the sales of the run closed meanwhile: the page is older than the order
+        setPaymentError(apiReason(err, 'Payment has already been marked as submitted.'))
+        queryClient.invalidateQueries({ queryKey: ['order-lookup'] })
       } else if (err.response?.status === 400) {
         setPaymentError(apiReason(err, 'Order is not in a valid state for payment submission.'))
       } else {
@@ -176,6 +179,53 @@ function OrderLookup() {
 
   // A custom order waits for its price, and one that a balance or a sale covers has nothing to send
   const hasPayment = (order: Order) => order.total_gold > 0
+  // Nobody sends the gold of a seat while somebody else says that they paid for the last one, nor once its sales are closed
+  const canPay = (order: Order) => !order.seat || order.seat.can_pay
+
+  /** Why the API did not take what they said. It stays when the order that is read then has nothing to pay any more. */
+  const whyNotSaid = paymentError && failedHere && (
+    <div className="bg-red-500/20 border border-red-500/50 rounded p-2 mb-3 text-red-400 text-sm" role="alert">
+      {paymentError}
+    </div>
+  )
+  /** The button that says that the gold was sent, and its question. */
+  const sayItWasSent = (order: Order, label: string, name?: string) => !showPaymentConfirm ? (
+    <button
+      onClick={() => setConfirming(receiver)}
+      className="w-full bg-wow-gold hover:bg-wow-gold/80 text-black font-bold py-3 px-4 rounded transition-colors min-h-[44px]"
+      aria-label={name}
+    >
+      {label}
+    </button>
+  ) : (
+    <div
+      className="bg-yellow-500/10 border border-yellow-500/50 rounded p-4"
+      role="alertdialog"
+      aria-describedby="payment-confirm-text"
+    >
+      <p id="payment-confirm-text" className="text-yellow-300 text-sm mb-3">
+        Are you sure you've completed the gold trade in-game?{!isCollected(order) && ' This will notify our admins to verify your payment.'}
+      </p>
+      <div className="flex gap-3">
+        <button
+          onClick={() => submitPaymentMutation.mutate({ orderId: order.id, toAdvertiser: confirming === 'advertiser' })}
+          disabled={submitPaymentMutation.isPending}
+          className="flex-1 bg-wow-gold hover:bg-wow-gold/80 text-black font-bold py-2 px-4 rounded transition-colors disabled:opacity-50 min-h-[44px]"
+        >
+          {submitPaymentMutation.isPending ? 'Submitting...' : "Yes, I've Paid"}
+        </button>
+        <button
+          onClick={() => {
+            setConfirming(null)
+            setPaymentError(null)
+          }}
+          className="flex-1 bg-gray-600 hover:bg-gray-700 text-white font-medium py-2 px-4 rounded transition-colors min-h-[44px]"
+        >
+          Cancel
+        </button>
+      </div>
+    </div>
+  )
 
   return (
     <>
@@ -234,8 +284,8 @@ function OrderLookup() {
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4 sm:mb-6">
               <div className="flex items-center gap-4">
                 <h2 className="text-xl sm:text-2xl font-bold">{order.order_number}</h2>
-                {/* Not a bundle: a favorite is one service, and it would be charged at its own price. */}
-                {order.service_id && !isBundleOrder(order) && (
+                {/* Not a bundle: a favorite is one service, and it would be charged at its own price. Nor a seat, which is of one run. */}
+                {order.service_id && !order.seat && !isBundleOrder(order) && (
                   <SaveAsFavorite
                     serviceId={order.service_id}
                     serviceName={order.order_number}
@@ -251,9 +301,14 @@ function OrderLookup() {
               <CustomerStatusBadge order={order} size="md" />
             </div>
 
-            {/* Progress Tracker */}
+            {/* Progress Tracker. A seat has no stages of its own: its run is played on one night */}
             <div className="mb-6 sm:mb-8">
-              <OrderProgressTracker order={order} history={transitionHistory} />
+              {order.seat ? (
+                <SeatOfOrder
+                  key={order.id} order={order} seat={order.seat} isTheirs={isCustomer}
+                  onChange={() => queryClient.invalidateQueries({ queryKey: ['order-lookup', order.id] })}
+                />
+              ) : <OrderProgressTracker order={order} history={transitionHistory} />}
             </div>
 
             {/* Order Info */}
@@ -364,8 +419,8 @@ function OrderLookup() {
               </div>
             </div>
 
-            {/* The team, or the booster */}
-            <div className="mt-6 pt-6 border-t border-gray-700">
+            {/* The team, or the booster. The boosters of a seat are the ones of its run */}
+            {!order.seat && <div className="mt-6 pt-6 border-t border-gray-700">
               {order.required_boosters > 1 && order.filled_slots != null ? (
                 <section aria-label="Team" aria-live="polite">
                   <div className="flex items-center justify-between gap-2">
@@ -387,7 +442,7 @@ function OrderLookup() {
                   showPayouts={false}
                 />
               )}
-            </div>
+            </div>}
 
             {order.notes && (
               <div className="mt-6 pt-6 border-t border-gray-700">
@@ -396,8 +451,8 @@ function OrderLookup() {
               </div>
             )}
 
-            {/* Status-specific messages */}
-            <div className="mt-6 pt-6 border-t border-gray-700">
+            {/* Status-specific messages. A seat that is reserved has none: it says how it is above */}
+            <div className="mt-6 pt-6 border-t border-gray-700 empty:hidden">
               {isWhole(order.hand_over) && user?.id === order.advertiser_id && (
                 <HandOver key={order.id} order={order} gold={order.hand_over} onChange={(changed) => { dropEarlierRead(); setOrder(changed) }} />
               )}
@@ -426,9 +481,11 @@ function OrderLookup() {
                   <p className="text-gray-300 text-sm">
                     Your payment was not verified. Reason: <span className="text-red-300 font-medium">{order.payment_rejection_reason}</span>
                   </p>
-                  <p className="text-gray-400 text-sm mt-2">
-                    Please resolve the issue and resubmit your payment below.
-                  </p>
+                  {canPay(order) && (
+                    <p className="text-gray-400 text-sm mt-2">
+                      Please resolve the issue and resubmit your payment below.
+                    </p>
+                  )}
                 </div>
               )}
               {/* The API gives the code to whoever pays, and to the admins. The others are not told how to pay */}
@@ -438,7 +495,15 @@ function OrderLookup() {
                 </div>
               )}
               {order.status === 'pending' && alreadyPaid}
-              {order.status === 'pending' && hasPayment(order) && !order.payment_submitted_at && order.verification_code && (
+              {order.seat && !canPay(order) && whyNotSaid}
+              {/* They can have made the trade before they read that they had to wait. Without this, nobody would look for their gold */}
+              {order.status === 'pending' && order.seat?.hold && isCustomer && (
+                <div className="bg-yellow-500/10 border border-yellow-500/50 rounded p-4">
+                  <p className="text-gray-300 text-sm mb-3">If you had made the trade before you read this, say it: an admin looks for your gold.</p>
+                  {sayItWasSent(order, 'I had sent it already')}
+                </div>
+              )}
+              {order.status === 'pending' && hasPayment(order) && !order.payment_submitted_at && order.verification_code && canPay(order) && (
                 <div className="bg-yellow-500/10 border border-yellow-500/50 rounded p-4">
                   <h4 className="text-yellow-400 font-bold mb-3">How to Pay:</h4>
                   <ol className="list-decimal list-inside text-gray-300 space-y-2 text-sm">
@@ -462,48 +527,8 @@ function OrderLookup() {
                       <span className="text-gray-400">Amount Due:</span>
                       <span className="text-wow-gold font-bold">{formatGold(order.total_gold - order.gold_paid)}</span>
                     </div>
-                    {paymentError && failedHere && (
-                      <div className="bg-red-500/20 border border-red-500/50 rounded p-2 mb-3 text-red-400 text-sm" role="alert">
-                        {paymentError}
-                      </div>
-                    )}
-                    {!showPaymentConfirm ? (
-                      <button
-                        onClick={() => setConfirming(receiver)}
-                        className="w-full bg-wow-gold hover:bg-wow-gold/80 text-black font-bold py-3 px-4 rounded transition-colors min-h-[44px]"
-                        aria-label="Mark payment as submitted"
-                      >
-                        Mark Payment Submitted
-                      </button>
-                    ) : (
-                      <div
-                        className="bg-yellow-500/10 border border-yellow-500/50 rounded p-4"
-                        role="alertdialog"
-                        aria-describedby="payment-confirm-text"
-                      >
-                        <p id="payment-confirm-text" className="text-yellow-300 text-sm mb-3">
-                          Are you sure you've completed the gold trade in-game?{!isCollected(order) && ' This will notify our admins to verify your payment.'}
-                        </p>
-                        <div className="flex gap-3">
-                          <button
-                            onClick={() => submitPaymentMutation.mutate({ orderId: order.id, toAdvertiser: confirming === 'advertiser' })}
-                            disabled={submitPaymentMutation.isPending}
-                            className="flex-1 bg-wow-gold hover:bg-wow-gold/80 text-black font-bold py-2 px-4 rounded transition-colors disabled:opacity-50 min-h-[44px]"
-                          >
-                            {submitPaymentMutation.isPending ? 'Submitting...' : "Yes, I've Paid"}
-                          </button>
-                          <button
-                            onClick={() => {
-                              setConfirming(null)
-                              setPaymentError(null)
-                            }}
-                            className="flex-1 bg-gray-600 hover:bg-gray-700 text-white font-medium py-2 px-4 rounded transition-colors min-h-[44px]"
-                          >
-                            Cancel
-                          </button>
-                        </div>
-                      </div>
-                    )}
+                    {whyNotSaid}
+                    {sayItWasSent(order, 'Mark Payment Submitted', 'Mark payment as submitted')}
                   </div>
                 </div>
               )}
@@ -528,7 +553,7 @@ function OrderLookup() {
                   <span className="sr-only" aria-live="polite">Payment has been submitted and is awaiting admin confirmation</span>
                 </div>
               )}
-              {order.status === 'pending' && (
+              {order.status === 'pending' && !order.seat && (
                 <div className="mt-4">
                   {!showCancelConfirm ? (
                     <button
@@ -572,7 +597,7 @@ function OrderLookup() {
                   )}
                 </div>
               )}
-              {order.status === 'confirmed' && (
+              {order.status === 'confirmed' && !order.seat && (
                 <div className="bg-green-500/10 border border-green-500/50 rounded p-4">
                   <p className="text-green-400">
                     <strong>Payment Confirmed!</strong> Your order is in queue and will
@@ -630,7 +655,7 @@ function OrderLookup() {
         )}
 
         {/* Screenshot Gallery: also of an order that was cancelled, or that waits for another booster */}
-        {order && order.status !== 'pending' && (
+        {order && order.status !== 'pending' && !order.seat && (
           <div className="mt-8">
             <ScreenshotGallery orderId={order.id} />
           </div>

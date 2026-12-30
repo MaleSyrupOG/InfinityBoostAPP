@@ -3,8 +3,8 @@ import enum
 from datetime import datetime, timezone
 from typing import Literal
 from sqlalchemy import (
-    String, Text, Enum, DateTime, BigInteger, Integer, Float, ForeignKey, Boolean, CheckConstraint, UniqueConstraint,
-    and_, false,
+    String, Text, Enum, DateTime, BigInteger, Integer, Float, ForeignKey, Boolean, CheckConstraint, Index, UniqueConstraint,
+    and_, false, text,
 )
 from sqlalchemy.ext.hybrid import hybrid_property
 from sqlalchemy.orm import Mapped, mapped_column, relationship
@@ -157,6 +157,11 @@ class Order(Base):
         CheckConstraint(
             "NOT advertiser_collects OR (advertiser_id IS NOT NULL AND advertiser_commission_rate_bp IS NOT NULL)",
             name="ck_orders_advertiser_collects",
+        ),
+        # A customer has one seat in each run, also if they buy twice at once
+        Index(
+            "uq_orders_one_seat", "raid_run_id", "customer_id", unique=True,
+            postgresql_where=text("raid_run_id IS NOT NULL AND status <> 'CANCELLED'"),
         ),
     )
 
@@ -370,6 +375,17 @@ class Order(Base):
         UUID(as_uuid=True), ForeignKey("raid_runs.id"), nullable=True, index=True
     )
 
+    @hybrid_property
+    def takes_a_booster(self) -> bool:
+        """It is work for somebody. A seat is not: the boosters of its run do it, so it is in no queue, roll, recommendation, workload,
+        alert or list of the bot (tests/test_takes_a_booster.py)."""
+        return self.raid_run_id is None
+
+    @takes_a_booster.inplace.expression
+    @classmethod
+    def _takes_a_booster(cls):
+        return cls.raid_run_id.is_(None)
+
     # Affiliate balance discount
     affiliate_balance_used: Mapped[int] = mapped_column(BigInteger, default=0)  # Gold discount from affiliate balance
     loyalty_balance_used: Mapped[int] = mapped_column(BigInteger, default=0)  # Gold discount from milestone loyalty balance
@@ -404,6 +420,8 @@ class Order(Base):
     service: Mapped["Service | None"] = relationship("Service", back_populates="orders")
     # Comes with every order of a bundle: whatever shows an order names it with sold_as.
     bundle: Mapped["Bundle | None"] = relationship("Bundle", lazy="selectin")
+    # The same for a seat: whatever shows it says which run it is of
+    raid_run: Mapped["RaidRun | None"] = relationship("RaidRun", lazy="selectin")
     transactions: Mapped[list["Transaction"]] = relationship(
         "Transaction", back_populates="order", cascade="all, delete-orphan"
     )
@@ -440,6 +458,8 @@ class Order(Base):
         """
         if self.bundle:
             return f"[BUNDLE] {self.bundle.name}"
+        if self.raid_run and service:
+            return f"{service.name} · {self.raid_run.name}"
         return service.name if service else self.custom_name
 
     @property

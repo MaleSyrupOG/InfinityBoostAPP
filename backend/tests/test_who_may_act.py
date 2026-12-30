@@ -92,7 +92,8 @@ IN_THEIR_WAY = {
         "POST /booster/raids/{number}/boosters/{booster_id}/accept", "POST /booster/raids/{number}/boosters/{booster_id}/decline",
         "PUT /booster/raids/{number}/boosters/{booster_id}/spec",
     ), "the leader of the run, and the admins of the orders"),
-    "POST /booster/raids/{number}/leader": "the admins of the orders",
+    # test_raid_boosters.py: test_only_an_admin_of_the_orders_changes_the_run
+    **{f"POST /booster/raids/{{number}}/{what}": "the admins of the orders" for what in ("leader", "seats", "move", "cancel")},
 }
 OF_WHOEVER_ASKS = {
     "their account": ("GET /auth/me", "PATCH /auth/me", "PATCH /admin/me/walkthrough", "POST /admin/me/walkthrough/reset"),
@@ -110,6 +111,9 @@ OF_WHOEVER_ASKS = {
         "POST /orders", "POST /orders/", "POST /orders/{order_id}/submit-payment", "POST /orders/{order_id}/cancel",
         "POST /orders/{order_id}/refund/confirm", "POST /customer/reviews", "PUT /customer/reviews/{review_id}",
         "GET /customer/orders/{order_id}/has-review", "GET /customer/orders/{order_id}/review",
+        *(f"{method} /raids/{{number}}/{what}" for method, what in (
+            ("GET", "seat"), ("POST", "seat"), ("POST", "seat/price"), ("POST", "seat/cancel"), ("POST", "seat/absent"),
+        )),
     ),
     "theirs as a customer": (
         "GET /customer/stats", "GET /customer/tier", "GET /customer/tier/history", "GET /customer/discount-preview",

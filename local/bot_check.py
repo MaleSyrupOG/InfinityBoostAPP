@@ -2,6 +2,7 @@
 import asyncio
 import base64
 import json
+import re
 import time
 import uuid
 from collections import Counter
@@ -2643,6 +2644,175 @@ async def check_raid_boosters():
           "with who goes, and each notice once after the bot was off, for the admins too")
 
 
+async def check_raid_seats():
+    """The seat of a customer, from both sides against the real API: one buys it with the buttons of Discord and another one on the web, and
+    the last one is of who is confirmed first. An admin makes room and confirms the other one with a command, its payment ticket closes and the
+    channel of the run lets them in. One cancels in Discord, and the run is cancelled with the other one: everything comes back, and each one
+    reads it once although the bot was off. Until an admin opens the sale here, it says "Coming soon"."""
+    from run_buttons import RunButton
+
+    api, cog, notices = bot.shared_api, bot.get_cog("RaidsCog"), bot.get_cog("NoticesCog")
+    ids = {"customer": 900000000000000001, "booster4": 900000000000000007, "admin": ADMIN}
+    people = {name: FakeMember(ident, f"Local {name}") for name, ident in ids.items()}
+    for who in people.values():
+        who.avatar = None
+    runs_channel, alerts, payments = FakeChannel(79, "raids"), FakeChannel(61, "alerts"), FakeChannel(45, "payments")
+    guild = FakeGuild([runs_channel, alerts, payments], list(people.values()), id=1)
+
+    def event(name, *values):
+        return SimpleNamespace(
+            user=people[name], client=bot, data={"values": list(values)}, response=AsyncMock(), followup=AsyncMock(),
+            edit_original_response=AsyncMock(), guild=guild,
+        )
+
+    async def press_run(name, what, number):
+        """A button of the message of the run. Returns what only they read."""
+        click = event(name)
+        await RunButton(what, number).callback(click)
+        return click.followup.send.call_args.kwargs
+
+    async def use(name, view, label):
+        click = event(name)
+        await next(one for one in view.children if getattr(one, "label", None) == label).callback(click)
+        return click
+
+    async def buy_in_discord(number, seat):
+        """From the button to the order. Returns its number, or why it was not sold."""
+        reads = await press_run("customer", "seat", number)
+        if "view" not in reads:
+            return reads["content"]
+        for asks, value in (("Type of seat", seat), ("Your class", "paladin"), ("Your faction", "horde")):
+            menu = next(one for one in reads["view"].children if isinstance(one, discord.ui.Select) and one.placeholder == asks)
+            menu._values = [value]
+            await menu.callback(event("customer", value))
+        form = (await use("customer", reads["view"], "Next")).response.send_modal.call_args.args[0]
+        fill(form, character="Compra", realm="Draenor")
+        sends = event("customer")
+        await form.on_submit(sends)
+        review = sends.followup.send.call_args.kwargs
+        assert review["embed"].title == "Review Your Seat", review["embed"].to_dict()
+        confirms = await use("customer", review["view"], "Order for 1,000,000g")
+        made = confirms.edit_original_response.call_args.kwargs["embed"]
+        return re.search(r"WOW-\d+", made.description)[0]
+
+    async with web_client() as web, web_client() as others:
+        (boss, _), (other, _) = await sign_in(web, "admin"), await sign_in(others, "booster4")
+
+        async def call(method, path, session=boss, status=200, **body):
+            async with web.request(method, path, headers=session, json=body or None) as response:
+                assert response.status == status, (path, response.status, await response.text())
+                return await response.json()
+
+        async def sale(on_sale):
+            async with web.post(f"/local/raid-seats/admin?on_sale={str(on_sale).lower()}", headers={
+                "Origin": "http://127.0.0.1:13000", "X-Local-Demo": "1",
+            }) as response:
+                assert (await response.json())["on_sale"] is on_sale
+
+        def sale_button():
+            return next(one.label for one in (getattr(one, "item", one) for one in runs_channel.sent[-1].view.children))
+
+        with patch.object(Config, "RAIDS_CHANNEL_ID", runs_channel.id), patch.object(bot, "get_guild", return_value=guild), \
+                patch.object(Config, "GUILD_ID", 1), patch.object(Config, "WFPAYMENT_CATEGORY_ID", payments.id), \
+                patch.object(type(bot), "user", guild.me), patch.object(Config, "SLA_ALERT_CHANNEL_ID", alerts.id), \
+                patch("cogs.tickets.asyncio.sleep", AsyncMock()), \
+                patch.object(bot, "fetch_user", AsyncMock(side_effect=lambda ident: guild.members.get(ident) or FakeMember(ident))):
+            raid = next(one for one in await call("GET", "/services?active_only=false") if one["name"] == "Raid check")
+            await call("PUT", f"/services/{raid['id']}", is_active=True)
+            start = datetime.now(timezone.utc).replace(microsecond=0) + timedelta(days=6)
+            run = await call(
+                "POST", "/admin/raids", service_id=raid["id"], region="eu", start_at=start.isoformat(), seats=1, boosters=2, armor="plate",
+                sells=[{"raid_price_id": raid["raid_prices"][0]["id"], "price": 1_000_000}],
+            )
+            number, name, line = run["number"], run["name"], run["sells"][0]["id"]
+            seat = {
+                "price_id": line, "character_name": "Weber", "character_realm": "Draenor", "character_class": "paladin", "faction": "horde",
+                "expected_price": 1_000_000, "expected_to_pay": 1_000_000,
+            }
+            try:
+                await cog.follow_runs(number)
+                assert sale_button() == "Coming soon" and await buy_in_discord(number, line) == f"The seats of {name} are not on sale yet"
+                await call("POST", f"/raids/{number}/seat", other, 409, **seat)
+                await sale(True)
+                await cog.follow_runs(number)
+                assert sale_button() == "Buy a seat"
+
+                # One in each side. Whoever says that they paid holds the only seat, and the other one does not send the gold
+                mine = await buy_in_discord(number, line)
+                ticket = next(made["channel"] for made in guild.created if made["name"] == f"payment-{mine.lower()}")
+                assert "Your Seat" in str(ticket.sent[0].embed.to_dict()) and name in str(ticket.sent[0].embed.to_dict())
+                theirs = await call("POST", f"/raids/{number}/seat", other, **seat)
+                await call("POST", f"/orders/{theirs['id']}/submit-payment", other)
+                assert "do not send the gold yet" in (await press_run("customer", "mine", number))["embed"].description
+                assert (await api.get_payment(mine))["hold"] is True
+                # offline_bot.py kept what the backend said to the ticket: the pass of every minute says it, once
+                tickets = bot.get_cog("BoosterCog")
+                with patch("cogs.tickets._is_new", return_value=False):
+                    for _ in range(2):
+                        await tickets.check_payment_tickets_task.coro(tickets)
+                said = [message for message in ticket.sent if message.embed]
+                assert [message.embed.title for message in said[1:]] == ["Wait, Do Not Send the Gold Yet"], [message.embed.title for message in said]
+                assert [one.item.label for one in said[-1].view.children] == ["I Sent the Gold"]  # they can have made the trade before they read it
+                await cog.follow_runs(number)
+                assert sale_button() == "Full"
+                await call("POST", f"/admin/orders/{theirs['id']}/confirm-payment", payment_code=theirs["verification_code"])
+                assert (await api.get_order(mine))["status"] == "cancelled"
+                assert (await press_run("customer", "mine", number))["content"].startswith(f"You have no seat in **{name}**")
+
+                # An admin makes room in Discord. They buy again, and the gold is written down with the command
+                table = await press_run("admin", "manage", number)
+                form = (await use("admin", table["view"], "Seats")).response.send_modal.call_args.args[0]
+                fill(form, how_many="2")
+                await form.on_submit(event("admin"))
+                mine = await buy_in_discord(number, line)
+                paid = await call("GET", f"/orders/{(await api.get_order(mine))['id']}")
+                ticket = next(made["channel"] for made in guild.created if made["name"] == f"payment-{mine.lower()}")
+                said = await invoke("admin confirm", "admin", mine, 1_000_000, "Bank", "Draenor", "trade", None, paid["verification_code"])
+                assert "The seat is reserved" in said.followup.send.call_args.kwargs["embed"].description
+                await cog.follow_runs(number)
+                await asyncio.gather(*tickets._cleanup_tasks)
+                room, = [room for room in guild.text_channels if room.name == f"raid-{number}"]
+                inside = {who for who, ident in ids.items() if room.overwrites_for(discord.Object(ident)).read_messages}
+                assert ticket.deleted and inside == {"customer", "booster4"} and "Compra-Draenor" in room.sent[0].embed.description, inside
+                assert "1,000,000" not in str(room.sent[0].embed.to_dict()) and (await api.get_order(mine))["discord_channel_id"] is None
+
+                # Neither is work for a booster, and no list of the bot has them
+                working = [one["order_number"] for status in ("confirmed", "in_progress") for one in await api.list_orders(status=status, limit=200)]
+                assert not {mine, theirs["order_number"]} & set(working)
+
+                # One cancels in time with the button. The other one goes with the run, and an admin reads once whose gold goes back
+                shown = await press_run("customer", "mine", number)
+                asks = (await use("customer", shown["view"], "Cancel seat")).response.edit_message.call_args.kwargs
+                assert "1,000,000g back in the game" in asks["content"], asks["content"]
+                await use("customer", asks["view"], "Yes, cancel my seat")
+                run = next(one for one in (await call("GET", "/admin/raids"))["runs"] if one["number"] == number)
+                await call("POST", f"/admin/raids/{number}/cancel", version=run["version"])
+                for order_number in (mine, theirs["order_number"]):
+                    order = await api.get_order(order_number)
+                    assert (order["status"], order["refund"]["status"], order["refund"]["amount"]) == ("cancelled", "pending", 1_000_000), order
+                for _ in range(2):  # offline_bot.py kept every webhook: the bot asks for what it did not hear
+                    await notices.follow_notices_task.coro(notices)
+                titles = {who: [message["embed"].title for message in people[who].dms] for who in ("customer", "booster4")}
+                assert titles["booster4"] == ["🎟️ Seat Reserved", f"❌ {name} Is Cancelled"], titles
+                assert titles["customer"] == [
+                    "✋ Wait, Do Not Send the Gold Yet", "❌ Do Not Send the Gold", "🎟️ Seat Reserved", "❌ Seat Cancelled",
+                ], titles
+                assert [message.embed.title for message in alerts.sent].count("Gold to Give Back") == 2
+                await cog.follow_runs(number)
+                assert not room.overwrites_for(discord.Object(ids["customer"])).read_messages
+                # The receipts, so that nobody waits for their gold after this
+                for order_number, session in ((mine, None), (theirs["order_number"], other)):
+                    order = await api.get_order(order_number)
+                    back = await call("POST", f"/orders/{order['id']}/refund/send", amount=1_000_000)
+                    status, _ = await api.confirm_refund(order_number, order["customer_discord_id"], back["code"])
+                    assert status == 200, status
+            finally:
+                await sale(False)
+                await call("PUT", f"/services/{raid['id']}", is_active=False)
+    print("OK raid seats: closed until an admin opens it, bought on both sides, the last one is of who is confirmed first, room for one more, "
+          "reserved with its ticket closed, cancelled by its customer and with its run, and each notice once")
+
+
 async def order_that_nobody_receives():
     """An order for some seconds from now, in a place where no character receives the gold: its hour comes while the other checks
     run, and check_missed_hour looks at what was said. None if this server has a character everywhere."""
@@ -2743,6 +2913,7 @@ async def main():
         await check_friend_reward()
         await check_raid_runs()
         await check_raid_boosters()
+        await check_raid_seats()
         await check_missed_hour(missed)
         for role, command, title in (
             (None, "profile", "Customer Profile"),

@@ -11,23 +11,24 @@ from datetime import timedelta
 from fastapi import HTTPException
 from sqlalchemy import and_, exists, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import aliased
+from sqlalchemy.orm import aliased, selectinload
 
 from app.models.audit import AuditAction
 from app.models.booster_character import BoosterCharacter
-from app.models.order import Order, _utc_now_naive
+from app.models.order import Order, OrderStatus, _utc_now_naive
 from app.models.raid import ENDED, TAKES_A_SEAT, RaidRun, RaidRunPrice, RaidSeat, RaidSignup
 from app.models.user import User
 from app.permissions import MANAGE_ORDERS, has_permission, refuse_unless_can
 from app.schemas.raid import (
-    AcceptBooster, BotRun, ChannelMember, CrewMember, LeaderChoice, LinkedCharacter, MySignup, PublicRun, RoleCount, RunChannel, RunCrew,
-    RunCustomer, RunForBooster, RunLeader, RunPay, SignupWrite, SpecChange, TableRow,
+    AcceptBooster, BotRun, ChannelMember, CrewMember, LeaderChoice, LinkedCharacter, MySignup, PaidTicket, PublicRun, RoleCount, RunChannel, RunCrew,
+    RunCustomer, RunForBooster, RunLeader, RunPay, SeatForAdmins, SignupWrite, SpecChange, TableRow,
 )
 from app.schemas.user import ROLE_LABELS
 from app.services.auth import refuse_outside_the_server
 from app.services.raid_pay import share_of
 from app.services.raid_runs import (
-    as_public, comes, has_a_seat, is_coming, lock_run, log_run, name_leader, new_leader, read_runs, run_of_number, signups_of, why_not_play,
+    as_public, comes, has_a_seat, is_coming, lock_run, log_run, name_leader, new_leader, people_in, places_left, read_runs, run_of_number,
+    signups_of, why_not_play,
 )
 from app.wow_classes import CLASSES, check_spec, role_of
 
@@ -253,17 +254,39 @@ async def _boosters_of(db: AsyncSession, runs: Sequence[RaidRun]) -> dict[uuid.U
 async def _customers_of(db: AsyncSession, runs: Sequence[RaidRun]) -> dict[uuid.UUID, list[tuple[RunCustomer, User]]]:
     """Who has a seat in each run, with their account: the bot needs it to let them in."""
     seat, item, found = aliased(RaidRunPrice), aliased(RaidRunPrice), defaultdict(list)
-    for order, who, bought, extra in await db.execute(
-        select(Order, User, seat.name, item.name).join(User, User.id == Order.customer_id).join(RaidSeat, RaidSeat.order_id == Order.id)
+    for order, who, bought, extra, is_absent in await db.execute(
+        select(Order, User, seat.name, item.name, RaidSeat.is_absent).join(User, User.id == Order.customer_id).join(RaidSeat, RaidSeat.order_id == Order.id)
         .join(seat, seat.id == RaidSeat.run_price_id).outerjoin(item, item.id == RaidSeat.item_id)
         .where(Order.raid_run_id.in_([run.id for run in runs]), Order.status.in_(TAKES_A_SEAT)).order_by(Order.created_at)
     ):
         character_class = CLASSES.get(order.character_class or "")
         found[order.raid_run_id].append((RunCustomer(
             character_name=order.character_name, character_realm=order.character_realm, character_class=order.character_class,
-            armor=character_class.armor if character_class else None, seat=bought, item=extra,
+            armor=character_class.armor if character_class else None, seat=bought, item=extra, is_absent=is_absent,
         ), who))
     return found
+
+
+async def _seats_for_admins(db: AsyncSession, run: RaidRun) -> list[SeatForAdmins]:
+    """Every seat of a run with its order: the ones that are reserved, the payments that wait, and the gold that has to go back."""
+    from app.services.raid_seats import seats_of  # it imports what imports this module
+
+    orders = list(await db.scalars(
+        select(Order).where(Order.raid_run_id == run.id, or_(
+            Order.status != OrderStatus.CANCELLED, and_(Order.gold_paid > 0, Order.refund_confirmed_at.is_(None)),
+        )).options(selectinload(Order.customer)).order_by(Order.created_at)
+    ))
+    seats, rows = await seats_of(db, orders), []
+    for order in sorted(orders, key=lambda order: order.status not in TAKES_A_SEAT):
+        seat, wears = seats[order.id], CLASSES.get(order.character_class or "")
+        rows.append(SeatForAdmins(
+            order_id=order.id, order_number=order.order_number, customer=order.customer.discord_username, character_name=order.character_name,
+            character_realm=order.character_realm, character_class=order.character_class, armor=wears.armor if wears else None,
+            seat=seat.seat, item=seat.item, is_absent=seat.is_absent, total_gold=order.total_gold, gold_paid=order.gold_paid or 0,
+            balance_used=order.balance_used, is_reserved=order.status in TAKES_A_SEAT, is_sent=order.payment_submitted_at is not None,
+            no_seat_left=seat.no_seat_left, to_give_back=order.gold_paid if order.status == OrderStatus.CANCELLED else 0,
+        ))
+    return rows
 
 
 async def estimates(db: AsyncSession, runs: Sequence[RaidRun], shown: Sequence[dict]) -> dict[uuid.UUID, RunPay]:
@@ -275,13 +298,13 @@ async def estimates(db: AsyncSession, runs: Sequence[RaidRun], shown: Sequence[d
         .where(Order.raid_run_id.in_([run.id for run in runs]), Order.status.in_(TAKES_A_SEAT))
     ):
         sold[run_id].append(price)
-    found = {}
+    found, people = {}, await people_in(db, runs)  # a payment that was sent is not sold yet, and can be a seat for somebody else
     for run, page in zip(runs, shown):
-        prices = [*sold[run.id]]
+        prices, there = [*sold[run.id]], people[run.id]
         if page["sales"] != "closed":
-            left = page["seats_left"]
+            left, lines = places_left(run, there, but_sent=False), {line.id: line for line in run.prices}
             for line in sorted((line for line in page["sells"] if line.kind == "seat"), key=lambda line: line.price):
-                more = min(line.left, left)
+                more = min(places_left(run, there, lines[line.id], but_sent=False), left)
                 prices += [line.price] * more
                 left -= more
         shares = [share_of(price, rate_bp=run.boosters_rate_bp, extra_bp=run.leader_extra_bp, boosters=run.boosters) for price in prices]
@@ -384,6 +407,8 @@ async def crew_of(db: AsyncSession, number: int, who: User) -> RunCrew:
         can_choose_leader=has_permission(who, MANAGE_ORDERS), crew=[CrewMember(**one) for one in _crew(run, boosters)] if goes else None,
         customers=[customer for customer, _ in (await _customers_of(db, [run]))[run.id]] if goes else None,
         table=_table(run, boosters, common["roles"]) if manages else None,
+        seats=await _seats_for_admins(db, run) if (of_orders := has_permission(who, MANAGE_ORDERS)) else None,
+        version=run.version if of_orders else None,
     )
 
 
@@ -411,6 +436,13 @@ async def runs_for_discord(db: AsyncSession) -> list[BotRun]:
         select(Order.raid_run_id, User.discord_id).join(User, User.id == Order.customer_id).where(Order.raid_run_id.in_([run.id for run in runs]))
     ):
         bought_once[run_id].add(discord_id)
+    paid_tickets = defaultdict(list)  # the payment ticket of a seat closes once it is reserved, and the bot reads no paid seat in its lists
+    for run_id, number, ticket, made_at in await db.execute(
+        select(Order.raid_run_id, Order.order_number, Order.discord_channel_id, Order.created_at).where(
+            Order.raid_run_id.in_([run.id for run in runs]), Order.status.in_(TAKES_A_SEAT), Order.discord_channel_id.is_not(None),
+        )
+    ):
+        paid_tickets[run_id].append(PaidTicket(order_number=number, discord_channel_id=ticket, created_at=made_at))
     for run, page in zip(runs, await as_public(db, runs)):
         boosters, customers, channel = all_boosters[run.id], all_customers[run.id], None
         if run.channel_id or _needs_channel(run, boosters, customers):
@@ -420,7 +452,7 @@ async def runs_for_discord(db: AsyncSession) -> list[BotRun]:
                 id=run.channel_id, pinned_id=run.pinned_id, made_at=run.created_at,
                 is_over=run.status in ENDED and (run.ended_at or now) + CHANNEL_STAYS <= now, roles=_roles(run, boosters),
                 crew=[ChannelMember(**one, discord_id=ids[one["booster_id"]]) for one in _crew(run, boosters)],
-                customers=[customer for customer, _ in customers], inside=sorted(inside),
+                customers=[customer for customer, _ in customers], paid_tickets=paid_tickets[run.id], inside=sorted(inside),
                 outside=sorted({*ids.values(), *bought_once[run.id]} - inside),
             )
         listed.append(BotRun(

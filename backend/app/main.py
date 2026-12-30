@@ -822,20 +822,23 @@ async def payment_deadline_task():
             audit_logger.error("[PAYMENT] Error in payment deadline task: %s", e, exc_info=True)
 
 
-async def raid_notice_task():
-    """Tell what is due of the raid runs: an hour before one starts, its limit to cancel, and that nobody has started it."""
+async def raid_run_task():
+    """The seats of the raid runs follow them, also what was left half way when the server stopped. And tell what is due of each run: an hour
+    before it starts, its limit to cancel, and that nobody has started it."""
     from app.database import async_session
     from app.services.raid_notices import run_raid_notices
+    from app.services.raid_seats import follow_runs
 
     while True:
-        try:
-            await asyncio.sleep(60)
-            async with async_session() as db:
-                await run_raid_notices(db)
-        except asyncio.CancelledError:
-            raise
-        except Exception as e:
-            audit_logger.error("[RAID] Error in the notices of the raid runs: %s", e, exc_info=True)
+        await asyncio.sleep(60)
+        for does in (follow_runs, run_raid_notices):  # one that fails does not stop the other
+            try:
+                async with async_session() as db:
+                    await does(db)
+            except asyncio.CancelledError:
+                raise
+            except Exception as e:
+                audit_logger.error("[RAID] Error in %s: %s", does.__name__, e, exc_info=True)
 
 
 async def stuck_order_monitoring_task():
@@ -1223,9 +1226,9 @@ async def lifespan(app: FastAPI):
     payment_task = asyncio.create_task(payment_deadline_task())
     logger.info("Payment deadline monitor started")
 
-    # Start the notices of the raid runs background task (60s interval)
-    raid_task = asyncio.create_task(raid_notice_task())
-    logger.info("Raid run notices started")
+    # Start the raid runs background task (60s interval)
+    raid_task = asyncio.create_task(raid_run_task())
+    logger.info("Raid run monitor started")
 
     # Start stale payment monitoring background task
     stale_payment_task = asyncio.create_task(stale_payment_monitoring_task())

@@ -13,7 +13,9 @@ from addon_text import FIELD
 from discord.ext import commands, tasks
 from discord import app_commands
 from cogs.base import BaseCog, can_act_as, has_admin_role, is_booster_or_admin, server
-from cogs.orders import ANOTHER_ONE, add_custom_request, how_its_payment_is, receiver
+from cogs.orders import (
+    ANOTHER_ONE, HOW_TO_PAY, NOT_YET, SEAT_IS_FREE, WAIT_WITH_THE_GOLD, add_custom_request, how_its_payment_is, receiver,
+)
 from config import Config
 from paid_to_advertiser import IT_WAS_PAID, add_already_paid, collector, comes_back, named, who_has_it
 from ticket_access import is_of, kind_of_ticket, named_channels, order_ticket, saved_channel, take_out
@@ -51,6 +53,15 @@ def _says_who_is_paid(message: discord.Message) -> bool:
     """Every message that asks for the gold since an admin took the order has the button of whoever had paid before, while they can
     say it."""
     return _has_button(message, "payment:already:") or any(embed.title == ANOTHER_ONE for embed in message.embeds)
+
+
+def _says_to_wait(message: discord.Message) -> bool | None:
+    """Does a message of the payment ticket of a seat say that its gold is not sent yet? None: it is about something else."""
+    for embed in message.embeds:
+        steps = next((field.value for field in embed.fields if field.name == HOW_TO_PAY), None)
+        if embed.title in (WAIT_WITH_THE_GOLD, SEAT_IS_FREE) or steps:
+            return embed.title == WAIT_WITH_THE_GOLD or (steps or "").startswith(NOT_YET)
+    return None
 
 
 def _paid_until_now(order: dict) -> str | None:
@@ -1017,6 +1028,7 @@ class BoosterCog(BaseCog):
         self._told_end: set[int] = set()  # Tickets that say already that they will be deleted
         self._with_button: set[int] = set()  # Payment tickets where the customer can say that they sent the gold
         self._says_who_is_paid: set[int] = set()  # And the ones that say that an admin is paid now, and not the advertiser
+        self._waits: dict[int, bool] = {}  # Of a seat of a run: does it say to wait with the gold? As it was the last time that it was read
         self._told_no_ticket: set[str] = set()  # Orders whose ticket cannot be opened, and the admins know it
         self._refused_at: dict[str, datetime] = {}  # When Discord did not let the bot open the ticket of an order
         # (order, winner, invitation) of the rounds whose winner was already told
@@ -1378,7 +1390,8 @@ class BoosterCog(BaseCog):
     async def check_payment_tickets_task(self):
         """Every ticket that asks for the gold of an order says whom to pay and has the button that says that it was sent. The messages
         that ask for it bring both: this is for the tickets from before the bot had the button, for the orders that got their price on
-        the web, and for the ones that an admin took from their advertiser while the bot was off. The backend says that only once."""
+        the web, and for the ones that an admin took from their advertiser while the bot was off. The backend says that only once, and also
+        that the gold of a seat has to wait, or that it is free again."""
         try:
             guild = server(self.bot)
             if not guild:
@@ -1392,10 +1405,14 @@ class BoosterCog(BaseCog):
             logger.error("[PaymentTickets] Error: %s", e, exc_info=True)
 
     async def _follow_payment_ticket(self, guild: discord.Guild, order: dict) -> None:
-        asks, former = order.get("asks_for_gold"), _paid_until_now(order)
-        channel = self.open_payment_ticket(guild, order) if asks or former else None
+        asks, former, seat = order.get("asks_for_gold"), _paid_until_now(order), order.get("seat")
+        # Nobody has anything to do for a seat whose gold was sent, or whose sales are closed
+        follows = bool(seat) and (seat["hold"] or seat["can_pay"])
+        channel = self.open_payment_ticket(guild, order) if asks or former or follows else None
         if not channel or _is_new(channel.created_at):
             return  # it has none, or its first message is on its way, with all of it
+        if follows and self._waits.get(channel.id) != seat["hold"]:
+            await self._say_if_it_waits(channel, order)
         # First who is paid: that message brings the button too
         if former and channel.id not in self._says_who_is_paid:
             if await self._has(channel, _says_who_is_paid) or await self._say_who_is_paid(channel, order, former):
@@ -1411,6 +1428,25 @@ class BoosterCog(BaseCog):
             if which(message):
                 return True
         return False
+
+    async def _say_if_it_waits(self, channel: discord.TextChannel, order: dict) -> None:
+        """Somebody else says that they paid for the last seat, or it is free again. The ticket says it if it said the contrary last."""
+        says = False
+        async for message in channel.history(limit=None):
+            if (said := _says_to_wait(message)) is not None:
+                says = said
+                break
+        if says != order["seat"]["hold"]:
+            number = order["order_number"]
+            now, payment = await self.api.get_order(number), await self.api.get_payment(number)
+            if not now or not payment:
+                return  # the next pass asks again
+            # It can have changed since the list was read, and the backend says that
+            if bool(payment.get("hold")) != says and (what := how_its_payment_is(number, now, payment, None)):
+                called, message = what
+                await channel.send(called, **message)
+                says = not says
+        self._waits[channel.id] = says
 
     async def _say_who_is_paid(self, channel: discord.TextChannel, order: dict, former: str) -> bool:
         """What the backend said when an admin took the order. False if nobody pays now, or the API does not say how it is."""

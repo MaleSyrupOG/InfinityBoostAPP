@@ -12,12 +12,13 @@ The whole period starts when there is a character (gold_receivers.fill_waiting).
 from datetime import datetime, timedelta
 
 from fastapi import HTTPException
-from sqlalchemy import or_, select
+from sqlalchemy import exists, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import get_settings
 from app.models.audit import AuditAction
 from app.models.order import Order, OrderStatus, OrderTransitionHistory, _utc_now_naive
+from app.models.raid import RaidSeat
 from app.models.user import User
 from app.services.audit_service import log_order_event
 
@@ -31,9 +32,11 @@ def latest_schedule() -> datetime:
 
 
 def full_period(
-    status: OrderStatus, total_gold: int, gold_paid: int | None, scheduled_for: datetime | None
+    status: OrderStatus, total_gold: int, gold_paid: int | None, scheduled_for: datetime | None, sales_close_at: datetime | None = None,
 ) -> datetime | None:
     """The end of a period that starts now. None if the customer has nothing to pay yet, or paid already.
+
+    A seat of a run is not paid after its sales close (`sales_close_at`).
 
     A reserved time that is near or gone changes nothing: nobody gets less than the normal hours.
     An order made before the limit can have a time beyond it: it is paid within the limit too.
@@ -41,6 +44,8 @@ def full_period(
     if status != OrderStatus.PENDING or not total_gold or gold_paid:
         return None
     end = _utc_now_naive() + timedelta(hours=get_settings().payment_deadline_hours)
+    if sales_close_at:
+        return min(end, sales_close_at)
     return max(end, min(scheduled_for, latest_schedule())) if scheduled_for else end
 
 
@@ -49,7 +54,9 @@ def restart_period(order: Order) -> None:
 
     A new order does not need it: the default of the column does the same.
     """
-    order.payment_due_at = full_period(order.status, order.total_gold, order.gold_paid, order.scheduled_for)
+    order.payment_due_at = full_period(
+        order.status, order.total_gold, order.gold_paid, order.scheduled_for, order.raid_run.sales_close_at if order.raid_run else None,
+    )
 
 
 async def set_price(
@@ -117,8 +124,8 @@ def refuse_without_price(order: Order) -> None:
 def overdue() -> tuple:
     """Conditions on Order: who is cancelled now. The only place that says it.
 
-    Not whoever says they paid, paid a part, or waits for a price or for a character to pay (waits_for_receiver). An order
-    for a later date needs no condition here: its payment_due_at already waits for it.
+    Not whoever says they paid, paid a part, or waits for a price or for a character to pay (waits_for_receiver), nor who was told
+    not to send the gold of a seat yet. An order for a later date needs no condition here: its payment_due_at already waits for it.
     """
     return (
         Order.status == OrderStatus.PENDING,
@@ -127,6 +134,7 @@ def overdue() -> tuple:
         or_(Order.gold_paid == 0, Order.gold_paid.is_(None)),
         Order.total_gold > 0,
         Order.pay_to_character.is_not(None),
+        ~exists().where(RaidSeat.order_id == Order.id, RaidSeat.told_to_wait).correlate(Order),
     )
 
 

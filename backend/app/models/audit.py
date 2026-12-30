@@ -53,6 +53,7 @@ class AuditAction(str, enum.Enum):
     RAID_RUN_MOVED = "raid_run_moved"
     RAID_RUN_CANCELLED = "raid_run_cancelled"
     RAID_BOOSTER_CHANGED = "raid_booster_changed"
+    RAID_SEAT_ABSENT = "raid_seat_absent"
 
     # Booster actions
     BOOSTER_APPROVED = "booster_approved"

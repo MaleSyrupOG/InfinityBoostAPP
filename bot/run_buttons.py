@@ -5,23 +5,33 @@ it. What each one may do and read is of the API, with the rules of the web (GET 
 """
 import re
 from collections.abc import Awaitable
+from datetime import datetime, timezone
 
 import discord
 
 import looks
 from menus import PagedMenu
 from raid_embed import class_name, lasts, plays, role_counts, run_title, when
-from roll_embed import ROLE_LABELS
+from roll_embed import ROLE_LABELS, local_time
+from talk import NO_ANSWER, name_of as _name, refused_by_the_api as _refused, say as _say
 from validation import as_text
 
-NO_ANSWER = "The server does not answer. Try again, or use the website."
 FIELD = 1024  # the characters that Discord takes in a field
 
-LABELS = {"signup": "Sign up", "mine": "My raid", "manage": "Manage", "leave": "I can't come"}
-STYLES = {"signup": discord.ButtonStyle.success, "leave": discord.ButtonStyle.danger}
+# "leave" is of a booster, and "seat" and "absent" of a customer (seat_buttons.py)
+LABELS = {
+    "seat": looks.RUN_SALES["open"], "signup": "Sign up", "mine": "My raid", "manage": "Manage", "leave": "I can't come",
+    "absent": "I can't come",
+}
+STYLES = {
+    "seat": discord.ButtonStyle.primary, "signup": discord.ButtonStyle.success, "leave": discord.ButtonStyle.danger,
+    "absent": discord.ButtonStyle.danger,
+}
 
 
-class RunButton(discord.ui.DynamicItem[discord.ui.Button], template=r"raid:(?P<what>signup|mine|manage|leave):(?P<number>\d{1,9})"):
+class RunButton(
+    discord.ui.DynamicItem[discord.ui.Button], template=r"raid:(?P<what>seat|signup|mine|manage|leave|absent):(?P<number>\d{1,9})",
+):
     """One of the buttons of a run, in its message, in its channel or in a private message."""
 
     def __init__(self, what: str, number: int) -> None:
@@ -37,7 +47,18 @@ class RunButton(discord.ui.DynamicItem[discord.ui.Button], template=r"raid:(?P<w
     async def callback(self, interaction: discord.Interaction) -> None:
         await interaction.response.defer(ephemeral=True, thinking=True)  # the API can take more than the three seconds of Discord
         api = interaction.client.shared_api
+        if self.what in ("seat", "mine", "absent"):
+            theirs = await api.get_seat(self.number, interaction.user.id)
+            if await _refused(interaction, theirs):
+                return
+            if self.what != "mine" or theirs["seat"]:
+                await self._of_a_customer(interaction, theirs)
+                return
         page = await api.get_run_crew(self.number, interaction.user.id)
+        if self.what == "mine" and page and "error" in page:  # they are no booster, so they are not told to sign up
+            how = f" To get one, press **{LABELS['seat']}**." if theirs["run"]["sales"] == "open" else ""
+            await _say(interaction, f"You have no seat in **{_name(theirs)}**.{how}")
+            return
         if await _refused(interaction, page):
             return
         classes = await api.get_classes() if self.what != "leave" else []
@@ -46,21 +67,17 @@ class RunButton(discord.ui.DynamicItem[discord.ui.Button], template=r"raid:(?P<w
             return
         await {"signup": _sign_up, "mine": _my_raid, "manage": _manage, "leave": _leave}[self.what](interaction, page, classes)
 
+    async def _of_a_customer(self, interaction: discord.Interaction, page: dict) -> None:
+        import seat_buttons  # it uses the windows of the orders, which come after this in the start of the bot
 
-async def _say(interaction: discord.Interaction, text: str | None = None, **what) -> None:
-    await interaction.followup.send(**({"content": text} if text else {}), **what, ephemeral=True)
-
-
-async def _refused(interaction: discord.Interaction, answer: dict | None) -> bool:
-    """The API did not do it: whoever pressed reads why."""
-    if answer and "error" not in answer:
-        return False
-    await _say(interaction, answer["error"] if answer else NO_ANSWER)
-    return True
-
-
-def _name(page: dict) -> str:
-    return as_text(page["run"]["name"])
+        if self.what == "mine":
+            await seat_buttons.my_seat(interaction, page)
+        elif self.what == "absent":
+            await seat_buttons.cannot_come(interaction, page)
+        elif (classes := await interaction.client.shared_api.get_classes()) is None:
+            await _say(interaction, NO_ANSWER)
+        else:
+            await seat_buttons.buy(interaction, page, classes)
 
 
 def _as_many(lines: list[str], limit: int, rest: str) -> str:
@@ -300,8 +317,25 @@ def _as_line(row: dict) -> str:
 
 
 def _customer(customer: dict) -> str:
-    parts = (class_name(customer["character_class"]) if customer["character_class"] else None, customer["seat"], customer["item"])
+    parts = (
+        class_name(customer["character_class"]) if customer["character_class"] else None, customer["seat"], customer["item"],
+        "cannot come" if customer.get("is_absent") else None,
+    )
     return " · ".join([as_text(f"{customer['character_name']}-{customer['character_realm']}"), *(as_text(part, 60) for part in parts if part)])
+
+
+def _payment(seat: dict) -> str:
+    """A seat that is not reserved, or whose gold has to go back: only an admin of the orders reads it."""
+    if seat["to_give_back"]:
+        how = f"{seat['to_give_back']:,}g to give back with `/admin refund`"
+    elif seat["no_seat_left"]:
+        how = f"{seat['no_seat_left']}. If its {seat['total_gold']:,}g arrived, use `/admin confirm`: it gives it back"
+    else:
+        how = f"{seat['total_gold']:,}g, " + (
+            "they say that they sent it: `/admin confirm`" if seat["is_sent"]
+            else f"and only {seat['gold_paid']:,}g of it arrived" if seat["gold_paid"] else "not paid"
+        )
+    return f"**{seat['order_number']}** · {as_text(seat['customer'], 60)} · {as_text(seat['seat'], 60)} · {how}"
 
 
 def table_embed(page: dict) -> discord.Embed:
@@ -320,6 +354,8 @@ def table_embed(page: dict) -> discord.Embed:
         embed.add_field(name="Cannot Play", value=_as_many(cannot, FIELD, "in the menu"), inline=False)
     if page["customers"]:
         embed.add_field(name="Customers", value=_as_many([_customer(one) for one in page["customers"]], FIELD, "on the website"), inline=False)
+    if payments := [_payment(one) for one in page.get("seats") or () if not one["is_reserved"]]:
+        embed.add_field(name="Payments", value=_as_many(payments, FIELD, "on the website"), inline=False)
     return embed
 
 
@@ -345,6 +381,25 @@ class TableView(PagedMenu):
             super().show_from(first)
         if self.page["can_choose_leader"]:
             _add_buttons(self, [("Another leader", discord.ButtonStyle.secondary, self.another_leader)])
+        if self.page.get("version") and self.page["run"]["status"] == "scheduled":  # an admin of the orders
+            _add_buttons(self, [
+                ("Seats", discord.ButtonStyle.secondary, self.seats), ("Move", discord.ButtonStyle.secondary, self.move),
+                ("Cancel the run", discord.ButtonStyle.danger, self.cancel),
+            ])
+
+    async def seats(self, interaction: discord.Interaction) -> None:
+        await interaction.response.send_modal(SeatsModal(self.page, self.classes))
+
+    async def move(self, interaction: discord.Interaction) -> None:
+        await interaction.response.send_modal(MoveModal(self.page, self.classes))
+
+    async def cancel(self, interaction: discord.Interaction) -> None:
+        number, version, going = self.page["run"]["number"], self.page["version"], sum(not one["to_give_back"] for one in self.page["seats"])
+        back = f"Its {going} customer{'s get' if going != 1 else ' gets'} everything back. " if going else ""
+        await interaction.response.edit_message(
+            content=f"**{_name(self.page)}** is cancelled for good. {back}Everybody who is in it hears it. Is it right?", embed=None,
+            view=SureView("Yes, cancel it", lambda event: event.client.shared_api.cancel_run(number, event.user.id, version), self.page, self.classes),
+        )
 
     async def chosen(self, interaction: discord.Interaction) -> None:
         row = next((one for one in self.page["table"] if one["booster_id"] == interaction.data["values"][0]), None)
@@ -356,6 +411,65 @@ class TableView(PagedMenu):
     async def another_leader(self, interaction: discord.Interaction) -> None:
         await interaction.response.edit_message(content="Who leads it from now on? It can be somebody who is not in it.", embed=None,
                                                 view=NewLeaderView(self.page, self.classes))
+
+
+class SureView(discord.ui.View):
+    """What everybody hears is asked twice."""
+
+    def __init__(self, label: str, does, page: dict, classes: list[dict]) -> None:
+        super().__init__(timeout=600)
+        self.does, self.page, self.classes = does, page, classes
+        _add_buttons(self, [(label, discord.ButtonStyle.danger, self.yes), ("Back", discord.ButtonStyle.secondary, self.back)])
+
+    async def yes(self, interaction: discord.Interaction) -> None:
+        await _show_table(interaction, self.does(interaction), self.classes)
+
+    async def back(self, interaction: discord.Interaction) -> None:
+        await interaction.response.edit_message(content=None, embed=table_embed(self.page), view=TableView(self.page, self.classes))
+
+
+class SeatsModal(discord.ui.Modal):
+    """Room for more customers: for a payment that came without a seat, for example."""
+
+    def __init__(self, page: dict, classes: list[dict]) -> None:
+        super().__init__(title=f"Seats of {page['run']['name']}"[:45])
+        self.page, self.classes = page, classes
+        self.how_many = discord.ui.TextInput(label="How many customers go", max_length=2, default=str(page["run"]["seats"]))
+        self.add_item(self.how_many)
+
+    async def on_submit(self, interaction: discord.Interaction) -> None:
+        if not self.how_many.value.strip().isdigit():
+            await interaction.response.send_message("Write a number.", ephemeral=True)
+            return
+        api, number = interaction.client.shared_api, self.page["run"]["number"]
+        changes = {"seats": int(self.how_many.value), "version": self.page["version"]}
+        await _show_table(interaction, api.set_run_seats(number, interaction.user.id, changes), self.classes)
+
+
+class MoveModal(discord.ui.Modal):
+    def __init__(self, page: dict, classes: list[dict]) -> None:
+        super().__init__(title=f"Move {page['run']['name']}"[:45])
+        self.page, self.classes = page, classes
+        self.new_date = discord.ui.TextInput(
+            label="New date and time (UTC)", placeholder="YYYY-MM-DD HH:MM", max_length=16, default=page["run"]["start_at"][:16].replace("T", " "),
+        )
+        self.add_item(self.new_date)
+
+    async def on_submit(self, interaction: discord.Interaction) -> None:
+        try:
+            start = datetime.strptime(self.new_date.value.strip(), "%Y-%m-%d %H:%M").replace(tzinfo=timezone.utc)
+        except ValueError:
+            await interaction.response.send_message("Write the date as YYYY-MM-DD HH:MM, in UTC.", ephemeral=True)
+            return
+        run, changes = self.page["run"], {"version": self.page["version"]}
+        changes["start_at"] = start.isoformat()
+        await interaction.response.edit_message(
+            content=f"**{_name(self.page)}** starts {local_time(changes['start_at'], 'F')}, and not {local_time(run['start_at'], 'F')}. Everybody "
+            "who is in it hears it. After more than 3 hours of delay, or with an earlier date, its customers can cancel and get everything back. "
+            "Is it right?",
+            embed=None,
+            view=SureView("Yes, move it", lambda event: event.client.shared_api.move_run(run["number"], event.user.id, changes), self.page, self.classes),
+        )
 
 
 def person_embed(page: dict, row: dict) -> discord.Embed:

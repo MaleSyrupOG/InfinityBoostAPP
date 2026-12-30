@@ -132,6 +132,7 @@ async def test_a_new_route_cannot_forget_the_team():
                 if "Order" in calls:
                     creators[path.relative_to(root).as_posix(), node.name] = "team_for" in calls
 
+    assert creators.pop(("services/raid_seats.py", "buy_seat")) is False  # the boosters of a seat are the ones of its run
     assert len(creators) == 7 and all(creators.values()), creators
 
 
