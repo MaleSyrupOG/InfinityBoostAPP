@@ -65,6 +65,7 @@ export const ROUTES = {
   adminAnalyticsOperations: '/admin/analytics/operations',
   adminCatalogGames: '/admin/catalog/games',
   adminCatalogServices: '/admin/catalog/services',
+  adminCatalogBundles: '/admin/catalog/bundles',
   adminSystemPartners: '/admin/system/partners',
   adminSystemAudit: '/admin/system/audit',
 

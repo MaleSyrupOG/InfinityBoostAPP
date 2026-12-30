@@ -349,7 +349,7 @@ test('without a raid in the catalogue, it says where to make one', async ({ page
 });
 
 test('nobody else offers a raid: neither an order of an admin nor a bundle', async ({ page }) => {
-  await open(page, LIST, { services: [RAID, { ...RAID, id: 'key-1', name: 'Mythic+ 10', raid_max_players: null, raid_prices: [] }] });
+  await open(page, '/admin/catalog/bundles', { services: [RAID, { ...RAID, id: 'key-1', name: 'Mythic+ 10', raid_max_players: null, raid_prices: [] }] });
   await page.getByRole('button', { name: '+ Add Bundle' }).click();
   await expect(panel(page).getByText('Mythic+ 10')).toBeVisible();
   await expect(panel(page).getByText(RAID.name)).toHaveCount(0);

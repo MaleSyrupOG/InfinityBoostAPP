@@ -22,10 +22,12 @@ export interface OrderVolumeAnalytics {
   completed_orders: number
   cancelled_orders: number
   in_progress_orders: number
-  completion_rate: number
+  /** Of the orders that ended. Null: none has. It is the one of /admin summary. */
+  completion_rate: number | null
   cancellation_rate: number
-  orders_change_percent: number
-  completion_rate_change: number
+  /** Null, as the next one: there was nothing before to compare it with. */
+  orders_change_percent: number | null
+  completion_rate_change: number | null
   daily: Array<{ date: string; total: number; completed: number; cancelled: number }>
 }
 
@@ -34,23 +36,21 @@ export interface RevenueAnalytics {
   total_revenue: number
   total_orders: number
   average_order_value: number
-  revenue_change_percent: number
+  /** Null: there was nothing before to compare it with. */
+  revenue_change_percent: number | null
   daily: Array<{ date: string; revenue: number }>
   weekly: Array<{ week: string; revenue: number }>
   monthly: Array<{ month: string; revenue: number }>
 }
 
+/** Of the orders that ended in these days, which are the ones of the revenue. */
 export interface ServicePopularity {
   period_days: number
-  total_services_ordered: number
   services: Array<{
     service_id: string
     name: string
     category: string
-    total_orders: number
     completed_orders: number
-    cancelled_orders: number
-    conversion_rate: number
     total_revenue: number
   }>
   by_category: Array<{
@@ -81,65 +81,36 @@ export interface PeakHoursAnalysis {
     hour: number
     orders: number
   }>
-  peak_hour: string
-  peak_day: string
-  insights: {
-    busiest_hour: string
-    busiest_day: string
-  }
+  /** Null, as the next one: there are no orders. */
+  peak_hour: string | null
+  peak_day: string | null
 }
 
-export interface CustomerRetention {
-  period_days: number
-  total_customers: number
-  returning_customers: number
-  one_time_customers: number
-  return_rate: number
-  average_lifetime_value: number
-  average_orders_per_customer: number
-  churn_rate_30d: number
-  active_customers_30d: number
-  segments: {
-    one_time: number
-    occasional: number
-    regular: number
-    vip: number
-  }
-  cohorts: Array<{
-    cohort: string
-    new_customers: number
-    returned: number
-    retention_rate: number
-  }>
+/** Who completed an order, since the first one. An order that was cancelled is not there for anything. */
+export interface Customers {
+  customers: number
+  average_gold: number
+  average_orders: number
+  /** Null: nobody has two. */
+  average_days_between: number | null
+  /** The tier that each one reads on their page. */
+  tiers: Array<{ tier: string; name: string; customers: number }>
+  /** The last six, by the month of their first order. The percentage is null if they are too few for one. */
+  months: Array<{ month: string; customers: number; came_back: number; percent: number | null }>
+  /** The first fifty. */
+  top_customers: TopCustomer[]
 }
 
-export interface CustomerLTVReport {
-  period_days: number
-  summary: {
-    avg_ltv: number
-    avg_orders: number
-    retention_30d: number
-    retention_90d: number
-    new_customers: number
-    returning_customers: number
-    avg_days_between_orders: number | null
-  }
-  retention_curve: Array<{
-    order_number: number
-    customers: number
-    percentage: number
-  }>
-  top_customers: CustomerLTVEntry[]
-}
-
-export interface CustomerLTVEntry {
+export interface TopCustomer {
   id: string
   name: string
+  tier: string
+  tier_name: string
   total_gold_spent: number
   order_count: number
   avg_order_value: number
-  first_order: string | null
-  last_order: string | null
+  first_order: string
+  last_order: string
 }
 
 export interface AdvertiserAnalytics {
@@ -205,18 +176,17 @@ export interface BoosterTrendsResponse {
 export const analyticsApi = {
   getSummary: () =>
     api.get<AnalyticsSummary>('/analytics/summary'),
-  getOrderVolume: (days: number = 30) =>
-    api.get<OrderVolumeAnalytics>('/analytics/orders', { params: { days } }),
-  getRevenue: (days: number = 30) =>
-    api.get<RevenueAnalytics>('/analytics/revenue', { params: { days } }),
+  // The hours, the days and the months of these are the ones of `time_zone`
+  getOrderVolume: (days: number, time_zone: string) =>
+    api.get<OrderVolumeAnalytics>('/analytics/orders', { params: { days, time_zone } }),
+  getRevenue: (days: number, time_zone: string) =>
+    api.get<RevenueAnalytics>('/analytics/revenue', { params: { days, time_zone } }),
+  getPeakHours: (days: number, time_zone: string) =>
+    api.get<PeakHoursAnalysis>('/analytics/peak-hours', { params: { days, time_zone } }),
+  getCustomers: (time_zone: string) =>
+    api.get<Customers>('/analytics/customers', { params: { time_zone } }),
   getServicePopularity: (days: number = 30) =>
     api.get<ServicePopularity>('/analytics/services', { params: { days } }),
-  getPeakHours: (days: number = 30) =>
-    api.get<PeakHoursAnalysis>('/analytics/peak-hours', { params: { days } }),
-  getCustomerRetention: (days: number = 90) =>
-    api.get<CustomerRetention>('/analytics/retention', { params: { days } }),
-  getCustomerLTV: (days: number = 90) =>
-    api.get<CustomerLTVReport>('/analytics/customer-ltv', { params: { days } }),
   getAdvertiserAnalytics: (days: number = 30) =>
     api.get<AdvertiserAnalytics>('/analytics/advertiser-performance', { params: { days } }),
   getBoosterPerformance: () =>

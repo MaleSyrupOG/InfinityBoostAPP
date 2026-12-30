@@ -158,6 +158,19 @@ class TestSLAConfigCRUD:
         assert "configs" in body
         assert len(body["configs"]) >= 1
 
+    async def test_a_rule_can_go_back_to_the_expected_duration_of_the_service(self, admin_client, db_session):
+        """The form says that this is what an empty field means, and emptying it kept the old limit."""
+        rule = await _ensure_single_global_sla_config(db_session, max_completion_time=240)
+
+        async def saved(**sent):
+            resp = await admin_client.put(f"/operations/sla/config/{rule.id}", json=sent)
+            assert resp.status_code == 200, resp.text
+            config, = (await admin_client.get("/operations/sla/config")).json()["configs"]
+            return config["max_start_time"], config["max_completion_time"]
+
+        assert await saved(max_start_time=90) == (90, 240)  # what is not sent stays
+        assert await saved(max_completion_time=None) == (90, None)
+
     async def test_customer_cannot_access_sla_config(self, customer_client):
         """Customer is denied access to SLA config endpoints."""
         resp = await customer_client.get("/operations/sla/config")

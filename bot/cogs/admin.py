@@ -596,13 +596,13 @@ class AdminCog(BaseCog):
         top_boosters = await self.api.top_boosters(interaction.user.id)
 
         embed = discord.Embed(
-            title="Performance Summary", description=f"As of {discord.utils.format_dt(discord.utils.utcnow(), 'f')}",
+            title="Performance Summary", description=f"All time, as of {discord.utils.format_dt(discord.utils.utcnow(), 'f')}",
             color=discord.Color.gold(),
         )
         add_orders(embed, stats)
         add_earnings(embed, stats)
-        completed, total_orders = stats["counts"]["completed"], sum(stats["counts"].values())
-        embed.add_field(name="Completion Rate", value=percent(completed / total_orders * 100 if total_orders else 0), inline=True)
+        rate = stats["completion_rate"]  # of the ones that ended, as in Revenue & Trends. None: none has
+        embed.add_field(name="Completion Rate", value="—" if rate is None else percent(rate), inline=True)
 
         # Top boosters leaderboard
         if top_boosters:

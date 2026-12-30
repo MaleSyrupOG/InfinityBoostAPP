@@ -444,7 +444,7 @@ async def test_the_form_asks_for_the_region_and_the_faction_in_one_list(form, fa
 # --------------------------------------------------------------------------------------------------- the admins
 
 COUNTS = {"pending": 700, "confirmed": 20, "rolling": 4, "in_progress": 30, "completed": 1000, "cancelled": 246}
-STATS = {"counts": COUNTS, "completed_gold": 9_000_000, "gold_received": 9_500_000, "platform_earnings": 1_800_000}
+STATS = {"counts": COUNTS, "completed_gold": 9_000_000, "gold_received": 9_500_000, "platform_earnings": 1_800_000, "completion_rate": 80.3}
 
 
 @pytest.mark.parametrize("command", [AdminCog.view_stats, AdminCog.view_summary, UtilitiesCog.manual_report], ids=lambda one: one.name)
@@ -467,8 +467,8 @@ async def test_the_figures_have_every_status_and_every_order(command, run, admin
         (None, None) if command is UtilitiesCog.manual_report else ("9,500,000g", "1,800,000g")
     )
     if command is AdminCog.view_summary:
-        assert fields["Completion Rate"] == "50%"
-        assert re.fullmatch(r"As of <t:\d+:f>", shown.description)
+        assert fields["Completion Rate"] == "80.3%"  # the one of Revenue & Trends, and not one that is worked out here
+        assert re.fullmatch(r"All time, as of <t:\d+:f>", shown.description)  # that page has a period, and this has not
     assert [one.path for one in admin_api.asked if one.path == "/bot/orders"] == []
 
 

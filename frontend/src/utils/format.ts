@@ -88,6 +88,12 @@ export function formatDate(value: string): string {
   return utcDate(value).toLocaleDateString(LOCALE, { month: 'short', day: 'numeric', year: 'numeric' })
 }
 
+/** A month of the API, "2026-10": "October", and "October 2025" if it is not of this year. */
+export function monthName(month: string): string {
+  const [year, number] = month.split('-').map(Number)
+  return new Date(year, number - 1).toLocaleDateString(LOCALE, { month: 'long', year: year === new Date().getFullYear() ? undefined : 'numeric' })
+}
+
 /** The time of something that people go to, on the clock of whoever reads it and with its zone: "Sat, Jan 2, 2027, 08:00 PM GMT+1". */
 export function formatMoment(value: string): string {
   return utcDate(value).toLocaleString(LOCALE, {

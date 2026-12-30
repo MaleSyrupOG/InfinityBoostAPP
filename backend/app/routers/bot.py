@@ -61,7 +61,7 @@ from app.services.notification_service import notify_price_set
 from app.services.order_notices import (
     announce_booster, announce_no_order_ticket, announce_no_ticket, announce_progress, announce_ready, announce_stage,
 )
-from app.services.analytics_service import analytics_service
+from app.services.analytics_service import analytics_service, completion_rate
 from app.services.collected_notices import announce_new_price
 from app.services.collected_orders import (
     collected_by, collects_with, hand_over_of, not_allowed, pay_back_to, summaries, to_hand_over,
@@ -942,7 +942,7 @@ async def bot_order_stats(
             completed_gold = int(value or 0)
     return {
         "counts": counts, "completed_gold": completed_gold, "gold_received": gold_received,
-        "platform_earnings": await platform_earnings(db),
+        "platform_earnings": await platform_earnings(db), "completion_rate": completion_rate(counts["completed"], counts["cancelled"]),
     }
 
 

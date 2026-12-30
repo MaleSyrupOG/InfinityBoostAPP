@@ -136,8 +136,7 @@ export const QUERY_KEYS = {
   analyticsServices: (days: number) => ['analytics-services', days] as const,
   analyticsPeakHours: (days: number) =>
     ['analytics-peak-hours', days] as const,
-  analyticsRetention: (days: number) =>
-    ['analytics-retention', days] as const,
+  analyticsCustomers: ['analytics-customers'] as const,
 
   // ---------------------------------------------------------------------------
   // SLA & Operations
@@ -148,7 +147,6 @@ export const QUERY_KEYS = {
   disputes: (status?: string) =>
     status ? (['disputes', status] as const) : (['disputes'] as const),
   disputeStats: ['dispute-stats'] as const,
-  shifts: ['shifts'] as const,
   /** How the boosters are ranked, and who would be first for an order of this kind. */
   boosterRanking: (category: string) => ['booster-ranking', category] as const,
   auditLogs: (action?: string, resourceType?: string) =>

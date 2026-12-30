@@ -54,8 +54,8 @@ TABLES = {
     "ChannelIds": "RaidRun", "LeaderChoice": "RaidSignup", "SignupWrite": "RaidSignup", "SpecChange": "RaidSignup",
     "SLAConfigCreate": "SLAConfig", "SLAConfigUpdate": "SLAConfig", "SavedCharacterCreate": "SavedCharacter",
     "SavedCharacterUpdate": "SavedCharacter", "ServiceCapacityUpdate": "ServiceCapacity", "ServiceCreate": "Service",
-    "ServiceOptionCreate": "ServiceOption", "ServiceUpdate": "Service", "ShiftCreate": "BoosterShift",
-    "ShiftUpdate": "BoosterShift", "TierConfigUpdateRequest": "TierConfig", "TierOverrideRequest": "TierHistory",
+    "ServiceOptionCreate": "ServiceOption", "ServiceUpdate": "Service",
+    "TierConfigUpdateRequest": "TierConfig", "TierOverrideRequest": "TierHistory",
     "TransactionCreate": "Transaction", "UpdatePartnerRequest": "ApiPartner", "UserSelfUpdate": "User",
 }
 ELSEWHERE = {
@@ -146,7 +146,7 @@ NULL_IS_NOT_SAVED = {
     "FlashSaleUpdate", "LoyaltyTierConfigUpdateRequest", "MilestoneConfigUpdateRequest", "OrderCreate", "OrderUpdate",
     "OverrideStatusRequest", "PartialCompletionReviewRequest", "PushSubscriptionUpdate", "RaidPriceWrite", "ReassignBoosterRequest",
     "RunEdit", "RunSells", "RunWrite", "RunReport", "LeaderChoice", "SeatBuy", "SeatBuyInDiscord",
-    "ReviewUpdate", "SLAConfigUpdate", "ShiftUpdate", "TierConfigUpdateRequest", "TransactionCreate", "UpdatePartnerRequest",
+    "ReviewUpdate", "SLAConfigUpdate", "TierConfigUpdateRequest", "TransactionCreate", "UpdatePartnerRequest",
     "UserSelfUpdate",
 }
 

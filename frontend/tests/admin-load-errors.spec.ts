@@ -16,7 +16,7 @@ const EMPTY: Record<string, unknown> = {
   '/booster-payments/queue': { queue: [], active_payments: [] }, '/advertiser-payments': { payments: [] },
   '/operations/booster-recommendations': { factors: [], about_unknown: '', min_rating: 4, max_orders: 5, recommendations: [] },
   '/operations/disputes/stats': { total: 0, open: 0, resolved: 0, resolution_rate: 0 },
-  '/admin/booster-applications/stats': { pending: 0, reviewing: 0, approved: 0, rejected: 0, total: 0 },
+  '/admin/booster-applications/stats': { pending: 0 },
   '/marketing/bundles/all': { bundles: [] }, '/marketing/flash-sales/all': { flash_sales: [] }, '/admin/reviews': { reviews: [], stats: null },
   '/admin/referral-reward': {
     id: 'reward', rate_bp: 1000, max_gold: 50000, is_active: true, booster_rate_bp: 6500, affiliate_rate_bp: 1500, updated_at: '2026-12-28T10:00:00',
@@ -48,20 +48,20 @@ const failed = (page: Page, what: string) => page.getByRole('alert').filter({ ha
 for (const [name, path, whats, lies] of [
   ['the orders', '/admin/orders', ['the orders'], ['No orders found']],
   ['the users', '/admin/people/users', ['the users'], ['No users found']],
-  ['the applications', '/admin/people/applications', ['the booster applications', 'the advertiser applications'],
-    ['No booster applications', 'No advertiser applications']],
+  ['the applications of the boosters', '/admin/people/applications', ['the booster applications'], ['No booster applications', '0 pending']],
+  ['the applications of the advertisers', '/admin/people/applications?tab=advertisers', ['the advertiser applications'], ['No advertiser applications', '0 pending']],
   ['the reviews', '/admin/people/reviews', ['the reviews'], ['No reviews yet']],
-  ['the services', '/admin/catalog/services', ['the services', 'the bundles', 'the flash sales'],
-    ['No services created yet', 'No bundles created yet', 'No flash sales created yet']],
+  ['the services', '/admin/catalog/services', ['the services'], ['No services created yet']],
+  ['the bundles and the sales', '/admin/catalog/bundles', ['the bundles', 'the flash sales'], ['No bundles created yet', 'No flash sales created yet']],
   ['the games', '/admin/catalog/games', ['the games'], ['No games yet. Add your first game to start organizing services.']],
   ['the partners', '/admin/system/partners', ['the API partners'], ['No API partners']],
-  ['the operations', '/admin/analytics/operations', ['the SLA figures', 'the SLA rules', 'the SLA breaches', 'how the boosters are ranked', 'the booster shifts'],
-    ['No SLA rules configured. Add one to start monitoring.', 'No SLA breaches', 'No boosters available', 'No shifts scheduled']],
+  ['the operations', '/admin/analytics/operations', ['the SLA figures', 'the SLA rules', 'the SLA breaches', 'how the boosters are ranked'],
+    ['There are no rules yet.', 'No SLA breaches', 'No boosters available']],
   ['the disputes', '/admin/orders/disputes', ['the disputes'], ['No disputes found']],
   ['the payouts of the advertisers', '/admin/payments/advertiser', ['the advertiser earnings', 'the advertiser payouts'],
     ['No unpaid advertisers in the queue', 'No advertiser earnings yet', 'No advertiser payouts yet', '0g']],
   ['the analytics', '/admin/analytics/revenue', ['the order volume', 'the revenue', 'the services by revenue', 'the peak hours',
-    'the customer retention', 'the customer lifetime value', 'the advertiser analytics', 'the booster performance'], ['No boosters found']],
+    'the customers', 'the advertiser analytics', 'the booster performance'], ['No boosters found', 'Nobody has a completed order yet.']],
 ] as const) {
   test(`${name}: a failed load says so, and can be tried again`, async ({ page }) => {
     const state = await open(page, path);

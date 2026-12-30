@@ -107,13 +107,12 @@ export type {
   RevenueAnalytics,
   ServicePopularity,
   PeakHoursAnalysis,
-  CustomerRetention,
+  Customers,
 } from './api/analytics'
 
 // Operations
 export { operationsApi } from './api/operations'
 export type {
-  BoosterShift,
   Dispute,
   DisputeEvidenceFile,
   DisputeStats,

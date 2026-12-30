@@ -1,10 +1,9 @@
-"""Operations API endpoints for scheduling, disputes, capacity, and SLA."""
+"""Operations API endpoints for disputes, capacity, and SLA."""
 import logging
 import uuid
 from collections import Counter
 import os
 import aiofiles
-from datetime import datetime
 from typing import Literal, Optional
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, UploadFile, File
 from sqlalchemy import select
@@ -19,7 +18,7 @@ from app.upload_validation import validate_evidence_upload
 from app.models.order import Order, OrderStatus
 from app.models.user import Specialty, User
 from app.models.operations import (
-    Dispute, ShiftStatus, DisputeStatus, DisputeCategory, DisputeResolution, SLABreachStatus
+    Dispute, DisputeStatus, DisputeCategory, DisputeResolution, SLABreachStatus
 )
 from app.routers.orders._helpers import announce_balance, may_open
 from app.services.auth import get_current_user, has_role
@@ -36,29 +35,12 @@ from app.services.order_notices import announce_no_dispute_ticket
 from app.services.raid_notices import refresh_pages, tell_gold_to_give_back, what_comes_back
 from app.services.raid_seats import BY_A_DISPUTE, decide_return
 from app.services.private_files import signed
-from app.validation import MAX_NUMBER, UtcDateTime
+from app.validation import MAX_NUMBER
 
 router = APIRouter(prefix="/operations", tags=["Operations"])
 
 
 # ==================== SCHEMAS ====================
-
-class ShiftCreate(BaseModel):
-    start_time: UtcDateTime
-    end_time: UtcDateTime
-    specialties: list[str] = Field(default=[], max_length=20)
-    max_orders: int = Field(3, ge=1, le=50)
-    notes: Optional[str] = Field(None, max_length=1000)
-
-
-class ShiftUpdate(BaseModel):
-    start_time: Optional[UtcDateTime] = None
-    end_time: Optional[UtcDateTime] = None
-    status: Optional[ShiftStatus] = None
-    specialties: Optional[list[str]] = Field(None, max_length=20)
-    max_orders: Optional[int] = Field(None, ge=1, le=50)
-    notes: Optional[str] = Field(None, max_length=1000)
-
 
 class DisputeCreate(BaseModel):
     order_id: uuid.UUID
@@ -167,165 +149,6 @@ class SLAActiveResponse(BaseModel):
     auto_reassign_on_breach: bool = False
     notify_admin_on_warning: bool = True
     notify_admin_on_breach: bool = True
-
-
-# ==================== SHIFT ENDPOINTS ====================
-
-@router.get("/shifts")
-async def list_shifts(
-    booster_id: Optional[uuid.UUID] = None,
-    start_date: Optional[datetime] = None,
-    end_date: Optional[datetime] = None,
-    status: Optional[ShiftStatus] = None,
-    db: AsyncSession = Depends(get_db),
-    current_user: User = require_permission(MANAGE_ORDERS)
-):
-    """List shifts with optional filters (admin only)."""
-    shifts = await operations_service.get_shifts(
-        db, booster_id=booster_id, start_date=start_date,
-        end_date=end_date, status=status
-    )
-    return {
-        "shifts": [
-            {
-                "id": str(s.id),
-                "booster_id": str(s.booster_id),
-                "booster_name": s.booster.discord_username if s.booster else None,
-                "start_time": s.start_time.isoformat(),
-                "end_time": s.end_time.isoformat(),
-                "status": s.status.value,
-                "specialties": s.specialties,
-                "max_orders": s.max_orders,
-                "orders_taken": s.orders_taken,
-                "notes": s.notes
-            }
-            for s in shifts
-        ]
-    }
-
-
-@router.get("/shifts/my")
-async def get_my_shifts(
-    start_date: Optional[datetime] = None,
-    end_date: Optional[datetime] = None,
-    db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user)
-):
-    """Get current user's shifts (for boosters)."""
-    shifts = await operations_service.get_shifts(
-        db, booster_id=current_user.id, start_date=start_date, end_date=end_date
-    )
-    return {
-        "shifts": [
-            {
-                "id": str(s.id),
-                "start_time": s.start_time.isoformat(),
-                "end_time": s.end_time.isoformat(),
-                "status": s.status.value,
-                "specialties": s.specialties,
-                "max_orders": s.max_orders,
-                "orders_taken": s.orders_taken,
-                "notes": s.notes
-            }
-            for s in shifts
-        ]
-    }
-
-
-@router.post("/shifts")
-async def create_shift(
-    data: ShiftCreate,
-    booster_id: Optional[uuid.UUID] = None,
-    db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user)
-):
-    """Create a new shift. Each one creates their own, and the admins of the orders can create one for anybody."""
-    if not (has_role(current_user, "booster") or has_role(current_user, "admin")):
-        raise HTTPException(status_code=403, detail="Only boosters and admins can create shifts")
-    target_booster = booster_id or current_user.id
-    if target_booster != current_user.id:
-        refuse_unless_can(current_user, MANAGE_ORDERS)
-
-    shift = await operations_service.create_shift(
-        db,
-        booster_id=target_booster,
-        start_time=data.start_time,
-        end_time=data.end_time,
-        specialties=data.specialties,
-        max_orders=data.max_orders,
-        notes=data.notes
-    )
-    await db.commit()
-
-    return {
-        "id": str(shift.id),
-        "booster_id": str(shift.booster_id),
-        "start_time": shift.start_time.isoformat(),
-        "end_time": shift.end_time.isoformat(),
-        "status": shift.status.value
-    }
-
-
-@router.patch("/shifts/{shift_id}")
-async def update_shift(
-    shift_id: uuid.UUID,
-    data: ShiftUpdate,
-    db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user)
-):
-    """Update a shift."""
-    from sqlalchemy import select as sa_select
-    from app.models.operations import BoosterShift
-    # Fetch shift first to check ownership
-    result = await db.execute(sa_select(BoosterShift).where(BoosterShift.id == shift_id))
-    shift = result.scalar_one_or_none()
-    if not shift:
-        raise HTTPException(status_code=404, detail="Shift not found")
-    if shift.booster_id != current_user.id:
-        refuse_unless_can(current_user, MANAGE_ORDERS, "Access denied")
-    shift = await operations_service.update_shift(
-        db, shift_id, **data.model_dump(exclude_none=True)
-    )
-    await db.commit()
-
-    return {"message": "Shift updated", "id": str(shift.id)}
-
-
-@router.delete("/shifts/{shift_id}")
-async def delete_shift(
-    shift_id: uuid.UUID,
-    db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user)
-):
-    """Delete a shift."""
-    from sqlalchemy import select as sa_select
-    from app.models.operations import BoosterShift
-    result = await db.execute(sa_select(BoosterShift).where(BoosterShift.id == shift_id))
-    shift = result.scalar_one_or_none()
-    if not shift:
-        raise HTTPException(status_code=404, detail="Shift not found")
-    if shift.booster_id != current_user.id:
-        refuse_unless_can(current_user, MANAGE_ORDERS, "Access denied")
-    success = await operations_service.delete_shift(db, shift_id)
-    if not success:
-        raise HTTPException(status_code=404, detail="Shift not found")
-    await db.commit()
-
-    return {"message": "Shift deleted"}
-
-
-@router.get("/shifts/available")
-async def get_available_boosters(
-    start_time: datetime,
-    specialty: Optional[str] = None,
-    db: AsyncSession = Depends(get_db),
-    current_user: User = require_permission(MANAGE_ORDERS)
-):
-    """Get boosters available at a specific time."""
-    boosters = await operations_service.get_available_boosters_for_shift(
-        db, start_time, specialty
-    )
-    return {"available_boosters": boosters}
 
 
 # ==================== WHICH BOOSTER TO ASSIGN ====================
@@ -1226,7 +1049,7 @@ async def update_sla_config(
         config.max_assignment_time = data.max_assignment_time
     if data.max_start_time is not None:
         config.max_start_time = data.max_start_time
-    if data.max_completion_time is not None:
+    if "max_completion_time" in data.model_fields_set:  # a null is an answer too: the expected duration of the service
         config.max_completion_time = data.max_completion_time
     if data.warning_threshold is not None:
         config.warning_threshold = data.warning_threshold

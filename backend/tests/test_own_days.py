@@ -16,6 +16,7 @@ import pytest
 
 from app.models.audit import AuditAction, AuditLog
 from app.models.booster_payment import BoosterPayment, PaymentStatus
+from tests.test_flash_sales import _flash_sale_payload
 from tests.test_performance_trends import _create_completed_order, _make_booster
 from tests.test_roll_expiry import _new_order
 from tests.test_team_invitations import _ok, as_user  # noqa: F401  a fixture
@@ -203,6 +204,6 @@ async def test_days_at_the_edge_of_the_calendar_have_nothing_before(start, end, 
 @pytest.mark.parametrize("wrong", ["0001-01-01T00:00:00+14:00", "9999-12-31T23:00:00-05:00"])
 async def test_a_date_of_a_form_out_of_the_calendar_is_refused(wrong, admin_client):
     """With its zone it is a day that no calendar has. `UtcDateTime` is the type of every date that is saved."""
-    refused = await admin_client.post("/operations/shifts", json={"start_time": wrong, "end_time": "2027-01-01T00:00:00Z"})
+    refused = await admin_client.post("/marketing/flash-sales", json=_flash_sale_payload(starts_at=wrong, ends_at="2027-01-01T00:00:00Z"))
 
     assert refused.status_code == 422 and "calendar" in refused.text

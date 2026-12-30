@@ -42,7 +42,7 @@ GONE = "Deleted"  # in a column that cannot be empty
 # What is only of them, by the column that says whose it is: the whole row goes
 ONLY_THEIRS = (
     "notifications.user_id", "push_subscriptions.user_id", "saved_characters.user_id", "order_favorites.user_id",
-    "booster_shifts.booster_id", "shift_templates.booster_id", "booster_capacities.booster_id", "gold_receivers.advertiser_id",
+    "booster_capacities.booster_id", "gold_receivers.advertiser_id",
     "booster_characters.discord_id", "booster_applications.discord_id", "advertiser_applications.discord_id",
 )
 # What the account that stays keeps of theirs, because something is worked out with it. A new column of users stays out by itself
@@ -53,7 +53,7 @@ FIGURES = (
 NAMED = (
     "admin_notices.title", "admin_notices.message", "advertiser_applications.admin_notes", "advertiser_payments.notes",
     "affiliate_payouts.notes", "audit_logs.resource_name", "audit_logs.details", "booster_applications.admin_notes", "booster_payments.notes",
-    "booster_shifts.notes", "customer_tier_histories.reason", "dispute_evidence.description", "dispute_messages.message", "disputes.subject",
+    "customer_tier_histories.reason", "dispute_evidence.description", "dispute_messages.message", "disputes.subject",
     "disputes.description", "disputes.resolution_notes", "disputes.context_snapshot", "notifications.title", "notifications.message",
     "order_progress.message", "order_screenshots.caption", "order_transition_history.reason", "orders.notes", "orders.payment_rejection_reason",
     "raid_runs.report_note", "raid_seats.objection", "raid_seats.return_why", "raid_signups.note", "raid_signups.objection", "reviews.comment",

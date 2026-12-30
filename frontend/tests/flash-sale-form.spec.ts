@@ -32,21 +32,15 @@ async function openCatalogue(page: Page, sale: object = SALE, reply: () => Reply
         is_owner: true, has_seen_walkthrough: true,
       },
       '/marketing/flash-sales/all': { flash_sales: [sale] }, '/marketing/bundles/all': { bundles: [] },
-      '/operations/shifts': { shifts: [{
-        id: 'shift-1', booster_id: 'b1', booster_name: 'Ana', start_time: '2027-03-27T23:30:00', end_time: '2027-03-28T03:00:00',
-        status: 'available', specialties: [], max_orders: 3, orders_taken: 0, notes: null,
-      }] },
     };
-    // No figures: the page of the shifts leaves their cards out.
-    const empty = path.startsWith('/operations/') ? null : [];
-    let answer: Reply = { status: 200, body: answers[path] ?? empty };
+    let answer: Reply = { status: 200, body: answers[path] ?? [] };
     if (request.method() !== 'GET') {
       sent.push(request.postDataJSON());
       answer = reply();
     }
     await route.fulfill({ status: answer.status, headers: cors, contentType: 'application/json', body: JSON.stringify(answer.body) });
   });
-  await page.goto('/admin/catalog/services');
+  await page.goto('/admin/catalog/bundles');
   return sent;
 }
 
@@ -210,12 +204,4 @@ test('the form itself refuses an end before the start', async ({ page }) => {
 
   await expect(form(page).getByRole('alert')).toHaveText('End time must be after start time');
   expect(sent).toEqual([]);
-});
-
-test('the shifts of the boosters are read as UTC', async ({ page }) => {
-  await openCatalogue(page);
-  await page.goto('/admin/analytics/operations');
-
-  await expect(page.getByRole('row', { name: /Ana/ })).toContainText('Mar 28, 12:30 AM');
-  await expect(page.getByRole('row', { name: /Ana/ })).toContainText('Mar 28, 05:00 AM');
 });

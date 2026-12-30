@@ -48,7 +48,6 @@ export const STATS = {
 const NO_STATS = {
   total_orders: 0, orders_by_status: {}, total_gold_earned: 0, orders_today: 0, last_7_days: { orders: { now: 0, before: 0 }, earnings: { now: 0, before: 0 } },
 };
-const counts = (pending: number, total: number) => ({ pending, reviewing: 0, approved: total - pending, rejected: 0, total });
 const person = (n: number, name: string, status = 'pending') => ({
   id: `app-${name}-${n}`, discord_id: `90000000000000${100 + n}`, discord_username: `${name} ${n}`, character_name: 'Thrall', character_realm: 'Draenor', region: 'EU', status,
   admin_notes: null, reviewed_by: null, reviewed_at: null, created_at: at(n), updated_at: at(n), experience_description: 'Years of it', specialties: ['raid'], hours_per_week: 10,
@@ -142,7 +141,7 @@ export function manyOfEach() {
       const status = query.get('status'), some = disputes.filter((one) => !status || (status === 'unresolved' ? !['resolved', 'closed'].includes(one.status) : one.status === status));
       return { json: { disputes: some, total: some.length } };
     },
-    '/admin/booster-applications/stats': counts(3, 112), '/admin/advertiser-applications/stats': counts(1, 1),
+    '/admin/booster-applications/stats': { pending: 3 }, '/admin/advertiser-applications/stats': { pending: 1 },
     '/admin/booster-applications': paged(Array.from({ length: 112 }, (_, i) => person(i, 'Booster', i < 3 ? 'pending' : 'approved'))),
     '/admin/advertiser-applications': paged([person(1, 'Advertiser')]),
     ...Object.fromEntries(orders.slice(0, 3).flatMap((one) => [[`/orders/${one.id}`, one], [`/orders/${one.id}/history`, []], [`/orders/${one.id}/screenshots`, []]])),
@@ -159,5 +158,5 @@ export const nothingYet = () => ({
   } },
   '/booster-payments/queue': { queue: [], active_payments: [] }, '/booster-payments': { payments: [], total: 0 }, '/admin/advertiser-earnings': { orders: [], advertisers: [] },
   '/advertiser-payments': { payments: [], total: 0 }, '/operations/disputes': { disputes: [], total: 0 }, '/operations/disputes/stats': { total: 0, open: 0, resolved: 0, resolution_rate: 0, by_category: {} },
-  '/admin/booster-applications/stats': counts(0, 0), '/admin/advertiser-applications/stats': counts(0, 0), '/admin/booster-applications': [], '/admin/advertiser-applications': [],
+  '/admin/booster-applications/stats': { pending: 0 }, '/admin/advertiser-applications/stats': { pending: 0 }, '/admin/booster-applications': [], '/admin/advertiser-applications': [],
 });

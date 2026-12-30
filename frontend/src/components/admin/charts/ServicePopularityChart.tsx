@@ -15,7 +15,7 @@ interface ServiceData {
   service_id: string
   name: string
   category: string
-  total_orders: number
+  completed_orders: number
   total_revenue: number
 }
 
@@ -32,7 +32,7 @@ function renderServiceTooltip(props: { active?: boolean; payload?: ReadonlyArray
     <div style={TOOLTIP_STYLE}>
       <div className="font-bold text-white mb-1">{service.name}</div>
       <div className="text-wow-gold">{formatGold(service.total_revenue)}</div>
-      <div className="text-[11px] text-gray-400">{counted(service.total_orders, 'order')}</div>
+      <div className="text-[11px] text-gray-400">{counted(service.completed_orders, 'order')}</div>
     </div>
   )
 }

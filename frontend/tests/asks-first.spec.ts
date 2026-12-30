@@ -113,7 +113,7 @@ for (const [what, sold, says, never] of [
 }
 
 test('the picture of a bundle asks in its form too, and stays if nobody says yes', async ({ page }) => {
-  const { asked } = await go(page, '/admin/catalog/services', { ...services, 'DELETE /marketing/bundles/bundle-1/image': {} });
+  const { asked } = await go(page, '/admin/catalog/bundles', { ...services, 'DELETE /marketing/bundles/bundle-1/image': {} });
   await page.getByText(BUNDLE.name).first().scrollIntoViewIfNeeded();
   await page.locator('div').filter({ hasText: BUNDLE.name }).getByRole('button', { name: 'Edit' }).last().click();
   const form = page.getByRole('dialog', { name: 'Edit Bundle' });

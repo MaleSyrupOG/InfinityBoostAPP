@@ -174,7 +174,7 @@ for (const [what, discord, message] of [
 
 for (const [kind, title] of [['booster', 'Booster Application'], ['advertiser', 'Advertiser Application']] as const) {
   test(`the admin knows who reads the notes of an application: ${kind}`, async ({ page }) => {
-    await open(page, 'admin', '/admin/people/applications', { [`/admin/${kind}-applications`]: [{
+    await open(page, 'admin', `/admin/people/applications?tab=${kind}s`, { [`/admin/${kind}-applications`]: [{
       id: 'app-1', discord_id: '900000000000000009', discord_username: 'Hopeful', created_at: '2026-12-28T10:00:00', reviewed_at: null,
       reviewed_by: null, updated_at: '2026-12-28T10:00:00', admin_notes: null, character_name: 'Thrall', character_realm: 'Illidan', region: 'eu',
       status: 'pending', experience_description: 'Years', specialties: ['raid'], hours_per_week: 10, raiderio_url: null, warcraftlogs_url: null,

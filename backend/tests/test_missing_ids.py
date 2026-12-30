@@ -227,12 +227,8 @@ async def test_so_is_one_in_the_path(route, admin_client, db_session):
     await db_session.rollback()
 
 
-@pytest.mark.parametrize("path, params, body", [
-    ("/admin/orders/{order}/assign", {"booster_id": MISSING}, None),
-    ("/operations/shifts", {"booster_id": MISSING}, {"start_time": "2027-01-01T10:00:00", "end_time": "2027-01-01T12:00:00"}),
-], ids=["assign", "a shift"])
-async def test_so_is_one_in_the_address(path, params, body, things, admin_client, db_session):
-    answer = await admin_client.post(_filled(path, things), params=params, json=body)
+async def test_so_is_one_in_the_address(things, admin_client, db_session):
+    answer = await admin_client.post(_filled("/admin/orders/{order}/assign", things), params={"booster_id": MISSING})
 
     _is_refused(answer)
     await db_session.rollback()

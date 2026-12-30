@@ -25,7 +25,7 @@ const ORDER = {
   completed_at: null, payment_submitted_at: null, payment_rejection_reason: null, roll_ends_at: null, roll_count: 0, assembly_status: null,
   required_boosters: 1,
 };
-const COUNTS = { pending: 0, reviewing: 0, approved: 0, rejected: 1, total: 1 };
+const COUNTS = { pending: 0 };
 const ANSWERS: Record<string, unknown> = {
   '/auth/me': {
     id: 'user-001', discord_id: '900000000000000004', discord_username: 'Boss', discord_avatar: null, role: 'admin',
@@ -76,11 +76,9 @@ test('an application of a booster, with its notes', async ({ page }) => {
 });
 
 test('an application of an advertiser', async ({ page }) => {
-  await open(page, '/admin/people/applications');
+  await open(page, '/admin/people/applications?tab=advertisers');
 
-  const names = page.getByText("o'neill & co");
-  await expect(names).toHaveCount(2);  // each table comes on its own, and the one of the advertisers is the last
-  await names.last().click();
+  await page.getByText("o'neill & co").first().click();
 
   await isOnlyText(page, `Because: ${WROTE}`, `Notes: ${WROTE}`, "Gaeilge (it's Irish)");
 });

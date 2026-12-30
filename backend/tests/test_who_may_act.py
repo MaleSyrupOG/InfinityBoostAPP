@@ -3,7 +3,7 @@
 Covers:
 - Every route that needs a session asks for a permission, asks for it when it is not theirs, or is of whoever uses it: a new
   one has to say which
-- The role of admin alone neither changes nor reads an order, a team, a shift or a dispute of others, and the refusal says what
+- The role of admin alone neither changes nor reads an order, a team or a dispute of others, and the refusal says what
   is missing and who gives it
 - An admin who is also the booster, the leader or the customer keeps what that is, with its rules and written as that
 - The list of the orders has the ones of everybody only for who manages them
@@ -16,7 +16,6 @@ from __future__ import annotations
 
 import ast
 import uuid
-from datetime import timedelta
 from pathlib import Path
 
 import pytest
@@ -26,13 +25,12 @@ from sqlalchemy import select
 import app as package
 from app import permissions
 from app.main import app
-from app.models.operations import BoosterShift, Dispute, DisputeCategory
+from app.models.operations import Dispute, DisputeCategory
 from app.models.order import BoosterRole, BoostStep, OrderBooster, OrderBoosterStatus, OrderStatus, OrderTransitionHistory
 from app.models.user import User, UserRole
 from app.services.auth import get_current_user
 from tests.test_disputes import VALID_PNG
 from tests.test_friend_reward import account, bought, web  # noqa: F401  fixtures
-from tests.test_roll_expiry import _now
 
 pytestmark = pytest.mark.asyncio(loop_scope="session")
 
@@ -49,7 +47,6 @@ def _why(permission: str) -> str:
 
 # Somebody else uses these too, for what is theirs. For what is not, an admin needs this permission. {order} and the others are
 # the things of `things`, and none of them is of the admin.
-SHIFT = {"start_time": "2027-01-01T10:00:00", "end_time": "2027-01-01T12:00:00"}
 PICTURE = {"file": ("p.png", VALID_PNG, "image/png")}
 ASKS = {
     ("GET", "/orders/{order_id}"): (ORDERS, {}),
@@ -69,9 +66,6 @@ ASKS = {
     ("POST", "/orders/{team_id}/team/{member_id}/remove"): (ORDERS, {}),
     ("POST", "/orders/{team_id}/team/leader"): (ORDERS, {"json": {"booster_id": "{guest}"}}),
     ("GET", "/transactions/order/{order_number}"): (PAYMENTS, {}),
-    ("POST", "/operations/shifts"): (ORDERS, {"json": SHIFT, "params": {"booster_id": "{guest}"}}),
-    ("PATCH", "/operations/shifts/{shift_id}"): (ORDERS, {"json": {"max_orders": 2}}),
-    ("DELETE", "/operations/shifts/{shift_id}"): (ORDERS, {}),
     ("GET", "/operations/disputes/{dispute_id}"): (ORDERS, {}),
     ("POST", "/operations/disputes"): (ORDERS, {"json": {
         "order_id": "{order}", "category": "timing", "subject": "Late", "description": "It never started",
@@ -108,7 +102,7 @@ OF_WHOEVER_ASKS = {
     "their own work: an admin can play too": (
         "GET /orders/assigned", "GET /orders/my-earnings", "GET /orders/my-performance", "GET /orders/my-performance/trends",
         "GET /orders/my-performance/percentiles", "POST /orders/{order_id}/roll", "POST /orders/{order_id}/accept-assignment",
-        "POST /orders/{order_id}/decline-assignment", "GET /operations/shifts/my",
+        "POST /orders/{order_id}/decline-assignment",
         "GET /booster/raids", "GET /booster/raids/{number}/crew", "PUT /booster/raids/{number}/signup", "POST /booster/raids/{number}/withdraw",
         "POST /booster/raids/{number}/wrong",
     ),
@@ -197,8 +191,8 @@ ONLY_THE_ROLE = {
         "complete_bot_order", "toggle_booster_availability", "set_booster_availability", "get_booster_info", "get_booster_orders",
         "bot_roll_on_order",
     },
-    # An admin can have shifts of their own, and is told that they cannot open a dispute: for anybody else the order is not there
-    "routers/operations.py": {"create_shift", "create_dispute"},
+    # An admin is told that they cannot open a dispute: for anybody else the order is not there
+    "routers/operations.py": {"create_dispute"},
     "main.py": {"health_check"},  # it reads nothing of anybody
 }
 
@@ -231,27 +225,26 @@ def staff(account):  # noqa: F811
 
 @pytest.fixture
 async def things(account, bought, customer_user, booster_user, web, db_session):  # noqa: F811
-    """An order that plays, a team that is being built, a shift, a picture and a dispute, of other people."""
+    """An order that plays, a team that is being built, a picture and a dispute, of other people."""
     order = await bought(customer_user, current_step=BoostStep.WAITING)
     disputed = await bought(customer_user)
     team = await bought(customer_user, required_boosters=3, status=OrderStatus.CONFIRMED, assembly_status="ASSEMBLING")
     guest, mate = [await account(name, role=UserRole.BOOSTER, roles=["customer", "booster"]) for name in ("Guest", "Mate")]
     member = OrderBooster(order_id=team.id, booster_id=mate.id, role=BoosterRole.MDPS, status=OrderBoosterStatus.ACCEPTED)
-    shift = BoosterShift(booster_id=booster_user.id, start_time=_now(), end_time=_now() + timedelta(hours=2), max_orders=3)
     dispute = Dispute(
         order_id=disputed.id, customer_id=customer_user.id, category=DisputeCategory.TIMING, subject="Late", description="Never started",
     )
     db_session.add_all([
         OrderBooster(order_id=order.id, booster_id=booster_user.id, role=BoosterRole.LEAD, status=OrderBoosterStatus.ACTIVE),
         OrderBooster(order_id=team.id, booster_id=booster_user.id, role=BoosterRole.LEAD, status=OrderBoosterStatus.ACTIVE),
-        member, shift, dispute,
+        member, dispute,
     ])
     await db_session.commit()
     picture = await web(booster_user, "POST", f"/orders/{order.id}/screenshots", files=PICTURE)
     assert picture.status_code == 200, picture.text
     return {
         "order_id": order.id, "order": order.id, "order_number": order.order_number, "team_id": team.id, "member_id": member.id,
-        "guest": guest.id, "shift_id": shift.id, "dispute_id": dispute.id, "screenshot_id": picture.json()["id"],
+        "guest": guest.id, "dispute_id": dispute.id, "screenshot_id": picture.json()["id"],
     }
 
 
@@ -397,24 +390,6 @@ async def test_an_admin_reads_their_own_order_as_what_they_are_in_it(as_what, we
     assert (read.status_code, looked.status_code) == (200, 200), read.text
     is_theirs = as_what == "the customer"  # the code of the payment is only for whoever pays, and for the admins of the orders
     assert ("verification_code" in read.json(), "verification_code" in looked.json()) == (is_theirs, is_theirs)
-
-
-async def test_an_admin_keeps_their_own_shifts(web, staff):  # noqa: F811
-    boss = await staff(PAYMENTS)
-
-    made = await web(boss, "POST", "/operations/shifts", json=SHIFT)
-    assert (made.status_code, made.json()["booster_id"]) == (200, str(boss.id)), made.text
-    path = f"/operations/shifts/{made.json()['id']}"
-
-    assert (await web(boss, "PATCH", path, json={"max_orders": 1})).status_code == 200
-    assert (await web(boss, "DELETE", path)).status_code == 200
-
-
-async def test_a_booster_does_not_give_a_shift_to_somebody_else(web, booster_user, booster2_user):  # noqa: F811
-    refused = await web(booster_user, "POST", "/operations/shifts", json=SHIFT, params={"booster_id": str(booster2_user.id)})
-
-    assert refused.status_code == 403
-    assert refused.json()["detail"].startswith("Only an admin with permission to manage orders can do this")
 
 
 async def test_an_admin_without_the_permission_is_told_so_by_the_routes_of_the_admins_too(web, staff):  # noqa: F811

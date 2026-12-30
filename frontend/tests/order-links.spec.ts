@@ -44,7 +44,6 @@ const answers = {
   '/operations/disputes/stats': { total: 1, open: 1, resolved: 0, resolution_rate: 0, by_category: {} },
   '/operations/disputes/d-1': { ...dispute, customer: { id: 'user-1', name: 'Eva', avatar: null }, booster: null, resolution: null, evidence: [], messages: [] },
   '/operations/sla/breaches': { breaches: [{ id: 'b-1', order_id: ID, order_number: NUMBER, breach_type: 'start', expected_by: AT, status: 'breached', time_over_minutes: 125, created_at: AT }] },
-  '/operations/shifts': { shifts: [] },
   '/operations/booster-recommendations': { factors: [], about_unknown: '', min_rating: 4, max_orders: 5, recommendations: [] },
 };
 const link = (where: Page | Locator, name = NUMBER) => where.getByRole('link', { name, exact: true });

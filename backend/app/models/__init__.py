@@ -19,7 +19,6 @@ from app.models.marketing import (
     SeasonalEvent, EventSpecialService, EventReward, EventRewardClaim
 )
 from app.models.operations import (
-    ShiftStatus, BoosterShift, ShiftTemplate,
     DisputeStatus, DisputeCategory, DisputeResolution, Dispute, DisputeEvidence, DisputeMessage,
     ServiceCapacity, BoosterCapacity,
     SLAConfig, SLABreachStatus, SLABreach,
@@ -52,7 +51,6 @@ __all__ = [
     "AffiliateTier", "Affiliate", "AffiliateReferral", "AffiliateEarning", "AffiliatePayout", "AFFILIATE_TIERS",
     "SeasonalEvent", "EventSpecialService", "EventReward", "EventRewardClaim",
     # Operations
-    "ShiftStatus", "BoosterShift", "ShiftTemplate",
     "DisputeStatus", "DisputeCategory", "DisputeResolution", "Dispute", "DisputeEvidence", "DisputeMessage",
     "ServiceCapacity", "BoosterCapacity",
     "SLAConfig", "SLABreachStatus", "SLABreach",

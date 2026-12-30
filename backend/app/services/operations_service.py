@@ -1,4 +1,4 @@
-"""Operations service for scheduling, disputes, capacity, and SLA monitoring."""
+"""Operations service for disputes, capacity, and SLA monitoring."""
 import logging
 import uuid
 from collections.abc import Collection
@@ -19,7 +19,6 @@ from sqlalchemy import select, func, and_, or_, update, text
 from sqlalchemy.orm import selectinload
 
 from app.models.operations import (
-    BoosterShift, ShiftStatus, ShiftTemplate,
     Dispute, DisputeStatus, DisputeCategory, DisputeResolution, DisputeEvidence, DisputeMessage,
     ServiceCapacity, BoosterCapacity,
     SLAConfig, SLABreach, SLABreachStatus
@@ -125,129 +124,6 @@ WITH_TEAM = selectinload(Order.order_boosters).selectinload(OrderBooster.booster
 
 class OperationsService:
     """Service for operations management."""
-
-    # ==================== SHIFT SCHEDULING ====================
-
-    async def get_shifts(
-        self,
-        db: AsyncSession,
-        booster_id: Optional[uuid.UUID] = None,
-        start_date: Optional[datetime] = None,
-        end_date: Optional[datetime] = None,
-        status: Optional[ShiftStatus] = None
-    ) -> list[BoosterShift]:
-        """Get shifts with optional filters."""
-        query = select(BoosterShift).options(selectinload(BoosterShift.booster))
-
-        if booster_id:
-            query = query.where(BoosterShift.booster_id == booster_id)
-        if start_date:
-            query = query.where(BoosterShift.start_time >= start_date)
-        if end_date:
-            query = query.where(BoosterShift.end_time <= end_date)
-        if status:
-            query = query.where(BoosterShift.status == status)
-
-        query = query.order_by(BoosterShift.start_time)
-        result = await db.execute(query)
-        return list(result.scalars().all())
-
-    async def create_shift(
-        self,
-        db: AsyncSession,
-        booster_id: uuid.UUID,
-        start_time: datetime,
-        end_time: datetime,
-        specialties: list[str] = None,
-        max_orders: int = 3,
-        notes: str = None
-    ) -> BoosterShift:
-        """Create a new shift for a booster."""
-        shift = BoosterShift(
-            booster_id=booster_id,
-            start_time=start_time,
-            end_time=end_time,
-            specialties=specialties or [],
-            max_orders=max_orders,
-            notes=notes
-        )
-        db.add(shift)
-        await db.flush()
-        await db.refresh(shift)
-        return shift
-
-    async def update_shift(
-        self,
-        db: AsyncSession,
-        shift_id: uuid.UUID,
-        **kwargs
-    ) -> Optional[BoosterShift]:
-        """Update a shift."""
-        result = await db.execute(
-            select(BoosterShift).where(BoosterShift.id == shift_id)
-        )
-        shift = result.scalar_one_or_none()
-        if not shift:
-            return None
-
-        for key, value in kwargs.items():
-            if hasattr(shift, key) and value is not None:
-                setattr(shift, key, value)
-
-        await db.flush()
-        await db.refresh(shift)
-        return shift
-
-    async def delete_shift(self, db: AsyncSession, shift_id: uuid.UUID) -> bool:
-        """Delete a shift."""
-        result = await db.execute(
-            select(BoosterShift).where(BoosterShift.id == shift_id)
-        )
-        shift = result.scalar_one_or_none()
-        if not shift:
-            return False
-
-        await db.delete(shift)
-        await db.flush()
-        return True
-
-    async def get_available_boosters_for_shift(
-        self,
-        db: AsyncSession,
-        start_time: datetime,
-        specialty: str = None
-    ) -> list[dict]:
-        """Get boosters available during a time slot."""
-        query = select(BoosterShift).options(
-            selectinload(BoosterShift.booster)
-        ).where(
-            and_(
-                BoosterShift.start_time <= start_time,
-                BoosterShift.end_time > start_time,
-                BoosterShift.status == ShiftStatus.AVAILABLE,
-                BoosterShift.orders_taken < BoosterShift.max_orders
-            )
-        )
-
-        if specialty:
-            # Filter by specialty (JSON contains)
-            query = query.where(BoosterShift.specialties.contains([specialty]))
-
-        result = await db.execute(query)
-        shifts = result.scalars().all()
-
-        return [
-            {
-                "shift_id": str(shift.id),
-                "booster_id": str(shift.booster_id),
-                "booster_name": shift.booster.discord_username if shift.booster else "Unknown",
-                "specialties": shift.specialties,
-                "orders_taken": shift.orders_taken,
-                "max_orders": shift.max_orders,
-                "available_slots": shift.max_orders - shift.orders_taken
-            }
-            for shift in shifts
-        ]
 
     # ==================== DISPUTE RESOLUTION ====================
 

@@ -45,7 +45,7 @@ async function openCatalogue(page: Page, bundle: object = LIMITED, services: obj
     }
     await route.fulfill({ status: 200, headers: cors, contentType: 'application/json', body: JSON.stringify(answers[path] ?? []) });
   });
-  await page.goto('/admin/catalog/services');
+  await page.goto('/admin/catalog/bundles');
   return sent;
 }
 

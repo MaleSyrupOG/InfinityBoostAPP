@@ -1,5 +1,5 @@
 """Analytics API endpoints for admin dashboard."""
-from typing import Literal
+from typing import Annotated, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query, HTTPException
@@ -18,6 +18,8 @@ from app.services.booster_stats import jobs, minutes_to_answer, review_of_place
 
 router = APIRouter(prefix="/analytics", tags=["Analytics"])
 
+TimeZone = Annotated[str | None, Query(max_length=64, description="Whose hours, days and months these are. Without it, the ones of UTC")]
+
 
 @router.get("/summary")
 async def get_analytics_summary(
@@ -31,21 +33,23 @@ async def get_analytics_summary(
 @router.get("/orders")
 async def get_order_volume(
     days: int = Query(default=30, ge=1, le=365, description="Number of days to analyze"),
+    time_zone: TimeZone = None,
     db: AsyncSession = Depends(get_db),
     current_user: User = require_permission(MANAGE_ORDERS)
 ):
     """Get order volume, completion rate, and cancellation rate analytics."""
-    return await analytics_service.get_order_volume_analytics(db, days)
+    return await analytics_service.get_order_volume_analytics(db, days, time_zone)
 
 
 @router.get("/revenue")
 async def get_revenue_analytics(
     days: int = Query(default=30, ge=1, le=365, description="Number of days to analyze"),
+    time_zone: TimeZone = None,
     db: AsyncSession = Depends(get_db),
     current_user: User = require_permission(MANAGE_ORDERS)
 ):
     """Get revenue analytics with daily/weekly/monthly breakdowns."""
-    return await analytics_service.get_revenue_analytics(db, days)
+    return await analytics_service.get_revenue_analytics(db, days, time_zone)
 
 
 @router.get("/services")
@@ -54,38 +58,29 @@ async def get_service_popularity(
     db: AsyncSession = Depends(get_db),
     current_user: User = require_permission(MANAGE_ORDERS)
 ):
-    """Get service popularity and conversion rate analytics."""
+    """What each service and each category brought."""
     return await analytics_service.get_service_popularity(db, days)
 
 
 @router.get("/peak-hours")
 async def get_peak_hours(
     days: int = Query(default=30, ge=1, le=365, description="Number of days to analyze"),
+    time_zone: TimeZone = None,
     db: AsyncSession = Depends(get_db),
     current_user: User = require_permission(MANAGE_ORDERS)
 ):
     """Get peak hours and day analysis for order patterns."""
-    return await analytics_service.get_peak_hours_analysis(db, days)
+    return await analytics_service.get_peak_hours_analysis(db, days, time_zone)
 
 
-@router.get("/retention")
-async def get_customer_retention(
-    days: int = Query(default=90, ge=1, le=365, description="Number of days to analyze"),
+@router.get("/customers")
+async def get_customers(
+    time_zone: TimeZone = None,
     db: AsyncSession = Depends(get_db),
     current_user: User = require_permission(MANAGE_ORDERS)
 ):
-    """Get customer retention and lifetime value metrics."""
-    return await analytics_service.get_customer_retention(db, days)
-
-
-@router.get("/customer-ltv")
-async def get_customer_ltv(
-    days: int = Query(default=90, ge=1, le=365, description="Number of days to analyze"),
-    db: AsyncSession = Depends(get_db),
-    current_user: User = require_permission(MANAGE_ORDERS)
-):
-    """Get customer lifetime value report with retention curve and top customers."""
-    return await analytics_service.get_customer_ltv_report(db, days)
+    """Who completed an order, since the first one: what they spent, their tier, and whether they come back."""
+    return await analytics_service.get_customers(db, time_zone)
 
 
 @router.get("/advertiser-performance")
@@ -113,7 +108,7 @@ async def get_booster_trends(
     start_date: FirstDay | None = None,
     end_date: LastDay | None = None,
     granularity: Literal["week", "month"] = Query("week"),
-    time_zone: str | None = Query(None, max_length=64),
+    time_zone: TimeZone = None,
     db: AsyncSession = Depends(get_db),
     current_user: User = require_permission(MANAGE_ORDERS),
 ):

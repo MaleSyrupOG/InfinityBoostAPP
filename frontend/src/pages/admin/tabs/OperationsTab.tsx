@@ -5,7 +5,7 @@ import { Navigate, useSearchParams } from 'react-router'
 import { useAuth } from '../../../context/AuthContext'
 import { hasRole } from '../../../services/api/auth'
 import { ROUTES } from '../../../constants/routes'
-import { BoosterShift, categoryName, categoryOptions, operationsApi, SLABreach, SLAConfig } from '../../../services/api'
+import { categoryName, categoryOptions, operationsApi, SLABreach, SLAConfig } from '../../../services/api'
 import BoosterRanking from './BoosterRanking'
 import { DataTable, type Column, OnlySome, SlidePanel, ConfirmAction, useToast } from '../../../components/admin/shared'
 import { FailedQuery } from '../../../components/ui/QueryError'
@@ -44,12 +44,6 @@ export default function OperationsTab() {
     enabled: isAuthenticated && hasRole(user, 'admin'),
   })
 
-  const shiftsQuery = useQuery({
-    queryKey: ['shifts'],
-    queryFn: () => operationsApi.getShifts(),
-    enabled: isAuthenticated && hasRole(user, 'admin'),
-  })
-
   // Mutations
   const createSLAConfigMutation = useMutation({
     mutationFn: (data: { service_id?: string; category?: string; max_assignment_time: number; max_start_time: number; max_completion_time?: number }) =>
@@ -65,7 +59,7 @@ export default function OperationsTab() {
   })
 
   const updateSLAConfigMutation = useMutation({
-    mutationFn: ({ configId, data }: { configId: string; data: { max_assignment_time?: number; max_start_time?: number; max_completion_time?: number; warning_threshold?: number; critical_threshold?: number } }) =>
+    mutationFn: ({ configId, data }: { configId: string; data: { max_assignment_time?: number; max_start_time?: number; max_completion_time?: number | null; warning_threshold?: number; critical_threshold?: number } }) =>
       operationsApi.updateSLAConfig(configId, data),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['sla-configs'] })
@@ -134,50 +128,7 @@ export default function OperationsTab() {
     },
   ]
 
-  const shiftColumns: Column<BoosterShift>[] = [
-    {
-      key: 'booster_name',
-      header: 'Booster',
-      sortable: true,
-      render: (shift) => <span className="font-medium">{shift.booster_name || 'Unknown'}</span>,
-    },
-    {
-      key: 'start_time',
-      header: 'Start',
-      sortable: true,
-      render: (shift) => <span>{formatDateTime(shift.start_time)}</span>,
-    },
-    {
-      key: 'end_time',
-      header: 'End',
-      sortable: true,
-      render: (shift) => <span>{formatDateTime(shift.end_time)}</span>,
-    },
-    {
-      key: 'specialties',
-      header: 'Specialties',
-      render: (shift) => (
-        <span>{shift.specialties.length > 0 ? shift.specialties.map(categoryName).join(', ') : 'Any'}</span>
-      ),
-    },
-    {
-      key: 'orders_taken',
-      header: 'Orders',
-      sortable: true,
-      render: (shift) => <span>{shift.orders_taken}/{shift.max_orders}</span>,
-    },
-    {
-      key: 'status',
-      header: 'Status',
-      sortable: true,
-      render: (shift) => (
-        <StatusBadge kind="shift" status={shift.status} />
-      ),
-    },
-  ]
-
   const breaches: SLABreach[] = slaBreachesQuery.data?.data?.breaches || []
-  const shifts: BoosterShift[] = shiftsQuery.data?.data?.shifts || []
 
   // The disputes were in this page: a link to one opens it where they are now
   const dispute = searchParams.get('dispute')
@@ -190,13 +141,14 @@ export default function OperationsTab() {
 
         {/* SLA Overview */}
         <div className="card p-6">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
+          <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
             <h3 className="text-lg font-bold">SLA Monitoring</h3>
-            <div className="flex items-center gap-4">
+            <div className="flex flex-wrap items-center gap-3">
               <select
                 value={slaDays}
                 onChange={(e) => setSLADays(parseInt(e.target.value))}
-                className="select text-sm"
+                className="select text-sm w-auto"
+                aria-label="Period"
               >
                 <option value={7}>Last 7 days</option>
                 <option value={30}>Last 30 days</option>
@@ -207,7 +159,7 @@ export default function OperationsTab() {
                   setEditingSLAConfig(null)
                   setSlaPanel('create')
                 }}
-                className="btn-primary text-sm"
+                className="btn-primary text-sm whitespace-nowrap"
               >
                 + Add SLA Rule
               </button>
@@ -216,7 +168,7 @@ export default function OperationsTab() {
 
           {/* SLA Stats */}
           {slaStatsLoading ? (
-            <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-6">
+            <div className="grid grid-cols-2 xl:grid-cols-4 gap-4 mb-6">
               {[...Array(4)].map((_, i) => (
                 <div key={i} className="bg-midnight-deep rounded-lg p-4 animate-pulse text-center">
                   <div className="h-7 w-16 bg-wow-accent/40 rounded mx-auto mb-2" />
@@ -227,10 +179,10 @@ export default function OperationsTab() {
           ) : slaStatsQuery.isLoadingError ? (
             <div className="mb-6"><FailedQuery query={slaStatsQuery} what="the SLA figures" /></div>
           ) : slaStatsData?.data ? (
-            <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-6">
+            <div className="grid grid-cols-2 xl:grid-cols-4 gap-4 mb-6">
               <div className="bg-midnight-deep rounded-lg p-4 text-center">
                 <div className="text-2xl font-bold text-blue-400">{slaStatsData.data.total_orders}</div>
-                <div className="text-xs text-gray-400">Total Orders</div>
+                <div className="text-xs text-gray-400">Orders</div>
               </div>
               <div className="bg-midnight-deep rounded-lg p-4 text-center">
                 <div className="text-2xl font-bold text-red-400">{slaStatsData.data.total_breaches}</div>
@@ -244,15 +196,18 @@ export default function OperationsTab() {
               </div>
               <div className="bg-midnight-deep rounded-lg p-4 text-center">
                 <div className="text-lg font-bold text-purple-400">
-                  A:{slaStatsData.data.by_type?.assignment || 0} S:{slaStatsData.data.by_type?.start || 0} C:{slaStatsData.data.by_type?.completion || 0}
+                  Assign {slaStatsData.data.by_type?.assignment || 0}, Start {slaStatsData.data.by_type?.start || 0}, Complete {slaStatsData.data.by_type?.completion || 0}
                 </div>
-                <div className="text-xs text-gray-400">By Type (Assign / Start / Complete)</div>
+                <div className="text-xs text-gray-400">SLA Breaches by Type</div>
               </div>
             </div>
           ) : null}
 
           {/* SLA Configs */}
-          <h4 className="text-sm font-bold text-gray-400 mb-3">Active SLA Rules</h4>
+          <h4 className="text-sm font-bold text-gray-400 mb-1">Active SLA Rules</h4>
+          <p className="text-sm text-gray-400 mb-3">
+            Each order is watched with the expected duration of its service. A rule changes it, and also says how long an order can wait to be assigned and to start.
+          </p>
           {slaConfigsQuery.isLoadingError ? (
             <div className="mb-6"><FailedQuery query={slaConfigsQuery} what="the SLA rules" /></div>
           ) : slaConfigsData?.data?.configs && slaConfigsData.data.configs.length > 0 ? (
@@ -264,7 +219,7 @@ export default function OperationsTab() {
                       {config.is_global ? 'Global Default' : config.category ? `Category: ${categoryName(config.category)}` : `Service: ${config.service_id?.slice(0, 8)}...`}
                     </span>
                     <div className="text-xs text-gray-400 mt-1">
-                      Assign: {config.max_assignment_time}min | Start: {config.max_start_time}min | Complete: {config.max_completion_time || 'N/A'}min
+                      Assign: {config.max_assignment_time}min | Start: {config.max_start_time}min | Complete: {config.max_completion_time || 'the expected duration'}{config.max_completion_time ? 'min' : ''}
                     </div>
                     <div className="text-xs text-gray-500 mt-0.5">
                       Warn: {formatPercent(config.warning_threshold)} | Critical: {formatPercent(config.critical_threshold)}
@@ -297,7 +252,7 @@ export default function OperationsTab() {
               ))}
             </div>
           ) : (
-            <p className="text-gray-500 text-sm mb-6">No SLA rules configured. Add one to start monitoring.</p>
+            <p className="text-gray-500 text-sm mb-6">There are no rules yet.</p>
           )}
 
           {/* Recent Breaches */}
@@ -316,21 +271,6 @@ export default function OperationsTab() {
         </div>
 
         <BoosterRanking />
-
-        {/* Booster Shifts */}
-        <div className="card p-6">
-          <h3 className="text-lg font-bold mb-4">Booster Shifts</h3>
-          <DataTable
-            columns={shiftColumns}
-            data={shifts}
-            isLoading={shiftsQuery.isLoading}
-            from={{ query: shiftsQuery, what: 'the booster shifts' }}
-            searchPlaceholder="Search shifts..."
-            searchKeys={['booster_name' as keyof BoosterShift]}
-            emptyMessage="No shifts scheduled"
-            emptyDescription="Boosters can create shifts from their dashboard."
-          />
-        </div>
       </div>
 
       {/* SLA Create/Edit SlidePanel */}
@@ -369,7 +309,7 @@ export default function OperationsTab() {
           </div>
           <div>
             <label className="block text-sm text-gray-400 mb-1">Max Completion Time (minutes, optional)</label>
-            <input type="number" name="max_completion_time" placeholder="Leave empty for no limit" min={30} className="input w-full" />
+            <input type="number" name="max_completion_time" placeholder="Empty: the expected duration of the service" min={30} className="input w-full" />
           </div>
           <div className="flex justify-end gap-3 pt-2">
             <button type="button" onClick={() => setSlaPanel(null)} className="btn-secondary">
@@ -409,7 +349,7 @@ export default function OperationsTab() {
                 data: {
                   max_assignment_time: parseInt(formData.get('max_assignment_time') as string),
                   max_start_time: parseInt(formData.get('max_start_time') as string),
-                  max_completion_time: parseInt(formData.get('max_completion_time') as string) || undefined,
+                  max_completion_time: parseInt(formData.get('max_completion_time') as string) || null,
                   warning_threshold: warning,
                   critical_threshold: critical,
                 },
@@ -425,7 +365,7 @@ export default function OperationsTab() {
               </div>
               <div>
                 <label className="block text-sm text-gray-400 mb-1">Max Completion Time (minutes, optional)</label>
-                <input type="number" name="max_completion_time" defaultValue={editingSLAConfig.max_completion_time || ''} placeholder="Leave empty for no limit" min={30} className="input w-full" />
+                <input type="number" name="max_completion_time" defaultValue={editingSLAConfig.max_completion_time || ''} placeholder="Empty: the expected duration of the service" min={30} className="input w-full" />
               </div>
               <div className="grid grid-cols-2 gap-4">
                 <div>

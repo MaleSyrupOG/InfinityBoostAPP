@@ -149,7 +149,7 @@ test('one order is not "1 orders", and a category has its name', async ({ page }
     service_ids: null, starts_at: '2026-12-01T10:00:00', ends_at: '2126-12-01T10:00:00', is_active: true, max_uses: null, times_used: 1, show_on_homepage: true, homepage_priority: 0,
     time_remaining_seconds: 1800, is_available: true, created_at: '2026-12-01T10:00:00',
   };
-  await open(page, 'admin', '/admin/catalog/services', { answers: { '/marketing/flash-sales/all': { flash_sales: [sale, { ...sale, id: 'sale-2', name: 'Winter', category: 'GIFT_CARD' }] }, '/marketing/bundles/all': { bundles: [] } } });
+  await open(page, 'admin', '/admin/catalog/bundles', { answers: { '/marketing/flash-sales/all': { flash_sales: [sale, { ...sale, id: 'sale-2', name: 'Winter', category: 'GIFT_CARD' }] }, '/marketing/bundles/all': { bundles: [] } } });
   const card = page.locator('.bg-wow-accent').filter({ hasText: 'Weekend' });
   await expect(card).toContainText('Applies to: Mythic+');
   await expect(card).toContainText('15% off');
@@ -208,7 +208,7 @@ for (const [kind, title] of [['booster', 'Booster Application'], ['advertiser', 
   test(`the applications say their state with its name: ${kind}`, async ({ page }) => {
     const applications = [['pending', 'Pending', 'yellow'], ['reviewing', 'Reviewing', 'blue'], ['approved', 'Approved', 'green'], ['rejected', 'Rejected', 'red']];
     const rows = applications.map(([status]) => ({ ...APPLICATION, id: status, discord_username: `Who ${status}`, status }));
-    await open(page, 'admin', '/admin/people/applications', { answers: { [`/admin/${kind}-applications`]: rows } });
+    await open(page, 'admin', `/admin/people/applications?tab=${kind}s`, { answers: { [`/admin/${kind}-applications`]: rows } });
 
     for (const [status, name, colour] of applications) {
       const row = page.getByRole('row').filter({ hasText: `Who ${status}` });
@@ -237,15 +237,10 @@ test('the operations and the disputes say each state with its name', async ({ pa
       category: 'behavior', subject: 'About d-1', description: 'Very', status: 'under_review', priority: 1, resolution: null, evidence: [], messages: [], created_at: at,
     },
     '/operations/disputes/stats': { total: 2, open: 2, resolved: 0, resolution_rate: 0, by_category: {} },
-    '/operations/shifts': { shifts: [['s-1', 'available'], ['s-2', 'completed']].map(([id, status]) => ({
-      id, booster_id: id, booster_name: `Who ${id}`, start_time: at, end_time: at, status, specialties: [], max_orders: 3, orders_taken: 0, notes: null,
-    })) },
     '/operations/booster-recommendations': { factors: [], about_unknown: '', min_rating: 4, max_orders: 5, recommendations: [] },
   };
   await open(page, 'admin', '/admin/analytics/operations', { answers });
-  for (const [row, name, colour] of [
-    ['WOW-b-1', 'Breached', 'red'], ['WOW-b-2', 'Resolved', 'green'], ['Who s-1', 'Available', 'green'], ['Who s-2', 'Completed', 'gray'],
-  ]) await reads(page.getByRole('row').filter({ hasText: row }), name, colour);
+  for (const [row, name, colour] of [['WOW-b-1', 'Breached', 'red'], ['WOW-b-2', 'Resolved', 'green']]) await reads(page.getByRole('row').filter({ hasText: row }), name, colour);
 
   await open(page, 'admin', '/admin/orders/disputes', { answers });
   for (const [row, name, colour] of [['About d-1', 'Under Review', 'blue'], ['About d-2', 'Escalated', 'red']]) {

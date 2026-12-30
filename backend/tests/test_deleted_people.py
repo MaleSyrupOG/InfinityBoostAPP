@@ -29,8 +29,8 @@ from app.config import get_settings
 from app.database import Base
 from app.models import (
     AdminNotice, AdvertiserApplication, AdvertiserPayment, Affiliate, AffiliateEarning, AffiliatePayout, AffiliateReferral, AuditLog,
-    BoosterApplication, BoosterCapacity, BoosterCharacter, BoosterPayment, BoosterShift, Dispute, DisputeEvidence, DisputeMessage, GoldReceiver,
-    Notification, OrderFavorite, OrderScreenshot, PushSubscription, RaidRun, RaidRunPrice, RaidSeat, RaidSignup, ShiftTemplate, SLABreach,
+    BoosterApplication, BoosterCapacity, BoosterCharacter, BoosterPayment, Dispute, DisputeEvidence, DisputeMessage, GoldReceiver,
+    Notification, OrderFavorite, OrderScreenshot, PushSubscription, RaidRun, RaidRunPrice, RaidSeat, RaidSignup, SLABreach,
     TierHistory, Transaction, User, UserRole,
 )
 from app.models.booster_application import BoosterApplicationStatus
@@ -240,8 +240,7 @@ async def zug(account, bought, booster_user, booster2_user, admin_user, customer
         BoosterCharacter(discord_id=ID, character_name=MAIN, character_realm=REALM, region="EU", faction="horde", payment_character_name=ALT, payment_character_realm=REALM),
         GoldReceiver(region=Region.EU, faction=Faction.HORDE, character_name=OTHERS, character_realm=REALM, advertiser_id=who.id),
         PushSubscription(user_id=who.id, endpoint="https://push-of-zug.test", p256dh_key="k", auth_key="a", user_agent="browser-of-zug"),
-        BoosterShift(booster_id=who.id, start_time=now, end_time=now + day, notes=WROTE), ShiftTemplate(booster_id=who.id, name=WROTE, start_hour=1, end_hour=2),
-        BoosterShift(booster_id=booster_user.id, start_time=now, end_time=now + day, notes=f"With {NAME}"), BoosterCapacity(booster_id=who.id),
+        BoosterCapacity(booster_id=who.id),
         *(BoosterApplication(
             discord_id=one, discord_username=name, character_name=character, character_realm=REALM, region="EU", experience_description=what, hours_per_week=5,
             admin_notes=notes, reviewed_by=who.id,
@@ -434,7 +433,7 @@ async def _figures(admin_client, web, booster_user, friend) -> dict:  # noqa: F8
     for path in (
         "/transactions/stats/summary", "/transactions", "/admin/stats", "/admin/booster-earnings", "/admin/advertiser-earnings", "/operations/disputes/stats",
         "/admin/reviews", "/customer/reviews", *(f"/analytics/{one}" for one in (
-            "summary", "orders", "revenue", "services", "peak-hours", "retention", "customer-ltv", "advertiser-performance",
+            "summary", "orders", "revenue", "services", "peak-hours", "customers", "advertiser-performance",
         )),
     ):
         answer = await admin_client.get(path)

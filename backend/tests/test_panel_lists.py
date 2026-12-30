@@ -543,10 +543,11 @@ async def test_discord_reads_the_applications_of_both(bot_client, admin_client, 
     for asked in ({}, {"status": "pending"}, {"status": "rejected"}):
         said = await _ok(bot_client.get("/bot/applications", params=asked))
         for kind in ("booster", "advertiser"):
-            stats = await _ok(admin_client.get(f"/admin/{kind}-applications/stats"))
-            listed = await _ok(admin_client.get(f"/admin/{kind}-applications", params=asked))
-            assert said[f"{kind}s"] == {"total": stats[asked.get("status", "total")], "applications": listed[:10]}
+            listed = await _ok(admin_client.get(f"/admin/{kind}-applications", params={**asked, "page_size": 100}))
+            assert said[f"{kind}s"] == {"total": len(listed), "applications": listed[:10]}
     pending = await _ok(bot_client.get("/bot/applications", params={"status": "pending"}))
+    for kind in ("booster", "advertiser"):  # the number of the tab, and the one of the menu
+        assert await _ok(admin_client.get(f"/admin/{kind}-applications/stats")) == {"pending": pending[f"{kind}s"]["total"]}
     assert pending["boosters"]["total"] >= 12 and len(pending["boosters"]["applications"]) == 10
     assert pending["advertisers"]["applications"][0]["discord_username"] == LONG
     assert (await bot_client.get("/bot/applications", params={"status": "lost"})).status_code == 422

@@ -46,12 +46,20 @@ async def get_customer_completed_count(db: AsyncSession, user_id: UUID) -> int:
 async def evaluate_customer_loyalty(db: AsyncSession, user_id: UUID) -> CustomerLoyaltyTier:
     """Evaluate which loyalty tier a customer qualifies for based on lifetime completed orders."""
     completed_count = await get_customer_completed_count(db, user_id)
-    configs = await get_active_loyalty_configs(db)
-    configs_desc = sorted(configs, key=lambda c: c.sort_order, reverse=True)
-    for config in configs_desc:
-        if completed_count >= config.min_completed_orders:
+    return tier_of_orders(completed_count, await get_active_loyalty_configs(db))
+
+
+def tier_of_orders(completed: int, configs: list[CustomerLoyaltyTierConfig]) -> CustomerLoyaltyTier:
+    """The tier that so many completed orders give."""
+    for config in sorted(configs, key=lambda c: c.sort_order, reverse=True):
+        if completed >= config.min_completed_orders:
             return config.tier_level
     return CustomerLoyaltyTier.BRONZE
+
+
+def tier_shown(given: object, completed: int, configs: list[CustomerLoyaltyTierConfig]) -> CustomerLoyaltyTier:
+    """The tier that a customer reads on their page: the one that they have, or the one of their orders if it is higher."""
+    return max(normalize_customer_tier(given), tier_of_orders(completed, configs), key=CUSTOMER_TIER_ORDER.index)
 
 
 async def assign_customer_tier(
@@ -148,13 +156,13 @@ async def tier_progress(db: AsyncSession, user: User | None) -> dict:
 
     current_tier = normalize_customer_tier(user.customer_loyalty_tier) if user else CustomerLoyaltyTier.BRONZE
     if user:
-        evaluated_tier = await evaluate_customer_loyalty(db, user.id)
-        if CUSTOMER_TIER_ORDER.index(evaluated_tier) > CUSTOMER_TIER_ORDER.index(current_tier):
+        shown = tier_shown(current_tier, completed_count, configs)
+        if shown != current_tier:
             await assign_customer_tier(
-                db=db, user_id=user.id, new_tier=evaluated_tier, trigger=TierChangeTrigger.ORDER_COMPLETION,
+                db=db, user_id=user.id, new_tier=shown, trigger=TierChangeTrigger.ORDER_COMPLETION,
                 reason="Self-healing promotion on tier endpoint access",
             )
-            current_tier = evaluated_tier
+            current_tier = shown
     current_idx = CUSTOMER_TIER_ORDER.index(current_tier)
     current_config = next((c for c in configs if c.tier_level == current_tier), None)
 

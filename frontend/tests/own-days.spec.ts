@@ -119,7 +119,7 @@ for (const place of PLACES) {
 
     test('the weeks of the trends that an admin reads are theirs too', async ({ page }) => {
       const nothing = Object.fromEntries(
-        ['orders', 'revenue', 'services', 'peak-hours', 'retention', 'customer-ltv', 'advertiser-performance'].map((name) => [`/analytics/${name}`, null]),
+        ['orders', 'revenue', 'services', 'peak-hours', 'customers', 'advertiser-performance'].map((name) => [`/analytics/${name}`, null]),
       );
       const asked = await open(page, now, 'admin', '/admin/analytics/revenue', {
         ...nothing, '/analytics/booster-performance': [{

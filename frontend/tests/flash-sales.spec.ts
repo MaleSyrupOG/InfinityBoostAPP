@@ -313,9 +313,9 @@ test.describe('Admin Flash Sales Management', () => {
     await mockFlashSaleApis(page);
   });
 
-  test('flash sales section renders in admin ServicesTab', async ({ page }) => {
+  test('flash sales section renders in Bundles & Sales', async ({ page }) => {
     const errors = collectErrors(page);
-    await page.goto('/admin/catalog/services');
+    await page.goto('/admin/catalog/bundles');
     await page.waitForLoadState('networkidle');
 
     await expect(page.getByText('Flash Sales')).toBeVisible();
@@ -324,7 +324,7 @@ test.describe('Admin Flash Sales Management', () => {
   });
 
   test('flash sale cards display discount and time status', async ({ page }) => {
-    await page.goto('/admin/catalog/services');
+    await page.goto('/admin/catalog/bundles');
     await page.waitForLoadState('networkidle');
 
     // Active sale card
@@ -343,7 +343,7 @@ test.describe('Admin Flash Sales Management', () => {
 
   test('create form opens with required fields', async ({ page }) => {
     const errors = collectErrors(page);
-    await page.goto('/admin/catalog/services');
+    await page.goto('/admin/catalog/bundles');
     await page.waitForLoadState('networkidle');
 
     // Click add button
@@ -392,7 +392,7 @@ test.describe('Countdown Timer', () => {
     await page.goto('/');
     await setupAdminAuth(page);
     await mockFlashSaleApis(page);
-    await page.goto('/admin/catalog/services');
+    await page.goto('/admin/catalog/bundles');
     await page.waitForLoadState('networkidle');
 
     // Active sale should show countdown with "Ends in:" label

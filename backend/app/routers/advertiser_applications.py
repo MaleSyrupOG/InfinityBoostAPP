@@ -196,42 +196,8 @@ async def get_application_stats(
     admin: User = require_permission(MANAGE_RECRUITMENT),
     db: AsyncSession = Depends(get_db)
 ):
-    """Get advertiser application statistics (admin only)."""
-    pending_result = await db.execute(
-        select(func.count()).select_from(AdvertiserApplication).where(
-            AdvertiserApplication.status == AdvertiserApplicationStatus.PENDING.value
-        )
-    )
-    pending = pending_result.scalar() or 0
-
-    reviewing_result = await db.execute(
-        select(func.count()).select_from(AdvertiserApplication).where(
-            AdvertiserApplication.status == AdvertiserApplicationStatus.REVIEWING.value
-        )
-    )
-    reviewing = reviewing_result.scalar() or 0
-
-    approved_result = await db.execute(
-        select(func.count()).select_from(AdvertiserApplication).where(
-            AdvertiserApplication.status == AdvertiserApplicationStatus.APPROVED.value
-        )
-    )
-    approved = approved_result.scalar() or 0
-
-    rejected_result = await db.execute(
-        select(func.count()).select_from(AdvertiserApplication).where(
-            AdvertiserApplication.status == AdvertiserApplicationStatus.REJECTED.value
-        )
-    )
-    rejected = rejected_result.scalar() or 0
-
-    return {
-        "pending": pending,
-        "reviewing": reviewing,
-        "approved": approved,
-        "rejected": rejected,
-        "total": pending + reviewing + approved + rejected
-    }
+    """How many are pending (admin only)."""
+    return {"pending": await db.scalar(select(func.count(AdvertiserApplication.id)).where(AdvertiserApplication.status == AdvertiserApplicationStatus.PENDING.value))}
 
 
 @router.get("/admin/advertiser-applications/{app_id}", response_model=AdvertiserApplicationResponse)

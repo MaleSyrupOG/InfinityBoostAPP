@@ -49,12 +49,9 @@ export interface BoosterApplicationReview {
   admin_notes?: string
 }
 
+/** How many wait for an answer. */
 export interface BoosterApplicationStats {
   pending: number
-  reviewing: number
-  approved: number
-  rejected: number
-  total: number
 }
 
 export const boosterApplicationsApi = {
@@ -123,12 +120,9 @@ export interface AdvertiserApplicationReview {
   admin_notes?: string
 }
 
+/** How many wait for an answer. */
 export interface AdvertiserApplicationStats {
   pending: number
-  reviewing: number
-  approved: number
-  rejected: number
-  total: number
 }
 
 export const advertiserApplicationsApi = {

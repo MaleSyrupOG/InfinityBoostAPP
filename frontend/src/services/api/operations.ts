@@ -2,20 +2,6 @@ import { api } from './client'
 import { everyPage } from '../../utils/everyPage'
 import type { GameRole } from '../../utils/wow-constants'
 
-// Shift types
-export interface BoosterShift {
-  id: string
-  booster_id: string
-  booster_name: string | null
-  start_time: string
-  end_time: string
-  status: 'available' | 'booked' | 'completed' | 'cancelled'
-  specialties: string[]
-  max_orders: number
-  orders_taken: number
-  notes: string | null
-}
-
 // Dispute types
 export interface DisputeTeamMember {
   booster_id: string
@@ -197,20 +183,6 @@ export interface BoosterRanking {
 }
 
 export const operationsApi = {
-  // Shifts
-  getShifts: (params?: { booster_id?: string; start_date?: string; end_date?: string; status?: string }) =>
-    api.get<{ shifts: BoosterShift[] }>('/operations/shifts', { params }),
-  getMyShifts: (params?: { start_date?: string; end_date?: string }) =>
-    api.get<{ shifts: BoosterShift[] }>('/operations/shifts/my', { params }),
-  createShift: (data: { start_time: string; end_time: string; specialties?: string[]; max_orders?: number; notes?: string }, boosterId?: string) =>
-    api.post('/operations/shifts', data, { params: boosterId ? { booster_id: boosterId } : undefined }),
-  updateShift: (shiftId: string, data: Partial<{ start_time: string; end_time: string; status: string; specialties: string[]; max_orders: number; notes: string }>) =>
-    api.patch(`/operations/shifts/${shiftId}`, data),
-  deleteShift: (shiftId: string) =>
-    api.delete(`/operations/shifts/${shiftId}`),
-  getAvailableBoosters: (startTime: string, specialty?: string) =>
-    api.get('/operations/shifts/available', { params: { start_time: startTime, specialty } }),
-
   // Booster Recommendation Algorithm
   getBoosterRanking: (category: string) =>
     api.get<BoosterRanking>('/operations/booster-recommendations', { params: { category } }),
@@ -259,7 +231,7 @@ export const operationsApi = {
     api.get<{ configs: SLAConfig[] }>('/operations/sla/config'),
   createSLAConfig: (data: { service_id?: string; category?: string; max_assignment_time: number; max_start_time: number; max_completion_time?: number; warning_threshold?: number; critical_threshold?: number; auto_reassign_on_breach?: boolean; notify_admin_on_warning?: boolean; notify_admin_on_breach?: boolean }) =>
     api.post('/operations/sla/config', data),
-  updateSLAConfig: (configId: string, data: { max_assignment_time?: number; max_start_time?: number; max_completion_time?: number; warning_threshold?: number; critical_threshold?: number; auto_reassign_on_breach?: boolean; notify_admin_on_warning?: boolean; notify_admin_on_breach?: boolean }) =>
+  updateSLAConfig: (configId: string, data: { max_assignment_time?: number; max_start_time?: number; max_completion_time?: number | null; warning_threshold?: number; critical_threshold?: number; auto_reassign_on_breach?: boolean; notify_admin_on_warning?: boolean; notify_admin_on_breach?: boolean }) =>
     api.put(`/operations/sla/config/${configId}`, data),
   deleteSLAConfig: (configId: string) =>
     api.delete(`/operations/sla/config/${configId}`),

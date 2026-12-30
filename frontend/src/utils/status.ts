@@ -4,7 +4,7 @@ export interface StatusStyle { label: string; className: string; icon?: string }
 /** Staff read the queue names. Customers read what the status means for them. */
 export type StatusAudience = 'staff' | 'customer'
 
-export type StateOf = 'booster' | 'application' | 'dispute' | 'sla' | 'shift' | 'earning' | 'payout' | 'place' | 'signup'
+export type StateOf = 'booster' | 'application' | 'dispute' | 'sla' | 'earning' | 'payout' | 'place' | 'signup'
 
 const ORDER: Record<string, StatusStyle> = {
   pending: { label: 'Pending', className: 'bg-yellow-500/20 text-yellow-400', icon: '⏳' },
@@ -100,7 +100,7 @@ export const runLoot = (armor: string) => `All the ${armor} that drops is for th
 
 export const assemblyStatus = (status: string): StatusStyle => ASSEMBLY[status] ?? fallback(status)
 
-/** What has a state and is not an order: an application, a dispute, the record of a time limit, a shift, what a booster earns, a
+/** What has a state and is not an order: an application, a dispute, the record of a time limit, what a booster earns, a
  *  payout and the place of somebody in a team. */
 const OTHERS: Record<StateOf, Record<string, StatusStyle>> = {
   // If they take orders now. They say it with /booster available
@@ -126,12 +126,6 @@ const OTHERS: Record<StateOf, Record<string, StatusStyle>> = {
     warning: { label: 'Warning', className: 'bg-yellow-500/20 text-yellow-400' },
     breached: { label: 'Breached', className: 'bg-red-500/20 text-red-400' },
     resolved: { label: 'Resolved', className: 'bg-green-500/20 text-green-400' },
-  },
-  shift: {
-    available: { label: 'Available', className: 'bg-green-500/20 text-green-400' },
-    booked: { label: 'Booked', className: 'bg-blue-500/20 text-blue-400' },
-    completed: { label: 'Completed', className: 'bg-gray-500/20 text-gray-400' },
-    cancelled: ORDER.cancelled,
   },
   earning: {
     pending: ORDER.pending,

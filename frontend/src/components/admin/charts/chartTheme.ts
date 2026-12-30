@@ -29,3 +29,12 @@ export const TOOLTIP_STYLE: CSSProperties = {
 } as const
 
 export const ANIMATION_DURATION = 300 as const
+
+/** The tiers of the advertisers and the ones of the customers have the same names. */
+export const TIER_COLORS: Record<string, string> = {
+  bronze: 'bg-amber-700/30 text-amber-400',
+  silver: 'bg-gray-400/20 text-gray-300',
+  gold: 'bg-yellow-500/20 text-yellow-400',
+  platinum: 'bg-cyan-500/20 text-cyan-300',
+  diamond: 'bg-purple-500/20 text-purple-300',
+}

@@ -274,7 +274,7 @@ test.describe('Admin Bundles (Story 1.6)', () => {
     await setupAdminAuth(page);
     await mockBundleApis(page);
 
-    await page.goto('/admin/catalog/services');
+    await page.goto('/admin/catalog/bundles');
     await page.waitForLoadState('networkidle');
 
     // Should see both bundles
@@ -288,7 +288,7 @@ test.describe('Admin Bundles (Story 1.6)', () => {
     await setupAdminAuth(page);
     await mockBundleApis(page);
 
-    await page.goto('/admin/catalog/services');
+    await page.goto('/admin/catalog/bundles');
     await page.waitForLoadState('networkidle');
 
     // Check discount display
@@ -302,7 +302,7 @@ test.describe('Admin Bundles (Story 1.6)', () => {
     await setupAdminAuth(page);
     await mockBundleApis(page);
 
-    await page.goto('/admin/catalog/services');
+    await page.goto('/admin/catalog/bundles');
     await page.waitForLoadState('networkidle');
 
     // Check service counts
@@ -316,7 +316,7 @@ test.describe('Admin Bundles (Story 1.6)', () => {
     await setupAdminAuth(page);
     await mockBundleApis(page);
 
-    await page.goto('/admin/catalog/services');
+    await page.goto('/admin/catalog/bundles');
     await page.waitForLoadState('networkidle');
 
     // Click "Add Bundle"
@@ -335,7 +335,7 @@ test.describe('Admin Bundles (Story 1.6)', () => {
     await setupAdminAuth(page);
     await mockBundleApis(page);
 
-    await page.goto('/admin/catalog/services');
+    await page.goto('/admin/catalog/bundles');
     await page.waitForLoadState('networkidle');
 
     await page.getByText('+ Add Bundle').click();
@@ -359,7 +359,7 @@ test.describe('Admin Bundles (Story 1.6)', () => {
     await setupAdminAuth(page);
     await mockBundleApis(page);
 
-    await page.goto('/admin/catalog/services');
+    await page.goto('/admin/catalog/bundles');
     await page.waitForLoadState('networkidle');
 
     // Both bundles are active
@@ -373,7 +373,7 @@ test.describe('Admin Bundles (Story 1.6)', () => {
     await setupAdminAuth(page);
     await mockBundleApis(page);
 
-    await page.goto('/admin/catalog/services');
+    await page.goto('/admin/catalog/bundles');
     await page.waitForLoadState('networkidle');
 
     // Wait for bundle cards to render
@@ -393,7 +393,7 @@ test.describe('Admin Bundles (Story 1.6)', () => {
     await setupAdminAuth(page);
     await mockBundleApis(page);
 
-    await page.goto('/admin/catalog/services');
+    await page.goto('/admin/catalog/bundles');
     await page.waitForLoadState('networkidle');
 
     // MOCK_ACTIVE_BUNDLE has times_purchased=5

@@ -10,7 +10,6 @@ from sqlalchemy import select
 
 from app.models.audit import AuditAction, AuditLog
 from app.models.marketing import Bundle, FlashSale, SeasonalEvent
-from app.models.operations import BoosterShift
 from tests.test_bundles import _create_test_service
 from tests.test_flash_sales import _flash_sale_payload
 
@@ -50,22 +49,14 @@ async def _event(admin, start):  # nothing edits one
     })
 
 
-async def _shift(admin, start, edit=None):
-    dates = {"start_time": start, "end_time": LATER[0]}
-    if edit:
-        return await admin.patch(f"/operations/shifts/{edit}", json=dates)
-    return await admin.post("/operations/shifts", json=dates)
-
-
 @pytest.mark.parametrize("sent, kept", MADRID)
 @pytest.mark.parametrize("save, model", [
-    (_sale, FlashSale), (_bundle, Bundle), (_event, SeasonalEvent), (_shift, BoosterShift),
-], ids=["sale", "bundle", "event", "shift"])
+    (_sale, FlashSale), (_bundle, Bundle), (_event, SeasonalEvent),
+], ids=["sale", "bundle", "event"])
 async def test_a_date_with_a_zone_is_kept_in_utc(admin_client, db_session, save, model, sent, kept):
     async def stored() -> list[str]:
         row = await db_session.get(model, row_id, populate_existing=True)
-        times = (row.start_time, row.end_time) if model is BoosterShift else (row.starts_at, row.ends_at)
-        return [time.isoformat() for time in times]
+        return [time.isoformat() for time in (row.starts_at, row.ends_at)]
 
     created = await save(admin_client, sent)
     assert created.status_code == 200, created.text

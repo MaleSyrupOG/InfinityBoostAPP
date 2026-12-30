@@ -569,7 +569,6 @@ def test_nothing_else_names_an_order_after_its_service():
     assert {path: times for path, times in found.items() if times} == {
         "models/order.py": 1,  # sold_as
         "routers/customer_experience.py": 1,  # a favourite, which is a service
-        "services/analytics_service.py": 1,  # how much each service is ordered
         "services/order_import.py": 1,  # a file only has services
     }
 

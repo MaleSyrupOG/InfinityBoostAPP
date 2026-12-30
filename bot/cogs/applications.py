@@ -676,7 +676,6 @@ class ApplicationsCog(BaseCog):
     @app_commands.describe(status="Filter by status")
     @app_commands.choices(status=[
         app_commands.Choice(name="Pending", value="pending"),
-        app_commands.Choice(name="Reviewing", value="reviewing"),
         app_commands.Choice(name="Approved", value="approved"),
         app_commands.Choice(name="Rejected", value="rejected"),
     ])
@@ -693,7 +692,10 @@ class ApplicationsCog(BaseCog):
             await interaction.followup.send("No applications found.", ephemeral=True)
             return
 
-        page = f"{Config.FRONTEND_URL}/admin/people/applications" + (f"?boosters={status}&advertisers={status}" if status else "")
+        asked = [f"boosters={status}", f"advertisers={status}"] if status else []
+        if not found["boosters"]["total"]:  # the page opens the ones of the boosters
+            asked.append("tab=advertisers")
+        page = f"{Config.FRONTEND_URL}/admin/people/applications" + (f"?{'&'.join(asked)}" if asked else "")
         embed = discord.Embed(
             title="Applications" + (f" ({status.title()})" if status else ""),
             description=(

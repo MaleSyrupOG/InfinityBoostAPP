@@ -178,7 +178,7 @@ test.describe('A service', () => {
 });
 
 test('A bundle says its team in the list of the admin', async ({ page }) => {
-  await open(page, '/admin/catalog/services');
+  await open(page, '/admin/catalog/bundles');
 
   await expect(page.getByText('1 service included · Team of 5')).toBeVisible();
 });

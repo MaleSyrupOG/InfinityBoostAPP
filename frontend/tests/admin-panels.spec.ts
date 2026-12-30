@@ -62,7 +62,7 @@ const ANSWERS = {
   'GET /orders/': { orders: [ORDER], total: 1, page: 1, page_size: 100 }, [`/orders/${ID}`]: ORDER, [`/orders/${ID}/history`]: [], [`/orders/${ID}/screenshots`]: [], '/admin/boosters': [],
   '/admin/booster-earnings': { booster_totals: [] }, '/booster-payments/queue': { queue: [], active_payments: [] }, '/admin/gold-receivers': { receivers: [], missing: [] },
   '/operations/sla/active': { total: 0, limit: 50, offset: 0, orders: [] }, '/operations/sla/stats': { period_days: 30, total_orders: 0, total_breaches: 0, breach_rate: 0, by_type: {} },
-  '/operations/sla/config': { configs: [] }, '/operations/sla/breaches': { breaches: [] }, '/operations/shifts': { shifts: [] },
+  '/operations/sla/config': { configs: [] }, '/operations/sla/breaches': { breaches: [] },
   '/operations/disputes': { disputes: [DISPUTE] }, '/operations/disputes/stats': { total: 7, open: 3, resolved: 3, resolution_rate: 42.9, by_category: {} },
   '/operations/disputes/dispute-1': { ...DETAIL, ...DISPUTE }, '/operations/disputes/dispute-9': DETAIL,
   '/operations/booster-recommendations': { ...RANKING, recommendations: RANKED },

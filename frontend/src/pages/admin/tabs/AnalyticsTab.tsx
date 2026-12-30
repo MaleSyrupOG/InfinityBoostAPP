@@ -6,11 +6,9 @@ import { useQuery } from '@tanstack/react-query'
 import { useAuth } from '../../../context/AuthContext'
 import { hasRole } from '../../../services/api/auth'
 import { analyticsApi, categoryName } from '../../../services/api'
-import type { BoosterPerformanceEntry, AdvertiserEntry, CustomerLTVEntry } from '../../../services/api/analytics'
-import {
-  BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer,
-} from 'recharts'
-import { CHART_COLORS, CHART_MARGINS, TOOLTIP_STYLE, ANIMATION_DURATION } from '../../../components/admin/charts/chartTheme'
+import type { BoosterPerformanceEntry, AdvertiserEntry } from '../../../services/api/analytics'
+import BlockTitle from '../../../components/admin/charts/BlockTitle'
+import { TIER_COLORS } from '../../../components/admin/charts/chartTheme'
 import { RevenueChart } from '../../../components/admin/charts/RevenueChart'
 import { OrderVolumeChart } from '../../../components/admin/charts/OrderVolumeChart'
 import { ServicePopularityChart } from '../../../components/admin/charts/ServicePopularityChart'
@@ -19,12 +17,24 @@ import { DataTable, type Column } from '../../../components/admin/shared/DataTab
 import { SlidePanel } from '../../../components/admin/shared/SlidePanel'
 import { FailedQuery } from '../../../components/ui/QueryError'
 import { BoosterTrendsPanel } from '../../../components/admin/charts/BoosterTrendsPanel'
+import Customers from './Customers'
+
+const PERIODS: Record<number, string> = { 7: 'Last 7 days', 30: 'Last 30 days', 90: 'Last 90 days', 180: 'Last 6 months', 365: 'Last year' }
+
+/** How much something went up or down. Without anything before there is nothing to say. */
+function Change({ value }: { value: number | null }) {
+  return (
+    <div className={`text-lg sm:text-2xl font-bold ${value === null ? 'text-gray-400' : value >= 0 ? 'text-green-400' : 'text-red-400'}`}>
+      {value === null ? '—' : formatPercent(value, true)}
+    </div>
+  )
+}
 
 function ChartSkeleton({ height = 'h-[200px]' }: { height?: string }) {
   return (
     <div className="card p-6">
       <div className="h-5 w-40 bg-wow-accent/50 animate-pulse rounded mb-4" />
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-6">
+      <div className="grid grid-cols-2 xl:grid-cols-4 gap-4 mb-6">
         {[...Array(4)].map((_, i) => (
           <div key={i} className="bg-midnight-deep rounded-lg p-4 animate-pulse">
             <div className="h-7 w-20 bg-wow-accent/40 rounded mx-auto mb-2" />
@@ -83,17 +93,18 @@ function ServiceSkeleton() {
 export default function AnalyticsTab() {
   const { user, isAuthenticated } = useAuth()
   const [analyticsDays, setAnalyticsDays] = useState(30)
+  const zone = Intl.DateTimeFormat().resolvedOptions().timeZone
 
   const volumeQuery = useQuery({
     queryKey: ['analytics-orders', analyticsDays],
-    queryFn: () => analyticsApi.getOrderVolume(analyticsDays),
+    queryFn: () => analyticsApi.getOrderVolume(analyticsDays, zone),
     enabled: isAuthenticated && hasRole(user, 'admin'),
   })
   const { data: orderVolumeData, isLoading: volumeLoading } = volumeQuery
 
   const revenueQuery = useQuery({
     queryKey: ['analytics-revenue', analyticsDays],
-    queryFn: () => analyticsApi.getRevenue(analyticsDays),
+    queryFn: () => analyticsApi.getRevenue(analyticsDays, zone),
     enabled: isAuthenticated && hasRole(user, 'admin'),
   })
   const { data: revenueData, isLoading: revenueLoading } = revenueQuery
@@ -107,24 +118,16 @@ export default function AnalyticsTab() {
 
   const peakHoursQuery = useQuery({
     queryKey: ['analytics-peak-hours', analyticsDays],
-    queryFn: () => analyticsApi.getPeakHours(analyticsDays),
+    queryFn: () => analyticsApi.getPeakHours(analyticsDays, zone),
     enabled: isAuthenticated && hasRole(user, 'admin'),
   })
   const { data: peakHoursData, isLoading: peakHoursLoading } = peakHoursQuery
 
-  const retentionQuery = useQuery({
-    queryKey: ['analytics-retention', analyticsDays],
-    queryFn: () => analyticsApi.getCustomerRetention(analyticsDays > 90 ? analyticsDays : 90),
+  const customersQuery = useQuery({
+    queryKey: ['analytics-customers'],
+    queryFn: () => analyticsApi.getCustomers(zone),
     enabled: isAuthenticated && hasRole(user, 'admin'),
   })
-  const { data: retentionData, isLoading: retentionLoading } = retentionQuery
-
-  const ltvQuery = useQuery({
-    queryKey: ['analytics-customer-ltv', analyticsDays],
-    queryFn: () => analyticsApi.getCustomerLTV(analyticsDays > 90 ? analyticsDays : 90),
-    enabled: isAuthenticated && hasRole(user, 'admin'),
-  })
-  const { data: customerLtvData, isLoading: ltvLoading } = ltvQuery
 
   const advertiserQuery = useQuery({
     queryKey: ['analytics-advertiser', analyticsDays],
@@ -183,14 +186,6 @@ export default function AnalyticsTab() {
     },
   ]
 
-  const tierColors: Record<string, string> = {
-    bronze: 'bg-amber-700/30 text-amber-400',
-    silver: 'bg-gray-400/20 text-gray-300',
-    gold: 'bg-yellow-500/20 text-yellow-400',
-    platinum: 'bg-cyan-500/20 text-cyan-300',
-    diamond: 'bg-purple-500/20 text-purple-300',
-  }
-
   const advertiserColumns: Column<AdvertiserEntry>[] = [
     {
       key: 'name', header: 'Advertiser', sortable: true,
@@ -199,7 +194,7 @@ export default function AnalyticsTab() {
     {
       key: 'tier', header: 'Tier', sortable: true,
       render: (row) => (
-        <span className={`px-2 py-0.5 rounded text-xs capitalize ${tierColors[row.tier] || 'bg-gray-500/20 text-gray-400'}`}>
+        <span className={`px-2 py-0.5 rounded text-xs capitalize ${TIER_COLORS[row.tier] || 'bg-gray-500/20 text-gray-400'}`}>
           {row.tier}
         </span>
       ),
@@ -222,24 +217,6 @@ export default function AnalyticsTab() {
     },
   ]
 
-  const customerColumns: Column<CustomerLTVEntry>[] = [
-    { key: 'name', header: 'Customer', sortable: true },
-    {
-      key: 'total_gold_spent', header: 'Gold Spent', sortable: true,
-      render: (row) => <span className="text-wow-gold">{formatGold(row.total_gold_spent)}</span>,
-    },
-    {
-      key: 'order_count', header: 'Orders', sortable: true,
-      render: (row) => <span className="font-mono">{row.order_count}</span>,
-    },
-    {
-      key: 'avg_order_value', header: 'Avg Order', sortable: true,
-      render: (row) => <span>{formatGold(row.avg_order_value)}</span>,
-    },
-    { key: 'first_order', header: 'First Order', sortable: true },
-    { key: 'last_order', header: 'Last Order', sortable: true },
-  ]
-
   return (
     <div className="space-y-6">
       {/* Time Period Selector */}
@@ -249,12 +226,9 @@ export default function AnalyticsTab() {
           value={analyticsDays}
           onChange={(e) => setAnalyticsDays(parseInt(e.target.value))}
           className="select w-full sm:w-40"
+          aria-label="Period"
         >
-          <option value={7}>Last 7 days</option>
-          <option value={30}>Last 30 days</option>
-          <option value={90}>Last 90 days</option>
-          <option value={180}>Last 6 months</option>
-          <option value={365}>Last year</option>
+          {Object.entries(PERIODS).map(([days, name]) => <option key={days} value={days}>{name}</option>)}
         </select>
       </div>
 
@@ -265,36 +239,32 @@ export default function AnalyticsTab() {
         <FailedQuery query={volumeQuery} what="the order volume" />
       ) : orderVolumeData?.data ? (
         <div className="card p-6">
-          <h3 className="text-lg font-bold mb-4">Order Volume</h3>
-          <div className="grid grid-cols-2 md:grid-cols-5 gap-4 mb-6">
-            <div className="bg-midnight-deep rounded-lg p-4 text-center">
-              <div className="text-2xl font-bold text-blue-400">
+          <BlockTitle days={PERIODS[analyticsDays]}>Order Volume</BlockTitle>
+          <div className="grid grid-cols-2 xl:grid-cols-5 gap-4 mb-6">
+            <div className="bg-midnight-deep rounded-lg px-2 py-4 text-center">
+              <div className="text-lg sm:text-2xl font-bold text-blue-400">
                 {orderVolumeData.data.total_orders}
               </div>
-              <div className="text-xs text-gray-400">Total Orders</div>
+              <div className="text-xs text-gray-400">Orders</div>
             </div>
-            <div className="bg-midnight-deep rounded-lg p-4 text-center">
-              <div className="text-2xl font-bold text-green-400">
-                {formatPercent(orderVolumeData.data.completion_rate)}
+            <div className="bg-midnight-deep rounded-lg px-2 py-4 text-center">
+              <div className={`text-lg sm:text-2xl font-bold ${orderVolumeData.data.completion_rate === null ? 'text-gray-400' : 'text-green-400'}`}>
+                {orderVolumeData.data.completion_rate === null ? '—' : formatPercent(orderVolumeData.data.completion_rate)}
               </div>
               <div className="text-xs text-gray-400">Completion Rate</div>
             </div>
-            <div className="bg-midnight-deep rounded-lg p-4 text-center">
-              <div className="text-2xl font-bold text-red-400">
+            <div className="bg-midnight-deep rounded-lg px-2 py-4 text-center">
+              <div className="text-lg sm:text-2xl font-bold text-red-400">
                 {formatPercent(orderVolumeData.data.cancellation_rate)}
               </div>
               <div className="text-xs text-gray-400">Cancellation Rate</div>
             </div>
-            <div className="bg-midnight-deep rounded-lg p-4 text-center">
-              <div className={`text-2xl font-bold ${orderVolumeData.data.orders_change_percent >= 0 ? 'text-green-400' : 'text-red-400'}`}>
-                {formatPercent(orderVolumeData.data.orders_change_percent, true)}
-              </div>
+            <div className="bg-midnight-deep rounded-lg px-2 py-4 text-center">
+              <Change value={orderVolumeData.data.orders_change_percent} />
               <div className="text-xs text-gray-400">vs Previous Period</div>
             </div>
-            <div className="bg-midnight-deep rounded-lg p-4 text-center">
-              <div className={`text-2xl font-bold ${orderVolumeData.data.completion_rate_change >= 0 ? 'text-green-400' : 'text-red-400'}`}>
-                {formatPercent(orderVolumeData.data.completion_rate_change, true)}
-              </div>
+            <div className="bg-midnight-deep rounded-lg px-2 py-4 text-center">
+              <Change value={orderVolumeData.data.completion_rate_change} />
               <div className="text-xs text-gray-400">Completion Rate Change</div>
             </div>
           </div>
@@ -313,30 +283,28 @@ export default function AnalyticsTab() {
         <FailedQuery query={revenueQuery} what="the revenue" />
       ) : revenueData?.data ? (
         <div className="card p-6">
-          <h3 className="text-lg font-bold mb-4">Revenue Overview</h3>
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-6">
-            <div className="bg-midnight-deep rounded-lg p-4 text-center">
-              <div className="text-2xl font-bold text-wow-gold">
+          <BlockTitle days={PERIODS[analyticsDays]}>Revenue Overview</BlockTitle>
+          <div className="grid grid-cols-2 xl:grid-cols-4 gap-4 mb-6">
+            <div className="bg-midnight-deep rounded-lg px-2 py-4 text-center">
+              <div className="text-lg sm:text-2xl font-bold text-wow-gold">
                 {formatGold(revenueData.data.total_revenue)}
               </div>
               <div className="text-xs text-gray-400">Total Revenue</div>
             </div>
-            <div className="bg-midnight-deep rounded-lg p-4 text-center">
-              <div className="text-2xl font-bold text-blue-400">
+            <div className="bg-midnight-deep rounded-lg px-2 py-4 text-center">
+              <div className="text-lg sm:text-2xl font-bold text-blue-400">
                 {revenueData.data.total_orders}
               </div>
-              <div className="text-xs text-gray-400">Orders</div>
+              <div className="text-xs text-gray-400">Completed Orders</div>
             </div>
-            <div className="bg-midnight-deep rounded-lg p-4 text-center">
-              <div className="text-2xl font-bold text-purple-400">
+            <div className="bg-midnight-deep rounded-lg px-2 py-4 text-center">
+              <div className="text-lg sm:text-2xl font-bold text-purple-400">
                 {formatGold(revenueData.data.average_order_value)}
               </div>
               <div className="text-xs text-gray-400">Avg Order Value</div>
             </div>
-            <div className="bg-midnight-deep rounded-lg p-4 text-center">
-              <div className={`text-2xl font-bold ${revenueData.data.revenue_change_percent >= 0 ? 'text-green-400' : 'text-red-400'}`}>
-                {formatPercent(revenueData.data.revenue_change_percent, true)}
-              </div>
+            <div className="bg-midnight-deep rounded-lg px-2 py-4 text-center">
+              <Change value={revenueData.data.revenue_change_percent} />
               <div className="text-xs text-gray-400">vs Previous Period</div>
             </div>
           </div>
@@ -358,13 +326,13 @@ export default function AnalyticsTab() {
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
           {/* Top Services */}
           <div className="card p-6">
-            <h3 className="text-lg font-bold mb-4">Top Services by Revenue</h3>
+            <BlockTitle days={PERIODS[analyticsDays]}>Top Services by Revenue</BlockTitle>
             <ServicePopularityChart services={servicePopularityData.data.services} />
           </div>
 
           {/* Category Breakdown */}
           <div className="card p-6">
-            <h3 className="text-lg font-bold mb-4">Revenue by Category</h3>
+            <BlockTitle days={PERIODS[analyticsDays]}>Revenue by Category</BlockTitle>
             <div className="space-y-3">
               {servicePopularityData.data.by_category.map((cat) => {
                 const totalRevenue = servicePopularityData.data.by_category.reduce((sum, c) => sum + c.revenue, 0)
@@ -412,238 +380,32 @@ export default function AnalyticsTab() {
         <FailedQuery query={peakHoursQuery} what="the peak hours" />
       ) : peakHoursData?.data ? (
         <div className="card p-6">
-          <h3 className="text-lg font-bold mb-4">Peak Hours Analysis</h3>
+          <BlockTitle days={PERIODS[analyticsDays]}>Peak Hours Analysis</BlockTitle>
           <div className="grid grid-cols-2 gap-4 mb-6">
-            <div className="bg-midnight-deep rounded-lg p-4 text-center">
+            <div className="bg-midnight-deep rounded-lg px-2 py-4 text-center">
               <div className="text-2xl">&#9200;</div>
-              <div className="text-xl font-bold text-wow-gold">{peakHoursData.data.peak_hour}</div>
+              <div className="text-xl font-bold text-wow-gold">{peakHoursData.data.peak_hour ?? '—'}</div>
               <div className="text-xs text-gray-400">Busiest Hour</div>
             </div>
-            <div className="bg-midnight-deep rounded-lg p-4 text-center">
+            <div className="bg-midnight-deep rounded-lg px-2 py-4 text-center">
               <div className="text-2xl">&#128197;</div>
-              <div className="text-xl font-bold text-wow-gold">{peakHoursData.data.peak_day}</div>
+              <div className="text-xl font-bold text-wow-gold">{peakHoursData.data.peak_day ?? '—'}</div>
               <div className="text-xs text-gray-400">Busiest Day</div>
             </div>
           </div>
 
           {/* Orders Heatmap */}
-          <h4 className="text-sm text-gray-400 mb-2">Orders by Day & Hour</h4>
+          <h4 className="text-sm text-gray-400 mb-2">Orders by Day & Hour, on your clock ({zone})</h4>
           <PeakHoursHeatmap data={peakHoursData.data.heatmap} />
         </div>
       ) : null}
 
-      {/* Customer Retention */}
-      {retentionLoading ? (
-        <div className="card p-6">
-          <div className="h-5 w-40 bg-wow-accent/50 animate-pulse rounded mb-4" />
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-6">
-            {[...Array(4)].map((_, i) => (
-              <div key={i} className="bg-midnight-deep rounded-lg p-4 animate-pulse text-center">
-                <div className="h-7 w-16 bg-wow-accent/40 rounded mx-auto mb-2" />
-                <div className="h-3 w-20 bg-wow-accent/30 rounded mx-auto" />
-              </div>
-            ))}
-          </div>
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mb-6">
-            {[...Array(4)].map((_, i) => (
-              <div key={i} className="bg-gray-700/50 rounded-lg p-3 animate-pulse text-center">
-                <div className="h-6 w-10 bg-wow-accent/40 rounded mx-auto mb-1" />
-                <div className="h-3 w-16 bg-wow-accent/30 rounded mx-auto" />
-              </div>
-            ))}
-          </div>
-          <div className="h-32 bg-wow-accent/20 animate-pulse rounded" />
-        </div>
-      ) : retentionQuery.isLoadingError ? (
-        <FailedQuery query={retentionQuery} what="the customer retention" />
-      ) : retentionData?.data ? (
-        <div className="card p-6">
-          <h3 className="text-lg font-bold mb-4">Customer Retention</h3>
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-6">
-            <div className="bg-midnight-deep rounded-lg p-4 text-center">
-              <div className="text-2xl font-bold text-blue-400">
-                {retentionData.data.total_customers}
-              </div>
-              <div className="text-xs text-gray-400">Total Customers</div>
-            </div>
-            <div className="bg-midnight-deep rounded-lg p-4 text-center">
-              <div className="text-2xl font-bold text-green-400">
-                {formatPercent(retentionData.data.return_rate)}
-              </div>
-              <div className="text-xs text-gray-400">Return Rate</div>
-            </div>
-            <div className="bg-midnight-deep rounded-lg p-4 text-center">
-              <div className="text-2xl font-bold text-wow-gold">
-                {formatGold(retentionData.data.average_lifetime_value)}
-              </div>
-              <div className="text-xs text-gray-400">Avg Lifetime Value</div>
-            </div>
-            <div className="bg-midnight-deep rounded-lg p-4 text-center">
-              <div className={`text-2xl font-bold ${retentionData.data.churn_rate_30d > 50 ? 'text-red-400' : 'text-green-400'}`}>
-                {formatPercent(retentionData.data.churn_rate_30d)}
-              </div>
-              <div className="text-xs text-gray-400">30-Day Churn</div>
-            </div>
-          </div>
-
-          {/* Customer Segments */}
-          <h4 className="text-sm text-gray-400 mb-3">Customer Segments</h4>
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mb-6">
-            <div className="bg-gray-700/50 rounded-lg p-3 text-center">
-              <div className="text-xl font-bold">{retentionData.data.segments.one_time}</div>
-              <div className="text-xs text-gray-400">One-Time</div>
-              <div className="text-[10px] text-gray-500">1 order</div>
-            </div>
-            <div className="bg-blue-500/20 rounded-lg p-3 text-center">
-              <div className="text-xl font-bold text-blue-400">{retentionData.data.segments.occasional}</div>
-              <div className="text-xs text-gray-400">Occasional</div>
-              <div className="text-[10px] text-gray-500">2-3 orders</div>
-            </div>
-            <div className="bg-purple-500/20 rounded-lg p-3 text-center">
-              <div className="text-xl font-bold text-purple-400">{retentionData.data.segments.regular}</div>
-              <div className="text-xs text-gray-400">Regular</div>
-              <div className="text-[10px] text-gray-500">4-10 orders</div>
-            </div>
-            <div className="bg-wow-gold/20 rounded-lg p-3 text-center">
-              <div className="text-xl font-bold text-wow-gold">{retentionData.data.segments.vip}</div>
-              <div className="text-xs text-gray-400">VIP</div>
-              <div className="text-[10px] text-gray-500">10+ orders</div>
-            </div>
-          </div>
-
-          {/* Cohort Analysis */}
-          {retentionData.data.cohorts.length > 0 && (
-            <>
-              <h4 className="text-sm text-gray-400 mb-3">Monthly Cohort Retention</h4>
-              <div className="overflow-x-auto">
-                <table className="w-full text-sm">
-                  <thead>
-                    <tr className="text-left text-gray-400 border-b border-gray-700">
-                      <th className="pb-2 pr-4">Cohort</th>
-                      <th className="pb-2 pr-4">New Customers</th>
-                      <th className="pb-2 pr-4">Returned</th>
-                      <th className="pb-2">Retention Rate</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {retentionData.data.cohorts.map((cohort) => (
-                      <tr key={cohort.cohort} className="border-b border-gray-700/50">
-                        <td className="py-2 pr-4 font-medium">{cohort.cohort}</td>
-                        <td className="py-2 pr-4">{cohort.new_customers}</td>
-                        <td className="py-2 pr-4">{cohort.returned}</td>
-                        <td className="py-2">
-                          <span className={`px-2 py-1 rounded text-xs ${
-                            cohort.retention_rate >= 30 ? 'bg-green-500/20 text-green-400' :
-                            cohort.retention_rate >= 15 ? 'bg-yellow-500/20 text-yellow-400' :
-                            'bg-red-500/20 text-red-400'
-                          }`}>
-                            {formatPercent(cohort.retention_rate)}
-                          </span>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </>
-          )}
-        </div>
-      ) : null}
-
-      {/* Customer LTV & Retention Curve */}
-      {ltvLoading ? (
+      {customersQuery.isLoading ? (
         <ChartSkeleton height="h-40" />
-      ) : ltvQuery.isLoadingError ? (
-        <FailedQuery query={ltvQuery} what="the customer lifetime value" />
-      ) : customerLtvData?.data ? (
-        <div className="card p-6">
-          <h3 className="text-lg font-bold mb-4">Customer Lifetime Value</h3>
-
-          {/* Summary KPIs */}
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-6">
-            <div className="bg-midnight-deep rounded-lg p-4 text-center">
-              <div className="text-2xl font-bold text-wow-gold">{formatGold(customerLtvData.data.summary.avg_ltv)}</div>
-              <div className="text-xs text-gray-400">Avg Lifetime Value</div>
-            </div>
-            <div className="bg-midnight-deep rounded-lg p-4 text-center">
-              <div className="text-2xl font-bold text-blue-400">{customerLtvData.data.summary.avg_orders}</div>
-              <div className="text-xs text-gray-400">Avg Orders/Customer</div>
-            </div>
-            <div className="bg-midnight-deep rounded-lg p-4 text-center">
-              <div className="text-2xl font-bold text-green-400">{formatPercent(customerLtvData.data.summary.retention_30d)}</div>
-              <div className="text-xs text-gray-400">30-Day Retention</div>
-            </div>
-            <div className="bg-midnight-deep rounded-lg p-4 text-center">
-              <div className="text-2xl font-bold text-purple-400">{formatPercent(customerLtvData.data.summary.retention_90d)}</div>
-              <div className="text-xs text-gray-400">90-Day Retention</div>
-            </div>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-6">
-            <div className="bg-midnight-deep rounded-lg p-3 text-center">
-              <div className="text-lg font-bold text-white">{customerLtvData.data.summary.new_customers}</div>
-              <div className="text-xs text-gray-400">New Customers</div>
-            </div>
-            <div className="bg-midnight-deep rounded-lg p-3 text-center">
-              <div className="text-lg font-bold text-green-400">{customerLtvData.data.summary.returning_customers}</div>
-              <div className="text-xs text-gray-400">Returning</div>
-            </div>
-            <div className="bg-midnight-deep rounded-lg p-3 text-center">
-              <div className="text-lg font-bold text-blue-400">
-                {customerLtvData.data.summary.avg_days_between_orders !== null
-                  ? `${customerLtvData.data.summary.avg_days_between_orders}d`
-                  : 'N/A'}
-              </div>
-              <div className="text-xs text-gray-400">Avg Days Between Orders</div>
-            </div>
-          </div>
-
-          {/* Retention Curve */}
-          {customerLtvData.data.retention_curve.length > 0 && (
-            <div className="mb-6">
-              <h4 className="text-sm text-gray-400 mb-2">Retention Curve (% reaching Nth order)</h4>
-              <ResponsiveContainer width="100%" height={250}>
-                <BarChart data={customerLtvData.data.retention_curve} margin={CHART_MARGINS}>
-                  <CartesianGrid strokeDasharray="3 3" stroke={CHART_COLORS.gridLine} vertical={false} />
-                  <XAxis
-                    dataKey="order_number"
-                    tick={{ fill: CHART_COLORS.axisText, fontSize: 11 }}
-                    tickLine={false}
-                    axisLine={false}
-                    tickFormatter={(v: number) => `${v}${v === 1 ? 'st' : v === 2 ? 'nd' : v === 3 ? 'rd' : 'th'}`}
-                  />
-                  <YAxis
-                    tick={{ fill: CHART_COLORS.axisText, fontSize: 11 }}
-                    tickLine={false}
-                    axisLine={false}
-                    tickFormatter={(v: number) => formatPercent(v)}
-                    domain={[0, 100]}
-                  />
-                  <Tooltip contentStyle={TOOLTIP_STYLE} formatter={(value) => [formatPercent(Number(value)), 'Customers']} />
-                  <Bar
-                    dataKey="percentage"
-                    fill={CHART_COLORS.gold}
-                    radius={[4, 4, 0, 0]}
-                    isAnimationActive={true}
-                    animationDuration={ANIMATION_DURATION}
-                  />
-                </BarChart>
-              </ResponsiveContainer>
-            </div>
-          )}
-
-          {/* Top Customers Table */}
-          <h4 className="text-sm text-gray-400 mb-2">Top Customers by Gold Spent</h4>
-          <DataTable<CustomerLTVEntry>
-            columns={customerColumns}
-            data={customerLtvData.data.top_customers}
-            searchPlaceholder="Search customers..."
-            searchKeys={['name']}
-            emptyMessage="No customer data"
-            emptyDescription="No customers found in this period."
-            exportFilename="customer-ltv-report"
-          />
-        </div>
+      ) : customersQuery.isLoadingError ? (
+        <FailedQuery query={customersQuery} what="the customers" />
+      ) : customersQuery.data?.data ? (
+        <Customers data={customersQuery.data.data} />
       ) : null}
 
       {/* Advertiser Analytics */}
@@ -653,28 +415,28 @@ export default function AnalyticsTab() {
         <FailedQuery query={advertiserQuery} what="the advertiser analytics" />
       ) : advertiserData?.data ? (
         <div className="card p-6">
-          <h3 className="text-lg font-bold mb-4">Advertiser Conversion Analytics</h3>
+          <BlockTitle days={PERIODS[analyticsDays]}>Advertiser Conversion Analytics</BlockTitle>
 
           {/* Summary KPIs */}
-          <div className="grid grid-cols-2 md:grid-cols-5 gap-4 mb-6">
-            <div className="bg-midnight-deep rounded-lg p-4 text-center">
-              <div className="text-2xl font-bold text-blue-400">{advertiserData.data.summary.total_sourced_orders}</div>
+          <div className="grid grid-cols-2 xl:grid-cols-5 gap-4 mb-6">
+            <div className="bg-midnight-deep rounded-lg px-2 py-4 text-center">
+              <div className="text-lg sm:text-2xl font-bold text-blue-400">{advertiserData.data.summary.total_sourced_orders}</div>
               <div className="text-xs text-gray-400">Orders Sourced</div>
             </div>
-            <div className="bg-midnight-deep rounded-lg p-4 text-center">
-              <div className="text-2xl font-bold text-green-400">{formatPercent(advertiserData.data.summary.conversion_rate)}</div>
+            <div className="bg-midnight-deep rounded-lg px-2 py-4 text-center">
+              <div className="text-lg sm:text-2xl font-bold text-green-400">{formatPercent(advertiserData.data.summary.conversion_rate)}</div>
               <div className="text-xs text-gray-400">Conversion Rate</div>
             </div>
-            <div className="bg-midnight-deep rounded-lg p-4 text-center">
-              <div className="text-2xl font-bold text-wow-gold">{formatGold(advertiserData.data.summary.total_commission_gold)}</div>
+            <div className="bg-midnight-deep rounded-lg px-2 py-4 text-center">
+              <div className="text-lg sm:text-2xl font-bold text-wow-gold">{formatGold(advertiserData.data.summary.total_commission_gold)}</div>
               <div className="text-xs text-gray-400">Total Commission</div>
             </div>
-            <div className="bg-midnight-deep rounded-lg p-4 text-center">
-              <div className="text-2xl font-bold text-purple-400">{formatGold(advertiserData.data.summary.avg_commission_per_order)}</div>
+            <div className="bg-midnight-deep rounded-lg px-2 py-4 text-center">
+              <div className="text-lg sm:text-2xl font-bold text-purple-400">{formatGold(advertiserData.data.summary.avg_commission_per_order)}</div>
               <div className="text-xs text-gray-400">Avg Commission/Order</div>
             </div>
-            <div className="bg-midnight-deep rounded-lg p-4 text-center">
-              <div className="text-2xl font-bold text-white">{advertiserData.data.summary.completed_orders}</div>
+            <div className="bg-midnight-deep rounded-lg px-2 py-4 text-center">
+              <div className="text-lg sm:text-2xl font-bold text-white">{advertiserData.data.summary.completed_orders}</div>
               <div className="text-xs text-gray-400">Completed</div>
             </div>
           </div>
@@ -683,9 +445,9 @@ export default function AnalyticsTab() {
           {advertiserData.data.tier_summary.length > 0 && (
             <div className="mb-6">
               <h4 className="text-sm text-gray-400 mb-3">Performance by Tier</h4>
-              <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
+              <div className="grid grid-cols-2 xl:grid-cols-5 gap-3">
                 {advertiserData.data.tier_summary.map((ts) => (
-                  <div key={ts.tier} className={`rounded-lg p-3 text-center ${tierColors[ts.tier] || 'bg-gray-700/50'}`}>
+                  <div key={ts.tier} className={`rounded-lg p-3 text-center ${TIER_COLORS[ts.tier] || 'bg-gray-700/50'}`}>
                     <div className="text-sm font-bold capitalize">{ts.tier}</div>
                     <div className="text-xs mt-1">{counted(ts.count, 'advertiser')}</div>
                     <div className="text-xs">{counted(ts.orders, 'order')}</div>
@@ -712,7 +474,7 @@ export default function AnalyticsTab() {
 
       {/* Booster Performance */}
       <div className="card p-6">
-        <h3 className="text-lg font-bold mb-4">Booster Performance</h3>
+        <BlockTitle days="All time">Booster Performance</BlockTitle>
         <DataTable<BoosterPerformanceEntry>
           columns={boosterColumns}
           data={boosterPerfData?.data ?? []}

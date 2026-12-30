@@ -62,7 +62,7 @@ const PAGES: Record<string, Record<string, string>> = {
   MANAGE_RECRUITMENT: { Applications: '/admin/people/applications' },
   MANAGE_TIERS: { 'Rates & Rewards': '/admin/payments/rates' },
   VIEW_AUDIT_LOGS: { 'Audit Log': '/admin/system/audit' },
-  MANAGE_CATALOG: { Games: '/admin/catalog/games', Services: '/admin/catalog/services' },
+  MANAGE_CATALOG: { Games: '/admin/catalog/games', Services: '/admin/catalog/services', 'Bundles & Sales': '/admin/catalog/bundles' },
   MANAGE_SYSTEM: { Partners: '/admin/system/partners' },
 };
 const CARDS: Record<string, string[]> = {
@@ -391,7 +391,7 @@ const APPLICATION = {
 for (const kind of ['booster', 'advertiser']) {
   test(`an admin reads why an application is not approved: ${kind}`, async ({ page }) => {
     const why = 'This is the account of the owner of the website, and only they can change it';
-    await open(page, '/admin/people/applications', ['MANAGE_RECRUITMENT'], { [`/admin/${kind}-applications`]: [APPLICATION] });
+    await open(page, `/admin/people/applications?tab=${kind}s`, ['MANAGE_RECRUITMENT'], { [`/admin/${kind}-applications`]: [APPLICATION] });
     await page.route(`http://localhost:8000/admin/${kind}-applications/app-1/review`, (route) => route.fulfill({ status: 403, json: { detail: why } }));
     await page.getByRole('row').filter({ hasText: 'Olga' }).click();
 

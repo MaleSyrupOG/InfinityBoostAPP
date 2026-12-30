@@ -172,7 +172,7 @@ async def test_a_cancellation_sends_the_reason_and_not_the_notes(run, api):
 
 STATS = (200, {
     "counts": dict.fromkeys(("pending", "confirmed", "rolling", "in_progress", "completed", "cancelled"), 1),
-    "completed_gold": 70000, "gold_received": 75000, "platform_earnings": 9000,
+    "completed_gold": 70000, "gold_received": 75000, "platform_earnings": 9000, "completion_rate": 50.0,
 })
 
 
@@ -191,6 +191,15 @@ async def test_the_orders_and_the_figures_are_shown_to_whoever_can_read_them(run
     assert "Customer: Leo" in next(value for name, value in embed_fields(orders).items() if NUMBER in name)
     assert api.asked[0].query == {"status": "completed", "limit": "50", "offset": "0", "admin_discord_id": BOSS}
     assert "**Ana** - 2 orders (900g)" in embed_fields(summary)["Top Boosters"]
+
+
+async def test_no_order_has_ended_and_nothing_is_said_of_how_many_were_completed(run, api):
+    api.answers["get", "/bot/stats/orders"] = (200, {**STATS[1], "completion_rate": None})
+    api.answers["get", "/bot/stats/boosters"] = (200, {"boosters": []})
+
+    (summary,), _ = await run(AdminCog.view_summary)
+
+    assert embed_fields(summary)["Completion Rate"] == "—"
 
 
 async def test_the_summary_is_shown_if_only_the_boosters_fail(run, api):
@@ -257,6 +266,31 @@ async def test_the_applications_of_the_advertisers_are_there_too(run, api):
     fields = embed_fields(shown)
     assert list(fields) == ["⏳ Ángela-Sofía · Advertiser", "⏳ Leo · Booster"]
     assert list(fields.values())[0] == "Character: Zoë-Illidan\nRegion: US | Hours: 5-10h\nLanguages: English, Spanish"
+
+
+@pytest.mark.parametrize("status, boosters, advertisers, opens", [
+    (None, 1, 1, ""), (None, 0, 1, "?tab=advertisers"), ("pending", 1, 0, "?boosters=pending&advertisers=pending"),
+    ("pending", 0, 1, "?boosters=pending&advertisers=pending&tab=advertisers"),
+])
+async def test_the_link_opens_the_tab_that_has_some(status, boosters, advertisers, opens, run, api):
+    api.answers["get", "/bot/applications"] = (200, {
+        "boosters": {"total": boosters, "applications": [_booster("Leo")] * boosters}, "advertisers": {"total": advertisers, "applications": [ANGELA] * advertisers},
+    })
+    (shown,), _ = await run(ApplicationsCog.view_applications, status)
+
+    assert f"/admin/people/applications{opens})" in shown.description
+
+
+async def test_nobody_looks_for_the_ones_in_review_but_an_old_one_is_shown(run, api):
+    """Nothing puts an application in that state."""
+    assert [one.value for one in ApplicationsCog.view_applications.parameters[0].choices] == ["pending", "approved", "rejected"]
+    api.answers["get", "/bot/applications"] = (200, {
+        "boosters": {"total": 1, "applications": [{**_booster("Leo"), "status": "reviewing"}]}, "advertisers": {"total": 0, "applications": []},
+    })
+
+    (shown,), _ = await run(ApplicationsCog.view_applications)
+
+    assert list(embed_fields(shown)) == ["🔍 Leo · Booster"]
 
 
 async def test_a_list_with_long_applications_is_not_refused_whole(run, api):

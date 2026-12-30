@@ -21,6 +21,7 @@ from config import Config
 from fakes import FakeBot, FakeChannel, FakeGuild, FakeMember, fill, forbidden
 from main import bot
 from roll_embed import ROLE_LABELS, countdown, seconds_left, won_title
+from wording import percent
 
 SERVICE = "11111111-2222-4333-8444-000000000001"
 TEAM_SERVICE = "11111111-2222-4333-8444-000000000004"
@@ -3636,7 +3637,8 @@ async def order_that_nobody_receives():
 
 
 async def check_first_page():
-    """What an admin sees first: each number has a list with as many, and /applications counts the ones of the panel."""
+    """What an admin sees first: each number has a list with as many, /admin summary says the completion rate of the web, and /applications
+    counts the ones of the panel."""
     async with web_client() as web:
         boss, _ = await sign_in(web, "admin")
 
@@ -3651,6 +3653,18 @@ async def check_first_page():
         assert 0 < week["orders"]["now"] <= stats["total_orders"], stats
         if week["orders"]["now"] == stats["total_orders"]:  # a new demo: all of it is of this week
             assert week["earnings"] == {"now": stats["total_gold_earned"], "before": 0}, stats
+
+        # One completion rate, there and here, and the customers with their tiers, on the clock of whoever looks
+        madrid = {"time_zone": "Europe/Madrid"}
+        volume = await read("/analytics/orders", days=365, **madrid)
+        if volume["total_orders"] == stats["total_orders"]:  # /admin summary is of all of them
+            summary = (await invoke("admin summary", "admin")).followup.send.call_args.kwargs["embed"]
+            said = next(field.value for field in summary.fields if field.name == "Completion Rate")
+            assert volume["completion_rate"] is not None and said == percent(volume["completion_rate"]), (said, volume["completion_rate"])
+        customers, revenue = await read("/analytics/customers", **madrid), await read("/analytics/revenue", days=365, **madrid)
+        assert customers["customers"] == sum(one["customers"] for one in customers["tiers"]) > 0, customers
+        assert sum(one["customers"] for one in customers["months"]) <= customers["customers"] <= revenue["total_orders"], (customers, revenue)
+        assert (await read("/analytics/peak-hours", days=365, **madrid))["peak_hour"]
 
         late = await read("/operations/sla/active", status_filter="warning,critical,breached", limit=1)
         assert (await read("/orders/", sla="late"))["total"] == late["total"] == sum(late["by_status"].values()), late
@@ -3699,7 +3713,7 @@ async def check_first_page():
                     if one["discord_id"] == who["discord_id"]:
                         async with web.delete(f"/admin/{kind}-applications/{one['id']}", headers=boss) as response:
                             response.raise_for_status()
-    print("OK the first page of the panel, and /applications")
+    print("OK the first page of the panel, the numbers of Discord, and /applications")
 
 
 async def check_missed_hour(number):

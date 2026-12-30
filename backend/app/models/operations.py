@@ -1,4 +1,4 @@
-"""Operations models for scheduling, disputes, capacity, and SLA monitoring."""
+"""Operations models for disputes, capacity, and SLA monitoring."""
 import uuid
 import enum
 from datetime import datetime, timezone
@@ -10,76 +10,6 @@ from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database import Base
-
-
-# ==================== BOOSTER SHIFT SCHEDULING ====================
-
-class ShiftStatus(str, enum.Enum):
-    AVAILABLE = "available"      # Booster signed up, slot open
-    BOOKED = "booked"            # Booster is working during this shift
-    COMPLETED = "completed"      # Shift ended
-    CANCELLED = "cancelled"      # Booster cancelled
-
-
-class BoosterShift(Base):
-    """Booster availability shifts for scheduling."""
-    __tablename__ = "booster_shifts"
-
-    id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
-    )
-    booster_id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True), ForeignKey("users.id"), index=True
-    )
-
-    # Shift timing
-    start_time: Mapped[datetime] = mapped_column(DateTime, index=True)
-    end_time: Mapped[datetime] = mapped_column(DateTime)
-
-    # Shift details
-    status: Mapped[ShiftStatus] = mapped_column(
-        SQLEnum(ShiftStatus), default=ShiftStatus.AVAILABLE
-    )
-    specialties: Mapped[list] = mapped_column(JSON, default=list)  # ["mythic_plus", "raid"]
-    max_orders: Mapped[int] = mapped_column(Integer, default=3)  # Max concurrent orders
-
-    # Tracking
-    orders_taken: Mapped[int] = mapped_column(Integer, default=0)
-    notes: Mapped[str | None] = mapped_column(Text, nullable=True)
-
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=lambda: datetime.now(timezone.utc).replace(tzinfo=None))
-    updated_at: Mapped[datetime] = mapped_column(
-        DateTime, default=lambda: datetime.now(timezone.utc).replace(tzinfo=None), onupdate=lambda: datetime.now(timezone.utc).replace(tzinfo=None)
-    )
-
-    # Relationships
-    booster = relationship("User", foreign_keys=[booster_id])
-
-
-class ShiftTemplate(Base):
-    """Recurring shift templates for easy scheduling."""
-    __tablename__ = "shift_templates"
-
-    id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
-    )
-    booster_id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True), ForeignKey("users.id"), index=True
-    )
-
-    name: Mapped[str] = mapped_column(String(100))  # "Weekday Evenings"
-
-    # Weekly schedule (0=Monday, 6=Sunday)
-    days_of_week: Mapped[list] = mapped_column(JSON, default=list)  # [0, 1, 2, 3, 4]
-    start_hour: Mapped[int] = mapped_column(Integer)  # 18 (6 PM)
-    end_hour: Mapped[int] = mapped_column(Integer)    # 23 (11 PM)
-
-    specialties: Mapped[list] = mapped_column(JSON, default=list)
-    max_orders: Mapped[int] = mapped_column(Integer, default=3)
-
-    is_active: Mapped[bool] = mapped_column(Boolean, default=True)
-
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=lambda: datetime.now(timezone.utc).replace(tzinfo=None))
 
 
 # ==================== DISPUTE RESOLUTION ====================

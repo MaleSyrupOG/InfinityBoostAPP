@@ -46,7 +46,12 @@ test('each card opens the list of what it counts, and the list has as many', asy
     ['Pending Orders', '/admin/orders?status=pending', async () => expect(page.getByText('Showing 1-25 of 31 results')).toBeVisible()],
     ['SLA Alerts', '/admin/orders?sla=late', async () => expect(rows(page)).toHaveCount(4)],
     ['Active Disputes', '/admin/orders/disputes?status=unresolved', async () => expect(rows(page)).toHaveCount(3)],
-    ['Open Applications', '/admin/people/applications?boosters=pending&advertisers=pending', async () => expect(rows(page)).toHaveCount(3 + 1)],
+    ['Open Applications', '/admin/people/applications?boosters=pending&advertisers=pending', async () => {
+      await expect(rows(page)).toHaveCount(3);
+      await page.getByRole('tab', { name: /Advertisers/ }).click();
+      await expect(rows(page)).toHaveCount(1);
+      await page.getByRole('tab', { name: /Boosters/ }).click();
+    }],
     ['Unpaid Boosters', '/admin/payments/booster', async () => expect(page.getByRole('list', { name: 'Payout Queue' }).getByRole('listitem')).toHaveCount(4)],
     ['Unpaid Advertisers', '/admin/payments/advertiser#payout-queue', async () => expect(page.getByRole('list', { name: 'Payout Queue' }).getByRole('listitem')).toHaveCount(2)],
   ] as const) {
@@ -110,7 +115,7 @@ test('the applications are the ones of the boosters and the ones of the advertis
 });
 
 test('one advertiser who applies is not "All clear"', async ({ page }) => {
-  await open(page, '/admin', { user: ADMIN, answers: { ...nothingYet(), '/admin/advertiser-applications/stats': { pending: 1, reviewing: 0, approved: 0, rejected: 0, total: 1 } } });
+  await open(page, '/admin', { user: ADMIN, answers: { ...nothingYet(), '/admin/advertiser-applications/stats': { pending: 1 } } });
 
   await expect(number(page, 'Open Applications')).toHaveText('1');
   await expect(card(page, 'Open Applications')).toContainText('0 boosters · 1 advertiser');

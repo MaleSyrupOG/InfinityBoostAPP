@@ -204,43 +204,8 @@ async def get_application_stats(
     admin: User = require_permission(MANAGE_RECRUITMENT),
     db: AsyncSession = Depends(get_db)
 ):
-    """Get application statistics (admin only)."""
-    # Count by status
-    pending_result = await db.execute(
-        select(func.count()).select_from(BoosterApplication).where(
-            BoosterApplication.status == BoosterApplicationStatus.PENDING
-        )
-    )
-    pending = pending_result.scalar() or 0
-
-    reviewing_result = await db.execute(
-        select(func.count()).select_from(BoosterApplication).where(
-            BoosterApplication.status == BoosterApplicationStatus.REVIEWING
-        )
-    )
-    reviewing = reviewing_result.scalar() or 0
-
-    approved_result = await db.execute(
-        select(func.count()).select_from(BoosterApplication).where(
-            BoosterApplication.status == BoosterApplicationStatus.APPROVED
-        )
-    )
-    approved = approved_result.scalar() or 0
-
-    rejected_result = await db.execute(
-        select(func.count()).select_from(BoosterApplication).where(
-            BoosterApplication.status == BoosterApplicationStatus.REJECTED
-        )
-    )
-    rejected = rejected_result.scalar() or 0
-
-    return {
-        "pending": pending,
-        "reviewing": reviewing,
-        "approved": approved,
-        "rejected": rejected,
-        "total": pending + reviewing + approved + rejected
-    }
+    """How many are pending (admin only)."""
+    return {"pending": await db.scalar(select(func.count(BoosterApplication.id)).where(BoosterApplication.status == BoosterApplicationStatus.PENDING))}
 
 
 @router.get("/admin/booster-applications/{app_id}", response_model=BoosterApplicationResponse)

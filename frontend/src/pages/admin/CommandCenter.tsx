@@ -274,7 +274,7 @@ export default function CommandCenter() {
 
         {/* Open Applications */}
         {managesApplications && <Link
-          to={`${ROUTES.adminPeopleApplications}?boosters=pending&advertisers=pending`}
+          to={`${ROUTES.adminPeopleApplications}?boosters=pending&advertisers=pending${toSell > 0 && toBoost === 0 ? '&tab=advertisers' : ''}`}
           className="block bg-blue-400/10 border border-blue-400/30 rounded-xl p-5 hover:scale-[1.02] transition-transform"
         >
           <div className="flex items-start justify-between">

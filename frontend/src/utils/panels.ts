@@ -1,6 +1,6 @@
 import {
   Activity, ArrowLeftRight, BarChart3, CalendarDays, ClipboardCheck, CreditCard, Dice6, FileText, Gamepad2, HandCoins, KeyRound, LayoutDashboard,
-  LayoutList, Package, Percent, PlusCircle, Scale, ScrollText, Settings, Shield, Star, TrendingUp, Upload, Users, Wallet, type LucideIcon,
+  LayoutList, Package, Percent, PlusCircle, Scale, ScrollText, Settings, Shield, Star, Tag, TrendingUp, Upload, Users, Wallet, type LucideIcon,
 } from 'lucide-react'
 import { ROUTES } from '../constants/routes'
 import { hasRole, type User } from '../services/api/auth'
@@ -75,6 +75,7 @@ export const ADMIN_PAGES: NavSection[] = [
     items: [
       { label: 'Games', to: ROUTES.adminCatalogGames, icon: Gamepad2 },
       { label: 'Services', to: ROUTES.adminCatalogServices, icon: Settings },
+      { label: 'Bundles & Sales', to: ROUTES.adminCatalogBundles, icon: Tag },
     ],
   },
   {

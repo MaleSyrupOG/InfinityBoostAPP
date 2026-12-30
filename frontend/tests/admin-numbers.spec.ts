@@ -1,0 +1,356 @@
+import { expect, test, type Page } from '@playwright/test';
+import { ADMIN, LONG, manyOfEach, nothingYet } from './panel-lists-data';
+import { BUNDLE, SERVICE, isOnTheScreen, open } from './shop';
+
+/** The numbers of the admins say what they count, and each thing has one page: Revenue & Trends, Operations & SLA, Bundles & Sales and
+ *  Applications. */
+
+const ZONE = 'Asia/Tokyo';
+test.use({ timezoneId: ZONE });
+
+const THIS_YEAR = new Date().getFullYear();
+const block = (page: Page, name: string) => page.getByRole('main').locator('.card').filter({ has: page.getByRole('heading', { name, exact: true }) });
+/** The number over its name. */
+const figure = (page: Page, name: string, label: string) => block(page, name).getByText(label, { exact: true }).locator('xpath=preceding-sibling::*[1]');
+
+/** What goes over an edge: of the page, which scrolls by itself, of the box of a number and of the tabs. */
+const over = (page: Page) => page.getByRole('main').evaluate((main) => (
+  [document.documentElement, main, ...main.querySelectorAll('.bg-midnight-deep:not(select, input), [role=tablist], .card .rounded-lg.text-center')]
+    .filter((one) => one.scrollWidth > one.clientWidth).map((one) => one.textContent!.slice(0, 60))
+));
+
+const volume = (more: object = {}) => ({
+  period_days: 30, total_orders: 25, completed_orders: 4, cancelled_orders: 16, in_progress_orders: 5, completion_rate: 20, cancellation_rate: 64, orders_change_percent: 12.5,
+  completion_rate_change: -4, daily: [], ...more,
+});
+const revenue = (more: object = {}) => ({ period_days: 30, total_revenue: 225_000, total_orders: 5, average_order_value: 45_000, revenue_change_percent: 30, daily: [], weekly: [], monthly: [], ...more });
+const customer = (n: number, more: object = {}) => ({
+  id: String(n), name: `${LONG.slice(0, 2)}***`, tier: 'bronze', tier_name: 'Bronze', total_gold_spent: 200_000, order_count: 4, avg_order_value: 50_000, first_order: '2026-10-01',
+  last_order: '2026-12-30', ...more,
+});
+const TIERS = ['Bronze', 'Silver', 'Gold', 'Platinum', 'Diamond'].map((name, i) => ({ tier: name.toLowerCase(), name, customers: i ? 0 : 2 }));
+const customers = (more: object = {}) => ({
+  customers: 112, average_gold: 112_500, average_orders: 3.4, average_days_between: 12.5, tiers: TIERS, months: [], top_customers: [customer(1), customer(2, { tier: 'gold', tier_name: 'Gold' })], ...more,
+});
+const TRENDS = {
+  '/analytics/orders': volume(), '/analytics/revenue': revenue(), '/analytics/customers': customers(), '/analytics/booster-performance': [],
+  '/analytics/services': { period_days: 30, services: [], by_category: [{ category: 'MYTHIC_PLUS', orders: 4, revenue: 200_000 }, { category: 'PVP', orders: 1, revenue: 25_000 }] },
+  '/analytics/peak-hours': { period_days: 30, total_orders: 25, by_hour: [], by_day: [], heatmap: [], peak_hour: '09:00', peak_day: 'Sunday' },
+  '/analytics/advertiser-performance': {
+    period_days: 30, advertisers: [], tier_summary: [],
+    summary: { total_sourced_orders: 5, completed_orders: 2, conversion_rate: 40, total_commission_gold: 9000, avg_commission_per_order: 4500 },
+  },
+};
+/** Revenue & Trends, and what it asked for: the path, the days and the zone. */
+async function trends(page: Page, answers: object = {}) {
+  const asked: { path: string; days: string | null; zone: string | null }[] = [];
+  page.on('request', (request) => {
+    const { pathname, searchParams } = new URL(request.url());
+    if (/^\/analytics\//.test(pathname)) asked.push({ path: pathname, days: searchParams.get('days'), zone: searchParams.get('time_zone') });
+  });
+  await open(page, '/admin/analytics/revenue', { user: ADMIN, answers: { ...manyOfEach().answers, ...TRENDS, ...answers } });
+  await expect(block(page, 'Customers')).toBeVisible();
+  return asked;
+}
+const WITH_DAYS = ['Order Volume', 'Revenue Overview', 'Top Services by Revenue', 'Revenue by Category', 'Peak Hours Analysis', 'Advertiser Conversion Analytics'];
+
+test('each block says the days that it counts, and the period changes all the ones that say so', async ({ page }) => {
+  const asked = await trends(page);
+  for (const name of WITH_DAYS) await expect(block(page, name).getByText('Last 30 days', { exact: true }), name).toBeVisible();
+  await expect(block(page, 'Customers').getByText('All time, completed orders only', { exact: true })).toBeVisible();
+  await expect(block(page, 'Booster Performance').getByText('All time', { exact: true })).toBeVisible();
+
+  asked.length = 0;
+  await page.getByRole('combobox', { name: 'Period' }).selectOption('Last 7 days');
+
+  for (const name of WITH_DAYS) await expect(block(page, name).getByText('Last 7 days', { exact: true }), name).toBeVisible();
+  await expect(page.getByRole('main').getByText('Last 30 days', { exact: true }).and(page.locator(':not(option)'))).toHaveCount(0);
+  expect([...new Set(asked.map(({ days }) => days))]).toEqual(['7']);
+  expect(asked.map(({ path }) => path.replace('/analytics/', '')).sort()).toEqual(['advertiser-performance', 'orders', 'peak-hours', 'revenue', 'services']);
+});
+
+test('the hours, the days and the months are the ones of whoever looks', async ({ page }) => {
+  const asked = await trends(page);
+
+  const zones = Object.fromEntries(asked.map(({ path, zone }) => [path, zone]));
+  for (const path of ['orders', 'revenue', 'peak-hours', 'customers']) expect(zones[`/analytics/${path}`], path).toBe(ZONE);
+  await expect(block(page, 'Peak Hours Analysis')).toContainText(`Orders by Day & Hour, on your clock (${ZONE})`);
+});
+
+test('with nothing before there is a dash, and not "+0%"', async ({ page }) => {
+  await trends(page, {
+    '/analytics/orders': volume({ completion_rate: null, orders_change_percent: null, completion_rate_change: null }), '/analytics/revenue': revenue({ revenue_change_percent: null }),
+    '/analytics/peak-hours': { ...TRENDS['/analytics/peak-hours'], total_orders: 0, peak_hour: null, peak_day: null },
+  });
+  for (const [name, label] of [
+    ['Order Volume', 'Completion Rate'], ['Order Volume', 'vs Previous Period'], ['Order Volume', 'Completion Rate Change'], ['Revenue Overview', 'vs Previous Period'],
+    ['Peak Hours Analysis', 'Busiest Hour'], ['Peak Hours Analysis', 'Busiest Day'],
+  ]) await expect(figure(page, name, label), label).toHaveText('—');
+
+  // One that stayed the same is not a dash
+  await page.unrouteAll();
+  await trends(page, { '/analytics/orders': volume({ orders_change_percent: 0 }) });
+  await expect(figure(page, 'Order Volume', 'vs Previous Period')).toHaveText('0%');
+  await expect(figure(page, 'Order Volume', 'Completion Rate Change')).toHaveText('-4%');
+  await expect(figure(page, 'Revenue Overview', 'vs Previous Period')).toHaveText('+30%');
+});
+
+test('one block says who the customers are and whether they come back', async ({ page }) => {
+  await trends(page, { '/analytics/customers': customers({ months: [
+    { month: `${THIS_YEAR}-10`, customers: 10, came_back: 4, percent: 40 }, { month: `${THIS_YEAR - 1}-09`, customers: 25, came_back: 0, percent: 0 },
+    { month: `${THIS_YEAR - 1}-08`, customers: 3, came_back: 3, percent: null }, { month: `${THIS_YEAR - 1}-07`, customers: 2, came_back: 1, percent: null },
+    { month: `${THIS_YEAR - 1}-06`, customers: 1, came_back: 0, percent: null },
+  ] }) });
+  const said = block(page, 'Customers');
+
+  await expect(said.getByRole('list', { name: 'Do they come back? The first orders of the last 6 months' }).getByRole('listitem')).toHaveText([
+    'Of the 10 customers who bought for the first time in October, 40% have bought again.',
+    `Of the 25 customers who bought for the first time in September ${THIS_YEAR - 1}, 0% have bought again.`,
+    `3 customers bought for the first time in August ${THIS_YEAR - 1}, too few for a percentage: 3 have bought again.`,
+    `2 customers bought for the first time in July ${THIS_YEAR - 1}, too few for a percentage: 1 has bought again.`,
+    `1 customer bought for the first time in June ${THIS_YEAR - 1}, too few for a percentage: nobody has bought again.`,
+  ]);
+  await expect(page.getByRole('main').getByText(/retention|churn|return rate|returning|VIP|occasional/i)).toHaveCount(0);
+  for (const [label, value] of [['Customers', '112'], ['Avg Lifetime Value', '112,500g'], ['Avg Orders/Customer', '3.4'], ['Avg Days Between Orders', '12.5']]) {
+    await expect(said.locator('.bg-midnight-deep').filter({ hasText: label })).toHaveText(`${value}${label}`);
+  }
+  await expect(said.getByRole('row').filter({ hasText: '200,000g' }).first()).toContainText(/Bronze.*200,000g.*4.*50,000g/);
+  await expect(said).toContainText('Top Customers by Gold Spent, the first 2 of 112');
+});
+
+test('without customers it says so, and without new ones too', async ({ page }) => {
+  await trends(page, { '/analytics/customers': customers({ customers: 0, average_gold: 0, average_orders: 0, average_days_between: null, months: [], top_customers: [] }) });
+  await expect(block(page, 'Customers')).toContainText('Nobody has a completed order yet.');
+  await expect(block(page, 'Customers').getByText(/0g|%/)).toHaveCount(0);
+
+  await page.unrouteAll();
+  await trends(page, { '/analytics/customers': customers({ customers: 2, average_days_between: null }) });
+  await expect(block(page, 'Customers')).toContainText('Nobody bought for the first time in the last 6 months.');
+  await expect(figure(page, 'Customers', 'Avg Days Between Orders')).toHaveText('—');
+  await expect(block(page, 'Customers')).not.toContainText('the first 2 of');
+});
+
+// ---------------------------------------------------------------------------------------------- Operations & SLA
+
+const RULE = { id: 'rule-1', service_id: null, category: null, is_global: true, max_assignment_time: 60, max_start_time: 120, max_completion_time: null, warning_threshold: 75, critical_threshold: 90 };
+const operations = (configs: object[]) => ({
+  ...manyOfEach().answers, '/operations/sla/config': { configs }, '/operations/sla/breaches': { breaches: [], total: 0 },
+  '/operations/sla/stats': { period_days: 30, total_orders: 25, total_breaches: 1, breach_rate: 4, by_type: { assignment: 0, start: 0, completion: 1 } },
+  '/operations/booster-recommendations': { factors: [], about_unknown: '', min_rating: 4, max_orders: 5, recommendations: [] },
+});
+
+for (const [name, configs] of [['no rules', []], ['a rule', [RULE]]] as const) {
+  test(`every order is watched with the expected duration of its service, with ${name}`, async ({ page }) => {
+    const { asked } = await open(page, '/admin/analytics/operations', { user: ADMIN, answers: operations([...configs]) });
+    const watched = block(page, 'SLA Monitoring');
+
+    await expect(watched).toContainText('Each order is watched with the expected duration of its service. A rule changes it, and also says how long an order can wait to be assigned and to start.');
+    await expect(watched.getByText('There are no rules yet.')).toHaveCount(configs.length ? 0 : 1);
+    await expect(watched).not.toContainText('start monitoring');
+    await expect(watched).toContainText('Assign 0, Start 0, Complete 1');
+    if (configs.length) await expect(watched).toContainText('Assign: 60min | Start: 120min | Complete: the expected duration');
+
+    await watched.getByRole('button', { name: '+ Add SLA Rule' }).click();
+    await expect(page.getByRole('dialog').getByPlaceholder('Empty: the expected duration of the service')).toBeVisible();
+    // Nobody could make a shift, and nothing read them
+    await expect(page.getByText(/shift/i)).toHaveCount(0);
+    expect(asked.filter(({ path }) => path.includes('shift'))).toEqual([]);
+  });
+}
+
+test('a rule whose completion time is emptied goes back to the expected duration of the service', async ({ page }) => {
+  let rule = { ...RULE, max_completion_time: 240 as number | null };
+  const { asked } = await open(page, '/admin/analytics/operations', { user: ADMIN, answers: {
+    ...operations([]), '/operations/sla/config': () => ({ json: { configs: [rule] } }),
+    'PUT /operations/sla/config/rule-1': (sent) => { rule = { ...rule, ...sent }; return { json: {} }; },
+  } });
+  const watched = block(page, 'SLA Monitoring'), time = page.getByRole('dialog').getByPlaceholder('Empty: the expected duration of the service');
+  await expect(watched).toContainText('Complete: 240min');
+
+  await watched.getByTitle('Edit').click();
+  await expect(time).toHaveValue('240');
+  await time.fill('');
+  await page.getByRole('button', { name: 'Save Changes' }).click();
+
+  await expect(watched).toContainText('Complete: the expected duration');
+  expect(asked.find(({ method }) => method === 'PUT')!.body).toEqual({
+    max_assignment_time: 60, max_start_time: 120, max_completion_time: null, warning_threshold: 75, critical_threshold: 90,
+  });
+});
+
+for (const [width, height] of [[390, 844], [768, 1024], [1366, 768]]) {
+  test(`the button of a rule is in one line at ${width} pixels`, async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    await open(page, '/admin/analytics/operations', { user: ADMIN, answers: operations([]) });
+    const button = page.getByRole('button', { name: '+ Add SLA Rule' });
+
+    await expect(button).toBeVisible();
+    expect(await button.evaluate((element) => {
+      const text = document.createRange();
+      text.selectNodeContents(element);
+      return new Set([...text.getClientRects()].map(({ top }) => Math.round(top))).size;
+    })).toBe(1);
+    await isOnTheScreen(button);
+    expect(await over(page)).toEqual([]);
+  });
+}
+
+// ------------------------------------------------------------------------------------------------ Bundles & Sales
+
+const SALE = {
+  id: 'sale-1', name: 'Winter Sale', description: null, banner_image_url: null, discount_type: 'percentage', discount_value: 15, applies_to: 'all', category: null, service_ids: null,
+  starts_at: '2026-12-01T10:00:00', ends_at: '2126-12-01T10:00:00', is_active: true, max_uses: null, times_used: 0, show_on_homepage: true, homepage_priority: 0, time_remaining_seconds: 1800,
+  is_available: true, created_at: '2026-12-01T10:00:00',
+};
+const OTHER_GAME = { id: 'game-2', name: 'Classic', slug: 'classic', subtitle: null, is_active: true, sort_order: 2, service_count: 0, image_url: null };
+const CATALOG = {
+  ...manyOfEach().answers, '/games/all': [{ ...OTHER_GAME, id: 'game-1', name: 'Retail', slug: 'retail' }, OTHER_GAME],
+  '/marketing/bundles/all': { bundles: [{ ...BUNDLE, price_eu: 80000, price_us: 80000, price_kr: 0, price_tw: 0 }] }, '/marketing/flash-sales/all': { flash_sales: [SALE] },
+};
+
+test('the bundles and the sales have a page of their own in the menu', async ({ page }) => {
+  await open(page, '/admin/catalog/services', { user: ADMIN, answers: CATALOG });
+  await page.getByRole('navigation').getByRole('link', { name: 'Bundles & Sales' }).click();
+
+  await expect(page).toHaveURL('/admin/catalog/bundles');
+  await expect(page.getByRole('heading', { level: 1, name: 'Bundles & Sales' })).toBeVisible();
+  await expect(block(page, 'Bundles')).toContainText(BUNDLE.name);
+  await expect(block(page, 'Flash Sales')).toContainText('Winter Sale');
+  await expect(page.getByRole('main')).not.toContainText(SERVICE.description);
+
+  // The game is of the bundles: a sale is of all of them
+  for (const game of ['Classic', 'Unassigned']) {
+    await block(page, 'Bundles').getByRole('combobox', { name: 'Game' }).selectOption(game);
+    await expect(block(page, 'Bundles').getByText('No bundles match this filter'), game).toBeVisible();
+  }
+  await expect(block(page, 'Flash Sales')).toContainText('Winter Sale');
+
+  for (const [button, title] of [['+ Add Bundle', 'Create New Bundle'], ['+ Add Flash Sale', 'Create Flash Sale']]) {
+    await page.getByRole('button', { name: button }).click();
+    await isOnTheScreen(page.getByRole('dialog', { name: title }).getByRole('heading', { name: title }));
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+  }
+});
+
+test('Services has only services', async ({ page }) => {
+  const { asked } = await open(page, '/admin/catalog/services', { user: ADMIN, answers: CATALOG });
+
+  await expect(page.getByRole('main').getByRole('heading', { name: SERVICE.name })).toBeVisible();
+  await expect(page.getByRole('main').getByText(/bundle|flash sale/i)).toHaveCount(0);
+  expect(asked.filter(({ path }) => path.startsWith('/marketing/')).map(({ path }) => path)).toEqual([]);
+});
+
+for (const old of ['/admin/catalog/services?bundle=bundle-1', '/admin/catalog/services?sale=sale-1', '/admin/catalog/services#bundles', '/admin/catalog/services#flash-sales']) {
+  test(`an old address with a bundle or a sale opens their page: ${old}`, async ({ page }) => {
+    await open(page, old, { user: ADMIN, answers: CATALOG });
+
+    await expect(page).toHaveURL('/admin/catalog/bundles');
+    await expect(block(page, 'Bundles')).toContainText(BUNDLE.name);
+  });
+}
+
+// --------------------------------------------------------------------------------------------------- Applications
+
+const tab = (page: Page, name: string) => page.getByRole('tab', { name });
+const rows = (page: Page) => page.getByRole('main').getByRole('row').filter({ has: page.getByRole('cell') });
+
+test('the applications are one table with two tabs, each with how many wait', async ({ page }) => {
+  await open(page, '/admin/people/applications', { user: ADMIN, answers: manyOfEach().answers });
+
+  await expect(page.getByRole('tab')).toHaveText([/^Boosters\s*3 pending$/, /^Advertisers\s*1 pending$/]);
+  await expect(page.getByRole('table')).toHaveCount(1);
+  await expect(tab(page, 'Boosters')).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByRole('columnheader', { name: 'Specialties' })).toBeVisible();
+  await expect(page.getByText('Showing 1-25 of 112 results')).toBeVisible();
+  // The numbers that nobody used
+  await expect(page.getByRole('main').getByText('Total', { exact: true })).toHaveCount(0);
+
+  await tab(page, 'Advertisers').press('Enter');
+  await expect(page).toHaveURL('/admin/people/applications?tab=advertisers');
+  await expect(tab(page, 'Advertisers')).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByRole('table')).toHaveCount(1);
+  await expect(page.getByRole('columnheader', { name: 'Languages' })).toBeVisible();
+  await expect(rows(page)).toHaveCount(1);
+  await rows(page).first().click();
+  await expect(page.getByRole('dialog', { name: 'Advertiser Application' })).toBeVisible();
+  await page.keyboard.press('Escape');
+
+  await tab(page, 'Boosters').click();
+  await expect(page).toHaveURL('/admin/people/applications');
+  await rows(page).first().click();
+  await expect(page.getByRole('dialog', { name: 'Booster Application' })).toBeVisible();
+});
+
+test('each tab has its filter, and the address of before still opens the ones that wait', async ({ page }) => {
+  await open(page, '/admin/people/applications?boosters=pending&advertisers=pending', { user: ADMIN, answers: manyOfEach().answers });
+  const status = page.getByRole('combobox', { name: 'Status' });
+  await expect(rows(page)).toHaveCount(3);
+  await expect(status).toHaveValue('pending');
+  await expect(status.getByRole('option')).toHaveText(['All Statuses', 'Pending', 'Approved', 'Rejected']);  // nothing puts one in review
+
+  await status.selectOption('Rejected');
+  await expect(page).toHaveURL('/admin/people/applications?boosters=rejected&advertisers=pending');
+  await expect(page.getByRole('main')).toContainText('No applications match the selected status');
+  await tab(page, 'Advertisers').click();
+  await expect(status).toHaveValue('pending');
+  await expect(rows(page)).toHaveCount(1);
+});
+
+test('an old address with the ones in review shows all of them, and the filter says so', async ({ page }) => {
+  await open(page, '/admin/people/applications?boosters=reviewing&advertisers=reviewing', { user: ADMIN, answers: manyOfEach().answers });
+  const status = page.getByRole('combobox', { name: 'Status' });
+
+  await expect(page.getByText('Showing 1-25 of 112 results')).toBeVisible();
+  await expect(status).toHaveValue('');
+  await status.selectOption('Pending');
+  await expect(rows(page)).toHaveCount(3);
+});
+
+test('what is answered is not waiting any more', async ({ page }) => {
+  const { answers } = manyOfEach();
+  let waiting = 1;
+  await open(page, '/admin/people/applications?tab=advertisers', { user: ADMIN, answers: {
+    ...answers, '/admin/advertiser-applications/stats': () => ({ json: { pending: waiting } }),
+    'PATCH /admin/advertiser-applications/app-Advertiser-1/review': () => { waiting = 0; return { json: {} }; },
+  } });
+  await expect(tab(page, 'Advertisers')).toContainText('1 pending');
+
+  await rows(page).first().click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Approve' }).click();
+
+  await expect(tab(page, 'Advertisers')).toContainText('0 pending');
+  await expect(page.getByText('Advertiser application has been approved.')).toBeVisible();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+});
+
+test('the card of Command Center opens the tab that has some', async ({ page }) => {
+  await open(page, '/admin', { user: ADMIN, answers: { ...nothingYet(), '/admin/advertiser-applications/stats': { pending: 1 } } });
+
+  await page.getByRole('link', { name: /Open Applications/ }).click();
+
+  await expect(page).toHaveURL('/admin/people/applications?boosters=pending&advertisers=pending&tab=advertisers');
+  await expect(tab(page, 'Advertisers')).toHaveAttribute('aria-selected', 'true');
+});
+
+for (const [width, height] of [[390, 844], [768, 1024], [1366, 768]]) {
+  test(`nothing goes over the edge at ${width} pixels`, async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    await trends(page, {
+      '/analytics/customers': customers({ customers: 12_345, average_gold: 25_000_000, months: [{ month: `${THIS_YEAR - 1}-09`, customers: 125, came_back: 50, percent: 40 }] }),
+      '/analytics/revenue': revenue({ total_revenue: 125_000_000, average_order_value: 25_000_000 }), '/analytics/advertiser-performance': {
+        period_days: 30, advertisers: [], tier_summary: [{ tier: 'platinum', count: 12, orders: 345, commission: 25_000_000, rate_display: '30%' }],
+        summary: { total_sourced_orders: 1234, completed_orders: 345, conversion_rate: 33.3, total_commission_gold: 25_000_000, avg_commission_per_order: 1_250_000 },
+      },
+    });
+    expect(await over(page)).toEqual([]);
+    for (const path of ['/admin/catalog/bundles', '/admin/catalog/services', '/admin/people/applications?tab=advertisers']) {
+      await page.unrouteAll();
+      await open(page, path, { user: ADMIN, answers: CATALOG });
+      await expect(page.getByRole('main').getByText({ bundles: BUNDLE.name, services: SERVICE.name }[path.split('/').pop()!] ?? 'Advertiser 1').first()).toBeVisible();
+      expect(await over(page), path).toEqual([]);
+      const game = page.getByRole('main').getByRole('combobox', { name: 'Game' });
+      if (path.includes('catalog')) expect((await game.boundingBox())!.width, path).toBeGreaterThan(100);  // it can be read
+    }
+  });
+}
