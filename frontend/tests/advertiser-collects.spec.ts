@@ -318,7 +318,7 @@ for (const [state, button, path, body] of [
 
     await gold(page).getByRole('button', { name: button }).click();
     await gold(page).getByRole('button', { name: 'Not Yet' }).click();
-    expect(server.sent).toEqual([]);
+    await expect.poll(() => server.sent).toEqual([]);
     await gold(page).getByRole('button', { name: button }).click();
     await gold(page).getByRole('button', { name: 'Yes', exact: true }).click();
 

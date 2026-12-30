@@ -143,7 +143,7 @@ test('the leader says how it went, of everybody', async ({ page }) => {
   await form.getByRole('checkbox', { name: 'Leo-Argent Dawn came' }).uncheck();
   await expect(form.getByLabel(`Voidheart, of ${LONG}-Argent Dawn`)).toHaveValue('');  // nobody says it for them
   await form.getByRole('button', { name: 'Send the report' }).click();
-  expect(server.sent).toEqual([]);  // the item is missing
+  await expect.poll(() => server.sent).toEqual([]);  // the item is missing
   await form.getByLabel(`Voidheart, of ${LONG}-Argent Dawn`).selectOption('It did not drop');
   await form.getByLabel('Note for the admin who closes it').fill('We were tired');
   await form.getByRole('button', { name: 'Send the report' }).click();

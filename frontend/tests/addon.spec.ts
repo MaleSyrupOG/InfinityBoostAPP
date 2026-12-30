@@ -307,7 +307,7 @@ test('a booster who manages the payments reads that another admin pays them', as
   await expect(page.getByRole('button', { name: 'Pay Now' })).toHaveCount(1);
   await page.getByRole('checkbox', { name: 'Select All' }).check();
   await page.getByRole('button', { name: 'Initiate Selected (1)' }).click();
-  expect(server.sent).toEqual([{ path: '/booster-payments/initiate-bulk', body: { items: [{ booster_id: 'boris', amount: 65000, order_ids: ['o-1'] }] } }]);
+  await expect.poll(() => server.sent).toEqual([{ path: '/booster-payments/initiate-bulk', body: { items: [{ booster_id: 'boris', amount: 65000, order_ids: ['o-1'] }] } }]);
 
   await page.getByRole('button', { name: 'Manage' }).click();
   const panel = page.getByRole('dialog');

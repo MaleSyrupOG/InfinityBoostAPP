@@ -226,7 +226,7 @@ test('a seat is cancelled in time, and its customer reads what comes back', asyn
   const asks = page.getByRole('alertdialog', { name: 'Cancel seat' });
   await expect(asks).toContainText('An admin gives you your 1,150,000g back in the game. You have your 50,000g of balance again at once.');
   await asks.getByRole('button', { name: 'Keep it' }).click();
-  expect(sent).toEqual([]);
+  await expect.poll(() => sent).toEqual([]);
 
   await page.getByRole('button', { name: 'Cancel seat' }).click();
   await page.getByRole('button', { name: 'Yes, cancel my seat' }).click();
