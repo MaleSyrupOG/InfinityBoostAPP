@@ -52,6 +52,7 @@ function OrderLookup() {
   const [confirming, setConfirming] = useState<'advertiser' | 'platform' | null>(null)
   const [paymentError, setPaymentError] = useState<string | null>(null)
   const [showCancelConfirm, setShowCancelConfirm] = useState(false)
+  const [isSavingFavorite, setIsSavingFavorite] = useState(false)
   const queryClient = useQueryClient()
 
   // Until it ends, with its refund, a live message or a connection that comes back reads the order again (useWebSocket.ts).
@@ -414,6 +415,7 @@ function OrderLookup() {
                       faction={order.faction}
                       region={order.region}
                       selectedOptions={order.selected_options || undefined}
+                      onOpen={setIsSavingFavorite}
                     />
                   )}
                 </div>
@@ -723,8 +725,8 @@ function OrderLookup() {
               hasReview={hasReview}
               hasReviewLoaded={hasReviewFetched}
               onReviewSubmitted={() => refetchHasReview()}
-              // A part of a seat can still go back: its receipt is on this page, and the window would be over it
-              autoPopup={!order.refund || order.refund.status === 'refunded'}
+              // A part of a seat can still go back: its receipt is on this page, and the window would be over it. Nor over what they are writing
+              autoPopup={(!order.refund || order.refund.status === 'refunded') && !isSavingFavorite}
             />
           </div>
         )}

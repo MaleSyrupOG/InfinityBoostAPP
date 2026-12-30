@@ -52,6 +52,7 @@ async function open(page: Page, path: string, answer: object) {
       '/auth/me': USER, '/services': [SERVICE], '/services/s1': SERVICE, '/marketing/bundles': { bundles: [BUNDLE] },
       '/services/s1/price': { total_gold: 50000, full_price: 50000, sale_name: null }, '/marketing/bundles/bundle-1': BUNDLE,
       '/advertiser/earnings': { current_rate: 0.15, current_rate_display: '15.00%', current_tier: 'Bronze' }, '/orders/lookup/WOW-0042': ORDER, '/games': [GAME],
+      '/customer/orders/o1/has-review': { has_review: true },  // or its window opens by itself
       '/marketing/affiliate/balance': { balance: 0, has_balance: false }, '/customer/loyalty-balance': { balance: 0, has_balance: false },
       '/customer/discount-preview': { discount_percentage: 0 }, '/customer/characters': [CHARACTER], '/customer/favorites': [],
       '/customer/referral': { reward: null, referrals: [], used: null },  // off: the dashboard shows nothing of it
@@ -135,6 +136,27 @@ test('a favourite of an older order says why it cannot be saved', async ({ page 
 
   await expect(page.getByText(NAME)).toBeVisible();
   expect(broken).toEqual([]);
+});
+
+test('the window that asks for a review does not open over the one of a favourite', async ({ page }) => {
+  await open(page, '/', refusal(NAME));
+  let answer = () => {};
+  const isOpen = new Promise<void>((resolve) => { answer = resolve; });
+  await page.route('**/customer/orders/o1/has-review', async (route) => {
+    await isOpen;
+    await route.fulfill({ json: { has_review: false } });
+  });
+  await page.goto('/lookup?order=WOW-0042');
+  const review = page.getByRole('heading', { name: 'Rate Your Experience' });
+  await page.getByRole('button', { name: 'Save as Favorite' }).click();
+  answer();
+  await expect(page.getByText('How was your experience?')).toBeVisible();
+  await page.waitForTimeout(1500);
+  await expect(review).toHaveCount(0);
+
+  await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+
+  await expect(review).toBeVisible();
 });
 
 test.describe('the order form of an admin', () => {
