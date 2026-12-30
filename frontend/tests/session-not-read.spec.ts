@@ -236,6 +236,7 @@ test('what was read stays when it is read again and fails, and who leaves is out
   await page.setViewportSize({ width: 1366, height: 768 });
   const session = await as(page, '/settings', BUYER, { status: 200, json: BUYER });
   await page.route('http://localhost:8000/auth/me', (route) => (route.request().method() === 'PATCH' ? route.fulfill({ json: BUYER }) : route.fallback()));
+  await expect(page.getByRole('button', { name: /^Save/ })).toBeVisible();  // who they are was read once
   session.me = BUSY;
   const before = session.asked;
   await page.getByRole('button', { name: /^Save/ }).click();
