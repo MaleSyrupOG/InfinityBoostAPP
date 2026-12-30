@@ -73,14 +73,16 @@ Todo está en `codex/entorno-local-aislado`. No hay PR hacia `main`. El detalle 
 - **Los filtros de fechas** empiezan y acaban en el día de quien mira, y el acceso directo «My Orders» de la app instalada abre los pedidos.
 - **Un líder sin ticket** lee que puede invitar y empezar en «My Orders», y su ticket se vuelve a intentar también después de reiniciar el bot.
 - **Runs de raid, parte 1 de 5, precios y calendario**: un servicio puede ser una raid, con su lista de precios por región (tipos de plaza y objetos). Un administrador programa sus runs en «Raid Runs», las copia, las edita, las mueve y las cancela, y la API dice qué ya no puede cambiar y desde cuándo. Todos las ven en `/raids` y en Discord, con `/raids` y un mensaje por run en el canal de `RAIDS_CHANNEL_ID`. Las plazas todavía no se venden («Coming soon»), y nadie más vende una raid: los catálogos dicen «desde» y llevan a sus runs. Las 13 clases y las 40 especializaciones están en una sola lista. El diseño, con las partes que faltan, está en `docs/superpowers/specs/2026-12-27-runs-de-raid-design.md`.
+- **Los avisos de los administradores, también en Discord**: todo lo que dice la campana se dice allí una vez, en el ticket del pedido o en el canal de `SLA_ALERT_CHANNEL_ID`, con mención cuando alguien no puede seguir sin ellos. Al completarse un pedido, un aviso dice a quién hay que pagar y cuánto. Una vez al día, otro dice quién espera su oro desde hace más de 24 horas. La campana enseña el texto entero. Los filtros de fechas de la API cuentan también los días de quien mira.
+- **Un anunciante cobra a su cliente, parte 1 de 2, el oro, la API y la web**: con permiso de un administrador, el anunciante elige al reservar quién cobra. Entrega el oro menos su comisión, y el pedido empieza cuando un administrador lo tiene. Si se cancela, el cliente lo recupera todo. Lo que se quedó y lo que debe sale solo en las cuentas. El permiso no se puede dar todavía: lo abre la parte 2, cuando Discord conozca estos pedidos. El diseño está en `docs/superpowers/specs/2026-12-29-cobro-del-anunciante-design.md`. Los Terms dicen a quién se paga y de qué oro responde Infinity Boost.
 
 La demo local se actualiza al terminar cada bloque.
 
 ## Siguiente, en este orden
 
-1. Los avisos de los administradores, también en Discord, y un recordatorio diario de los pagos pendientes.
-2. Que un anunciante con permiso pueda cobrar a su cliente y entregar el oro a un administrador, primero a mano y después con el addon.
-3. Runs de raid, las cuatro partes que faltan: boosters, plazas, la noche y el oro, y remates. Las plazas no se venden hasta la cuarta de las cinco. En el servidor real hay que crear antes el canal de las runs y escribir su `RAIDS_CHANNEL_ID`.
+1. El cobro de los anunciantes, parte 2: los mismos pedidos en Discord, y ahí se abre el permiso.
+2. Enviar el oro con el addon: el código de la web o de Discord se pega junto a un buzón, sale un correo por pedido y vuelve otro código que dice que se envió. Todo se puede hacer también a mano.
+3. Runs de raid, las cuatro partes que faltan: boosters, plazas, la noche y el oro, y remates. Las plazas no se venden hasta la cuarta de las cinco. En el servidor real hay que crear antes el canal de las runs y el de los avisos de los administradores, y escribir `RAIDS_CHANNEL_ID` y `SLA_ALERT_CHANNEL_ID`.
 4. Revisión completa de los paneles de administración, boosters y anunciantes: quitar lo repetido o innecesario y dejar la app coherente también a nivel visual. La lista se enseña antes de quitar o mover nada.
 5. Otra prueba en el servidor real de Discord con todo lo nuevo, y la del addon en el juego.
 6. Preparar la vuelta a producción, cuando todo lo anterior esté terminado. `OWNER_DISCORD_ID` se escribe en la misma actualización: sin él, nadie puede dar permisos.
