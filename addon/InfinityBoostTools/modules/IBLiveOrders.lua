@@ -284,8 +284,8 @@ end
 ------------------------------------------------------------------------
 
 function Module:DrawOrderWindow()
-    local StdUi = LibStub("StdUi")
-    local window = StdUi:Window(UIParent, 700, 450, "|cff00d4ffInfinityBoost|r Live Orders")
+    local UI = IBTools.UI
+    local window = UI:Window(UIParent, 700, 450, "|cff00d4ffInfinityBoost|r Live Orders")
     window:SetFrameLevel(IBTools:GetNextFrameLevel())
     IBTools:RegisterWindow(window, "liveorders")
     window:SetClampedToScreen(true)
@@ -294,17 +294,17 @@ function Module:DrawOrderWindow()
     tinsert(UISpecialFrames, "IBLiveOrdersWindow")
 
     -- Last updated label
-    local updateLabel = StdUi:Label(window, "|cff888888Last updated: never|r", 10, nil, 300, 14)
+    local updateLabel = UI:Label(window, "|cff888888Last updated: never|r", 10, nil, 300, 14)
     updateLabel:SetPoint("TOPLEFT", window, "TOPLEFT", 15, -30)
     self.updateLabel = updateLabel
 
     -- Order count label
-    local countLabel = StdUi:Label(window, "", 10, nil, 150, 14)
+    local countLabel = UI:Label(window, "", 10, nil, 150, 14)
     countLabel:SetPoint("TOPRIGHT", window, "TOPRIGHT", -100, -30)
     self.countLabel = countLabel
 
     -- Refresh button
-    local refreshBtn = StdUi:Button(window, 75, 22, "Refresh")
+    local refreshBtn = UI:Button(window, 75, 22, "Refresh")
     refreshBtn:SetPoint("TOPRIGHT", window, "TOPRIGHT", -15, -27)
     refreshBtn:SetScript("OnClick", function()
         Module:RefreshOrderDisplay()
@@ -323,7 +323,7 @@ function Module:DrawOrderWindow()
     }
 
     for _, col in ipairs(colDefs) do
-        local lbl = StdUi:Label(window, "|cffaaaaaa" .. col.label .. "|r", 10)
+        local lbl = UI:Label(window, "|cffaaaaaa" .. col.label .. "|r", 10)
         lbl:SetPoint("TOPLEFT", window, "TOPLEFT", col.x, headerY)
     end
 

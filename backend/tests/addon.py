@@ -56,10 +56,12 @@ def gold_list(*rows: tuple[str, str, int, str], name: str = "a-list") -> str:
 
 
 class Addon:
-    """A character of somebody, since they enter until they leave. `saved`: what the game had written when they left before."""
+    """A character of somebody, since they enter until they leave. `saved`: what the game had written when they left before. `others`: what
+    another addon leaves there before this one."""
 
     def __init__(
         self, saved: str = "", *, name: str = "Brunobank", realm: str = "Ragnaros", gold: int = 1_000_000, copper: int = 0, now: int | None = None,
+        others: str = "",
     ):
         self.lua = LuaRuntime(unpack_returned_tuples=True)
         self.lua.execute((HERE / "addon_game.lua").read_text(encoding="utf-8"))
@@ -67,6 +69,7 @@ class Addon:
         self.game.name, self.game.realm, self.game.version, self.game.money = name, realm, VERSION, gold * 10_000 + copper
         if now:
             self.game.now = now
+        self.lua.execute(others)
         run = self.lua.eval("function(text, name) return assert(loadstring(text, '@' .. name))('InfinityBoostTools', {}) end")
         for path in FILES:
             run(path.read_text(encoding="utf-8"), path.name)

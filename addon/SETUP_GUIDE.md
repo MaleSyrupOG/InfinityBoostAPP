@@ -11,7 +11,7 @@ This guide walks you through setting up the addon and linking your WoW character
    World of Warcraft/_retail_/Interface/AddOns/InfinityBoostTools/
    ```
 2. Restart WoW or type `/reload` in chat.
-3. You should see **IB v1.3.1 loaded** in chat and a minimap button.
+3. You should see **IB v1.4.0 loaded** in chat and a minimap button.
 
 > All features are **locked** until you complete verification (Step 2-4).
 > Only `/ib verify`, `/ib unlock`, `/ib version`, and `/ib help` work before that.

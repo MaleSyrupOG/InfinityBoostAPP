@@ -184,8 +184,8 @@ end
 ------------------------------------------------------------------------
 
 function Module:DrawStatsWindow()
-    local StdUi = LibStub("StdUi")
-    local window = StdUi:Window(UIParent, 500, 400, "|cff00d4ffInfinityBoost|r Macro Performance")
+    local UI = IBTools.UI
+    local window = UI:Window(UIParent, 500, 400, "|cff00d4ffInfinityBoost|r Macro Performance")
     window:SetFrameLevel(IBTools:GetNextFrameLevel())
     IBTools:RegisterWindow(window, "macrostats")
     window:SetClampedToScreen(true)
@@ -203,7 +203,7 @@ function Module:DrawStatsWindow()
     }
 
     for _, col in ipairs(colHeaders) do
-        local lbl = StdUi:Label(window, "|cffaaaaaa" .. col.label .. "|r", 10)
+        local lbl = UI:Label(window, "|cffaaaaaa" .. col.label .. "|r", 10)
         lbl:SetPoint("TOPLEFT", window, "TOPLEFT", col.x, headerY)
     end
 
@@ -227,12 +227,12 @@ function Module:DrawStatsWindow()
     self.statRows = {}
 
     -- Refresh button
-    local refreshBtn = StdUi:Button(window, 80, 25, "Refresh")
+    local refreshBtn = UI:Button(window, 80, 25, "Refresh")
     refreshBtn:SetPoint("BOTTOMRIGHT", window, "BOTTOMRIGHT", -15, 10)
     refreshBtn:SetScript("OnClick", function() Module:RefreshStatsDisplay() end)
 
     -- Reset button
-    local resetBtn = StdUi:Button(window, 80, 25, "Reset All")
+    local resetBtn = UI:Button(window, 80, 25, "Reset All")
     resetBtn:SetPoint("BOTTOMLEFT", window, "BOTTOMLEFT", 15, 10)
     resetBtn:SetScript("OnClick", function()
         StaticPopup_Show("IB_MACROSTATS_RESET")

@@ -30,11 +30,6 @@ LibDataBroker-1.1, version 4 (1.1.4), by Tekkub
     All rights reserved. Its author says that it "is designed to be embedded into the addons that use it", and how to do it: "Simply include
     LibDataBroker-1.1.lua in your addon's files and add it into your TOC to be loaded" (https://github.com/tekkub/libdatabroker-1-1/wiki/API).
 
-StdUi, version 5, by Kaminaris
-    https://github.com/kaminaris/StdUi
-    Its author names no license. They publish it for the authors of addons, with how to load it from an addon
-    (https://github.com/kaminaris/StdUi/wiki).
-
 
 The license of Ace3 (https://github.com/WoWUIDev/Ace3/blob/master/LICENSE.txt):
 

@@ -76,8 +76,8 @@ end
 ------------------------------------------------------------------------
 
 function Module:DrawChartWindow()
-    local StdUi = LibStub("StdUi")
-    local window = StdUi:Window(UIParent, 650, 420, "|cff00d4ffInfinityBoost|r Gold Chart")
+    local UI = IBTools.UI
+    local window = UI:Window(UIParent, 650, 420, "|cff00d4ffInfinityBoost|r Gold Chart")
     window:SetFrameLevel(IBTools:GetNextFrameLevel())
     IBTools:RegisterWindow(window, "goldchart")
     window:SetClampedToScreen(true)
@@ -90,7 +90,7 @@ function Module:DrawChartWindow()
     -- Period selector buttons
     self.periodButtons = {}
     for i, periodDef in ipairs(CHART_PERIODS) do
-        local btn = StdUi:Button(window, 70, 22, periodDef.label)
+        local btn = UI:Button(window, 70, 22, periodDef.label)
         btn:SetPoint("TOPLEFT", window, "TOPLEFT", 15 + (i - 1) * 75, yOffset)
         btn:SetScript("OnClick", function()
             Module.selectedDays = periodDef.days
@@ -101,15 +101,15 @@ function Module:DrawChartWindow()
     yOffset = yOffset - 28
 
     -- Summary labels
-    local totalInLabel = StdUi:Label(window, "", 11, nil, 200, 14)
+    local totalInLabel = UI:Label(window, "", 11, nil, 200, 14)
     totalInLabel:SetPoint("TOPLEFT", window, "TOPLEFT", 15, yOffset)
     self.totalInLabel = totalInLabel
 
-    local totalOutLabel = StdUi:Label(window, "", 11, nil, 200, 14)
+    local totalOutLabel = UI:Label(window, "", 11, nil, 200, 14)
     totalOutLabel:SetPoint("TOPLEFT", window, "TOPLEFT", 220, yOffset)
     self.totalOutLabel = totalOutLabel
 
-    local avgLabel = StdUi:Label(window, "", 11, nil, 200, 14)
+    local avgLabel = UI:Label(window, "", 11, nil, 200, 14)
     avgLabel:SetPoint("TOPLEFT", window, "TOPLEFT", 430, yOffset)
     self.avgLabel = avgLabel
     yOffset = yOffset - 20
@@ -125,7 +125,7 @@ function Module:DrawChartWindow()
     local chartFrame = CreateFrame("Frame", nil, window, "BackdropTemplate")
     chartFrame:SetSize(620, chartHeight + CHART_BOTTOM_MARGIN + CHART_TOP_MARGIN)
     chartFrame:SetPoint("TOPLEFT", window, "TOPLEFT", 15, yOffset)
-    StdUi:ApplyBackdrop(chartFrame)
+    UI:ApplyBackdrop(chartFrame)
     self.chartFrame = chartFrame
     self.chartHeight = chartHeight
     yOffset = yOffset - chartHeight - CHART_BOTTOM_MARGIN - CHART_TOP_MARGIN - 10
@@ -136,7 +136,7 @@ function Module:DrawChartWindow()
     legendGreen:SetColorTexture(0, 0.8, 0.2, 0.9)
     legendGreen:SetPoint("TOPLEFT", window, "TOPLEFT", 15, yOffset)
 
-    local legendGreenLabel = StdUi:Label(window, "Gold In", 10)
+    local legendGreenLabel = UI:Label(window, "Gold In", 10)
     legendGreenLabel:SetPoint("LEFT", legendGreen, "RIGHT", 4, 0)
 
     local legendRed = window:CreateTexture(nil, "ARTWORK")
@@ -144,11 +144,11 @@ function Module:DrawChartWindow()
     legendRed:SetColorTexture(0.8, 0.2, 0.2, 0.9)
     legendRed:SetPoint("LEFT", legendGreenLabel, "RIGHT", 15, 0)
 
-    local legendRedLabel = StdUi:Label(window, "Gold Out", 10)
+    local legendRedLabel = UI:Label(window, "Gold Out", 10)
     legendRedLabel:SetPoint("LEFT", legendRed, "RIGHT", 4, 0)
 
     -- Close button
-    local closeBtn = StdUi:Button(window, 80, 25, "Close")
+    local closeBtn = UI:Button(window, 80, 25, "Close")
     closeBtn:SetPoint("BOTTOMRIGHT", window, "BOTTOMRIGHT", -15, 10)
     closeBtn:SetScript("OnClick", function() window:Hide() end)
 

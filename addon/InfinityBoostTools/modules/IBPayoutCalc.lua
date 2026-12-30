@@ -82,8 +82,8 @@ end
 ------------------------------------------------------------------------
 
 function Module:DrawCalcWindow()
-    local StdUi = LibStub("StdUi")
-    local window = StdUi:Window(UIParent, 350, 320, "|cff00d4ffInfinityBoost|r Payout Calculator")
+    local UI = IBTools.UI
+    local window = UI:Window(UIParent, 350, 320, "|cff00d4ffInfinityBoost|r Payout Calculator")
     window:SetFrameLevel(IBTools:GetNextFrameLevel())
     IBTools:RegisterWindow(window, "payoutcalc")
     window:SetClampedToScreen(true)
@@ -94,32 +94,32 @@ function Module:DrawCalcWindow()
     local yOffset = -35
 
     -- Booster name input
-    local boosterLabel = StdUi:Label(window, "Booster Name:")
+    local boosterLabel = UI:Label(window, "Booster Name:")
     boosterLabel:SetPoint("TOPLEFT", window, "TOPLEFT", 15, yOffset)
 
-    local boosterInput = StdUi:EditBox(window, 200, 24, "")
+    local boosterInput = UI:EditBox(window, 200, 24, "")
     boosterInput:SetPoint("LEFT", boosterLabel, "RIGHT", 10, 0)
     self.boosterInput = boosterInput
     yOffset = yOffset - 32
 
     -- Total gold input
-    local totalLabel = StdUi:Label(window, "Total Gold (order):")
+    local totalLabel = UI:Label(window, "Total Gold (order):")
     totalLabel:SetPoint("TOPLEFT", window, "TOPLEFT", 15, yOffset)
 
-    local totalInput = StdUi:EditBox(window, 120, 24, "")
+    local totalInput = UI:EditBox(window, 120, 24, "")
     totalInput:SetPoint("LEFT", totalLabel, "RIGHT", 10, 0)
     self.totalInput = totalInput
     yOffset = yOffset - 32
 
     -- Rate display
     local rate = self:GetBoosterRate()
-    local rateLabel = StdUi:Label(window, string.format("Booster Rate: |cff00d4ff%.0f%%|r", rate * 100))
+    local rateLabel = UI:Label(window, string.format("Booster Rate: |cff00d4ff%.0f%%|r", rate * 100))
     rateLabel:SetPoint("TOPLEFT", window, "TOPLEFT", 15, yOffset)
     self.rateLabel = rateLabel
     yOffset = yOffset - 28
 
     -- Calculate button
-    local calcBtn = StdUi:Button(window, 100, 25, "Calculate")
+    local calcBtn = UI:Button(window, 100, 25, "Calculate")
     calcBtn:SetPoint("TOPLEFT", window, "TOPLEFT", 15, yOffset)
     calcBtn:SetScript("OnClick", function()
         local amount = ParseGoldInput(totalInput:GetText())
@@ -131,30 +131,30 @@ function Module:DrawCalcWindow()
     local breakdownBg = CreateFrame("Frame", nil, window, "BackdropTemplate")
     breakdownBg:SetSize(320, 100)
     breakdownBg:SetPoint("TOPLEFT", window, "TOPLEFT", 15, yOffset)
-    StdUi:ApplyBackdrop(breakdownBg)
+    UI:ApplyBackdrop(breakdownBg)
     breakdownBg:Hide()
     self.breakdownBg = breakdownBg
 
-    local totalResultLabel = StdUi:Label(breakdownBg, "", 12)
+    local totalResultLabel = UI:Label(breakdownBg, "", 12)
     totalResultLabel:SetPoint("TOPLEFT", breakdownBg, "TOPLEFT", 10, -10)
     self.totalResultLabel = totalResultLabel
 
-    local boosterShareLabel = StdUi:Label(breakdownBg, "", 12)
+    local boosterShareLabel = UI:Label(breakdownBg, "", 12)
     boosterShareLabel:SetPoint("TOPLEFT", breakdownBg, "TOPLEFT", 10, -30)
     self.boosterShareLabel = boosterShareLabel
 
-    local platformShareLabel = StdUi:Label(breakdownBg, "", 12)
+    local platformShareLabel = UI:Label(breakdownBg, "", 12)
     platformShareLabel:SetPoint("TOPLEFT", breakdownBg, "TOPLEFT", 10, -50)
     self.platformShareLabel = platformShareLabel
 
-    local arrowLabel = StdUi:Label(breakdownBg, "", 11)
+    local arrowLabel = UI:Label(breakdownBg, "", 11)
     arrowLabel:SetPoint("TOPLEFT", breakdownBg, "TOPLEFT", 10, -75)
     self.arrowLabel = arrowLabel
 
     yOffset = yOffset - 110
 
     -- Send to Mail button
-    local mailBtn = StdUi:Button(window, 120, 25, "Send to Mail")
+    local mailBtn = UI:Button(window, 120, 25, "Send to Mail")
     mailBtn:SetPoint("BOTTOMLEFT", window, "BOTTOMLEFT", 15, 10)
     mailBtn:Disable()
     mailBtn:SetScript("OnClick", function()
@@ -163,7 +163,7 @@ function Module:DrawCalcWindow()
     self.mailBtn = mailBtn
 
     -- Close button
-    local closeBtn = StdUi:Button(window, 80, 25, "Close")
+    local closeBtn = UI:Button(window, 80, 25, "Close")
     closeBtn:SetPoint("BOTTOMRIGHT", window, "BOTTOMRIGHT", -15, 10)
     closeBtn:SetScript("OnClick", function() window:Hide() end)
 

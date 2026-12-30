@@ -122,10 +122,11 @@ function Module:PreFillRecipients(lines)
 end
 
 function Module:Toggle()
+    local wasOpen = self.mailWindow and self.mailWindow:IsShown() -- a new one is seen as soon as it is made
     if not self.mailWindow then
         self:DrawMailWindow()
     end
-    if self.mailWindow:IsShown() then
+    if wasOpen then
         self.mailWindow:Hide()
         if self.uiRefreshTimer then
             self:CancelTimer(self.uiRefreshTimer)
@@ -508,10 +509,9 @@ end
 ------------------------------------------------------------------------
 
 function Module:DrawMailWindow()
-    local StdUi = LibStub("StdUi")
+    local UI = IBTools.UI
     
-    local window = StdUi:Window(UIParent, 450, 350, "|cff00d4ffInfinityBoost|r Mail Sender")
-    StdUi:MakeDraggable(window)
+    local window = UI:Window(UIParent, 450, 350, "|cff00d4ffInfinityBoost|r Mail Sender")
     window:SetFrameLevel(IBTools:GetNextFrameLevel())
     IBTools:RegisterWindow(window, "mailsender")
     window:SetClampedToScreen(true)
@@ -546,48 +546,48 @@ function Module:DrawMailWindow()
     local contentWidth = 420
     local yOffset = -35
 
-    local inputLabel = StdUi:Label(window, "Paste recipients (name:amount):", nil, nil, 380, 14)
+    local inputLabel = UI:Label(window, "Paste recipients (name:amount):", nil, nil, 380, 14)
     inputLabel:SetPoint("TOPLEFT", window, "TOPLEFT", 15, yOffset)
 
     -- Info icon
-    local infoIcon = StdUi:Frame(window, 20, 14)
+    local infoIcon = UI:Frame(window, 20, 14)
     infoIcon:SetPoint("LEFT", inputLabel, "RIGHT", 5, 0)
     
-    local infoText = StdUi:Label(infoIcon, "(?)", nil, "GameFontHighlight")
+    local infoText = UI:Label(infoIcon, "(?)", nil, "GameFontHighlight")
     infoText:SetAllPoints()
     
-    StdUi:FrameTooltip(infoIcon, "Accepted formats:\nName:50k\nName:50000g\nName:50000", "Info", "TOPLEFT", true)
+    UI:FrameTooltip(infoIcon, "Accepted formats:\nName:50k\nName:50000g\nName:50000", "Info", "TOPLEFT", true)
     
     yOffset = yOffset - 18
 
-    local mailInput = StdUi:MultiLineBox(window, contentWidth, 80)
+    local mailInput = UI:MultiLineBox(window, contentWidth, 80)
     mailInput:SetPoint("TOPLEFT", window, "TOPLEFT", 15, yOffset)
     yOffset = yOffset - 88
 
-    local statusLabel = StdUi:Label(window, "Total: 0g | Available: 0g", nil, nil, contentWidth, 14)
+    local statusLabel = UI:Label(window, "Total: 0g | Available: 0g", nil, nil, contentWidth, 14)
     statusLabel:SetPoint("TOPLEFT", window, "TOPLEFT", 15, yOffset)
     yOffset = yOffset - 20
     
-    local mailboxWarning = StdUi:Label(window, "|cffff0000[!] Mailbox must be open|r", nil, nil, contentWidth, 14)
+    local mailboxWarning = UI:Label(window, "|cffff0000[!] Mailbox must be open|r", nil, nil, contentWidth, 14)
     mailboxWarning:SetPoint("TOPLEFT", window, "TOPLEFT", 15, yOffset)
     mailboxWarning:Hide()
     yOffset = yOffset - 30
 
     -- Action Buttons
     local btnHeight = 24
-    local parseBtn = StdUi:Button(window, 60, btnHeight, "Parse")
+    local parseBtn = UI:Button(window, 60, btnHeight, "Parse")
     parseBtn:SetPoint("TOPLEFT", window, "TOPLEFT", 15, yOffset)
     
-    local startBtn = StdUi:Button(window, 100, btnHeight, "Start Sending")
+    local startBtn = UI:Button(window, 100, btnHeight, "Start Sending")
     startBtn:SetPoint("LEFT", parseBtn, "RIGHT", 8, 0)
     
-    local cancelBtn = StdUi:Button(window, 60, btnHeight, "Cancel")
+    local cancelBtn = UI:Button(window, 60, btnHeight, "Cancel")
     cancelBtn:SetPoint("LEFT", startBtn, "RIGHT", 8, 0)
 
     -- For the one that nobody is sure of
-    local sentItBtn = StdUi:Button(window, 80, btnHeight, "Sent It")
+    local sentItBtn = UI:Button(window, 80, btnHeight, "Sent It")
     sentItBtn:SetPoint("LEFT", cancelBtn, "RIGHT", 8, 0)
-    local didNotBtn = StdUi:Button(window, 80, btnHeight, "Did Not")
+    local didNotBtn = UI:Button(window, 80, btnHeight, "Did Not")
     didNotBtn:SetPoint("LEFT", sentItBtn, "RIGHT", 8, 0)
 
     yOffset = yOffset - 45
@@ -607,7 +607,7 @@ function Module:DrawMailWindow()
           end
         }
     }
-    local scrollTable = StdUi:ScrollTable(window, cols, 4, 20)
+    local scrollTable = UI:ScrollTable(window, cols, 4, 20)
     scrollTable:SetPoint("TOPLEFT", window, "TOPLEFT", 15, yOffset)
     scrollTable:SetPoint("BOTTOMRIGHT", window, "BOTTOMRIGHT", -15, 15)
 

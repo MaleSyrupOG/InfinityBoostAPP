@@ -123,8 +123,8 @@ end
 ------------------------------------------------------------------------
 
 function Module:DrawProfitWindow()
-    local StdUi = LibStub("StdUi")
-    local window = StdUi:Window(UIParent, 420, 350, "|cff00d4ffInfinityBoost|r Profit Tracker")
+    local UI = IBTools.UI
+    local window = UI:Window(UIParent, 420, 350, "|cff00d4ffInfinityBoost|r Profit Tracker")
     window:SetFrameLevel(IBTools:GetNextFrameLevel())
     IBTools:RegisterWindow(window, "profittracker")
     window:SetClampedToScreen(true)
@@ -140,7 +140,7 @@ function Module:DrawProfitWindow()
     self.tabButtons = {}
 
     for i, period in ipairs(periods) do
-        local btn = StdUi:Button(window, tabWidth, 24, PERIOD_LABELS[period])
+        local btn = UI:Button(window, tabWidth, 24, PERIOD_LABELS[period])
         btn:SetPoint("TOPLEFT", window, "TOPLEFT", 15 + (i - 1) * (tabWidth + 5), yOffset)
         btn:SetScript("OnClick", function()
             Module.selectedPeriod = period
@@ -154,26 +154,26 @@ function Module:DrawProfitWindow()
     local summaryBg = CreateFrame("Frame", nil, window, "BackdropTemplate")
     summaryBg:SetSize(390, 180)
     summaryBg:SetPoint("TOPLEFT", window, "TOPLEFT", 15, yOffset)
-    StdUi:ApplyBackdrop(summaryBg)
+    UI:ApplyBackdrop(summaryBg)
     self.summaryBg = summaryBg
 
     -- Period title
-    local periodTitle = StdUi:Label(summaryBg, "", 14)
+    local periodTitle = UI:Label(summaryBg, "", 14)
     periodTitle:SetPoint("TOPLEFT", summaryBg, "TOPLEFT", 15, -10)
     self.periodTitle = periodTitle
 
     -- Gold In row
-    local goldInIcon = StdUi:Label(summaryBg, "|cff00ff00Gold In|r", 12)
+    local goldInIcon = UI:Label(summaryBg, "|cff00ff00Gold In|r", 12)
     goldInIcon:SetPoint("TOPLEFT", summaryBg, "TOPLEFT", 15, -40)
-    local goldInValue = StdUi:Label(summaryBg, "", 14)
+    local goldInValue = UI:Label(summaryBg, "", 14)
     goldInValue:SetPoint("TOPRIGHT", summaryBg, "TOPRIGHT", -15, -40)
     goldInValue:SetJustifyH("RIGHT")
     self.goldInValue = goldInValue
 
     -- Gold Out row
-    local goldOutIcon = StdUi:Label(summaryBg, "|cffff4444Gold Out|r", 12)
+    local goldOutIcon = UI:Label(summaryBg, "|cffff4444Gold Out|r", 12)
     goldOutIcon:SetPoint("TOPLEFT", summaryBg, "TOPLEFT", 15, -65)
-    local goldOutValue = StdUi:Label(summaryBg, "", 14)
+    local goldOutValue = UI:Label(summaryBg, "", 14)
     goldOutValue:SetPoint("TOPRIGHT", summaryBg, "TOPRIGHT", -15, -65)
     goldOutValue:SetJustifyH("RIGHT")
     self.goldOutValue = goldOutValue
@@ -186,25 +186,25 @@ function Module:DrawProfitWindow()
     sep:SetPoint("TOPRIGHT", summaryBg, "TOPRIGHT", -15, -88)
 
     -- Net Profit row
-    local netIcon = StdUi:Label(summaryBg, "|cffffffffNet Profit|r", 13)
+    local netIcon = UI:Label(summaryBg, "|cffffffffNet Profit|r", 13)
     netIcon:SetPoint("TOPLEFT", summaryBg, "TOPLEFT", 15, -100)
-    local netValue = StdUi:Label(summaryBg, "", 16)
+    local netValue = UI:Label(summaryBg, "", 16)
     netValue:SetPoint("TOPRIGHT", summaryBg, "TOPRIGHT", -15, -100)
     netValue:SetJustifyH("RIGHT")
     self.netValue = netValue
 
     -- Trade count
-    local tradeCountLabel = StdUi:Label(summaryBg, "", 11)
+    local tradeCountLabel = UI:Label(summaryBg, "", 11)
     tradeCountLabel:SetPoint("TOPLEFT", summaryBg, "TOPLEFT", 15, -130)
     self.tradeCountLabel = tradeCountLabel
 
     -- Mail count
-    local mailCountLabel = StdUi:Label(summaryBg, "", 11)
+    local mailCountLabel = UI:Label(summaryBg, "", 11)
     mailCountLabel:SetPoint("TOPLEFT", summaryBg, "TOPLEFT", 15, -148)
     self.mailCountLabel = mailCountLabel
 
     -- Refresh button
-    local refreshBtn = StdUi:Button(window, 80, 25, "Refresh")
+    local refreshBtn = UI:Button(window, 80, 25, "Refresh")
     refreshBtn:SetPoint("BOTTOMRIGHT", window, "BOTTOMRIGHT", -15, 10)
     refreshBtn:SetScript("OnClick", function()
         Module:RefreshDisplay()

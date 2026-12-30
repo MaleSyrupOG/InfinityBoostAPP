@@ -46,7 +46,7 @@ def test_everything_that_the_addon_names_is_inside(unzipped):
 
     loads = _files(inside / "InfinityBoostTools.toc")
 
-    assert [path.relative_to(inside) for path in loads] == [path.relative_to(FOLDER) for path in FILES] and len(loads) > 50
+    assert [path.relative_to(inside) for path in loads] == [path.relative_to(FOLDER) for path in FILES] and len(loads) > 30
     assert all(path.read_bytes() == (FOLDER / path.relative_to(inside)).read_bytes() for path in loads)
 
 
@@ -57,7 +57,7 @@ def test_nothing_else_is(unzipped):
     assert {name for name in names if name.endswith(".lua")} == {path.relative_to(FOLDER).as_posix() for path in FILES}
     assert {name for name in names if not name.endswith((".lua", ".xml"))} == {
         "InfinityBoostTools.toc", "media/IBLogoNew.tga", "libs/LICENSES.txt"}
-    assert {"Bindings.xml", "embeds.xml", "libs/StdUi/StdUi.xml"} <= names and "libs/LibDBIcon-1.0/lib.xml" not in names
+    assert {"Bindings.xml", "embeds.xml", "libs/AceAddon-3.0/AceAddon-3.0.xml"} <= names and "libs/LibDBIcon-1.0/lib.xml" not in names
 
 
 LIBRARIES = sorted(path.name for path in (FOLDER / "libs").iterdir() if path.is_dir())
@@ -74,6 +74,17 @@ def test_each_library_is_there_for_something():
     for name in LIBRARIES:
         others = "".join(code for who, codes in asks.items() if who != name for code in codes)
         assert re.search(rf"""["']{re.escape(name)}["']|\b{re.escape(name)}\(""", others), f"nothing asks for {name}"
+
+
+def test_the_library_without_a_licence_is_not_there(unzipped):
+    """The windows were made with StdUi, whose author names none, so it cannot be given to anybody. They are of modules/IBUI.lua now."""
+    addon = unzipped / "InfinityBoostTools"
+
+    assert "modules/IBUI.lua" in _names(addon)
+    assert [name for name in _names(FOLDER) | _names(addon) if "stdui" in name.lower()] == []
+    for folder in (FOLDER, addon):
+        texts = [path for path in folder.rglob("*") if path.suffix in (".lua", ".xml", ".toc", ".txt")]
+        assert [path.name for path in texts if "stdui" in path.read_text(encoding="utf-8").lower()] == []
 
 
 def test_the_licence_of_each_library_is_inside(unzipped):

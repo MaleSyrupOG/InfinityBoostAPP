@@ -248,17 +248,17 @@ function Module:Toggle()
 end
 
 function Module:DrawWindow()
-    local StdUi = LibStub("StdUi")
+    local UI = IBTools.UI
     local WIDTH = 560
 
-    local window = StdUi:Window(UIParent, WIDTH, 560, "|cff00d4ffInfinityBoost|r Gold List")
+    local window = UI:Window(UIParent, WIDTH, 560, "|cff00d4ffInfinityBoost|r Gold List")
     window:SetFrameLevel(IBTools:GetNextFrameLevel())
     IBTools:RegisterWindow(window, "goldList")
     _G["IBGoldListWindow"] = window
     tinsert(UISpecialFrames, "IBGoldListWindow")
 
     local function Label(text, y, height)
-        local label = StdUi:Label(window, text, nil, nil, WIDTH - 30, height)
+        local label = UI:Label(window, text, nil, nil, WIDTH - 30, height)
         label:SetPoint("TOPLEFT", window, "TOPLEFT", 15, y)
         label:SetJustifyH("LEFT")
         label:SetJustifyV("TOP")
@@ -266,9 +266,9 @@ function Module:DrawWindow()
     end
 
     Label("Paste the list that the website or Discord gave you:", -35, 14)
-    local pasteBox = StdUi:MultiLineBox(window, WIDTH - 130, 50)
+    local pasteBox = UI:MultiLineBox(window, WIDTH - 130, 50)
     pasteBox:SetPoint("TOPLEFT", window, "TOPLEFT", 15, -53)
-    local loadBtn = StdUi:Button(window, 90, 24, "Load")
+    local loadBtn = UI:Button(window, 90, 24, "Load")
     loadBtn:SetPoint("TOPRIGHT", window, "TOPRIGHT", -15, -53)
     loadBtn:SetScript("OnClick", function() self:Load(pasteBox.editBox:GetText()) end)
 
@@ -278,12 +278,12 @@ function Module:DrawWindow()
         { name = "Gold", width = 80, align = "RIGHT", format = function(_, row) return IBTools:WithCommas(row.amount) .. "g" end },
         { name = "", width = 90, align = "CENTER", format = function(_, row) return row.shown end },
     }
-    local scrollTable = StdUi:ScrollTable(window, columns, 9, 20)
+    local scrollTable = UI:ScrollTable(window, columns, 9, 20)
     scrollTable:SetPoint("TOPLEFT", window, "TOPLEFT", 15, -135)
 
     local buttons = {}
     local function Button(name, width, text, onClick)
-        local button = StdUi:Button(window, width, 24, text)
+        local button = UI:Button(window, width, 24, text)
         if #buttons == 0 then
             button:SetPoint("TOPLEFT", window, "TOPLEFT", 15, -330)
         else
@@ -302,7 +302,7 @@ function Module:DrawWindow()
     Button("newerBtn", 30, ">", function() self:Turn(1) end)
 
     self.noticeLabel = Label("", -362, 80)
-    self.codeBox = StdUi:MultiLineBox(window, WIDTH - 30, 80)
+    self.codeBox = UI:MultiLineBox(window, WIDTH - 30, 80)
     self.codeBox:SetPoint("TOPLEFT", window, "TOPLEFT", 15, -446)
 
     self.window, self.pasteBox, self.loadBtn, self.scrollTable = window, pasteBox, loadBtn, scrollTable

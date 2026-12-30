@@ -69,9 +69,9 @@ end
 ------------------------------------------------------------------------
 
 function Module:DrawQuickImportBar()
-    local StdUi = LibStub("StdUi")
+    local UI = IBTools.UI
 
-    local window = StdUi:Window(UIParent, 350, 80, "|cff00d4ffIB|r Quick Import")
+    local window = UI:Window(UIParent, 350, 80, "|cff00d4ffIB|r Quick Import")
     window:SetFrameLevel(IBTools:GetNextFrameLevel())
     IBTools:RegisterWindow(window, "quickimport")
     window:SetClampedToScreen(true)
@@ -80,12 +80,12 @@ function Module:DrawQuickImportBar()
     tinsert(UISpecialFrames, "IBQuickImportWindow")
 
     -- EditBox for pasting
-    local importBox = StdUi:EditBox(window, 320, 28, "")
+    local importBox = UI:EditBox(window, 320, 28, "")
     importBox:SetPoint("TOPLEFT", window, "TOPLEFT", 15, -30)
     importBox:SetMaxLetters(50100)  -- what IBMacros reads, with its prefix: a raid run is longer than 4,096
 
     -- Status label below the edit box
-    local statusLabel = StdUi:Label(window, "|cff888888Paste an import string...|r", 10, nil, 320, 14)
+    local statusLabel = UI:Label(window, "|cff888888Paste an import string...|r", 10, nil, 320, 14)
     statusLabel:SetPoint("TOPLEFT", importBox, "BOTTOMLEFT", 0, -3)
     self.statusLabel = statusLabel
 

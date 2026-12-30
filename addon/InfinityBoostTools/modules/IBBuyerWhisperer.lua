@@ -476,14 +476,13 @@ end
 ------------------------------------------------------------------------
 
 function Module:DrawWhisperWindow()
-    local StdUi = LibStub("StdUi")
+    local UI = IBTools.UI
 
     -- AC1: Window creation
-    local window = StdUi:Window(UIParent, 450, 470, "|cff00d4ffInfinityBoost|r Buyer Whisperer")
+    local window = UI:Window(UIParent, 450, 470, "|cff00d4ffInfinityBoost|r Buyer Whisperer")
     window:SetPoint("CENTER")
     window:SetFrameLevel(IBTools:GetNextFrameLevel())
     IBTools:RegisterWindow(window, "buyerwhisperer")
-    StdUi:MakeDraggable(window)
     _G["IBBuyerWhispererWindow"] = window
     tinsert(UISpecialFrames, "IBBuyerWhispererWindow")
 
@@ -508,7 +507,7 @@ function Module:DrawWhisperWindow()
     local yOffset = -40
 
     -- AC2: Template Editor
-    local templateLabel = StdUi:Label(window, "Default Template:")
+    local templateLabel = UI:Label(window, "Default Template:")
     templateLabel:SetPoint("TOPLEFT", window, "TOPLEFT", 10, yOffset)
 
     local infoFrame = CreateFrame("Frame", nil, window)
@@ -529,7 +528,7 @@ function Module:DrawWhisperWindow()
     infoFrame:SetScript("OnLeave", function() GameTooltip:Hide() end)
 
     yOffset = yOffset - 18
-    local templateBox = StdUi:EditBox(window, contentWidth, 25)
+    local templateBox = UI:EditBox(window, contentWidth, 25)
     templateBox:SetPoint("TOPLEFT", window, "TOPLEFT", 10, yOffset)
     templateBox:SetText(self.defaultTemplate)
     templateBox:HookScript("OnEditFocusLost", function(editBox)
@@ -541,24 +540,24 @@ function Module:DrawWhisperWindow()
 
     yOffset = yOffset - 35
     -- AC3: Buyer Input
-    local inputLabel = StdUi:Label(window, "Buyers (name or name:custom message):")
+    local inputLabel = UI:Label(window, "Buyers (name or name:custom message):")
     inputLabel:SetPoint("TOPLEFT", window, "TOPLEFT", 10, yOffset)
 
     yOffset = yOffset - 18
-    local inputBox = StdUi:MultiLineBox(window, contentWidth, 80)
+    local inputBox = UI:MultiLineBox(window, contentWidth, 80)
     inputBox:SetPoint("TOPLEFT", window, "TOPLEFT", 10, yOffset)
 
     yOffset = yOffset - 90
     -- AC4: Action Buttons
-    local startBtn = StdUi:Button(window, 100, 24, "Start")
+    local startBtn = UI:Button(window, 100, 24, "Start")
     startBtn:SetPoint("TOPLEFT", window, "TOPLEFT", 10, yOffset)
 
-    local cancelBtn = StdUi:Button(window, 100, 24, "Cancel")
+    local cancelBtn = UI:Button(window, 100, 24, "Cancel")
     cancelBtn:SetPoint("LEFT", startBtn, "RIGHT", 10, 0)
 
     yOffset = yOffset - 35
     -- AC6: Progress Header
-    local progressLabel = StdUi:Label(window, "Progress: 0/0 sent")
+    local progressLabel = UI:Label(window, "Progress: 0/0 sent")
     progressLabel:SetPoint("TOPLEFT", window, "TOPLEFT", 10, yOffset)
 
     yOffset = yOffset - 40
@@ -573,7 +572,7 @@ function Module:DrawWhisperWindow()
         },
         { name = "Message", width = 180, align = "LEFT", index = "message" }
     }
-    local scrollTable = StdUi:ScrollTable(window, cols, 8, 20)
+    local scrollTable = UI:ScrollTable(window, cols, 8, 20)
     scrollTable:SetPoint("TOPLEFT", window, "TOPLEFT", 10, yOffset)
     scrollTable:SetPoint("TOPRIGHT", window, "TOPRIGHT", -10, yOffset)
 
@@ -611,7 +610,7 @@ end
 function Module:BuildWhisperTableData()
     local data = {}
     for _, entry in ipairs(self.buyerList) do
-        -- LOW ISSUE FIX: Removed string.sub(), letting StdUi clip it natively.
+        -- LOW ISSUE FIX: Removed string.sub(), letting the table clip it natively.
         table.insert(data, {
             name = entry.fullName,
             status = entry.status,
@@ -676,11 +675,12 @@ end
 
 --- Toggles the whisper window. Called by /ib whisper dispatch.
 function Module:Toggle()
+    local wasOpen = self.whisperWindow and self.whisperWindow:IsShown() -- a new one is seen as soon as it is made
     if not self.whisperWindow then
         self:DrawWhisperWindow()
     end
 
-    if self.whisperWindow:IsShown() then
+    if wasOpen then
         self.whisperWindow:Hide()
     else
         self.whisperWindow:Show()

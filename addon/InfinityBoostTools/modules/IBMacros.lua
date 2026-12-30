@@ -1482,9 +1482,9 @@ end
 
 --- Builds the Template Selection Window UI.
 function Module:DrawTemplateWindow()
-    local StdUi = LibStub("StdUi")
+    local UI = IBTools.UI
     
-    local window = StdUi:Window(UIParent, 600, 400, "Macro Templates")
+    local window = UI:Window(UIParent, 600, 400, "Macro Templates")
     window:SetFrameStrata("DIALOG")
     window:SetFrameLevel(IBTools:GetNextFrameLevel())
     IBTools:RegisterWindow(window, nil)
@@ -1496,10 +1496,10 @@ function Module:DrawTemplateWindow()
     tinsert(UISpecialFrames, "IBMacroTemplatesWindow")
     
     -- Category list (Left side)
-    local catLabel = StdUi:Label(window, "Categories", nil, nil, 150, 14)
+    local catLabel = UI:Label(window, "Categories", nil, nil, 150, 14)
     catLabel:SetPoint("TOPLEFT", window, "TOPLEFT", 15, -35)
     
-    local catScrollFrame = StdUi:ScrollFrame(window, 150, 300)
+    local catScrollFrame = UI:ScrollFrame(window, 150, 300)
     catScrollFrame:SetPoint("TOPLEFT", catLabel, "BOTTOMLEFT", 0, -5)
 
     local catContainer = CreateFrame("Frame", nil, catScrollFrame.scrollChild)
@@ -1509,10 +1509,10 @@ function Module:DrawTemplateWindow()
     self.templateCatContainer = catContainer
 
     -- Templates list (Right side)
-    local tplLabel = StdUi:Label(window, "Templates", nil, nil, 200, 14)
+    local tplLabel = UI:Label(window, "Templates", nil, nil, 200, 14)
     tplLabel:SetPoint("TOPLEFT", catScrollFrame, "TOPRIGHT", 15, 19)
 
-    local tplScrollFrame = StdUi:ScrollFrame(window, 400, 150)
+    local tplScrollFrame = UI:ScrollFrame(window, 400, 150)
     tplScrollFrame:SetPoint("TOPLEFT", tplLabel, "BOTTOMLEFT", 0, -5)
 
     local tplContainer = CreateFrame("Frame", nil, tplScrollFrame.scrollChild)
@@ -1521,10 +1521,10 @@ function Module:DrawTemplateWindow()
     tplContainer:SetSize(400, 10)
     self.templateListContainer = tplContainer    
     -- Preview area
-    local prevLabel = StdUi:Label(window, "Preview:", nil, nil, 400, 14)
+    local prevLabel = UI:Label(window, "Preview:", nil, nil, 400, 14)
     prevLabel:SetPoint("TOPLEFT", tplScrollFrame, "BOTTOMLEFT", 0, -10)
     
-    local prevBox = StdUi:MultiLineBox(window, 400, 90)
+    local prevBox = UI:MultiLineBox(window, 400, 90)
     prevBox:SetPoint("TOPLEFT", prevLabel, "BOTTOMLEFT", 0, -5)
     prevBox:SetText("")
     prevBox.editBox:SetScript("OnTextChanged", nil) -- Disable editing
@@ -1535,7 +1535,7 @@ function Module:DrawTemplateWindow()
     self.templatePreviewBox = prevBox
     
     -- Use button
-    local useBtn = StdUi:Button(window, 120, 25, "Use Template")
+    local useBtn = UI:Button(window, 120, 25, "Use Template")
     useBtn:SetPoint("BOTTOMRIGHT", window, "BOTTOMRIGHT", -15, 15)
     useBtn:Disable()
     useBtn:SetScript("OnClick", function()
@@ -1546,7 +1546,7 @@ function Module:DrawTemplateWindow()
     self.templateUseBtn = useBtn
     
     -- Cancel button
-    local cancelBtn = StdUi:Button(window, 80, 25, "Cancel")
+    local cancelBtn = UI:Button(window, 80, 25, "Cancel")
     cancelBtn:SetPoint("BOTTOMLEFT", window, "BOTTOMLEFT", 15, 15)
     cancelBtn:SetScript("OnClick", function()
         window:Hide()
@@ -1557,7 +1557,7 @@ end
 
 --- Refreshes the category list in the template window.
 function Module:RefreshTemplateCategories()
-    local StdUi = LibStub("StdUi")
+    local UI = IBTools.UI
     local container = self.templateCatContainer
     if not container then return end
     
@@ -1586,7 +1586,7 @@ function Module:RefreshTemplateCategories()
     for i, cat in ipairs(categories) do
         local btn = self.categoryButtons[i]
         if not btn then
-            btn = StdUi:Button(container, 140, 22, "")
+            btn = UI:Button(container, 140, 22, "")
             self.categoryButtons[i] = btn
         end
         
@@ -1616,7 +1616,7 @@ function Module:SelectTemplateCategory(category)
     self.templateUseBtn:Disable()
     self.templatePreviewBox.editBox:SetText("")
     
-    local StdUi = LibStub("StdUi")
+    local UI = IBTools.UI
     local container = self.templateListContainer
     if not container then return end
     
@@ -1638,7 +1638,7 @@ function Module:SelectTemplateCategory(category)
         if tpl.category == category then
             local btn = self.templateButtons[btnIndex]
             if not btn then
-                btn = StdUi:Button(container, 380, 22, "")
+                btn = UI:Button(container, 380, 22, "")
                 self.templateButtons[btnIndex] = btn
             end
             
@@ -1765,10 +1765,10 @@ function Module:BuildTableData()
     return data
 end
 
---- Creates the main macro window using StdUi.
+--- Creates the main macro window.
 function Module:DrawMacroWindow()
-    local StdUi = LibStub("StdUi")
-    local window = StdUi:Window(UIParent, 910, 550, "|cff00d4ffInfinityBoost Macros|r")
+    local UI = IBTools.UI
+    local window = UI:Window(UIParent, 910, 550, "|cff00d4ffInfinityBoost Macros|r")
     window:SetFrameLevel(IBTools:GetNextFrameLevel())
     IBTools:RegisterWindow(window, "macros")
     window:SetClampedToScreen(true)
@@ -1856,15 +1856,11 @@ function Module:DrawMacroWindow()
     -- Row count sized to leave room for action buttons below (75px from bottom)
     local availHeight = window:GetHeight() - 50 - 75  -- top offset - bottom margin
     local numRows = math.max(5, math.floor(availHeight / 20))
-    local scrollTable = StdUi:ScrollTable(window, columns, numRows, 20)
+    local scrollTable = UI:ScrollTable(window, columns, numRows, 20)
     scrollTable:ClearAllPoints()
     scrollTable:SetPoint("TOPLEFT", window, "TOPLEFT", 10, -50)
     scrollTable:SetWidth(window:GetWidth() - 20)
     scrollTable:EnableSelection(true)
-    -- StdUi Panel enables mouse on the scroll table frame, making it a click
-    -- sink that blocks buttons underneath. Disable it — row cells and the
-    -- inner scrollFrame handle their own mouse events independently.
-    scrollTable:EnableMouse(false)
 
     -- Row click handler: update selected macro, highlight row, and button states
     scrollTable:RegisterEvents({
@@ -1887,14 +1883,14 @@ function Module:DrawMacroWindow()
     local btnHeight = 25
     local btnSpacing = 8
 
-    local addBtn = StdUi:Button(window, 100, btnHeight, "Add Macro")
+    local addBtn = UI:Button(window, 100, btnHeight, "Add Macro")
     addBtn:SetPoint("BOTTOMLEFT", window, "BOTTOMLEFT", 10, 45)
     addBtn:SetScript("OnClick", function()
         self:OpenMacroEditor(nil)
     end)
     addBtn:SetFrameLevel(window:GetFrameLevel() + 10)
 
-    local editBtn = StdUi:Button(window, 100, btnHeight, "Edit Macro")
+    local editBtn = UI:Button(window, 100, btnHeight, "Edit Macro")
     editBtn:SetPoint("LEFT", addBtn, "RIGHT", btnSpacing, 0)
     editBtn:SetScript("OnClick", function()
         if self.selectedMacroId then
@@ -1903,14 +1899,14 @@ function Module:DrawMacroWindow()
     end)
     editBtn:SetFrameLevel(window:GetFrameLevel() + 10)
 
-    local deleteBtn = StdUi:Button(window, 110, btnHeight, "Delete Macro")
+    local deleteBtn = UI:Button(window, 110, btnHeight, "Delete Macro")
     deleteBtn:SetPoint("LEFT", editBtn, "RIGHT", btnSpacing, 0)
     deleteBtn:SetScript("OnClick", function()
         if not self.selectedMacroId then return end
         local macro = self:GetMacro(self.selectedMacroId)
         if not macro then return end
         local confirmText = "Delete macro?\n\n" .. (macro.text ~= "" and macro.text or "(empty macro)")
-        StdUi:Confirm("Delete Macro", confirmText, {
+        UI:Confirm("Delete Macro", confirmText, {
             ok = {
                 text = "Delete",
                 onClick = function(btn)
@@ -1930,7 +1926,7 @@ function Module:DrawMacroWindow()
     deleteBtn:SetFrameLevel(window:GetFrameLevel() + 10)
 
     -- Import button
-    local importBtn = StdUi:Button(window, 80, btnHeight, "Import")
+    local importBtn = UI:Button(window, 80, btnHeight, "Import")
     importBtn:SetPoint("LEFT", deleteBtn, "RIGHT", btnSpacing + 15, 0)
     importBtn:SetScript("OnClick", function()
         self:ShowImportDialog()
@@ -1938,7 +1934,7 @@ function Module:DrawMacroWindow()
     importBtn:SetFrameLevel(window:GetFrameLevel() + 10)
 
     -- Export button (left-click: selected, right-click: all)
-    local exportBtn = StdUi:Button(window, 80, btnHeight, "Export")
+    local exportBtn = UI:Button(window, 80, btnHeight, "Export")
     exportBtn:SetPoint("LEFT", importBtn, "RIGHT", btnSpacing, 0)
     exportBtn:SetScript("OnClick", function()
         if self.selectedMacroId then
@@ -1951,9 +1947,9 @@ function Module:DrawMacroWindow()
         end
     end)
     exportBtn:SetFrameLevel(window:GetFrameLevel() + 10)
-    StdUi:FrameTooltip(exportBtn, "Left-click: Export selected macro\nRight-click: Export all (always available)", nil, "BOTTOMLEFT", true)
+    UI:FrameTooltip(exportBtn, "Left-click: Export selected macro\nRight-click: Export all (always available)", nil, "BOTTOMLEFT", true)
 
-    local setMainBtn = StdUi:Button(window, 100, btnHeight, "Set Main")
+    local setMainBtn = UI:Button(window, 100, btnHeight, "Set Main")
     setMainBtn:SetPoint("LEFT", exportBtn, "RIGHT", btnSpacing + 15, 0)
     setMainBtn:SetScript("OnClick", function()
         if self.selectedMacroId then
@@ -1963,7 +1959,7 @@ function Module:DrawMacroWindow()
     setMainBtn:SetFrameLevel(window:GetFrameLevel() + 10)
 
     -- Sync button (right side of button row)
-    local syncBtn = StdUi:Button(window, 100, btnHeight, "Sync")
+    local syncBtn = UI:Button(window, 100, btnHeight, "Sync")
     syncBtn:SetPoint("LEFT", setMainBtn, "RIGHT", btnSpacing + 15, 0)
     syncBtn:SetScript("OnClick", function()
         if self.syncInProgress then
@@ -1978,9 +1974,9 @@ function Module:DrawMacroWindow()
         end
     end)
     syncBtn:SetFrameLevel(window:GetFrameLevel() + 10)
-    StdUi:FrameTooltip(syncBtn, "Left-click: Sync main macro\nRight-click: Sync settings", nil, "BOTTOMLEFT", true)
+    UI:FrameTooltip(syncBtn, "Left-click: Sync main macro\nRight-click: Sync settings", nil, "BOTTOMLEFT", true)
 
-    local templatesBtn = StdUi:Button(window, 100, btnHeight, "Templates")
+    local templatesBtn = UI:Button(window, 100, btnHeight, "Templates")
     templatesBtn:SetPoint("LEFT", syncBtn, "RIGHT", btnSpacing + 15, 0)
     templatesBtn:SetScript("OnClick", function()
         self:OpenTemplatesWindow()
@@ -2005,19 +2001,19 @@ function Module:DrawMacroWindow()
     end)
 
     -- Status Bar (bottom of window)
-    local statusBar = StdUi:Frame(window, 0, 20)
+    local statusBar = UI:Frame(window, 0, 20)
     statusBar:SetPoint("BOTTOMLEFT", window, "BOTTOMLEFT", 10, 10)
     statusBar:SetPoint("BOTTOMRIGHT", window, "BOTTOMRIGHT", -10, 10)
 
-    local statusLeft = StdUi:Label(statusBar, "Ready", nil, nil, 200, 20)
+    local statusLeft = UI:Label(statusBar, "Ready", nil, nil, 200, 20)
     statusLeft:SetPoint("LEFT", statusBar, "LEFT", 0, 0)
     statusLeft:SetJustifyH("LEFT")
 
-    local statusCenter = StdUi:Label(statusBar, "Today: 0", nil, nil, 200, 20)
+    local statusCenter = UI:Label(statusBar, "Today: 0", nil, nil, 200, 20)
     statusCenter:SetPoint("CENTER", statusBar, "CENTER", 0, 0)
     statusCenter:SetJustifyH("CENTER")
 
-    local statusRight = StdUi:Label(statusBar, "Total: 0", nil, nil, 300, 20)
+    local statusRight = UI:Label(statusBar, "Total: 0", nil, nil, 300, 20)
     statusRight:SetPoint("RIGHT", statusBar, "RIGHT", 0, 0)
     statusRight:SetJustifyH("RIGHT")
 
@@ -2080,9 +2076,9 @@ end
 
 --- Builds the editor window UI. Called once, reused by OpenMacroEditor.
 function Module:DrawMacroEditor()
-    local StdUi = LibStub("StdUi")
+    local UI = IBTools.UI
 
-    local window = StdUi:Window(UIParent, 450, 520, "Add Macro")
+    local window = UI:Window(UIParent, 450, 520, "Add Macro")
     window:SetFrameStrata("DIALOG")
     window:SetFrameLevel(IBTools:GetNextFrameLevel())
     IBTools:RegisterWindow(window, "macroeditor")
@@ -2114,32 +2110,32 @@ function Module:DrawMacroEditor()
     local yOffset = -35
 
     -- Local Variables label + field
-    local lvLabel = StdUi:Label(window, "Local Variables:", nil, nil, contentWidth, 14)
+    local lvLabel = UI:Label(window, "Local Variables:", nil, nil, contentWidth, 14)
     lvLabel:SetPoint("TOPLEFT", window, "TOPLEFT", 15, yOffset)
     yOffset = yOffset - 18
 
-    local lvBox = StdUi:MultiLineBox(window, contentWidth, 80)
+    local lvBox = UI:MultiLineBox(window, contentWidth, 80)
     lvBox:SetPoint("TOPLEFT", window, "TOPLEFT", 15, yOffset)
     yOffset = yOffset - 85
 
     -- Macro Text label + field
-    local mtLabel = StdUi:Label(window, "Macro Text:", nil, nil, contentWidth, 14)
+    local mtLabel = UI:Label(window, "Macro Text:", nil, nil, contentWidth, 14)
     mtLabel:SetPoint("TOPLEFT", window, "TOPLEFT", 15, yOffset)
     yOffset = yOffset - 18
 
-    local mtBox = StdUi:MultiLineBox(window, contentWidth, 80)
+    local mtBox = UI:MultiLineBox(window, contentWidth, 80)
     mtBox:SetPoint("TOPLEFT", window, "TOPLEFT", 15, yOffset)
     yOffset = yOffset - 85
 
     -- Channels label + checkboxes
-    local chLabel = StdUi:Label(window, "Channels:", nil, nil, 70, 14)
+    local chLabel = UI:Label(window, "Channels:", nil, nil, 70, 14)
     chLabel:SetPoint("TOPLEFT", window, "TOPLEFT", 15, yOffset)
 
     local channelNames = { "Trade", "Service", "Say", "Print" }
     local channelChecks = {}
     local prevAnchor = chLabel
     for idx, name in ipairs(channelNames) do
-        local cb = StdUi:Checkbox(window, name, 80, 20)
+        local cb = UI:Checkbox(window, name, 80, 20)
         if idx == 1 then
             cb:SetPoint("LEFT", chLabel, "RIGHT", 8, 0)
         else
@@ -2156,17 +2152,17 @@ function Module:DrawMacroEditor()
     yOffset = yOffset - 28
 
     -- Cooldown input with label
-    local cdLabel = StdUi:Label(window, "Cooldown (seconds):", nil, nil, 150, 14)
+    local cdLabel = UI:Label(window, "Cooldown (seconds):", nil, nil, 150, 14)
     cdLabel:SetPoint("TOPLEFT", window, "TOPLEFT", 15, yOffset)
     yOffset = yOffset - 18
 
-    local cdInput = StdUi:EditBox(window, 100, 24)
+    local cdInput = UI:EditBox(window, 100, 24)
     cdInput:SetPoint("TOPLEFT", window, "TOPLEFT", 15, yOffset)
     cdInput:SetNumeric(true)
     yOffset = yOffset - 30
 
     -- Insert Variable button
-    local insertVarBtn = StdUi:Button(window, 130, 22, "Insert Variable")
+    local insertVarBtn = UI:Button(window, 130, 22, "Insert Variable")
     insertVarBtn:SetPoint("TOPLEFT", window, "TOPLEFT", 15, yOffset)
     insertVarBtn:SetScript("OnClick", function()
         self:ShowVariableDropdown(insertVarBtn)
@@ -2174,11 +2170,11 @@ function Module:DrawMacroEditor()
     yOffset = yOffset - 30
 
     -- Preview section
-    local prevLabel = StdUi:Label(window, "Preview:", nil, nil, contentWidth, 14)
+    local prevLabel = UI:Label(window, "Preview:", nil, nil, contentWidth, 14)
     prevLabel:SetPoint("TOPLEFT", window, "TOPLEFT", 15, yOffset)
     yOffset = yOffset - 18
 
-    local previewText = StdUi:Label(window, "", nil, nil, contentWidth, 40)
+    local previewText = UI:Label(window, "", nil, nil, contentWidth, 40)
     previewText:SetPoint("TOPLEFT", window, "TOPLEFT", 15, yOffset)
     previewText:SetJustifyH("LEFT")
     previewText:SetJustifyV("TOP")
@@ -2186,23 +2182,23 @@ function Module:DrawMacroEditor()
     yOffset = yOffset - 45
 
     -- Character count label
-    local charCountLabel = StdUi:Label(window, "Chars: 0", nil, nil, 100, 14)
+    local charCountLabel = UI:Label(window, "Chars: 0", nil, nil, 100, 14)
     charCountLabel:SetPoint("TOPLEFT", window, "TOPLEFT", 15, yOffset)
 
     -- Error label (inline, right of char count)
-    local errorLabel = StdUi:Label(window, "", nil, nil, 300, 14)
+    local errorLabel = UI:Label(window, "", nil, nil, 300, 14)
     errorLabel:SetPoint("LEFT", charCountLabel, "RIGHT", 15, 0)
     errorLabel:SetTextColor(1.0, 0.2, 0.2, 1.0)
 
     -- Save button (bottom-right)
-    local saveBtn = StdUi:Button(window, 80, 25, "Save")
+    local saveBtn = UI:Button(window, 80, 25, "Save")
     saveBtn:SetPoint("BOTTOMRIGHT", window, "BOTTOMRIGHT", -15, 12)
     saveBtn:SetScript("OnClick", function()
         self:EditorSave()
     end)
 
     -- Cancel button (bottom-left)
-    local cancelBtn = StdUi:Button(window, 80, 25, "Cancel")
+    local cancelBtn = UI:Button(window, 80, 25, "Cancel")
     cancelBtn:SetPoint("BOTTOMLEFT", window, "BOTTOMLEFT", 15, 12)
     cancelBtn:SetScript("OnClick", function()
         self.editorWindow:Hide()
@@ -2393,7 +2389,7 @@ function Module:EditorSave()
     self.editorWindow:Hide()
 end
 
---- Shows the Insert Variable dropdown as a StdUi popup frame anchored to the given button.
+--- Shows the Insert Variable dropdown as a popup frame anchored to the given button.
 function Module:ShowVariableDropdown(anchorButton)
     -- Toggle: hide if already shown
     if self.varDropdown and self.varDropdown:IsShown() then
@@ -2403,7 +2399,6 @@ function Module:ShowVariableDropdown(anchorButton)
 
     -- Lazy-create the dropdown frame
     if not self.varDropdown then
-        local StdUi = LibStub("StdUi")
         local dropdown = CreateFrame("Frame", "IBMacrosVarDropdown", UIParent, "BackdropTemplate")
         dropdown:SetFrameStrata("TOOLTIP")
         dropdown:SetSize(200, 10) -- height computed dynamically
@@ -2513,28 +2508,28 @@ end
 
 --- Shows an input dialog to collect an ID for parameterized variables (Achievement, Item, Spell).
 function Module:ShowParamInputDialog(entry)
-    local StdUi = LibStub("StdUi")
+    local UI = IBTools.UI
 
     -- Reuse or create dialog
     if not self.paramDialog then
-        local dialog = StdUi:Window(UIParent, 280, 120, "Enter ID")
+        local dialog = UI:Window(UIParent, 280, 120, "Enter ID")
         dialog:SetFrameStrata("TOOLTIP")
         dialog:SetFrameLevel(IBTools:GetNextFrameLevel())
         IBTools:RegisterWindow(dialog, nil)
         dialog:SetClampedToScreen(true)
         dialog:SetPoint("CENTER", UIParent, "CENTER", 0, 100)
 
-        local inputLabel = StdUi:Label(dialog, "", nil, nil, 250, 14)
+        local inputLabel = UI:Label(dialog, "", nil, nil, 250, 14)
         inputLabel:SetPoint("TOPLEFT", dialog, "TOPLEFT", 15, -35)
 
-        local inputBox = StdUi:EditBox(dialog, 250, 25)
+        local inputBox = UI:EditBox(dialog, 250, 25)
         inputBox:SetPoint("TOPLEFT", inputLabel, "BOTTOMLEFT", 0, -5)
         inputBox:SetNumeric(true)
 
-        local okBtn = StdUi:Button(dialog, 80, 25, "Insert")
+        local okBtn = UI:Button(dialog, 80, 25, "Insert")
         okBtn:SetPoint("BOTTOMRIGHT", dialog, "BOTTOMRIGHT", -15, 10)
 
-        local cancelBtn = StdUi:Button(dialog, 80, 25, "Cancel")
+        local cancelBtn = UI:Button(dialog, 80, 25, "Cancel")
         cancelBtn:SetPoint("BOTTOMLEFT", dialog, "BOTTOMLEFT", 15, 10)
         cancelBtn:SetScript("OnClick", function()
             dialog:Hide()
@@ -2958,8 +2953,8 @@ function Module:ShowSyncSettings()
 
     -- Lazy-create
     if not self.syncSettingsWindow then
-        local StdUi = LibStub("StdUi")
-        local popup = StdUi:Window(UIParent, 280, 200, "Sync Settings")
+        local UI = IBTools.UI
+        local popup = UI:Window(UIParent, 280, 200, "Sync Settings")
         popup:SetFrameStrata("DIALOG")
         popup:SetFrameLevel(IBTools:GetNextFrameLevel())
         IBTools:RegisterWindow(popup, nil)
@@ -2973,35 +2968,35 @@ function Module:ShowSyncSettings()
         local yOfs = -35
 
         -- Password field
-        local pwLabel = StdUi:Label(popup, "Sync Password:", nil, nil, 250, 14)
+        local pwLabel = UI:Label(popup, "Sync Password:", nil, nil, 250, 14)
         pwLabel:SetPoint("TOPLEFT", popup, "TOPLEFT", 15, yOfs)
         yOfs = yOfs - 18
 
-        local pwBox = StdUi:EditBox(popup, 250, 25)
+        local pwBox = UI:EditBox(popup, 250, 25)
         pwBox:SetPoint("TOPLEFT", popup, "TOPLEFT", 15, yOfs)
         yOfs = yOfs - 32
 
         -- Interval slider
-        local intLabel = StdUi:Label(popup, "Interval (seconds):", nil, nil, 250, 14)
+        local intLabel = UI:Label(popup, "Interval (seconds):", nil, nil, 250, 14)
         intLabel:SetPoint("TOPLEFT", popup, "TOPLEFT", 15, yOfs)
         yOfs = yOfs - 18
 
-        local intSlider = StdUi:Slider(popup, 250, 20, 2.0, false, 1.0, 10.0)
+        local intSlider = UI:Slider(popup, 250, 20, 2.0, false, 1.0, 10.0)
         intSlider:SetPoint("TOPLEFT", popup, "TOPLEFT", 15, yOfs)
         intSlider:SetValueStep(0.5)
         intSlider:SetObeyStepOnDrag(true)
         yOfs = yOfs - 32
 
         -- Tag field
-        local tagLabel = StdUi:Label(popup, "Friend Note Tag:", nil, nil, 250, 14)
+        local tagLabel = UI:Label(popup, "Friend Note Tag:", nil, nil, 250, 14)
         tagLabel:SetPoint("TOPLEFT", popup, "TOPLEFT", 15, yOfs)
         yOfs = yOfs - 18
 
-        local tagBox = StdUi:EditBox(popup, 250, 25)
+        local tagBox = UI:EditBox(popup, 250, 25)
         tagBox:SetPoint("TOPLEFT", popup, "TOPLEFT", 15, yOfs)
 
         -- Save button
-        local saveBtn = StdUi:Button(popup, 80, 25, "Save")
+        local saveBtn = UI:Button(popup, 80, 25, "Save")
         saveBtn:SetPoint("BOTTOMRIGHT", popup, "BOTTOMRIGHT", -15, 10)
         saveBtn:SetScript("OnClick", function()
             local pw = pwBox:GetText() or ""
@@ -3025,7 +3020,7 @@ function Module:ShowSyncSettings()
         end)
 
         -- Close button
-        local closeBtn = StdUi:Button(popup, 80, 25, "Close")
+        local closeBtn = UI:Button(popup, 80, 25, "Close")
         closeBtn:SetPoint("BOTTOMLEFT", popup, "BOTTOMLEFT", 15, 10)
         closeBtn:SetScript("OnClick", function()
             popup:Hide()
@@ -3272,8 +3267,8 @@ function Module:ShowExportDialog(title, exportString)
 
     -- Lazy-create
     if not self.exportDialog then
-        local StdUi = LibStub("StdUi")
-        local dialog = StdUi:Window(UIParent, 420, 220, "Export")
+        local UI = IBTools.UI
+        local dialog = UI:Window(UIParent, 420, 220, "Export")
         dialog:SetFrameStrata("DIALOG")
         dialog:SetFrameLevel(IBTools:GetNextFrameLevel())
         IBTools:RegisterWindow(dialog, nil)
@@ -3283,13 +3278,13 @@ function Module:ShowExportDialog(title, exportString)
         _G["IBMacrosExportDialog"] = dialog
         tinsert(UISpecialFrames, "IBMacrosExportDialog")
 
-        local instrLabel = StdUi:Label(dialog, "Copy the string below (Ctrl+A then Ctrl+C):", nil, nil, 390, 14)
+        local instrLabel = UI:Label(dialog, "Copy the string below (Ctrl+A then Ctrl+C):", nil, nil, 390, 14)
         instrLabel:SetPoint("TOPLEFT", dialog, "TOPLEFT", 15, -35)
 
-        local mlBox = StdUi:MultiLineBox(dialog, 390, 120)
+        local mlBox = UI:MultiLineBox(dialog, 390, 120)
         mlBox:SetPoint("TOPLEFT", dialog, "TOPLEFT", 15, -53)
 
-        local closeBtn = StdUi:Button(dialog, 80, 25, "Close")
+        local closeBtn = UI:Button(dialog, 80, 25, "Close")
         closeBtn:SetPoint("BOTTOMRIGHT", dialog, "BOTTOMRIGHT", -15, 10)
         closeBtn:SetScript("OnClick", function()
             dialog:Hide()
@@ -3323,8 +3318,8 @@ end
 function Module:ShowImportDialog(title)
     -- Lazy-create
     if not self.importDialog then
-        local StdUi = LibStub("StdUi")
-        local dialog = StdUi:Window(UIParent, 420, 280, title or "Import")
+        local UI = IBTools.UI
+        local dialog = UI:Window(UIParent, 420, 280, title or "Import")
         dialog:SetFrameStrata("DIALOG")
         dialog:SetFrameLevel(IBTools:GetNextFrameLevel())
         IBTools:RegisterWindow(dialog, nil)
@@ -3334,23 +3329,23 @@ function Module:ShowImportDialog(title)
         _G["IBMacrosImportDialog"] = dialog
         tinsert(UISpecialFrames, "IBMacrosImportDialog")
 
-        local instrLabel = StdUi:Label(dialog, "Paste an import string below:", nil, nil, 390, 14)
+        local instrLabel = UI:Label(dialog, "Paste an import string below:", nil, nil, 390, 14)
         instrLabel:SetPoint("TOPLEFT", dialog, "TOPLEFT", 15, -35)
 
-        local mlBox = StdUi:MultiLineBox(dialog, 390, 140)
+        local mlBox = UI:MultiLineBox(dialog, 390, 140)
         mlBox:SetPoint("TOPLEFT", dialog, "TOPLEFT", 15, -53)
 
-        local errorLabel = StdUi:Label(dialog, "", nil, nil, 390, 14)
+        local errorLabel = UI:Label(dialog, "", nil, nil, 390, 14)
         errorLabel:SetPoint("TOPLEFT", mlBox, "BOTTOMLEFT", 0, -5)
         errorLabel:SetTextColor(1.0, 0.2, 0.2, 1.0)
 
-        local importBtn = StdUi:Button(dialog, 80, 25, "Import")
+        local importBtn = UI:Button(dialog, 80, 25, "Import")
         importBtn:SetPoint("BOTTOMRIGHT", dialog, "BOTTOMRIGHT", -15, 10)
         importBtn:SetScript("OnClick", function()
             self:ProcessImport()
         end)
 
-        local cancelBtn = StdUi:Button(dialog, 80, 25, "Cancel")
+        local cancelBtn = UI:Button(dialog, 80, 25, "Cancel")
         cancelBtn:SetPoint("BOTTOMLEFT", dialog, "BOTTOMLEFT", 15, 10)
         cancelBtn:SetScript("OnClick", function()
             dialog:Hide()
@@ -3462,8 +3457,8 @@ function Module:ProcessImport()
     elseif importType == "profile" or importType == "discord" then
         local label = importType == "discord" and "Discord Import" or "Import Profile"
         -- Show replace/append confirmation
-        local StdUi = LibStub("StdUi")
-        local confirmDialog = StdUi:Confirm(label, #data .. " macros found.\n\nReplace all existing macros\nor append to current list?", {
+        local UI = IBTools.UI
+        local confirmDialog = UI:Confirm(label, #data .. " macros found.\n\nReplace all existing macros\nor append to current list?", {
             ok = {
                 text = "Replace",
                 onClick = function(btn)

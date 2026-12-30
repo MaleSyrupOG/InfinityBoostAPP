@@ -80,18 +80,14 @@ end
 ------------------------------------------------------------------------
 
 function Module:DrawGoldPanel()
-    local StdUi = LibStub("StdUi")
+    local UI = IBTools.UI
 
-    -- Task 2.1: Create StdUi window (250x100 baseline)
-    local window = StdUi:Window(UIParent, 250, COLLAPSED_HEIGHT, "|cff00d4ffInfinityBoost|r Gold Panel")
+    -- Task 2.1: Create the window (250x100 baseline)
+    local window = UI:Window(UIParent, 250, COLLAPSED_HEIGHT, "|cff00d4ffInfinityBoost|r Gold Panel")
     window:SetFrameLevel(IBTools:GetNextFrameLevel())
     IBTools:RegisterWindow(window, "goldpanel")
+    window:SetHeight(COLLAPSED_HEIGHT) -- what was saved can be the height with the alts, which are not shown when it opens
     window:SetClampedToScreen(true)
-    window:EnableMouse(true)
-    window:SetMovable(true)
-    window:RegisterForDrag("LeftButton")
-    window:SetScript("OnDragStart", function(self) self:StartMoving() end)
-    window:SetScript("OnDragStop", function(self) self:StopMovingOrSizing() end)
 
     -- Task 2.2: Register for ESC-to-close
     _G["IBGoldPanelWindow"] = window
@@ -128,7 +124,7 @@ function Module:DrawGoldPanel()
     self.charLabel = charLabel
 
     -- Task 2.6: "Show Alts" checkbox — anchored relative to charLabel (M3 fix)
-    local showAlts = StdUi:Checkbox(window, "Show Alts")
+    local showAlts = UI:Checkbox(window, "Show Alts")
     showAlts:SetPoint("TOPLEFT", window, "TOPLEFT", 10, -78)
     showAlts:SetChecked(false)
     showAlts.OnValueChanged = function(_, checked)

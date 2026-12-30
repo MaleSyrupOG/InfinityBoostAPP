@@ -107,10 +107,10 @@ function Module:Toggle()
 end
 
 function Module:DrawWindow()
-    local StdUi = LibStub("StdUi")
+    local UI = IBTools.UI
     local WIDTH = 580
 
-    local window = StdUi:Window(UIParent, WIDTH, 500, "|cff00d4ffInfinityBoost|r What Arrived")
+    local window = UI:Window(UIParent, WIDTH, 500, "|cff00d4ffInfinityBoost|r What Arrived")
     window:SetFrameLevel(IBTools:GetNextFrameLevel())
     IBTools:RegisterWindow(window, "arrivedMail")
     _G["IBArrivedMailWindow"] = window
@@ -123,21 +123,21 @@ function Module:DrawWindow()
         { name = "Gold", width = 90, align = "RIGHT", format = function(_, one) return IBTools:WithCommas(math.floor(one.goldAmount / 10000)) .. "g" end },
         { name = "", width = 60, align = "CENTER", format = function(_, one) return one.given and "|cff999999Copied|r" or "|cff00ff00New|r" end },
     }
-    local scrollTable = StdUi:ScrollTable(window, columns, 12, 20)
+    local scrollTable = UI:ScrollTable(window, columns, 12, 20)
     scrollTable:SetPoint("TOPLEFT", window, "TOPLEFT", 15, -60)
 
-    local newBtn = StdUi:Button(window, 170, 24, "Copy the New Ones")
+    local newBtn = UI:Button(window, 170, 24, "Copy the New Ones")
     newBtn:SetPoint("TOPLEFT", window, "TOPLEFT", 15, -315)
     newBtn:SetScript("OnClick", function() self:Copy(true) end)
-    local allBtn = StdUi:Button(window, 120, 24, "Copy All of Them")
+    local allBtn = UI:Button(window, 120, 24, "Copy All of Them")
     allBtn:SetPoint("LEFT", newBtn, "RIGHT", 8, 0)
     allBtn:SetScript("OnClick", function() self:Copy(false) end)
 
-    local noticeLabel = StdUi:Label(window, "", nil, nil, WIDTH - 30, 40)
+    local noticeLabel = UI:Label(window, "", nil, nil, WIDTH - 30, 40)
     noticeLabel:SetPoint("TOPLEFT", window, "TOPLEFT", 15, -350)
     noticeLabel:SetJustifyH("LEFT")
     noticeLabel:SetJustifyV("TOP")
-    local codeBox = StdUi:MultiLineBox(window, WIDTH - 30, 80)
+    local codeBox = UI:MultiLineBox(window, WIDTH - 30, 80)
     codeBox:SetPoint("TOPLEFT", window, "TOPLEFT", 15, -398)
 
     self.window, self.scrollTable, self.newBtn, self.allBtn, self.noticeLabel, self.codeBox = window, scrollTable, newBtn, allBtn, noticeLabel, codeBox

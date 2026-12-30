@@ -536,9 +536,9 @@ end
 
 --- Builds the invite window UI. Called once, reused by Toggle.
 function Module:DrawInviteWindow()
-    local StdUi = LibStub("StdUi")
+    local UI = IBTools.UI
 
-    local window = StdUi:Window(UIParent, 450, 400, "|cff00d4ffInfinityBoost|r Group Inviter")
+    local window = UI:Window(UIParent, 450, 400, "|cff00d4ffInfinityBoost|r Group Inviter")
     window:SetFrameLevel(IBTools:GetNextFrameLevel())
     IBTools:RegisterWindow(window, "groupinviter")
     window:SetClampedToScreen(true)
@@ -568,11 +568,11 @@ function Module:DrawInviteWindow()
     local yOffset = -35
 
     -- Name input label + field
-    local inputLabel = StdUi:Label(window, "Paste names: one per line or comma-separated (Name or Name-Realm):", nil, nil, contentWidth, 14)
+    local inputLabel = UI:Label(window, "Paste names: one per line or comma-separated (Name or Name-Realm):", nil, nil, contentWidth, 14)
     inputLabel:SetPoint("TOPLEFT", window, "TOPLEFT", 15, yOffset)
     yOffset = yOffset - 18
 
-    local nameInput = StdUi:MultiLineBox(window, contentWidth, 80)
+    local nameInput = UI:MultiLineBox(window, contentWidth, 80)
     nameInput:SetPoint("TOPLEFT", window, "TOPLEFT", 15, yOffset)
     yOffset = yOffset - 88
 
@@ -586,7 +586,7 @@ function Module:DrawInviteWindow()
     local btnHeight = 22
     local btnSpacing = 6
 
-    local parseBtn = StdUi:Button(window, 110, btnHeight, "Parse & Invite")
+    local parseBtn = UI:Button(window, 110, btnHeight, "Parse & Invite")
     parseBtn:SetPoint("TOPLEFT", window, "TOPLEFT", 15, yOffset)
     parseBtn:SetScript("OnClick", function()
         local text = nameInput.editBox:GetText() or ""
@@ -603,7 +603,7 @@ function Module:DrawInviteWindow()
 
     self.parseBtn = parseBtn
 
-    local pauseBtn = StdUi:Button(window, 80, btnHeight, "Pause")
+    local pauseBtn = UI:Button(window, 80, btnHeight, "Pause")
     pauseBtn:SetPoint("LEFT", parseBtn, "RIGHT", btnSpacing, 0)
     pauseBtn:SetScript("OnClick", function()
         if self.invitePaused then
@@ -614,7 +614,7 @@ function Module:DrawInviteWindow()
         self:UpdateInviteButtonStates()
     end)
 
-    local cancelBtn = StdUi:Button(window, 80, btnHeight, "Cancel")
+    local cancelBtn = UI:Button(window, 80, btnHeight, "Cancel")
     cancelBtn:SetPoint("LEFT", pauseBtn, "RIGHT", btnSpacing, 0)
     cancelBtn:SetScript("OnClick", function()
         self:CancelInviting()
@@ -625,7 +625,7 @@ function Module:DrawInviteWindow()
     yOffset = yOffset - 32
 
     -- Progress header
-    local progressLabel = StdUi:Label(window, "Progress: 0/0 joined", nil, nil, contentWidth, 14)
+    local progressLabel = UI:Label(window, "Progress: 0/0 joined", nil, nil, contentWidth, 14)
     progressLabel:SetPoint("TOPLEFT", window, "TOPLEFT", 15, yOffset)
     yOffset = yOffset - 40  -- 14px label + ~20px ScrollTable built-in header row + padding
 
@@ -641,12 +641,12 @@ function Module:DrawInviteWindow()
         { name = "Time", index = "elapsed", width = 80, align = "CENTER" },
     }
 
-    local scrollTable = StdUi:ScrollTable(window, columns, 8, 18)
+    local scrollTable = UI:ScrollTable(window, columns, 8, 18)
     scrollTable:SetPoint("TOPLEFT", window, "TOPLEFT", 15, yOffset)
     scrollTable:SetPoint("TOPRIGHT", window, "TOPRIGHT", -15, yOffset)
 
     -- Reinvite Failed button (below table)
-    local reinviteBtn = StdUi:Button(window, 120, btnHeight, "Reinvite Failed")
+    local reinviteBtn = UI:Button(window, 120, btnHeight, "Reinvite Failed")
     reinviteBtn:SetPoint("BOTTOMLEFT", window, "BOTTOMLEFT", 15, 12)
     reinviteBtn:SetScript("OnClick", function()
         self:ReinviteFailedEntries()

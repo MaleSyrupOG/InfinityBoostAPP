@@ -284,8 +284,8 @@ end
 ------------------------------------------------------------------------
 
 function Module:DrawQueueWindow()
-    local StdUi = LibStub("StdUi")
-    local window = StdUi:Window(UIParent, 450, 400, "|cff00d4ffInfinityBoost|r Order Queue")
+    local UI = IBTools.UI
+    local window = UI:Window(UIParent, 450, 400, "|cff00d4ffInfinityBoost|r Order Queue")
     window:SetFrameLevel(IBTools:GetNextFrameLevel())
     IBTools:RegisterWindow(window, "orderqueue")
     window:SetClampedToScreen(true)
@@ -294,12 +294,12 @@ function Module:DrawQueueWindow()
     tinsert(UISpecialFrames, "IBOrderQueueWindow")
 
     -- Progress label
-    local progressLabel = StdUi:Label(window, "", 12, nil, 300, 14)
+    local progressLabel = UI:Label(window, "", 12, nil, 300, 14)
     progressLabel:SetPoint("TOPLEFT", window, "TOPLEFT", 15, -30)
     self.progressLabel = progressLabel
 
     -- Add order button (opens input dialog)
-    local addBtn = StdUi:Button(window, 80, 22, "Add Order")
+    local addBtn = UI:Button(window, 80, 22, "Add Order")
     addBtn:SetPoint("TOPRIGHT", window, "TOPRIGHT", -15, -27)
     addBtn:SetScript("OnClick", function()
         Module:ShowAddOrderDialog()
@@ -318,17 +318,17 @@ function Module:DrawQueueWindow()
     self.queueRows = {}
 
     -- Bottom buttons
-    local processBtn = StdUi:Button(window, 100, 25, "Process Current")
+    local processBtn = UI:Button(window, 100, 25, "Process Current")
     processBtn:SetPoint("BOTTOMLEFT", window, "BOTTOMLEFT", 15, 10)
     processBtn:SetScript("OnClick", function() Module:ProcessCurrentOrder() end)
     self.processBtn = processBtn
 
-    local nextBtn = StdUi:Button(window, 100, 25, "Next Order")
+    local nextBtn = UI:Button(window, 100, 25, "Next Order")
     nextBtn:SetPoint("LEFT", processBtn, "RIGHT", 10, 0)
     nextBtn:SetScript("OnClick", function() Module:NextOrder() end)
     self.nextBtn = nextBtn
 
-    local clearBtn = StdUi:Button(window, 80, 25, "Clear All")
+    local clearBtn = UI:Button(window, 80, 25, "Clear All")
     clearBtn:SetPoint("BOTTOMRIGHT", window, "BOTTOMRIGHT", -15, 10)
     clearBtn:SetScript("OnClick", function()
         StaticPopup_Show("IB_ORDERQUEUE_CLEAR")
@@ -356,8 +356,8 @@ end
 
 function Module:ShowAddOrderDialog()
     if not self.addDialog then
-        local StdUi = LibStub("StdUi")
-        local dialog = StdUi:Window(UIParent, 420, 200, "Add Order to Queue")
+        local UI = IBTools.UI
+        local dialog = UI:Window(UIParent, 420, 200, "Add Order to Queue")
         dialog:SetFrameStrata("DIALOG")
         dialog:SetFrameLevel(IBTools:GetNextFrameLevel())
         IBTools:RegisterWindow(dialog, nil)
@@ -367,17 +367,17 @@ function Module:ShowAddOrderDialog()
         _G["IBOrderQueueAddDialog"] = dialog
         tinsert(UISpecialFrames, "IBOrderQueueAddDialog")
 
-        local instrLabel = StdUi:Label(dialog, "Paste an [IBOrder:1] import string:", nil, nil, 390, 14)
+        local instrLabel = UI:Label(dialog, "Paste an [IBOrder:1] import string:", nil, nil, 390, 14)
         instrLabel:SetPoint("TOPLEFT", dialog, "TOPLEFT", 15, -35)
 
-        local inputBox = StdUi:MultiLineBox(dialog, 390, 80)
+        local inputBox = UI:MultiLineBox(dialog, 390, 80)
         inputBox:SetPoint("TOPLEFT", dialog, "TOPLEFT", 15, -53)
 
-        local errorLabel = StdUi:Label(dialog, "", nil, nil, 390, 14)
+        local errorLabel = UI:Label(dialog, "", nil, nil, 390, 14)
         errorLabel:SetPoint("TOPLEFT", inputBox, "BOTTOMLEFT", 0, -5)
         errorLabel:SetTextColor(1.0, 0.2, 0.2, 1.0)
 
-        local addBtn = StdUi:Button(dialog, 80, 25, "Add")
+        local addBtn = UI:Button(dialog, 80, 25, "Add")
         addBtn:SetPoint("BOTTOMRIGHT", dialog, "BOTTOMRIGHT", -15, 10)
         addBtn:SetScript("OnClick", function()
             local text = inputBox.editBox:GetText() or ""
@@ -391,7 +391,7 @@ function Module:ShowAddOrderDialog()
             dialog:Hide()
         end)
 
-        local cancelBtn = StdUi:Button(dialog, 80, 25, "Cancel")
+        local cancelBtn = UI:Button(dialog, 80, 25, "Cancel")
         cancelBtn:SetPoint("BOTTOMLEFT", dialog, "BOTTOMLEFT", 15, 10)
         cancelBtn:SetScript("OnClick", function() dialog:Hide() end)
 

@@ -106,7 +106,7 @@ function IBTools:GetNextFrameLevel()
 end
 
 --- Hook a window so it promotes to front on every Show and saves position+size on drag.
---- @param window Frame  The StdUi:Window frame
+--- @param window Frame  The window, of IBTools.UI
 --- @param posKey string|nil  Key in db.char.windowPositions (nil = skip position persistence)
 function IBTools:RegisterWindow(window, posKey)
     -- Promote to top on every show (fixes z-order: first-opened no longer stuck behind later windows)
@@ -173,7 +173,7 @@ function IBTools:MailTarget(fullName)
     return name .. "-" .. RealmOfAName(realm)
 end
 
---- A button that can be pressed or not. The library draws the difference in these two only.
+--- A button that can be pressed or not.
 function IBTools:SetEnabled(button, yes)
     if yes then button:Enable() else button:Disable() end
 end
@@ -346,8 +346,8 @@ end
 
 function IBTools:ShowCopyDialog(title, text, instruction)
     if not self._copyDialog then
-        local StdUi = LibStub("StdUi")
-        local dialog = StdUi:Window(UIParent, 500, 180, title or "Copy")
+        local UI = IBTools.UI
+        local dialog = UI:Window(UIParent, 500, 180, title or "Copy")
         dialog:SetFrameStrata("DIALOG")
         dialog:SetFrameLevel(self:GetNextFrameLevel())
         IBTools:RegisterWindow(dialog, nil)
@@ -357,16 +357,16 @@ function IBTools:ShowCopyDialog(title, text, instruction)
         _G["IBCopyDialog"] = dialog
         tinsert(UISpecialFrames, "IBCopyDialog")
 
-        local instrLabel = StdUi:Label(dialog, instruction or "Copy the text below (Ctrl+A then Ctrl+C):", nil, nil, 470, 14)
+        local instrLabel = UI:Label(dialog, instruction or "Copy the text below (Ctrl+A then Ctrl+C):", nil, nil, 470, 14)
         instrLabel:SetPoint("TOPLEFT", dialog, "TOPLEFT", 15, -35)
 
-        local editBox = StdUi:EditBox(dialog, 470, 28)
+        local editBox = UI:EditBox(dialog, 470, 28)
         editBox:SetPoint("TOPLEFT", dialog, "TOPLEFT", 15, -55)
 
-        local discordLabel = StdUi:Label(dialog, "", nil, nil, 470, 30)
+        local discordLabel = UI:Label(dialog, "", nil, nil, 470, 30)
         discordLabel:SetPoint("TOPLEFT", editBox, "BOTTOMLEFT", 0, -10)
 
-        local closeBtn = StdUi:Button(dialog, 80, 25, "Close")
+        local closeBtn = UI:Button(dialog, 80, 25, "Close")
         closeBtn:SetPoint("BOTTOMRIGHT", dialog, "BOTTOMRIGHT", -15, 10)
         closeBtn:SetScript("OnClick", function() dialog:Hide() end)
 
@@ -653,7 +653,7 @@ local MENU_ITEMS = {
 function IBTools:CreatePopupMenu()
     if popupMenu then return popupMenu end
 
-    local StdUi = LibStub("StdUi")
+    local UI = IBTools.UI
     local ITEM_HEIGHT = 22
     local ITEM_WIDTH = 150
     local PADDING = 6
@@ -663,7 +663,7 @@ function IBTools:CreatePopupMenu()
     frame:SetFrameStrata("TOOLTIP")
     frame:SetClampedToScreen(true)
     frame:SetSize(ITEM_WIDTH + PADDING * 2, 10)
-    StdUi:ApplyBackdrop(frame)
+    UI:ApplyBackdrop(frame)
     frame:Hide()
 
     -- Close when clicking elsewhere
@@ -679,7 +679,7 @@ function IBTools:CreatePopupMenu()
     end)
 
     -- Title
-    local title = StdUi:Label(frame, "|cff00d4ffInfinityBoost Tools|r", nil, nil, ITEM_WIDTH, 16)
+    local title = UI:Label(frame, "|cff00d4ffInfinityBoost Tools|r", nil, nil, ITEM_WIDTH, 16)
     title:SetPoint("TOP", frame, "TOP", 0, -PADDING)
     title:SetJustifyH("CENTER")
     contentHeight = contentHeight + 16 + PADDING
@@ -694,7 +694,7 @@ function IBTools:CreatePopupMenu()
             sep:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -PADDING, -(contentHeight + 4))
             contentHeight = contentHeight + 9
         else
-            local btn = StdUi:Button(frame, ITEM_WIDTH, ITEM_HEIGHT, item.label)
+            local btn = UI:Button(frame, ITEM_WIDTH, ITEM_HEIGHT, item.label)
             btn:SetPoint("TOP", frame, "TOP", 0, -contentHeight)
             btn:SetScript("OnClick", function()
                 frame:Hide()
@@ -826,8 +826,8 @@ function IBTools:CalcSummary(history)
 end
 
 function IBTools:DrawStatsWindow()
-    local StdUi = LibStub("StdUi")
-    local window = StdUi:Window(UIParent, 700, 560, "|cff00d4ffInfinityBoost|r Statistics")
+    local UI = IBTools.UI
+    local window = UI:Window(UIParent, 700, 560, "|cff00d4ffInfinityBoost|r Statistics")
     window:SetFrameLevel(self:GetNextFrameLevel())
     IBTools:RegisterWindow(window, "stats")
     window:SetClampedToScreen(true)
@@ -841,7 +841,7 @@ function IBTools:DrawStatsWindow()
     local headerBg = CreateFrame("Frame", nil, window, "BackdropTemplate")
     headerBg:SetSize(W, 80)
     headerBg:SetPoint("TOPLEFT", window, "TOPLEFT", 15, yOffset)
-    StdUi:ApplyBackdrop(headerBg)
+    UI:ApplyBackdrop(headerBg)
 
     local colWidth = math.floor(W / 3)
     local headers = { "Today", "7-Day Avg", "30-Day Total" }
@@ -849,19 +849,19 @@ function IBTools:DrawStatsWindow()
 
     for i, title in ipairs(headers) do
         local x = (i - 1) * colWidth + 10
-        local hdr = StdUi:Label(headerBg, "|cff00d4ff" .. title .. "|r", 12)
+        local hdr = UI:Label(headerBg, "|cff00d4ff" .. title .. "|r", 12)
         hdr:SetPoint("TOPLEFT", headerBg, "TOPLEFT", x, -5)
 
-        local macLabel = StdUi:Label(headerBg, "Macros: 0", 11)
+        local macLabel = UI:Label(headerBg, "Macros: 0", 11)
         macLabel:SetPoint("TOPLEFT", headerBg, "TOPLEFT", x, -22)
 
-        local goldOutLabel = StdUi:Label(headerBg, "Gold Out: 0g", 11)
+        local goldOutLabel = UI:Label(headerBg, "Gold Out: 0g", 11)
         goldOutLabel:SetPoint("TOPLEFT", headerBg, "TOPLEFT", x, -36)
 
-        local goldInLabel = StdUi:Label(headerBg, "Gold In: 0g", 11)
+        local goldInLabel = UI:Label(headerBg, "Gold In: 0g", 11)
         goldInLabel:SetPoint("TOPLEFT", headerBg, "TOPLEFT", x, -50)
 
-        local netLabel = StdUi:Label(headerBg, "Net: 0g", 11)
+        local netLabel = UI:Label(headerBg, "Net: 0g", 11)
         netLabel:SetPoint("TOPLEFT", headerBg, "TOPLEFT", x, -64)
 
         self._statsSummaryLabels[i] = { mac = macLabel, goldOut = goldOutLabel, goldIn = goldInLabel, net = netLabel }
@@ -869,7 +869,7 @@ function IBTools:DrawStatsWindow()
     yOffset = yOffset - 90
 
     -- Chart section
-    local chartLabel = StdUi:Label(window, "|cff00d4ffDaily Activity (30 days)|r", 12)
+    local chartLabel = UI:Label(window, "|cff00d4ffDaily Activity (30 days)|r", 12)
     chartLabel:SetPoint("TOPLEFT", window, "TOPLEFT", 15, yOffset)
 
     -- Metric dropdown
@@ -880,7 +880,7 @@ function IBTools:DrawStatsWindow()
         { text = "Net Gold", value = "netGold" },
         { text = "Trades", value = "trades" },
     }
-    local metricDropdown = StdUi:Dropdown(window, 120, 22, metricOptions)
+    local metricDropdown = UI:Dropdown(window, 120, 22, metricOptions)
     metricDropdown:SetPoint("TOPLEFT", window, "TOPLEFT", 200, yOffset + 2)
     metricDropdown:SetValue("macrosSent")
     metricDropdown.OnValueChanged = function()
@@ -894,7 +894,7 @@ function IBTools:DrawStatsWindow()
     local chartFrame = CreateFrame("Frame", nil, window, "BackdropTemplate")
     chartFrame:SetSize(W, chartHeight + 20)
     chartFrame:SetPoint("TOPLEFT", window, "TOPLEFT", 15, yOffset)
-    StdUi:ApplyBackdrop(chartFrame)
+    UI:ApplyBackdrop(chartFrame)
     -- X-axis day labels
     local xLabelPositions = { 1, 5, 10, 15, 20, 25, 30 }
     local barWidth = math.floor(W / 30) - 2
@@ -911,7 +911,7 @@ function IBTools:DrawStatsWindow()
     yOffset = yOffset - chartHeight - 30
 
     -- Day breakdown table header
-    local tableHeader = StdUi:Label(window, "|cff00d4ffDaily Breakdown|r", 12)
+    local tableHeader = UI:Label(window, "|cff00d4ffDaily Breakdown|r", 12)
     tableHeader:SetPoint("TOPLEFT", window, "TOPLEFT", 15, yOffset)
     yOffset = yOffset - 18
 
@@ -919,7 +919,7 @@ function IBTools:DrawStatsWindow()
     local cols = { { "Date", 90 }, { "Macros", 60 }, { "Gold Out", 80 }, { "Gold In", 80 }, { "Trades", 55 }, { "Whispers", 65 }, { "Net", 80 } }
     local colX = 15
     for _, col in ipairs(cols) do
-        local lbl = StdUi:Label(window, "|cffaaaaaa" .. col[1] .. "|r", 10)
+        local lbl = UI:Label(window, "|cffaaaaaa" .. col[1] .. "|r", 10)
         lbl:SetPoint("TOPLEFT", window, "TOPLEFT", colX, yOffset)
         colX = colX + col[2]
     end
@@ -942,32 +942,32 @@ function IBTools:DrawStatsWindow()
     local detailBg = CreateFrame("Frame", nil, window, "BackdropTemplate")
     detailBg:SetSize(W, 30)
     detailBg:SetPoint("TOPLEFT", window, "TOPLEFT", 15, yOffset)
-    StdUi:ApplyBackdrop(detailBg)
+    UI:ApplyBackdrop(detailBg)
 
-    local detailLabel = StdUi:Label(detailBg, "|cff888888Click a day in the table above to see details|r", 11)
+    local detailLabel = UI:Label(detailBg, "|cff888888Click a day in the table above to see details|r", 11)
     detailLabel:SetPoint("LEFT", detailBg, "LEFT", 10, 0)
     self._statsDetailLabel = detailLabel
     self._statsDetailBg = detailBg
     yOffset = yOffset - 35
 
     -- Bottom buttons
-    local exportBtn = StdUi:Button(window, 90, 25, "Export CSV")
+    local exportBtn = UI:Button(window, 90, 25, "Export CSV")
     exportBtn:SetPoint("BOTTOMLEFT", window, "BOTTOMLEFT", 15, 10)
     exportBtn:SetScript("OnClick", function() self:ExportStatsCSV() end)
 
-    local resetBtn = StdUi:Button(window, 90, 25, "Reset Today")
+    local resetBtn = UI:Button(window, 90, 25, "Reset Today")
     resetBtn:SetPoint("LEFT", exportBtn, "RIGHT", 10, 0)
     resetBtn:SetScript("OnClick", function()
         StaticPopup_Show("IB_STATS_RESET_TODAY")
     end)
 
-    local clearBtn = StdUi:Button(window, 100, 25, "Clear History")
+    local clearBtn = UI:Button(window, 100, 25, "Clear History")
     clearBtn:SetPoint("LEFT", resetBtn, "RIGHT", 10, 0)
     clearBtn:SetScript("OnClick", function()
         StaticPopup_Show("IB_STATS_CLEAR_HISTORY")
     end)
 
-    local refreshBtn = StdUi:Button(window, 80, 25, "Refresh")
+    local refreshBtn = UI:Button(window, 80, 25, "Refresh")
     refreshBtn:SetPoint("BOTTOMRIGHT", window, "BOTTOMRIGHT", -15, 10)
     refreshBtn:SetScript("OnClick", function() self:RefreshStatsWindow() end)
 
@@ -1251,8 +1251,8 @@ function IBTools:ToggleSettings()
 end
 
 function IBTools:DrawSettingsPanel()
-    local StdUi = LibStub("StdUi")
-    local window = StdUi:Window(UIParent, 400, 640, "|cff00d4ffInfinityBoost|r Settings")
+    local UI = IBTools.UI
+    local window = UI:Window(UIParent, 400, 640, "|cff00d4ffInfinityBoost|r Settings")
     window:SetFrameLevel(IBTools:GetNextFrameLevel())
     IBTools:RegisterWindow(window, "settings")
     window:SetClampedToScreen(true)
@@ -1263,12 +1263,12 @@ function IBTools:DrawSettingsPanel()
     local yOffset = -35
 
     -- Section: General
-    local generalHeader = StdUi:Label(window, "|cff00d4ffGeneral|r", 14)
+    local generalHeader = UI:Label(window, "|cff00d4ffGeneral|r", 14)
     generalHeader:SetPoint("TOPLEFT", window, "TOPLEFT", 15, yOffset)
     yOffset = yOffset - 22
 
     -- Minimap icon toggle
-    local minimapCheck = StdUi:Checkbox(window, "Show minimap icon")
+    local minimapCheck = UI:Checkbox(window, "Show minimap icon")
     minimapCheck:SetPoint("TOPLEFT", window, "TOPLEFT", 15, yOffset)
     minimapCheck:SetChecked(not self.db.global.minimapIcon.hide)
     minimapCheck:HookScript("OnClick", function()
@@ -1283,15 +1283,15 @@ function IBTools:DrawSettingsPanel()
     yOffset = yOffset - 28
 
     -- Section: Macro Settings
-    local macroHeader = StdUi:Label(window, "|cff00d4ffMacro Settings|r", 14)
+    local macroHeader = UI:Label(window, "|cff00d4ffMacro Settings|r", 14)
     macroHeader:SetPoint("TOPLEFT", window, "TOPLEFT", 15, yOffset)
     yOffset = yOffset - 22
 
     -- Default cooldown
-    local cdLabel = StdUi:Label(window, "Default cooldown (seconds):")
+    local cdLabel = UI:Label(window, "Default cooldown (seconds):")
     cdLabel:SetPoint("TOPLEFT", window, "TOPLEFT", 15, yOffset)
 
-    local cdBox = StdUi:EditBox(window, 60, 24, "")
+    local cdBox = UI:EditBox(window, 60, 24, "")
     cdBox:SetPoint("LEFT", cdLabel, "RIGHT", 10, 0)
     cdBox:SetNumeric(true)
     cdBox:HookScript("OnEditFocusLost", function(box)
@@ -1306,7 +1306,7 @@ function IBTools:DrawSettingsPanel()
     yOffset = yOffset - 30
 
     -- Default channel
-    local chanLabel = StdUi:Label(window, "Default channel:")
+    local chanLabel = UI:Label(window, "Default channel:")
     chanLabel:SetPoint("TOPLEFT", window, "TOPLEFT", 15, yOffset)
 
     local chanOptions = {
@@ -1318,7 +1318,7 @@ function IBTools:DrawSettingsPanel()
         { text = "Party", value = "PARTY" },
         { text = "Guild", value = "GUILD" },
     }
-    local chanDropdown = StdUi:Dropdown(window, 120, 24, chanOptions)
+    local chanDropdown = UI:Dropdown(window, 120, 24, chanOptions)
     chanDropdown:SetPoint("LEFT", chanLabel, "RIGHT", 10, 0)
     chanDropdown.OnValueChanged = function(_, val)
         self.db.global.macroSettings.defaultChannel = val
@@ -1327,7 +1327,7 @@ function IBTools:DrawSettingsPanel()
     yOffset = yOffset - 30
 
     -- Rotation enabled
-    local rotCheck = StdUi:Checkbox(window, "Enable macro rotation")
+    local rotCheck = UI:Checkbox(window, "Enable macro rotation")
     rotCheck:SetPoint("TOPLEFT", window, "TOPLEFT", 15, yOffset)
     rotCheck:HookScript("OnClick", function()
         self.db.global.macroSettings.rotationEnabled = rotCheck:GetChecked()
@@ -1336,14 +1336,14 @@ function IBTools:DrawSettingsPanel()
     yOffset = yOffset - 28
 
     -- Rotation mode
-    local rotLabel = StdUi:Label(window, "Rotation mode:")
+    local rotLabel = UI:Label(window, "Rotation mode:")
     rotLabel:SetPoint("TOPLEFT", window, "TOPLEFT", 15, yOffset)
 
     local rotOptions = {
         { text = "Sequential", value = "sequential" },
         { text = "Random", value = "random" },
     }
-    local rotDropdown = StdUi:Dropdown(window, 120, 24, rotOptions)
+    local rotDropdown = UI:Dropdown(window, 120, 24, rotOptions)
     rotDropdown:SetPoint("LEFT", rotLabel, "RIGHT", 10, 0)
     rotDropdown.OnValueChanged = function(_, val)
         self.db.global.macroSettings.rotationMode = val
@@ -1352,15 +1352,15 @@ function IBTools:DrawSettingsPanel()
     yOffset = yOffset - 35
 
     -- Section: Sync Settings
-    local syncHeader = StdUi:Label(window, "|cff00d4ffBNet Sync|r", 14)
+    local syncHeader = UI:Label(window, "|cff00d4ffBNet Sync|r", 14)
     syncHeader:SetPoint("TOPLEFT", window, "TOPLEFT", 15, yOffset)
     yOffset = yOffset - 22
 
     -- Sync password
-    local pwLabel = StdUi:Label(window, "Sync password:")
+    local pwLabel = UI:Label(window, "Sync password:")
     pwLabel:SetPoint("TOPLEFT", window, "TOPLEFT", 15, yOffset)
 
-    local pwBox = StdUi:EditBox(window, 120, 24, "")
+    local pwBox = UI:EditBox(window, 120, 24, "")
     pwBox:SetPoint("LEFT", pwLabel, "RIGHT", 10, 0)
     pwBox:HookScript("OnEditFocusLost", function(box)
         local pw = box:GetText()
@@ -1377,10 +1377,10 @@ function IBTools:DrawSettingsPanel()
     yOffset = yOffset - 30
 
     -- Sync interval
-    local intLabel = StdUi:Label(window, "Sync interval (seconds):")
+    local intLabel = UI:Label(window, "Sync interval (seconds):")
     intLabel:SetPoint("TOPLEFT", window, "TOPLEFT", 15, yOffset)
 
-    local intBox = StdUi:EditBox(window, 60, 24, "")
+    local intBox = UI:EditBox(window, 60, 24, "")
     intBox:SetPoint("LEFT", intLabel, "RIGHT", 10, 0)
     intBox:SetNumeric(true)
     intBox:HookScript("OnEditFocusLost", function(box)
@@ -1398,10 +1398,10 @@ function IBTools:DrawSettingsPanel()
     yOffset = yOffset - 30
 
     -- Sync tag
-    local tagLabel = StdUi:Label(window, "BNet friend note tag:")
+    local tagLabel = UI:Label(window, "BNet friend note tag:")
     tagLabel:SetPoint("TOPLEFT", window, "TOPLEFT", 15, yOffset)
 
-    local tagBox = StdUi:EditBox(window, 100, 24, "")
+    local tagBox = UI:EditBox(window, 100, 24, "")
     tagBox:SetPoint("LEFT", tagLabel, "RIGHT", 10, 0)
     tagBox:HookScript("OnEditFocusLost", function(box)
         local val = box:GetText()
@@ -1415,15 +1415,15 @@ function IBTools:DrawSettingsPanel()
     yOffset = yOffset - 35
 
     -- Section: Log Settings
-    local logHeader = StdUi:Label(window, "|cff00d4ffLog Settings|r", 14)
+    local logHeader = UI:Label(window, "|cff00d4ffLog Settings|r", 14)
     logHeader:SetPoint("TOPLEFT", window, "TOPLEFT", 15, yOffset)
     yOffset = yOffset - 22
 
     -- Mail log retention
-    local mailRetLabel = StdUi:Label(window, "Mail log max entries:")
+    local mailRetLabel = UI:Label(window, "Mail log max entries:")
     mailRetLabel:SetPoint("TOPLEFT", window, "TOPLEFT", 15, yOffset)
 
-    local mailRetBox = StdUi:EditBox(window, 60, 24, "")
+    local mailRetBox = UI:EditBox(window, 60, 24, "")
     mailRetBox:SetPoint("LEFT", mailRetLabel, "RIGHT", 10, 0)
     mailRetBox:SetNumeric(true)
     mailRetBox:HookScript("OnEditFocusLost", function(box)
@@ -1438,10 +1438,10 @@ function IBTools:DrawSettingsPanel()
     yOffset = yOffset - 30
 
     -- Trade log retention
-    local tradeRetLabel = StdUi:Label(window, "Trade log max entries:")
+    local tradeRetLabel = UI:Label(window, "Trade log max entries:")
     tradeRetLabel:SetPoint("TOPLEFT", window, "TOPLEFT", 15, yOffset)
 
-    local tradeRetBox = StdUi:EditBox(window, 60, 24, "")
+    local tradeRetBox = UI:EditBox(window, 60, 24, "")
     tradeRetBox:SetPoint("LEFT", tradeRetLabel, "RIGHT", 10, 0)
     tradeRetBox:SetNumeric(true)
     tradeRetBox:HookScript("OnEditFocusLost", function(box)
@@ -1456,30 +1456,30 @@ function IBTools:DrawSettingsPanel()
     yOffset = yOffset - 35
 
     -- Section: Discord Integration
-    local discordHeader = StdUi:Label(window, "|cff00d4ffDiscord Integration|r", 14)
+    local discordHeader = UI:Label(window, "|cff00d4ffDiscord Integration|r", 14)
     discordHeader:SetPoint("TOPLEFT", window, "TOPLEFT", 15, yOffset)
     yOffset = yOffset - 22
 
     -- Verification status (read-only)
-    local verifyStatusLabel = StdUi:Label(window, "Status:")
+    local verifyStatusLabel = UI:Label(window, "Status:")
     verifyStatusLabel:SetPoint("TOPLEFT", window, "TOPLEFT", 15, yOffset)
 
-    local verifyStatusValue = StdUi:Label(window, "", nil, nil, 250, 14)
+    local verifyStatusValue = UI:Label(window, "", nil, nil, 250, 14)
     verifyStatusValue:SetPoint("LEFT", verifyStatusLabel, "RIGHT", 10, 0)
     self._settingsVerifyStatus = verifyStatusValue
     yOffset = yOffset - 22
 
     -- Linked character (read-only)
-    local charLabel = StdUi:Label(window, "Character:")
+    local charLabel = UI:Label(window, "Character:")
     charLabel:SetPoint("TOPLEFT", window, "TOPLEFT", 15, yOffset)
 
-    local charValue = StdUi:Label(window, "", nil, nil, 250, 14)
+    local charValue = UI:Label(window, "", nil, nil, 250, 14)
     charValue:SetPoint("LEFT", charLabel, "RIGHT", 10, 0)
     self._settingsCharValue = charValue
     yOffset = yOffset - 28
 
     -- Verify / Re-verify button
-    local verifyBtn = StdUi:Button(window, 120, 25, "Verify Character")
+    local verifyBtn = UI:Button(window, 120, 25, "Verify Character")
     verifyBtn:SetPoint("TOPLEFT", window, "TOPLEFT", 15, yOffset)
     verifyBtn:SetScript("OnClick", function()
         self:HandleVerifyCommand()
@@ -1487,7 +1487,7 @@ function IBTools:DrawSettingsPanel()
     self._settingsVerifyBtn = verifyBtn
 
     -- Reset verification button (for re-verify)
-    local resetBtn = StdUi:Button(window, 120, 25, "Reset & Re-verify")
+    local resetBtn = UI:Button(window, 120, 25, "Reset & Re-verify")
     resetBtn:SetPoint("LEFT", verifyBtn, "RIGHT", 10, 0)
     resetBtn:SetScript("OnClick", function()
         self.db.char.verified = false
