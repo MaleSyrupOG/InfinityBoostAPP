@@ -153,7 +153,7 @@ async def _book(world) -> None:
     world.api.responses["create_order"] = {"order_number": NUMBER, "advertiser_cut": 5, "commission_rate_display": "15%"}
     world.bot.cogs["OrdersCog"] = OrdersCog(world.bot)
     form = BookOrderModal(SimpleNamespace(api=world.api, bot=world.bot))
-    fill(form, customer_discord_id="222", service_description=LINKS, character_info="Thrall - Draenor", total_gold="5000", notes="")
+    fill(form, customer_discord_id="222", service_description=LINKS, character_info="Thrall - Draenor (EU/Horde)", total_gold="5000", notes="")
     await form.on_submit(world.event)
 
 

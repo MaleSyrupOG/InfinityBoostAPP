@@ -19,9 +19,10 @@ logger = logging.getLogger(__name__)
 
 MOST = 20  # orders in one message: Discord takes 25 fields
 
-# "CharName - Realm (EU/Horde)". The region and the faction are in the last parentheses: a realm can have its own.
+# "CharName - Realm (EU/Horde)". The region and the faction are in the last parentheses: a realm can have its own. Both are asked for, as in
+# every other form: who receives the gold, and who can invite the customer in the game, depend on them.
 _CHARACTER = re.compile(
-    r"(?P<name>.+?) - (?P<realm>[^/]+?)(?:\s*\(\s*(?P<region>EU|US|KR|TW)?\s*/?\s*(?P<faction>Alliance|Horde)?\s*\))?",
+    r"(?P<name>.+?) - (?P<realm>[^/]+?)\s*\(\s*(?P<region>EU|US|KR|TW)\s*/\s*(?P<faction>Alliance|Horde)\s*\)",
     re.IGNORECASE,
 )
 
@@ -98,12 +99,12 @@ class BookOrderModal(discord.ui.Modal, title="Book Order for Customer"):
         character = _CHARACTER.fullmatch(self.character_info.value.strip())
         if not character:
             await interaction.followup.send(
-                "Write the character as `CharName - Realm (EU/Horde)`. The region is EU, US, KR or TW.", ephemeral=True,
+                "Write the character as `CharName - Realm (EU/Horde)`. The region is EU, US, KR or TW, and the faction Alliance or Horde.",
+                ephemeral=True,
             )
             return
         character_name, character_realm = character["name"], character["realm"]
-        region = (character["region"] or "eu").lower()
-        faction = (character["faction"] or "horde").lower()
+        region, faction = character["region"].lower(), character["faction"].lower()
 
         # Create order via API with advertiser_discord_id. It checks the customer, the character and the realm.
         order_data = {

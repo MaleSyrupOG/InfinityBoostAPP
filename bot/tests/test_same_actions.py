@@ -455,7 +455,7 @@ async def test_the_ticket_of_a_booked_order_has_its_name_and_the_whole_request(f
     )
     form = BookOrderModal(SimpleNamespace(api=fake_api, bot=fake_bot))
     for name, value in {
-        "customer_discord_id": "222", "service_description": asked, "character_info": "Thrall - Draenor", "total_gold": "70000",
+        "customer_discord_id": "222", "service_description": asked, "character_info": "Thrall - Draenor (EU/Horde)", "total_gold": "70000",
         "notes": "",
     }.items():
         getattr(form, name)._value = value

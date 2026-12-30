@@ -127,10 +127,6 @@ def book(backend, fake_bot, fake_guild, booster_member):
     ("Жанна - Гордунни (EU / Alliance)", ("Жанна", "Гордунни", "eu", "alliance")),
     ("전사님 - 아즈샤라 (KR/Horde)", ("전사님", "아즈샤라", "kr", "horde")),
     ("Thrall - Aggra (Português) (EU/Alliance)", ("Thrall", "Aggra (Português)", "eu", "alliance")),
-    ("Thrall - Aggra (Português)", ("Thrall", "Aggra (Português)", "eu", "horde")),
-    ("Thrall - Draenor (TW)", ("Thrall", "Draenor", "tw", "horde")),
-    ("Thrall - Draenor (Alliance)", ("Thrall", "Draenor", "eu", "alliance")),
-    ("Thrall - Draenor", ("Thrall", "Draenor", "eu", "horde")),
 ])
 async def test_the_character_gets_to_the_api_as_it_was_written(written, read, book, backend):
     backend.answers["post", "/bot/orders"] = (200, {
@@ -147,11 +143,14 @@ async def test_the_character_gets_to_the_api_as_it_was_written(written, read, bo
 @pytest.mark.parametrize("written", [
     "Thrall-Draenor", "Thrall", "Thrall Draenor (EU/Horde)", "Thrall - Draenor (MX/Horde)", "Thrall - Draenor (EU/Hrode)",
     "Thrall - (EU/Horde)",
+    # Who receives the gold and who can invite them depend on the two
+    "Thrall - Draenor", "Thrall - Aggra (Português)", "Thrall - Draenor (TW)", "Thrall - Draenor (Alliance)", "Thrall - Draenor (/Horde)",
+    "Thrall - Draenor (EU/)", "Thrall - Draenor ()",
 ])
 async def test_nothing_is_guessed_about_the_character(written, book, backend):
-    """The realm was booked as "Unknown" and the region as EU, with a payment ticket for the customer."""
+    """The realm was booked as "Unknown", the region as EU and the faction as Horde, with a payment ticket for the customer."""
     assert await book(character_info=written) == [
-        "Write the character as `CharName - Realm (EU/Horde)`. The region is EU, US, KR or TW."
+        "Write the character as `CharName - Realm (EU/Horde)`. The region is EU, US, KR or TW, and the faction Alliance or Horde."
     ]
     assert backend.asked == []
 

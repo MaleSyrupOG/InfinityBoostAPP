@@ -303,7 +303,7 @@ class BotOrderCreate(BaseModel):
     character_name: CharacterName
     character_realm: RealmName
     region: str = Field(..., max_length=10)
-    faction: str = Field("horde", max_length=10)
+    faction: str = Field(..., max_length=10)
     notes: OrderNotes | None = Field(None, max_length=2000)
     # The price of the service, before the loyalty discount: the route works it out and refuses another one.
     total_gold: int = Field(..., le=999_999_999)

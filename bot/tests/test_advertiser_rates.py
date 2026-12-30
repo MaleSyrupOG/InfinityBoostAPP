@@ -67,7 +67,7 @@ def book(ask, backend, fake_bot):  # noqa: F811
         backend.answers["post", "/bot/orders"] = (200, {"order_number": NUMBER, **made})
         form = BookOrderModal(SimpleNamespace(api=fake_bot.shared_api, bot=fake_bot))
         for name, value in {
-            "customer_discord_id": "222", "service_description": "A raid", "character_info": "Thrall - Draenor", "total_gold": "500000",
+            "customer_discord_id": "222", "service_description": "A raid", "character_info": "Thrall - Draenor (EU/Horde)", "total_gold": "500000",
             "notes": "",
         }.items():
             getattr(form, name)._value = value
