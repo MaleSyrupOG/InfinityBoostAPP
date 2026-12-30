@@ -267,7 +267,7 @@ def nothing_to_return(gold: dict) -> str | None:
     if gold["status"] != "cancelled" and not is_part:
         return (
             "Only the gold of a cancelled order is given back here, and this one is not cancelled. The gold that a dispute gave back is written "
-            "down on the page of the order, on the website."
+            "down on the page of the order, on the website. That page needs “Manage Orders” too."
         )
     if who := who_has_it(gold):
         return (

@@ -2,7 +2,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { adminApi, type Order } from '../../services/api'
 import { apiReason } from '../../utils/apiError'
 import { formatGold } from '../../utils/format'
-import { ANOTHER_ADMIN_WRITES } from '../../utils/permissions'
+import { ANOTHER_ADMIN_WRITES, whoGives } from '../../utils/permissions'
 
 /** Gold that a dispute gave back of an order that goes on, or is done: an admin gives it in the game, all at once or in parts, and writes it
  *  down here. What is cancelled and a seat of a raid run have a receipt instead (OrderRefund). */
@@ -26,7 +26,8 @@ export default function DisputeRefund({ order, canWrite, isOwn }: { order: Order
   if (!canWrite) {
     return (
       <p className="rounded-lg border border-wow-gold/30 bg-wow-gold/5 p-4 text-sm text-gray-300 break-words">
-        {says} {isOwn ? ANOTHER_ADMIN_WRITES : 'An admin of the payments writes it down.'}
+        {/* This page is for Manage Orders, and what is given is written down nowhere else */}
+        {says} {isOwn ? ANOTHER_ADMIN_WRITES : `An admin of the payments writes it down here, and needs “Manage Orders” too. ${whoGives('MANAGE_PAYMENTS')}`}
       </p>
     )
   }

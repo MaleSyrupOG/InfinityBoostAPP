@@ -12,7 +12,7 @@ Una run de raid es una salida con fecha en la que van varios clientes a la vez. 
 - **El cliente** ve las runs en la web y en Discord, con la fecha en su hora y las plazas que quedan. Compra una y su plaza queda reservada cuando se confirma el pago.
 - **El booster** se apunta con su clase y su especialización, por ejemplo Mago Fire. El rol y la armadura salen solos de ahí.
 - **El líder** acepta a quien necesita. Ve en una tabla lo que tiene y lo que falta: «Healers 3 de 4, 11 de 20 llevan placas».
-- **La noche de la raid** el líder pulsa **Start**. Al acabar cuenta cómo fue, y un administrador la cierra. Entonces se guarda lo que cobra cada uno, y se paga en Booster Pays como siempre.
+- **La noche de la raid** el líder pulsa **Start**. Al acabar cuenta cómo fue, y un administrador la cierra. Entonces se guarda lo que cobra cada uno, y se paga en Booster Payouts como siempre.
 
 ### La run RUN-12, de principio a fin
 
@@ -25,7 +25,7 @@ Raid en heroico, sábado a las 20:00, 8 plazas y 20 boosters (2 tanques, 4 heale
 | Viernes, 20:00 | Lee «8/8 plazas, 19/20 boosters»: sigue, la mueve o la cancela | Cubre el hueco | | Desde esta hora ya no recupera el oro si cancela. Se le recordó 12 horas antes |
 | Sábado, 19:00 | | Comprueba quién está | Recordatorio, con un botón para decir que no puede | Recordatorio, con su personaje y el nombre del líder |
 | Sábado, 20:00 | | **Start**: marca quién ha venido | Juega | Juega |
-| Al acabar | Revisa y pulsa **Close run** | **Report**: jefes, ausentes y si cayó el objeto pagado | Lee qué se ha dicho de él y puede avisar si está mal. Después se le paga en Booster Pays | Lo mismo. Después recupera lo que le toque y opina |
+| Al acabar | Revisa y pulsa **Close run** | **Report**: jefes, ausentes y si cayó el objeto pagado | Lee qué se ha dicho de él y puede avisar si está mal. Después se le paga en Booster Payouts | Lo mismo. Después recupera lo que le toque y opina |
 
 ### Ejemplo con números
 
@@ -115,7 +115,7 @@ Siguen valiendo las de los [pedidos de grupo](2026-12-27-pedidos-de-grupo-design
 | Las opciones de un servicio | No tienen un precio propio para cada región y no se agotan | Una lista de precios por región, con máximo |
 | Un ticket por pedido | Ocho canales para la misma noche | Un canal por run |
 
-**El pago vuelve a los pedidos al cerrar la run.** Cada booster que terminó recibe una fila (`OrderBooster`) en cada plaza, con su parte de esa plaza. Así Booster Pays, `/payout-export`, los registros, las reseñas y las disputas encuentran a cada uno donde ya miran. A cambio, 20 boosters y 8 clientes son 160 partes guardadas. Nadie las ve sueltas: cada pantalla las suma por run.
+**El pago vuelve a los pedidos al cerrar la run.** Cada booster que terminó recibe una fila (`OrderBooster`) en cada plaza, con su parte de esa plaza. Así Booster Payouts, `/payout-export`, los registros, las reseñas y las disputas encuentran a cada uno donde ya miran. A cambio, 20 boosters y 8 clientes son 160 partes guardadas. Nadie las ve sueltas: cada pantalla las suma por run.
 
 Tres reglas para que encaje:
 
@@ -336,7 +336,7 @@ Mover la run los pone a cero. Los demás avisos salen en el momento: aceptado, n
 2. **Report.** El líder escribe jefes muertos y totales, qué clientes faltaron, si se entregó cada objeto pagado y quién terminó. Puede corregirlo hasta que se cierre. Si el líder no lo hace, lo hace un administrador. Cada cliente y cada booster lee entonces su línea, y tiene **This is not right** para avisar.
 3. **Close run.** Un administrador lo revisa y cierra. El líder no lo hace solo, porque ahí se decide el oro de ocho clientes y su propio extra.
 
-**Antes de cerrar,** el administrador ve una línea por plaza con lo que se devuelve ya calculado. Puede cambiarlo. Ve también lo que cobraría cada uno, los avisos de **This is not right** y las disputas abiertas. Si aun así se deja fuera a un booster que terminó, se le paga a mano en Booster Pays y lo pone la plataforma.
+**Antes de cerrar,** el administrador ve una línea por plaza con lo que se devuelve ya calculado. Puede cambiarlo. Ve también lo que cobraría cada uno, los avisos de **This is not right** y las disputas abiertas. Si aun así se deja fuera a un booster que terminó, se le paga a mano en Booster Payouts y lo pone la plataforma.
 
 | Caso | Se devuelve |
 |---|---|
@@ -366,7 +366,7 @@ Si el cliente no vino, o no pudo recibir el objeto por su culpa, no se devuelve 
 > - Si no pudo recibir el objeto por culpa suya, no se devuelve nada de esa plaza, tampoco por los jefes que faltaron.
 > - Los jefes que faltaron se cuentan hacia abajo, en enteros, sobre la plaza sin su plus.
 > - Con 0 jefes muertos la run se puede cerrar, y entonces quien no vino no recupera nada, o cancelar, y se devuelve todo a todos.
-> - A quien se dejó fuera y terminó se le paga con **Pay them too**, en la página de la run. Recibe la misma parte que los demás, la pone la plataforma, y sale en Booster Pays como una línea más. Nadie lo decide de sí mismo, salvo el dueño.
+> - A quien se dejó fuera y terminó se le paga con **Pay them too**, en la página de la run. Recibe la misma parte que los demás, la pone la plataforma, y sale en Booster Payouts como una línea más. Nadie lo decide de sí mismo, salvo el dueño.
 > - El precio de una plaza pagada no cambia a mano, y a mano solo se devuelve oro que se pagó de más. Lo demás se decide al cerrar o con una disputa.
 > - Varias disputas resueltas antes de cerrar se suman en la misma línea.
 > - Una parte de una plaza se devuelve también desde Discord, con `/admin refund`.
@@ -396,7 +396,7 @@ share = (part − extra) // boosters que terminaron
 
 **La parte se guarda al cerrar,** y no al empezar como en un pedido de grupo. Hasta entonces no se sabe quién termina ni qué se devuelve. Antes, todas las pantallas dicen «estimado».
 
-**Booster Pays** enseña una línea por booster y run: «RUN-12 (8 seats)». Es un importe, un código y una entrega. La línea aparece cuando están cerradas todas las plazas, para que nadie pague la mitad. Por detrás usa las reservas y los recibos por pedido de hoy.
+**Booster Payouts** enseña una línea por booster y run: «RUN-12 (8 seats)». Es un importe, un código y una entrega. La línea aparece cuando están cerradas todas las plazas, para que nadie pague la mitad. Por detrás usa las reservas y los recibos por pedido de hoy.
 
 > **Construido en la parte 4:** vale lo mismo para las listas del addon, los pagos por correo, los avisos de oro pendiente y las páginas del booster. La API de los pagos da los pedidos de cada línea en `order_ids`, y rechaza que se pague solo una parte de una run. Las cuentas están en `services/raid_pay.py`, y las prueban miles de runs al azar además de las tres columnas del ejemplo.
 
@@ -420,7 +420,7 @@ En el canal de la run no se escribe nunca un precio ni un pago.
 | `/booster/raids` y su página: apuntarse, retirarse y lo que cobra | **Sign up**: enseña en privado lo que cobraría, y pide clase, especialización, personaje, si ya mató jefes y una nota. **I can't come** |
 | La tabla de la run, para el líder ahí mismo y para los administradores en `/admin/raids/:number` | **Manage**: aceptar, cambiar, sacar, elegir a otro líder, empezar y contar cómo acabó. Para los administradores, también plazas, líder, fecha, **Give the gold back**, cerrar y cancelar |
 
-Solo en la web, como hoy: la lista de precios, programar o editar una run, enviar una devolución y Booster Pays.
+Solo en la web, como hoy: la lista de precios, programar o editar una run, enviar una devolución y Booster Payouts.
 
 - **Tickets.** Una plaza sin pagar tiene su ticket de pago, como hoy. Al reservarse se cierra, y el cliente entra en `raid-12`.
 - **El canal de la run** se abre con el primer booster aceptado o la primera plaza reservada. Están el líder, los boosters aceptados, los clientes con plaza y los administradores. Un cliente que no está en el servidor no se pierde nada: su página dice la hora, quién lidera y qué personaje le invita, y entra en el canal si entra en el servidor. Quien sale de la run sale del canal. También quien ya no puede jugar, porque suspendieron su cuenta o perdió el rol: vuelve a entrar si lo recupera, y mientras tanto conserva su puesto y el líder decide. Se borra 24 horas después de cerrarla o cancelarla.
@@ -445,7 +445,7 @@ Solo en la web, como hoy: la lista de precios, programar o editar una run, envia
 >
 > - `/order-export RUN-12` invita a todos, primero a los boosters, y escribe a cada cliente que la run está a punto de empezar. `/whisper-export RUN-12` solo escribe a los clientes. Se pueden pedir a la vez pedidos y runs, y cada cliente lee lo suyo. De una run que terminó o se canceló no se invita a nadie: la respuesta lo dice.
 > - El addon 1.3.0 lee varios clientes. Uno anterior lee solo el primero. El texto de una run entera cabe también en su ventana pequeña, y los nombres con acentos llegan como son.
-> - `/payout-export RUN-12` abre de una vez los pagos de quienes terminaron, cada uno con todas sus plazas y en el personaje que eligió para cobrar. Dice a quién deja fuera y por qué, y si alguna de esas cuentas está suspendida, como en Booster Pays. El pedido de una plaza suelta no se paga: dice que se escriba su run.
+> - `/payout-export RUN-12` abre de una vez los pagos de quienes terminaron, cada uno con todas sus plazas y en el personaje que eligió para cobrar. Dice a quién deja fuera y por qué, y si alguna de esas cuentas está suspendida, como en Booster Payouts. El pedido de una plaza suelta no se paga: dice que se escriba su run.
 > - `/help` explica los botones de las runs, que no son comandos, y la guía tiene una tabla con quién hace qué desde que se programa hasta el último pago.
 > - Cuando cambia una plaza, la página abierta del líder y de los boosters también lo enseña al momento.
 > - Una demo nueva empieza con una run a medio llenar, `RUN-1`, y con las personas que hacen falta para llenar otra.
@@ -460,7 +460,7 @@ Hasta terminar la parte 4 las plazas no se vendieron. Así nadie pagaba por algo
 | **1. Precios y calendario** | Clases y especializaciones, lista de precios, programar, copiar, mover y cancelar una run vacía | Las 40 especializaciones. Tamaños y regiones. Qué deja de poder cambiarse y cuándo. Que ninguna de las vías que crean pedidos vende una raid. Que el catálogo de la web, `/services`, `/order`, `/schedule`, las dos exportaciones de precios y la API de socios enseñan «desde» |
 | **2. Boosters** | Apuntarse, líder, tabla, avisos, canal y mensajes de Discord | Dos aceptados a la vez para el último puesto. Cambiar a uno por otro. Cada aviso una vez, con el bot apagado y encendido. 40 personas en el mensaje. Cada acción, igual desde la web y desde Discord |
 | **3. Plazas** | Páginas públicas, compra en los dos lados, reserva, límite, **Give the gold back**, mover y cancelar con clientes | Con conexiones reales: última plaza, mismo objeto, cancelar contra empezar, confirmar contra cancelar la run. El saldo vuelve una vez. Una caída a mitad. Una plaza pagada no llega a ninguna cola |
-| **4. La noche y el oro** | Start, sustitutos, Report, Close, devolver una parte, disputas, Booster Pays, reseñas y cifras. `/roster-export` con la run y el addon que la invita. Se abre la venta | Las tres columnas del ejemplo. Con miles de precios, descuentos y devoluciones al azar, nunca se paga más que la parte. Cerrar dos veces, y cerrar con un informe que ya cambió. Dos devoluciones en una plaza. Una devolución pagada en parte con saldo. Un booster no lee lo que pagó un cliente. Una run cuenta como un trabajo |
+| **4. La noche y el oro** | Start, sustitutos, Report, Close, devolver una parte, disputas, Booster Payouts, reseñas y cifras. `/roster-export` con la run y el addon que la invita. Se abre la venta | Las tres columnas del ejemplo. Con miles de precios, descuentos y devoluciones al azar, nunca se paga más que la parte. Cerrar dos veces, y cerrar con un informe que ya cambió. Dos devoluciones en una plaza. Una devolución pagada en parte con saldo. Un booster no lee lo que pagó un cliente. Una run cuenta como un trabajo |
 | **5. Alrededor** | Las demás exportaciones y la guía de comandos | Una run con 8 clientes y 20 boosters, de programarla al último pago, por los dos lados |
 
 Van primero los boosters porque ahí no se mueve oro. El canal y los avisos quedan probados antes de que nadie pague.

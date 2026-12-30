@@ -1,5 +1,6 @@
 import PageTitle from '../../../components/PageTitle'
 import Avatar from '../../../components/Avatar'
+import { LinkedNumbers } from '../../../components/admin/OrderLink'
 import { formatDateTime, formatGold } from '../../../utils/format'
 import { useState, useMemo } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
@@ -604,7 +605,8 @@ export default function UsersTab() {
         isPending={deleteUserMutation.isPending}
       >
         {deletion && <ul className="mt-4 space-y-2 list-disc list-inside text-sm text-gray-300">
-          {(canDelete ? whatDeletingDoes(deletion, !!deleteTarget?.is_banned) : deletion.open).map((line) => <li key={line}>{line}</li>)}
+          {canDelete ? whatDeletingDoes(deletion, !!deleteTarget?.is_banned).map((line) => <li key={line}>{line}</li>)
+            : deletion.open.map((line) => <li key={line}><LinkedNumbers line={line} ids={deletion.orders} /></li>)}
         </ul>}
       </ConfirmAction>
     </>

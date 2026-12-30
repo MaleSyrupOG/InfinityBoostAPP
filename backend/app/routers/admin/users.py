@@ -1,5 +1,7 @@
 """Admin user management endpoints."""
 
+import re
+
 from pydantic import BaseModel, Field
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -8,6 +10,7 @@ from uuid import UUID
 
 from app.database import get_db
 from app.models.audit import AuditAction
+from app.models.order import Order
 from app.models.user import User, UserRole
 from app.owner import is_owner, refuse_to_touch
 from app.schemas.user import UserResponse, AdminUserUpdate
@@ -230,6 +233,7 @@ def _done_in_both(name: str, what: str, in_discord: bool) -> str:
 class Deletion(BaseModel):
     """What an admin reads before they delete an account."""
     open: list[str]  # why it cannot be yet
+    orders: dict[str, UUID]  # the ones that `open` names, by their number: what the web opens with each
     has_history: bool  # its orders, or anything else that stays without them
     balance: int  # what they have left to pay their orders, which goes with the account
 
@@ -253,7 +257,12 @@ async def before_deleting(
 ):
     """For the question of the web. It changes nothing."""
     user = _refuse_to_delete(await _account(db, user_id), admin)
-    return Deletion(open=await what_is_open(db, user), has_history=await has_history(db, user), balance=sum(await balances_of(db, user)))
+    still_open = await what_is_open(db, user)
+    named = select(Order.order_number, Order.id).where(Order.order_number.in_(re.findall(r"[\w-]+", " ".join(still_open))))
+    return Deletion(
+        open=still_open, orders=dict((await db.execute(named)).tuples().all()), has_history=await has_history(db, user),
+        balance=sum(await balances_of(db, user)),
+    )
 
 
 @router.delete("/users/{user_id}")

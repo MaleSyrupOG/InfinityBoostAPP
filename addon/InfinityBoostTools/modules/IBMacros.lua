@@ -3489,7 +3489,7 @@ function Module:ProcessImport()
         -- Route to Group Inviter + Buyer Whisperer
         self.importDialog:Hide()
         local people, customers = self:LoadOrder(data)
-        print(cs .. " [Order] Loaded " .. self:OrderName(data) .. ": " .. people .. " people, " .. customers .. " customer" .. (customers == 1 and "" or "s") .. ".")
+        print(cs .. " [Order] Loaded " .. self:OrderName(data) .. ": " .. people .. (people == 1 and " person, " or " people, ") .. customers .. " customer" .. (customers == 1 and "" or "s") .. ".")
 
     elseif importType == "payout" then
         -- Route to Mail Sender

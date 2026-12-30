@@ -218,7 +218,7 @@ export default function DisputesTab() {
           <div className="space-y-4">
             <p className="text-sm text-gray-400">Order: <OrderLink number={dispute.order_number || dispute.order_id} id={dispute.order_id} /></p>
 
-            <div className="grid grid-cols-2 gap-4 text-sm">
+            <div className="grid grid-cols-2 gap-4 text-sm [&>*]:min-w-0 break-words">
               <div>
                 <span className="text-gray-400">Customer:</span>
                 <span className="ml-2">{dispute.customer_name || 'Unknown'}</span>
@@ -250,7 +250,7 @@ export default function DisputesTab() {
             </div>
 
             {dispute.team && (
-              <div className="text-sm">
+              <div className="text-sm break-words">
                 <h4 id="dispute-team" className="text-gray-400 mb-1">Team</h4>
                 <ul aria-labelledby="dispute-team" className="space-y-1">
                   {dispute.team.map((member) => (

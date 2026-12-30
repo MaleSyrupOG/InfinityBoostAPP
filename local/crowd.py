@@ -52,7 +52,7 @@ BOOSTERS = {f"booster{n}": Person(f"9000000000000002{n:02}", *who) for n, who in
     ("Pablo", "Truenovivo", "Kazzak", "shaman", "elemental"),
 ), 5)}
 # These have linked their character, so that the addon can mail them their gold. One of them is paid in another one. The four local boosters
-# have none: it is linked in Discord or in the game, and a demo has neither, so they are paid by hand in Booster Pays. bot_check.py links
+# have none: it is linked in Discord or in the game, and a demo has neither, so they are paid by hand in Booster Payouts. bot_check.py links
 # theirs and takes them away
 PAID_IN = {"booster6": ("Bancodeboris", "Draenor")}
 

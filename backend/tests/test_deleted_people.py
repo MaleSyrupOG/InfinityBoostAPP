@@ -650,11 +650,11 @@ async def test_not_while_something_is_open(
     elif what == "a debt":
         order = await bought(customer_user, 100_000, status=OrderStatus.CANCELLED, gold_paid=0, booster_id=None, advertiser_id=guest.id, advertiser_commission_rate_bp=1500)
         more = [AdvertiserPayment(advertiser_id=guest.id, admin_id=admin_user.id, amount=15_000, status="confirmed", confirmed_at=now, kept_order_id=order.id, order_ids=json.dumps([str(order.id)]))]
-        says = "Guest owes 15,000g. See Advertiser Pays"
+        says = "Guest owes 15,000g. See Advertiser Payouts"
     elif what == "gold of a customer":
         await bought(customer_user, 100_000, status=OrderStatus.CANCELLED, gold_paid=0, booster_id=None, advertiser_id=guest.id, advertiser_commission_rate_bp=1500,
                      advertiser_collects=True, payment_submitted_at=now)
-        says = "Guest has 100,000g of 1 customer. See Advertiser Pays"
+        says = "Guest has 100,000g of 1 customer. See Advertiser Payouts"
     else:
         more = [BoosterPayment(booster_id=booster_user.id, admin_id=guest.id, amount=1_000, status=PayoutStatus.PENDING)]
         says = "A payout that they opened for somebody is not over"
@@ -680,14 +680,33 @@ async def test_everything_that_is_open_is_said_at_once(account, bought, admin_cl
     first = ", ".join(sorted(one.order_number for one in orders)[:5])
     assert asked == {
         "open": [f"Orders are not over: {first} and 2 more", f"A refund is not over: {cancelled.order_number}"], "has_history": True, "balance": 300,
+        # What opens each number that it says, and only those
+        "orders": {one.order_number: str(one.id) for one in (*sorted(orders, key=lambda one: one.order_number)[:5], cancelled)},
     }
+
+
+async def test_the_order_of_a_seat_can_be_opened_too(account, bought, admin_user, admin_client, test_service, db_session):  # noqa: F811
+    """The line names its raid run and its order. The run is opened by its number, so nothing else is needed for it."""
+    guest, now = await account("Guest"), _now()
+    run = RaidRun(
+        service_id=test_service.id, region=Region.EU, status="scheduled", start_at=now, cancel_until=now, sales_close_at=now, seats=5, boosters=2,
+        leader_extra_bp=0, boosters_rate_bp=6500, created_by_id=admin_user.id,
+    )
+    db_session.add(run)
+    await db_session.flush()
+    seat = await bought(guest, raid_run_id=run.id, booster_id=None)
+
+    asked = (await admin_client.get(f"/admin/users/{guest.id}/deletion")).json()
+
+    assert asked["open"] == [f"Their seat in a raid run is not over: RUN-{run.number} ({seat.order_number})"]
+    assert asked["orders"] == {seat.order_number: str(seat.id)}
 
 
 async def test_what_is_over_does_not_stop_it(zug, admin_client):
     """Everything of theirs is done, paid and solved."""
     asked = await admin_client.get(f"/admin/users/{zug.id}/deletion")
 
-    assert asked.json() == {"open": [], "has_history": True, "balance": 1_500}
+    assert asked.json() == {"open": [], "orders": {}, "has_history": True, "balance": 1_500}
 
 
 # ------------------------------------------------------------------------------------------ who, and by whom
@@ -926,7 +945,7 @@ async def test_an_account_without_history_goes_whole(account, admin_client, db_s
 
     assert (gone := await _delete(admin_client, guest)).status_code == 200, gone.text
 
-    assert asked == {"open": [], "has_history": False, "balance": 5}
+    assert asked == {"open": [], "orders": {}, "has_history": False, "balance": 5}
     assert (await _with(db_session), await _heir(db_session)) == ({}, None)
     lines = (await db_session.scalars(select(AuditLog).where(AuditLog.resource_id == str(guest.id)).order_by(AuditLog.created_at))).all()
     assert [(one.action, one.user_name, one.resource_name) for one in lines] == [

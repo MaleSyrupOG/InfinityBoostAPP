@@ -22,18 +22,19 @@ const CUSTOMERS: Record<string, [character: string, seat: string, item?: string]
 const EACH = 117_321, LEADS = 240_821;
 const gold = (amount: number) => `${amount.toLocaleString('en-US')}g`;
 
-test('a raid run with eight customers and twenty boosters, from the calendar to the last payment', { tag: '@raid' }, async ({ browser, baseURL }, testInfo) => {
+test('a raid run with eight customers and twenty boosters, from the calendar to the last payout', { tag: '@raid' }, async ({ browser, baseURL }, testInfo) => {
   test.skip(!testInfo.project.metadata.disposableDemo, 'Needs a fresh disposable local stack');
   test.setTimeout(240_000);
   expect(baseURL).toBe('http://127.0.0.1:13000');
 
-  // The API takes a few orders and payments a minute from each address. Each one here has theirs, as the proxy of a server says it
+  // The API takes a few orders and payments a minute from each address. Each one here has theirs, and says it as the tunnel of Cloudflare does: the
+  // gateway writes the one of this computer in X-Forwarded-For for all of them
   let addresses = 0;
   const address = () => `203.0.113.${(addresses += 1)}`;
 
   async function open(from?: string) {
     const page = await browser.newPage({
-      baseURL, serviceWorkers: 'block', locale: 'en-US', timezoneId: 'Europe/Madrid', extraHTTPHeaders: from ? { 'X-Forwarded-For': from } : undefined,
+      baseURL, serviceWorkers: 'block', locale: 'en-US', timezoneId: 'Europe/Madrid', extraHTTPHeaders: from ? { 'CF-Connecting-IP': from } : undefined,
     });
     await page.route('**/*', (route) => (new URL(route.request().url()).origin === baseURL ? route.continue() : route.abort()));
     await page.goto('/api/local/profiles');
@@ -49,7 +50,7 @@ test('a raid run with eight customers and twenty boosters, from the calendar to 
     const ask = (headers: Record<string, string>) => everybody.evaluate(async ({ method, path, body, headers }) => {
       const answer = await fetch('/api' + path, { method, headers: { 'Content-Type': 'application/json', ...headers }, body: body && JSON.stringify(body) });
       return { status: answer.status, data: await answer.json() };
-    }, { method, path, body, headers: { 'X-Forwarded-For': whereFrom[key], ...headers } });
+    }, { method, path, body, headers: { 'CF-Connecting-IP': whereFrom[key], ...headers } });
     tokens[key] ??= (await everybody.evaluate(async (key) => (await fetch('/api/local/session/' + key, { method: 'POST', headers: { 'X-Local-Demo': '1' } })).json(), key)).access_token;
     const { status, data } = await ask({ Authorization: 'Bearer ' + tokens[key] });
     expect(status, `${key}: ${method} ${path} ${JSON.stringify(data)}`).toBe(200);
@@ -224,7 +225,7 @@ test('a raid run with eight customers and twenty boosters, from the calendar to 
     await as(key, 'POST', `/orders/${id}/refund/confirm`, { code });
   }
 
-  // Booster Pays has one line for each of the twenty. The addon mails the gold of the ones who have a character, and the others are paid by hand
+  // Booster Payouts has one line for each of the twenty. The addon mails the gold of the ones who have a character, and the others are paid by hand
   await admin.goto('/admin/payments/booster');
   await expect(admin.getByText(`${run.name} (8 seats)`, { exact: true }).first()).toBeVisible();
   await admin.getByRole('checkbox', { name: 'Select All' }).check();
@@ -262,7 +263,7 @@ test('a raid run with eight customers and twenty boosters, from the calendar to 
       continue;
     }
     await adela.goto('/booster/earnings');
-    await adela.getByPlaceholder('Enter code').fill(payment_code);
+    await adela.getByPlaceholder(/^e\.g\., PAY-/).fill(payment_code);
     await adela.getByRole('button', { name: 'Confirm', exact: true }).click();
     await expect(adela.getByText(gold(EACH), { exact: true }).first()).toBeVisible();
   }

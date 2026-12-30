@@ -1,4 +1,5 @@
 import { expect, test, type Page, type WebSocketRoute } from '@playwright/test';
+import { formatLocalTime } from '../src/utils/orderTime';
 import { ABYSS_NAME, CLASSES, CREW, inDays, member, MY_SIGNUP, RAID, row, RUN, TABLE } from './raids-data';
 
 /** The night of a raid run on the web: its leader starts it and says how it went, each one reads their line and can say that it is not right, an
@@ -401,13 +402,14 @@ test('who did not come reads it, and is not asked for their opinion', async ({ p
 });
 
 test('an admin reads the steps of a seat, which are the ones of its run and not the stages of an order', async ({ page }) => {
-  const at = (n: number, to_value: string) => ({ id: `h-${n}`, order_id: 'o-1', transition_type: 'status', from_value: null, to_value, reason: null, created_at: `2026-12-29T1${n}:00:00` });
+  const hour = (n: number) => `2026-12-29T1${n}:00:00`;
+  const at = (n: number, to_value: string) => ({ id: `h-${n}`, order_id: 'o-1', transition_type: 'status', from_value: null, to_value, reason: null, created_at: hour(n) });
   await open(page, '/admin/orders/o-1', { user: ADMIN, answers: {
     '/orders/o-1': ORDER, '/orders/o-1/history': [at(0, 'pending'), at(1, 'confirmed'), at(2, 'in_progress')],
   } });
 
   const steps = page.getByRole('list').filter({ hasText: 'Pending Payment' }).getByRole('listitem');
-  await expect(steps).toHaveText([/^Pending Payment.*10:00/, /^Seat Reserved.*11:00/, /^In Progress.*12:00/, 'Completed']);
+  await expect(steps).toHaveText([`Pending Payment${formatLocalTime(hour(0))}`, `Seat Reserved${formatLocalTime(hour(1))}`, `In Progress${formatLocalTime(hour(2))}`, 'Completed']);
   await expect(steps.nth(2)).toHaveAttribute('aria-current', 'step');
 });
 

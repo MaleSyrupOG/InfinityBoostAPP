@@ -72,6 +72,28 @@ test('the boosters of the website and of the orders are a letter too', async ({ 
   await isLetter(letter(page, 'Ñoño', page.getByRole('main')), 'Ñ');
 });
 
+test('somebody who was deleted is a letter, and their name opens nothing', async ({ page }) => {
+  // As the API gives the history of an account that is gone (accounts.py): it has no picture, and it is no booster any more
+  const GONE_NAME = 'Deleted user', long = 'Ñandúcórrêveïdîlê_Áéíóú_Çüœßõãñý';
+  const order = { id: 'o-1', order_number: 'WOW-0001', status: 'completed', service_name: 'Mythic+ 10', total_gold: 5, gold_paid: 5, customer_discord_username: GONE_NAME, customer_discord_avatar: null, booster_id: 'gone', order_boosters: [{ id: 'p-1', booster_id: 'gone', booster_name: GONE_NAME, role: 'lead', status: 'completed' }], required_boosters: 1, created_at: at };
+  const review = { id: 'r-1', order_id: 'o-1', order_number: 'WOW-0001', rating: 5, comment: null, is_public: true, customer_name: GONE_NAME, customer_avatar: null, booster_name: GONE_NAME, booster_avatar: null, team_size: 1, service_name: 'Mythic+ 10', created_at: at, updated_at: null };
+  const total = { booster_id: 'gone', booster_name: GONE_NAME, booster_avatar: null, total_earnings: 5, total_paid: 5, total_unpaid: 0, pending_payout: 0, order_count: 1 };
+  const answers = {
+    'GET /orders/': { orders: [order], total: 1, page: 1, page_size: 20 }, '/admin/boosters': [person(long, null)], '/admin/reviews': { reviews: [review], stats: null },
+    '/admin/booster-earnings': { orders: [], booster_totals: [total] }, '/booster-payments/queue': { queue: [], active_payments: [] }, '/booster-payments': { payments: [], total: 0 },
+  };
+  for (const width of [390, 768, 1366]) {
+    await page.setViewportSize({ width, height: 844 });
+    for (const path of ['/admin/orders', '/admin/people/reviews', '/admin/payments/booster']) {
+      await open(page, path, { user: BOSS, answers });
+      const main = page.getByRole('main');
+
+      await isLetter(letter(page, GONE_NAME, main), 'D');
+      await expect(main.getByRole('link').filter({ hasText: GONE_NAME }), path).toHaveCount(0);
+    }
+  }
+});
+
 test('the longest name fits next to its picture on a phone, on every page that has both', async ({ page }) => {
   test.setTimeout(60_000);
   const LONG = 'WWÑandúcórrêveïdîlêWWÁéíóúWWÇüœß';  // as long as one of Discord can be, and wide
@@ -104,6 +126,24 @@ test('the longest name fits next to its picture on a phone, on every page that h
       expect(right, path).toBeLessThanOrEqual(0);
     }
   }
+});
+
+test('All Orders names a booster who was deleted, in the list, in its panel and in the file', async ({ page }) => {
+  // The list of the boosters has only who is one now: the order says who did it
+  const order = { id: 'o-1', order_number: 'WOW-0001', status: 'completed', service_name: 'Mythic+ 10', total_gold: 5, gold_paid: 5, customer_discord_username: 'Zoë', customer_discord_avatar: null, booster_id: 'gone', booster_discord_username: 'Deleted user', booster_discord_avatar: null, order_boosters: [], required_boosters: 1, character_name: 'Árthás', character_realm: 'Argent Dawn', region: 'eu', faction: 'horde', created_at: at, updated_at: at };
+  const answers = { 'GET /orders/': { orders: [order], total: 1, page: 1, page_size: 20 }, '/admin/boosters': [person('Ñoño', null)] };
+  for (const width of [390, 768, 1366]) {
+    await page.setViewportSize({ width, height: 844 });
+    await open(page, '/admin/orders', { user: BOSS, answers });
+    await isLetter(letter(page, 'Deleted user', page.getByRole('main')), 'D');
+  }
+  const [file] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Export CSV' }).click()]);
+  expect(readFileSync((await file.path())!, 'utf8').split('\r\n')[1]).toContain(',Deleted user,');
+
+  await page.getByRole('main').getByText('WOW-0001').click();
+  const panel = page.getByRole('dialog', { name: 'Order WOW-0001' });
+  await expect(panel.getByText('Deleted user', { exact: true })).toHaveCount(2);  // with the gold, and in who does it
+  await expect(panel.getByText('Unknown')).toHaveCount(0);
 });
 
 test('no page paints the picture of somebody by itself', () => {

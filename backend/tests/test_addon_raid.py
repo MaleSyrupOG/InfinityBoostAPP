@@ -164,6 +164,12 @@ def test_each_customer_of_several_orders_reads_about_their_own(addon):
     assert [said for _, said in _whispered(addon)] == ["Hi! Your Mythic+ 10 boost is ready.", "Hi! Your Arena 2v2 boost is ready."]
 
 
+def test_an_order_that_nobody_does_yet_is_one_person(addon):
+    _paste(addon, _order([], CUSTOMERS[:1], numbers=("WOW-0001",)), "/ib order")
+
+    assert any("Loaded WOW-0001: 1 person, 1 customer." in line for line in addon.said), addon.said
+
+
 def test_a_text_of_an_older_bot_has_one_message(addon):
     _paste(addon, _order(CREW[:1], CUSTOMERS[:1], numbers=("WOW-0001",), targets=None))
 

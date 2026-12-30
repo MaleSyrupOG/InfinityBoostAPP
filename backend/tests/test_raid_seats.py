@@ -555,6 +555,8 @@ async def test_who_paid_a_part_has_it_back_when_somebody_else_gets_the_seat(sche
     assert f"the last seat of {run['name']} is taken" in said and "100,000g back in the game" in said
     message = await db_session.scalar(select(AdminNotice.message).where(AdminNotice.title == "Gold to Give Back"))
     assert "100,000g" in message and second.order_number in message
+    # An admin of the payments can have no other permission, and then the page of the order is not for them
+    assert f"/admin refund {second.order_number}" in message
 
 
 async def test_who_paid_a_part_when_the_sales_close_waits_for_an_admin(

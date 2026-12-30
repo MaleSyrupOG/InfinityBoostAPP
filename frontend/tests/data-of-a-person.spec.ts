@@ -70,8 +70,9 @@ const BRUNO = {
   ban_reason: null, is_available: true, referral_code: null, total_advertised_gold: 0, total_completed: 3, created_at: '2026-12-01T10:00:00',
 };
 
-async function askToDelete(page: Page, deletion: unknown, changes: object = {}) {
+async function askToDelete(page: Page, deletion: unknown, changes: object = {}, admin: object = {}) {
   const sent = await open(page, 'admin', '/admin/people/users', {
+    '/auth/me': person('admin', admin),
     '/admin/users': [{ ...BRUNO, ...changes }], '/admin/users/b-1/deletion': deletion,
     'DELETE /admin/users/b-1': { message: 'Bruno has been removed, here and in Discord', discord: true },
   });
@@ -82,7 +83,7 @@ async function askToDelete(page: Page, deletion: unknown, changes: object = {}) 
 const deleted = (sent: { what: string }[]) => sent.filter((one) => one.what.startsWith('DELETE')).length;
 
 test('the question says what goes, what stays, and what nobody can delete from here', async ({ page }) => {
-  const { sent, question } = await askToDelete(page, { open: [], has_history: true, balance: 1500 });
+  const { sent, question } = await askToDelete(page, { open: [], orders: {}, has_history: true, balance: 1500 });
 
   await expect(question).toContainText('This deletes the data of Bruno for good. It cannot be undone.');
   await expect(question).toContainText('their name, picture, email, Battle.net tag, Discord ID and IP addresses');
@@ -102,7 +103,7 @@ test('the question says what goes, what stays, and what nobody can delete from h
 });
 
 test('the question says only what is true of this account', async ({ page }) => {
-  const { question } = await askToDelete(page, { open: [], has_history: false, balance: 0 }, { is_banned: true });
+  const { question } = await askToDelete(page, { open: [], orders: {}, has_history: false, balance: 0 }, { is_banned: true });
 
   await expect(question).toContainText('for good');
   await expect(question).not.toContainText('Deleted user');
@@ -112,12 +113,44 @@ test('the question says only what is true of this account', async ({ page }) => 
 
 test('while something is open it says all of it, and there is nothing to confirm', async ({ page }) => {
   const open_ = ['An order is not over: WOW-1', '6,500g that they earned as a booster is not paid'];
-  const { question } = await askToDelete(page, { open: open_, has_history: true, balance: 0 });
+  const { question } = await askToDelete(page, { open: open_, orders: { 'WOW-1': 'o-1' }, has_history: true, balance: 0 });
 
   await expect(question).toContainText('Bruno cannot be deleted yet');
   for (const one of open_) await expect(question.getByRole('listitem').filter({ hasText: one })).toBeVisible();
   await expect(question.getByRole('textbox')).toHaveCount(0);
   await expect(question.getByRole('button')).toHaveText(['Close']);
+});
+
+/** The number of an order that a partner sent has letters too (partner.py). */
+const OPEN = {
+  open: ['Orders are not over: PTR-9A3F0B12CD, PTR-A93F0B12CD, WOW-1, WOW-2 and 3 more', 'Their seat in a raid run is not over: RUN-12 (WOW-3)'],
+  orders: { 'PTR-9A3F0B12CD': 'p-1', 'PTR-A93F0B12CD': 'p-2', 'WOW-1': 'o-1', 'WOW-2': 'o-2', 'WOW-3': 'o-3' }, has_history: true, balance: 0,
+};
+
+for (const width of [390, 768, 1366]) {
+  test(`each number that is open opens its order or its raid run, at ${width} px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 });
+    const { question } = await askToDelete(page, OPEN);
+
+    for (const line of OPEN.open) await expect(question.getByRole('listitem').filter({ hasText: line })).toBeVisible();
+    expect(await question.getByRole('link').evaluateAll((all) => all.map((one) => [one.textContent, one.getAttribute('href')]))).toEqual([
+      ['PTR-9A3F0B12CD', '/admin/orders/p-1'], ['PTR-A93F0B12CD', '/admin/orders/p-2'],
+      ['WOW-1', '/admin/orders/o-1'], ['WOW-2', '/admin/orders/o-2'], ['RUN-12', '/admin/raids/12'], ['WOW-3', '/admin/orders/o-3'],
+    ]);
+    const over = await question.evaluate((box) => [...box.querySelectorAll('*')].filter((one) => one.getBoundingClientRect().right > box.getBoundingClientRect().right).length);
+    expect(over).toBe(0);
+
+    await question.getByRole('link', { name: 'WOW-2' }).click();
+    await expect(page).toHaveURL('/admin/orders/o-2');
+    await expect(page.getByRole('alertdialog')).toHaveCount(0);
+  });
+}
+
+test('an admin who cannot open the orders reads their numbers', async ({ page }) => {
+  const { question } = await askToDelete(page, OPEN, {}, { is_owner: false, admin_permissions: ['MANAGE_USERS'] });
+
+  for (const line of OPEN.open) await expect(question.getByRole('listitem').filter({ hasText: line })).toBeVisible();
+  await expect(question.getByRole('link')).toHaveCount(0);
 });
 
 test('nobody is deleted without knowing what is open', async ({ page }) => {
@@ -140,6 +173,31 @@ const alone = ({ resolution_type, resolution_notes, refund_amount, refund_balanc
   resolution: resolution_type ? { type: resolution_type, notes: resolution_notes, refund_amount, refund_balance, resolved_at } : null, ...more,
 });
 const PANEL = { '/operations/disputes/stats': { total: 1, open: 1, resolved: 0, resolution_rate: 0, by_category: {} } };
+
+for (const width of [390, 768, 1366]) {
+  test(`the longest names do not run over what is next to them in the panel of a dispute, at ${width} px`, async ({ page }) => {
+    const LONG = 'WWÑandúcórrêveïdîlêWWÁéíóúWWÇüœß';  // as long as one of Discord can be, and wide
+    const whole = alone({ ...DISPUTE, status: 'open', resolution_type: null }, {
+      customer: { id: 'u', name: LONG, avatar: null }, booster: { id: 'b', name: LONG }, run: null, gives_back: { gold: 60000, balance: 40000, is_cancelled: false }, is_own: false,
+    });
+    await page.setViewportSize({ width, height: 844 });
+    await open(page, 'admin', '/admin/orders/disputes?dispute=dispute-1', { ...PANEL, '/operations/disputes': { disputes: [] }, '/operations/disputes/dispute-1': whole });
+    const panel = page.getByRole('dialog');
+
+    await expect(panel.getByText(LONG)).toHaveCount(2);
+    const over = await panel.evaluate((box, name) => {
+      // Its letters, and not its box, which can be smaller than them. All at once: the panel comes in from the side
+      const [customer, booster] = [...box.querySelectorAll('span')].filter((one) => one.textContent === name).map((one) => {
+        const text = document.createRange();
+        text.selectNodeContents(one);
+        return text.getBoundingClientRect().right;
+      });
+      const next = [...box.querySelectorAll('span')].find((one) => one.textContent === 'Booster:')!;
+      return [customer - next.getBoundingClientRect().left, booster - box.getBoundingClientRect().right];
+    }, LONG);
+    expect(Math.max(...over)).toBeLessThanOrEqual(0);
+  });
+}
 
 for (const [balance, says] of [[40000, '100,000g, 40,000g of it as balance'], [100000, '100,000g as balance'], [0, '100,000g'], [null, '100,000g']] as const) {
   test(`the customer reads how a dispute gave back ${balance} of balance`, async ({ page }) => {

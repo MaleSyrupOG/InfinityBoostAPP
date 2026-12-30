@@ -147,7 +147,7 @@ test('the window that asks for a review does not open over the one of a favourit
     await route.fulfill({ json: { has_review: false } });
   });
   await page.goto('/lookup?order=WOW-0042');
-  const review = page.getByRole('heading', { name: 'Rate Your Experience' });
+  const review = page.getByRole('heading', { name: 'Leave a Review' });
   await page.getByRole('button', { name: 'Save as Favorite' }).click();
   answer();
   await expect(page.getByText('How was your experience?')).toBeVisible();

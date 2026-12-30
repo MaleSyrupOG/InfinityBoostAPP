@@ -369,6 +369,7 @@ async def test_a_run_that_is_cancelled_gives_everything_back(schedule, ana, pays
     assert len(gold) == 1
     message = await db_session.scalar(select(AdminNotice.message).where(AdminNotice.title == "Gold to Give Back"))
     assert "700,000g" in message and all(order.order_number in message for _, order in paid[:2]) and paid[2][1].order_number not in message
+    assert "/admin refund and its number" in message
 
 
 async def test_who_said_that_they_paid_reads_that_their_gold_comes_back_too(schedule, buys, sent, eva, leo, admin_client, db_session):  # noqa: F811

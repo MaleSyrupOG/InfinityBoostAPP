@@ -152,7 +152,7 @@ for (const [what, discord, message] of [
       }],
       '/admin/users/b-1/ban': { message, discord },
       '/admin/users/b-1': { message, discord },
-      '/admin/users/b-1/deletion': { open: [], has_history: true, balance: 0 },
+      '/admin/users/b-1/deletion': { open: [], orders: {}, has_history: true, balance: 0 },
     });
     await page.getByText('Bruno').first().click();
     if (what === 'a ban') {

@@ -217,7 +217,7 @@ async def payouts_to_send(db: AsyncSession, numbers: list[str], admin: User) -> 
     """What /payout-export pays for these orders and raid runs, and what is left out and why: nobody is forgotten nor paid twice.
 
     `to_open` are the payouts that it opens if the admin says so, one for each booster, and `open_already` the ones that this admin has
-    opened and not sent. `problem` is why they look at an account before they pay it, as in Booster Pays. It changes nothing by itself.
+    opened and not sent. `problem` is why they look at an account before they pay it, as in Booster Payouts. It changes nothing by itself.
     """
     asked = await _asked(db, numbers)
     orders = [order for one in asked for order in one.orders]

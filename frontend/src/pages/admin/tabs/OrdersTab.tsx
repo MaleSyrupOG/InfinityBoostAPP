@@ -3,7 +3,7 @@ import Avatar from '../../../components/Avatar'
 import StatusBadge, { TeamStatusBadge } from '../../../components/ui/StatusBadge'
 import { formatDateTime, formatGold, goldPaid, isPaidWithBalance, orderPrice } from '../../../utils/format'
 import { orderStatus, soldAs } from '../../../utils/status'
-import { useState, useEffect, useMemo } from 'react'
+import { useState, useEffect, useMemo, useCallback } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate } from 'react-router'
 import { ROUTES } from '../../../constants/routes'
@@ -195,6 +195,14 @@ export default function OrdersTab() {
   const orders: Order[] = ordersData?.data?.orders || []
   const boosters: User[] = boostersData?.data || []
   const boosterMap = useMemo(() => new Map(boosters.map(b => [b.id, b])), [boosters])
+  /** Who did an order says it by itself: the list of the boosters does not have who was deleted or is not one any more. */
+  const boosterOf = useCallback((order: Order) => {
+    const listed = boosterMap.get(order.booster_id ?? '')
+    return {
+      name: order.booster_discord_username ?? listed?.discord_username ?? (order.booster_id ? 'Unknown' : 'Unassigned'),
+      avatar: order.booster_discord_avatar ?? listed?.discord_avatar,
+    }
+  }, [boosterMap])
   const slaMap = useMemo(() => {
     const m = new Map<string, SLAActiveOrder>()
     for (const o of slaData?.data?.orders ?? []) m.set(o.order_id, o)
@@ -373,11 +381,11 @@ export default function OrdersTab() {
             )
           }
           if (row.booster_id) {
-            const b = boosterMap.get(row.booster_id)
+            const { name, avatar } = boosterOf(row)
             return (
               <div className="flex items-center space-x-2">
-                <Avatar src={b?.discord_avatar} name={b?.discord_username} className="w-5 h-5 text-[10px]" />
-                <span className="text-blue-400 text-sm">{b?.discord_username ?? 'Unknown'}</span>
+                <Avatar src={avatar} name={name} className="w-5 h-5 text-[10px]" />
+                <span className="text-blue-400 text-sm">{name}</span>
               </div>
             )
           }
@@ -386,7 +394,7 @@ export default function OrdersTab() {
         csvValue: (row) => {
           if (row.seat) return row.seat.run_name
           if (isMultiBoosterOrder(row)) return `${getFilledBoosterCount(row)}/${row.required_boosters}`
-          return boosterMap.get(row.booster_id ?? '')?.discord_username ?? 'Unassigned'
+          return boosterOf(row).name
         },
       },
       {
@@ -403,7 +411,7 @@ export default function OrdersTab() {
         csvValue: (row) => row.created_at,
       },
     ],
-    [boosterMap, slaMap],
+    [boosterOf, slaMap],
   )
 
   // -------------------------------------------------------------------------
@@ -667,11 +675,7 @@ export default function OrdersTab() {
                 {isOwn && hasGoldToWrite(panelOrder) && !isPaidWithBalance(panelOrder) && <p className="text-sm text-gray-400">{ANOTHER_ADMIN_WRITES}</p>}
                 <OrderRefund key={panelOrder.id} order={panelOrder} admin={writesGold} />
                 {writesGold && <LateGold key={`late-${panelOrder.id}`} order={panelOrder} />}
-                {!panelOrder.seat && <DetailRow label="Booster" value={
-                  panelOrder.booster_id
-                    ? boosterMap.get(panelOrder.booster_id)?.discord_username ?? 'Unknown'
-                    : 'Unassigned'
-                } />}
+                {!panelOrder.seat && <DetailRow label="Booster" value={boosterOf(panelOrder).name} />}
               </div>
             </div>
 

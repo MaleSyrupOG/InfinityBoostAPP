@@ -117,7 +117,7 @@ test('from a dispute to the gold that was given: the order says how much is left
 test('only an admin of the payments writes down the gold of a dispute, and not of their own order', async ({ page }) => {
   const order = { ...ORDER, status: 'completed', gold_to_give: 50000 };
   for (const [user, more, says] of [
-    [{ ...ADMIN, admin_permissions: ['MANAGE_ORDERS'] }, {}, 'An admin of the payments writes it down'], [ADMIN, { customer_id: ADMIN.id }, 'It is your own order'],
+    [{ ...ADMIN, admin_permissions: ['MANAGE_ORDERS'] }, {}, 'An admin of the payments writes it down here, and needs “Manage Orders” too. The owner of the website can give you “Manage Payments” in Users.'], [ADMIN, { customer_id: ADMIN.id }, 'It is your own order'],
   ] as const) {
     await page.unrouteAll({ behavior: 'ignoreErrors' });
     await as(page, `/admin/orders/${ID}`, { [`/orders/${ID}`]: { ...order, ...more } }, user);

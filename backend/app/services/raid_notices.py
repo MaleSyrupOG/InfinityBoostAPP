@@ -434,12 +434,16 @@ async def tell_gold_to_give_back(db: AsyncSession, order_ids: list[UUID], tasks:
     whose = ", ".join(f"{order.order_number} ({name}) {order.gold_to_give_back:,}g" for order, name in rows)
     run, total = await _run_of(db, rows[0][0]), sum(order.gold_to_give_back for order, _ in rows)
     what = "a seat" if len(rows) == 1 else f"{len(rows)} seats"
+    # The pages of the orders and of the runs are for Manage Orders, and the command for who reads this
+    how = (
+        f"Give it back with its code: /admin refund {rows[0][0].order_number} in Discord, or the page of the order on the website." if len(rows) == 1
+        else "Give each one back with its code: /admin refund and its number in Discord, or the page of its order on the website."
+    )
     if rows[0][0].status == OrderStatus.CANCELLED:
         what += " that is cancelled" if len(rows) == 1 else " that are cancelled"
     await tell_admins(
         db, MANAGE_PAYMENTS, "Gold to Give Back",
-        f"{total:,}g of {what} in {_called(run)} goes back to {'its customer' if len(rows) == 1 else 'their customers'}: {whose}. "
-        "Open each order to give it back with its code.",
+        f"{total:,}g of {what} in {_called(run)} goes back to {'its customer' if len(rows) == 1 else 'their customers'}: {whose}. {how}",
         f"/admin/orders/{rows[0][0].id}" if len(rows) == 1 else admin_page(run), tasks=tasks, discord=Discord.CHANNEL, call=True,
         until=_utc_now_naive() + WAITS,
     )

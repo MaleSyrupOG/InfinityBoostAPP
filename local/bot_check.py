@@ -2988,7 +2988,7 @@ async def check_raid_seats():
 
 
 async def check_raid_night():
-    """A whole run against the real API, from the day it is scheduled to its last payment, with each step on one side or the other: the leader
+    """A whole run against the real API, from the day it is scheduled to its last payout, with each step on one side or the other: the leader
     starts it and says how it went in Discord, a customer and a booster do not agree, the leader corrects it on the web, and an admin closes it
     in Discord with another amount. What goes back has its receipt, Booster Payouts pays the run at once, and a dispute gives back a bit more."""
     from cogs.order_export import OrderExportCog
@@ -3264,7 +3264,7 @@ async def check_example_run():
 
 
 async def check_whole_run():
-    """The run of the design, with its eight customers and its twenty boosters: from the day it is scheduled to the last payment, one half of
+    """The run of the design, with its eight customers and its twenty boosters: from the day it is scheduled to the last payout, one half of
     everything on the web and the other half in Discord. The item does not drop and one booster does not come, so that is the second column of
     the example, to the last coin. The three texts for the addon have everybody, and /payout-export pays the nineteen at once."""
     from cogs.order_export import OrderExportCog
@@ -3482,7 +3482,7 @@ async def check_whole_run():
                     async with bot.api_client.session.delete(f"/bot/characters/{ident}?admin_discord_id={ADMIN}") as response:
                         assert response.status == 200, await response.text()
                 await call("PUT", f"/services/{raid['id']}", is_active=False)
-    print("OK a whole raid run: 8 customers and 20 boosters from the calendar to the last payment, on both sides, with the texts for the addon")
+    print("OK a whole raid run: 8 customers and 20 boosters from the calendar to the last payout, on both sides, with the texts for the addon")
 
 
 async def order_that_nobody_receives():

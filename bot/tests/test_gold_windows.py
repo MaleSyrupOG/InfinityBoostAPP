@@ -290,7 +290,7 @@ async def test_a_window_that_they_dismissed_is_closed_all_the_same(confirm, fake
 
 @pytest.mark.parametrize("gold, says", [
     (GOLD, "Only the gold of a cancelled order is given back here, and this one is not cancelled. The gold that a dispute gave back is written "
-           "down on the page of the order, on the website."),
+           "down on the page of the order, on the website. That page needs “Manage Orders” too."),
     ({**GOLD, "status": "cancelled", "gold_paid": 0}, "This order has no gold to give back. If some arrived, write it down with `/admin confirm`."),
     (_refund("refunded"), "The customer has confirmed already that they have their gold."),
 ])
