@@ -20,6 +20,11 @@ const STAGES: { key: string; label: string; matchStatus?: string; matchStep?: st
   { key: 'completed', label: orderStatus('completed', 'customer').label, matchStatus: 'completed' },
 ]
 
+/** A seat of a raid run is paid, and then it starts and ends with its run: nobody is assigned to it nor moves it from one stage to another. */
+const SEAT_STAGES: typeof STAGES = ['pending', 'confirmed', 'in_progress', 'completed'].map((key) => ({
+  key, label: customerStatus({ status: key, total_gold: 1, seat: true }).label, matchStatus: key,
+}))
+
 // The API saves it for a change made in Discord when nobody wrote why, and an admin gets it as it is.
 const FROM_DISCORD = 'Bot order update'
 
@@ -46,7 +51,7 @@ function buildStages(order: Order, history: OrderTransitionHistory[]): ProgressS
     (h) => h.transition_type === 'status' && h.to_value === 'rolling',
   )
 
-  const filteredStages = STAGES.filter((s) => {
+  const filteredStages = order.seat ? SEAT_STAGES : STAGES.filter((s) => {
     if (s.key === 'rolling' && !hasRolling) return false
     return true
   })

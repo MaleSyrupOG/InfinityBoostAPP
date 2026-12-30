@@ -183,4 +183,17 @@ test.describe('EarningsPage — Earnings Dashboard', () => {
 
     expect(errors).toEqual([]);
   });
+
+  test('on a phone the button that confirms a payout is whole, and a run is read in one line', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await setupEarningsMocks(page, { ...MOCK_EARNINGS, recent_entries: [{
+      ...MOCK_EARNINGS.recent_entries[0], order_number: 'RUN-12', run_number: 12, service_name: 'The Venomous Abyss Heroic', gold_amount: 154375,
+    }] });
+    await page.goto('/booster/earnings');
+
+    const confirm = page.getByRole('button', { name: 'Confirm', exact: true });
+    const place = (await confirm.boundingBox())!, card = (await page.locator('.card', { has: confirm }).boundingBox())!;
+    expect(place.x + place.width).toBeLessThanOrEqual(card.x + card.width);
+    expect((await page.getByRole('link', { name: 'RUN-12' }).boundingBox())!.height).toBeLessThan(30);
+  });
 });

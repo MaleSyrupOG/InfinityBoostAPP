@@ -5,7 +5,7 @@
 Game = {
     now = 1798600000, money = 0, name = "Brunobank", realm = "Ragnaros", postage = 30,
     mailbox = false, inbox = {}, more = 0, sent = {}, said = {}, answers = {}, waiting = nil, popups = {}, calls = {},
-    group = {}, invited = {}, raid = false, leads = true, converted = 0, chat = {},
+    group = {}, invited = {}, raid = false, leads = true, converted = 0, chat = {}, whispers = {},
 }
 
 local timers, frames = {}, {}
@@ -93,7 +93,8 @@ function Frame:SetEnabled(yes) self.enabled = yes and true or false end
 function Frame:IsEnabled() return self.enabled end
 function Frame:Click() if self.enabled then self:Run("OnClick", "LeftButton") end end
 function Frame:SetText(text) self.written = tostring(text or "") self:Run("OnTextChanged", false) end
-function Frame:Paste(text) self.written = text self:Run("OnTextChanged", true) end
+function Frame:SetMaxLetters(most) self.most = most > 0 and most or nil end
+function Frame:Paste(text) self.written = self.most and text:sub(1, self.most) or text self:Run("OnTextChanged", true) end
 function Frame:GetText() return self.written end
 function Frame:SetFormattedText(...) self:SetText(string.format(...)) end
 function Frame:GetParent() return self.parent end
@@ -202,8 +203,12 @@ C_PartyInfo = {
 }
 function Game.accepts(name) asked = asked - 1 Game.group[#Game.group + 1] = name Game.fire("GROUP_ROSTER_UPDATE") end
 function Game.refuses(name) asked = asked - 1 Game.fire("CHAT_MSG_SYSTEM", name .. " declines your group invitation.") end
+SendChatMessage = function(text, how, _, to)
+    assert(#text <= 255, "the game does not send more than 255 letters")
+    Game.whispers[#Game.whispers + 1] = { to = to, text = text, how = how }
+    Game.chat[#Game.chat + 1] = { text = text, where = how, to = to }
+end
 GetTradeMoney = function() return 0 end
-SendChatMessage = function(text, where, _, to) Game.chat[#Game.chat + 1] = { text = text, where = where, to = to } end
 GetChannelName = function(name) return 2, "2. " .. name end
 C_Item = { GetItemInfo = function(id) return "Item " .. id, "[Item " .. id .. "]" end }
 GetCursorPosition, IsMouseButtonDown = function() return 0, 0 end, function() return Game.pressed end

@@ -1270,7 +1270,7 @@ async def bot_payouts_to_send(
     db: AsyncSession = Depends(get_db),
     _: bool = Depends(_verify_bot_key),
 ):
-    """What /payout-export pays for these orders: what Booster Pays owes and nobody has paid or reserved.
+    """What /payout-export pays for these orders and raid runs: what Booster Pays owes and nobody has paid or reserved.
 
     For the admins who open Booster Pays on the web: the role of Discord says nothing about their permissions.
     """

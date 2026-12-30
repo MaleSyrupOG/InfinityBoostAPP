@@ -4,6 +4,7 @@ A raid run is paid at once: everybody who finished it has a place in each of its
 are one job, one amount and one code.
 """
 import json
+import re
 from collections import Counter
 from collections.abc import Sequence
 from dataclasses import dataclass, field
@@ -24,7 +25,7 @@ from app.models.transaction import Transaction, TransactionType
 from app.models.user import User
 from app.permissions import NOBODY_PAYS_THEMSELVES, is_their_own, pays_themselves, refuse_to_pay_oneself
 from app.services.assembly_service import estimated_share
-from app.services.auth import has_role
+from app.services.auth import ACCOUNT_IS_SUSPENDED, has_role
 from app.services.character_service import get_character_by_discord_id, same_character
 
 
@@ -163,80 +164,117 @@ async def owed_places(db: AsyncSession, open_now: list[BoosterPayment], *only) -
     return [place for place in places if (place.booster_id, place.order_id) not in reserved]
 
 
+_RUN = re.compile(r"RUN-(\d{1,9})")
+
+
+@dataclass
+class Asked:
+    """What /payout-export was asked to pay: an order, or a raid run with all of its seats."""
+    name: str
+    orders: list[Order]
+    run: RaidRun | None = None
+
+    @property
+    def why_not(self) -> str | None:
+        """Why nobody is paid for it now. None: whoever finished it is."""
+        if not self.run and not self.orders:
+            return "not found"
+        status = self.run.status if self.run else self.orders[0].status.value
+        if status != "completed":
+            return "cancelled" if status == "cancelled" else "not completed yet"
+        if not self.run and (run := self.orders[0].raid_run):
+            return f"it is a seat of {run.name}, which is paid at once: write {run.name}"
+        if any(order.status in NOT_CLOSED for order in self.orders):
+            return "its seats are being closed. Try again in a minute"
+        return None
+
+
+async def _asked(db: AsyncSession, names: Iterable[str]) -> list[Asked]:
+    """Each one once, in the order that they were written."""
+    names = [name.strip().upper() for name in names]
+    names = list(dict.fromkeys(f"RUN-{int(run[1])}" if (run := _RUN.fullmatch(name)) else name for name in names))
+    numbers = [int(run[1]) for name in names if (run := _RUN.fullmatch(name))]
+    runs = {run.name: run for run in await db.scalars(select(RaidRun).where(RaidRun.number.in_(numbers)))}
+    orders = list(await db.scalars(
+        select(Order).where(or_(Order.order_number.in_(names), Order.raid_run_id.in_([run.id for run in runs.values()])))
+        .options(selectinload(Order.order_boosters).selectinload(OrderBooster.booster)).order_by(Order.created_at)
+    ))
+    return [Asked(
+        name, [order for order in orders if (order.raid_run_id == runs[name].id if name in runs else order.order_number == name)], runs.get(name),
+    ) for name in names]
+
+
 async def payouts_to_send(db: AsyncSession, numbers: list[str], admin: User) -> dict:
-    """What /payout-export pays for these orders, and what is left out and why: nobody is forgotten nor paid twice.
+    """What /payout-export pays for these orders and raid runs, and what is left out and why: nobody is forgotten nor paid twice.
 
     `to_open` are the payouts that it opens if the admin says so, one for each booster, and `open_already` the ones that this admin has
-    opened and not sent. It changes nothing by itself.
+    opened and not sent. `problem` is why they look at an account before they pay it, as in Booster Pays. It changes nothing by itself.
     """
-    numbers = list(dict.fromkeys(number.strip().upper() for number in numbers))
-    orders = {order.order_number: order for order in await db.scalars(
-        select(Order).where(Order.order_number.in_(numbers))
-        .options(selectinload(Order.order_boosters).selectinload(OrderBooster.booster))
-    )}
+    asked = await _asked(db, numbers)
+    orders = [order for one in asked for order in one.orders]
     open_now = await open_payouts(db)
     reserved = reservations(open_now)
-    due = {place.id for place in await owed_places(db, open_now, Order.order_number.in_(numbers))}
-    characters = await characters_of(db, [place.booster for order in orders.values() for place in order.order_boosters])
+    due = {place.id for place in await owed_places(db, open_now, Order.id.in_([order.id for order in orders]))}
+    characters = await characters_of(db, [place.booster for order in orders for place in order.order_boosters])
 
     to_open: dict[UUID, dict] = {}
     theirs: dict[UUID, dict] = {}
     left_out = []
 
-    def leave(number: str, reason: str, boosters: Iterable[str] = ()) -> None:
-        left_out.append({"order_number": number, "reason": reason, "boosters": list(boosters)})
+    def leave(name: str, reason: str, boosters: Iterable[str] = ()) -> None:
+        left_out.append({"order_number": name, "reason": reason, "boosters": list(boosters)})
 
-    for number in numbers:
-        order = orders.get(number)
-        if not order or order.status != OrderStatus.COMPLETED:
-            leave(number, "not found" if not order else "cancelled" if order.status == OrderStatus.CANCELLED
-                  else "not completed yet")
+    for what in asked:
+        if what.why_not:
+            leave(what.name, what.why_not)
             continue
-        if order.raid_run:
-            leave(number, f"it is a seat of {order.raid_run.name}: Booster Pays pays the whole run at once")
-            continue
-        places = [place for place in order.order_boosters if place.status == OrderBoosterStatus.COMPLETED]
+        places: dict[UUID, list[OrderBooster]] = {}  # of each booster: one in an order, and one in each seat of a run
+        for order in what.orders:
+            for place in order.order_boosters:
+                if place.status == OrderBoosterStatus.COMPLETED:
+                    places.setdefault(place.booster_id, []).append(place)
         if not places:
             # With any place at all, guard_manual_payout refuses to pay it by hand
-            leave(number, "already paid by hand" if await payout_recorded(db, order.id)
+            order = what.orders[0]
+            leave(what.name, "already paid by hand" if await payout_recorded(db, order.id)
                   else "nobody has a share of it in Booster Pays" if order.order_boosters
                   else "not in Booster Pays: pay it by hand")
         why: dict[str, list[str]] = {}
-        for place in places:
-            payment = reserved.get((place.booster_id, order.id))
-            who = place.booster
+        for mine in sorted(places.values(), key=lambda one: one[0].booster.discord_username.casefold()):  # twenty can be in a run
+            who = mine[0].booster
+            payment = next((found for place in mine if (found := reserved.get((who.id, place.order_id)))), None)
+            owed = [place for place in mine if (reserved.get((who.id, place.order_id)) is payment if payment else place.id in due)]
+            job = Job(job_name(what.name, what.run.number if what.run else None, len(owed)), owed)
             to = characters.get(who.discord_id)
+            about = {"name": who.discord_username, "to": to, "problem": ACCOUNT_IS_SUSPENDED if who.is_banned else None}
             if payment and payment.sent_at:
                 reason = "sent, and not confirmed yet"
-            elif (payment or place.id in due) and pays_themselves(admin, who.id):
+            elif owed and pays_themselves(admin, who.id):
                 reason = NOBODY_PAYS_THEMSELVES
             elif payment and payment.admin_id != admin.id:
                 reason = f"{payment.admin.discord_username} opened their payout, so they send it"
-            elif (payment or place.id in due) and not to:
+            elif owed and not to:
                 reason = "without a character. They need /link-character"
             elif payment:
-                one = theirs.setdefault(payment.id, {
-                    "payment_id": str(payment.id), "name": who.discord_username, "to": to, "amount": payment.amount, "orders": [],
-                })
-                one["orders"].append({"order_number": number, "amount": place.payout_amount})
+                one = theirs.setdefault(payment.id, {**about, "payment_id": str(payment.id), "amount": payment.amount, "orders": []})
+                one["orders"].append({"order_number": job.name, "amount": job.gold})
                 continue
-            elif place.id in due:
+            elif owed:
                 one = to_open.setdefault(who.id, {
-                    "booster_id": str(who.id), "discord_id": who.discord_id, "name": who.discord_username, "to": to, "amount": 0, "orders": [],
-                    "order_ids": [],
+                    **about, "booster_id": str(who.id), "discord_id": who.discord_id, "amount": 0, "orders": [], "order_ids": [],
                 })
-                one["amount"] += place.payout_amount
-                one["orders"].append({"order_number": number, "amount": place.payout_amount})
-                one["order_ids"].append(str(order.id))
+                one["amount"] += job.gold
+                one["orders"].append({"order_number": job.name, "amount": job.gold})
+                one["order_ids"] += [str(place.order_id) for place in owed]
                 continue
             else:
                 reason = (
-                    "no share saved in Booster Pays" if place.payout_amount is None
-                    else "already paid" if place.payout_amount else "its share is 0g"
+                    "no share saved in Booster Pays" if any(place.payout_amount is None for place in mine)
+                    else "already paid" if any(place.payout_amount for place in mine) else "its share is 0g"
                 )
-            why.setdefault(reason, []).append(place.booster.discord_username)
+            why.setdefault(reason, []).append(who.discord_username)
         for reason, boosters in why.items():
-            leave(number, reason, boosters)
+            leave(what.name, reason, boosters)
 
     return {"to_open": list(to_open.values()), "open_already": list(theirs.values()), "left_out": left_out}
 

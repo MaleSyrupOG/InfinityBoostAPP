@@ -11,7 +11,7 @@ This guide walks you through setting up the addon and linking your WoW character
    World of Warcraft/_retail_/Interface/AddOns/InfinityBoostTools/
    ```
 2. Restart WoW or type `/reload` in chat.
-3. You should see **IB v1.2.0 loaded** in chat and a minimap button.
+3. You should see **IB v1.3.0 loaded** in chat and a minimap button.
 
 > All features are **locked** until you complete verification (Step 2-4).
 > Only `/ib verify`, `/ib unlock`, `/ib version`, and `/ib help` work before that.
@@ -175,12 +175,12 @@ You can still set a payout character with `/set-payment-alt`.
 | `/admin-link @user name realm` | Admins | Override a user's linked character |
 | `/macro-export` | Advertisers and admins | Generate macro templates with live prices |
 | `/announce-prices` | Admins | Post price macros in a channel |
-| `/order-export <orders>` | Boosters, advertisers and admins | Export order data for Group Inviter |
+| `/order-export <orders>` | Boosters, advertisers and admins | Export order data for Group Inviter and Buyer Whisperer. Of a raid run (`RUN-12`), everybody who goes in it |
 | `/roster-export <orders>` | Boosters, advertisers and admins | Export booster roster for Group Inviter. Of a raid run (`RUN-12`), who boosts in it and its customers |
-| `/payout-export <orders>` | Admins | Open the payouts of some orders, and get their list for `/ib gold-list` |
+| `/payout-export <orders>` | Admins | Open the payouts of some orders, or of a raid run (`RUN-12`), and get their list for `/ib gold-list` |
 | `/hand-over [order]` | Everyone | What an advertiser hands over, with a button that gives its list for `/ib gold-list` |
 | `/gold-sent <code>` | Everyone | Paste the code that `/ib gold-list` gives once the mails were sent |
-| `/whisper-export <orders>` | Boosters, advertisers and admins | Export whisper templates for Buyer Whisperer |
+| `/whisper-export <orders>` | Boosters, advertisers and admins | Export whisper templates for Buyer Whisperer. Of a raid run (`RUN-12`), for each of its customers |
 | `/report-session <string>` | Boosters, advertisers and admins | Submit addon session stats to the staff |
 | `/log-trades <string>` | Boosters, advertisers and admins | Submit addon trade log to the staff |
 
@@ -190,7 +190,7 @@ You can still set a payout character with `/set-payment-alt`.
 > ```
 > /payout-export WOW-0001,WOW-0002,WOW-0003
 > ```
-> `/roster-export` accepts raid runs too: `/roster-export RUN-12`. For more than 5 people, the addon turns the party into a raid as soon as somebody accepts, and then invites the others.
+> All of them accept raid runs too: `/order-export RUN-12`. For more than 5 people, the addon turns the party into a raid as soon as somebody accepts, and then invites the others. Several customers at once, each with their own message, need version 1.3.0 of the addon: an older one reads only the first.
 
 ---
 

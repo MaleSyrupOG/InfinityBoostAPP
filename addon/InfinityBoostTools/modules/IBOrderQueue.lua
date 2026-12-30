@@ -185,7 +185,7 @@ function Module:AddToQueue(importString)
     end
 
     local cs = IBTools.colorString
-    local orderNum = orderData.order_number or orderData.num or "#" .. #self.queue
+    local orderNum = IBTools:GetModule("IBMacros"):OrderName(orderData)
     print(cs .. " [Order Queue] Added order " .. orderNum .. " (Queue: " .. #self.queue .. ").")
 end
 
@@ -220,46 +220,11 @@ function Module:ProcessCurrentOrder()
 
     local cs = IBTools.colorString
 
-    -- Route to IBMacros order import if available
+    -- As /ib order does it
     local macrosMod = IBTools:GetModule("IBMacros", true)
-    if macrosMod and macrosMod.ProcessImport then
-        -- Route the order data directly through the import pipeline
-        local inviter = IBTools:GetModule("IBGroupInviter", true)
-        local whisperer = IBTools:GetModule("IBBuyerWhisperer", true)
-
-        if inviter and order.buyer then
-            local names = {}
-            local buyerName = order.buyer.name
-            if order.buyer.realm then
-                buyerName = buyerName .. "-" .. order.buyer.realm
-            end
-            names[#names + 1] = buyerName
-
-            if order.boosters then
-                for _, b in ipairs(order.boosters) do
-                    local bName = b.name
-                    if b.realm then bName = bName .. "-" .. b.realm end
-                    names[#names + 1] = bName
-                end
-            end
-
-            inviter:PreFillNames(names)
-            if not inviter.inviteWindow then inviter:Toggle() end
-            if inviter.inviteWindow then inviter.inviteWindow:Show() end
-        end
-
-        if whisperer and order.buyer and order.whisper_template then
-            local buyerName = order.buyer.name
-            if order.buyer.realm then
-                buyerName = buyerName .. "-" .. order.buyer.realm
-            end
-            whisperer:PreFillTargets({{ name = buyerName, message = order.whisper_template }})
-            if not whisperer.whisperWindow then whisperer:Toggle() end
-            if whisperer.whisperWindow then whisperer.whisperWindow:Show() end
-        end
-
-        local orderNum = order.order_number or "?"
-        print(cs .. " [Order Queue] Processing order " .. orderNum .. " (" .. self.queueIndex .. "/" .. #self.queue .. ").")
+    if macrosMod then
+        macrosMod:LoadOrder(order)
+        print(cs .. " [Order Queue] Processing order " .. macrosMod:OrderName(order) .. " (" .. self.queueIndex .. "/" .. #self.queue .. ").")
     end
 end
 
@@ -522,7 +487,7 @@ function Module:RefreshQueueDisplay()
         row:SetScript("OnLeave", function() GameTooltip:Hide() end)
 
         -- Display order info
-        local orderNum = order.order_number or order.num or "?"
+        local orderNum = IBTools:GetModule("IBMacros"):OrderName(order)
         local buyer = ""
         if order.buyer then
             buyer = order.buyer.name or ""

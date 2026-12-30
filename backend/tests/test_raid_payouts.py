@@ -2,7 +2,9 @@
 
 Covers:
 - One line for each booster and run, once all of its seats are closed: one amount, one code and one receipt. Nobody is paid half of it
-- An account that was suspended says so before anybody pays it
+- /payout-export RUN-12 opens the same payouts, in the character that each one chose to be paid, also next to other orders, and says why it
+  leaves somebody out
+- An account that was suspended says so before anybody pays it, on the web and in /payout-export
 - Whoever finished it and was left out is paid too, and the platform puts it. No admin decides it of themselves
 - A run is paid once everything that it owes is, also if one of its seats went back whole
 - A run is one job in every figure, with the gold of all of its seats, and it does not touch the acceptance rate nor the time to answer
@@ -16,18 +18,22 @@ import json
 
 import pytest
 from fastapi.routing import APIRoute
-from sqlalchemy import select
+from sqlalchemy import delete, select
 
 from app.main import app
 from app.middleware import BoundedRateLimiter
-from app.models.order import Order, OrderBooster
+from app.models.booster_character import BoosterCharacter
+from app.models.booster_payment import BoosterPayment
+from app.models.order import Order, OrderBooster, OrderStatus
 from app.models.transaction import Transaction, TransactionType
 from app.models.user import User, UserRole
 from app.permissions import MANAGE_ORDERS
 from app.services.analytics_service import analytics_service
 from app.services.badge_service import get_booster_ob_stats, get_category_counts
 from app.services.recommendation_service import _get_booster_profile
+from tests.test_booster_payments import owes  # noqa: F401  a fixture
 from tests.test_friend_reward import account, web  # noqa: F401  fixtures
+from tests.test_gold_by_mail import character  # noqa: F401  a fixture
 from tests.test_payment_deadline import _now
 from tests.test_raid_boosters import accepts, ask, bea, booster, cruz, done, signs_up  # noqa: F401  fixtures
 from tests.test_raid_night import (  # noqa: F401  most of them are fixtures
@@ -199,14 +205,159 @@ async def test_a_run_where_everything_went_back_has_nothing_to_wait_for(started,
     assert (row["payment_status"], entry["status"], entry["gold_amount"]) == ("paid", "confirmed", 0)
 
 
-async def test_a_seat_is_not_exported_alone(closed, night, bea, bot_client, admin_user, db_session):  # noqa: F811
+# --------------------------------------------------------------------------------------- /payout-export RUN-12
+
+
+@pytest.fixture
+def export(bot_client, admin_user):
+    """What /payout-export reads of these runs and orders."""
+    async def ask(*names: str) -> dict:
+        answer = await bot_client.get("/booster-payments/bot/to-send", params={"orders": names, "admin_discord_id": admin_user.discord_id})
+        assert answer.status_code == 200, answer.text
+        return answer.json()
+    return ask
+
+
+@pytest.fixture
+def opens(bot_client, admin_user):
+    """The admin says yes to what it showed."""
+    async def ask(seen: dict) -> dict:
+        answer = await bot_client.post("/booster-payments/bot/open", params={"admin_discord_id": admin_user.discord_id}, json={
+            "items": [{name: one[name] for name in ("booster_id", "amount", "order_ids")} for one in seen["to_open"]],
+            "open_already": [one["payment_id"] for one in seen["open_already"]]})
+        assert answer.status_code == 200, answer.text
+        return answer.json()
+    return ask
+
+
+def _why_left_out(seen: dict) -> list[tuple]:
+    return [(row["order_number"], row["reason"], row["boosters"]) for row in seen["left_out"]]
+
+
+async def test_a_run_is_exported_whole(closed, night, ana, bea, export, opens, character, admin_client, web, db_session):  # noqa: F811
+    """Who finished it, with all of its seats at once and in the character that they chose to be paid. Cruz left in the middle: nothing is owed
+    to him, so there is nothing to say of him."""
+    await closed()
+    await character(ana, "Cruzada")
+    await character(bea, "Mago", payment_character_name="Goldvault", payment_character_realm="Draenor")
+    leads, name = (await _line(admin_client, ana))["total_unpaid_gold"], f"{night['name']} (2 seats)"
+
+    seen = await export(night["name"].lower())
+
+    assert [(one["name"], one["to"], one["amount"]) for one in seen["to_open"]] == [
+        ("Ana", "Cruzada-Argent Dawn", leads), ("Bea", "Goldvault-Draenor", EARNS)]
+    assert [[(order["order_number"], order["amount"]) for order in one["orders"]] for one in seen["to_open"]] == [
+        [(name, one["amount"])] for one in seen["to_open"]]
+    seats = {str(order.id) for order in await _orders(db_session, night)}
+    assert all(set(one["order_ids"]) == seats for one in seen["to_open"]) and (seen["open_already"], seen["left_out"]) == ([], [])
+
+    gives = await opens(seen)
+
+    assert {(mail["to"], mail["gold"], mail["subject"]) for mail in gives["mails"]} == {
+        ("Cruzada-Argent Dawn", leads, f"InfinityBoost {name}"), ("Goldvault-Draenor", EARNS, f"InfinityBoost {name}")}
+    again = await export(night["name"], f"RUN-0{night['number']}")  # the same run twice
+    assert again["to_open"] == [] and [(one["name"], one["amount"], one["orders"]) for one in again["open_already"]] == [
+        (who, gold, [{"order_number": name, "amount": gold}]) for who, gold in (("Ana", leads), ("Bea", EARNS))]
+
+    # One is paid, and the other one was sent: neither goes out twice
+    for payment in (await admin_client.get("/booster-payments/queue")).json()["active_payments"]:
+        assert (await admin_client.post(f"/booster-payments/{payment['id']}/mark-sent")).status_code == 200
+    code = await db_session.scalar(select(BoosterPayment.payment_code).where(BoosterPayment.booster_id == bea.id))
+    assert (await web(bea, "POST", "/booster-payments/confirm", json={"payment_code": code})).status_code == 200
+    assert _why_left_out(await export(night["name"])) == [
+        (night["name"], "sent, and not confirmed yet", ["Ana"]), (night["name"], "already paid", ["Bea"])]
+
+
+async def test_a_suspended_account_is_said_in_the_export_too(closed, night, ana, bea, export, opens, character, db_session):  # noqa: F811
+    """Before it is opened, and before its mail goes out if it was open already. The admin decides, as on the web."""
+    await closed()
+    await character(ana, "Cruzada")
+    await character(bea, "Mago")
+    bea.is_banned = True
+    await db_session.commit()
+
+    seen = await export(night["name"])
+
+    assert [(one["name"], one["problem"]) for one in seen["to_open"]] == [("Ana", None), ("Bea", "Their account is suspended")]
+    await opens(seen)
+    assert [(one["name"], one["problem"]) for one in (await export(night["name"]))["open_already"]] == [
+        ("Ana", None), ("Bea", "Their account is suspended")]
+
+
+async def test_a_payout_that_is_open_waits_for_its_character(closed, night, bea, export, opens, character, db_session):  # noqa: F811
+    """They took it away after an admin opened it."""
+    await closed()
+    await character(bea, "Mago")
+    await opens(await export(night["name"]))
+    await db_session.execute(delete(BoosterCharacter).where(BoosterCharacter.discord_id == bea.discord_id))
+    await db_session.commit()
+
+    seen = await export(night["name"])
+
+    assert (seen["to_open"], seen["open_already"], _why_left_out(seen)) == ([], [], [
+        (night["name"], "without a character. They need /link-character", ["Ana", "Bea"])])
+
+
+async def test_a_run_and_an_order_go_in_one_payout_of_each_one(closed, night, bea, export, opens, character, owes, db_session):  # noqa: F811
+    await closed()
+    await character(bea, "Mago")
+    other = await owes(bea, 10_000)
+    number = await db_session.scalar(select(Order.order_number).where(Order.id == other["order_ids"][0]))
+
+    seen = await export(number, night["name"])
+
+    mine, = [one for one in seen["to_open"] if one["name"] == "Bea"]
+    assert (mine["amount"], [order["order_number"] for order in mine["orders"]]) == (EARNS + 10_000, [number, f"{night['name']} (2 seats)"])
+    mail, = [one for one in (await opens(seen))["mails"] if one["what"] == "Bea"]
+    assert mail["gold"] == EARNS + 10_000
+
+
+async def test_why_a_run_is_not_exported(started, night, reports, closes, schedule, bea, export, character, admin_client, db_session):  # noqa: F811
+    """While it is played, while its seats are being closed, once it is cancelled, or if there is none. And who has no character is named."""
+    other = await schedule()
+    assert (await admin_client.post(f"/admin/raids/{other['number']}/cancel", json={"version": other["version"]})).status_code == 200
+    await started()
+    await reports(gone=("Cruz",))
+
+    seen = await export(night["name"], other["name"], "RUN-99999999", "RUN-0")
+
+    assert (seen["to_open"], _why_left_out(seen)) == ([], [
+        (night["name"], "not completed yet", []), (other["name"], "cancelled", []), ("RUN-99999999", "not found", []), ("RUN-0", "not found", [])])
+    await closes()
+    await character(bea, "Mago")
+    second = (await _orders(db_session, night))[1]
+    second.status = OrderStatus.IN_PROGRESS  # as a server that stopped in the middle leaves it
+    await db_session.commit()
+    assert _why_left_out(await export(night["name"])) == [(night["name"], "its seats are being closed. Try again in a minute", [])]
+    second.status = OrderStatus.COMPLETED
+    await db_session.commit()
+    seen = await export(night["name"])
+    assert [one["name"] for one in seen["to_open"]] == ["Bea"]
+    assert _why_left_out(seen) == [(night["name"], "without a character. They need /link-character", ["Ana"])]
+
+
+async def test_a_seat_that_went_back_whole_does_not_stop_the_others(started, night, reports, closes, bea, export, opens, character, db_session):  # noqa: F811
+    await started()
+    await reports()
+    first, second = await _orders(db_session, night)
+    assert (await closes(returns={str(first.id): first.total_gold})).status_code == 200
+    await character(bea, "Mago")
+
+    seen = await export(night["name"])
+
+    mine, = seen["to_open"]
+    assert (mine["order_ids"], [order["order_number"] for order in mine["orders"]]) == ([str(second.id)], [f"{night['name']} (1 seat)"])
+    assert [mail["gold"] for mail in (await opens(seen))["mails"]] == [mine["amount"]]
+
+
+async def test_a_seat_is_not_exported_alone(closed, night, export, db_session):  # noqa: F811
     await closed()
     first = (await _orders(db_session, night))[0]
 
-    seen = (await bot_client.get("/booster-payments/bot/to-send", params={
-        "orders": [first.order_number], "admin_discord_id": admin_user.discord_id})).json()
+    seen = await export(first.order_number)
 
-    assert (seen["to_open"], seen["left_out"][0]["reason"]) == ([], f"it is a seat of {night['name']}: Booster Pays pays the whole run at once")
+    assert (seen["to_open"], _why_left_out(seen)) == ([], [
+        (first.order_number, f"it is a seat of {night['name']}, which is paid at once: write {night['name']}", [])])
 
 
 # --------------------------------------------------------------------------------------- reviews and disputes

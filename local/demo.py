@@ -7,7 +7,8 @@ from app.config import get_settings
 from app.database import engine, async_session
 from app.main import app
 from app.models import User
-from app.models.user import compute_primary_role
+from app.models.user import UserRole, compute_primary_role
+from crowd import BOOSTERS, CUSTOMERS
 from demo_profiles import PROFILES
 from app.redis import redis_client
 from app.services.auth import create_access_token, create_refresh_token
@@ -22,12 +23,19 @@ if (
     raise RuntimeError("Local profiles require the isolated Compose project")
 
 
+# The ones of profiles.html, and the ones that only a check signs in as
+ACCOUNTS = {
+    **PROFILES, **{key: (who.discord_id, UserRole.CUSTOMER, who.name) for key, who in CUSTOMERS.items()},
+    **{key: (who.discord_id, UserRole.BOOSTER, who.name) for key, who in BOOSTERS.items()},
+}
+
+
 def _demo_account(profile: str, request: Request) -> tuple:
     if request.headers.get("origin") != ORIGIN or request.headers.get("x-local-demo") != "1":
         raise HTTPException(403, "Local browser required")
-    if profile not in PROFILES:
+    if profile not in ACCOUNTS:
         raise HTTPException(404, "Unknown profile")
-    return PROFILES[profile]
+    return ACCOUNTS[profile]
 
 
 @app.post("/local/server-admin/{profile}", include_in_schema=False)

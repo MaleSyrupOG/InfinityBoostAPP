@@ -9,7 +9,8 @@ Covers:
   open pages of who is out are read again
 - What a customer hears of their seat is said once on the web and once in Discord, also if the bot was off
 - The notices with an hour: 12 hours before the limit to cancel, and an hour before the start
-- The page of the order, the list of the orders and the page of the run say how the seat is
+- The page of the order, the list of the orders and the page of the run say how the seat is, and the open page of who boosts in it hears each
+  change
 """
 
 from __future__ import annotations
@@ -28,7 +29,7 @@ from app.routers.orders import _settlement
 from app.services import raid_notices, raid_seats
 from tests.test_friend_reward import account, web  # noqa: F401  fixtures
 from tests.test_payment_deadline import _now
-from tests.test_raid_boosters import PALADIN, ask, done, pages, signs_up  # noqa: F401  fixtures
+from tests.test_raid_boosters import PALADIN, ask, booster, done, pages, signs_up  # noqa: F401  fixtures
 from tests.test_raid_notices import _forget, mark
 from tests.test_raid_prices import new_raid, raid  # noqa: F401  fixtures
 from tests.test_raid_runs import _cancel, _in, _leads, _move, _row, _why, ana, edit, form, schedule  # noqa: F401  fixtures
@@ -479,6 +480,23 @@ async def test_the_open_page_of_who_is_out_is_read_again_after_it(how, schedule,
 
     assert seen and seen[-1] == "cancelled", seen
     assert {"type": "raid_update", "data": {"run_number": run["number"]}} in sockets["TestAdmin"].sent
+
+
+async def test_the_open_page_of_who_boosts_hears_each_change_of_a_seat(schedule, pages, buys, sent, confirm, at, eva, ana, booster, signs_up):  # noqa: F811
+    """The leader reads who goes, and if the run can start: they do not wait for the page to ask by itself."""
+    run, bea, outsider = await schedule(leader=_leads(ana)), await booster("Bea"), await booster("Outsider")
+    await signs_up(bea, run)
+    order = await sent(eva, await buys(eva, run))
+    said = {"type": "raid_update", "data": {"run_number": run["number"]}}
+
+    async def hears_it(does) -> None:
+        sockets = await pages(ana, bea, outsider)
+        answer = await does
+        assert answer.status_code == 200, answer.text
+        assert {name: said in socket.sent for name, socket in sockets.items()} == {"Ana": True, "Bea": True, "Outsider": False}
+
+    await hears_it(confirm(order))
+    await hears_it(at("web", eva, "POST", run, "seat/cancel"))
 
 
 async def test_who_has_not_paid_when_the_sales_close_is_out(schedule, buys, sent, eva, leo, db_session):  # noqa: F811

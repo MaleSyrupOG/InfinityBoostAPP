@@ -115,7 +115,11 @@ def what_it_opens(seen: dict) -> dict:
         + (f" ({', '.join(map(_name, row['boosters']))})" if row["boosters"] else "") for row in seen["left_out"]
     ]
     embed = discord.Embed(title="Payout Export", color=discord.Color.gold())
-    parts = {"To Open": [_payout(one) for one in new], "Open Already": [_payout(one) for one in old], "Not Exported": left_out}
+    # Apart and first: among twenty payouts it can stay in the file, and the admin has to read it before the gold goes out
+    look_at = [f"**{_name(one['name'])}**: {one['problem']}" for one in (*new, *old) if one.get("problem")]
+    parts = {
+        "Look at This": look_at, "To Open": [_payout(one) for one in new], "Open Already": [_payout(one) for one in old], "Not Exported": left_out,
+    }
     if new:
         several = len(new) != 1
         embed.description = (

@@ -17,6 +17,7 @@ local IMPORT_PATTERNS = {
     { pattern = "%[IBOrder:1%]",    label = "Order" },
     { pattern = "%[IBPayout:1%]",   label = "Payout" },
     { pattern = "%[IBRoster:1%]",   label = "Roster" },
+    { pattern = "%[IBWhisper:1%]",  label = "Whispers" },
     { pattern = "%[IBPriceList:1%]", label = "Price List" },
 }
 
@@ -81,7 +82,7 @@ function Module:DrawQuickImportBar()
     -- EditBox for pasting
     local importBox = StdUi:EditBox(window, 320, 28, "")
     importBox:SetPoint("TOPLEFT", window, "TOPLEFT", 15, -30)
-    importBox:SetMaxLetters(4096)
+    importBox:SetMaxLetters(50100)  -- what IBMacros reads, with its prefix: a raid run is longer than 4,096
 
     -- Status label below the edit box
     local statusLabel = StdUi:Label(window, "|cff888888Paste an import string...|r", 10, nil, 320, 14)

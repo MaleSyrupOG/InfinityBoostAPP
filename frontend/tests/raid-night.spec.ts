@@ -354,6 +354,7 @@ test('a customer reads their line on the page of their order, and says that it i
   const server = await open(page, LOOKUP, { user: CARLA, answers: { '/orders/lookup/WOW-0042': ORDER }, after: { '/raids/12/seat/wrong': {} } });
   const seat = region(page, 'Your seat');
   await expect(seat).toContainText('By the report of its leader, 6 of 8 bosses died and your item did not drop. An admin looks at it and closes the run.');
+  await expect(page.getByText('A booster is currently working on your order')).toHaveCount(0);  // its run says how it goes
   await seat.getByRole('button', { name: 'This is not right' }).click();
   await seat.getByLabel('What happened').fill('It dropped for somebody else');
   server.answers['/orders/lookup/WOW-0042'] = { ...ORDER, seat: { ...SEAT, can_object: false, objection: 'It dropped for somebody else' } };
@@ -397,6 +398,17 @@ test('who did not come reads it, and is not asked for their opinion', async ({ p
   await expect(region(page, 'Your seat')).toContainText('This run is over: you did not come, so its gold is not given back.');
   await expect(page.getByText(/feedback/i)).toHaveCount(0);
   await expect(region(page, 'Order refund')).toHaveCount(0);
+});
+
+test('an admin reads the steps of a seat, which are the ones of its run and not the stages of an order', async ({ page }) => {
+  const at = (n: number, to_value: string) => ({ id: `h-${n}`, order_id: 'o-1', transition_type: 'status', from_value: null, to_value, reason: null, created_at: `2026-12-29T1${n}:00:00` });
+  await open(page, '/admin/orders/o-1', { user: ADMIN, answers: {
+    '/orders/o-1': ORDER, '/orders/o-1/history': [at(0, 'pending'), at(1, 'confirmed'), at(2, 'in_progress')],
+  } });
+
+  const steps = page.getByRole('list').filter({ hasText: 'Pending Payment' }).getByRole('listitem');
+  await expect(steps).toHaveText([/^Pending Payment.*10:00/, /^Seat Reserved.*11:00/, /^In Progress.*12:00/, 'Completed']);
+  await expect(steps.nth(2)).toHaveAttribute('aria-current', 'step');
 });
 
 // ------------------------------------------------------------------------------------------------ close

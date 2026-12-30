@@ -588,7 +588,7 @@ export default function OrderDetail() {
                     <DetailRow label="Run starts" value={formatUtcTime(order.seat.start_at)} />
                     {order.seat.run_status === 'scheduled' && <DetailRow label="Cancel for the gold until" value={formatUtcTime(order.seat.cancel_until)} />}
                     {!!order.seat.returned && <DetailRow label="Went back" value={`${formatGold(order.seat.returned)}. ${order.seat.return_why}`} />}
-                    <Link to={ROUTES.adminRaidRun(order.seat.run_number)} className="text-sm text-wow-gold hover:underline">See {order.seat.run_name}</Link>
+                    <Link to={ROUTES.adminRaidRun(order.seat.run_number)} className="block text-sm text-wow-gold hover:underline">See {order.seat.run_name}</Link>
                   </>
                 ) : (
                   <DetailRow label="Boosters needed" value={order.required_boosters > 1 && order.role_template_override

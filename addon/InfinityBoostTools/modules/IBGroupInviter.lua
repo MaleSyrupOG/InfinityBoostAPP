@@ -807,6 +807,7 @@ function Module:PreFillNames(names)
     end
     if self.nameInput and self.nameInput.editBox then
         self.nameInput.editBox:SetText(table.concat(names, "\n"))
+        self:UpdateInviteButtonStates()  -- it was off if somebody opened the window before, with nobody to invite
     end
 end
 

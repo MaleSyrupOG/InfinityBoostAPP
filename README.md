@@ -25,12 +25,14 @@ needs no Discord account. It is not deployed at the moment.
 - The panels for admins, boosters and advertisers, the API for partners, and the addon.
 - Raid runs, from the calendar to the last payout, on the web and in Discord, where each run has a private channel. Customers buy a seat,
   boosters sign up, and the leader chooses who goes, starts the run and says how it went. An admin closes it: what was not delivered goes
-  back to each customer, and everybody who finished it is paid in one go.
+  back to each customer, and everybody who finished it is paid in one go. [One test](frontend/local-tests/raid-run.spec.ts) plays a whole run
+  with 8 customers and 20 boosters in a browser, and [another one](local/bot_check.py) plays it half on the web and half in Discord.
 
 **On the way**
 
-- Raid runs: the rest of the exports for the addon, and a guide of the commands.
-- Gold sent by mail with the addon. It is built, and tested against a small copy of the game: the real game is next.
+- The addon in the real game. It sends gold by mail, invites a whole raid and writes to its customers, and all of it is tested against a
+  small copy of the game.
+- A review of the panels, to take out what is there twice.
 
 ## What each person does
 
@@ -61,8 +63,8 @@ needs no Discord account. It is not deployed at the moment.
 **A partner**, another community with an API key, reads the catalog at current prices, creates orders for its customers and checks
 their status. Each key has its own permissions, requests per minute and limit of unpaid orders.
 
-**In the game**, the addon imports what the bot exports: the group to invite for an order, the messages for its customer and the prices
-for the macros. It also takes a list of gold to send, mails it one order at a time, and gives back one code that says what was sent.
+**In the game**, the addon imports what the bot exports: the group to invite for an order or a raid run, the messages for its customers and
+the prices for the macros. It also takes a list of gold to send, mails it one order at a time, and gives back one code that says what was sent.
 
 <p>
   <img src="docs/images/order.png" width="49%" alt="The page of an order in progress, with its booster, its stages and the gold paid">
@@ -139,7 +141,7 @@ its own brand, database and Discord server, from one configuration file.
 
 ### Tests
 
-Over 2,400 for the API, over 800 for the bot and over 700 for the web. The [pipeline](.github/workflows/ci.yml) runs them on every push
+Over 2,700 for the API, over 1,000 for the bot and over 800 for the web. The [pipeline](.github/workflows/ci.yml) runs them on every push
 and pull request to `main`. To run them yourself on Linux:
 
 ```bash
@@ -180,8 +182,12 @@ roll:
 3. As **Booster**, open **Rolling** and roll. The first roll gives everybody else one minute: use a private window to join as **Booster 2**.
 4. The winner accepts the order in **Assigned**.
 
+The demo starts with a raid run that is half full, so everybody has something to do in it. As **Booster**, who leads it, open **Raid Runs** and
+answer the three who wait. As **Administrador**, find in its page the payment that somebody says they sent. As **Cliente**, open **Raids** and
+buy a seat.
+
 Grafana is at <http://127.0.0.1:13001> and Prometheus at <http://127.0.0.1:19090>. `python3 local/manage.py down` stops everything and keeps
-the data. [local/README.md](local/README.md) (in Spanish) continues with a team of four, a payout and a refund.
+the data. [local/README.md](local/README.md) (in Spanish) continues with a team of four, a whole raid run, a payout and a refund.
 
 ### A real installation
 
@@ -265,12 +271,13 @@ The main ones. `/help` lists what each person can use, and [docs/discord-bot-com
 | | `/apply-booster`, `/apply-advertiser` | Apply to join |
 | Boosters | `/booster track`, `/booster progress`, `/booster complete` | Change the stage, post an update with a picture, finish |
 | | `/invite`, `/start` | Build the team and start, in the ticket of the order |
+| | `/order-export` | Get the group of an order or of a raid run for the addon |
 | | `/booster earnings`, `/confirm-payout` | See what you have earned, and say that a payout arrived |
 | Advertisers | `/book-order`, `/ad-earnings`, `/macro-export` | Book for a customer, see your commission, get the prices for the addon |
 | | `/hand-over`, `/gold-sent` | See what gold you have to hand over, and say what the addon has sent |
 | Admins | `/admin orders`, `/admin assign`, `/admin complete`, `/admin cancel` | Manage the orders |
 | | `/admin setprice`, `/admin confirm`, `/admin refund`, `/admin arrived` | Set a price, record gold, give it back, write down what arrived by mail |
-| | `/payout-export` | Open the payouts of some orders and get their list for the addon |
+| | `/payout-export` | Open the payouts of some orders or raid runs and get their list for the addon |
 
 ## License
 

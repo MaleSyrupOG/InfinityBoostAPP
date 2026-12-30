@@ -15,7 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.notification import NotificationType
 from app.models.order import Order, OrderBooster, OrderStatus, OrderTransitionHistory, _utc_now_naive
-from app.models.raid import IN_THE_RUN, TAKES_A_SEAT, RaidRun, RaidRunPrice, RaidSeat
+from app.models.raid import IN_THE_RUN, TAKES_A_SEAT, WENT, RaidRun, RaidRunPrice, RaidSeat, RaidSignup
 from app.models.user import User
 from app.permissions import MANAGE_ORDERS, MANAGE_PAYMENTS
 from app.services.admin_notices import Discord, tell_admins
@@ -298,14 +298,19 @@ async def tell_it_is_over(db: AsyncSession, run: RaidRun, tasks: BackgroundTasks
 
 
 async def refresh_pages(db: AsyncSession, run: RaidRun, people: list[User]) -> None:
-    """A live message for who is in the run, or was until now, and for the admins. It only says which run: each page reads what it may."""
+    """A live message for who is in the run or waits for a spot, for the admins, and for these ones, who were in it until now. It only says which
+    run: each page reads what it may."""
     message, reached = {"type": "raid_update", "data": {"run_number": run.number}}, set()
+    boosters = await db.scalars(
+        select(User.discord_id).join(RaidSignup, RaidSignup.booster_id == User.id)
+        .where(RaidSignup.run_id == run.id, RaidSignup.status.in_(("applied", *WENT)))
+    )
     customers = await db.scalars(
         select(User.discord_id).join(Order, Order.customer_id == User.id)
         .where(Order.raid_run_id == run.id, Order.status != OrderStatus.CANCELLED)
     )
     try:
-        for discord_id in {*(who.discord_id for who in people), *customers}:
+        for discord_id in {*(who.discord_id for who in people), *boosters, *customers}:
             reached |= await manager.send_personal(message, discord_id)
         await manager.broadcast(message, audience={"admin"}, skip=reached)
     except Exception:

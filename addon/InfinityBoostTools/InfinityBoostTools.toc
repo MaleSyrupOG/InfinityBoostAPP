@@ -2,7 +2,7 @@
 ## Title: InfinityBoostTools |TInterface\AddOns\InfinityBoostTools\media\IBLogoNew:0|t
 ## Notes: Boosting toolkit for InfinityBoost members. Built for WoW: Midnight (12.1.x).
 ## Author: InfinityBoost
-## Version: 1.2.0
+## Version: 1.3.0
 ## IconTexture: Interface\AddOns\InfinityBoostTools\media\IBLogoNew.tga
 ## SavedVariables: InfinityBoostToolsDB, IBMacrosDB
 ## OptionalDeps: Ace3, LibDataBroker-1.1, LibDBIcon-1.0

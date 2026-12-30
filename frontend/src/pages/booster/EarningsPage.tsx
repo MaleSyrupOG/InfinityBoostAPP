@@ -159,8 +159,8 @@ export default function EarningsPage() {
                   <div key={entry.order_id} className="flex items-center justify-between py-2 border-b border-gray-700">
                     <div className="flex items-center gap-3">
                       {entry.run_number
-                        ? <Link to={ROUTES.boosterRaidRun(entry.run_number)} className="text-sm font-mono text-wow-gold hover:underline">{entry.order_number}</Link>
-                        : <span className="text-sm font-mono text-gray-300">{entry.order_number}</span>}
+                        ? <Link to={ROUTES.boosterRaidRun(entry.run_number)} className="text-sm font-mono text-wow-gold hover:underline whitespace-nowrap">{entry.order_number}</Link>
+                        : <span className="text-sm font-mono text-gray-300 whitespace-nowrap">{entry.order_number}</span>}
                       <span className="text-sm text-gray-400">{entry.service_name}</span>
                     </div>
                     <div className="flex items-center gap-3">
@@ -195,14 +195,14 @@ export default function EarningsPage() {
               confirmPaymentMutation.mutate(paymentCode.trim())
             }
           }}
-          className="flex gap-3"
+          className="flex flex-col sm:flex-row gap-3"
         >
           <input
             type="text"
             value={paymentCode}
             onChange={(e) => setPaymentCode(e.target.value.toUpperCase())}
             placeholder="Enter code (e.g., PAY-ABC123)"
-            className="flex-1 bg-wow-accent border border-gray-600 rounded px-4 py-3 font-mono text-lg tracking-wider"
+            className="flex-1 min-w-0 bg-wow-accent border border-gray-600 rounded px-4 py-3 font-mono text-lg tracking-wider"
           />
           <button
             type="submit"

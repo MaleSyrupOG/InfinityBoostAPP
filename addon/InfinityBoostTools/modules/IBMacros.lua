@@ -3382,6 +3382,38 @@ function Module:BulkImportMacros(entries, replace)
     end
 end
 
+--- How an order is called: "RUN-12", or the numbers of several of them.
+function Module:OrderName(data)
+    return data.order_numbers and table.concat(data.order_numbers, ", ") or data.order_number or data.num or "?"
+end
+
+--- What /order-export gives: everybody goes to the Group Inviter, and each customer to the Buyer Whisperer with what they are told.
+--- A bot from before 1.3.0 says it only to the first customer. The Order Queue does it from here too.
+function Module:LoadOrder(data)
+    local function FullName(who) return who.name .. "-" .. who.realm end
+
+    local names = {}
+    for _, who in ipairs(data.all_invite_targets or { data.buyer }) do
+        names[#names + 1] = FullName(who)
+    end
+    local targets = data.targets
+    if not targets then
+        targets = data.buyer and data.whisper_template and {{ name = FullName(data.buyer), message = data.whisper_template }} or {}
+    end
+
+    local inviter = IBTools:GetModule("IBGroupInviter", true)
+    if inviter and #names > 0 then
+        inviter:PreFillNames(names)
+        inviter.inviteWindow:Show()
+    end
+    local whisperer = IBTools:GetModule("IBBuyerWhisperer", true)
+    if whisperer and #targets > 0 then
+        whisperer:PreFillTargets(targets)
+        whisperer.whisperWindow:Show()
+    end
+    return #names, #targets
+end
+
 --- Processes the import from the import dialog's text field.
 function Module:ProcessImport()
     local text = self.importMlBox.editBox:GetText() or ""
@@ -3428,24 +3460,8 @@ function Module:ProcessImport()
     elseif importType == "order" then
         -- Route to Group Inviter + Buyer Whisperer
         self.importDialog:Hide()
-        local inviter = IBTools:GetModule("IBGroupInviter", true)
-        local whisperer = IBTools:GetModule("IBBuyerWhisperer", true)
-        if inviter and data.buyer then
-            local names = {}
-            names[#names + 1] = data.buyer.name .. "-" .. data.buyer.realm
-            if data.boosters then
-                for _, b in ipairs(data.boosters) do
-                    names[#names + 1] = b.name .. "-" .. b.realm
-                end
-            end
-            inviter:PreFillNames(names)
-            if inviter.inviteWindow then inviter.inviteWindow:Show() end
-        end
-        if whisperer and data.buyer and data.whisper_template then
-            whisperer:PreFillTargets({{ name = data.buyer.name .. "-" .. data.buyer.realm, message = data.whisper_template }})
-            if whisperer.whisperWindow then whisperer.whisperWindow:Show() end
-        end
-        print(cs .. " [Order] Loaded order " .. (data.order_number or "?") .. " data.")
+        local people, customers = self:LoadOrder(data)
+        print(cs .. " [Order] Loaded " .. self:OrderName(data) .. ": " .. people .. " people, " .. customers .. " customer" .. (customers == 1 and "" or "s") .. ".")
 
     elseif importType == "payout" then
         -- Route to Mail Sender

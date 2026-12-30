@@ -1,7 +1,8 @@
-"""/order-export, /roster-export and /whisper-export: whoever asks gets their text, however many orders it has, with the names as they are.
+"""/order-export, /roster-export and /whisper-export: whoever asks gets their text, however many orders it has. All of them take the run of a
+raid too, with everybody who goes in it.
 
-Discord refuses a whole message with more than 1,024 characters in a field, or 2,000 of text. What the addon does with the text is in
-backend/tests/test_addon_and_bot.py.
+Discord refuses a whole message with more than 1,024 characters in a field, or 2,000 of text. What the addon does with the texts is in
+backend/tests/test_addon_and_bot.py and test_addon_raid.py.
 """
 import base64
 import json
@@ -9,6 +10,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from addon_codes import addon_code
 from cogs.order_export import OrderExportCog
 from tests.fakes import FakeMember, FakeReply, embed_fields
 
@@ -77,6 +79,8 @@ async def test_the_text_is_in_the_message_or_in_a_file(command, orders, export):
     assert prefix.startswith("[IB")
     people = json.loads(base64.b64decode(encoded))[PEOPLE[command]]
     assert len(people) == orders * (2 if command is ORDER else 1)  # nobody is lost on the way
+    if command is ORDER:  # the buyers first: a party has place for all of them
+        assert [one["name"] for one in people] == [f"{who}{n}" for who in ("Buyer", "Booster") for n in range(1, orders + 1)]
 
 
 @ALL
@@ -127,44 +131,137 @@ GOES = [{"name": "Ana", "character_name": "Cruzada", "character_realm": "Draenor
         {"name": "Bea", "character_name": "Mago", "character_realm": "Twisting Nether", "role": "rdps"},
         {"name": "Cruz", "character_name": None, "character_realm": None, "role": "healer"}]
 CUSTOMERS = [{"character_name": "Eva", "character_realm": "Argent Dawn"}, {"character_name": "Leo", "character_realm": "Draenor"}]
+STARTS = "Hi! The Venomous Abyss Heroic is about to start. Please accept the group invite!"
+CREW = [{"name": "Cruzada", "realm": "Draenor", "role": "tank"}, {"name": "Mago", "realm": "Twisting Nether", "role": "rdps"}]
+
+
+def _page(crew=GOES, customers=CUSTOMERS, status="scheduled") -> dict:
+    """GET /bot/raids/12/crew, of what these commands read."""
+    return {"run": {"name": "RUN-12", "status": status, "service": {"name": "The Venomous Abyss Heroic"}}, "crew": crew, "customers": customers}
+
+
+def _said(message: dict, fields: dict) -> dict:
+    """What the addon reads: it does not know how JSON writes a letter with an accent as six others."""
+    text = message["file"].fp.read().decode() if "file" in message else fields["String"].removeprefix("```\n").removesuffix("\n```")
+    raw = base64.b64decode(text.partition("]")[2]).decode()
+    assert "\\u" not in raw, raw
+    return json.loads(raw)
+
+
+@pytest.mark.parametrize("kind", ["IBRoster", "IBDiscord"])
+def test_a_letter_with_an_accent_goes_as_it_is(kind):
+    assert _said({}, {"String": f"```\n{addon_code(kind, {'name': 'Áccéntúatíon', 'raid': 'Mythic+ 10 · Local'})}\n```"}) == {
+        "name": "Áccéntúatíon", "raid": "Mythic+ 10 · Local"}
 
 
 async def test_the_roster_of_a_run_is_everybody_who_goes(export, fake_api):
     """With the character that each one signed up with, and not the one that they linked. The customers too: whoever leads invites them."""
-    fake_api.responses["get_run_crew"] = lambda number, _: {"run": {"name": f"RUN-{number}"}, "crew": GOES, "customers": CUSTOMERS}
+    fake_api.responses["get_run_crew"] = _page()
 
     message, fields = await export(ROSTER, "run-12", known=0)
 
     assert fake_api.called("get_run_crew") == [((12, 1), {})]
-    payload = json.loads(base64.b64decode(fields["String"].removeprefix("```\n[IBRoster:1]").removesuffix("\n```")))
+    payload = _said(message, fields)
     assert payload["orders"] == ["RUN-12"] and payload["players"] == [
-        {"name": "Cruzada", "realm": "Draenor", "role": "tank"}, {"name": "Mago", "realm": "Twisting Nether", "role": "rdps"},
-        {"name": "Eva", "realm": "Argent Dawn", "role": "customer"}, {"name": "Leo", "realm": "Draenor", "role": "customer"},
+        *CREW, {"name": "Eva", "realm": "Argent Dawn", "role": "customer"}, {"name": "Leo", "realm": "Draenor", "role": "customer"},
     ]
     assert fields["Players"] == "4" and fields["Without a Character"] == "Cruz"  # it does not stop the others
 
 
-async def test_forty_people_of_a_run_go_in_a_file(export, fake_api):
-    many = [{**GOES[0], "name": f"Booster{n}", "character_name": f"Áccéntúatíon{n}"} for n in range(30)]
-    fake_api.responses["get_run_crew"] = lambda *_: {"run": {"name": "RUN-12"}, "crew": many, "customers": CUSTOMERS * 5}
+async def test_the_order_of_a_run_invites_everybody_and_writes_to_each_customer(export, fake_api):
+    """The boosters first: they are there already, and the party can be a raid as soon as one of them accepts."""
+    fake_api.responses["get_run_crew"] = _page()
 
-    message, fields = await export(ROSTER, "RUN-12", known=0)
+    message, fields = await export(ORDER, "run-12", known=0)
 
-    assert message["file"].filename == "ib_roster.txt" and fields["Players"] == "32"  # each character once
-
-
-@pytest.mark.parametrize("answer", [{"run": {"name": "RUN-12"}, "crew": None, "customers": None}, {"error": "This run does not exist"}, None])
-async def test_the_roster_of_a_run_is_for_who_goes(answer, export, fake_api):
-    fake_api.responses["get_run_crew"] = lambda *_: answer
-
-    message, _ = await export(ROSTER, "RUN-12", known=0)
-
-    assert message["content"] == "No players to export. Orders not found: RUN-12"
+    payload = _said(message, fields)
+    assert payload["order_numbers"] == ["RUN-12"] and [one["name"] for one in payload["all_invite_targets"]] == ["Cruzada", "Mago", "Eva", "Leo"]
+    assert payload["targets"] == [
+        {"name": "Eva-Argent Dawn", "realm": "Argent Dawn", "message": STARTS}, {"name": "Leo-Draenor", "realm": "Draenor", "message": STARTS}]
+    assert (payload["buyer"], payload["boosters"]) == ({"name": "Eva", "realm": "Argent Dawn"}, CREW)  # what an addon of before reads
+    assert (fields["Buyers"], fields["Boosters"], fields["Without a Character"]) == ("2", "2", "Cruz")
 
 
-async def test_a_run_and_an_order_at_once(export, fake_api):
-    fake_api.responses["get_run_crew"] = lambda *_: {"run": {"name": "RUN-12"}, "crew": GOES[:1], "customers": []}
+async def test_the_whispers_of_a_run_are_for_its_customers(export, fake_api):
+    fake_api.responses["get_run_crew"] = _page()
 
-    _, fields = await export(ROSTER, "RUN-12,WOW-0001", known=1)
+    message, fields = await export(WHISPER, "RUN-12", known=0)
 
-    assert (fields["Players"], fields["Orders"]) == ("2", "RUN-12, WOW-0001")
+    assert [(one["name"], one["message"]) for one in _said(message, fields)["targets"]] == [("Eva-Argent Dawn", STARTS), ("Leo-Draenor", STARTS)]
+    assert fields["Targets"] == "2"
+
+
+async def test_a_run_that_nobody_has_bought_yet(export, fake_api):
+    fake_api.responses["get_run_crew"] = _page(customers=[])
+
+    message, fields = await export(ORDER, "RUN-12", known=0)
+    payload = _said(message, fields)
+    assert (payload["buyer"], payload["targets"], len(payload["all_invite_targets"])) == (None, [], 2)
+    message, _ = await export(WHISPER, "RUN-12", known=0)
+    assert message["content"] == "No whisper targets found. RUN-12 has no customers yet."
+
+
+@pytest.mark.parametrize("command", [ORDER, ROSTER], ids=lambda command: command.name)
+async def test_a_run_with_nobody_but_a_leader_without_a_character(command, export, fake_api):
+    """An admin named them, and they have not written it. The run is there, and the answer says what is missing."""
+    fake_api.responses["get_run_crew"] = _page(GOES[2:], [])
+
+    message, _ = await export(command, "RUN-12,NOPE", known=0)
+
+    assert message["content"].startswith("There is nobody to invite. Without a character: Cruz. They write it with **My raid**, **Correct it**")
+    assert message["content"].endswith("found: NOPE")
+
+
+@ALL
+@pytest.mark.parametrize("status, says", [
+    ("in_progress", None), ("reported", "RUN-12 is over"), ("completed", "RUN-12 is over"), ("cancelled", "RUN-12 is cancelled"),
+])
+async def test_nobody_is_called_to_a_run_that_is_over(command, status, says, export, fake_api):
+    """Somebody writes the number of the week before: its customers do not read that it is about to start."""
+    fake_api.responses["get_run_crew"] = _page(status=status)
+
+    message, _ = await export(command, "RUN-12", known=0)
+    _, fields = await export(command, "RUN-12,WOW-0001", known=1)
+
+    assert ("embed" in message) is (says is None) and fields.get("Not Exported") == says
+    if says:
+        assert message["content"] == f"{'No whisper targets found' if command is WHISPER else 'There is nobody to invite'}. {says}."
+
+
+@pytest.mark.parametrize("command, people", [(ORDER, 28), (ROSTER, 28), (WHISPER, 8)], ids=["order", "roster", "whisper"])
+async def test_twenty_boosters_and_eight_customers_go_in_a_file(command, people, export, fake_api):
+    """With names of twelve letters with accents. Each character goes once, however many times it comes."""
+    crew = [{**GOES[0], "name": f"Booster{n}", "character_name": f"Áccéntúatí{chr(97 + n)}n"} for n in range(20)]
+    customers = [{"character_name": f"Ñandúcórr{chr(97 + n)}é", "character_realm": "Argent Dawn"} for n in range(8)]
+    fake_api.responses["get_run_crew"] = _page(crew, customers + customers[:2])
+
+    message, fields = await export(command, "RUN-12", known=0)
+
+    assert message["file"].filename == FILES[command]
+    named = [one["name"].partition("-")[0] for one in _said(message, fields)[PEOPLE[command]]]
+    assert len(named) == len(set(named)) == people and "Ñandúcórraé" in named
+
+
+@ALL
+@pytest.mark.parametrize("answer", [_page(None, None), {"error": "This run does not exist"}, None], ids=["not in it", "no run", "no answer"])
+async def test_a_run_is_exported_for_who_goes(command, answer, export, fake_api):
+    fake_api.responses["get_run_crew"] = answer
+
+    message, _ = await export(command, "RUN-12", known=0)
+
+    assert message["content"] == {
+        ORDER: "No orders found. Not found: RUN-12", ROSTER: "No players to export. Orders not found: RUN-12",
+        WHISPER: "No whisper targets found. Orders not found: RUN-12",
+    }[command]
+
+
+@pytest.mark.parametrize("command, people", [(ORDER, 5), (ROSTER, 4), (WHISPER, 3)], ids=["order", "roster", "whisper"])
+async def test_a_run_and_an_order_at_once(command, people, export, fake_api):
+    fake_api.responses["get_run_crew"] = _page(GOES[:1])
+
+    message, fields = await export(command, "RUN-12,WOW-0001", known=1)
+
+    assert len(_said(message, fields)[PEOPLE[command]]) == people and fields["Orders"] == "RUN-12, WOW-0001"
+    if command is ORDER:  # each one reads what they bought
+        said = {one["name"]: one["message"] for one in _said(*(await export(command, "RUN-12,WOW-0001", known=1)))["targets"]}
+        assert said["Eva-Argent Dawn"] == STARTS and said["Buyer1-Argent Dawn"].startswith("Hi! Your Mythic+ 10 boost is ready.")

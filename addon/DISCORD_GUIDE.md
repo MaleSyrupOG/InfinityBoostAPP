@@ -3,7 +3,7 @@
 📘 **InfinityBoost Tools — Addon Guide**
 
 **📥 Installation**
-1. Download `InfinityBoostTools-v1.2.0.zip`
+1. Download `InfinityBoostTools-v1.3.0.zip`
 2. Extract `InfinityBoostTools` folder to: `World of Warcraft/_retail_/Interface/AddOns/`
 3. Restart WoW or `/reload`
 
@@ -64,16 +64,16 @@ Click **Templates** in macro window → browse by category (M+, Raids, Leveling,
 All these work by: a lead/admin runs a Discord command → you get a string → paste in WoW.
 
 **Order Import** — `/ib order`
-From: `/order-export WOW-0001`
-Opens Group Inviter with buyer + boosters, and Buyer Whisperer with a ready message.
+From: `/order-export WOW-0001`, or `/order-export RUN-12` for a raid run
+Opens Group Inviter with buyers + boosters, and Buyer Whisperer with a ready message for each buyer.
 
 **Roster Import** — `/ib roster`
 From: `/roster-export WOW-0001,WOW-0002`, or `/roster-export RUN-12` for a raid run
 Opens Group Inviter with all booster names ready to invite. For a run it has its customers too. With more than 5 people the addon turns the party into a raid as soon as somebody accepts, and then invites the others.
 
 **Whisper Import** — `/ib import`
-From: `/whisper-export WOW-0001`
-Opens Buyer Whisperer with buyer name + message pre-filled.
+From: `/whisper-export WOW-0001`, or `/whisper-export RUN-12` for a raid run
+Opens Buyer Whisperer with the name and the message of each buyer pre-filled.
 
 **Universal Import** — `/ib import`
 Paste any encoded string → addon auto-detects format and opens the right tool.
@@ -81,7 +81,7 @@ Paste any encoded string → addon auto-detects format and opens the right tool.
 💡 **Bulk support:** comma-separate orders: `/roster-export WOW-0001,WOW-0002`
 
 💰 **Gold by Mail** — `/ib gold-list`
-Admins: `/payout-export WOW-0001,WOW-0002,WOW-0003`, or **Copy for the Addon** in Booster Pays and Advertiser Pays.
+Admins: `/payout-export WOW-0001,WOW-0002,WOW-0003`, `/payout-export RUN-12` for everybody who finished a raid run, or **Copy for the Addon** in Booster Pays and Advertiser Pays.
 Advertisers: the button under `/hand-over`, or **Copy for the Addon** in My Orders.
 Open a mailbox → paste → Load → Send. One mail for each order or payout, and it asks once.
 Then paste the code that it gives with `/gold-sent`, or on the website: it marks them all at once.
@@ -144,6 +144,7 @@ The stats count as gold sent what you give in trades and what the Mail Sender se
 **"Too many failed attempts"** → Wait 60 seconds.
 **"You already have X linked"** → Ask admin: `/admin-link @you NewName NewRealm`
 **"Boosters have no linked character"** → They need `/link-character` in Discord.
+**Only the first customer was invited or got a message** → Your addon is older than 1.3.0. Install the new one.
 **Features broke after name change** → Admin runs `/admin-link`, then `/ib verify` again.
 
-*InfinityBoost Tools v1.2.0* 🚀
+*InfinityBoost Tools v1.3.0* 🚀

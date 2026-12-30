@@ -147,7 +147,7 @@ async def help_command(interaction: discord.Interaction):
         name="Customer Commands",
         value=(
             "`/services` - Browse available services\n"
-            "`/raids` - The raid runs that come\n"
+            "`/raids` - The raid runs that come, sold by the seat\n"
             "`/order` - Create a new order\n"
             "`/schedule` - Request an order for a future time (UTC)\n"
             "`/my-status` - Check your order status\n"
@@ -159,6 +159,19 @@ async def help_command(interaction: discord.Interaction):
             "`/apply-advertiser` - Apply to become an advertiser"
         ),
         inline=False
+    )
+
+    # They are no commands, so nobody finds them by writing /
+    buttons = [
+        "**Buy a seat** - Choose it, and read its price before you order",
+        *(["**Sign up** - Boost in it, after you read what it pays"] if is_booster else []),
+        "**My raid** - How you are in it, and how to say that you cannot come",
+        *(["**Manage** - Who goes, the start, how it went and the end, for its leader and the admins"] if is_booster else []),
+    ]
+    embed.add_field(
+        name="Raid Runs", inline=False,
+        value="\n".join([f"Each run has a message in <#{Config.RAIDS_CHANNEL_ID}>, with its buttons:", *buttons]) if Config.RAIDS_CHANNEL_ID
+        else f"[See the runs on the website]({Config.FRONTEND_URL}/raids)",
     )
 
     if is_booster:
@@ -189,9 +202,9 @@ async def help_command(interaction: discord.Interaction):
         embed.add_field(
             name="Addon Integration",
             value=(
-                "`/order-export` - Export order data for addon\n"
+                "`/order-export` - Export orders, or a raid run, for addon\n"
                 "`/roster-export` - Export the roster of orders, or of a raid run, for addon\n"
-                "`/whisper-export` - Export whisper templates\n"
+                "`/whisper-export` - Export the whispers for the customers of orders, or of a raid run\n"
                 "`/report-session` - Submit addon session stats\n"
                 "`/log-trades` - Submit addon trade log"
             ),
@@ -232,7 +245,7 @@ async def help_command(interaction: discord.Interaction):
                 "`/report` - Generate performance report\n"
                 "`/applications` - View pending applications\n"
                 "`/announce-prices` - Post price list in channel\n"
-                "`/payout-export` - Open payouts, and get their list for the addon\n"
+                "`/payout-export` - Open the payouts of orders, or of a raid run, for the addon\n"
                 "`/admin-link` - Link character for another user\n"
                 "`/close-ticket` - Close a support ticket"
             ),

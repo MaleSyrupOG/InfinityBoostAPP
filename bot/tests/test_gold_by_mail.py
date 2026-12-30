@@ -130,6 +130,22 @@ async def test_what_is_open_already_is_not_asked_again(export, fake_api):
     assert shown.view is None and embed_fields(shown.said[-1])["Code"].startswith("```\n[IBGold:1]")
 
 
+async def test_a_suspended_account_is_said_before_anybody_pays_it(export, fake_api):
+    """Also when there is nothing to open, and not among twenty lines that do not fit in the message."""
+    fake_api.responses["open_payouts"] = _list(MAIL)
+    suspended = {"problem": "Their account is suspended"}
+
+    shown = await export([*({**OPEN, "name": f"Booster number {n}", "problem": None} for n in range(20)), {**OPEN, "name": "[Bea](https://bad.test)", **suspended}])
+    assert embed_fields(shown.said[0])["Look at This"] == r"**\[Bea]\(https://bad.test)**: Their account is suspended"
+
+    shown = await export(open_already=[{**ALREADY, **suspended}])
+    before, gives = shown.said
+    assert embed_fields(before)["Look at This"] == "**Boris**: Their account is suspended" and "Code" in embed_fields(gives)
+
+    shown = await export([{**OPEN, "problem": None}])
+    assert "Look at This" not in embed_fields(shown.said[0])
+
+
 @pytest.mark.parametrize("left_out", [[], [LEFT]])
 async def test_nothing_to_open(left_out, export, fake_api):
     shown = await export(left_out=left_out)

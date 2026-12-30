@@ -76,9 +76,9 @@ All customer commands above are also available to boosters.
 | `/leave` | Leave the team of an order before it starts | For a member of the team, in the order ticket. The leader cannot leave |
 | `/report-session` | Submit addon session stats | Paste `[IBStats:1]` data from addon (`/ib stats export`). It has to be of the character that you linked. It goes to the audit channel of the staff, and if they have none the answer says that nobody got it. A number of it that is not a number, or is negative, is refused, and the answer says which one. The gold sent is what you gave in trades and with the Mail Sender of the addon |
 | `/log-trades` | Submit addon trade log | Paste `[IBTrades:1]` data from addon (`/ib tradelog export`). The same rules. The export has the gold in copper, as the game counts it, and the bot shows it in gold |
-| `/order-export` | Export order data for addon | Generates Group Inviter + Whisper import strings. Only of the orders that you do or booked, and of any order for an admin with Manage Orders: another one comes out as not found. If it does not fit in the message, it comes in a file |
-| `/roster-export` | Export booster roster for addon | Generates Group Inviter roster import string. It accepts raid runs too (`RUN-12`): who boosts in it and its customers, each with the character of the run. That is for its leader, the boosters who go and the admins with Manage Orders. The addon turns the group into a raid. Only of the orders that you do or booked, and of any order for an admin with Manage Orders: another one comes out as not found. If it does not fit in the message, it comes in a file |
-| `/whisper-export` | Export whisper templates for addon | Generates Buyer Whisperer import string. Only of the orders that you do or booked, and of any order for an admin with Manage Orders: another one comes out as not found. If it does not fit in the message, it comes in a file |
+| `/order-export` | Export order data for addon | Generates Group Inviter + Whisper import strings: everybody is invited, and each customer gets their own message. An addon from before 1.3.0 reads only the first customer. It accepts raid runs too (`RUN-12`): who boosts in it and its customers, each with the character of the run. That is for its leader, the boosters who go and the admins with Manage Orders, until the run is over or cancelled. Only of the orders that you do or booked, and of any order for an admin with Manage Orders: another one comes out as not found. If it does not fit in the message, it comes in a file |
+| `/roster-export` | Export booster roster for addon | Generates Group Inviter roster import string. It accepts raid runs too (`RUN-12`): who boosts in it and its customers, each with the character of the run. That is for its leader, the boosters who go and the admins with Manage Orders, until the run is over or cancelled. The addon turns the group into a raid. Only of the orders that you do or booked, and of any order for an admin with Manage Orders: another one comes out as not found. If it does not fit in the message, it comes in a file |
+| `/whisper-export` | Export whisper templates for addon | Generates Buyer Whisperer import string, with a message for each customer. It accepts raid runs too (`RUN-12`): each of its customers reads that it is about to start. That is for its leader, the boosters who go and the admins with Manage Orders, until the run is over or cancelled. Only of the orders that you do or booked, and of any order for an admin with Manage Orders: another one comes out as not found. If it does not fit in the message, it comes in a file |
 | `/close-ticket` | Close a support ticket | For the boosters and the admins, in the ticket |
 
 ---
@@ -97,9 +97,9 @@ All customer commands above are also available to advertisers.
 | `/macro-export` | Generate addon import string with service prices | For in-game macro price lists. Uses the sale prices, without the loyalty discount of anybody, and says when those sales end: the macros keep the price after that. Each macro names only the regions where its service is sold, and a service that is sold in none is left out. A raid says "from" and what its cheapest seat costs. If the string does not fit in the message, it comes in a file |
 | `/report-session` | Submit addon session stats | Paste `[IBStats:1]` data from addon (`/ib stats export`). It has to be of the character that you linked. It goes to the audit channel of the staff, and if they have none the answer says that nobody got it. A number of it that is not a number, or is negative, is refused, and the answer says which one. The gold sent is what you gave in trades and with the Mail Sender of the addon |
 | `/log-trades` | Submit addon trade log | Paste `[IBTrades:1]` data from addon (`/ib tradelog export`). The same rules. The export has the gold in copper, as the game counts it, and the bot shows it in gold |
-| `/order-export` | Export order data for addon | Generates Group Inviter + Whisper import strings. Only of the orders that you do or booked, and of any order for an admin with Manage Orders: another one comes out as not found. If it does not fit in the message, it comes in a file |
-| `/roster-export` | Export booster roster for addon | Generates Group Inviter roster import string. It accepts raid runs too (`RUN-12`): who boosts in it and its customers, each with the character of the run. That is for its leader, the boosters who go and the admins with Manage Orders. The addon turns the group into a raid. Only of the orders that you do or booked, and of any order for an admin with Manage Orders: another one comes out as not found. If it does not fit in the message, it comes in a file |
-| `/whisper-export` | Export whisper templates for addon | Generates Buyer Whisperer import string. Only of the orders that you do or booked, and of any order for an admin with Manage Orders: another one comes out as not found. If it does not fit in the message, it comes in a file |
+| `/order-export` | Export order data for addon | Generates Group Inviter + Whisper import strings: everybody is invited, and each customer gets their own message. An addon from before 1.3.0 reads only the first customer. It accepts raid runs too (`RUN-12`): who boosts in it and its customers, each with the character of the run. That is for its leader, the boosters who go and the admins with Manage Orders, until the run is over or cancelled. Only of the orders that you do or booked, and of any order for an admin with Manage Orders: another one comes out as not found. If it does not fit in the message, it comes in a file |
+| `/roster-export` | Export booster roster for addon | Generates Group Inviter roster import string. It accepts raid runs too (`RUN-12`): who boosts in it and its customers, each with the character of the run. That is for its leader, the boosters who go and the admins with Manage Orders, until the run is over or cancelled. The addon turns the group into a raid. Only of the orders that you do or booked, and of any order for an admin with Manage Orders: another one comes out as not found. If it does not fit in the message, it comes in a file |
+| `/whisper-export` | Export whisper templates for addon | Generates Buyer Whisperer import string, with a message for each customer. It accepts raid runs too (`RUN-12`): each of its customers reads that it is about to start. That is for its leader, the boosters who go and the admins with Manage Orders, until the run is over or cancelled. Only of the orders that you do or booked, and of any order for an admin with Manage Orders: another one comes out as not found. If it does not fit in the message, it comes in a file |
 
 ---
 
@@ -126,7 +126,7 @@ commands without the role. What an admin does is in the history of the order and
 | `/applications` | View booster applications | Manage Recruitment. The list of the panel |
 | `/announce-prices` | Post macro export in a channel | Manage Catalog. Publishes current price list publicly, with the same macros as `/macro-export`. Tells only you when its sales end |
 | `/leader` | Choose another leader for the team of an order | Manage Orders. Only in the order ticket, before or after the start. `/leader @user healer`. Somebody of the team keeps their role; anybody else takes the role of the old leader if you do not say one. The old leader is out and is not paid, the ticket changes hands and everybody is told. The new leader starts the order when the team is complete |
-| `/payout-export` | Open the payouts of some orders, and get their list for the addon | Manage Payments, as Booster Pays. For several orders at once. It says who gets a payout, how much and with which character, and how many payouts it opens. When the admin says yes, it opens them with the rules of Booster Pays, which is what reserves their orders, and gives the list for `/ib gold-list` in the game. What they had open already and nobody has sent is in the list too. It says which orders or boosters it leaves out and why: not completed, already paid, with a payout on its way or that another admin opened, without a character, or their own: nobody pays themselves, except the owner of the website. After sending the mails, `/gold-sent` marks them all as sent |
+| `/payout-export` | Open the payouts of some orders or raid runs, and get their list for the addon | Manage Payments, as Booster Pays. For several orders at once, and for raid runs (`RUN-12`): everybody who finished it gets one payout for all of its seats, and the order of a seat alone is not paid. It says who gets a payout, how much and with which character, and how many payouts it opens. If the account of one of them is suspended, it says so first. When the admin says yes, it opens them with the rules of Booster Pays, which is what reserves their orders, and gives the list for `/ib gold-list` in the game. What they had open already and nobody has sent is in the list too. Each one is paid in the character of `/set-payment-alt`, if they chose one. It says which orders, runs or boosters it leaves out and why: not completed, already paid, with a payout on its way or that another admin opened, without a character, or their own: nobody pays themselves, except the owner of the website. After sending the mails, `/gold-sent` marks them all as sent |
 | `/report` | Generate a performance report | Manage Orders. How many orders there are in each status and the value of the completed ones, for everybody in the channel. What the platform earns is only in `/admin stats` |
 | `/close-ticket` | Close a support ticket | In the ticket. The web has no button for it, so the role of Discord is enough |
 
@@ -165,7 +165,21 @@ starts when an admin has the gold: the boosters read it too.
 
 ## The buttons of a raid run
 
-The message of each run has them, and they work after the bot restarts. What they show is only for whoever presses, and what each one
+A run has no commands of its own, but for the ones that read its number (`RUN-12`). From the day it is scheduled to the last payment:
+
+| When | Who | What they do |
+|------|-----|--------------|
+| Days before | An admin | Schedules it on the web, in Raid Runs. `/raids` lists it, and its message comes to the channel of the runs |
+| | A customer | **Buy a seat**, and **I Sent the Gold** in the ticket of its payment. An admin confirms it with `/admin confirm` |
+| | A booster | **Sign up**. The leader answers in **Manage** |
+| The hour before | The leader | `/order-export RUN-12`, and `/ib order` in the game: the addon invites everybody, turns the group into a raid and writes to each customer |
+| That night | The leader | **Manage**: **Start**, and **Say how it went** when it ends |
+| | Everybody | Reads their own line, and can say **This is not right** |
+| After it | An admin | **Manage**, **Close the run**. What goes back to a customer has its receipt with `/admin refund` |
+| | An admin | `/payout-export RUN-12`, and `/ib gold-list` in the game. Then `/gold-sent` |
+| | A booster | Confirms it with the button of the message, or with `/confirm-payout` |
+
+The message of each run has its buttons, and they work after the bot restarts. What they show is only for whoever presses, and what each one
 can do is of the account on the web: they do the same as `/booster/raids` and `/admin/raids`, with the same reasons.
 
 | Button | Who | What it does |
@@ -208,8 +222,8 @@ customer who did not come, or who could not receive their item because of someth
 with `/admin refund`, and then the balance, which is in their account at once. After that, only a dispute gives something back. The booster keeps
 what was saved for them.
 
-Once every seat is closed, each booster hears once what they earn, and it is one line in Booster Pays with one code: "RUN-12 (8 seats)". If somebody finished
-the run and was left out, an admin puts it right on the page of the run on the web, with **Pay them too**.
+Once every seat is closed, each booster hears once what they earn, and it is one line in Booster Pays with one code: "RUN-12 (8 seats)". `/payout-export RUN-12` opens
+all of them at once. If somebody finished the run and was left out, an admin puts it right on the page of the run on the web, with **Pay them too**.
 
 The private channel of a run (`raid-12`) opens in the category of `RAIDS_CHANNEL_ID` with the first booster who is accepted besides the
 leader, or with the first seat. It has who goes and the admins, and one pinned message with all of them. Whoever leaves the run leaves

@@ -1,7 +1,7 @@
 # Runs de raid: diseño
 
 **Fecha:** 27 de diciembre de 2026
-**Estado:** aprobado por el dueño. Construidas la parte 1, precios y calendario (29 de diciembre de 2026), y la parte 2, los boosters, la parte 3, las plazas, y la parte 4, la noche y el oro (30 de diciembre de 2026). La venta está abierta en los dos lados. Falta la parte 5.
+**Estado:** aprobado por el dueño y construido entero. La parte 1, precios y calendario, el 29 de diciembre de 2026. La parte 2, los boosters, la parte 3, las plazas, la parte 4, la noche y el oro, y la parte 5, lo de alrededor, el 30 de diciembre de 2026. La venta está abierta en los dos lados. Falta probarlo en el servidor real de Discord y en el juego.
 **La primera parte** se lee sin saber programar. Desde «La forma del diseño» es para quien lo construye.
 
 Una run de raid es una salida con fecha en la que van varios clientes a la vez. En este documento, **plaza** es siempre el sitio de un cliente. El sitio de un booster se llama **puesto**.
@@ -438,7 +438,17 @@ Solo en la web, como hoy: la lista de precios, programar o editar una run, envia
 - **El equipo se entera una vez** de que la run ha terminado, y no una por plaza.
 - **Addon.** `/roster-export`, `/order-export` y `/whisper-export` aceptan `RUN-12`: usan a los aceptados, con el personaje con el que se apuntaron. `/payout-export` paga a quien terminó, en su personaje de cobro, como hoy. El addon aprende a leer varios clientes y a convertir el grupo en raid.
 
-> **Construido en la parte 4:** `/roster-export RUN-12` lleva a los aceptados y también a los clientes, porque el líder los invita a todos. El addon 1.2.0 invita a los que caben en un grupo, lo convierte en raid en cuanto entra alguien y sigue con los demás. `/order-export` y `/whisper-export` llegan con la parte 5. En una disputa, el equipo de la run la lee sin lo que pagó el cliente. Para un booster una run cuenta como un trabajo terminado, y en las ventas cada plaza es una venta.
+> **Construido en la parte 4:** `/roster-export RUN-12` lleva a los aceptados y también a los clientes, porque el líder los invita a todos. El addon 1.2.0 invita a los que caben en un grupo, lo convierte en raid en cuanto entra alguien y sigue con los demás. En una disputa, el equipo de la run la lee sin lo que pagó el cliente. Para un booster una run cuenta como un trabajo terminado, y en las ventas cada plaza es una venta.
+
+> **Construido en la parte 5,** con estas concreciones:
+>
+> - `/order-export RUN-12` invita a todos, primero a los boosters, y escribe a cada cliente que la run está a punto de empezar. `/whisper-export RUN-12` solo escribe a los clientes. Se pueden pedir a la vez pedidos y runs, y cada cliente lee lo suyo. De una run que terminó o se canceló no se invita a nadie: la respuesta lo dice.
+> - El addon 1.3.0 lee varios clientes. Uno anterior lee solo el primero. El texto de una run entera cabe también en su ventana pequeña, y los nombres con acentos llegan como son.
+> - `/payout-export RUN-12` abre de una vez los pagos de quienes terminaron, cada uno con todas sus plazas y en el personaje que eligió para cobrar. Dice a quién deja fuera y por qué, y si alguna de esas cuentas está suspendida, como en Booster Pays. El pedido de una plaza suelta no se paga: dice que se escriba su run.
+> - `/help` explica los botones de las runs, que no son comandos, y la guía tiene una tabla con quién hace qué desde que se programa hasta el último pago.
+> - Cuando cambia una plaza, la página abierta del líder y de los boosters también lo enseña al momento.
+> - Una demo nueva empieza con una run a medio llenar, `RUN-1`, y con las personas que hacen falta para llenar otra.
+> - La run de 8 clientes y 20 boosters se juega entera en dos pruebas con la API real: una entre la web y Discord (`check_whole_run`), con la segunda columna del ejemplo, y otra en el navegador (`raid-run.spec.ts`), con la tercera.
 
 ## En qué orden se construye
 

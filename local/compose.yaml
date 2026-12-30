@@ -54,6 +54,7 @@ services:
       - ../backend/alembic.ini:/app/alembic.ini:ro
       - ./seed.py:/app/seed.py:ro
       - ./demo_profiles.py:/app/demo_profiles.py:ro
+      - ./crowd.py:/app/crowd.py:ro
     command: ["sh", "-ec", "python -P -m alembic upgrade head && python seed.py"]
     depends_on:
       db: {condition: service_healthy}
@@ -67,6 +68,7 @@ services:
     volumes:
       - ./demo.py:/app/demo.py:ro
       - ./demo_profiles.py:/app/demo_profiles.py:ro
+      - ./crowd.py:/app/crowd.py:ro
       - ./smoke.py:/app/smoke.py:ro
       - uploads:/app/uploads
     command: ["uvicorn", "demo:app", "--host", "0.0.0.0", "--port", "8000"]
@@ -91,6 +93,7 @@ services:
     volumes:
       - ./offline_bot.py:/app/offline_bot.py:ro
       - ./bot_check.py:/app/bot_check.py:ro
+      - ./crowd.py:/app/crowd.py:ro
       # bot_check.py uses the stand-ins of the bot tests, which stay out of the image.
       - ../bot/tests/fakes.py:/app/fakes.py:ro
     command: ["python", "-u", "offline_bot.py"]

@@ -598,7 +598,7 @@ function OrderLookup() {
                   </p>
                 </div>
               )}
-              {order.status === 'in_progress' && (
+              {order.status === 'in_progress' && !order.seat && (
                 <div className="bg-blue-500/10 border border-blue-500/50 rounded p-4">
                   <p className="text-blue-400">
                     <strong>In Progress:</strong> A booster is currently working on your

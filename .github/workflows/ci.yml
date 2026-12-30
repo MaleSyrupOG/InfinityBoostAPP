@@ -135,9 +135,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Separate disposable stacks keep the payout, team and roll scenarios
+        # Separate disposable stacks keep the payout, team, roll and raid scenarios
         # from sharing the API's per-IP request window with the checkout suite.
-        mode: [local, payouts, team, roll, mock-1, mock-2]
+        mode: [local, payouts, team, roll, raid, mock-1, mock-2]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -164,9 +164,10 @@ jobs:
           IB_DISPOSABLE_DEMO: ${{ startsWith(matrix.mode, 'mock') && '0' || '1' }}
         run: |
           case "${{ matrix.mode }}" in
-            local) npx playwright test --config playwright.local.config.ts --grep-invert '@payout|@team|@roll' ;;
+            local) npx playwright test --config playwright.local.config.ts --grep-invert '@payout|@team|@roll|@raid' ;;
             team) npx playwright test --config playwright.local.config.ts --grep '@team' ;;
             roll) npx playwright test --config playwright.local.config.ts --grep '@roll' ;;
+            raid) npx playwright test --config playwright.local.config.ts --grep '@raid' ;;
             payouts) npx playwright test --config playwright.local.config.ts --grep '@payout' ;;
             mock-*) npx playwright test --config playwright.mock.config.ts --shard "$(echo "${{ matrix.mode }}" | cut -d- -f2)/2" ;;
           esac

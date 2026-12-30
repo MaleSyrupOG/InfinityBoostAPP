@@ -10,7 +10,7 @@ import discord
 import pytest
 
 from config import Config
-from tests.fakes import FakeGuild, FakeMember
+from tests.fakes import FakeGuild, FakeMember, embed_fields
 
 BOT = Path(__file__).resolve().parents[1]
 DOCUMENT = (BOT.parent / "docs" / "discord-bot-commands.md").read_text(encoding="utf-8")  # checks.yaml puts it there
@@ -59,6 +59,39 @@ def test_the_document_has_the_commands_that_there_are():
 
 async def test_help_has_them_too(helped):
     assert _named(helped) == every_command().keys() - {"help"}
+
+
+async def _helps(role_ids: tuple[int, ...]) -> dict[str, str]:
+    from main import help_command
+
+    somebody, event = FakeMember(111, "Ana", role_ids=role_ids), AsyncMock()
+    event.guild, event.user = FakeGuild(members=(somebody,)), somebody
+    await help_command.callback(event)
+    return embed_fields(event.response.send_message.call_args.kwargs["embed"])
+
+
+@pytest.mark.parametrize("roles, buttons", [((), ["Buy a seat", "My raid"]), ((50,), ["Buy a seat", "Sign up", "My raid", "Manage"])], ids=["customer", "booster"])
+async def test_help_says_what_the_buttons_of_a_run_do(roles, buttons, monkeypatch):
+    """They are no commands, so nobody finds them by writing /."""
+    from run_buttons import LABELS
+
+    monkeypatch.setattr(Config, "RAIDS_CHANNEL_ID", 77)
+    said = (await _helps(roles))["Raid Runs"]
+    assert "<#77>" in said and re.findall(r"\*\*(.+?)\*\*", said) == buttons and set(buttons) <= set(LABELS.values())
+
+    monkeypatch.setattr(Config, "RAIDS_CHANNEL_ID", 0)
+    said = (await _helps(roles))["Raid Runs"]
+    assert f"{Config.FRONTEND_URL}/raids" in said and "**" not in said
+
+
+async def test_help_and_the_guides_say_which_commands_take_a_run(helped):
+    takes = {name for name, command in every_command().items() if "or raid run" in " ".join(p.description for p in command.parameters)}
+    assert takes == {"order-export", "roster-export", "whisper-export", "payout-export"}
+    for name in takes:
+        assert re.search(rf"`/{name}` - [^`]*raid run", helped), name
+        assert all("RUN-12" in line for line in DOCUMENT.splitlines() if line.startswith(f"| `/{name}`")), name
+        assert any(f"/{name}" in line and "RUN-12" in line for line in GUIDES["DISCORD_GUIDE.md"].splitlines()), name
+        assert any(line.startswith(f"| `/{name}") and "RUN-12" in line for line in GUIDES["SETUP_GUIDE.md"].splitlines()), name
 
 
 @pytest.mark.parametrize("guide", GUIDES)

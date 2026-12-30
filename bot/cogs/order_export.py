@@ -1,18 +1,19 @@
 """Order, roster, and whisper export cog for addon integration.
 
 Generates [IBOrder:1], [IBRoster:1], [IBWhisper:1] encoded strings
-from order data. Supports multi-order bulk export with deduplication.
+from orders and from the runs of a raid. Several of them go at once, each character once.
 """
 
 import asyncio
 import logging
 import re
+from typing import NamedTuple
 
 import aiohttp
 import discord
 from discord.ext import commands
 from addon_codes import addon_code
-from addon_text import FIELD, add_import_text
+from addon_text import FIELD, WHICH, add_import_text
 from cogs.base import BaseCog, has_admin_role
 from discord import app_commands
 from config import Config
@@ -21,6 +22,24 @@ from validation import as_text
 logger = logging.getLogger(__name__)
 
 _RUN = re.compile(r"RUN-(\d{1,9})")
+
+
+def _key(one: dict) -> str:
+    """How the addon knows a character."""
+    return f"{one['name']}-{one['realm']}"
+
+
+def _whisper(to: dict, says: str) -> dict:
+    return {"name": _key(to), "realm": to["realm"], "message": f"Hi! {says} Please accept the group invite!"}
+
+
+class RunPeople(NamedTuple):
+    """Who goes in the run of a raid, each one with the character that they said for it."""
+    raid: str
+    boosters: list[dict]  # name, realm, role
+    customers: list[dict]
+    unnamed: list[str]  # a booster writes it when they sign up, and an admin can name a leader who did not
+    over: str | None  # why nobody is called to it any more, or None
 
 
 def _listed(names: list[str], limit: int = FIELD) -> str:
@@ -32,6 +51,15 @@ def _listed(names: list[str], limit: int = FIELD) -> str:
         shown.pop()
         text = f"{', '.join(shown)} and {len(names) - len(shown)} more"
     return text
+
+
+def _nobody(says: str, missing: str, over: list[str], unnamed: list[str]) -> str:
+    """The answer when there is nobody to export, with everything that is known of why. `missing`: what was not found, with its title."""
+    return " ".join(filter(None, [
+        "There is nobody to invite." if over or unnamed else says, f"{_listed(over, 300)}." if over else "",
+        f"Without a character: {_listed(unnamed, 300)}. They write it with **My raid**, **Correct it**, or in the page of the run." if unnamed else "",
+        missing,
+    ]))
 
 
 class OrderExportCog(BaseCog):
@@ -88,26 +116,32 @@ class OrderExportCog(BaseCog):
             return {"name": bname, "realm": booster.get("character_realm", "Unknown")}
         return None
 
-    async def _fetch_run(self, number: str, user: discord.Member) -> list[dict] | None:
-        """Everybody who goes in the run of a raid, for who goes in it too or manages it: the API decides, and gives each one with the character
-        that they signed up with. None if it is not for them."""
+    async def _fetch_run(self, number: str, user: discord.Member) -> RunPeople | None:
+        """Everybody who goes in the run of a raid, for who goes in it too or manages it: the API decides. None if it is not for them."""
         page = await self.bot.shared_api.get_run_crew(int(number), user.id)
         if not page or page.get("crew") is None:
             return None
-        return [*page["crew"], *({**one, "role": "customer"} for one in page["customers"] or ())]
+
+        def named(one: dict, role: str) -> dict:
+            return {"name": one["character_name"], "realm": one["character_realm"], "role": role}
+
+        status = page["run"]["status"]
+        return RunPeople(
+            page["run"]["service"]["name"], [named(one, one["role"]) for one in page["crew"] if one["character_name"]],
+            [named(one, "customer") for one in page["customers"] or ()], [one["name"] for one in page["crew"] if not one["character_name"]],
+            None if status in ("scheduled", "in_progress") else f"{page['run']['name']} is {'cancelled' if status == 'cancelled' else 'over'}",
+        )
 
     # ------------------------------------------------------------------
-    # /order-export — supports comma-separated order numbers
+    # /order-export — supports comma-separated order numbers and raid runs
     # ------------------------------------------------------------------
 
     @app_commands.command(
         name="order-export",
-        description="Export order data for addon (Group Inviter + Whisper). Supports multiple orders.",
+        description="Export order data for addon (Group Inviter + Whisper). Supports multiple orders, and raid runs.",
     )
     @app_commands.checks.cooldown(2, 15.0)
-    @app_commands.describe(
-        orders="Order number(s), comma-separated (e.g., WOW-0001,WOW-0002)"
-    )
+    @app_commands.describe(orders=WHICH)
     @app_commands.guild_only()
     async def order_export(self, interaction: discord.Interaction, orders: str):
         if not self._is_team_member(interaction.user):
@@ -130,51 +164,61 @@ class OrderExportCog(BaseCog):
         # Collect all buyers and boosters across orders, deduplicated
         all_buyers = {}  # key: "name-realm"
         all_boosters = {}  # key: "name-realm"
-        whisper_targets = []
+        whispers = {}  # key: "name-realm"
+        has_run = False
+        without_character = []
+        over = []
         not_found = []
 
         for on in order_numbers:
+            if run := _RUN.fullmatch(on):
+                going = await self._fetch_run(run[1], interaction.user)
+                if going is None:
+                    not_found.append(on)
+                    continue
+                if going.over:
+                    over.append(going.over)
+                    continue
+                has_run = True
+                all_boosters |= {_key(one): one for one in going.boosters}
+                for one in going.customers:
+                    all_buyers[_key(one)] = {"name": one["name"], "realm": one["realm"]}
+                    whispers.setdefault(_key(one), _whisper(one, f"{going.raid} is about to start."))
+                without_character += going.unnamed
+                continue
             order = await self._fetch_order(on, interaction.user)
             if not order:
                 not_found.append(on)
                 continue
 
-            buyer_name = order.get("character_name", "Unknown")
-            buyer_realm = order.get("character_realm", "Unknown")
-            buyer_key = f"{buyer_name}-{buyer_realm}"
-            all_buyers[buyer_key] = {"name": buyer_name, "realm": buyer_realm}
-
-            service_name = order.get("service_name", "Unknown Service")
-            whisper_targets.append({
-                "name": buyer_key,
-                "realm": buyer_realm,
-                "message": f"Hi! Your {service_name} boost is ready. Please accept the group invite!",
-            })
+            buyer = {"name": order.get("character_name", "Unknown"), "realm": order.get("character_realm", "Unknown")}
+            all_buyers[_key(buyer)] = buyer
+            whispers.setdefault(_key(buyer), _whisper(buyer, f"Your {order.get('service_name', 'Unknown Service')} boost is ready."))
 
             for b in order["boosters"]:
                 resolved = await self._resolve_booster_name(b)
                 if resolved:
-                    key = f"{resolved['name']}-{resolved['realm']}"
-                    all_boosters[key] = resolved
+                    all_boosters[_key(resolved)] = resolved
 
-        if not all_buyers:
-            msg = "No orders found."
-            if not_found:
-                msg += f" Not found: {_listed(not_found)}"
-            await interaction.followup.send(msg, ephemeral=True)
+        if not all_buyers and not all_boosters:
+            missing = f"Not found: {_listed(not_found)}" if not_found else ""
+            await interaction.followup.send(_nobody("No orders found.", missing, over, without_character), ephemeral=True)
             return
 
-        # Build invite list: buyers first, then boosters
-        invite_names = list(all_buyers.values()) + list(all_boosters.values())
+        # Buyers first, then boosters. The other way round for a run: the boosters are there, and with one of them the party can be a raid
+        groups = (all_boosters, all_buyers) if has_run else (all_buyers, all_boosters)
+        targets = list(whispers.values())
 
         payload = {
             "version": 1,
             "order_numbers": order_numbers,
-            "buyer": list(all_buyers.values())[0],  # primary buyer for backward compat
+            "all_invite_targets": [{"name": one["name"], "realm": one["realm"]} for group in groups for one in group.values()],
+            "targets": targets,
+            # An addon from before 1.3.0 reads one buyer, and what they are told
+            "buyer": next(iter(all_buyers.values()), None),
             "boosters": list(all_boosters.values()),
-            "all_invite_targets": invite_names,
-            "service": "Multiple orders" if len(order_numbers) > 1 else whisper_targets[0]["message"] if whisper_targets else "",
-            "whisper_template": whisper_targets[0]["message"] if whisper_targets else "",
+            "service": "Multiple orders" if len(order_numbers) > 1 else targets[0]["message"] if targets else "",
+            "whisper_template": targets[0]["message"] if targets else "",
         }
         encoded = addon_code("IBOrder", payload)
 
@@ -186,6 +230,10 @@ class OrderExportCog(BaseCog):
         )
         embed.add_field(name="Buyers", value=str(len(all_buyers)), inline=True)
         embed.add_field(name="Boosters", value=str(len(all_boosters)), inline=True)
+        if without_character:
+            embed.add_field(name="Without a Character", value=_listed(without_character), inline=False)
+        if over:
+            embed.add_field(name="Not Exported", value=_listed(over), inline=False)
         if not_found:
             embed.add_field(name="Not Found", value=_listed(not_found), inline=False)
         embed.add_field(name="Import", value="In WoW: `/ib order` and paste below.", inline=False)
@@ -194,7 +242,7 @@ class OrderExportCog(BaseCog):
         await interaction.followup.send(embed=embed, ephemeral=True, **attached)
 
     # ------------------------------------------------------------------
-    # /roster-export — supports comma-separated order numbers
+    # /roster-export — supports comma-separated order numbers and raid runs
     # ------------------------------------------------------------------
 
     @app_commands.command(
@@ -202,9 +250,7 @@ class OrderExportCog(BaseCog):
         description="Export booster roster for addon Group Inviter. Supports multiple orders, and raid runs.",
     )
     @app_commands.checks.cooldown(2, 15.0)
-    @app_commands.describe(
-        orders="Order number(s) or raid run, comma-separated (e.g., WOW-0001,WOW-0002 or RUN-12)"
-    )
+    @app_commands.describe(orders=WHICH)
     @app_commands.guild_only()
     async def roster_export(self, interaction: discord.Interaction, orders: str):
         if not self._is_team_member(interaction.user):
@@ -227,7 +273,8 @@ class OrderExportCog(BaseCog):
         # Collect all boosters deduplicated
         all_players = {}  # key: "name-realm"
         unlinked = []
-        without_character = []  # of a run: they write it when they sign up
+        without_character = []
+        over = []
         not_found = []
 
         for on in order_numbers:
@@ -235,12 +282,13 @@ class OrderExportCog(BaseCog):
                 going = await self._fetch_run(run[1], interaction.user)
                 if going is None:
                     not_found.append(on)
-                for one in going or ():
-                    if one["character_name"]:
-                        name, realm = one["character_name"], one["character_realm"]
-                        all_players.setdefault(f"{name}-{realm}", {"name": name, "realm": realm, "role": one["role"]})
-                    else:
-                        without_character.append(one["name"])
+                    continue
+                if going.over:
+                    over.append(going.over)
+                    continue
+                for one in (*going.boosters, *going.customers):
+                    all_players.setdefault(_key(one), one)
+                without_character += going.unnamed
                 continue
             order = await self._fetch_order(on, interaction.user)
             if not order:
@@ -278,10 +326,8 @@ class OrderExportCog(BaseCog):
             return
 
         if not all_players:
-            msg = "No players to export."
-            if not_found:
-                msg += f" Orders not found: {_listed(not_found)}"
-            await interaction.followup.send(msg, ephemeral=True)
+            missing = f"Orders not found: {_listed(not_found)}" if not_found else ""
+            await interaction.followup.send(_nobody("No players to export.", missing, over, without_character), ephemeral=True)
             return
 
         payload = {
@@ -300,6 +346,8 @@ class OrderExportCog(BaseCog):
         embed.add_field(name="Players", value=str(len(all_players)), inline=True)
         if without_character:
             embed.add_field(name="Without a Character", value=_listed(without_character), inline=False)
+        if over:
+            embed.add_field(name="Not Exported", value=_listed(over), inline=False)
         if not_found:
             embed.add_field(name="Not Found", value=_listed(not_found), inline=False)
         embed.add_field(name="Import", value="In WoW: `/ib roster`", inline=False)
@@ -308,17 +356,15 @@ class OrderExportCog(BaseCog):
         await interaction.followup.send(embed=embed, ephemeral=True, **attached)
 
     # ------------------------------------------------------------------
-    # /whisper-export — supports comma-separated order numbers
+    # /whisper-export — supports comma-separated order numbers and raid runs
     # ------------------------------------------------------------------
 
     @app_commands.command(
         name="whisper-export",
-        description="Export whisper templates for addon Buyer Whisperer. Supports multiple orders.",
+        description="Export whisper templates for addon Buyer Whisperer. Supports multiple orders, and raid runs.",
     )
     @app_commands.checks.cooldown(2, 15.0)
-    @app_commands.describe(
-        orders="Order number(s), comma-separated (e.g., WOW-0001,WOW-0002)"
-    )
+    @app_commands.describe(orders=WHICH)
     @app_commands.guild_only()
     async def whisper_export(self, interaction: discord.Interaction, orders: str):
         if not self._is_team_member(interaction.user):
@@ -338,37 +384,45 @@ class OrderExportCog(BaseCog):
             await interaction.followup.send("Provide at least one order number.", ephemeral=True)
             return
 
-        targets = []
-        seen = set()
+        targets = {}  # key: "name-realm"
+        no_customers = []
+        over = []
         not_found = []
 
         for on in order_numbers:
+            if run := _RUN.fullmatch(on):
+                going = await self._fetch_run(run[1], interaction.user)
+                if going is None:
+                    not_found.append(on)
+                    continue
+                if going.over:
+                    over.append(going.over)
+                    continue
+                if not going.customers:
+                    no_customers.append(on)
+                for one in going.customers:
+                    targets.setdefault(_key(one), _whisper(one, f"{going.raid} is about to start."))
+                continue
             order = await self._fetch_order(on, interaction.user)
             if not order:
                 not_found.append(on)
                 continue
 
-            buyer_name = order.get("character_name", "Unknown")
-            buyer_realm = order.get("character_realm", "Unknown")
-            buyer_key = f"{buyer_name}-{buyer_realm}"
-            service_name = order.get("service_name", "Unknown Service")
-
-            if buyer_key not in seen:
-                seen.add(buyer_key)
-                targets.append({
-                    "name": buyer_key,
-                    "realm": buyer_realm,
-                    "message": f"Hi! Your {service_name} boost is ready. Please accept the group invite!",
-                })
+            buyer = {"name": order.get("character_name", "Unknown"), "realm": order.get("character_realm", "Unknown")}
+            targets.setdefault(_key(buyer), _whisper(buyer, f"Your {order.get('service_name', 'Unknown Service')} boost is ready."))
 
         if not targets:
             msg = "No whisper targets found."
+            if no_customers:
+                msg += f" {_listed(no_customers, 300)} {'has' if len(no_customers) == 1 else 'have'} no customers yet."
+            if over:
+                msg += f" {_listed(over, 300)}."
             if not_found:
                 msg += f" Orders not found: {_listed(not_found)}"
             await interaction.followup.send(msg, ephemeral=True)
             return
 
-        payload = {"version": 1, "targets": targets}
+        payload = {"version": 1, "targets": list(targets.values())}
         encoded = addon_code("IBWhisper", payload)
 
         embed = discord.Embed(title="Whisper Export", color=discord.Color.purple())
@@ -378,6 +432,8 @@ class OrderExportCog(BaseCog):
             inline=False,
         )
         embed.add_field(name="Targets", value=str(len(targets)), inline=True)
+        if over:
+            embed.add_field(name="Not Exported", value=_listed(over), inline=False)
         if not_found:
             embed.add_field(name="Not Found", value=_listed(not_found), inline=False)
         embed.add_field(name="Import", value="In WoW: `/ib import` and paste below.", inline=False)

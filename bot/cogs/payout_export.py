@@ -1,10 +1,11 @@
 """Payout export cog for addon integration.
 
-/payout-export opens in Booster Pays the payouts of some orders and gives the list of their mails for the addon, and /gold-sent takes the
+/payout-export opens in Booster Pays the payouts of some orders and raid runs and gives the list of their mails for the addon, and /gold-sent takes the
 code that the addon gives back. The API makes the one and reads the other.
 """
 
 import discord
+from addon_text import WHICH
 from cogs.base import BaseCog, can_act_as, refused
 from discord import app_commands
 from gold_by_mail import SILENT, OpenPayoutsView, open_and_list, what_it_opens, what_was_said
@@ -18,12 +19,10 @@ class PayoutExportCog(BaseCog):
 
     @app_commands.command(
         name="payout-export",
-        description="Open the payouts of some orders, and get their list for the addon",
+        description="Open the payouts of some orders or raid runs, and get their list for the addon",
     )
     @app_commands.checks.cooldown(2, 15.0)
-    @app_commands.describe(
-        orders="Order number(s), comma-separated (e.g., WOW-0001,WOW-0002,WOW-0003)"
-    )
+    @app_commands.describe(orders=WHICH)
     @app_commands.guild_only()
     async def payout_export(self, interaction: discord.Interaction, orders: str):
         if not can_act_as(interaction.user):
@@ -58,7 +57,7 @@ class PayoutExportCog(BaseCog):
             more = {"view": OpenPayoutsView(api, seen)} if seen["to_open"] else {}
             await interaction.followup.send(**what_it_opens(seen), **more, ephemeral=True)
             return
-        if seen["left_out"]:
+        if seen["left_out"] or any(one.get("problem") for one in seen["open_already"]):
             await interaction.followup.send(**what_it_opens(seen), ephemeral=True)
         await open_and_list(interaction, api, seen)  # they are open already: there is nothing to ask
 
