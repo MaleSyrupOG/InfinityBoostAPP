@@ -6,11 +6,11 @@ to their Discord account, enabling all addon integration features.
 
 import asyncio
 import logging
-import re
 import time
 
 import aiohttp
 import discord
+from addon_codes import TOKEN, code_of
 from discord.ext import commands
 from cogs.base import BaseCog, has_admin_role, refused
 from discord import app_commands
@@ -19,15 +19,6 @@ from shared_api import SharedAPIClient
 from validation import linked_character
 
 logger = logging.getLogger(__name__)
-
-# Token format: IBV-CharName-Realm-Region-Faction-HexCode
-# The addon's GenerateVerifyToken() emits a 10-hex-char code ("%05x%05x", 40 bits
-# of entropy). Older addon builds used 6 hex chars. Accept 6-16 to stay compatible
-# with both and leave headroom for future entropy bumps without re-introducing the
-# version-skew bug where the bot rejected valid tokens as "Invalid token format".
-_TOKEN_PATTERN = re.compile(
-    r"^IBV-([^-]+)-([^-]+)-([^-]+)-([^-]+)-([0-9a-fA-F]{6,16})$"
-)
 
 
 class CharactersCog(BaseCog):
@@ -197,7 +188,7 @@ class CharactersCog(BaseCog):
         await interaction.response.defer(ephemeral=True)
 
         token = token.strip()
-        match = _TOKEN_PATTERN.match(token)
+        match = TOKEN.match(token)
         if not match:
             await interaction.followup.send(
                 "Invalid token format. Expected: `IBV-CharName-Realm-Region-Faction-HexCode`\n"
@@ -401,10 +392,8 @@ class CharactersCog(BaseCog):
                 if resp.status == 200:
                     body = await resp.json()
 
-                    # Generate unlock code for the target user
-                    import secrets as sec
-                    code = sec.token_hex(3)
-                    unlock_code = f"IBOK-{code}-{int(time.time())}"
+                    # Generate unlock code for the target user: the one that the addon has for that character
+                    unlock_code = f"IBOK-{code_of(body['character_name'], body['character_realm'])}-{int(time.time())}"
 
                     embed = discord.Embed(
                         title="Admin Character Link",
@@ -435,7 +424,10 @@ class CharactersCog(BaseCog):
                         )
                         dm_embed.add_field(
                             name="Unlock Your Addon",
-                            value=f"Type this in WoW:\n```\n/ib unlock {unlock_code}\n```",
+                            value=f"Type this in WoW:\n```\n/ib unlock {unlock_code}\n```\n"
+                                  "If it does not work, type `/ib verify` there and use `/verify-character` in the server with what it gives "
+                                  "you: you get another code. If the answer is that it is of another character, its name was written wrong: "
+                                  "ask the admin to link you again.",
                             inline=False,
                         )
                         await user.send(embed=dm_embed)

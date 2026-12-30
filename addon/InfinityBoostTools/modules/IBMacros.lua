@@ -11,6 +11,20 @@ local Module = IBTools:NewModule("IBMacros", "AceEvent-3.0", "AceHook-3.0", "Ace
 -- Messages exceeding this are split into multiple sends automatically.
 local CHAT_MSG_MAX = 255
 
+-- Every code that somebody can paste, for /ib import and for Quick Import: what comes after its [IB, what ProcessImport does with it, and how
+-- a person calls it. Export and Profile are of this addon, Live of the companion app, and the rest of Discord and the website
+local CODES = {
+    Export  = { does = "single",  label = "Macro" },
+    Profile = { does = "profile", label = "Macro Profile" },
+    Discord = { does = "discord", label = "Price List" },
+    Order   = { does = "order",   label = "Order" },
+    Payout  = { does = "payout",  label = "Payout" },
+    Gold    = { does = "gold",    label = "Gold List" },
+    Roster  = { does = "roster",  label = "Roster" },
+    Whisper = { does = "whisper", label = "Whispers" },
+    Live    = { does = "live",    label = "Live Orders" },
+}
+
 ------------------------------------------------------------------------
 -- Macro Entry Schema Defaults (PRD Section 2.3)
 ------------------------------------------------------------------------
@@ -1039,6 +1053,7 @@ function Module:SyncKeybindButton()
 
     self.keybindButton:SetAttribute("type", "macro")
     self.keybindButton:SetAttribute("macrotext", fullMacrotext)
+    self.keybindMessage, self.keybindMacroId = cleanMsg, macro.id
     self.keybindDisabledReason = nil
 end
 
@@ -1054,7 +1069,8 @@ end
 function Module:OnKeybindPostClick()
     if self.keybindDisabledReason then return end
 
-    local macro = self:GetCurrentMacro()
+    -- The one that is on the key: in combat it stays there, whatever comes next
+    local macro = self:GetMacro(self.keybindMacroId)
     if not macro then return end
 
     if self:IsOnCooldown(macro.id) then
@@ -1102,13 +1118,21 @@ function Module:OnKeybindPostClick()
         table.remove(history, 1)
     end
 
+    -- Macro Performance counts it, and looks for its words in the whispers that come
+    local performance = IBTools:GetModule("IBMacroStats", true)
+    if performance then
+        performance:RecordMacroSend(macro.id, self.keybindMessage, macro.text)
+    end
+
     -- Start visual cooldown timer (Story 1.5)
     self:StartCooldown(macro.id)
 
     -- Advance macro rotation for next send (Story 1.6)
     local settings = self:GetDB().global.macroSettings
     if settings.rotationEnabled then
-        self:AdvanceRotation()
+        if self:GetCurrentMacro() == macro then -- if not, that one still waits for its turn
+            self:AdvanceRotation()
+        end
         self:SyncKeybindButton()
     end
 
@@ -2904,38 +2928,38 @@ function Module:EncodeProfileForExport()
     return "[IBProfile:1]" .. encoded, nil
 end
 
+--- What a text says that it is: its kind, its version, what comes after them, and its line of CODES if there is one.
+function Module:WhichCode(text)
+    local kind, version, payload = text:match("^%s*%[IB(%a+):(%d+)%](.*%S)%s*$")
+    return kind, version, payload, kind and CODES[kind]
+end
+
 --- Detects import format and decodes the payload.
---- Returns (type, data, errorMsg). type is "single" or "profile".
+--- Returns (type, data, errorMsg). type is what CODES says that it does.
 --- For single: data is a macro entry table.
 --- For profile: data is an array of macro entry tables.
+--- For live: data is still coded. IBLiveOrders reads it.
 function Module:DecodeImportPayload(text)
     if not text or text == "" then
         return nil, nil, "Paste an import string first"
     end
 
-    -- Strip whitespace
-    text = text:match("^%s*(.-)%s*$")
-
-    -- Detect prefix (Lua patterns don't support | alternation)
-    local kind, version, payload = text:match("^%[IB(%a+):(%d+)%](.+)$")
-    if not kind or not version or not payload then
-        return nil, nil, "Unrecognized import format. Expected [IBExport:1] or [IBProfile:1] prefix."
+    local kind, version, payload, code = self:WhichCode(text)
+    if not kind then
+        return nil, nil, "Unrecognized import format. Copy the whole code, from its [IB...:1]."
     end
     if version ~= "1" then
         return nil, nil, "Unsupported version: " .. version .. ". Update your addon."
     end
 
-    -- Discord integration formats (Base64 JSON)
-    local DISCORD_TYPES = {
-        Discord = "discord",
-        Order = "order",
-        Payout = "payout",
-        Gold = "gold",
-        Roster = "roster",
-        Whisper = "whisper",
-    }
+    if not code then
+        return nil, nil, "Unknown import type: [IB" .. kind .. "]. This version of the addon does not take it."
+    elseif code.does == "live" then
+        return "live", payload, nil
+    end
 
-    if DISCORD_TYPES[kind] then
+    -- Discord integration formats (Base64 JSON)
+    if kind ~= "Export" and kind ~= "Profile" then
         -- Security: limit payload size (max 50KB base64 = ~37KB decoded)
         if #payload > 50000 then
             return nil, nil, "Payload too large (" .. #payload .. " chars). Max 50,000."
@@ -2950,7 +2974,7 @@ function Module:DecodeImportPayload(text)
             return nil, nil, "JSON decode failed for [IB" .. kind .. ":1]"
         end
 
-        local importType = DISCORD_TYPES[kind]
+        local importType = code.does
 
         -- For discord macro imports: convert to macro entry array
         if importType == "discord" and tbl.macros then
@@ -3004,10 +3028,6 @@ function Module:DecodeImportPayload(text)
     end
 
     -- Legacy formats (LibSerialize + LibDeflate)
-    if kind ~= "Export" and kind ~= "Profile" then
-        return nil, nil, "Unknown import type: [IB" .. kind .. "]. Type /ib help for supported formats."
-    end
-
     if kind == "Export" then
         -- Single macro — reuse sync decode
         local ok, data = self:DecodeSyncPayload(payload)
@@ -3048,8 +3068,6 @@ function Module:DecodeImportPayload(text)
 
         return "profile", data, nil
     end
-
-    return nil, nil, "Unknown import type: " .. kind
 end
 
 --- Exports a single macro by ID. Opens the export dialog.
@@ -3353,6 +3371,14 @@ function Module:ProcessImport()
             if whisperer.whisperWindow then whisperer.whisperWindow:Show() end
         end
         print(cs .. " [Whisper] Loaded " .. (data.targets and #data.targets or 0) .. " target(s).")
+
+    elseif importType == "live" then
+        -- Route to Live Orders, which says how many there are
+        if IBTools:GetModule("IBLiveOrders"):HandleLiveUpdate(data) then
+            self.importDialog:Hide()
+        else
+            self.importErrorLabel:SetText("JSON decode failed for [IBLive:1]")
+        end
     end
 end
 

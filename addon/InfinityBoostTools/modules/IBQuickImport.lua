@@ -1,7 +1,7 @@
 -- IBQuickImport - Quick Import Bar
 -- Small floating EditBox that stays on screen. User pastes text,
--- module detects [IB...:1] import patterns and auto-routes to the
--- correct import handler (IBMacros ProcessImport).
+-- module says what it is and gives it to the import of IBMacros
+-- (ProcessImport), as if it were pasted in /ib import.
 local IBTools = LibStub("AceAddon-3.0"):GetAddon("InfinityBoostTools")
 local Module = IBTools:NewModule("IBQuickImport", "AceEvent-3.0")
 
@@ -9,26 +9,10 @@ local Module = IBTools:NewModule("IBQuickImport", "AceEvent-3.0")
 -- Import Pattern Detection
 ------------------------------------------------------------------------
 
--- Known import prefixes from IBMacros (single, profile, order, payout, etc.)
-local IMPORT_PATTERNS = {
-    { pattern = "%[IBLive:1%]",     label = "Live Orders" },
-    { pattern = "%[IBMacro:1%]",    label = "Macro" },
-    { pattern = "%[IBProfile:1%]",  label = "Macro Profile" },
-    { pattern = "%[IBOrder:1%]",    label = "Order" },
-    { pattern = "%[IBPayout:1%]",   label = "Payout" },
-    { pattern = "%[IBRoster:1%]",   label = "Roster" },
-    { pattern = "%[IBWhisper:1%]",  label = "Whispers" },
-    { pattern = "%[IBPriceList:1%]", label = "Price List" },
-}
-
+--- How the code of a text is called, or nil. The table of IBMacros says it for /ib import too.
 local function DetectImportType(text)
-    if not text or text == "" then return nil end
-    for _, entry in ipairs(IMPORT_PATTERNS) do
-        if text:find(entry.pattern) then
-            return entry.label
-        end
-    end
-    return nil
+    local _, _, _, code = IBTools:GetModule("IBMacros"):WhichCode(text or "")
+    return code and code.label
 end
 
 ------------------------------------------------------------------------
@@ -150,37 +134,10 @@ function Module:ConfirmImport(text, importType)
 end
 
 function Module:ExecuteImport(text)
-    -- Route [IBLive:1] data directly to IBLiveOrders
-    if text:find("%[IBLive:1%]") then
-        local liveModule = IBTools:GetModule("IBLiveOrders", true)
-        if liveModule and liveModule.HandleLiveUpdate then
-            local payload = text:gsub("%[IBLive:1%]", "")
-            liveModule:HandleLiveUpdate(payload)
-            local cs = IBTools.colorString
-            print(cs .. " [Quick Import] Live order data imported.")
-        else
-            local cs = IBTools.colorString
-            print(cs .. " [Quick Import] IBLiveOrders module not available.")
-        end
-    else
-        -- Route all other patterns through IBMacros import pipeline
-        local macrosMod = IBTools:GetModule("IBMacros", true)
-        if not macrosMod then
-            local cs = IBTools.colorString
-            print(cs .. " [Quick Import] IBMacros module not available.")
-            return
-        end
-
-        if macrosMod.ShowImportDialog then
-            macrosMod:ShowImportDialog("Quick Import")
-            if macrosMod.importMlBox and macrosMod.importMlBox.editBox then
-                macrosMod.importMlBox.editBox:SetText(text)
-            end
-            if macrosMod.ProcessImport then
-                macrosMod:ProcessImport()
-            end
-        end
-    end
+    local macrosMod = IBTools:GetModule("IBMacros")
+    macrosMod:ShowImportDialog("Quick Import")
+    macrosMod.importMlBox.editBox:SetText(text)
+    macrosMod:ProcessImport()
 
     -- Clear the quick import bar
     if self.importBox then

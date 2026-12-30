@@ -866,6 +866,7 @@ SendChatMessage = function(text, how, _, to)
     Game.chat[#Game.chat + 1] = { text = text, where = how, to = to }
 end
 GetChannelName = function(name) return 2, "2. " .. name end
+PlaySound, Ambiguate = function() end, function(name) return (strsplit("-", name, 2)) end -- Buyer Alert, with a whisper that arrives
 C_Item = { GetItemInfo = function(id) return "Item " .. id, "[Item " .. id .. "]" end }
 GetCursorPosition = function() return unpack(Game.cursor) end
 IsMouseButtonDown, IsShiftKeyDown = function() return Game.pressed end, function() return false end

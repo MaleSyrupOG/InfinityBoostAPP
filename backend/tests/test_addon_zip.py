@@ -76,8 +76,8 @@ def test_each_library_is_there_for_something():
         assert re.search(rf"""["']{re.escape(name)}["']|\b{re.escape(name)}\(""", others), f"nothing asks for {name}"
 
 
-# RecordMacroSend is where Macro Performance would hear of a macro that is sent. The other two are for the tests
-FOR_SOMEBODY_ELSE = {"RecordMacroSend", "GetPredefinedVariables", "shownRows"}
+# For the tests
+FOR_SOMEBODY_ELSE = {"GetPredefinedVariables", "shownRows"}
 
 
 def test_nothing_of_the_modules_is_there_for_nobody():

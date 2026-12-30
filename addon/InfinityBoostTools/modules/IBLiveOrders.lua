@@ -1,7 +1,7 @@
 -- IBLiveOrders - Live Order Dashboard
--- Receives chunked Base64 JSON from the companion app via /ib liveupdate,
--- reassembles multi-part messages, decodes into an order table, and displays
--- a persistent dashboard with click-to-import routing.
+-- Receives the Base64 JSON of the companion app ([IBLive:1], pasted in Quick
+-- Import or /ib import), decodes into an order table, and displays a
+-- persistent dashboard with click-to-import routing.
 local IBTools = LibStub("AceAddon-3.0"):GetAddon("InfinityBoostTools")
 local Module = IBTools:NewModule("IBLiveOrders", "AceEvent-3.0", "AceTimer-3.0")
 
@@ -154,70 +154,6 @@ local function ColorizeStatus(status)
 end
 
 ------------------------------------------------------------------------
--- Chunk Reassembly
-------------------------------------------------------------------------
-
--- Pending chunks: { totalChunks = N, received = { [idx] = data }, timestamp = time() }
-local pendingChunks = nil
-
-local function ResetChunks()
-    pendingChunks = nil
-end
-
---- Processes a raw liveupdate argument string.
---- Returns decoded Lua table on success, nil on partial/error.
-local function ProcessLiveUpdatePayload(args)
-    if not args or args == "" then return nil end
-
-    -- Check for chunk header: "1/3 <data>"
-    local chunkIdx, chunkTotal, chunkData = args:match("^(%d+)/(%d+)%s+(.+)$")
-    if chunkIdx and chunkTotal then
-        chunkIdx = tonumber(chunkIdx)
-        chunkTotal = tonumber(chunkTotal)
-
-        -- Start new assembly if needed or if stale (>30s old)
-        if not pendingChunks or pendingChunks.totalChunks ~= chunkTotal
-            or (time() - pendingChunks.timestamp) > 30 then
-            pendingChunks = {
-                totalChunks = chunkTotal,
-                received = {},
-                timestamp = time(),
-            }
-        end
-
-        pendingChunks.received[chunkIdx] = chunkData
-
-        -- Check if all chunks received
-        local allReceived = true
-        for i = 1, chunkTotal do
-            if not pendingChunks.received[i] then
-                allReceived = false
-                break
-            end
-        end
-
-        if not allReceived then
-            return nil -- waiting for more chunks
-        end
-
-        -- Reassemble
-        local parts = {}
-        for i = 1, chunkTotal do
-            parts[#parts + 1] = pendingChunks.received[i]
-        end
-        local fullPayload = table.concat(parts)
-        ResetChunks()
-
-        local decoded = b64decode(fullPayload)
-        return jsonDecode(decoded)
-    end
-
-    -- Single message (no chunk header)
-    local decoded = b64decode(args)
-    return jsonDecode(decoded)
-end
-
-------------------------------------------------------------------------
 -- Module Lifecycle
 ------------------------------------------------------------------------
 
@@ -256,27 +192,27 @@ function Module:Toggle()
 end
 
 ------------------------------------------------------------------------
--- Live Update Handler (called from slash command dispatcher)
+-- Live Update Handler (called by IBMacros ProcessImport)
 ------------------------------------------------------------------------
 
-function Module:HandleLiveUpdate(args)
-    local data = ProcessLiveUpdatePayload(args)
-    if not data then return end -- partial chunk or decode error
+--- Returns true if it could be read.
+function Module:HandleLiveUpdate(payload)
+    local data = jsonDecode(b64decode(payload))
+    if type(data) ~= "table" then return false end
 
-    if type(data) == "table" then
-        self.orders = data
-        self.lastUpdateTime = time()
-        IBTools.db.char.liveOrders = data
-        IBTools.db.char.liveOrdersLastUpdate = self.lastUpdateTime
+    self.orders = data
+    self.lastUpdateTime = time()
+    IBTools.db.char.liveOrders = data
+    IBTools.db.char.liveOrdersLastUpdate = self.lastUpdateTime
 
-        if self.orderWindow and self.orderWindow:IsShown() then
-            self:RefreshOrderDisplay()
-        end
-
-        local cs = IBTools.colorString
-        local count = #data
-        print(cs .. " [Live Orders] Updated: " .. count .. " order(s).")
+    if self.orderWindow and self.orderWindow:IsShown() then
+        self:RefreshOrderDisplay()
     end
+
+    local cs = IBTools.colorString
+    local count = #data
+    print(cs .. " [Live Orders] Updated: " .. count .. " order(s).")
+    return true
 end
 
 ------------------------------------------------------------------------

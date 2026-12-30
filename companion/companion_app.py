@@ -1,11 +1,11 @@
 """
 InfinityBoost Companion App
-Bridges the web API order feed to the WoW addon via simulated keypresses.
+Bridges the web API order feed to the WoW addon through the clipboard.
 
 Features:
 - Discord OAuth login (opens browser, captures callback on localhost:9847)
 - WebSocket connection to wss://api.infinityboost.me/ws/orders
-- Order caching and Base64-encoded updates to WoW via /ib liveupdate
+- Order caching and Base64-encoded updates to WoW, to paste with /ib quickimport
 - System tray icon with connection status
 - Auto-reconnect with exponential backoff
 """

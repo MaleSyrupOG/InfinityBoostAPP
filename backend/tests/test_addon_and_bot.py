@@ -1,8 +1,8 @@
 """The texts of /order-export, /roster-export, /whisper-export and /macro-export in the real addon: whom it invites, to whom it whispers
-and what it announces. With the names that people have, and with the realms as the game writes them after a name: without spaces and hyphens
-(warcraft.wiki.gg/wiki/API_GetNormalizedRealmName).
+and what it announces. And the code that unlocks it, of /verify-character and of /admin-link. With the names that people have, and with
+the realms as the game writes them after a name: without spaces and hyphens (warcraft.wiki.gg/wiki/API_GetNormalizedRealmName).
 
-bot/addon_codes.py writes the four of them. What each command puts in its text is in bot/tests/test_addon_exports.py and test_sales.py.
+bot/addon_codes.py writes all of them. What each command puts in its text is in bot/tests/test_addon_exports.py and test_sales.py.
 """
 
 from __future__ import annotations
@@ -13,12 +13,13 @@ from pathlib import Path
 import pytest
 
 from tests.addon import Addon
+from tests.test_addon_windows import Person
 
 REPOSITORY = Path(__file__).resolve().parents[2]  # in the container it is `/`, with the files that checks.yaml puts there
 _spec = importlib.util.spec_from_file_location("addon_codes_of_the_bot", REPOSITORY / "bot" / "addon_codes.py")
 _module = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(_module)
-addon_code = _module.addon_code
+addon_code, code_of, TOKEN = _module.addon_code, _module.code_of, _module.TOKEN
 
 BUYER = {"name": "Zânkor", "realm": "Argent Dawn"}
 BOOSTER = {"name": "Бориска", "realm": "Ревущий фьорд"}
@@ -156,3 +157,109 @@ def test_the_prices(game):
 
     said = [macros.DryRunPreview(macros, macro.localvars, macro.macrotext) for macro in macros.GetAllMacros(macros).values()]
     assert said == [(f"WTS [Raid] {service}! EU: from 400k | Whisper Brunobank!", None) for service in SERVICES]
+
+
+# ----------------------------------------------------------------------------------------------------------- it is unlocked
+
+
+def _says(game: Addon) -> str:
+    return game.said[-1]
+
+
+def _token(person: Person) -> str:
+    """What somebody copies from /ib verify."""
+    person.do("/ib verify")
+    return person.says(person.tools._copyEditBox).removeprefix("/verify-character ")
+
+
+def _locked(saved: str = "", **who) -> Person:
+    person = Person(saved, **who)
+    person.tools.db.char.verified = False
+    return person
+
+
+# The character, and how an admin writes it by hand in /admin-link
+WHO = [
+    ("Thrall", "Draenor", "Thrall", "Draenor"), ("Zânkor", "Argent Dawn", "zânkor", "argent dawn"),
+    ("Бориска", "Ревущий фьорд", "бориска", "ревущий фьорд"), ("Ёжик", "Гордунни", "ёжик", "ГОРДУННИ"),
+    ("Zânkor", "Azjol-Nerub", "ZÂNKOR", "azjol nerub"), ("Ølaf", "Kel'Thuzad", "ølaf", "KelThuzad"),
+    ("Ølaf", "Kel'Thuzad", "Ølaf", "Kel’Thuzad"), ("Élan", "Aggra (Português)", "élan", "Aggra Português"),
+    ("Œdipe", "Confrérie du Thorium", "œdipe", "CONFRÉRIE DU THORIUM"),
+]
+
+
+@pytest.mark.parametrize("name, realm, written, its_realm", WHO)
+def test_the_token_of_the_addon_is_the_one_that_the_bot_reads(name, realm, written, its_realm):
+    person = _locked(name=name, realm=realm)
+    token = _token(person)
+
+    assert TOKEN.match(token).groups() == (name, realm, "EU", "Horde", code_of(name, realm))
+    assert _token(person) == token
+    assert _token(_locked(name=name, realm=realm)) == token  # on another computer too
+
+
+@pytest.mark.parametrize("name, realm, written, its_realm", WHO)
+def test_the_code_of_an_admin_unlocks_it(name, realm, written, its_realm):
+    """Also without /ib verify before it."""
+    person = _locked(name=name, realm=realm)
+
+    person.do(f"/ib unlock IBOK-{code_of(written, its_realm)}-1798600000")
+
+    assert _says(person) == f"IB Addon unlocked for {name}-{realm}. All features enabled!" and person.tools.db.char.verified is True
+
+
+def test_the_addon_and_the_bot_know_the_same_capitals():
+    """Lua knows the ones from A to Z only, so the addon has the rest written down. With one more or less, a code would open nothing."""
+    tools = Person().tools
+    for letter in filter(str.isalnum, map(chr, [*range(0x250), *range(0x400, 0x530)])):  # with accents, and Cyrillic
+        assert tools.CodeOf(tools, "Ana", letter) == code_of("Ana", letter), letter
+
+
+def test_each_character_has_a_code_of_its_own():
+    everybody = [
+        ("Thrall", "Draenor"), ("Thrall", "Ragnaros"), ("Thralls", "Draenor"), ("Thrlal", "Draenor"), ("Zânkor", "Draenor"), ("Zankor", "Draenor"),
+    ]
+    codes = {code_of(*who) for who in everybody}
+    assert len(codes) == len(everybody) and all(len(code) == 10 for code in codes)
+
+    person = _locked(name="Thrall", realm="Draenor")
+    for who in everybody[1:5]:
+        person.do(f"/ib unlock IBOK-{code_of(*who)}-1798600000")
+        assert "Unlock code does not match" in _says(person) and "/ib verify" in _says(person)
+    assert person.tools.db.char.verified is False
+    person.do(f"/ib unlock IBOK-{code_of(*everybody[0])}-1798600000")
+    assert person.tools.db.char.verified is True
+
+
+def test_who_resets_it_unlocks_it_again():
+    person = Person()
+    person.open("IBSettingsWindow")
+
+    person.push("IBSettingsWindow", "Reset & Re-verify")
+
+    assert person.tools.db.char.verified is False
+    token = person.says(person.tools._copyEditBox).removeprefix("/verify-character ")
+    person.do(f"/ib unlock IBOK-{TOKEN.match(token)[5]}-1798600000")
+    assert person.tools.db.char.verified is True
+
+
+def test_who_changed_the_name_unlocks_the_new_one():
+    """The game gives them what they had saved, with the old name in it."""
+    before = Person(name="Thrall", realm="Draenor")
+    person = _locked(before.leave(), name="Zânkor", realm="Draenor")
+
+    person.do(f"/ib unlock IBOK-{code_of('Thrall', 'Draenor')}-1798600000")
+    assert person.tools.db.char.verified is False
+    person.do(f"/ib unlock IBOK-{code_of('Zânkor', 'Draenor')}-1798600000")
+
+    assert person.tools.db.char.verifiedCharacter == "Zânkor-Draenor"
+
+
+def test_a_code_that_an_older_version_waits_for_still_works():
+    """It made one by chance, and Discord had answered when somebody updated."""
+    person = _locked("""InfinityBoostToolsDB = { char = { ["Brunobank - Ragnaros"] = {
+        verifyToken = "IBV-Brunobank-Ragnaros-EU-Horde-3fa9c02b71", _verifyCode = "3fa9c02b71" } } }""")
+
+    person.do("/ib unlock IBOK-3FA9C02B71-1798600000")
+
+    assert person.tools.db.char.verified is True

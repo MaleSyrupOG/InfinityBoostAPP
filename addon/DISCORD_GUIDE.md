@@ -3,7 +3,7 @@
 📘 **InfinityBoost Tools — Addon Guide**
 
 **📥 Installation**
-1. Download `InfinityBoostTools-v1.4.1.zip`
+1. Download `InfinityBoostTools-v1.5.0.zip`
 2. Extract `InfinityBoostTools` folder to: `World of Warcraft/_retail_/Interface/AddOns/`
 3. Restart WoW or `/reload`
 
@@ -20,6 +20,9 @@ Bot gives you an unlock code.
 
 **Step 3** — In WoW, type: `/ib unlock IBOK-3fa9c02b71-1798600000`
 ✅ Addon unlocked permanently, for that character!
+
+🔁 New computer, or you pressed **Reset & Re-verify**? Do the same three steps: Discord gives you the code again, and nothing changes.
+👥 Another character, or a new name? Ask an admin for `/admin-link`: the bot sends you the code of that one in private.
 
 **💰 Payout Character (Optional)**
 Set a different character for gold payouts:
@@ -100,7 +103,7 @@ Open your mailbox, press **Copy the New Ones** and paste the code with `/admin a
 /ib macrostats  - Macro Performance
 /ib invite      - Group Inviter
 /ib whisper     - Buyer Whisperer
-/ib buyeralert  - Sound for the whisper of a buyer, on or off
+/ib buyeralert  - Buyer Alert: a sound for the whisper of a buyer, on or off
 /ib gold-list   - Gold List: send the gold of a list (needs mailbox)
 /ib arrived     - What Arrived with the code of an order
 /ib mail        - Mail Sender (needs mailbox)
@@ -113,7 +116,7 @@ Open your mailbox, press **Copy the New Ones** and paste the code with `/admin a
 /ib orders      - Live Orders (from the companion app)
 /ib queue       - Order Queue
 /ib stats       - Statistics
-/ib quickimport - Quick Import, a small box to paste in
+/ib quickimport - Quick Import, a small box to paste any string
 /ib import      - Import any string
 /ib pricelist   - Import price list
 /ib order       - Import order data
@@ -152,10 +155,11 @@ The stats count as gold sent what you give in trades and what the Mail Sender se
 **"You must verify your character first"** → `/ib verify` and follow steps.
 **"Invalid unlock code format"** → Copy full code including `IBOK-` prefix.
 **"Too many failed attempts"** → Wait 60 seconds.
-**"No pending verification"** or **"Unlock code does not match"** → Only the code that `/verify-character` gave you for your `/ib verify` works. The one in the message of `/admin-link` does not unlock the addon.
-**"You already have X linked"** or **"verified"** → Ask admin: `/admin-link @you NewName NewRealm`. It changes where invites and payouts go. It does not unlock the addon.
+**"Unlock code does not match"** → It is the code of another character. Type `/ib verify` with the one that you play and follow the steps.
+**"You already have X linked"** or **"verified"** → Ask admin: `/admin-link @you NewName NewRealm`. Your invites and payouts go to the new one, and you get its code in private.
 **"Unlinked boosters"** or **"without a character"** → They need `/link-character` in Discord.
 **Only the first customer was invited or got a message** → Your addon is older than 1.3.0. Install the new one.
-**The addon is locked after a name change** → It is unlocked for one character, once, and stays locked for the new name. Ask admin for `/admin-link`: invites and payouts go to it. `/ib gold-list` and `/ib arrived` still work.
+**The addon is locked after a name change** → It is unlocked for each character. Ask admin for `/admin-link` with the new name, and type the code that you get. Meanwhile `/ib gold-list` and `/ib arrived` still work.
+**The code of `/admin-link` does not work** → Your addon is older than 1.5.0. Install the new one, or do the three steps of `/ib verify`.
 
-*InfinityBoost Tools v1.4.1* 🚀
+*InfinityBoost Tools v1.5.0* 🚀

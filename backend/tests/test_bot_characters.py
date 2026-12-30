@@ -154,6 +154,71 @@ class TestVerifyCharacter:
         assert "already have" in resp.json()["detail"]
 
 
+def _token(name: str, realm: str, region: str = "EU", faction: str = "Horde") -> dict:
+    """What the bot reads in the token of /ib verify."""
+    return {"character_name": name, "character_realm": realm, "region": region, "faction": faction}
+
+
+class TestVerifyAgain:
+    """POST /bot/characters/verify, for somebody who is verified: on a new computer the addon is locked again, and so it is after Reset &
+    Re-verify. The bot gives the code each time that this answers 200."""
+
+    async def _verified(self, bot_client, by: str, name: str, realm: str) -> dict:
+        who = f"again_{__import__('uuid').uuid4().hex[:8]}"
+        # An admin writes the name by hand, and leaves the region and the faction as they come
+        what = {"character_name": name, "character_realm": realm} if by == "admin-link" else _token(name, realm)
+        resp = await bot_client.post(f"/bot/characters/{by}", json={"discord_id": who, **what})
+        assert resp.status_code == 200 and resp.json()["verified"] is True
+        return resp.json()
+
+    @pytest.mark.parametrize("by, name, realm, token", [
+        ("verify", "Zânkor", "Azjol-Nerub", _token("Zânkor", "Azjol-Nerub")),
+        ("admin-link", "Zânkor", "Azjol-Nerub", _token("Zânkor", "Azjol-Nerub", "US", "Alliance")),
+        ("admin-link", "zânkor", "azjol nerub", _token("Zânkor", "Azjol-Nerub")),
+        ("admin-link", "Бориска", "ревущий фьорд", _token("Бориска", "Ревущий фьорд")),
+    ], ids=["they did it", "an admin did it", "written by hand", "in another alphabet"])
+    async def test_the_same_character_is_taken_and_nothing_changes(self, by, name, realm, token, bot_client, db_session):
+        from sqlalchemy import select
+
+        from app.models.booster_character import BoosterCharacter
+
+        before = await self._verified(bot_client, by, name, realm)
+        when = select(BoosterCharacter.updated_at).where(BoosterCharacter.discord_id == before["discord_id"])
+        written = await db_session.scalar(when)
+
+        for _ in range(2):
+            resp = await bot_client.post("/bot/characters/verify", json={"discord_id": before["discord_id"], **token})
+            assert (resp.status_code, resp.json()) == (200, before)
+
+        assert (await bot_client.get(f"/bot/characters/{before['discord_id']}")).json() == before
+        assert await db_session.scalar(when) == written
+
+    @pytest.mark.parametrize("token", [
+        _token("Boris", "Draenor"), _token("Zânkor", "Draenor"), _token("Boris", "Ragnaros"),
+    ], ids=["another one", "the same name in another realm", "another name in that realm"])
+    async def test_another_character_says_how_to_change_it(self, token, bot_client):
+        before = await self._verified(bot_client, "verify", "Zânkor", "Ragnaros")
+
+        resp = await bot_client.post("/bot/characters/verify", json={"discord_id": before["discord_id"], **token})
+
+        assert resp.status_code == 409
+        assert "You already have Zânkor-Ragnaros verified" in resp.json()["detail"] and "/admin-link" in resp.json()["detail"]
+        assert (await bot_client.get(f"/bot/characters/{before['discord_id']}")).json() == before
+
+    async def test_the_character_of_somebody_else_is_refused(self, bot_client):
+        theirs = await self._verified(bot_client, "verify", "Zânkor", "Ragnaros")
+        before = await self._verified(bot_client, "verify", "Boris", "Draenor")
+        chosen = await bot_client.post("/bot/characters/payment-alt", json={
+            "discord_id": before["discord_id"], "character_name": "Zânkor", "character_realm": "Ragnaros"})
+        assert chosen.status_code == 200  # where their gold goes is not who they are
+
+        resp = await bot_client.post("/bot/characters/verify", json={"discord_id": before["discord_id"], **_token("Zânkor", "Ragnaros")})
+
+        assert resp.status_code == 409
+        assert (await bot_client.get(f"/bot/characters/{before['discord_id']}")).json() == chosen.json()
+        assert (await bot_client.get(f"/bot/characters/{theirs['discord_id']}")).json() == theirs
+
+
 class TestGetCharacter:
     """GET /bot/characters/{discord_id}"""
 

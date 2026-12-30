@@ -5,7 +5,7 @@ what and which methods a frame has.
 Covers:
 - Every window opens with its command or its button, whole on the screen, and stays there. Nothing covers what can be pressed. Its X and Escape
   close it, and it opens where it was left and as big as it was left, with the rows that it takes, also as an older version left it
-- The window that somebody touched last, or asked for, is whole over the others
+- The window that somebody touched last, or asked for, is whole over the others, and what is below it is not read through it
 - Every button that can be pressed does it without an error, and each one does what it says
 - What is written or pasted goes in and out of the boxes whole. A long text scrolls with who writes it
 - The table: 500 rows with the frames of a few, the right ones when it scrolls, sorted by a column, with the light, the colours and the
@@ -21,7 +21,8 @@ import re
 
 import pytest
 
-from tests.addon import Addon, coded
+from tests.addon import FOLDER, Addon, coded, gold_list
+from tests.test_addon import ONE_MACRO, TWO_MACROS
 
 MACROS, EDITOR = "IBMacrosMainWindow", "IBMacrosEditorWindow"
 # How each one is opened, and the name with which its place is written down (some have none). "Window: Button" is to press it there
@@ -565,7 +566,7 @@ def test_it_looks_as_it_did(person):
         (left, top), (x, y) = person.place(window), person.place(frame)
         return x - left, top - y, frame.GetWidth(frame), frame.GetHeight(frame)
 
-    assert at(window) == (0, 0, 400, 640) and look(window) == ((0.06, 0.06, 0, 0.8), (0, 0, 0, 1))
+    assert at(window) == (0, 0, 400, 640) and look(window) == ((0.06, 0.06, 0, 0.95), (0, 0, 0, 1))
     assert person.know(title).size == 16 and list(person.know(title).colour.values()) == [1, 0.9, 0, 1] and at(title) == (30, 10, 340, 20)
     assert at(close) == (374, 10, 16, 16) and person.says(close) == "X"
     assert at(again) == (145, 506, 120, 25) and look(again) == ((0.2, 0.2, 0.2, 1), (0, 0, 0, 1))
@@ -582,10 +583,36 @@ def test_it_looks_as_it_did(person):
 
 
 def test_with_elvui_the_windows_have_its_background():
-    """As before. An ElvUI that has not said its colour, or not yet, changes nothing."""
-    for elvui, colour in (("{ { media = { backdropfadecolor = { 0.1, 0.2, 0.3, 0.7 } } } }", [0.1, 0.2, 0.3, 0.7]), ("{}", [0.0588, 0.0588, 0, 0.8])):
+    """Its colour, and as opaque as the others at least. An ElvUI that has not said its colour, or not yet, changes nothing."""
+    for elvui, colour in (
+        ("{ { media = { backdropfadecolor = { 0.1, 0.2, 0.3, 0.7 } } } }", [0.1, 0.2, 0.3, 0.95]),
+        ("{ { media = { backdropfadecolor = { 0.1, 0.2, 0.3, 1 } } } }", [0.1, 0.2, 0.3, 1]),
+        ("{ { media = { backdropfadecolor = { 0.1, 0.2, 0.3 } } } }", [0.1, 0.2, 0.3, 1]), ("{}", [0.0588, 0.0588, 0, 0.95]),
+    ):
         person = Person(others=f"ElvUI = {elvui}")
         assert list(person.know(person.open("IBSettingsWindow")).back.values()) == colour
+
+
+def _contrast(one: list[float], other: list[float]) -> float:
+    """Of two colours, as the pages of the web count it: 1 is the same colour, and a text needs 4.5 to be read (w3.org/TR/WCAG21, 1.4.3)."""
+    def light(colour) -> float:
+        linear = [c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4 for c in colour]
+        return 0.2126 * linear[0] + 0.7152 * linear[1] + 0.0722 * linear[2]
+    more, less = sorted((light(one), light(other)), reverse=True)
+    return (more + 0.05) / (less + 0.05)
+
+
+@pytest.mark.parametrize("elvui", ["nil", "{ { media = { backdropfadecolor = { 0.06, 0.06, 0.06, 0.5 } } } }"], ids=["alone", "with ElvUI"])
+def test_the_window_below_is_not_read_through_the_other(elvui):
+    """Its white letters, next to where it has none."""
+    person = Person(others=f"ElvUI = {elvui}")
+    for name in WINDOWS:
+        for other in filter(None, map(person.frame, WINDOWS)):
+            other.Hide(other)
+        *colour, opaque = person.know(person.open(name)).back.values()
+        person.unlock()  # /ib verify is for who did not
+        letters, between = ([opaque * c + (1 - opaque) * below for c, below in zip(colour, seen)] for seen in ((1, 1, 1), colour))
+        assert _contrast(letters, between) < 1.2, name
 
 
 def test_a_name_in_any_alphabet_keeps_the_font_of_the_game(person):
@@ -697,6 +724,126 @@ def test_a_list_that_opens_closes_the_other_one(person):
     assert [one for one in person.inside(channel) if person.seen(one)] == []
     person.game.click(channel)
     assert len([one for one in person.inside(channel) if person.seen(one)]) == 8
+
+
+def _key(person: Person) -> str:
+    """Press the key of the macros. Returns what the game sends with it."""
+    button = person.frame("IBMacrosKeybindButton")
+    sent = button.GetAttribute(button, "macrotext")
+    button.Run(button, "PostClick")
+    return sent
+
+
+def test_the_rotation_that_is_changed_counts_for_the_next_press(person):
+    _with_macros(person, "one", "two", "three")
+    macros = person.IBMacros
+    macros.SetMainMacro(macros, _macro(person, 3).id)
+    person.open("IBSettingsWindow")
+
+    def sent() -> str:
+        person.wait(6)  # each one waits for 5 seconds
+        return _key(person)
+
+    assert sent() == "/s three"
+
+    person.push("IBSettingsWindow", "Enable macro rotation")
+    assert "Rotation: Sequential" in person.says(macros.statusRight)  # the window of the macros is open too
+    assert [sent(), sent()] == ["/s one", "/s two"]
+    assert [_macro(person, n).useCount for n in (1, 2, 3)] == [1, 1, 1]
+
+    person.game.click(person.tools._settingsRotDropdown)
+    person.push("IBSettingsWindow", "Random")
+    assert "Rotation: Random" in person.says(macros.statusRight)
+    person.lua.execute("local n = 3 math.random = function() n = n - 1 return n end")  # the second one, and then the first one
+    assert [sent(), sent()] == ["/s three", "/s two"]
+
+    person.push("IBSettingsWindow", "Enable macro rotation")
+    assert "Rotation" not in person.says(macros.statusRight) and sent() == "/s three"
+
+
+@pytest.mark.parametrize("enters", ["with the rotation", "and then changes the rotation"])
+def test_in_combat_the_macro_of_the_key_is_the_one_that_counts(enters, person):
+    """The game lets nobody change what a key does until the combat ends. The next macro waits for it, and does not lose its turn."""
+    _with_macros(person, "Cheap dungeons", "Fast raids")
+    macros, rotates = person.IBMacros, "Enable macro rotation"
+    on_the_key = 1 if enters == "with the rotation" else 2
+    macros.SetMainMacro(macros, _macro(person, on_the_key).id)
+    person.open("IBSettingsWindow")
+    if on_the_key == 1:
+        person.push("IBSettingsWindow", rotates)
+    person.lua.execute("InCombatLockdown = function() return true end")
+    if on_the_key == 2:
+        person.push("IBSettingsWindow", rotates)
+    text = _macro(person, on_the_key).macrotext
+
+    for _ in range(2):
+        assert _key(person) == f"/s {text}"
+        person.wait(6)
+    person.game.fire("CHAT_MSG_WHISPER", f"Hi, {text.split()[1]}?", "Ana-Draenor")
+
+    assert _performance(person) == [[text, "2", "1", "50.0%"]]
+    assert [_macro(person, n).useCount for n in (on_the_key, 3 - on_the_key)] == [2, 0]
+
+    person.lua.execute("InCombatLockdown = function() return false end")
+    person.game.fire("PLAYER_REGEN_ENABLED")
+    assert _key(person) == f"/s {_macro(person, 3 - on_the_key).macrotext}"
+    assert _macro(person, 3 - on_the_key).useCount == 1
+
+
+def _performance(person: Person) -> list[list[str]]:
+    """What Macro Performance shows: each macro, how often it was sent, who answered and how many of a hundred."""
+    window = person.frame("IBMacroStatsWindow")
+    if window is None or not person.seen(window):
+        person.do("/ib macrostats")
+    person.push("IBMacroStatsWindow", "Refresh")
+    return [[person.says(row.labels[n]) for n in (1, 2, 3, 4)] for row in person.IBMacroStats.statRows.values() if person.seen(row)]
+
+
+def test_macro_performance_has_what_was_sent(person):
+    macros, whispers = person.IBMacros, lambda text: person.game.fire("CHAT_MSG_WHISPER", text, "Ana-Draenor")
+    for text in ("WTS ..what..", "WTS M+ 10"):
+        macros.AddMacro(macros, person.lua.table_from({
+            "macrotext": text, "localvars": 'local what = "Mythic dungeons"', "channels": person.lua.table_from(["Say"]), "defaultCD": 5}))
+    macros.SetMainMacro(macros, _macro(person).id)
+    assert _performance(person) == [] and "No macro performance data yet" in person.says(person.IBMacroStats._noDataLabel)
+
+    assert _key(person) == "/s WTS Mythic dungeons"
+    assert _performance(person) == [["WTS <what>", "1", "0", "0.0%"]]
+    whispers("How much for the DUNGEONS?")  # a word of what was sent, and not of how it is written
+    whispers("Hi, do you have a guild?")
+    assert _performance(person) == [["WTS <what>", "1", "1", "100.0%"]]
+
+    _key(person)  # it waits, and nothing of it is counted
+    person.wait(6)
+    _key(person)
+    person.wait(301)
+    whispers("Are the dungeons still there?")  # too late to be for it
+    macros.SetMainMacro(macros, _macro(person, 2).id)
+    _key(person)  # none of its words is long enough to look for it
+    assert _performance(person) == [["WTS <what>", "2", "1", "50.0%"], ["WTS M+ 10", "1", "0", "0.0%"]]
+    assert person.tools.db.char.stats.macrosSentTotal == 3
+
+    later = Person(person.leave())
+    assert _performance(later) == [["WTS <what>", "2", "1", "50.0%"], ["WTS M+ 10", "1", "0", "0.0%"]]
+    later.push("IBMacroStatsWindow", "Reset All")
+    later.yes()
+    assert _performance(later) == []
+
+
+@pytest.mark.parametrize("last", [1, 2])
+def test_a_whisper_is_for_the_last_macro_that_has_its_word(last, person):
+    """With the rotation, several of them were sent a moment ago."""
+    _with_macros(person, "Cheap boost now", "Fast boost here", "Something else")
+    macros = person.IBMacros
+    for n in (3 - last, last, 3):
+        macros.SetMainMacro(macros, _macro(person, n).id)
+        _key(person)
+        person.wait(1)
+
+    person.game.fire("CHAT_MSG_WHISPER", "a boost please", "Ana-Draenor")
+
+    answered = [name for name, _, answers, _ in _performance(person) if answers == "1"]
+    assert answered == [_macro(person, last).macrotext]
 
 
 def _macro(person: Person, n: int = 1):
@@ -1021,6 +1168,73 @@ def test_a_list_that_comes_does_not_hide_a_mail_that_nobody_is_sure_of(person):
     assert _of_the_table(person, module.scrollTable) == [["Dora-Draenor", "40g", "Waiting"]]
 
 
+def _not_sure(person: Person) -> None:
+    """Two mails, and nobody knows if the first one was sent."""
+    person.game.open()
+    _import(person, _payouts(("Ana", 10), ("Boris", 20)))
+    person.game.answers = person.lua.table_from(["lost"])
+    person.push("IBMailSenderWindow", "Start Sending")
+    person.wait(60)
+    person.game.close()  # the game goes on waiting for it until then
+    person.game.open()
+
+
+HELD = [["Ana-Draenor", "10g", "Not sure"], ["Boris-Draenor", "20g", "Waiting"]]
+
+
+@pytest.mark.parametrize("comes", [
+    lambda person: _import(person, _payouts(("Dora", 40))),
+    lambda person: person.IBMailSender.PreFillRecipients(person.IBMailSender, person.lua.table_from(["Dora-Draenor:40"])),  # Payout Calculator
+    lambda person: person.type(person.IBMailSender.mailInput.editBox, "Dora-Draenor:40"),
+], ids=["it is imported", "it comes from another window", "somebody writes it"])
+def test_a_list_does_not_take_away_a_mail_that_nobody_is_sure_of(comes, person):
+    window, module = "IBMailSenderWindow", person.IBMailSender
+    _not_sure(person)
+    assert _of_the_table(person, module.scrollTable) == HELD
+
+    comes(person)
+
+    assert _of_the_table(person, module.scrollTable) == HELD
+    assert not person.can_push(window, "Parse") and not person.can_push(window, "Start Sending")
+    person.push(window, "Sent It")
+    assert _of_the_table(person, module.scrollTable) == [["Ana-Draenor", "10g", "Sent"], HELD[1]]  # what is left of it goes first
+    person.push(window, "Start Sending")
+    person.wait(30)
+    assert _of_the_table(person, module.scrollTable) == [["Dora-Draenor", "40g", "Waiting"]]
+    assert [(to, gold) for to, _, gold in person.sent] == [("Boris-Draenor", 20)]
+
+
+def test_who_wants_the_new_list_presses_parse(person):
+    """Once they said what happened to that mail."""
+    window, module = "IBMailSenderWindow", person.IBMailSender
+    _not_sure(person)
+    said = len(person.said)
+    _import(person, _payouts(("Dora", 40)))
+    assert any("press Sent It or Did Not" in line and "Parse" in line for line in person.said[said:])
+
+    person.push(window, "Did Not")
+    assert _of_the_table(person, module.scrollTable) == [["Ana-Draenor", "10g", "Waiting"], HELD[1]]
+    person.push(window, "Parse")
+
+    assert _of_the_table(person, module.scrollTable) == [["Dora-Draenor", "40g", "Waiting"]]
+
+
+def test_nor_one_that_is_on_its_way(person):
+    """Cancel stops the ones that come after it, and that one still waits for its answer."""
+    window, module = "IBMailSenderWindow", person.IBMailSender
+    person.game.open()
+    _import(person, _payouts(("Ana", 10)))
+    person.push(window, "Start Sending")
+    person.push(window, "Cancel")
+    _import(person, _payouts(("Dora", 40)))
+    assert _of_the_table(person, module.scrollTable) == [["Ana-Draenor", "10g", "Sending"]]
+
+    person.wait(1)
+
+    assert [(to, gold) for to, _, gold in person.sent] == [("Ana-Draenor", 10)]
+    assert _of_the_table(person, module.scrollTable) == [["Dora-Draenor", "40g", "Waiting"]]
+
+
 def test_the_queue_of_orders(person):
     def order(number: str, buyer: str) -> str:
         return coded("[IBOrder:1]", {"order_number": number, "buyer": {"name": buyer, "realm": "Draenor"}, "service_name": "Mythic+"})
@@ -1136,6 +1350,83 @@ def test_the_small_window_reads_what_is_pasted(person):
     assert person.tools.db.char.liveOrders[1].num == "WOW-1"
     person.open("IBLiveOrdersWindow")
     assert person.says(person.IBLiveOrders.countLabel) == "1 order(s)"
+
+
+ANA = {"name": "Ana", "realm": "Draenor"}
+# Every code that can be pasted in the addon, by the name that Quick Import gives it
+CODES = {
+    "Macro": ONE_MACRO, "Macro Profile": TWO_MACROS,
+    "Price List": coded("[IBDiscord:1]", {"macros": [{"macrotext": "WTS Mythic+ 10", "channel": "Trade", "channels": ["Trade"]}]}),
+    "Order": coded("[IBOrder:1]", {"order_number": "WOW-1", "buyer": ANA, "whisper_template": "Hi!"}),
+    "Payout": _payouts(("Ana", 50)), "Gold List": gold_list(("o:WOW-1:0", "Ana-Draenor", 50, "PAY-7F3K9Q2M")),
+    "Roster": coded("[IBRoster:1]", {"players": [ANA]}), "Whispers": coded("[IBWhisper:1]", {"targets": [{"name": "Ana-Draenor", "message": "Hi!"}]}),
+    "Live Orders": coded("[IBLive:1]", [{"num": "WOW-1", "cust": "Ana-Draenor", "gold": 5}]),
+}
+
+
+def _quick_import(person: Person, text: str) -> str:
+    """Paste it in the small window and press Enter. Returns what it said of it."""
+    person.do("/ib quickimport")
+    module = person.IBQuickImport
+    person.type(module.importBox, text)
+    said = person.says(module.statusLabel)
+    person.game.key("ENTER")
+    if person.asks:
+        person.yes()
+    person.wait(2)  # it goes away by itself
+    return said
+
+
+def _what_came(person: Person) -> dict:
+    """What a code leaves in the addon, after Append if it asks."""
+    for question in person.questions():
+        person.game.click(question.buttons.cancel)
+    boxes = (person.IBGroupInviter.nameInput, person.IBBuyerWhisperer.whisperInputBox, person.IBMailSender.mailInput)
+    return {
+        "macros": _texts(person), "written": [box and box.GetValue(box) for box in boxes],
+        "gold": [row.subject for row in (person.IBGoldList.shownRows or {}).values()], "live": [one.num for one in person.tools.db.char.liveOrders.values()],
+        "open": {name for name in WINDOWS if person.frame(name) is not None and person.seen(person.frame(name))},
+    }
+
+
+@pytest.mark.parametrize("name", CODES)
+def test_quick_import_takes_what_import_takes(name):
+    one, other = Person(), Person()
+
+    _import(one, CODES[name])
+    assert _quick_import(other, CODES[name]) == f"Detected: {name} — Press Enter to import"
+
+    came = _what_came(one)
+    assert came == _what_came(other) and came != _what_came(Person()) and "IBMacrosImportDialog" not in came["open"]
+
+
+def test_there_is_no_other_code():
+    """The table of IBMacros says them for both."""
+    table = re.search(r"^local CODES = \{\n(.+?)\n\}\n", (FOLDER / "modules" / "IBMacros.lua").read_text(encoding="utf-8"), re.S | re.M)[1]
+
+    assert sorted(re.findall(r"^ +(\w+) +=", table, re.M)) == sorted(re.match(r"\[IB(\w+):1\]", code)[1] for code in CODES.values())
+
+
+NO_CODE = "Unrecognized import format. Copy the whole code, from its [IB...:1]."
+
+
+@pytest.mark.parametrize("text, why", [
+    ("[IBSent:1]abcd", "Unknown import type: [IBSent]. This version of the addon does not take it."),
+    ("Look: [IBOrder:1]abcd", NO_CODE), ("nothing", NO_CODE), ("[IBOrder:1]", NO_CODE),
+])
+def test_what_is_no_code_for_the_addon(text, why, person):
+    assert _quick_import(person, text) == "No recognized import pattern found"
+    _import(person, text)
+
+    assert person.says(person.IBMacros.importErrorLabel) == why
+
+
+def test_a_code_that_is_broken_says_why(person):
+    """In the window of the import, from the two places."""
+    for paste in (_import, _quick_import):
+        for text, why in (("[IBOrder:2]abcd", "Unsupported version: 2. Update your addon."), ("[IBLive:1]abcd", "JSON decode failed for [IBLive:1]")):
+            paste(person, text)
+            assert person.seen(person.frame("IBMacrosImportDialog")) and person.says(person.IBMacros.importErrorLabel) == why
 
 
 def test_the_menu_of_the_minimap_opens_each_window(person):

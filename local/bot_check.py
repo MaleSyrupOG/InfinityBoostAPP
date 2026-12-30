@@ -16,6 +16,7 @@ import discord
 
 import crowd
 import looks
+from addon_codes import code_of
 from config import Config
 from fakes import FakeBot, FakeChannel, FakeGuild, FakeMember, fill, forbidden
 from main import bot
@@ -2362,6 +2363,42 @@ async def check_permissions():
     print("OK The owner has every permission and nobody else gives one, and naming somebody makes nobody a booster")
 
 
+async def check_unlock_code():
+    """Somebody verifies their character with the token of the addon, and does it again from another computer: they get the code again, and what
+    is written of them stays. For another character they ask an admin, whose /admin-link sends them its code. That the addon takes them is in
+    backend/tests/test_addon_and_bot.py."""
+    who, name, realm = FakeMember(900000000000000051, "Unlockcheck"), "Unlockcheck", "Azjol-Nerub"
+
+    async def written():
+        async with bot.api_client.session.get(f"/bot/characters/{who.id}") as response:
+            return await response.json() if response.status == 200 else None
+
+    async def verifies(token):
+        return (await invoke("verify-character", None, token, user_id=who.id)).followup.send.call_args
+
+    def code(embed):
+        return re.search(r"/ib unlock IBOK-(\w+)-\d+", str(embed.to_dict()))[1]
+
+    assert await written() is None
+    try:
+        for token in ("68c7bd6219", "a1b2c3"):  # the second computer has an older version of the addon
+            before, said = await written(), await verifies(f"IBV-{name}-{realm}-EU-Horde-{token}")
+            assert code(said.kwargs["embed"]) == token, said
+            assert before in (None, await written()) and (await written())["verified"], (before, await written())
+        said = await verifies("IBV-Another-Draenor-EU-Horde-68c7bd6219")
+        assert said.args and f"You already have {name}-{realm} verified" in said.args[0] and "/admin-link" in said.args[0], said
+        assert await written() == before
+        done = await invoke("admin-link", "admin", who, "Another", "Draenor")
+        assert done.followup.send.call_args.kwargs["embed"].title == "Admin Character Link", done.followup.send.call_args
+        told, = who.dms
+        assert code(told["embed"]) == code_of("Another", "Draenor") and (await written())["character_name"] == "Another", told
+        assert code((await verifies("IBV-Another-Draenor-US-Alliance-68c7bd6219")).kwargs["embed"]) == "68c7bd6219"
+    finally:
+        async with bot.api_client.session.delete(f"/bot/characters/{who.id}?admin_discord_id={ADMIN}") as response:
+            assert response.status in (200, 404), await response.text()
+    print("OK The code that unlocks the addon: again for the same character, and by an admin for another one")
+
+
 async def check_friend_reward():
     """The code of Local Customer, used by somebody new who only has Discord. An order that Local Advertiser books for them ends
     first, with /admin complete, and gives neither of the two anything. The first one that they make ends after it, and both
@@ -3632,6 +3669,7 @@ async def main():
         await check_booking_rules()
         await check_advertiser_collects()
         await check_permissions()
+        await check_unlock_code()
         friend = await check_friend_reward()
         await check_dispute_with_balance()
         await check_deleted_account(*friend)

@@ -131,7 +131,7 @@ async def verify_character_endpoint(
     db: AsyncSession = Depends(get_db),
     _: bool = Depends(_verify_bot_key),
 ):
-    """Verify a character from an addon token. Creates or upgrades."""
+    """Verify a character from an addon token. Creates or upgrades, and the same one again changes nothing."""
     char = await verify_character(
         db,
         discord_id=data.discord_id,

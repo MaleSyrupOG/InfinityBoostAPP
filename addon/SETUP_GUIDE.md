@@ -11,7 +11,7 @@ This guide walks you through setting up the addon and linking your WoW character
    World of Warcraft/_retail_/Interface/AddOns/InfinityBoostTools/
    ```
 2. Restart WoW or type `/reload` in chat.
-3. You should see **IB v1.4.1 loaded** in chat and a minimap button.
+3. You should see **IB v1.5.0 loaded** in chat and a minimap button.
 
 > All features are **locked** until you complete verification (Step 2-4).
 > Only `/ib verify`, `/ib unlock`, `/ib version`, and `/ib help` work before that.
@@ -63,7 +63,8 @@ This guide walks you through setting up the addon and linking your WoW character
 3. You'll see: **Addon unlocked for YourName-YourRealm. All features enabled!**
 
 > The unlock is **permanent** — it persists across sessions and game restarts. It is of that character.
-> Discord verifies one character for each person, once. Do not press **Reset & Re-verify** in Settings to try it: nothing gives you a second code that works, and the one in the message of `/admin-link` does not unlock the addon.
+> **On a new computer**, or after **Reset & Re-verify** in Settings, do steps 2 to 4 again with the same character: Discord gives you the code again, and nothing else changes.
+> **For another character**, or after a name change: Discord keeps one character for each person, and an admin changes it with `/admin-link`. The bot sends you the code of the new one in a private message, for step 4. The ones that you unlocked before stay unlocked.
 > `/ib gold-list` and `/ib arrived` work on every character of an account where one was unlocked: the gold can be with another one.
 
 ---
@@ -150,7 +151,7 @@ You can still set a payout character with `/set-payout-alt`.
 | `/ib macrostats` | Open Macro Performance |
 | `/ib invite` | Open Group Inviter |
 | `/ib whisper` | Open Buyer Whisperer |
-| `/ib buyeralert` | Turn on or off the sound of a whisper that may be of a buyer |
+| `/ib buyeralert` | Turn on or off Buyer Alert, the sound of a whisper that may be of a buyer |
 | `/ib gold-list` | Open Gold List: send the gold of a list by mail, and get the code that says it |
 | `/ib arrived` | Open What Arrived: the mails with gold and the code of an order, to copy them |
 | `/ib mail` | Open Mail Sender, for mails that you write yourself |
@@ -163,7 +164,7 @@ You can still set a payout character with `/set-payout-alt`.
 | `/ib orders` | Open Live Orders, with what the companion app brings |
 | `/ib queue` | Open Order Queue |
 | `/ib stats` | Open Statistics |
-| `/ib quickimport` | Open Quick Import, a small box to paste the text of an order, a roster or whispers |
+| `/ib quickimport` | Open Quick Import, a small box to paste any encoded string, as `/ib import` |
 | `/ib import` | Import any encoded string (auto-detects format) |
 | `/ib pricelist` | Import price list from Discord |
 | `/ib order` | Import order data |
@@ -179,10 +180,10 @@ You can still set a payout character with `/set-payout-alt`.
 | Command | Who | What It Does |
 |---------|-----|-------------|
 | `/link-character` | Everyone | Quick-link your WoW character (no addon needed) |
-| `/verify-character <token>` | Everyone | Verify character from addon token |
+| `/verify-character <token>` | Everyone | Verify character from addon token, and get its unlock code. The same character can do it again |
 | `/my-character` | Everyone | Show linked character and status |
 | `/set-payout-alt name realm` | Everyone | Set alt character for gold payouts |
-| `/admin-link @user name realm` | Admins | Override a user's linked character |
+| `/admin-link @user name realm` | Admins | Override a user's linked character. They get its unlock code in a private message |
 | `/macro-export` | Advertisers and admins | Generate macro templates with live prices |
 | `/announce-prices` | Admins | Post price macros in a channel |
 | `/order-export <orders>` | Boosters, advertisers and admins | Export order data for Group Inviter and Buyer Whisperer. Of a raid run (`RUN-12`), everybody who goes in it |
@@ -212,14 +213,17 @@ You haven't completed the verification flow. Start with `/ib verify`.
 **"Invalid unlock code format"**
 Make sure you're copying the full code including `IBOK-` prefix. The addon lowercases everything so casing doesn't matter.
 
-**"No pending verification"**, or **"Unlock code does not match"**
-The code has to be the one that `/verify-character` gave you for the `/ib verify` of that character. The private message that you get after an `/admin-link` has a code too, and that one does not unlock the addon.
+**"Unlock code does not match"**
+Each character has its own code, and this one is of another. Log into the character that you want to unlock, type `/ib verify` and follow the steps. If an admin linked you by hand, a letter of the name or of the realm can be wrong: `/my-character` shows them.
+
+**The code of `/admin-link` does not work**
+The addon takes it since version 1.5.0. Install the new one, or do steps 2 to 4 with that character.
 
 **"You already have X linked"**
 Each user can only have one linked character. Ask an admin to run `/admin-link @you NewChar NewRealm`.
 
 **"You already have X verified"**
-Discord verifies one character for each person, once. An admin can change where your invites and payouts go with `/admin-link @you NewChar NewRealm`, but that does not unlock the addon for the new one.
+You pasted the token of another character, and Discord keeps one for each person. Ask an admin to run `/admin-link @you NewChar NewRealm`: your invites and payouts go to the new one, and you get its unlock code in a private message.
 
 **"Cannot export roster. Unlinked boosters: ..."**, or **"without a character"** in a payout
 Those boosters haven't linked their character. They need to run `/link-character` first.
@@ -228,4 +232,4 @@ Those boosters haven't linked their character. They need to run `/link-character
 Your addon is older than the list. Install version 1.1.0 or a newer one: nothing was sent.
 
 **The addon is locked after a name change, or on another character**
-It is unlocked for the character that you verified, once. After a name change, ask an admin to run `/admin-link @you NewChar NewRealm`: the invites and the payouts go to the new name, but the addon stays locked for it, also with the code of the private message that you get then. `/ib gold-list` and `/ib arrived` still work.
+It is unlocked for each character. Ask an admin to run `/admin-link @you NewChar NewRealm` with the new name, or with the other character: the invites and the payouts go to it, and you get its unlock code in a private message. Meanwhile `/ib gold-list` and `/ib arrived` still work.

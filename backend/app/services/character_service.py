@@ -87,18 +87,25 @@ async def verify_character(
     region: str,
     faction: str,
 ) -> BoosterCharacter:
-    """Verify a character from an addon token. Creates or upgrades the record."""
+    """Verify a character from an addon token. Creates or upgrades the record.
+
+    Whoever is verified gets it as it is with a token of the same character: a new computer, or an addon that was reset, asks for the code
+    again. Only the name and the realm are looked at, because an admin who links somebody can leave the region and the faction as they come.
+    """
     existing = await get_character_by_discord_id(db, discord_id)
 
     region = region.lower()
     faction = faction.lower()
 
     if existing and existing.verified:
+        theirs = f"{existing.character_name}-{existing.character_realm}"
+        if same_character(f"{character_name}-{character_realm}", theirs):
+            return existing
         raise HTTPException(
             status_code=409,
             detail=(
-                f"You already have {existing.character_name}-{existing.character_realm} verified. "
-                "Contact an admin to change it."
+                f"You already have {theirs} verified, and this token is of another character. "
+                "Contact an admin to change it with /admin-link: you get the code of the new one then."
             ),
         )
 

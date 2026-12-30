@@ -119,8 +119,10 @@ function Module:PreFillRecipients(lines)
     if self.mailInput and self.mailInput.editBox then
         self.mailInput.editBox:SetText(table.concat(lines, "\n"))
     end
-    if self.mailInProgress then
-        print(IBTools.colorString .. " [Mail Sender] Another list is being sent. This one goes in the table when nothing is left of it, or when you press Parse.")
+    if self.isUnread then
+        print(IBTools.colorString .. " [Mail Sender] " .. ((self.mailInProgress or self.current) and "Another list is being sent."
+            or "Nobody knows if a mail of the list of before was sent: press Sent It or Did Not.")
+            .. " This one goes in the table when nothing is left of it, or when you press Parse.")
     end
 end
 
@@ -503,10 +505,12 @@ function Module:BuildMailList(entries)
     end
 end
 
---- What is written in its box is the list.
+--- What is written in its box is the list, unless another one is being sent or has a mail that may have gone: nobody would see that one again.
 function Module:ReadInput()
-    self.isUnread = false
-    self:BuildMailList(self:ParseMailInput(self.mailInput.editBox:GetText()))
+    self.isUnread = self.mailInProgress or self:Unsure(self.mailList) ~= nil
+    if not self.isUnread then
+        self:BuildMailList(self:ParseMailInput(self.mailInput.editBox:GetText()))
+    end
 end
 
 function Module:ClearMailList()
@@ -622,20 +626,12 @@ function Module:DrawMailWindow()
     scrollTable:SetPoint("BOTTOMRIGHT", window, "BOTTOMRIGHT", -15, 15)
 
     -- Wiring
-    mailInput.editBox:HookScript("OnTextChanged", function()
-        if self.mailInProgress then
-            self.isUnread = true
-        else
-            self:ReadInput()
-            self:UpdateMailWindow()
-        end
-    end)
-    
-    parseBtn:SetScript("OnClick", function()
-        if self.mailInProgress then return end
+    local function Read()
         self:ReadInput()
         self:UpdateMailWindow()
-    end)
+    end
+    mailInput.editBox:HookScript("OnTextChanged", Read)
+    parseBtn:SetScript("OnClick", Read)
 
     startBtn:SetScript("OnClick", function()
         self:StartMailing()
@@ -678,7 +674,7 @@ end
 function Module:UpdateMailWindow()
     if not self.mailWindow or not self.mailWindow:IsShown() then return end
 
-    -- A list that came while the one of before was being sent. What is left of that one goes first
+    -- A list that came while the one of before was being sent, or had a mail that nobody was sure of. What is left of that one goes first
     if self.isUnread and not self.mailInProgress and not self:Unsure(self.mailList) and self:WhatWaits(self.mailList) == 0 then
         self:ReadInput()
     end
@@ -712,7 +708,7 @@ function Module:UpdateMailWindow()
         self.cancelBtn:Enable()
     else
         self.cancelBtn:Disable()
-        self.parseBtn:Enable()
+        IBTools:SetEnabled(self.parseBtn, not unsure)
         self.mailInput.editBox:Enable()
         if mailboxOpen and isValid and numMails > 0 and not unsure and not self.current then
             self.startBtn:Enable()

@@ -26,15 +26,15 @@ IBTools.UI = UI
 
 local FLAT = "Interface\\Buttons\\WHITE8X8"
 local BACKDROP = { bgFile = FLAT, edgeFile = FLAT, edgeSize = 1 }
-local DARK = { r = 0.0588, g = 0.0588, b = 0, a = 0.8 } -- windows, lists and what scrolls
+local DARK = { r = 0.0588, g = 0.0588, b = 0, a = 0.95 } -- windows, lists and what scrolls. With less, the window below is read too
 local RAISED = { r = 0.2, g = 0.2, b = 0.2, a = 1 } -- what is pressed or written in
 local OFF = { r = 0.15, g = 0.15, b = 0.15, a = 1 }
 local BLACK, GOLD = { r = 0, g = 0, b = 0, a = 1 }, { r = 1, g = 0.9, b = 0, a = 1 }
 local BAR = 16 -- the width of a scroll bar
 
--- Whoever has ElvUI sees its background, also here
+-- Whoever has ElvUI sees its background, also here, and as opaque as ours at least
 local fade = ElvUI and ElvUI[1] and ElvUI[1].media and ElvUI[1].media.backdropfadecolor
-if fade then DARK = { r = fade[1], g = fade[2], b = fade[3], a = fade[4] } end
+if fade then DARK = { r = fade[1], g = fade[2], b = fade[3], a = math.max(fade[4] or 1, DARK.a) } end
 
 UI.HIGHLIGHT = { r = 1, g = 0.9, b = 0, a = 0.4 } -- the row, the option or the header under the mouse
 
