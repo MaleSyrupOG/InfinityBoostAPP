@@ -227,7 +227,7 @@ TOO_LONG = [{"type": "string_too_long", "loc": ["body", "character_name"], "msg"
 @pytest.mark.parametrize("command, args, failed", [
     (CharactersCog.link_character, ("n", "r", SimpleNamespace(value="EU"), SimpleNamespace(value="Horde")), "Failed to link character."),
     (CharactersCog.verify_character, ("IBV-Thrall-Draenor-EU-Horde-68c7bd6219",), "Verification failed."),
-    (CharactersCog.set_payment_alt, ("n", "r"), "Failed to set your payout character."),
+    (CharactersCog.set_payout_alt, ("n", "r"), "Failed to set your payout character."),
 ], ids=["link", "verify", "another one for the gold"])
 async def test_why_a_character_is_refused(command, args, failed, detail, reads, world, caplog):  # noqa: F811
     """The API gives a list for a field that is wrong. It was taken for a text, and the command broke."""

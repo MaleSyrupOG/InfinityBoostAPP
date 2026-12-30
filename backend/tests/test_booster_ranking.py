@@ -282,23 +282,31 @@ def applies(bot_client):
     return send
 
 
+@pytest.fixture
+def review(admin_client, admin_user, bot_client):
+    """An admin answers an application, in the panel or with the buttons of Discord."""
+    async def answer(where: str, app_id: str, approved: bool) -> None:
+        done = await (
+            admin_client.patch(f"/admin/booster-applications/{app_id}/review", json={"approved": approved}) if where == "web"
+            else bot_client.patch(f"/bot/booster-applications/{app_id}/review", params={"admin_discord_id": admin_user.discord_id},
+                                  json={"approved": approved})
+        )
+        assert done.status_code == 200, done.text
+    return answer
+
+
 @pytest.mark.parametrize("where", ["web", "Discord"])
 @pytest.mark.parametrize("has_account", [True, False])
 @pytest.mark.parametrize("approved", [True, False])
 async def test_a_new_booster_has_in_their_profile_what_they_said_that_they_boost(
-    where, has_account, approved, applies, account, admin_client, admin_user, bot_client, client, db_session,  # noqa: F811
+    where, has_account, approved, applies, review, account, client, db_session,  # noqa: F811
 ):
     """Somebody who was a booster before applies again: what they say now is what counts."""
     discord_id = (await account("Applicant", booster_specialties="pvp")).discord_id if has_account else "900000000000100078"
     app_id = await applies(discord_id, "mythic_plus", "raid", "mythic_plus")
 
-    answer = await (
-        admin_client.patch(f"/admin/booster-applications/{app_id}/review", json={"approved": approved}) if where == "web"
-        else bot_client.patch(f"/bot/booster-applications/{app_id}/review", params={"admin_discord_id": admin_user.discord_id},
-                              json={"approved": approved})
-    )
+    await review(where, app_id, approved)
 
-    assert answer.status_code == 200, answer.text
     db_session.expire_all()
     person = await _person(db_session, discord_id)
     if approved:
@@ -306,6 +314,23 @@ async def test_a_new_booster_has_in_their_profile_what_they_said_that_they_boost
         assert (await client.get(f"/customer/boosters/{person.id}")).json()["booster_specialties"] == ["mythic_plus", "raid"]
     else:
         assert (person.specialties if person else None) == (["pvp"] if has_account else None)
+
+
+@pytest.mark.parametrize("where", ["web", "Discord"])
+@pytest.mark.parametrize("said, stays", [("pvp", ["pvp"]), ("", []), (None, ["raid"])], ids=["said it", "does not say it", "never asked"])
+async def test_an_application_that_waited_does_not_undo_what_a_booster_has_said_since(
+    where, said, stays, applies, review, account, db_session,  # noqa: F811
+):
+    """An admin gave them the role by hand, and somebody answers their application later."""
+    person = await account("Applicant")
+    app_id = await applies(person.discord_id, "raid")
+    person.role, person.roles, person.booster_specialties = UserRole.BOOSTER, ["customer", "booster"], said
+    await db_session.commit()
+
+    await review(where, app_id, True)
+
+    await db_session.refresh(person)
+    assert (person.said_specialties, person.roles) == (stays, ["customer", "booster"])
 
 
 async def _person(db_session, discord_id: str) -> User | None:

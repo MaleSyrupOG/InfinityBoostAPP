@@ -526,6 +526,14 @@ class SharedAPIClient:
             logger.error("API connection error (toggle_booster_availability): %s", e)
             return None
 
+    async def get_specialties(self, discord_id: int) -> dict | None:
+        """GET /bot/boosters/{discord_id}/specialties: what they say that they boost, or None if nobody has asked them yet."""
+        return await self._ask("get", f"/bot/boosters/{discord_id}/specialties")
+
+    async def say_specialties(self, discord_id: int, specialties: list[str]) -> dict | None:
+        """PUT /bot/boosters/{discord_id}/specialties: all that they boost, or none if they do not say it."""
+        return await self._ask("put", f"/bot/boosters/{discord_id}/specialties", {"specialties": specialties})
+
     async def get_booster_info(self, discord_id: str) -> dict | None:
         """GET /bot/boosters/{discord_id}"""
         try:

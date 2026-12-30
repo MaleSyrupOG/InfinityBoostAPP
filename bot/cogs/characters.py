@@ -461,11 +461,11 @@ class CharactersCog(BaseCog):
 
 
     # ------------------------------------------------------------------
-    # /set-payment-alt — set payment alt character
+    # /set-payout-alt — choose the character that receives the payouts
     # ------------------------------------------------------------------
 
     @app_commands.command(
-        name="set-payment-alt",
+        name="set-payout-alt",
         description="Set a different character to receive gold payouts (or clear it)",
     )
     @app_commands.checks.cooldown(1, 60.0)
@@ -473,7 +473,7 @@ class CharactersCog(BaseCog):
         name="Alt character name for payouts (leave empty to clear)",
         realm="Alt character realm (leave empty to clear)",
     )
-    async def set_payment_alt(
+    async def set_payout_alt(
         self,
         interaction: discord.Interaction,
         name: app_commands.Range[str, 0, 50] = "",  # what the API takes
@@ -531,12 +531,12 @@ class CharactersCog(BaseCog):
                         interaction, await SharedAPIClient._answer_or_reason(resp), "Failed to set your payout character.",
                     )
         except (aiohttp.ClientError, asyncio.TimeoutError) as e:
-            logger.warning("Set payment alt API error: %s", e)
+            logger.warning("Set payout alt API error: %s", e)
             await interaction.followup.send(
                 "Failed to set your payout character.", ephemeral=True
             )
         except Exception as e:
-            logger.error("Set payment alt error: %s", e)
+            logger.error("Set payout alt error: %s", e)
             await interaction.followup.send(
                 "Failed to set your payout character.", ephemeral=True
             )

@@ -90,10 +90,13 @@ class RouteRateLimiter:
         self._hits: dict[str, list[float]] = {}
 
     async def __call__(self, request: Request) -> None:
-        ip = _extract_client_ip(request)
-        if self.seconds_to_wait(ip):
+        self.take(_extract_client_ip(request))
+
+    def take(self, who: str) -> None:
+        """One more request of *who*, or 429. For the bot, which is one address, a route says whose command it is."""
+        if self.seconds_to_wait(who):
             raise HTTPException(status_code=429, detail="Rate limit exceeded")
-        self.count(ip)
+        self.count(who)
 
     def seconds_to_wait(self, who: str, limit: int | None = None) -> int:
         """0 if *who* can make one more request now. `limit`: theirs, if each one has its own."""

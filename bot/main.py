@@ -179,6 +179,7 @@ async def help_command(interaction: discord.Interaction):
             name="Booster Commands",
             value=(
                 "`/booster available` - Toggle your availability\n"
+                "`/booster specialties` - Say what you boost\n"
                 "`/booster my-orders` - View your assigned orders\n"
                 "`/booster track` - Update tracking step for your order\n"
                 "`/booster complete` - Complete your order at its last stage\n"
@@ -188,7 +189,7 @@ async def help_command(interaction: discord.Interaction):
                 "`/confirm-payout` - Confirm payout receipt\n"
                 "`/link-character` - Link your WoW character\n"
                 "`/verify-character` - Verify a linked character\n"
-                "`/set-payment-alt` - Choose a payout character\n"
+                "`/set-payout-alt` - Choose a payout character\n"
                 "`/my-character` - View your linked character\n"
                 "`/invite` - Invite boosters to the team of an order\n"
                 "`/remove` - Take a booster or an invitation out of a team\n"

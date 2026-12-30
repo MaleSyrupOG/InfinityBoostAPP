@@ -46,9 +46,9 @@ def _for_discord(application: BoosterApplication) -> dict:
     }
 
 
-def _said(application: BoosterApplication) -> str:
-    """What they said that they boost, for their profile: the recommendation of a booster looks there (services/booster_ranking.py)."""
-    return ",".join(dict.fromkeys(application.specialties))
+def _has_said_since(user: User | None) -> bool:
+    """A booster says what they boost in Settings and in Discord. Somebody can have given them the role while their application waited."""
+    return user is not None and has_role(user, "booster") and user.said_specialties is not None
 
 
 # =============================================================================
@@ -314,6 +314,7 @@ async def review_application(
             select(User).where(User.discord_id == application.discord_id)
         )
         user = user_result.scalar_one_or_none()
+        keeps_theirs = _has_said_since(user)
 
         if user:
             from app.models.user import compute_primary_role
@@ -327,7 +328,8 @@ async def review_application(
                 roles=["customer", "booster"],
             )
             db.add(user)
-        user.booster_specialties = _said(application)
+        if not keeps_theirs:
+            user.specialties = application.specialties  # the recommendation of a booster looks there
 
     await db.commit()
     await db.refresh(application)
@@ -466,6 +468,7 @@ async def review_bot_application(
             select(User).where(User.discord_id == application.discord_id)
         )
         user = user_result.scalar_one_or_none()
+        keeps_theirs = _has_said_since(user)
 
         if user:
             from app.models.user import compute_primary_role
@@ -479,7 +482,8 @@ async def review_bot_application(
                 roles=["customer", "booster"],
             )
             db.add(user)
-        user.booster_specialties = _said(application)
+        if not keeps_theirs:
+            user.specialties = application.specialties  # the recommendation of a booster looks there
 
     await db.commit()
     await db.refresh(application)

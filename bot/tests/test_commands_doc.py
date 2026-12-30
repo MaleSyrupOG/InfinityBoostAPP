@@ -94,9 +94,9 @@ async def test_help_and_the_guides_say_which_commands_take_a_run(helped):
         assert any(line.startswith(f"| `/{name}") and "RUN-12" in line for line in GUIDES["SETUP_GUIDE.md"].splitlines()), name
 
 
-@pytest.mark.parametrize("guide", GUIDES)
-def test_a_guide_of_the_addon_names_no_command_that_is_gone(guide):
-    named = set(re.findall(r"(?<![\w/._])/([a-z]+(?:-[a-z]+)*)\b(?!/)", GUIDES[guide])) - {"ib", "reload"}  # those are of the game
+@pytest.mark.parametrize("text", [DOCUMENT, *GUIDES.values()], ids=["the document", *GUIDES])
+def test_no_guide_names_a_command_that_is_gone(text):
+    named = set(re.findall(r"(?<![\w/._])/([a-z]+(?:-[a-z]+)*)\b(?!/)", text)) - {"ib", "reload"}  # those are of the game
 
     known = every_command().keys() | {name.split()[0] for name in every_command()}  # /admin, of /admin arrived
     assert named - known == set() and len(named) > 10

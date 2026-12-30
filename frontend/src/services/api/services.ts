@@ -109,6 +109,12 @@ export function categoryOptions(game?: { categories: string[] | null }): { value
   return (game?.categories?.length ? game.categories : WORK_CATEGORIES).map((value) => ({ value, label: categoryName(value) }))
 }
 
+/** What somebody can say that they boost: the kinds of service, with the word of their profile. */
+export const SPECIALTIES = categoryOptions().map(({ value, label }) => ({ value: value.toLowerCase(), label }))
+/** `/booster specialties` says the same in Discord (bot/specialties.py). */
+export const ABOUT_SPECIALTIES = 'It counts when an admin looks for a booster for an order, and the public profile of a booster shows it.'
+export const NO_SPECIALTIES = 'Choose none if you would rather not say it.'
+
 export const categoriesApi = {
   list: (game_id?: string) =>
     api.get<Category[]>('/services/categories', { params: { game_id } }),

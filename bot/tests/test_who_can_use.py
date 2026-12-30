@@ -25,7 +25,7 @@ from tests.test_commands_doc import GUIDES, every_command
 EVERYBODY = {
     "order", "schedule", "my-status", "my-orders", "profile", "referral", "apply-referral", "services", "raids", "ticket", "recruit",
     "apply-booster", "apply-advertiser", "help", "ping", "confirm-payout", "hand-over", "gold-sent",
-    "link-character", "verify-character", "my-character", "set-payment-alt",
+    "link-character", "verify-character", "my-character", "set-payout-alt",
 }
 # Only in the ticket of a team, and for who is in it: the team says who they are (test_team_invitations.py).
 OF_A_TEAM = {"invite", "remove", "start", "leave"}
@@ -33,7 +33,7 @@ OF_A_TEAM = {"invite", "remove", "start", "leave"}
 BOOSTER, ADVERTISER, ADMIN = ("Booster",), ("Advertiser",), ("dmin",)
 ROLES = {
     **dict.fromkeys(("booster available", "booster my-orders", "booster track", "booster complete", "booster progress"), BOOSTER),
-    **dict.fromkeys(("booster earnings", "my-payouts", "close-ticket"), BOOSTER),
+    **dict.fromkeys(("booster specialties", "booster earnings", "my-payouts", "close-ticket"), BOOSTER),
     **dict.fromkeys(("book-order", "my-ad-orders", "ad-earnings", "macro-export"), ADVERTISER),
     **dict.fromkeys(("order-export", "roster-export", "whisper-export", "report-session", "log-trades"), (*BOOSTER, *ADVERTISER)),
     **dict.fromkeys(("payout-export", "announce-prices", "admin-link", "leader"), ADMIN),

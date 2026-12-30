@@ -74,7 +74,7 @@ If you want gold payouts sent to a **different character** than your main:
 
 1. In Discord, type:
    ```
-   /set-payment-alt name:BankAlt realm:YourRealm
+   /set-payout-alt name:BankAlt realm:YourRealm
    ```
 2. The bot confirms:
    ```
@@ -87,7 +87,7 @@ Now when an admin runs `/payout-export`, your gold goes to `BankAlt-YourRealm` i
 
 **To clear it** (payouts go back to main):
 ```
-/set-payment-alt
+/set-payout-alt
 ```
 Leave both fields empty.
 
@@ -133,7 +133,7 @@ This lets the system know your character name for:
 - Gold payouts (`/payout-export`)
 - Order assignments (`/order-export`)
 
-You can still set a payout character with `/set-payment-alt`.
+You can still set a payout character with `/set-payout-alt`.
 
 ---
 
@@ -181,7 +181,7 @@ You can still set a payout character with `/set-payment-alt`.
 | `/link-character` | Everyone | Quick-link your WoW character (no addon needed) |
 | `/verify-character <token>` | Everyone | Verify character from addon token |
 | `/my-character` | Everyone | Show linked character and status |
-| `/set-payment-alt name realm` | Everyone | Set alt character for gold payouts |
+| `/set-payout-alt name realm` | Everyone | Set alt character for gold payouts |
 | `/admin-link @user name realm` | Admins | Override a user's linked character |
 | `/macro-export` | Advertisers and admins | Generate macro templates with live prices |
 | `/announce-prices` | Admins | Post price macros in a channel |

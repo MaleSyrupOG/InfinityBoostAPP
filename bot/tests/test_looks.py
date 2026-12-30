@@ -167,7 +167,7 @@ def test_nobody_keeps_another_table():
 @pytest.mark.parametrize("instead_of, says", [
     # A team and its leader, never a group, a party nor a lead. "Group" is a word of the game too: the addon and /invite there
     (r"\b[Gg]roups?\b(?! invite)(?! Inviter)|\bparty\b|\bLead\b|\blead booster", "Team and Leader"),
-    (r"\bPayment Alt\b|\bpayment alt\b", "Payout Character"),
+    (r"\bPayment Alt\b|\bpayment alt\b|/set-payment-alt", "Payout Character and /set-payout-alt"),
     (r"admin dashboard|Command Center", "admin panel"),
     (r"Your Earnings|Your share|Estimated Payout|Booster Earnings", "Your Payout"),
     (r"Verification Code|verification code", "Payout Code"),

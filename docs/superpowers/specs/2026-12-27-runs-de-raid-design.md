@@ -29,7 +29,7 @@ Raid en heroico, sábado a las 20:00, 8 plazas y 20 boosters (2 tanques, 4 heale
 
 ### Ejemplo con números
 
-Los precios son inventados. El líder se lleva un 5 % de la parte de los boosters, que es lo decidido.
+Los precios son inventados.
 
 | Se vende | Precio | Total |
 |---|---|---|
@@ -44,13 +44,10 @@ El reparto, según cómo acabe la noche:
 |---|---|---|---|
 | Se devuelve a los clientes | 0 | 200.000 (el plus) | 1.200.000 (el 25 % de cada plaza, sin el plus) |
 | Queda para repartir | 5.000.000 | 4.800.000 | 3.800.000 |
-| Parte de los boosters, el 65 % | 3.250.000 | 3.120.000 | 2.470.000 |
-| Extra del líder, el 5 % de esa parte | 162.500 | 156.000 | 123.500 |
-| **Cobra cada booster** | **154.375** | **156.000** | **117.321** |
-| **Cobra el líder** (una parte y el extra) | **316.875** | **312.000** | **240.821** |
-| Plataforma | 1.750.000 | 1.680.000 | 1.330.080 |
+| **Parte de los boosters**, el 65 % | **3.250.000** | **3.120.000** | **2.470.000** |
+| Plataforma, el resto | 1.750.000 | 1.680.000 | 1.330.000 |
 
-La primera columna suma: 19 × 154.375 + 316.875 = 3.250.000. En la tercera el reparto no sale exacto y sobran 80 de oro, que se quedan en la plataforma, como en los pedidos de hoy.
+La primera columna suma: 3.250.000 + 1.750.000 = 5.000.000. De la parte de los boosters sale primero lo que un administrador pone para el líder, y el resto se reparte a partes iguales entre los que terminaron, el líder incluido. Lo que no sale exacto al repartir se queda en la plataforma, como en los pedidos de hoy.
 
 En el ejemplo todos pagan con oro. Lo que un cliente paga con su saldo lo pone la plataforma de su parte, como en cualquier pedido: los boosters cobran sobre el precio completo.
 
@@ -86,7 +83,7 @@ La idea de las runs de una sola armadura sigue valiendo: quien lleva la misma ar
 - La plaza se reserva cuando se confirma el pago.
 - Quien cancela recupera el oro hasta un límite, por ejemplo 24 horas antes. Después, o si no viene, no.
 - Puede haber runs enteras de un tipo de armadura, donde el líder acepta sobre todo a boosters que la llevan. Y clientes que pagan un plus por un objeto concreto.
-- El extra del líder es un 5 % de la parte de los boosters, y se puede cambiar en cada run. Con un 3 %, en el ejemplo, el líder cobraría 255.125 y cada booster 157.625. Con un 10 %, 471.250 y 146.250.
+- El extra del líder sale de la parte de los boosters. Lo pone un administrador, y se puede cambiar en cada run.
 - Si no cae el objeto pagado aparte, se devuelve su plus. Si la raid se queda a medias, la parte de los jefes que faltaron. El administrador puede cambiar la cifra. Lo que cae en un jefe no está garantizado, y se lee antes de pagar.
 - El oro de quien no viene o cancela tarde se reparte también con los boosters.
 - Un objeto que quieren dos clientes es de quien pagó por él. Después, de los VIP de esa armadura. Después, de los demás. Si empatan, tiran dados.

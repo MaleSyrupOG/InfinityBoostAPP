@@ -99,7 +99,9 @@ IN_THEIR_WAY = {
     **{f"POST /booster/raids/{{number}}/{what}": "the admins of the orders" for what in ("closing", "close")},
 }
 OF_WHOEVER_ASKS = {
-    "their account": ("GET /auth/me", "PATCH /auth/me", "PATCH /admin/me/walkthrough", "POST /admin/me/walkthrough/reset"),
+    "their account": (
+        "GET /auth/me", "PATCH /auth/me", "PUT /booster/specialties", "PATCH /admin/me/walkthrough", "POST /admin/me/walkthrough/reset",
+    ),
     "what every booster sees before they take an order": (
         "GET /orders/queue", "GET /orders/recommended", "GET /orders/rolling/active", "GET /orders/{order_id}/rolls",
     ),

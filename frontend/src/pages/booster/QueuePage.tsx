@@ -10,6 +10,7 @@ import { ROLE_DISPLAY } from './shared/boosterHelpers'
 import EmptyState from '../../components/EmptyState'
 import BoosterPageSkeleton from '../../components/booster/BoosterPageSkeleton'
 import RecommendedOrders from '../../components/booster/RecommendedOrders'
+import SayWhatYouBoost from '../../components/booster/SayWhatYouBoost'
 import { soldAs } from '../../utils/status'
 
 function FactionIcon({ faction }: { faction: string }) {
@@ -52,6 +53,7 @@ export default function QueuePage() {
 
   return (
     <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+      <SayWhatYouBoost className="lg:col-span-3" />
       {/* Order List */}
       <div className="lg:col-span-1">
         {isRecLoading && (

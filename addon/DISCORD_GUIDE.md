@@ -23,8 +23,8 @@ Bot gives you an unlock code.
 
 **💰 Payout Character (Optional)**
 Set a different character for gold payouts:
-`/set-payment-alt name:BankAlt realm:YourRealm`
-Clear it: `/set-payment-alt` (empty)
+`/set-payout-alt name:BankAlt realm:YourRealm`
+Clear it: `/set-payout-alt` (empty)
 Check setup: `/my-character`
 
 **👥 Boosters Without Addon**
@@ -139,7 +139,7 @@ The stats count as gold sent what you give in trades and what the Mail Sender se
 
 🤖 **Discord Bot Commands**
 
-**Everyone:** `/link-character` `/verify-character` `/my-character` `/set-payment-alt` `/hand-over` `/gold-sent`
+**Everyone:** `/link-character` `/verify-character` `/my-character` `/set-payout-alt` `/hand-over` `/gold-sent`
 
 **Boosters, advertisers and admins:** `/order-export` `/roster-export` `/whisper-export` `/report-session` `/log-trades`
 

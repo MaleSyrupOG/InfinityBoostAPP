@@ -64,6 +64,7 @@ class AuditAction(str, enum.Enum):
     BOOSTER_APPROVED = "booster_approved"
     BOOSTER_REJECTED = "booster_rejected"
     BOOSTER_SUSPENDED = "booster_suspended"
+    BOOSTER_SPECIALTIES_CHANGED = "booster_specialties_changed"  # by an admin, and not by themselves
 
     # Dispute actions
     DISPUTE_CREATED = "dispute_created"

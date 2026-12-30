@@ -85,7 +85,7 @@ Una demo nueva empieza con `RUN-1`, de *The Venomous Abyss Heroic · Local*, den
 3. Como **Cliente**, compra la plaza *VIP* y pulsa **Mark Payment Submitted**. Como **Administrador**, confirma el pago: la plaza queda reservada.
 4. Como **Booster**, pulsa **Start the run**. Se puede desde una hora antes. Después rellena **How it went**: por ejemplo, 6 de 8 jefes.
 5. **Cliente** y **Booster 2** leen su línea en la página del pedido y en la de la run, y pueden decir **This is not right**.
-6. Como **Administrador**, revisa **Close the run** en la página de la run y ciérrala. Con 6 de 8 jefes vuelven 300.000g de la plaza de 1.200.000g. Booster 2 cobra 277.875g y el líder 307.125g. Con la raid entera serían 370.500g y 409.500g.
+6. Como **Administrador**, revisa **Close the run** en la página de la run y ciérrala. Con 6 de 8 jefes vuelven 300.000g de la plaza de 1.200.000g. Booster 2 y el líder se reparten 585.000g: primero la parte que el administrador puso para el líder, y el resto a medias. Con la raid entera serían 780.000g.
 7. En la página del pedido del cliente genera el código de la devolución, y en [Booster Payouts](http://127.0.0.1:13000/admin/payments/booster) paga a los dos. Cada uno tiene una sola línea por la run, también cuando tiene ocho plazas.
 
 ### Qué comprueban las pruebas de una run

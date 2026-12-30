@@ -5,10 +5,12 @@ export const authApi = {
     api.post<{ state: string }>('/auth/oauth-state'),
   discordCallback: (code: string, redirectUri: string, state?: string) =>
     api.post('/auth/discord', null, { params: { code, redirect_uri: redirectUri, state } }),
-  getMe: () => api.get('/auth/me'),
+  getMe: () => api.get<User>('/auth/me'),
   // An email or a Battle.net tag that is null is taken off, and one that is not sent stays.
   updateMe: (data: { battle_tag?: string | null; email?: string | null; email_order_updates?: boolean; email_marketing?: boolean; wow_roles?: string[] }) =>
     api.patch('/auth/me', data),
+  /** What a booster says that they boost: all of it, or none if they do not say it. */
+  saySpecialties: (specialties: string[]) => api.put<{ specialties: string[] }>('/booster/specialties', { specialties }),
   refresh: (refreshToken: string) =>
     api.post('/auth/refresh', { refresh_token: refreshToken }),
   logout: (refreshToken?: string) =>
@@ -37,6 +39,8 @@ export interface User {
   email_order_updates?: boolean
   email_marketing?: boolean
   wow_roles?: string[] | null
+  /** What they boost. None of them: they do not say it. Null: nobody has asked them yet. */
+  said_specialties?: string[] | null
   admin_permissions?: string[] | null
   /** They have every permission, and nothing in `admin_permissions` says it. */
   is_owner?: boolean

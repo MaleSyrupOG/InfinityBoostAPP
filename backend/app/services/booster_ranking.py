@@ -37,7 +37,7 @@ class Factor:
 FACTORS = {
     "specialty": Factor(
         "Specialty", 35,
-        "What they said that they boost when they applied. All the points if the order is of that kind, and none if it is of another.",
+        "What they say that they boost. All the points if the order is of that kind, and none if it is of another.",
     ),
     "rating": Factor("Rating", 30, f"The average of their reviews: no points with {MIN_RATING} stars, all of them with 5.0."),
     "workload": Factor("Workload", 20, f"The orders that they have now, alone or in a team. All the points with none, no points with {MAX_ORDERS}."),

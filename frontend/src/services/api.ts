@@ -13,7 +13,9 @@ export { gamesApi } from './api/games'
 export type { Game, CreateGameData } from './api/games'
 
 // Services & Categories
-export { servicesApi, categoriesApi, categoryName, categoryOptions, WORK_CATEGORIES } from './api/services'
+export {
+  servicesApi, categoriesApi, categoryName, categoryOptions, WORK_CATEGORIES, SPECIALTIES, ABOUT_SPECIALTIES, NO_SPECIALTIES,
+} from './api/services'
 export type { Service, ServiceOption, ChoiceItem, ServicePrice, GameBrief, Category, CreateServiceData } from './api/services'
 
 // Raid runs

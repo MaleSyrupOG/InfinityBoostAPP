@@ -4,7 +4,7 @@ import { Link } from 'react-router'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import { useAuth } from '../context/AuthContext'
-import { boosterApplicationsApi, categoryOptions, CreateBoosterApplication } from '../services/api'
+import { boosterApplicationsApi, CreateBoosterApplication, SPECIALTIES } from '../services/api'
 import { hasRole } from '../services/api/auth'
 import { SEO } from '../components/SEO'
 import StatusBadge from '../components/ui/StatusBadge'
@@ -23,9 +23,6 @@ const getDiscordRedirectUri = () => {
 }
 
 type RoleSelection = 'booster' | 'advertiser' | 'both' | null
-
-/** What somebody can say that they boost: the kinds of service, with the word of their profile. */
-const specialtyOptions = categoryOptions().map(({ value, label }) => ({ value: value.toLowerCase(), label }))
 
 const regionOptions = [
   { value: 'EU', label: 'Europe (EU)' },
@@ -575,7 +572,7 @@ function JoinTeam() {
               <div>
                 <label className="block text-gray-300 mb-2">Specialties * (select all that apply)</label>
                 <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
-                  {specialtyOptions.map(opt => (
+                  {SPECIALTIES.map(opt => (
                     <label
                       key={opt.value}
                       className={`flex items-center justify-center p-3 rounded-lg cursor-pointer border transition-colors ${

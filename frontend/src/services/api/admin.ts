@@ -214,10 +214,10 @@ export const adminApi = {
     api.post<AdminOrderResponse>('/admin/orders', data),
   getStats: () => api.get('/admin/stats'),
   listUsers: (role?: string) => api.get('/admin/users', { params: { role } }),
-  updateUser: (id: string, data: { role?: string; roles?: string[]; is_available?: boolean; advertiser_tier?: string }) =>
+  updateUser: (id: string, data: { role?: string; roles?: string[]; is_available?: boolean; advertiser_tier?: string; specialties?: string[] }) =>
     // `roles_in_discord`: false if Discord did not take the new roles. Then the website goes back to what the server says.
     // `has_gold`: what somebody who is no advertiser any more still has of their customers, and owes.
-    api.patch<{ roles_in_discord: boolean | null; has_gold?: string | null }>(`/admin/users/${id}`, data),
+    api.patch<{ roles_in_discord: boolean | null; has_gold?: string | null; said_specialties?: string[] | null }>(`/admin/users/${id}`, data),
   // `discord`: whether Discord did it too. Here it is done in any case.
   banUser: (id: string, ban: boolean, reason?: string) =>
     api.post<{ message: string; discord: boolean; has_gold?: string | null }>(`/admin/users/${id}/ban`, null, { params: { ban, reason } }),

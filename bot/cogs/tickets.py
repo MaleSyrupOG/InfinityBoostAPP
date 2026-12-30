@@ -23,6 +23,7 @@ from roll_embed import (
     ROLE_LABELS, build_order_assigned_embed, build_released_embed, build_roll_closed_embed, build_roll_embed,
     countdown, empty_roll_state, offer_title, order_price, seconds_left, winner_in, with_role, won_title,
 )
+from specialties import show_specialties
 from validation import as_text, validate_order_number
 from views import AlreadyPaidView, PaymentSentView
 from wording import counted, percent as as_percent  # the command has a `percent` too
@@ -2468,6 +2469,14 @@ class BoosterCog(BaseCog):
         embed.set_footer(text=f"Status changed for {interaction.user.display_name}")
 
         await interaction.followup.send(embed=embed, ephemeral=True)
+
+    @booster_group.command(name="specialties", description="Say what you boost: Mythic+, raids, PvP...")
+    @is_booster_or_admin()
+    @app_commands.checks.cooldown(2, 15.0)
+    async def say_specialties(self, interaction: discord.Interaction):
+        """The list of Settings on the web, with what they have said already chosen."""
+        await interaction.response.defer(ephemeral=True)
+        await show_specialties(interaction, self.api)
 
     @booster_group.command(name="my-orders", description="View your assigned orders")
     @app_commands.checks.cooldown(2, 15.0)

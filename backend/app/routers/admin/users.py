@@ -24,6 +24,7 @@ from app.services.collected_orders import what_they_have
 from app.services.order_service import balances_of
 from app.services.still_open import what_is_open
 from app.permissions import ALL_PERMISSIONS, require_permission, MANAGE_USERS, MANAGE_ORDERS
+from app.wording import category_name
 
 router = APIRouter()
 
@@ -76,7 +77,7 @@ async def update_user(
     refuse_to_touch(user.discord_id, admin)
 
     _ADMIN_USER_ALLOWED_FIELDS = {
-        "battle_tag", "email", "is_available", "email_order_updates", "email_marketing", "wow_roles",
+        "battle_tag", "email", "is_available", "email_order_updates", "email_marketing", "wow_roles", "specialties",
     }  # advertiser_tier excluded: use /admin/tiers/override/{user_id} for audited tier changes
     update_data = data.model_dump(exclude_unset=True)
 
@@ -86,10 +87,18 @@ async def update_user(
     new_roles = update_data.get("roles") or (build_roles_from_single(update_data["role"]) if "role" in update_data else old_roles)
     if ("admin" in new_roles) != has_role(user, "admin"):
         raise HTTPException(400, "The admin role is given and taken away in the Discord server. The website follows it")
+    if "specialties" in update_data and not {"booster", "admin"} & set(new_roles):
+        raise HTTPException(400, "They are not a booster. Give them the Booster role first")
 
+    before = user.said_specialties
     for field, value in update_data.items():
         if field in _ADMIN_USER_ALLOWED_FIELDS:
             setattr(user, field, value)
+    # None before: nobody had asked them, and now nobody does
+    if "specialties" in update_data and (before is None or set(user.specialties) != set(before)):
+        await log_user_event(db, AuditAction.BOOSTER_SPECIALTIES_CHANGED, user, admin, details={
+            "before": None if before is None else [*map(category_name, before)], "after": [*map(category_name, user.specialties)],
+        })
     changes_roles = set(new_roles) != set(old_roles)
     if changes_roles:
         user.roles = new_roles

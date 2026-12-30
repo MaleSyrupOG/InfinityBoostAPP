@@ -130,19 +130,20 @@ def verify_bot_key(request: Request):
     raise HTTPException(status_code=401, detail="Not authenticated")
 
 
-@router.post("/orders/{order_number}/refund/confirm", response_model=RefundSummary,
-             dependencies=[Depends(verify_bot_key), Depends(rate_limit_payment_mutations)])
+# The limit of these two is of whoever uses the command: a raid run gives the gold of all its seats back at once.
+@router.post("/orders/{order_number}/refund/confirm", response_model=RefundSummary, dependencies=[Depends(verify_bot_key)])
 async def confirm_bot_refund(order_number: str, data: BotReceipt, db: AsyncSession = Depends(get_db)):
+    rate_limit_payment_mutations.take(f"discord:{data.discord_id}")
     return await confirm_discord(db, order_number, data)
 
 
-@router.post("/orders/{order_number}/refund/send",
-             dependencies=[Depends(verify_bot_key), Depends(rate_limit_payment_mutations)])
+@router.post("/orders/{order_number}/refund/send", dependencies=[Depends(verify_bot_key)])
 async def send_bot_refund(
     order_number: str, data: SendRefund, response: Response, db: AsyncSession = Depends(get_db),
     admin: User = discord_permission(MANAGE_PAYMENTS),
 ):
     """/admin refund: the admin returned the gold of a cancelled order in the game, or needs another code."""
+    rate_limit_payment_mutations.take(f"discord:{admin.discord_id}")
     return await send_discord(db, order_number, data, admin, response)
 
 

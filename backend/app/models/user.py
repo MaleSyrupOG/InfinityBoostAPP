@@ -112,6 +112,16 @@ class User(Base):
         """What they said that they boost, one by one."""
         return [one.strip() for one in (self.booster_specialties or "").split(",") if one.strip()]
 
+    @specialties.setter
+    def specialties(self, chosen: list[str]) -> None:
+        """In the order of the list, once each. None of them is an answer too, and it is saved: they do not say it."""
+        self.booster_specialties = ",".join(one for one in BOOSTER_SPECIALTIES if one in chosen)
+
+    @property
+    def said_specialties(self) -> list[str] | None:
+        """None: nobody has asked them yet, so their panel does."""
+        return None if self.booster_specialties is None else self.specialties
+
     created_at: Mapped[datetime] = mapped_column(
         DateTime, default=_utc_now_naive
     )

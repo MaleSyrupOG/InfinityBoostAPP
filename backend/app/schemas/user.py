@@ -1,9 +1,9 @@
-from typing import Literal, get_args
+from typing import Annotated, Literal, get_args
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 from uuid import UUID
 from datetime import datetime
-from app.models.user import UserRole
+from app.models.user import BOOSTER_SPECIALTIES, Specialty, UserRole
 from app.models.marketing import AdvertiserTier
 from app.owner import is_owner, with_admin
 
@@ -28,6 +28,15 @@ GameRole = Literal["tank", "healer", "mdps", "rdps"]
 ROLE_LABELS: dict[str, str] = {"tank": "Tank", "healer": "Healer", "mdps": "Melee DPS", "rdps": "Ranged DPS"}
 # A profile can also say that its owner leads groups.
 _VALID_WOW_ROLES = frozenset({*get_args(GameRole), "lead"})
+
+
+# None of them is an answer too: they do not say it.
+ChosenSpecialties = Annotated[list[Specialty], Field(max_length=len(BOOSTER_SPECIALTIES))]
+
+
+class SpecialtiesUpdate(BaseModel):
+    """What a booster says that they boost, on the web and in Discord."""
+    specialties: ChosenSpecialties
 
 
 class UserSelfUpdate(BaseModel):
@@ -76,6 +85,7 @@ class AdminUserUpdate(BaseModel):
     email_order_updates: bool = None
     email_marketing: bool = None
     wow_roles: list[str] | None = None
+    specialties: ChosenSpecialties = None
 
     @model_validator(mode="before")
     @classmethod
@@ -142,6 +152,7 @@ class UserResponse(UserBase):
     email_marketing: bool = False
     roles: list[str] | None = None
     wow_roles: list[str] | None = None
+    said_specialties: list[str] | None = None  # what they boost. None: nobody has asked them yet
     admin_permissions: list[str] | None = None
     is_owner: bool = False  # the only superadmin: they have every permission, whatever admin_permissions says
     has_seen_walkthrough: bool = False

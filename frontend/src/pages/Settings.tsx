@@ -1,6 +1,8 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import { useLocation } from 'react-router'
 import { useAuth } from '../context/AuthContext'
-import { authApi, type User } from '../services/api'
+import { show } from '../hooks/useInPlace'
+import { ABOUT_SPECIALTIES, authApi, NO_SPECIALTIES, SPECIALTIES, type User } from '../services/api'
 import { hasRole } from '../services/api/auth'
 import InfinityLoader from '../components/InfinityLoader'
 import { SEO } from '../components/SEO'
@@ -28,8 +30,32 @@ function SettingsForm({ user }: { user: User }) {
   const [emailOrderUpdates, setEmailOrderUpdates] = useState(user.email_order_updates ?? true)
   const [emailMarketing, setEmailMarketing] = useState(user.email_marketing ?? false)
   const [selectedRoles, setSelectedRoles] = useState<string[]>(user.wow_roles || [])
+  const [specialties, setSpecialties] = useState<string[]>([])
+  const hasTouchedSpecialties = useRef(false)
+  const specialtiesSection = useRef<HTMLElement>(null)
+  const { hash } = useLocation()
   const [isSaving, setIsSaving] = useState(false)
   const [saveMessage, setSaveMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null)
+
+  // Also when it is read again after saving: /booster specialties can have changed it in Discord since
+  useEffect(() => setSpecialties(user.said_specialties ?? []), [user.said_specialties])
+
+  // The question of their panel sends them here
+  useEffect(() => {
+    if (hash !== '#specialties' || !specialtiesSection.current) return
+    specialtiesSection.current.querySelector('input')?.focus({ preventScroll: true })
+    show(specialtiesSection.current)
+  }, [hash])
+
+  /** Only what they changed here. For whoever was never asked, none of them is an answer too, but not of somebody who only came for their
+   *  email, nor if they have given another one in Discord since. */
+  const saveSpecialties = async () => {
+    const said = user.said_specialties ?? []
+    const isSame = specialties.length === said.length && specialties.every((one) => said.includes(one))
+    const saysNone = user.said_specialties === null && (hasTouchedSpecialties.current || hash === '#specialties')
+    if (isSame && (!saysNone || (await authApi.getMe()).data.said_specialties !== null)) return
+    await authApi.saySpecialties(specialties)
+  }
 
   const handleSave = async () => {
     setIsSaving(true)
@@ -43,6 +69,7 @@ function SettingsForm({ user }: { user: User }) {
         email_marketing: emailMarketing,
         ...(isBooster ? { wow_roles: selectedRoles } : {}),
       })
+      if (isBooster) await saveSpecialties()
       await refreshUser()
       setSaveMessage({ type: 'success', text: 'Settings saved successfully!' })
     } catch (error) {
@@ -187,6 +214,38 @@ function SettingsForm({ user }: { user: User }) {
             ))}
           </div>
         </div>
+      )}
+
+      {/* What they boost (booster/admin only) */}
+      {isBooster && (
+        <section
+          ref={specialtiesSection}
+          aria-labelledby="specialties-title"
+          className="scroll-mt-20 scroll-mb-4 bg-wow-card border border-midnight-purple/30 rounded-lg p-6 mb-6"
+        >
+          <h2 id="specialties-title" className="text-lg font-semibold text-white mb-4">What You Boost</h2>
+          <p className="text-sm text-gray-400 mb-4">{ABOUT_SPECIALTIES} {NO_SPECIALTIES}</p>
+
+          <div className="grid grid-cols-2 gap-3">
+            {SPECIALTIES.map((opt) => (
+              <label
+                key={opt.value}
+                className="flex items-center gap-3 p-3 bg-wow-darker rounded-lg cursor-pointer hover:bg-wow-darker/80 transition-colors"
+              >
+                <input
+                  type="checkbox"
+                  checked={specialties.includes(opt.value)}
+                  onChange={() => {
+                    hasTouchedSpecialties.current = true
+                    setSpecialties((prev) => prev.includes(opt.value) ? prev.filter((one) => one !== opt.value) : [...prev, opt.value])
+                  }}
+                  className="w-4 h-4 shrink-0 rounded border-gray-600 bg-gray-700 text-wow-gold focus:ring-wow-gold focus:ring-offset-0"
+                />
+                <span className="text-white font-medium">{opt.label}</span>
+              </label>
+            ))}
+          </div>
+        </section>
       )}
 
       {/* Save Button */}

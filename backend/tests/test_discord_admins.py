@@ -93,6 +93,7 @@ OF_OTHERS = {
     "GET /bot/advertiser/orders/{discord_id}", "GET /bot/advertiser/earnings/{discord_id}",
     "POST /booster-payments/bot/confirm", "POST /booster-payments/bot/flag", "GET /booster-payments/bot/pending/{discord_id}",
     "GET /bot/boosters/{discord_id}", "GET /bot/boosters/{discord_id}/orders",
+    "GET /bot/boosters/{discord_id}/specialties", "PUT /bot/boosters/{discord_id}/specialties",
     "POST /bot/boosters/{discord_id}/toggle-availability", "PUT /bot/boosters/{discord_id}/availability",
     "PATCH /bot/orders/{order_number}/tracking", "POST /bot/orders/{order_number}/progress",
     "POST /bot/orders/{order_number}/progress/picture", "GET /bot/orders/{order_number}/progress",

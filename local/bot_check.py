@@ -1842,6 +1842,54 @@ async def check_advertiser_rates():
     print("OK The rate of an advertiser comes from the panel, in Discord and on the web, and an order keeps its own")
 
 
+async def check_specialties():
+    """What a booster says that they boost is one list: Settings on the web and the menu of /booster specialties read and save the same. An
+    admin corrects it in Users, with its line in the Audit Log. It ends as it was, so it needs a booster who has said it: nothing takes an
+    answer back."""
+    async with web_client() as web:
+        (mine, _), (boss, _) = [await sign_in(web, profile) for profile in ("booster", "admin")]
+
+        async def call(session, method, path, **sent):
+            async with web.request(method, path, headers=session, **sent) as response:
+                assert response.status == 200, (path, response.status, await response.text())
+                return await response.json()
+
+        async def menu(user_id=None):
+            return (await invoke("booster specialties", "booster", user_id=user_id)).followup.send.call_args.kwargs["view"]
+
+        def chosen(view):
+            return [option.value for option in view.children[0].options if option.default]
+
+        if await has_the_crowd():  # nobody signs in as them, so in a new demo nobody has asked them, and there is a button to say none
+            who = int(next(iter(crowd.BOOSTERS.values())).discord_id)
+            said = await bot.shared_api.get_specialties(who)
+            assert len((await menu(who)).children) == (2 if said == {"specialties": None} else 1), said
+
+        me = await call(mine, "GET", "/auth/me")
+        if me["said_specialties"] is None:
+            print("SKIPPED What a booster says that they boost: Local Booster was never asked in this server, and would not be any more")
+            return
+        try:
+            await call(mine, "PUT", "/booster/specialties", json={"specialties": ["pvp", "raid"]})
+            view = await menu()
+            assert chosen(view) == ["raid", "pvp"], chosen(view)
+
+            click = interaction()
+            click.user.id, click.data = int(me["discord_id"]), {"values": ["leveling"]}
+            await view.children[0].callback(click)
+            assert chosen(view) == ["leveling"] and not click.followup.send.called, click.followup.send.call_args
+            profile = await call(mine, "GET", f"/customer/boosters/{me['id']}")
+            assert (await call(mine, "GET", "/auth/me"))["said_specialties"] == profile["booster_specialties"] == ["leveling"], profile
+
+            await call(boss, "PATCH", f"/admin/users/{me['id']}", json={"specialties": []})
+            assert chosen(await menu()) == [] and (await call(mine, "GET", "/auth/me"))["said_specialties"] == []
+            line = (await call(boss, "GET", f"/admin/audit-logs?action=booster_specialties_changed&resource_id={me['id']}"))["logs"][0]
+            assert (line["user_name"], line["details"]) == ("Local Admin", {"before": ["Leveling"], "after": []}), line
+        finally:
+            await call(mine, "PUT", "/booster/specialties", json={"specialties": me["said_specialties"]})
+    print("OK what a booster says that they boost is the same on the web and in Discord, and an admin corrects it with their name")
+
+
 async def check_booking_rules():
     """What the web and Discord count and refuse together: the requests without a price of a customer, and a booking for oneself.
     A price that was paid already confirms its order on both sides."""
@@ -3580,6 +3628,7 @@ async def main():
         await check_late_gold()
         await check_balance()
         await check_shared_rules()
+        await check_specialties()
         await check_booking_rules()
         await check_advertiser_collects()
         await check_permissions()

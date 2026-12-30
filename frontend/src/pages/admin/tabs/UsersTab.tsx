@@ -5,7 +5,7 @@ import { formatDateTime, formatGold } from '../../../utils/format'
 import { useState, useMemo } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { useAuth } from '../../../context/AuthContext'
-import { adminApi, User } from '../../../services/api'
+import { adminApi, SPECIALTIES, User } from '../../../services/api'
 import { hasPermission, hasRole } from '../../../services/api/auth'
 import { DataTable, type Column, SlidePanel, ConfirmAction, useToast } from '../../../components/admin/shared'
 import { apiReason } from '../../../utils/apiError'
@@ -156,6 +156,25 @@ export default function UsersTab() {
     },
   })
 
+  const updateSpecialtiesMutation = useMutation({
+    // The API takes the whole list, and they can have said something else in Discord since this page read it: only `word` changes
+    mutationFn: async ({ id, word, isSaid }: { id: string; word: string; isSaid: boolean }) => {
+      const users: User[] = (await adminApi.listUsers()).data
+      const others = ((users.find((one) => one.id === id) ?? selectedUser)?.said_specialties ?? []).filter((one) => one !== word)
+      return adminApi.updateUser(id, { specialties: isSaid ? [...others, word] : others })
+    },
+    onSuccess: ({ data }, { id }) => {
+      queryClient.invalidateQueries({ queryKey: ['admin-users'] })
+      addToast({ type: 'success', title: 'What they boost is updated' })
+      setSelectedUser((prev) =>
+        prev?.id === id ? { ...prev, said_specialties: data.said_specialties } : prev,
+      )
+    },
+    onError: (err: unknown) => {
+      addToast({ type: 'error', title: 'Update failed', message: apiReason(err, 'Could not update what they boost. Try again.') })
+    },
+  })
+
   const allUsers: User[] = usersData?.data || []
   const filteredUsers = useMemo(
     () => (roleFilter ? allUsers.filter((u) => (u.roles || [u.role]).includes(roleFilter)) : allUsers),
@@ -229,6 +248,8 @@ export default function UsersTab() {
   // -- Panel footer actions --
   const isOwner = user?.is_owner === true
   const selectedUserRoles = selectedUser?.roles || [selectedUser?.role || 'customer']
+  const canChange = isOwner || !selectedUserRoles.includes('admin')
+  const said = selectedUser?.said_specialties ?? []
 
   const toggleRole = (role: string) => {
     if (!selectedUser || role === 'customer') return
@@ -243,7 +264,7 @@ export default function UsersTab() {
     updateUserRolesMutation.mutate({ id: selectedUser.id, roles: newRoles })
   }
 
-  const panelFooter = selectedUser && (isOwner || !selectedUserRoles.includes('admin')) && (
+  const panelFooter = selectedUser && canChange && (
     <div className="flex flex-wrap gap-2 items-center">
       <div className="flex gap-3 items-center">
         <label className="flex items-center gap-1.5 text-sm text-gray-500 cursor-not-allowed">
@@ -456,6 +477,35 @@ export default function UsersTab() {
                   <span className="text-xs text-gray-500">Override</span>
                 </div>}
               </div>
+            )}
+
+            {/* What they said that they boost */}
+            {(hasRole(selectedUser, 'booster') || hasRole(selectedUser, 'admin')) && (
+              <section aria-label="What They Boost" className="border border-midnight-purple/20 rounded-lg p-4 space-y-3">
+                <div className="text-sm font-semibold text-gray-300">What They Boost</div>
+                {!said.length ? (
+                  <div className="text-xs text-gray-400">{selectedUser.said_specialties ? 'They do not say it.' : 'They have not said it yet.'}</div>
+                ) : !canChange && (
+                  <div className="text-sm text-white">{SPECIALTIES.filter(({ value }) => said.includes(value)).map(({ label }) => label).join(', ')}</div>
+                )}
+                {canChange && <div className="flex flex-wrap gap-x-4 gap-y-2">
+                  {SPECIALTIES.map(({ value, label }) => {
+                    const isSaid = said.includes(value)
+                    return (
+                      <label key={value} className="flex items-center gap-2 cursor-pointer text-sm">
+                        <input
+                          type="checkbox"
+                          checked={isSaid}
+                          onChange={() => updateSpecialtiesMutation.mutate({ id: selectedUser.id, word: value, isSaid: !isSaid })}
+                          disabled={updateSpecialtiesMutation.isPending}
+                          className="accent-wow-gold"
+                        />
+                        <span className={isSaid ? 'text-white' : 'text-gray-500'}>{label}</span>
+                      </label>
+                    )
+                  })}
+                </div>}
+              </section>
             )}
 
             {/* Admin Permissions */}

@@ -84,6 +84,7 @@ from app.routers.notifications import bot_router as notices_bot_router
 from app.routers.raids import (
     router as raids_router, admin_router as raids_admin_router, booster_router as raids_booster_router, bot_router as raids_bot_router,
 )
+from app.routers.specialties import router as specialties_router, bot_router as specialties_bot_router
 from app.websocket import manager
 from app.services import private_files
 from app.services.auth import decode_token
@@ -1427,6 +1428,8 @@ app.include_router(raids_admin_router)
 app.include_router(raids_booster_router)
 app.include_router(raids_bot_router)
 app.include_router(notices_bot_router)
+app.include_router(specialties_router)
+app.include_router(specialties_bot_router)
 
 # Everybody reads the pictures of what is sold. The other uploads have a route of their own below.
 for _subdir in ("services", "games", "bundles"):
