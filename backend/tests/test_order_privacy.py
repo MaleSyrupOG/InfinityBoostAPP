@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import uuid
 from datetime import datetime, timedelta
 from types import SimpleNamespace
@@ -28,6 +29,11 @@ LEAD_PAY, INVITED_PAY = "31111", "32222"
 EVERYTHING = {CODE, LEAD_PAY, INVITED_PAY} | CUSTOMER_DATA | LEAD_DATA | INVITED_DATA
 # An admin reads the accounts of the members of a team in the users page, not in the order.
 ADMIN_VIEW = EVERYTHING - INVITED_DATA
+
+
+def _read(text: str) -> set[str]:
+    """What of it is in an answer. An amount is a whole number there: the letters and numbers of an id can have the same ones in them."""
+    return {secret for secret in EVERYTHING if re.search(rf"(?<!\w){re.escape(secret)}(?!\w)", text)}
 
 
 def _user(name: str, role: UserRole, **private) -> User:
@@ -117,7 +123,7 @@ async def test_each_person_reads_only_their_own_private_data(client, order, rout
 
     assert answer.status_code == 200, answer.text
     assert order.id in answer.text
-    assert {secret for secret in EVERYTHING if secret in answer.text} == private
+    assert _read(answer.text) == private
 
 
 @pytest.mark.parametrize("who", ["lead", "invited"])
@@ -125,7 +131,7 @@ async def test_the_team_panel_has_names_only(client, order, who):
     answer = await _ask(client, order, who, "GET", "/orders/{id}/team")
 
     assert [member["name"] for member in answer.json()["members"]] == ["lead-name", "invited-name"]
-    assert not {secret for secret in EVERYTHING if secret in answer.text}
+    assert not _read(answer.text)
 
 
 @pytest.mark.parametrize("path", ["", "/export"])
@@ -133,7 +139,7 @@ async def test_the_bot_gets_nothing_private(bot_client, order, path):
     answer = await bot_client.get(f"/bot/orders/{order.number}{path}", params={"discord_id": order.people.lead.discord_id})
 
     assert answer.status_code == 200 and order.people.lead.discord_id in answer.text
-    assert not {secret for secret in EVERYTHING if secret in answer.text}
+    assert not _read(answer.text)
 
 
 @pytest.mark.parametrize("who, told", [
@@ -252,7 +258,7 @@ async def test_the_answer_to_an_action_has_no_private_data_either(client, db_ses
     answer = await _ask(client, order, who, "POST", path)
 
     assert answer.status_code == 200, answer.text
-    assert {secret for secret in EVERYTHING if secret in answer.text} == private
+    assert _read(answer.text) == private
 
 
 @pytest.mark.parametrize("who", ["customer", "lead", "invited", "advertiser"])
@@ -280,7 +286,7 @@ async def test_a_new_order_answers_with_its_code(client, order, test_service):
 
     assert answer.status_code == 200, answer.text
     assert answer.json()["verification_code"].startswith("PAY-")
-    assert not {secret for secret in EVERYTHING if secret in answer.text}
+    assert not _read(answer.text)
 
 
 # ------------------------------------------------------------------------------ what happened to an order
