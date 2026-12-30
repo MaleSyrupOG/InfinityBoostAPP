@@ -316,6 +316,8 @@ async def pay_too(db: AsyncSession, number: int, booster_id: uuid.UUID, admin: U
         raise HTTPException(409, f"They were not in {run.name}")
     if signup.status == "finished":
         raise HTTPException(409, f"{who.discord_username} is paid for {run.name} already")
+    if who.deleted_at:
+        raise HTTPException(409, "Their account was deleted, so nobody would get that gold")
     places = defaultdict(list)
     for place in await db.scalars(select(OrderBooster).join(Order, Order.id == OrderBooster.order_id).where(Order.raid_run_id == run.id)):
         places[place.order_id].append(place)

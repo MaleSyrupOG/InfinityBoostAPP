@@ -155,6 +155,9 @@ class Dispute(Base):
     )
     resolution_notes: Mapped[str | None] = mapped_column(Text, nullable=True)
     refund_amount: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    # How much of it was balance, which its customer has again since then. The rest is gold, which an admin gives them in the game. None: it
+    # was solved before a dispute gave back any balance, or its seat waits for its run to be closed, or was cancelled while it did
+    refund_balance: Mapped[int | None] = mapped_column(Integer, nullable=True)
 
     # Discord integration
     discord_channel_id: Mapped[str | None] = mapped_column(String(50), nullable=True)
@@ -176,6 +179,9 @@ class Dispute(Base):
     assigned_admin = relationship("User", foreign_keys=[assigned_to])
     evidence = relationship("DisputeEvidence", back_populates="dispute", cascade="all, delete-orphan")
     messages = relationship("DisputeMessage", back_populates="dispute", cascade="all, delete-orphan")
+
+    # Not a column. With what it gives back of its order, for whoever solves it now (services/dispute_refunds.py)
+    goes_back = None
 
 
 class DisputeEvidence(Base):

@@ -26,6 +26,7 @@ from app.models.order import (
     BoosterRole, Order, OrderBooster, OrderBoosterStatus, OrderStatus, OrderTransitionHistory, TransitionType,
 )
 from app.services.assembly_service import IN_TEAM, booster_order_filter
+from app.services.dispute_refunds import split
 
 
 def when_paid():
@@ -478,10 +479,11 @@ class OperationsService:
     ) -> Optional[Dispute]:
         """Resolve a dispute.
 
-        For FULL_REFUND: auto-sets refund_amount to order.total_gold if
-        not explicitly provided.  For PARTIAL_REFUND: refund_amount is
-        required, > 0, and <= order.total_gold. A seat of a raid run costs its
-        balance too: the caller gives it back (raid_seats.decide_return).
+        For FULL_REFUND: auto-sets refund_amount to all that is left of what
+        was paid, in gold and with balance, if not explicitly provided.  For
+        PARTIAL_REFUND: refund_amount is required, > 0, and not more than that.
+        The caller gives the balance back (dispute_refunds.give_balance), and
+        what is decided of a seat of a raid run (raid_seats.decide_return).
         The order is locked, so two admins at once solve it once.
 
         Raises ValueError if the dispute is already resolved/closed,
@@ -495,7 +497,6 @@ class OperationsService:
             select(Order).where(Order.id == dispute.order_id).with_for_update().execution_options(populate_existing=True)
         )
         await db.refresh(dispute, ["status"])
-        price = order.booster_pay_base if order and order.raid_run_id else order.total_gold if order else 0
 
         # Guard: prevent double resolution
         if dispute.status in (DisputeStatus.RESOLVED, DisputeStatus.CLOSED):
@@ -505,23 +506,17 @@ class OperationsService:
         if refund_amount is not None and refund_amount < 0:
             raise ValueError("Refund amount cannot be negative")
 
-        # Auto-calculate refund for full refunds
-        if resolution_type == DisputeResolution.FULL_REFUND and refund_amount is None:
-            if not order:
-                raise ValueError("Cannot auto-calculate refund: order not found")
-            if price <= 0:
-                raise ValueError("Cannot issue full refund: order has zero total gold")
-            refund_amount = price
-
         # Validate partial refund
         if resolution_type == DisputeResolution.PARTIAL_REFUND:
             if refund_amount is None or refund_amount <= 0:
                 raise ValueError("Partial refund requires a refund_amount > 0")
-        # Prevent over-refund. Of a seat it is given back, whatever the dispute is called
-        if order and refund_amount and refund_amount > price and (resolution_type == DisputeResolution.PARTIAL_REFUND or order.raid_run_id):
-            raise ValueError(
-                f"Refund amount ({refund_amount}) exceeds order total ({price})"
-            )
+
+        # What goes back, whatever the dispute is called: never more than what is left of what was paid
+        is_all = resolution_type == DisputeResolution.FULL_REFUND and refund_amount is None
+        if is_all or refund_amount:
+            refund_amount, dispute.goes_back = await split(db, dispute, refund_amount)
+            if not order.raid_run_id:  # of a seat it is said when it goes back
+                dispute.refund_balance = dispute.goes_back.loyalty + dispute.goes_back.affiliate
 
         # Save order_number before flush (prevents MissingGreenlet on lazy-load)
         order_number = dispute.order.order_number if dispute.order else None

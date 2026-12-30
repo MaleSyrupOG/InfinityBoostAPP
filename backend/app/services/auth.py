@@ -128,6 +128,13 @@ async def revoke_refresh_token(jti: str) -> None:
     await redis_client.delete(f"{_REFRESH_PREFIX}{jti}")
 
 
+async def revoke_sessions(discord_id: str) -> None:
+    """Every refresh token of somebody. Each one is found by whose it is, which is all that Redis keeps of it."""
+    async for key in redis_client.scan_iter(match=f"{_REFRESH_PREFIX}*", count=500):
+        if await redis_client.get(key) == discord_id:
+            await redis_client.delete(key)
+
+
 async def blacklist_access_token(jti: str, exp: datetime) -> None:
     """Blacklist an access token by storing its jti in Redis until it expires."""
     now = datetime.now(timezone.utc)

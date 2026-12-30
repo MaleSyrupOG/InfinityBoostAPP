@@ -10,6 +10,7 @@ import { useGoToOrder } from '../hooks/useGoToOrder'
 import { useOrderId } from '../hooks/useOrderId'
 import { useRegion } from '../hooks/useRegion'
 import { apiReason } from '../utils/apiError'
+import { bundleSaving } from '../utils/bundlePrice'
 import { loginAndGoTo } from '../utils/discordLogin'
 import InfinityLoader from '../components/InfinityLoader'
 import RegionSelector from '../components/RegionSelector'
@@ -86,15 +87,6 @@ function BundleDetail() {
   // Also until the page of the order is there: they do not order twice
   const isOrdering = createOrderMutation.isPending || createOrderMutation.isSuccess
 
-  const getOriginalPrice = () => {
-    if (!bundle) return 0
-    if (bundle.discount_type === 'percentage') {
-      return Math.round(bundle.price / (1 - bundle.discount_value / 100))
-    } else {
-      return bundle.price + bundle.discount_value
-    }
-  }
-
   const openOrderForm = () => {
     if (isAuthenticated) return setShowOrderForm(true)
     const here = new URLSearchParams(searchParams)
@@ -153,8 +145,7 @@ function BundleDetail() {
     )
   }
 
-  const originalPrice = getOriginalPrice()
-  const savings = originalPrice - bundle.price
+  const saving = bundleSaving(bundle)
   const isSoldHere = bundle.price > 0
 
   const bundleJsonLd: Record<string, unknown> = {
@@ -231,9 +222,9 @@ function BundleDetail() {
               <div className="absolute top-4 left-4 bg-green-500 text-white text-sm font-bold px-3 py-1 rounded-full">
                 BUNDLE DEAL
               </div>
-              {isSoldHere && (
+              {isSoldHere && saving && (
                 <div className="absolute top-4 right-4 bg-red-500 text-white text-sm font-bold px-3 py-1 rounded-full shimmer-on-hover">
-                  SAVE {bundle.discount_type === 'percentage' ? `${bundle.discount_value}%` : `${formatGold(savings)}`}
+                  SAVE {saving.percentage ? `${saving.percentage}%` : formatGold(saving.gold)}
                 </div>
               )}
               {bundle.times_purchased >= 5 && (
@@ -309,20 +300,20 @@ function BundleDetail() {
             {isSoldHere && (
               <div className="card p-6 mb-6">
                 <div className="flex items-center justify-between mb-4">
-                  <div>
+                  {saving && <div>
                     <div className="text-gray-500 text-sm">Regular Price</div>
-                    <div className="text-gray-400 line-through text-xl">{formatGold(originalPrice)}</div>
-                  </div>
-                  <div className="text-right">
+                    <div className="text-gray-400 line-through text-xl">{formatGold(saving.regular)}</div>
+                  </div>}
+                  <div className={saving ? 'text-right' : ''}>
                     <div className="text-gray-500 text-sm">Bundle Price</div>
                     <div className="text-wow-gold font-bold text-3xl">{formatGold(bundle.price)}</div>
                   </div>
                 </div>
-                <div className="bg-green-500/10 border border-green-500/30 rounded-lg p-3 text-center pulse-glow">
+                {saving && <div className="bg-green-500/10 border border-green-500/30 rounded-lg p-3 text-center pulse-glow">
                   <span className="text-green-400 font-bold text-lg">
-                    You save {formatGold(savings)}{bundle.discount_type === 'percentage' && ` (${bundle.discount_value}% off)`}!
+                    You save {formatGold(saving.gold)}{saving.percentage && ` (${saving.percentage}% off)`}!
                   </span>
-                </div>
+                </div>}
                 {loyaltyDiscount > 0 && (
                   <div className="mt-3 text-center text-sm font-semibold" style={{ color: loyaltyTierColor || '#4ade80' }}>
                     Your {loyaltyTierDisplay} tier adds an extra {loyaltyDiscount}% discount at checkout (-{formatGold(Math.floor(bundle.price * loyaltyDiscount / 100))})

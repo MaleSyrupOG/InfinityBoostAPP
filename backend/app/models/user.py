@@ -118,6 +118,8 @@ class User(Base):
     updated_at: Mapped[datetime] = mapped_column(
         DateTime, default=_utc_now_naive, onupdate=_utc_now_naive
     )
+    # It is of nobody any more: the history of somebody whose account was deleted, without anything of them (services/accounts.py)
+    deleted_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
 
     # Relationships
     customer_orders: Mapped[list["Order"]] = relationship(

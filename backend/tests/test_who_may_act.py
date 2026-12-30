@@ -186,7 +186,7 @@ ONLY_THE_ROLE = {
     "services/assignment_service.py": {"why_unfit"},  # an admin can be named as the booster
     "services/raid_runs.py": {"why_not_play"},  # or as the leader of a run
     "services/order_service.py": {"who_earns"},  # an admin who books earns nothing
-    "routers/admin/users.py": {"update_user", "update_admin_permissions", "ban_user", "delete_user"},  # who it is done to
+    "routers/admin/users.py": {"update_user", "update_admin_permissions", "ban_user", "_refuse_to_delete"},  # who it is done to
     "routers/advertiser_payments.py": {"_start_payout"}, "routers/booster_payments.py": {  # who gets it, or their own pages
         "_prepare_payment", "get_my_payments", "get_my_history",
     },

@@ -1028,6 +1028,7 @@ async def sync_guild_roles(db, guild_members: dict[str, dict]) -> None:
     """
     from sqlalchemy.dialects.postgresql import insert
     from app.models.user import User, compute_primary_role
+    from app.services.accounts import was_just_deleted
     from app.services.auth import determine_user_roles
 
     # Query all DB users with a discord_id
@@ -1058,7 +1059,7 @@ async def sync_guild_roles(db, guild_members: dict[str, dict]) -> None:
     for discord_id in guild_members.keys() - {user.discord_id for user in users}:
         member_data = guild_members[discord_id]
         roles, profile = determine_user_roles(discord_id, member_data), member_data["user"]
-        if "booster" not in roles or profile.get("bot"):
+        if "booster" not in roles or profile.get("bot") or await was_just_deleted(discord_id):
             continue
         avatar = profile.get("avatar")
         # They may be signing in at this moment.
@@ -1363,7 +1364,9 @@ async def metrics_middleware(request: Request, call_next):
         return response
     finally:
         duration = time.monotonic() - start
-        endpoint = request.url.path
+        # Of the route, and not of the request: its path can have the Discord ID of somebody, and the monitoring keeps it. Whatever has no
+        # route is counted together, but for the pictures of the catalogue
+        endpoint = getattr(request.scope.get("route"), "path", None) or request.scope.get("root_path") or "no route"
         status_code = response.status_code if response is not None else 500
         REQUEST_COUNT.labels(
             method=request.method,

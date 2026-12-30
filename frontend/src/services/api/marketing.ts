@@ -18,6 +18,8 @@ export interface Bundle {
   discount_type: 'percentage' | 'flat'
   discount_value: number
   price: number
+  /** What its services cost there one by one. Null: it is not known, or the bundle saves nothing. */
+  regular_price?: number | null
   price_eu: number
   price_us: number
   price_kr: number

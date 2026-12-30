@@ -6,7 +6,8 @@ export const authApi = {
   discordCallback: (code: string, redirectUri: string, state?: string) =>
     api.post('/auth/discord', null, { params: { code, redirect_uri: redirectUri, state } }),
   getMe: () => api.get('/auth/me'),
-  updateMe: (data: { battle_tag?: string; email?: string; email_order_updates?: boolean; email_marketing?: boolean; wow_roles?: string[] }) =>
+  // An email or a Battle.net tag that is null is taken off, and one that is not sent stays.
+  updateMe: (data: { battle_tag?: string | null; email?: string | null; email_order_updates?: boolean; email_marketing?: boolean; wow_roles?: string[] }) =>
     api.patch('/auth/me', data),
   refresh: (refreshToken: string) =>
     api.post('/auth/refresh', { refresh_token: refreshToken }),

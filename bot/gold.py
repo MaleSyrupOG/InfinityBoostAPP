@@ -265,7 +265,10 @@ def nothing_to_return(gold: dict) -> str | None:
     if is_part and not gold["refund"]:
         return "Nothing of this order goes back. A part of a seat does if an admin writes it when they close the run, or if a dispute decides it."
     if gold["status"] != "cancelled" and not is_part:
-        return "Only the gold of a cancelled order is given back here, and this one is not cancelled."
+        return (
+            "Only the gold of a cancelled order is given back here, and this one is not cancelled. The gold that a dispute gave back is written "
+            "down on the page of the order, on the website."
+        )
     if who := who_has_it(gold):
         return (
             f"{named(who['name'])} still has {who['has']:,}g of the customer. Write it down with `/admin confirm` when they hand it over: then all of "

@@ -71,6 +71,8 @@ class Referral(Base):
     any_order: Mapped[bool] = mapped_column(Boolean, default=False)
     reward_claimed: Mapped[bool] = mapped_column(Boolean, default=False)  # that order was completed
     reward_amount: Mapped[int] = mapped_column(Integer, default=0)  # what each of the two got for it
+    # The part of it that was of an account that had been deleted, so nobody got it
+    reward_not_given: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     reward_order_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), ForeignKey("orders.id"), nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime, default=lambda: datetime.now(timezone.utc).replace(tzinfo=None)

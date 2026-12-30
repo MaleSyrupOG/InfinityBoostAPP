@@ -10,20 +10,36 @@ objects with ``timestamp``, ``level``, ``logger``, and ``message`` fields
 for consumption by structured log aggregators (Loki, ELK, CloudWatch, etc.).
 """
 
+import ipaddress
 import json
 import logging
 import re
 from datetime import datetime, timezone
-from typing import Sequence
+from typing import Callable, Sequence
+
+
+def _hide_ipv6(found: re.Match[str]) -> str:
+    """An hour or a MAC address has colons too, so whether it is an address is asked and not guessed. A word before it ("ip:") and what comes
+    after it stay: a port, or the colon or the full stop of the sentence. "::" alone is of nobody."""
+    text = found[0]
+    for start in (0, text.index(":") + 1):
+        for end in (len(text), len(text.removesuffix(".")), text.rindex(":")):
+            try:
+                if text[start:end] != "::" and ipaddress.ip_address(text[start:end]):
+                    return f"{text[:start]}[REDACTED_IP]{text[end:]}"
+            except ValueError:
+                pass
+    return text
+
 
 # ---------------------------------------------------------------------------
-# PII patterns: each entry is (compiled regex, replacement string).
+# PII patterns: each entry is (compiled regex, replacement string, or what gives it).
 #
 # Order matters -- more specific patterns should appear first so they are
 # applied before broader ones can partially match.
 # ---------------------------------------------------------------------------
 
-PII_PATTERNS: list[tuple[re.Pattern[str], str]] = [
+PII_PATTERNS: list[tuple[re.Pattern[str], str | Callable[[re.Match[str]], str]]] = [
     # PostgreSQL repeats the values it refused in the DETAIL of an error: "Key (discord_id)=(...) already
     # exists" or the whole row. A value can have several lines, so it ends where the next part starts:
     # what is not one of them is taken out too. The "|" are of an exception inside a group.
@@ -58,6 +74,8 @@ PII_PATTERNS: list[tuple[re.Pattern[str], str]] = [
         re.compile(r"[a-zA-Z0-9_.+-]+@[a-zA-Z0-9-]+\.[a-zA-Z0-9-.]+"),
         "[REDACTED_EMAIL]",
     ),
+    # IPv6 addresses, before the others: the end of one can be written as an IPv4 one
+    (re.compile(r"(?<![\w:.])(?:\w+:)?[0-9A-Fa-f]*:[0-9A-Fa-f]*:[0-9A-Fa-f:.]*(?!\w)"), _hide_ipv6),
     # IPv4 dotted-quad addresses (avoid matching version strings like 1.0.0)
     # Require at least one octet > 0 in positions that are unlikely for
     # version strings.  The pattern targets typical routable / private IPs.

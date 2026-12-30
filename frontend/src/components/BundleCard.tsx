@@ -3,6 +3,7 @@ import { Bundle, API_URL } from '../services/api'
 import TeamNotice from './TeamNotice'
 import { Link } from 'react-router'
 import { REGION_LABELS, type Region } from '../types/region'
+import { bundleSaving } from '../utils/bundlePrice'
 
 function resolveImageUrl(url: string | null): string | null {
   if (!url) return null
@@ -17,17 +18,7 @@ interface BundleCardProps {
 }
 
 function BundleCard({ bundle, region }: BundleCardProps) {
-  const getOriginalPrice = () => {
-    // Calculate what the bundle would cost without discount
-    if (bundle.discount_type === 'percentage') {
-      return Math.round(bundle.price / (1 - bundle.discount_value / 100))
-    } else {
-      return bundle.price + bundle.discount_value
-    }
-  }
-
-  const originalPrice = getOriginalPrice()
-  const savings = originalPrice - bundle.price
+  const saving = bundleSaving(bundle)
 
   return (
     <div className="card card-interactive p-4 hover:border-wow-gold/50 hover:-translate-y-1 hover:shadow-[0_0_20px_rgba(255,215,0,0.15)] transition-all duration-300 group flex flex-col min-h-[420px]">
@@ -100,16 +91,16 @@ function BundleCard({ bundle, region }: BundleCardProps) {
         {bundle.price > 0 ? (
           <div className="flex items-center justify-between mb-2">
             <div>
-              <span className="text-gray-500 line-through text-sm mr-2">
-                {formatGold(originalPrice)}
-              </span>
+              {saving && <span className="text-gray-500 line-through text-sm mr-2">
+                {formatGold(saving.regular)}
+              </span>}
               <span className="text-wow-gold font-bold text-xl">
                 {formatGold(bundle.price)}
               </span>
             </div>
-            <div className="bg-red-500/20 text-red-400 text-xs font-bold px-2 py-1 rounded">
-              SAVE {bundle.discount_type === 'percentage' ? `${bundle.discount_value}%` : `${formatGold(savings)}`}
-            </div>
+            {saving && <div className="bg-red-500/20 text-red-400 text-xs font-bold px-2 py-1 rounded">
+              SAVE {saving.percentage ? `${saving.percentage}%` : formatGold(saving.gold)}
+            </div>}
           </div>
         ) : (
           <div className="text-gray-400 text-sm mb-2">Not available in {REGION_LABELS[region]}</div>

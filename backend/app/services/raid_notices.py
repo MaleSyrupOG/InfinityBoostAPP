@@ -254,11 +254,14 @@ async def tell_seat_over(db: AsyncSession, order: Order, tasks: BackgroundTasks,
     )
 
 
-def what_comes_back(gold: int, balance: int, why: str) -> str:
-    """For the customer: how much, why, and how they get it."""
-    said = f"{gold + balance:,}g goes back to you. {why}."
+def what_comes_back(gold: int, balance: int, why: str, *, had: int = 0, receipt: bool = True) -> str:
+    """For the customer: how much, why, and how they get it. `had`: gold that an admin gave them before. `receipt`: they confirm the gold with
+    a code."""
+    said = f"{had + gold + balance:,}g goes back to you. {why}."
+    if had:
+        said += f" You got {had:,}g of it in the game already."
     if gold:
-        said += f" An admin gives you {gold:,}g in the game, with a code to confirm that you have it."
+        said += f" An admin gives you {gold:,}g in the game{', with a code to confirm that you have it' if receipt else ''}."
     if balance:
         said += f" {balance:,}g of balance is in your account again."
     return said

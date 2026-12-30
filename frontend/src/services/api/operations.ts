@@ -36,6 +36,9 @@ export interface Dispute {
   team: DisputeTeamMember[] | null
   /** It is about a seat of a raid run: what is decided goes back, now or when an admin closes the run. `price` is gold and balance. */
   run?: { name: string; is_closed: boolean; price: number } | null
+  /** While it is not solved: what a full refund gives back, less what went back or was decided already. The gold of a cancelled order goes back
+   *  with a receipt, and the API refuses a refund of it that is written by hand. */
+  gives_back?: { gold: number; balance: number; is_cancelled: boolean } | null
   /** The order is of the admin who looks at it, so another one decides what gold it gives back. */
   is_own?: boolean
   category: string

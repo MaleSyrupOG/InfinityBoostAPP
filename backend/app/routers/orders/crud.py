@@ -40,6 +40,7 @@ from app.services.audit_service import log_order_event
 from app.services.booster_payouts import refuse_if_paid
 from app.services.collected_notices import announce_handed_over, announce_paid_to_advertiser
 from app.services.collected_orders import say_it_was_handed_over, say_it_was_paid, say_who_collects
+from app.services.dispute_refunds import gold_to_give
 from app.services.payment_confirmation import confirm_payment, refuse_to_confirm_ones_own
 from app.services.payment_deadline import refuse_without_price
 from app.services.raid_prices import refuse_raids
@@ -210,6 +211,8 @@ async def get_order(
 
     resp = view.model_validate(order)
     resp.my_payout = my_share(order, user.id)
+    if view is OrderDetailResponse:
+        resp.gold_to_give = (await gold_to_give(db, order)).get(order.id, 0)
     await say_who_collects(db, user, (order, resp))
     await say_which_seat(db, (order, resp))
     resp.service_name = order.sold_as(order.service)

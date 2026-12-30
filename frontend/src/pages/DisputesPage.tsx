@@ -1,4 +1,4 @@
-import { formatGold, utcDate } from '../utils/format'
+import { formatGold, refunded, utcDate } from '../utils/format'
 import { useState, useEffect, useRef } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { Navigate, useSearchParams } from 'react-router'
@@ -30,6 +30,7 @@ interface CustomerDispute {
   resolution_type: string | null
   resolution_notes: string | null
   refund_amount: number | null
+  refund_balance?: number | null
   discord_channel_id: string | null
   created_at: string
   updated_at: string
@@ -39,7 +40,7 @@ interface CustomerDispute {
 /** A dispute that is read alone says how it ended in another way than the list. */
 const asInTheList = ({ resolution, ...one }: any): CustomerDispute => ({
   ...one, resolution_type: resolution?.type ?? null, resolution_notes: resolution?.notes ?? null, refund_amount: resolution?.refund_amount ?? null,
-  resolved_at: resolution?.resolved_at ?? null,
+  refund_balance: resolution?.refund_balance ?? null, resolved_at: resolution?.resolved_at ?? null,
 })
 
 const DISPUTE_CATEGORIES = [
@@ -329,7 +330,7 @@ export default function DisputesPage() {
                 <div className="mt-3 pt-3 border-t border-gray-700">
                   <div className="text-sm text-green-400">
                     Resolved: {dispute.resolution_type.replace('_', ' ')}
-                    {dispute.refund_amount && ` (${formatGold(dispute.refund_amount)} refunded)`}
+                    {!!dispute.refund_amount && ` (${refunded(dispute)} refunded)`}
                   </div>
                 </div>
               )}
@@ -721,10 +722,10 @@ export default function DisputesPage() {
                       <span className="text-gray-400">Type:</span>{' '}
                       {viewingDispute.resolution_type.replace('_', ' ')}
                     </div>
-                    {viewingDispute.refund_amount && (
+                    {!!viewingDispute.refund_amount && (
                       <div className="mb-1">
                         <span className="text-gray-400">Refund:</span>{' '}
-                        {formatGold(viewingDispute.refund_amount)}
+                        {refunded(viewingDispute)}
                       </div>
                     )}
                     {viewingDispute.resolution_notes && (

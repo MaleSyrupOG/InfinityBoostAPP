@@ -246,13 +246,11 @@ async def test_it_says_which_one(admin_client, db_session):
 
 
 async def test_what_something_else_needs_is_not_deleted_and_it_says_so(admin_client, db_session, customer_user, monkeypatch):
-    """The check has a list of what names somebody. The database is the last one that knows it, whatever the list says."""
-    from app.routers.admin import users
+    """What points at an account is read from the models. The database is the last one that knows it, whatever they say."""
+    from app.services import accounts
 
-    async def nothing(*_):
-        return None
-
-    monkeypatch.setattr(users, "why_kept", nothing)
+    monkeypatch.setattr(accounts, "ONLY_THEIRS", tuple(name for name in accounts.ONLY_THEIRS if name != "booster_capacities.booster_id"))
+    monkeypatch.setattr(accounts, "_pointing", lambda: [accounts._column("orders.customer_id"), accounts._column("audit_logs.user_id")])
     db_session.add(service := Service(
         id=uuid.uuid4(), name="Kept", category=ServiceCategory.RAID, description="One", price_eu=5, price_us=5,
     ))

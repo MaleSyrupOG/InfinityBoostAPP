@@ -271,16 +271,16 @@ async def update_me(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db)
 ):
-    """Update current user's profile."""
-    if updates.battle_tag is not None:
+    """Update current user's profile. What is not sent stays. An email or a Battle.net tag that is sent empty is taken off."""
+    if "battle_tag" in updates.model_fields_set:
         user.battle_tag = updates.battle_tag
-    if updates.email is not None:
+    if "email" in updates.model_fields_set:
         if updates.email != user.email:
             logger.info(
                 "[SECURITY] Email change for user %s: %s -> %s",
                 user.discord_id,
                 user.email or "(none)",
-                updates.email,
+                updates.email or "(none)",
             )
         user.email = updates.email
     if updates.email_order_updates is not None:

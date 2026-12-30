@@ -30,6 +30,7 @@ from app.services.booster_ranking import ABOUT_UNKNOWN, FACTORS, MAX_ORDERS, MIN
 from app.services.bot_webhook import has_bot, tell_bot
 from app.services.operations_service import WITH_TEAM, operations_service, takes_part, team_of
 from app.services.booster_stats import led_by
+from app.services.dispute_refunds import give_balance, given_before, left_of
 from app.services.order_notices import announce_no_dispute_ticket
 from app.services.raid_notices import refresh_pages, tell_gold_to_give_back, what_comes_back
 from app.services.raid_seats import BY_A_DISPUTE, decide_return
@@ -411,6 +412,7 @@ async def list_disputes(
     disputes = await operations_service.get_disputes(
         db, status=status, category=category, assigned_to=assigned_to, limit=limit
     )
+    about_its_gold = await _about_its_gold(db, current_user, *disputes)
     return {
         "disputes": [
             {
@@ -422,7 +424,7 @@ async def list_disputes(
                 "booster_id": str(d.booster_id) if d.booster_id else None,
                 "booster_name": d.booster.discord_username if d.booster else None,
                 "team": _team(d.order),
-                **_about_its_gold(d.order, current_user),
+                **about_its_gold[d.id],
                 "category": d.category.value,
                 "subject": d.subject,
                 "status": d.status.value,
@@ -473,6 +475,7 @@ async def get_my_disputes(
                 "resolution_type": d.resolution_type.value if d.resolution_type else None,
                 "resolution_notes": d.resolution_notes if d.status == DisputeStatus.RESOLVED else None,
                 "refund_amount": d.refund_amount if _reads_the_gold(d, current_user) else None,
+                "refund_balance": d.refund_balance if _reads_the_balance(d, current_user) else None,
                 "discord_channel_id": d.discord_channel_id,
                 "created_at": d.created_at.isoformat(),
                 "updated_at": d.updated_at.isoformat() if d.updated_at else d.created_at.isoformat(),
@@ -534,6 +537,7 @@ async def get_dispute(
             "type": dispute.resolution_type.value if dispute.resolution_type else None,
             "notes": dispute.resolution_notes,
             "refund_amount": dispute.refund_amount if reads_the_gold else None,
+            "refund_balance": dispute.refund_balance if _reads_the_balance(dispute, current_user) else None,
             "resolved_at": dispute.resolved_at.isoformat() if dispute.resolved_at else None
         } if dispute.resolution_type else None,
         "evidence": [
@@ -561,27 +565,41 @@ async def get_dispute(
         ],
         "context": _filter_context(dispute.context_snapshot, is_admin, reads_the_gold),
         "discord_channel_id": dispute.discord_channel_id,
-        **(_about_its_gold(dispute.order, current_user) if is_admin else {}),
+        **((await _about_its_gold(db, current_user, dispute))[dispute.id] if is_admin else {}),
         "created_at": dispute.created_at.isoformat(),
         "updated_at": (dispute.updated_at or dispute.created_at).isoformat()
     }
 
 
-def _about_its_gold(order: Order | None, admin: User) -> dict:
-    """What an admin knows before they settle a dispute: the raid run of the order, whose close gives the gold back, and if the order is
-    theirs, because another admin decides what gold that one gives back."""
-    return {
-        "run": {
-            "name": order.raid_run.name, "is_closed": order.status == OrderStatus.COMPLETED, "price": order.booster_pay_base,
-        } if order and order.raid_run else None,
-        "is_own": bool(order) and leaves_its_gold(admin, order),
-    }
+async def _about_its_gold(db: AsyncSession, admin: User, *disputes: Dispute) -> dict[uuid.UUID, dict]:
+    """What an admin knows before they settle each of these disputes, by its id. The raid run of its order, whose close gives the gold back. What
+    a full refund gives back, while it is not solved. And if the order is theirs, because another admin decides what gold that one gives back."""
+    left = await left_of(db, *(one for one in disputes if one.status not in (DisputeStatus.RESOLVED, DisputeStatus.CLOSED)))
+    about = {}
+    for dispute in disputes:
+        order, goes_back = dispute.order, left.get(dispute.id)
+        about[dispute.id] = {
+            "run": {
+                "name": order.raid_run.name, "is_closed": order.status == OrderStatus.COMPLETED, "price": order.booster_pay_base,
+            } if order.raid_run else None,
+            "gives_back": goes_back and {
+                "gold": goes_back.gold, "balance": goes_back.loyalty + goes_back.affiliate,
+                "is_cancelled": order.status == OrderStatus.CANCELLED,  # then its gold goes back with a receipt
+            },
+            "is_own": leaves_its_gold(admin, order),
+        }
+    return about
 
 
 def _reads_the_gold(dispute: Dispute, user: User) -> bool:
     """Who reads what an order cost in its dispute. The boosters of a raid run do not read what each of its customers paid. The dispute comes
     with its order."""
     return not (dispute.order and dispute.order.raid_run_id) or dispute.order.customer_id == user.id or has_permission(user, MANAGE_ORDERS)
+
+
+def _reads_the_balance(dispute: Dispute, user: User) -> bool:
+    """What a customer used of their balance is between them and the admins (schemas/order.py): who does the order only reads the whole amount."""
+    return bool(dispute.order and dispute.order.customer_id == user.id) or has_permission(user, MANAGE_ORDERS)
 
 
 def _filter_context(context: dict | None, is_admin: bool, reads_the_gold: bool = True) -> dict | None:
@@ -791,6 +809,9 @@ async def resolve_dispute(
     is_seat, given_back = bool(order and order.raid_run_id), None
     if is_seat and dispute.refund_amount:  # what is decided of a seat is done, when its run is closed or now if it was
         given_back = await decide_return(db, order, dispute.refund_amount, current_user)
+        dispute.refund_balance = given_back and given_back.loyalty + given_back.affiliate
+    elif not is_seat:
+        given_back = await give_balance(db, order, dispute, current_user)
 
     # Reverse affiliate commission on full refund
     if data.resolution_type.value == "full_refund":
@@ -810,30 +831,41 @@ async def resolve_dispute(
             details={
                 "dispute_id": str(dispute.id),
                 "refund_amount": dispute.refund_amount,
+                **({"refund_balance": dispute.refund_balance} if dispute.refund_balance else {}),
                 "resolution_type": data.resolution_type.value,
             },
         )
 
     # --- In-app notifications for customer and booster ---
-    from app.services.notification_service import create_notification
+    from app.services.notification_service import create_notification, order_page
     from app.models.notification import NotificationType
 
     # Customer notification
     their_page = f"/disputes?dispute={dispute.id}"
     refund_text = f" Refund: {dispute.refund_amount:,}g." if dispute.refund_amount is not None and dispute.refund_amount > 0 else ""
     if given_back:
-        refund_text = f" {what_comes_back(given_back.gold, given_back.loyalty + given_back.affiliate, BY_A_DISPUTE)}"
-    elif is_seat and refund_text and order.status != OrderStatus.CANCELLED:
+        # The gold of a seat, and of an order that is cancelled, has the receipt of every refund. An admin can have given the one of another
+        # before they solved it
+        receipt = is_seat or order.status == OrderStatus.CANCELLED
+        had = 0 if receipt else await given_before(db, dispute, given_back.gold)
+        refund_text = " " + what_comes_back(
+            given_back.gold - had, given_back.loyalty + given_back.affiliate, BY_A_DISPUTE, had=had, receipt=receipt,
+        )
+    elif is_seat and refund_text:
         refund_text = f" {dispute.refund_amount:,}g goes back to you when {order.raid_run.name} is closed."
-    await create_notification(
-        db,
-        user_id=dispute.customer_id,
-        notification_type=NotificationType.DISPUTE_RESOLVED,
-        title=f"Dispute Resolved: {data.resolution_type.value.replace('_', ' ').title()}",
-        message=f"Your dispute for order #{cached_order_number} has been resolved.{refund_text}",
-        order_id=dispute.order_id,
-        url=their_page,
-    )
+    # An admin can have opened it for them: what goes back is of the customer of the order, and they read it. The dispute is of who opened it, so
+    # it is not in their list: their notice opens the order
+    for user_id, says in {dispute.customer_id: "", order.customer_id: refund_text}.items():
+        if user_id == dispute.customer_id or says:
+            await create_notification(
+                db,
+                user_id=user_id,
+                notification_type=NotificationType.DISPUTE_RESOLVED,
+                title=f"Dispute Resolved: {data.resolution_type.value.replace('_', ' ').title()}",
+                message=f"Your dispute for order #{cached_order_number} has been resolved.{says}",
+                order_id=dispute.order_id,
+                url=their_page if user_id == dispute.customer_id else order_page(cached_order_number),
+            )
 
     # Booster notification (if booster is assigned)
     if dispute.booster_id:
@@ -868,10 +900,11 @@ async def resolve_dispute(
     # Always commit — resolution + audit + notifications must persist
     await db.commit()
 
-    customer = await db.get(User, dispute.customer_id)
+    customer = await db.get(User, order.customer_id if refund_text else dispute.customer_id)
     booster = await db.get(User, dispute.booster_id) if dispute.booster_id else None
     background_tasks.add_task(tell_bot, "dispute-resolved", {
         "dispute_id": str(dispute.id),
+        "customer_page": order_page(cached_order_number) if customer and customer.id != dispute.customer_id else None,  # not theirs, as above
         "discord_channel_id": dispute.discord_channel_id,
         "customer_discord_id": customer.discord_id if customer else None,
         "booster_discord_id": booster.discord_id if booster else None,
@@ -881,11 +914,12 @@ async def resolve_dispute(
         # What was decided: a full refund comes without an amount. The channel of a seat has the boosters of its run, who do not read it: it is
         # only in the private message of its customer
         "refund_amount": None if is_seat else dispute.refund_amount,
-        "for_customer": refund_text.strip() or None if is_seat else None,
+        "for_customer": refund_text.strip() or None,
     })
-    if is_seat:
+    if is_seat or dispute.refund_balance:
         await announce_balance(order)
-        if given_back and given_back.gold:
+    if is_seat:
+        if given_back and given_back.gold and order.status == OrderStatus.COMPLETED:  # of a cancelled one they heard it then
             await tell_gold_to_give_back(db, [order.id], background_tasks)
         await refresh_pages(db, order.raid_run, [])
     # Exactly when they reach them, and not every time after. Suspending somebody is in Users.

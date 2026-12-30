@@ -832,8 +832,8 @@ async def test_signing_up_twice_at_once_is_one_sign_up(session_factory, crowd, m
 @pytest.fixture
 def pages(monkeypatch):
     """The open pages of some people, and what each one got."""
-    monkeypatch.setattr(manager, "active_connections", {})
-    monkeypatch.setattr(manager, "_roles", {})
+    for name in ("active_connections", "_roles", "_ip_connections", "_counted"):  # another file counts the ones that are open
+        monkeypatch.setattr(manager, name, {})
 
     async def opened(*people: User) -> dict[str, FakeSocket]:
         sockets = {}

@@ -5,6 +5,8 @@ Covers:
 - A dispute before the close fills the line of the seat, and after it opens the return. The shares of the boosters stay as they were saved
 - Two returns of one seat, one after the other: the second one begins when the customer has confirmed the first, and both are in the ledger
 - "Full refund" is the gold and the balance too, and only its customer and the admins read how much a dispute gives back
+- Two disputes before the close give back no more than the seat cost, and one of a seat that is cancelled no more than the gold that is still here
+- Once the run is closed, a dispute that was solved before it says how much of it was balance
 - A dispute is solved once: it does not open again
 - The panel of the payments counts that gold as of the customers, and the daily reminder says who waits for it, since it was decided
 - Gold that came twice is said apart from what goes back of the seat
@@ -28,7 +30,8 @@ from app.models.order import Order, OrderBooster, OrderStatus, OrderTransitionHi
 from app.models.transaction import Transaction, TransactionType
 from app.models.user import User
 from app.routers.orders import refunds
-from app.services import owed_gold, raid_seats
+from app.schemas.raid import RunClose
+from app.services import owed_gold, raid_night, raid_seats
 from app.services.operations_service import operations_service
 from app.services.order_service import owed_refunds, platform_earnings
 from tests.test_friend_reward import account, web  # noqa: F401  fixtures
@@ -202,6 +205,125 @@ async def test_an_open_dispute_is_said_before_the_close(started, night, reports,
     # What it costs is not for who boosts in it, nor for its customer to read there
     assert "run" not in (await web(leo, "GET", f"/operations/disputes/{alone['id']}")).json()
     assert read["closing"]["seats"][1]["dispute"] is None
+
+
+@pytest.fixture
+def argues(web, admin_client):  # noqa: F811
+    """The customer opens a dispute. Returns how an admin solves it, and what they read before."""
+    async def do(who: User, order: Order):
+        made = await web(who, "POST", "/operations/disputes", json={
+            "order_id": str(order.id), "category": "service_quality", "subject": "It was not all of it", "description": "Two bosses were left alive",
+        })
+        assert made.status_code == 200, made.text
+        path = f"/operations/disputes/{made.json()['id']}"
+
+        async def solve(how: str, gold: int | None = None):
+            return await admin_client.post(f"{path}/resolve", json={
+                "resolution_type": how, "resolution_notes": "We looked at the logs of the raid", **({"refund_amount": gold} if gold else {}),
+            })
+
+        async def reads() -> dict:
+            listed = next(one for one in (await admin_client.get("/operations/disputes")).json()["disputes"] if one["id"] == made.json()["id"])
+            page = (await admin_client.get(path)).json()
+            assert (page["run"], page["gives_back"]) == (listed["run"], listed["gives_back"])
+            return page["gives_back"]
+
+        async def balance() -> tuple[int | None, int | None]:
+            """What its customer reads of it once it is solved."""
+            mine = next(one for one in (await web(who, "GET", "/operations/disputes/my")).json()["disputes"] if one["id"] == made.json()["id"])
+            return mine["refund_amount"], mine["refund_balance"]
+
+        return solve, reads, balance
+    return do
+
+
+async def test_two_disputes_before_the_close_give_back_no_more_than_the_seat_cost(started, night, reports, closes, argues, leo, db_session):  # noqa: F811
+    await started()
+    order = (await _orders(db_session, night))[1]
+    solve, reads, _ = await argues(leo, order)
+    assert await reads() == {"gold": 400_000, "balance": 0, "is_cancelled": False}
+    assert (await solve("partial_refund", 150_000)).status_code == 200
+
+    solve, reads, balance = await argues(leo, order)
+
+    assert await reads() == {"gold": 250_000, "balance": 0, "is_cancelled": False}
+    too_much = await solve("partial_refund", 250_001)
+    assert (too_much.status_code, too_much.json()["detail"]) == (
+        400, "Only 250,000g can go back: 250,000g of gold and 0g of balance. The rest was not paid, or went back already",
+    )
+    assert (await solve("full_refund")).json()["refund_amount"] == 250_000
+    solve, reads, _ = await argues(leo, order)
+    assert await reads() == {"gold": 0, "balance": 0, "is_cancelled": False}
+    nothing = await solve("full_refund")
+    assert (nothing.status_code, nothing.json()["detail"]) == (
+        400, "Nothing is left to give back of this order. Choose another answer, or write 0 as the refund",
+    )
+    await reports(killed=6)
+    assert (await closes()).status_code == 200
+    order = await _order(db_session, order.order_number)
+    assert (order.total_gold, order.refund["amount"], await balance()) == (0, 400_000, (250_000, 0))
+
+
+@pytest.mark.parametrize("has_it", [False, True])
+async def test_a_dispute_of_a_seat_that_is_cancelled_gives_back_only_its_gold(  # noqa: F811
+    has_it, crew, account, reserved, argues, gives_back, admin_client, told, db_session,
+):
+    """All of it goes back with the cancellation: the balance did at once, and the gold has the receipt of every cancelled order."""
+    run, who = await crew(), await account("Mix", loyalty_balance=100_000)
+    order = await reserved(who, run, use_loyalty_balance=True)
+    solve, reads, balance = await argues(who, order)
+    assert await reads() == {"gold": 300_000, "balance": 100_000, "is_cancelled": False}
+    cancelled = await admin_client.post(f"/admin/orders/{order.id}/override-status", json={"status": "cancelled", "reason": "They cannot come"})
+    assert cancelled.status_code == 200, cancelled.text
+    if has_it:
+        await gives_back(order, 300_000)
+    left = 0 if has_it else 300_000
+    assert await reads() == {"gold": left, "balance": 0, "is_cancelled": True}
+    await _forget(db_session, told)
+
+    solved = await solve("full_refund")
+
+    assert await _balances(db_session, who) == (100_000, None)
+    if has_it:
+        assert (solved.status_code, solved.json()["detail"].partition(".")[0]) == (400, "Nothing is left to give back of this order")
+        assert (await solve("no_action")).status_code == 200
+        assert (await _bell(db_session, who)).message.endswith("has been resolved.")
+        return
+    assert (solved.status_code, solved.json()["refund_amount"], await balance()) == (200, 300_000, (300_000, 0))
+    says = "300,000g goes back to you. A dispute decided it. An admin gives you 300,000g in the game, with a code to confirm that you have it."
+    assert (await _bell(db_session, who)).message.endswith(says) and told.of("dispute-resolved")[0]["for_customer"] == says
+    order = await _order(db_session, order.order_number)
+    assert (order.refund["amount"], order.gold_paid, order.booster_pay_base) == (300_000, 300_000, 400_000)
+    assert await owed_refunds(db_session) == 300_000
+
+
+@pytest.mark.parametrize("returns, says", [
+    (None, [(50_000, 0), (100_000, 50_000), (100_000, 100_000)]), (120_000, [(50_000, 0), (100_000, 20_000), (100_000, 0)]),
+    (0, [(50_000, 0), (100_000, 0), (100_000, 0)]),
+], ids=["as they decided", "an admin wrote less", "an admin wrote nothing"])
+async def test_a_dispute_that_waited_for_the_close_says_what_was_balance(  # noqa: F811
+    returns, says, crew, account, reserved, done, ana, admin_user, ask, argues, db_session,
+):
+    """100,000 of its 400,000 are gold, which goes first."""
+    run, who = await crew(), await account("Mix", loyalty_balance=300_000)
+    order = await reserved(who, run, use_loyalty_balance=True)
+    solved = []
+    for gold in (50_000, 100_000, 100_000):
+        solve, _, balance = await argues(who, order)
+        assert (await solve("partial_refund", gold)).status_code == 200
+        assert await balance() == (gold, None)  # none of it is in their account yet
+        solved.append(balance)
+    await its_hour(db_session, run)
+    page = await done("web", ana, "POST", run, "start", json={})
+    page = await done("web", ana, "PUT", run, "report", json=said_of(page))
+
+    closed = await ask("web", admin_user, "POST", run, "close", json={
+        "version": page["version"], "returns": [] if returns is None else [{"seat_id": str(order.id), "gold": returns}],
+    })
+
+    assert closed.status_code == 200, closed.text
+    assert [await balance() for balance in solved] == says
+    assert await _balances(db_session, who) == (sum(balance for _, balance in says), None)
 
 
 async def test_two_returns_of_one_seat_one_after_the_other(started, night, reports, closes, disputes, gives_back, eva, admin_client, web, heard, told, db_session):  # noqa: F811
@@ -449,6 +571,27 @@ async def test_a_dispute_that_is_solved_while_an_admin_closes_the_run_is_in_it(c
     async with session_factory() as db:
         order = await db.get(Order, argued.order)
         assert (order.status, order.total_gold, order.refund["amount"]) == ((OrderStatus.COMPLETED, 2, 3) if closes_first else (OrderStatus.COMPLETED, 4, 1))
+
+
+async def test_a_dispute_counts_what_an_admin_writes_for_the_seat_at_that_moment(argued, session_factory):
+    """They close the run with 4 of its 5 back, and nobody has given them yet: the dispute gives back the one that is left and no more."""
+    await argued.goes_on(argued.start, argued.follows, argued.report)
+
+    async def closes_with_more(db):
+        await raid_night.close_run(
+            db, argued.number, RunClose(version=argued.read, returns=[{"seat_id": argued.order, "gold": 4}]), await db.get(User, argued.admin_id))
+
+    async def all_of_it(db):
+        solved = await operations_service.resolve_dispute(db, argued.dispute, DisputeResolution.FULL_REFUND, "We looked at it")
+        await raid_seats.decide_return(db, await db.get(Order, argued.order), solved.refund_amount, await db.get(User, argued.admin_id))
+
+    assert await _second_waits(session_factory, closes_with_more, all_of_it) is None
+
+    async with session_factory() as db:
+        assert (await db.get(Dispute, argued.dispute)).refund_amount == 1
+    await argued.goes_on(argued.follows)
+    async with session_factory() as db:
+        assert (await db.get(Order, argued.order)).refund["amount"] == 5
 
 
 async def test_a_return_that_waits_for_its_customer_is_confirmed_once(argued, session_factory):

@@ -24,6 +24,7 @@ import HandOverForm from '../../components/admin/HandOverForm'
 import ConfirmPaymentDialog from '../../components/admin/ConfirmPaymentDialog'
 import GoldCode, { NO_CODE, cameWith, saysCode } from '../../components/admin/GoldCode'
 import NoSeatLeft, { seatGone } from '../../components/admin/NoSeatLeft'
+import DisputeRefund from '../../components/admin/DisputeRefund'
 import LateGold from '../../components/admin/LateGold'
 import { formatUtcTime } from '../../utils/orderTime'
 import { isCollected, isWhole } from '../../utils/handOver'
@@ -638,6 +639,7 @@ export default function OrderDetail() {
                 {order.status !== 'cancelled' && !(collected && gold && gold.state !== 'arrived') && <DetailRow label="Remaining" value={`${formatGold(Math.max(0, order.total_gold - order.gold_paid))}`} className={order.total_gold - order.gold_paid > 0 ? 'text-yellow-400' : 'text-green-400'} />}
                 <OrderRefund key={order.id} order={order} admin={writesGold} />
                 {writesGold && <LateGold key={`late-${order.id}`} order={order} />}
+                <DisputeRefund key={`dispute-${order.id}`} order={order} canWrite={writesGold} isOwn={isOwn} />
                 {order.status === 'pending' && !order.needs_price && order.total_gold > order.gold_paid && (
                   <DetailRow label="Gold goes to">
                     {order.pay_to ? (

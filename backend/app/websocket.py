@@ -174,6 +174,15 @@ class ConnectionManager:
         """Tell the customer, the booster and the staff about boost step progress."""
         await self._notify_parties({"type": "step_update", "data": order_data}, customer_id, booster_id)
 
+    async def close_user(self, discord_id: str) -> None:
+        """The open pages of somebody whose account is gone hear nothing more. Their token does not open another one."""
+        for connection in list(self.active_connections.get(discord_id, ())):
+            try:
+                await connection.close(code=4001)
+            except Exception:  # Intentionally broad: the page can have gone already
+                pass
+            self.disconnect(connection, discord_id)
+
     async def close_all(self) -> int:
         """Close all WebSocket connections gracefully during shutdown.
 

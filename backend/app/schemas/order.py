@@ -443,6 +443,7 @@ class OrderDetailResponse(OrderOwnerResponse):
     service: ServiceResponse | None = None
     order_boosters: list[OrderBoosterResponse] = []
     hand_over: HandOver | None = None
+    gold_to_give: int = 0  # a dispute gave it back, and nobody has written it down as given (dispute_refunds.gold_to_give)
 
 
 class OrderListEntry(OrderOwnerResponse):

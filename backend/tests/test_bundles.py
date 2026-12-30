@@ -8,6 +8,7 @@ Covers:
 - Price validation warning when bundle price >= sum of services
 - Authorization: non-admin users get 403 on all write endpoints
 - Audit log entries for create, update, delete
+- The regular price of a bundle is what its services cost one by one, or nothing is said
 """
 
 from __future__ import annotations
@@ -519,3 +520,41 @@ class TestBundleAuditLogs:
         log = result.scalar_one_or_none()
         assert log is not None
         assert log.resource_name == "Audit Delete Bundle"
+
+
+# ---------------------------------------------------------------------------
+# What it costs without the bundle
+# ---------------------------------------------------------------------------
+
+
+async def _regular_prices(client, bundle_id: str, region: str) -> tuple[int | None, int | None]:
+    """In its page and in the list."""
+    page = (await client.get(f"/marketing/bundles/{bundle_id}", params={"region": region})).json()
+    listed = (await client.get("/marketing/bundles", params={"region": region})).json()["bundles"]
+    return page["regular_price"], next(one for one in listed if one["id"] == bundle_id)["regular_price"]
+
+
+async def test_the_regular_price_is_the_sum_of_what_it_has(admin_client, client):
+    """It was worked out from the discount that an admin wrote, which nobody compares with the prices of the services."""
+    first = await _create_test_service(admin_client, price_eu=50_000, price_us=45_000)
+    second = await _create_test_service(admin_client, price_eu=30_000, price_us=0)
+    payload = _bundle_payload([first["id"], second["id"]], price_eu=80_000, price_us=72_000, discount_value=50)
+    payload["service_items"][0]["quantity"] = 2
+    bundle_id = (await admin_client.post("/marketing/bundles", json=payload)).json()["id"]
+
+    assert await _regular_prices(client, bundle_id, "eu") == (130_000, 130_000)
+    # One of them is not sold alone there, and the bundle is not sold at all in the other
+    assert await _regular_prices(client, bundle_id, "us") == (None, None)
+    assert await _regular_prices(client, bundle_id, "kr") == (None, None)
+
+
+@pytest.mark.parametrize("changes", [
+    {"price_eu": 100_000}, {"price_eu": 120_000}, {"service_items": {"preset_options": {"key_level": "15"}}},
+], ids=["it costs the same", "it costs more", "one of them has options, which have their price"])
+async def test_no_regular_price_is_said_if_it_is_not_known_or_saves_nothing(changes, admin_client, client):
+    service = await _create_test_service(admin_client, price_eu=100_000)
+    payload = _bundle_payload([service["id"]], price_eu=80_000)
+    payload["service_items"][0].update(changes.pop("service_items", {}))
+    bundle_id = (await admin_client.post("/marketing/bundles", json={**payload, **changes})).json()["id"]
+
+    assert await _regular_prices(client, bundle_id, "eu") == (None, None)

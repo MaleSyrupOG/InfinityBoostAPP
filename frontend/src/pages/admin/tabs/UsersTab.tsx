@@ -67,6 +67,18 @@ export default function UsersTab() {
     },
   })
 
+  // Read again each time: something can have been closed since
+  const deletionQuery = useQuery({
+    queryKey: ['admin-user-deletion', deleteTarget?.id],
+    queryFn: () => adminApi.beforeDeleting(deleteTarget!.id).then((answer) => answer.data),
+    enabled: deleteTarget !== null,
+    staleTime: 0,
+    gcTime: 0,
+    retry: false,
+  })
+  const deletion = deletionQuery.data
+  const canDelete = !!deletion && !deletion.open.length
+
   const deleteUserMutation = useMutation({
     mutationFn: (id: string) => adminApi.deleteUser(id),
     onSuccess: ({ data }) => {
@@ -589,14 +601,34 @@ export default function UsersTab() {
         }}
         onCancel={() => setDeleteTarget(null)}
         title="Delete User"
-        message={`This will permanently delete ${deleteTarget?.discord_username ?? 'this user'}. This action cannot be undone.`}
+        message={canDelete ? `This deletes the data of ${deleteTarget?.discord_username} for good. It cannot be undone.`
+          : deletion ? `${deleteTarget?.discord_username} cannot be deleted yet. This is still open:`
+            : deletionQuery.isError ? `Could not read what is open: ${apiReason(deletionQuery.error, 'try again')}` : 'Looking for what is still open...'}
         confirmLabel="Delete"
+        cancelLabel={canDelete ? 'Cancel' : 'Close'}
         variant="danger"
-        requireConfirmText="DELETE"
+        requireConfirmText={canDelete ? 'DELETE' : undefined}
+        isNotice={!canDelete}
         isPending={deleteUserMutation.isPending}
-      />
+      >
+        {deletion && <ul className="mt-4 space-y-2 list-disc list-inside text-sm text-gray-300">
+          {(canDelete ? whatDeletingDoes(deletion, !!deleteTarget?.is_banned) : deletion.open).map((line) => <li key={line}>{line}</li>)}
+        </ul>}
+      </ConfirmAction>
     </>
   )
+}
+
+/** What the admin has to know before: the rules are in backend/app/services/accounts.py. */
+function whatDeletingDoes({ has_history, balance }: { has_history: boolean; balance: number }, isBanned: boolean): string[] {
+  return [
+    'It takes out their name, picture, email, Battle.net tag, Discord ID and IP addresses, their characters, what they wrote, their applications, and their files and pictures. Of a review only its stars stay.',
+    ...(has_history ? ['Their orders, the gold and the payouts stay as they are, under “Deleted user”.'] : []),
+    ...(balance ? [`They lose the ${formatGold(balance)} of balance that they have left.`] : []),
+    ...(isBanned ? ['The ban here goes with the account. The one of the Discord server stays.'] : []),
+    'They are taken out of the Discord server, but Discord keeps what is there: their messages, the ones of the bot that name them, the tickets and the copies of the tickets. Delete those by hand. What the addon saved on the computer of somebody else stays there too.',
+    'If they sign in again, they start as somebody new.',
+  ]
 }
 
 function DetailField({ label, children }: { label: string; children: React.ReactNode }) {

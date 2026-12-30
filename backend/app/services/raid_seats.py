@@ -29,6 +29,7 @@ from app.models.user import User
 from app.schemas.raid import MySeat, PublicRun, SeatBuy, SeatChoice, SeatOfOrder, SeatPage, SeatPrice
 from app.services import raid_notices, raid_runs
 from app.services.audit_service import log_audit_event, log_order_event
+from app.services.dispute_refunds import say_what_was_balance
 from app.services.order_service import (
     OrderPrice, balances_of, generate_order_number, given_before, pay_with_balance, refuse_another_price, refuse_suspended, sale_price,
     take_the_sale, unique_verification_code,
@@ -481,6 +482,7 @@ async def _close_seat(db: AsyncSession, order: Order) -> tuple["Earned", Parts |
         ))
     await execute_status_transition(db, order, OrderStatus.COMPLETED, ActorType.SYSTEM, None, by_its_run=True)
     parts = await give_back(db, order, back, seat.return_why, None, actor_name=run.name) if back else None
+    await say_what_was_balance(db, order, parts or Parts(0, 0, 0))
     return await _settlement.settle_completion(db, order), parts
 
 
@@ -512,12 +514,13 @@ BY_A_DISPUTE = "A dispute decided it"
 
 
 async def decide_return(db: AsyncSession, order: Order, amount: int, admin: User) -> Parts | None:
-    """A dispute decides that a part of a seat goes back. Once the seat is closed it goes back now, and until then it waits for that: None,
-    and it fills its line when an admin closes the run. The order is locked, and whoever calls this commits."""
+    """A dispute decides that a part of a seat goes back, and there is as much (dispute_refunds.split). Once the seat is closed it goes back
+    now, and until then it waits for that: None, and it fills its line when an admin closes the run. The order is locked, and whoever calls
+    this commits."""
     if order.status == OrderStatus.COMPLETED:
         return await give_back(db, order, amount, BY_A_DISPUTE, admin)
     if order.status == OrderStatus.CANCELLED:
-        return None  # all of it goes back already
+        return Parts(amount, 0, 0)  # it went back with that: the balance is theirs already, and the gold waits for its receipt
     run, seat = await _lock_its_run(db, order), await _seat_of(db, order)
     seat.to_return, seat.return_why = min((seat.to_return or 0) + amount, order.booster_pay_base), BY_A_DISPUTE
     run.version += 1  # an admin who is closing it reads this first

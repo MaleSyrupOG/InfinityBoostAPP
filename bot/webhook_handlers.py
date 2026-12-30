@@ -973,8 +973,11 @@ async def handle_dispute_resolved(request):
         resolution_type = data.get("resolution_type")
         resolution_notes = data.get("resolution_notes")
         refund_amount = data.get("refund_amount")
-        for_customer = data.get("for_customer")  # what goes back of a seat of a raid run: its boosters are in the channel, and do not read it
+        # What goes back and how, for who paid it: the boosters read the channel, and of a seat of a raid run not even how much it is
+        for_customer = data.get("for_customer")
         page = _dispute_page(data.get("dispute_id"))
+        # An admin opened it for the customer: it is not in their disputes, so they open the order
+        customers = f"{Config.FRONTEND_URL}{data['customer_page']}" if data.get("customer_page") else page
 
         logger.info("[Webhook] Resolving dispute for order %s: %s", order_number, resolution_type)
 
@@ -995,11 +998,11 @@ async def handle_dispute_resolved(request):
         }
         r_info = resolution_info.get(resolution_type, {"label": resolution_type, "color": discord.Color.greyple(), "is_penalty": False})
 
-        def told(title: str, what: str, *, refund: bool = True) -> discord.Embed:
+        def told(title: str, what: str, *, refund: bool = True, amount: bool = True, page: str = page) -> discord.Embed:
             """The end of the dispute for one of them. The explanation is in the description: a field takes a quarter of it."""
             embed = discord.Embed(title=title, description=_cut(f"{what}\n\n{resolution_notes}", 4096, page), color=r_info["color"], url=page)
             embed.add_field(name="Resolution" if refund else "Action", value=r_info["label"], inline=True)
-            if refund and refund_amount:
+            if refund and refund_amount and amount:
                 embed.add_field(name="Refund Amount", value=f"{refund_amount:,}g", inline=True)
             return embed
 
@@ -1008,9 +1011,11 @@ async def handle_dispute_resolved(request):
             if not _validate_discord_id(customer_discord_id):
                 logger.warning("[Webhook] Invalid customer_discord_id: %s", customer_discord_id)
                 return web.json_response({"error": "Invalid customer_discord_id"}, status=400)
-            customer_embed = told("Dispute Resolved", f"Your dispute for order **{order_number}** has been resolved.")
+            customer_embed = told(
+                "Dispute Resolved", f"Your dispute for order **{order_number}** has been resolved.", amount=not for_customer, page=customers,
+            )
             if for_customer:
-                customer_embed.add_field(name="Refund", value=_cut(for_customer, 1024, page), inline=False)
+                customer_embed.add_field(name="Refund", value=_cut(for_customer, 1024, customers), inline=False)
             customer_embed.set_footer(text="Thank you for your patience.")
             delivered = await _send_private(customer_discord_id, embed=customer_embed)
 

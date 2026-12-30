@@ -221,11 +221,12 @@ async def pay_reward(db: AsyncSession, order: Order) -> int:
     if gold:
         referral.reward_amount += gold
         # key_share: see settle_cancellation.
-        people = await db.scalars(
-            select(User).where(User.id.in_((referral.referrer_id, referral.referred_id))).order_by(User.id)
+        people = (await db.scalars(
+            select(User).where(User.id.in_((referral.referrer_id, referral.referred_id)), User.deleted_at.is_(None)).order_by(User.id)
             .with_for_update(key_share=True).execution_options(populate_existing=True)
-        )
-        for person in people.all():
+        )).all()
+        referral.reward_not_given += gold * (2 - len(people))
+        for person in people:
             person.loyalty_balance = (person.loyalty_balance or 0) + gold
             await log_audit_event(
                 db, AuditAction.REFERRAL_REWARD_PAID, user_name="System", resource_type="user", resource_id=str(person.id),
@@ -255,12 +256,15 @@ async def announce_reward(db: AsyncSession, order: Order, tasks: BackgroundTasks
             return
         gold = f"{given or referral.reward_amount:,}g"
         where = "It is in your milestone balance, which pays your next orders."
+        too = "" if referral.referrer.deleted_at else ", and so did the friend who gave you their code"
         for person, message, theirs in (
-            (referral.referred, f"You got {gold} for your order, and so did the friend who gave you their code. {where}", order),
+            (referral.referred, f"You got {gold} for your order{too}. {where}", order),
             # Without the number: the order is not theirs.
             (referral.referrer, f"{referral.referred.discord_username} completed an order, and you got {gold} for bringing them. "
                                 f"{where}", None),
         ):
+            if person.deleted_at:
+                continue
             await notify_person(db, person, NotificationType.REFERRAL_REWARD, f"You got {gold}", message, tasks, order=theirs)
             await manager.send_personal({"type": "balance_update", "data": {}}, str(person.id))
     except Exception:

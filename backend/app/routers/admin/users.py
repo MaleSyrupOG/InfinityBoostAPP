@@ -11,11 +11,15 @@ from app.models.audit import AuditAction
 from app.models.user import User, UserRole
 from app.owner import is_owner, refuse_to_touch
 from app.schemas.user import UserResponse, AdminUserUpdate
-from app.services.accounts import delete_account, why_kept
-from app.services.audit_service import log_user_event
+from app.services.accounts import (
+    DELETED_USER, applications_shown, delete_account, forget_copies, has_history, hold_back_the_sync, lock_account,
+)
+from app.services.audit_service import log_audit_event, log_user_event
 from app.services.auth import has_role, roles_of
 from app.services.bot_webhook import has_bot, tell_bot
 from app.services.collected_orders import what_they_have
+from app.services.order_service import balances_of
+from app.services.still_open import what_is_open
 from app.permissions import ALL_PERMISSIONS, require_permission, MANAGE_USERS, MANAGE_ORDERS
 
 router = APIRouter()
@@ -30,7 +34,7 @@ async def list_users(
     db: AsyncSession = Depends(get_db),
 ):
     """List all users."""
-    query = select(User)
+    query = select(User).where(User.deleted_at.is_(None))
     if role:
         query = query.where(User.roles.contains([role]))
     query = query.order_by(User.created_at.desc())
@@ -40,6 +44,14 @@ async def list_users(
     users = result.scalars().all()
 
     return [UserResponse.model_validate(u) for u in users]
+
+
+async def _account(db: AsyncSession, user_id: UUID) -> User:
+    """What stays of somebody who was deleted is no account."""
+    user = await db.scalar(select(User).where(User.id == user_id, User.deleted_at.is_(None)))
+    if not user:
+        raise HTTPException(status_code=404, detail="User not found")
+    return user
 
 
 class UpdatedUser(UserResponse):
@@ -57,11 +69,7 @@ async def update_user(
     db: AsyncSession = Depends(get_db),
 ):
     """Update user role or details (admin only). Who is an admin is decided in the Discord server, and is not changed here."""
-    result = await db.execute(select(User).where(User.id == user_id))
-    user = result.scalar_one_or_none()
-
-    if not user:
-        raise HTTPException(status_code=404, detail="User not found")
+    user = await _account(db, user_id)
     refuse_to_touch(user.discord_id, admin)
 
     _ADMIN_USER_ALLOWED_FIELDS = {
@@ -115,10 +123,7 @@ async def update_admin_permissions(
     if not is_owner(admin.discord_id):
         raise HTTPException(status_code=403, detail="Only the owner of the website can change the permissions of an admin")
 
-    result = await db.execute(select(User).where(User.id == user_id))
-    user = result.scalar_one_or_none()
-    if not user:
-        raise HTTPException(status_code=404, detail="User not found")
+    user = await _account(db, user_id)
     if not has_role(user, "admin"):
         raise HTTPException(status_code=400, detail="User is not an admin")
     if user.id == admin.id:
@@ -192,11 +197,7 @@ async def ban_user(
     if str(user_id) == str(admin.id):
         raise HTTPException(status_code=400, detail="Cannot ban yourself")
 
-    result = await db.execute(select(User).where(User.id == user_id))
-    user = result.scalar_one_or_none()
-
-    if not user:
-        raise HTTPException(status_code=404, detail="User not found")
+    user = await _account(db, user_id)
     refuse_to_touch(user.discord_id, admin)
 
     if has_role(user, "admin"):
@@ -226,42 +227,67 @@ def _done_in_both(name: str, what: str, in_discord: bool) -> str:
     return f"{name} has been {what}, here and in Discord" if in_discord else f"{name} has been {what} here. Discord did not do it"
 
 
+class Deletion(BaseModel):
+    """What an admin reads before they delete an account."""
+    open: list[str]  # why it cannot be yet
+    has_history: bool  # its orders, or anything else that stays without them
+    balance: int  # what they have left to pay their orders, which goes with the account
+
+
+def _refuse_to_delete(user: User | None, admin: User) -> User:
+    if not user:
+        raise HTTPException(status_code=404, detail="User not found")
+    if user.id == admin.id:
+        raise HTTPException(status_code=400, detail="Cannot delete yourself")
+    refuse_to_touch(user.discord_id, admin)
+    if has_role(user, "admin"):
+        raise HTTPException(status_code=400, detail="Cannot delete an admin")
+    return user
+
+
+@router.get("/users/{user_id}/deletion", response_model=Deletion)
+async def before_deleting(
+    user_id: UUID,
+    admin: User = require_permission(MANAGE_USERS),
+    db: AsyncSession = Depends(get_db),
+):
+    """For the question of the web. It changes nothing."""
+    user = _refuse_to_delete(await _account(db, user_id), admin)
+    return Deletion(open=await what_is_open(db, user), has_history=await has_history(db, user), balance=sum(await balances_of(db, user)))
+
+
 @router.delete("/users/{user_id}")
 async def delete_user(
     user_id: UUID,
     admin: User = require_permission(MANAGE_USERS),
     db: AsyncSession = Depends(get_db),
 ):
-    """Delete a user (admin only). Not an admin, nor somebody whom an order or anything else names. Also kicks from Discord."""
-    if str(user_id) == str(admin.id):
-        raise HTTPException(status_code=400, detail="Cannot delete yourself")
+    """Delete the data of a user (admin only), for good. Their orders and what adds up stay, without them. Not an admin, nor somebody with
+    something open. Also kicks from Discord."""
+    user = _refuse_to_delete(await lock_account(db, user_id), admin)
+    if still_open := await what_is_open(db, user):
+        raise HTTPException(409, f"This account cannot be deleted yet. {'. '.join(still_open)}.")
 
-    # Locked: what is being saved about them at this moment, like an order, is waited for and seen by why_kept, and what comes
-    # later finds nobody. An order without its advertiser would be nobody's.
-    result = await db.execute(select(User).where(User.id == user_id).with_for_update())
-    user = result.scalar_one_or_none()
-
-    if not user:
-        raise HTTPException(status_code=404, detail="User not found")
-    refuse_to_touch(user.discord_id, admin)
-
-    if has_role(user, "admin"):
-        raise HTTPException(status_code=400, detail="Cannot delete an admin")
-
-    if reason := await why_kept(db, user):
-        raise HTTPException(400, reason)
-
-    # Save user info before deletion for webhook
-    discord_id = user.discord_id
-    discord_username = user.discord_username
-
-    await delete_account(db, user)
-    await log_user_event(db, AuditAction.USER_DELETED, user, admin)
+    name, discord_id, balance, kept = user.discord_username, user.discord_id, sum(await balances_of(db, user)), await has_history(db, user)
+    applications = await applications_shown(db, user)
+    files = await delete_account(db, user)
+    await log_audit_event(
+        db, AuditAction.USER_DELETED, admin, resource_type="user", resource_id=str(user_id), resource_name=DELETED_USER,
+        details={"history_kept": kept, **({"balance_lost": balance} if balance else {})},
+    )
+    await hold_back_the_sync(discord_id)
     await db.commit()
+    await forget_copies(user_id, discord_id, files)
 
+    # Without their name: the bot writes it in its log
     in_discord = await tell_bot("user-kick", {
         "discord_id": discord_id,
-        "discord_username": discord_username,
+        "discord_username": DELETED_USER,
         "reason": "User deleted via web admin panel",
     }) is not None
-    return {"message": _done_in_both(discord_username, "removed", in_discord), "discord": in_discord}
+    # Nobody to write to: it only deletes the message with what they wrote, whose buttons would find nothing
+    left = [message for webhook, message in applications if await tell_bot(webhook, {
+        "discord_id": None, "approved": False, "admin_notes": None, "discord_message_id": message,
+    }) is None]
+    by_hand = ". Their application is still in its channel of Discord: delete that message by hand" if left else ""
+    return {"message": f"{_done_in_both(name, 'removed', in_discord)}{by_hand}", "discord": in_discord}

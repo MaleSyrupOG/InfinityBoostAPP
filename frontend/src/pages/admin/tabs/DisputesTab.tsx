@@ -1,8 +1,9 @@
 import { useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
-import { useSearchParams } from 'react-router'
+import { Link, useSearchParams } from 'react-router'
 import { operationsApi, Dispute } from '../../../services/api'
 import { QUERY_KEYS } from '../../../constants/queryKeys'
+import { ROUTES } from '../../../constants/routes'
 import { DataTable, type Column, SlidePanel, useToast } from '../../../components/admin/shared'
 import { GAME_ROLE_LABELS } from '../../../utils/wow-constants'
 import DisputeEvidence, { useDisputeDetail } from '../../../components/DisputeEvidence'
@@ -10,7 +11,7 @@ import { FailedQuery } from '../../../components/ui/QueryError'
 import StatusBadge from '../../../components/ui/StatusBadge'
 import { DISPUTE_STATES, stateOf } from '../../../utils/status'
 import { apiReason } from '../../../utils/apiError'
-import { formatGold, utcDate } from '../../../utils/format'
+import { formatGold, refunded, utcDate } from '../../../utils/format'
 import { ANOTHER_ADMIN_WRITES } from '../../../utils/permissions'
 
 const TEAM_STATES = { leader: 'Leader', member: null, former: 'Former member' }
@@ -21,6 +22,19 @@ function asInTheList(one: any): Dispute {
     ...one, customer_id: one.customer.id, customer_name: one.customer.name, booster_id: one.booster?.id ?? null, booster_name: one.booster?.name ?? null,
     resolution_type: one.resolution?.type ?? null, resolved_at: one.resolution?.resolved_at ?? null,
   }
+}
+
+/** What a full refund is, and what the admin has to do with it. How a seat gives it back is said before this, if it is not cancelled. */
+function whatGoesBack(order: string | null, { gold, balance, is_cancelled }: NonNullable<Dispute['gives_back']>, run: Dispute['run']): string {
+  if (!gold && !balance) return `Nothing is left to give back of ${order}.`
+  const parts = [gold && `${formatGold(gold)} of gold`, balance && `${formatGold(balance)} of balance`].filter(Boolean).join(' and ')
+  return [
+    `A full refund of ${order} is ${gold && balance ? `${formatGold(gold + balance)}: ` : ''}${parts}.`,
+    gold && balance && 'A part of it is gold first.',
+    balance && (!run || run.is_closed) && 'The balance is of the customer again at once.',
+    gold && (is_cancelled ? 'The order is cancelled, so its gold goes back with Return gold in the order, and the customer confirms it with a code.'
+      : !run && 'Give the gold in the game, and write it down in the order as a refund.'),
+  ].filter(Boolean).join(' ')
 }
 
 export default function DisputesTab() {
@@ -53,7 +67,8 @@ export default function DisputesTab() {
   const isOver = !!dispute && ['resolved', 'closed'].includes(dispute.status)
 
   function refresh() {
-    for (const queryKey of [QUERY_KEYS.disputes(), QUERY_KEYS.disputeStats, ['dispute-detail', openId]]) queryClient.invalidateQueries({ queryKey })
+    // The order says the gold that a dispute gave back
+    for (const queryKey of [QUERY_KEYS.disputes(), QUERY_KEYS.disputeStats, ['dispute-detail', openId], ['order', dispute?.order_id]]) queryClient.invalidateQueries({ queryKey })
   }
 
   const updateDisputeStatusMutation = useMutation({
@@ -198,7 +213,9 @@ export default function DisputesTab() {
           : <p className="text-gray-400">Loading…</p>)}
         {dispute && (
           <div className="space-y-4">
-            <p className="text-sm text-gray-400">Order: {dispute.order_number || dispute.order_id}</p>
+            <p className="text-sm text-gray-400">
+              Order: <Link to={ROUTES.adminOrderDetail(dispute.order_id)} className="text-wow-gold hover:underline">{dispute.order_number || dispute.order_id}</Link>
+            </p>
 
             <div className="grid grid-cols-2 gap-4 text-sm">
               <div>
@@ -276,9 +293,12 @@ export default function DisputesTab() {
                 <h4 className="font-bold mb-3">Resolve Dispute</h4>
                 {dispute.run && (
                   <p className="mb-3 text-sm text-gray-300">
-                    It is a seat of {dispute.run.name}, which costs {formatGold(dispute.run.price)} with its balance. A refund is given back
-                    {dispute.run.is_closed ? ' now: the gold opens Return gold in its order, and the platform pays it. The boosters keep their share.' : ' when an admin closes the run: it fills the line of this seat.'}
+                    It is a seat of {dispute.run.name}{dispute.gives_back?.is_cancelled ? '.' : `, which costs ${formatGold(dispute.run.price)} with its balance. A refund is given back ${dispute.run.is_closed
+                      ? 'now: the gold opens Return gold in its order, and the platform pays it. The boosters keep their share.' : 'when an admin closes the run: it fills the line of this seat.'}`}
                   </p>
+                )}
+                {dispute.gives_back && (
+                  <p className="mb-3 text-sm text-gray-300">{whatGoesBack(dispute.order_number, dispute.gives_back, dispute.run)}</p>
                 )}
                 <form onSubmit={(e) => {
                   e.preventDefault()
@@ -333,7 +353,7 @@ export default function DisputesTab() {
                 <h4 className="font-bold mb-2 text-green-400">Resolved</h4>
                 <p className="text-sm"><span className="text-gray-400">Type:</span> {dispute.resolution_type.replace('_', ' ')}</p>
                 {!!detail?.resolution?.refund_amount && (
-                  <p className="text-sm"><span className="text-gray-400">Refund:</span> {formatGold(detail.resolution.refund_amount)}</p>
+                  <p className="text-sm"><span className="text-gray-400">Refund:</span> {refunded(detail.resolution)}</p>
                 )}
                 {detail?.resolution?.notes && (
                   <p className="text-sm whitespace-pre-wrap break-words"><span className="text-gray-400">Notes:</span> {detail.resolution.notes}</p>

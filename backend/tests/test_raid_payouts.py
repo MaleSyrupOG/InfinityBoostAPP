@@ -5,7 +5,8 @@ Covers:
 - /payout-export RUN-12 opens the same payouts, in the character that each one chose to be paid, also next to other orders, and says why it
   leaves somebody out
 - An account that was suspended says so before anybody pays it, on the web and in /payout-export
-- Whoever finished it and was left out is paid too, and the platform puts it. No admin decides it of themselves
+- Whoever finished it and was left out is paid too, and the platform puts it. No admin decides it of themselves, and nobody of an account that
+  was deleted
 - A run is paid once everything that it owes is, also if one of its seats went back whole
 - A run is one job in every figure, with the gold of all of its seats, and it does not touch the acceptance rate nor the time to answer
 - The review of a customer counts for everybody who finished it, and a dispute names its leader and is read by all of them
@@ -25,6 +26,7 @@ from app.middleware import BoundedRateLimiter
 from app.models.booster_character import BoosterCharacter
 from app.models.booster_payment import BoosterPayment
 from app.models.order import Order, OrderBooster, OrderStatus
+from app.models.raid import RaidSignup
 from app.models.transaction import Transaction, TransactionType
 from app.models.user import User, UserRole
 from app.permissions import MANAGE_ORDERS
@@ -37,10 +39,10 @@ from tests.test_gold_by_mail import character  # noqa: F401  a fixture
 from tests.test_payment_deadline import _now
 from tests.test_raid_boosters import accepts, ask, bea, booster, cruz, done, signs_up  # noqa: F401  fixtures
 from tests.test_raid_night import (  # noqa: F401  most of them are fixtures
-    _orders, ana, closes, crew, its_hour, night, reports, said_of, started,
+    _orders, _shares, ana, closes, crew, its_hour, night, reports, said_of, started,
 )
 from tests.test_raid_prices import new_raid, raid  # noqa: F401  fixtures
-from tests.test_raid_runs import form, schedule  # noqa: F401  fixtures
+from tests.test_raid_runs import _row, form, schedule  # noqa: F401  fixtures
 from tests.test_raid_seats import (  # noqa: F401  most of them are fixtures
     BOTH, _order, at, buys, confirm, eva, leo, mia, reserved, seat_of, sent,
 )
@@ -167,6 +169,24 @@ async def test_an_admin_does_not_decide_that_they_are_paid_too(started, night, r
     assert (refused.status_code, refused.json()["detail"]) == (403, f"You were in {night['name']}, so another admin says that you finished it")
     assert await _line(admin_client, cruz) is None
     assert (await admin_client.post(path)).status_code == 200
+
+
+async def test_nobody_is_paid_too_once_their_account_is_deleted(started, night, reports, closes, cruz, admin_client, db_session):  # noqa: F811
+    """The run was closed without them, so nothing was open. Their place in it is of nobody, who could never confirm that gold."""
+    await started()
+    await reports(gone=("Cruz",))
+    assert (await closes()).status_code == 200
+    deleted = await admin_client.delete(f"/admin/users/{cruz.id}")
+    assert deleted.status_code == 200, deleted.text
+    row = await _row(db_session, night)
+    who = await db_session.scalar(select(RaidSignup.booster_id).where(RaidSignup.run_id == row.id, RaidSignup.status == "left"))
+    orders = await _orders(db_session, night)
+    shares = [await _shares(db_session, order) for order in orders]
+
+    refused = await admin_client.post(f"/admin/raids/{night['number']}/boosters/{who}/pay")
+
+    assert (refused.status_code, refused.json()["detail"]) == (409, "Their account was deleted, so nobody would get that gold")
+    assert [await _shares(db_session, order) for order in orders] == shares
 
 
 @pytest.mark.parametrize("whole", [0, 1], ids=["the first seat", "the other one"])

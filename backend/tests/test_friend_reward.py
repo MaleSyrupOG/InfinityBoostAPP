@@ -612,14 +612,15 @@ async def test_a_code_that_is_refused_makes_no_account(bot_client, db_session):
     assert await db_session.scalar(select(User.id).where(User.discord_id == "900000000000000883")) is None
 
 
-async def test_whoever_was_promised_something_is_not_deleted(friends, admin_client, account, db_session):
-    """It ended in an error that said nothing: the promise is of the two of them."""
-    for one in friends:
-        refused = await admin_client.delete(f"/admin/users/{one.id}")
-        assert (refused.status_code, refused.json()["detail"]) == (
-            400, "Cannot delete a user who brought a friend or used the code of one. Ban them instead.",
-        )
-    assert (await admin_client.delete(f"/admin/users/{(await account('Nobody')).id}")).status_code == 200
+async def test_whoever_brought_a_friend_can_be_deleted_and_the_promise_stays(friends, admin_client, db_session):
+    """It is of the two of them: the other one is still promised the same (test_deleted_people.py pays it)."""
+    ana, leo = friends
+
+    assert (await admin_client.delete(f"/admin/users/{ana.id}")).status_code == 200
+
+    promise = await db_session.scalar(select(Referral).where(Referral.referred_id == leo.id).execution_options(populate_existing=True))
+    assert promise.referrer_id != ana.id and not promise.reward_claimed
+    assert await db_session.scalar(select(User.discord_username).where(User.id == promise.referrer_id)) == "Deleted user"
 
 
 # --------------------------------------------------------------------------------- the field of the order window

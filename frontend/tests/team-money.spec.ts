@@ -123,6 +123,22 @@ for (const [is_closed, says] of [[false, 'when an admin closes the run'], [true,
   });
 }
 
+for (const [run, gives_back, says, not] of [
+  [{ is_closed: false }, { gold: 200000, balance: 50000, is_cancelled: false }, 'A full refund of WOW-7 is 250,000g: 200,000g of gold and 50,000g of balance. A part of it is gold first.',
+    /at once|Give the gold in the game/],
+  [{ is_closed: true }, { gold: 0, balance: 50000, is_cancelled: false }, 'A full refund of WOW-7 is 50,000g of balance. The balance is of the customer again at once.', /Give the gold in the game/],
+  [{ is_closed: false }, { gold: 1200000, balance: 0, is_cancelled: true }, 'It is a seat of RUN-12.A full refund of WOW-7 is 1,200,000g of gold. The order is cancelled, so its gold goes back with '
+    + 'Return gold in the order', /when an admin closes the run|costs/],
+  [{ is_closed: false }, { gold: 0, balance: 0, is_cancelled: true }, 'It is a seat of RUN-12.Nothing is left to give back of WOW-7.', /when an admin closes the run|costs/],
+] as const) {
+  test(`a dispute of a seat says what is left of it: ${gives_back.gold} and ${gives_back.balance}${gives_back.is_cancelled ? ', cancelled' : run.is_closed ? ', closed' : ''}`, async ({ page }) => {
+    const panel = await openDispute(page, { run: { name: 'RUN-12', price: 1200000, ...run }, gives_back });
+
+    await expect(panel).toContainText(says);
+    await expect(panel).not.toContainText(not);
+  });
+}
+
 test('a dispute of an order of theirs gives gold back with another admin', async ({ page }) => {
   const panel = await openDispute(page, { is_own: true });
 

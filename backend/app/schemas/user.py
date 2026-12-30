@@ -38,6 +38,11 @@ class UserSelfUpdate(BaseModel):
     email_marketing: bool | None = None
     wow_roles: list[str] | None = None
 
+    @field_validator("battle_tag", "email")
+    @classmethod
+    def empty_is_none(cls, v: str | None) -> str | None:
+        return (v or "").strip() or None
+
     @field_validator("wow_roles")
     @classmethod
     def validate_wow_roles(cls, v: list[str] | None) -> list[str] | None:

@@ -628,7 +628,7 @@ class TestDisputeResolution:
 
         assert page["resolution"] == {
             "type": listed.pop("resolution_type"), "notes": listed.pop("resolution_notes"),
-            "refund_amount": listed.pop("refund_amount"), "resolved_at": listed.pop("resolved_at"),
+            "refund_amount": listed.pop("refund_amount"), "refund_balance": listed.pop("refund_balance"), "resolved_at": listed.pop("resolved_at"),
         }
         assert {key: page.get(key) for key in listed} == listed
 

@@ -274,3 +274,16 @@ async def test_the_button_of_the_last_payout_closes_it_in_the_same_way(
     assert ticket.deleted is not keeps
     assert [message.embed.title for message in ticket.sent][1:] == ([] if keeps else ["🔒 Order Completed"])
     assert fake_api.called("update_order") == ([] if keeps else [forgets(ticket)])
+
+
+async def test_the_boosters_hear_it_also_if_the_customer_is_not_in_discord(booster_cog, fake_api, make_order, booster_member, customer_member):
+    """An admin cancelled the order and deleted the account: its Discord ID is of nobody."""
+    fake_api.responses["list_orders"] = [make_order(
+        status="cancelled", customer_discord_id="123456789012345", booster_discord_id=str(booster_member.id), cancellation_dm_sent=False,
+    )]
+
+    await booster_cog.check_cancellations_task.coro(booster_cog)
+
+    message, = booster_member.dms
+    assert "WOW-0001" in message["embed"].description and customer_member.dms == []
+    assert len(fake_api.called("mark_cancellation_dm_sent")) == 1

@@ -164,3 +164,19 @@ async def test_booster_can_access_booster_endpoints(booster_client):
     """A booster can access booster-accessible endpoints (200)."""
     resp = await booster_client.get("/booster-payments/my-payments")
     assert resp.status_code == 200
+
+
+@pytest.mark.parametrize("emptied", [None, "", "  "], ids=["nothing", "an empty field", "only spaces"])
+async def test_somebody_takes_off_their_email_and_their_battle_tag(emptied, customer_client, customer_user, db_session):
+    """What was emptied in Settings stayed as it was."""
+    saved = await customer_client.patch("/auth/me", json={"email": "one@example.com", "battle_tag": "One#1234"})
+    assert (saved.json()["email"], saved.json()["battle_tag"]) == ("one@example.com", "One#1234")
+
+    # What is not sent stays
+    saved = await customer_client.patch("/auth/me", json={"email_marketing": True})
+    assert (saved.json()["email"], saved.json()["battle_tag"], saved.json()["email_marketing"]) == ("one@example.com", "One#1234", True)
+
+    saved = await customer_client.patch("/auth/me", json={"email": emptied, "battle_tag": emptied, "email_marketing": None})
+
+    assert saved.status_code == 200, saved.text
+    assert (saved.json()["email"], saved.json()["battle_tag"], saved.json()["email_marketing"]) == (None, None, True)

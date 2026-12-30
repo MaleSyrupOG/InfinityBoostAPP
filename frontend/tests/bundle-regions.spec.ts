@@ -26,7 +26,8 @@ async function open(page: Page, path: string, { soldOut = false, bundle: changes
   await page.route((url) => url.origin === 'http://localhost:8000', async (route) => {
     const { pathname, searchParams } = new URL(route.request().url());
     // As the API: the price is the one of the region that was asked for.
-    const bundle = { ...BUNDLE, ...changes, price: price ?? PRICES[searchParams.get('region') ?? 'eu'], is_available: left };
+    const asked = PRICES[searchParams.get('region') ?? 'eu'];
+    const bundle = { ...BUNDLE, regular_price: asked ? asked + 20000 : null, ...changes, price: price ?? asked, is_available: left };
     const isOrder = pathname === '/orders/' && route.request().method() === 'POST';
     if (isOrder) sent.push(route.request().postDataJSON());
     if (isOrder && newPrice && !price) {
@@ -112,14 +113,28 @@ test('a bundle that somebody else bought while the form was open is no longer of
   await expect(order(page)).toHaveCount(0);
 });
 
-for (const { discount, text } of [
-  { discount: { discount_type: 'flat', discount_value: 20000 }, text: 'You save 20,000g!' },
-  { discount: { discount_type: 'percentage', discount_value: 20 }, text: 'You save 30,000g (20% off)!' },
+for (const { discount, text, badge } of [
+  { discount: { discount_type: 'flat', discount_value: 20000 }, text: 'You save 20,000g!', badge: 'SAVE 20,000g' },
+  { discount: { discount_type: 'percentage', discount_value: 20, regular_price: 150000 }, text: 'You save 30,000g (20% off)!', badge: 'SAVE 20%' },
+  // What the admin wrote is not what its services cost one by one
+  { discount: { discount_type: 'percentage', discount_value: 50, regular_price: 150000 }, text: 'You save 30,000g (20% off)!', badge: 'SAVE 20%' },
+  { discount: { discount_type: 'flat', discount_value: 90000, regular_price: 150000 }, text: 'You save 30,000g!', badge: 'SAVE 30,000g' },
 ]) {
-  test(`the page says a ${discount.discount_type} discount as what it is`, async ({ page }) => {
+  test(`the page says a ${discount.discount_type} discount of ${discount.discount_value} as what it is`, async ({ page }) => {
     await open(page, '/bundle/bundle-1', { bundle: discount });
 
     await expect(page.getByText(/You save/)).toHaveText(text);
+    await expect(page.getByText(badge, { exact: true })).toBeVisible();
+    await expect(page.getByText('Regular Price').locator('..')).toContainText(`${('regular_price' in discount ? 150000 : 140000).toLocaleString('en-US')}g`);
+  });
+}
+
+for (const path of ['/bundle/bundle-1', '/bundles']) {
+  test(`without a price for each of its services, ${path} says no regular price and no saving`, async ({ page }) => {
+    await open(page, path, { bundle: { regular_price: null } });
+
+    await expect(page.getByText('120,000g', { exact: true }).first()).toBeVisible();
+    await expect(page.getByText(/You save|SAVE|Regular Price/)).toHaveCount(0);
   });
 }
 

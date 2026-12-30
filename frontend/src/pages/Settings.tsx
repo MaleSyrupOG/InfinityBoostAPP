@@ -1,17 +1,32 @@
 import { useState } from 'react'
 import { useAuth } from '../context/AuthContext'
-import { authApi } from '../services/api'
+import { authApi, type User } from '../services/api'
 import { hasRole } from '../services/api/auth'
+import InfinityLoader from '../components/InfinityLoader'
 import { SEO } from '../components/SEO'
 import { GAME_ROLES } from '../utils/wow-constants'
 
 export default function Settings() {
-  const { user, refreshUser } = useAuth()
-  const [email, setEmail] = useState(user?.email || '')
-  const [battleTag, setBattleTag] = useState(user?.battle_tag || '')
-  const [emailOrderUpdates, setEmailOrderUpdates] = useState(user?.email_order_updates ?? true)
-  const [emailMarketing, setEmailMarketing] = useState(user?.email_marketing ?? false)
-  const [selectedRoles, setSelectedRoles] = useState<string[]>(user?.wow_roles || [])
+  const { user, isLoading } = useAuth()
+
+  if (!user) {
+    return (
+      <div className="container mx-auto px-4 py-8">
+        {isLoading ? <InfinityLoader /> : <p className="text-gray-400">Please log in to access settings.</p>}
+      </div>
+    )
+  }
+  return <SettingsForm key={user.id} user={user} />
+}
+
+/** It starts with what the account has, so it waits for it: what is empty here is taken off the account when it is saved. */
+function SettingsForm({ user }: { user: User }) {
+  const { refreshUser } = useAuth()
+  const [email, setEmail] = useState(user.email || '')
+  const [battleTag, setBattleTag] = useState(user.battle_tag || '')
+  const [emailOrderUpdates, setEmailOrderUpdates] = useState(user.email_order_updates ?? true)
+  const [emailMarketing, setEmailMarketing] = useState(user.email_marketing ?? false)
+  const [selectedRoles, setSelectedRoles] = useState<string[]>(user.wow_roles || [])
   const [isSaving, setIsSaving] = useState(false)
   const [saveMessage, setSaveMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null)
 
@@ -21,8 +36,8 @@ export default function Settings() {
 
     try {
       await authApi.updateMe({
-        email: email || undefined,
-        battle_tag: battleTag || undefined,
+        email: email.trim() || null,
+        battle_tag: battleTag.trim() || null,
         email_order_updates: emailOrderUpdates,
         email_marketing: emailMarketing,
         ...(isBooster ? { wow_roles: selectedRoles } : {}),
@@ -36,14 +51,6 @@ export default function Settings() {
 
     setIsSaving(false)
     setTimeout(() => setSaveMessage(null), 3000)
-  }
-
-  if (!user) {
-    return (
-      <div className="container mx-auto px-4 py-8">
-        <p className="text-gray-400">Please log in to access settings.</p>
-      </div>
-    )
   }
 
   const isBooster = hasRole(user, 'booster') || hasRole(user, 'admin')

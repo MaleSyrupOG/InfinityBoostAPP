@@ -360,6 +360,15 @@ def _team_of(bundle: Bundle) -> dict:
     return {"required_boosters": team.boosters, "role_template": team.roles}
 
 
+def _regular_price(bundle: Bundle, region: str) -> int | None:
+    """What its services cost there one by one. None if it is not known, because one of them is not sold there or comes with options, which
+    have a price of their own, or if the bundle saves nothing."""
+    prices = [item.service.get_price(region) * item.quantity for item in bundle.sorted_items if item.service and not item.preset_options]
+    if len(prices) < len(bundle.items) or not all(prices):
+        return None
+    return total if (total := sum(prices)) > bundle.get_price(region) > 0 else None
+
+
 @router.get("/bundles", response_model=dict)
 async def get_bundles(
     region: str = Query(default="eu"),
@@ -380,6 +389,7 @@ async def get_bundles(
                 "discount_type": b.discount_type,
                 "discount_value": b.discount_value,
                 "price": b.get_price(region),
+                "regular_price": _regular_price(b, region),
                 "price_eu": b.price_eu,
                 "price_us": b.price_us,
                 "price_kr": b.price_kr,
@@ -477,6 +487,7 @@ async def get_bundle(
         "discount_type": bundle.discount_type,
         "discount_value": bundle.discount_value,
         "price": bundle.get_price(region),
+        "regular_price": _regular_price(bundle, region),
         "starts_at": bundle.starts_at,
         "ends_at": bundle.ends_at,
         "max_purchases": bundle.max_purchases,

@@ -591,6 +591,29 @@ async def test_what_goes_back_of_a_seat_is_only_for_its_customer(api, tickets, c
     assert "50,000" not in str(tickets[0].sent[0].embed.to_dict())
 
 
+async def test_the_customer_reads_once_what_goes_back_and_how(api, tickets, customer_member):  # noqa: F811
+    """The channel has the whole amount. With what it goes back is for who paid it."""
+    says = "100,000g goes back to you. A dispute decided it. An admin gives you 60,000g in the game. 40,000g of balance is in your account again."
+
+    await resolved(resolution_type="full_refund", resolution_notes="We looked at it", refund_amount=100_000, for_customer=says)
+    await finish(tickets[0])
+
+    assert embed_fields(customer_member.dms[0]["embed"]) == {"Resolution": "Full Refund", "Refund": says}
+    assert embed_fields(tickets[0].sent[0].embed)["Refund Amount"] == "100,000g"
+    assert "balance" not in str(tickets[0].sent[0].embed.to_dict())
+
+
+async def test_a_customer_for_whom_an_admin_opened_it_opens_their_order(api, tickets, customer_member, booster_member):  # noqa: F811
+    """The dispute is not in their list, and its page is not for them. The booster it is about reads it."""
+    await resolved(for_customer="5,000g goes back to you", customer_page=f"/lookup?order={NUMBER}")
+    await finish(tickets[0])
+
+    theirs = customer_member.dms[0]["embed"]
+    assert theirs.url == f"https://app.test/lookup?order={NUMBER}" and "/disputes" not in str(theirs.to_dict())
+    for embed in (booster_member.dms[0]["embed"], tickets[0].sent[0].embed):
+        assert embed.url == "https://app.test/disputes?dispute=d-1"
+
+
 async def test_the_channel_closes_also_when_discord_refuses_its_message(api, tickets, monkeypatch):  # noqa: F811
     async def refuse(*args, **kwargs):
         raise forbidden()

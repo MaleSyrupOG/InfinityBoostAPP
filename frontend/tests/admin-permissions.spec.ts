@@ -264,9 +264,11 @@ for (const permissions of [['MANAGE_USERS'], ['MANAGE_USERS', 'MANAGE_TIERS']]) 
 }
 
 test('an admin reads why somebody cannot be deleted', async ({ page }) => {
-  const why = 'Seller brought orders, and their gold and their history say who. Ban them instead';
+  // Something can be open since they read the question
+  const why = 'This account cannot be deleted yet. An order is not over: WOW-1.';
   await open(page, '/admin/people/users', ['MANAGE_USERS'], { '/admin/users': [SELLER] });
-  await page.route('http://localhost:8000/admin/users/user-2', (route) => route.fulfill({ status: 400, json: { detail: why } }));
+  await page.route('http://localhost:8000/admin/users/user-2/deletion', (route) => route.fulfill({ json: { open: [], has_history: true, balance: 0 } }));
+  await page.route('http://localhost:8000/admin/users/user-2', (route) => route.fulfill({ status: 409, json: { detail: why } }));
   await page.getByRole('row').filter({ hasText: 'Seller' }).click();
 
   await page.getByRole('button', { name: 'Delete User' }).click();

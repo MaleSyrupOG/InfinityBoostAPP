@@ -10,6 +10,13 @@ export function formatGoldCompact(amount: number): string {
   return `${compact.format(amount)} gold`
 }
 
+/** What a dispute gave back, and how much of it was balance, which is in the account of the customer again. */
+export function refunded({ refund_amount, refund_balance }: { refund_amount: number | null; refund_balance?: number | null }): string {
+  const all = formatGold(refund_amount ?? 0)
+  if (!refund_balance) return all
+  return refund_balance === refund_amount ? `${all} as balance` : `${all}, ${formatGold(refund_balance)} of it as balance`
+}
+
 type Priced = { total_gold: number; needs_price?: boolean; paid_with_balance?: boolean }
 
 /** Nothing is left to send: gold the platform owed the customer covered the whole price. */

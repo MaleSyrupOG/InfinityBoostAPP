@@ -1,4 +1,6 @@
-"""An error of the database carries the values of what it could not save. None of them reaches a log."""
+"""An error of the database carries the values of what it could not save. None of them reaches a log. Neither does an address of the
+internet, nor whose page it was in what the monitoring counts.
+"""
 
 from __future__ import annotations
 
@@ -13,6 +15,7 @@ from sqlalchemy.exc import DBAPIError
 
 from app import database
 from app.logging_config import setup_logging
+from app.metrics import REQUEST_COUNT, REQUEST_DURATION
 from app.models.user import User
 
 BUYER = {"discord_id": "900000000000000555", "discord_username": "Secret\nBuyer"}  # a text can have two lines
@@ -85,3 +88,59 @@ async def test_the_server_writes_the_same_error_without_its_values(customer_user
     text = out.getvalue()
     assert [value for value in VALUES if value in text] == []
     assert "Traceback" in text and "ix_users_discord_id" in text
+
+
+# ------------------------------------------------------------------------------- the address of who asks
+
+
+@pytest.mark.parametrize("address", [
+    "203.0.113.7", "2001:db8:85a3::8a2e:370:7334", "2001:0DB8:85A3:0000:0000:8A2E:0370:7334", "2001:db8::", "fe80::1", "::1",
+    "::ffff:203.0.113.7", "2001:db8:1:2:3:4:5:6",
+])
+@pytest.mark.parametrize("written", ["from IP {}", "from IP {}, port 443", "[{}]:443 closed", "It was {}.", "ip={}:", "{}", "ip:{}", "{}:52344 - GET"])
+async def test_no_address_reaches_a_log(address, written):
+    with _application_log(debug=True) as out:
+        logging.getLogger("app.anything").warning(written.replace("{}", "%s"), address)
+        logging.getLogger("app.anything").warning("%s", written.format(address))
+        logging.getLogger("app.anything").warning(written.format(address))
+
+    assert address not in out.getvalue()
+    assert out.getvalue().count("[REDACTED_IP]") == 3
+    assert "::ffff" not in out.getvalue()
+
+
+@pytest.mark.parametrize("text", [
+    "It started at 12:34:56", "2026-12-30T13:08:11", "aa:bb:cc:dd:ee:ff", "std::vector", "a :: b", "[SLA] 3:1", "face: be", "{'a': 1}",
+    "the keys booster:reviews:abc:1", "http://localhost:8000/orders", "at:12:34:56", "og:booster:12",
+])
+async def test_what_only_looks_like_an_address_stays(text):
+    with _application_log(debug=True) as out:
+        logging.getLogger("app.anything").warning("%s", text)
+
+    assert text in out.getvalue()
+
+
+# ------------------------------------------------------------------------------- what the monitoring keeps
+
+
+def _counted(metric) -> set[str]:
+    return {sample.labels["endpoint"] for family in metric.collect() for sample in family.samples}
+
+
+async def test_the_monitoring_keeps_the_route_and_not_who_it_was_for(client, bot_client, customer_client, admin_client, customer_user):
+    """The path of a request can have the Discord ID of somebody, the number of their order or its code."""
+    secret = "900000000000777001"
+    for metric in (REQUEST_COUNT, REQUEST_DURATION):
+        metric.clear()
+
+    await bot_client.get(f"/bot/users/{secret}/profile")
+    await bot_client.get(f"/bot/orders/WOW-{secret}/payment")
+    await admin_client.delete(f"/admin/users/{customer_user.id}x")
+    await client.get(f"/nothing-here/{secret}")
+    await client.get(f"/uploads/services/{secret}.png")
+    assert (await customer_client.get("/auth/me")).status_code == 200
+
+    for metric in (REQUEST_COUNT, REQUEST_DURATION):
+        endpoints = _counted(metric)
+        assert not [one for one in endpoints if secret in one or str(customer_user.id) in one]
+        assert {"/auth/me", "/bot/orders/{order_number}/payment", "/admin/users/{user_id}", "/uploads/services", "no route"} <= endpoints

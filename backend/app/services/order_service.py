@@ -544,7 +544,9 @@ async def owed_refunds(db: AsyncSession) -> int:
     cancelled = select(func.sum(Order.gold_paid)).where(Order.status == OrderStatus.CANCELLED, Order.gold_paid > 0)
     decided = (
         select(
-            Dispute.order_id, func.sum(Dispute.refund_amount).label("gold"), func.min(Dispute.created_at).label("since"),
+            # What was balance is in their account since then
+            Dispute.order_id, func.sum(Dispute.refund_amount - func.coalesce(Dispute.refund_balance, 0)).label("gold"),
+            func.min(Dispute.created_at).label("since"),
         )
         .where(Dispute.status.in_([DisputeStatus.RESOLVED, DisputeStatus.CLOSED]), Dispute.refund_amount > 0)
         .group_by(Dispute.order_id).subquery()
@@ -585,10 +587,14 @@ async def platform_earnings(db: AsyncSession) -> int:
     advertiser = func.coalesce(func.floor(Order.gold_paid * order_rate_column() / 10000), 0)  # none without one
     # What goes back of a seat is of its customer since it is closed, and not since they have it
     gold = case((Order.raid_run_id.is_not(None), func.least(Order.gold_paid, Order.total_gold)), else_=Order.gold_paid)
-    paid = gold + Order.affiliate_balance_used + Order.loyalty_balance_used
+    # The balance that a dispute gave back paid nothing. A seat says it by itself
+    back = func.coalesce(
+        select(func.sum(Dispute.refund_balance)).where(Dispute.order_id == Order.id, Order.takes_a_booster).correlate(Order).scalar_subquery(), 0,
+    )
+    paid = gold + Order.affiliate_balance_used + Order.loyalty_balance_used - back
     kept = select(func.sum(paid - boosters - advertiser)).where(Order.status == OrderStatus.COMPLETED)
     affiliates = select(func.sum(AffiliateEarning.commission_gold)).where(AffiliateEarning.status != "cancelled")
-    friends = select(func.sum(2 * Referral.reward_amount))  # each of the two gets it
+    friends = select(func.sum(2 * Referral.reward_amount - Referral.reward_not_given))  # each of the two gets it, if they are still there
     milestones = select(func.sum(CustomerMilestoneAchievement.reward_value)).where(
         CustomerMilestoneAchievement.reward_type == "bonus_gold", CustomerMilestoneAchievement.reward_applied,
     )

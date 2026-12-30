@@ -2432,6 +2432,112 @@ async def check_friend_reward():
         assert (await api.confirm_booster_payment(str(boosts), payment["payment_code"]))["success"]
     print("OK /referral and /apply-referral without an account, the gold of both with the first order that the friend makes, and "
           "none with the one of an advertiser")
+    return new, order_id
+
+
+async def told_by(route, **which):
+    """The notices of a kind that Discord was sent, with these values in them."""
+    async with bot.api_client.session.get("http://127.0.0.1:8080/local/events") as response:
+        response.raise_for_status()
+        return [body for name, body in (await response.json())["told"] if name == route and which.items() <= body.items()]
+
+
+async def check_dispute_with_balance():
+    """An order that gold and balance paid: its dispute gives back the two, and its customer reads how in Discord. It is cancelled after
+    that: the balance does not come twice, and the gold comes with the receipt of every cancelled order."""
+    api, part = bot.shared_api, 1_000
+    async with web_client() as web:
+        (owner, page), (boss, _) = [await sign_in(web, one) for one in ("customer", "admin")]
+
+        async def call(session, method, path, **body):
+            async with web.request(method, path, headers=session, json=body or None) as response:
+                assert response.status == 200, (path, response.status, await response.text())
+                return await response.json()
+
+        async def balance():
+            return (await call(owner, "GET", "/customer/loyalty-balance"))["balance"]
+
+        before = await balance()
+        assert before >= part, "The gold of check_friend_reward did not arrive"
+        order = await call(
+            owner, "POST", "/orders/", service_id=SERVICE, character_name="Disputecheck", character_realm="Silvermoon", faction="horde", region="eu",
+            use_loyalty_balance=True, loyalty_balance_amount=part,
+        )
+        number, gold = order["order_number"], order["total_gold"]
+        try:
+            assert await balance() == before - part
+            # On the web: the API takes a few payments a minute from each address, and the bot has written down the ones of the other checks
+            await call(boss, "POST", "/transactions", order_number=number, type="payment", gold_amount=gold, character_received="Localtest",
+                       realm_received="Silvermoon", payment_code=order["verification_code"])
+            dispute = await call(
+                owner, "POST", "/operations/disputes", order_id=order["id"], category="timing", subject="Nobody came", description="I have waited for two days",
+            )
+            listed = next(one for one in (await call(boss, "GET", "/operations/disputes"))["disputes"] if one["id"] == dispute["id"])
+            assert listed["gives_back"] == {"gold": gold, "balance": part, "is_cancelled": False}, listed
+            solved = await call(boss, "POST", f"/operations/disputes/{dispute['id']}/resolve", resolution_type="full_refund", resolution_notes="They are right about it")
+            assert solved["refund_amount"] == gold + part and await balance() == before, solved
+            assert (await call(boss, "GET", f"/orders/{order['id']}"))["gold_to_give"] == gold  # until an admin writes it down there
+            told, = await told_by("dispute-resolved", order_number=number)
+            assert f"An admin gives you {gold:,}g in the game. {part:,}g of balance is in your account again." in told["for_customer"], told
+        finally:
+            await cancel(number)
+        assert await balance() == before
+        order = await api.get_order(number)
+        assert (order["refund"]["status"], order["refund"]["amount"]) == ("pending", gold), order
+        back = await call(boss, "POST", f"/orders/{order['id']}/refund/send", amount=gold)
+        assert (await call(owner, "POST", f"/orders/{order['id']}/refund/confirm", code=back["code"]))["status"] == "refunded"
+    print("OK a dispute gives back the gold and the balance of an order, once, and its customer reads how in Discord")
+
+
+async def check_deleted_account(friend, order_id):
+    """The friend of check_friend_reward, who only has Discord: an admin deletes them, their orders stay without them, the server is told to
+    take them out without their name, their application goes from the channel of the staff, and a command of theirs finds somebody new."""
+    from webhook_handlers import handle_application_result
+
+    api, staff = bot.shared_api, FakeChannel(45, "applications")
+    applied, why_not = await bot.applications_api.submit_booster_application({
+        "discord_id": str(friend), "discord_username": "Friendcheck", "character_name": "Friendcheck", "character_realm": "Silvermoon", "region": "EU",
+        "experience_description": "I have played for ten years, in every raid", "specialties": ["raid"], "hours_per_week": 10,
+    })
+    assert applied, why_not
+    shown = await staff.send(content="Friendcheck wants to be a booster")
+    assert await bot.applications_api.application_shown(False, applied["id"], str(shown.id)) == "saved"
+    async with web_client() as web:
+        boss, _ = await sign_in(web, "admin")
+
+        async def call(method, path):
+            async with web.request(method, path, headers=boss) as response:
+                assert response.status == 200, (path, response.status, await response.text())
+                return await response.json()
+
+        order = await call("GET", f"/orders/{order_id}")
+        who, number = order["customer_id"], order["order_number"]
+        panel = await call("GET", "/transactions/stats/summary")
+        asked = await call("GET", f"/admin/users/{who}/deletion")
+        assert asked["open"] == [] and asked["has_history"] and asked["balance"] > 0, asked
+        await call("DELETE", f"/admin/users/{who}")
+
+        kept = await call("GET", f"/orders/{order_id}")
+        assert (kept["customer_discord_username"], kept["character_name"], kept["total_gold"], kept["gold_paid"]) == (
+            "Deleted user", "Deleted", order["total_gold"], order["gold_paid"]), kept
+        assert kept["customer_id"] != who and await call("GET", "/transactions/stats/summary") == panel
+        kick, = await told_by("user-kick", discord_id=str(friend))
+        assert kick["discord_username"] == "Deleted user", kick
+        gone, = await told_by("application-result", discord_message_id=str(shown.id))
+        request = SimpleNamespace(headers={"X-Bot-Key": Config.BOT_API_KEY}, json=AsyncMock(return_value=gone))
+        with patch.object(Config, "BOOSTER_APPLICATIONS_CHANNEL_ID", staff.id), patch.object(bot, "get_guild", return_value=FakeGuild([staff], [])):
+            assert (await handle_application_result(request)).status == 200
+        assert shown.deleted and gone["discord_id"] is None, gone
+        # The commands of the admins that show the order, and one of the person themselves
+        for command, written in (("admin orders", ("completed",)), ("admin payments", (number,)), ("admin summary", ())):
+            answer = (await invoke(command, "admin", *written)).followup.send.call_args.kwargs
+            assert "Friendcheck" not in str(answer["embed"].to_dict()), answer
+        assert (await api.get_order(number))["character_name"] == "Deleted"
+        reply = (await invoke("profile", None, user_id=friend)).followup.send.call_args.kwargs["embed"]
+        assert {field.name: field.value for field in reply.fields}["Total Orders"] == "0", reply.to_dict()
+        new = await api.get_referral(SimpleNamespace(id=friend, name="Local Customer", display_avatar=None, avatar=None))
+        assert new["used"] is None and not new["referrals"], new
+    print("OK an account that is deleted leaves its orders as they were, without who it was, and whoever comes back is somebody new")
 
 
 def labels(view):
@@ -3451,7 +3557,9 @@ async def main():
         await check_booking_rules()
         await check_advertiser_collects()
         await check_permissions()
-        await check_friend_reward()
+        friend = await check_friend_reward()
+        await check_dispute_with_balance()
+        await check_deleted_account(*friend)
         await check_example_run()
         await check_raid_runs()
         await check_raid_boosters()

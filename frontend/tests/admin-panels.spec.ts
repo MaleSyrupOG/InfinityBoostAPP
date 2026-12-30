@@ -75,6 +75,72 @@ const menu = (page: Page) => page.getByRole('navigation').filter({ hasText: 'All
 
 // ------------------------------------------------------------------------------------------------- the disputes
 
+test('from a dispute to the gold that was given: the order says how much is left, and takes it off', async ({ page }) => {
+  const order = { ...ORDER, status: 'completed', gold_to_give: 0 };
+  let dispute: object = { ...DETAIL, ...DISPUTE, run: null, gives_back: { gold: 50000, balance: 0, is_cancelled: false } };
+  const { asked } = await as(page, '/admin/orders/disputes?dispute=dispute-1', {
+    [`/orders/${ID}`]: () => ({ json: order }), '/operations/disputes/dispute-1': () => ({ json: dispute }),
+    'POST /operations/disputes/dispute-1/resolve': () => { order.gold_to_give = 50000; dispute = SETTLED; return { json: {} }; },
+    'POST /transactions': ({ gold_amount }: { gold_amount: number }) => { order.gold_to_give -= gold_amount; order.gold_paid -= gold_amount; return { json: {} }; },
+  });
+  // The order was open before: what it said then is not what it says now
+  const panel = page.getByRole('dialog', { name: 'Half of the keys' }), link = panel.getByRole('link', { name: 'WOW-0020' });
+  await link.click();
+  await expect(page.getByRole('heading', { name: /WOW-0020/ })).toBeVisible();
+  await expect(page.getByRole('form', { name: 'Gold of a dispute' })).toHaveCount(0);
+  await page.goBack();
+  await expect(panel).toContainText('Give the gold in the game, and write it down in the order as a refund.');
+  await panel.locator('select[name=resolution_type]').selectOption('Full Refund');
+  await panel.getByPlaceholder('Describe the resolution in detail...').fill('They are right about it');
+  await panel.getByRole('button', { name: 'Resolve Dispute' }).click();
+  await expect(page.getByText('Dispute resolved')).toBeVisible();
+  await page.getByRole('row').filter({ hasText: 'Half of the keys' }).click();
+  await link.click();
+
+  const form = page.getByRole('form', { name: 'Gold of a dispute' });
+  await expect(form).toContainText('A dispute gave back 50,000g of this order');
+  await expect(form.getByLabel('Gold that you gave')).toHaveValue('50000');
+  await expect(form.getByLabel('Character that got it')).toHaveValue('Árthás');
+  await form.getByLabel('Gold that you gave').fill('20000');
+  await form.getByRole('button', { name: 'Write Down the Refund' }).click();
+  await expect(form).toContainText('A dispute gave back 30,000g of this order');
+  await expect(form.getByLabel('Gold that you gave')).toHaveValue('30000');
+  await form.getByRole('button', { name: 'Write Down the Refund' }).click();
+  await expect(form).toHaveCount(0);
+
+  const refund = { order_id: ID, type: 'refund', character_received: 'Árthás', realm_received: 'Argent Dawn' };
+  expect(asked.filter(({ method, path }) => method === 'POST' && path === '/transactions').map(({ body }) => body)).toEqual([
+    { ...refund, gold_amount: 20000 }, { ...refund, gold_amount: 30000 },
+  ]);
+});
+
+test('only an admin of the payments writes down the gold of a dispute, and not of their own order', async ({ page }) => {
+  const order = { ...ORDER, status: 'completed', gold_to_give: 50000 };
+  for (const [user, more, says] of [
+    [{ ...ADMIN, admin_permissions: ['MANAGE_ORDERS'] }, {}, 'An admin of the payments writes it down'], [ADMIN, { customer_id: ADMIN.id }, 'It is your own order'],
+  ] as const) {
+    await page.unrouteAll({ behavior: 'ignoreErrors' });
+    await as(page, `/admin/orders/${ID}`, { [`/orders/${ID}`]: { ...order, ...more } }, user);
+
+    await expect(page.getByText('A dispute gave back 50,000g of this order')).toBeVisible();
+    await expect(page.getByText(says)).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Write Down the Refund' })).toHaveCount(0);
+  }
+});
+
+test('a refund that is refused says why, and keeps what was written', async ({ page }) => {
+  await as(page, `/admin/orders/${ID}`, {
+    [`/orders/${ID}`]: { ...ORDER, status: 'completed', gold_to_give: 50000 },
+    'POST /transactions': () => ({ status: 400, json: { detail: 'A refund cannot be of more gold than the customer has paid: 0g' } }),
+  });
+  const form = page.getByRole('form', { name: 'Gold of a dispute' });
+  await form.getByLabel('Its realm').fill('Silvermoon');
+  await form.getByRole('button', { name: 'Write Down the Refund' }).click();
+
+  await expect(form.getByRole('alert')).toHaveText('A refund cannot be of more gold than the customer has paid: 0g');
+  await expect(form.getByLabel('Its realm')).toHaveValue('Silvermoon');
+});
+
 test('Disputes is in the menu of Orders with the number of the open ones, and Command Center opens it', async ({ page }) => {
   await as(page, '/admin');
   const link = menu(page).getByRole('link', { name: /Disputes/ });

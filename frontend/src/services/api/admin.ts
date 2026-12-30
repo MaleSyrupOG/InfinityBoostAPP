@@ -221,6 +221,9 @@ export const adminApi = {
   // `discord`: whether Discord did it too. Here it is done in any case.
   banUser: (id: string, ban: boolean, reason?: string) =>
     api.post<{ message: string; discord: boolean; has_gold?: string | null }>(`/admin/users/${id}/ban`, null, { params: { ban, reason } }),
+  // `open`: why they cannot be deleted yet. `has_history`: their orders stay without them. `balance`: what they lose with the account.
+  beforeDeleting: (id: string) =>
+    api.get<{ open: string[]; has_history: boolean; balance: number }>(`/admin/users/${id}/deletion`),
   deleteUser: (id: string) =>
     api.delete<{ message: string; discord: boolean }>(`/admin/users/${id}`),
   overrideTier: (userId: string, newTier: string, reason?: string) =>
