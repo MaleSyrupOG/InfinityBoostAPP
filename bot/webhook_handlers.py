@@ -9,7 +9,7 @@ import looks
 from addon_text import FIELD
 from cogs.applications import tell_rejected, welcome
 from cogs.base import server
-from cogs.orders import add_how_to_pay, add_payment_deadline, sent_button
+from cogs.orders import how_its_payment_is
 from config import Config
 from ticket_access import kind_of_ticket, order_ticket, saved_channel, take_out
 from validation import as_text
@@ -670,12 +670,14 @@ async def handle_admin_notice(request):
 
 
 async def handle_payment_details(request):
-    """The ticket of a payment said to wait for an admin, because no character received the gold of its region and faction.
-    Now there is one: say it, and call the customer."""
+    """How the payment of an order is has changed, and its ticket says what it was before: a character receives the gold of its region
+    and faction now, somebody else receives it, or its customer says that they paid the advertiser who collects it. The API says how
+    it is."""
     if not _verify_api_key(request.headers.get("X-Bot-Key")):
         return web.json_response({"error": "Unauthorized"}, status=401)
     try:
-        number = (await request.json())["order_number"]
+        data = await request.json()
+        number, not_to = data["order_number"], data.get("not_to")
     except (json.JSONDecodeError, KeyError, TypeError) as e:
         logger.warning("[Webhook] Payment details bad payload: %s", e)
         return web.json_response({"error": "Invalid request payload"}, status=400)
@@ -686,16 +688,12 @@ async def handle_payment_details(request):
     if not guild:
         return web.json_response({"error": "Discord is not available"}, status=503)
     channel = saved_channel(guild, order)
-    if not payment.get("pay_to") or channel is None or kind_of_ticket(channel, number) != "payment":
+    says = how_its_payment_is(number, order, payment, not_to)
+    if says is None or channel is None or kind_of_ticket(channel, number) != "payment":
         return web.json_response({"success": True, "delivered": False})  # it was paid, or nobody pays there any more
-    embed = discord.Embed(
-        title="Where to Send Your Gold", description=f"You can pay order **{number}** now.", color=discord.Color.gold(),
-    )
-    view = sent_button(number, order["customer_discord_id"], payment)
-    add_how_to_pay(embed, number, payment)
-    add_payment_deadline(embed, order, has_button=view is not None)
+    called, message = says
     try:
-        await channel.send(f"<@{order['customer_discord_id']}>", embed=embed, view=view)
+        await channel.send(called, **message)
     except discord.HTTPException as e:
         logger.error("[Webhook] Could not write how to pay in the ticket of %s: %s", number, e)
         return web.json_response({"success": True, "delivered": False})

@@ -14,6 +14,7 @@ from fastapi import BackgroundTasks
 from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.models.advertiser_payment import AdvertiserPayment, AdvertiserPaymentStatus
 from app.models.audit import AuditAction, AuditLog
 from app.models.order import Order, OrderBooster, OrderStatus, OrderTransitionHistory, _utc_now_naive
 from app.models.transaction import Transaction, TransactionType
@@ -106,16 +107,20 @@ async def _boosters(db: AsyncSession, before: datetime) -> list[Waiting]:
 
 async def _advertisers(db: AsyncSession, before: datetime) -> list[Waiting]:
     waiting = []
-    for advertiser in (await db.scalars(select(User).where(User.id.in_(
-        select(Order.advertiser_id).where(
-            Order.status == OrderStatus.COMPLETED, func.coalesce(Order.completed_at, Order.created_at) < before,
-        )
-    )))).all():
+    done = select(Order.advertiser_id).where(
+        Order.status == OrderStatus.COMPLETED, func.coalesce(Order.completed_at, Order.created_at) < before,
+    )
+    paid_back = select(AdvertiserPayment.advertiser_id).where(  # it can be owed to them without any completed order
+        AdvertiserPayment.status == AdvertiserPaymentStatus.CONFIRMED.value, AdvertiserPayment.amount < 0, AdvertiserPayment.confirmed_at < before,
+    )
+    for advertiser in (await db.scalars(select(User).where(or_(User.id.in_(done), User.id.in_(paid_back))))).all():
         late = [(order, gold) for order, gold in await waiting_commissions(db, advertiser) if order.done_at < before]
         if late:
+            numbers = [order.order_number for order, _ in late if order.order_number]
+            back = sum(gold for order, gold in late if not order.order_number)
             waiting.append(Waiting(
-                f"{advertiser.discord_username} (advertiser)", sum(gold for _, gold in late), _of([order.order_number for order, _ in late]),
-                min(order.done_at for order, _ in late), ADVERTISER_PAYS,
+                f"{advertiser.discord_username} (advertiser)", sum(gold for _, gold in late), _of(numbers) if numbers else "that they paid back",
+                min(order.done_at for order, _ in late), ADVERTISER_PAYS, f"with {back:,}g that they paid back" if numbers and back else None,
             ))
     return waiting
 

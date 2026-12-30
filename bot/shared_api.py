@@ -140,10 +140,25 @@ class SharedAPIClient:
         answer = await self._ask("get", f"/bot/orders/{order_number}/payment")
         return answer if answer and "error" not in answer else None
 
-    async def submit_payment(self, order_number: str, discord_id: str) -> dict | None:
+    async def submit_payment(self, order_number: str, discord_id: str, *, paid_advertiser: bool = False) -> dict | None:
         """POST /bot/orders/{order_number}/submit-payment: its customer says that they sent the gold. {"error": reason} if it is
-        not theirs, or if there is nothing to send."""
-        return await self._ask("post", f"/bot/orders/{order_number}/submit-payment", {"discord_id": discord_id})
+        not theirs, or if there is nothing to send. `paid_advertiser`: to its advertiser, also if an admin collects it since then or
+        it was cancelled. The advertiser says it too, that they have it."""
+        return await self._ask("post", f"/bot/orders/{order_number}/submit-payment", {
+            "discord_id": discord_id, **({"paid_advertiser": True} if paid_advertiser else {}),
+        })
+
+    async def get_hand_over(self, order_number: str, discord_id: str) -> dict | None:
+        """GET /bot/orders/{order_number}/hand-over: what its advertiser does with its gold. For anybody else it is not found."""
+        return await self._ask("get", f"/bot/orders/{order_number}/hand-over?discord_id={discord_id}")
+
+    async def hand_over(self, order_number: str, discord_id: str) -> dict | None:
+        """POST /bot/orders/{order_number}/handed-over: its advertiser says that an admin has the gold."""
+        return await self._ask("post", f"/bot/orders/{order_number}/handed-over", {"discord_id": discord_id})
+
+    async def gold_to_hand_over(self, discord_id: str) -> dict | None:
+        """GET /bot/advertiser/orders/{discord_id}: only the ones whose gold they have, or have to collect. None if it fails."""
+        return await self._ask("get", f"/bot/advertiser/orders/{discord_id}?to_do=true")
 
     async def get_gold(self, order_number: str, admin_id: int) -> dict | None:
         """GET /bot/orders/{order_number}/gold, for an admin who writes down its gold or gives it back: whose it is, with the code

@@ -5,7 +5,9 @@ the day it was made, and keeps it whatever changes later.
 """
 
 import json
-from typing import Iterable
+from collections import Counter
+from datetime import datetime
+from typing import Iterable, NamedTuple
 from uuid import UUID
 
 import sqlalchemy as sa
@@ -16,7 +18,7 @@ from sqlalchemy.orm import aliased
 from app.config import get_settings
 from app.models.advertiser_payment import AdvertiserPayment, AdvertiserPaymentStatus
 from app.models.marketing import AFFILIATE_TIERS, AdvertiserTier, TierConfig
-from app.models.order import Order, OrderStatus
+from app.models.order import Order, OrderStatus, OrderTransitionHistory
 from app.models.user import User
 
 
@@ -74,17 +76,23 @@ def order_commission(order, current_rate_bp: int) -> int:
     return calculate_commission(gold, order_rate_bp(order, current_rate_bp))
 
 
+# The order whose commission this is: its advertiser kept it, or paid back what they had kept
+OF_ORDER = sa.func.coalesce(AdvertiserPayment.kept_order_id, AdvertiserPayment.paid_back_order_id)
+ENDED = (OrderStatus.COMPLETED, OrderStatus.CANCELLED)
+
+
 async def paid_out(db: AsyncSession, *advertisers: UUID) -> dict[UUID, int]:
     """The gold of the confirmed payouts of each advertiser, or of these ones, less what they paid back.
 
     What they kept of an order that they collected counts once it is completed or cancelled. Until then it is the same gold as the
-    commission that they will earn: counted before, it would be taken off what they are owed for other orders.
+    commission that they will earn: counted before, it would be taken off what they are owed for other orders. What they paid back of
+    it waits too, or that commission would be paid before the order is completed.
     """
-    ended = sa.or_(AdvertiserPayment.kept_order_id.is_(None), Order.status.in_([OrderStatus.COMPLETED, OrderStatus.CANCELLED]))
+    ended = sa.or_(OF_ORDER.is_(None), Order.status.in_(ENDED))
     whose = [AdvertiserPayment.advertiser_id.in_(advertisers)] if advertisers else []
     rows = await db.execute(
         select(AdvertiserPayment.advertiser_id, sa.func.sum(AdvertiserPayment.amount))
-        .outerjoin(Order, Order.id == AdvertiserPayment.kept_order_id)
+        .outerjoin(Order, Order.id == OF_ORDER)
         .where(AdvertiserPayment.status == AdvertiserPaymentStatus.CONFIRMED.value, ended, *whose)
         .group_by(AdvertiserPayment.advertiser_id)
     )
@@ -106,13 +114,39 @@ async def debts(db: AsyncSession, *advertisers: UUID) -> dict[UUID, int]:
     return {one: owes for one, gold in paid.items() if (owes := settled(earned.get(one, 0), gold)["owes"])}
 
 
+async def _kept(db: AsyncSession, *which) -> dict[UUID, int]:
+    rows = await db.execute(
+        select(OF_ORDER, sa.func.sum(AdvertiserPayment.amount))
+        .where(OF_ORDER.is_not(None), AdvertiserPayment.status == AdvertiserPaymentStatus.CONFIRMED.value, *which).group_by(OF_ORDER)
+    )
+    # Below zero if the hand-over was undone since they paid it back
+    return {order_id: max(0, int(gold)) for order_id, gold in rows}
+
+
 async def kept_of(db: AsyncSession, *orders: UUID) -> dict[UUID, int]:
-    """What its advertiser kept of each one of these orders, if they did."""
-    return {one: gold for one, gold in await db.execute(
-        select(AdvertiserPayment.kept_order_id, AdvertiserPayment.amount).where(
-            AdvertiserPayment.kept_order_id.in_(orders), AdvertiserPayment.status == AdvertiserPaymentStatus.CONFIRMED.value,
-        )
-    )} if orders else {}
+    """What its advertiser kept of each one of these orders, if they did, less what they paid back of it."""
+    return await _kept(db, OF_ORDER.in_(orders)) if orders else {}
+
+
+async def kept_while_they_go_on(db: AsyncSession, advertiser_id: UUID) -> list[tuple[sa.Row, int]]:
+    """The orders of this advertiser that have not ended, with what they have kept of each one. The oldest first."""
+    kept = await _kept(db, AdvertiserPayment.advertiser_id == advertiser_id)
+    orders = await db.execute(
+        select(Order.id, Order.order_number).where(Order.id.in_(kept), Order.status.not_in(ENDED)).order_by(Order.created_at, Order.id)
+    ) if kept else ()
+    return [(order, kept[order.id]) for order in orders if kept[order.id]]
+
+
+async def paid_commissions(db: AsyncSession, *which) -> set[str]:
+    """The orders whose commission is in a confirmed payout, or was kept. Not if they paid all of it back: then it is paid again.
+    `which`: conditions on AdvertiserPayment."""
+    paid, kept = set(), await _kept(db, *which)
+    for order_ids, kept_order_id in await db.execute(select(AdvertiserPayment.order_ids, AdvertiserPayment.kept_order_id).where(
+        AdvertiserPayment.status == AdvertiserPaymentStatus.CONFIRMED.value, AdvertiserPayment.order_ids.is_not(None), *which,
+    )):
+        if kept_order_id is None or kept[kept_order_id]:
+            paid.update(json.loads(order_ids))
+    return paid
 
 
 async def advertiser_totals(db: AsyncSession, advertiser: User) -> dict[str, int]:
@@ -121,12 +155,7 @@ async def advertiser_totals(db: AsyncSession, advertiser: User) -> dict[str, int
     totals = dict.fromkeys(
         ("total_orders", "completed_orders", "total_gold_generated", "total_earnings", "pending_earnings"), 0
     )
-    kept = {order_id: gold for order_id, gold in await db.execute(
-        select(AdvertiserPayment.kept_order_id, AdvertiserPayment.amount).where(
-            AdvertiserPayment.advertiser_id == advertiser.id, AdvertiserPayment.kept_order_id.is_not(None),
-            AdvertiserPayment.status == AdvertiserPaymentStatus.CONFIRMED.value,
-        )
-    )}
+    kept = await _kept(db, AdvertiserPayment.advertiser_id == advertiser.id)
     # Stream all rows so lifetime totals include the same period as payments.
     rows = await db.stream(
         select(
@@ -147,21 +176,34 @@ async def advertiser_totals(db: AsyncSession, advertiser: User) -> dict[str, int
     return {**totals, **settled(totals["total_earnings"], totals["paid_out"])}
 
 
-async def waiting_commissions(db: AsyncSession, advertiser: User) -> list[tuple[sa.Row, int]]:
+class PaidBack(NamedTuple):
+    """In the place of an order in waiting_commissions: gold that they paid back and that is the commission of none."""
+    done_at: datetime
+    id: None = None
+    order_number: None = None
+
+
+async def waiting_commissions(db: AsyncSession, advertiser: User) -> list[tuple[sa.Row | PaidBack, int]]:
     """The completed orders whose whole commission nobody has sent to this advertiser, the oldest first, each one with what is left
     of it. `done_at` is when each one was completed. All of it is what advertiser_totals gives as unpaid, without what is on its way.
 
     A payout can name all of the orders that wait and be only a part of their gold: it is of the oldest ones that it names. What is
-    over, or all of it if it names none, is of the oldest ones that still wait. What they kept of an order is of that one, and a
-    debt is taken off the oldest ones too. What they paid back is owed again, of the last ones that were paid.
+    over, or all of it if it names none, is of the oldest ones that still wait. What they kept of an order, less what they paid back
+    of it, is of that one, and a debt is taken off the oldest ones too. Any other gold that they paid back is owed again, of the last
+    ones that were paid. If it is more than all that they were paid, because the hand-over that they had kept it of was undone, the
+    rest is of no order (PaidBack), and it waits since they brought it or since that order ended.
     """
     kept_from = aliased(Order)
-    sent = (await db.execute(select(AdvertiserPayment.amount, AdvertiserPayment.order_ids).outerjoin(
-        kept_from, kept_from.id == AdvertiserPayment.kept_order_id,
-    ).where(
+    ended_at = select(sa.func.max(OrderTransitionHistory.created_at)).where(
+        OrderTransitionHistory.order_id == kept_from.id, OrderTransitionHistory.to_value.in_([status.value for status in ENDED]),
+    ).correlate(kept_from).scalar_subquery()
+    sent = (await db.execute(select(
+        AdvertiserPayment.amount, AdvertiserPayment.order_ids, OF_ORDER.label("kept_of"),
+        sa.func.greatest(AdvertiserPayment.confirmed_at, ended_at).label("since"),
+    ).outerjoin(kept_from, kept_from.id == OF_ORDER).where(
         AdvertiserPayment.advertiser_id == advertiser.id, AdvertiserPayment.status != AdvertiserPaymentStatus.CANCELLED.value,
         sa.or_(AdvertiserPayment.status == AdvertiserPaymentStatus.CONFIRMED.value, AdvertiserPayment.sent_at.is_not(None)),
-        sa.or_(AdvertiserPayment.kept_order_id.is_(None), kept_from.status.in_([OrderStatus.COMPLETED, OrderStatus.CANCELLED])),
+        sa.or_(OF_ORDER.is_(None), kept_from.status.in_(ENDED)),
     ))).all()
     current_rate_bp = await tier_rate(db, advertiser.advertiser_tier)
     done_at = sa.func.coalesce(Order.completed_at, Order.created_at)
@@ -182,10 +224,15 @@ async def waiting_commissions(db: AsyncSession, advertiser: User) -> list[tuple[
             gold -= part
         return gold
 
-    over = 0
-    for gold, order_ids in sent:
+    over, kept = 0, Counter()
+    for gold, order_ids, kept_of_order, _ in sent:
+        if kept_of_order:
+            kept[str(kept_of_order)] += gold
+            continue
         named = set(json.loads(order_ids)) if order_ids else set()
         over += take(gold, [one for one in orders if one in named]) if gold > 0 else gold
+    for one, gold in kept.items():
+        over += take(gold, [one] if one in orders else []) if gold > 0 else gold
     if over > 0:
         take(over, orders)
     for one in reversed(orders):
@@ -194,7 +241,10 @@ async def waiting_commissions(db: AsyncSession, advertiser: User) -> list[tuple[
         again = min(-over, commission[one] - left[one])
         left[one] += again
         over += again
-    return [(order, left[one]) for one, order in orders.items() if left[one] > 0]
+    waiting = [(order, left[one]) for one, order in orders.items() if left[one] > 0]
+    if over < 0:
+        waiting.append((PaidBack(max(row.since for row in sent if row.amount < 0)), -over))
+    return waiting
 
 
 def platform_rate_bp(rate_bp: int) -> int:

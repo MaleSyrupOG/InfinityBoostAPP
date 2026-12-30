@@ -133,7 +133,7 @@ async def test_the_customer_says_it(press, fake_api, customer_member):
 
     (asked,), after = await press(customer_member)
 
-    assert asked == f"Have you made the trade for order **{NUMBER}** in the game? The admins will look for the gold now."
+    assert asked == f"Have you made the trade for order **{NUMBER}** in the game? Say it only if you did."
     assert fake_api.called("submit_payment") == [((NUMBER, "222"), {})]
     assert after == {"content": "✅ The admins know that you sent it. One of them will check it and answer in this ticket.", "view": None}
 

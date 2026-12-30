@@ -418,7 +418,7 @@ for (const width of WIDTHS) {
       '/advertiser-payments/my-payments': {
         pending: [], total_earned: 7000, confirmed: [
           { ...payment, kind: 'kept', kept_order_number: 'WOW-0012', kept_order_cancelled: true }, { ...payment, id: 'p-2', kind: 'paid_back', amount: -5000 },
-          { ...payment, id: 'p-3', kind: 'payout', amount: 7000 },
+          { ...payment, id: 'p-3', kind: 'payout', amount: 7000 }, { ...payment, id: 'p-4', kind: 'paid_back', amount: -2000, kept_order_number: 'WOW-0014' },
         ],
       },
       '/advertiser/earnings': { ...EARNINGS, owes: 15000, pay_back_to: TO_VAULT },
@@ -427,6 +427,7 @@ for (const width of WIDTHS) {
     await expect(page.getByText('Kept from WOW-0012, which was cancelled')).toBeVisible();
     await expect(page.getByText('Paid back', { exact: true })).toBeVisible();
     await expect(page.getByText('-5,000g')).toBeVisible();
+    await expect(page.getByText('Paid back, kept from WOW-0014', { exact: true })).toBeVisible();
     await expect(page.getByText(`You owe 15,000g in all. It comes off your next commissions. To pay it back now, trade or mail it to ${VAULT}-${REALM}`)).toBeVisible();
     await expect(page.getByText('You Owe', { exact: true })).toBeVisible();
     await expect(page.getByText('Unpaid', { exact: true })).toHaveCount(0);
@@ -480,13 +481,6 @@ for (const width of WIDTHS) {
       `${BRUNO} will not collect in EU Horde any more: their orders there that nobody has paid will be paid to an admin.`);
   });
 }
-
-test('there is no form while nobody can be let to collect', async ({ page }) => {
-  await open(page, 'admin', '/admin/payments/receivers', { [RECEIVERS]: { receivers: [RECEIVER], missing: [], advertisers: null } });
-
-  await expect(page.getByRole('region', { name: 'EU Horde', exact: true })).toContainText(VAULT);
-  await expect(page.getByText('Advertisers Who Collect')).toHaveCount(0);
-});
 
 // ----------------------------------------------------------------------------------------------- Advertiser Pays
 
@@ -690,6 +684,25 @@ test('the gold that is brought back before the order ends is written down too', 
   await page.getByRole('row').filter({ hasText: 'Clara' }).click();
   await expect(page.getByRole('button', { name: 'Pay Advertiser' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Write Down Gold Paid Back' })).toHaveCount(0);
+});
+
+test('the history of the payouts says what each one was', async ({ page }) => {
+  const payout = {
+    id: 'p-1', advertiser_id: 'bruno', advertiser_name: BRUNO, admin_name: 'Boss', amount: 20000, status: 'confirmed', payment_code: 'ADV-1', created_at: at(-9), sent_at: at(-9),
+    confirmed_at: at(-9), expires_at: at(9), notes: null, kind: 'payout', kept_order_number: null as string | null,
+  };
+  const server = await pays(page, [], [EARNER]);
+  server.answers['/advertiser-payments'] = { total: 4, payments: [
+    { ...payout, kind: 'kept', kept_order_number: 'WOW-0012' }, { ...payout, id: 'p-2', kind: 'paid_back', amount: -2000, kept_order_number: 'WOW-0014' },
+    { ...payout, id: 'p-3', kind: 'paid_back', amount: -5000 }, { ...payout, id: 'p-4', amount: 7000 },
+  ] };
+  await page.reload();
+  const row = (gold: string) => page.getByRole('row').filter({ has: page.getByText(gold, { exact: true }) });
+
+  await expect(row('20,000g').getByText('Kept from WOW-0012', { exact: true })).toBeVisible();
+  await expect(row('-2,000g').getByText('Paid back, kept from WOW-0014', { exact: true })).toBeVisible();
+  await expect(row('-5,000g').getByText('Paid back', { exact: true })).toBeVisible();
+  await expect(row('7,000g')).not.toContainText(/Paid back|Kept/);
 });
 
 test('a debt is the first of the list, and the gold that is paid back is written down', async ({ page }) => {

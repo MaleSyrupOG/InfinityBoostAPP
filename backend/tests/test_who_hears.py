@@ -671,7 +671,6 @@ async def world(people, as_user, bot_client, db_session, test_service, told, ema
         receivers, kept, bank = values.pop("receivers", None), values.pop("kept", None), None
         if receivers is not None:  # the character of the platform, and the one of the advertiser if they collect
             place_ = {"region": Region.EU, "faction": Faction.HORDE}
-            monkeypatch.setattr(collected_orders, "ADVERTISERS_CAN_COLLECT", True)
             db_session.add(GoldReceiver(character_name="Goldvault", character_realm="Draenor", **place_))
             if receivers:
                 bank = GoldReceiver(

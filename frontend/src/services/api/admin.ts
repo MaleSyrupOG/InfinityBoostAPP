@@ -180,8 +180,8 @@ export interface GoldReceivers {
   receivers: GoldReceiver[]
   /** The places without one, and how many unpaid orders wait for it. */
   missing: (Pick<GoldReceiver, 'region' | 'faction'> & { waiting: number })[]
-  /** Who can be let to collect. Null: nobody can be yet. */
-  advertisers?: { id: string; name: string }[] | null
+  /** Who can be let to collect. */
+  advertisers?: { id: string; name: string }[]
 }
 
 /** An order whose gold is with its advertiser, or has to go back to its customer since they collected it. */

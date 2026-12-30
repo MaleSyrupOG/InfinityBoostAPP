@@ -5,7 +5,7 @@ Covers:
 - The hand-over and the customer who cancels, the platform that gives the gold back, the refund, the booster who starts
 - Whoever says that it was paid at the last second, and whoever loses the permission at that moment
 - Several orders that go to an admin when somebody holds one of them: the customers of the others hear it, and that one goes later
-- Gold that is paid back twice, and with a payout
+- Gold that is paid back twice, with a payout, and while its order is completed
 
 Each pair goes in the two orders. The one that comes second waits for the first, and reads what it left.
 """
@@ -33,8 +33,9 @@ from app.models.notification import Notification
 from app.models.order import BoosterRole, Faction, Order, OrderBooster, OrderBoosterStatus, OrderStatus, OrderTransitionHistory, Region
 from app.models.transaction import Transaction
 from app.models.user import User, UserRole
+from app.routers import advertiser_payments
 from app.routers.orders import _settlement
-from app.services import collected_notices, collected_orders
+from app.services import collected_notices, collected_orders, state_machine
 from tests.conftest import make_token
 from tests.test_roll_expiry import _new_order, _now
 from tests.test_team_invitations import _ok, _refusal
@@ -405,8 +406,9 @@ async def test_the_same_gold_is_not_paid_back_twice(apart):
 
 @pytest.mark.parametrize("first", ["paid back", "the payout"])
 async def test_gold_that_is_paid_back_while_a_payout_starts(first, apart):
-    """What he brings is owed to him again. The payout counts it if it was written down before."""
+    """Its order is completed, so what he brings is owed to him again. The payout counts it if it was written down before."""
     await _ok(apart.write("web", 80_000))
+    await apart.set(status=OrderStatus.COMPLETED, completed_at=_now())
     bruno = str(apart.people["bruno"].id)
     ways = [
         lambda: apart.admin.post("/advertiser-payments/paid-back", json={"advertiser_id": bruno, "amount": 20_000}),
@@ -417,3 +419,40 @@ async def test_gold_that_is_paid_back_while_a_payout_starts(first, apart):
 
     assert [one.status_code for one in answers] == ([200, 200] if first == "paid back" else [409, 200]), [one.text for one in answers]
     assert await apart.payouts() == [20_000, -20_000]
+
+
+@pytest.mark.parametrize("first", ["paid back", "the payout"])
+async def test_no_payout_starts_with_what_is_paid_back_of_an_order_that_goes_on(first, apart):
+    await _ok(apart.write("web", 80_000))
+    ways = [lambda: _pays_back(apart), lambda: apart.admin.post(
+        "/advertiser-payments/initiate", json={"advertiser_id": str(apart.people["bruno"].id), "amount": 20_000})]
+
+    answers = await apart.one_after_the_other(*(ways if first == "paid back" else ways[::-1]), whose="advertiser")
+
+    assert [one.status_code for one in answers] == ([200, 409] if first == "paid back" else [409, 200]), [one.text for one in answers]
+    assert await apart.payouts() == [20_000, -20_000]
+
+
+def _pays_back(apart):
+    return apart.admin.post("/advertiser-payments/paid-back", json={"advertiser_id": str(apart.people["bruno"].id), "amount": 20_000})
+
+
+@pytest.mark.parametrize("first", ["the end", "paid back"])
+async def test_gold_that_is_paid_back_while_its_order_is_completed(first, apart, monkeypatch):
+    """Each of the two needs the order and its advertiser, and takes the order first. Both are saved, and he is owed the whole
+    commission once."""
+    await _ok(apart.write("web", 80_000))
+    await apart.set(status=OrderStatus.IN_PROGRESS, booster_id=apart.people["boris"].id)
+
+    def ends():
+        return apart.admin.post(f"/orders/{apart.id}/complete")
+
+    if first == "the end":  # it has the order, and is about to ask for its advertiser
+        answers = await apart.while_it_changes(state_machine, "_lock_accounts", monkeypatch, ends, lambda: _pays_back(apart))
+    else:  # it has its advertiser, and is about to write down of which order it is
+        answers = await apart.while_it_changes(advertiser_payments, "_new_code", monkeypatch, lambda: _pays_back(apart), ends)
+
+    assert [one.status_code for one in answers] == [200, 200], [one.text for one in answers]
+    assert await apart.payouts() == [20_000, -20_000]
+    earned = await _ok(apart.bruno.get("/advertiser/earnings"))
+    assert (earned["unpaid"], earned["owes"]) == (20_000, 0)

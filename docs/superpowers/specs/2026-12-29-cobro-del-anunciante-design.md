@@ -1,7 +1,7 @@
 # Un anunciante cobra el oro de su cliente: diseño
 
 **Fecha:** 29 de diciembre de 2026
-**Estado:** aprobado por el dueño. Construida la parte 1: el oro, la API y la web. El formulario que da el permiso sigue cerrado (`ADVERTISERS_CAN_COLLECT`, en `services/collected_orders.py`) hasta que la parte 2 enseñe estos pedidos a Discord. Mientras tanto ningún anunciante cobra.
+**Estado:** aprobado por el dueño y construido entero, en la web y en Discord. El permiso ya se puede dar: el formulario está en Gold Receivers.
 
 ## La regla
 
@@ -48,7 +48,9 @@ Lo que un administrador puede decir además, siempre con motivo: que se pagó al
 saldo = comisiones de los pedidos completados - pagos confirmados        por pagar = saldo si es positivo        debe = saldo si es negativo
 ```
 
-La deuda no se guarda: es la misma suma por debajo de cero, y el siguiente pago la descuenta solo. Lo que se quedó de un pedido cuenta cuando ese pedido se completa o se cancela; antes es el mismo oro que la comisión que va a ganar. Lo que devuelve es un pago negativo.
+La deuda no se guarda: es la misma suma por debajo de cero, y el siguiente pago la descuenta solo. Lo que se quedó de un pedido cuenta cuando ese pedido se completa o se cancela; antes es el mismo oro que la comisión que va a ganar.
+
+Lo que devuelve es un pago negativo. Primero paga lo que debe. Lo que sobra es lo que se había quedado de los pedidos que siguen, desde el más antiguo: queda apuntado de qué pedido es, y vuelve a ser su comisión cuando ese pedido se completa, no antes. El resto ya se le debe. Si se deshace la entrega de la que se lo había quedado y no se lo vuelve a quedar, se le debe cuando ese pedido acaba, aunque no tenga ninguna comisión: el aviso diario lo dice aparte, como oro que devolvió. Por eso la web, `/ad-earnings`, Advertiser Pays, el aviso diario y el máximo de un pago dicen siempre lo mismo.
 
 Ana compra y Bruno es su anunciante, con el 20 %. El precio es 100.000g, y 65.000g son de los boosters.
 
@@ -63,6 +65,7 @@ Ana compra y Bruno es su anunciante, con el 20 %. El precio es 100.000g, y 65.00
 | Cancelado con el oro en sus manos, y entrega 100.000 | 100.000 y su reembolso | no debe nada |
 | No lo entrega, y la plataforma lo devuelve | reembolso de 100.000 | debe 100.000 |
 | Se devuelven 30.000 de un pedido completado | | su comisión baja a 14.000: debe 6.000 |
+| Entrega 80.000 y luego los otros 20.000, con el pedido en marcha | 80.000 + 20.000 que se quedó, y -20.000 de ese pedido | nada por pagar hasta que se completa; entonces, 20.000 |
 
 Las demás, con cada paso, están en `backend/tests/test_advertiser_collects.py`. Dos cifras cambian para lo que ya había: el oro neto de Transactions descuenta los pagos a los anunciantes, y quien cobró más de lo que acabó ganando aparece como que lo debe.
 
@@ -72,6 +75,17 @@ Las demás, con cada paso, están en `backend/tests/test_advertiser_collects.py`
 - **El anunciante** lee cuánto cobrar, cuánto quedarse, cuánto entregar, a quién, con qué código y hasta cuándo, y lo que debe en total. El código, solo de los pedidos que cobra.
 - **El booster** no lee nada de esto: solo que el pedido empieza cuando un administrador tiene su oro.
 - **El administrador de los pagos** lo hace todo en Advertiser Pays, sección «Gold With Advertisers», sin necesitar la página del pedido.
+
+## En Discord
+
+Dice lo mismo que la web y con las mismas palabras: `bot/paid_to_advertiser.py` es lo que lee el cliente y `bot/hand_over.py` lo que lee el anunciante.
+
+| Quién | Dónde |
+|---|---|
+| Cliente | El ticket de pago nombra al personaje que recibe el oro y no llama a los administradores, que aún no tienen nada que hacer. Cuando se dice que se pagó, el pedido pasa a un administrador o nadie había pagado, el ticket lo escribe. Que ahora cobra un administrador lo mira también el bot cada minuto, por si estaba apagado cuando se lo dijeron. El botón «I Had Already Paid» está en ese mensaje y en el privado de una cancelación, y funciona tras un reinicio. `/my-status` dice dónde está el oro |
+| Anunciante | `/book-order` con `collect`, `/hand-over` con sus dos botones, y lo que tiene y debe en `/my-ad-orders` y `/ad-earnings`. `/hand-over` no pide rol, porque lo puede perder con el oro en sus manos |
+| Administrador de los pagos | `/admin confirm` pregunta quién dio el oro (o se dice con `given_by`). `/admin refund` espera a que esté todo. `/admin payments` y `/admin cancel` dicen lo que se quedó, y la segunda solo a quien cancela |
+| Booster | Payment Info solo dice que se pagó y que empieza cuando un administrador tiene el oro |
 
 Quién oye qué está en la tabla A4 de `2026-12-26-coherencia-bot-design.md`. En el registro de auditoría hay dos acciones nuevas, `hand_over` y `gold_paid_back`, sin el código del pago.
 

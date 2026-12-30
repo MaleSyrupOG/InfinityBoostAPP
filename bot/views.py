@@ -6,6 +6,7 @@ import re
 import aiohttp
 
 from config import Config
+from paid_to_advertiser import SAY_IT, they_know
 from shared_api import SharedAPIClient
 from validation import as_text
 
@@ -80,9 +81,10 @@ class PaymentSentButton(discord.ui.DynamicItem[discord.ui.Button],
         if str(interaction.user.id) != self.customer_discord_id:
             await interaction.response.send_message("Only the customer of this order can say it.", ephemeral=True)
             return
-        # Its page asks too: the admins look for the gold at once, and the order is not cancelled any more if there is none.
+        # Its page asks too: whoever receives the gold hears it at once, and the order is not cancelled any more if there is none.
+        # The button does not know if that is an admin or the advertiser of the order.
         await interaction.response.send_message(
-            f"Have you made the trade for order **{self.order_number}** in the game? The admins will look for the gold now.",
+            f"Have you made the trade for order **{self.order_number}** in the game? Say it only if you did.",
             view=SureItWasSentView(self.order_number), ephemeral=True,
         )
 
@@ -96,12 +98,16 @@ class SureItWasSentView(discord.ui.View):
     async def yes(self, interaction: discord.Interaction, button: discord.ui.Button):
         await interaction.response.defer()
         answer = await _bot.shared_api.submit_payment(self.order_number, str(interaction.user.id))
-        if answer is None:
-            text = "The server does not answer. Try again, or mark it on " \
-                f"[your order page]({Config.FRONTEND_URL}/lookup?order={self.order_number})."
-        else:
-            text = answer.get("error") or "\u2705 The admins know that you sent it. One of them will check it and answer in this ticket."
-        await interaction.edit_original_response(content=text, view=None)
+        await interaction.edit_original_response(content=_after_paying(self.order_number, answer), view=None)
+
+
+def _after_paying(order_number: str, answer: dict | None) -> str:
+    """What the customer reads when they have said that they paid. `answer`: shared_api.submit_payment."""
+    if answer is None:
+        return "The server does not answer. Try again, or mark it on " \
+            f"[your order page]({Config.FRONTEND_URL}/lookup?order={order_number})."
+    return answer.get("error") or they_know(answer) or \
+        "\u2705 The admins know that you sent it. One of them will check it and answer in this ticket."
 
 
 class PaymentSentView(discord.ui.View):
@@ -109,6 +115,38 @@ class PaymentSentView(discord.ui.View):
     def __init__(self, order_number: str, customer_discord_id: str):
         super().__init__(timeout=None)
         self.add_item(PaymentSentButton(order_number, customer_discord_id))
+
+
+class AlreadyPaidButton(discord.ui.DynamicItem[discord.ui.Button],
+                        template=r"payment:already:(?P<number>[A-Z0-9\-]+):(?P<uid>\d+)"):
+    """Where a customer reads that an admin collects their order now, or that it was cancelled: they had paid its advertiser before,
+    and had not said it. As on its page, it asks nothing else."""
+
+    def __init__(self, order_number: str, customer_discord_id: str):
+        super().__init__(discord.ui.Button(
+            label=SAY_IT, style=discord.ButtonStyle.secondary, custom_id=f"payment:already:{order_number}:{customer_discord_id}",
+        ))
+        self.order_number = order_number
+        self.customer_discord_id = customer_discord_id
+
+    @classmethod
+    async def from_custom_id(cls, interaction: discord.Interaction, item: discord.ui.Button, match: re.Match):
+        return cls(match.group("number"), match.group("uid"))
+
+    async def callback(self, interaction: discord.Interaction):
+        if str(interaction.user.id) != self.customer_discord_id:
+            await interaction.response.send_message("Only the customer of this order can say it.", ephemeral=True)
+            return
+        await interaction.response.defer(ephemeral=True)
+        answer = await _bot.shared_api.submit_payment(self.order_number, self.customer_discord_id, paid_advertiser=True)
+        await interaction.followup.send(_after_paying(self.order_number, answer), ephemeral=True)
+
+
+class AlreadyPaidView(discord.ui.View):
+    """Wrapper view to attach the DynamicItem AlreadyPaidButton."""
+    def __init__(self, order_number: str, customer_discord_id: str):
+        super().__init__(timeout=None)
+        self.add_item(AlreadyPaidButton(order_number, customer_discord_id))
 
 
 # Payout confirmation button for order tickets (DynamicItem survives restarts)

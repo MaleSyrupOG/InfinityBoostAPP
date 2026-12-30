@@ -42,9 +42,6 @@ from app.services.state_machine import execute_status_transition
 
 logger = logging.getLogger(__name__)
 
-# Nobody can be let to collect while this is off: Discord does not know these orders yet. The part that teaches it takes this out.
-ADVERTISERS_CAN_COLLECT = False
-
 # The page where the admins of the payments write it down
 ADVERTISER_PAYS = "/admin/payments/advertiser"
 

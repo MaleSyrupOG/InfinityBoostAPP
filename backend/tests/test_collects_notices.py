@@ -25,7 +25,7 @@ from app.models.order import AssemblyStatus, Order, OrderStatus, OrderTransition
 from app.models.transaction import Transaction, TransactionType
 from app.services import email_service, owed_gold
 from tests.test_roll_expiry import _now
-from tests.test_team_invitations import as_user, pages, person, pushes  # noqa: F401  fixtures
+from tests.test_team_invitations import _pushed, as_user, pages, person, pushes  # noqa: F401  fixtures
 from tests.test_who_hears import (  # noqa: F401  most of them are fixtures
     ARRIVED, ENDED, HANDED_OVER, PLAYING, TO_COLLECT, WITH_THEM, _collected, _do, _hand_over, _in_discord, _messages_of, _on_their_way, _pay,
     _says, _status, _take_off, emails, people, told, world,
@@ -114,7 +114,8 @@ async def test_whoever_was_told_to_pay_them_reads_whom_to_pay_now(has_one, world
     assert await reads("customer") == (
         f"Order {w.number} is paid to Goldvault-Draenor now, and not to Adabank-Ragnaros. {paid}" if has_one else
         f"Do not pay Adabank-Ragnaros for order {w.number}. An admin will tell you which character receives the gold. {paid}")
-    assert [body["order_number"] for body in told.of("payment-details")] == ([w.number] if has_one else [])  # in its ticket
+    # And its ticket, which goes on saying the old one: also if nobody can be paid now
+    assert told.of("payment-details") == [{"order_number": w.number, "not_to": "Adabank-Ragnaros"}]
     first, second = (await _messages_of(db_session, w.people.advertiser))[-2:]
     assert first == f"Do not take the gold of {w.number}. Your commission is paid when it is completed."
     assert second.startswith("An admin took Adabank-Ragnaros off the characters that collect the gold of EU Horde.")
@@ -141,6 +142,67 @@ async def test_the_customer_who_pays_an_admin_reads_whom_to_pay_the_rest(world, 
 
     assert await reads("customer") == (
         f"We received 30,000g for order {w.number}. 70,000g of 100,000g is left to pay. Pay the rest to Goldvault-Draenor, and not to Ada.")
+
+
+async def test_the_ticket_says_whom_to_pay_the_rest(world, told):  # noqa: F811
+    """It said the character of their advertiser."""
+    w = await world(**TO_COLLECT)
+
+    await _do(_hand_over("discord", 30_000, "customer"), w)
+
+    assert told.of("payment-details") == [{"order_number": w.number, "not_to": "Ada"}]
+
+
+@pytest.mark.parametrize("order, gold", [(TO_COLLECT, 100_000), ({**TO_COLLECT, **ENDED}, 30_000), ({**TO_COLLECT, "discord_channel_id": None}, 30_000)],
+                         ids=["it is paid", "it is cancelled", "it has no ticket"])
+async def test_it_says_nothing_when_nothing_is_left_to_pay_there(order, gold, world, told):  # noqa: F811
+    w = await world(**order)
+
+    await _do(_hand_over("discord", gold, "customer"), w)
+
+    assert told.of("payment-details") == []
+
+
+@pytest.mark.parametrize("what, is_told", [
+    (_says("submit-payment", "customer")["web"], True), (_says("submit-payment", "customer")["discord"], True), (_collected("paid"), True),
+    (_says("submit-payment")["web"], False), (_says("handed-over")["discord"], False),
+], ids=["on her page", "in the ticket", "an admin", "its advertiser", "its advertiser, who handed it over"])
+async def test_the_ticket_says_that_the_gold_is_with_their_advertiser(what, is_told, world, told):  # noqa: F811
+    """When its customer says that they paid, or an admin does. No admin is called: they have nothing to do yet."""
+    w = await world(**TO_COLLECT)
+
+    await _do(what, w)
+
+    assert told.of("payment-details") == ([{"order_number": w.number}] if is_told else [])
+    assert [one for one in told.of("admin-notice") if one["ticket"]] == []
+
+
+async def test_what_the_ticket_says_waits_for_nobody(world, told):  # noqa: F811
+    w = await world(**TO_COLLECT)
+    told.refuses["payment-details"] = 400
+
+    await _do(_says("submit-payment", "customer")["web"], w)
+
+    assert told.early == [] and len(told.of("payment-details")) == 1
+
+
+@pytest.mark.parametrize("order, what, titles", [
+    (TO_COLLECT, _says("submit-payment", "customer")["web"], {"advertiser": "Your Customer Paid"}),
+    (TO_COLLECT, _says("submit-payment")["web"], {"customer": "Your Advertiser Has the Gold"}),
+    (TO_COLLECT, _take_off, {"customer": "Another Character Receives Your Gold", "advertiser": "An Admin Collects Your Order"}),
+    ({**HANDED_OVER, **ENDED}, _hand_over("/transactions"), {"customer": "Your Gold Will Be Returned", "advertiser": "You Owe Gold"}),
+    (HANDED_OVER, _collected("not_arrived"), {"advertiser": "Hand-over Not Found"}),
+], ids=["she paid", "he has it", "moved", "it comes back", "not found"])
+async def test_what_is_said_of_an_order_reaches_their_phone(order, what, titles, world, pushes, people):  # noqa: F811
+    """As what they read of it already: that it changes for its customer, and that its ticket did not open for its advertiser."""
+    w = await world(**order)
+    pushes.clear()
+
+    await _do(what, w)
+    await _pushed()
+
+    sent = {(name, title, url) for name in ("customer", "advertiser") for who, title, _, url in pushes if who == getattr(people, name).id}
+    assert sent == {(name, title, f"/lookup?order={w.number}") for name, title in titles.items()}
 
 
 @pytest.mark.parametrize("gold, says", [
@@ -213,7 +275,7 @@ async def test_the_team_of_an_order_that_was_not_handed_over_waits_again(world, 
     assert [(body["order_number"], body["action"]) for body in told.of("team-update")] == [(w.number, "back")]
 
 
-async def test_nobody_paid(world, reads):  # noqa: F811
+async def test_nobody_paid(world, reads, told):  # noqa: F811
     w = await world(**WITH_THEM)
 
     await _do(_collected("not_paid"), w)
@@ -225,6 +287,28 @@ async def test_nobody_paid(world, reads):  # noqa: F811
     assert await reads("advertiser") == (
         f"An admin looked at the payment of order {w.number}: I looked at it. Carla has to pay it again. If they pay you, say it on the page of the "
         "order: collect 100,000g with Adabank-Ragnaros.")
+
+
+@pytest.mark.parametrize("order", [
+    {}, {"stopped_collecting_at": _now(), "pay_to_character": None, "pay_to_realm": None}, {"discord_channel_id": None},
+], ids=["its ticket is open", "an admin collects it now", "it had been confirmed before"])
+async def test_an_order_that_nobody_paid_is_asked_for_again_in_its_ticket(order, world, told):  # noqa: F811
+    """Its ticket says that they had paid, or it was deleted when the order was confirmed: the bot writes in it, or opens another."""
+    w = await world(**{**WITH_THEM, **order})
+
+    await _do(_collected("not_paid"), w)
+
+    asked, = told.of("order-created")
+    assert (asked["order_number"], asked["again"], asked["total_gold"]) == (w.number, True, 100_000)
+    assert asked["customer_discord_id"] == w.people.customer.discord_id and told.of("payment-details") == []
+
+
+async def test_a_cancelled_order_that_nobody_paid_is_not_asked_for(world, told):  # noqa: F811
+    w = await world(**{**WITH_THEM, **ENDED})
+
+    await _do(_collected("not_paid"), w)
+
+    assert told.of("order-created", "payment-details") == []
 
 
 async def test_an_order_that_an_admin_closed_says_what_to_do_if_it_is_wrong(world, reads):  # noqa: F811
@@ -352,6 +436,17 @@ async def test_gold_that_is_paid_back_says_what_is_left(gold, says, world, reads
     await _do(lambda w: w.admin.post("/advertiser-payments/paid-back", json={"advertiser_id": str(w.people.advertiser.id), "amount": gold}), w)
 
     assert (await reads("advertiser")).startswith(says)
+
+
+async def test_a_commission_that_is_paid_back_says_when_it_is_paid(world, reads):  # noqa: F811
+    """Its order goes on: until it is completed there is no commission."""
+    w = await world(**ARRIVED)
+
+    await _do(lambda w: w.admin.post("/advertiser-payments/paid-back", json={"advertiser_id": str(w.people.advertiser.id), "amount": 15_000}), w)
+
+    assert await reads("advertiser") == (
+        f"An admin has the 15,000g that you paid back. You owe nothing now. The 15,000g that you had kept of {w.number} is paid to you when it is "
+        "completed.")
 
 
 async def test_a_ticket_that_did_not_open_says_whom_the_customer_pays(world, reads, told):  # noqa: F811

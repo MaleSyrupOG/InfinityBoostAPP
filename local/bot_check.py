@@ -53,9 +53,9 @@ async def end_roll(number):
 
 async def cancel(number):
     """As /admin cancel, without its message."""
-    assert await bot.shared_api.change_order(number, {"status": "cancelled"}, ADMIN) == {
-        "success": True, "order_number": number, "status": "cancelled",
-    }
+    answer = await bot.shared_api.change_order(number, {"status": "cancelled"}, ADMIN)
+    # Of one that its advertiser collects it also says where the gold is
+    assert answer and answer.items() >= {"success": True, "order_number": number, "status": "cancelled"}.items(), answer
 
 
 async def invoke(name, role=None, *written, user_id=None):
@@ -1848,6 +1848,258 @@ async def check_booking_rules():
     print("OK Three requests without a price at most, a price that was paid confirms, and nobody books for themselves")
 
 
+async def check_advertiser_collects():
+    """Local Advertiser collects the gold of Local Customer: from the permission that an admin gives on the web until all of it is where
+    it has to be. Each notice for a ticket or a channel is the one that the backend sends, given to the real handler of the bot.
+
+    The three orders end cancelled, with all of their gold given back and nothing owed. The price is as high as it has to be for the
+    commission that they keep to be more than what they are owed for other orders: only then they owe gold when it is cancelled.
+    """
+    import webhook_handlers
+
+    api, customer, seller = bot.shared_api, interaction().user.id, 900000000000000003
+    buyer = FakeMember(customer, "Local Customer")
+    guild = FakeGuild([FakeChannel(44, "payments"), alerts := FakeChannel(60, "alerts")], [buyer])
+    numbers, added = [], []
+
+    async def sent(route, number):
+        """What the backend has told Discord with this route about an order. The ones for the admins only have its number in the text."""
+        async with bot.api_client.session.get("http://127.0.0.1:8080/local/events") as response:
+            return [body for name, body in (await response.json())["told"]
+                    if name == route and (body.get("order_number") == number or number in (body.get("message") or ""))]
+
+    async def show(handler, route, number, times=1):
+        """Wait for the last one and give it to the bot."""
+        async with asyncio.timeout(10):
+            while len(told := await sent(route, number)) < times:
+                await asyncio.sleep(0.25)
+        assert len(told) == times, told
+        answer = await handler(SimpleNamespace(headers={"X-Bot-Key": Config.BOT_API_KEY}, json=AsyncMock(return_value=told[-1])))
+        assert (answer.status, b'"delivered": false' in answer.body) == (200, False), (route, answer.body)
+        return told[-1]
+
+    def text(message):
+        return str(message.embed.to_dict())
+
+    def pressed_by(who):
+        click = interaction()
+        click.user.id = who
+        return click
+
+    async def say(view, label, who):
+        """Press a button that asks if it is true, and then Yes. What they read at the end."""
+        click = pressed_by(who)
+        await next(one for one in view.children if getattr(one, "item", one).label == label).callback(click)
+        yes, = click.response.send_message.call_args.kwargs["view"].children
+        await yes.callback(click)
+        return click.edit_original_response.call_args.kwargs
+
+    async def shown(name, *written, role="advertiser", user_id=None):
+        answer = (await invoke(name, role, *written, user_id=user_id)).followup.send.call_args
+        return answer.args[0] if answer.args else {field.name: field.value for field in answer.kwargs["embed"].fields}
+
+    async def unpaid():
+        """What they are owed, or below zero what they owe, as /ad-earnings says it."""
+        fields = await shown("ad-earnings")
+        gold = lambda name: int(fields[name].rstrip("g").replace(",", ""))  # noqa: E731
+        assert ("You Owe" in fields) != ("Unpaid" in fields), fields
+        return -gold("You Owe") if "You Owe" in fields else gold("Unpaid")
+
+    async def book(price):
+        """/book-order with `collect`: the answer, and the ticket where it is paid. Only the reason, if it is refused."""
+        form = (await invoke("book-order", "advertiser", True)).response.send_modal.call_args.args[0]
+        event = pressed_by(seller)
+        event.user.name, event.user.roles, event.guild = "Local Advertiser", [SimpleNamespace(id=Config.ADVERTISER_ROLE_ID)], guild
+        for field, value in (
+            ("customer_discord_id", str(customer)), ("service_description", "Collected check"), ("total_gold", str(price)), ("notes", ""),
+            ("character_info", f"Collectcheck - Silvermoon ({place['region'].upper()}/{place['faction'].capitalize()})"),
+        ):
+            getattr(form, field)._value = value
+        await form.on_submit(event)
+        answer = event.followup.send.call_args
+        if answer.args:
+            return answer.args[0], None, None
+        fields = {field.name: field.value for field in answer.kwargs["embed"].fields}
+        numbers.append(fields["Order Number"])
+        return fields["Order Number"], fields, guild.created[-1]["channel"]
+
+    async def confirm(number, gold):
+        """/admin confirm: gold that the advertiser handed over, without a code."""
+        event = await invoke("admin confirm", "admin", number, gold, "Checkvault", "Draenor")
+        view = event.followup.send.call_args.kwargs["view"]
+        await next(one for one in view.children if one.label == "Local Advertiser, its advertiser").callback(event)
+        view = event.response.edit_message.call_args.kwargs["view"]
+        await next(one for one in view.children if one.label == "It Came Without a Code").callback(event)
+        return event.followup.send.call_args.kwargs["embed"]
+
+    async def give_back(number, gold):
+        """/admin refund, and the customer confirms it with /my-status."""
+        event = await invoke("admin refund", "admin", number)
+        assert event.followup.send.call_args.kwargs["view"].children[0].label == f"I Returned {gold:,}g", event.followup.send.call_args
+        await event.followup.send.call_args.kwargs["view"].children[0].callback(event)
+        code = next(word.strip("`.") for word in event.followup.send.call_args.args[0].split() if "REF-" in word)
+        event = await invoke("my-status", None, number)
+        await event.followup.send.call_args.kwargs["view"].children[0].callback(event)
+        form = event.response.send_modal.call_args.args[0]
+        form.code._value = code
+        await form.on_submit(event)
+        assert (await api.get_order(number))["refund"]["status"] == "refunded"
+
+    async with web_client() as web:
+        (boss, _), (buys, _) = [await sign_in(web, profile) for profile in ("admin", "customer")]
+
+        async def call(method, path, answers=200, session=boss, **body):
+            async with web.request(method, path, headers=session, json=body or None) as response:
+                assert response.status == answers, (path, response.status, await response.text())
+                return await response.json()
+
+        listed = await call("GET", "/admin/gold-receivers")
+        theirs = next(one["id"] for one in listed["advertisers"] if one["name"] == "Local Advertiser")
+        # An order that waits for a character shows the first one that is added there, and keeps it: only a place where none waits, or
+        # one that has its character already. And not one where they may collect already: here nobody has let them yet
+        where = lambda one: (one["region"], one["faction"])  # noqa: E731
+        his = {where(one) for one in listed["receivers"] if one["advertiser"] and one["advertiser"]["id"] == theirs}
+        empty = [where(one) for one in listed["missing"] if not one["waiting"] and where(one) not in his]
+        full = [where(one) for one in listed["receivers"] if one["is_shown"] and not one["advertiser"] and where(one) not in his]
+        if not empty and not full:
+            print("SKIPPED The gold that an advertiser collects: this server has no place for it where no order waits for a character")
+            return
+        place = dict(zip(("region", "faction"), (empty or full)[-1]))
+        before = await unpaid()
+        if before < 0:
+            print("SKIPPED The gold that an advertiser collects: Local Advertiser owes gold in this server, and an admin has to write it down first")
+            return
+        rate = float((await shown("ad-earnings"))["Your Rate"].partition("%")[0]) / 100
+        k = 1 + int(before // (100_000 * rate))
+        price = 100_000 * k
+
+        async def lets_them_collect():
+            added.append(await call("POST", "/admin/gold-receivers", **place, character_name="Sellerbank", character_realm="Ragnaros", advertiser_id=theirs))
+            return added[-1]
+
+        try:
+            with patch.object(Config, "GUILD_ID", 1), patch.object(Config, "WFPAYMENT_CATEGORY_ID", 44), patch.object(Config, "SLA_ALERT_CHANNEL_ID", 60), \
+                    patch.object(bot, "get_guild", return_value=guild), patch.object(bot, "fetch_user", guild.fetch_member):
+                # 1. Nobody has let them, and then an admin does
+                why, *_ = await book(price)
+                assert why.startswith("You cannot collect gold in ") and "an admin has to allow it in Gold Receivers" in why, why
+                if empty:
+                    added.append(await call("POST", "/admin/gold-receivers", **place, character_name="Checkvault", character_realm="Draenor"))
+                bank = await lets_them_collect()
+                number, booked, payment = await book(price)
+                keep, left = [int(booked[name].split("g")[0].replace(",", "")) for name in ("You Keep", "Hand Over")]
+                assert keep > before and keep + left == price and "Your Cut" not in booked, booked
+                first, = payment.sent  # and no admin is called
+                assert "**Sellerbank-Ragnaros**" in text(first) and "Local Advertiser, your advertiser" in text(first), text(first)
+
+                # 2. The customer says that they paid: the advertiser hears it, and the admins have nothing to do yet
+                said = await say(first.view, "I Sent the Gold", customer)
+                assert said["content"].startswith("✅ Local Advertiser knows it, and hands your gold to an admin now."), said
+                await told_of(number, ("notification", "Your Customer Paid", str(seller)), ("payment-details",))
+                await show(webhook_handlers.handle_payment_details, "payment-details", number)
+                assert payment.sent[-1].embed.title == "Paid to Local Advertiser" and payment.sent[-1].content is None, text(payment.sent[-1])
+                assert await sent("admin-notice", number) == []
+                order, = [one for one in await api.list_orders(status="pending", limit=500) if one["order_number"] == number]
+                # Its deadline leaves alone an order that asks for no gold (backend/tests/test_advertiser_collects.py)
+                assert (order["asks_for_gold"], order["collected_by"]["has"]) == (False, price), order
+                assert (await shown("my-status", number, role=None))["Payment"] == "It was paid, and it starts when an admin has the gold."
+                refused = await call("POST", f"/admin/orders/{order['id']}/override-status", 409, status="confirmed", reason="By hand")
+                assert "is with its advertiser" in refused["detail"], refused
+
+                # 3. They say that they handed it over: the admins hear it in their channel, and the customer reads nothing of it
+                assert number in await shown("hand-over")
+                event = await invoke("hand-over", None, number, user_id=seller)
+                said = event.followup.send.call_args.kwargs
+                assert f"Hand over {left:,}g before" in said["embed"].description and "PAY-" in said["embed"].description, said["embed"].description
+                assert (await invoke("hand-over", None, number)).followup.send.call_args.args[0] == "Order not found"  # for its customer
+                after = await say(said["view"], "I Handed It Over", seller)
+                assert after["embed"].description == "You said that you handed it over. An admin is checking it.", after["embed"].description
+                note = await show(webhook_handlers.handle_admin_notice, "admin-notice", number)
+                assert (note["title"], note["ticket"]) == ("Hand-over Marked as Sent", None), note
+                assert alerts.sent[-1].content == f"<@&{Config.ADMIN_ROLE_ID}>" and "/admin/payments/advertiser)" in text(alerts.sent[-1])
+                assert len(payment.sent) == 2
+
+                # 4. A part arrives, and the order waits. With the rest it starts, and nothing is owed for it
+                half = left // 2
+                assert (await confirm(number, half)).description == f"Partial hand-over recorded. {left - half:,}g is left."
+                await asyncio.sleep(5)  # offline_bot.py opens the round of a paid order each four seconds
+                assert (await api.get_order(number))["status"] == "pending"
+                whole = await confirm(number, left - half)
+                assert "fully confirmed" in whole.description and {field.name: field.value for field in whole.fields}["Kept by Local Advertiser"] == f"{keep:,}g"
+                assert (await api.get_order(number))["status"] in ("confirmed", "rolling") and await unpaid() == before
+                history = await shown("admin payments", number, role="admin")
+                assert [value.splitlines()[0] for value in history.values()].count("Kept by its advertiser") == 1, history
+
+                # 5. It is cancelled: the customer gets all of it back, and what they kept is owed. They collect nothing until it is paid
+                event = await invoke("admin cancel", "admin", number, "The raid is closed")
+                assert event.followup.send.call_args.args == (f"Local Advertiser kept {keep:,}g of it. The customer gets all of the {price:,}g back.",)
+                await give_back(number, price)
+                assert await unpaid() == before - keep < 0
+                why, *_ = await book(price)
+                assert why.startswith(f"You owe {keep - before:,}g. Pay it back"), why
+                assert await call("POST", "/advertiser-payments/paid-back", advertiser_id=theirs, amount=keep) == {
+                    "amount": keep, "owes": 0, "unpaid": before}
+                assert await unpaid() == before
+
+                # 6. Another one that its customer cancels after they paid: nothing goes back until all of it is here
+                number, _, payment = await book(price)
+                await say(payment.sent[0].view, "I Sent the Gold", customer)
+                await call("POST", f"/orders/{(await api.get_order(number))['id']}/cancel", session=buys)
+                assert "Gold With Your Advertiser" in await shown("my-status", number, role=None)
+                part = await confirm(number, price // 2)
+                assert f"Do not give anything back yet: {price - price // 2:,}g is still with Local Advertiser." in part.description, part.description
+                assert (await shown("admin refund", number, role="admin")).startswith(f"Local Advertiser still has {price - price // 2:,}g of the customer.")
+                assert "use `/admin refund`" in (await confirm(number, price - price // 2)).description
+                await give_back(number, price)
+                assert await unpaid() == before  # they brought all of it
+
+                # 7. The admin takes the character off while nobody has paid the third one. They had, and say it then
+                number, _, payment = await book(price)
+                await call("DELETE", f"/admin/gold-receivers/{bank['id']}")
+                added.remove(bank)
+                await show(webhook_handlers.handle_payment_details, "payment-details", number)
+                told = payment.sent[-1]
+                assert told.embed.title == "Another Character Receives Your Gold" and "not to Sellerbank-Ragnaros" in told.embed.description, text(told)
+
+                # If that notice is lost, the bot finds it in its check of the tickets, once. This one has just gone to the admin
+                payment.sent.remove(told)
+                tickets = bot.get_cog("BoosterCog")
+                with patch("cogs.tickets._is_new", return_value=False):
+                    for _ in range(2):
+                        await tickets.check_payment_tickets_task.coro(tickets)
+                told, = [one for one in payment.sent if one.embed.title == "Another Character Receives Your Gold"]
+                assert "not to Local Advertiser" in told.embed.description and told.content == buyer.mention, text(told)
+
+                async def had_paid(message):
+                    already, = [one for one in message.view.children if one.item.label == "I Had Already Paid"]
+                    click = pressed_by(customer)
+                    await already.callback(click)
+                    assert click.followup.send.call_args.args[0].startswith("✅ Local Advertiser knows it"), click.followup.send.call_args
+                    assert (await api.get_hand_over(number, str(seller)))["state"] == "to_hand_over"
+
+                await had_paid(told)
+                # An admin finds that nobody paid: the ticket asks for it again, for the admin, and it can still be said
+                await call("POST", f"/admin/hand-overs/{number}", what="not_paid", reason="There is no trade")
+                await show(webhook_handlers.handle_order_created, "order-created", number)
+                again = payment.sent[-1]
+                assert "waits for its payment again" in text(again) and "Sellerbank" not in text(again) and "How to Pay" in text(again), text(again)
+                assert (await api.get_hand_over(number, str(seller)))["state"] == "moved"
+                await had_paid(again)
+                event = await invoke("admin cancel", "admin", number, None)
+                assert event.followup.send.call_args.args[0].startswith(f"Local Advertiser has the {price:,}g of the customer."), event.followup.send.call_args
+                await call("POST", f"/admin/hand-overs/{number}", what="not_paid", reason="They traded nothing")
+                assert (await api.get_hand_over(number, str(seller)))["state"] == "closed"
+                left_open = {one["order_number"] for one in (await call("GET", "/admin/hand-overs"))["orders"]}
+                assert not left_open & set(numbers) and await unpaid() == before, left_open
+        finally:
+            for number in numbers:
+                if (await api.get_order(number))["status"] != "cancelled":
+                    await cancel(number)
+            for one in added:
+                await call("DELETE", f"/admin/gold-receivers/{one['id']}")
+    print("OK An advertiser collects the gold of their customer: booked, paid, handed over in parts, cancelled, given back and paid back")
+
+
 async def check_permissions():
     """An admin of Discord can do what their account can on the web: Local Booster 4 manages the users, and then the payments, for
     a moment. Local Admin is the owner: nobody else gives permissions, nor changes their account."""
@@ -2284,6 +2536,7 @@ async def main():
         await check_balance()
         await check_shared_rules()
         await check_booking_rules()
+        await check_advertiser_collects()
         await check_permissions()
         await check_friend_reward()
         await check_raid_runs()

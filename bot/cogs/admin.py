@@ -5,8 +5,11 @@ import discord
 import looks
 from discord.ext import commands
 from cogs.base import BaseCog, is_admin, refused
-from cogs.orders import add_how_to_pay, add_payment_deadline, sent_button
-from gold import WITHOUT_CODE, CodeView, ReturnView, ask_for_code, ask_to_return, nothing_to_return, write_down
+from cogs.orders import add_how_to_pay, add_payment_deadline, asks_for_gold, sent_button
+from gold import (
+    STAYED, WITHOUT_CODE, CodeView, GiverView, ReturnView, ask_for_code, ask_to_return, ask_who_gave_it, nothing_to_return, write_down,
+)
+from paid_to_advertiser import named
 from service_prices import add_team
 from discord import app_commands
 from addon_text import FIELD
@@ -34,6 +37,20 @@ def add_earnings(embed: discord.Embed, stats: dict) -> None:
     for /report, which the whole channel reads."""
     embed.add_field(name="Gold Received", value=f"{stats['gold_received']:,}g", inline=True)
     embed.add_field(name="Platform Earnings", value=f"{stats['platform_earnings']:,}g", inline=True)
+
+
+def where_the_gold_is(order: dict, cancelled: dict) -> str | None:
+    """Of an order that was cancelled now and that its advertiser collects, or did, in the words of the web. `cancelled`: the answer of
+    the API. Only for whoever cancelled it: the customer does not read what was kept."""
+    who = cancelled.get("collected_by")
+    if who and who["has"]:
+        return (
+            f"{named(who['name'])} has the {who['has']:,}g of the customer. An admin of the payments writes it down when they hand it over, and then "
+            "gives it back."
+        )
+    if who and cancelled["kept"]:
+        return f"{named(who['name'])} kept {cancelled['kept']:,}g of it. The customer gets all of the {order['gold_paid']:,}g back."
+    return None
 
 
 class AdminCog(BaseCog):
@@ -156,13 +173,17 @@ class AdminCog(BaseCog):
         realm_received="Realm of the receiving character",
         payment_method="How the gold was received",
         total_gold="Override total gold for this order (for price negotiations)",
-        code="The code that came with the gold (PAY-...). Without it, the bot asks for it"
+        code="The code that came with the gold (PAY-...). Without it, the bot asks for it",
+        given_by="Only if its advertiser collects or collected it: who gave you the gold"
     )
     @app_commands.choices(payment_method=[
         app_commands.Choice(name="Trade", value="trade"),
         app_commands.Choice(name="Mail", value="mail"),
         app_commands.Choice(name="Auction House", value="auction"),
         app_commands.Choice(name="Other", value="other")
+    ], given_by=[
+        app_commands.Choice(name="Its advertiser", value="advertiser"),
+        app_commands.Choice(name="Its customer", value="customer")
     ])
     async def confirm_payment(
         self,
@@ -173,7 +194,8 @@ class AdminCog(BaseCog):
         realm_received: str,
         payment_method: str = "trade",
         total_gold: int = None,
-        code: app_commands.Range[str, 1, 64] = None
+        code: app_commands.Range[str, 1, 64] = None,
+        given_by: str = None
     ):
         order_number = validate_order_number(order_number)
         if not order_number:
@@ -199,7 +221,13 @@ class AdminCog(BaseCog):
         }
         if total_gold is not None:
             sent["total_gold"] = total_gold
-        if code:
+        if given_by:
+            sent["given_by"] = given_by
+        if gold.get("collected_by"):
+            sent["arrived_before"] = gold["gold_paid"]  # what they read here: another admin can write the same gold meanwhile
+        if gold.get("collected_by") and not given_by:
+            await interaction.followup.send(embed=ask_who_gave_it(gold, sent), view=GiverView(self.api, gold, sent), ephemeral=True)
+        elif code:
             await write_down(interaction, self.api, gold, sent)
         else:
             await interaction.followup.send(embed=ask_for_code(gold, sent), view=CodeView(self.api, gold, sent), ephemeral=True)
@@ -255,9 +283,11 @@ class AdminCog(BaseCog):
             for i, t in enumerate(result["transactions"][:10], 1):
                 method = t.get("payment_method", "unknown").title()
                 confirmed_at = local_time(t["confirmed_at"], "D") if t.get("confirmed_at") else "Unknown"
+                stayed = STAYED[t["notes"]] if t["realm_received"] == "N/A" and t.get("notes") in STAYED else None  # no character has it
                 embed.add_field(
                     name=f"#{i} - {t['gold_amount']:,}g ({t['type'].title()})",
-                    value=f"To: {as_text(t['character_received'] + '-' + t['realm_received'])}\n"
+                    value=f"{stayed}\nDate: {confirmed_at}" if stayed else
+                          f"To: {as_text(t['character_received'] + '-' + t['realm_received'])}\n"
                           f"Method: {method} | Date: {confirmed_at}" + (" | Without a code" if WITHOUT_CODE in (t.get("notes") or "") else ""),
                     inline=False
                 )
@@ -316,6 +346,8 @@ class AdminCog(BaseCog):
             embed.add_field(name="Reason", value=as_text(reason, FIELD), inline=False)
 
         await interaction.followup.send(embed=embed)
+        if where := where_the_gold_is(order, result):
+            await interaction.followup.send(where, ephemeral=True)
 
         # The check of the cancelled orders (tickets.py) closes the ticket and tells the customer and the boosters
 
@@ -436,7 +468,9 @@ class AdminCog(BaseCog):
                             value=f"The steps are on [your order page]({Config.FRONTEND_URL}/lookup?order={order_number})",
                         )
                     # Read again: the first price is what starts the deadline.
-                    add_payment_deadline(price_embed, await self.api.get_order(order_number), has_button=view is not None)
+                    add_payment_deadline(
+                        price_embed, await self.api.get_order(order_number), has_button=view is not None and asks_for_gold(payment),
+                    )
                     await ticket_channel.send(embed=price_embed, view=view)
 
                     # Ping the customer

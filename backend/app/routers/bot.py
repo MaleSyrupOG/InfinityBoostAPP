@@ -69,7 +69,7 @@ from app.services.collected_orders import (
     collected_by, collects_with, hand_over_of, not_allowed, pay_back_to, summaries, take_from_advertiser, to_hand_over, who_gave_it,
     write_hand_over,
 )
-from app.services.commission_service import advertiser_totals, format_rate_display, order_commission, order_rate_bp, tier_rate
+from app.services.commission_service import advertiser_totals, format_rate_display, kept_of, order_commission, order_rate_bp, tier_rate
 from app.services.customer_tier_service import order_totals, tier_progress
 from app.services.marketing_service import marketing_service
 from app.services.order_service import (
@@ -360,6 +360,7 @@ class BotOrderResponse(BaseModel):
     advertiser_cut: int = 0
     commission_rate_display: str | None = None
     hand_over: HandOver | None = None  # and that they collect
+    collected_by: CollectedBy | None = None  # what its customer reads, if its advertiser collects it or did
 
 
 class BotOrderUpdate(BaseModel):
@@ -735,6 +736,7 @@ async def get_bot_order(
         started_at=order.started_at,
         first_started_at=first_start,
         former_boosters=former,
+        collected_by=(await collected_by(db, [order])).get(order.id),
     )
 
 
@@ -1242,7 +1244,10 @@ async def update_bot_order(
     except Exception:
         pass
 
-    return {"success": True, "order_number": order.order_number, "status": order.status.value}
+    answer = {"success": True, "order_number": order.order_number, "status": order.status.value}
+    if order.status == OrderStatus.CANCELLED and order.was_collected:  # whoever cancels it reads where the gold of its customer is
+        answer |= {"collected_by": (await collected_by(db, [order]))[order.id], "kept": (await kept_of(db, order.id)).get(order.id, 0)}
+    return answer
 
 
 @router.post("/orders/{order_number}/no-ticket")
@@ -1797,6 +1802,7 @@ async def submit_bot_payment(
     )
     answer = {"success": True, "order_number": order.order_number}
     if order.advertiser_collects:  # each one reads what is theirs: where the gold is, or what to hand over
+        answer["status"] = order.status.value  # of one that is cancelled, that gold goes back
         who = await hand_over_of(db, order) if order.advertiser_id == person.id else (await collected_by(db, [order]))[order.id]
         answer["hand_over" if order.advertiser_id == person.id else "collected_by"] = who
     return answer
@@ -2259,10 +2265,11 @@ async def bot_mark_cancellation_dm_sent(
 @router.get("/advertiser/orders/{discord_id}")
 async def bot_get_advertiser_orders(
     discord_id: str,
+    to_do: bool = Query(False),
     db: AsyncSession = Depends(get_db),
     _: bool = Depends(verify_bot_key)
 ):
-    """Get orders created by an advertiser (for Discord bot)."""
+    """Get orders created by an advertiser (for Discord bot). `to_do`: only the ones whose gold they have or have to collect."""
     # Get advertiser user
     result = await db.execute(
         select(User).where(User.discord_id == discord_id)
@@ -2273,11 +2280,14 @@ async def bot_get_advertiser_orders(
         return {"orders": []}
 
     # Get orders where this user is the advertiser
+    which = [or_(Order.gold_with_advertiser, and_(
+        Order.advertiser_collects, Order.status == OrderStatus.PENDING, Order.handed_over_at.is_(None),
+    ))] if to_do else []
     orders_result = await db.execute(
         select(Order)
-        .where(Order.advertiser_id == user.id)
+        .where(Order.advertiser_id == user.id, *which)
         .order_by(Order.gold_with_advertiser.desc(), Order.created_at.desc())  # first the ones whose gold they have
-        .limit(20)
+        .limit(100 if to_do else 20)
     )
     orders = orders_result.scalars().all()
     hand_overs = await summaries(db, orders)

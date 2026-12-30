@@ -255,8 +255,7 @@ export default function ReceiversTab() {
         </div>
       )}
 
-      {/* Nobody can be let to collect while the API gives no advertisers */}
-      {(advertisers || theirs.length > 0) && (
+      {advertisers && (
         <section aria-label="Advertisers Who Collect" className="card p-4 sm:p-6">
           <h2 className="text-lg sm:text-xl font-bold">Advertisers Who Collect</h2>
           <p className="text-sm text-gray-400 mt-1">
@@ -269,7 +268,7 @@ export default function ReceiversTab() {
             {theirs.map((one) => oneOf(one, `${one.advertiser!.name} · ${regionAndFaction(one)} · ${
               one.is_shown ? 'Shown to their customers' : one.is_active ? 'In reserve' : 'Off'}`))}
           </ul>
-          {advertisers && (adding === 'advertiser' ? (
+          {adding === 'advertiser' ? (
             <AddForm advertisers={advertisers} onDone={() => setAdding(null)} />
           ) : (
             <button
@@ -277,7 +276,7 @@ export default function ReceiversTab() {
             >
               <Plus size={14} aria-hidden="true" /> Let an advertiser collect
             </button>
-          ))}
+          )}
         </section>
       )}
 

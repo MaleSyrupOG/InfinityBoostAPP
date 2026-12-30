@@ -13,15 +13,16 @@ from addon_text import FIELD
 from discord.ext import commands, tasks
 from discord import app_commands
 from cogs.base import BaseCog, can_act_as, has_admin_role, is_booster_or_admin, server
-from cogs.orders import add_custom_request, receiver
+from cogs.orders import ANOTHER_ONE, add_custom_request, how_its_payment_is, receiver
 from config import Config
+from paid_to_advertiser import IT_WAS_PAID, add_already_paid, collector, comes_back, named, who_has_it
 from ticket_access import is_of, kind_of_ticket, named_channels, order_ticket, saved_channel, take_out
 from roll_embed import (
     ROLE_LABELS, build_order_assigned_embed, build_released_embed, build_roll_closed_embed, build_roll_embed,
     countdown, empty_roll_state, offer_title, order_price, seconds_left, winner_in, with_role, won_title,
 )
 from validation import as_text, validate_order_number
-from views import PaymentSentView
+from views import AlreadyPaidView, PaymentSentView
 
 logger = logging.getLogger(__name__)
 
@@ -32,6 +33,33 @@ MAX_PICTURE_BYTES = 10 * 1024 * 1024
 def accept_in_time(expires_at: str | None) -> str:
     """Ask a winner to accept. With the time left: the bot can write this well after the round closed."""
     return "Accept it before it goes back to the queue" + (f" {countdown(expires_at)}" if expires_at else "")
+
+
+def _is_new(at: datetime) -> bool:
+    """What the backend or the bot says of it can be on its way."""
+    return discord.utils.utcnow() - at < timedelta(minutes=1)
+
+
+def _has_button(message: discord.Message, custom_id: str) -> bool:
+    return any(
+        (getattr(one, "custom_id", None) or "").startswith(custom_id)
+        for row in message.components for one in getattr(row, "children", ())
+    )
+
+
+def _says_who_is_paid(message: discord.Message) -> bool:
+    """Every message that asks for the gold since an admin took the order has the button of whoever had paid before, while they can
+    say it."""
+    return _has_button(message, "payment:already:") or any(embed.title == ANOTHER_ONE for embed in message.embeds)
+
+
+def _paid_until_now(order: dict) -> str | None:
+    """The advertiser whom the ticket of an order can still say to pay, if an admin collects it. Not if they have its gold, nor once
+    its customer said that they paid the admin."""
+    who = order.get("collected_by")
+    if not who or not who["until"] or who["has"] or not (who["can_say_paid"] or order.get("gold_paid")):
+        return None
+    return None if _is_new(datetime.fromisoformat(who["until"]).replace(tzinfo=timezone.utc)) else who["name"]
 
 
 def my_orders() -> str:
@@ -568,7 +596,9 @@ async def payment_info(api, channel: discord.TextChannel) -> str | None:
     lines = []
     for number in numbers[:5]:
         payment = await api.get_payment(number) or {}
-        if payment.get("is_sent"):
+        if who_has_it(payment):  # no admin has anything to check yet
+            lines.append(f"• Order **{number}**: {IT_WAS_PAID}")
+        elif payment.get("is_sent"):
             lines.append(f"• Order **{number}**: its payment was marked as sent. An admin is checking it")
         elif payment.get("left"):
             to = f"trade **{payment['left']:,}g** to {receiver(payment['pay_to'])}" if payment.get("pay_to") else \
@@ -986,6 +1016,7 @@ class BoosterCog(BaseCog):
         self._ending: set[int] = set()  # Tickets that wait to be deleted now
         self._told_end: set[int] = set()  # Tickets that say already that they will be deleted
         self._with_button: set[int] = set()  # Payment tickets where the customer can say that they sent the gold
+        self._says_who_is_paid: set[int] = set()  # And the ones that say that an admin is paid now, and not the advertiser
         self._told_no_ticket: set[str] = set()  # Orders whose ticket cannot be opened, and the admins know it
         self._refused_at: dict[str, datetime] = {}  # When Discord did not let the bot open the ticket of an order
         # (order, winner, invitation) of the rounds whose winner was already told
@@ -1296,13 +1327,18 @@ class BoosterCog(BaseCog):
                 customer_embed.add_field(name="Service", value=as_text(order["service_name"]), inline=True)
                 if reason:
                     customer_embed.add_field(name="Reason", value=reason, inline=False)
+                if who := who_has_it(order):
+                    customer_embed.add_field(name="Gold With Your Advertiser", value=comes_back(who), inline=False)
+                can_say_it = add_already_paid(customer_embed, order.get("collected_by"), is_cancelled=True)
                 customer_embed.add_field(
                     name="Browse Services",
                     value=f"[Order again]({Config.FRONTEND_URL}/services)",
                     inline=False,
                 )
                 customer_embed.set_footer(text="If you have any questions, please contact support.")
-                await customer.send(embed=customer_embed)
+                await customer.send(
+                    embed=customer_embed, **({"view": AlreadyPaidView(order_number, order["customer_discord_id"])} if can_say_it else {}),
+                )
                 logger.info("[CancellationCheck] Notified customer for %s", order_number)
         except discord.Forbidden:
             logger.warning("[CancellationCheck] Cannot DM customer for %s - DMs disabled", order_number)
@@ -1340,46 +1376,63 @@ class BoosterCog(BaseCog):
 
     @tasks.loop(seconds=60)
     async def check_payment_tickets_task(self):
-        """Every ticket that asks for the gold of an order has the button that says that it was sent. The messages that ask for it
-        bring it: this is for the tickets from before the bot had it, and for the orders that got their price on the web."""
+        """Every ticket that asks for the gold of an order says whom to pay and has the button that says that it was sent. The messages
+        that ask for it bring both: this is for the tickets from before the bot had the button, for the orders that got their price on
+        the web, and for the ones that an admin took from their advertiser while the bot was off. The backend says that only once."""
         try:
             guild = server(self.bot)
             if not guild:
                 return
             for order in await self.api.list_orders(status="pending", limit=500):
-                channel = self.open_payment_ticket(guild, order) if order.get("asks_for_gold") else None
-                if not channel or channel.id in self._with_button:
-                    continue
-                if discord.utils.utcnow() - channel.created_at < timedelta(minutes=1):
-                    continue  # its first message is on its way, with the button
                 try:
-                    if not await self._has_sent_button(channel):
-                        await self._give_sent_button(channel, order)
-                    self._with_button.add(channel.id)
+                    await self._follow_payment_ticket(guild, order)
                 except discord.HTTPException as e:  # the next pass tries it again
-                    logger.warning("[PaymentTickets] Could not give its button to the ticket of %s: %s", order["order_number"], e)
+                    logger.warning("[PaymentTickets] Could not bring the ticket of %s up to date: %s", order["order_number"], e)
         except Exception as e:
             logger.error("[PaymentTickets] Error: %s", e, exc_info=True)
 
+    async def _follow_payment_ticket(self, guild: discord.Guild, order: dict) -> None:
+        asks, former = order.get("asks_for_gold"), _paid_until_now(order)
+        channel = self.open_payment_ticket(guild, order) if asks or former else None
+        if not channel or _is_new(channel.created_at):
+            return  # it has none, or its first message is on its way, with all of it
+        # First who is paid: that message brings the button too
+        if former and channel.id not in self._says_who_is_paid:
+            if await self._has(channel, _says_who_is_paid) or await self._say_who_is_paid(channel, order, former):
+                self._says_who_is_paid.add(channel.id)
+        if asks and channel.id not in self._with_button:
+            if not await self._has(channel, lambda message: _has_button(message, "payment:sent:")):
+                await self._give_sent_button(channel, order)
+            self._with_button.add(channel.id)
+
     @staticmethod
-    async def _has_sent_button(channel: discord.TextChannel) -> bool:
+    async def _has(channel: discord.TextChannel, which) -> bool:
         async for message in channel.history(limit=None):
-            if any(
-                (getattr(one, "custom_id", None) or "").startswith("payment:sent:")
-                for row in message.components for one in getattr(row, "children", ())
-            ):
+            if which(message):
                 return True
         return False
+
+    async def _say_who_is_paid(self, channel: discord.TextChannel, order: dict, former: str) -> bool:
+        """What the backend said when an admin took the order. False if nobody pays now, or the API does not say how it is."""
+        number = order["order_number"]
+        now, payment = await self.api.get_order(number), await self.api.get_payment(number)  # the list has no date to pay before
+        says = how_its_payment_is(number, now, payment, former) if now and payment else None
+        if says is None:
+            return False
+        called, message = says
+        await channel.send(called, **message)
+        return True
 
     @staticmethod
     async def _give_sent_button(channel: discord.TextChannel, order: dict) -> None:
         """Nobody is called: they have nothing new to do."""
-        number = order["order_number"]
+        number, advertiser = order["order_number"], collector(order)
+        then = f"{named(advertiser['name'])} hands your gold to an admin, and your order starts then" if advertiser else "an admin will check it"
         await channel.send(
             embed=discord.Embed(
                 title="Sent the Gold?", color=discord.Color.gold(),
                 description=(
-                    f"When you have made the trade for order **{number}**, press the button: an admin will check it. You can also mark "
+                    f"When you have made the trade for order **{number}**, press the button: {then}. You can also mark "
                     f"it on [your order page]({Config.FRONTEND_URL}/lookup?order={number}), which says how to pay and until when."
                 ),
             ),

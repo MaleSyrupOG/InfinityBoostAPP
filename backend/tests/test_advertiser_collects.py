@@ -23,7 +23,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-from sqlalchemy import func, select, text
+from sqlalchemy import func, select, text, update
 from sqlalchemy.exc import DBAPIError, IntegrityError
 
 from app import main
@@ -36,8 +36,9 @@ from app.models.order import Faction, Order, OrderStatus, Region
 from app.models.transaction import PaymentMethod, Transaction, TransactionType
 from app.models.user import User, UserRole
 from app.permissions import MANAGE_PAYMENTS
-from app.services import collected_orders
+from app.services import owed_gold
 from app.services.collected_orders import KEPT, NOT_HANDED_OVER
+from app.services.commission_service import waiting_commissions
 from app.services.order_service import platform_earnings
 from tests.test_roll_expiry import _new_order, _now
 from tests.test_team_invitations import _ok, _refusal, as_user, person  # noqa: F401  fixtures
@@ -50,12 +51,6 @@ VAULT = {"region": "eu", "faction": "horde", "character_name": "Goldvault", "cha
 BANK = {"region": "eu", "faction": "horde", "character_name": "Brunobank", "character_realm": "Ragnaros"}
 PAYING = {"character_received": "Goldvault", "realm_received": "Draenor"}
 CHARACTER = {"character_name": "Anabel", "character_realm": "Draenor", "region": "eu", "faction": "horde"}
-
-
-@pytest.fixture(autouse=True)
-def open_door(monkeypatch):
-    """The form that lets an advertiser collect, which is still closed."""
-    monkeypatch.setattr(collected_orders, "ADVERTISERS_CAN_COLLECT", True)
 
 
 @pytest.fixture
@@ -138,16 +133,6 @@ def _name(pay_to: dict | None) -> str | None:
 
 
 # --------------------------------------------------------------------------------- an admin says who may collect
-
-
-async def test_nobody_can_let_an_advertiser_collect_yet(admin_client, us, monkeypatch, db_session):
-    monkeypatch.setattr(collected_orders, "ADVERTISERS_CAN_COLLECT", False)
-
-    status, _ = _refusal(await admin_client.post(LIST, json={**BANK, "advertiser_id": str(us.bruno.id)}))
-
-    assert status == 409
-    assert (await _ok(admin_client.get(LIST)))["advertisers"] is None  # the page has no form
-    assert await db_session.scalar(select(GoldReceiver.id).where(GoldReceiver.advertiser_id == us.bruno.id)) is None
 
 
 async def test_an_admin_lets_an_advertiser_collect_in_a_place(admin_client, us, db_session):
@@ -515,7 +500,21 @@ def desk(as_user, bot_client, us, places, booked, db_session, test_service):  # 
                 assert (listed[0]["unpaid"], listed[0]["owes"]) == (web["unpaid"], web["owes"])
             else:
                 assert (web["unpaid"], web["owes"]) == (0, 0)
+            # And the daily reminder, if nothing is on its way to him
+            assert sum(gold for _, gold in await waiting_commissions(db_session, us.bruno)) == web["unpaid"]
             return web["unpaid"], web["owes"]
+
+        async def sections(self) -> dict[str, int]:
+            """His commissions, as his own page shows where each one is. With what is pending in his earnings, on the two sides."""
+            pipeline = await _ok(as_user(us.bruno).get("/advertiser/commission-pipeline"))
+            said = {name: pipeline[name]["total_commission_gold"] for name in ("pending", "confirmed", "paid")}
+            for earnings in (as_user(us.bruno).get("/advertiser/earnings"), bot_client.get(f"/bot/advertiser/earnings/{us.bruno.discord_id}")):
+                said["earnings"] = (await _ok(earnings))["pending_earnings"]
+            return said
+
+        def pay(self, gold: int, *orders: Order):
+            return as_user(us.admin).post("/advertiser-payments/initiate", json={
+                "advertiser_id": str(us.bruno.id), "amount": gold, "order_ids": [str(one.id) for one in orders]})
 
         async def net(self) -> int:
             """What the admins have in the game more than before."""
@@ -664,6 +663,131 @@ async def test_the_commission_that_was_kept_can_be_brought_later(desk):
 
     assert await desk.ledger() == [("paid", 80_000), ("kept", 20_000)]
     assert await desk.money() == (20_000, 0)
+
+
+async def test_a_commission_that_was_paid_back_is_paid_when_its_order_is_completed(desk, as_user, us):  # noqa: F811
+    """He prefers to be paid at the end, and meanwhile he is owed for another order. Nobody pays him both of them before."""
+    await desk.open()
+    other = await desk.another(100_000, rate_bp=1500)
+    await desk.hand(80_000)
+    assert await desk.sections() == {"pending": 0, "confirmed": 15_000, "paid": 20_000, "earnings": 0}
+
+    assert await desk.pays_back(20_000) == {"amount": 20_000, "owes": 0, "unpaid": 15_000}
+
+    assert await desk.money() == (15_000, 0)
+    assert await desk.sections() == {"pending": 20_000, "confirmed": 15_000, "paid": 0, "earnings": 20_000}
+    listed, = [one for one in (await _ok(as_user(us.admin).get("/admin/advertiser-earnings")))["advertisers"] if one["id"] == str(us.bruno.id)]
+    assert (listed["total_paid"], listed["had"]) == (0, 0)
+    view = await desk.view()
+    assert (view["state"], view["arrived"], view["kept"], view["keep"]) == ("arrived", 100_000, 0, 20_000)
+    assert _refusal(await desk.pay(15_001)) == (409, "Only 15,000g is left to pay to this advertiser")
+
+    await desk.complete()
+
+    assert await desk.money() == (35_000, 0)
+    listed, = [one for one in (await _ok(as_user(us.admin).get("/admin/advertiser-earnings")))["advertisers"] if one["id"] == str(us.bruno.id)]
+    assert sorted(listed["unpaid_order_ids"]) == sorted([str(desk.order.id), str(other.id)])
+    assert _refusal(await desk.pay(35_001, desk.order, other)) == (409, "Only 35,000g is left to pay to this advertiser")
+    await _ok(desk.pay(35_000, desk.order, other))
+
+
+async def test_a_part_of_a_commission_that_was_paid_back_waits_too(desk):
+    await desk.open()
+    await _run(desk, desk.hand(80_000), desk.pays_back(5_000))
+
+    assert await desk.money() == (0, 0)
+    assert await desk.sections() == {"pending": 5_000, "confirmed": 0, "paid": 15_000, "earnings": 5_000}
+    assert ((await desk.view())["arrived"], (await desk.view())["kept"]) == (85_000, 15_000)
+    await desk.complete()
+    assert await desk.money() == (5_000, 0)
+
+
+async def test_gold_that_is_paid_back_pays_the_debt_first(desk, booked):
+    """He owes 20,000g of an order that was cancelled, and kept 20,000g of another one that goes on. What pays the debt is not taken off
+    what he earns later with a third one."""
+    await desk.open()
+    second = await booked(character_name="Second")
+    await _ok(desk.write(80_000, order=second))
+    await desk.hand(80_000)
+    await desk.cancel()
+    assert await desk.money() == (0, 20_000)
+
+    assert await desk.pays_back(30_000) == {"amount": 30_000, "owes": 0, "unpaid": 0}
+
+    assert await desk.money() == (0, 0)
+    await desk.another(150_000)
+    assert await desk.money() == (30_000, 0)
+    desk.order = second
+    await desk.complete()
+    assert await desk.money() == (40_000, 0)
+
+
+async def test_what_is_above_the_debt_and_above_what_they_kept_is_paid_as_always(desk):
+    """It was the commission of an order that is completed already."""
+    await desk.open()
+    await _run(desk, desk.hand(80_000), desk.complete())
+    assert await desk.money() == (0, 0)
+
+    assert await desk.pays_back(20_000) == {"amount": 20_000, "owes": 0, "unpaid": 20_000}
+    assert await desk.money() == (20_000, 0)
+
+
+async def test_a_commission_that_was_paid_back_is_no_debt_if_its_order_is_cancelled(desk):
+    await desk.open()
+    await _run(desk, desk.hand(80_000), desk.pays_back(20_000))
+
+    await desk.cancel()
+
+    assert await desk.money() == (0, 0)
+    assert (await desk.view())["kept"] == 0
+    await _run(desk, desk.give_back(100_000))
+    assert await desk.money() == (0, 0)
+    assert await desk.net() == 0
+
+
+async def test_a_commission_that_was_paid_back_stays_so_if_the_hand_over_is_corrected(desk):
+    await desk.open()
+    await _run(desk, desk.hand(80_000), desk.pays_back(20_000), desk.decide("undo"))
+
+    view = await desk.view()
+    assert (view["state"], view["arrived"], view["kept"], view["left"]) == ("to_hand_over", 0, 0, 80_000)
+    assert await desk.money() == (0, 0)
+    await _run(desk, desk.hand(80_000), desk.complete())
+    assert await desk.money() == (20_000, 0)
+
+
+@pytest.mark.parametrize("then, unpaid, says", [
+    ("he brings all of it", 40_000, "40,000g of {number} · since {since} · with 20,000g that they paid back"),
+    ("nobody had paid", 20_000, "20,000g that they paid back · since {since}"),
+])
+async def test_what_was_paid_back_of_a_hand_over_that_was_undone_is_owed_too(then, unpaid, says, desk, db_session):
+    """He did not keep it again, so it is above the commissions of his completed orders. The reminder has it when that order ends."""
+    await desk.open()
+    await _run(desk, desk.hand(80_000), desk.pays_back(20_000), desk.decide("undo"))
+    assert await desk.money() == (0, 0)
+
+    if then == "nobody had paid":
+        await _run(desk, desk.cancel(), desk.decide("not_paid"))
+    else:
+        await _run(desk, desk.hand(100_000), desk.complete())
+
+    assert await desk.money() == (unpaid, 0)
+    assert await owed_gold._advertisers(db_session, _now() - timedelta(hours=1)) == []  # it has not been a day
+    waiting, = await owed_gold._advertisers(db_session, _now() + timedelta(minutes=1))
+    since = f"{waiting.since:%d %b %Y, %H:%M} UTC"
+    assert str(waiting) == f"Bruno (advertiser) · {says.format(number=desk.order.order_number, since=since)}"
+    await _ok(desk.pay(unpaid))
+    assert _refusal(await desk.pay(unpaid + 1)) == (409, f"Only {unpaid:,}g is left to pay to this advertiser")
+
+
+async def test_what_was_paid_back_waits_since_its_order_ended(desk, db_session):
+    """And not since they brought it: until then it was the commission of an order that went on."""
+    await desk.open()
+    await _run(desk, desk.hand(80_000), desk.pays_back(20_000), desk.decide("undo"), desk.cancel(), desk.decide("not_paid"))
+    await db_session.execute(update(AdvertiserPayment).where(AdvertiserPayment.amount < 0).values(confirmed_at=_now() - timedelta(days=9)))
+    await db_session.commit()
+
+    assert await owed_gold._advertisers(db_session, _now() - timedelta(hours=1)) == []
 
 
 @pytest.mark.parametrize("side", SIDES)
@@ -994,6 +1118,24 @@ async def test_the_payouts_say_what_each_one_is(desk, as_user, us, db_session): 
     listed = await _ok(as_user(us.admin).get("/advertiser-payments", params={"advertiser_id": str(us.bruno.id)}))
     assert {(one["kind"], one["kept_order_number"]) for one in listed["payments"]} == {
         ("kept", number), ("paid_back", None), ("payout", None)}
+
+
+async def test_gold_that_is_paid_back_says_of_which_orders_it_was_kept(desk, as_user, us, booked):  # noqa: F811
+    """A debt is of all of them, so it is of none."""
+    await desk.open()
+    second, third = await booked(character_name="Second"), await booked(character_name="Third")
+    for order in (second, third):
+        await _ok(desk.write(80_000, order=order))
+    await desk.hand(80_000)
+    await desk.cancel()
+
+    await desk.pays_back(45_000)
+
+    for path in ("/advertiser-payments/my-payments", "/advertiser-payments"):
+        answer = await _ok(as_user(us.bruno if path.endswith("my-payments") else us.admin).get(path))
+        rows = answer.get("confirmed") or answer["payments"]
+        assert sorted((one["amount"], one["kept_order_number"] or "") for one in rows if one["kind"] == "paid_back") == sorted([
+            (-20_000, ""), (-20_000, second.order_number), (-5_000, third.order_number)])
 
 
 # ----------------------------------------------------------------------------------------------- gold paid back
@@ -1655,6 +1797,61 @@ async def test_the_ticket_reads_who_collects(desk, us, bot_client):
     assert (after["left"], after["is_sent"], after["code"], after["collected_by"]["has"]) == (0, True, None, 100_000)
     gold = await _ok(bot_client.get(f"/bot/orders/{desk.order.order_number}/gold"))
     assert (gold["hand_over"]["left"], gold["hand_over"]["keep"], gold["collected_by"]["name"]) == (80_000, 20_000, "Bruno")
+    order = await _ok(bot_client.get(f"/bot/orders/{desk.order.order_number}"))  # /my-status: the customer reads what it says
+    assert (order["collected_by"]["name"], order["collected_by"]["has"], order["hand_over"]) == ("Bruno", 100_000, None)
+
+
+async def test_whoever_says_that_it_was_paid_reads_how_the_order_is(desk, us, bot_client):
+    """The answer of the button is another one if it was cancelled meanwhile: that gold comes back."""
+    await desk.open("discord")
+    assert (await _ok(desk.paid(us.ana)))["status"] == "pending"
+    await desk.decide("not_paid")
+    await desk.cancel()
+
+    said = await _ok(desk.paid(us.ana, paid_advertiser=True))
+
+    assert (said["status"], said["collected_by"]["has"]) == ("cancelled", 100_000)
+
+
+@pytest.mark.parametrize("how, name, has, kept", [
+    ("nobody paid", "Bruno", 0, 0), ("he has it", "Bruno", 100_000, 0), ("a part arrived", "Bruno", 50_000, 0),
+    ("an admin has it", "Bruno", 0, 20_000), ("ordinary", None, None, None),
+])
+async def test_an_admin_who_cancels_in_discord_reads_where_the_gold_is(how, name, has, kept, desk, bot_client):
+    """Whoever manages the orders cannot read the gold of one (BotGold), and has to know that some has to go back."""
+    await desk.open(advertiser_collects=how != "ordinary")
+    if how not in ("nobody paid", "ordinary"):
+        await _ok(desk.paid())
+    if arrives := {"a part arrived": 50_000, "an admin has it": 80_000}.get(how):
+        await desk.hand(arrives)
+
+    said = await _ok(bot_client.patch(f"/bot/orders/{desk.order.order_number}", json={"status": "cancelled", "reason": "The raid is closed"}))
+
+    assert {"success": True, "order_number": desk.order.order_number, "status": "cancelled"}.items() <= said.items()
+    if how == "ordinary":
+        assert len(said) == 3
+    else:
+        assert (said["collected_by"]["name"], said["collected_by"]["has"], said["kept"]) == (name, has, kept)
+
+
+async def test_the_list_of_what_has_to_be_collected_or_handed_over(desk, us, bot_client, booked, made):
+    """/hand-over without a number. It is whole, also if they have booked many others since."""
+    path = f"/bot/advertiser/orders/{us.bruno.discord_id}"
+    await desk.open()
+    unpaid = await booked(character_name="Unpaid")
+    for order in (await booked(character_name="Arrived"), desk.order):
+        await _ok(desk.write(80_000 if order is not desk.order else 50_000, order=order))
+    cancelled = await made(status=OrderStatus.CANCELLED, payment_submitted_at=_now(), character_name="Cancelled")
+    await made(status=OrderStatus.CANCELLED, character_name="Closed")
+    for number in range(21):
+        await made(advertiser_collects=False, character_name=f"Ordinary{'abcdefghijklmnopqrstu'[number]}")
+
+    listed = (await _ok(bot_client.get(path, params={"to_do": True})))["orders"]
+
+    assert [(one["order_number"], one["hand_over"]["state"], one["hand_over"]["left"]) for one in listed] == [
+        (cancelled.order_number, "to_hand_over", 100_000), (desk.order.order_number, "to_hand_over", 30_000),
+        (unpaid.order_number, "to_collect", 80_000)]
+    assert len((await _ok(bot_client.get(path)))["orders"]) == 20
 
 
 async def test_the_list_of_the_admins_has_what_their_page_needs(desk, us, as_user, made):  # noqa: F811
@@ -1717,7 +1914,7 @@ async def test_going_back_is_refused_while_an_advertiser_has_the_gold_of_a_custo
 
 @pytest.mark.parametrize("statement", [
     "UPDATE orders SET advertiser_collects = true, advertiser_id = NULL", "UPDATE orders SET advertiser_commission_rate_bp = NULL",
-    "UPDATE advertiser_payments SET amount = 0",
+    "UPDATE advertiser_payments SET amount = 0", "UPDATE advertiser_payments SET paid_back_order_id = kept_order_id",
 ])
 async def test_the_database_refuses_what_cannot_be(statement, desk, db_session):
     await desk.open()

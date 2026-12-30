@@ -1,6 +1,5 @@
 """Admin payment endpoints."""
 
-import json
 import logging
 
 from fastapi import APIRouter, Body, Depends, HTTPException
@@ -20,7 +19,7 @@ from app.models.order import (
 from app.models.transaction import Transaction, TransactionType
 from app.permissions import require_permission, MANAGE_PAYMENTS
 from app.services.auth import has_role
-from app.services.commission_service import calculate_commission, order_rate_bp, paid_out, settled, tier_rates
+from app.services.commission_service import calculate_commission, order_rate_bp, paid_commissions, paid_out, settled, tier_rates
 from app.services.assembly_service import booster_share, estimate_payout_per_booster
 
 logger = logging.getLogger(__name__)
@@ -263,12 +262,7 @@ async def get_advertiser_earnings(
     orders = result.scalars().all()
 
     from app.models.advertiser_payment import AdvertiserPayment, AdvertiserPaymentStatus
-    paid_orders: set[str] = set()
-    for order_ids in await db.scalars(select(AdvertiserPayment.order_ids).where(
-        AdvertiserPayment.status == AdvertiserPaymentStatus.CONFIRMED.value, AdvertiserPayment.order_ids.is_not(None),
-    )):
-        paid_orders.update(json.loads(order_ids))
-    paid_map = await paid_out(db)
+    is_paid, paid_map = await paid_commissions(db), await paid_out(db)
     # With what they kept of the orders that go on, which is not in paid_out yet. It is the most that they can pay back
     had_map = {one: int(gold) for one, gold in await db.execute(
         select(AdvertiserPayment.advertiser_id, func.sum(AdvertiserPayment.amount))
@@ -314,7 +308,7 @@ async def get_advertiser_earnings(
         if order.status == OrderStatus.COMPLETED:
             totals["total_earnings"] += advertiser_earnings
             totals["completed_orders"] += 1
-            if str(order.id) not in paid_orders:  # an order goes in one payout
+            if str(order.id) not in is_paid:  # an order goes in one payout
                 totals["unpaid_order_ids"].append(str(order.id))
         else:
             totals["in_progress_orders"] += 1

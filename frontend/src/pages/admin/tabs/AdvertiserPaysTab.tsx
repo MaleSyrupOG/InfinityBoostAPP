@@ -64,7 +64,8 @@ function earningStatusBadge({ unpaid, owes = 0 }: AdvertiserEarning) {
 
 /** What a payout was, if it was not one that an admin sent. */
 function historyKind({ kind, kept_order_number }: AdvertiserPaymentRow): string | null {
-  return kind === 'kept' ? `Kept from ${kept_order_number}` : kind === 'paid_back' ? 'Paid back' : null
+  if (kind === 'paid_back') return `Paid back${kept_order_number ? `, kept from ${kept_order_number}` : ''}`
+  return kind === 'kept' ? `Kept from ${kept_order_number}` : null
 }
 
 /** Whoever cannot collect any more, with gold in their hands or a debt. */

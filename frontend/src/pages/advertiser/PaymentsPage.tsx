@@ -15,7 +15,7 @@ import { debtText } from '../../utils/handOver'
 
 /** Whose gold it was: an admin gave it, they kept it of an order that they collected, or they gave it back. */
 function whereFrom(payment: AdvertiserPayment): string {
-  if (payment.kind === 'paid_back') return 'Paid back'
+  if (payment.kind === 'paid_back') return `Paid back${payment.kept_order_number ? `, kept from ${payment.kept_order_number}` : ''}`
   if (payment.kind !== 'kept') return `From: ${payment.admin_name}`
   return `Kept from ${payment.kept_order_number}${payment.kept_order_cancelled ? ', which was cancelled' : ''}`
 }

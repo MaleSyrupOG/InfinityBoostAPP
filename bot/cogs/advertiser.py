@@ -5,13 +5,17 @@ import re
 import discord
 import looks
 from discord.ext import commands
-from cogs.base import BaseCog, has_admin_role
+from cogs.base import BaseCog, has_admin_role, refused
+from cogs.orders import receiver
 from discord import app_commands
 from datetime import datetime, timezone
 from config import Config
-from validation import as_text
+from hand_over import debt, in_a_list, its_button, the_gold_of
+from validation import as_text, validate_order_number
 
 logger = logging.getLogger(__name__)
+
+MOST = 20  # orders in one message: Discord takes 25 fields
 
 # "CharName - Realm (EU/Horde)". The region and the faction are in the last parentheses: a realm can have its own.
 _CHARACTER = re.compile(
@@ -27,9 +31,11 @@ def _has_advertiser_role(member: discord.Member) -> bool:
 class BookOrderModal(discord.ui.Modal, title="Book Order for Customer"):
     """Modal for advertisers to book orders for customers."""
 
-    def __init__(self, cog):
+    def __init__(self, cog, collect: bool = False):
+        """`collect`: whoever books it collects its gold. Discord takes five boxes, so the command asks for it."""
         super().__init__()
         self.cog = cog
+        self.collect = collect
 
     customer_discord_id = discord.ui.TextInput(
         label="Customer Discord ID",
@@ -112,6 +118,7 @@ class BookOrderModal(discord.ui.Modal, title="Book Order for Customer"):
             "advertiser_discord_id": str(interaction.user.id),
             # An admin can be here without it: then the API asks for their permission, and pays them nothing.
             "is_advertiser": _has_advertiser_role(interaction.user),
+            "advertiser_collects": self.collect,
         }
 
         result = await self.cog.api.create_order(order_data)
@@ -159,7 +166,15 @@ class BookOrderModal(discord.ui.Modal, title="Book Order for Customer"):
             )
             embed.add_field(name="Order Number", value=result["order_number"], inline=True)
             embed.add_field(name="Total Gold", value=f"{total_gold:,}g", inline=True)
-            if cut:
+            if gold := result.get("hand_over"):  # they collect it, and an admin gets the rest
+                embed.add_field(name="Collect", value=f"{gold['price']:,}g with {receiver(gold['collect_with'])}", inline=False)
+                embed.add_field(name="You Keep", value=cut, inline=True)
+                embed.add_field(
+                    name="Hand Over", inline=True,
+                    value=f"{gold['left']:,}g to an admin, within 24 hours after your customer pays you. The order starts then. `/hand-over "
+                          f"{result['order_number']}` says how, and with which code",
+                )
+            elif cut:
                 embed.add_field(name="Your Cut", value=cut, inline=True)
             embed.add_field(name="Customer ID", value=self.customer_discord_id.value, inline=True)
             embed.add_field(name="Service", value=as_text(self.service_description.value, 100), inline=False)
@@ -196,7 +211,8 @@ class Advertiser(BaseCog):
     @app_commands.command(name="book-order", description="Book an order for a customer (Advertiser only)")
     @app_commands.guild_only()
     @app_commands.checks.cooldown(1, 30.0)
-    async def book_order(self, interaction: discord.Interaction):
+    @app_commands.describe(collect="Do you collect the gold yourself? An admin has to allow it")
+    async def book_order(self, interaction: discord.Interaction, collect: bool = False):
         """Open modal to book an order for a customer."""
         if not self.is_advertiser(interaction.user):
             await interaction.response.send_message(
@@ -205,7 +221,7 @@ class Advertiser(BaseCog):
             )
             return
 
-        modal = BookOrderModal(self)
+        modal = BookOrderModal(self, collect)
         await interaction.response.send_modal(modal)
 
     @app_commands.command(name="my-ad-orders", description="View orders you've booked (Advertiser only)")
@@ -241,10 +257,11 @@ class Advertiser(BaseCog):
             cut = f"{order['advertiser_cut']:,}g"
             if order["status"] != "cancelled":
                 cut += f" ({order['commission_rate_display']})"
+            to_do = in_a_list(order)
             embed.add_field(
                 name=f"{looks.of(order['status']).icon} {order['order_number']}",
                 value=f"**{as_text(order.get('service_name', '[Custom]'), 50)}**\n"
-                      f"Total: {order.get('total_gold', 0):,}g | Your cut: {cut}",
+                      f"Total: {order.get('total_gold', 0):,}g | Your cut: {cut}" + (f"\n{to_do}" if to_do else ""),
                 inline=False
             )
 
@@ -285,7 +302,15 @@ class Advertiser(BaseCog):
 
         embed.add_field(name="Total Earnings", value=f"{earnings.get('total_earnings', 0):,}g", inline=True)
         embed.add_field(name="Pending", value=f"{earnings.get('pending_earnings', 0):,}g", inline=True)
-        embed.add_field(name="Unpaid", value=f"{earnings.get('unpaid', 0):,}g", inline=True)
+        owes, theirs = earnings.get("owes", 0), earnings.get("to_hand_over") or {"gold": 0, "orders": 0}
+        embed.add_field(name="You Owe" if owes else "Unpaid", value=f"{owes or earnings.get('unpaid', 0):,}g", inline=True)
+        if theirs["orders"]:
+            embed.add_field(
+                name="To Hand Over", inline=False,
+                value=f"{theirs['gold']:,}g, {theirs['orders']} order{'' if theirs['orders'] == 1 else 's'}. `/hand-over` says which",
+            )
+        if owes:
+            embed.add_field(name="What You Owe", value=debt(owes, earnings.get("pay_back_to")), inline=False)
 
         embed.add_field(
             name="Your Rate", value=f"{earnings['current_rate_display']} of the gold paid ({as_text(earnings['current_tier'])})", inline=False,
@@ -296,6 +321,43 @@ class Advertiser(BaseCog):
             )
 
         embed.set_footer(text="Each order keeps the rate of the day it was booked")
+        await interaction.followup.send(embed=embed, ephemeral=True)
+
+    @app_commands.command(name="hand-over", description="The gold that you collect for an order: how much, to whom and until when")
+    @app_commands.guild_only()
+    @app_commands.checks.cooldown(5, 30.0)
+    @app_commands.describe(order_number="Order number (e.g., WOW-0001). Without it, all the orders whose gold you have or have to collect")
+    async def hand_over(self, interaction: discord.Interaction, order_number: str = None):
+        """It asks for no role: the API looks at whose the order is, and they can have lost it with the gold in their hands."""
+        await interaction.response.defer(ephemeral=True)
+        person, failed = str(interaction.user.id), "The API does not answer. Please try again later."
+        if order_number:
+            number = validate_order_number(order_number)
+            if not number:
+                await interaction.followup.send("Invalid order number format. Expected e.g. WOW-0001.", ephemeral=True)
+                return
+            order = await self.api.get_hand_over(number, person)
+            if await refused(interaction, order, failed):
+                return
+            view = its_button(self.api, number, order)
+            await interaction.followup.send(embed=the_gold_of(number, order), ephemeral=True, **({"view": view} if view else {}))
+            return
+
+        answer = await self.api.gold_to_hand_over(person)
+        if await refused(interaction, answer, failed):
+            return
+        orders, earnings = answer["orders"], await self.api.get_advertiser_earnings(person) or {}
+        owes = debt(earnings["owes"], earnings["pay_back_to"]) if earnings.get("owes") else None
+        if not orders:
+            await interaction.followup.send(
+                " ".join(filter(None, ["You have no gold of a customer to collect or to hand over.", owes])), ephemeral=True,
+            )
+            return
+        embed = discord.Embed(title="The Gold That You Collect", description=owes, color=discord.Color.gold())
+        for order in orders[:MOST]:
+            embed.add_field(name=order["order_number"], value=in_a_list(order), inline=False)
+        if len(orders) > MOST:
+            embed.set_footer(text=f"And {len(orders) - MOST} more in My Orders, on the website")
         await interaction.followup.send(embed=embed, ephemeral=True)
 
 

@@ -24,7 +24,7 @@ from tests.test_commands_doc import GUIDES, every_command
 # Each one is for whoever uses it, and does or shows only what is theirs.
 EVERYBODY = {
     "order", "schedule", "my-status", "my-orders", "profile", "referral", "apply-referral", "services", "raids", "ticket", "recruit",
-    "apply-booster", "apply-advertiser", "help", "ping", "confirm-payout",
+    "apply-booster", "apply-advertiser", "help", "ping", "confirm-payout", "hand-over",
     "link-character", "verify-character", "my-character", "set-payment-alt",
 }
 # Only in the ticket of a team, and for who is in it: the team says who they are (test_team_invitations.py).

@@ -6,12 +6,14 @@ reads the ticket of the order. The table is in docs/superpowers/specs/2026-12-26
 in collected_orders.py.
 """
 import logging
+from typing import Sequence
 
 from fastapi import BackgroundTasks
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.notification import NotificationType
 from app.models.order import Faction, HandOverState, Order, OrderStatus, Region
+from app.models.service import Service
 from app.models.user import User
 from app.permissions import MANAGE_PAYMENTS
 from app.schemas.order import HandOver, PayTo
@@ -23,7 +25,8 @@ from app.services.collected_orders import (
 from app.services.commission_service import advertiser_totals, kept_of
 from app.services.gold_receivers import place
 from app.services.notification_service import notify_person, order_page
-from app.services.order_notices import announce_refused_payment
+from app.services.order_notices import announce_refused_payment, open_payment_ticket
+from app.services.push_service import push_soon
 from app.services.team_sync import announce_status, announce_team, notify_team
 from app.websocket import manager
 
@@ -46,8 +49,18 @@ async def _tell(
     db: AsyncSession, order: Order, who: User, title: str, message: str, tasks: BackgroundTasks, status: str,
     kind: NotificationType = INFO,
 ) -> None:
-    """In the bell and in Discord, with the page of the order, where each one reads what to do."""
-    await notify_person(db, who, kind, title, message, tasks, order=order, status=status, url=order_page(order.order_number))
+    """In the bell, on their phone and in Discord, with the page of the order, where each one reads what to do."""
+    number, page, user_id = order.order_number, order_page(order.order_number), who.id
+    await notify_person(db, who, kind, title, message, tasks, order=order, status=status, url=page)
+    push_soon(user_id=user_id, title=title, body=message, url=page, tag=f"gold-{number}")
+
+
+def _in_the_ticket(order: Order, tasks: BackgroundTasks, not_to: str | None = None) -> None:
+    """The ticket where it is paid says how its payment is now, without calling the admins: the bot reads it. `not_to`: whom it said
+    until now."""
+    if order.discord_channel_id:
+        body = {"order_number": order.order_number, **({"not_to": not_to} if not_to else {})}
+        tasks.add_task(tell_bot, "payment-details", body, again_after=TICKET_RETRIES)
 
 
 async def _people(db: AsyncSession, order: Order) -> tuple[User, User]:
@@ -150,8 +163,7 @@ async def _announce_moved(db: AsyncSession, order: Order, before: PayTo | None, 
         f"Do not pay {former} for order {number}. An admin will tell you which character receives the gold. {paid}",
         tasks, "collect_moved",
     )
-    if order.discord_channel_id and now:
-        tasks.add_task(tell_bot, "payment-details", {"order_number": number}, again_after=TICKET_RETRIES)
+    _in_the_ticket(order, tasks, former)
     await _tell_moved(db, order, advertiser, tasks)
     await _refresh(order)
 
@@ -186,6 +198,7 @@ async def announce_paid_to_advertiser(db: AsyncSession, order: Order, by: User, 
             f"{says} for order {number}. {what_to_hand_over(view)} If they did not pay you, tell an admin with /ticket in Discord.",
             tasks, "hand_over", GOLD,
         )
+        _in_the_ticket(order, tasks)
     await db.commit()
     await _refresh(order)
 
@@ -273,7 +286,10 @@ async def announce_customer_paid_an_admin(db: AsyncSession, order: Order, tasks:
     if order.status == OrderStatus.CANCELLED:
         return
     _, advertiser = await _people(db, order)
+    name = advertiser.discord_username
     await _tell_moved(db, order, advertiser, tasks)
+    if order.status == OrderStatus.PENDING and order.total_gold > (order.gold_paid or 0):
+        _in_the_ticket(order, tasks, name)
     await db.commit()
 
 
@@ -337,6 +353,9 @@ async def announce_decision(db: AsyncSession, order: Order, decided: Decided, re
         )
     elif decided.what == "not_paid":
         await announce_refused_payment(db, order, tasks)
+        # Its ticket says that they had paid, or it was deleted when the order was confirmed: it is asked for again, there or in another
+        service = await db.get(Service, order.service_id) if order.service_id else None
+        tasks.add_task(open_payment_ticket, db, order, order.sold_as(service) or "Custom Order", again=True)
         todo = f"If they pay you, say it on the page of the order: collect {view.price:,}g with {named(view.collect_with)}." \
             if view.collect_with else "An admin collects this order now. Do not take its gold."
         await _tell(
@@ -397,13 +416,19 @@ async def announce_cancelled(db: AsyncSession, order: Order, tasks: BackgroundTa
     await db.commit()
 
 
-async def announce_paid_back(db: AsyncSession, advertiser: User, gold: int, tasks: BackgroundTasks) -> None:
-    """An admin wrote down that they paid gold back."""
+async def announce_paid_back(
+    db: AsyncSession, advertiser: User, gold: int, tasks: BackgroundTasks, later: int = 0, orders: Sequence[str] = (),
+) -> None:
+    """An admin wrote down that they paid gold back. `later`: how much of it they had kept of `orders`, which go on."""
     totals = await advertiser_totals(db, advertiser)
     if totals["owes"]:
         now = what_they_owe(totals["owes"], await pay_back_to(db, advertiser.id))
     else:
         now = "You owe nothing now." + (f" {totals['unpaid']:,}g of your commissions is left to pay to you." if totals["unpaid"] else "")
+    if later:
+        *others, last = orders
+        which, when_ = (f"{', '.join(others)} and {last}", "they are") if others else (last, "it is")
+        now += f" The {later:,}g that you had kept of {which} is paid to you when {when_} completed."
     await notify_person(
         db, advertiser, GOLD, "Gold Paid Back", f"An admin has the {gold:,}g that you paid back. {now}", tasks, status="hand_over_received",
         url=PAYMENTS,

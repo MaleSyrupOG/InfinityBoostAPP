@@ -1,14 +1,22 @@
 """The windows where an admin writes down the gold of an order, or gives back the one of a cancelled order.
 
-Both begin with whose the gold is: with several payments alike, only the code of the order says it. The API decides everything:
-who can do it, if the code is right and what the order becomes. Nobody else sees these messages.
+Both begin with whose the gold is: with several payments alike, only the code of the order says it. The gold of an order that its
+advertiser collects, or did, comes from them or from its customer, and that changes what it is: the admin says it first. The API
+decides everything: who can do it, if the code is right and what the order becomes. Nobody else sees these messages.
 """
 import discord
 
 from config import Config
+from paid_to_advertiser import named, who_has_it
 from validation import as_text
 
 WITHOUT_CODE = "The gold came without the payment code"  # as the API writes it in the notes of a payment (payment_confirmation.py)
+# And in the ones of what no character received (collected_orders.py): what each one is called here
+STAYED = {
+    "Kept by its advertiser as their commission": "Kept by its advertiser", "Not handed over by its advertiser": "Not handed over by its advertiser",
+}
+# What a refusal of the API names, and is only on the web
+ONLY_ON_THE_WEB = ("Advertiser Pays", "Nobody Paid")
 
 
 def whose(title: str, gold: dict, text: str) -> discord.Embed:
@@ -49,19 +57,45 @@ class OnceView(discord.ui.View):
                 pass  # they dismissed the message
 
 
-# ------------------------------------------------------------------------------------------------ it arrived
+# ------------------------------------------------------------------------------------- it arrived, and who gave it
+
+
+def ask_who_gave_it(gold: dict, sent: dict) -> discord.Embed:
+    """80,000g of the advertiser can be the whole order less their commission, and of the customer it is a part. As the form of the
+    web (HandOverForm.tsx)."""
+    order, name, customer = gold["hand_over"], named(gold["collected_by"]["name"]), named(gold["hand_over"]["customer"])
+    if order["state"] == "arrived":
+        text = f"An admin has all the gold that {name} had to hand over. What comes now is of {customer}."
+    elif order["is_cancelled"]:
+        text = f"{name} hands over all {order['price']:,}g." + (f" If they keep {order['commission']:,}g, they owe them." if order["commission"] else "")
+    else:
+        text = f"{customer} pays {order['price']:,}g. {name} keeps {order['keep']:,}g and hands over {order['price'] - order['keep']:,}g. If less " \
+               "arrives, the order goes on waiting for the rest."
+    embed = whose(f"Who Gave You This Gold? {gold['order_number']}", gold, text)
+    embed.add_field(name="Gold", value=f"{sent['gold_amount']:,}g arrived", inline=False)
+    return embed
 
 
 def ask_for_code(gold: dict, sent: dict) -> discord.Embed:
     """Before anything is saved."""
-    number = gold["order_number"]
-    if gold["status"] == "cancelled":
-        text = "This order is cancelled, and stays so. The gold is written down to give it back.\n\n"
-        money = f"{sent['gold_amount']:,}g arrived. It will be given back"
+    number, order, arrived = gold["order_number"], gold.get("hand_over"), f"{sent['gold_amount']:,}g arrived."
+    text = "This order is cancelled, and stays so. The gold is written down to give it back.\n\n" if gold["status"] == "cancelled" else ""
+    if order and sent.get("given_by") == "advertiser":
+        name = named(gold["collected_by"]["name"])
+        if order["is_cancelled"]:
+            money = f"{arrived} {name} hands over all of it, and {order['left']:,}g is left to hand over"
+            if order["commission"]:
+                money += f". If they keep {order['commission']:,}g, they owe them"
+        else:
+            money = f"{arrived} {name} keeps {order['keep']:,}g of the {order['price']:,}g, and {order['left']:,}g is left to hand over"
+    elif gold["status"] == "cancelled":
+        money = f"{arrived} It will be given back"
     else:
-        text = ""
         total = sent.get("total_gold") or gold["total_gold"]
-        money = f"{sent['gold_amount']:,}g arrived. {max(0, total - gold['gold_paid']):,}g of {total:,}g is left to pay"
+        money = f"{arrived} {max(0, total - gold['gold_paid']):,}g of {total:,}g is left to pay"
+        if order and order["state"] != "arrived":
+            text = f"{named(gold['collected_by']['name'])} does not collect this order any more: what is left is paid to you, and their commission " \
+                   "is paid when it is completed.\n\n"
     embed = whose(
         f"Whose Is This Gold? {number}", gold,
         f"{text}Write the code that came with the gold. If it is not the one of this order, nothing is saved.",
@@ -82,24 +116,38 @@ async def write_down(interaction: discord.Interaction, api, gold: dict, sent: di
         )
         return True
     if "error" in result:
-        await interaction.followup.send(result["error"], ephemeral=True)
+        page = f"\n[Advertiser Pays]({Config.FRONTEND_URL}/admin/payments/advertiser)" if any(
+            name in result["error"] for name in ONLY_ON_THE_WEB) else ""
+        await interaction.followup.send(result["error"] + page, ephemeral=True)
         return False
 
-    late = result["order_status"] == "cancelled"
-    if late:
+    late, is_open = result["order_status"] == "cancelled", result.get("refund_open", True)
+    order = gold.get("hand_over") if sent.get("given_by") == "advertiser" else None
+    name = named(gold["collected_by"]["name"]) if order else None
+    # What did not arrive is what they kept, once nothing more has to come from them
+    kept = result["gold_paid"] - gold["gold_paid"] - sent["gold_amount"] if order else 0
+    if late and is_open:
         text = f"Order **{number}** stays cancelled. Trade the gold back in the game, and then use `/admin refund`."
+    elif late:
+        text = f"Order **{number}** stays cancelled. **Do not give anything back yet: {result['with_advertiser']:,}g is still with {name}.**"
     elif result.get("fully_paid"):
         text = "Payment fully confirmed! Order is ready for boosting."
+    elif order:
+        text = f"Partial hand-over recorded. {result['with_advertiser'] - order['keep']:,}g is left."
     else:
         text = f"Partial payment recorded. {result['total_gold'] - result['gold_paid']:,}g remaining."
     embed = whose("Gold Written Down" if late else "Payment Recorded", gold, text)
     embed.color = discord.Color.green()
     embed.add_field(name="Order", value=number, inline=True)
     embed.add_field(name="Received", value=received, inline=True)
-    if late:
+    if late and is_open:
         embed.add_field(name="To Give Back", value=f"{result['gold_paid']:,}g", inline=True)
+    elif late:
+        embed.add_field(name="Arrived", value=f"{result['gold_paid']:,}g / {result['total_gold']:,}g", inline=True)
     else:
         embed.add_field(name="Total Paid", value=f"{result['gold_paid']:,}g / {result['total_gold']:,}g", inline=True)
+    if kept:
+        embed.add_field(name=f"Kept by {name}", value=f"{kept:,}g" + (". The customer gets all of it back" if late else ""), inline=True)
     embed.add_field(name="Received By", value=as_text(f"{sent['character_received']}-{sent['realm_received']}"), inline=True)
     embed.add_field(name="Method", value=sent["payment_method"].title(), inline=True)
     embed.add_field(
@@ -112,6 +160,34 @@ async def write_down(interaction: discord.Interaction, api, gold: dict, sent: di
         embed.add_field(name="Price Override", value=f"Total changed to {sent['total_gold']:,}g", inline=False)
     await interaction.followup.send(embed=embed, ephemeral=True)
     return True
+
+
+class GiverView(OnceView):
+    """Who gave the gold of an order that its advertiser collects, or did. Then it asks for the code, if it was not in the
+    command."""
+
+    def __init__(self, api, gold: dict, sent: dict):
+        super().__init__(api)
+        self.gold, self.sent = gold, sent
+        self.advertiser.label = f"{gold['collected_by']['name']}, its advertiser"
+        self.customer.label = f"{gold['hand_over']['customer']}, its customer"
+        self.advertiser.disabled = gold["hand_over"]["state"] == "arrived"  # what comes now is of a higher price
+
+    @discord.ui.button(style=discord.ButtonStyle.primary)
+    async def advertiser(self, interaction: discord.Interaction, button: discord.ui.Button):
+        await self.gave_it(interaction, "advertiser")
+
+    @discord.ui.button(style=discord.ButtonStyle.primary)
+    async def customer(self, interaction: discord.Interaction, button: discord.ui.Button):
+        await self.gave_it(interaction, "customer")
+
+    async def gave_it(self, interaction: discord.Interaction, who: str) -> None:
+        sent = {**self.sent, "given_by": who}
+        if sent["payment_code"]:
+            await self.once(interaction, lambda event: write_down(event, self.api, self.gold, sent))
+            return
+        await interaction.response.edit_message(embed=ask_for_code(self.gold, sent), view=CodeView(self.api, self.gold, sent))
+        self.stop()
 
 
 class CodeModal(discord.ui.Modal, title="Code of the payment"):
@@ -153,6 +229,11 @@ def nothing_to_return(gold: dict) -> str | None:
     """Why there is nothing to give back. None: there is."""
     if gold["status"] != "cancelled":
         return "Only the gold of a cancelled order is given back here, and this one is not cancelled."
+    if who := who_has_it(gold):
+        return (
+            f"{named(who['name'])} still has {who['has']:,}g of the customer. Write it down with `/admin confirm` when they hand it over: then all of "
+            "it is given back at once."
+        )
     if not gold["refund"]:
         return "This order has no gold to give back. If some arrived, write it down with `/admin confirm`."
     if gold["refund"]["status"] == "refunded":
@@ -162,12 +243,17 @@ def nothing_to_return(gold: dict) -> str | None:
 
 def ask_to_return(gold: dict) -> discord.Embed:
     is_sent = gold["refund"]["status"] != "pending"
-    embed = whose(f"Give the Gold Back: {gold['order_number']}", gold, (
+    order, kept = gold.get("hand_over"), ""
+    if order and order["kept"]:
+        kept = f"\n\n{named(gold['collected_by']['name'])} kept {order['kept']:,}g of it, and the customer gets all of it back."
+        if order["owes"]:
+            kept += f" They owe {order['owes']:,}g now in all."
+    embed = whose(f"Give the Gold Back: {gold['order_number']}", gold, ((
         "The return is written down already, and the customer has not confirmed it. Do not send the gold again: only replace the code "
         "if they lost it, or if its 24 hours are over."
     ) if is_sent else (
         "Trade the gold back in the game first. This only writes it down, and gives you the code that the customer confirms it with."
-    ))
+    )) + kept)
     embed.add_field(name="Gold", value=f"{gold['refund']['amount']:,}g", inline=True)
     return embed
 

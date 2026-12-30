@@ -1,5 +1,4 @@
 """Advertiser endpoints for order management and earnings."""
-import json
 from uuid import UUID, uuid4
 from datetime import datetime
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query
@@ -26,14 +25,14 @@ from app.schemas.order import HandOverSummary, PayTo
 from app.models.order import CUSTOM_REQUEST, ActorType, Order, OrderStatus, Faction, Region, TransitionType
 from app.models.service import Service
 from app.utils.code_generation import generate_payment_code
-from app.models.advertiser_payment import AdvertiserPayment, AdvertiserPaymentStatus
+from app.models.advertiser_payment import AdvertiserPayment
 from app.models.marketing import AdvertiserTier, Bundle, BundleItem, TierHistory, TierChangeTrigger
 from app.services.tier_service import (
     get_active_configs, get_advertiser_metrics, get_tier_config, how_to_reach, is_a_change, next_by_orders,
 )
 from app.services.collected_orders import collects_in, collects_with, pay_back_to, summaries, to_hand_over
 from app.services.commission_service import (
-    advertiser_totals, format_rate_display, kept_of, order_commission, order_rate_bp, tier_rate,
+    advertiser_totals, format_rate_display, kept_of, order_commission, order_rate_bp, paid_commissions, tier_rate,
 )
 from app.validation import (
     MAX_NUMBER, CharacterName, ClassName, DiscordId, OrderNotes, RealmName, as_written, refuse_bundle_mark,
@@ -279,23 +278,7 @@ async def get_commission_pipeline(
     tier = await get_tier_config(db, user.advertiser_tier)
     current_rate_bp = tier.commission_rate_bp
 
-    # Determine which orders have been paid out via confirmed AdvertiserPayments
-    # AdvertiserPayment.order_ids is a TEXT field containing JSON array of order IDs
-    paid_payment_result = await db.execute(
-        select(AdvertiserPayment.order_ids).where(
-            AdvertiserPayment.advertiser_id == user.id,
-            AdvertiserPayment.status == AdvertiserPaymentStatus.CONFIRMED.value
-        )
-    )
-    paid_order_ids: set[str] = set()
-    for row in paid_payment_result.scalars().all():
-        if row:
-            try:
-                ids = json.loads(row)
-                if isinstance(ids, list):
-                    paid_order_ids.update(str(oid) for oid in ids)
-            except (json.JSONDecodeError, TypeError):
-                pass
+    paid_order_ids = await paid_commissions(db, AdvertiserPayment.advertiser_id == user.id)
 
     pending_statuses = [OrderStatus.PENDING, OrderStatus.CONFIRMED, OrderStatus.ROLLING]
     confirmed_statuses = [OrderStatus.IN_PROGRESS, OrderStatus.COMPLETED]
@@ -333,8 +316,8 @@ async def get_commission_pipeline(
         waits = pending_entries if o.status in pending_statuses else confirmed_entries
         commission = order_commission(o, current_rate_bp)
         # Of an order that they collected they have already what they kept: the rest waits, and it can be in two sections
-        is_paid = o.id in kept or (waits is confirmed_entries and str(o.id) in paid_order_ids)
-        paid = min(kept.get(o.id, commission), commission) if is_paid else 0
+        is_paid = bool(kept.get(o.id)) or (waits is confirmed_entries and str(o.id) in paid_order_ids)
+        paid = min(kept.get(o.id) or commission, commission) if is_paid else 0
         if is_paid:  # also with nothing: all of its gold went back, and nobody waits for it
             paid_entries.append(_build_entry(o, paid))
         if commission > paid or not is_paid:

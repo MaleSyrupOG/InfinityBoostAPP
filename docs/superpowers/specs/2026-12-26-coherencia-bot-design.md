@@ -112,19 +112,19 @@ Desde el 29 de diciembre, todo lo que un administrador oye en la web se dice tam
 | El booster dice que el importe está mal | | | | | D, quien lo envió, y la marca en Booster Pays |
 | Un pago al anunciante empieza, y se cancela o se sustituye por otro | | | | C y D, sin el código | |
 | El anunciante lo confirma | | | | D | |
-| **Un anunciante cobra el oro de su cliente** ([diseño](2026-12-29-cobro-del-anunciante-design.md); el permiso sigue cerrado hasta que lo sepa Discord) | | | | | |
+| **Un anunciante cobra el oro de su cliente** ([diseño](2026-12-29-cobro-del-anunciante-design.md)). Lo que oyen de un pedido suyo el cliente y el anunciante llega también a su móvil | | | | | |
 | Un administrador le deja cobrar en una región y facción, o se lo quita | | | | C y D, con el lugar y el personaje | C y D, quien gestiona pagos, con de quién es |
-| Sus pedidos sin pagar pasan a un administrador | C, D y T, el de pago: a quién se paga ahora, y qué hacer si ya le había pagado | | | C y D | |
-| El cliente paga a un administrador en vez de a él | C y D, como una parte del pago, y a quién pagar el resto | | | C y D. Nada si el pedido está cancelado: ya lo sabe | |
+| Sus pedidos sin pagar pasan a un administrador | C, D y T, el de pago: a quién se paga ahora, y qué hacer si ya le había pagado. Si el bot estaba apagado, el ticket lo dice cuando vuelve | | | C y D | |
+| El cliente paga a un administrador en vez de a él | C y D, como una parte del pago, y a quién pagar el resto, que también lo dice T, el de pago | | | C y D. Nada si el pedido está cancelado: ya lo sabe | |
 | Cambia el precio de un pedido que cobra | C, D, M y T; después de la entrega, a quién se paga lo que falta | | | C y D: cuánto cobrar, quedarse y entregar, o que lo que falta no es para él | |
-| El cliente, o un administrador, dice que le pagó | | | | C y D: qué entregar, a quién, con qué código y hasta cuándo | |
+| El cliente, o un administrador, dice que le pagó | T, el de pago, sin llamar a los administradores: aún no tienen nada que hacer | | | C y D: qué entregar, a quién, con qué código y hasta cuándo | |
 | Él dice que tiene el oro | C y D, y qué hacer si no le pagó | | | | |
 | Él dice que lo entregó | lo de arriba, si nadie había dicho antes que se pagó | | | | C y A con mención, quien gestiona pagos. Nunca el ticket: lo lee el cliente |
 | Llega una parte de la entrega | | | | C y D, con lo que falta | |
 | Llega toda | C, D y M: el pago se confirma | | | C y D, con lo que se quedó | |
 | No llegó, o se apuntó por error | C y D si el pedido ya estaba pagado | | | C y D, con el motivo | |
-| Nadie le pagó | C y D, con el motivo y a quién pagar; si está cancelado, que se cerró | | | C y D, con el motivo | |
-| Se cancela un pedido que cobra | C y M, con dónde está su oro, y D del bot | | | C y D: nada, qué entregar o lo que debe | |
+| Nadie le pagó | C y D, con el motivo y a quién pagar, y T, el de pago, que lo pide otra vez, o uno nuevo si se cerró al confirmarse; si está cancelado, que se cerró | | | C y D, con el motivo | |
+| Se cancela un pedido que cobra | C y M, con dónde está su oro, y D del bot, que lo dice también y tiene el botón de quien ya había pagado | | | C y D: nada, qué entregar o lo que debe | |
 | Está todo el oro de un pedido cancelado, o lo devuelve la plataforma | C y D, una vez y con todo el importe | | | C y D, y que debe oro si es así | C y A, quien gestiona pagos, si lo devuelve la plataforma: quién, cuánto y por qué |
 | Un reembolso a mano baja una comisión que se había quedado | | | | C y D, si debe oro: en ese momento, o al completarse el pedido si fue antes | |
 | Devuelve oro | | | | C y D, con lo que queda | |

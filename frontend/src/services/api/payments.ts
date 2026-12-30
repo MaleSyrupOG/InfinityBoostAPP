@@ -15,6 +15,7 @@ export interface AdvertiserPayment {
   is_expired: boolean
   /** "kept": what they took of an order that they collected. "paid_back": what they gave back, and its amount is below 0. */
   kind?: 'payout' | 'kept' | 'paid_back'
+  /** The order whose commission it is, if they kept it or paid it back before the order ended. */
   kept_order_number?: string | null
   kept_order_cancelled?: boolean
 }

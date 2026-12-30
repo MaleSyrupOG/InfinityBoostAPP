@@ -15,7 +15,6 @@ from app.models.gold_receiver import GoldReceiver
 from app.models.order import Faction, Region
 from app.models.user import User
 from app.permissions import MANAGE_PAYMENTS, require_permission
-from app.services import collected_orders
 from app.services.audit_service import log_audit_event
 from app.services.collected_notices import announce_moved, announce_permission
 from app.services.collected_orders import collecting_character, move_unpaid, why_they_cannot_collect
@@ -64,7 +63,7 @@ class MissingReceiver(BaseModel):
 class ReceiverList(BaseModel):
     receivers: list[ReceiverResponse]
     missing: list[MissingReceiver]
-    advertisers: list[Advertiser] | None  # who can be let to collect. Null: nobody can be yet
+    advertisers: list[Advertiser]  # who can be let to collect
 
 
 @router.get("/gold-receivers", response_model=ReceiverList)
@@ -80,10 +79,8 @@ async def list_receivers(admin: User = require_permission(MANAGE_PAYMENTS), db: 
         if row.is_shown:
             shown.add(where)
         listed.append(row)
-    advertisers = None
-    if collected_orders.ADVERTISERS_CAN_COLLECT:
-        named = await db.scalars(select(User).where(User.roles.contains(["advertiser"])).order_by(func.lower(User.discord_username)))
-        advertisers = [Advertiser(id=one.id, name=one.discord_username) for one in named if not why_they_cannot_collect(one)]
+    named = await db.scalars(select(User).where(User.roles.contains(["advertiser"])).order_by(func.lower(User.discord_username)))
+    advertisers = [Advertiser(id=one.id, name=one.discord_username) for one in named if not why_they_cannot_collect(one)]
     return ReceiverList(receivers=listed, missing=await missing(db), advertisers=advertisers)
 
 
@@ -136,8 +133,6 @@ async def add_receiver(
     """Add a character. To change its name, remove it and add another: the orders that show it keep it."""
     owner = None
     if data.advertiser_id:
-        if not collected_orders.ADVERTISERS_CAN_COLLECT:
-            raise HTTPException(409, "Advertisers cannot collect gold yet: this is not ready in Discord.")
         owner = await db.get(User, data.advertiser_id)
         if not owner:
             raise HTTPException(404, "That advertiser is not here any more")

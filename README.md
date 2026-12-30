@@ -246,6 +246,7 @@ InfinityBoostAPP/
 | `/book-order` | Book order for a customer |
 | `/my-ad-orders` | View advertiser orders |
 | `/ad-earnings` | View advertiser earnings |
+| `/hand-over [order]` | The gold that you collect for an order: how much, to whom and until when |
 | `/confirm-ad-payment [code]` | Confirm advertiser payment |
 
 ### Admin
