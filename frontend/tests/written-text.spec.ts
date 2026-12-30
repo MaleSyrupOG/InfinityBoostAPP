@@ -78,7 +78,9 @@ test('an application of a booster, with its notes', async ({ page }) => {
 test('an application of an advertiser', async ({ page }) => {
   await open(page, '/admin/people/applications');
 
-  await page.getByText("o'neill & co").last().click();
+  const names = page.getByText("o'neill & co");
+  await expect(names).toHaveCount(2);  // each table comes on its own, and the one of the advertisers is the last
+  await names.last().click();
 
   await isOnlyText(page, `Because: ${WROTE}`, `Notes: ${WROTE}`, "Gaeilge (it's Irish)");
 });
