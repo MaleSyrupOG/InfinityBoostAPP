@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import re
 import uuid
 from contextlib import asynccontextmanager
 
@@ -170,7 +171,8 @@ async def test_who_is_refused_is_not_written_one_by_one(monkeypatch, caplog):
         server.should_exit = True
         await serves
 
-    said = [record.getMessage() for record in caplog.records if record.name in ("uvicorn.error", "app.websocket")]
+    # Without the ports and the number of the process: they are random, and one with a 403 in it is not a line of a connection that was refused
+    said = [re.sub(r"[:\[]\d+", "", record.getMessage()) for record in caplog.records if record.name in ("uvicorn.error", "app.websocket")]
     assert len([line for line in said if line.endswith("[accepted]")]) == 1
     assert [line for line in said if "403" in line or line == "connection closed"] == []
     assert [line for line in said if "refused" in line] == [

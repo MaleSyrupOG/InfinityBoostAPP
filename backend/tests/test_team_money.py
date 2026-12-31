@@ -15,6 +15,7 @@ import asyncio
 import re
 from collections import Counter
 from datetime import timedelta
+from uuid import uuid4
 
 import httpx
 import pytest
@@ -299,11 +300,13 @@ async def test_the_export_needs_an_account_on_the_web(bot_client, client):
 
 @pytest.fixture
 async def books(session_factory, test_app, test_service, admin_user):
-    """A team of four and an order of its leader, finished and saved for real. Each request has its own connection."""
+    """A team of four and an order of its leader, finished and saved for real. Each request has its own connection. The leader has the
+    last id: whoever locks the team gets to them after the others."""
+    names = ("Lead", "Ana", "Bea", "Cid", "Customer")
     people = [User(
-        discord_id=f"books_{name}_{_now().timestamp()}", discord_username=name, role=UserRole.BOOSTER,
+        id=one, discord_id=f"books_{name}_{_now().timestamp()}", discord_username=name, role=UserRole.BOOSTER,
         roles=["customer", "booster"], is_guild_member=True,
-    ) for name in ("Lead", "Ana", "Bea", "Cid", "Customer")]
+    ) for name, one in zip(names, sorted((uuid4() for _ in names), reverse=True))]
     async with session_factory() as session:
         session.add_all(people)
         await session.flush()
@@ -711,6 +714,41 @@ async def test_two_reviews_at_once_count_both(books, session_factory, monkeypatc
     assert [answer.status_code for answer in answers] == [200, 200]
     async with session_factory() as session:
         assert await _ratings(session, *books.boosters[:2]) == [3, 1]
+
+
+# How PostgreSQL looks for a few people among many. With so few as here it would do it in another way
+AMONG_MANY = text(
+    "SELECT set_config('enable_' || one, 'off', true) FROM unnest(ARRAY['hashjoin', 'mergejoin', 'seqscan', 'material', 'memoize']) one"
+)
+
+
+async def test_a_review_that_waits_for_another_one_counts_for_who_it_waited_for(books, session_factory, monkeypatch):
+    """The one of the team comes while the one of its leader is being saved. After the wait, their average was left as the other one left it."""
+    leader, (_, alone), refresh, has_the_leader = books.boosters[0], books.orders, customer.refresh_average_ratings, asyncio.Event()
+    async with session_factory() as session:
+        buyer = await session.get(User, alone.customer_id)
+
+    async def one_after_the_other(db, review):
+        if review.order_id != alone.id:
+            await asyncio.wait_for(has_the_leader.wait(), timeout=10)
+            await db.execute(AMONG_MANY)
+            return await refresh(db, review)
+        boosters = await refresh(db, review)
+        has_the_leader.set()
+        async with session_factory() as session, asyncio.timeout(10):
+            while not await session.scalar(text("SELECT count(*) FROM pg_locks WHERE NOT granted")):
+                await asyncio.sleep(0.01)
+        return boosters
+
+    monkeypatch.setattr(customer, "refresh_average_ratings", one_after_the_other)
+    answers = await asyncio.gather(*(
+        books.web.post("/customer/reviews", json={"order_id": str(order.id), "rating": rating}, headers=books.signed(buyer))
+        for order, rating in zip(books.orders, (1, 5))
+    ))
+
+    assert [answer.status_code for answer in answers] == [200, 200]
+    async with session_factory() as session:
+        assert await _ratings(session, leader, *books.boosters[1:]) == [3, 1, 1, 1]
 
 
 MIGRATION = MIGRATIONS / "060_team_reviews.py"

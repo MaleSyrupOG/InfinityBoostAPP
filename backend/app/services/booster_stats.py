@@ -113,13 +113,14 @@ async def refresh_average_ratings(db: AsyncSession, review: Review) -> list[User
     """Average again the reviews of everybody this one is of, and return them. Without any there is no average. Call it before the commit.
 
     Their rows are locked first, always in the same order: with two reviews at once, the second one waits and then
-    counts the first.
+    counts the first. Who they are is asked before that: PostgreSQL looks at the condition of a lock again after the wait,
+    and with this question in it, it can leave out the one it waited for.
     """
     await db.flush()
     credits, whose = review_credits(), review_credits(also_hidden=True)
+    ids = (await db.scalars(select(whose.c.booster_id).where(whose.c.review_id == review.id))).all()
     boosters = list(await db.scalars(
-        select(User).where(User.id.in_(select(whose.c.booster_id).where(whose.c.review_id == review.id)))
-        .order_by(User.id).with_for_update(key_share=True).execution_options(populate_existing=True)
+        select(User).where(User.id.in_(ids)).order_by(User.id).with_for_update(key_share=True).execution_options(populate_existing=True)
     ))
     averages = dict((await db.execute(
         select(credits.c.booster_id, func.avg(credits.c.rating))
