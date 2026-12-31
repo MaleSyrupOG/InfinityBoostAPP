@@ -26,7 +26,7 @@ local CODES = {
 }
 
 ------------------------------------------------------------------------
--- Macro Entry Schema Defaults (PRD Section 2.3)
+-- Macro Entry Schema Defaults
 ------------------------------------------------------------------------
 
 local MACRO_DEFAULTS = {
