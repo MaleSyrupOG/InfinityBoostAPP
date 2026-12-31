@@ -4,6 +4,8 @@ Generates [IBDiscord:1] encoded strings from live service prices
 that boosters can import into the WoW addon.
 """
 
+import re
+
 import discord
 from discord.ext import commands
 from addon_codes import addon_code
@@ -25,7 +27,12 @@ def _format_gold(amount: int) -> str:
     return f"{amount}g"
 
 
-# Default localvars for macro templates
+def _as_said(name: str) -> str:
+    """A name of the catalogue in a macro, which has two dots around each of its variables."""
+    return re.sub(r"\.{2,}", "…", name)
+
+
+# Default localvars for macro templates. The addon writes these two by itself (PRICE_LIST_VARIABLES in IBMacros.lua)
 _DEFAULT_LOCALVARS = "local pname = UnitName('player')\nlocal realm = GetRealmName()"
 
 
@@ -52,7 +59,7 @@ class MacroExportCog(BaseCog):
             prices = "".join(f"{region.upper()}: {least}{_format_gold(svc[f'price_{region}'])} | " for region in sold_in(svc))
 
             macrotext = (
-                f"WTS [{svc['category_name']}] {name}! {prices}"
+                f"WTS [{_as_said(svc['category_name'])}] {_as_said(name)}! {prices}"
                 f"Fast & Safe! {Config.DISCORD_INVITE_URL.removeprefix('https://')} "
                 "Whisper ..pname.. on ..realm..!"
             )

@@ -12,6 +12,7 @@ Features:
 
 import asyncio
 import base64
+import html
 import json
 import logging
 import sys
@@ -70,6 +71,7 @@ WS_URL = "wss://api.infinityboost.me/ws/orders"
 DISCORD_CLIENT_ID = "1448437657821511780"
 COMPANION_REDIRECT_URI = "http://localhost:9847/callback"
 OAUTH_PORT = 9847
+SIGN_IN_SECONDS = 300  # with a password and a code of the phone. After that the companion closes, or Re-login in the tray asks again
 
 DEFAULT_CONFIG = {
     "api_url": WS_URL,
@@ -102,6 +104,8 @@ def save_config(config: dict) -> None:
 class OAuthCallbackHandler(BaseHTTPRequestHandler):
     """HTTP handler that captures the Discord OAuth callback."""
 
+    timeout = 10  # whoever opens the address and says nothing does not stop the wait
+    state: str | None = None  # of the sign-in that is waited for
     auth_code: str | None = None
 
     def do_GET(self):
@@ -113,11 +117,10 @@ class OAuthCallbackHandler(BaseHTTPRequestHandler):
 
         params = parse_qs(parsed.query)
         code = params.get("code", [None])[0]
-        state = params.get("state", [None])[0]
+        is_ours = params.get("state", [None])[0] == OAuthCallbackHandler.state
 
-        if code:
+        if code and is_ours:
             OAuthCallbackHandler.auth_code = code
-            OAuthCallbackHandler.auth_state = state
             self.send_response(200)
             self.send_header("Content-Type", "text/html")
             self.end_headers()
@@ -130,7 +133,8 @@ class OAuthCallbackHandler(BaseHTTPRequestHandler):
             </div></body></html>
             """)
         else:
-            error = params.get("error_description", params.get("error", ["Unknown error"]))[0]
+            error = params.get("error_description", params.get("error", ["Unknown error"]))[0] if is_ours else (
+                "This is not the answer of this sign-in. Use the page that the companion opened.")
             self.send_response(400)
             self.send_header("Content-Type", "text/html")
             self.end_headers()
@@ -139,7 +143,7 @@ class OAuthCallbackHandler(BaseHTTPRequestHandler):
             display:flex;align-items:center;justify-content:center;height:100vh;margin:0">
             <div style="text-align:center">
             <h1>&#x274C; Login Failed</h1>
-            <p style="color:#a5b4fc">{error}</p>
+            <p style="color:#a5b4fc">{html.escape(error)}</p>
             </div></body></html>
             """.encode())
 
@@ -162,9 +166,8 @@ def discord_login() -> str | None:
         return None
 
     # Step 2: Start local callback server
-    OAuthCallbackHandler.auth_code = None
+    OAuthCallbackHandler.auth_code, OAuthCallbackHandler.state = None, state
     server = HTTPServer(("127.0.0.1", OAUTH_PORT), OAuthCallbackHandler)
-    server.timeout = 120  # 2 min timeout for user to complete login
 
     # Step 3: Open Discord authorize URL in browser
     authorize_url = (
@@ -180,7 +183,9 @@ def discord_login() -> str | None:
 
     # Step 4: Wait for callback
     logger.info("Waiting for Discord callback on localhost:%d ...", OAUTH_PORT)
-    while OAuthCallbackHandler.auth_code is None:
+    until = time.monotonic() + SIGN_IN_SECONDS
+    while OAuthCallbackHandler.auth_code is None and (left := until - time.monotonic()) > 0:
+        server.timeout = left
         server.handle_request()
 
     server.server_close()

@@ -478,6 +478,17 @@ async def test_the_name_of_a_service_goes_as_it_is(command, fake_bot, sells, sta
     assert "Palacio del Sueño" in text and "Дворец Снов" in text and "\\u" not in text
 
 
+@pytest.mark.parametrize("name, goes", [("Raid...now", "Raid…now"), ("..(1)..", "…(1)…"), ("Mythic+ 10.5", "Mythic+ 10.5")])
+async def test_the_name_of_a_service_is_only_text(name, goes, fake_bot, sells, staff):
+    """Two dots are what a macro has around its variables."""
+    sells(listed_service(name=name, category_name=name))
+
+    (embed,), _ = await staff(MacroExportCog.macro_export, fake_bot)
+
+    macro, = _macros(embed)
+    assert macro.startswith(f"WTS [{goes}] {goes}! EU: ") and macro.endswith("Whisper ..pname.. on ..realm..!") and macro.count("..") == 4
+
+
 NOWHERE = {"price_eu": 0, "full_price_eu": 0, "price_us": 0, "full_price_us": 0}
 
 

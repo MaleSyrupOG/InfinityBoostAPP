@@ -16,6 +16,7 @@ from app.owner import refuse_to_touch
 from app.permissions import MANAGE_USERS, discord_permission
 from app.services.audit_service import log_audit_event
 from app.services.character_service import (
+    others_who_have,
     get_character_by_discord_id,
     link_character,
     verify_character,
@@ -23,6 +24,7 @@ from app.services.character_service import (
     unlink_character,
     set_payment_alt,
 )
+from app.validation import LinkedName, RealmName
 
 logger = logging.getLogger(__name__)
 
@@ -35,8 +37,8 @@ class CharacterLinkRequest(BaseModel):
     model_config = ConfigDict(strict=True)
 
     discord_id: str = Field(..., max_length=50)
-    character_name: str = Field(..., max_length=50)
-    character_realm: str = Field(..., max_length=100)
+    character_name: LinkedName
+    character_realm: RealmName
     region: str = Field(..., max_length=10)
     faction: str = Field(..., max_length=10)
 
@@ -45,8 +47,8 @@ class CharacterVerifyRequest(BaseModel):
     model_config = ConfigDict(strict=True)
 
     discord_id: str = Field(..., max_length=50)
-    character_name: str = Field(..., max_length=50)
-    character_realm: str = Field(..., max_length=100)
+    character_name: LinkedName
+    character_realm: RealmName
     region: str = Field(..., max_length=10)
     faction: str = Field(..., max_length=10)
 
@@ -55,8 +57,8 @@ class AdminLinkRequest(BaseModel):
     model_config = ConfigDict(strict=True)
 
     discord_id: str = Field(..., max_length=50)
-    character_name: str = Field(..., max_length=50)
-    character_realm: str = Field(..., max_length=100)
+    character_name: LinkedName
+    character_realm: RealmName
     region: str = Field(..., max_length=10)
     faction: str = Field(..., max_length=10)
 
@@ -65,8 +67,8 @@ class PaymentAltRequest(BaseModel):
     model_config = ConfigDict(strict=True)
 
     discord_id: str = Field(..., max_length=50)
-    character_name: str | None = Field(None, max_length=50)
-    character_realm: str | None = Field(None, max_length=100)
+    character_name: LinkedName | None = None
+    character_realm: RealmName | None = None
 
 
 class CharacterResponse(BaseModel):
@@ -86,6 +88,11 @@ class CharacterResponse(BaseModel):
     payout_name: str = ""
     payout_realm: str = ""
     has_payment_alt: bool = False
+    in_the_game: bool  # the addon can invite it: one from before can have a name that no character has
+
+
+class AdminLinkResponse(CharacterResponse):
+    taken_from: list[str]  # the Discord ID of whoever had it, who has none now. The bot tells them
 
 
 # --- Endpoints ---
@@ -96,7 +103,7 @@ async def link_character_endpoint(
     db: AsyncSession = Depends(get_db),
     _: bool = Depends(verify_bot_key),
 ):
-    """Quick-link a character (unverified). Rejects if already linked."""
+    """Quick-link a character (unverified). Rejects if already linked, by them or by somebody else."""
     char = await link_character(
         db,
         discord_id=data.discord_id,
@@ -147,14 +154,23 @@ async def get_character_endpoint(
     return char
 
 
-@router.post("/admin-link", response_model=CharacterResponse, dependencies=[Depends(verify_bot_key)])
+@router.post("/admin-link", response_model=AdminLinkResponse, dependencies=[Depends(verify_bot_key)])
 async def admin_link_character_endpoint(
     data: AdminLinkRequest,
     admin: User = discord_permission(MANAGE_USERS),
     db: AsyncSession = Depends(get_db),
 ):
-    """Admin override: link or replace a character, always verified."""
+    """Admin override: link or replace a character, always verified. Whoever else had it loses it."""
     refuse_to_touch(data.discord_id, admin)
+    others = await others_who_have(db, data.discord_id, data.character_name, data.character_realm, data.region)
+    for other in others:
+        refuse_to_touch(other.discord_id, admin, "This character is linked to")
+    for other in others:
+        await unlink_character(db, other.discord_id)
+        await log_audit_event(
+            db, AuditAction.CHARACTER_UNLINKED, admin, resource_type="character", resource_id=other.discord_id,
+            resource_name=f"{other.character_name}-{other.character_realm}", details={"source": "discord", "given_to": data.discord_id},
+        )
     char = await admin_link_character(
         db,
         discord_id=data.discord_id,
@@ -171,7 +187,7 @@ async def admin_link_character_endpoint(
         "Admin-linked character: %s-%s for discord_id=%s",
         char.character_name, char.character_realm, char.discord_id,
     )
-    return char
+    return AdminLinkResponse(**CharacterResponse.model_validate(char).model_dump(), taken_from=[other.discord_id for other in others])
 
 
 @router.post("/payment-alt", response_model=CharacterResponse)

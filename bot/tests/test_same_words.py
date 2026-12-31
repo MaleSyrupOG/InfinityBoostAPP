@@ -215,6 +215,17 @@ async def test_the_welcome_names_the_buttons_that_there_are(fake_bot, fake_guild
     assert not re.search("24/7|fast|as soon as", str(new.dms[0]["embed"].to_dict()), re.IGNORECASE)
 
 
+@pytest.mark.parametrize("guild, bot", [(999, False), (1, True)], ids=["another server", "a bot"])
+async def test_the_welcome_is_for_the_people_of_this_server(guild, bot, fake_bot, fake_api):
+    """The commands are only there."""
+    new = FakeMember(5, "New")
+    new.guild, new.bot = SimpleNamespace(id=guild, icon=None), bot
+
+    await UtilitiesCog(fake_bot).on_member_join(new)
+
+    assert new.dms == []
+
+
 # ------------------------------------------------------------------------------------------------ a booster
 
 

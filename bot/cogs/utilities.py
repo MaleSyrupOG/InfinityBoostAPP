@@ -121,8 +121,8 @@ class UtilitiesCog(BaseCog):
 
     @commands.Cog.listener()
     async def on_member_join(self, member: discord.Member):
-        """Send welcome DM when a new member joins."""
-        if member.bot:
+        """Send welcome DM when a new member joins the server of the settings: the commands that it names are only there."""
+        if member.bot or member.guild.id != Config.GUILD_ID:
             return
 
         try:

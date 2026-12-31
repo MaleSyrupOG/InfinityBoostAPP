@@ -90,7 +90,26 @@ def validate_wow_name(value: str, what: str = "name") -> str:
     allowed = r"[\w '()\-]+" if what == "realm" else r"[\w '\-]+"
     if not 2 <= len(name) <= 50 or not re.fullmatch(allowed, name):
         raise ValueError(f"The {what} must have 2 to 50 letters, digits, spaces, apostrophes or hyphens")
+    if what != "realm" and name[0] in "-'":
+        raise ValueError(f"The {what} must begin with a letter")
     return name
+
+
+def validate_linked_name(value: str) -> str:
+    """The name of a character that somebody links: the game has it exactly like this. An order takes more, because an admin reads it
+    before anybody plays it, and this one goes by itself in the invites and in the mails of the addon."""
+    name = unicodedata.normalize("NFC", value).strip()
+    if not re.fullmatch(r"[^\W\d_]{2,12}", name):
+        raise ValueError("The name of a character has 2 to 12 letters and nothing else. Its realm goes apart")
+    return name
+
+
+def is_in_the_game(name: str, realm: str) -> bool:
+    """Can there be such a character? For what was saved before anybody looked at it."""
+    try:
+        return validate_linked_name(name) == name and bool(validate_wow_name(realm, "realm")) and realm.isprintable()
+    except ValueError:
+        return False
 
 
 def validate_discord_id(value: str) -> str:
@@ -115,6 +134,7 @@ def refuse_bundle_mark(value: str, what: str = "notes") -> str:
 
 # What every route that creates an order takes. With these types a new route has the same rules.
 CharacterName = Annotated[str, AfterValidator(partial(validate_wow_name, what="character name"))]
+LinkedName = Annotated[str, AfterValidator(validate_linked_name)]
 RealmName = Annotated[str, AfterValidator(partial(validate_wow_name, what="realm"))]
 ClassName = Annotated[str, AfterValidator(lambda value: value and class_key(value))]  # a form sends ""
 DiscordId = Annotated[str, AfterValidator(validate_discord_id)]
@@ -142,7 +162,8 @@ def validate_url(value: str, allowed_domains: list[str] | None = None) -> str:
     if not parsed.netloc:
         raise ValueError("URL must include a valid hostname")
     if allowed_domains:
-        hostname = parsed.hostname or ""
+        # Only the plain name of a site, with its port: a browser reads the same in it.
+        hostname = (parsed.hostname or "") if re.fullmatch(r"[A-Za-z0-9.-]+(:\d+)?", parsed.netloc) else ""
         if not any(hostname == d or hostname.endswith(f".{d}") for d in allowed_domains):
             raise ValueError(f"URL domain must be one of: {', '.join(allowed_domains)}")
     return stripped

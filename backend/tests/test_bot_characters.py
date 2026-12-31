@@ -1,6 +1,14 @@
 """Tests for bot character linking and verification endpoints."""
 
+import asyncio
+
 import pytest
+from fastapi import HTTPException
+from sqlalchemy import delete, select
+
+from app.models.audit import AuditAction, AuditLog
+from app.models.booster_character import BoosterCharacter
+from app.services.character_service import admin_link_character, link_character, others_who_have, verify_character
 
 pytestmark = pytest.mark.asyncio(loop_scope="session")
 
@@ -168,7 +176,7 @@ class TestVerifyAgain:
         # An admin writes the name by hand, and what is saved from before can have a region and a faction that nobody said
         resp = await bot_client.post(f"/bot/characters/{by}", json={"discord_id": who, **_token(name, realm)})
         assert resp.status_code == 200 and resp.json()["verified"] is True
-        return resp.json()
+        return {name: value for name, value in resp.json().items() if name != "taken_from"}  # only /admin-link says it
 
     @pytest.mark.parametrize("by, name, realm, token", [
         ("verify", "Zânkor", "Azjol-Nerub", _token("Zânkor", "Azjol-Nerub")),
@@ -177,10 +185,6 @@ class TestVerifyAgain:
         ("admin-link", "Бориска", "ревущий фьорд", _token("Бориска", "Ревущий фьорд")),
     ], ids=["they did it", "an admin did it", "written by hand", "in another alphabet"])
     async def test_the_same_character_is_taken_and_nothing_changes(self, by, name, realm, token, bot_client, db_session):
-        from sqlalchemy import select
-
-        from app.models.booster_character import BoosterCharacter
-
         before = await self._verified(bot_client, by, name, realm)
         when = select(BoosterCharacter.updated_at).where(BoosterCharacter.discord_id == before["discord_id"])
         written = await db_session.scalar(when)
@@ -213,7 +217,7 @@ class TestVerifyAgain:
 
         resp = await bot_client.post("/bot/characters/verify", json={"discord_id": before["discord_id"], **_token("Zânkor", "Ragnaros")})
 
-        assert resp.status_code == 409
+        assert resp.status_code == 409 and "You already have Boris-Draenor verified" in resp.json()["detail"]
         assert (await bot_client.get(f"/bot/characters/{before['discord_id']}")).json() == chosen.json()
         assert (await bot_client.get(f"/bot/characters/{theirs['discord_id']}")).json() == theirs
 
@@ -341,3 +345,177 @@ class TestAuthRequired:
         async with httpx.AsyncClient(transport=transport, base_url="http://localhost") as client:
             resp = await client.get("/bot/characters/someone")
             assert resp.status_code == 401
+
+
+ANA, EVA, OWNER = "300000000000000001", "300000000000000002", "300000000000000003"
+OF_ANOTHER = "{} is linked to another account. If it is yours, ask an admin to change it with /admin-link"
+
+
+@pytest.fixture
+def link(bot_client):
+    """Link a character, or answer what the bot reads."""
+    async def ask(how: str, who: str, name: str = "Zânkor", realm: str = "Azjol-Nerub", region: str = "EU"):
+        return await bot_client.post(f"/bot/characters/{how}", json={"discord_id": who, **_token(name, realm, region)})
+    return ask
+
+
+class TestOneCharacterIsOfOnePerson:
+    """The orders invite it, and the payouts go to it."""
+
+    @pytest.mark.parametrize("how", ["link", "verify"])
+    @pytest.mark.parametrize("first", ["link", "verify", "admin-link"])
+    async def test_the_one_of_somebody_else_is_refused(self, first, how, link, bot_client):
+        assert (await link(first, ANA)).status_code == 200
+        before = (await bot_client.get(f"/bot/characters/{ANA}")).json()
+
+        refused = await link(how, EVA, "zânkor", "Azjol Nerub")  # as somebody writes it by hand
+
+        assert (refused.status_code, refused.json()["detail"]) == (409, OF_ANOTHER.format("zânkor-Azjol Nerub"))
+        assert (await bot_client.get(f"/bot/characters/{EVA}")).status_code == 404
+        assert (await bot_client.get(f"/bot/characters/{ANA}")).json() == before
+
+    async def test_nor_does_it_take_the_place_of_the_one_that_they_have(self, link, bot_client):
+        await link("verify", ANA)
+        await link("link", EVA, "Boris")
+
+        refused = await link("verify", EVA)
+
+        assert (refused.status_code, refused.json()["detail"]) == (409, OF_ANOTHER.format("Zânkor-Azjol-Nerub"))
+        assert (await bot_client.get(f"/bot/characters/{EVA}")).json()["character_name"] == "Boris"
+
+    async def test_another_one_is_free(self, link):
+        """The same name in another realm or in another region is another character."""
+        await link("verify", ANA)
+
+        for who, place in ((EVA, {"realm": "Draenor"}), (OWNER, {"region": "US"})):
+            assert (await link("verify", who, **place)).status_code == 200
+
+    async def test_an_admin_gives_it_to_another_person(self, link, bot_client, db_session):
+        """Whoever had it has none, and the bot is told who that is, to say it to them."""
+        await link("verify", ANA)
+        await link("link", EVA, "Boris")
+
+        given = await link("admin-link", EVA, "zânkor", "azjol nerub")
+
+        assert (given.status_code, given.json()["character_name"], given.json()["taken_from"]) == (200, "zânkor", [ANA])
+        assert (await bot_client.get(f"/bot/characters/{ANA}")).status_code == 404
+        written = (await db_session.scalars(select(AuditLog).where(AuditLog.resource_id.in_([ANA, EVA])))).all()
+        assert {(one.action, one.resource_id, one.resource_name) for one in written} == {
+            (AuditAction.CHARACTER_UNLINKED, ANA, "Zânkor-Azjol-Nerub"), (AuditAction.CHARACTER_LINKED, EVA, "zânkor-azjol nerub")}
+        assert (await link("link", ANA)).status_code == 409
+        assert (await link("link", ANA, "Boris")).status_code == 200  # nobody has that one now
+
+    async def test_an_admin_writes_the_one_that_somebody_has(self, link):
+        await link("link", ANA)
+
+        again = await link("admin-link", ANA)
+
+        assert (again.status_code, again.json()["verified"], again.json()["taken_from"]) == (200, True, [])
+
+    async def test_the_one_of_the_owner_is_only_theirs_to_change(self, link, bot_client, monkeypatch):
+        await link("verify", OWNER)
+        monkeypatch.setattr("app.owner._owner_id", lambda: OWNER)
+
+        refused = await link("admin-link", EVA)
+
+        assert (refused.status_code, refused.json()["detail"]) == (
+            403, "This character is linked to the account of the owner of the website, and only they can change it")
+        assert (await bot_client.get(f"/bot/characters/{EVA}")).status_code == 404
+        assert (await bot_client.get(f"/bot/characters/{OWNER}")).json()["character_name"] == "Zânkor"
+
+    async def test_two_people_who_had_the_same_one_keep_it(self, link, bot_client, db_session):
+        """From before. Each of them can ask for their code again, and an admin says whose it is."""
+        for who in (ANA, EVA):
+            db_session.add(BoosterCharacter(
+                discord_id=who, character_name="Zânkor", character_realm="Azjol-Nerub", region="eu", faction="horde", verified=True))
+        await db_session.commit()
+
+        assert [(await link("verify", who)).status_code for who in (ANA, EVA)] == [200, 200]
+        assert (await link("admin-link", EVA)).json()["taken_from"] == [ANA]
+
+    @pytest.mark.parametrize("does", [link_character, verify_character], ids=["link", "verify"])
+    async def test_two_people_at_once(self, does, session_factory):
+        """The second one waits for the first one to be saved."""
+        said = {"character_name": "Zânkor", "character_realm": "Azjol-Nerub", "region": "EU", "faction": "Horde"}
+        try:
+            async with session_factory() as first, session_factory() as second:
+                await does(first, discord_id=ANA, **said)
+                waiting = asyncio.create_task(does(second, discord_id=EVA, **said))
+                await asyncio.wait({waiting}, timeout=1)
+                assert not waiting.done()
+                await first.commit()
+
+                with pytest.raises(HTTPException) as refused:
+                    await asyncio.wait_for(waiting, timeout=10)
+                assert refused.value.status_code == 409
+        finally:
+            async with session_factory() as session:
+                await session.execute(delete(BoosterCharacter).where(BoosterCharacter.discord_id.in_([ANA, EVA])))
+                await session.commit()
+
+    @pytest.mark.parametrize("does, has_one", [(link_character, False), (verify_character, False), (verify_character, True)], ids=["link", "verify", "verify another"])
+    async def test_what_an_admin_gives_them_meanwhile_stays(self, does, has_one, session_factory):
+        """It is read after the wait: the one of an admin is changed only by an admin."""
+        place = {"character_realm": "Draenor", "region": "EU", "faction": "Horde"}
+        try:
+            async with session_factory() as first, session_factory() as second:
+                if has_one:
+                    await link_character(first, discord_id=ANA, character_name="Ana", **place)
+                    await first.commit()
+                await others_who_have(first, ANA, "Boris", "Draenor", "EU")
+                await admin_link_character(first, discord_id=ANA, character_name="Boris", **place)
+                waiting = asyncio.create_task(does(second, discord_id=ANA, character_name="Zânkor", **place))
+                await asyncio.wait({waiting}, timeout=1)
+                assert not waiting.done()
+                await first.commit()
+
+                with pytest.raises(HTTPException) as refused:
+                    await asyncio.wait_for(waiting, timeout=10)
+                assert refused.value.status_code == 409 and refused.value.detail.startswith("You already have Boris-Draenor ")
+        finally:
+            async with session_factory() as session:
+                await session.execute(delete(BoosterCharacter).where(BoosterCharacter.discord_id == ANA))
+                await session.commit()
+
+
+NAME, REALM = "The name of a character has 2 to 12 letters and nothing else. Its realm goes apart", "The realm must have 2 to 50 letters"
+
+
+class TestTheNamesOfTheGame:
+    @pytest.mark.parametrize("how", ["link", "verify", "admin-link", "payment-alt"])
+    @pytest.mark.parametrize("name, realm, why", [
+        ("-Bruno", "Ragnaros", NAME), ("Bruno-Ragnaros", "Ragnaros", NAME), ("Bru no", "Ragnaros", NAME), ("Bruno2", "Ragnaros", NAME), ("B", "Ragnaros", NAME),
+        ("Brunobrunobru", "Ragnaros", NAME), ("|cffBruno", "Ragnaros", NAME), ("Bruno", "R", REALM), ("Bruno", "Ragnaros\nEva", None), ("Bruno", "<Ragnaros>", REALM),
+    ])
+    async def test_a_name_that_the_game_cannot_have(self, how, name, realm, why, bot_client):
+        place = {} if how == "payment-alt" else {"region": "EU", "faction": "Horde"}
+        if how == "payment-alt":
+            await bot_client.post("/bot/characters/link", json={"discord_id": ANA, **_token("Boris", "Draenor")})
+
+        answer = await bot_client.post(f"/bot/characters/{how}", json={"discord_id": ANA, "character_name": name, "character_realm": realm, **place})
+
+        if why is None:  # what goes round a name is not of it
+            assert answer.status_code == 200 and "Ragnaros Eva" in answer.text
+        else:
+            assert answer.status_code == 422 and answer.json()["detail"][0]["msg"].startswith(f"Value error, {why}"), answer.text
+
+    @pytest.mark.parametrize("name, realm", [
+        (" Zânkor ", " Azjol-Nerub "), ("Áccéntúatíon", "Aggra (Português)"), ("Бориска", "Ревущий фьорд"), ("살로메", "아즈샤라"), ("Li", "Kel'Thuzad"),
+    ])
+    async def test_the_ones_that_it_has(self, name, realm, bot_client):
+        answer = await bot_client.post("/bot/characters/verify", json={"discord_id": ANA, **_token(name, realm)})
+
+        assert (answer.status_code, answer.json().get("character_name"), answer.json().get("character_realm")) == (200, name.strip(), realm.strip())
+        assert answer.json()["in_the_game"] is True
+
+    @pytest.mark.parametrize("how", ["link", "verify", "admin-link"])
+    async def test_the_region_is_one_that_there_is(self, how, link):
+        refused = await link(how, ANA, region="MOON")
+
+        assert (refused.status_code, refused.json()["detail"]) == (400, "Invalid region: moon")
+
+    async def test_one_that_was_saved_before_says_it(self, bot_client, db_session):
+        db_session.add(BoosterCharacter(discord_id=ANA, character_name="-Bruno", character_realm="Ragnaros", region="eu", faction="horde"))
+        await db_session.commit()
+
+        assert (await bot_client.get(f"/bot/characters/{ANA}")).json()["in_the_game"] is False

@@ -101,7 +101,8 @@ async def test_only_who_manages_the_payments_changes_the_list(granted, status, a
 
 
 @pytest.mark.parametrize("wrong, says", [
-    ({"character_name": "B"}, "character name"), ({"character_name": "[Character Name]"}, "character name"),
+    ({"character_name": "B"}, "name of a character"), ({"character_name": "[Character Name]"}, "name of a character"),
+    ({"character_name": "Goldbank2"}, "name of a character"), ({"character_name": "Goldbank-Draenor"}, "Its realm goes apart"),
     ({"character_realm": "<b>"}, "realm"), ({"region": "moon"}, None), ({"faction": "pandaren"}, None),
 ])
 async def test_the_names_follow_the_rules_of_the_game(wrong, says, admin_client, db_session):

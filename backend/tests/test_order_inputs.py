@@ -91,6 +91,13 @@ async def test_no_route_takes_a_name_that_the_game_cannot_have(
     assert not await _count(db_session, Order, getattr(Order, field) == value)
 
 
+@pytest.mark.parametrize("name", ["-Thrall", "'Thrall"])
+async def test_a_character_begins_with_a_letter(name, clients, test_service):  # noqa: F811
+    refused = await clients.customer.post("/orders/", json={**CHARACTER, "service_id": str(test_service.id), "character_name": name})
+
+    assert (refused.status_code, _reason(refused)) == (422, "Value error, The character name must begin with a letter")
+
+
 async def test_a_class_is_checked_like_a_name(clients, db_session, test_service):  # noqa: F811
     body = {**CHARACTER, "service_id": str(test_service.id), "total_gold": 70000}
     for send, path in ((clients.customer, "/orders/"), (clients.advertiser, "/advertiser/orders"), (clients.admin, "/admin/orders")):

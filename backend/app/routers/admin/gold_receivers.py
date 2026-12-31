@@ -19,7 +19,7 @@ from app.services.audit_service import log_audit_event
 from app.services.collected_notices import announce_moved, announce_permission
 from app.services.collected_orders import collecting_character, move_unpaid, why_they_cannot_collect
 from app.services.gold_receivers import announce_change, announce_filled, fill_waiting, missing, place
-from app.validation import CharacterName, RealmName
+from app.validation import LinkedName, RealmName
 
 router = APIRouter()
 
@@ -27,7 +27,7 @@ router = APIRouter()
 class ReceiverCreate(BaseModel):
     region: Region
     faction: Faction
-    character_name: CharacterName
+    character_name: LinkedName  # it goes by itself in the mails of the addon, as the one that somebody links
     character_realm: RealmName
     advertiser_id: UUID | None = None  # it is theirs, and they collect with it. Null: of the platform
 

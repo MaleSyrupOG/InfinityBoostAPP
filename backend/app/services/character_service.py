@@ -4,7 +4,7 @@ import re
 from datetime import datetime, timezone
 
 from fastapi import HTTPException
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.booster_character import BoosterCharacter, LinkedBy
@@ -37,6 +37,37 @@ async def get_character_by_discord_id(
     return result.scalar_one_or_none()
 
 
+def _region(said: str) -> str:
+    region = said.lower()
+    if region not in ("us", "eu", "kr", "tw", "cn"):
+        raise HTTPException(status_code=400, detail=f"Invalid region: {region}")
+    return region
+
+
+async def others_who_have(
+    db: AsyncSession, discord_id: str, character_name: str, character_realm: str, region: str,
+) -> list[BoosterCharacter]:
+    """The links of this character to other accounts. One character is of one person, so whoever asks waits for the ones who are changing
+    these links. An admin can be changing the one of whoever asks too, so what they have is read after this. There can be several from
+    before, and they stay until an admin says whose it is."""
+    await db.execute(select(func.pg_advisory_xact_lock(func.hashtextextended("the linked characters", 0))))
+    linked = await db.scalars(select(BoosterCharacter).where(
+        func.lower(BoosterCharacter.region) == _region(region), BoosterCharacter.discord_id != discord_id,
+    ).order_by(BoosterCharacter.created_at))
+    return [one for one in linked if same_character(f"{character_name}-{character_realm}", f"{one.character_name}-{one.character_realm}")]
+
+
+def _refuse_the_one_of_another(others: list[BoosterCharacter], character_name: str, character_realm: str) -> None:
+    if others:
+        raise HTTPException(
+            status_code=409,
+            detail=(
+                f"{character_name}-{character_realm} is linked to another account. "
+                "If it is yours, ask an admin to change it with /admin-link"
+            ),
+        )
+
+
 async def link_character(
     db: AsyncSession,
     discord_id: str,
@@ -46,6 +77,7 @@ async def link_character(
     faction: str,
 ) -> BoosterCharacter:
     """Quick-link a character (unverified). Rejects if already linked."""
+    others = await others_who_have(db, discord_id, character_name, character_realm, region)
     existing = await get_character_by_discord_id(db, discord_id)
     if existing:
         raise HTTPException(
@@ -56,12 +88,11 @@ async def link_character(
             ),
         )
 
-    region = region.lower()
+    region = _region(region)
     faction = faction.lower()
-    if region not in ("us", "eu", "kr", "tw", "cn"):
-        raise HTTPException(status_code=400, detail=f"Invalid region: {region}")
     if faction not in ("alliance", "horde"):
         raise HTTPException(status_code=400, detail=f"Invalid faction: {faction}")
+    _refuse_the_one_of_another(others, character_name, character_realm)
 
     char = BoosterCharacter(
         discord_id=discord_id,
@@ -93,9 +124,10 @@ async def verify_character(
     again. Only the name and the realm are looked at: an admin who linked somebody could leave the region and the faction out, and what is saved
     from then can be wrong.
     """
+    others = await others_who_have(db, discord_id, character_name, character_realm, region)
     existing = await get_character_by_discord_id(db, discord_id)
 
-    region = region.lower()
+    region = _region(region)
     faction = faction.lower()
 
     if existing and existing.verified:
@@ -110,6 +142,7 @@ async def verify_character(
             ),
         )
 
+    _refuse_the_one_of_another(others, character_name, character_realm)
     now = _utc_now_naive()
 
     if existing:
@@ -151,11 +184,11 @@ async def admin_link_character(
     region: str,
     faction: str,
 ) -> BoosterCharacter:
-    """Admin override: link or replace a character, always verified."""
+    """Admin override: link or replace a character, always verified. Take it from others_who_have before."""
     existing = await get_character_by_discord_id(db, discord_id)
     now = _utc_now_naive()
 
-    region = region.lower()
+    region = _region(region)
     faction = faction.lower()
 
     if existing:

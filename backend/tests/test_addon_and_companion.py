@@ -1,5 +1,6 @@
 """What the companion (companion/companion_app.py) copies of the live orders, in the real addon: somebody pastes it in Quick Import, and invites
-from the list of Live Orders. With the names that people have. And how it waits for a server that does not take it.
+from the list of Live Orders. With the names that people have. And how it waits: for a server that does not take it, and for the answer of the
+sign-in with Discord.
 """
 
 from __future__ import annotations
@@ -7,9 +8,14 @@ from __future__ import annotations
 import asyncio
 import base64
 import importlib.util
+import socket
+from contextlib import nullcontext
 from pathlib import Path
+from threading import Thread
+from types import SimpleNamespace
 
 import pytest
+import requests
 from websockets.asyncio.server import serve
 
 from tests.addon import Addon
@@ -115,3 +121,74 @@ def _with_its_own_sleep(sleep):
         def __getattr__(self, name):
             return sleep if name == "sleep" else getattr(asyncio, name)
     return Asyncio()
+
+
+# ------------------------------------------------------------------------------------------ the sign-in with Discord
+
+
+@pytest.fixture
+def signs_in(companion, monkeypatch):
+    """Sign in, with these answers in the browser one after the other. Returns what it got, what the API was asked and what each page said."""
+    def run(*answers: str, seconds: float = 20, state: str = "ours", silent: bool = False):
+        asked, pages = [], []
+
+        def post(url, **sent):
+            asked.append((url.removeprefix(companion.API_BASE), sent.get("params")))
+            said = {"state": state} if url.endswith("/oauth-state") else {"access_token": "a", "refresh_token": "r", "user": {"username": "Ana"}}
+            return SimpleNamespace(raise_for_status=lambda: None, json=lambda: said)
+
+        def browser(address):
+            assert address.endswith(f"&state={state}")
+
+            def visits():
+                with socket.create_connection(("127.0.0.1", companion.OAUTH_PORT)) if silent else nullcontext():
+                    for answer in answers:
+                        page = requests.get(f"http://127.0.0.1:{companion.OAUTH_PORT}{answer}", timeout=10)
+                        pages.append((page.status_code, page.text))
+            visitor.append(Thread(target=visits))
+            visitor[0].start()
+
+        visitor = []
+        with monkeypatch.context() as patched:
+            patched.setattr(companion, "OAUTH_PORT", 19847)  # nobody else has it here
+            patched.setattr(companion, "SIGN_IN_SECONDS", seconds)
+            patched.setattr(companion.OAuthCallbackHandler, "timeout", companion.OAuthCallbackHandler.timeout and 1)  # it has one, and here it is short
+            patched.setattr(companion, "requests", SimpleNamespace(post=post))
+            patched.setattr(companion, "webbrowser", SimpleNamespace(open=browser))
+            got = companion.discord_login()
+            visitor[0].join()
+        return got, asked, pages
+    return run
+
+
+def test_it_waits_for_the_answer_of_its_own_sign_in(signs_in):
+    """Whatever else comes to its address meanwhile."""
+    got, asked, pages = signs_in("/", "/callback?code=other&state=other", "/callback?code=other", "/callback?error=no", "/callback?code=mine&state=ours")
+
+    assert got == ("a", "r")
+    assert asked[1:] == [("/auth/discord", {"code": "mine", "redirect_uri": "http://localhost:9847/callback", "state": "ours"})]
+    assert [status for status, _ in pages] == [404, 400, 400, 400, 200]
+    assert "Login Successful" in pages[-1][1] and all("Login Successful" not in text for _, text in pages[:-1])
+
+
+def test_a_no_is_read_as_text(signs_in):
+    """Somebody presses Cancel in Discord. The page says why, as Discord wrote it, and they can go back and say yes."""
+    got, _, pages = signs_in(
+        "/callback?error=access_denied&error_description=The+%3Cb%3Euser%3C/b%3E+said+%26+no&state=ours", "/callback?code=mine&state=ours")
+
+    (status, text), (again, _) = pages
+    assert got == ("a", "r") and again == 200
+    assert status == 400 and "Login Failed" in text and "The &lt;b&gt;user&lt;/b&gt; said &amp; no" in text and "<b>" not in text
+
+
+def test_a_connection_that_says_nothing_does_not_stop_it(signs_in):
+    """A browser opens some before it needs them."""
+    got, _, pages = signs_in("/callback?code=mine&state=ours", silent=True)
+
+    assert got == ("a", "r") and [status for status, _ in pages] == [200]
+
+
+def test_nobody_comes_and_it_ends(signs_in):
+    got, asked, _ = signs_in("/callback?code=other&state=other", seconds=1)
+
+    assert got is None and len(asked) == 1

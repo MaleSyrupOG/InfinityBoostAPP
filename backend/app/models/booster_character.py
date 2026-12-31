@@ -15,6 +15,7 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 from app.database import Base
 from app.models.order import Faction
+from app.validation import is_in_the_game
 
 
 def _utc_now_naive() -> datetime:
@@ -81,6 +82,16 @@ class BoosterCharacter(Base):
     def payout_realm(self) -> str:
         """Character realm for payouts: payment alt if set, otherwise main."""
         return self.payment_character_realm or self.character_realm
+
+    @property
+    def in_the_game(self) -> bool:
+        """Can the addon invite it? One from before can have a name that no character has."""
+        return is_in_the_game(self.character_name, self.character_realm)
+
+    @property
+    def gets_gold(self) -> bool:
+        """The same, of the one that gets the payouts."""
+        return is_in_the_game(self.payout_name, self.payout_realm)
 
     @property
     def names(self) -> list[str]:

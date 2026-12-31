@@ -4,6 +4,8 @@ links. That the addon takes both is in backend/tests/test_addon_and_bot.py, with
 import re
 from types import SimpleNamespace
 
+import aiohttp
+import discord
 import pytest
 
 from addon_codes import code_of
@@ -17,12 +19,14 @@ WHERE = (SimpleNamespace(value="US"), SimpleNamespace(value="Alliance"))
 @pytest.fixture
 def use(fake_bot):
     """Use a command. Tells what it said and what it asked the API, which answers with the character that it was asked for."""
-    async def run(command, *args):
+    async def run(command, *args, taken_from=(), no_answer=None):
         said, asked = [], []
 
         def post(url, json=None):
             asked.append((url.partition("?")[0], json))
-            return FakeReply(200, {**json, "region": json["region"].lower(), "faction": json["faction"].lower()})
+            if no_answer:
+                raise no_answer
+            return FakeReply(200, {**json, "region": json["region"].lower(), "faction": json["faction"].lower(), "taken_from": taken_from})
 
         async def defer(**kwargs):
             return None
@@ -80,6 +84,62 @@ async def test_an_admin_gives_the_code_of_that_character(use):
     # Whoever has not updated the addon reads another way. With a letter that is wrong there is none: they are verified as somebody else
     assert "`/ib verify`" in fields["Unlock Your Addon"] and "`/verify-character` in the server" in fields["Unlock Your Addon"]
     assert "its name was written wrong: ask the admin to link you again" in fields["Unlock Your Addon"]
+
+
+async def test_whoever_loses_it_is_told(use, fake_bot):
+    """It was theirs, or linked to them, and an admin gave it to somebody else."""
+    before = fake_bot.users[7] = FakeMember(7, "Before")
+
+    said, _ = await use(ADMIN_LINK, FakeMember(5, "Somebody"), "Zânkor", "Azjol-Nerub", *WHERE, taken_from=["7"])
+
+    told, = before.dms
+    assert told["embed"].title == "Character Linked to Another Account"
+    assert told["embed"].description == (
+        "An admin has linked **Zânkor-Azjol-Nerub** to another account, so you have no character now. Use `/link-character` in the server "
+        "to link another one: your invites and your payouts go to it. If it is yours, talk to an admin.")
+    assert embed_fields(said[0]["embed"])["Taken From"] == "<@7>" and len(said) == 1
+
+
+@pytest.mark.parametrize("closed", [True, False], ids=["closed", "gone"])
+async def test_the_admin_reads_that_whoever_loses_it_does_not_know(closed, use, fake_bot):
+    if closed:
+        fake_bot.users[7] = FakeMember(7, "Before", dm_error=forbidden())
+
+    said, _ = await use(ADMIN_LINK, FakeMember(5, "Somebody"), "Zânkor", "Azjol-Nerub", *WHERE, taken_from=["7"])
+
+    assert said[-1]["content"] == "Could not DM <@7>, who had **Zânkor-Azjol-Nerub** and has no character now. Tell them."
+
+
+BROKEN = discord.DiscordServerError(SimpleNamespace(status=500, reason="Internal Server Error"), "Try again")
+
+
+@pytest.mark.parametrize("fails", [BROKEN, aiohttp.ServerDisconnectedError(), TimeoutError()], ids=["an error", "a cut connection", "no answer"])
+async def test_a_message_that_does_not_arrive_does_not_stop_the_others(fails, use, fake_bot):
+    """The character is linked already: whoever has it now and whoever lost it are told apart, and the admin reads what is left to say."""
+    before = fake_bot.users[7] = FakeMember(7, "Before")
+    fake_bot.users[8] = FakeMember(8, "Another", dm_error=fails)
+
+    said, _ = await use(ADMIN_LINK, FakeMember(5, "Somebody", dm_error=fails), "Zânkor", "Azjol-Nerub", *WHERE, taken_from=["8", "7"])
+
+    assert len(before.dms) == 1
+    assert [one["content"] for one in said[1:]] == [
+        f"Could not DM <@5> the unlock code. Send them manually: `{re.search(r'IBOK-[0-9a-f]+-[0-9]+', said[1]['content'])[0]}`",
+        "Could not DM <@8>, who had **Zânkor-Azjol-Nerub** and has no character now. Tell them."]
+
+
+@pytest.mark.parametrize("no_answer", [TimeoutError(), aiohttp.ServerDisconnectedError()], ids=["late", "cut"])
+async def test_without_an_answer_it_can_be_linked_already(no_answer, use):
+    said, _ = await use(ADMIN_LINK, FakeMember(5, "Somebody"), "Zânkor", "Azjol-Nerub", *WHERE, no_answer=no_answer)
+
+    assert [one["content"] for one in said] == [
+        "The API did not answer, so the character may be linked already. Use the command again to get its code. If somebody else had it, "
+        "the Audit Log of the website says who: tell them that they have no character now."]
+
+
+async def test_nobody_loses_one_that_was_free(use):
+    said, _ = await use(ADMIN_LINK, FakeMember(5, "Somebody"), "Zânkor", "Azjol-Nerub", *WHERE)
+
+    assert "Taken From" not in embed_fields(said[0]["embed"]) and len(said) == 1
 
 
 async def test_with_closed_messages_the_admin_reads_it(use):

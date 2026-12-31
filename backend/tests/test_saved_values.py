@@ -20,6 +20,7 @@ from sqlalchemy import BigInteger, Column, DateTime, Enum, Integer, String, Text
 from app.database import Base
 from app.main import app
 from app.models.partner import ApiPartner
+from tests.test_application_reviews import PARTS, WHO, asks
 from tests.test_order_price import CHARACTER, _order
 from tests.test_request_bodies import _models
 
@@ -373,3 +374,34 @@ async def test_a_roll_does_not_last_for_centuries(admin_client):
     refused = await admin_client.post(f"/orders/{uuid.uuid4()}/start-roll", json={"roll_duration_minutes": 10**12})
 
     assert refused.status_code == 422
+
+
+# ------------------------------------------------------------------------------------------ the links of an application
+
+
+@pytest.mark.parametrize("field, link", [
+    ("raiderio_url", "https://raider.io/characters/eu/malganis/Thrall?a=1&b=2"), ("raiderio_url", "HTTPS://www.Raider.io:443/x"),
+    ("warcraftlogs_url", "https://classic.warcraftlogs.com/character/id/1"), ("raiderio_url", None), ("raiderio_url", ""),
+    ("raiderio_url", "raider.io:443/characters/eu/malganis/Thrall"),
+])
+async def test_a_link_of_the_site_is_taken(field, link, bot_client):
+    assert (await _applies_with(bot_client, field, link)).status_code == 200
+
+
+@pytest.mark.parametrize("field, link", [
+    ("raiderio_url", "https://armory.test\\@raider.io/x"), ("raiderio_url", "https://armory.test\\.raider.io/x"),
+    ("raiderio_url", "https://somebody@raider.io/x"), ("raiderio_url", "https://raider.io@armory.test/x"), ("raiderio_url", "https://raider.io:80x/x"),
+    ("warcraftlogs_url", "https://armory.test\\@www.warcraftlogs.com/x"), ("warcraftlogs_url", "https://armory.test/warcraftlogs.com"),
+    ("raiderio_url", "armory.test\\@raider.io/x"), ("warcraftlogs_url", "somebody@www.warcraftlogs.com/x"),
+])
+async def test_a_link_is_of_the_site_for_a_browser_too(field, link, bot_client):
+    """The staff reads it under the name of that site, and opens it."""
+    refused = await _applies_with(bot_client, field, link)
+
+    site = {"raiderio_url": "raider.io", "warcraftlogs_url": "warcraftlogs.com"}[field]
+    assert refused.status_code == 422 and f"URL domain must be one of: {site}" in refused.text, refused.text
+
+
+async def _applies_with(bot_client, field: str, link: str | None):
+    return await bot_client.post("/bot/applications", json={
+        **WHO, "discord_id": "300000000000000001", **asks("booster", booster={**PARTS["booster"], field: link})})

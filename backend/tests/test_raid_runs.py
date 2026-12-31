@@ -22,7 +22,7 @@ from sqlalchemy import delete, select
 from app.config import get_settings
 from app.models.audit import AuditLog
 from app.models.booster_character import BoosterCharacter
-from app.models.order import OrderStatus
+from app.models.order import Faction, OrderStatus
 from app.models.raid import RaidPrice, RaidRun, RaidRunPrice, RaidSignup
 from app.models.service import Service
 from app.models.user import User, UserRole
@@ -253,6 +253,17 @@ async def test_the_leader_comes_with_the_character_that_they_linked(schedule, an
         )
     }
     assert (saved[here["number"]], saved[away["number"]]) == (("Anä", "Draenor"), (None, None))  # it does not play in America
+
+
+async def test_the_leader_does_not_come_with_a_name_that_the_game_cannot_have(schedule, ana, db_session):
+    """Linked before anybody looked at it. They write who they play, as whoever has linked none."""
+    db_session.add(BoosterCharacter(discord_id=ana.discord_id, character_name="Ana2", character_realm="Draenor", region="eu", faction="horde"))
+    await db_session.commit()
+
+    await schedule(leader=_leads(ana))
+
+    row = (await db_session.scalars(select(RaidSignup))).one()
+    assert (row.character_name, row.character_realm, row.faction) == (None, None, Faction.HORDE)
 
 
 @pytest.mark.parametrize("changes, says", [

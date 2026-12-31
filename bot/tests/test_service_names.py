@@ -3,8 +3,8 @@
 Covers:
 - Every message with the name of a service, one by one. Each place of the code that writes one has its message here
 - No text of the bot has the name as it came: a new place without as_text is found in the code
-- The character that somebody linked: the API takes any text for it, and an admin reads it. The one of an order has the rules of
-  the game (validate_wow_name), so it cannot carry a link
+- The character that somebody linked: one from before the API looked at its name can be any text, and an admin reads it. The one of an
+  order has the rules of the game (validate_wow_name), so it cannot carry a link
 """
 from __future__ import annotations
 

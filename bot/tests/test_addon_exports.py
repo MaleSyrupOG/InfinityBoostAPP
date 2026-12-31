@@ -22,20 +22,25 @@ PEOPLE = {ORDER: "all_invite_targets", ROSTER: "players", WHISPER: "targets"}
 
 @pytest.fixture
 def export(fake_bot):
-    """Run the command for these orders. Each one has a buyer and a booster of its own. `plays`: the faction of who boosts, None if nobody said it."""
-    async def run(command, orders: str, known: int, linked=True, buyer="Buyer", booster="Booster", plays="horde"):
+    """Run the command for these orders. Each one has a buyer and a booster of its own, or all of them the booster `who`. `plays`: the faction of
+    who boosts, None if nobody said it."""
+    async def run(command, orders: str, known: int, linked=True, buyer="Buyer", booster="Booster", plays="horde", odd=(), who=None):
+        run.asked = []
+
         def get(url, params=None):
+            run.asked.append(url)
             what, _, number = url.removeprefix("/bot/").partition("/")
             n = int("".join(filter(str.isdigit, number)) or 0)
             if what == "characters":
-                character = {"character_name": f"{booster}{n}", "character_realm": "Twisting Nether", "faction": "horde", "known_faction": plays}
+                character = {"character_name": f"{booster}{n}", "character_realm": "Twisting Nether", "faction": "horde", "known_faction": plays,
+                             "in_the_game": n not in odd}
                 return FakeReply(200, character) if linked else FakeReply(404, {})
             if not 0 < n <= known:
                 return FakeReply(404, {"detail": "Order not found"})
             assert number.endswith("/export") and params == {"discord_id": "1"}
             return FakeReply(200, {
                 "character_name": f"{buyer}{n}", "character_realm": "Argent Dawn", "faction": "alliance", "service_name": "Mythic+ 10",
-                "boosters": [{"discord_id": str(n), "discord_username": f"somebody-with-a-long-name-{n}"}],
+                "boosters": [{"discord_id": str(who or n), "discord_username": f"somebody-with-a-long-name-{who or n}"}],
             })
 
         said = []
@@ -113,6 +118,60 @@ async def test_a_few_numbers_that_do_not_exist_are_all_said(export):
     _, fields = await export(ORDER, "WOW-0001,WOW-0002,NOPE", known=1)
 
     assert fields["Not Found"] == "WOW-0002, NOPE"
+
+
+@ALL
+@pytest.mark.parametrize("typed", ["WOW-0001-2", "WOW 0001", "WOW-", "ANA", "RUN-0001X"])
+async def test_only_the_number_of_an_order_is_asked_for(command, typed, export):
+    """What somebody typed is not a part of the address of the API."""
+    message, _ = await export(command, typed, known=1)
+
+    assert export.asked == []
+    assert message["content"].endswith(f"ound: {typed}")
+    _, fields = await export(command, f" wow-0001 ,{typed}", known=1)
+    assert fields["Not Found"] == typed and export.asked[0] == "/bot/orders/WOW-0001/export"
+
+
+@pytest.mark.parametrize("command", [ORDER, ROSTER], ids=lambda command: command.name)
+async def test_only_what_was_found_goes_in_the_text(command, export):
+    message, fields = await export(command, "WOW-0001,NOPE,WOW-0009", known=1)
+
+    assert _said(message, fields)["order_numbers" if command is ORDER else "orders"] == ["WOW-0001"]
+
+
+@pytest.mark.parametrize("command, others", [(ORDER, ["Buyer1", "Buyer2", "Booster1"]), (ROSTER, ["Booster1"])], ids=["order", "roster"])
+async def test_a_name_that_the_game_cannot_have_is_left_out(command, others, export):
+    """Linked before anybody looked at it. The others are invited."""
+    message, fields = await export(command, _numbers(2), known=2, odd={2})
+
+    assert [one["name"] for one in _said(message, fields)[PEOPLE[command]]] == others
+    why = "The game has no character called Booster2-Twisting Nether, of somebody-with-a-long-name-2. An admin changes it with /admin-link"
+    assert fields["Not Exported"] == why
+    if command is ROSTER:
+        message, _ = await export(command, "WOW-0002", known=2, odd={2})
+        assert message["content"] == f"There is nobody to invite. {why}."
+
+
+@pytest.mark.parametrize("command", [ORDER, ROSTER], ids=lambda command: command.name)
+async def test_each_reason_is_said_once(command, export, fake_api):
+    """The same booster in several orders, and a run that somebody wrote twice."""
+    fake_api.responses["get_run_crew"] = _page(status="completed")
+
+    message, fields = await export(command, f"RUN-12,RUN-12,{_numbers(8)}", known=8, odd={3}, who=3)
+
+    said = fields["Not Exported"] if command is ORDER else message["content"]
+    assert said.removeprefix("There is nobody to invite. ").removesuffix(".") == (
+        "RUN-12 is over, The game has no character called Booster3-Twisting Nether, of somebody-with-a-long-name-3. An admin changes it with /admin-link")
+
+
+async def test_everything_that_is_wrong_at_once_fits(export, fake_api):
+    """Names that the game cannot have, a run where nobody has a character, and many numbers that do not exist. Discord does not take a longer answer."""
+    fake_api.responses["get_run_crew"] = _page([{**GOES[2], "name": f"nobody-with-a-name-that-is-long-{n:04}"} for n in range(40)], [])
+
+    message, _ = await export(ROSTER, f"RUN-12,{_numbers(400)}", known=20, odd=range(21), booster="Boosterwithalongernamex")
+
+    said = message["content"]
+    assert said.startswith("There is nobody to invite. The game has no character called") and said.count(" more") == 3 and "WOW-0021" in said
 
 
 async def test_the_boosters_without_a_character_fit(export):

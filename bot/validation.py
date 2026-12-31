@@ -29,6 +29,6 @@ def as_text(written: str, limit: int | None = None) -> str:
 
 
 def linked_character(saved: dict, which: str = "character") -> str:
-    """The character that somebody linked, or the one that gets their gold ("payment_character"), for a message. The API takes any
-    text for them: only the character of an order has the rules of the game."""
+    """The character that somebody linked, or the one that gets their gold ("payment_character"), for a message. One from before the API
+    looked at their names can be any text."""
     return as_text(f"{saved[f'{which}_name']}-{saved[f'{which}_realm']}")

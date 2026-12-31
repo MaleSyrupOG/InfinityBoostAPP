@@ -259,6 +259,37 @@ async def test_the_payouts_that_somebody_else_sends_are_left_out(kind, opened, u
     ]
 
 
+@pytest.mark.parametrize("kind", KINDS)
+async def test_who_has_a_name_that_the_game_cannot_have_is_left_out(kind, opened, us, account, character, as_user):  # noqa: F811
+    """Saved before anybody looked at it. The addon takes a list whole or not at all, and the others get their gold."""
+    nadia, carla = await account("Nadia", "booster", "advertiser"), await account("Carla", "booster", "advertiser")
+    await character(us.boris, "Boris")
+    await character(us.bruno, "Bruno", payment_character_name="-Bruno", payment_character_realm="Ragnaros")
+    await character(nadia, "Nadia-Draenor")
+    await character(carla, "Carla", payment_character_name="Carla", payment_character_realm="R\nx")
+    for gold, who in enumerate((us.bruno, us.boris, nadia, carla), 1_000):
+        await opened(kind, who, gold)
+
+    answer = await _ok(as_user(us.goldie).get(f"/addon/payouts/{kind}"))
+
+    assert [mail["to"] for mail in _list(answer)] == ["Boris-Argent Dawn"]
+    assert [(row["what"], row["gold"], row["why"]) for row in answer["left_out"]] == [
+        (who, gold, f"The game has no character called {name}. They change it with /set-payout-alt in Discord")
+        for who, gold, name in (("Bruno", 1_000, "-Bruno-Ragnaros"), ("Nadia", 1_002, "Nadia-Draenor-Argent Dawn"), ("Carla", 1_003, "Carla-R x"))]
+
+
+async def test_a_character_that_receives_gold_with_such_a_name_is_left_out_too(his_list, with_them, places, db_session):  # noqa: F811
+    order = await with_them()
+    places.vault.character_name = "-Goldvault"
+    await db_session.commit()
+
+    answer = await his_list()
+
+    assert (answer["code"], answer["mails"]) == (None, [])
+    assert answer["left_out"] == [{
+        "what": order.order_number, "gold": 80_000, "why": "The game has no character called -Goldvault-Draenor. An admin will tell you which one"}]
+
+
 # ------------------------------------------------------------------------------------------------- /payout-export
 
 
@@ -277,6 +308,17 @@ def open_them(bot_client, us):  # noqa: F811
             "open_already": [one["payment_id"] for one in seen["open_already"]],
         }))
     return ask
+
+
+async def test_the_export_leaves_out_a_name_that_the_game_cannot_have(export, owes, us, character, db_session):  # noqa: F811
+    await character(us.boris, "-Boris")
+    number, = await _numbers(db_session, await owes(us.boris, 10_000))
+
+    seen = await export(number)
+
+    assert (seen["to_open"], seen["left_out"]) == ([], [{
+        "order_number": number, "boosters": ["Boris"],
+        "reason": "without a character that the game can have. They change it with /set-payout-alt"}])
 
 
 async def _numbers(db_session, *asked: dict) -> list[str]:

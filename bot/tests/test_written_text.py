@@ -346,7 +346,7 @@ async def _roll_with_the_button(world):  # noqa: F811
 
 
 async def _welcome(world):  # noqa: F811
-    world.customer.display_name, world.customer.guild = NAME, SimpleNamespace(icon=None)
+    world.customer.display_name, world.customer.guild = NAME, SimpleNamespace(id=1, icon=None)
     world.api.responses["get_friend_reward"] = None
     await UtilitiesCog(world.bot).on_member_join(world.customer)
     return world.customer.dms

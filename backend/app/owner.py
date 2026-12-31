@@ -39,10 +39,11 @@ def with_admin(discord_id: str | None, roles: list[str] | None) -> list[str]:
     return [*roles, "admin"] if is_owner(discord_id) and "admin" not in roles else roles
 
 
-def refuse_to_touch(discord_id: str, by: User) -> None:
-    """For what changes the account of somebody: their roles, a ban, their tiers or the character that is theirs."""
+def refuse_to_touch(discord_id: str, by: User, what: str = "This is") -> None:
+    """For what changes the account of somebody: their roles, a ban, their tiers or the character that is theirs. `what`: how the reason
+    begins, if the account is not the one that the admin named."""
     if is_owner(discord_id) and not is_owner(by.discord_id):
-        raise HTTPException(403, "This is the account of the owner of the website, and only they can change it")
+        raise HTTPException(403, f"{what} the account of the owner of the website, and only they can change it")
 
 
 def say_if_there_is_none() -> None:

@@ -22,6 +22,7 @@ from app.services.addon_codes import MOST, MOST_IN_A_MAIL, Mail, RowOf, gold_cod
 from app.services.booster_payouts import characters_of, names_of, payout_order_ids, what_it_pays
 from app.services.collected_orders import hand_overs, named
 from app.services.gold_receivers import place
+from app.validation import is_in_the_game
 
 Kind = Literal["booster", "advertiser"]
 
@@ -34,6 +35,7 @@ HOW_TO_SEND = [
 ]
 TOO_MUCH = f"It is more than a mail takes, which is {MOST_IN_A_MAIL:,}g: trade it"
 NEXT_LIST = f"A list has {MOST} mails at most. Copy another one after these"
+NOT_IN_THE_GAME = "The game has no character called {}. "  # the addon takes a list whole or not at all, and with it the others would wait
 NO_CHARACTER = "They have no character. They need /link-character in Discord"
 
 
@@ -96,6 +98,9 @@ async def hand_overs_by_mail(db: AsyncSession, advertiser: User, number: str | N
         elif not view.to:
             why = f"No character receives gold in {place(order.region, order.faction)} now. An admin will tell you which one"
             left_out.append(LeftOut(what=order.order_number, gold=view.left, why=why))
+        elif not is_in_the_game(view.to.character, view.to.realm):
+            why = NOT_IN_THE_GAME.format(named(view.to)) + "An admin will tell you which one"
+            left_out.append(LeftOut(what=order.order_number, gold=view.left, why=why))
         elif view.left > MOST_IN_A_MAIL:
             left_out.append(LeftOut(what=order.order_number, gold=view.left, why=TOO_MUCH))
         elif view.left > 0:
@@ -133,13 +138,16 @@ async def payouts_by_mail(db: AsyncSession, admin: User, kind: Kind, only: Seque
     mails, left_out = [], []
     for payout in payouts:
         who = people[payout.id]
-        to = characters.get(who.discord_id)
+        character = characters.get(who.discord_id)
+        to = character and f"{character.payout_name}-{character.payout_realm}"
         if pays_themselves(admin, who.id):
             why = NOBODY_PAYS_THEMSELVES
         elif payout.admin_id != admin.id:  # with two lists of the same payout, its gold would go out twice
             why = f"{payout.admin.discord_username} opened it, so they send it"
         elif not to:
             why = NO_CHARACTER
+        elif not character.gets_gold:
+            why = NOT_IN_THE_GAME.format(" ".join(to.split())) + "They change it with /set-payout-alt in Discord"
         elif payout.amount > MOST_IN_A_MAIL:
             why = TOO_MUCH
         else:

@@ -20,6 +20,9 @@ from validation import linked_character
 
 logger = logging.getLogger(__name__)
 
+# They left Discord, their messages are closed, or Discord did not take it. The character is linked already, so the admin tells them
+NOT_SENT = (discord.HTTPException, aiohttp.ClientError, OSError)
+
 
 class CharactersCog(BaseCog):
     """Commands for linking and verifying WoW characters."""
@@ -117,8 +120,8 @@ class CharactersCog(BaseCog):
     async def link_character(
         self,
         interaction: discord.Interaction,
-        name: app_commands.Range[str, 1, 50],  # what the API takes
-        realm: app_commands.Range[str, 1, 100],
+        name: app_commands.Range[str, 2, 12],  # what the API takes
+        realm: app_commands.Range[str, 2, 50],
         region: app_commands.Choice[str],
         faction: app_commands.Choice[str],
     ):
@@ -407,6 +410,9 @@ class CharactersCog(BaseCog):
                     embed.add_field(
                         name="Status", value="Verified (admin)", inline=True
                     )
+                    others = body.get("taken_from") or []
+                    if others:
+                        embed.add_field(name="Taken From", value=", ".join(f"<@{one}>" for one in others), inline=False)
                     await interaction.followup.send(embed=embed, ephemeral=True)
 
                     # DM the target user with unlock code
@@ -428,19 +434,23 @@ class CharactersCog(BaseCog):
                             inline=False,
                         )
                         await user.send(embed=dm_embed)
-                    except discord.Forbidden:
+                    except NOT_SENT as e:
+                        logger.warning("Could not send %s their unlock code: %s", user.id, e)
                         await interaction.followup.send(
                             f"Could not DM {user.mention} the unlock code. "
                             f"Send them manually: `{unlock_code}`",
                             ephemeral=True,
                         )
+                    for one in others:
+                        await self._tell_who_lost_it(interaction, one, linked_character(body))
                 else:
                     logger.error("Admin link failed: %s %s", resp.status, await resp.text())
                     await refused(interaction, await SharedAPIClient._answer_or_reason(resp), "Failed to link character.")
         except (aiohttp.ClientError, asyncio.TimeoutError) as e:
             logger.warning("Admin link API error: %s", e)
             await interaction.followup.send(
-                "Failed to link character.", ephemeral=True
+                "The API did not answer, so the character may be linked already. Use the command again to get its code. If somebody else had it, "
+                "the Audit Log of the website says who: tell them that they have no character now.", ephemeral=True,
             )
         except Exception as e:
             logger.error("Admin link error: %s", e)
@@ -448,6 +458,24 @@ class CharactersCog(BaseCog):
                 "Failed to link character.", ephemeral=True
             )
 
+
+    async def _tell_who_lost_it(self, interaction: discord.Interaction, discord_id: str, character: str) -> None:
+        """A character is of one person. The admin reads it if they cannot be told."""
+        try:
+            person = await self.bot.fetch_user(int(discord_id))
+            await person.send(embed=discord.Embed(
+                title="Character Linked to Another Account",
+                description=(
+                    f"An admin has linked **{character}** to another account, so you have no character now. Use `/link-character` in the "
+                    "server to link another one: your invites and your payouts go to it. If it is yours, talk to an admin."
+                ),
+                color=discord.Color.orange(),
+            ))
+        except NOT_SENT as e:
+            logger.warning("Could not tell %s that their character is of somebody else now: %s", discord_id, e)
+            await interaction.followup.send(
+                f"Could not DM <@{discord_id}>, who had **{character}** and has no character now. Tell them.", ephemeral=True,
+            )
 
     # ------------------------------------------------------------------
     # /set-payout-alt — choose the character that receives the payouts
@@ -465,8 +493,8 @@ class CharactersCog(BaseCog):
     async def set_payout_alt(
         self,
         interaction: discord.Interaction,
-        name: app_commands.Range[str, 0, 50] = "",  # what the API takes
-        realm: app_commands.Range[str, 0, 100] = "",
+        name: app_commands.Range[str, 0, 12] = "",  # what the API takes, or nothing
+        realm: app_commands.Range[str, 0, 50] = "",
     ):
         await interaction.response.defer(ephemeral=True)
 

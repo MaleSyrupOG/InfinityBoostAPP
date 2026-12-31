@@ -671,9 +671,9 @@ async def check_team_money():
 
         linked = []
         try:
-            for member in team:  # without a character nobody can mail them anything
+            for member, letter in zip(team, "abc", strict=True):  # without a character nobody can mail them anything
                 async with bot.api_client.session.post("/bot/characters/link", json={
-                    "discord_id": str(member.id), "character_name": "Alt", "character_realm": "Silvermoon", "region": "eu", "faction": "horde",
+                    "discord_id": str(member.id), "character_name": f"Alt{letter}", "character_realm": "Silvermoon", "region": "eu", "faction": "horde",
                 }) as response:
                     if response.status == 200:
                         linked.append(member.id)
@@ -2430,15 +2430,17 @@ async def check_permissions():
 async def check_unlock_code():
     """Somebody verifies their character with the token of the addon, and does it again from another computer: they get the code again, and what
     is written of them stays. For another character they ask an admin, whose /admin-link sends them its code. That the addon takes them is in
-    backend/tests/test_addon_and_bot.py."""
+    backend/tests/test_addon_and_bot.py. A character is of one person: nobody else can link theirs, and an admin who gives it to somebody
+    else takes it from them, and they are told."""
     who, name, realm = FakeMember(900000000000000051, "Unlockcheck"), "Unlockcheck", "Azjol-Nerub"
+    other = FakeMember(900000000000000052, "Othercheck")
 
-    async def written():
-        async with bot.api_client.session.get(f"/bot/characters/{who.id}") as response:
+    async def written(person=who):
+        async with bot.api_client.session.get(f"/bot/characters/{person.id}") as response:
             return await response.json() if response.status == 200 else None
 
-    async def verifies(token):
-        return (await invoke("verify-character", None, token, user_id=who.id)).followup.send.call_args
+    async def verifies(token, person=who):
+        return (await invoke("verify-character", None, token, user_id=person.id)).followup.send.call_args
 
     def code(embed):
         return re.search(r"/ib unlock IBOK-(\w+)-\d+", str(embed.to_dict()))[1]
@@ -2458,10 +2460,25 @@ async def check_unlock_code():
         assert code(told["embed"]) == code_of("Another", "Draenor") and (await written())["character_name"] == "Another", told
         assert (await written())["known_faction"] is None  # it cannot be told apart from when they could leave it out: nothing goes by it
         assert code((await verifies("IBV-Another-Draenor-US-Alliance-68c7bd6219")).kwargs["embed"]) == "68c7bd6219"
+
+        theirs = "is linked to another account. If it is yours, ask an admin to change it with /admin-link"
+        said = await verifies("IBV-Another-Draenor-EU-Horde-68c7bd6219", other)
+        assert said.args == (f"Another-Draenor {theirs}",), said
+        said = (await invoke("link-character", None, "another", "Draenor", *EU_HORDE, user_id=other.id)).followup.send.call_args
+        assert said.args == (f"another-Draenor {theirs}",) and await written(other) is None, said
+        said = (await invoke("link-character", None, "Bruno-Draenor", "Draenor", *EU_HORDE, user_id=other.id)).followup.send.call_args
+        assert said.args == ("The name of a character has 2 to 12 letters and nothing else. Its realm goes apart",), said
+        with patch.object(bot, "fetch_user", AsyncMock(side_effect={who.id: who, other.id: other}.get)):
+            done = await invoke("admin-link", "admin", other, "Another", "Draenor", *EU_HORDE)
+        given = done.followup.send.call_args_list[0].kwargs["embed"]
+        assert [field.value for field in given.fields if field.name == "Taken From"] == [f"<@{who.id}>"], given.to_dict()
+        assert await written() is None and (await written(other))["character_name"] == "Another"
+        assert who.dms[-1]["embed"].title == "Character Linked to Another Account" and len(other.dms) == 1, who.dms[-1]
     finally:
-        async with bot.api_client.session.delete(f"/bot/characters/{who.id}?admin_discord_id={ADMIN}") as response:
-            assert response.status in (200, 404), await response.text()
-    print("OK The code that unlocks the addon: again for the same character, and by an admin for another one")
+        for person in (who, other):
+            async with bot.api_client.session.delete(f"/bot/characters/{person.id}?admin_discord_id={ADMIN}") as response:
+                assert response.status in (200, 404), await response.text()
+    print("OK The code that unlocks the addon: again for the same character, by an admin for another one, and each character is of one person")
 
 
 async def check_friend_reward():

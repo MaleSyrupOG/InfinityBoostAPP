@@ -121,14 +121,14 @@ test('an admin adds a character, and the place shows it', async ({ page }) => {
 
 test('what the API refuses is read next to the form, and nothing is lost', async ({ page }) => {
   const server = await open(page);
-  server.refuse = { status: 422, detail: [{ type: 'value_error', loc: ['body', 'character_name'], msg: 'Value error, The character name must have 2 to 50 letters' }] };
+  server.refuse = { status: 422, detail: [{ type: 'value_error', loc: ['body', 'character_name'], msg: 'Value error, The name of a character has 2 to 12 letters and nothing else. Its realm goes apart' }] };
 
   await place(page, 'EU Horde').getByRole('button', { name: 'Add a character for EU Horde' }).click();
   await page.getByLabel('Character name').fill('B@nk');
   await page.getByLabel('Realm').fill('Draenor');
   await page.getByRole('button', { name: 'Add character', exact: true }).click();
 
-  await expect(page.getByRole('alert')).toContainText('The character name must have 2 to 50 letters');
+  await expect(page.getByRole('alert')).toContainText('The name of a character has 2 to 12 letters and nothing else. Its realm goes apart');
   await expect(page.getByLabel('Character name')).toHaveValue('B@nk');
 });
 

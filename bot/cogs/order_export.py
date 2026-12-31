@@ -8,6 +8,7 @@ import asyncio
 import logging
 import re
 from typing import NamedTuple
+from urllib.parse import quote
 
 import aiohttp
 import discord
@@ -19,7 +20,7 @@ from discord import app_commands
 
 import looks
 from config import Config
-from validation import as_text
+from validation import as_text, validate_order_number
 
 logger = logging.getLogger(__name__)
 
@@ -64,10 +65,17 @@ class RunPeople(NamedTuple):
         return _whisper(one, f"{self.raid} is about to start.", may_apply=one.get("faction") in self.may_apply)
 
 
-def _listed(names: list[str], limit: int = FIELD) -> str:
-    """As many as Discord takes, and how many more there are. An order that does not exist comes as it was typed, and
+def _not_a_name(character: dict, booster: dict) -> str:
+    """Why somebody is not exported. It was linked before anybody looked at the names."""
+    name = f"{character['character_name']}-{character['character_realm']}"
+    return f"The game has no character called {name}, of {booster.get('discord_username')}. An admin changes it with /admin-link"
+
+
+def _listed(names: list[str], limit: int = FIELD, each: int = 40) -> str:
+    """As many as Discord takes, each one once, and how many more there are. An order that does not exist comes as it was typed, and
     somebody can type anything."""
-    shown = [as_text(name[:40]) for name in names]
+    names = list(dict.fromkeys(names))
+    shown = [as_text(name[:each]) for name in names]
     text = ", ".join(shown)
     while len(text) > limit:
         shown.pop()
@@ -76,9 +84,10 @@ def _listed(names: list[str], limit: int = FIELD) -> str:
 
 
 def _nobody(says: str, missing: str, over: list[str], unnamed: list[str]) -> str:
-    """The answer when there is nobody to export, with everything that is known of why. `missing`: what was not found, with its title."""
+    """The answer when there is nobody to export, with everything that is known of why. `missing`: what was not found, with its title. A message
+    takes 2,000 letters, and all of it together has fewer."""
     return " ".join(filter(None, [
-        "There is nobody to invite." if over or unnamed else says, f"{_listed(over, 300)}." if over else "",
+        "There is nobody to invite." if over or unnamed else says, f"{_listed(over, 450, 300)}." if over else "",
         f"Without a character: {_listed(unnamed, 300)}. They write it with **My raid**, **Add your character**, or in the page of the run." if unnamed else "",
         missing,
     ]))
@@ -101,10 +110,13 @@ class OrderExportCog(BaseCog):
 
     async def _fetch_order(self, order_number: str, user: discord.Member) -> dict | None:
         """An order with its boosters, if whoever asks is in it or manages the orders: the API decides. For anybody else it is
-        not found."""
+        not found, and so is what is not the number of an order."""
+        number = validate_order_number(order_number)
+        if not number:
+            return None
         try:
             async with self._session.get(
-                f"/bot/orders/{order_number.strip().upper()}/export", params={"discord_id": str(user.id)},
+                f"/bot/orders/{quote(number, safe='')}/export", params={"discord_id": str(user.id)},
             ) as resp:
                 if resp.status == 200:
                     return await resp.json()
@@ -125,11 +137,14 @@ class OrderExportCog(BaseCog):
         except Exception:
             return None
 
-    async def _resolve_booster_name(self, booster: dict) -> dict | None:
-        """Resolve booster to {name, realm} from linked character or fallback."""
+    async def _resolve_booster_name(self, booster: dict, left_out: list[str]) -> dict | None:
+        """Resolve booster to {name, realm} from linked character or fallback. `left_out`: who cannot be invited, and why."""
         did = booster.get("discord_id") or booster.get("booster_discord_id")
         if did:
             ch = await self._get_character(did)
+            if ch and ch.get("in_the_game") is False:
+                left_out.append(_not_a_name(ch, booster))
+                return None
             if ch:
                 return _with_faction({"name": ch["character_name"], "realm": ch["character_realm"]}, ch.get("known_faction"))
         # Fallback
@@ -219,7 +234,7 @@ class OrderExportCog(BaseCog):
             whispers.setdefault(_key(buyer), whisper)
 
             for b in order["boosters"]:
-                resolved = await self._resolve_booster_name(b)
+                resolved = await self._resolve_booster_name(b, over)
                 if resolved:
                     all_boosters[_key(resolved)] = resolved
 
@@ -234,7 +249,7 @@ class OrderExportCog(BaseCog):
 
         payload = {
             "version": 1,
-            "order_numbers": order_numbers,
+            "order_numbers": [one for one in order_numbers if one not in not_found],
             "all_invite_targets": [
                 {name: value for name, value in one.items() if name != "role"} for group in groups for one in group.values()],
             "targets": targets,
@@ -257,7 +272,7 @@ class OrderExportCog(BaseCog):
         if without_character:
             embed.add_field(name="Without a Character", value=_listed(without_character), inline=False)
         if over:
-            embed.add_field(name="Not Exported", value=_listed(over), inline=False)
+            embed.add_field(name="Not Exported", value=_listed(over, each=300), inline=False)
         if not_found:
             embed.add_field(name="Not Found", value=_listed(not_found), inline=False)
         embed.add_field(name="Import", value="In WoW: `/ib order` and paste below.", inline=False)
@@ -328,7 +343,9 @@ class OrderExportCog(BaseCog):
                     continue
 
                 ch = await self._get_character(did)
-                if ch:
+                if ch and ch.get("in_the_game") is False:
+                    over.append(_not_a_name(ch, b))
+                elif ch:
                     key = f"{ch['character_name']}-{ch['character_realm']}"
                     if key not in all_players:
                         all_players[key] = _with_faction({
@@ -356,7 +373,7 @@ class OrderExportCog(BaseCog):
 
         payload = {
             "version": 1,
-            "orders": order_numbers,
+            "orders": [one for one in order_numbers if one not in not_found],
             "players": list(all_players.values()),
         }
         encoded = addon_code("IBRoster", payload)
@@ -371,7 +388,7 @@ class OrderExportCog(BaseCog):
         if without_character:
             embed.add_field(name="Without a Character", value=_listed(without_character), inline=False)
         if over:
-            embed.add_field(name="Not Exported", value=_listed(over), inline=False)
+            embed.add_field(name="Not Exported", value=_listed(over, each=300), inline=False)
         if not_found:
             embed.add_field(name="Not Found", value=_listed(not_found), inline=False)
         embed.add_field(name="Import", value="In WoW: `/ib roster`", inline=False)
@@ -457,7 +474,7 @@ class OrderExportCog(BaseCog):
         )
         embed.add_field(name="Targets", value=str(len(targets)), inline=True)
         if over:
-            embed.add_field(name="Not Exported", value=_listed(over), inline=False)
+            embed.add_field(name="Not Exported", value=_listed(over, each=300), inline=False)
         if not_found:
             embed.add_field(name="Not Found", value=_listed(not_found), inline=False)
         embed.add_field(name="Import", value="In WoW: `/ib import` and paste below.", inline=False)

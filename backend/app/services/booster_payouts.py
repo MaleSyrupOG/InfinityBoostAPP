@@ -254,7 +254,8 @@ async def payouts_to_send(db: AsyncSession, numbers: list[str], admin: User) -> 
             payment = next((found for place in mine if (found := reserved.get((who.id, place.order_id)))), None)
             owed = [place for place in mine if (reserved.get((who.id, place.order_id)) is payment if payment else place.id in due)]
             job = Job(job_name(what.name, what.run.number if what.run else None, len(owed)), owed)
-            to = characters.get(who.discord_id)
+            character = characters.get(who.discord_id)
+            to = character and f"{character.payout_name}-{character.payout_realm}"
             about = {"name": who.discord_username, "to": to, "problem": ACCOUNT_IS_SUSPENDED if who.is_banned else None}
             if payment and payment.sent_at:
                 reason = "sent, and not confirmed yet"
@@ -264,6 +265,8 @@ async def payouts_to_send(db: AsyncSession, numbers: list[str], admin: User) -> 
                 reason = f"{payment.admin.discord_username} opened their payout, so they send it"
             elif owed and not to:
                 reason = "without a character. They need /link-character"
+            elif owed and not character.gets_gold:
+                reason = "without a character that the game can have. They change it with /set-payout-alt"
             elif payment:
                 one = theirs.setdefault(payment.id, {**about, "payment_id": str(payment.id), "amount": payment.amount, "orders": []})
                 one["orders"].append({"order_number": job.name, "amount": job.gold})
@@ -288,10 +291,10 @@ async def payouts_to_send(db: AsyncSession, numbers: list[str], admin: User) -> 
     return {"to_open": list(to_open.values()), "open_already": list(theirs.values()), "left_out": left_out}
 
 
-async def characters_of(db: AsyncSession, people: Iterable[User]) -> dict[str, str]:
-    """The character that gets the payouts of each one, by their Discord ID. Whoever has none is not there."""
+async def characters_of(db: AsyncSession, people: Iterable[User]) -> dict[str, BoosterCharacter]:
+    """The character of each one, by their Discord ID. Whoever has none is not there."""
     ids = {one.discord_id for one in people}
-    return {one.discord_id: f"{one.payout_name}-{one.payout_realm}" for one in await db.scalars(
+    return {one.discord_id: one for one in await db.scalars(
         select(BoosterCharacter).where(BoosterCharacter.discord_id.in_(ids)))} if ids else {}
 
 

@@ -435,9 +435,10 @@ async def name_leader(db: AsyncSession, run: RaidRun, leads: Leads, signups: dic
     signup = signups.get(who.id)
     if signup is None:
         character = leads.character
+        named = character if character and character.in_the_game else None  # with another name nobody can invite them: they write it, as who has none
         signup = RaidSignup(
-            run_id=run.id, booster_id=who.id, character_name=character.character_name if character else None,
-            character_realm=character.character_realm if character else None, faction=character.known_faction if character else None, is_named=True,
+            run_id=run.id, booster_id=who.id, character_name=named.character_name if named else None,
+            character_realm=named.character_realm if named else None, faction=character.known_faction if character else None, is_named=True,
         )
         db.add(signup)
     signup.character_class, signup.spec = leads.plays.character_class, leads.plays.spec
