@@ -468,19 +468,29 @@ test('all of it can be done with the keyboard', async ({ page }) => {
   }]);
 });
 
+const LONG_NAME = { ...BUYER, discord_username: 'WWÑandúcórrêveïdîlêWWÁéíóúWWÇüœß' };
+const IN_EACH_STATE = {
+  'nothing sent': {}, 'both refused': { booster: REFUSED, advertiser: REFUSED }, 'one that waits': { booster: WAITS }, 'an advertiser': { advertiser: HAS_ROLE },
+  'a booster who waits for the other': { booster: HAS_ROLE, advertiser: WAITS },
+};
+
+// One test for each state: all of them in one take longer than a test has on a slow computer
 for (const [screen, size] of Object.entries(SIZES)) {
-  test(`with long names, nothing goes over the edge in any state, on ${screen}`, async ({ page }) => {
-    await page.setViewportSize(size);
-    const user = { ...BUYER, discord_username: 'WWÑandúcórrêveïdîlêWWÁéíóúWWÇüœß' };
-    for (const states of [{}, { booster: REFUSED, advertiser: REFUSED }, { booster: WAITS }, { advertiser: HAS_ROLE }, { booster: HAS_ROLE, advertiser: WAITS }]) {
+  for (const [state, states] of Object.entries(IN_EACH_STATE)) {
+    test(`with long names, nothing goes over the edge on ${screen}: ${state}`, async ({ page }) => {
+      await page.setViewportSize(size);
       for (const one of CHOICES) {
-        await join(page, `/join-team?as=${one}`, { user, states });
-        await expect(frame(page).getByText(user.discord_username)).toBeVisible();
+        await join(page, `/join-team?as=${one}`, { user: LONG_NAME, states });
+        await expect(frame(page).getByText(LONG_NAME.discord_username)).toBeVisible();
         await expect(frame(page).getByRole('heading').first()).toBeVisible();
-        expect(await fitsTheScreen(page), `${one} ${JSON.stringify(states)}`).toBe(true);
+        expect(await fitsTheScreen(page), one).toBe(true);
       }
-    }
-    await join(page, '/join-team?as=both', { user });
+    });
+  }
+
+  test(`with long names, nothing goes over the edge on ${screen}: the form filled in`, async ({ page }) => {
+    await page.setViewportSize(size);
+    await join(page, '/join-team?as=both', { user: LONG_NAME });
     for (const name of ['character_name', 'experience_description', 'why_join'] as const) await box(page, name).fill('Ñandú-'.repeat(40));
     expect(await fitsTheScreen(page)).toBe(true);
   });
