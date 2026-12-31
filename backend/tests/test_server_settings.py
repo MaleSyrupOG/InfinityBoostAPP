@@ -58,13 +58,39 @@ def test_who_the_owner_is_is_written_once():
     assert Settings.model_fields["owner_discord_id"].default == ""
 
 
-def test_how_many_pages_can_be_open_and_how_many_proxies_there_are():
-    """The same numbers in a server that says nothing, in the code and in the copy of a client."""
+def test_the_limits_and_what_is_in_front_of_the_server():
+    """The same in a server that says nothing, in the code and in the copy of a client."""
     env = (REPOSITORY / "whitelabel" / "templates" / "env.template").read_text(encoding="utf-8")
-    for name, number in (("LIVE_PAGES_PER_ADDRESS", 5), ("LIVE_PAGES_PER_PERSON", 3), ("TRUSTED_PROXY_COUNT", 1)):
-        assert Settings.model_fields[name.lower()].default == number
-        assert _given("backend")[name] == f"${{{name}:-{number}}}"
-        assert re.findall(rf"^{name}=(.*)$", env, re.M) == [str(number)]
+    for name, value in (
+        ("LIVE_PAGES_PER_ADDRESS", 5), ("LIVE_PAGES_PER_PERSON", 3), ("TRUSTED_PROXY_COUNT", 1), ("BEHIND_CLOUDFLARE", False),
+        ("UNPAID_ORDERS_PER_CUSTOMER", 10),
+    ):
+        assert Settings.model_fields[name.lower()].default == value
+        assert _given("backend")[name] == f"${{{name}:-{str(value).lower()}}}"
+        assert re.findall(rf"^{name}=(.*)$", env, re.M) == [str(value).lower()]
+
+
+@pytest.mark.parametrize("compose", ["docker-compose.yml", "local/compose.yaml"])
+def test_redis_takes_out_what_it_keeps_for_less_time_before_it_is_full(compose):
+    """The sessions last a week, and what is only kept to answer sooner, an hour at most. It does not write copies: they would go in the same
+    memory, and are lost with it."""
+    text = (REPOSITORY / compose).read_text(encoding="utf-8")
+    redis = re.search(r"^  redis:\n(.*?)(?=^  \w|^\w)", text, re.S | re.M)[1]
+    command = re.search(r"^    command: (.+)$", redis, re.M)[1].translate(str.maketrans("", "", '[]",'))
+
+    most = int(re.search(r"--maxmemory (\d+)mb", command)[1])
+    of_the_container = int(re.search(r"^          memory: (\d+)m$", COMPOSE[COMPOSE.index("\n  redis:"):], re.M)[1])
+    assert 100 <= most <= of_the_container * 0.75  # what Redis needs for itself is not in its count
+    assert "--maxmemory-policy volatile-ttl" in command
+    assert re.search(r"--save *('')?( |$)", command)
+
+
+@pytest.mark.parametrize("starts", ["backend/Dockerfile", "whitelabel/templates/Dockerfile.backend", "local/compose.yaml"])
+def test_the_live_connection_takes_small_messages(starts):
+    """A page only sends who it is. What is larger is refused by the server while it comes, and not once it is all here."""
+    line, = re.findall(r"^.*uvicorn.*$", (REPOSITORY / starts).read_text(encoding="utf-8"), re.M)
+
+    assert int(re.search(r'"--ws-max-size", "(\d+)"', line)[1]) <= 65536
 
 
 def test_the_invitation_to_the_server_is_one_everywhere():

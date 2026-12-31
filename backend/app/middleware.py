@@ -13,16 +13,22 @@ import hashlib
 import ipaddress
 import logging
 import math
+import secrets
 import time
 from functools import lru_cache
 from typing import Callable
 
-from fastapi import HTTPException
+from fastapi import HTTPException, params
+from fastapi.routing import APIRoute
+from starlette.datastructures import Headers
 from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.requests import HTTPConnection, Request
 from starlette.responses import Response
+from starlette.routing import Match
+from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from app.config import get_settings
+from app.errors import as_answer
 
 logger = logging.getLogger("app")
 
@@ -61,6 +67,34 @@ def _is_trusted_proxy(ip_str: str) -> bool:
     return _is_in(ip_str, _TRUSTED_PROXY_NETS)
 
 
+def _address(text: str) -> str | None:
+    """An address as it is always written, or None if this is something else. One of IPv4 can come as "::ffff:203.0.113.5"."""
+    try:
+        address = ipaddress.ip_address(text)
+    except ValueError:
+        return None
+    if getattr(address, "scope_id", None):  # "fe80::1%" and a name: only of the network of who wrote it
+        return None
+    return str(getattr(address, "ipv4_mapped", None) or address)
+
+
+def _forget_the_oldest(table: dict, most: int) -> None:
+    """A table with the last ones that came at its end. With no room, it forgets the ones that came longest ago, and nobody new is left out."""
+    while len(table) > most:
+        del table[next(iter(table))]
+
+
+def _add(table: dict[str, list[float]], who: str, window: float, most: int) -> float:
+    """One more request of *who* in a table of the last ones of each, and when it was. Whoever has none in this window goes out."""
+    now = time.monotonic()
+    cutoff = now - window
+    table[who] = [*(t for t in table.pop(who, ()) if t > cutoff), now]  # it goes to the end, so the old ones are at the beginning
+    while max(table[first := next(iter(table))], default=cutoff) <= cutoff:
+        del table[first]
+    _forget_the_oldest(table, most)
+    return now
+
+
 # ---------------------------------------------------------------------------
 # RouteRateLimiter  (FastAPI dependency, not middleware)
 # ---------------------------------------------------------------------------
@@ -78,8 +112,8 @@ class RouteRateLimiter:
             ...
 
     Each instance maintains its own counter dict so different routes can
-    have independent limits.  Stale entries are lazily evicted when the
-    dict exceeds ``max_entries``.
+    have independent limits.  Over ``max_entries`` it forgets whoever asked
+    longest ago.
     """
 
     _WINDOW: float = 60.0
@@ -90,7 +124,7 @@ class RouteRateLimiter:
         self._hits: dict[str, list[float]] = {}
 
     async def __call__(self, request: Request) -> None:
-        self.take(_extract_client_ip(request))
+        self.take(counted_as(request))
 
     def take(self, who: str) -> None:
         """One more request of *who*, or 429. For the bot, which is one address, a route says whose command it is."""
@@ -108,18 +142,7 @@ class RouteRateLimiter:
 
     def count(self, who: str) -> None:
         """One more request of *who*."""
-        now = time.monotonic()
-        cutoff = now - self._WINDOW
-        self._hits[who] = [*(t for t in self._hits.get(who, []) if t > cutoff), now]
-
-        # Proactive eviction: remove expired entries when near capacity (80%)
-        if len(self._hits) > self.max_entries * 0.8:
-            stale = [k for k, v in self._hits.items() if all(t <= cutoff for t in v)]
-            for k in stale:
-                del self._hits[k]
-            # Hard cap: if still over limit after eviction, reject
-            if len(self._hits) > self.max_entries:
-                raise HTTPException(status_code=429, detail="Rate limit exceeded")
+        _add(self._hits, who, self._WINDOW, self.max_entries)
 
 
 @lru_cache
@@ -127,8 +150,8 @@ def _say_that_there_may_be_another_proxy() -> None:
     """Once, however many requests come through it."""
     logger.warning(
         "[PROXY] The last address in X-Forwarded-For is private, and there are others before it. If it is of a second proxy of this server, "
-        "write how many there are in TRUSTED_PROXY_COUNT in .env and run docker compose up -d backend: until then all their visitors "
-        "share one limit"
+        "write how many there are in TRUSTED_PROXY_COUNT in .env, or BEHIND_CLOUDFLARE=true if it is the tunnel of Cloudflare, and run "
+        "docker compose up -d backend: until then all their visitors share one limit"
     )
 
 
@@ -137,22 +160,110 @@ def _extract_client_ip(request: HTTPConnection) -> str:
 
     Each proxy adds to the end of X-Forwarded-For the address that called it, so the ones to believe are the last
     `trusted_proxy_count`: what is before them came with the request. CF-Connecting-IP says who it was when the one that called our
-    proxy is Cloudflare, or its tunnel on this same server. Anybody else could have written it.
+    proxy is Cloudflare, or its tunnel on this same server if `behind_cloudflare` says that there is one. Anybody else could have
+    written it. What is not an address counts as if it was not there.
     """
     caller = request.client.host if request.client else "unknown"
+    caller = _address(caller) or caller
     if not _is_trusted_proxy(caller):
         return caller
+    settings = get_settings()
     # A proxy can add a line of its own instead of following the one that came
     written = [one.strip() for line in request.headers.getlist("X-Forwarded-For") for one in line.split(",") if one.strip()]
-    proxies = get_settings().trusted_proxy_count
     if written:
-        caller = written[-min(proxies, len(written))]
-    cf_ip = request.headers.get("CF-Connecting-IP", "").strip()
-    if cf_ip and _is_in(caller, _TRUSTED_PROXY_NETS + _CLOUDFLARE_NETS):
+        caller = _address(written[-min(settings.trusted_proxy_count, len(written))]) or caller
+    cf_ip = _address(request.headers.get("CF-Connecting-IP", "").strip())
+    if cf_ip and (_is_in(caller, _CLOUDFLARE_NETS) or settings.behind_cloudflare and _is_trusted_proxy(caller)):
         return cf_ip
-    if len(written) > proxies and _is_trusted_proxy(caller):
+    if len(written) > settings.trusted_proxy_count and _is_trusted_proxy(caller):
         _say_that_there_may_be_another_proxy()
     return caller
+
+
+def counted_as(request: HTTPConnection) -> str:
+    """Who makes this request, for whatever counts them. A line or a server with IPv6 has a network for itself (a /64), and each one of its
+    addresses would have a limit of its own."""
+    address = _extract_client_ip(request)
+    return str(ipaddress.ip_network(f"{address}/64", strict=False)) if ":" in address else address
+
+
+# ---------------------------------------------------------------------------
+# The key of the bot
+# ---------------------------------------------------------------------------
+
+
+def is_bot_key(sent: str | None) -> bool:
+    """Is this the key of the bot? Also the one of before, while it is being changed. As bytes: compare_digest does not take any other text."""
+    settings = get_settings()
+    return bool(sent) and any(
+        key and secrets.compare_digest(sent.encode(), key.encode()) for key in (settings.bot_api_key, settings.previous_bot_api_key)
+    )
+
+
+def bearer_of(request: HTTPConnection) -> str:
+    """What comes in "Authorization: Bearer ...", which is where the monitoring brings its key."""
+    kind, _, token = request.headers.get("Authorization", "").partition(" ")
+    return token if kind.lower() == "bearer" else ""
+
+
+def verify_bot_key(request: Request) -> bool:
+    """For the routes that only the bot uses."""
+    if not is_bot_key(request.headers.get("X-Bot-Key")):
+        raise HTTPException(status_code=401, detail="Not authenticated")
+    return True
+
+
+# ---------------------------------------------------------------------------
+# How much of a request is read
+# ---------------------------------------------------------------------------
+
+# The most that somebody writes, with room: a service with all of its options, or the payouts of a week with their orders.
+MAX_BODY = 256 * 1024
+# A file of 10 MB, and what goes around it. A route that takes less says so itself, once it knows who sends it.
+MAX_FILE_BODY = 11 * 1024 * 1024
+
+
+class BodyLimit:
+    """Refuses with 413 a request that is too large. The body is read and looked at before the route asks who sends it, so this comes before:
+    it reads the length that the request says, and then counts what really comes.
+
+    It is the last one of the stack. What it raises has to get to the route as it is, and none of the others reads the body.
+    """
+
+    def __init__(self, app: ASGIApp) -> None:
+        self.app = app
+        self._take_a_file: list[APIRoute] | None = None
+
+    def _refusal(self, scope: Scope, size: int) -> HTTPException | None:
+        """Most requests are small: only for the others somebody looks for their route."""
+        if size <= MAX_BODY:
+            return None
+        if self._take_a_file is None:
+            self._take_a_file = [
+                route for route in scope["app"].routes if isinstance(route, APIRoute)
+                and any(isinstance(field.field_info, params.File) for field in route.dependant.body_params)
+            ]
+        if not any(route.matches(scope)[0] is Match.FULL for route in self._take_a_file):
+            return HTTPException(413, "What you sent is too long. Make it shorter and send it again")
+        return HTTPException(413, "This file is too large. Choose a smaller one") if size > MAX_FILE_BODY else None
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http":
+            return await self.app(scope, receive, send)
+        says = Headers(scope=scope).get("Content-Length", "")
+        if says.isdecimal() and (refusal := self._refusal(scope, int(says[:20]))):
+            return await as_answer(refusal)(scope, receive, send)
+        came = 0
+
+        async def counted() -> Message:
+            nonlocal came
+            message = await receive()
+            came += len(message.get("body", b""))
+            if refusal := self._refusal(scope, came):
+                raise refusal
+            return message
+
+        await self.app(scope, counted, send)
 
 
 # Pre-configured limiters for common tiers.
@@ -161,11 +272,12 @@ rate_limit_auth = RouteRateLimiter(requests_per_minute=5)
 rate_limit_strict = RouteRateLimiter(requests_per_minute=5)
 rate_limit_submissions = RouteRateLimiter(requests_per_minute=3)
 rate_limit_uploads = RouteRateLimiter(requests_per_minute=10)
+# All the files that a dispute takes can go with it, and with a few more the one that is too many hears that, and not to wait.
+rate_limit_evidence = RouteRateLimiter(requests_per_minute=30)
 rate_limit_orders = RouteRateLimiter(requests_per_minute=5)
 rate_limit_advertiser_orders = RouteRateLimiter(requests_per_minute=10)  # they book for many customers
 rate_limit_admin_mutations = RouteRateLimiter(requests_per_minute=30)
 rate_limit_payment_mutations = RouteRateLimiter(requests_per_minute=10)
-rate_limit_bot_api = RouteRateLimiter(requests_per_minute=120)  # Bot API: higher limit, still bounded
 # The partners (get_partner in routers/partner.py): each one by its id, and with the number of its row.
 rate_limit_partner = RouteRateLimiter(requests_per_minute=60)
 # The keys that are good, by their hash: the ones of the database when the API starts, and what Partners and get_partner find out
@@ -194,8 +306,7 @@ class BoundedRateLimiter(BaseHTTPMiddleware):
         Maximum allowed requests per 60-second sliding window.
     max_entries:
         Hard cap on the number of tracked IPs.  When the cap is reached
-        an eager eviction sweep runs; if no entries can be evicted the
-        request is rejected with 429.
+        whoever asked longest ago is forgotten.
     """
 
     _WINDOW_SECONDS: float = 60.0
@@ -282,33 +393,24 @@ class BoundedRateLimiter(BaseHTTPMiddleware):
 
     # -- dispatch ------------------------------------------------------------
 
-    # Only truly internal/monitoring paths bypass the global rate limit.
-    # /bot/ is authenticated via API key (high-volume internal traffic).
-    # /health is for monitoring probes.
-    # /webhook/ is for internal webhook delivery.
-    # All other paths (including /admin/, /orders, /booster-payments/) go through
-    # the global limiter. Per-route limiters handle tighter caps on mutations.
-    # /health is for monitoring probes (unauthenticated, must be fast).
-    # /bot/ and /webhook/ are API-key authenticated with their own rate limit.
-    # /metrics is bearer-auth gated (see main.py) and must be reachable by
-    # Prometheus scrapes which can exceed 300/min during bursts.
-    _EXEMPT_PREFIXES = ("/bot/", "/health", "/webhook/", "/metrics")
+    @staticmethod
+    def _is_ours(request: Request) -> bool:
+        """The bot and the monitoring have no limit, by the key that they bring. No path is left out: anybody can ask for any of them."""
+        return is_bot_key(request.headers.get("X-Bot-Key")) or (request.url.path == "/metrics" and is_bot_key(bearer_of(request)))
 
     async def dispatch(
         self, request: Request, call_next: Callable
     ) -> Response:
 
-        # Skip rate limiting for internal bot API and health checks
-        path = request.url.path
-        if any(path.startswith(p) for p in self._EXEMPT_PREFIXES):
+        if self._is_ours(request):
             return await call_next(request)
 
         # A partner asks for all its customers from one address, and has a limit of its own. Only its route knows that a key is of
         # somebody (get_partner). A good one does not wait for whoever has the same address. What it sends that does not get to that
         # route is counted once it is answered, for its address and for the key itself, which has the limit of an address for it.
         # Any other request is counted before anything is done for it, like every page, and not at all if its key turns out to be good.
-        client_ip = _extract_client_ip(request)
-        key = request.headers.get("X-Partner-Key") if path.startswith("/partner/") else None
+        client_ip = counted_as(request)
+        key = request.headers.get("X-Partner-Key") if request.url.path.startswith("/partner/") else None
         key_hash = hash_partner_key(key) if key else None
         if key_hash in good_partner_keys:
             if len(self._recent(key_hash)) >= self.requests_per_minute:
@@ -346,18 +448,12 @@ class BoundedRateLimiter(BaseHTTPMiddleware):
         return [t for t in self.requests.get(who, []) if t > cutoff]
 
     def _is_over(self, client_ip: str) -> bool:
-        """This address has no more requests in this minute. Neither has a new one if there is no room to count it."""
-        if client_ip not in self.requests and len(self.requests) >= self.max_entries:
-            self._evict_expired()
-            if len(self.requests) >= self.max_entries:
-                return True
+        """This address has no more requests in this minute."""
         return len(self._recent(client_ip)) >= self.requests_per_minute
 
     def _count(self, who: str) -> float:
         """One more request of this address, or of this key, and when it was."""
-        now = time.monotonic()
-        self.requests[who] = [*self._recent(who), now]
-        return now
+        return _add(self.requests, who, self._WINDOW_SECONDS, self.max_entries)
 
 
 # ---------------------------------------------------------------------------
@@ -376,7 +472,8 @@ class BoundedLoginTracker:
         Duration of the lockout window **and** the sliding window for
         counting failed attempts.
     max_entries:
-        Hard cap on the number of tracked IPs (attempts + lockouts combined).
+        Hard cap on the number of tracked IPs, and on the ones that are
+        locked out.  Over it, whoever failed longest ago is forgotten.
     """
 
     _SWEEP_INTERVAL: float = 60.0
@@ -492,26 +589,17 @@ class BoundedLoginTracker:
 
         now = time.monotonic()
 
-        # Capacity check for new IPs.
-        if ip not in self.attempts and len(self.attempts) >= self.max_entries:
-            self._evict_stale()
-            if len(self.attempts) >= self.max_entries:
-                logger.warning(
-                    "BoundedLoginTracker at capacity (%d); "
-                    "dropping attempt for IP %s",
-                    self.max_entries,
-                    ip,
-                )
-                return
-
-        self.attempts.setdefault(ip, []).append(now)
+        self.attempts[ip] = [*self.attempts.pop(ip, []), now]
+        _forget_the_oldest(self.attempts, self.max_entries)
 
         # Keep only timestamps within the lockout window.
         cutoff = now - self.lockout_seconds
         self.attempts[ip] = [t for t in self.attempts[ip] if t > cutoff]
 
         if len(self.attempts[ip]) >= self.max_attempts:
+            self.lockouts.pop(ip, None)
             self.lockouts[ip] = now + self.lockout_seconds
+            _forget_the_oldest(self.lockouts, self.max_entries)
             logger.warning(
                 "[SECURITY] IP %s locked out after %d failed login attempts",
                 ip,

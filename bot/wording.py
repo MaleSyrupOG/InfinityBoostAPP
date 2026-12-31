@@ -13,8 +13,13 @@ def percent(value: float) -> str:
     return f"{round(value, 2):g}%"
 
 
+def _utc(mark: re.Match[str]) -> str:
+    try:
+        return f"{datetime.fromtimestamp(int(mark[1]), timezone.utc):%d %b %Y, %H:%M} UTC"
+    except (ValueError, OverflowError, OSError):  # no calendar has it: somebody wrote it, and it stays as they did
+        return mark[0]
+
+
 def in_utc(text: str) -> str:
     """An hour of the API is a mark that Discord shows on the clock of who reads it. A menu and a file show the mark itself."""
-    return re.sub(
-        r"<t:(\d+):\w>", lambda mark: f"{datetime.fromtimestamp(int(mark[1]), timezone.utc):%d %b %Y, %H:%M} UTC", text,
-    )
+    return re.sub(r"<t:(\d+):\w>", _utc, text)

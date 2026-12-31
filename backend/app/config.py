@@ -62,6 +62,8 @@ class Settings(BaseSettings):
     group_roll_seconds: int = Field(default=10, ge=10, le=3600)
     solo_roll_seconds: int = Field(default=10, ge=10, le=3600)
     payment_deadline_hours: int = Field(default=24, ge=1)  # Hours to pay before an unpaid order is cancelled
+    # How many orders of a customer can wait for their first payment at once. Each one has a ticket in Discord, where a category takes 50
+    unpaid_orders_per_customer: int = Field(default=10, ge=1)
     schedule_max_days: int = Field(default=60, ge=1)  # How far ahead /schedule can ask for a time
     booster_earnings_rate_bp: int = Field(default=6500, ge=1, le=10000)  # Basis points: 6500 = 65.00%
     payment_stale_alert_hours: int = 12  # Hours before AWAITING_CONFIRMATION triggers stale alert
@@ -73,6 +75,8 @@ class Settings(BaseSettings):
 
     # How many proxies there are in front of the API. The address of a visitor is the one that the first of them wrote (app/middleware.py)
     trusted_proxy_count: int = Field(default=1, ge=1)
+    # Is there a tunnel of Cloudflare in front of a proxy of this server? Without it, what Cloudflare says counts only if it calls by itself
+    behind_cloudflare: bool = False
 
     # ngrok domain (for public access)
     ngrok_domain: str = ""

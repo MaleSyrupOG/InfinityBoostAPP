@@ -1,6 +1,6 @@
 import logging
 import re
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
 
 from fastapi import HTTPException
@@ -17,7 +17,9 @@ from app.models.marketing import (
     normalize_customer_tier,
 )
 from app.models.operations import Dispute
-from app.models.order import CUSTOM_ORDER, CUSTOM_REQUEST, Order, OrderBooster, OrderBoosterStatus, OrderStatus, loyalty_discount_text
+from app.models.order import (
+    CUSTOM_ORDER, CUSTOM_REQUEST, Order, OrderBooster, OrderBoosterStatus, OrderStatus, OrderTransitionHistory, loyalty_discount_text,
+)
 from app.models.raid import RaidRun
 from app.models.service import MAX_QUANTITY, OptionType, Service, ServiceOption
 from app.models.user import User, UserRole
@@ -27,6 +29,7 @@ from app.services.auth import has_role
 from app.services.commission_service import order_rate_column
 from app.services.marketing_service import marketing_service
 from app.utils.code_generation import generate_payment_code
+from app.wording import counted
 
 _logger = logging.getLogger(__name__)
 
@@ -105,6 +108,10 @@ def who_earns(booker: User) -> User | None:
     return None
 
 
+def _listed(numbers: Sequence[str]) -> str:
+    return " and ".join(part for part in (", ".join(numbers[:-1]), numbers[-1]) if part)
+
+
 # How many custom orders of a customer can wait for a price at once.
 MAX_WITHOUT_PRICE = 3
 
@@ -123,7 +130,7 @@ async def refuse_more_requests(db: AsyncSession, customer: User, *, booked: bool
     numbers = [order.order_number for order in waiting if order.needs_price]
     if len(numbers) < MAX_WITHOUT_PRICE:
         return
-    listed = f"{', '.join(numbers[:-1])} and {numbers[-1]}"
+    listed = _listed(numbers)
     if booked:
         raise HTTPException(
             409, f"This customer already has {len(numbers)} custom orders that wait for a price: {listed}. They can have another "
@@ -133,6 +140,29 @@ async def refuse_more_requests(db: AsyncSession, customer: User, *, booked: bool
         409, f"You already have {len(numbers)} custom orders that wait for a price: {listed}. You can ask for another one when "
              "one of them gets its price, or if you cancel it",
     )
+
+
+async def refuse_more_unpaid(db: AsyncSession, customer: User) -> None:
+    """A customer has a few orders that wait for their first payment, of any kind and from anywhere: each one has a ticket in Discord, and the
+    category takes 50 for everybody. Only what they ordered themselves counts, so nobody who books for them stops them.
+
+    Call it before creating one of theirs, after its sale and its balance: the customer is locked until the commit, and whoever cancels an
+    order takes them in that order (settle_cancellation). Of two orders at once, the second counts the first.
+    """
+    await db.scalar(select(User.id).where(User.id == customer.id).with_for_update(key_share=True))
+    made_by_them = select(OrderTransitionHistory.order_id).where(
+        OrderTransitionHistory.from_value.is_(None), OrderTransitionHistory.actor_id == customer.id,
+    )
+    numbers = (await db.scalars(
+        select(Order.order_number).where(
+            Order.customer_id == customer.id, Order.status == OrderStatus.PENDING, Order.gold_paid == 0, Order.id.in_(made_by_them),
+        ).order_by(Order.created_at, Order.order_number)
+    )).all()
+    if len(numbers) >= get_settings().unpaid_orders_per_customer:
+        waits = counted(len(numbers), "order that waits for its", "orders that wait for their")
+        raise HTTPException(
+            409, f"You already have {waits} payment: {_listed(numbers)}. You can order again when one of them is paid, or if you cancel one",
+        )
 
 
 async def unique_verification_code(db: AsyncSession) -> str:

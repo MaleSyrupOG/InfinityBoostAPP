@@ -17,6 +17,8 @@ x-settings: &settings
   # The companion is one more of Local Customer
   LIVE_PAGES_PER_ADDRESS: "20"
   LIVE_PAGES_PER_PERSON: "5"
+  # The gateway writes the same address for everybody here. A check that plays several people says who each one is as the tunnel of Cloudflare does
+  BEHIND_CLOUDFLARE: "true"
   PYTHONDONTWRITEBYTECODE: "1"
 
 services:
@@ -39,7 +41,7 @@ services:
     image: redis:7.4-alpine
     environment:
       REDISCLI_AUTH: ${IB_LOCAL_CACHE:?Use local/manage.py}
-    command: ["redis-server", "--requirepass", "${IB_LOCAL_CACHE:?Use local/manage.py}"]
+    command: ["redis-server", "--requirepass", "${IB_LOCAL_CACHE:?Use local/manage.py}", "--maxmemory", "160mb", "--maxmemory-policy", "volatile-ttl", "--save", ""]
     tmpfs: [/data]
     healthcheck:
       test: ["CMD-SHELL", "redis-cli ping | grep -q PONG"]
@@ -75,7 +77,7 @@ services:
       - ./crowd.py:/app/crowd.py:ro
       - ./smoke.py:/app/smoke.py:ro
       - uploads:/app/uploads
-    command: ["uvicorn", "demo:app", "--host", "0.0.0.0", "--port", "8000"]
+    command: ["uvicorn", "demo:app", "--host", "0.0.0.0", "--port", "8000", "--ws-max-size", "65536"]
     depends_on:
       migrate: {condition: service_completed_successfully}
       redis: {condition: service_healthy}

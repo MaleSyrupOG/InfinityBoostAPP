@@ -139,7 +139,7 @@ class ServiceCreate(ServiceBase):
     invitation_timeout_minutes: int | None = Field(None, ge=1, le=1440)
     default_boosters_required: TeamSize = 1
     role_template: TeamRoles | None = None
-    options: list[ServiceOptionCreate] | None = None
+    options: list[ServiceOptionCreate] | None = Field(None, max_length=100)
     raid_max_players: RaidPlayers | None = None
     raid_prices: PriceList | None = None  # of a raid: the prices above are the ones of its cheapest seat
 

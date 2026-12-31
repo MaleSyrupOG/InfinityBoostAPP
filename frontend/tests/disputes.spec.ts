@@ -1,6 +1,8 @@
 import { expect, test, type Page } from '@playwright/test';
 import { BUYER, ORDER, SCREENS, fitsTheScreen, isOnTheScreen, open } from './shop';
 
+declare const Buffer: { from(text: string): any };
+
 /** The disputes of a customer: each one names its order, all of their own orders are there to open one, and there is one button for it. How the
  *  order goes is on its page, which its number opens. The API is mocked: what each one reads of a dispute is in
  *  backend/tests/test_customer_page.py. */
@@ -123,4 +125,51 @@ test('My Orders opens a dispute about its order, with the same words', async ({ 
 
   await expect(page.getByRole('heading', { name: 'Open a Dispute' })).toBeVisible();
   await expect(orders(page)).toHaveValue('o-5');
+});
+
+test('a new dispute takes twenty files, and says so when somebody chooses more', async ({ page }) => {
+  await open(page, '/disputes', { answers: { '/operations/disputes/my': { disputes: [] }, 'GET /orders/': { orders: [MANY[4]], total: 1, page: 1, page_size: 100 } } });
+  await opens(page).click();
+  const choose = (...names: string[]) => page.locator('input[type=file]').first().setInputFiles(names.map((name) => ({ name, mimeType: 'image/png', buffer: Buffer.from('png') })));
+  const files = page.getByRole('button', { name: 'Remove', exact: true });
+  const tooMany = page.getByText('A dispute takes 20 files at most');
+
+  await choose(...Array.from({ length: 18 }, (_, n) => `first-${n}.png`));
+  await expect(files).toHaveCount(18);
+  await expect(tooMany).toHaveCount(0);
+
+  await choose('second-1.png', 'second-2.png', 'second-3.png');
+
+  await expect(tooMany).toBeVisible();
+  await expect(files).toHaveCount(20);
+  await expect(page.getByText(/^second-/)).toHaveText([/^second-1/, /^second-2/]);
+
+  await files.first().click();
+  await choose('third.png');
+  await expect(page.getByText(/^third/)).toBeVisible();
+  await expect(files).toHaveCount(20);
+});
+
+test('a file that is refused with a new dispute says why, and the others are sent', async ({ page }) => {
+  let files = 0;
+  await open(page, '/disputes', { answers: {
+    '/operations/disputes/my': { disputes: [] }, 'GET /orders/': { orders: [MANY[4]], total: 1, page: 1, page_size: 100 },
+    'POST /operations/disputes': { message: 'Dispute created', id: 'd-1', status: 'open', discord_channel_id: '1' },
+  } });
+  await page.route((url) => url.port === '8000' && url.pathname === '/operations/disputes/d-1/evidence', async (route) => {
+    files += 1;
+    await route.fulfill(files === 1 ? { status: 400, json: { detail: 'Maximum 20 files per dispute' } } : { json: { id: 'e-1' } });
+  });
+  await opens(page).click();
+  await orders(page).selectOption('o-5');
+  await page.locator('select').filter({ hasText: 'Select a category...' }).selectOption('timing');
+  await page.getByPlaceholder('Brief summary of the issue').fill('It is late');
+  await page.getByPlaceholder('Please describe your issue in detail').fill('Two days later than it said');
+  await page.locator('input[type=file]').first().setInputFiles(['a', 'b'].map((name) => ({ name: `${name}.png`, mimeType: 'image/png', buffer: Buffer.from('png') })));
+
+  await page.getByRole('button', { name: 'Submit Dispute' }).click();
+
+  await expect(page.getByText('a.png: Maximum 20 files per dispute')).toBeVisible();
+  await expect(page.getByText('Dispute created')).toBeVisible();
+  expect(files).toBe(2);
 });

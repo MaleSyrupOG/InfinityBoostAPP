@@ -1,5 +1,6 @@
 """An error of the database carries the values of what it could not save. None of them reaches a log. Neither does an address of the
-internet, nor whose page it was in what the monitoring counts.
+internet, nor whose page it was in what the monitoring counts. To look for them takes as long as the text is, whatever it says, and the
+path of a request is written with a length.
 """
 
 from __future__ import annotations
@@ -7,6 +8,7 @@ from __future__ import annotations
 import io
 import json
 import logging
+import time
 from contextlib import contextmanager
 
 import pytest
@@ -14,9 +16,10 @@ from sqlalchemy import insert
 from sqlalchemy.exc import DBAPIError
 
 from app import database
-from app.logging_config import setup_logging
+from app.logging_config import LONGEST_PATH, PII_PATTERNS, _redact, setup_logging
 from app.metrics import REQUEST_COUNT, REQUEST_DURATION
 from app.models.user import User
+from tests.conftest import make_token
 
 BUYER = {"discord_id": "900000000000000555", "discord_username": "Secret\nBuyer"}  # a text can have two lines
 TOO_LARGE = 987654321987
@@ -118,6 +121,92 @@ async def test_what_only_looks_like_an_address_stays(text):
         logging.getLogger("app.anything").warning("%s", text)
 
     assert text in out.getvalue()
+
+
+# ------------------------------------------------------------------------------- how long it takes
+
+
+LONG = 50_000
+ASKED = "invalid input for query argument $1"
+# What each pattern has the most to look at in: again and again, after what it begins with
+PIECES = (
+    "a", "f", "1", "a.", "a@", "a@b", "@a", "a#", f"{'a' * 32}#", ":", "a:", "1:", " 1::", "1.", " ", "\n    |", "DETAIL: ", f"{ASKED} ", "Bearer ",
+    "password ", "token=", "token='",
+)
+STARTS = ("", ASKED, "DETAIL: ", "Bearer", "password", "token='", "a@", "::")
+
+
+@pytest.mark.parametrize("pattern, instead", PII_PATTERNS, ids=lambda value: value.pattern[:25] if hasattr(value, "pattern") else "")
+def test_a_long_text_takes_as_long_as_it_is(pattern, instead):
+    slow = {}
+    for text in (start + (piece * LONG)[:LONG] for start in STARTS for piece in PIECES):
+        start = time.process_time()
+        pattern.sub(instead, text)
+        if (took := time.process_time() - start) > 0.5:
+            slow[f"{text[:20]}...{text[-10:]}"] = round(took, 1)
+            break  # one is enough, and the others would take as long
+
+    assert slow == {}
+
+
+@pytest.mark.parametrize("text, left", [
+    ("Mail to ana.b+c-d_e@mail.example.com failed", "Mail to [REDACTED_EMAIL] failed"),
+    ("<a@b.example>, a@b.example_x@d.example", "<[REDACTED_EMAIL]>, [REDACTED_EMAIL][REDACTED_EMAIL]"),
+    ("a@b@c.example and x+a@b.example+c@d.example", "a@[REDACTED_EMAIL] and [REDACTED_EMAIL][REDACTED_EMAIL]"),
+    (f"{'a' * 200}@b.example", "[REDACTED_EMAIL]"),
+    (f"a@{'b' * 100}.example", "[REDACTED_EMAIL]"),
+    (f"{ASKED}0: 'Ana' (too long)\nnext", f"{ASKED}0: [REDACTED]\nnext"),
+    (f"{ASKED} in element #5 of executemany() sequence: 'Ana'", f"{ASKED} in element #5 of executemany() sequence: [REDACTED]"),
+    (f"{ASKED} {ASKED}: 'Ana'", f"{ASKED} {ASKED}: [REDACTED]"),
+    (f"{ASKED} has no value", f"{ASKED} has no value"),
+], ids=lambda value: value[:40])
+def test_what_is_hidden_wherever_it_starts(text, left):
+    assert _redact(text) == left
+
+
+async def test_a_path_is_written_with_a_length(client, customer_user):
+    """In the log of the audit and in the one of the server. Whoever reads it sees that there was more."""
+    out = io.StringIO()
+    handler = logging.StreamHandler(out)
+    audit = logging.getLogger("audit")
+    audit.addHandler(handler)
+    try:
+        assert (await client.get("/auth/" + "a" * 5000, headers={"Authorization": f"Bearer {make_token(customer_user.discord_id)}"})).status_code == 404
+        await client.get("/auth/me")
+    finally:
+        audit.removeHandler(handler)
+    long, short = out.getvalue().splitlines()
+    assert "/auth/" + "a" * (LONGEST_PATH - 6) + "… |" in long and len(long) < LONGEST_PATH + 200
+    assert "GET /auth/me |" in short
+
+    server, out = logging.getLogger("uvicorn.access"), io.StringIO()
+    handler = logging.StreamHandler(out)
+    server.addHandler(handler)
+    try:
+        with _application_log():
+            for path in ("/orders?search=" + "a" * 5000, "/uploads/disputes/a.png?expires=1&signature=secret"):
+                server.info('%s - "%s %s HTTP/%s" %d', "10.0.0.1:1", "GET", path, "1.1", 200)
+    finally:
+        server.removeHandler(handler)
+    long, short = out.getvalue().splitlines()
+    assert "a…" in long and len(long) < LONGEST_PATH + 100
+    assert "signature=[REDACTED] HTTP" in short
+
+
+async def test_the_path_of_a_live_connection_is_written_with_a_length():
+    """The server writes them in another log, next to its errors and the address that it listens on."""
+    server, out = logging.getLogger("uvicorn.error"), io.StringIO()
+    handler = logging.StreamHandler(out)
+    server.addHandler(handler)
+    try:
+        with _application_log():
+            server.info('%s - "WebSocket %s" 403', "10.0.0.1:1", "/ws/orders?x=" + "a" * 7000)
+            server.info("Uvicorn running on %s://%s:%d (Press CTRL+C to quit)", "http", "0.0.0.0", 8000)
+    finally:
+        server.removeHandler(handler)
+    long, listens = out.getvalue().splitlines()
+    assert long == '10.0.0.1:1 - "WebSocket /ws/orders?x=' + "a" * (LONGEST_PATH - 13) + '…" 403'
+    assert listens == "Uvicorn running on http://0.0.0.0:8000 (Press CTRL+C to quit)"
 
 
 # ------------------------------------------------------------------------------- what the monitoring keeps

@@ -58,6 +58,8 @@ services:
       - ../frontend/src/utils/applications.ts:/frontend/src/utils/applications.ts:ro
       # What a real server gives to the backend and to the bot, and what the bot reads
       - ../docker-compose.yml:/docker-compose.yml:ro
+      - ../backend/Dockerfile:/backend/Dockerfile:ro
+      - ./compose.yaml:/local/compose.yaml:ro
       - ../bot/config.py:/bot/config.py:ro
       - ../frontend/vite.config.ts:/frontend/vite.config.ts:ro
       # What the copy of the app for a client gets

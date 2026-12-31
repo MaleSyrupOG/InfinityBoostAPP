@@ -4,7 +4,7 @@ import os
 import time
 
 import httpx
-from websockets.exceptions import InvalidStatus
+from websockets.exceptions import ConnectionClosedError, InvalidStatus
 from websockets.sync.client import connect
 
 if os.environ.get("FRONTEND_URL") != "http://127.0.0.1:13000" or os.environ.get("DISCORD_BOT_TOKEN"):
@@ -93,5 +93,15 @@ with httpx.Client(base_url="http://backend:8000", timeout=12) as api:
             page.close()
     assert 15 <= len(pages) < 100, len(pages)
     print("OK · Páginas abiertas a la vez")
+    # What is too large is refused while it comes, by the server that runs the API: whole, in parts, and in a live connection
+    for body in (b" " * 1_000_000, (b" " * 65_536 for _ in range(32))):
+        assert api.post("/auth/refresh", content=body, headers={"Content-Type": "application/json"}).status_code == 413
+    with connect("ws://backend:8000/ws/orders", open_timeout=5) as page:
+        page.send("x" * 100_000)
+        try:
+            raise AssertionError(page.recv(timeout=8))
+        except ConnectionClosedError as closed:
+            assert closed.rcvd.code == 1009, closed
+    print("OK · Tamaño de las peticiones")
     assert api.get(path).raise_for_status().json()["status"] == "cancelled"
     print("OK · Sesión, Redis, catálogo, pedido, verificación, bot, aviso de pago y cancelación")

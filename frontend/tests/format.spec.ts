@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test';
 import {
-  counted, formatDate, formatDateTime, formatDuration, formatGold, formatPercent, formatQuotedGold, timeAgo, utcDate,
+  counted, formatDate, formatDateTime, formatDuration, formatGold, formatMoment, formatPercent, formatQuotedGold, showTimes, timeAgo, utcDate,
 } from '../src/utils/format';
 
 test('gold uses one English format', () => {
@@ -42,4 +42,9 @@ test('how long ago something was is written in one way, and an old day is a date
 
   expect([0, 5, 90, 60 * 24 * 3].map(ago)).toEqual(['just now', '5m ago', '1h ago', '3d ago']);
   expect(ago(60 * 24 * 30)).toMatch(/^[A-Z][a-z]{2} \d{1,2}, 20\d\d$/);
+});
+
+test('a time of Discord is read on the clock of who reads it, and what only looks like one stays as it was written', () => {
+  expect(showTimes('It starts <t:4071067200:f>.')).toBe(`It starts ${formatMoment('2099-01-02T20:00:00Z')}.`);
+  for (const mark of ['<t:99999999999999:f>', `<t:${'9'.repeat(400)}:R>`]) expect(showTimes(`Before ${mark}, or later`)).toBe(`Before ${mark}, or later`);
 });

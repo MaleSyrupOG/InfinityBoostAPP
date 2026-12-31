@@ -19,6 +19,19 @@ from app.services.push_service import is_push_service
 
 router = APIRouter(prefix="/push", tags=["Push Notifications"])
 
+# Of each person. A notice goes to all of them, one after another, and with a new one the oldest goes.
+MOST_BROWSERS = 10
+
+
+async def _forget_old_browsers(db: AsyncSession, user: User, this_one: PushSubscription) -> None:
+    """With the subscription of now, which stays however old it is. Whoever it is of is locked: two at once count each other."""
+    await db.flush()
+    await db.execute(select(User.id).where(User.id == user.id).with_for_update(key_share=True))
+    others = select(PushSubscription.id).where(PushSubscription.user_id == user.id, PushSubscription.id != this_one.id)
+    await db.execute(delete(PushSubscription).where(PushSubscription.id.in_(
+        others.order_by(PushSubscription.created_at.desc(), PushSubscription.id).offset(MOST_BROWSERS - 1)
+    )))
+
 
 class PushSubscriptionCreate(BaseModel):
     """Schema for creating a push subscription."""
@@ -100,6 +113,7 @@ async def subscribe_to_push(
         if subscription.device_name:
             existing.device_name = subscription.device_name
 
+        await _forget_old_browsers(db, user, existing)
         await db.commit()
         await db.refresh(existing)
 
@@ -123,6 +137,7 @@ async def subscribe_to_push(
         device_name=subscription.device_name
     )
     db.add(new_subscription)
+    await _forget_old_browsers(db, user, new_subscription)
     await db.commit()
     await db.refresh(new_subscription)
 

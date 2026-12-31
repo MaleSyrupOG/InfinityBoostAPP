@@ -1,13 +1,12 @@
 """Booster application endpoints."""
 
-from fastapi import APIRouter, HTTPException, Depends, Header, Query
+from fastapi import APIRouter, HTTPException, Depends, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, func
 from uuid import UUID
 from datetime import datetime, timezone
-import secrets
 
-from app.config import get_settings
+from app.middleware import verify_bot_key
 from app.database import get_db
 from app.models.advertiser_application import AdvertiserApplication
 from app.models.booster_application import BoosterApplication, BoosterApplicationStatus
@@ -26,13 +25,6 @@ from app.permissions import discord_admin, discord_permission, require_permissio
 
 router = APIRouter(tags=["Booster Applications"])
 WAITING = (BoosterApplicationStatus.PENDING, BoosterApplicationStatus.REVIEWING)  # for the answer of the staff
-
-
-def verify_bot_key(x_bot_key: str = Header(...)):
-    """Verify bot API key."""
-    if not secrets.compare_digest(x_bot_key, get_settings().bot_api_key):
-        raise HTTPException(status_code=401, detail="Invalid bot API key")
-    return True
 
 
 def _has_said_since(user: User | None) -> bool:

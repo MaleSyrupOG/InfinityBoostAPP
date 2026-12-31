@@ -5,6 +5,7 @@ import { Link } from 'react-router'
 import { ROUTES } from '../constants/routes'
 import { orderStatus } from '../utils/status'
 import { showTimes, timeAgo } from '../utils/format'
+import { SectionErrorBoundary } from './ErrorBoundary'
 import { FailedQuery } from './ui/QueryError'
 
 /** A notice of a change of an order looks like its status, as its message of Discord does. */
@@ -35,7 +36,23 @@ const notificationConfig: Record<string, { color: string; icon: string }> = {
   referral_reward: { color: 'text-wow-gold', icon: '🎁' },
 }
 
+/** It is on every page, outside of what each one shows: if it fails, the page goes on without it. */
 export default function NotificationBell() {
+  return (
+    <SectionErrorBoundary
+      sectionName="Notifications"
+      fallback={(retry) => (
+        <span role="alert" className="max-w-24 text-xs text-red-400">
+          Notifications failed to load. <button type="button" onClick={retry} className="underline hover:text-red-300">Retry</button>
+        </span>
+      )}
+    >
+      <Bell />
+    </SectionErrorBoundary>
+  )
+}
+
+function Bell() {
   const [isOpen, setIsOpen] = useState(false)
   const [shown, setShown] = useState(FIRST)
   const [isMoreMissing, setIsMoreMissing] = useState(false)

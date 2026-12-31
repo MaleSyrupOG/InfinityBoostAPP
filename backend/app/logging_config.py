@@ -32,11 +32,24 @@ def _hide_ipv6(found: re.Match[str]) -> str:
     return text
 
 
+def _hide_email(found: re.Match[str]) -> str:
+    return "[REDACTED_EMAIL]" if found[1] else found[0]
+
+
+def _hide_argument(found: re.Match[str]) -> str:
+    return f"{found[1]}: [REDACTED]" if found[2] else found[0]
+
+
 # ---------------------------------------------------------------------------
 # PII patterns: each entry is (compiled regex, replacement string, or what gives it).
 #
 # Order matters -- more specific patterns should appear first so they are
 # applied before broader ones can partially match.
+#
+# A text can have any length, and come from anybody. No pattern looks at the
+# same letters from each of them: one that goes on until something comes takes
+# all of it at once ("++"), also when what had to come does not. Then its
+# function gives it back as it was.
 # ---------------------------------------------------------------------------
 
 PII_PATTERNS: list[tuple[re.Pattern[str], str | Callable[[re.Match[str]], str]]] = [
@@ -52,10 +65,7 @@ PII_PATTERNS: list[tuple[re.Pattern[str], str | Callable[[re.Match[str]], str]]]
         r"\1[REDACTED]",
     ),
     # The driver does the same with a value that does not fit in its column, before it is sent.
-    (
-        re.compile(r"(invalid input for query argument \$\d+[^:\n]*: ).*"),
-        r"\1[REDACTED]",
-    ),
+    (re.compile(r"(invalid input for query argument \$\d[^:\n]*+)(: .*)?"), _hide_argument),
     # Bearer tokens -- "Bearer <base64-ish>"
     (
         re.compile(r"Bearer\s+[A-Za-z0-9\-_\.]+", re.IGNORECASE),
@@ -70,10 +80,7 @@ PII_PATTERNS: list[tuple[re.Pattern[str], str | Callable[[re.Match[str]], str]]]
         r"\1=[REDACTED]",
     ),
     # Email addresses
-    (
-        re.compile(r"[a-zA-Z0-9_.+-]+@[a-zA-Z0-9-]+\.[a-zA-Z0-9-.]+"),
-        "[REDACTED_EMAIL]",
-    ),
+    (re.compile(r"[a-zA-Z0-9_.+-]++(@[a-zA-Z0-9-]++\.[a-zA-Z0-9-.]++)?"), _hide_email),
     # IPv6 addresses, before the others: the end of one can be written as an IPv4 one
     (re.compile(r"(?<![\w:.])(?:\w+:)?[0-9A-Fa-f]*:[0-9A-Fa-f]*:[0-9A-Fa-f:.]*(?!\w)"), _hide_ipv6),
     # IPv4 dotted-quad addresses (avoid matching version strings like 1.0.0)
@@ -97,6 +104,14 @@ PII_PATTERNS: list[tuple[re.Pattern[str], str | Callable[[re.Match[str]], str]]]
         "[REDACTED_USER]",
     ),
 ]
+
+
+LONGEST_PATH = 200
+
+
+def short_path(path: str) -> str:
+    """The path of a request for a log: whoever asks chooses how long it is."""
+    return path if len(path) <= LONGEST_PATH else f"{path[:LONGEST_PATH]}…"
 
 
 def _redact(text: str) -> str:
@@ -123,10 +138,10 @@ def redact_exception(record: logging.LogRecord) -> bool:
 
 
 def redact_signature(record: logging.LogRecord) -> bool:
-    """Logging filter for the requests that Uvicorn writes: whoever reads the signature of a link opens its file."""
+    """Logging filter for the requests that Uvicorn writes: whoever reads the signature of a link opens its file. Each part has a length."""
     if isinstance(record.args, tuple):
         record.args = tuple(
-            re.sub(r"signature=[^&\s]*", "signature=[REDACTED]", value) if isinstance(value, str) else value
+            short_path(re.sub(r"signature=[^&\s]*", "signature=[REDACTED]", value)) if isinstance(value, str) else value
             for value in record.args
         )
     return True
@@ -204,7 +219,8 @@ def setup_logging(debug: bool = False) -> None:
     Uvicorn writes the exceptions that no route caught with a handler of its
     own, so its logger gets :func:`redact_exception`. Its other messages,
     like the address it listens on, stay as they are. The one with the
-    requests gets :func:`redact_signature`.
+    requests gets :func:`redact_signature`, and so does the first one, which
+    writes the live connections.
 
     .. note::
         This function does **not** touch the audit file handler
@@ -235,4 +251,5 @@ def setup_logging(debug: bool = False) -> None:
     root.addHandler(handler)
 
     logging.getLogger("uvicorn.error").addFilter(redact_exception)
-    logging.getLogger("uvicorn.access").addFilter(redact_signature)
+    for name in ("uvicorn.error", "uvicorn.access"):
+        logging.getLogger(name).addFilter(redact_signature)

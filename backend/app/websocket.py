@@ -1,3 +1,4 @@
+import asyncio
 import logging
 from fastapi import WebSocket, WebSocketDisconnect
 from typing import Dict, Iterable, Set
@@ -5,7 +6,7 @@ import json
 
 from app.config import get_settings
 from app.metrics import ACTIVE_WEBSOCKETS
-from app.middleware import _extract_client_ip
+from app.middleware import counted_as
 
 logger = logging.getLogger(__name__)
 
@@ -17,7 +18,8 @@ STAFF_ROLES = frozenset({"admin", "booster", "advertiser"})
 class ConnectionManager:
     """Manages WebSocket connections for real-time updates."""
 
-    MAX_TOTAL_CONNECTIONS: int = 500
+    MAX_TOTAL_CONNECTIONS: int = 500  # of people who have said who they are
+    MAX_UNKNOWN_CONNECTIONS: int = 100  # and apart, of the ones that have just opened
 
     def __init__(self):
         settings = get_settings()
@@ -25,8 +27,8 @@ class ConnectionManager:
         self.MAX_CONNECTIONS_PER_USER: int = settings.live_pages_per_person
         # Map of Discord id -> set of websocket connections
         self.active_connections: Dict[str, Set[WebSocket]] = {}
-        # Connections that have not said yet who they are. They count towards the
-        # limits and receive nothing.
+        # Connections that have not said yet who they are. They have places of their
+        # own, count for their address and receive nothing.
         self.broadcast_connections: Set[WebSocket] = set()
         # Roles of each authenticated connection: this is what a broadcast is addressed by.
         self._roles: Dict[WebSocket, frozenset[str]] = {}
@@ -34,8 +36,9 @@ class ConnectionManager:
         self._discord_ids: Dict[str, str] = {}
         # Track connections per IP for DoS prevention
         self._ip_connections: Dict[str, int] = {}
-        # The address that each open connection was counted at
+        # The address that each open connection was counted at, the first one that opened first
         self._counted: Dict[WebSocket, str] = {}
+        self._leaving: Set[asyncio.Task] = set()
 
     def _total_count(self) -> int:
         count = len(self.broadcast_connections)
@@ -46,16 +49,14 @@ class ConnectionManager:
     async def open(self, websocket: WebSocket) -> bool:
         """Count a connection that opens, before anybody accepts it or knows whose it is.
 
-        False if there is no room for it: it is closed, and one that was not
-        accepted never opens. Whoever opens one also calls `disconnect`.
+        False if its address has too many: it is closed, and one that was not
+        accepted never opens. Whoever opens one also calls `disconnect`. With no
+        place left for the ones that nobody knows, the one that has waited
+        longest leaves its own: a page says who it is as soon as it opens
+        (`is_of_somebody`).
         """
-        # Enforce global connection cap
-        if self._total_count() >= self.MAX_TOTAL_CONNECTIONS:
-            await websocket.close(code=1013)  # Try Again Later
-            return False
-
-        # Enforce per-IP limit, with the address that the limits of the requests use
-        client_ip = _extract_client_ip(websocket)
+        # Enforce per-IP limit, as the limits of the requests count it
+        client_ip = counted_as(websocket)
         ip_count = self._ip_connections.get(client_ip, 0)
         if ip_count >= self.MAX_CONNECTIONS_PER_IP:
             await websocket.close(code=1008)  # Policy Violation
@@ -64,8 +65,29 @@ class ConnectionManager:
         self._ip_connections[client_ip] = ip_count + 1
         self._counted[websocket] = client_ip
         self.broadcast_connections.add(websocket)
+        while len(self.broadcast_connections) > self.MAX_UNKNOWN_CONNECTIONS:
+            oldest = next(one for one in self._counted if one in self.broadcast_connections)
+            self.disconnect(oldest)
+            # Whoever comes does not wait until the other one says goodbye
+            leaves = asyncio.create_task(self._close_to_come_back(oldest))
+            self._leaving.add(leaves)
+            leaves.add_done_callback(self._leaving.discard)
         ACTIVE_WEBSOCKETS.set(self._total_count())
         return True
+
+    def is_of_somebody(self, websocket: WebSocket) -> bool:
+        """A connection has brought a good token. It is not of nobody any more, so no other one takes its place while its account is looked
+        for: after a restart all of them come at once. False if one has taken it already, and it is closed.
+        """
+        self.broadcast_connections.discard(websocket)
+        return websocket in self._counted
+
+    @staticmethod
+    async def _close_to_come_back(websocket: WebSocket) -> None:
+        try:
+            await websocket.close(code=1013)  # Try Again Later
+        except Exception:  # Intentionally broad: it can have gone already
+            pass
 
     async def connect(
         self,
@@ -86,6 +108,11 @@ class ConnectionManager:
         # Enforce per-user limit
         if len(self.active_connections.get(user_id, ())) >= self.MAX_CONNECTIONS_PER_USER:
             await websocket.close(code=1008)
+            return False
+
+        # Enforce global connection cap
+        if self._total_count() - len(self.broadcast_connections) >= self.MAX_TOTAL_CONNECTIONS:
+            await websocket.close(code=1013)  # Try Again Later
             return False
 
         self.broadcast_connections.discard(websocket)
@@ -194,7 +221,7 @@ class ConnectionManager:
         Returns the total count of connections that were tracked (closed or already disconnected).
         """
         # Closing yields, and each page that goes takes itself out of these sets meanwhile.
-        pages = [ws for those in (*self.active_connections.values(), self.broadcast_connections) for ws in those]
+        pages = [*self._counted]
         for ws in pages:
             try:
                 await ws.close(code=1001)

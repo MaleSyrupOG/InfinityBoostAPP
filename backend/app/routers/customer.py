@@ -1233,11 +1233,14 @@ async def get_booster_profile(
     )
 
 
+REVIEWS_OF_A_PAGE = 10  # of BoosterProfile.tsx
+
+
 @router.get("/boosters/{booster_id}/reviews", response_model=PaginatedReviewsResponse)
 async def get_booster_reviews(
     booster_id: UUID,
     page: int = Query(1, ge=1),
-    page_size: int = Query(10, ge=1, le=50),
+    page_size: int = Query(REVIEWS_OF_A_PAGE, ge=1, le=50),
     db: AsyncSession = Depends(get_db),
 ):
     """Get paginated public reviews for a specific booster."""
@@ -1340,10 +1343,11 @@ async def get_booster_reviews(
         page_size=page_size,
     )
 
-    # Cache for 5 minutes
-    try:
-        await redis_client.setex(cache_key, 300, response_data.model_dump_json())
-    except Exception as e:
-        logger.error("Failed to cache booster reviews: %s", e, exc_info=True)
+    # Cache for 5 minutes the pages that the web shows: there is no end of the others
+    if page_size == REVIEWS_OF_A_PAGE and (review_list or page == 1):
+        try:
+            await redis_client.setex(cache_key, 300, response_data.model_dump_json())
+        except Exception as e:
+            logger.error("Failed to cache booster reviews: %s", e, exc_info=True)
 
     return response_data

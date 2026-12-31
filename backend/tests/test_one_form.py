@@ -412,7 +412,7 @@ async def test_in_discord_somebody_can_apply_without_an_account(bot_client, clie
     assert (await bot_client.post("/bot/applications", json={**asks(*BOTH), **who})).status_code == 200
 
     assert {one["state"] for one in (await bot_client.get(path)).json().values()} == {"waiting"}
-    assert (await client.get(path)).status_code == 422 and (await client.get("/applications/mine")).status_code == 401  # only the bot, and only their own
+    assert (await client.get(path)).status_code == 401 and (await client.get("/applications/mine")).status_code == 401  # only the bot, and only their own
 
 
 async def test_each_one_is_answered_on_its_own(apply, states, account, admin_client, db_session):  # noqa: F811

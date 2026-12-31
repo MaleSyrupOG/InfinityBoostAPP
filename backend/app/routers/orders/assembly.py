@@ -8,6 +8,7 @@ from sqlalchemy.orm import selectinload
 from uuid import UUID
 
 from app.database import get_db
+from app.middleware import verify_bot_key
 
 from app.models.order import Order, OrderStatus, OrderBooster, FORMER_BOOSTER_STATUSES
 from app.models.user import User
@@ -22,7 +23,6 @@ from app.services.assembly_service import assembly_service as _assembly_svc, fil
 from app.services.assignment_service import refuse_unless_follows
 from app.services.state_machine import get_transition_history, why_cancelled
 
-from app.routers.orders._helpers import _verify_bot_key
 
 logger = logging.getLogger(__name__)
 
@@ -155,7 +155,7 @@ async def get_order_history(
 async def mark_cancellation_dm_sent(
     order_id: UUID,
     db: AsyncSession = Depends(get_db),
-    _: bool = Depends(_verify_bot_key),
+    _: bool = Depends(verify_bot_key),
 ):
     """Mark that cancellation DM has been sent for this order (called by bot)."""
     result = await db.execute(select(Order).where(Order.id == order_id))

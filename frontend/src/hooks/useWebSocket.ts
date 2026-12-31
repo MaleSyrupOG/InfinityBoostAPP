@@ -65,7 +65,8 @@ interface WebSocketMessage {
   }
 }
 
-/** A page that is not connected asks again after a second, then after two, four... and once a minute in the end. */
+/** A page that is not connected asks again after a second, then after two, four... and once a minute in the end. Up to half of it sooner,
+ *  each page by chance: after a restart of the server all of them come back, and it has no room for all of them at the same moment. */
 const LONGEST_WAIT_MS = 60_000
 /** And it reads by itself this often what the messages would have refreshed. */
 const READ_ALONE_MS = 60_000
@@ -316,11 +317,11 @@ export function useOrderWebSocket() {
       // Only reconnect if user is still authenticated
       const currentToken = localStorage.getItem('token')
       if (currentToken) {
-        const delay = Math.min(1000 * Math.pow(2, reconnectAttemptsRef.current), LONGEST_WAIT_MS)
+        const longest = Math.min(1000 * Math.pow(2, reconnectAttemptsRef.current), LONGEST_WAIT_MS)
         reconnectAttemptsRef.current += 1
         reconnectTimeoutRef.current = setTimeout(() => {
           connectRef.current()
-        }, delay)
+        }, longest * (0.5 + Math.random() / 2))
       }
     }
 

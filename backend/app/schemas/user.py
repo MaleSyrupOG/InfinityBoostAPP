@@ -28,6 +28,8 @@ GameRole = Literal["tank", "healer", "mdps", "rdps"]
 ROLE_LABELS: dict[str, str] = {"tank": "Tank", "healer": "Healer", "mdps": "Melee DPS", "rdps": "Ranged DPS"}
 # A profile can also say that its owner leads groups.
 _VALID_WOW_ROLES = frozenset({*get_args(GameRole), "lead"})
+# The length of a list is in its field: a validator looks at it once each of its values has been read, and has given its own reason.
+WowRoles = Annotated[list[str], Field(max_length=len(_VALID_WOW_ROLES))]
 
 
 # None of them is an answer too: they do not say it.
@@ -44,7 +46,7 @@ class UserSelfUpdate(BaseModel):
     battle_tag: str | None = Field(None, max_length=50)
     email: str | None = Field(None, max_length=254)
     email_order_updates: bool | None = None
-    wow_roles: list[str] | None = None
+    wow_roles: WowRoles | None = None
 
     @field_validator("battle_tag", "email")
     @classmethod
@@ -56,8 +58,6 @@ class UserSelfUpdate(BaseModel):
     def validate_wow_roles(cls, v: list[str] | None) -> list[str] | None:
         if v is None:
             return v
-        if len(v) > 5:
-            raise ValueError("Maximum 5 WoW roles allowed")
         seen: set[str] = set()
         for role in v:
             if role not in _VALID_WOW_ROLES:
@@ -78,11 +78,11 @@ class AdminUserUpdate(BaseModel):
     battle_tag: str | None = Field(None, max_length=50)
     email: str | None = Field(None, max_length=254)
     role: UserRole = None
-    roles: list[str] | None = None
+    roles: list[str] | None = Field(None, max_length=len(UserRole))
     is_available: bool = None
     advertiser_tier: AdvertiserTier = None
     email_order_updates: bool = None
-    wow_roles: list[str] | None = None
+    wow_roles: WowRoles | None = None
     specialties: ChosenSpecialties = None
 
     @model_validator(mode="before")
@@ -111,8 +111,6 @@ class AdminUserUpdate(BaseModel):
     def validate_wow_roles(cls, v: list[str] | None) -> list[str] | None:
         if v is None:
             return v
-        if len(v) > 5:
-            raise ValueError("Maximum 5 WoW roles allowed")
         seen: set[str] = set()
         for role in v:
             if role not in _VALID_WOW_ROLES:

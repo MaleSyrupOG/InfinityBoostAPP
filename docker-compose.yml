@@ -74,9 +74,11 @@ services:
       BOT_WEBHOOK_URL: http://bot:8080
       PAYMENT_DEADLINE_HOURS: ${PAYMENT_DEADLINE_HOURS:-24}
       SCHEDULE_MAX_DAYS: ${SCHEDULE_MAX_DAYS:-60}
+      UNPAID_ORDERS_PER_CUSTOMER: ${UNPAID_ORDERS_PER_CUSTOMER:-10}
       LIVE_PAGES_PER_ADDRESS: ${LIVE_PAGES_PER_ADDRESS:-5}
       LIVE_PAGES_PER_PERSON: ${LIVE_PAGES_PER_PERSON:-3}
       TRUSTED_PROXY_COUNT: ${TRUSTED_PROXY_COUNT:-1}
+      BEHIND_CLOUDFLARE: ${BEHIND_CLOUDFLARE:-false}
       VAPID_PRIVATE_KEY: ${VAPID_PRIVATE_KEY}
       VAPID_PUBLIC_KEY: ${VAPID_PUBLIC_KEY}
       VAPID_CLAIMS_EMAIL: ${VAPID_CLAIMS_EMAIL:-admin@infinityboost.me}
@@ -116,12 +118,14 @@ services:
         max-size: "50m"
         max-file: "5"
 
-  # Redis for Caching (cache-only — data loss on restart is acceptable)
+  # Redis keeps the sessions, and for a while what everybody asks for (data loss on restart is acceptable). It has a limit of memory, below the
+  # one of its container: over it, what had less time left goes first, so what is only kept to answer sooner goes before the sessions of a week.
+  # It writes no copy of its data: /data is memory of the same container
   redis:
     image: redis:7.4-alpine@sha256:8b81dd37ff027bec4e516d41acfbe9fe2460070dc6d4a4570a2ac5b9d59df065
     container_name: wow_pos_redis
     restart: unless-stopped
-    command: redis-server --requirepass ${REDIS_PASSWORD:?REDIS_PASSWORD must be set in .env}
+    command: redis-server --requirepass ${REDIS_PASSWORD:?REDIS_PASSWORD must be set in .env} --maxmemory 160mb --maxmemory-policy volatile-ttl --save ""
     ports:
       - "127.0.0.1:6379:6379"
     tmpfs:

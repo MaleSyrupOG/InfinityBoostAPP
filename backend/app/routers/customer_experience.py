@@ -281,7 +281,7 @@ async def reorder_from_favorite(
 ):
     """Create a new order from a saved favorite."""
     from app.services.order_service import (
-        charge_order_total, check_options, generate_order_number, given_before, loyalty_tier_discount,
+        charge_order_total, check_options, generate_order_number, given_before, loyalty_tier_discount, refuse_more_unpaid,
     )
     from app.utils.code_generation import generate_payment_code
 
@@ -346,6 +346,7 @@ async def reorder_from_favorite(
     loyalty = await loyalty_tier_discount(db, user, total_gold)
     if loyalty:
         total_gold -= loyalty.gold
+    await refuse_more_unpaid(db, user)
 
     # Generate order number (atomic via PG sequence) and verification code
     order_number = await generate_order_number(db)

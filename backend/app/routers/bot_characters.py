@@ -1,15 +1,14 @@
 """Bot API endpoints for character linking and verification."""
 
 import logging
-import secrets
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 from datetime import datetime
 
-from app.config import get_settings
 from app.database import get_db
+from app.middleware import verify_bot_key
 from app.models.audit import AuditAction
 from app.models.order import Faction
 from app.models.user import User
@@ -27,21 +26,7 @@ from app.services.character_service import (
 
 logger = logging.getLogger(__name__)
 
-_settings = get_settings()
-
 router = APIRouter(prefix="/bot/characters", tags=["Bot Character Linking"])
-
-
-def _verify_bot_key(request: Request) -> bool:
-    x_bot_key = request.headers.get("X-Bot-Key")
-    if not x_bot_key:
-        raise HTTPException(status_code=401, detail="Not authenticated")
-    if secrets.compare_digest(x_bot_key, get_settings().bot_api_key):
-        return True
-    previous_key = _settings.previous_bot_api_key
-    if previous_key and secrets.compare_digest(x_bot_key, previous_key):
-        return True
-    raise HTTPException(status_code=401, detail="Not authenticated")
 
 
 # --- Schemas ---
@@ -109,7 +94,7 @@ class CharacterResponse(BaseModel):
 async def link_character_endpoint(
     data: CharacterLinkRequest,
     db: AsyncSession = Depends(get_db),
-    _: bool = Depends(_verify_bot_key),
+    _: bool = Depends(verify_bot_key),
 ):
     """Quick-link a character (unverified). Rejects if already linked."""
     char = await link_character(
@@ -131,7 +116,7 @@ async def link_character_endpoint(
 async def verify_character_endpoint(
     data: CharacterVerifyRequest,
     db: AsyncSession = Depends(get_db),
-    _: bool = Depends(_verify_bot_key),
+    _: bool = Depends(verify_bot_key),
 ):
     """Verify a character from an addon token. Creates or upgrades, and the same one again changes nothing."""
     char = await verify_character(
@@ -153,7 +138,7 @@ async def verify_character_endpoint(
 async def get_character_endpoint(
     discord_id: str,
     db: AsyncSession = Depends(get_db),
-    _: bool = Depends(_verify_bot_key),
+    _: bool = Depends(verify_bot_key),
 ):
     """Get the linked character for a Discord user."""
     char = await get_character_by_discord_id(db, discord_id)
@@ -162,7 +147,7 @@ async def get_character_endpoint(
     return char
 
 
-@router.post("/admin-link", response_model=CharacterResponse, dependencies=[Depends(_verify_bot_key)])
+@router.post("/admin-link", response_model=CharacterResponse, dependencies=[Depends(verify_bot_key)])
 async def admin_link_character_endpoint(
     data: AdminLinkRequest,
     admin: User = discord_permission(MANAGE_USERS),
@@ -193,7 +178,7 @@ async def admin_link_character_endpoint(
 async def set_payment_alt_endpoint(
     data: PaymentAltRequest,
     db: AsyncSession = Depends(get_db),
-    _: bool = Depends(_verify_bot_key),
+    _: bool = Depends(verify_bot_key),
 ):
     """Set or clear payment alt character. Pass null names to clear."""
     char = await set_payment_alt(
@@ -212,7 +197,7 @@ async def set_payment_alt_endpoint(
     return char
 
 
-@router.delete("/{discord_id}", dependencies=[Depends(_verify_bot_key)])
+@router.delete("/{discord_id}", dependencies=[Depends(verify_bot_key)])
 async def unlink_character_endpoint(
     discord_id: str,
     admin: User = discord_permission(MANAGE_USERS),

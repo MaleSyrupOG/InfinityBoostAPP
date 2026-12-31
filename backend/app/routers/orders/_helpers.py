@@ -13,7 +13,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
 from sqlalchemy.orm import selectinload
 
-from app.config import get_settings
 from app.websocket import manager
 from app.models.order import (
     FORMER_BOOSTER_STATUSES, Order, OrderStatus, OrderRoll, OrderBooster, OrderBoosterStatus, _utc_now_naive,
@@ -504,20 +503,3 @@ def _compute_delta(current: float | int | None, previous: float | int | None) ->
     if current is None or previous is None or previous == 0:
         return None
     return round((current - previous) / previous * 100, 1)
-
-
-def _verify_bot_key(request):
-    """Verify bot API key for bot-only endpoints."""
-    from fastapi import HTTPException, Request
-    import secrets as _secrets
-    x_bot_key = request.headers.get("X-Bot-Key")
-    if not x_bot_key:
-        raise HTTPException(status_code=401, detail="Not authenticated")
-    current_settings = get_settings()
-    if _secrets.compare_digest(x_bot_key, current_settings.bot_api_key):
-        return True
-    # During key rotation, accept previous key as fallback
-    previous_key = current_settings.previous_bot_api_key
-    if previous_key and _secrets.compare_digest(x_bot_key, previous_key):
-        return True
-    raise HTTPException(status_code=401, detail="Not authenticated")

@@ -1,4 +1,4 @@
-"""A push only goes to the push service of a browser.
+"""A push only goes to the push service of a browser, and to a few browsers of each person: the last ones.
 
 The library that sends it is the real one: only the network is not.
 """
@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import base64
 import uuid
+from datetime import datetime, timedelta
 from types import SimpleNamespace
 
 import pytest
@@ -16,6 +17,7 @@ from cryptography.hazmat.primitives.asymmetric import ec
 from sqlalchemy import func, select
 
 from app.models.notification import PushSubscription
+from app.routers.push import MOST_BROWSERS
 from app.services import push_service
 
 pytestmark = pytest.mark.asyncio(loop_scope="session")
@@ -153,3 +155,38 @@ async def test_a_push_does_not_follow_a_redirect(code, network, saved, db_sessio
 
     assert asked == [CHROME]
     assert (result["sent"], result["failed"]) == (0, 1)
+
+
+# --------------------------------------------------------------------------------------------- how many of each person
+
+
+@pytest.fixture
+def of_before(db_session):
+    """Browsers that somebody has had for days, the first one the oldest."""
+    async def add(user, *endpoints):
+        db_session.add_all([PushSubscription(
+            id=uuid.uuid4(), user_id=user.id, endpoint=endpoint, created_at=datetime(2026, 1, 1) + timedelta(days=day), **KEYS,
+        ) for day, endpoint in enumerate(endpoints)])
+        await db_session.commit()
+    return add
+
+
+async def test_a_new_browser_takes_the_place_of_the_oldest_one(of_before, customer_client, customer_user, booster_user, db_session):
+    theirs = [f"{CHROME}{n}" for n in range(MOST_BROWSERS)]
+    await of_before(customer_user, *theirs)
+    await of_before(booster_user, FIREFOX)
+
+    assert (await _subscribe(customer_client, EDGE)).status_code == 200
+
+    assert MOST_BROWSERS == 10
+    assert await _left(db_session) == {*theirs[1:], EDGE, FIREFOX}
+
+
+async def test_the_browser_that_says_it_again_stays(of_before, customer_client, customer_user, db_session):
+    """Also if it is the oldest one: it is here now."""
+    theirs = [f"{CHROME}{n}" for n in range(MOST_BROWSERS + 2)]
+    await of_before(customer_user, *theirs)
+
+    assert (await _subscribe(customer_client, theirs[0])).status_code == 200
+
+    assert await _left(db_session) == {theirs[0], *theirs[3:]}

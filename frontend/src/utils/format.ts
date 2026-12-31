@@ -111,9 +111,13 @@ export function formatMoment(value: string): string {
   })
 }
 
-/** A notice with a time says it like Discord, "<t:1798920000:f>": each one reads it on their clock, there and here. */
+/** A notice with a time says it like Discord, "<t:1798920000:f>": each one reads it on their clock, there and here. One that no calendar has was
+ *  written by somebody, and it stays as they wrote it. */
 export const showTimes = (text: string): string =>
-  text.replace(/<t:(\d+):\w>/g, (_, seconds: string) => formatMoment(new Date(Number(seconds) * 1000).toISOString()))
+  text.replace(/<t:(\d+):\w>/g, (mark: string, seconds: string) => {
+    const at = new Date(Number(seconds) * 1000)
+    return Number.isNaN(at.getTime()) ? mark : formatMoment(at.toISOString())
+  })
 
 /** About how long something lasts: "~2h 30m". */
 export function formatDuration(minutes: number): string {

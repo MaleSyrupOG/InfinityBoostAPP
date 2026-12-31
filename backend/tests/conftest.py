@@ -174,11 +174,11 @@ def _reset_rate_limiters():
     from app.middleware import (
         BoundedRateLimiter,
         good_partner_keys,
-        rate_limit_bot_api,
         rate_limit_auth,
         rate_limit_strict,
         rate_limit_submissions,
         rate_limit_uploads,
+        rate_limit_evidence,
         rate_limit_orders,
         rate_limit_advertiser_orders,
         rate_limit_admin_mutations,
@@ -190,11 +190,11 @@ def _reset_rate_limiters():
         global_limiter.requests.clear()
     good_partner_keys.clear()
     for limiter in (
-        rate_limit_bot_api,
         rate_limit_auth,
         rate_limit_strict,
         rate_limit_submissions,
         rate_limit_uploads,
+        rate_limit_evidence,
         rate_limit_orders,
         rate_limit_advertiser_orders,
         rate_limit_admin_mutations,

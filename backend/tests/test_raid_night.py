@@ -516,6 +516,21 @@ async def test_what_was_said_of_the_report_of_before_is_known(side, started, nig
     assert await is_of_before() == {(says, True) for says in all_of_them}
 
 
+async def test_what_a_customer_says_can_have_any_text(started, night, reports, eva, at, ana, heard, told, admin_user, db_session):  # noqa: F811
+    """Also a time that is no date: it is saved, and everybody who has to look at it hears it."""
+    await started()
+    await reports()
+    await _forget(db_session, told)
+
+    seat = await at("web", eva, "POST", night, "seat/wrong", json={"objection": "<t:99999999999999:f>"})
+
+    title = f"A Customer Does Not Agree in {night['name']}"
+    assert (seat.status_code, seat.json()["seat"]["objection"]) == (200, "<t:99999999999999:f>"), seat.text
+    assert await heard(ana) == hears(title)
+    assert (await _bell(db_session, admin_user)).title == title
+    assert (title, "channel", True) in in_the_channel(told)
+
+
 @BOTH
 async def test_somebody_from_outside_has_nothing_to_say(side, started, night, reports, booster, mia, ask, at):  # noqa: F811
     await started()

@@ -30,7 +30,7 @@ from app.services.order_service import (
 )
 from app.services.raid_prices import refuse_raids
 from app.services.state_machine import record_transition
-from app.validation import CharacterName, ClassName, DiscordId, OrderNotes, RealmName, as_written
+from app.validation import CharacterName, ClassName, DiscordId, OrderNotes, RealmName, SmallTexts, as_written
 from app.wording import counted
 
 logger = logging.getLogger(__name__)
@@ -382,7 +382,7 @@ MOST_UNPAID_ORDERS = 500  # the channels that a Discord server takes
 
 class CreatePartnerRequest(BaseModel):
     name: str = Field(..., max_length=100)
-    permissions: list[str] = Field(default=["catalog:read"])
+    permissions: SmallTexts = Field(default=["catalog:read"])
     rate_limit_per_minute: int = Field(60, ge=1, le=10000)
     max_unpaid_orders: int = Field(20, ge=1, le=MOST_UNPAID_ORDERS)
 
@@ -414,7 +414,7 @@ class CreatePartnerResponse(PartnerResponse):
 
 class UpdatePartnerRequest(BaseModel):
     name: str | None = Field(None, max_length=100)
-    permissions: list[str] | None = None
+    permissions: SmallTexts | None = None
     rate_limit_per_minute: int | None = Field(None, ge=1, le=10000)
     max_unpaid_orders: int | None = Field(None, ge=1, le=MOST_UNPAID_ORDERS)
 

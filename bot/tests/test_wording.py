@@ -43,5 +43,8 @@ def test_a_percentage_has_the_decimals_that_it_needs():
 
 def test_an_hour_can_be_said_in_utc():
     assert in_utc("Wrote it on <t:4071067200:f>, and left <t:4071067200:R>.") == "Wrote it on 02 Jan 2099, 20:00 UTC, and left 02 Jan 2099, 20:00 UTC."
+    # What only looks like one stays as it was written
+    for mark in ("<t:99999999999999:f>", "<t:253402300800:R>", f"<t:{'9' * 5000}:f>"):
+        assert in_utc(f"Wrote it on {mark}") == f"Wrote it on {mark}"
     # Two are written in another way: what a customer asked for, as the form of /schedule does, and the end of a sale, which has to fit in a menu
     assert sorted(name for name, _ in _by_hand(r":%d |:%H|\} UTC")) == ["roll_embed.py", "service_prices.py"]

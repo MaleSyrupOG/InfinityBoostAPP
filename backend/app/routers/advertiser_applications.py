@@ -1,13 +1,12 @@
 """Advertiser application endpoints."""
 
-from fastapi import APIRouter, HTTPException, Depends, Header, Query
+from fastapi import APIRouter, HTTPException, Depends, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, func
 from uuid import UUID
 from datetime import datetime, timezone
-import secrets
 
-from app.config import get_settings
+from app.middleware import verify_bot_key
 from app.database import get_db
 from app.models.advertiser_application import AdvertiserApplication, AdvertiserApplicationStatus
 from app.models.user import User, UserRole
@@ -24,13 +23,6 @@ from app.permissions import discord_admin, require_permission, MANAGE_RECRUITMEN
 
 router = APIRouter(tags=["Advertiser Applications"])
 WAITING = (AdvertiserApplicationStatus.PENDING, AdvertiserApplicationStatus.REVIEWING)  # for the answer of the staff
-
-
-def verify_bot_key(x_bot_key: str = Header(...)):
-    """Verify bot API key."""
-    if not secrets.compare_digest(x_bot_key, get_settings().bot_api_key):
-        raise HTTPException(status_code=401, detail="Invalid bot API key")
-    return True
 
 
 # =============================================================================

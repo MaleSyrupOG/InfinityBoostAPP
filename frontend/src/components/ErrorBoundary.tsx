@@ -50,12 +50,19 @@ class ErrorBoundary extends Component<Props, State> {
   }
 }
 
+interface SectionProps {
+  children: ReactNode
+  sectionName?: string
+  /** What is shown in place of the block below, where it does not fit. It has a way to try again too. */
+  fallback?: (retry: () => void) => ReactNode
+}
+
 /**
  * Lightweight error boundary for dashboard sections.
  * Shows inline recovery UI instead of full-page error.
  */
-class SectionErrorBoundary extends Component<Props & { sectionName?: string }, State> {
-  constructor(props: Props & { sectionName?: string }) {
+class SectionErrorBoundary extends Component<SectionProps, State> {
+  constructor(props: SectionProps) {
     super(props)
     this.state = { hasError: false, error: null }
   }
@@ -76,7 +83,7 @@ class SectionErrorBoundary extends Component<Props & { sectionName?: string }, S
 
   render() {
     if (this.state.hasError) {
-      if (this.props.fallback) return this.props.fallback
+      if (this.props.fallback) return this.props.fallback(this.retry)
       return (
         <div className="flex flex-col items-center justify-center p-8 rounded-xl bg-midnight-elevated border border-red-500/20">
           <p className="text-sm text-red-400 mb-3">

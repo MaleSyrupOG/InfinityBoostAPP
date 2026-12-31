@@ -38,8 +38,13 @@ def time_mark(at: datetime) -> str:
     return f"<t:{int(at.replace(tzinfo=timezone.utc).timestamp())}:f>"
 
 
+def _utc(mark: re.Match[str]) -> str:
+    try:
+        return f"{datetime.fromtimestamp(int(mark[1]), timezone.utc):%d %b %Y, %H:%M} UTC"
+    except (ValueError, OverflowError, OSError):  # no calendar has it: somebody wrote it, and it stays as they did
+        return mark[0]
+
+
 def in_utc(text: str) -> str:
     """The notification of a phone, or an email, cannot say a time on the clock of who reads it (time_mark)."""
-    return re.sub(
-        r"<t:(\d+):\w>", lambda mark: f"{datetime.fromtimestamp(int(mark[1]), timezone.utc):%d %b %Y, %H:%M} UTC", text,
-    )
+    return re.sub(r"<t:(\d+):\w>", _utc, text)

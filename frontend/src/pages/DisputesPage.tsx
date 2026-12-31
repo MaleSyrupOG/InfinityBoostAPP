@@ -18,6 +18,7 @@ import { everyPage } from '../utils/everyPage'
 import { orderStatus, soldAs } from '../utils/status'
 
 const MAX_EVIDENCE_SIZE = 10 * 1024 * 1024 // 10 MB
+const MAX_EVIDENCE_FILES = 20 // of a dispute, as in the API
 const ALLOWED_EVIDENCE_TYPES = ['image/jpeg', 'image/png', 'image/gif', 'image/webp', 'application/pdf']
 
 interface CustomerDispute {
@@ -116,8 +117,8 @@ export default function DisputesPage() {
         for (const file of createFiles) {
           try {
             await operationsApi.uploadDisputeEvidence(disputeId, file)
-          } catch {
-            toast.error(`Failed to upload ${file.name}`)
+          } catch (error) {
+            toast.error(`${file.name}: ${apiReason(error, 'Upload failed')}`)
           }
         }
       }
@@ -430,11 +431,12 @@ export default function DisputesPage() {
                         const err = validateCreateFile(f)
                         if (err) { toast.error(err) } else { valid.push(f) }
                       }
-                      setCreateFiles(prev => [...prev, ...valid])
+                      if (createFiles.length + valid.length > MAX_EVIDENCE_FILES) toast.error(`A dispute takes ${MAX_EVIDENCE_FILES} files at most`)
+                      setCreateFiles(prev => [...prev, ...valid].slice(0, MAX_EVIDENCE_FILES))
                       e.target.value = ''
                     }}
                   />
-                  <p className="text-gray-400 text-sm">Click to attach screenshots or PDFs (max 10 MB each)</p>
+                  <p className="text-gray-400 text-sm">Click to attach screenshots or PDFs ({MAX_EVIDENCE_FILES} at most, max 10 MB each)</p>
                 </div>
                 {createFiles.length > 0 && (
                   <div className="mt-2 space-y-1">

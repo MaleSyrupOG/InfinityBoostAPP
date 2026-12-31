@@ -121,7 +121,7 @@ async def update_user(
 
 
 class UpdatePermissionsRequest(BaseModel):
-    permissions: list[str] = Field(..., min_length=1)
+    permissions: list[str] = Field(..., min_length=1, max_length=len(ALL_PERMISSIONS))
 
 
 @router.patch("/users/{user_id}/permissions")

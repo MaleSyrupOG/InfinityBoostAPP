@@ -18,6 +18,8 @@ from fastapi.responses import JSONResponse
 from sqlalchemy.exc import IntegrityError
 from starlette.requests import Request
 
+from app.logging_config import short_path
+
 logger = logging.getLogger(__name__)
 
 
@@ -41,6 +43,7 @@ STATUS_TO_TYPE: dict[int, str] = {
     403: ErrorType.AUTHORIZATION_ERROR,
     404: ErrorType.NOT_FOUND,
     409: ErrorType.CONFLICT,
+    413: ErrorType.BAD_REQUEST,
     422: ErrorType.VALIDATION_ERROR,
     429: ErrorType.RATE_LIMITED,
     500: ErrorType.INTERNAL_ERROR,
@@ -72,6 +75,17 @@ def _build_error_body(
     }
 
 
+def as_answer(exc: HTTPException) -> JSONResponse:
+    """What somebody reads of a refusal, wherever it is raised."""
+    error_type = STATUS_TO_TYPE.get(exc.status_code, ErrorType.INTERNAL_ERROR)
+    detail_msg = exc.detail if isinstance(exc.detail, str) else str(exc.detail)
+    body = _build_error_body(error_type, detail_msg)
+    # Preserve original detail for complex (non-string) details used by
+    # validation-style HTTPExceptions raised manually in routers.
+    body["detail"] = exc.detail
+    return JSONResponse(status_code=exc.status_code, content=body, headers=exc.headers)
+
+
 FOREIGN_KEY_VIOLATION = "23503"  # of PostgreSQL
 _IS_NOT_THERE = re.compile(r'is not present in table "(\w+)"')
 _STILL_USED = re.compile(r'is still referenced from table "(\w+)"')
@@ -95,6 +109,10 @@ def why_not_saved(error: IntegrityError) -> HTTPException | None:
     return HTTPException(404, f"{name} not found")
 
 
+# Of a request with many wrong values: nobody reads more, and whoever writes one on purpose can put thousands in it.
+MOST_REASONS = 20
+
+
 def register_exception_handlers(app: FastAPI) -> None:
     """Register global exception handlers on the FastAPI application.
 
@@ -102,7 +120,7 @@ def register_exception_handlers(app: FastAPI) -> None:
         * ``HTTPException`` -- maps status code to error type via
           :data:`STATUS_TO_TYPE` and returns a structured JSON body.
         * ``RequestValidationError`` -- returns 422 with per-field error
-          details.
+          details, of the first ones.
         * ``IntegrityError`` -- an id that a route did not check and does not
           exist is a 404 with its name (see :func:`why_not_saved`).
         * ``Exception`` (catch-all) -- logs the full traceback and returns
@@ -113,20 +131,14 @@ def register_exception_handlers(app: FastAPI) -> None:
     async def http_exception_handler(
         request: Request, exc: HTTPException
     ) -> JSONResponse:
-        error_type = STATUS_TO_TYPE.get(exc.status_code, ErrorType.INTERNAL_ERROR)
-        detail_msg = exc.detail if isinstance(exc.detail, str) else str(exc.detail)
-        body = _build_error_body(error_type, detail_msg)
-        # Preserve original detail for complex (non-string) details used by
-        # validation-style HTTPExceptions raised manually in routers.
-        body["detail"] = exc.detail
-        return JSONResponse(status_code=exc.status_code, content=body, headers=exc.headers)
+        return as_answer(exc)
 
     @app.exception_handler(IntegrityError)
     async def missing_id_handler(request: Request, exc: IntegrityError) -> JSONResponse:
         refusal = why_not_saved(exc)
         if refusal is None:
             raise exc
-        logger.warning("%s %s: %s", request.method, request.url.path, refusal.detail)
+        logger.warning("%s %s: %s", request.method, short_path(request.url.path), refusal.detail)
         return await http_exception_handler(request, refusal)
 
     @app.exception_handler(RequestValidationError)
@@ -134,7 +146,8 @@ def register_exception_handlers(app: FastAPI) -> None:
         request: Request, exc: RequestValidationError
     ) -> JSONResponse:
         fields: list[dict[str, str]] = []
-        for err in exc.errors():
+        errors = exc.errors()[:MOST_REASONS]
+        for err in errors:
             loc = err.get("loc", ())
             # Build a dot-separated field path, skipping the first element
             # (which is usually "body", "query", or "path").
@@ -155,7 +168,7 @@ def register_exception_handlers(app: FastAPI) -> None:
         # repeats what was sent), so we strip those keys to guarantee JSON
         # serializability.
         sanitized_errors = []
-        for err in exc.errors():
+        for err in errors:
             sanitized = {k: v for k, v in err.items() if k not in ("ctx", "input")}
             sanitized_errors.append(sanitized)
         body["detail"] = sanitized_errors
@@ -170,7 +183,7 @@ def register_exception_handlers(app: FastAPI) -> None:
             "Unhandled exception [%s] on %s %s: %s",
             error_id,
             request.method,
-            request.url.path,
+            short_path(request.url.path),
             exc,
             exc_info=True,
         )

@@ -3,15 +3,25 @@
 Covers:
 - "1 order" and "2 orders", "15%" and "87.5%": one function each, and nobody writes them by hand
 - An hour goes as Discord writes it, so each one reads it on their clock. A phone and an email get it in UTC, and they say so
+- What only looks like one stays as it was written, and nobody misses their notice
 """
 import asyncio
 import re
 from datetime import datetime
 from pathlib import Path
 
+import pytest
+from fastapi import BackgroundTasks
+from sqlalchemy import select
+
 import app
+from app.models.notification import Notification
+from app.models.user import UserRole
+from app.permissions import MANAGE_ORDERS
 from app.services import email_service, push_service
+from app.services.admin_notices import Discord, tell_admins
 from app.wording import counted, in_utc, percent, time_mark
+from tests.test_friend_reward import account  # noqa: F401  a fixture
 
 APP = Path(app.__file__).resolve().parent
 SOURCES = {
@@ -72,3 +82,34 @@ async def test_a_phone_and_an_email_say_the_hour_in_utc(monkeypatch):
 
     assert pushed == ["Before 02 Jan 2099, 20:00 UTC."]
     assert mailed == [{"order_number": "WOW-1", "todo": "Pay before 02 Jan 2099, 20:00 UTC.", "total_gold": 5}]
+
+
+NO_DATE = ("<t:99999999999999:f>", "<t:253402300800:R>", f"<t:{'9' * 5000}:f>")
+
+
+@pytest.mark.parametrize("mark", NO_DATE, ids=["far away", "the year 10000", "too long for a number"])
+async def test_a_time_that_is_no_date_stays_as_it_was_written(mark, monkeypatch):
+    """Somebody can write one, and whoever has to read the rest of it does."""
+    assert in_utc(f"Before {mark}, or {MARK}.") == f"Before {mark}, or 02 Jan 2099, 20:00 UTC."
+
+    pushed, mailed = [], []
+
+    async def push(notice):
+        pushed.append(notice["body"])
+    monkeypatch.setattr(push_service, "_push", push)
+    push_service.push_soon(user_id=None, title="Hi", body=mark)
+    email_service.mail_soon(lambda **message: mailed.append(message), todo=mark)
+    await asyncio.gather(*push_service.on_their_way, *email_service.on_their_way)
+    assert (pushed, mailed) == ([mark], [{"todo": mark}])
+
+
+async def test_every_admin_hears_of_it(db_session, admin_user, account, monkeypatch):  # noqa: F811
+    """And so does their channel, which is told after them."""
+    other = await account("Second", role=UserRole.ADMIN, roles=["customer", "admin"], admin_permissions=[MANAGE_ORDERS])
+    tasks = BackgroundTasks()
+
+    await tell_admins(db_session, MANAGE_ORDERS, "Somebody Does Not Agree", f"It ended {NO_DATE[0]}", "/admin", tasks=tasks, discord=Discord.CHANNEL)
+
+    told = await db_session.scalars(select(Notification.user_id).where(Notification.message == f"It ended {NO_DATE[0]}"))
+    assert {admin_user.id, other.id} <= set(told)
+    assert len(tasks.tasks) == 1

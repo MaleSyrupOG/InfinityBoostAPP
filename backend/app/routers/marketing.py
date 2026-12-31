@@ -24,7 +24,7 @@ from app.services.raid_prices import refuse_raids
 from app.services.referral_service import track_code
 from app.models.user import User
 from app.models.marketing import AFFILIATE_TIERS
-from app.validation import MAX_NUMBER, UtcDateTime
+from app.validation import MAX_NUMBER, SmallDict, SmallTexts, UtcDateTime
 
 logger = logging.getLogger(__name__)
 
@@ -41,7 +41,7 @@ PurchaseLimit = Annotated[Optional[int], Field(ge=0, le=MAX_NUMBER), AfterValida
 class BundleItemCreate(BaseModel):
     service_id: uuid.UUID
     quantity: int = Field(1, ge=1, le=MAX_NUMBER)
-    preset_options: Optional[dict] = None
+    preset_options: Optional[SmallDict] = None
 
 
 def _refuse_empty(items: list[BundleItemCreate]) -> list[BundleItemCreate]:
@@ -51,7 +51,7 @@ def _refuse_empty(items: list[BundleItemCreate]) -> list[BundleItemCreate]:
 
 
 # What a bundle has inside: never nothing, when it is created and when it is changed.
-BundleItems = Annotated[list[BundleItemCreate], AfterValidator(_refuse_empty)]
+BundleItems = Annotated[list[BundleItemCreate], Field(max_length=100), AfterValidator(_refuse_empty)]
 
 
 class BundleCreate(BaseModel):
@@ -135,7 +135,7 @@ class FlashSaleCreate(BaseModel):
     discount_value: int = Field(..., ge=1, le=MAX_NUMBER)
     applies_to: str = Field(default="all", pattern="^(all|category|services)$")
     category: Optional[str] = Field(None, max_length=50)
-    service_ids: Optional[list[str]] = None
+    service_ids: Optional[SmallTexts] = None
     starts_at: UtcDateTime
     ends_at: UtcDateTime
     max_uses: Optional[int] = Field(None, ge=0, le=MAX_NUMBER)  # 0 or none: without a limit
@@ -178,7 +178,7 @@ class FlashSaleUpdate(BaseModel):
     discount_value: Optional[int] = Field(None, ge=1, le=MAX_NUMBER)
     applies_to: Optional[str] = Field(None, pattern="^(all|category|services)$")
     category: Optional[str] = Field(None, max_length=50)
-    service_ids: Optional[list[str]] = None
+    service_ids: Optional[SmallTexts] = None
     starts_at: Optional[UtcDateTime] = None
     ends_at: Optional[UtcDateTime] = None
     is_active: Optional[bool] = None
@@ -190,7 +190,7 @@ class FlashSaleUpdate(BaseModel):
 # Affiliate schemas
 class AffiliateCreate(BaseModel):
     website_url: Optional[str] = Field(None, max_length=500)
-    social_media: Optional[dict] = None
+    social_media: Optional[SmallDict] = None
 
 
 class AffiliateResponse(BaseModel):
@@ -226,7 +226,7 @@ class EventCreate(BaseModel):
     description: str = Field(..., max_length=2000)
     theme: str = Field(..., max_length=50)
     banner_image_url: Optional[str] = Field(None, max_length=500)
-    theme_colors: Optional[dict] = None
+    theme_colors: Optional[SmallDict] = None
     starts_at: UtcDateTime
     ends_at: UtcDateTime
     global_discount_type: Optional[str] = Field(None, max_length=20)

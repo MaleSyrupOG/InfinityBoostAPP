@@ -31,8 +31,8 @@ from app.services import raid_notices, raid_runs
 from app.services.audit_service import log_audit_event, log_order_event
 from app.services.dispute_refunds import say_what_was_balance
 from app.services.order_service import (
-    OrderPrice, balances_of, generate_order_number, given_before, pay_with_balance, refuse_another_price, refuse_suspended, sale_price,
-    take_the_sale, unique_verification_code,
+    OrderPrice, balances_of, generate_order_number, given_before, pay_with_balance, refuse_another_price, refuse_more_unpaid, refuse_suspended,
+    sale_price, take_the_sale, unique_verification_code,
 )
 from app.services.payment_deadline import UNPAID_REASON, full_period, restart_period
 from app.services.raid_night import can_object
@@ -289,6 +289,7 @@ async def buy_seat(db: AsyncSession, number: int, data: SeatBuy, who: User, sour
         db, who, price.total, affiliate=price.total if data.use_affiliate_balance else 0,
         milestones=price.total if data.use_loyalty_balance else 0, expected_to_pay=data.expected_to_pay,
     )
+    await refuse_more_unpaid(db, who)
     if friend_code:
         await use_friend_code(db, who, friend_code)
     loyalty = payment.loyalty

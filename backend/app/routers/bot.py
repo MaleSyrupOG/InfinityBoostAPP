@@ -2,18 +2,17 @@
 import logging
 import re
 
-from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, HTTPException, Header, Query, Request, Response, UploadFile
+from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, HTTPException, Header, Query, Response, UploadFile
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 from sqlalchemy import and_, or_, select, func
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field
 from datetime import datetime, timedelta, timezone
 from typing import Annotated, Literal
-import secrets
 
 from app.config import get_settings
 from app.database import get_db
-from app.middleware import rate_limit_payment_mutations
+from app.middleware import rate_limit_payment_mutations, verify_bot_key
 from app.routers.orders.booster import answer_assignment, booster_earnings, completed_list
 from app.services.booster_payouts import paid_orders, refuse_if_paid
 from app.routers.orders.completion import complete
@@ -53,7 +52,7 @@ from app.models.user import User, UserRole
 from app.services.auth import (
     NOT_A_BOOSTER, discord_account, has_role, refuse_outside_the_server, refuse_unless_booster,
 )
-from app.models.service import Service, ServiceCategory
+from app.models.service import MAX_BOOSTERS, Service, ServiceCategory
 from app.models.customer import OrderProgress
 from app.models.customer_experience import STEP_INFO, OrderScreenshot
 from app.models.transaction import Transaction, TransactionType, PaymentMethod
@@ -72,7 +71,7 @@ from app.services.dispute_refunds import given_back
 from app.services.marketing_service import marketing_service
 from app.services.order_service import (
     balances_of, calculate_order_total, charge_order_total, generate_order_number, loyalty_tier_of, made_before,
-    pay_with_balance, platform_earnings, refuse_another_price, refuse_booking_for_oneself, refuse_more_requests,
+    pay_with_balance, platform_earnings, refuse_another_price, refuse_booking_for_oneself, refuse_more_requests, refuse_more_unpaid,
     refuse_options_to_choose, refuse_suspended, required_options, service_price, team_for, who_earns,
 )
 from app.services.ledger import announce_written, write_down
@@ -114,21 +113,6 @@ logger = logging.getLogger(__name__)
 
 
 router = APIRouter(prefix="/bot", tags=["Bot Integration"])
-
-
-def verify_bot_key(request: Request):
-    x_bot_key = request.headers.get("X-Bot-Key")
-    if not x_bot_key:
-        raise HTTPException(status_code=401, detail="Not authenticated")
-    current_settings = get_settings()
-    # Use constant-time comparison to prevent timing attacks
-    if secrets.compare_digest(x_bot_key, current_settings.bot_api_key):
-        return True
-    # During key rotation, accept previous key as fallback
-    previous_key = current_settings.previous_bot_api_key
-    if previous_key and secrets.compare_digest(x_bot_key, previous_key):
-        return True
-    raise HTTPException(status_code=401, detail="Not authenticated")
 
 
 # The limit of these two is of whoever uses the command: a raid run gives the gold of all its seats back at once.
@@ -560,6 +544,8 @@ async def create_bot_order(
             )
             total_gold = payment.to_pay
     loyalty = payment.loyalty if payment else None
+    if user and not data.advertiser_discord_id:
+        await refuse_more_unpaid(db, user)
 
     if not user:
         user = User(
@@ -2304,7 +2290,7 @@ NO_PROFILE = (
 class InviteBoostersBody(BaseModel):
     model_config = ConfigDict()
 
-    booster_discord_ids: list[str]
+    booster_discord_ids: list[str] = Field(max_length=MAX_BOOSTERS)
     roles: dict[str, str] | None = None
     invited_by_discord_id: str
 

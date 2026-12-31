@@ -2,6 +2,8 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 from uuid import UUID
 from datetime import datetime
 
+from app.validation import SmallTexts
+
 
 class GameCreate(BaseModel):
     name: str = Field(..., max_length=100)
@@ -11,9 +13,9 @@ class GameCreate(BaseModel):
     image_url: str | None = Field(None, max_length=500)
     is_active: bool = True
     sort_order: int = Field(0, ge=0, le=9999)
-    categories: list[str] | None = None
+    categories: SmallTexts | None = None
     currency_name: str = Field("Gold", max_length=50)
-    regions: list[str] | None = None
+    regions: SmallTexts | None = None
 
     @field_validator('slug')
     @classmethod
@@ -33,9 +35,9 @@ class GameUpdate(BaseModel):
     image_url: str | None = Field(None, max_length=500)
     is_active: bool = None
     sort_order: int = Field(None, ge=0, le=9999)
-    categories: list[str] | None = None
+    categories: SmallTexts | None = None
     currency_name: str = Field(None, max_length=50)
-    regions: list[str] | None = None
+    regions: SmallTexts | None = None
 
     @field_validator('slug')
     @classmethod

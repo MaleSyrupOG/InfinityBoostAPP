@@ -66,6 +66,7 @@ export default function ServicesFilters({
           type="text"
           value={searchInput}
           onChange={(e) => onSearchInputChange(e.target.value)}
+          maxLength={100}
           onKeyDown={(e) => {
             if (e.key === 'Enter') onSearchSubmit()
           }}

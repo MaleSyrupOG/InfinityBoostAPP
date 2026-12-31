@@ -5,7 +5,7 @@ from collections import Counter
 import os
 import aiofiles
 from typing import Literal, Optional
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, UploadFile, File
+from fastapi import APIRouter, BackgroundTasks, Depends, Form, HTTPException, Query, UploadFile, File
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from pydantic import BaseModel, Field, model_validator
@@ -13,7 +13,7 @@ from pydantic import BaseModel, Field, model_validator
 logger = logging.getLogger(__name__)
 
 from app.database import get_db
-from app.middleware import rate_limit_strict, rate_limit_admin_mutations
+from app.middleware import rate_limit_strict, rate_limit_admin_mutations, rate_limit_evidence
 from app.upload_validation import validate_evidence_upload
 from app.models.order import Order, OrderStatus
 from app.models.user import Specialty, User
@@ -796,11 +796,11 @@ async def add_dispute_message(
     }
 
 
-@router.post("/disputes/{dispute_id}/evidence")
+@router.post("/disputes/{dispute_id}/evidence", dependencies=[Depends(rate_limit_evidence)])
 async def add_dispute_evidence(
     dispute_id: uuid.UUID,
     file: UploadFile = File(...),
-    description: Optional[str] = None,
+    description: Optional[str] = Form(None, max_length=500),
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user)
 ):
@@ -834,6 +834,7 @@ async def add_dispute_evidence(
     # Validate via magic bytes
     try:
         ext, file_type = validate_evidence_upload(content)
+        await operations_service.refuse_more_evidence(db, dispute_id)
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
 

@@ -12,10 +12,12 @@ Covers:
 - A dead connection does not stop a broadcast
 - An order update reaches each interested connection exactly once
 - The connections of an address are the ones that are open, and each person has their own
+- The ones that have not said whose they are have a few places apart, and the oldest one leaves its place to a new one
 """
 
 from __future__ import annotations
 
+import asyncio
 import uuid
 from types import SimpleNamespace
 
@@ -176,7 +178,8 @@ async def test_an_order_update_reaches_each_connection_once():
 
 
 async def test_closing_everything_leaves_nothing_to_address():
-    """Each page takes itself out as it is closed, while the server goes on with the others. Half of them have not said who they are."""
+    """Each page takes itself out as it is closed, while the server goes on with the others. Half of them have not said who they are, or
+    have only just said it."""
     manager = ConnectionManager()
     account_id = uuid.uuid4()
 
@@ -190,6 +193,7 @@ async def test_closing_everything_leaves_nothing_to_address():
         assert await manager.open(page)
     for page in pages[:3]:
         assert await manager.connect(page, "111", roles=["booster"], account_id=account_id)
+    assert manager.is_of_somebody(pages[3])
 
     assert await manager.close_all() == 6
     await manager.broadcast(MESSAGE)
@@ -241,8 +245,45 @@ async def test_each_person_has_their_own_connections():
     most = manager.MAX_CONNECTIONS_PER_IP
 
     async def opens(person: int, address: int) -> list[int]:
-        page = await _join(manager, str(person), ["booster"], host="172.18.0.1", headers={"CF-Connecting-IP": f"203.0.113.{address}"})
+        page = await _join(manager, str(person), ["booster"], host="172.18.0.1", headers={"X-Forwarded-For": f"203.0.113.{address}"})
         return page.closed
 
     assert [await opens(n, address=n) for n in range(2 * most)] == [[]] * 2 * most
     assert [await opens(100 + n, address=0) for n in range(most)] == [[]] * (most - 1) + [[1008]]
+
+
+async def test_whoever_has_not_said_who_they_are_takes_the_place_of_nobody():
+    manager = ConnectionManager()
+    assert (manager.MAX_UNKNOWN_CONNECTIONS, manager.MAX_TOTAL_CONNECTIONS) == (100, 500)
+    pages = [FakeSocket() for _ in range(manager.MAX_UNKNOWN_CONNECTIONS + 5)]
+
+    assert all([await manager.open(page) for page in pages])
+    await asyncio.gather(*manager._leaving)
+
+    assert [page.closed for page in pages] == [[1013]] * 5 + [[]] * manager.MAX_UNKNOWN_CONNECTIONS
+    assert len(manager.broadcast_connections) == len(manager._ip_connections) == manager.MAX_UNKNOWN_CONNECTIONS
+    people = [await _join(manager, str(n), ["booster"]) for n in range(20)]
+    assert [page.closed for page in people] == [[]] * 20
+    await manager.broadcast(MESSAGE)
+    assert [page.sent for page in people] == [[MESSAGE]] * 20
+
+
+async def test_a_new_page_does_not_wait_for_the_one_that_leaves(monkeypatch):
+    """That one can take seconds to say that it heard it."""
+    manager = ConnectionManager()
+    monkeypatch.setattr(manager, "MAX_UNKNOWN_CONNECTIONS", 1)
+    ends = asyncio.Event()
+
+    class Slow(FakeSocket):
+        async def close(self, code: int = 1000) -> None:
+            await ends.wait()
+            await super().close(code)
+    slow = Slow()
+    await manager.open(slow)
+
+    assert await asyncio.wait_for(manager.open(FakeSocket()), timeout=1)
+
+    assert slow.closed == [] and len(manager.broadcast_connections) == 1
+    ends.set()
+    await asyncio.gather(*manager._leaving)
+    assert slow.closed == [1013]

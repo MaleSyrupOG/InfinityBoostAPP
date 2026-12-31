@@ -3,9 +3,8 @@ from fastapi import APIRouter, Depends
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database import get_db
-from app.middleware import rate_limit_submissions
+from app.middleware import rate_limit_submissions, verify_bot_key
 from app.models.user import User
-from app.routers.booster_applications import verify_bot_key
 from app.schemas.application import ApplicationForm, ApplicationStates, DiscordApplicationForm, SentApplications
 from app.services import applications
 from app.services.auth import TO_APPLY, get_current_user, refuse_outside_the_server

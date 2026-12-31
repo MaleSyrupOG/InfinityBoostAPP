@@ -1,7 +1,6 @@
 """Booster payment endpoints with secure code verification."""
 import logging
 import json
-import secrets
 from uuid import UUID
 from datetime import datetime, timedelta
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, BackgroundTasks, Request
@@ -12,7 +11,6 @@ from pydantic import BaseModel, ConfigDict, Field
 
 logger = logging.getLogger(__name__)
 
-from app.config import get_settings
 from app.database import get_db
 from app.own_days import FirstDay, LastDay
 from app.websocket import manager
@@ -20,7 +18,7 @@ from app.services.booster_payouts import (
     OWED, jobs_of, names_of, open_payout_filter, open_payouts, owed_places, paid_orders, payout_order_ids, payouts_to_send, reservations,
     what_it_pays, what_opens_it,
 )
-from app.middleware import rate_limit_payment_mutations
+from app.middleware import rate_limit_payment_mutations, verify_bot_key
 from app.services.auth import ACCOUNT_IS_SUSPENDED, get_current_user, get_admin_user, has_role
 from app.permissions import discord_admin, discord_permission, refuse_to_pay_oneself, require_permission, MANAGE_PAYMENTS
 from app.services.audit_service import log_audit_event
@@ -34,26 +32,10 @@ from app.models.raid import RaidRun
 from app.models.transaction import Transaction, TransactionType, PaymentMethod
 from app.wording import PAYOUT_STATES
 
-_settings = get_settings()
-
 router = APIRouter(
     prefix="/booster-payments",
     tags=["Booster Payments"],
 )
-
-
-def _verify_bot_key(request: Request):
-    """Verify bot API key for bot-only endpoints."""
-    x_bot_key = request.headers.get("X-Bot-Key")
-    if not x_bot_key:
-        raise HTTPException(status_code=401, detail="Not authenticated")
-    if secrets.compare_digest(x_bot_key, get_settings().bot_api_key):
-        return True
-    # During key rotation, accept previous key as fallback
-    previous_key = _settings.previous_bot_api_key
-    if previous_key and secrets.compare_digest(x_bot_key, previous_key):
-        return True
-    raise HTTPException(status_code=401, detail="Not authenticated")
 
 
 # === Schemas ===
@@ -64,7 +46,8 @@ class InitiatePaymentRequest(BaseModel):
     booster_id: UUID
     amount: int = Field(..., gt=0, le=999_999_999)
     notes: str | None = None
-    order_ids: list[str] | None = None  # The orders that it pays. Without them it is refused, with the reason
+    # The orders that it pays, as many as fit in a request. Without them it is refused, with the reason
+    order_ids: list[str] | None = Field(None, max_length=5000)
 
 
 class InitiatePaymentResponse(BaseModel):
@@ -1133,7 +1116,7 @@ async def bot_confirm_payment(
     payment_code: str,
     background_tasks: BackgroundTasks,
     db: AsyncSession = Depends(get_db),
-    _: bool = Depends(_verify_bot_key),
+    _: bool = Depends(verify_bot_key),
 ):
     """
     Confirm payment via Discord bot.
@@ -1225,7 +1208,7 @@ async def bot_flag_payment(
     data: BotFlagRequest,
     background_tasks: BackgroundTasks,
     db: AsyncSession = Depends(get_db),
-    _: bool = Depends(_verify_bot_key),
+    _: bool = Depends(verify_bot_key),
 ):
     """The booster says with the button of Discord that the amount of their payout is wrong, by the rules of the web."""
     payment = await db.scalar(
@@ -1243,7 +1226,7 @@ async def bot_payouts_to_send(
     orders: list[str] = Query(..., max_length=1000),
     admin_discord_id: str = Query(..., max_length=50),
     db: AsyncSession = Depends(get_db),
-    _: bool = Depends(_verify_bot_key),
+    _: bool = Depends(verify_bot_key),
 ):
     """What /payout-export pays for these orders and raid runs: what Booster Payouts owes and nobody has paid or reserved.
 
@@ -1258,7 +1241,7 @@ class ExportRequest(BaseModel):
     open_already: list[UUID] = Field(max_length=200)
 
 
-@router.post("/bot/open", response_model=ForTheAddon, dependencies=[Depends(_verify_bot_key)])
+@router.post("/bot/open", response_model=ForTheAddon, dependencies=[Depends(verify_bot_key)])
 async def bot_open_payouts(
     data: ExportRequest, request: Request, background_tasks: BackgroundTasks, db: AsyncSession = Depends(get_db),
     admin: User = discord_permission(MANAGE_PAYMENTS),
@@ -1283,7 +1266,7 @@ async def _all_participations_paid(db: AsyncSession, order_ids: list[UUID]) -> b
 async def bot_get_pending_payments(
     discord_id: str,
     db: AsyncSession = Depends(get_db),
-    _: bool = Depends(_verify_bot_key),
+    _: bool = Depends(verify_bot_key),
 ):
     """Get pending payments for a booster (for Discord bot notifications)."""
     # Find user

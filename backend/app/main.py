@@ -22,10 +22,10 @@ from sqlalchemy import text
 
 from app.config import get_settings
 from app.database import saved_before_the_answer
-from app.logging_config import PIIRedactionFilter, setup_logging
+from app.logging_config import PIIRedactionFilter, setup_logging, short_path
 from app.errors import register_exception_handlers
 from app.validation import refuse_unsavable_text
-from app.middleware import BoundedRateLimiter, BoundedLoginTracker, _extract_client_ip
+from app.middleware import BodyLimit, BoundedRateLimiter, BoundedLoginTracker, _extract_client_ip, bearer_of, is_bot_key
 from app.metrics import REQUEST_COUNT, REQUEST_DURATION, ACTIVE_CONNECTIONS, generate_latest, CONTENT_TYPE_LATEST
 
 settings = get_settings()
@@ -225,7 +225,7 @@ class AuditLogMiddleware(BaseHTTPMiddleware):
 
         if any(sensitive in path for sensitive in sensitive_paths):
             audit_logger.info(
-                f"[AUDIT] {request.method} {path} | "
+                f"[AUDIT] {request.method} {short_path(path)} | "
                 f"User: {user_id} | IP: {client_ip} | "
                 f"Status: {response.status_code} | Duration: {duration:.3f}s"
             )
@@ -1196,9 +1196,7 @@ async def lifespan(app: FastAPI):
     except Exception as e:
         logger.error("Could not read which keys of the partners are good: %s", e, exc_info=True)
 
-    # Force-build the middleware stack so BoundedRateLimiter is instantiated
-    # and its singleton reference is available for lifecycle management.
-    app.build_middleware_stack()
+    # The stack is there already: Starlette builds it for the first thing that the server asks, which is this.
     rate_limiter = BoundedRateLimiter.get_instance()
     if rate_limiter is not None:
         rate_limiter.start_cleanup()
@@ -1338,11 +1336,14 @@ if settings.debug:
         allowed_origins.append(f"https://{settings.ngrok_domain}")
 
 # Middleware stack: added in reverse execution order (last added = outermost = runs first).
-# Execution order: CORS → RateLimiter → AuditLog → HTTPSRedirect → CacheControl → SecurityHeaders → App
+# Execution order: CORS → RateLimiter → AuditLog → HTTPSRedirect → CacheControl → SecurityHeaders → BodyLimit → App
 #
 # CORS MUST be outermost so preflight OPTIONS and error responses always get CORS headers.
 
-# Add security headers middleware (innermost - runs last)
+# Refuse what is too large before it is read (innermost - runs last, and none of the others reads the body)
+app.add_middleware(BodyLimit)
+
+# Add security headers middleware
 app.add_middleware(SecurityHeadersMiddleware)
 
 # Add cache control middleware for Cloudflare edge caching
@@ -1547,12 +1548,7 @@ async def metrics(request: Request):
     scrapes succeed but the public-facing tunnel cannot leak request counts,
     endpoint paths, or load patterns to anonymous callers.
     """
-    import secrets as _secrets
-    auth = request.headers.get("authorization", "")
-    if not auth.lower().startswith("bearer "):
-        return Response(status_code=401)
-    token = auth[7:]
-    if not _secrets.compare_digest(token, get_settings().bot_api_key):
+    if not is_bot_key(bearer_of(request)):
         return Response(status_code=401)
     return Response(content=generate_latest(), media_type=CONTENT_TYPE_LATEST)
 
@@ -1594,6 +1590,8 @@ async def _who_opens(websocket: WebSocket) -> User | None:
 
     if not user_id:
         await websocket.close(code=4001)
+        return None
+    if not manager.is_of_somebody(websocket):
         return None
 
     # Check if access token has been revoked (logout)
@@ -1642,9 +1640,9 @@ async def websocket_orders(websocket: WebSocket):
 
     The limits of the address are looked at first: a page over them is never
     accepted. One that is has to send ``{"type": "auth", "token": "<JWT>"}``
-    as the first frame.  The token is validated and the DB is queried to
-    verify the user exists and is not banned.  Only after successful
-    authentication is the connection added to the broadcast manager, so
+    as the first frame, and until then a newer one can take its place.
+    The token is validated and the DB is queried to verify the user exists
+    and is not banned.  Only after successful authentication is the connection added to the broadcast manager, so
     unauthenticated clients never receive any order data.  Failed auth
     results in an immediate close with code 4001 (auth) or 4003 (banned),
     and too many pages of one person with 1008.  A page that is in is told
@@ -1664,7 +1662,7 @@ async def websocket_orders(websocket: WebSocket):
         user_id = user.discord_id
         if not await manager.connect(websocket, user_id, roles=roles_of(user), account_id=user.id):
             return
-        _WS_MAX_MSG_SIZE = 65536  # 64KB max per message
+        _WS_MAX_MSG_SIZE = 65536  # 64KB max per message, as in the server that runs this (--ws-max-size)
         try:
             await websocket.send_json({"type": "connected"})
             while True:
@@ -1674,10 +1672,10 @@ async def websocket_orders(websocket: WebSocket):
                     break
         except WebSocketDisconnect:
             pass
-        except RuntimeError:
-            # Once a send has found that the page is gone, or the server closed it, Starlette raises this in place of WebSocketDisconnect.
-            if websocket.application_state != WebSocketState.DISCONNECTED:
-                raise
+    except RuntimeError:
+        # Once a send has found that the page is gone, or the server closed it, Starlette raises this in place of WebSocketDisconnect.
+        if websocket.application_state != WebSocketState.DISCONNECTED:
+            raise
     finally:
         # Always, however it ends: what is left here counts for its address and for its person.
         manager.disconnect(websocket, user_id)

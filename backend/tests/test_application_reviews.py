@@ -147,7 +147,7 @@ async def test_the_bot_reads_the_ones_that_have_no_message(
     ours = [one for one in waiting.json() if one["application_id"] in (lost_id, shown, answered, waits)]
     assert [one["application_id"] for one in ours] == [lost_id, waits]
     assert ours[0] == told[0] and ours[0]["character_realm"] == "Mal'Ganis"  # what the notice said
-    assert (await client.get(f"{path}/waiting")).status_code == 422  # only the bot
+    assert (await client.get(f"{path}/waiting")).status_code == 401  # only the bot
 
 
 async def test_a_message_that_comes_after_the_answer_is_not_kept(kind, applied, bot_client, admin_client):

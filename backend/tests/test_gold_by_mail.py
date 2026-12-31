@@ -519,7 +519,7 @@ async def test_what_is_no_code_is_refused(side, paste, us):  # noqa: F811
     status, why = _refusal(await paste(us.bruno, "I sent it", side))
     assert status == 400 and why.startswith("This is not the code that goes here")
 
-    status, why = _refusal(await paste(us.bruno, SENT + "A" * 10_000_000, side))
+    status, why = _refusal(await paste(us.bruno, SENT + "A" * 100_000, side))
     assert status == 400 and why.startswith("This is too long to be a code of the addon")
 
 

@@ -42,7 +42,7 @@ class InitiatePaymentRequest(BaseModel):
     advertiser_id: UUID
     amount: int = Field(..., gt=0, le=999_999_999)
     notes: str | None = None
-    order_ids: list[UUID] | None = None
+    order_ids: list[UUID] | None = Field(None, max_length=5000)  # as many as fit in a request
 
 
 class InitiatePaymentResponse(BaseModel):

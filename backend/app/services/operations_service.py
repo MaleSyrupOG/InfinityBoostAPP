@@ -122,6 +122,13 @@ def team_of(order: Order) -> list[tuple[str, OrderBooster]]:
 WITH_TEAM = selectinload(Order.order_boosters).selectinload(OrderBooster.booster)
 
 
+MAX_EVIDENCE = 20  # as many as the pictures of an order
+
+
+async def count_evidence(db: AsyncSession, dispute_id: uuid.UUID) -> int:
+    return await db.scalar(select(func.count(DisputeEvidence.id)).where(DisputeEvidence.dispute_id == dispute_id))
+
+
 class OperationsService:
     """Service for operations management."""
 
@@ -441,6 +448,12 @@ class OperationsService:
         db.add(msg)
         await db.flush()
         return msg
+
+    async def refuse_more_evidence(self, db: AsyncSession, dispute_id: uuid.UUID) -> None:
+        """Before the file is saved. The dispute is locked until the commit: two at once could both be the last one."""
+        await db.execute(select(Dispute.id).where(Dispute.id == dispute_id).with_for_update())
+        if await count_evidence(db, dispute_id) >= MAX_EVIDENCE:
+            raise ValueError(f"Maximum {MAX_EVIDENCE} files per dispute")
 
     async def add_dispute_evidence(
         self,

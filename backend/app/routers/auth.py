@@ -8,7 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
 
 from app.config import get_settings
-from app.middleware import rate_limit_auth, _extract_client_ip
+from app.middleware import counted_as, rate_limit_auth, _extract_client_ip
 from app.database import get_db
 from app.models.user import User, UserRole
 from app.owner import is_owner, with_admin
@@ -79,7 +79,8 @@ async def discord_callback(
         raise HTTPException(status_code=400, detail="Invalid or expired OAuth state")
 
     # Check if IP is locked out
-    if login_tracker.is_locked_out(client_ip):
+    who = counted_as(request)
+    if login_tracker.is_locked_out(who):
         raise HTTPException(
             status_code=429,
             detail="Too many failed login attempts. Please try again later."
@@ -91,7 +92,7 @@ async def discord_callback(
         discord_access_token = tokens["access_token"]
     except HTTPException:
         # Record failed attempt
-        login_tracker.record_attempt(client_ip, success=False)
+        login_tracker.record_attempt(who, success=False)
         raise
 
     # Get Discord user info
@@ -185,7 +186,7 @@ async def discord_callback(
         await redis_client.setex(f"discord_token:{jti}", 86400, discord_access_token)
 
     # Record successful login
-    login_tracker.record_attempt(client_ip, success=True)
+    login_tracker.record_attempt(who, success=True)
 
     # Audit log: user login
     from app.services.audit_service import log_audit_event

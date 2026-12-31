@@ -111,8 +111,8 @@ def _og_html(
     )
 
 
-async def _cached_og(cache_key: str, builder) -> Response:
-    """Return cached OG HTML or generate and cache it."""
+async def _cached_og(cache_key: str, path: str, builder) -> Response:
+    """Return cached OG HTML or generate and cache it. What does not exist gets the one of the platform, and is not kept: an id can be any one."""
     try:
         cached = await redis_client.get(cache_key)
         if cached:
@@ -121,6 +121,8 @@ async def _cached_og(cache_key: str, builder) -> Response:
         pass
 
     html = await builder()
+    if html is None:
+        return Response(content=_generic_og(path), media_type="text/html")
 
     try:
         await redis_client.set(cache_key, html, ex=OG_CACHE_TTL)
@@ -214,7 +216,7 @@ async def og_service(service_id: UUID, db: AsyncSession = Depends(get_db)):
         )
         row = result.first()
         if not row or not row.is_active:
-            return _generic_og(f"service/{service_id}")
+            return None
 
         title = f"{row.name} | Infinity Boost"
         desc = row.plain_description or (row.description[:300] if row.description else DEFAULT_DESCRIPTION)
@@ -222,7 +224,7 @@ async def og_service(service_id: UUID, db: AsyncSession = Depends(get_db)):
         canonical = f"{BASE_URL}/service/{service_id}"
         return _og_html(title, desc, image, canonical, canonical)
 
-    return await _cached_og(cache_key, _build)
+    return await _cached_og(cache_key, f"service/{service_id}", _build)
 
 
 @router.get("/og/bundle/{bundle_id}")
@@ -233,7 +235,7 @@ async def og_bundle(bundle_id: UUID, db: AsyncSession = Depends(get_db)):
     async def _build():
         row = await marketing_service.get_bundle_by_id(db, bundle_id, public=True)
         if not row or not row.is_active:
-            return _generic_og(f"bundle/{bundle_id}")
+            return None
 
         title = f"{row.name} | Bundle Deal | Infinity Boost"
         desc = row.description or f"Save gold with the {row.name} bundle deal from Infinity Boost."
@@ -241,7 +243,7 @@ async def og_bundle(bundle_id: UUID, db: AsyncSession = Depends(get_db)):
         canonical = f"{BASE_URL}/bundle/{bundle_id}"
         return _og_html(title, desc, image, canonical, canonical)
 
-    return await _cached_og(cache_key, _build)
+    return await _cached_og(cache_key, f"bundle/{bundle_id}", _build)
 
 
 @router.get("/og/booster/{booster_id}")
@@ -257,12 +259,12 @@ async def og_booster(booster_id: UUID, db: AsyncSession = Depends(get_db)):
         )
         row = result.first()
         if not row or not row.discord_username:
-            return _generic_og(f"boosters/{booster_id}")
+            return None
 
         # Only serve booster-specific OG for users who are actually boosters
         roles = row.roles or []
         if "booster" not in roles:
-            return _generic_og(f"boosters/{booster_id}")
+            return None
 
         name = row.discord_username
         title = f"{name} — Booster Profile | Infinity Boost"
@@ -270,7 +272,7 @@ async def og_booster(booster_id: UUID, db: AsyncSession = Depends(get_db)):
         canonical = f"{BASE_URL}/boosters/{booster_id}"
         return _og_html(title, desc, DEFAULT_IMAGE, canonical, canonical)
 
-    return await _cached_og(cache_key, _build)
+    return await _cached_og(cache_key, f"boosters/{booster_id}", _build)
 
 
 @router.get("/og/{path:path}")

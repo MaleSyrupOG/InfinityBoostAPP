@@ -83,11 +83,13 @@ test.describe('Live connection', () => {
 
 /**
  * The dashboard of somebody, whose orders are only read again when the live connection says so. Its clock moves when a test says it, once
- * the page is in. `server.takes`: if it takes the pages that ask from now on. `refuses`: when it says no.
+ * the page is in. `server.takes`: if it takes the pages that ask from now on. `refuses`: when it says no. `luck`: how much of the part of
+ * its wait that is left to chance it gets, from none to all of it.
  */
-async function openDashboard(page: Page, refuses: 'at once' | 'once it knows who it is') {
+async function openDashboard(page: Page, refuses: 'at once' | 'once it knows who it is', luck = 0.999999) {
   const server = { takes: true, asked: 0, reads: 0, socket: undefined as WebSocketRoute | undefined };
   await page.clock.install();
+  await page.addInitScript((luck) => { Math.random = () => luck; }, luck);
   await mockApi(page);
   await page.routeWebSocket('**/ws/orders', (ws) => {
     server.asked += 1;
@@ -145,6 +147,16 @@ test.describe('A page that the server does not take', () => {
       }
     });
   }
+
+  test('does not come back at the same moment as the others: it can wait half as long', async ({ page }) => {
+    const server = await openDashboard(page, 'at once', 0);
+    await loseIt(page, server);
+
+    for (const seconds of [0.5, 1, 2, 4, 8, 16, 30, 30]) {
+      await asksAgainAfter(page, server, seconds);
+      await expect.poll(() => connections(page)).toBe(0);
+    }
+  });
 
   test('reads its data once a minute, and not each time that it asks', async ({ page }) => {
     const server = await openDashboard(page, 'once it knows who it is');

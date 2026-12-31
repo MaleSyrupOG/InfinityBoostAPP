@@ -5,7 +5,7 @@ What both ask is asked once. Then each one has its own part. The names of the re
 from datetime import datetime
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from app.models.user import BOOSTER_SPECIALTIES
 from app.schemas.advertiser_application import AdvertiserApplicationResponse
@@ -38,7 +38,7 @@ def _link(value: str | None, site: str) -> str | None:
 class BoosterPart(BaseModel):
     model_config = ConfigDict(strict=True)
 
-    specialties: list[str]
+    specialties: list[str] = Field(max_length=len(BOOSTER_SPECIALTIES))
     raiderio_url: str | None = None
     warcraftlogs_url: str | None = None
 
@@ -66,7 +66,7 @@ class BoosterPart(BaseModel):
 class AdvertiserPart(BaseModel):
     model_config = ConfigDict(strict=True)
 
-    languages: list[str]
+    languages: list[str] = Field(max_length=50)
     previous_communities: str | None = None
     why_join: str
 

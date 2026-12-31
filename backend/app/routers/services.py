@@ -18,6 +18,7 @@ from datetime import datetime, timezone
 logger = logging.getLogger(__name__)
 
 from app.database import get_db
+from app.list_pages import Search
 from app.redis import redis_client
 from app.upload_validation import validate_image_upload
 
@@ -74,7 +75,7 @@ async def list_services(
     category: ServiceCategory | None = None,
     game_id: UUID | None = None,
     active_only: bool = True,
-    search: str | None = None,
+    search: Search = None,
     price_min: int | None = Query(None, ge=0, le=999_999_999),
     price_max: int | None = Query(None, ge=0, le=999_999_999),
     region: str | None = None,
@@ -90,13 +91,13 @@ async def list_services(
     if region not in valid_regions:
         region = "eu"
 
-    # Normalize search case for cache key (ILIKE is case-insensitive)
-    cache_search = search.lower() if search else None
-    cache_key = f"services:list:{category}:{game_id}:{active_only}:{cache_search}:{price_min}:{price_max}:{region}"
+    # What everybody asks for in the same few ways is kept. A search or a price is of who writes it, and there is no end of them.
+    is_kept = search is None and price_min is None and price_max is None
+    cache_key = f"services:list:{category}:{game_id}:{active_only}:{region}"
 
     # Try cache first (gracefully degrade if Redis unavailable)
     try:
-        cached = await redis_client.get(cache_key)
+        cached = await redis_client.get(cache_key) if is_kept else None
         if cached:
             return json.loads(cached)
     except Exception as e:
@@ -144,11 +145,12 @@ async def list_services(
 
     response_data = [CatalogueService.model_validate(s).model_dump(mode="json") for s in services]
 
-    # Cache for 1 hour
-    try:
-        await redis_client.setex(cache_key, 3600, json.dumps(response_data))
-    except Exception as e:
-        logger.error("Failed to cache services: %s", e, exc_info=True)
+    # Cache for 1 hour. The id of a game that does not exist can be any one
+    if is_kept and (services or not game_id):
+        try:
+            await redis_client.setex(cache_key, 3600, json.dumps(response_data))
+        except Exception as e:
+            logger.error("Failed to cache services: %s", e, exc_info=True)
 
     return response_data
 
@@ -201,10 +203,11 @@ async def list_categories(
 
     response_data = [c.model_dump() for c in categories]
 
-    try:
-        await redis_client.setex(cache_key, 300, json.dumps(response_data))
-    except Exception as e:
-        logger.error("Failed to cache categories: %s", e, exc_info=True)
+    if counts or not game_id:  # as above
+        try:
+            await redis_client.setex(cache_key, 300, json.dumps(response_data))
+        except Exception as e:
+            logger.error("Failed to cache categories: %s", e, exc_info=True)
 
     return response_data
 

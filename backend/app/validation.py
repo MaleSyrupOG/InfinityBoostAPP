@@ -148,14 +148,19 @@ def validate_url(value: str, allowed_domains: list[str] | None = None) -> str:
     return stripped
 
 
-def validate_dict_size(value: dict | None, max_bytes: int = 10240) -> dict | None:
-    """Validate that a dict's JSON serialization does not exceed max_bytes."""
+def validate_dict_size(value: dict | list | None, max_bytes: int = 10240) -> dict | list | None:
+    """Validate that a dict's JSON serialization does not exceed max_bytes. Or a list's."""
     if value is None:
         return value
     serialized = json.dumps(value, separators=(",", ":"))
     if len(serialized.encode("utf-8")) > max_bytes:
         raise ValueError(f"Data too large (max {max_bytes} bytes)")
     return value
+
+
+# What goes whole in a column of JSON, which has no size of its own. A list has a length too: its size is looked at once all of it is read.
+SmallDict = Annotated[dict, AfterValidator(validate_dict_size)]
+SmallTexts = Annotated[list[str], Field(max_length=500), AfterValidator(validate_dict_size)]
 
 
 # A null character, and half of one that is written with two, such as an emoji that was cut.

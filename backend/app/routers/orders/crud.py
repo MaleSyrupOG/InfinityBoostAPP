@@ -35,7 +35,7 @@ from app.services.notification_service import STATUS_MESSAGES, order_page, send_
 from app.services.order_notices import announce_booster, announce_submitted_payment, open_payment_ticket
 from app.services.order_service import (
     bundle_contents, charge_order_total, generate_order_number, given_before, pay_with_balance, refuse_another_price,
-    refuse_more_requests, sell_bundle, sold_as_column, team_for,
+    refuse_more_requests, refuse_more_unpaid, sell_bundle, sold_as_column, team_for,
 )
 from app.services.assignment_service import log_assignment, refuse_if_finished, refuse_unfit_booster
 from app.services.audit_service import log_order_event
@@ -437,6 +437,7 @@ async def create_order(
         expected_to_pay=data.expected_to_pay,
     )
     total_gold, loyalty = payment.to_pay, payment.loyalty
+    await refuse_more_unpaid(db, user)
 
     if code and not code.affiliate:
         await use_friend_code(db, user, code.text)
