@@ -173,6 +173,27 @@ for (const where of ['form', 'header']) test(`who writes a Custom Order and sign
   expect(await page.evaluate(() => JSON.stringify([{ ...sessionStorage }, { ...localStorage }]))).not.toContain('Árthás');
 });
 
+for (const where of ['in a computer that is busy', 'in another tab, as the app of Discord does on a phone']) test(`what they wrote is there too when they come back ${where}`, async ({ page }) => {
+  // A browser ends a page that is slow to leave, and what it does at the last moment is not done
+  await page.addInitScript(() => window.addEventListener('pagehide', () => { const since = Date.now(); while (Date.now() - since < 1500); }));
+  await page.context().route('https://discord.com/**', (route) => route.fulfill({ contentType: 'text/html', body: 'Discord asks' }));
+  const answers = { '/auth/oauth-state': { state: 'nonce-1' }, 'POST /auth/discord': { access_token: 'token', refresh_token: 'again', user: BUYER } };
+  await open(page, '/services?category=custom_order', { user: null, answers });
+  await page.getByPlaceholder('Your character name').fill('Árthás');
+  await sayWhere(page, { region: 'US', faction: 'Horde' });
+  await page.getByRole('button', { name: 'Sign In to Order' }).click();
+  await expect(page).toHaveURL(/^https:\/\/discord\.com\//);
+
+  const back = where.includes('another tab') ? await page.context().newPage() : page;
+  if (back !== page) await open(back, '/legal', { user: null, answers });
+  await back.route('http://localhost:8000/auth/me', (route) => route.fulfill({ json: BUYER }));
+  await back.goto('/auth/callback?code=code&state=nonce-1');
+
+  await expect(back.getByPlaceholder('Your character name')).toHaveValue('Árthás');
+  await expect(back.getByRole('radio', { name: 'Horde', exact: true })).toBeChecked();
+  expect(await back.evaluate(() => JSON.stringify([{ ...sessionStorage }, { ...localStorage }]))).not.toContain('Árthás');
+});
+
 test('who signs out with a Custom Order that is half written leaves nothing of it in the browser', async ({ page }) => {
   await open(page, '/services?category=custom_order', { answers: { '/auth/logout': {} } });
   await page.getByPlaceholder('Your character name').fill('Árthás');

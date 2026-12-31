@@ -13,6 +13,7 @@ import Field from '../components/ui/Field'
 import type { Region } from '../types/region'
 import { apiReason } from '../utils/apiError'
 import { categoryIcon } from '../utils/categories'
+import { DRAFT } from '../utils/security'
 
 const EMPTY = {
   title: '',
@@ -26,8 +27,7 @@ const EMPTY = {
 
 const SEND = 'btn-primary w-full py-4 text-lg inline-flex items-center justify-center gap-2'
 
-/** What somebody had written when they went to sign in. Only this tab keeps it, and only until they are back. */
-const DRAFT = 'custom_order_draft'
+/** What somebody had written when they went to sign in. */
 function draft(): typeof EMPTY {
   try {
     return { ...EMPTY, ...JSON.parse(sessionStorage.getItem(DRAFT) ?? '{}') }
@@ -49,13 +49,12 @@ export default function CustomOrderForm({ region, onRegionChange }: CustomOrderF
   useEffect(() => {
     if (isAuthenticated) sessionStorage.removeItem(DRAFT)
   }, [isAuthenticated])
-  // The header has a button to sign in too, so it is kept as they leave the website, whichever they press
-  useEffect(() => {
-    if (isAuthenticated) return
-    const keep = () => sessionStorage.setItem(DRAFT, JSON.stringify(customOrderForm))
-    window.addEventListener('pagehide', keep)
-    return () => window.removeEventListener('pagehide', keep)
-  }, [isAuthenticated, customOrderForm])
+  // Kept as they write it: a browser does not wait for what a page wants to save when it is left
+  const change = (what: Partial<typeof EMPTY>) => {
+    const now = { ...customOrderForm, ...what }
+    setCustomOrderForm(now)
+    if (!isAuthenticated) sessionStorage.setItem(DRAFT, JSON.stringify(now))
+  }
 
   const askFor = useOrderId('custom')
   const goToOrder = useGoToOrder()
@@ -80,7 +79,7 @@ export default function CustomOrderForm({ region, onRegionChange }: CustomOrderF
   ].filter((name) => name !== false)
   const write = (name: 'title' | 'category' | 'budget' | 'characterName' | 'realm' | 'description') => ({
     value: customOrderForm[name],
-    onChange: ({ target }: ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) => setCustomOrderForm({ ...customOrderForm, [name]: target.value }),
+    onChange: ({ target }: ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) => change({ [name]: target.value }),
   })
   const Icon = categoryIcon('custom_order')
 
@@ -150,7 +149,7 @@ ${customOrderForm.description}
           </Field>
 
           <Choice id="custom-region" name="Region" options={regionOptions()} value={region ?? ''} onChange={onRegionChange} />
-          <Choice id="custom-faction" name="Faction" options={FACTIONS} value={customOrderForm.faction} onChange={(faction) => setCustomOrderForm({ ...customOrderForm, faction })} />
+          <Choice id="custom-faction" name="Faction" options={FACTIONS} value={customOrderForm.faction} onChange={(faction) => change({ faction })} />
 
           <div className="sm:col-span-2">
             <Field label="Details" required>

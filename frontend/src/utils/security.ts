@@ -4,7 +4,11 @@ const SIGN_INS_KEY = 'oauth_sign_ins'
 /** As long as the API waits for one (generate_oauth_state in backend/app/routers/auth.py). */
 const SIGN_IN_MS = 10 * 60 * 1000
 
-interface SignIn { state: string; to: string; at: number }
+interface SignIn { state: string; to: string; at: number; draft?: string }
+
+/** What somebody has written in a Custom Order before they sign in. Only their tab has it, until they are back. A sign-in takes it to the tab
+ *  that it comes back in. */
+export const DRAFT = 'custom_order_draft'
 
 function signIns(): SignIn[] {
   try {
@@ -46,7 +50,7 @@ export async function buildOAuthState(returnUrl: string): Promise<string> {
   const { authApi } = await import('../services/api/auth')
   const response = await authApi.generateOAuthState()
   const { state } = response.data
-  localStorage.setItem(SIGN_INS_KEY, JSON.stringify([...signIns(), { state, to: returnUrl, at: Date.now() }]))
+  localStorage.setItem(SIGN_INS_KEY, JSON.stringify([...signIns(), { state, to: returnUrl, at: Date.now(), draft: sessionStorage.getItem(DRAFT) ?? undefined }]))
   return state
 }
 
@@ -59,5 +63,6 @@ export function finishSignIn(state: string | null): string | null {
   const left = asked.filter((one) => one !== mine)
   if (left.length) localStorage.setItem(SIGN_INS_KEY, JSON.stringify(left))
   else localStorage.removeItem(SIGN_INS_KEY)
+  if (mine?.draft) sessionStorage.setItem(DRAFT, mine.draft)
   return mine ? sanitizeReturnUrl(mine.to) : null
 }
