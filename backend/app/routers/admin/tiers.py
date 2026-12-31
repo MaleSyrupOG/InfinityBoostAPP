@@ -15,7 +15,7 @@ from app.models.customer import ReferralRewardConfig
 from app.models.marketing import (
     AdvertiserTier, TierChangeTrigger, TierConfig, TierHistory,
     CustomerLoyaltyTier,
-    CUSTOMER_TIER_ORDER, normalize_customer_tier,
+    CUSTOMER_TIER_ORDER, TIER_ORDER, normalize_customer_tier,
 )
 from app.config import get_settings
 from app.owner import refuse_to_touch
@@ -245,7 +245,7 @@ async def evaluate_advertiser_tier(
     admin: User = require_permission(MANAGE_TIERS),
     db: AsyncSession = Depends(get_db),
 ):
-    """Manually evaluate an advertiser's tier based on 30-day metrics."""
+    """Manually evaluate an advertiser's tier based on 30-day metrics (promote only, no demotion)."""
     result = await db.execute(select(User).where(User.id == user_id))
     user = result.scalar_one_or_none()
     if not user:
@@ -254,11 +254,11 @@ async def evaluate_advertiser_tier(
     if not has_role(user, "advertiser"):
         raise HTTPException(status_code=400, detail="User is not an advertiser")
 
-    current_tier = user.advertiser_tier
+    current_tier = AdvertiserTier(user.advertiser_tier)
     evaluated_tier = await tier_service.evaluate_advertiser(db, user_id)
 
     changed = False
-    if evaluated_tier != current_tier:
+    if TIER_ORDER.index(evaluated_tier) > TIER_ORDER.index(current_tier):
         await tier_service.assign_tier(
             db=db,
             user_id=user_id,

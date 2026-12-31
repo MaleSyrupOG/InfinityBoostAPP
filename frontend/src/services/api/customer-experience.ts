@@ -73,9 +73,6 @@ export const customerExperienceApi = {
   getFavorites: () => api.get<OrderFavorite[]>('/customer/favorites'),
   createFavorite: (data: CreateFavoriteData) => api.post<OrderFavorite>('/customer/favorites', data),
   deleteFavorite: (id: string) => api.delete(`/customer/favorites/${id}`),
-  /** `order_id`: see useOrderId. */
-  reorderFromFavorite: (favoriteId: string, order_id?: string) =>
-    api.post(`/customer/favorites/${favoriteId}/reorder`, null, { params: { order_id } }),
 
   // Live Tracking
   getTracking: (orderId: string) => api.get<LiveTracking>(`/orders/${orderId}/tracking`),

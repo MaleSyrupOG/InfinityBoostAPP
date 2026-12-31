@@ -145,27 +145,18 @@ async def test_the_name_of_a_custom_order(customer_client, admin_client, bot_cli
     assert names == {"[Custom] I'd do <b>all</b> & more"}
 
 
-@pytest.mark.parametrize("what", ["a service", "a custom order", "an admin", "an advertiser", "a favourite"])
+@pytest.mark.parametrize("what", ["a service", "a custom order", "an admin", "an advertiser"])
 async def test_the_same_order_asked_twice_is_still_one(
     what, customer_client, admin_client, advertiser_client, customer_user, test_service, db_session, told, monkeypatch,  # noqa: F811
 ):
     """What is asked comes with codes, and what is compared with it does not."""
-    from app.models.customer_experience import OrderFavorite
-
     async def in_the_server(discord_id):
         return None
     monkeypatch.setattr("app.routers.advertiser.refuse_outside_the_server", in_the_server)
     asked = {**CHARACTER, "notes": WROTE, "order_id": str(uuid.uuid4())}
     booked = {**asked, "service_id": str(test_service.id), "customer_discord_id": customer_user.discord_id, "total_gold": 5000}
-    favourite = OrderFavorite(user_id=customer_user.id, service_id=test_service.id, name="Mine", **CHARACTER)
-    db_session.add(favourite)
-    await db_session.commit()
 
     async def send(**changes):
-        if what == "a favourite":
-            return await customer_client.post(
-                f"/customer/favorites/{favourite.id}/reorder", params={"notes": WROTE, "order_id": asked["order_id"], **changes},
-            )
         who, path, body = {
             "a service": (customer_client, "/orders/", {**asked, "service_id": str(test_service.id)}),
             "a custom order": (customer_client, "/orders/", asked), "an admin": (admin_client, "/admin/orders", booked),

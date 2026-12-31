@@ -31,7 +31,6 @@ interface CustomerDispute {
   subject: string
   description: string
   status: string
-  priority: number
   resolution_type: string | null
   resolution_notes: string | null
   refund_amount: number | null
@@ -59,12 +58,6 @@ const DISPUTE_CATEGORIES = [
   { value: 'other', label: 'Other', description: 'Other issue not listed above' },
 ]
 
-const PRIORITY_LABELS: Record<number, { color: string; label: string }> = {
-  1: { color: 'text-blue-400', label: 'Low' },
-  2: { color: 'text-orange-400', label: 'Medium' },
-  3: { color: 'text-red-400', label: 'High' },
-}
-
 export default function DisputesPage() {
   const { user, isAuthenticated, isUnread } = useAuth()
   const queryClient = useQueryClient()
@@ -74,7 +67,6 @@ export default function DisputesPage() {
   const [category, setCategory] = useState<string>('')
   const [subject, setSubject] = useState('')
   const [description, setDescription] = useState('')
-  const [priority, setPriority] = useState<number>(1)
   const [viewingId, setViewingId] = useState<string>()
   const [createFiles, setCreateFiles] = useState<File[]>([])
   const [uploadingEvidence, setUploadingEvidence] = useState(false)
@@ -108,7 +100,7 @@ export default function DisputesPage() {
 
   // Create dispute mutation
   const createDisputeMutation = useMutation({
-    mutationFn: (data: { order_id: string; category: string; subject: string; description: string; priority: number }) =>
+    mutationFn: (data: { order_id: string; category: string; subject: string; description: string }) =>
       operationsApi.createDispute(data),
     onSuccess: async (response) => {
       const disputeId = response?.data?.id
@@ -128,7 +120,6 @@ export default function DisputesPage() {
       setCategory('')
       setSubject('')
       setDescription('')
-      setPriority(1)
       setCreateFiles([])
       toast.success(response?.data?.discord_channel_id
         ? 'Dispute created'
@@ -210,7 +201,6 @@ export default function DisputesPage() {
       category,
       subject,
       description,
-      priority,
     })
   }
 
@@ -275,9 +265,6 @@ export default function DisputesPage() {
                 <div className="flex-1">
                   <div className="flex flex-wrap items-center gap-x-3 gap-y-1 mb-2">
                     <StatusBadge kind="dispute" status={dispute.status} />
-                    <span className={`text-xs ${PRIORITY_LABELS[dispute.priority]?.color}`}>
-                      {PRIORITY_LABELS[dispute.priority]?.label} Priority
-                    </span>
                     <span className="min-w-0 break-words text-xs text-gray-500">
                       <OrderNumber number={dispute.order_number} opens={dispute.can_open} /> · {soldAs(dispute)}
                     </span>
@@ -361,28 +348,6 @@ export default function DisputesPage() {
                     </option>
                   ))}
                 </select>
-              </div>
-
-              {/* Priority */}
-              <div>
-                <label className="block text-sm font-medium mb-2">Priority</label>
-                <div className="flex gap-4">
-                  {[1, 2, 3].map((p) => (
-                    <label key={p} className="flex items-center gap-2 cursor-pointer">
-                      <input
-                        type="radio"
-                        name="priority"
-                        value={p}
-                        checked={priority === p}
-                        onChange={() => setPriority(p)}
-                        className="form-radio"
-                      />
-                      <span className={PRIORITY_LABELS[p]?.color}>
-                        {PRIORITY_LABELS[p]?.label}
-                      </span>
-                    </label>
-                  ))}
-                </div>
               </div>
 
               {/* Subject */}
@@ -515,9 +480,6 @@ export default function DisputesPage() {
               <div className="min-w-0 break-words">
                 <div className="flex items-center gap-3 mb-2">
                   <StatusBadge kind="dispute" status={viewingDispute.status} />
-                  <span className={`text-xs ${PRIORITY_LABELS[viewingDispute.priority]?.color}`}>
-                    {PRIORITY_LABELS[viewingDispute.priority]?.label} Priority
-                  </span>
                 </div>
                 <h2 className="text-xl font-bold">{viewingDispute.subject}</h2>
               </div>

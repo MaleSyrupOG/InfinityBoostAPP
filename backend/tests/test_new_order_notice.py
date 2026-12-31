@@ -20,14 +20,14 @@ from app.models.order import Order, OrderStatus
 from app.websocket import manager
 from tests.test_payment_deadline import (  # noqa: F401  `clients` is a fixture
     _again_from_web, _bundle_from_web, _custom_from_web, _from_admin, _from_advertiser, _from_discord,
-    _from_favorite, _from_partner, _from_web, clients,
+    _from_partner, _from_web, clients,
 )
 from tests.test_websocket_manager import FakeSocket
 
 pytestmark = pytest.mark.asyncio(loop_scope="session")
 
 ROUTES = (
-    _from_web, _again_from_web, _bundle_from_web, _custom_from_web, _from_favorite,
+    _from_web, _again_from_web, _bundle_from_web, _custom_from_web,
     _from_discord, _from_advertiser, _from_partner, _from_admin,
 )
 every_route = pytest.mark.parametrize("create", ROUTES, ids=lambda create: create.__name__)

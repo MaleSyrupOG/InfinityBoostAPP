@@ -617,15 +617,22 @@ async def test_the_customer_reads_once_what_goes_back_and_how(api, tickets, cust
     assert "balance" not in str(tickets[0].sent[0].embed.to_dict())
 
 
-async def test_a_customer_for_whom_an_admin_opened_it_opens_their_order(api, tickets, customer_member, booster_member):  # noqa: F811
-    """The dispute is not in their list, and its page is not for them. The booster it is about reads it."""
-    await resolved(for_customer="5,000g goes back to you", customer_page=f"/lookup?order={NUMBER}")
+async def test_a_warning_says_what_it_is_and_no_suspension(api, tickets, booster_member):  # noqa: F811
+    """A dispute suspends nobody. Whoever is suspended is so in Users, and the ban says it."""
+    await resolved(resolution_notes="They came late")
     await finish(tickets[0])
 
-    theirs = customer_member.dms[0]["embed"]
-    assert theirs.url == f"https://app.test/lookup?order={NUMBER}" and "/disputes" not in str(theirs.to_dict())
-    for embed in (booster_member.dms[0]["embed"], tickets[0].sent[0].embed):
-        assert embed.url == "https://app.test/disputes?dispute=d-1"
+    theirs = booster_member.dms[0]["embed"]
+    assert embed_fields(theirs) == {"Action": "Booster Warning"}
+    assert theirs.footer.text == "Please review our guidelines to avoid future issues."
+
+
+async def test_the_channel_of_a_dispute_says_no_priority(dispute, fake_guild):  # noqa: F811
+    """Nobody chooses it."""
+    assert await dispute("111") == 200
+
+    opened, _ = fake_guild.created[0]["channel"].sent
+    assert "Priority" not in embed_fields(opened.embed) and opened.embed.color == discord.Color.blue()
 
 
 async def test_the_channel_closes_also_when_discord_refuses_its_message(api, tickets, monkeypatch):  # noqa: F811

@@ -21,6 +21,7 @@ import pytest
 from sqlalchemy import func, select, update
 
 from app.models.audit import AuditLog
+from app.models.marketing import Affiliate
 from app.models.notification import AdminNotice, Notification
 from app.models.order import Order, OrderStatus
 from app.models.raid import RaidRun
@@ -94,6 +95,24 @@ async def test_the_page_of_the_order_cancels_it_too(schedule, pays, web, db_sess
     answer = await web(who, "POST", f"/orders/{order.id}/cancel")
 
     assert answer.status_code == 200 and answer.json()["refund"]["status"] == "pending", answer.text
+
+
+async def test_the_balance_of_an_affiliate_pays_first_what_they_owe(schedule, buys, eva, at, db_session):  # noqa: F811
+    run = await schedule()
+    db_session.add(theirs := Affiliate(user_id=eva.id, referral_code="SEAT2026", available_balance=400_000))
+    await db_session.commit()
+    await buys(eva, run, use_affiliate_balance=True)
+    await db_session.execute(update(Affiliate).where(Affiliate.id == theirs.id).values(owes=150_000))
+    await db_session.commit()
+    seat = (await at("web", eva, "GET", run)).json()["seat"]
+    assert (seat["balance_used"], seat["affiliate_balance_used"]) == (400_000, 400_000)  # the question before it says it with this
+
+    assert (await at("web", eva, "POST", run, "seat/cancel")).status_code == 200
+
+    await db_session.refresh(theirs)
+    assert (theirs.available_balance, theirs.owes) == (250_000, 0)
+    said = await db_session.scalar(select(Notification.message).where(Notification.user_id == eva.id, Notification.title == "Seat Cancelled"))
+    assert said.endswith("is cancelled. 250,000g of balance is in your account again, and 150,000g paid what you owed as an affiliate.")
 
 
 @BOTH

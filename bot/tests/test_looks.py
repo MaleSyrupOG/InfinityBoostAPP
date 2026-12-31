@@ -95,6 +95,15 @@ def test_the_same_thing_has_the_same_name_on_the_web():
         assert getattr(looks, name) == re.search(rf"^export const {name} = '(.+)'$", STATUS, re.M)[1], name
 
 
+def test_what_nobody_takes_back_asks_the_same_on_both_sides():
+    """The title, what it says and its button. What changes in each one is filled in where it is asked."""
+    asked = re.search(r"^export const QUESTIONS = \{$(.*?)^\}", STATUS, re.S | re.M)[1]
+    web = {name: looks.Question(*words) for name, *words in re.findall(r"^  (\w+): \{\s+title: '([^']+)',\s+message: '([^']+)',\s+yes: '([^']+)',?\s+\},$", asked, re.M)}
+
+    assert web == looks.QUESTIONS and len(web) == 3
+    assert looks.WITH_NOTES == re.search(r"^export const WITH_NOTES = '(.+)'$", STATUS, re.M)[1]
+
+
 def test_what_a_booster_does_is_called_as_the_services():
     names = dict(re.findall(r"^  (\w+): '([^']+)',$", re.search(r"^export const CATEGORY_DISPLAY.*?^\}", CATEGORIES, re.S | re.M)[0], re.M))
 

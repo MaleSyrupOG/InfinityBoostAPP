@@ -91,6 +91,7 @@ export default function SeatOfOrder({ order, seat, isTheirs, why, onChange }: {
   const back = [
     order.gold_paid > 0 && `An admin gives you your ${formatGold(order.gold_paid)} back in the game.`,
     balance > 0 && `You have your ${formatGold(balance)} of balance again at once.`,
+    !!order.affiliate_balance_used && 'If you owe gold as an affiliate, your affiliate balance pays that first.',
     order.status === 'pending' && order.payment_submitted_at && !order.gold_paid && 'If you sent its gold already, an admin gives it back when it arrives.',
   ].filter(Boolean).join(' ')
 

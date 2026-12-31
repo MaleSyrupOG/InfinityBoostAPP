@@ -260,17 +260,13 @@ def every_way(admin_client, customer_client, advertiser_client, bot_client, test
         monkeypatch.setattr(f"app.routers.{module}.refuse_outside_the_server", in_the_server)
     service = str(test_service.id)
 
-    async def favourite():
-        saved = await _ok(customer_client.post("/customer/favorites", json={**CHARACTER, "name": "Again", "service_id": service}))
-        return await _ok(customer_client.post(f"/customer/favorites/{saved['id']}/reorder"))
-
     async def file():
         row = f"service_name,character_name,character_realm,region,faction,customer_discord_id\n" \
               f"{test_service.name},Imported,Silvermoon,eu,horde,{customer_user.discord_id}\n"
         await _ok(admin_client.post("/admin/bulk-import/orders", files={"file": ("orders.csv", row, "text/csv")}))
         return {"order_number": await db_session.scalar(select(Order.order_number).where(Order.character_name == "Imported"))}
     return {
-        "the order window": lambda: _ok(_order(customer_client, test_service)), "a favourite": favourite, "a file": file,
+        "the order window": lambda: _ok(_order(customer_client, test_service)), "a file": file,
         "an advertiser": lambda: _ok(advertiser_client.post("/advertiser/orders", json={
             **CHARACTER, "service_id": service, "customer_discord_id": customer_user.discord_id, "total_gold": 70_000,
         })),
@@ -281,7 +277,7 @@ def every_way(admin_client, customer_client, advertiser_client, bot_client, test
     }
 
 
-@pytest.mark.parametrize("way", ["the order window", "a favourite", "a file", "an advertiser", "Discord"])
+@pytest.mark.parametrize("way", ["the order window", "a file", "an advertiser", "Discord"])
 async def test_every_order_that_has_to_be_paid_gets_one(way, every_way, add, db_session):
     await add()
 

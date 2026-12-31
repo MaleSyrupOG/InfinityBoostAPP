@@ -124,6 +124,8 @@ async def write_down(
         write_down_late_gold(order, data.gold_amount)
     elif data.type == TransactionType.PAYMENT:
         write_down_gold(order, data.gold_amount)
+        if order.status == OrderStatus.COMPLETED and not await all_went_back(db, order):  # its gold can be back in it: an affiliate goes first
+            await marketing_service.give_commission_again(db, order)
         reward = await pay_reward(db, order)  # the order can be completed already
     elif data.type == TransactionType.REFUND:
         order.gold_paid -= data.gold_amount  # there is as much: refuse_refund_of_more

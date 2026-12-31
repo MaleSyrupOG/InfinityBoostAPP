@@ -4,7 +4,7 @@ Covers:
 - All of it is all the gold that was paid and all the balance that was used, also of an order that was paid only with balance
 - A part of it is gold first, then the milestone balance and then the one of an affiliate, as in a seat of a raid run
 - The customer reads how much comes back and how, on the web and in Discord, and an admin reads before what there is to give back, in the list of
-  the disputes and in the page of one. A customer for whom an admin opened it opens their order from there: the dispute is not in their list
+  the disputes and in the page of one. So does a customer for whom an admin opened it: it is one of theirs (test_dispute_rules.py)
 - The page of the order says to the admins how much gold a dispute gave back that nobody has written down as given: until then its customer
   cannot be deleted
 - Nobody gets more than they paid: a second dispute, a cancellation and the refund that an admin writes down count what went back already
@@ -298,7 +298,7 @@ async def test_the_customer_reads_what_comes_back_and_how(answer, says, paid_wit
     end, = told.of("dispute-resolved")
     # The boosters of the order are in the channel, and read how much. How it was paid is in the private message of the customer
     total = 100_000 if answer is FULL else 5_000
-    assert (end["refund_amount"], end["for_customer"], end["customer_page"]) == (total, says, None)
+    assert (end["refund_amount"], end["for_customer"]) == (total, says)
     mine = (await web(leo, "GET", "/operations/disputes/my")).json()["disputes"][0]
     page = (await web(leo, "GET", f"/operations/disputes/{mine['id']}")).json()
     assert (mine["refund_amount"], mine["refund_balance"]) == (total, total - min(total, 60_000))
@@ -318,13 +318,13 @@ async def test_an_admin_who_opened_it_for_the_customer_does_not_read_it_in_their
         return select(Notification.message, Notification.url).where(Notification.user_id == who.id, Notification.title.startswith("Dispute Resolved"))
 
     theirs, opens = (await db_session.execute(of(leo))).one()
-    assert "40,000g of balance is in your account again" in theirs and opens == f"/lookup?order={order.order_number}"
-    assert (await web(leo, "GET", f"/operations/disputes/{opened.json()['id']}")).status_code == 403
+    assert "40,000g of balance is in your account again" in theirs and opens == f"/disputes?dispute={opened.json()['id']}"
+    read = (await web(leo, "GET", f"/operations/disputes/{opened.json()['id']}")).json()["resolution"]
+    assert (read["refund_amount"], read["refund_balance"]) == (100_000, 40_000)
     ours, opens = (await db_session.execute(of(admin_user))).one()
     assert ours.endswith("has been resolved.") and opens == f"/disputes?dispute={opened.json()['id']}"
     end, = told.of("dispute-resolved")
     assert end["customer_discord_id"] == leo.discord_id and "40,000g of balance" in end["for_customer"]
-    assert end["customer_page"] == f"/lookup?order={order.order_number}"
 
 
 async def test_a_dispute_that_gives_nothing_back_says_nothing_of_it(paid_with, solve, told, db_session):  # noqa: F811

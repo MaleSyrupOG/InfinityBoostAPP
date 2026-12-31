@@ -19,7 +19,7 @@ from app.services.audit_service import log_audit_event
 from app.services.booster_stats import refresh_completed_counts
 from app.services.collected_notices import announce_cancelled, announce_lower_commission, what_the_customer_gets_back
 from app.services.collected_orders import collected_by
-from app.services.customer_tier_service import get_customer_completed_count
+from app.services.customer_tier_service import orders_that_count
 from app.services.dispute_refunds import all_went_back, balance_left
 from app.services.marketing_service import marketing_service
 from app.services.notification_service import notify_order_status_change
@@ -208,11 +208,11 @@ async def settle_completion(db: AsyncSession, order: Order) -> Earned:
     # Process advertiser tier: snapshot rate, accumulate gold, upgrade if threshold crossed
     await _process_advertiser_tier(db, order, earned, advertiser=_advertiser)
 
-    # Process customer loyalty tier: promote if lifetime order count crosses threshold
+    # Process customer loyalty tier: promote if the orders that count reach the next one
     await _process_customer_loyalty_tier(db, order, earned, customer=_customer)
 
     # Process customer milestones: reuse completed count to avoid duplicate query
-    _completed_count = await get_customer_completed_count(db, order.customer_id) if order.customer_id else None
+    _completed_count = await orders_that_count(db, order.customer_id) if order.customer_id else None
     await _process_customer_milestones(db, order, earned, completed_count=_completed_count, customer=_customer)
     return earned
 
@@ -240,7 +240,7 @@ async def settle_cancellation(
 async def give_balance_back(
     db: AsyncSession, order: Order, actor: User | None, actor_name: str | None, *, affiliate: int, loyalty: int,
 ) -> None:
-    """The balance that paid an order, or a part of it, is of its customer again."""
+    """The balance that paid an order, or a part of it, is of its customer again. The one of an affiliate pays what they owe first."""
     for source, amount, model, key, attr in (
         ("affiliate", affiliate, Affiliate, Affiliate.user_id, "available_balance"), ("loyalty", loyalty, User, User.id, "loyalty_balance"),
     ):
@@ -250,12 +250,15 @@ async def give_balance_back(
             select(model).where(key == order.customer_id).with_for_update(key_share=True)
             .execution_options(populate_existing=True)
         )).scalar_one()
-        balance = getattr(account, attr) + amount
-        setattr(account, attr, balance)
+        paid = 0
+        if source == "affiliate":
+            paid = order.paid_a_debt = account.credit(amount)
+        else:
+            account.loyalty_balance += amount
         await log_audit_event(
             db, action=AuditAction.REFUND_ISSUED, user=actor,
             user_name=None if actor else actor_name,
             resource_type="order", resource_id=str(order.id), resource_name=order.order_number,
             details={"type": f"{source}_balance_refund", "refunded_gold": amount,
-                     f"new_{source}_balance": balance},
+                     f"new_{source}_balance": getattr(account, attr), **({"paid_what_they_owed": paid} if paid else {})},
         )

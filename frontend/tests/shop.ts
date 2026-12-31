@@ -48,7 +48,6 @@ export async function open(page: Page, path: string, { user = BUYER, answers = {
     [`/services/${SERVICE.id}/price`]: { total_gold: 80000, full_price: 80000, sale_name: null }, '/marketing/bundles': { bundles: [BUNDLE] },
     '/marketing/bundles/bundle-1': BUNDLE, '/customer/characters': [], '/customer/favorites': [FAVOURITE], '/customer/boosters': [],
     '/customer/reviews': [], '/config/classes': [], 'GET /orders/': { orders: [], total: 0, page: 1, page_size: 20 }, 'POST /orders/': ORDER,
-    'POST /customer/favorites/fav-1/reorder': { success: true, order_id: ORDER.id, order_number: ORDER.order_number, total_gold: 80000 },
     [`/orders/lookup/${ORDER.order_number}`]: ORDER, [`/orders/${ORDER.id}/history`]: [], '/notifications/unread-count': { unread_count: 3 },
   };
   await page.route((url) => url.origin === 'http://localhost:8000', async (route) => {

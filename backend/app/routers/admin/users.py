@@ -11,6 +11,7 @@ from uuid import UUID
 
 from app.database import get_db
 from app.models.audit import AuditAction
+from app.models.marketing import Affiliate
 from app.models.order import Order
 from app.models.user import User, UserRole
 from app.owner import is_owner, refuse_to_touch
@@ -34,7 +35,16 @@ logger = logging.getLogger("app")
 router = APIRouter()
 
 
-@router.get("/users", response_model=list[UserResponse])
+class AffiliateAccount(BaseModel):
+    balance: int
+    owes: int  # of the commissions that were taken back after they had spent them
+
+
+class ListedUser(UserResponse):
+    affiliate: AffiliateAccount | None = None  # none: they are not one
+
+
+@router.get("/users", response_model=list[ListedUser])
 async def list_users(
     role: UserRole | None = None,
     page: int = Query(1, ge=1),
@@ -52,7 +62,9 @@ async def list_users(
     result = await db.execute(query)
     users = result.scalars().all()
 
-    return [UserResponse.model_validate(u) for u in users]
+    affiliates = {who: AffiliateAccount(balance=balance, owes=owes) for who, balance, owes in await db.execute(
+        select(Affiliate.user_id, Affiliate.available_balance, Affiliate.owes).where(Affiliate.user_id.in_([u.id for u in users])))}
+    return [ListedUser.model_validate(u).model_copy(update={"affiliate": affiliates.get(u.id)}) for u in users]
 
 
 async def _account(db: AsyncSession, user_id: UUID) -> User:
@@ -270,6 +282,11 @@ class Deletion(BaseModel):
     orders: dict[str, UUID]  # the ones that `open` names, by their number: what the web opens with each
     has_history: bool  # its orders, or anything else that stays without them
     balance: int  # what they have left to pay their orders, which goes with the account
+    owes: int  # as an affiliate, which nobody asks for after that
+
+
+async def _owes(db: AsyncSession, user: User) -> int:
+    return await db.scalar(select(Affiliate.owes).where(Affiliate.user_id == user.id)) or 0
 
 
 def _refuse_to_delete(user: User | None, admin: User) -> User:
@@ -295,7 +312,7 @@ async def before_deleting(
     named = select(Order.order_number, Order.id).where(Order.order_number.in_(re.findall(r"[\w-]+", " ".join(still_open))))
     return Deletion(
         open=still_open, orders=dict((await db.execute(named)).tuples().all()), has_history=await has_history(db, user),
-        balance=sum(await balances_of(db, user)),
+        balance=sum(await balances_of(db, user)), owes=await _owes(db, user),
     )
 
 
@@ -312,11 +329,11 @@ async def delete_user(
         raise HTTPException(409, f"This account cannot be deleted yet. {'. '.join(still_open)}.")
 
     name, discord_id, balance, kept = user.discord_username, user.discord_id, sum(await balances_of(db, user)), await has_history(db, user)
-    applications = await applications_shown(db, user)
+    owed, applications = await _owes(db, user), await applications_shown(db, user)
     files = await delete_account(db, user)
     await log_audit_event(
         db, AuditAction.USER_DELETED, admin, resource_type="user", resource_id=str(user_id), resource_name=DELETED_USER,
-        details={"history_kept": kept, **({"balance_lost": balance} if balance else {})},
+        details={"history_kept": kept, **({"balance_lost": balance} if balance else {}), **({"debt_forgotten": owed} if owed else {})},
     )
     await hold_back_the_sync(discord_id)
     await db.commit()

@@ -96,9 +96,9 @@ def reopens(fake_api):
 
 @pytest.fixture
 def press(fake_api, booster_member):
-    """Press a button of a DM. Tells what the bot answered in private."""
+    """Press a button of a DM, and the one of its question. Tells what the bot answered in private."""
     async def run(message, label):
-        said, acknowledged, asked = [], [], len(fake_api.calls)
+        said, acknowledged, questions, asked = [], [], [], len(fake_api.calls)
 
         async def defer(**kwargs):
             # Before anything else: after 3 seconds Discord says that the interaction failed.
@@ -109,12 +109,21 @@ def press(fake_api, booster_member):
             assert kwargs == {"ephemeral": True}
             said.append(content)
 
+        async def ask(content, *, view, ephemeral):
+            questions.append(view)
+
+        async def take_off(view):
+            return None
+
         interaction = SimpleNamespace(
-            user=booster_member, message=message,
-            response=SimpleNamespace(defer=defer), followup=SimpleNamespace(send=send),
+            user=booster_member, message=message, edit_original_response=take_off,
+            response=SimpleNamespace(defer=defer, send_message=ask), followup=SimpleNamespace(send=send),
         )
         button = next(b for b in AssignmentDecisionView(fake_api).children if b.label == label)
         await button.callback(interaction)
+        assert len(questions) == (label == "Decline")  # what it says: test_asks_first.py
+        for view in questions:
+            await view.children[0].callback(interaction)
         assert acknowledged == [True]
         return said
     return run

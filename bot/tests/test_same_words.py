@@ -335,7 +335,7 @@ async def test_my_payouts_promises_what_it_shows(api, fake_bot, booster_member, 
 EARNS = {
     "total_orders": 0, "completed_orders": 0, "commissions": {"not_done": 0, "waiting": 0, "paid": 0}, "current_tier": "Bronze",
     "current_rate_display": "17.5%",
-    "next_tier": {"name": "Silver", "rate_display": "21%", "how_to_reach": "9 completed orders in 30 days"},
+    "next_tier": {"name": "Silver", "rate_display": "21%", "how_to_reach": "9 completed orders in 30 days", "what_counts": "Orders of 10,000g or more count"},
 }
 
 
@@ -376,7 +376,8 @@ async def test_an_advertiser_gets_one_welcome_wherever_they_were_approved(approv
     text = str(on_the_web)
     assert "`/book-order`" in text and "`/ad-earnings`" in text and "/advertiser earnings" not in text
     assert "that you book" in text and "refer" not in text
-    assert ("17.5%" in text and "Silver (21%): 9 completed orders in 30 days" in text) is figures
+    assert ("17.5%" in text and "Silver (21%): 9 completed orders in 30 days. Orders of 10,000g or more count for your tier, and a smaller one pays you "
+            "the same rate" in text) is figures
     assert "https://app.test/advertiser/orders" in text
 
 

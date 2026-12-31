@@ -2,7 +2,8 @@ import PageTitle from '../../../components/PageTitle'
 import Avatar from '../../../components/Avatar'
 import { LinkedNumbers } from '../../../components/admin/OrderLink'
 import { formatDateTime, formatGold } from '../../../utils/format'
-import { useState, useMemo } from 'react'
+import { useState, useMemo, useEffect } from 'react'
+import { useSearchParams } from 'react-router'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { useAuth } from '../../../context/AuthContext'
 import { adminApi, SPECIALTIES, User } from '../../../services/api'
@@ -40,6 +41,15 @@ export default function UsersTab() {
     enabled: isAuthenticated && hasRole(user, 'admin'),
   })
   const { data: usersData, isLoading } = usersQuery
+
+  // The notice of a warning opens the one that it is about
+  const [searchParams, setSearchParams] = useSearchParams()
+  const asked = searchParams.get('user')
+  useEffect(() => {
+    if (!asked || !usersData) return
+    setSelectedUser(usersData.find(({ id }: User) => id === asked) ?? null)
+    setSearchParams({}, { replace: true })
+  }, [asked, usersData, setSearchParams])
 
   const banUserMutation = useMutation({
     mutationFn: ({ id, ban, reason }: { id: string; ban: boolean; reason?: string }) =>
@@ -454,6 +464,19 @@ export default function UsersTab() {
                   <span className="text-white font-mono text-xs">{selectedUser.referral_code}</span>
                 </DetailField>
               )}
+
+              {selectedUser.affiliate && (
+                <div className={selectedUser.affiliate.owes > 0 ? 'col-span-2' : undefined}>
+                  <DetailField label="Affiliate Balance">
+                    <span className="text-wow-gold">{formatGold(selectedUser.affiliate.balance)}</span>
+                    {selectedUser.affiliate.owes > 0 && (
+                      <span className="block text-sm text-orange-400">
+                        Owes {formatGold(selectedUser.affiliate.owes)}, of commissions that were taken back after they had used them. It comes off their next ones.
+                      </span>
+                    )}
+                  </DetailField>
+                </div>
+              )}
             </div>
 
             {/* Advertiser Tier Override */}
@@ -687,11 +710,12 @@ export default function UsersTab() {
 }
 
 /** What the admin has to know before: the rules are in backend/app/services/accounts.py. */
-function whatDeletingDoes({ has_history, balance }: { has_history: boolean; balance: number }, isBanned: boolean): string[] {
+function whatDeletingDoes({ has_history, balance, owes }: { has_history: boolean; balance: number; owes: number }, isBanned: boolean): string[] {
   return [
     'It takes out their name, picture, email, Battle.net tag, Discord ID and IP addresses, their characters, what they wrote, their applications, and their files and pictures. Of a review only its stars stay.',
     ...(has_history ? ['Their orders, the gold and the payouts stay as they are, under “Deleted user”.'] : []),
     ...(balance ? [`They lose the ${formatGold(balance)} of balance that they have left.`] : []),
+    ...(owes ? [`The ${formatGold(owes)} that they owe as an affiliate is forgotten.`] : []),
     ...(isBanned ? ['The ban here goes with the account. The one of the Discord server stays.'] : []),
     'They are taken out of the Discord server, but Discord keeps what is there: their messages, the ones of the bot that name them, the tickets and the copies of the tickets. Delete those by hand. What the addon saved on the computer of somebody else stays there too.',
     'If they sign in again, they start as somebody new.',

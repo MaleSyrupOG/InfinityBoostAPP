@@ -287,6 +287,17 @@ async def test_they_cancel_it_in_time_and_read_what_comes_back(shop, press, even
     assert yes.edit_original_response.call_args.kwargs["content"] == "Your seat in **RUN-12** is cancelled."
 
 
+@pytest.mark.parametrize("affiliate", [0, 40_000])
+async def test_the_question_says_that_the_balance_of_an_affiliate_pays_first_what_they_owe(affiliate, shop, press, event):  # noqa: F811
+    shop.page = page(seat=mine(affiliate_balance_used=affiliate))
+    asks = event()
+
+    await button(said(await press("mine"))[1]["view"], "Cancel seat").callback(asks)
+
+    text = asks.response.edit_message.call_args.kwargs["content"]
+    assert ("100,000g of balance again at once. If you owe gold as an affiliate, your affiliate balance pays that first. Is it right?" in text) is bool(affiliate)
+
+
 @pytest.mark.parametrize("from_the_reminder", [True, False])
 async def test_who_cannot_come_too_late_reads_that_nothing_comes_back(from_the_reminder, shop, press, event, fake_api):  # noqa: F811
     shop.page = page(seat=mine(can_cancel=False, can_say_absent=True))

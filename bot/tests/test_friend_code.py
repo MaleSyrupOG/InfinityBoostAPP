@@ -16,8 +16,8 @@ HOW = "It counts the gold paid for that order."
 LINK = "https://boost.test/?ref=ANASCODE"
 OFF = "There is no reward for bringing a friend now. Whoever used a code before still gets what they were promised."
 PROFILE = {
-    "total_orders": 9, "completed_orders": 7, "total_gold_spent": 90_000_000, "tier": "Moon", "color": "#C0C0C0", "discount": 4,
-    "next_tier": "Gold", "orders_left": 8, "progress": 20.0,
+    "total_orders": 9, "completed_orders": 7, "orders_that_count": 7, "total_gold_spent": 90_000_000, "tier": "Moon", "color": "#C0C0C0", "discount": 4,
+    "next_tier": "Gold", "orders_left": 8, "progress": 20.0, "what_counts": "Orders of 10,000g or more count",
 }
 
 
@@ -70,14 +70,16 @@ async def test_the_profile_shows_the_tier_of_the_web(use, fake_bot):
     fields = embed_fields(shown)
     assert (fields["Loyalty Tier"], fields["Current Discount"]) == ("Moon", "4%")
     assert (fields["Total Orders"], fields["Completed"], fields["Gold of Completed Orders"]) == ("9", "7", "90,000,000g")
-    assert fields["Next Tier"] == "8 more completed orders to Gold" and fields["Progress"] == "`██░░░░░░░░` 20%"
+    assert fields["Next Tier"] == "8 more completed orders to Gold. Orders of 10,000g or more count" and fields["Progress"] == "`██░░░░░░░░` 20%"
     assert shown.color == discord.Color.from_rgb(192, 192, 192)
     assert "Diamond" not in str(shown.to_dict()) and "15%" not in str(shown.to_dict())
 
 
 @pytest.mark.parametrize("changes, following", [
-    ({"orders_left": 1}, "1 more completed order to Gold"), ({"next_tier": None, "orders_left": None, "progress": 100.0}, None),
-], ids=["the last order", "the highest"])
+    ({"orders_left": 1}, "1 more completed order to Gold. Orders of 10,000g or more count"), ({"next_tier": None, "orders_left": None, "progress": 100.0}, None),
+    ({"completed_orders": 12}, "8 more completed orders to Gold. Orders of 10,000g or more count. You have 7 of them"),
+    ({"orders_that_count": 0, "orders_left": 15}, "15 more completed orders to Gold. Orders of 10,000g or more count. You have none of them"),
+], ids=["the last order", "the highest", "with some that do not count", "and none that does"])
 async def test_the_profile_says_what_is_left(changes, following, use):
     fields = embed_fields(await use(OrdersCog.view_profile, (200, {**PROFILE, **changes})))
 
@@ -113,7 +115,8 @@ async def test_the_code_is_shown_with_the_rule_of_the_api(use, fake_bot):
     assert "50,000" not in str(shown.to_dict())
     # The words of the card of the web (frontend/src/components/customer/FriendRewardCard.tsx)
     assert fields["Do You Bring Many Players?"] == (
-        "The [affiliate program](https://app.test/affiliate) is another one: a commission on the orders that your customers make themselves, as balance for yours."
+        "The [affiliate program](https://app.test/affiliate) is another one: a commission on the orders that your customers make themselves, as balance for yours. "
+        "Its code is for before their first order too."
     )
 
 

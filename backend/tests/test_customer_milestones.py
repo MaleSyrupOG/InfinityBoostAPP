@@ -360,7 +360,7 @@ class TestCustomerMilestonesEndpoint:
         data = resp.json()
         assert "achievements" in data
         assert "available_milestones" in data
-        assert "completed_orders" in data
+        assert "orders_that_count" in data
         assert isinstance(data["available_milestones"], list)
         assert len(data["available_milestones"]) > 0
 

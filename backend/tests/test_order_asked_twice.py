@@ -13,10 +13,9 @@ import pytest
 from sqlalchemy import select
 
 from app.main import cancel_unpaid_orders
-from app.models.customer_experience import OrderFavorite
 from app.models.marketing import Bundle, BundleItem
 from app.models.order import Order, OrderStatus
-from app.routers import advertiser, customer_experience
+from app.routers import advertiser
 from app.routers.orders import crud
 from app.websocket import manager
 from tests.conftest import make_token
@@ -33,7 +32,7 @@ def tickets(monkeypatch):
     async def created(_db, order, _service_name):
         asked.append(order.order_number)
 
-    for page in (crud, customer_experience, advertiser):
+    for page in (crud, advertiser):
         monkeypatch.setattr(page, "open_payment_ticket", created)
     return asked
 
@@ -206,7 +205,7 @@ async def test_the_name_has_to_be_an_id(clients, catalogue):  # noqa: F811
     assert (await clients.customer.post("/orders/", json={**asked, "order_id": "mine"})).status_code == 422
 
 
-# ------------------------------------------------------------------------------ a favourite and the two forms
+# ------------------------------------------------------------------------------------------- the two forms
 
 
 @pytest.fixture
@@ -215,16 +214,6 @@ def page(clients, advertiser_client, catalogue):  # noqa: F811
     async def of(which: str):
         service = await catalogue(price_eu=PRICE)
         name = {"order_id": str(uuid.uuid4())}
-        if which == "a favourite":
-            favourite = OrderFavorite(
-                user_id=clients.user.id, service_id=service.id, name="Mine", character_name="Thrall", character_realm="Draenor",
-                faction="horde", region="eu",
-            )
-            clients.db.add(favourite)
-            await clients.db.commit()
-            return lambda **change: clients.customer.post(
-                f"/customer/favorites/{favourite.id}/reorder", params={**name, "notes": "After 20:00", **change},
-            )
         form = {
             **CHARACTER, "notes": "After 20:00", "customer_discord_id": clients.user.discord_id, "service_id": str(service.id),
             "total_gold": PRICE, **name,
@@ -234,7 +223,7 @@ def page(clients, advertiser_client, catalogue):  # noqa: F811
     return of
 
 
-PAGES = ["a favourite", "an advertiser", "an admin"]
+PAGES = ["an advertiser", "an admin"]
 
 
 @pytest.mark.parametrize("which", PAGES)
@@ -257,8 +246,7 @@ async def test_what_was_changed_before_asking_again_is_another_order(which, page
 
     refused = await send(notes="In the morning")
 
-    whose = "Your order" if which == "a favourite" else "The order"
-    assert (refused.status_code, refused.json()["detail"].startswith(f"{whose} {number} was already created")) == (409, True), refused.text
+    assert (refused.status_code, refused.json()["detail"].startswith(f"The order {number} was already created")) == (409, True), refused.text
     assert await _orders(clients) == 1
 
 
@@ -296,9 +284,8 @@ async def test_an_order_that_has_gone_on_is_not_given_as_a_new_one(which, status
 
     refused = await send()
 
-    whose = "Your order" if which == "a favourite" else "The order"
     assert (refused.status_code, refused.json()["detail"]) == (409, (
-        f"{whose} {number} was created, and it is {status.value.replace('_', ' ')} now. To order again, load the page again"
+        f"The order {number} was created, and it is {status.value.replace('_', ' ')} now. To order again, load the page again"
     ))
 
 

@@ -242,7 +242,7 @@ test('whoever can delete a picture does it from the large one', async ({ page })
 
 const DISPUTE = {
   id: 'dispute-1', order_id: ORDER.id, order_number: 'WOW-7', category: 'timing', subject: 'Late', description: 'Very',
-  status: 'open', priority: 1, resolution_type: null, resolution_notes: null, refund_amount: null, discord_channel_id: null,
+  status: 'open', resolution_type: null, resolution_notes: null, refund_amount: null, discord_channel_id: null,
   created_at: '2026-12-26T10:00:00', updated_at: '2026-12-26T10:00:00', resolved_at: null,
 };
 

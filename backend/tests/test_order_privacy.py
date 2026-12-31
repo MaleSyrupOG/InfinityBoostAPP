@@ -11,7 +11,6 @@ import pytest
 import pytest_asyncio
 
 from app.models.audit import AuditAction, AuditLog
-from app.models.customer_experience import OrderFavorite
 from app.models.order import (
     ActorType, BoosterRole, BoostStep, Faction, Order, OrderBooster, OrderBoosterStatus, OrderStatus, OrderTransitionHistory,
     PaymentStatus, Region, TransitionType,
@@ -587,9 +586,3 @@ async def test_an_order_keeps_only_the_options_of_its_service(client, db_session
 
     assert (made.status_code, again.json()["id"]) == (200, made.json()["id"]), again.text  # asked twice it is one, as before
     assert made.json()["selected_options"] is None and favorite.json()["selected_options"] is None
-    # One that was saved before
-    row = await db_session.get(OrderFavorite, uuid.UUID(favorite.json()["id"]))
-    row.selected_options = {"Write to me at any place": None}
-    await db_session.commit()
-    ordered = (await client.post(f"/customer/favorites/{row.id}/reorder", headers=headers)).json()
-    assert (await db_session.get(Order, uuid.UUID(ordered["order_id"]))).selected_options is None

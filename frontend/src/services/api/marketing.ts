@@ -82,6 +82,8 @@ export interface AffiliateProfile {
   total_gold_generated: number
   total_earnings: number
   available_balance: number
+  /** Of the commissions that were taken back after they had used them. Then they have no balance. */
+  owes: number
   lifetime_payouts: number
   is_active: boolean
   is_verified: boolean

@@ -13,7 +13,6 @@ from sqlalchemy import delete, func, select
 
 from app import database
 from app.config import get_settings
-from app.models.customer_experience import OrderFavorite
 from app.models.marketing import FlashSale
 from app.models.order import Order, OrderStatus
 from app.models.partner import ApiPartner
@@ -115,18 +114,11 @@ async def _from_a_partner(clients, service, shown=None):
     })
 
 
-async def _from_a_favourite(clients, service, shown=None):
-    row = OrderFavorite(user_id=clients.user.id, service_id=service.id, name="Mine", **CHARACTER)
-    clients.db.add(row)
-    await clients.db.commit()
-    return await clients.customer.post(f"/customer/favorites/{row.id}/reorder")
-
-
 async def _saved(clients, answer) -> Order:
     return await clients.db.scalar(select(Order).where(Order.order_number == answer.json()["order_number"]))
 
 
-# These send the price they showed, so they can refuse another one. A partner and a favourite show none.
+# These send the price they showed, so they can refuse another one. A partner shows none.
 ASKING = {
     "web": (_in_the_window, _from_the_window),
     "/order": (_in_the_menu, _from_discord),
@@ -135,7 +127,6 @@ ASKING = {
 ENTRANCES = {
     **ASKING,
     "partner": (_in_the_partner_catalogue, _from_a_partner),
-    "favourite": (_in_the_window, _from_a_favourite),
 }
 every_entrance = pytest.mark.parametrize("show, buy", ENTRANCES.values(), ids=ENTRANCES)
 every_asking_entrance = pytest.mark.parametrize("show, buy", ASKING.values(), ids=ASKING)
@@ -194,10 +185,9 @@ async def test_the_customer_is_told_the_new_price_when_the_sale_is_over(clients,
     assert await _uses(clients.db, sale) == used
 
 
-@pytest.mark.parametrize("show, buy", [ENTRANCES["partner"], ENTRANCES["favourite"]], ids=["partner", "favourite"])
 @pytest.mark.parametrize("over", [_ends, _runs_out])
-async def test_who_sends_no_price_pays_the_one_of_now(clients, catalogue, running, show, buy, over):
-    service, sale = await catalogue(), await running()
+async def test_who_sends_no_price_pays_the_one_of_now(clients, catalogue, running, over):
+    (show, buy), service, sale = ENTRANCES["partner"], await catalogue(), await running()
     assert await show(clients, service) == 800
     await over(sale)
     await clients.db.commit()

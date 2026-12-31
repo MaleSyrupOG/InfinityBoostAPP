@@ -1,7 +1,7 @@
 """Tests for customer loyalty tier system (Stories 7.4 + 7.5).
 
 Covers:
-- Service layer: get_customer_completed_count, evaluate_customer_loyalty,
+- Service layer: orders_that_count, evaluate_customer_loyalty,
   assign_customer_tier
 - Integration: GET /customer/tier, GET /customer/tier/history,
   GET /admin/loyalty-tiers, PUT /admin/loyalty-tiers/{tier},
@@ -27,7 +27,7 @@ from app.models.order import Order, OrderStatus
 from app.models.user import User, UserRole
 from app.models.audit import AuditLog, AuditAction
 from app.services.customer_tier_service import (
-    get_customer_completed_count,
+    orders_that_count,
     evaluate_customer_loyalty,
     assign_customer_tier,
     get_active_loyalty_configs,
@@ -112,7 +112,7 @@ class TestGetCustomerCompletedCount:
         self, db_session: AsyncSession, loyalty_customer: User,
         seed_loyalty_tier_configs,
     ):
-        count = await get_customer_completed_count(db_session, loyalty_customer.id)
+        count = await orders_that_count(db_session, loyalty_customer.id)
         assert count == 0
 
     @pytest.mark.asyncio(loop_scope="session")
@@ -144,7 +144,7 @@ class TestGetCustomerCompletedCount:
         db_session.add_all(orders)
         await db_session.flush()
 
-        count = await get_customer_completed_count(db_session, loyalty_customer.id)
+        count = await orders_that_count(db_session, loyalty_customer.id)
         assert count == 3
         await db_session.commit()
 

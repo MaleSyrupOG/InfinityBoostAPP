@@ -334,7 +334,9 @@ async def test_every_place_says_the_rule_that_decides_the_tier(admin_client, bot
     page = await progress_of(AdvertiserTier.BRONZE)
     assert {row["tier"]: row["how_to_reach"] for row in page["tier_benefits"]} == rule
     in_discord = (await bot_client.get(f"/bot/advertiser/earnings/{seller.discord_id}")).json()
-    assert in_discord["next_tier"] == {"name": "Platinum", "rate_display": "30%", "how_to_reach": rule["platinum"]}
+    assert in_discord["next_tier"] == {
+        "name": "Platinum", "rate_display": "30%", "how_to_reach": rule["platinum"], "what_counts": "Orders of 10,000g or more count",
+    }
 
 
 async def test_only_an_admin_gives_diamond(admin_client, bot_client, db_session, customer_user, progress_of, seller):

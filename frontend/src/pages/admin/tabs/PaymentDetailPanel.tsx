@@ -35,6 +35,7 @@ export default function PaymentDetailPanel({
 }: PaymentDetailPanelProps) {
   const [codeCopied, setCodeCopied] = useState(false)
   const [isCancelling, setIsCancelling] = useState(false)
+  const [isSending, setIsSending] = useState(false)
 
   const handleClose = () => {
     onClose()
@@ -54,7 +55,7 @@ export default function PaymentDetailPanel({
           <p className="w-full text-sm text-gray-400">{ANOTHER_ADMIN_PAYS}</p>
         ) : (
           <button
-            onClick={() => onAction(row.id, 'send')}
+            onClick={() => setIsSending(true)}
             disabled={updating}
             className="text-sm bg-green-600 hover:bg-green-700 px-4 py-2 rounded font-medium disabled:opacity-50 transition-colors"
           >
@@ -212,6 +213,18 @@ export default function PaymentDetailPanel({
         </div>
       )}
     </SlidePanel>
+    <ConfirmAction
+      isOpen={isSending && selectedPayment !== null}
+      onConfirm={() => {
+        if (selectedPayment) onAction(selectedPayment.id, 'send')
+        setIsSending(false)
+      }}
+      onCancel={() => setIsSending(false)}
+      title="Mark as Sent?"
+      message={`Have you given ${formatGold(selectedPayment?.amount ?? 0)} to ${selectedPayment?.booster_name} in the game? They are told in Discord, with the code to confirm it. Once it is marked as sent, this payout cannot be cancelled.`}
+      confirmLabel="Mark as Sent"
+      variant="warning"
+    />
     <ConfirmAction
       isOpen={isCancelling && selectedPayment !== null}
       onConfirm={() => {

@@ -256,7 +256,7 @@ async def tell_seat_over(db: AsyncSession, order: Order, tasks: BackgroundTasks,
         else f"{run.bosses_killed} of {run.bosses_total} bosses died."
     )]
     if back:
-        said.append(what_comes_back(back.gold, back.loyalty + back.affiliate, seat.return_why))
+        said.append(what_comes_back(back.gold, back.loyalty + back.affiliate, seat.return_why, paid=order.paid_a_debt))
     if twice := order.gold_to_give_back - (back.gold if back else 0):
         said.append(
             f"You had also paid {twice:,}g too much, so it is {order.gold_to_give_back:,}g in all." if back and back.gold
@@ -270,16 +270,25 @@ async def tell_seat_over(db: AsyncSession, order: Order, tasks: BackgroundTasks,
     )
 
 
-def what_comes_back(gold: int, balance: int, why: str, *, had: int = 0, receipt: bool = True) -> str:
+def balance_is_back(balance: int, paid: int) -> str:
+    """`paid`: how much of it paid what they owed as an affiliate (Order.paid_a_debt), so it is not in their account."""
+    if not paid:
+        return f"{balance:,}g of balance is in your account again."
+    if paid == balance:
+        return f"{balance:,}g of balance paid what you owed as an affiliate."
+    return f"{balance - paid:,}g of balance is in your account again, and {paid:,}g paid what you owed as an affiliate."
+
+
+def what_comes_back(gold: int, balance: int, why: str, *, had: int = 0, receipt: bool = True, paid: int = 0) -> str:
     """For the customer: how much, why, and how they get it. `had`: gold that an admin gave them before. `receipt`: they confirm the gold with
-    a code."""
+    a code. `paid`: as in balance_is_back."""
     said = f"{had + gold + balance:,}g goes back to you. {why}."
     if had:
         said += f" You got {had:,}g of it in the game already."
     if gold:
         said += f" An admin gives you {gold:,}g in the game{', with a code to confirm that you have it' if receipt else ''}."
     if balance:
-        said += f" {balance:,}g of balance is in your account again."
+        said += f" {balance_is_back(balance, paid)}"
     return said
 
 
@@ -438,7 +447,7 @@ async def tell_seat_ended(db: AsyncSession, order: Order, tasks: BackgroundTasks
     elif order.payment_submitted_at:  # no admin had found it yet
         message += " If you sent its gold already, an admin gives it back when it arrives."
     if order.balance_used:
-        message += f" {order.balance_used:,}g of balance is in your account again."
+        message += f" {balance_is_back(order.balance_used, order.paid_a_debt)}"
     await _tell_customer(
         db, run, order, title, message, OrderStatus.CANCELLED.value, tasks, kind=NotificationType.ORDER_CANCELLED,
         until=_utc_now_naive() + WAITS,

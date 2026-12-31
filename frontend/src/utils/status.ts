@@ -247,6 +247,21 @@ export const SENT_THE_GOLD = 'I Sent the Gold'
 export const ARE_YOU_SURE = (number: string) => `Have you made the trade for order ${number} in the game? Say it only if you did.`
 export const YES_SENT = 'Yes, I Sent It'
 
+/** What is asked once before something that nobody takes back: what happens and who hears it. Discord asks the same (bot/looks.py). What is
+ *  between braces is filled in where it is asked. */
+export const QUESTIONS = {
+  declineOrder: {
+    title: 'Decline Order?', message: 'It goes back to the other boosters, who can roll for it.', yes: 'Decline Order',
+  },
+  declineInvitation: {
+    title: 'Decline Invitation?', message: 'Another booster can take your place, and the leader of the team is told.', yes: 'Decline Invitation',
+  },
+  reject: {
+    title: 'Reject Application?', message: '{name} is told in Discord{notes}. This answer cannot be changed, but they can apply again.', yes: 'Reject Application',
+  },
+}
+export const WITH_NOTES = ', with your notes'
+
 /** What a customer does with an order that is done. */
 export const LEAVE_A_REVIEW = 'Leave a Review'
 

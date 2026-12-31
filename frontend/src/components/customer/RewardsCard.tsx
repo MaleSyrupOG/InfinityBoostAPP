@@ -6,6 +6,7 @@ import { toast } from 'sonner'
 import { customerApi } from '../../services/api'
 import type { CustomerTierProgress, MilestoneProgress } from '../../services/api'
 import { QUERY_KEYS } from '../../constants/queryKeys'
+import { useWhatCounts } from '../../hooks/useConfig'
 import { counted, formatGold, formatPercent } from '../../utils/format'
 import TierBadge from '../advertiser/TierBadge'
 import { FailedQuery } from '../ui/QueryError'
@@ -162,7 +163,7 @@ export default function RewardsCard({ section, isSettled }: { section?: RewardsS
     queryFn: () => customerApi.getLoyaltyBalance(),
   })
   const tier = tierQuery.data?.data, milestones = milestonesQuery.data?.data
-  const isNew = usePromotion(tier)
+  const isNew = usePromotion(tier), whatCounts = useWhatCounts()
 
   useEffect(() => {
     if (section === 'tier-history') setOpened('changes')
@@ -195,6 +196,11 @@ export default function RewardsCard({ section, isSettled }: { section?: RewardsS
             </p>
           )}
         </div>
+        {whatCounts && (
+          <p className="text-sm text-gray-400">
+            {whatCounts}{tier && tier.orders_that_count < tier.completed_orders && ` You have ${tier.orders_that_count || 'none'} of them.`}
+          </p>
+        )}
 
         {tierQuery.isLoadingError ? <FailedQuery query={tierQuery} what="your loyalty tier" />
           : !tier ? <div className="h-16 bg-wow-accent rounded-lg animate-pulse" aria-hidden="true" /> : (
@@ -240,7 +246,7 @@ export default function RewardsCard({ section, isSettled }: { section?: RewardsS
           : !milestones ? <div className="h-24 bg-wow-accent rounded-lg animate-pulse" aria-hidden="true" /> : (
             <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
               {milestones.available_milestones.map((m) => (
-                <MilestoneItem key={m.milestone} milestone={m} completedOrders={milestones.completed_orders} />
+                <MilestoneItem key={m.milestone} milestone={m} completedOrders={milestones.orders_that_count} />
               ))}
             </div>
           )}

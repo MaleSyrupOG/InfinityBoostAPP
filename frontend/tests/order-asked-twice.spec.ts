@@ -36,7 +36,7 @@ const FAVOURITE = {
   last_used_at: null, required_boosters: 1, created_at: '2026-12-27T10:00:00',
 };
 /** Where the forms send an order. */
-const ORDERS = ['/orders/', '/customer/favorites/fav-1/reorder', '/advertiser/orders', '/admin/orders'];
+const ORDERS = ['/orders/', '/advertiser/orders', '/admin/orders'];
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 
 /** `answers` is what happens to each order that the page sends: its answer is lost, or it is refused or made. */
@@ -106,7 +106,7 @@ interface Form {
   path: string;
   user?: object;
   fill: (page: Page) => Promise<void>;
-  /** Write something else. A favourite is always the same. */
+  /** Write something else. */
   change?: (page: Page) => Promise<void>;
   send: (page: Page) => Promise<void>;
 }
@@ -115,8 +115,12 @@ const FORMS: Record<string, Form> = {
   ...WINDOWS,
   'a favourite': {
     path: '/dashboard',
-    fill: () => Promise.resolve(),
-    send: (page) => page.getByRole('button', { name: 'Reorder', exact: true }).click(),
+    fill: async (page) => {
+      await page.getByRole('button', { name: 'Reorder', exact: true }).click();
+      await expect(page.getByLabel(/character name/i)).toHaveValue('Arthas');
+    },
+    change: (page) => page.getByLabel(/character name/i).fill('Jaina'),
+    send: (page) => page.getByRole('button', { name: /^order for/i }).click(),
   },
   'the form of an advertiser': {
     path: '/advertiser/create',

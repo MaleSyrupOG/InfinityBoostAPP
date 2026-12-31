@@ -6,32 +6,30 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 from sqlalchemy import select, func
 from pydantic import BaseModel, ConfigDict, Field, field_validator
-from uuid import UUID, uuid4
+from uuid import UUID
 from datetime import datetime, timedelta, timezone
 
 logger = logging.getLogger(__name__)
 
-from app.middleware import rate_limit_orders, rate_limit_uploads
+from app.middleware import rate_limit_uploads
 from app.database import get_db
 from app.models.user import User
 from app.models.order import Order, OrderStatus, BoostStep, ActorType, Faction, Region
 from app.models.service import Service
 from app.models.customer_experience import STEP_INFO, OrderFavorite, OrderScreenshot
 from app.permissions import MANAGE_ORDERS, has_permission
-from app.routers.orders._helpers import announce_new_order
 from app.services.assignment_service import refuse_unless_doing, refuse_unless_follows
 from app.services.auth import get_current_user
-from app.services.order_notices import announce_ready, announce_stage, open_payment_ticket
+from app.services.order_notices import announce_ready, announce_stage
 from app.services.order_service import team_for
 from app.services.raid_prices import refuse_raids
-from app.services.state_machine import execute_step_transition, record_transition
-from app.models.order import TransitionType
+from app.services.state_machine import execute_step_transition
 from app.services.private_files import signed
 from app.services.screenshots import (
     CAPTION_LENGTH, add_screenshot, announce_screenshots, delete_screenshot, may_delete, refuse_unless_deletes, refuse_unless_sees,
 )
 from app.validation import (
-    CharacterName, ClassName, OrderNotes, RealmName, as_written, only_what_was_chosen, validate_dict_size, validate_wow_name,
+    CharacterName, ClassName, RealmName, only_what_was_chosen, validate_dict_size,
 )
 from app.websocket import manager
 
@@ -41,7 +39,7 @@ router = APIRouter(tags=["Customer Experience"])
 # ==================== SCHEMAS ====================
 
 class OrderFavoriteCreate(BaseModel):
-    """What an order takes: a favorite cannot be edited, and ordering it again uses it as it is."""
+    """What an order takes: a favorite cannot be edited, and it fills in the order window as it is."""
     model_config = ConfigDict()  # strict=True removed: same reason as OrderCreate
 
     name: str = Field(..., max_length=100)
@@ -269,150 +267,6 @@ async def delete_favorite(
     await db.commit()
 
     return {"success": True}
-
-
-@router.post("/customer/favorites/{favorite_id}/reorder")
-async def reorder_from_favorite(
-    favorite_id: UUID,
-    background_tasks: BackgroundTasks,
-    notes: OrderNotes | None = None,
-    order_id: UUID | None = None,  # The page names the order before it asks for it, as the order window does
-    user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
-    _rl=Depends(rate_limit_orders)  # the one of the order window: both create orders
-):
-    """Create a new order from a saved favorite."""
-    from app.services.order_service import (
-        charge_order_total, check_options, generate_order_number, given_before, loyalty_tier_discount, refuse_more_unpaid,
-    )
-    from app.utils.code_generation import generate_payment_code
-
-    result = await db.execute(
-        select(OrderFavorite).where(
-            OrderFavorite.id == favorite_id,
-            OrderFavorite.user_id == user.id
-        )
-    )
-    favorite = result.scalar_one_or_none()
-
-    if not favorite:
-        raise HTTPException(status_code=404, detail="Favorite not found")
-
-    def made(order: Order) -> dict:
-        return {
-            "success": True, "order_id": str(order.id), "order_number": order.order_number, "total_gold": order.total_gold,
-        }
-
-    try:
-        # A favorite saved before the rule existed can have any name.
-        name, realm = validate_wow_name(favorite.character_name, "character name"), validate_wow_name(favorite.character_realm, "realm")
-    except ValueError as e:
-        raise HTTPException(status_code=400, detail=f"{e}. Please order it again from the page of the service.")
-
-    chosen = only_what_was_chosen(favorite.selected_options)
-
-    def is_this(order: Order) -> bool:
-        same = ("service_id", "character_class", "faction", "region")
-        return (order.character_name, order.character_realm, order.notes or "") == (name, realm, as_written(notes or "")) and all(
-            (getattr(order, field) or None) == (getattr(favorite, field) or None) for field in same
-        ) and only_what_was_chosen(order.selected_options) == chosen
-
-    if order_id and (before := await given_before(db, order_id, user.discord_id, is_this)):
-        return made(before)
-
-    # Get service to calculate price
-    service_result = await db.execute(
-        select(Service).options(selectinload(Service.options)).where(Service.id == favorite.service_id)
-    )
-    service = service_result.scalar_one_or_none()
-
-    if not service or not service.is_active:
-        raise HTTPException(status_code=400, detail="Service is no longer available")
-    refuse_raids(service)
-
-    try:
-        check_options(service, chosen)
-    except ValueError as e:
-        # Not ordered without it: the price could change without a word, and a favorite cannot be edited.
-        raise HTTPException(
-            status_code=400,
-            detail=f"{e}. The service has changed since you saved this favorite. Please order it again from its page.",
-        )
-
-    # The same price as in the order window
-    try:
-        price = await charge_order_total(
-            db, service, favorite.region, chosen, customer_id=user.id
-        )
-    except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e))
-    total_gold = price.total
-    loyalty = await loyalty_tier_discount(db, user, total_gold)
-    if loyalty:
-        total_gold -= loyalty.gold
-    await refuse_more_unpaid(db, user)
-
-    # Generate order number (atomic via PG sequence) and verification code
-    order_number = await generate_order_number(db)
-    verification_code = generate_payment_code()
-    for _attempt in range(100):
-        existing = await db.execute(
-            select(Order).where(Order.verification_code == verification_code)
-        )
-        if not existing.scalar_one_or_none():
-            break
-        verification_code = generate_payment_code()
-    else:
-        raise HTTPException(status_code=500, detail="Failed to generate unique verification code")
-
-    # Create order
-    team = team_for(service)
-    order = Order(
-        id=order_id or uuid4(),
-        order_number=order_number,
-        verification_code=verification_code,
-        customer_id=user.id,
-        service_id=favorite.service_id,
-        game_id=service.game_id,
-        required_boosters=team.boosters,
-        role_template_override=team.roles,
-        total_gold=total_gold,
-        loyalty_discount_percentage=loyalty.percentage if loyalty else None,
-        loyalty_tier_at_creation=loyalty.tier if loyalty else None,
-        loyalty_discount_gold=loyalty.gold if loyalty else None,
-        character_name=name,
-        character_realm=realm,
-        character_class=favorite.character_class,
-        faction=Faction(favorite.faction),
-        region=Region(favorite.region),
-        selected_options=chosen,
-        notes=notes,
-        flash_sale_id=price.sale.id if price.sale else None,
-    )
-    db.add(order)
-    await db.flush()  # Assign order.id before recording transition
-
-    await record_transition(
-        db=db,
-        order_id=order.id,
-        transition_type=TransitionType.STATUS,
-        from_value=None,
-        to_value=OrderStatus.PENDING.value,
-        actor_type=ActorType.CUSTOMER,
-        actor_id=user.id,
-    )
-
-    # Update favorite usage stats
-    favorite.times_used += 1
-    favorite.last_used_at = datetime.now(timezone.utc).replace(tzinfo=None)
-
-    await db.commit()
-    await db.refresh(order)
-    await announce_new_order(order)
-    if user.discord_id:
-        background_tasks.add_task(open_payment_ticket, db, order, service.name)  # as in the order window
-
-    return made(order)
 
 
 # ==================== LIVE BOOSTER TRACKING ====================

@@ -34,7 +34,6 @@ from app.models.order import (
 )
 from app.models.partner import ApiPartner
 from app.models.service import MAX_BOOSTERS, Service, ServiceCategory
-from app.routers import customer_experience
 from app.routers.admin.orders import set_order_team
 from app.routers.orders._helpers import _fetch_queue_orders
 from app.schemas.team import OrderTeam
@@ -44,7 +43,7 @@ from app.services.order_service import Team, team_for
 from app.websocket import manager
 from tests.test_new_order_notice import ROUTES
 from tests.test_payment_deadline import (  # noqa: F401  `clients` is a fixture
-    CHARACTER, MIGRATIONS, _custom_from_web, _from_advertiser, _from_favorite, _new_order, _now, clients,
+    CHARACTER, MIGRATIONS, _custom_from_web, _from_advertiser, _new_order, _now, clients,
 )
 from tests.test_roll_expiry import _saved
 from tests.test_websocket_manager import FakeSocket
@@ -133,26 +132,7 @@ async def test_a_new_route_cannot_forget_the_team():
                     creators[path.relative_to(root).as_posix(), node.name] = "team_for" in calls
 
     assert creators.pop(("services/raid_seats.py", "buy_seat")) is False  # the boosters of a seat are the ones of its run
-    assert len(creators) == 7 and all(creators.values()), creators
-
-
-async def test_a_favourite_opens_its_payment_ticket_and_keeps_its_game(
-    clients, db_session, customer_user, add_service, monkeypatch  # noqa: F811
-):
-    """As in the order window. Without the notice nobody tells the customer where to pay."""
-    told = []
-
-    async def created(_db, order, service_name):
-        told.append((order.order_number, service_name))
-
-    monkeypatch.setattr(customer_experience, "open_payment_ticket", created)
-    game = Game(name="Another game", slug="another-game")
-    service = await add_service(game=game)
-
-    order = await _order(db_session, await _from_favorite(clients, db_session, customer_user, service))
-
-    assert order.game_id == game.id
-    assert told == [(order.order_number, service.name)]
+    assert len(creators) == 6 and all(creators.values()), creators
 
 
 # ----------------------------------------------------------------------- an order made by an admin

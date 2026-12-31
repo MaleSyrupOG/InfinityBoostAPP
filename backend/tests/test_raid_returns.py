@@ -25,6 +25,7 @@ from sqlalchemy import delete, func, select, update
 
 from app.models.audit import AuditLog
 from app.models.marketing import Affiliate, AffiliateEarning, AffiliateReferral
+from app.models.notification import Notification
 from app.models.operations import Dispute, DisputeCategory, DisputeResolution, DisputeStatus
 from app.models.order import Order, OrderBooster, OrderStatus, OrderTransitionHistory
 from app.models.transaction import Transaction, TransactionType
@@ -102,6 +103,8 @@ async def test_gold_goes_back_first_and_then_the_balances(side, crew, account, r
     await db_session.commit()
     order = await reserved(who, run, use_loyalty_balance=True, use_affiliate_balance=True)
     assert (order.total_gold, order.loyalty_balance_used, order.affiliate_balance_used) == (100_000, 200_000, 100_000)
+    await db_session.execute(update(Affiliate).where(Affiliate.user_id == who.id).values(owes=20_000))
+    await db_session.commit()
     await its_hour(db_session, run)
     page = await done(side, ana, "POST", run, "start", json={})
     page = await done(side, ana, "PUT", run, "report", json=said_of(page))
@@ -113,7 +116,9 @@ async def test_gold_goes_back_first_and_then_the_balances(side, crew, account, r
     assert closed.status_code == 200, closed.text
     order = await _order(db_session, order.order_number)
     assert (order.total_gold, order.loyalty_balance_used, order.affiliate_balance_used, order.booster_pay_base) == (0, 0, 50_000, 50_000)
-    assert await _balances(db_session, who) == (200_000, 50_000)
+    assert await _balances(db_session, who) == (200_000, 30_000)  # they owed 20,000 as an affiliate
+    said = await db_session.scalar(select(Notification.message).where(Notification.user_id == who.id, Notification.title == f"{run['name']} Is Over"))
+    assert "230,000g of balance is in your account again, and 20,000g paid what you owed as an affiliate." in said
     assert (order.refund["status"], order.refund["amount"], order.gold_paid) == ("pending", 100_000, 100_000)
     # 32,500 of 50,000, and 1,625 of them are of who leads
     assert sum(gold for *_, gold in (await _shares(db_session, order)).values()) == 10_291 * 3 + 1_625

@@ -36,6 +36,7 @@ export const WORDS = {
   earn: 'What You Earn',
   booster_earns: '{rate} of the price of every order that you complete. A team shares it.',
   advertiser_earns: '{rate} of the gold paid for each order that you book, once it is completed.',
+  for_your_tier: 'for your tier, and a smaller one pays you the same rate',
   keeps_its_rate: 'An order keeps the rate of the day that it was booked.',
   some: 'A part',
 
@@ -53,7 +54,7 @@ export const WORDS = {
   booster_question: 'Do I boost alone?',
   booster_answer: 'Some orders are for one booster. Others are for a team, with a leader who invites the rest.',
   advertiser_question: 'Which orders count?',
-  advertiser_answer: 'The ones that you book. The ones that a customer makes do not count.',
+  advertiser_answer: 'For your commission, every order that you book. The ones that a customer makes do not count.',
 
   about_part: 'About You',
   booster_part: 'As a Booster',

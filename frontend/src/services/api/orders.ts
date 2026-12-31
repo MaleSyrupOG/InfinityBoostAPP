@@ -369,6 +369,7 @@ export interface CreateOrderData {
   loyalty_balance_amount?: number
   expected_to_pay?: number  // What the customer saw that is left to pay: the API refuses an order that asks for more
   reorder_from_id?: string  // Original order ID for one-click reorder tracking
+  favorite_id?: string  // The favorite that filled in the window: its uses are counted
   expected_price?: number  // The price the customer saw: the API refuses the order if it is no longer that
   order_id?: string  // What the page calls it: asked twice with the same one, it is one order (useOrderId)
 }

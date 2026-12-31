@@ -18,7 +18,7 @@ const earning = {
 };
 const dispute = {
   id: 'd-1', order_id: ID, order_number: NUMBER, customer_id: 'user-1', customer_name: 'Eva', booster_id: null, booster_name: null, category: 'behavior', subject: 'About it',
-  description: 'It was late', status: 'open', priority: 1, assigned_to: null, assigned_name: null, resolution_type: null, created_at: AT, updated_at: AT, resolved_at: null,
+  description: 'It was late', status: 'open', assigned_to: null, assigned_name: null, resolution_type: null, created_at: AT, updated_at: AT, resolved_at: null,
   evidence_count: 0, message_count: 0, team: null, can_open: true,
 };
 const answers = {

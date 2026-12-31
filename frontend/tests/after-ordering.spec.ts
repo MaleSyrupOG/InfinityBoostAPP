@@ -42,7 +42,7 @@ const WAYS: Record<string, { path: string; order: (page: Page) => Promise<void>;
   },
   'a favourite': {
     path: '/dashboard',
-    order: (page) => page.getByRole('button', { name: 'Reorder', exact: true }).click(),
+    order: async (page) => { await page.getByRole('button', { name: 'Reorder', exact: true }).click(); await inWindow(page); },
   },
 };
 

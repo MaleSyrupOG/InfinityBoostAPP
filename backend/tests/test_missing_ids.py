@@ -93,6 +93,7 @@ NO_REFERENCE = {
     ("POST /partner/orders", "order_id"), ("POST /raids/{run}/seat", "order_id"), ("POST /bot/raids/{run}/seat", "order_id"),
     ("POST /admin/orders", "bundle_id"), ("PATCH /orders/{order}", "advertiser_id"), ("POST /services", "id"),
     ("POST /booster-payments/bot/open", "open_already"),  # one that is not open any more is not in the list
+    ("POST /orders/", "favorite_id"),  # it only counts how many times it was used: one that was deleted meanwhile stops no order
 }
 # Where a body has an id that is not at its beginning: in the first one of a list, or in something of it.
 INSIDE = {"id": ("raid_prices", "sells"), "raid_price_id": ("sells",), "user_id": ("leader",), "seat_id": ("seats", "returns")}

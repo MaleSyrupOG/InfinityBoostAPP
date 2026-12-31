@@ -653,10 +653,11 @@ class OrdersCog(BaseCog):
         embed.add_field(name="Gold of Completed Orders", value=f"{profile['total_gold_spent']:,}g", inline=True)
 
         if profile["next_tier"]:
-            left, done = profile["orders_left"], int(profile["progress"] // 10)
+            left, done, count = profile["orders_left"], int(profile["progress"] // 10), profile["orders_that_count"]
             embed.add_field(
-                name="Next Tier", value=f"{counted(left, 'more completed order')} to {as_text(profile['next_tier'])}",
-                inline=False,
+                name="Next Tier", inline=False,
+                value=f"{counted(left, 'more completed order')} to {as_text(profile['next_tier'])}. {profile['what_counts']}"
+                + (f". You have {count or 'none'} of them" if count < profile["completed_orders"] else ""),
             )
             embed.add_field(
                 name="Progress", value=f"`{'█' * done}{'░' * (10 - done)}` {percent(int(profile['progress']))}", inline=False,
@@ -710,7 +711,7 @@ class OrdersCog(BaseCog):
             embed.add_field(
                 name="Do You Bring Many Players?", inline=False,
                 value=f"The [affiliate program]({Config.FRONTEND_URL}/affiliate) is another one: a commission on the orders that your "
-                      "customers make themselves, as balance for yours.",
+                      "customers make themselves, as balance for yours. Its code is for before their first order too.",
             )
         await interaction.followup.send(embed=embed, ephemeral=True)
 

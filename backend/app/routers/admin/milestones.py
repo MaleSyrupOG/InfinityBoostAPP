@@ -21,6 +21,7 @@ from app.models.marketing import (
 from app.routers.admin._helpers import refuse_if_changed, save_settings
 from app.services import customer_milestone_service
 from app.services.audit_service import log_audit_event
+from app.services.tier_service import costs_enough
 from app.permissions import require_permission, MANAGE_TIERS
 from app.validation import MAX_NUMBER, UtcDateTime, refuse_out_of_order
 
@@ -157,7 +158,7 @@ async def _retroactive_milestone_award(
         async with async_session() as db:
             subq = (
                 select(Order.customer_id, func.count(Order.id).label("cnt"))
-                .where(Order.status == OrderStatus.COMPLETED)
+                .where(Order.status == OrderStatus.COMPLETED, costs_enough())
                 .group_by(Order.customer_id)
                 .having(func.count(Order.id) >= order_threshold)
                 .subquery()

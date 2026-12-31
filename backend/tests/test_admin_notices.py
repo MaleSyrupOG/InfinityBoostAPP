@@ -522,7 +522,7 @@ async def test_three_warnings_are_said_in_discord_without_calling_anybody(world,
     title = "Booster Warning Threshold: Bruno"
     message = "Booster Bruno has 3 warnings. Review for potential deactivation."
     assert told.of("admin-notice") == [{
-        "title": title, "message": message, "url": "/admin/people/users", "order_number": None, "call_admins": False, "ticket": None,
+        "title": title, "message": message, "url": f"/admin/people/users?user={people.booster.id}", "order_number": None, "call_admins": False, "ticket": None,
     }]
     assert await _messages_of(db_session, people.admin) == [message]
     assert told.early == ["dispute-created"]  # whoever opens it waits for its channel, and for nothing else

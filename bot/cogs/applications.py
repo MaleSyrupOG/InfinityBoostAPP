@@ -4,13 +4,15 @@ import re
 from datetime import datetime, timezone
 
 import discord
+import looks
 from discord.ext import tasks
 from addon_text import FIELD
-from apply_form import SPECIALTIES, open_form
+from apply_form import SPECIALTIES, WORDS, open_form
 from cogs.base import BaseCog, has_admin_role, is_admin, refused, server
 from cogs.services import MAX_LISTED
 from discord import app_commands, ui
 from config import Config
+from gold import ask_if_sure
 from shared_api import ApplicationsAPIClient
 from validation import as_text
 
@@ -96,7 +98,7 @@ async def _advertiser_guide(api, discord_id: str) -> discord.Embed:
     share = f"**{earns['current_rate_display']}** ({as_text(earns['current_tier'])} tier)" if earns else "A part"
     lines = [f"{share} of the gold paid for each order that you book, once it is completed. The ones that a customer makes do not count"]
     if above := (earns or {}).get("next_tier"):
-        lines.append(f"Next tier: {as_text(above['name'])} ({above['rate_display']}): {above['how_to_reach']}")
+        lines.append(f"Next tier: {as_text(above['name'])} ({above['rate_display']}): {above['how_to_reach']}. {above['what_counts']} {WORDS['for_your_tier']}")
     embed.add_field(name="Your Commission", value="\n".join(lines), inline=False)
     embed.add_field(name="Useful Commands", inline=False, value=(
         "`/book-order` - Book an order for a customer\n"
@@ -229,6 +231,12 @@ class ApplicationReviewView(ui.View):
         self.add_item(AppReviewButton("deny", application_id))
 
 
+async def ask_to_reject(interaction: discord.Interaction, api: ApplicationsAPIClient, message: discord.Message, notes: str, work) -> None:
+    """The question of the panel, once the notes are written: whoever applied reads them."""
+    name = message.embeds[0].description.split("**")[1] if message.embeds else "The applicant"
+    await ask_if_sure(interaction, api, looks.QUESTIONS["reject"], work, name=as_text(name), notes=looks.WITH_NOTES if notes else "")
+
+
 class ReviewNotesModal(ui.Modal, title="Review Application"):
     """Modal for admin notes when reviewing."""
 
@@ -249,8 +257,15 @@ class ReviewNotesModal(ui.Modal, title="Review Application"):
             self.admin_notes.placeholder = "The applicant reads these notes"
 
     async def on_submit(self, interaction: discord.Interaction):
+        message = interaction.message
+        if not self.approved:
+            await ask_to_reject(interaction, self.api, message, self.admin_notes.value, lambda answered: self.answer(answered, message))
+            return
         await interaction.response.defer()
+        await self.answer(interaction, message)
 
+    async def answer(self, interaction: discord.Interaction, message: discord.Message) -> bool:
+        """`message` is the application. False if nobody knows whether it is saved, and it can be pressed again."""
         result = await self.api.review_booster_application(
             self.application_id,
             self.approved,
@@ -262,7 +277,7 @@ class ReviewNotesModal(ui.Modal, title="Review Application"):
             status = "approved" if self.approved else "rejected"
 
             # Get applicant info from the original embed before deleting
-            original_embed = interaction.message.embeds[0] if interaction.message.embeds else None
+            original_embed = message.embeds[0] if message.embeds else None
             applicant_name = original_embed.description.split("**")[1] if original_embed else "Unknown"
 
             # Extract Discord ID from the embed
@@ -283,7 +298,7 @@ class ReviewNotesModal(ui.Modal, title="Review Application"):
 
             # Delete the application message
             try:
-                await interaction.message.delete()
+                await message.delete()
             except discord.NotFound:
                 pass
 
@@ -294,6 +309,7 @@ class ReviewNotesModal(ui.Modal, title="Review Application"):
             )
         else:
             await interaction.followup.send(result["error"] if result else "Failed to process review.", ephemeral=True)
+        return bool(result)
 
 
 class ApplicationsCog(BaseCog):
@@ -552,8 +568,15 @@ class AdvertiserReviewNotesModal(ui.Modal, title="Review Advertiser Application"
             self.admin_notes.placeholder = "The applicant reads these notes"
 
     async def on_submit(self, interaction: discord.Interaction):
+        message = interaction.message
+        if not self.approved:
+            await ask_to_reject(interaction, self.api, message, self.admin_notes.value, lambda answered: self.answer(answered, message))
+            return
         await interaction.response.defer()
+        await self.answer(interaction, message)
 
+    async def answer(self, interaction: discord.Interaction, message: discord.Message) -> bool:
+        """`message` is the application. False if nobody knows whether it is saved, and it can be pressed again."""
         result = await self.api.review_advertiser_application(
             self.application_id,
             self.approved,
@@ -564,7 +587,7 @@ class AdvertiserReviewNotesModal(ui.Modal, title="Review Advertiser Application"
         if result and "error" not in result:
             status = "approved" if self.approved else "rejected"
 
-            original_embed = interaction.message.embeds[0] if interaction.message.embeds else None
+            original_embed = message.embeds[0] if message.embeds else None
             applicant_name = original_embed.description.split("**")[1] if original_embed else "Unknown"
 
             applicant_discord_id = None
@@ -582,7 +605,7 @@ class AdvertiserReviewNotesModal(ui.Modal, title="Review Advertiser Application"
                 await tell_rejected(interaction.client, applicant_discord_id, self.admin_notes.value, advertiser=True)
 
             try:
-                await interaction.message.delete()
+                await message.delete()
             except discord.NotFound:
                 pass
 
@@ -592,6 +615,7 @@ class AdvertiserReviewNotesModal(ui.Modal, title="Review Advertiser Application"
             )
         else:
             await interaction.followup.send(result["error"] if result else "Failed to process review.", ephemeral=True)
+        return bool(result)
 
 
 class AdvertiserApplicationsCog(BaseCog):

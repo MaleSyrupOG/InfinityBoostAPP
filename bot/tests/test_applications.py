@@ -154,7 +154,7 @@ async def test_the_longest_application_fits_in_its_message(entrance, long, reque
 def answer(fake_bot, fake_guild):
     """Somebody of the staff presses Approve (0) or Reject (1), writes the notes and sends them. What the channel reads."""
     async def press(message, button, notes=""):
-        forms, said = [], []
+        forms, said, asked = [], [], []
 
         async def nothing(**kwargs):
             return None
@@ -165,15 +165,22 @@ def answer(fake_bot, fake_guild):
         async def send(content, **kwargs):
             said.append(content)
 
+        async def ask(content, *, view, ephemeral):
+            asked.append(view)
+
         click = SimpleNamespace(
             user=FakeMember(888, "Boss", role_ids=(40,)), client=fake_bot, guild=fake_guild, message=message,
-            response=SimpleNamespace(send_modal=send_modal, defer=nothing), followup=SimpleNamespace(send=send),
+            response=SimpleNamespace(send_modal=send_modal, defer=nothing, send_message=ask), followup=SimpleNamespace(send=send),
+            edit_original_response=nothing,
         )
         await message.view.children[button].callback(click)
         # The staff knows who reads what they write
         assert (forms[0].admin_notes.placeholder == "The applicant reads these notes") is (button == 1)
         forms[0].admin_notes._value = notes
         await forms[0].on_submit(click)
+        assert len(asked) == button  # only what is refused asks first: test_asks_first.py
+        for view in asked:
+            await view.children[0].callback(click)
         return said
     return press
 

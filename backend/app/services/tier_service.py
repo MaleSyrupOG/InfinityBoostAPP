@@ -19,6 +19,17 @@ from app.validation import refuse_out_of_order
 from app.wording import counted, percent
 
 
+# What an order has to cost to count for a tier, of a customer or of an advertiser, and for a milestone
+SMALLEST_THAT_COUNTS = 10_000
+WHAT_COUNTS = f"Orders of {SMALLEST_THAT_COUNTS:,}g or more count"
+
+
+def costs_enough():
+    """Condition on Order: it counts, once it is completed. What it costs is its gold and the balance that paid a part of it
+    (Order.booster_pay_base). Whatever counts orders for a tier or a milestone asks here."""
+    return Order.total_gold + Order.affiliate_balance_used + Order.loyalty_balance_used >= SMALLEST_THAT_COUNTS
+
+
 def _utc_now_naive() -> datetime:
     return datetime.now(timezone.utc).replace(tzinfo=None)
 
@@ -58,7 +69,7 @@ def is_a_change():
 
 
 async def get_advertiser_metrics(db: AsyncSession, user_id: UUID) -> dict:
-    """Return 30-day order metrics for an advertiser.
+    """Return 30-day order metrics for an advertiser, of the orders that count (costs_enough).
 
     Returns dict with completed_orders_30d, total_orders_30d, completion_rate.
     Reuses the same query logic as evaluate_advertiser() but returns raw metrics.
@@ -68,14 +79,14 @@ async def get_advertiser_metrics(db: AsyncSession, user_id: UUID) -> dict:
 
     total_result = await db.execute(
         select(func.count(Order.id))
-        .where(Order.advertiser_id == user_id)
+        .where(Order.advertiser_id == user_id, costs_enough())
         .where(Order.created_at >= thirty_days_ago)
     )
     total_orders_30d = total_result.scalar() or 0
 
     completed_result = await db.execute(
         select(func.count(Order.id))
-        .where(Order.advertiser_id == user_id)
+        .where(Order.advertiser_id == user_id, costs_enough())
         .where(Order.status == OrderStatus.COMPLETED)
         .where(Order.created_at >= thirty_days_ago)
     )
@@ -94,8 +105,8 @@ async def evaluate_advertiser(db: AsyncSession, user_id: UUID) -> AdvertiserTier
     """Evaluate which tier an advertiser qualifies for based on 30-day metrics.
 
     Criteria:
-    - completed_orders: count of COMPLETED orders in 30-day window
-    - completion_rate: completed / total orders in 30-day window
+    - completed_orders: count of COMPLETED orders in 30-day window, of the ones that count (costs_enough)
+    - completion_rate: completed / total of those orders in 30-day window
     - Highest qualifying tier is returned (iterate from highest sort_order down)
     """
     metrics = await get_advertiser_metrics(db, user_id)

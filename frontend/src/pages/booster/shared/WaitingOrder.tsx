@@ -5,7 +5,7 @@ import { ConfirmAction } from '../../../components/admin/shared'
 import { ordersApi, AssignedOrder, categoryName } from '../../../services/api'
 import { apiReason } from '../../../utils/apiError'
 import { formatDateTime, formatDuration, orderPrice, payoutEach } from '../../../utils/format'
-import { soldAs } from '../../../utils/status'
+import { QUESTIONS, soldAs } from '../../../utils/status'
 import { GAME_ROLE_LABELS, nameOfKey } from '../../../utils/wow-constants'
 import { OrderRow } from './OrderRow'
 import RollCountdown, { deadline } from './RollCountdown'
@@ -44,6 +44,7 @@ export default function WaitingOrder({ order }: { order: AssignedOrder }) {
   const [asksToDecline, setAsksToDecline] = useState(false)
   const over = useIsOver(order.invitation_expires_at)
   const isTeam = order.required_boosters > 1
+  const question = isTeam ? QUESTIONS.declineInvitation : QUESTIONS.declineOrder
 
   const answer = useMutation({
     mutationFn: (says: 'accept' | 'decline') => {
@@ -162,9 +163,9 @@ export default function WaitingOrder({ order }: { order: AssignedOrder }) {
 
       <ConfirmAction
         isOpen={asksToDecline}
-        title={isTeam ? 'Decline Invitation?' : 'Decline Order?'}
-        message={isTeam ? 'Declining frees your place for another booster.' : 'It goes back to the other boosters, who can roll for it.'}
-        confirmLabel={isTeam ? 'Decline Invitation' : 'Decline Order'}
+        title={question.title}
+        message={question.message}
+        confirmLabel={question.yes}
         isPending={answer.isPending}
         onConfirm={() => answer.mutate('decline')}
         onCancel={() => setAsksToDecline(false)}

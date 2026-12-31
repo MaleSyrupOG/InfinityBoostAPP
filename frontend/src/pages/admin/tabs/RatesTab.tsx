@@ -5,6 +5,7 @@ import { adminApi, type AdvertiserTier, type LoyaltyTier, type MilestoneConfig, 
 import { hasPermission } from '../../../services/api/auth'
 import { QUERY_KEYS } from '../../../constants/queryKeys'
 import { ROUTES } from '../../../constants/routes'
+import { useWhatCounts } from '../../../hooks/useConfig'
 import { counted, formatGold, formatPercent } from '../../../utils/format'
 import RatesSection, { Check, Field } from './RatesSection'
 
@@ -23,10 +24,11 @@ const basisPoints = (text: string) => (/^\d+([.,]\d{1,2})?$/.test(text.trim()) ?
 const byOrders = (draft: { orders: string }) => draft.orders.trim() !== ''
 
 function AdvertiserRates() {
+  const whatCounts = useWhatCounts()
   return (
     <RatesSection<AdvertiserTier, { rate: string; orders: string; completed: string }>
       title="Advertiser rates"
-      about={`What an advertiser earns of the gold paid in the orders that they bring, by their tier. The orders that they complete in 30 days decide the tier. The part of the platform is what is left of an order of ${formatGold(EXAMPLE)}. An order that an advertiser books pays nobody else for the customer: neither an affiliate nor a friend. A friend's code that was used before this rule keeps what it said.`}
+      about={`What an advertiser earns of the gold paid in the orders that they bring, by their tier. The orders that they complete in 30 days decide the tier. ${whatCounts ?? ''} The part of the platform is what is left of an order of ${formatGold(EXAMPLE)}. An order that an advertiser books pays nobody else for the customer: neither an affiliate nor a friend. A friend's code that was used before this rule keeps what it said.`}
       effect="It is for the orders booked from now on: the ones that exist keep the rate that they saved. Nobody changes tier when you save, and nobody goes down, whatever you ask for. An advertiser goes up when they complete an order, if they have what the tier asks for."
       what="the advertiser rates"
       queryKey={QUERY_KEYS.adminAdvertiserTiers}
@@ -104,10 +106,11 @@ function AdvertiserRates() {
 }
 
 function LoyaltyTiers() {
+  const whatCounts = useWhatCounts()
   return (
     <RatesSection<LoyaltyTier, { discount: string; orders: string }>
       title="Loyalty tiers"
-      about="What a customer gets off each order, by how many they have completed in all. The boosters and the platform get their parts of the price with the discount."
+      about={`What a customer gets off each order, by how many they have completed in all. ${whatCounts ?? ''} The boosters and the platform get their parts of the price with the discount.`}
       effect="A discount is for the next order of everybody in this tier: the orders that exist keep theirs. Nobody goes down, whatever you ask for. If you ask for fewer orders, a customer goes up when they complete the next one or open their dashboard."
       what="the loyalty tiers"
       queryKey={QUERY_KEYS.adminLoyaltyTiers}
@@ -167,10 +170,11 @@ const rewardValue = (draft: MilestoneDraft, milestone: MilestoneConfig) =>
   draft.type === 'bonus_gold' ? whole(draft.gold) : draft.type === milestone.reward_type ? milestone.reward_value : 0
 
 function Milestones() {
+  const whatCounts = useWhatCounts()
   return (
     <RatesSection<MilestoneConfig, MilestoneDraft>
       title="Milestones"
-      about="A reward for the first order that a customer completes, the fifth and so on. The gold goes to their balance, which pays their next orders."
+      about={`A reward for the first order that a customer completes, the fifth and so on. ${whatCounts ?? ''} The gold goes to their balance, which pays their next orders.`}
       effect="Each customer gets a milestone once, with the reward of that day: whoever has it keeps what they got, and gets nothing more. Whoever has the orders and does not have it gets it when they complete the next one or open their dashboard."
       what="the milestones"
       queryKey={QUERY_KEYS.adminMilestones}

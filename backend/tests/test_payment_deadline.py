@@ -20,7 +20,6 @@ from sqlalchemy import delete, func, select, text, update
 from app import main
 from app.config import Settings, get_settings
 from app.models.audit import AuditAction, AuditLog
-from app.models.customer_experience import OrderFavorite
 from app.models.gold_receiver import GoldReceiver
 from app.models.marketing import Bundle, BundleItem
 from app.models.notification import Notification, NotificationType
@@ -136,13 +135,6 @@ async def _bundle_from_web(clients, db_session, user, service):
     return await clients.customer.post("/orders/", json={**CHARACTER, "bundle_id": str(bundle.id)})
 
 
-async def _from_favorite(clients, db_session, user, service):
-    favorite = OrderFavorite(user_id=user.id, service_id=service.id, name="Weekly", **CHARACTER)
-    db_session.add(favorite)
-    await db_session.commit()
-    return await clients.customer.post(f"/customer/favorites/{favorite.id}/reorder")
-
-
 async def _from_discord(clients, db_session, user, service, **values):
     return await clients.bot.post("/bot/orders", json={
         **CHARACTER, "discord_id": user.discord_id, "discord_username": user.discord_username,
@@ -181,7 +173,6 @@ def clients(customer_client, admin_client, advertiser_client, bot_client):
     (_from_web, True),
     (_again_from_web, True),
     (_bundle_from_web, True),
-    (_from_favorite, True),
     (_from_discord, True),
     (_from_advertiser, True),
     (_from_partner, True),
@@ -581,7 +572,7 @@ async def test_the_whole_period_starts_with_the_character(ahead, db_session, mak
     assert await read_dates(order) == {order.payment_due_at.isoformat()}
 
 
-@pytest.mark.parametrize("create", [_from_web, _from_favorite, _from_discord], ids=lambda value: value.__name__)
+@pytest.mark.parametrize("create", [_from_web, _from_discord], ids=lambda value: value.__name__)
 @pytest.mark.parametrize("can_be_paid", [True, False])
 async def test_a_new_order_says_a_date_only_if_it_can_be_paid(
     can_be_paid, create, clients, db_session, customer_user, test_service, read_dates, add_receiver

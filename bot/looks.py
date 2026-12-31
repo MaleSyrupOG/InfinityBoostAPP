@@ -191,3 +191,21 @@ def of_notice(status: str | None) -> tuple[str, discord.Color]:
     """The icon and the colour of a private message of the backend."""
     look = ORDER.get(status)
     return (look.icon, look.color) if look else NOTICES.get(status, ("🔔", discord.Color.blue()))
+
+
+class Question(NamedTuple):
+    """What is asked once before something that nobody takes back: what happens and who hears it. gold.ask_if_sure shows it."""
+    title: str
+    message: str
+    yes: str
+
+
+QUESTIONS = {
+    "declineOrder": Question("Decline Order?", "It goes back to the other boosters, who can roll for it.", "Decline Order"),
+    "declineInvitation": Question(
+        "Decline Invitation?", "Another booster can take your place, and the leader of the team is told.", "Decline Invitation"),
+    # The notes are written before it is asked: `notes` is WITH_NOTES, or nothing
+    "reject": Question(
+        "Reject Application?", "{name} is told in Discord{notes}. This answer cannot be changed, but they can apply again.", "Reject Application"),
+}
+WITH_NOTES = ", with your notes"

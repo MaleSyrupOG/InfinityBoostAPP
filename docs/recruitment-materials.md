@@ -55,6 +55,7 @@ Infinity Boost is looking for advertisers — people who find customers and earn
 • Gold: 25%, with 25 completed orders in 30 days and a completion rate of 85%
 • Platinum: 30%, with 50 completed orders in 30 days and a completion rate of 90%
 • Diamond: 32%, given by an admin
+• Orders of 10,000g or more count for your tier, and a smaller one pays you the same rate
 
 **Requirements:**
 • Active in the game

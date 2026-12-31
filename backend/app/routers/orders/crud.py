@@ -4,7 +4,7 @@ from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, BackgroundTasks, Request
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import and_, func, select, or_
+from sqlalchemy import and_, func, select, or_, update
 from sqlalchemy.orm import selectinload
 from uuid import UUID, uuid4
 
@@ -15,6 +15,7 @@ from app.own_days import FirstDay, LastDay
 from app.routers.orders._settlement import announce_end, finish_order, settle_cancellation
 from app.websocket import manager
 
+from app.models.customer_experience import OrderFavorite
 from app.models.order import Order, OrderStatus, ActorType, BoostStep
 from app.models.order import OrderBooster
 from app.models.order import _utc_now_naive
@@ -52,7 +53,7 @@ from app.services.roll_service import (
     give_order, hand_over, lead_slot, refuse_if_assigned, refuse_without_booster, reset_round,
 )
 from app.services.marketing_service import marketing_service
-from app.services.referral_service import read_code, use_friend_code
+from app.services.referral_service import bring_code, keep_code, read_code
 from app.services.screenshots import count_screenshots
 from app.services.team_sync import announce_status
 from app.models.audit import AuditLog, AuditAction
@@ -432,10 +433,7 @@ async def create_order(
 
     # Refused before anything is taken: ignored, the customer would think that it counts.
     code = await read_code(db, user, data.referral_code) if data.referral_code else None
-    if code and code.affiliate:  # saved with the order, and before its balances: an affiliate is locked before the people
-        await marketing_service.track_referral(
-            db=db, affiliate_code=code.text, referred_user_id=user.id, source="order_checkout", commit=False,
-        )
+    code = await bring_code(db, user, code, "order_checkout")
 
     # Without an amount, as much of each balance as the price takes
     def most(used: bool, amount: int | None) -> int:
@@ -450,8 +448,7 @@ async def create_order(
     total_gold, loyalty = payment.to_pay, payment.loyalty
     await refuse_more_unpaid(db, user)
 
-    if code and not code.affiliate:
-        await use_friend_code(db, user, code.text)
+    await keep_code(db, user, code)
 
     # Generate order number
     order_number = await generate_order_number(db)
@@ -508,6 +505,12 @@ async def create_order(
         actor_type=ActorType.CUSTOMER,
         actor_id=user.id,
     )
+
+    if data.favorite_id:  # it can have been deleted meanwhile, and that stops no order
+        await db.execute(
+            update(OrderFavorite).where(OrderFavorite.id == data.favorite_id, OrderFavorite.user_id == user.id)
+            .values(times_used=OrderFavorite.times_used + 1, last_used_at=_utc_now_naive())
+        )
 
     # Audit log: record order creation in same transaction
     client_ip = _extract_client_ip(request)

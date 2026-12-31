@@ -8,6 +8,7 @@ decides everything: who can do it, if the code is right and what the order becom
 import discord
 
 from config import Config
+from looks import Question
 from paid_to_advertiser import named, who_has_it
 from raid_embed import your_seat
 from validation import as_text
@@ -59,6 +60,27 @@ class OnceView(discord.ui.View):
                 await interaction.edit_original_response(view=None)
             except discord.HTTPException:
                 pass  # they dismissed the message
+
+
+class SureView(OnceView):
+    """The button of a question. `work`: as in OnceView.once."""
+
+    def __init__(self, api, yes: str, work):
+        super().__init__(api)
+        self.work = work
+        self.yes.label = yes
+
+    @discord.ui.button(style=discord.ButtonStyle.danger)
+    async def yes(self, interaction: discord.Interaction, button: discord.ui.Button):
+        await self.once(interaction, self.work)
+
+
+async def ask_if_sure(interaction: discord.Interaction, api, question: Question, work, **words: str) -> None:
+    """One question before something that nobody takes back, with the words of the web (looks.QUESTIONS). Only whoever pressed reads it, and
+    nothing is done until they press its button."""
+    await interaction.response.send_message(
+        f"**{question.title}** {question.message.format(**words)}", view=SureView(api, question.yes, work), ephemeral=True,
+    )
 
 
 # ------------------------------------------------------------------------------------- it arrived, and who gave it

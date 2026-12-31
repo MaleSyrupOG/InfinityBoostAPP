@@ -29,9 +29,9 @@ from app.services.booster_stats import (
     REVIEWS_KEPT, forget_reviews_of, led_by, on_the_website, refresh_average_ratings, review_credits, reviews_key,
 )
 from app.services.raid_seats import seats_of
-from app.services.customer_tier_service import get_customer_completed_count, reason_shown, tier_progress
+from app.services.customer_tier_service import orders_that_count, reason_shown, tier_progress
 from app.services.referral_service import (
-    HOW_IT_WORKS, YOURS, promise_text, read_code, referral_info, use_friend_code, what_it_gives,
+    HOW_IT_WORKS, YOURS, has_ordered, promise_text, read_code, referral_info, use_friend_code, what_it_gives,
 )
 from app.services.badge_service import compute_badges, compute_trust_score, get_category_counts, get_booster_ob_stats
 from app.services.customer_milestone_service import (
@@ -311,6 +311,7 @@ class CustomerTierProgressResponse(BaseModel):
     current_discount: int
     total_orders: int
     completed_orders: int
+    orders_that_count: int  # of the completed ones, for a tier and for a milestone
     total_gold_spent: int  # the price of the completed ones, with what they paid with balance
     next_tier: str | None
     next_tier_display: str | None
@@ -413,6 +414,7 @@ class CustomerDiscountPreviewResponse(BaseModel):
     tier_display: str
     discount_percentage: int
     color: str
+    takes_code: bool  # the order window asks for one only until their first order
 
 
 @router.get("/discount-preview", response_model=CustomerDiscountPreviewResponse)
@@ -429,6 +431,7 @@ async def get_customer_discount_preview(
         .where(CustomerLoyaltyTierConfig.is_active == True)  # noqa: E712
     )
     config = config_result.scalar_one_or_none()
+    takes_code = not await has_ordered(db, user)
 
     if config:
         return CustomerDiscountPreviewResponse(
@@ -436,6 +439,7 @@ async def get_customer_discount_preview(
             tier_display=config.display_name,
             discount_percentage=config.discount_percentage,
             color=config.color,
+            takes_code=takes_code,
         )
 
     # Fallback for missing config
@@ -444,6 +448,7 @@ async def get_customer_discount_preview(
         tier_display=current_tier.value.capitalize(),
         discount_percentage=0,
         color="#CD7F32",
+        takes_code=takes_code,
     )
 
 
@@ -485,7 +490,7 @@ class MilestoneProgressResponse(BaseModel):
 class CustomerMilestonesResponse(BaseModel):
     achievements: list[MilestoneAchievementResponse]
     available_milestones: list[MilestoneProgressResponse]
-    completed_orders: int
+    orders_that_count: int  # the completed ones that count for them: not all of them do
 
 
 @router.get("/milestones", response_model=CustomerMilestonesResponse)
@@ -494,7 +499,7 @@ async def get_customer_milestones(
     db: AsyncSession = Depends(get_db),
 ):
     """Get the authenticated customer's milestone progress and achievements."""
-    completed_count = await get_customer_completed_count(db, user.id)
+    completed_count = await orders_that_count(db, user.id)
 
     # Self-healing: award any milestones missed during prior order completions
     new_achievements = await check_and_award_milestones(db, user.id, completed_count)
@@ -555,7 +560,7 @@ async def get_customer_milestones(
     return CustomerMilestonesResponse(
         achievements=achievements,
         available_milestones=available_milestones,
-        completed_orders=completed_count,
+        orders_that_count=completed_count,
     )
 
 

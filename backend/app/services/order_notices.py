@@ -23,7 +23,9 @@ from app.permissions import MANAGE_ORDERS
 from app.services.admin_notices import Discord, tell_admins
 from app.services.assembly_service import IN_TEAM
 from app.services.bot_webhook import has_bot, tell_bot, tell_ticket
-from app.services.notification_service import notify_booster_assigned, notify_person, order_page
+from app.services.notification_service import (
+    in_the_bell, notify_booster_assigned, notify_person, order_page, send_discord_notification,
+)
 from app.services.payment_deadline import waits_for_receiver
 from app.services.team_sync import MY_ORDERS, announce_status, tell, tell_customer
 from app.websocket import manager
@@ -252,13 +254,30 @@ async def announce_no_dispute_ticket(
     db: AsyncSession, order: Order, who: User, dispute: Dispute, tasks: BackgroundTasks,
 ) -> None:
     """Somebody opened a dispute and has no channel, which is what calls the admins: they hear it here."""
+    customer = await db.get(User, order.customer_id)
+    for_them = f" for {customer.discord_username}" if who.id != customer.id else ""
     await tell_admins(
         db, MANAGE_ORDERS, "No Dispute Ticket",
-        f"{who.discord_username} opened a dispute about order {order.order_number}: {dispute.subject}. Discord did not open its ticket, or did "
+        f"{who.discord_username} opened a dispute{for_them} about order {order.order_number}: {dispute.subject}. Discord did not open its ticket, or did "
         "not answer, so talk to them. Its category may be full (Discord takes 50 channels in each one), or the bot may be off or "
         "without permission.",
         f"/admin/orders/disputes?dispute={dispute.id}", order=order, tasks=tasks, discord=Discord.CHANNEL, call=True,
     )
+
+
+async def announce_dispute_for_them(db: AsyncSession, order: Order, dispute: Dispute, tasks: BackgroundTasks, *, has_ticket: bool) -> None:
+    """An admin opened a dispute for the customer of this order: it is one of theirs, and they hear it. Not who did it. In Discord its ticket
+    calls them, so they get a message there only if it could not be opened."""
+    customer, title, page = await db.get(User, order.customer_id), "Dispute Opened", f"/disputes?dispute={dispute.id}"
+    message = f"An admin opened a dispute for you about order {order.order_number}: {dispute.subject}. Read it in My Disputes, where you can " \
+        "add pictures or files" + (
+            ", and answer in its Discord ticket." if has_ticket else ". Its Discord ticket could not be opened, so an admin will write to you.")
+    await in_the_bell(db, customer, NotificationType.PROGRESS_UPDATE, title, message, order=order, url=page)
+    if not has_ticket:
+        tasks.add_task(
+            send_discord_notification, discord_id=customer.discord_id, title=title, message=message, order_number=order.order_number,
+            status=NotificationType.PROGRESS_UPDATE.value, url=page,
+        )
 
 
 # --------------------------------------------------------------------------------------------- how it goes

@@ -103,6 +103,7 @@ Desde el 29 de diciembre, todo lo que un administrador oye en la web se dice tam
 | Se completa, también si lo hace su booster en Discord | C y M, y D para dejar su opinión | T | | | C y A, quien gestiona pagos, si hay que pagar a alguien: a quién y cuánto, en un solo aviso |
 | Al completarse da un hito, un nivel o la recompensa por un amigo | C y D, cada cosa una vez, y también el amigo | | | C y D, si sube de nivel | |
 | Se abre una disputa | su canal | su canal | | | su canal |
+| Un administrador abre una disputa por el cliente | C y su canal. D si no hay canal | su canal | | | su canal |
 | Discord no puede abrir el canal de una disputa | lo lee al abrirla | | | | C y A con mención, quien gestiona pedidos |
 | Se resuelve una disputa | C, D y su canal | C, y D si hay sanción | | | C y A, quien gestiona usuarios, si el booster llega a tres avisos. C y A con mención, quien gestiona pagos, si hay oro que dar al cliente: cuánto y de quién. El de una plaza espera a que se cierre su run |
 | Alguien espera su oro desde hace más de 24 horas, también el cliente de un pedido cancelado o a quien una disputa le devolvió oro | | | | | C y A con mención, quien gestiona pagos: la lista, una vez al día. No está quien solo tiene que confirmar que lo recibió |

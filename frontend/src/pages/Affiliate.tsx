@@ -14,8 +14,10 @@ import { ROUTES } from '../constants/routes'
 import { useFriendReward } from '../hooks/useConfig'
 import { apiReason } from '../utils/apiError'
 import { copy } from '../utils/copy'
+import { owedText } from '../utils/handOver'
 
 const OF_ADVERTISERS = 'An order that an advertiser books for them pays the advertiser for the customer, and gives you no commission.'
+const BEFORE = 'Your code only works before their first order. If an advertiser has booked an order for them, it is too late for your code.'
 const AS_BALANCE = 'It pays your own orders here: no gold is sent to you in the game.'
 const START = 'text-base sm:text-lg px-8 py-3 btn-primary shadow-lg shadow-wow-gold/20'
 
@@ -202,7 +204,7 @@ function Affiliate() {
                   )
                 })}
               </div>
-              <p className="text-sm text-midnight-silver/70 text-center max-w-2xl mx-auto mt-8">{OF_ADVERTISERS}</p>
+              <p className="text-sm text-midnight-silver/70 text-center max-w-2xl mx-auto mt-8">{BEFORE} {OF_ADVERTISERS}</p>
             </div>
           </section>
 
@@ -222,6 +224,12 @@ function Affiliate() {
       <div className="py-8 sm:py-12">
         <div className="container mx-auto px-4 max-w-6xl">
           <h1 className="text-3xl font-bold mb-8">Affiliate Dashboard</h1>
+
+        {!!affiliate?.owes && (
+          <p role="status" className="bg-red-500/10 border border-red-500/50 rounded p-4 mb-8 text-sm text-red-400 break-words">
+            {owedText(affiliate.owes)} A commission that you had used was taken back, because its order was cancelled or undone.
+          </p>
+        )}
 
         {/* Stats Overview */}
         <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-8">
@@ -267,6 +275,7 @@ function Affiliate() {
               <p className="text-gray-500 text-sm mt-2">
                 Your code: <span className="text-wow-gold font-mono">{affiliate?.active_code}</span>
               </p>
+              <p className="text-gray-400 text-sm mt-2">{BEFORE}</p>
             </div>
           </div>
 

@@ -263,11 +263,11 @@ async def test_the_name_of_a_tier(world):  # noqa: F811
     """An admin writes them. The API sends the one that somebody has with another key than the next one."""
     earns = {
         "total_orders": 0, "completed_orders": 0, "commissions": {"not_done": 0, "waiting": 0, "paid": 0}, "current_tier": NAME,
-        "current_rate_display": "15%", "next_tier": {"name": NAME, "rate_display": "21%", "how_to_reach": "9 orders"},
+        "current_rate_display": "15%", "next_tier": {"name": NAME, "rate_display": "21%", "how_to_reach": "9 orders", "what_counts": "Orders of 10,000g or more count"},
     }
     world.api.responses.update(get_advertiser_earnings=earns, get_profile={
-        "total_orders": 9, "completed_orders": 7, "total_gold_spent": 9, "tier": NAME, "color": "#C0C0C0", "discount": 4,
-        "next_tier": NAME, "orders_left": 1, "progress": 10.0,
+        "total_orders": 9, "completed_orders": 7, "orders_that_count": 7, "total_gold_spent": 9, "tier": NAME, "color": "#C0C0C0", "discount": 4,
+        "next_tier": NAME, "orders_left": 1, "progress": 10.0, "what_counts": "Orders of 10,000g or more count",
     })
 
     guide = embed_fields(await _advertiser_guide(world.api, "111"))["Your Commission"].split("\n")
@@ -402,8 +402,8 @@ NAMED = {
     "whoever is in the audit log": _in_the_audit_log,
     "a friend": _command(OrdersCog.get_referral_code, OrdersCog, get_referral=FRIENDS),
     "whoever reads their profile": _command(OrdersCog.view_profile, OrdersCog, get_profile={
-        "total_orders": 9, "completed_orders": 7, "total_gold_spent": 9, "tier": "Moon", "color": "#C0C0C0", "discount": 4,
-        "next_tier": None, "orders_left": 0, "progress": 100.0,
+        "total_orders": 9, "completed_orders": 7, "orders_that_count": 7, "total_gold_spent": 9, "tier": "Moon", "color": "#C0C0C0", "discount": 4,
+        "next_tier": None, "orders_left": 0, "progress": 100.0, "what_counts": "Orders of 10,000g or more count",
     }),
     "the boosters without a character": lambda world: _now([_listed([NAME, "Ana"])]),
 }

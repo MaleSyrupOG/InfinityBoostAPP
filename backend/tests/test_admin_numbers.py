@@ -142,7 +142,7 @@ async def test_the_tier_is_the_one_that_their_page_says(  # noqa: F811
     new = await account("New one")
     await completed(gift)
     for _ in range(12):
-        await completed(behind, 1000)
+        await completed(behind, 10_000)
     await completed(new, 10)
 
     said = await _ok(admin_client.get("/analytics/customers"))

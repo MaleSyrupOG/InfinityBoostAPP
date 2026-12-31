@@ -9,7 +9,7 @@ import { FailedQuery } from '../components/ui/QueryError'
 import { DISCORD_INVITE_URL, QUERY_KEYS, ROUTES } from '../constants'
 import { useAuth } from '../context/AuthContext'
 import { useAsked } from '../hooks/useAsked'
-import { useAdvertiserRates, useBoosterShare } from '../hooks/useConfig'
+import { useAdvertiserRates, useBoosterShare, useWhatCounts } from '../hooks/useConfig'
 import { applicationsApi, type ApplicationState } from '../services/api'
 import { CHOICES, kindsOf, otherThan, say, WORDS, type Choice, type Kind } from '../utils/applications'
 import { formatDate } from '../utils/format'
@@ -230,7 +230,7 @@ const Steps = ({ steps }: { steps: string[] }) => (
 
 /** What they earn, how it works and what is asked the most, of what they have chosen. */
 function About({ choice }: { choice: Choice }) {
-  const kinds = kindsOf(choice), share = useBoosterShare(), tiers = useAdvertiserRates()
+  const kinds = kindsOf(choice), share = useBoosterShare(), tiers = useAdvertiserRates(), whatCounts = useWhatCounts(WORDS.for_your_tier)
   const earns: Record<Kind, ReactNode> = {
     booster: <p>{say('booster_earns', { rate: share ?? WORDS.some })}</p>,
     advertiser: (
@@ -247,7 +247,7 @@ function About({ choice }: { choice: Choice }) {
                 </li>
               ))}
             </ul>
-            <p>{WORDS.keeps_its_rate}</p>
+            <p>{whatCounts} {WORDS.keeps_its_rate}</p>
           </>
         )}
       </>

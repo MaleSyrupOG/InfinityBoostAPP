@@ -539,6 +539,8 @@ class Affiliate(Base):
 
     # Current balance (BigInteger to prevent overflow at ~2.1B)
     available_balance: Mapped[int] = mapped_column(BigInteger, default=0)  # Pending payout
+    # Of the commissions that were taken back after they had spent them. They have a balance or they owe, never both
+    owes: Mapped[int] = mapped_column(BigInteger, default=0, server_default="0")
     lifetime_payouts: Mapped[int] = mapped_column(BigInteger, default=0)
 
     # Additional info
@@ -565,6 +567,19 @@ class Affiliate(Base):
 
     def get_commission_rate(self) -> int:
         return AFFILIATE_TIERS[self.tier]["commission_rate"]
+
+    def credit(self, gold: int) -> int:
+        """Gold for their balance. It pays what they owe first. Returns how much of it did. Whoever changes the balance locks the row."""
+        paid = min(self.owes or 0, gold)
+        self.owes = (self.owes or 0) - paid
+        self.available_balance += gold - paid
+        return paid
+
+    def take_back(self, gold: int) -> None:
+        """What they have spent of it already is what they owe."""
+        had = min(self.available_balance, gold)
+        self.available_balance -= had
+        self.owes = (self.owes or 0) + gold - had
 
 
 class AffiliateReferral(Base):

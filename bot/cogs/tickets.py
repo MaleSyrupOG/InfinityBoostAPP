@@ -16,6 +16,7 @@ from cogs.orders import (
     ANOTHER_ONE, HOW_TO_PAY, NOT_YET, SEAT_IS_FREE, WAIT_WITH_THE_GOLD, add_custom_request, how_its_payment_is, receiver,
 )
 from config import Config
+from gold import ask_if_sure
 from paid_to_advertiser import IT_WAS_PAID, add_already_paid, collector, comes_back, named, who_has_it
 from ticket_access import is_of, kind_of_ticket, named_channels, order_ticket, saved_channel, take_out
 from roll_embed import (
@@ -915,18 +916,20 @@ class AssignmentDecisionView(discord.ui.View):
 
     @discord.ui.button(label="Accept", style=discord.ButtonStyle.success, custom_id="assignment:accept")
     async def accept_button(self, interaction: discord.Interaction, button: discord.ui.Button):
-        await self.decide(interaction, "accepted")
+        await interaction.response.defer()
+        await self.decide(interaction, interaction.message, "accepted")
 
     @discord.ui.button(label="Decline", style=discord.ButtonStyle.danger, custom_id="assignment:decline")
     async def decline_button(self, interaction: discord.Interaction, button: discord.ui.Button):
-        await self.decide(interaction, "declined")
+        message = interaction.message
+        await ask_if_sure(interaction, self.api, looks.QUESTIONS["declineOrder"], lambda answered: self.decide(answered, message, "declined"))
 
-    async def decide(self, interaction: discord.Interaction, action: str) -> None:
-        await interaction.response.defer()
-        order_number = order_number_from_dm(interaction.message)
+    async def decide(self, interaction: discord.Interaction, message: discord.Message, action: str) -> bool:
+        """`message` is the one with the buttons. False if nobody knows the answer, and it can be pressed again."""
+        order_number = order_number_from_dm(message)
         if not order_number:
             await interaction.followup.send("This message is no longer linked to an order.", ephemeral=True)
-            return
+            return True
 
         answer = self.api.accept_assignment if action == "accepted" else self.api.decline_assignment
         result = await answer(order_number, str(interaction.user.id))
@@ -934,7 +937,7 @@ class AssignmentDecisionView(discord.ui.View):
             await interaction.followup.send(
                 "Could not reach the server. Try again or use the website.", ephemeral=True
             )
-            return
+            return False
         if "error" in result:
             reason = result["error"]
             if reason in NOTHING_TO_ANSWER:
@@ -943,9 +946,10 @@ class AssignmentDecisionView(discord.ui.View):
                     "your time ran out, or it was given to another booster."
                 )
             await interaction.followup.send(reason, ephemeral=True)
-            await interaction.message.edit(view=None)
-            return
-        await interaction.message.edit(content=answer_text(order_number, action), view=None)
+            await message.edit(view=None)
+            return True
+        await message.edit(content=answer_text(order_number, action), view=None)
+        return True
 
 
 def cancellation_reason(order: dict) -> str | None:

@@ -155,7 +155,7 @@ def test_a_new_way_to_sell_cannot_forget_it():
     }
 
     # The one way that sells them: a seat of a run
-    assert creators - asks == {("services/raid_seats.py", "buy_seat")} and len(asks) == 7, creators - asks
+    assert creators - asks == {("services/raid_seats.py", "buy_seat")} and len(asks) == 6, creators - asks
 
 
 # ---------------------------------------------------------------------------------------------- "from"

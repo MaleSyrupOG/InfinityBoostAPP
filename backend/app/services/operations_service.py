@@ -71,14 +71,15 @@ async def current_orders_of(db: AsyncSession, booster_id: uuid.UUID) -> int:
 def takes_part(user_id: uuid.UUID):
     """Filter for a query on Dispute: who reads it and answers it, besides the admins.
 
-    Whoever opened it, the booster it was opened about, and everybody in the team that has the order, or who finished the raid run
+    The customer of its order, also if an admin opened it for them, the booster it was opened about, and everybody in the team that has the order, or who finished the raid run
     that it is a seat of. Whoever left that team does not, unless they led it when the dispute was opened: it is about them.
     """
     teams = select(Order.id).where(Order.required_boosters > 1, booster_order_filter(user_id))
     runs = select(OrderBooster.order_id).join(Order, Order.id == OrderBooster.order_id).where(
         OrderBooster.booster_id == user_id, Order.raid_run_id.is_not(None),
     )
-    return or_(Dispute.customer_id == user_id, Dispute.booster_id == user_id, Dispute.order_id.in_(teams), Dispute.order_id.in_(runs))
+    bought = select(Order.id).where(Order.customer_id == user_id)
+    return or_(Dispute.order_id.in_(bought), Dispute.booster_id == user_id, Dispute.order_id.in_(teams), Dispute.order_id.in_(runs))
 
 
 async def did_or_led(db: AsyncSession, user_id: uuid.UUID, *orders: uuid.UUID) -> set[uuid.UUID]:
@@ -157,9 +158,8 @@ class OperationsService:
         subject: str,
         description: str,
         booster_id: Optional[uuid.UUID] = None,
-        priority: int = 1
     ) -> Dispute:
-        """Create a new dispute.
+        """Create a new dispute. `customer_id`: who opens it.
 
         Raises ValueError if a non-closed dispute already exists for the
         same order, preventing duplicate disputes.
@@ -184,7 +184,6 @@ class OperationsService:
             category=category,
             subject=subject,
             description=description,
-            priority=priority
         )
         db.add(dispute)
         await db.flush()
@@ -313,7 +312,6 @@ class OperationsService:
         db: AsyncSession,
         status: DisputeStatus | Literal["unresolved"] | None = None,
         category: Optional[DisputeCategory] = None,
-        customer_id: Optional[uuid.UUID] = None,
         assigned_to: Optional[uuid.UUID] = None,
         limit: int = 50
     ) -> tuple[list[Dispute], int]:
@@ -325,28 +323,26 @@ class OperationsService:
             wanted.append(Dispute.status == status)
         if category:
             wanted.append(Dispute.category == category)
-        if customer_id:
-            wanted.append(Dispute.customer_id == customer_id)
         if assigned_to:
             wanted.append(Dispute.assigned_to == assigned_to)
 
         # The ones that somebody has to settle first: the limit must not leave one out because of old ones
         is_over = Dispute.status.in_(OVER)
         result = await db.execute(select(Dispute).options(
-            selectinload(Dispute.order).options(WITH_TEAM),
+            selectinload(Dispute.order).options(WITH_TEAM, selectinload(Order.customer)),
             selectinload(Dispute.customer),
             selectinload(Dispute.booster),
             selectinload(Dispute.assigned_admin),
             selectinload(Dispute.evidence),
             selectinload(Dispute.messages)
-        ).where(*wanted).order_by(is_over, Dispute.priority.desc(), Dispute.created_at.desc()).limit(limit))
+        ).where(*wanted).order_by(is_over, Dispute.created_at.desc()).limit(limit))
         return list(result.scalars().all()), await db.scalar(select(func.count(Dispute.id)).where(*wanted))
 
     async def get_dispute(self, db: AsyncSession, dispute_id: uuid.UUID) -> Optional[Dispute]:
         """Get a single dispute with all relations."""
         result = await db.execute(
             select(Dispute).options(
-                selectinload(Dispute.order).options(WITH_TEAM, selectinload(Order.service)),
+                selectinload(Dispute.order).options(WITH_TEAM, selectinload(Order.service), selectinload(Order.customer)),
                 selectinload(Dispute.customer),
                 selectinload(Dispute.booster),
                 selectinload(Dispute.assigned_admin),

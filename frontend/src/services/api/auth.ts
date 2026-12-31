@@ -46,6 +46,8 @@ export interface User {
   /** They have every permission, and nothing in `admin_permissions` says it. */
   is_owner?: boolean
   has_seen_walkthrough?: boolean
+  /** Only in the list of the admins. Null: they are no affiliate. `owes`: of commissions that were taken back after they had spent them. */
+  affiliate?: { balance: number; owes: number } | null
   created_at: string
   updated_at: string
 }

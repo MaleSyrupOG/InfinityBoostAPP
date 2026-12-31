@@ -6,6 +6,8 @@ interface PublicConfig {
   booster_earnings_rate: number
   /** What an advertiser earns in each tier, from the lowest. */
   advertiser_rates?: { tier: string; name: string; rate_display: string; how_to_reach: string }[]
+  /** Which orders count for a tier and for a milestone, in words. */
+  what_counts?: string
   /** What the code of a friend gives, in words. Null while the reward is off. */
   friend_reward?: string | null
 }
@@ -40,6 +42,13 @@ export function useBoosterShare(): string | null {
 /** Empty until the API says them: a page never guesses what somebody will earn. */
 export function useAdvertiserRates() {
   return usePublicConfig()?.advertiser_rates ?? []
+}
+
+/** Which orders count for a tier and for a milestone, in the words of the API and as a sentence, which can go on with `more`. Nothing until it
+ *  says it. */
+export function useWhatCounts(more = ''): string | null {
+  const says = usePublicConfig()?.what_counts
+  return says ? `${says}${more && ` ${more}`}.` : null
 }
 
 /** What the code of a friend gives now, in the words of the API. Nothing while it is off, or until the API says it. */

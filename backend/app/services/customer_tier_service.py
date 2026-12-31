@@ -1,7 +1,7 @@
 """Customer loyalty tier evaluation and assignment service.
 
 All functions use db.flush() only — the caller owns the commit.
-Customer loyalty tiers are based on lifetime completed order count.
+Customer loyalty tiers are based on the lifetime count of the completed orders that count (tier_service.costs_enough).
 Tiers can only go up, never down (no grace period or demotion).
 """
 
@@ -19,6 +19,7 @@ from app.models.order import Order, OrderStatus
 from app.models.user import User
 from app.models.audit import AuditAction
 from app.services.audit_service import log_audit_event
+from app.services.tier_service import costs_enough
 
 # Why a tier changed when its customer looked at it, for them and for the admins: they had the orders of a higher one
 HAD_THE_ORDERS = "Promoted for the orders completed so far"
@@ -42,19 +43,18 @@ async def get_active_loyalty_configs(db: AsyncSession, *, lock: bool = False) ->
     return list(await db.scalars(query))
 
 
-async def get_customer_completed_count(db: AsyncSession, user_id: UUID) -> int:
-    """Count LIFETIME completed orders for a customer."""
-    return (await order_totals(db, user_id))["completed_orders"]
+async def orders_that_count(db: AsyncSession, user_id: UUID) -> int:
+    """How many completed orders of a customer count for their tier and for their milestones, since the first one."""
+    return (await order_totals(db, user_id))["orders_that_count"]
 
 
 async def evaluate_customer_loyalty(db: AsyncSession, user_id: UUID) -> CustomerLoyaltyTier:
-    """Evaluate which loyalty tier a customer qualifies for based on lifetime completed orders."""
-    completed_count = await get_customer_completed_count(db, user_id)
-    return tier_of_orders(completed_count, await get_active_loyalty_configs(db))
+    """Evaluate which loyalty tier a customer qualifies for based on their completed orders that count."""
+    return tier_of_orders(await orders_that_count(db, user_id), await get_active_loyalty_configs(db))
 
 
 def tier_of_orders(completed: int, configs: list[CustomerLoyaltyTierConfig]) -> CustomerLoyaltyTier:
-    """The tier that so many completed orders give."""
+    """The tier that so many completed orders give, of the ones that count."""
     for config in sorted(configs, key=lambda c: c.sort_order, reverse=True):
         if completed >= config.min_completed_orders:
             return config.tier_level
@@ -139,11 +139,12 @@ async def assign_customer_tier(
 
 async def order_totals(db: AsyncSession, user_id: UUID | None) -> dict[str, int]:
     """How many orders a customer has made and completed, and the gold of the completed ones: their price, with what they paid with balance.
-    None: nobody yet. Whatever counts their orders asks here."""
+    `orders_that_count`: the completed ones that count for a tier and for a milestone. None: nobody yet. Whatever counts their orders asks here."""
     row = (await db.execute(
         select(
             func.count(Order.id).label("total_orders"),
             func.count(Order.id).filter(Order.status == OrderStatus.COMPLETED).label("completed_orders"),
+            func.count(Order.id).filter(Order.status == OrderStatus.COMPLETED, costs_enough()).label("orders_that_count"),
             func.coalesce(func.sum(Order.total_gold).filter(Order.status == OrderStatus.COMPLETED), 0).label("total_gold_spent"),
         ).where(Order.customer_id == user_id)
     )).one()
@@ -158,11 +159,11 @@ async def tier_progress(db: AsyncSession, user: User | None) -> dict:
     """
     configs = await get_active_loyalty_configs(db)
     totals = await order_totals(db, user.id if user else None)
-    completed_count = totals["completed_orders"]
+    count = totals["orders_that_count"]
 
     current_tier = normalize_customer_tier(user.customer_loyalty_tier) if user else CustomerLoyaltyTier.BRONZE
     if user:
-        shown = tier_shown(current_tier, completed_count, configs)
+        shown = tier_shown(current_tier, count, configs)
         if shown != current_tier:
             await assign_customer_tier(
                 db=db, user_id=user.id, new_tier=shown, trigger=TierChangeTrigger.ORDER_COMPLETION,
@@ -181,7 +182,7 @@ async def tier_progress(db: AsyncSession, user: User | None) -> dict:
         current_threshold = current_config.min_completed_orders if current_config else 0
         span = next_config.min_completed_orders - current_threshold
         if span > 0:
-            orders_progress_pct = min(100.0, max(0.0, (completed_count - current_threshold) / span * 100))
+            orders_progress_pct = min(100.0, max(0.0, (count - current_threshold) / span * 100))
 
     return {
         "current_tier": current_tier.value,
@@ -192,7 +193,7 @@ async def tier_progress(db: AsyncSession, user: User | None) -> dict:
         "next_tier": next_config.tier_level.value if next_config else None,
         "next_tier_display": next_config.display_name if next_config else None,
         "next_tier_orders_required": next_config.min_completed_orders if next_config else None,
-        "orders_left": max(0, next_config.min_completed_orders - completed_count) if next_config else None,
+        "orders_left": max(0, next_config.min_completed_orders - count) if next_config else None,
         "orders_progress_pct": orders_progress_pct,
         "tier_benefits": [{
             "tier": config.tier_level.value, "display_name": config.display_name, "color": config.color,

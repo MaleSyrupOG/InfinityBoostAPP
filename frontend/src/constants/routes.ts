@@ -61,6 +61,7 @@ export const ROUTES = {
   adminPaymentsReceivers: '/admin/payments/receivers',
   adminPaymentsRates: '/admin/payments/rates',
   adminPeopleUsers: '/admin/people/users',
+  adminUser: (id: string) => `/admin/people/users?user=${id}`,
   adminPeopleApplications: '/admin/people/applications',
   adminPeopleReviews: '/admin/people/reviews',
   adminAnalyticsRevenue: '/admin/analytics/revenue',

@@ -1,7 +1,7 @@
 """Customer milestone evaluation and reward service.
 
 All functions use db.flush() only — the caller owns the commit.
-Milestones are based on lifetime completed order count thresholds.
+Milestones are based on how many completed orders count, since the first one (customer_tier_service.orders_that_count).
 Each milestone can only be achieved once per customer.
 """
 

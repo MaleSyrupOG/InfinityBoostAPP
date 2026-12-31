@@ -117,6 +117,7 @@ test('Reassign an active order across open sessions and queue one payout', { tag
     await expect(panel.getByText(payment_code, { exact: true })).toBeVisible();
     const sent = panel.waitForResponse(r => r.url().endsWith('/' + id + '/mark-sent'));
     await panel.getByRole('button', { name: 'Mark as Sent', exact: true }).click();
+    await panel.getByRole('alertdialog', { name: 'Mark as Sent?' }).getByRole('button', { name: 'Mark as Sent', exact: true }).click();
     expect((await sent).status()).toBe(200);
     await expect(active).toContainText('Awaiting Confirmation');
     await expect(pay).toHaveCount(0);

@@ -22,6 +22,8 @@ const INFO = {
 interface Server {
   info: typeof INFO;
   balance: number;
+  /** Until their first order. */
+  takesCode: boolean;
   /** What each code answers in the order window, and in the dashboard. */
   codes: Record<string, { status?: number; json: object }>;
   down: boolean;
@@ -32,7 +34,7 @@ interface Server {
 async function open(page: Page, path: string, changes: Partial<typeof INFO> = {}): Promise<Server> {
   const sockets: WebSocketRoute[] = [];
   const server: Server = {
-    info: { ...INFO, ...changes }, balance: 2500, codes: {}, down: false, sent: [],
+    info: { ...INFO, ...changes }, balance: 2500, takesCode: true, codes: {}, down: false, sent: [],
     hear: (type, data = {}) => sockets[sockets.length - 1].send(JSON.stringify({ type, data })),
   };
   await page.routeWebSocket('**/ws/orders', (ws) => { sockets.push(ws); });
@@ -59,8 +61,8 @@ async function open(page: Page, path: string, changes: Partial<typeof INFO> = {}
       },
       '/config': { booster_earnings_rate: 0.65, friend_reward: server.info.reward },
       '/customer/referral': server.info, '/customer/loyalty-balance': { balance: server.balance, has_balance: server.balance > 0 },
-      '/customer/milestones': { achievements: [], available_milestones: [], completed_orders: 0 },
-      '/customer/characters': [], '/customer/discount-preview': { discount_percentage: 0 }, '/customer/favorites': [],
+      '/customer/milestones': { achievements: [], available_milestones: [], orders_that_count: 0 },
+      '/customer/characters': [], '/customer/discount-preview': { discount_percentage: 0, takes_code: server.takesCode }, '/customer/favorites': [],
       '/marketing/affiliate/balance': { balance: 0, has_balance: false }, '/orders/': { orders: [], total: 0, page: 1, page_size: 25 },
       '/services/s1': SERVICE, '/services': [SERVICE], '/services/s1/price': { total_gold: 50000, full_price: 50000, sale_name: null },
     };
@@ -308,6 +310,26 @@ for (const [used, kept] of [['FRIENDLY', 'PARTNER'], ['PARTNER', null]] as const
     expect(await page.evaluate(() => localStorage.getItem('infinity_referral_code'))).toBe(kept);
   });
 }
+
+test('whoever has ordered before is not asked for a code, and the one that they came with is still sent', async ({ page }) => {
+  await page.addInitScript(() => {
+    localStorage.setItem('infinity_referral_code', 'PARTNER');
+    localStorage.setItem('infinity_referral_expiry', String(Date.now() + 1e9));
+  });
+  const server = await open(page, '/');
+  server.takesCode = false;
+  server.codes.PARTNER = { json: { kind: 'affiliate', message: 'The code of an affiliate. You pay the same with it' } };
+  await page.goto('/service/s1?order=true');
+  await fill(page);
+  await expect(page.getByRole('dialog').getByLabel('Additional Notes')).toBeVisible();
+  await expect(page.locator('#order-referral')).toHaveCount(0);
+  await expect(page.getByRole('dialog')).not.toContainText(/code/i);
+
+  await send(page);
+
+  await expect(page).toHaveURL(/\/lookup\?order=/);
+  expect(lastOrder(server)).toMatchObject({ referral_code: 'PARTNER' });
+});
 
 test('the code of a link that they cannot use does not stop their order', async ({ page }) => {
   /** They did not write it: the page keeps it for a month, and whoever has ordered before cannot use one. */

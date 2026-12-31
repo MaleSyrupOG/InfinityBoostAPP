@@ -96,7 +96,6 @@ ELSEWHERE = {
     "/bot/orders/{order_number}/progress/picture?booster_discord_id": "User.discord_id",
     "/bot/orders/{order_number}/progress/picture?message": "OrderProgress.message",
     "/bot/orders/{order_number}/progress/picture?progress_percent": "OrderProgress.progress_percent",
-    "/customer/favorites/{favorite_id}/reorder?notes": "Order.notes",
     "/operations/disputes/{dispute_id}/evidence?description": "DisputeEvidence.description",
     "/orders/{order_id}/screenshots?caption": "OrderScreenshot.caption",
 }

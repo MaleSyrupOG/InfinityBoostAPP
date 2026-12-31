@@ -92,7 +92,6 @@ class TestDisputeCreation:
             "category": "service_quality",
             "subject": "Boost was incomplete",
             "description": "The booster only completed half the dungeon runs.",
-            "priority": 2,
         })
         assert resp.status_code == 200
         body = resp.json()
@@ -114,7 +113,6 @@ class TestDisputeCreation:
             "category": "timing",
             "subject": "Too slow",
             "description": "Took way too long.",
-            "priority": 1,
         })
         assert resp1.status_code == 200
 
@@ -124,7 +122,6 @@ class TestDisputeCreation:
             "category": "communication",
             "subject": "No response",
             "description": "Booster ghosted me.",
-            "priority": 1,
         })
         assert resp2.status_code == 409
         assert "already exists" in resp2.json()["detail"].lower()
@@ -138,7 +135,6 @@ class TestDisputeCreation:
             "category": "other",
             "subject": "Test",
             "description": "Test description.",
-            "priority": 1,
         })
         assert resp.status_code == 404
 
@@ -157,7 +153,6 @@ class TestDisputeCreation:
             "category": "other",
             "subject": "Test",
             "description": "Test.",
-            "priority": 1,
         })
         assert resp.status_code in (403, 422)
 
@@ -185,7 +180,6 @@ class TestEvidenceUpload:
             "category": "service_quality",
             "subject": "Evidence test",
             "description": "Testing evidence upload.",
-            "priority": 1,
         })
         assert resp.status_code == 200
         dispute_id = resp.json()["id"]
@@ -214,7 +208,6 @@ class TestEvidenceUpload:
             "category": "other",
             "subject": "Large file test",
             "description": "Testing oversized file.",
-            "priority": 1,
         })
         dispute_id = resp.json()["id"]
 
@@ -240,7 +233,6 @@ class TestEvidenceUpload:
             "category": "other",
             "subject": "Invalid type test",
             "description": "Testing invalid file type.",
-            "priority": 1,
         })
         dispute_id = resp.json()["id"]
 
@@ -266,7 +258,6 @@ class TestEvidenceUpload:
             "category": "other",
             "subject": "Access test",
             "description": "Testing access control.",
-            "priority": 1,
         })
         dispute_id = resp.json()["id"]
 
@@ -459,7 +450,6 @@ class TestDisputeResolution:
             "category": "service_quality",
             "subject": "Resolution test",
             "description": "Testing resolution workflow.",
-            "priority": 2,
         })
         assert resp.status_code == 200
         return resp.json()["id"], order
@@ -575,13 +565,13 @@ class TestDisputeResolution:
         assert body["total"] >= 1
 
     async def _one_of_each(self, db_session, customer_user, test_service) -> dict:
-        """A dispute in each state, and the more it is settled the more urgent it was."""
+        """A dispute in each state."""
         made = {}
-        for priority, status in enumerate(("open", "under_review", "awaiting_response", "escalated", "resolved", "closed")):
+        for status in ("open", "under_review", "awaiting_response", "escalated", "resolved", "closed"):
             order = await _create_order_in_db(db_session, customer_user.id, test_service.id)
             made[status] = Dispute(
                 id=uuid.uuid4(), order_id=order.id, customer_id=customer_user.id, category=DisputeCategory.TIMING, subject=status,
-                description="It takes too long", status=DisputeStatus(status), priority=1 + priority // 2,
+                description="It takes too long", status=DisputeStatus(status),
             )
         db_session.add_all(made.values())
         await db_session.commit()
@@ -686,7 +676,6 @@ class TestResolutionNotifications:
             "category": "service_quality",
             "subject": "Notification test",
             "description": "Testing resolution notifications.",
-            "priority": 1,
         })
         assert resp.status_code == 200
         dispute_id = resp.json()["id"]

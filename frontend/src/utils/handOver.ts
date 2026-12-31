@@ -27,7 +27,9 @@ export const isWhole = (handOver: HandOver | HandOverSummary | null | undefined)
 /** Does its advertiser collect it now? Then an admin writes the gold down with who gave it, and nobody confirms it with a button. */
 export const isCollected = (order: Order) => !!order.collected_by && !order.collected_by.until
 
-/** What an advertiser owes in all, and never worked out from one order. */
-export const debtText = (owes: number, to?: PayTo | null) =>
-  `You owe ${formatGold(owes)} in all. It comes off your next commissions. To pay it back now, `
+/** What an advertiser or an affiliate owes in all, and never worked out from one order. */
+export const owedText = (owes: number) => `You owe ${formatGold(owes)} in all. It comes off your next commissions.`
+
+/** The same for an advertiser, who can pay it back too. */
+export const debtText = (owes: number, to?: PayTo | null) => `${owedText(owes)} To pay it back now, `
   + (to ? `trade or mail it to ${characterName(to)}, and tell an admin.` : 'ask an admin which character receives it.')

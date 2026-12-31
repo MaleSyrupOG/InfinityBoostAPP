@@ -48,11 +48,18 @@ async def brought(session_factory, together):  # noqa: F811
     async def take_back(session, number: int) -> bool:
         return await marketing_service.reverse_affiliate_commission(session, orders[number].id)
 
+    async def give_again(session, number: int) -> bool:
+        return await marketing_service.give_commission_again(session, orders[number])
+
+    async def owes() -> int:
+        async with session_factory() as session:
+            return (await session.get(Affiliate, affiliate.id)).owes
+
     async def hold(session) -> None:
         """What a session read before: without the lock it would save on top of it."""
         await session.get(Affiliate, affiliate.id)
 
-    yield SimpleNamespace(account=account, add=add, take_back=take_back, hold=hold)
+    yield SimpleNamespace(id=affiliate.id, account=account, add=add, take_back=take_back, give_again=give_again, owes=owes, hold=hold)
     async with session_factory() as session:
         for model in (AffiliateEarning, AffiliateReferral):
             await session.execute(delete(model).where(model.affiliate_id == affiliate.id))

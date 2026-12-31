@@ -528,9 +528,9 @@ class MarketingService:
 
     async def track_referral(
         self, db: AsyncSession, affiliate_code: str, referred_user_id: uuid.UUID,
-        source: str | None = None, *, commit: bool = True,
+        source: str | None = None,
     ) -> AffiliateReferral | None:
-        """Track a new referral. commit=False: it is saved with the order that brings the code, or not at all."""
+        """Track a new referral. The caller commits: it is saved with the order that brings the code, or not at all."""
         affiliate = await self.get_affiliate_by_code(db, affiliate_code)
         if not affiliate or not affiliate.is_active:
             return None
@@ -560,9 +560,6 @@ class MarketingService:
             return None
         await db.execute(
             update(Affiliate).where(Affiliate.id == affiliate.id).values(total_referrals=Affiliate.total_referrals + 1))
-        if commit:
-            await db.commit()
-            await db.refresh(referral)
         return referral
 
     async def _check_affiliate_tier_upgrade(self, db: AsyncSession, affiliate: Affiliate):
@@ -720,8 +717,7 @@ class MarketingService:
         # Check if affiliate is active
         if not affiliate.is_active:
             return None
-        theirs = await db.get(User, affiliate.user_id)
-        if await said_that_it_was_paid(db, theirs, order_id) or await raised_its_price(db, theirs, await db.get(Order, order_id)):
+        if not await self._may_earn(db, affiliate, await db.get(Order, order_id)):
             return None
 
         # Check if commission already exists for this order
@@ -752,10 +748,15 @@ class MarketingService:
         )
         db.add(earning)
 
+        await self._count_commission(db, affiliate, referral, earning)
+        return earning
+
+    async def _count_commission(self, db: AsyncSession, affiliate: Affiliate, referral: AffiliateReferral, earning: AffiliateEarning) -> None:
+        """It is of the affiliate from now on, in their balance and in their figures. They are locked."""
         # Update affiliate stats
-        affiliate.total_gold_generated += order_gold
-        affiliate.total_earnings += commission_gold
-        affiliate.available_balance += commission_gold
+        affiliate.total_gold_generated += earning.order_gold
+        affiliate.total_earnings += earning.commission_gold
+        affiliate.credit(earning.commission_gold)
 
         # Update referral stats
         if not referral.has_purchased:
@@ -764,14 +765,34 @@ class MarketingService:
             affiliate.successful_referrals += 1
 
         referral.total_purchases += 1
-        referral.total_gold_spent += order_gold
+        referral.total_gold_spent += earning.order_gold
 
         # Check for tier upgrade
         await self._check_affiliate_tier_upgrade(db, affiliate)
 
         await db.flush()
 
-        return earning
+    async def give_commission_again(self, db: AsyncSession, order: Order) -> bool:
+        """The gold of a completed order is in it again, all of it, because its return was a mistake: the commission that was taken back for that
+        comes back as it was. Once: until it is taken back again there is none to bring back. False: there was none, some gold is missing, or it is
+        not for them."""
+        taken = select(AffiliateEarning).where(AffiliateEarning.order_id == order.id, AffiliateEarning.status == "cancelled")
+        earning = await db.scalar(taken)
+        if not earning or (order.gold_paid or 0) < earning.order_gold:
+            return False
+        affiliate = await self._keep_affiliate(db, earning.affiliate_id)
+        await db.refresh(earning)  # as in reverse_affiliate_commission: two admins can write the gold down at once
+        if earning.status != "cancelled" or not affiliate.is_active or not await self._may_earn(db, affiliate, order):
+            return False
+        earning.status = "pending"
+        await self._count_commission(db, affiliate, await db.get(AffiliateReferral, earning.referral_id), earning)
+        return True
+
+    @staticmethod
+    async def _may_earn(db: AsyncSession, affiliate: Affiliate, order: Order) -> bool:
+        """Not if they are the admin who said that this order was paid, or how much it costs."""
+        theirs = await db.get(User, affiliate.user_id)
+        return not (await said_that_it_was_paid(db, theirs, order.id) or await raised_its_price(db, theirs, order))
 
     async def reverse_affiliate_commission(
         self, db: AsyncSession, order_id: uuid.UUID
@@ -779,7 +800,8 @@ class MarketingService:
         """Reverse affiliate commission when an order is cancelled or refunded.
 
         Sets AffiliateEarning status to 'cancelled', decrements affiliate stats,
-        and decrements referral purchase count. Returns True if a reversal was made.
+        and decrements referral purchase count. What they had spent of it is what
+        they owe from then on. Returns True if a reversal was made.
         """
         result = await db.execute(
             select(AffiliateEarning)
@@ -813,7 +835,7 @@ class MarketingService:
         if affiliate:
             affiliate.total_gold_generated = max(0, affiliate.total_gold_generated - earning.order_gold)
             affiliate.total_earnings = max(0, affiliate.total_earnings - earning.commission_gold)
-            affiliate.available_balance = max(0, affiliate.available_balance - earning.commission_gold)
+            affiliate.take_back(earning.commission_gold)
 
         # Decrement referral purchase count
         if referral:

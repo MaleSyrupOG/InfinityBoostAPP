@@ -561,6 +561,20 @@ async def check_team_invitations():
                 await told("remove", first, healer)
                 assert healer not in ticket.overwrites
 
+                # Whoever declines is asked once: until they press that button, they are still invited.
+                fourth = (await call(lead_session, "POST", "/invite", booster_id=people[tank.name], role="tank"))["id"]
+                await told("invite", fourth, tank)
+                question, click = tank.dm_channel[-1], interaction()
+                click.client, click.user, click.message = bot, tank, question
+                await question.view.children[1].callback(click)
+                asks = click.response.send_message.call_args
+                assert asks.args[0].startswith("**Decline Invitation?**") and (await seen(tank))["status"] == "invited", asks
+                click = interaction()
+                click.client, click.user = bot, tank
+                await asks.kwargs["view"].yes.callback(click)
+                assert question.view is None and await seen(tank) is None  # their place is free
+                assert click.followup.send.call_args.args[0] == "You have declined the invitation."
+
                 # An admin gives them the team in Discord: the ticket changes hands.
                 place = (await api.change_leader(number, str(healer.id), "mdps", str(admin.id)))["order_booster_id"]
                 await cog.sync_team(number, {place: "lead"}, by=str(admin.id))
@@ -1193,7 +1207,8 @@ async def check_late_gold():
 
 
 async def refer_a_customer():
-    """Local Customer earns a part of what Local Advertiser buys from now on: the gold of check_balance."""
+    """Local Customer earns a part of what Local Advertiser buys from now on: the gold of check_balance. Before anything else: the code of an
+    affiliate is for before the first order, and whoever came with it keeps it, also when this runs again."""
     async with web_client() as web:
         owner, buyer = [(await sign_in(web, profile))[0] for profile in ("customer", "advertiser")]
         async with web.get("/marketing/affiliate/me", headers=owner) as response:
@@ -1752,8 +1767,14 @@ async def check_advertiser_application():
             await message.view.children[1].callback(click)
             form, told = click.response.send_modal.call_args.args[0], FakeMember(who.id, who.name)
             form.admin_notes._value = "Come back with more customers"
+            await form.on_submit(click)
+            asks = click.response.send_message.call_args  # once, before anybody hears it
+            assert asks.args[0].startswith("**Reject Application?**") and asks.kwargs["ephemeral"], asks
+            assert [one["status"] for one in await applications()] == ["pending"] and not message.deleted
+            click = interaction()
+            click.user, click.guild, click.client = admin, guild, bot
             with patch.object(bot, "fetch_user", AsyncMock(return_value=told)) as found:
-                await form.on_submit(click)
+                await asks.kwargs["view"].yes.callback(click)
             found.assert_awaited_once_with(told.id)
             assert "Come back with more customers" in str(told.dms[0]["embed"].to_dict())
             assert "**rejected**" in click.followup.send.call_args.args[0] and message.deleted
@@ -2616,7 +2637,8 @@ async def check_friend_reward():
         assert (await shown("referral", user_id=new))["The Code You Used"] == f"It gave you {gold:,}g"
         quote = await api.get_quote(str(new), SERVICE, "eu", loyalty=True)
         assert (quote["loyalty_balance"], quote["loyalty_balance_used"]) == (gold, min(gold, price)), quote
-        assert (await shown("profile", user_id=new))["Completed"] == "2"
+        ranks = await shown("profile", user_id=new)  # the two are big enough to count for the next tier, and it says which ones do
+        assert ranks["Completed"] == "2" and ranks["Next Tier"].endswith(f". {(await call(boss, 'GET', '/config'))['what_counts']}"), ranks
         history = await call(boss, "GET", f"/orders/{order_id}/history")
         ended = [one for one in history if one["to_value"] == "completed"]
         assert [one["transition_type"] for one in ended] == ["status", "step"] and {
@@ -2649,8 +2671,8 @@ async def told_by(route, **which):
 
 
 async def check_dispute_with_balance():
-    """An order that gold and balance paid: its dispute gives back the two, and its customer reads how in Discord, and whoever pays that there is
-    gold to give. It is cancelled after that: the balance does not come twice, and the gold comes with the receipt of every cancelled order."""
+    """An order that gold and balance paid: an admin opens its dispute for its customer, who has it as one of theirs and does not read which of
+    them did it. It gives back the two, and the customer reads how in Discord, and whoever pays that there is gold to give. The order is cancelled after that: the balance does not come twice, and the gold comes with the receipt of every cancelled order."""
     import webhook_handlers
 
     api, part, alerts = bot.shared_api, 1_000, FakeChannel(60, "alerts")
@@ -2682,8 +2704,18 @@ async def check_dispute_with_balance():
             await call(boss, "POST", "/transactions", order_number=number, type="payment", gold_amount=gold, character_received="Localtest",
                        realm_received="Silvermoon", payment_code=order["verification_code"], arrived_before=0)
             dispute = await call(
-                owner, "POST", "/operations/disputes", order_id=order["id"], category="timing", subject="Nobody came", description="I have waited for two days",
+                boss, "POST", "/operations/disputes", order_id=order["id"], category="timing", subject="Nobody came", description="They have waited for two days",
             )
+            theirs = f"/disputes?dispute={dispute['id']}"
+            assert dispute["id"] in [one["id"] for one in (await call(owner, "GET", "/operations/disputes/my"))["disputes"]]
+            read, by_an_admin = [await call(who, "GET", f"/operations/disputes/{dispute['id']}") for who in (owner, boss)]
+            assert read["opened_by"] is None and by_an_admin["opened_by"]["name"] == "Local Admin", (read, by_an_admin)
+            assert ("Dispute Opened", theirs) in [
+                (one["title"], one["url"]) for one in (await call(owner, "GET", "/notifications"))["notifications"]]
+            private, = await told_by("notification", title="Dispute Opened", url=theirs)  # Discord has no ticket for it here
+            assert private["discord_id"] == "900000000000000001" and "Local Admin" not in str(private), private
+            async with web.post(f"/operations/disputes/{dispute['id']}/evidence", headers=owner, data=picture_form()) as response:
+                assert response.status == 200, await response.text()  # they answer it
             listed = next(one for one in (await call(boss, "GET", "/operations/disputes"))["disputes"] if one["id"] == dispute["id"])
             assert listed["gives_back"] == {"gold": gold, "balance": part, "is_cancelled": False}, listed
             solved = await call(boss, "POST", f"/operations/disputes/{dispute['id']}/resolve", resolution_type="full_refund", resolution_notes="They are right about it")
@@ -3912,6 +3944,7 @@ async def main():
         raise RuntimeError("The offline local bot is required")
     async with bot:
         await bot.load_components()
+        await refer_a_customer()
         await at_the_full_price("customer", "booster4")
         missed = await order_that_nobody_receives()
         await check_team_discord()
@@ -3939,7 +3972,6 @@ async def main():
         await checkout("order")
         await checkout("schedule")
         await check_custom_order()
-        await refer_a_customer()
         await check_team_money()
         await check_notices()
         await check_one_ticket()

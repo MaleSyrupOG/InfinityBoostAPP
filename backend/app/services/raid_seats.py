@@ -42,7 +42,7 @@ from app.services.raid_runs import (
     refuse_other_faction, run_of_number,
 )
 from app.services.marketing_service import marketing_service
-from app.services.referral_service import Code, use_friend_code
+from app.services.referral_service import Code, bring_code, keep_code
 from app.wow_classes import CLASSES, role_of
 
 if TYPE_CHECKING:
@@ -285,15 +285,13 @@ async def buy_seat(db: AsyncSession, number: int, data: SeatBuy, who: User, sour
     except ValueError as e:
         raise HTTPException(400, str(e))
     refuse_another_price(data.expected_price, price.total)
-    if code and code.affiliate:  # before its balances, as in the order window
-        await marketing_service.track_referral(db, affiliate_code=code.text, referred_user_id=who.id, source="raid_seat", commit=False)
+    code = await bring_code(db, who, code, "raid_seat")
     payment = await pay_with_balance(
         db, who, price.total, affiliate=price.total if data.use_affiliate_balance else 0,
         milestones=price.total if data.use_loyalty_balance else 0, expected_to_pay=data.expected_to_pay,
     )
     await refuse_more_unpaid(db, who)
-    if code and not code.affiliate:
-        await use_friend_code(db, who, code.text)
+    await keep_code(db, who, code)
     loyalty = payment.loyalty
     # The discount is of the whole price: what is of the item is what the price would be without it
     alone = price.total - (item.price if item else 0)
@@ -712,6 +710,7 @@ async def seat_page(db: AsyncSession, number: int, who: User | None) -> SeatPage
             **(await seats_of(db, [order]))[order.id].model_dump(), order_id=order.id, order_number=order.order_number, status=order.status,
             character_name=order.character_name, character_realm=order.character_realm, character_class=order.character_class,
             total_gold=order.total_gold, gold_paid=order.gold_paid or 0, balance_used=order.balance_used,
+            affiliate_balance_used=order.affiliate_balance_used or 0,
             is_sent=order.status == OrderStatus.PENDING and order.payment_submitted_at is not None,
             pay_before=order.pay_before,
         )

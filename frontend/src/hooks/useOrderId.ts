@@ -10,7 +10,7 @@ const KEPT_FOR = 24 * 60 * 60 * 1000
 
 /** What the page reads again before each try. The order that was made can have used it up, and the API does not compare it. */
 const READ_AGAIN = [
-  'expected_price', 'expected_to_pay', 'referral_code', 'reorder_from_id', 'use_affiliate_balance', 'affiliate_balance_amount',
+  'expected_price', 'expected_to_pay', 'referral_code', 'reorder_from_id', 'favorite_id', 'use_affiliate_balance', 'affiliate_balance_amount',
   'use_loyalty_balance', 'loyalty_balance_amount',
 ]
 

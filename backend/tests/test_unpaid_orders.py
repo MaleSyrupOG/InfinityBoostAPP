@@ -1,7 +1,7 @@
 """How many orders of a customer can wait for their first payment at once. Each one has a ticket in Discord, where the others pay too.
 
 Covers:
-- One number for the order window, a favorite, Discord and a seat of a run, and the refusal says which orders wait
+- One number for the order window, Discord and a seat of a run, and the refusal says which orders wait
 - What is paid, in part or whole, or cancelled leaves its place. An order that somebody asks for again is the same one
 - Only what they order themselves counts: neither what an advertiser, a partner or an admin makes for them, nor what somebody else has
 - Two orders at once do not pass it, and an order that ends meanwhile waits for nobody in a circle
@@ -31,7 +31,7 @@ from tests.test_raid_seats import at, seat_of  # noqa: F401  fixtures
 
 pytestmark = pytest.mark.asyncio(loop_scope="session")
 
-PLACES = ("the order window", "a favorite", "Discord", "a seat", "a seat in Discord", "a custom order")
+PLACES = ("the order window", "Discord", "a seat", "a seat in Discord", "a custom order")
 
 
 @pytest.fixture(autouse=True)
@@ -48,9 +48,6 @@ def orders(web, bot_client, test_service, schedule, seat_of, new_raid):  # noqa:
             return await web(who, "POST", "/orders/", json={**CHARACTER, "service_id": str(test_service.id), **changes})
         if where == "a custom order":
             return await web(who, "POST", "/orders/", json={**CHARACTER, "notes": "A key", **changes})
-        if where == "a favorite":
-            saved = await web(who, "POST", "/customer/favorites", json={**CHARACTER, "name": "Mine", "service_id": str(test_service.id)})
-            return await web(who, "POST", f"/customer/favorites/{saved.json()['id']}/reorder")
         if where == "Discord":
             return await bot_client.post("/bot/orders", json={
                 **CHARACTER, "discord_id": who.discord_id, "discord_username": who.discord_username, "service_id": str(test_service.id),

@@ -1,13 +1,14 @@
 import { formatDuration, formatGold, formatPercent } from '../utils/format'
 import { useParams, Link, useNavigate, useSearchParams } from 'react-router'
 import { useQuery } from '@tanstack/react-query'
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useMemo } from 'react'
 import { servicesApi, marketingApi, ordersApi, categoryName, Service, ServiceOption, ChoiceItem, FlashSale, Order, API_URL } from '../services/api'
 import { customerApi } from '../services/api/customer'
+import { customerExperienceApi, type OrderFavorite } from '../services/api/customer-experience'
 import { useAuth } from '../context/AuthContext'
 import { useRegion } from '../hooks/useRegion'
 import InfinityLoader from '../components/InfinityLoader'
-import OrderModal from '../components/OrderModal'
+import OrderModal, { type ReorderData } from '../components/OrderModal'
 import RegionSelector from '../components/RegionSelector'
 import CountdownTimer from '../components/CountdownTimer'
 import TeamNotice from '../components/TeamNotice'
@@ -66,6 +67,18 @@ function ServiceDetail() {
 
   const reorderOrder = reorderBundle ? undefined : savedReorderOrder || fetchedReorderOrder
 
+  // A favorite fills in the window as an order does, and stays when the address does not say it any more
+  const favoriteId = searchParams.get('favorite')
+  const { data: favoritesData } = useQuery({
+    queryKey: ['favorites'],
+    queryFn: () => customerExperienceApi.getFavorites(),
+    enabled: !!favoriteId && isAuthenticated,
+  })
+  const [favorite, setFavorite] = useState<OrderFavorite | undefined>()
+  useEffect(() => {
+    if (favoriteId) setFavorite(favoritesData?.data.find(({ id }) => id === favoriteId))
+  }, [favoriteId, favoritesData])
+
   // Auto-open order modal when returning from auth with ?order=true, once: not again when the page is loaded again, or back from the order
   useEffect(() => {
     if (searchParams.get('order') !== 'true' || !isAuthenticated) return
@@ -92,17 +105,18 @@ function ServiceDetail() {
 
   // Auto-open order modal when reorder data is loaded (for active services)
   useEffect(() => {
-    if (reorderOrder && service && service.is_active && !isOrderModalOpen) {
+    if ((reorderOrder || favorite) && service && service.is_active && !isOrderModalOpen) {
       setIsOrderModalOpen(true)
-      // Clear reorder param to prevent re-triggering on refresh
+      // Clear the params to prevent re-triggering on refresh
       const next = new URLSearchParams(searchParams)
       next.delete('reorder')
+      next.delete('favorite')
       setSearchParams(next, { replace: true })
     }
-  }, [reorderOrder, service]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [reorderOrder, favorite, service]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Build reorder pre-fill data for OrderModal
-  const reorderData = reorderOrder ? {
+  // Build reorder pre-fill data for OrderModal. The same one until it is of something else: a new one writes over what they are typing
+  const reorderData = useMemo<ReorderData | undefined>(() => reorderOrder ? {
     character_name: reorderOrder.character_name,
     character_realm: reorderOrder.character_realm,
     character_class: reorderOrder.character_class,
@@ -111,8 +125,18 @@ function ServiceDetail() {
     selected_options: reorderOrder.selected_options,
     notes: reorderOrder.notes,
     reorder_from_id: reorderOrder.id,
-    order_number: reorderOrder.order_number,
-  } : undefined
+    from: `order ${reorderOrder.order_number}`,
+  } : favorite ? {
+    character_name: favorite.character_name,
+    character_realm: favorite.character_realm,
+    character_class: favorite.character_class,
+    faction: favorite.faction as ReorderData['faction'],
+    region: favorite.region as ReorderData['region'],
+    selected_options: favorite.selected_options,
+    notes: null,
+    favorite_id: favorite.id,
+    from: `your favorite “${favorite.name}”`,
+  } : undefined, [reorderOrder, favorite])
 
   const { data: flashSaleData } = useQuery({
     queryKey: ['flashSale', id, service?.category],
@@ -183,6 +207,7 @@ function ServiceDetail() {
             <p className="text-gray-400 mb-4">
               <strong>{service.name}</strong> is no longer available.
               {reorderId && ' The service from your original order has been discontinued.'}
+              {favoriteId && ' The service of your favorite has been discontinued.'}
             </p>
             <Link
               to={`/services?category=${service.category}${gameParam ? `&game=${gameParam}` : ''}`}
@@ -472,6 +497,7 @@ function ServiceDetail() {
           onClose={() => {
             setIsOrderModalOpen(false)
             setSavedReorderOrder(undefined)
+            setFavorite(undefined)
           }}
           reorderData={reorderData}
         />

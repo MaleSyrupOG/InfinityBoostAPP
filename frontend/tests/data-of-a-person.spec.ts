@@ -112,7 +112,7 @@ async function askToDelete(page: Page, deletion: unknown, changes: object = {}, 
 const deleted = (sent: { what: string }[]) => sent.filter((one) => one.what.startsWith('DELETE')).length;
 
 test('the question says what goes, what stays, and what nobody can delete from here', async ({ page }) => {
-  const { sent, question } = await askToDelete(page, { open: [], orders: {}, has_history: true, balance: 1500 });
+  const { sent, question } = await askToDelete(page, { open: [], orders: {}, has_history: true, balance: 1500, owes: 0 });
 
   await expect(question).toContainText('This deletes the data of Bruno for good. It cannot be undone.');
   await expect(question).toContainText('their name, picture, email, Battle.net tag, Discord ID and IP addresses');
@@ -132,17 +132,23 @@ test('the question says what goes, what stays, and what nobody can delete from h
 });
 
 test('the question says only what is true of this account', async ({ page }) => {
-  const { question } = await askToDelete(page, { open: [], orders: {}, has_history: false, balance: 0 }, { is_banned: true });
+  const { question } = await askToDelete(page, { open: [], orders: {}, has_history: false, balance: 0, owes: 0 }, { is_banned: true });
 
   await expect(question).toContainText('for good');
   await expect(question).not.toContainText('Deleted user');
-  await expect(question).not.toContainText('balance');
+  await expect(question).not.toContainText(/balance|owe/);
   await expect(question).toContainText('The ban here goes with the account. The one of the Discord server stays');
+});
+
+test('the question says that what an affiliate owes is forgotten', async ({ page }) => {
+  const { question } = await askToDelete(page, { open: [], orders: {}, has_history: true, balance: 0, owes: 2000 });
+
+  await expect(question.getByRole('listitem').filter({ hasText: 'The 2,000g that they owe as an affiliate is forgotten.' })).toBeVisible();
 });
 
 test('while something is open it says all of it, and there is nothing to confirm', async ({ page }) => {
   const open_ = ['An order is not over: WOW-1', '6,500g that they earned as a booster is not paid'];
-  const { question } = await askToDelete(page, { open: open_, orders: { 'WOW-1': 'o-1' }, has_history: true, balance: 0 });
+  const { question } = await askToDelete(page, { open: open_, orders: { 'WOW-1': 'o-1' }, has_history: true, balance: 0, owes: 0 });
 
   await expect(question).toContainText('Bruno cannot be deleted yet');
   for (const one of open_) await expect(question.getByRole('listitem').filter({ hasText: one })).toBeVisible();
@@ -153,7 +159,7 @@ test('while something is open it says all of it, and there is nothing to confirm
 /** The number of an order that a partner sent has letters too (partner.py). */
 const OPEN = {
   open: ['Orders are not over: PTR-9A3F0B12CD, PTR-A93F0B12CD, WOW-1, WOW-2 and 3 more', 'Their seat in a raid run is not over: RUN-12 (WOW-3)'],
-  orders: { 'PTR-9A3F0B12CD': 'p-1', 'PTR-A93F0B12CD': 'p-2', 'WOW-1': 'o-1', 'WOW-2': 'o-2', 'WOW-3': 'o-3' }, has_history: true, balance: 0,
+  orders: { 'PTR-9A3F0B12CD': 'p-1', 'PTR-A93F0B12CD': 'p-2', 'WOW-1': 'o-1', 'WOW-2': 'o-2', 'WOW-3': 'o-3' }, has_history: true, balance: 0, owes: 0,
 };
 
 for (const width of [390, 768, 1366]) {
@@ -192,7 +198,7 @@ test('nobody is deleted without knowing what is open', async ({ page }) => {
 // -------------------------------------------------------------------------------------------------- a dispute
 
 const DISPUTE = {
-  id: 'dispute-1', order_id: 'order-1', order_number: 'WOW-7', category: 'timing', subject: 'Late', description: 'Nobody came', status: 'resolved', priority: 1,
+  id: 'dispute-1', order_id: 'order-1', order_number: 'WOW-7', category: 'timing', subject: 'Late', description: 'Nobody came', status: 'resolved',
   resolution_type: 'full_refund', resolution_notes: 'They are right', refund_amount: 100000, refund_balance: 40000, discord_channel_id: null,
   created_at: '2026-12-26T10:00:00', updated_at: '2026-12-26T10:00:00', resolved_at: '2026-12-27T10:00:00',
 };

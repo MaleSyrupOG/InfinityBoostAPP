@@ -120,8 +120,8 @@ async def test_my_orders_say_the_commission_of_each_one_and_if_it_was_paid(ask, 
 
 
 @pytest.mark.parametrize("above, said", [
-    ({"name": "Silver", "rate_display": "20%", "how_to_reach": "10 completed orders in 30 days, with a completion rate of 80%"},
-     "Silver (20%): 10 completed orders in 30 days, with a completion rate of 80%"),
+    ({"name": "Silver", "rate_display": "20%", "how_to_reach": "10 completed orders in 30 days, with a completion rate of 80%", "what_counts": "Orders of 10,000g or more count"},
+     "Silver (20%): 10 completed orders in 30 days, with a completion rate of 80%. Orders of 10,000g or more count"),
     (None, None),
 ], ids=["another tier", "no other"])
 async def test_my_earnings_say_the_tier_and_how_to_go_up(ask, backend, fake_bot, above, said):  # noqa: F811

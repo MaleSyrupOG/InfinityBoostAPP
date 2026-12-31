@@ -52,6 +52,8 @@ interface OrderFormFieldsProps {
   canSubmit: boolean
   /** Required choices that the customer has not made yet. */
   missingOptions: string[]
+  /** Whoever has ordered before is not asked for a code: no new one is taken. */
+  asksForCode: boolean
   /** Why the code cannot be used, and what it gives if it can. Null until the API says it. */
   codeProblem: string | null
   codeGives: string | null
@@ -59,7 +61,7 @@ interface OrderFormFieldsProps {
   onSubmit: (e: React.FormEvent) => void
   onClose: () => void
   isSubmitting: boolean
-  reorderData?: { order_number: string } | null
+  reorderData?: { from: string } | null
   /** The saved character that they changed here, and if the change is for its next orders too. Null: it is as it was. */
   characterUpdate: { name: string; isWanted: boolean; onChange: (isWanted: boolean) => void } | null
 }
@@ -81,6 +83,7 @@ export default function OrderFormFields({
   submitLabel,
   canSubmit,
   missingOptions,
+  asksForCode,
   codeProblem,
   codeGives,
   apiError,
@@ -107,8 +110,8 @@ export default function OrderFormFields({
 
       {/* Reorder Info Banner */}
       {reorderData && (
-        <div className="bg-blue-500/10 border border-blue-500/30 rounded-lg p-3 mb-4 text-sm text-blue-300" data-testid="reorder-banner">
-          Reordering from order {reorderData.order_number}. Prices reflect current rates.
+        <div className="bg-blue-500/10 border border-blue-500/30 rounded-lg p-3 mb-4 text-sm text-blue-300 break-words" data-testid="reorder-banner">
+          Reordering from {reorderData.from}. Prices reflect current rates.
         </div>
       )}
 
@@ -355,31 +358,33 @@ export default function OrderFormFields({
         </div>
 
         {/* The code of an affiliate or of a friend */}
-        <div>
-          <label htmlFor="order-referral" className="block text-sm font-medium mb-1">
-            {friendCodes ? "Affiliate or friend's code (Optional)" : 'Affiliate code (Optional)'}
-          </label>
-          <input
-            id="order-referral"
-            type="text"
-            className="input w-full min-h-[44px]"
-            value={formData.referral_code}
-            onChange={(e) => onFieldChange('referral_code', e.target.value.toUpperCase())}
-            placeholder="Enter a code if you have one"
-            maxLength={20}
-            aria-invalid={codeProblem !== null}
-            aria-describedby="order-referral-note"
-          />
-          <p
-            id="order-referral-note"
-            role="status"
-            className={`text-xs mt-1 ${codeProblem ? 'text-red-400' : codeGives ? 'text-green-400' : 'text-gray-500'}`}
-          >
-            {codeProblem ?? codeGives ?? (friendCodes
-              ? 'Did a friend give you their code? It is for before your first order.'
-              : 'If somebody gave you their affiliate code, write it here.')}
-          </p>
-        </div>
+        {asksForCode && (
+          <div>
+            <label htmlFor="order-referral" className="block text-sm font-medium mb-1">
+              {friendCodes ? "Affiliate or friend's code (Optional)" : 'Affiliate code (Optional)'}
+            </label>
+            <input
+              id="order-referral"
+              type="text"
+              className="input w-full min-h-[44px]"
+              value={formData.referral_code}
+              onChange={(e) => onFieldChange('referral_code', e.target.value.toUpperCase())}
+              placeholder="Enter a code if you have one"
+              maxLength={20}
+              aria-invalid={codeProblem !== null}
+              aria-describedby="order-referral-note"
+            />
+            <p
+              id="order-referral-note"
+              role="status"
+              className={`text-xs mt-1 ${codeProblem ? 'text-red-400' : codeGives ? 'text-green-400' : 'text-gray-500'}`}
+            >
+              {codeProblem ?? codeGives ?? (friendCodes
+                ? 'Did a friend or an affiliate give you their code? It is for before your first order.'
+                : 'Did an affiliate give you their code? It is for before your first order.')}
+            </p>
+          </div>
+        )}
 
         {/* API Error */}
         {apiError && (

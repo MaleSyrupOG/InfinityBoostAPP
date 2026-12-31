@@ -119,7 +119,7 @@ OF_WHOEVER_ASKS = {
         "GET /customer/loyalty-balance", "GET /customer/milestones", "GET /customer/characters", "POST /customer/characters",
         "PATCH /customer/characters/{character_id}", "DELETE /customer/characters/{character_id}", "GET /customer/referral",
         "POST /customer/referral/apply", "GET /customer/referral/check", "GET /customer/favorites", "POST /customer/favorites",
-        "DELETE /customer/favorites/{favorite_id}", "POST /customer/favorites/{favorite_id}/reorder",
+        "DELETE /customer/favorites/{favorite_id}",
         "GET /marketing/affiliate/me", "GET /marketing/affiliate/balance", "POST /marketing/affiliate/enroll",
         "POST /marketing/affiliate/custom-code", "POST /marketing/affiliate/track-referral",
         "GET /operations/disputes/my",

@@ -64,7 +64,8 @@ async def test_an_order_is_saved_and_ordered_again(customer_client, db_session, 
     listed = (await customer_client.get("/customer/favorites")).json()
     assert [row["id"] for row in listed] == [saved.json()["id"]]
 
-    again = await customer_client.post(f"/customer/favorites/{saved.json()['id']}/reorder")
+    again = await customer_client.post("/orders/", json={
+        **{key: value for key, value in body.items() if key != "name"}, "favorite_id": saved.json()["id"]})
 
     assert again.status_code == 200, again.text
     first, second = [
@@ -103,3 +104,26 @@ async def test_the_customer_reads_that_they_have_too_many(customer_client, db_se
     )
 
     assert (refused.status_code, refused.json()["detail"]) == (400, "Maximum 20 favorites allowed")
+
+
+async def test_the_order_window_counts_the_favorite_that_filled_it_in(customer_client, booster_client, db_session, customer_user, test_service):
+    """Reorder opens that window with the favorite, and the card says how many times it was used and when."""
+    favorite = OrderFavorite(user_id=customer_user.id, service_id=test_service.id, name="Mine", **CHARACTER)
+    db_session.add(favorite)
+    await db_session.commit()
+    asked = {**CHARACTER, "service_id": str(test_service.id), "favorite_id": str(favorite.id), "order_id": str(uuid.uuid4())}
+
+    async def used() -> tuple[int, bool]:
+        mine, = (await customer_client.get("/customer/favorites")).json()
+        return mine["times_used"], mine["last_used_at"] is not None
+
+    assert await used() == (0, False)
+    for _ in range(2):  # the second time the answer had been lost: it is the same order
+        assert (made := await customer_client.post("/orders/", json=asked)).status_code == 200, made.text
+    assert await used() == (1, True)
+
+    # One of somebody else is not touched, and one that was deleted meanwhile stops no order
+    for client, which in ((booster_client, favorite.id), (customer_client, uuid.uuid4())):
+        other = await client.post("/orders/", json={**asked, "order_id": str(uuid.uuid4()), "favorite_id": str(which)})
+        assert other.status_code == 200, other.text
+    assert await used() == (1, True)

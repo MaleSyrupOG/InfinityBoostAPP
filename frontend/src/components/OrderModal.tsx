@@ -17,7 +17,8 @@ import OrderPricingSection from './OrderPricingSection'
 import OrderFormFields, { getSelectChoices } from './OrderFormFields'
 import type { FormData, FormErrors } from './OrderFormFields'
 
-interface ReorderData {
+/** What fills in the window: an order of before, or a favorite. */
+export interface ReorderData {
   character_name: string
   character_realm: string
   character_class: string | null
@@ -25,8 +26,10 @@ interface ReorderData {
   region: 'eu' | 'us' | 'kr' | 'tw'
   selected_options: Record<string, unknown> | null
   notes: string | null
-  reorder_from_id: string
-  order_number: string
+  reorder_from_id?: string
+  favorite_id?: string
+  /** As its banner calls it. */
+  from: string
 }
 
 /** What was written over the saved character that was chosen. */
@@ -148,6 +151,8 @@ function OrderModal({ service, region: shownRegion, saidRegion, isOpen, onClose,
   })
   const codeRefused = (codeError as AxiosError | null)?.response?.status === 400 && checkedCode === code
   const codeProblem = codeRefused ? apiReason(codeError, 'This code is not valid.') : null
+  // The one of a link is still sent, for whoever came with it. One that they wrote before the API said it stays where they can take it out
+  const asksForCode = discountPreviewData?.data?.takes_code !== false || (code !== '' && code !== getStoredReferralCode())
 
   // The one of a link was not written by them, so it does not stop their order: whoever has ordered before cannot use it.
   useEffect(() => {
@@ -222,7 +227,8 @@ function OrderModal({ service, region: shownRegion, saidRegion, isOpen, onClose,
       queryClient.invalidateQueries({ queryKey: ['customer-orders'] })
       queryClient.invalidateQueries({ queryKey: ['orders'] })
       queryClient.invalidateQueries({ queryKey: ['my-orders'] })
-      for (const queryKey of BALANCE_KEYS) queryClient.invalidateQueries({ queryKey })
+      if (sent.favorite_id) queryClient.invalidateQueries({ queryKey: ['favorites'] })
+      for (const queryKey of [...BALANCE_KEYS, ['customer-discount-preview']]) queryClient.invalidateQueries({ queryKey })
       keepCharacter(sent, saved)
       goToOrder(response.data.order_number)
     },
@@ -351,6 +357,7 @@ function OrderModal({ service, region: shownRegion, saidRegion, isOpen, onClose,
       use_loyalty_balance: loyaltyBalanceDiscount > 0,
       loyalty_balance_amount: loyaltyBalanceDiscount,
       reorder_from_id: reorderData?.reorder_from_id,
+      favorite_id: reorderData?.favorite_id,
       expected_price: price.total_gold,
       expected_to_pay: finalPrice,
     }
@@ -491,6 +498,7 @@ function OrderModal({ service, region: shownRegion, saidRegion, isOpen, onClose,
             submitLabel={isCheckingPrice ? 'Checking price...' : price ? `Order for ${formatGold(finalPrice)}` : 'Price unavailable'}
             canSubmit={!!price && !isCheckingPrice}
             missingOptions={missingOptions.map((option) => option.name)}
+            asksForCode={asksForCode}
             codeProblem={codeProblem}
             codeGives={checkedCode === code ? codeData?.data.message ?? null : null}
             apiError={apiError}

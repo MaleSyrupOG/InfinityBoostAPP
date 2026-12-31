@@ -314,7 +314,7 @@ export const adminApi = {
   // `open`: why they cannot be deleted yet, and `orders` the id of each order that it names. `has_history`: their orders stay without them.
   // `balance`: what they lose with the account.
   beforeDeleting: (id: string) =>
-    api.get<{ open: string[]; orders: Record<string, string>; has_history: boolean; balance: number }>(`/admin/users/${id}/deletion`),
+    api.get<{ open: string[]; orders: Record<string, string>; has_history: boolean; balance: number; owes: number }>(`/admin/users/${id}/deletion`),
   /** Every session of theirs ends. Only the owner. */
   signOut: (id: string) => api.post<{ message: string }>(`/admin/users/${id}/sign-out`),
   deleteUser: (id: string) =>

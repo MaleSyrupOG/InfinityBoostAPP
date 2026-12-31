@@ -403,6 +403,8 @@ class Order(Base):
     # Affiliate balance discount
     affiliate_balance_used: Mapped[int] = mapped_column(BigInteger, default=0)  # Gold discount from affiliate balance
     loyalty_balance_used: Mapped[int] = mapped_column(BigInteger, default=0)  # Gold discount from milestone loyalty balance
+    # Not a column. Of the balance that has just come back of it, what paid a debt of its customer: the notice after that says it
+    paid_a_debt = 0
 
     # Loyalty discount snapshot (captured at order creation time)
     loyalty_discount_percentage: Mapped[int | None] = mapped_column(Integer, nullable=True)

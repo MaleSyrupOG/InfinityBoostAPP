@@ -234,12 +234,12 @@ test('the operations and the disputes say each state with its name', async ({ pa
     })) },
     '/operations/disputes': { disputes: [['d-1', 'under_review'], ['d-2', 'escalated']].map(([id, status]) => ({
       id, order_id: ORDER.id, order_number: 'WOW-7', customer_id: 'user-1', customer_name: 'Eva', booster_id: null, booster_name: null,
-      category: 'behavior', subject: `About ${id}`, status, priority: 1, assigned_to: null, assigned_name: null, resolution_type: null,
+      category: 'behavior', subject: `About ${id}`, status, assigned_to: null, assigned_name: null, resolution_type: null,
       created_at: at, resolved_at: null, evidence_count: 0, message_count: 0, team: null,
     })) },
     '/operations/disputes/d-1': {
       id: 'd-1', order_id: ORDER.id, order_number: 'WOW-7', customer: { id: 'user-1', name: 'Eva', avatar: null }, booster: null, team: null,
-      category: 'behavior', subject: 'About d-1', description: 'Very', status: 'under_review', priority: 1, resolution: null, evidence: [], messages: [], created_at: at,
+      category: 'behavior', subject: 'About d-1', description: 'Very', status: 'under_review', resolution: null, evidence: [], messages: [], created_at: at,
     },
     '/operations/disputes/stats': { total: 2, open: 2, resolved: 0, resolution_rate: 0, by_category: {} },
     '/operations/booster-recommendations': { factors: [], about_unknown: '', min_rating: 4, max_orders: 5, recommendations: [] },

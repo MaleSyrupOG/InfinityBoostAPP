@@ -39,7 +39,7 @@ class DisputeResolution(str, enum.Enum):
     PARTIAL_REFUND = "partial_refund"
     REDO_SERVICE = "redo_service"
     BOOSTER_WARNING = "booster_warning"
-    BOOSTER_SUSPENDED = "booster_suspended"
+    BOOSTER_SUSPENDED = "booster_suspended"  # only in the old ones: a dispute suspends nobody
     NO_ACTION = "no_action"
     CUSTOMER_BANNED = "customer_banned"
 
@@ -56,6 +56,7 @@ class Dispute(Base):
     order_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), ForeignKey("orders.id"), index=True
     )
+    # Who opened it: the customer of the order, or an admin for them. The dispute is of that customer all the same (takes_part)
     customer_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), ForeignKey("users.id"), index=True
     )
@@ -72,7 +73,7 @@ class Dispute(Base):
     status: Mapped[DisputeStatus] = mapped_column(
         SQLEnum(DisputeStatus), default=DisputeStatus.OPEN
     )
-    priority: Mapped[int] = mapped_column(Integer, default=1)  # 1=low, 2=medium, 3=high
+    priority: Mapped[int] = mapped_column(Integer, default=1)  # nobody chooses it nor reads it any more
 
     # Assignment
     assigned_to: Mapped[uuid.UUID | None] = mapped_column(
@@ -315,12 +316,6 @@ class SLABreach(Base):
 
 
 # Definitions for export
-DISPUTE_PRIORITY_LABELS = {
-    1: "Low",
-    2: "Medium",
-    3: "High"
-}
-
 SLA_BREACH_TYPES = {
     "assignment": "Booster Assignment",
     "start": "Service Start",

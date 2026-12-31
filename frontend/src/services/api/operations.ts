@@ -28,12 +28,13 @@ export interface Dispute {
   gives_back?: { gold: number; balance: number; is_cancelled: boolean } | null
   /** The order is of the admin who looks at it, so another one decides what gold it gives back. */
   is_own?: boolean
+  /** The admin who opened it for the customer. Null: the customer did. */
+  opened_by?: { id: string; name: string } | null
   /** They did that order, or led it, so another one solves its dispute. */
   is_about_them?: boolean
   category: string
   subject: string
   status: string
-  priority: number
   assigned_to: string | null
   assigned_name: string | null
   resolution_type: string | null
@@ -190,7 +191,7 @@ export const operationsApi = {
     api.get(`/operations/disputes/${disputeId}`),
   getDisputeStats: () =>
     api.get<DisputeStats>('/operations/disputes/stats'),
-  createDispute: (data: { order_id: string; category: string; subject: string; description: string; priority?: number }) =>
+  createDispute: (data: { order_id: string; category: string; subject: string; description: string }) =>
     api.post('/operations/disputes', data),
   updateDisputeStatus: (disputeId: string, data: { status: string; assigned_to?: string }) =>
     api.patch(`/operations/disputes/${disputeId}/status`, data),

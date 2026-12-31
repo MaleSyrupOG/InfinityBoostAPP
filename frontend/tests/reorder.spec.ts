@@ -284,36 +284,6 @@ test.describe('One-Click Reorder', () => {
     await expect(page.getByText('Team of')).toHaveText(['Team of 5 · price for the whole team']);
   });
 
-  test('a favourite that can no longer be ordered says why', async ({ page }) => {
-    const reason = "Value 9 for option 'Extra Runs' exceeds maximum 5";
-    let answer = { status: 400, body: JSON.stringify({ detail: reason }) };
-    await setupDashboardMocks(page, []);
-    await page.route('**/customer/favorites', async (route) => {
-      if (!isApiRequest(route)) { await route.fallback(); return; }
-      await route.fulfill({
-        status: 200,
-        contentType: 'application/json',
-        body: JSON.stringify([{
-          id: 'favorite-1', name: 'Weekly', service_id: SERVICE_ID, service_name: 'Mythic+ 10 Carry', character_name: 'Thrall',
-          character_realm: 'Ragnaros', character_class: null, faction: 'horde', region: 'eu', selected_options: { 'Extra Runs': 9 },
-          times_used: 3, last_used_at: null, created_at: '2026-03-01T12:00:00',
-        }]),
-      });
-    });
-    await page.route('**/customer/favorites/favorite-1/reorder?*', async (route) => {
-      await route.fulfill({ ...answer, contentType: 'application/json' });
-    });
-
-    await page.goto('/dashboard');
-    const reorder = page.getByRole('button', { name: 'Reorder', exact: true });
-    await reorder.click();
-    await expect(page.getByText(reason)).toBeVisible();
-
-    answer = { status: 502, body: '{}' };
-    await reorder.click();
-    await expect(page.getByText('Failed to create the order. Please try again.')).toBeVisible();
-  });
-
   test('Clicking Reorder navigates to correct service page with reorder param', async ({ page }) => {
     const errors = collectErrors(page);
 

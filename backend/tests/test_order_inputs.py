@@ -23,7 +23,7 @@ from app.models.transaction import PaymentMethod, Transaction, TransactionType
 from app.models.user import User
 from tests.test_new_order_notice import ROUTES
 from tests.test_payment_deadline import (  # noqa: F401  `clients` is a fixture
-    CHARACTER, _from_favorite, _new_order, clients,
+    CHARACTER, _new_order, clients,
 )
 
 pytestmark = pytest.mark.asyncio(loop_scope="session")
@@ -74,8 +74,6 @@ async def test_every_route_takes_a_real_name(
     pytest.param(create, field, value, id=f"{create.__name__}-{field}-{ascii(value)[:20]}")
     for create in ROUTES for field in ("character_name", "character_realm")
     for value in ("", " ", "x", "Thr@ll", "<b>Thrall</b>", "Thrall\u200b", "[Thrall](x)", "x" * 51)
-    # The column of a favourite does not take a longer name, so there is none to order again.
-    if not (create is _from_favorite and field == "character_name" and len(value) > 50)
 ])
 async def test_no_route_takes_a_name_that_the_game_cannot_have(
     value, field, create, clients, db_session, customer_user, test_service, monkeypatch  # noqa: F811
@@ -365,18 +363,6 @@ async def test_the_name_of_whoever_books_is_not_the_mark(clients, db_session):  
     })
 
     assert booked.status_code == 200, booked.text
-
-
-async def test_nor_the_notes_of_a_favourite(clients, db_session, customer_user, test_service):  # noqa: F811
-    created = await _from_favorite(clients, db_session, customer_user, test_service)
-    assert created.status_code == 200
-    favorite, = (await clients.customer.get("/customer/favorites")).json()
-
-    async def again(notes):
-        return await clients.customer.post(f"/customer/favorites/{favorite['id']}/reorder", params={"notes": notes})
-
-    assert (await again(BUNDLE_NOTES)).status_code == 422
-    assert (await again("After 20:00")).status_code == 200
 
 
 @pytest.mark.parametrize("missing", ["region", "faction"])

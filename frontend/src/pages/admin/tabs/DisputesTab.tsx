@@ -2,6 +2,9 @@ import PageTitle from '../../../components/PageTitle'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { useSearchParams } from 'react-router'
 import { operationsApi, Dispute } from '../../../services/api'
+import { hasPermission } from '../../../services/api/auth'
+import { ROUTES } from '../../../constants/routes'
+import { useAuth } from '../../../context/AuthContext'
 import { QUERY_KEYS } from '../../../constants/queryKeys'
 import { DataTable, type Column, OnlySome, SlidePanel, useToast } from '../../../components/admin/shared'
 import { GAME_ROLE_LABELS } from '../../../utils/wow-constants'
@@ -41,6 +44,7 @@ function whatGoesBack(order: string | null, { gold, balance, is_cancelled }: Non
 export default function DisputesTab() {
   const queryClient = useQueryClient()
   const { addToast } = useToast()
+  const { user } = useAuth()
   // The one that is open is in the address, a notice and Discord open it, and so is the filter: Command Center opens the ones to settle
   const [searchParams, setSearchParams] = useSearchParams()
   const openId = searchParams.get('dispute') ?? undefined, statusFilter = searchParams.get('status') ?? ''
@@ -86,12 +90,20 @@ export default function DisputesTab() {
   })
 
   const resolveDisputeMutation = useMutation({
-    mutationFn: ({ disputeId, data }: { disputeId: string; data: { resolution_type: string; resolution_notes: string; refund_amount?: number } }) =>
-      operationsApi.resolveDispute(disputeId, data),
-    onSuccess: () => {
+    // `warned`: with the dispute that is answered. Another one can be open when the answer comes
+    mutationFn: ({ disputeId, data }: {
+      disputeId: string; data: { resolution_type: string; resolution_notes: string; refund_amount?: number }; warned: { id: string; name: string | null } | null
+    }) => operationsApi.resolveDispute(disputeId, data),
+    onSuccess: (_answer, { warned }) => {
       refresh()
       close()
-      addToast({ type: 'success', title: 'Dispute resolved' })
+      addToast({
+        type: 'success', title: 'Dispute resolved',
+        ...(warned && {
+          message: `${warned.name} got a warning, and can still take orders. ${hasPermission(user, 'MANAGE_USERS') ? 'To stop them, ban them in Users.' : 'An admin who manages the users can ban them.'}`,
+          ...(hasPermission(user, 'MANAGE_USERS') && { link: { to: ROUTES.adminUser(warned.id), text: `Open ${warned.name} in Users` } }),
+        }),
+      })
     },
     onError: (err: any) => {
       refresh()  // as above
@@ -123,20 +135,6 @@ export default function DisputesTab() {
       header: 'Subject',
       render: (dispute) => (
         <span className="max-w-[200px] truncate block">{dispute.subject}</span>
-      ),
-    },
-    {
-      key: 'priority',
-      header: 'Priority',
-      sortable: true,
-      render: (dispute) => (
-        <span className={`px-2 py-1 rounded text-xs ${
-          dispute.priority === 3 ? 'bg-red-500/20 text-red-400' :
-          dispute.priority === 2 ? 'bg-yellow-500/20 text-yellow-400' :
-          'bg-gray-500/20 text-gray-400'
-        }`}>
-          {dispute.priority === 3 ? 'High' : dispute.priority === 2 ? 'Medium' : 'Low'}
-        </span>
       ),
     },
     {
@@ -235,19 +233,19 @@ export default function DisputesTab() {
                 <span className="ml-2 capitalize">{dispute.category.replace('_', ' ')}</span>
               </div>
               <div>
-                <span className="text-gray-400">Priority:</span>
-                <span className={`ml-2 ${dispute.priority === 3 ? 'text-red-400' : dispute.priority === 2 ? 'text-yellow-400' : 'text-gray-400'}`}>
-                  {dispute.priority === 3 ? 'High' : dispute.priority === 2 ? 'Medium' : 'Low'}
-                </span>
-              </div>
-              <div>
                 <span className="text-gray-400">Status:</span>
                 <span className="ml-2">{stateOf('dispute', dispute.status).label}</span>
               </div>
-              <div>
+              <div className="col-span-2">
                 <span className="text-gray-400">Created:</span>
                 <span className="ml-2">{formatLocalTime(dispute.created_at)}</span>
               </div>
+              {dispute.opened_by && (
+                <div className="col-span-2">
+                  <span className="text-gray-400">Opened by:</span>
+                  <span className="ml-2">{dispute.opened_by.name}, for the customer</span>
+                </div>
+              )}
             </div>
 
             {dispute.team && (
@@ -306,11 +304,12 @@ export default function DisputesTab() {
                   <p className="text-sm text-gray-400">You did this order, or led it, so another admin solves its dispute.</p>
                 ) : <form onSubmit={(e) => {
                   e.preventDefault()
-                  const formData = new FormData(e.currentTarget)
+                  const formData = new FormData(e.currentTarget), answer = formData.get('resolution_type') as string
                   resolveDisputeMutation.mutate({
                     disputeId: dispute.id,
+                    warned: answer === 'booster_warning' && dispute.booster_id ? { id: dispute.booster_id, name: dispute.booster_name } : null,
                     data: {
-                      resolution_type: formData.get('resolution_type') as string,
+                      resolution_type: answer,
                       resolution_notes: formData.get('resolution_notes') as string,
                       refund_amount: formData.get('refund_amount') ? parseInt(formData.get('refund_amount') as string) : undefined,
                     }
@@ -325,7 +324,6 @@ export default function DisputesTab() {
                         {!dispute.is_own && <option value="partial_refund">Partial Refund</option>}
                         <option value="redo_service">Redo Service</option>
                         <option value="booster_warning">Booster Warning{whoIsWarned}</option>
-                        <option value="booster_suspended">Booster Suspended{whoIsWarned}</option>
                         <option value="no_action">No Action Needed</option>
                       </select>
                     </div>

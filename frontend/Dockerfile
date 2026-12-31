@@ -51,4 +51,5 @@ USER appuser
 EXPOSE 3000
 
 # Serve static files (serve.json provides the headers)
-CMD ["serve", "-s", "dist", "-l", "3000"]
+# Without its log: it would write the address of each page, with what was searched, and the API has its own
+CMD ["serve", "-s", "dist", "-l", "3000", "--no-request-logging"]

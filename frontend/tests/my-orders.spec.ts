@@ -27,7 +27,7 @@ const change = (n: number) => ({
   id: `c-${n}`, old_tier: 'bronze', new_tier: 'silver', trigger: 'order_completion', triggered_by_name: null, reason: `Promoted after completing order WOW-000${n}`, created_at: `2026-12-0${n}T10:00:00`,
 });
 const MINE = {
-  '/customer/tier': tier(), '/customer/milestones': { achievements: [], available_milestones: [milestone(1, 1, true), milestone(2, 10, false), milestone(3, 25, false)], completed_orders: 4 },
+  '/customer/tier': tier(), '/customer/milestones': { achievements: [], available_milestones: [milestone(1, 1, true), milestone(2, 10, false), milestone(3, 25, false)], orders_that_count: 4 },
   '/customer/loyalty-balance': { balance: 7_500, has_balance: true }, '/customer/tier/history': { items: [change(1)], total_count: 1, page: 1, page_size: 20 }, '/customer/favorites': [],
   '/customer/referral': { referral_code: 'ZOE', link: 'https://boost.test/?ref=ZOE', reward: 'A part of their first order', how_it_works: 'It is balance', total_referrals: 0, total_reward: 0, referrals: [], used: null, can_use_code: false },
 };

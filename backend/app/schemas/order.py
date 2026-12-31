@@ -59,6 +59,7 @@ class OrderCreate(OrderInput):
     # What the customer read that they would pay, after everything. An order that asks for more is refused.
     expected_to_pay: int | None = Field(None, ge=0)
     reorder_from_id: UUID | None = None  # Original order ID for one-click reorder tracking
+    favorite_id: UUID | None = None  # The saved order that filled in the window: it counts how many times it is used
     expected_price: int | None = Field(None, ge=0)  # The price the customer saw, before balances and loyalty
     # The page names the order before it asks for it. Asking again with the same one gives the order that was made.
     order_id: UUID | None = None

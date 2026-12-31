@@ -8,7 +8,7 @@ from typing import Literal, Optional
 from fastapi import APIRouter, BackgroundTasks, Depends, Form, HTTPException, Query, UploadFile, File
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 logger = logging.getLogger(__name__)
 
@@ -32,7 +32,7 @@ from app.services.bot_webhook import has_bot, tell_bot
 from app.services.operations_service import WITH_TEAM, did_or_led, operations_service, takes_part, team_of
 from app.services.booster_stats import led_by
 from app.services.dispute_refunds import all_went_back, give_balance, given_before, left_of
-from app.services.order_notices import announce_no_dispute_ticket
+from app.services.order_notices import announce_dispute_for_them, announce_no_dispute_ticket
 from app.services.raid_notices import refresh_pages, tell_gold_to_give_back, what_comes_back
 from app.services.raid_seats import BY_A_DISPUTE, decide_return
 from app.services.private_files import signed
@@ -48,7 +48,6 @@ class DisputeCreate(BaseModel):
     category: DisputeCategory
     subject: str = Field(..., min_length=3, max_length=200)
     description: str = Field(..., min_length=10, max_length=5000)
-    priority: int = Field(1, ge=1, le=3)
 
 
 class DisputeStatusUpdate(BaseModel):
@@ -60,6 +59,13 @@ class DisputeResolve(BaseModel):
     resolution_type: DisputeResolution
     resolution_notes: str = Field(..., min_length=10, max_length=5000)
     refund_amount: Optional[int] = Field(None, ge=0, le=MAX_NUMBER)
+
+    @field_validator("resolution_type")
+    @classmethod
+    def suspends_nobody(cls, answer: DisputeResolution) -> DisputeResolution:
+        if answer == DisputeResolution.BOOSTER_SUSPENDED:
+            raise ValueError("A dispute bans nobody. Answer it with a warning, and ban the booster in Users")
+        return answer
 
 
 class SLAConfigCreate(BaseModel):
@@ -204,6 +210,17 @@ def _team(order) -> list[dict] | None:
     ] or None
 
 
+def _whose(dispute: Dispute) -> User:
+    """The customer of its order, whoever opened it. The dispute comes with its order, and that with its customer."""
+    return dispute.order.customer
+
+
+def _opened_by(dispute: Dispute) -> dict | None:
+    """For the admins: which one of them opened it for the customer. None: it was the customer."""
+    who = dispute.customer
+    return {"id": str(who.id), "name": who.discord_username} if who and who.id != dispute.order.customer_id else None
+
+
 async def _refuse_unless_takes_part(db: AsyncSession, dispute: Dispute, user: User) -> None:
     if not await db.scalar(select(Dispute.id).where(Dispute.id == dispute.id, takes_part(user.id))):
         refuse_unless_can(user, MANAGE_ORDERS, "Access denied")
@@ -229,8 +246,9 @@ async def list_disputes(
                 "id": str(d.id),
                 "order_id": str(d.order_id),
                 "order_number": d.order.order_number if d.order else None,
-                "customer_id": str(d.customer_id),
-                "customer_name": d.customer.discord_username if d.customer else None,
+                "customer_id": str(d.order.customer_id),
+                "customer_name": _whose(d).discord_username,
+                "opened_by": _opened_by(d),
                 "booster_id": str(d.booster_id) if d.booster_id else None,
                 "booster_name": d.booster.discord_username if d.booster else None,
                 "team": _team(d.order),
@@ -238,7 +256,6 @@ async def list_disputes(
                 "category": d.category.value,
                 "subject": d.subject,
                 "status": d.status.value,
-                "priority": d.priority,
                 "assigned_to": str(d.assigned_to) if d.assigned_to else None,
                 "assigned_name": d.assigned_admin.discord_username if d.assigned_admin else None,
                 "resolution_type": d.resolution_type.value if d.resolution_type else None,
@@ -284,7 +301,6 @@ async def get_my_disputes(
                 "subject": d.subject,
                 "description": d.description,
                 "status": d.status.value,
-                "priority": d.priority,
                 "resolution_type": d.resolution_type.value if d.resolution_type else None,
                 "resolution_notes": d.resolution_notes if d.status == DisputeStatus.RESOLVED else None,
                 "refund_amount": d.refund_amount if _reads_the_gold(d, current_user) else None,
@@ -330,10 +346,11 @@ async def get_dispute(
         "service_name": dispute.order.sold_as(dispute.order.service),
         "can_open": may_open(dispute.order, current_user),  # who boosted in a run reads the dispute, and not the page of the order
         "customer": {
-            "id": str(dispute.customer_id),
-            "name": dispute.customer.discord_username if dispute.customer else None,
-            "avatar": dispute.customer.discord_avatar if dispute.customer else None
+            "id": str(dispute.order.customer_id),
+            "name": _whose(dispute).discord_username,
+            "avatar": _whose(dispute).discord_avatar,
         },
+        "opened_by": _opened_by(dispute) if is_admin else None,
         "booster": {
             "id": str(dispute.booster_id),
             "name": dispute.booster.discord_username if dispute.booster else None
@@ -343,7 +360,6 @@ async def get_dispute(
         "subject": dispute.subject,
         "description": dispute.description,
         "status": dispute.status.value,
-        "priority": dispute.priority,
         "assigned_to": {
             "id": str(dispute.assigned_to),
             "name": dispute.assigned_admin.discord_username if dispute.assigned_admin else None
@@ -522,7 +538,6 @@ async def create_dispute(
             subject=data.subject,
             description=data.description,
             booster_id=await led_by(db, order),
-            priority=data.priority
         )
     except ValueError as e:
         raise HTTPException(status_code=409, detail=str(e))
@@ -534,23 +549,25 @@ async def create_dispute(
     boosters = [place.booster for state, place in team_of(order) if state != "former"]
     if not boosters and dispute.booster_id:
         boosters = [await db.get(User, dispute.booster_id)]
+    customer = await db.get(User, order.customer_id)  # an admin can open it for them
     channel = await tell_bot("dispute-created", {
         "dispute_id": str(dispute.id),
-        "customer_discord_id": current_user.discord_id,
-        "customer_name": current_user.discord_username,
+        "customer_discord_id": customer.discord_id,
+        "customer_name": customer.discord_username,
         "booster_discord_ids": [booster.discord_id for booster in boosters],
         "order_number": order.order_number,
         "service_name": order.sold_as(order.service),
         "category": data.category,
         "subject": data.subject,
         "description": data.description,
-        "priority": data.priority or 1,
     })
     if channel and channel.get("channel_id"):
         dispute.discord_channel_id = channel["channel_id"]
         await db.commit()
     elif has_bot():
         await announce_no_dispute_ticket(db, order, current_user, dispute, background_tasks)
+    if customer.id != current_user.id:
+        await announce_dispute_for_them(db, order, dispute, background_tasks, has_ticket=dispute.discord_channel_id is not None)
     await db.refresh(dispute)
 
     return {
@@ -662,7 +679,7 @@ async def resolve_dispute(
         )
 
     # --- In-app notifications for customer and booster ---
-    from app.services.notification_service import create_notification, order_page
+    from app.services.notification_service import create_notification
     from app.models.notification import NotificationType
 
     # Customer notification
@@ -674,26 +691,27 @@ async def resolve_dispute(
         receipt = is_seat or order.status == OrderStatus.CANCELLED
         had = 0 if receipt else await given_before(db, dispute, given_back.gold)
         to_give = given_back.gold - had
-        refund_text = " " + what_comes_back(to_give, given_back.loyalty + given_back.affiliate, BY_A_DISPUTE, had=had, receipt=receipt)
+        refund_text = " " + what_comes_back(
+            to_give, given_back.loyalty + given_back.affiliate, BY_A_DISPUTE, had=had, receipt=receipt, paid=order.paid_a_debt)
     elif is_seat and refund_text:
         refund_text = f" {dispute.refund_amount:,}g goes back to you when {order.raid_run.name} is closed."
-    # An admin can have opened it for them: what goes back is of the customer of the order, and they read it. The dispute is of who opened it, so
-    # it is not in their list: their notice opens the order
-    for user_id, says in {dispute.customer_id: "", order.customer_id: refund_text}.items():
-        if user_id == dispute.customer_id or says:
-            await create_notification(
-                db,
-                user_id=user_id,
-                notification_type=NotificationType.DISPUTE_RESOLVED,
-                title=f"Dispute Resolved: {data.resolution_type.value.replace('_', ' ').title()}",
-                message=f"Your dispute for order #{cached_order_number} has been resolved.{says}",
-                order_id=dispute.order_id,
-                url=their_page if user_id == dispute.customer_id else order_page(cached_order_number),
-            )
+    # An admin can have opened it for them: that one hears that it is over, and what goes back is only for the customer
+    hears = {dispute.customer_id: f"The dispute that you opened for order #{cached_order_number} has been resolved."}
+    hears[order.customer_id] = f"Your dispute for order #{cached_order_number} has been resolved.{refund_text}"
+    for user_id, message in hears.items():
+        await create_notification(
+            db,
+            user_id=user_id,
+            notification_type=NotificationType.DISPUTE_RESOLVED,
+            title=f"Dispute Resolved: {data.resolution_type.value.replace('_', ' ').title()}",
+            message=message,
+            order_id=dispute.order_id,
+            url=their_page,
+        )
 
     # Booster notification (if booster is assigned)
     if dispute.booster_id:
-        is_penalty = data.resolution_type in (DisputeResolution.BOOSTER_WARNING, DisputeResolution.BOOSTER_SUSPENDED)
+        is_penalty = data.resolution_type == DisputeResolution.BOOSTER_WARNING
         booster_title = "Warning Issued" if is_penalty else "Dispute Resolved"
         await create_notification(
             db,
@@ -707,7 +725,7 @@ async def resolve_dispute(
 
     # --- Booster warning tracking ---
     WARNING_THRESHOLD, warned = 3, None
-    if data.resolution_type in (DisputeResolution.BOOSTER_WARNING, DisputeResolution.BOOSTER_SUSPENDED) and dispute.booster_id:
+    if data.resolution_type == DisputeResolution.BOOSTER_WARNING and dispute.booster_id:
         # Atomic SQL increment to prevent lost updates under concurrency
         from sqlalchemy import update as sa_update
         await db.execute(
@@ -724,11 +742,10 @@ async def resolve_dispute(
     # Always commit — resolution + audit + notifications must persist
     await db.commit()
 
-    customer = await db.get(User, order.customer_id if refund_text else dispute.customer_id)
+    customer = await db.get(User, order.customer_id)
     booster = await db.get(User, dispute.booster_id) if dispute.booster_id else None
     background_tasks.add_task(tell_bot, "dispute-resolved", {
         "dispute_id": str(dispute.id),
-        "customer_page": order_page(cached_order_number) if customer and customer.id != dispute.customer_id else None,  # not theirs, as above
         "discord_channel_id": dispute.discord_channel_id,
         "customer_discord_id": customer.discord_id if customer else None,
         "booster_discord_id": booster.discord_id if booster else None,
@@ -751,7 +768,7 @@ async def resolve_dispute(
         await tell_admins(
             db, MANAGE_USERS, f"Booster Warning Threshold: {warned.discord_username}",
             f"Booster {warned.discord_username} has {warned.warning_count} warnings. Review for potential deactivation.",
-            "/admin/people/users", kind=NotificationType.BOOSTER_WARNING_ISSUED, tasks=background_tasks, discord=Discord.CHANNEL, push=False,
+            f"/admin/people/users?user={warned.id}", kind=NotificationType.BOOSTER_WARNING_ISSUED, tasks=background_tasks, discord=Discord.CHANNEL, push=False,
         )
     await db.commit()
 

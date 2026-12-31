@@ -11,7 +11,6 @@ import pytest_asyncio
 from sqlalchemy import delete, func, select
 
 from app import database
-from app.models.customer_experience import OrderFavorite
 from app.models.marketing import Affiliate, CustomerLoyaltyTier, CustomerLoyaltyTierConfig, FlashSale
 from app.models.order import Order
 from app.models.service import OptionType, Service, ServiceCategory, ServiceOption
@@ -175,51 +174,14 @@ async def test_loyalty_and_then_the_balances_come_after_the_sale(customer_client
     assert order.json()["total_gold"] == 476  # 800 less 3 % is 776, and then 100 and 200 of balance
 
 
-async def test_a_favourite_costs_what_its_options_cost(customer_client, db_session, customer_user, service, running):
-    sale = await running()
-    favorite = OrderFavorite(
-        user_id=customer_user.id, service_id=service.id, name="Weekly", selected_options=OPTIONS, **CHARACTER
-    )
-    db_session.add(favorite)
-    await db_session.commit()
-
-    order = await customer_client.post(f"/customer/favorites/{favorite.id}/reorder")
-
-    assert order.status_code == 200, order.text
-    assert order.json()["total_gold"] == 1450
-    assert await _uses(db_session, sale) == 1
-
-
-async def test_a_favourite_has_the_loyalty_discount_of_the_order_window(
-    customer_client, db_session, silver_customer, service, running
-):
+async def test_the_loyalty_discount_is_of_the_price_with_its_options(customer_client, db_session, silver_customer, service, running):
     await running()
-    favorite = OrderFavorite(
-        user_id=silver_customer.id, service_id=service.id, name="Weekly", selected_options=OPTIONS, **CHARACTER
-    )
-    db_session.add(favorite)
-    await db_session.commit()
 
-    from_window = (await _order(customer_client, service, OPTIONS)).json()
-    from_favourite = (await customer_client.post(f"/customer/favorites/{favorite.id}/reorder")).json()
+    order = (await _order(customer_client, service, OPTIONS)).json()
 
-    assert from_favourite["total_gold"] == from_window["total_gold"] == 1407  # 1450 less 3 %, rounded down to 43
-    saved = await db_session.get(Order, uuid.UUID(from_favourite["order_id"]))
+    assert order["total_gold"] == 1407  # 1450 less 3 %, rounded down to 43
+    saved = await db_session.get(Order, uuid.UUID(order["id"]))
     assert (saved.loyalty_discount_percentage, saved.loyalty_tier_at_creation, saved.loyalty_discount_gold) == (3, "silver", 43)
-
-
-async def test_a_favourite_with_an_option_that_no_longer_fits_says_so(
-    customer_client, db_session, customer_user, service
-):
-    favorite = OrderFavorite(
-        user_id=customer_user.id, service_id=service.id, name="Old", selected_options={"Extra Runs": 9}, **CHARACTER
-    )
-    db_session.add(favorite)
-    await db_session.commit()
-
-    refused = await customer_client.post(f"/customer/favorites/{favorite.id}/reorder")
-
-    assert refused.status_code == 400 and "exceeds maximum" in refused.json()["detail"]
 
 
 async def test_the_price_of_what_cannot_be_ordered(client, db_session, service):

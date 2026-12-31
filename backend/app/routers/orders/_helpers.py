@@ -30,7 +30,7 @@ from app.services.bot_webhook import TICKET_RETRIES, tell_bot
 from app.services.commission_service import format_rate_display, order_rate_bp, tier_rate
 from app.services.tier_service import evaluate_advertiser, assign_tier, get_active_configs
 from app.services.customer_tier_service import (
-    evaluate_customer_loyalty, assign_customer_tier, get_active_loyalty_configs, get_customer_completed_count,
+    evaluate_customer_loyalty, assign_customer_tier, get_active_loyalty_configs, orders_that_count,
 )
 from app.services.customer_milestone_service import apply_milestone_reward, check_and_award_milestones
 from app.services.notification_service import notify_booster_assigned, notify_order_status_change, notify_person
@@ -173,7 +173,7 @@ async def _process_customer_loyalty_tier(
 ) -> None:
     """Evaluate and promote customer loyalty tier on order completion.
 
-    Based on lifetime completed order count. Only promotes, never demotes.
+    Based on the completed orders that count, since the first one. Only promotes, never demotes.
     Wrapped in try/except -- order completion must never fail due to tier processing.
 
     Args:
@@ -238,7 +238,7 @@ async def _process_customer_milestones(
             return
 
         if completed_count is None:
-            completed_count = await get_customer_completed_count(db, order.customer_id)
+            completed_count = await orders_that_count(db, order.customer_id)
         new_achievements = await check_and_award_milestones(
             db, order.customer_id, completed_count, order_id=order.id,
         )

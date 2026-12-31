@@ -1137,6 +1137,7 @@ async def get_my_affiliate(
             "total_gold_generated": affiliate.total_gold_generated,
             "total_earnings": affiliate.total_earnings,
             "available_balance": affiliate.available_balance,
+            "owes": affiliate.owes,
             "lifetime_payouts": affiliate.lifetime_payouts,
             "is_active": affiliate.is_active,
             "is_verified": affiliate.is_verified,

@@ -17,7 +17,7 @@ import { DataTable, type Column, SlidePanel, ConfirmAction, Tabs, tabPanel, useT
 import { FailedQuery } from '../../../components/ui/QueryError'
 import StatusBadge from '../../../components/ui/StatusBadge'
 import { apiReason } from '../../../utils/apiError'
-import { stateOf } from '../../../utils/status'
+import { QUESTIONS, stateOf, WITH_NOTES } from '../../../utils/status'
 import { otherThan, type Kind as Role } from '../../../utils/applications'
 
 // Nothing puts one in review. An old one that is says so in the list
@@ -198,6 +198,7 @@ function Applications<T extends Application>({ kind: { name, api, keys, columns,
   const queryClient = useQueryClient()
   const { addToast } = useToast()
   const [deleteTarget, setDeleteTarget] = useState<T | null>(null)
+  const [asksToReject, setAsksToReject] = useState(false)
   const [adminNotes, setAdminNotes] = useState('')
   const title = name === 'booster' ? 'Booster' : 'Advertiser'
 
@@ -216,7 +217,10 @@ function Applications<T extends Application>({ kind: { name, api, keys, columns,
   const selected: T | null = (openId && (listed ?? alone.data)) || null
   const close = () => onOpen('')
   // Of each one: not when the list is read again, while somebody writes them. The ones of an answer are read in the panel
-  useEffect(() => setAdminNotes(''), [selected?.id])
+  useEffect(() => {
+    setAdminNotes('')
+    setAsksToReject(false)
+  }, [selected?.id])
 
   const readAgain = () => {
     queryClient.invalidateQueries({ queryKey: [keys.list] })
@@ -329,7 +333,7 @@ function Applications<T extends Application>({ kind: { name, api, keys, columns,
             <button type="button" onClick={() => review(true)} disabled={reviewMutation.isPending} className={`${buttons} bg-green-600 hover:bg-green-700`}>
               Approve
             </button>
-            <button type="button" onClick={() => review(false)} disabled={reviewMutation.isPending} className={`${buttons} bg-red-600 hover:bg-red-700`}>
+            <button type="button" onClick={() => setAsksToReject(true)} disabled={reviewMutation.isPending} className={`${buttons} bg-red-600 hover:bg-red-700`}>
               Reject
             </button>
           </>
@@ -432,6 +436,18 @@ function Applications<T extends Application>({ kind: { name, api, keys, columns,
           </div>
         )}
       </SlidePanel>
+
+      <ConfirmAction
+        isOpen={asksToReject && selected !== null}
+        onConfirm={() => {
+          review(false)
+          setAsksToReject(false)
+        }}
+        onCancel={() => setAsksToReject(false)}
+        title={QUESTIONS.reject.title}
+        message={QUESTIONS.reject.message.replace('{notes}', adminNotes ? WITH_NOTES : '').replace('{name}', () => selected?.discord_username ?? '')}
+        confirmLabel={QUESTIONS.reject.yes}
+      />
 
       <ConfirmAction
         isOpen={deleteTarget !== null}

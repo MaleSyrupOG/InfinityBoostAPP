@@ -79,7 +79,7 @@ async def buyer(db_session, saved) -> User:
     await db_session.flush()
     db_session.add_all(Order(
         id=uuid.uuid4(), order_number=f"WOW-M{uuid.uuid4().hex[:8].upper()}", customer_id=user.id, status=OrderStatus.COMPLETED,
-        total_gold=1000, gold_paid=1000, character_name="Thrall", character_realm="Draenor", faction=Faction.HORDE,
+        total_gold=10_000, gold_paid=10_000, character_name="Thrall", character_realm="Draenor", faction=Faction.HORDE,
         region=Region.EU, verification_code=generate_payment_code(), created_at=_utc_now_naive(),
     ) for _ in range(6))
     await db_session.commit()

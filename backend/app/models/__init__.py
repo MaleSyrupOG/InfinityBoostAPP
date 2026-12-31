@@ -21,7 +21,7 @@ from app.models.operations import (
     DisputeStatus, DisputeCategory, DisputeResolution, Dispute, DisputeEvidence, DisputeMessage,
     ServiceCapacity, BoosterCapacity,
     SLAConfig, SLABreachStatus, SLABreach,
-    DISPUTE_PRIORITY_LABELS, SLA_BREACH_TYPES
+    SLA_BREACH_TYPES
 )
 from app.models.audit import AuditAction, AuditLog
 from app.models.booster_payment import BoosterPayment, PaymentStatus
@@ -52,7 +52,7 @@ __all__ = [
     "DisputeStatus", "DisputeCategory", "DisputeResolution", "Dispute", "DisputeEvidence", "DisputeMessage",
     "ServiceCapacity", "BoosterCapacity",
     "SLAConfig", "SLABreachStatus", "SLABreach",
-    "DISPUTE_PRIORITY_LABELS", "SLA_BREACH_TYPES",
+    "SLA_BREACH_TYPES",
     # Audit
     "AuditAction", "AuditLog",
     # Booster Payments

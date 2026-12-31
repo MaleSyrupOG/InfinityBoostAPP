@@ -19,7 +19,7 @@ from tests.test_bulk_import import GOOD, _file, _import
 from tests.test_new_order_notice import _calls
 from tests.test_order_price import CHARACTER
 from tests.test_payment_deadline import (  # noqa: F401  `clients` is a fixture
-    _again_from_web, _bundle_from_web, _custom_from_web, _from_advertiser, _from_discord, _from_favorite, _from_partner,
+    _again_from_web, _bundle_from_web, _custom_from_web, _from_advertiser, _from_discord, _from_partner,
     _from_web, clients,
 )
 
@@ -59,7 +59,7 @@ async def _orders(db_session) -> int:
 
 WAYS = {
     _from_web: THEIR_OWN, _again_from_web: THEIR_OWN, _bundle_from_web: THEIR_OWN, _custom_from_web: THEIR_OWN,
-    _from_favorite: THEIR_OWN, _from_discord: THEIR_OWN, _custom_from_discord: THEIR_OWN,
+    _from_discord: THEIR_OWN, _custom_from_discord: THEIR_OWN,
     _booked_in_discord: OF_THE_CUSTOMER, _booked_text_in_discord: OF_THE_CUSTOMER, _from_advertiser: OF_THE_CUSTOMER,
     _from_admin: OF_THE_CUSTOMER, _from_partner: OF_THE_CUSTOMER,
 }
@@ -117,7 +117,7 @@ async def test_a_suspended_advertiser_books_nothing_in_discord(
 
 def test_a_new_route_cannot_forget_it():
     """Whatever creates an order asks for a session, which refuses them, or looks at the account of the customer."""
-    from_their_session = {"create_order", "reorder_from_favorite"}
+    from_their_session = {"create_order"}
     looks = {"refuse_suspended", "find_or_create_customer"}
     root = Path(app.__file__).parent
     creators = {

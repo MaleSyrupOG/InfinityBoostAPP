@@ -97,6 +97,8 @@ export default function AdvertiserPaysTab() {
   const [selectedPaymentId, setSelectedPaymentId] = useState<string | null>(null)
   const [paysBack, setPaysBack] = useState<AdvertiserEarning | null>(null)
   const [cancelTarget, setCancelTarget] = useState<AdvertiserPayout | null>(null)
+  /** Whose gold is about to be marked as sent, from the panel of a payout or right after it was started. */
+  const [sendTarget, setSendTarget] = useState<{ amount: number; name: string; send: () => void } | null>(null)
 
   // Payout queue state
   const [selectedQueueIds, setSelectedQueueIds] = useState<Set<string>>(new Set())
@@ -479,7 +481,7 @@ export default function AdvertiserPaysTab() {
         {canMarkSent && isOfTheirs && <p className="w-full text-sm text-gray-400">{ANOTHER_ADMIN_PAYS}</p>}
         {canMarkSent && !isOfTheirs && (
           <button
-            onClick={() => markSentFromHistoryMutation.mutate(row.id)}
+            onClick={() => setSendTarget({ amount: row.amount, name: row.advertiser_name || 'them', send: () => markSentFromHistoryMutation.mutate(row.id) })}
             disabled={markSentFromHistoryMutation.isPending}
             className="text-sm bg-green-600 hover:bg-green-700 px-4 py-2 rounded font-medium disabled:opacity-50 transition-colors"
           >
@@ -540,8 +542,11 @@ export default function AdvertiserPaysTab() {
           <button
             onClick={() => {
               const paymentId = initiateAdvertiserPaymentMutation.data?.data?.id
-              if (paymentId) {
-                markAdvertiserPaymentSentMutation.mutate(paymentId)
+              if (paymentId && payAdvertiser) {
+                setSendTarget({
+                  amount: initiateAdvertiserPaymentMutation.variables!.amount, name: payAdvertiser.discord_username,
+                  send: () => markAdvertiserPaymentSentMutation.mutate(paymentId),
+                })
               }
             }}
             disabled={markAdvertiserPaymentSentMutation.isPending}
@@ -860,6 +865,19 @@ export default function AdvertiserPaysTab() {
           </div>
         )}
       </SlidePanel>
+
+      <ConfirmAction
+        isOpen={sendTarget !== null}
+        onConfirm={() => {
+          sendTarget?.send()
+          setSendTarget(null)
+        }}
+        onCancel={() => setSendTarget(null)}
+        title="Mark as Sent?"
+        message={`Have you given ${formatGold(sendTarget?.amount ?? 0)} to ${sendTarget?.name} in the game? They get no notice of it. They confirm it with the code, which the admin who started the payout gives them. Once it is marked as sent, this payout can only be cancelled if the gold never arrived.`}
+        confirmLabel="Mark as Sent"
+        variant="warning"
+      />
 
       <ConfirmAction
         isOpen={cancelTarget !== null}

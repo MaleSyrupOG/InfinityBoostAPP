@@ -740,7 +740,7 @@ async def test_somebody_who_comes_twice_at_once_comes_once_and_keeps_their_order
 
     async def order(db):
         (await db.get(User, leo.id)).discord_username = "Leo, who ordered"
-        assert await marketing_service.track_referral(db, theirs.referral_code, leo.id, "order_checkout", commit=False) is None
+        assert await marketing_service.track_referral(db, theirs.referral_code, leo.id, "order_checkout") is None
 
     try:
         assert await _second_waits(session_factory, link, order) is None

@@ -9,7 +9,7 @@ from app.config import get_settings
 from app.database import get_db
 from app.schemas.user import GameRole
 from app.services.referral_service import current_reward
-from app.services.tier_service import get_active_configs, how_to_reach
+from app.services.tier_service import WHAT_COUNTS, get_active_configs, how_to_reach
 from app.wow_classes import CLASSES, Armor
 
 router = APIRouter(prefix="/config", tags=["Config"])
@@ -30,6 +30,7 @@ class PublicConfigResponse(BaseModel):
     booster_earnings_rate: float
     schedule_max_days: int
     advertiser_rates: list[AdvertiserRate]
+    what_counts: str  # for a tier and for a milestone, as every page says it
     friend_reward: str | None  # what the code of a friend gives now. None while it is off
 
 
@@ -46,6 +47,7 @@ async def get_public_config(db: AsyncSession = Depends(get_db)) -> PublicConfigR
                 how_to_reach=how_to_reach(config),
             ) for config in await get_active_configs(db)
         ],
+        what_counts=WHAT_COUNTS,
         friend_reward=await current_reward(db),
     )
 

@@ -322,6 +322,7 @@ class MySeat(SeatOfOrder):
     total_gold: int
     gold_paid: int
     balance_used: int
+    affiliate_balance_used: int  # of it, what pays first what they owe as an affiliate if it comes back
     is_sent: bool  # they said that they sent the gold, and an admin has not looked for it yet
     pay_before: datetime | None
 

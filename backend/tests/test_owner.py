@@ -415,7 +415,7 @@ async def test_the_owner_changes_their_own_tiers_and_character(owner, web, clien
         assert done.status_code == 200, (path, done.text)
 
     mine = await _saved(db_session, OWNER)
-    assert (mine.advertiser_tier, mine.customer_loyalty_tier) == ("bronze", "gold")  # without orders, the first one goes down when it is evaluated
+    assert (mine.advertiser_tier, mine.customer_loyalty_tier) == ("gold", "gold")  # nobody goes down when they are evaluated, however few orders they have
 
 
 async def test_no_other_admin_becomes_one_nor_makes_one(owner, helper, account, web, db_session):  # noqa: F811

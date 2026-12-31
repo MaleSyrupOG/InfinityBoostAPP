@@ -90,7 +90,7 @@ from app.services.referral_service import (
 )
 from app.validation import CharacterName, DiscordId, OrderNotes, RealmName, refuse_bundle_mark
 from app.websocket import manager
-from app.services.tier_service import get_active_configs, get_tier_config, how_to_reach, next_by_orders
+from app.services.tier_service import WHAT_COUNTS, get_active_configs, get_tier_config, how_to_reach, next_by_orders
 from app.services.team_sync import (
     TEAM, announce_status, announce_team, refresh_team, refuse_unless_builder,
     refuse_unless_leader, refuse_unless_replacer, team_state, tell_customer, tell_invited,
@@ -1463,9 +1463,9 @@ async def get_bot_profile(
     tier = await tier_progress(db, user)
     await db.commit()
     return {
-        **{name: tier[name] for name in ("total_orders", "completed_orders", "total_gold_spent", "orders_left")},
+        **{name: tier[name] for name in ("total_orders", "completed_orders", "orders_that_count", "total_gold_spent", "orders_left")},
         "tier": tier["current_tier_display"], "color": tier["current_color"], "discount": tier["current_discount"],
-        "next_tier": tier["next_tier_display"], "progress": tier["orders_progress_pct"],
+        "next_tier": tier["next_tier_display"], "progress": tier["orders_progress_pct"], "what_counts": WHAT_COUNTS,
     }
 
 
@@ -2283,6 +2283,7 @@ async def bot_get_advertiser_earnings(
         "current_rate_display": tier.commission_rate_display,
         "next_tier": {
             "name": above.display_name, "rate_display": above.commission_rate_display, "how_to_reach": how_to_reach(above),
+            "what_counts": WHAT_COUNTS,
         } if above else None,
     }
 

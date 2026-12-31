@@ -15,7 +15,7 @@ const ENROLLED = {
   enrolled: true, conversion_rate: 50, recent_earnings: [],
   affiliate: {
     id: 'a1', referral_code: 'PARTNER', custom_code: null, active_code: 'PARTNER', tier: 'silver', tier_info: TIERS[1], next_tier: TIERS[2], total_referrals: 4,
-    successful_referrals: 2, total_gold_generated: 300_000, total_earnings: 19_500, available_balance: 7_500, lifetime_payouts: 0, is_active: true, is_verified: false,
+    successful_referrals: 2, total_gold_generated: 300_000, total_earnings: 19_500, available_balance: 7_500, owes: 0, lifetime_payouts: 0, is_active: true, is_verified: false,
     referral_link: '?ref=PARTNER',
   },
   referrals: [{ id: 'r1', customer_name: 'Zoë***', created_at: '2026-12-20T10:00:00', has_purchased: true, total_purchases: 1, total_gold_spent: 50_000 }],
@@ -49,6 +49,8 @@ for (const who of Object.keys(WHO) as (keyof typeof WHO)[]) {
     await expect(tier(page, 'Bronze')).toBeVisible();
 
     await expect(main(page)).toContainText('It pays your own orders here: no gold is sent to you in the game');
+    await expect(main(page)).toContainText('Your code only works before their first order. If an advertiser has booked an order for them, it is too late for your code.');
+    await expect(main(page)).not.toContainText('You owe');
     // An order that a balance pays whole gives none, so it is not of every order
     await expect(main(page)).toContainText('The commission and the tiers count the gold paid for each order, after discounts and without the balance used in it.');
     await expect(main(page)).not.toContainText(/(every|each) (order|boost) that|of each order/i);
@@ -77,6 +79,20 @@ test('the numbers of an affiliate are what they earned and what is left, and whe
   await expect(main(page)).toContainText(/Balance\s*7,500g/);
   await expect(page.getByText(/Pending Earnings|Confirmed Earnings/)).toHaveCount(0);
 });
+
+for (const width of [390, 768, 1366]) {
+  test(`an affiliate who had used a commission that was taken back reads what they owe and why, at ${width} px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await open(page, '/affiliate', { answers: {
+      '/marketing/affiliate/tiers': { tiers: TIERS }, '/config': CONFIG, '/marketing/affiliate/me': { ...ENROLLED, affiliate: { ...ENROLLED.affiliate, available_balance: 0, owes: 1_234_567 } },
+    } });
+
+    await expect(main(page).getByRole('status')).toHaveText(
+      'You owe 1,234,567g in all. It comes off your next commissions. A commission that you had used was taken back, because its order was cancelled or undone.');
+    await expect(main(page)).toContainText(/Balance\s*0g/);
+    expect(await fitsTheScreen(page)).toBe(true);
+  });
+}
 
 test('one presentation: who is signed in joins with the button that asks the visitor to sign in', async ({ page }) => {
   await page.route('https://discord.com/**', (route) => route.fulfill({ contentType: 'text/html', body: 'Discord asks' }));
@@ -139,6 +155,6 @@ test('Bring a friend says what the affiliate program is', async ({ page }) => {
   } });
   const card = page.getByRole('region', { name: 'Bring a friend' });
 
-  await expect(card).toContainText('The affiliate program is another one: a commission on the orders that your customers make themselves, as balance for yours.');
+  await expect(card).toContainText('The affiliate program is another one: a commission on the orders that your customers make themselves, as balance for yours. Its code is for before their first order too.');
   await expect(card.getByRole('link', { name: 'affiliate program' })).toHaveAttribute('href', '/affiliate');
 });

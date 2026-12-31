@@ -9,7 +9,7 @@ declare const Buffer: { from(text: string): any };
 
 const LONG = 'Mythic+ Keystone Dungeon With Every Bonus Loot Option And A Very Long Name';
 const dispute = (n: number, more: object = {}) => ({
-  id: `d-${n}`, order_id: `o-${n}`, order_number: `WOW-000${n}`, service_name: LONG, can_open: true, category: 'timing', subject: 'It is late', description: 'Two days', status: 'open', priority: 1,
+  id: `d-${n}`, order_id: `o-${n}`, order_number: `WOW-000${n}`, service_name: LONG, can_open: true, category: 'timing', subject: 'It is late', description: 'Two days', status: 'open',
   resolution_type: null, resolution_notes: null, refund_amount: null, discord_channel_id: null, created_at: '2026-12-26T18:30:00', updated_at: '2026-12-26T18:30:00', resolved_at: null, ...more,
 });
 const MANY = Array.from({ length: 130 }, (_, n) => ({
@@ -172,4 +172,51 @@ test('a file that is refused with a new dispute says why, and the others are sen
   await expect(page.getByText('a.png: Maximum 20 files per dispute')).toBeVisible();
   await expect(page.getByText('Dispute created')).toBeVisible();
   expect(files).toBe(2);
+});
+
+test('nobody chooses a priority, nor reads one', async ({ page }) => {
+  const one = { ...dispute(1), priority: 3 };  // what an older answer still had
+  const { asked } = await open(page, '/disputes', { answers: {
+    '/operations/disputes/my': { disputes: [one] }, '/operations/disputes/d-1': { ...one, resolution: null, evidence: [], messages: [] }, 'GET /orders/': { orders: [MANY[4]], total: 1, page: 1, page_size: 100 },
+    'POST /operations/disputes': { message: 'Dispute created', id: 'd-2', status: 'open', discord_channel_id: '1' },
+  } });
+  await expect(page.getByText('It is late')).toBeVisible();
+  await expect(page.getByText(/priority/i)).toHaveCount(0);
+  await opens(page).click();
+  await expect(page.getByRole('radio')).toHaveCount(0);
+  await expect(page.getByText(/priority/i)).toHaveCount(0);
+
+  await orders(page).selectOption('o-5');
+  await page.locator('select').filter({ hasText: 'Select a category...' }).selectOption('timing');
+  await page.getByPlaceholder('Brief summary of the issue').fill('It is late');
+  await page.getByPlaceholder('Please describe your issue in detail').fill('Two days later than it said');
+  await page.getByRole('button', { name: 'Submit Dispute' }).click();
+
+  await expect(page.getByText('Dispute created')).toBeVisible();
+  expect(asked.filter(({ method }) => method === 'POST').map(({ body }) => body)).toEqual([
+    { order_id: 'o-5', category: 'timing', subject: 'It is late', description: 'Two days later than it said' },
+  ]);
+});
+
+test('the notice of a dispute that an admin opened for them opens it, and they answer it as one of theirs', async ({ page }) => {
+  const one = dispute(1, { discord_channel_id: '1' });
+  let files = 0;
+  await open(page, '/disputes?dispute=d-1', { answers: {
+    '/operations/disputes/my': { disputes: [one] }, '/operations/disputes/d-1': { ...one, resolution: null, evidence: [], messages: [], opened_by: null },
+  } });
+  await page.route((url) => url.port === '8000' && url.pathname === '/operations/disputes/d-1/evidence', async (route) => { files += 1; await route.fulfill({ json: { id: 'e-1' } }); });
+
+  await expect(page.getByRole('heading', { name: 'It is late', level: 2 })).toBeVisible();
+  await expect(page.getByText('Continue on Discord')).toBeVisible();
+  await page.locator('.fixed input[type=file]').setInputFiles([{ name: 'a.png', mimeType: 'image/png', buffer: Buffer.from('png') }]);
+
+  await expect(page.getByText('Evidence uploaded')).toBeVisible();
+  expect(files).toBe(1);
+});
+
+test('an old dispute that suspended a booster still says so', async ({ page }) => {
+  const one = dispute(1, { status: 'resolved', resolution_type: 'booster_suspended', resolution_notes: 'They were rude', resolved_at: '2026-12-27T10:00:00' });
+  await open(page, '/disputes', { answers: { '/operations/disputes/my': { disputes: [one] } } });
+
+  await expect(page.getByText('Resolved: booster suspended')).toBeVisible();
 });

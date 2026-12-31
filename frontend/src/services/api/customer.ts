@@ -163,6 +163,8 @@ export interface CustomerTierProgress {
   current_discount: number
   total_orders: number
   completed_orders: number
+  /** Of the completed ones, for a tier and for a milestone. */
+  orders_that_count: number
   /** The price of the completed ones, with what they paid with balance. */
   total_gold_spent: number
   next_tier: string | null
@@ -196,6 +198,8 @@ export interface CustomerDiscountPreview {
   tier_display: string
   discount_percentage: number
   color: string
+  /** Until their first order: no new code is taken after it. */
+  takes_code: boolean
 }
 
 export interface MilestoneAchievement {
@@ -224,7 +228,8 @@ export interface MilestoneProgress {
 export interface CustomerMilestonesResponse {
   achievements: MilestoneAchievement[]
   available_milestones: MilestoneProgress[]
-  completed_orders: number
+  /** The completed ones that count for them: not all of them do. */
+  orders_that_count: number
 }
 
 export const customerApi = {

@@ -16,7 +16,6 @@ from sqlalchemy import delete, func, select, text, update
 from app import database, main
 from app.config import get_settings
 from app.models.audit import AuditLog
-from app.models.customer_experience import OrderFavorite
 from app.models.marketing import Bundle, BundleItem, FlashSale
 from app.models.notification import Notification
 from app.models.order import Order, OrderStatus
@@ -56,15 +55,6 @@ async def limited(db_session):
 
 def _runs(**limits) -> ServiceOption:
     return ServiceOption(name="Runs", option_type=OptionType.NUMBER, sort_order=1, **limits)
-
-
-async def _favourite(db_session, user, service, options=None) -> OrderFavorite:
-    row = OrderFavorite(
-        user_id=user.id, service_id=service.id, name="Mine", selected_options=options, **CHARACTER
-    )
-    db_session.add(row)
-    await db_session.commit()
-    return row
 
 
 async def _orders_of(db_session, service) -> int:
@@ -143,17 +133,13 @@ async def test_a_service_saved_with_bad_limits_stays_in_the_catalogue(client, ca
 
 
 @pytest.mark.parametrize("missing", [None, {}, {"Runs": None}, {"Runs": 0}, {"Runs": "0"}])
-async def test_required_units_cannot_be_left_out(customer_client, db_session, customer_user, catalogue, missing):
+async def test_required_units_cannot_be_left_out(customer_client, db_session, catalogue, missing):
     """The price answers before the customer has chosen; the order does not take what the window would not."""
     service = await catalogue(_runs(price_per_unit=100, is_required=True))
-    favourite = await _favourite(db_session, customer_user, service, missing)
 
     assert (await _quote(customer_client, service, missing)).json()["total_gold"] == 1000
-    for answer in (
-        await _order(customer_client, service, missing),
-        await customer_client.post(f"/customer/favorites/{favourite.id}/reorder"),
-    ):
-        assert answer.status_code == 400 and "'Runs' is required" in answer.json()["detail"], answer.text
+    answer = await _order(customer_client, service, missing)
+    assert answer.status_code == 400 and "'Runs' is required" in answer.json()["detail"], answer.text
     assert await _orders_of(db_session, service) == 0
     assert (await _order(customer_client, service, {"Runs": 1})).json()["total_gold"] == 1100
 
@@ -197,20 +183,10 @@ async def with_choices(catalogue):
     ({"Empty": "all"}, "Empty"),
     ({"Free Loot": "all"}, "Free Loot"),  # the service has no such option
 ])
-async def test_a_choice_that_does_not_exist_is_refused_everywhere(
-    customer_client, db_session, customer_user, with_choices, options, named
-):
-    favourite = await _favourite(db_session, customer_user, with_choices, options)
-
-    for answer in (
-        await _quote(customer_client, with_choices, options),
-        await _order(customer_client, with_choices, options),
-        await customer_client.post(f"/customer/favorites/{favourite.id}/reorder"),
-    ):
+async def test_a_choice_that_does_not_exist_is_refused_everywhere(customer_client, db_session, with_choices, options, named):
+    for answer in (await _quote(customer_client, with_choices, options), await _order(customer_client, with_choices, options)):
         assert answer.status_code == 400, answer.text
         assert f"'{named}'" in answer.json()["detail"]
-    # The last answer is of the favourite, which cannot be edited.
-    assert answer.json()["detail"].endswith("Please order it again from its page.")
     saved = await customer_client.post("/customer/favorites", json={
         **CHARACTER, "service_id": str(with_choices.id), "name": "New", "selected_options": options,
     })
@@ -542,18 +518,6 @@ async def test_every_cancellation_gives_the_use_back(clients, db_session, catalo
     assert (await _quote(clients["customer"], service)).json()["total_gold"] == 800
 
 
-async def test_a_favourite_remembers_its_sale_too(clients, db_session, customer_user, catalogue, limited):
-    service, sale = await catalogue(), await limited()
-    favourite = await _favourite(db_session, customer_user, service)
-    answer = await clients["customer"].post(f"/customer/favorites/{favourite.id}/reorder")
-    order = await db_session.get(Order, uuid.UUID(answer.json()["order_id"]))
-    assert (order.flash_sale_id, await _uses(db_session, sale)) == (sale.id, 1)
-
-    await _by_the_customer(clients, db_session, order)
-
-    assert await _uses(db_session, sale) == 0
-
-
 async def test_an_order_without_a_sale_gives_nothing_back(clients, db_session, catalogue, limited):
     service = await catalogue()
     order = await _bought(clients["customer"], db_session, service)
@@ -637,20 +601,11 @@ async def test_a_cancelled_order_stays_cancelled_and_its_use_free(clients, db_se
 # ---------------------------------------------------------- one unpaid order of a sale per customer
 
 
-@pytest.mark.parametrize("again", ["window", "favourite"])
-async def test_a_second_unpaid_order_of_a_limited_sale_is_refused(
-    clients, booster_client, db_session, customer_user, catalogue, limited, again
-):
+async def test_a_second_unpaid_order_of_a_limited_sale_is_refused(clients, booster_client, db_session, catalogue, limited):
     service, sale = await catalogue(), await limited(max_uses=5)
     first = await _bought(clients["customer"], db_session, service)
-    favourite = await _favourite(db_session, customer_user, service)
 
-    async def order_again():
-        if again == "window":
-            return await _order(clients["customer"], service)
-        return await clients["customer"].post(f"/customer/favorites/{favourite.id}/reorder")
-
-    refused = await order_again()
+    refused = await _order(clients["customer"], service)
 
     assert refused.status_code == 400 and first.order_number in refused.json()["detail"], refused.text
     assert await _orders_of(db_session, service) == 1
@@ -658,7 +613,7 @@ async def test_a_second_unpaid_order_of_a_limited_sale_is_refused(
 
     first.status, first.gold_paid = OrderStatus.CONFIRMED, first.total_gold
     await db_session.commit()
-    assert (await order_again()).json()["total_gold"] == 800
+    assert (await _order(clients["customer"], service)).json()["total_gold"] == 800
 
 
 async def test_a_cancelled_order_does_not_block_the_next(clients, db_session, catalogue, limited):
@@ -802,17 +757,11 @@ def test_the_migration_comes_after_the_last_one():
 # ------------------------------------------------------------------------------------- the limiter
 
 
-async def test_the_window_and_the_favourites_share_one_limit(customer_client):
+async def test_the_order_window_has_a_limit(customer_client):
     async def from_window():
         return (await customer_client.post("/orders/", json={**CHARACTER, "service_id": str(uuid.uuid4())})).status_code
 
-    async def from_favourite():
-        return (await customer_client.post(f"/customer/favorites/{uuid.uuid4()}/reorder")).status_code
-
-    used = [await from_window(), await from_favourite(), await from_window(), await from_favourite(), await from_window()]
-
-    assert used == [404] * 5
-    assert (await from_window(), await from_favourite()) == (429, 429)
+    assert [await from_window() for _ in range(6)] == [404] * 5 + [429]
 
 
 async def test_an_advertiser_has_a_limit_of_their_own(advertiser_client, customer_client):

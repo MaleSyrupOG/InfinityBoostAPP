@@ -551,6 +551,19 @@ async def test_its_line_does_not_write_their_name_again(zug, admin_client, admin
         admin_user.id, str(zug.id), DELETED_USER, {"history_kept": True, "balance_lost": 2_200})
 
 
+async def test_what_they_owe_as_an_affiliate_is_said_before_and_stays_in_its_line(zug, admin_client, db_session):
+    """It goes with the account, and nobody read it."""
+    await db_session.execute(update(Affiliate).where(Affiliate.user_id == zug.id).values(available_balance=0, owes=2_000))
+    await db_session.commit()
+
+    asked = (await admin_client.get(f"/admin/users/{zug.id}/deletion")).json()
+    await _delete(admin_client, zug)
+
+    line = await db_session.scalar(select(AuditLog).where(AuditLog.action == "user_deleted"))
+    assert (asked["open"], asked["balance"], asked["owes"]) == ([], 0, 2_000)
+    assert line.details == {"history_kept": True, "debt_forgotten": 2_000}
+
+
 async def test_the_bot_does_not_hear_it_either(zug, admin_client, told):  # noqa: F811
     """It takes them out of the server, and it needs only their ID."""
     answer = await _delete(admin_client, zug)
@@ -699,7 +712,7 @@ async def test_everything_that_is_open_is_said_at_once(account, bought, admin_cl
 
     first = ", ".join(sorted(one.order_number for one in orders)[:5])
     assert asked == {
-        "open": [f"Orders are not over: {first} and 2 more", f"A refund is not over: {cancelled.order_number}"], "has_history": True, "balance": 300,
+        "open": [f"Orders are not over: {first} and 2 more", f"A refund is not over: {cancelled.order_number}"], "has_history": True, "balance": 300, "owes": 0,
         # What opens each number that it says, and only those
         "orders": {one.order_number: str(one.id) for one in (*sorted(orders, key=lambda one: one.order_number)[:5], cancelled)},
     }
@@ -726,7 +739,7 @@ async def test_what_is_over_does_not_stop_it(zug, admin_client):
     """Everything of theirs is done, paid and solved."""
     asked = await admin_client.get(f"/admin/users/{zug.id}/deletion")
 
-    assert asked.json() == {"open": [], "orders": {}, "has_history": True, "balance": 1_500}
+    assert asked.json() == {"open": [], "orders": {}, "has_history": True, "balance": 1_500, "owes": 0}
 
 
 # ------------------------------------------------------------------------------------------ who, and by whom
@@ -995,7 +1008,7 @@ async def test_an_account_without_history_goes_whole(account, admin_client, db_s
 
     assert (gone := await _delete(admin_client, guest)).status_code == 200, gone.text
 
-    assert asked == {"open": [], "orders": {}, "has_history": False, "balance": 5}
+    assert asked == {"open": [], "orders": {}, "has_history": False, "balance": 5, "owes": 0}
     assert (await _with(db_session), await _heir(db_session)) == ({}, None)
     lines = (await db_session.scalars(select(AuditLog).where(AuditLog.resource_id == str(guest.id)).order_by(AuditLog.created_at))).all()
     assert [(one.action, one.user_name, one.resource_name) for one in lines] == [

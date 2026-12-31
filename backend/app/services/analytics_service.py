@@ -13,6 +13,7 @@ from app.services.assembly_service import estimated_share
 from app.services.booster_stats import counts_for_acceptance, job, minutes_to_answer, was_accepted
 from app.services.commission_service import format_rate_display, order_rate_column, tier_rates
 from app.services.customer_tier_service import get_active_loyalty_configs, tier_shown
+from app.services.tier_service import costs_enough
 
 ENOUGH = 10  # of fewer customers a percentage says nothing: each one of them would be more than ten points
 MONTHS = 6  # how many of them say who came back
@@ -535,7 +536,7 @@ class AnalyticsService:
         rows = (await db.execute(
             select(
                 User.discord_username.label('name'), User.customer_loyalty_tier.label('given'), func.count(Order.id).label('orders'),
-                gold.label('gold'), first.label('first'), last.label('last'),
+                func.count(Order.id).filter(costs_enough()).label('for_a_tier'), gold.label('gold'), first.label('first'), last.label('last'),
             )
             .join(Order, Order.customer_id == User.id).where(Order.status == OrderStatus.COMPLETED)
             .group_by(User.id).order_by(gold.desc(), User.id)
@@ -543,7 +544,7 @@ class AnalyticsService:
 
         configs = await get_active_loyalty_configs(db)
         names = {config.tier_level: config.display_name for config in configs}
-        tiers = [tier_shown(row.given, row.orders, configs) for row in rows]
+        tiers = [tier_shown(row.given, row.for_a_tier, configs) for row in rows]
 
         # Between one order and the next: what goes from the first to the last, in as many parts as orders came after
         gaps = sum(row.orders - 1 for row in rows)

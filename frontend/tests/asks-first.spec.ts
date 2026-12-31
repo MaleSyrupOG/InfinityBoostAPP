@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { ADMIN, manyOfEach, order, payout } from './panel-lists-data';
+import { ADMIN, manyOfEach, order, payout, person } from './panel-lists-data';
 import { BUNDLE, SERVICE, open } from './shop';
 
 /** What cannot be undone asks first, with the dialog of the app, and the question says what happens. */
@@ -24,6 +24,14 @@ const services = {
 const doing = { [`/orders/${DOING.id}`]: DOING, [`/orders/${DOING.id}/history`]: [], [`/orders/${DOING.id}/screenshots`]: [] };
 const draft = payout(1, { status: 'pending', sent_at: null, confirmed_at: null });
 const sent = payout(1, { status: 'awaiting_confirmation', confirmed_at: null });
+const applies = (kind: 'Booster' | 'Advertiser') => {
+  const one = { ...person(1, kind), id: 'app-1', discord_username: 'Ana', other: null };
+  return { [`/admin/${kind.toLowerCase()}-applications`]: [one], [`/admin/${kind.toLowerCase()}-applications/app-1`]: one };
+};
+const EARNER = {
+  id: 'a-9', discord_username: 'Eva', discord_avatar: null, advertiser_tier: 'silver', is_advertiser: true, is_banned: false, total_earnings: 50000, total_paid: 20000, had: 0, unpaid: 30000, owes: 0,
+  completed_orders: 3, in_progress_orders: 0, unpaid_order_ids: ['o-1'], waiting: 30000, waiting_order_ids: ['o-1'],
+};
 
 const CASES: { what: string; path: string; answers: object; call: string; press: (page: Page) => Promise<void>; says: (string | RegExp)[]; yes: string; body?: object }[] = [
   {
@@ -59,11 +67,29 @@ const CASES: { what: string; path: string; answers: object; call: string; press:
     says: ['This gold is marked as sent', 'only if it never arrived', 'could be paid twice'], yes: 'Cancel Payout', body: { never_arrived: true },
   },
   {
+    what: 'the gold of a booster', path: '/admin/payments/booster', answers: { '/booster-payments/queue': { queue: [], active_payments: [draft] } }, call: 'POST /booster-payments/payout-1/mark-sent',
+    press: async (page) => { await page.getByRole('region', { name: 'Active Payouts' }).getByRole('button', { name: 'Manage' }).click(); await page.getByRole('button', { name: 'Mark as Sent' }).click(); },
+    says: ['Have you given 20,000g to Bea in the game?', 'They are told in Discord, with the code to confirm it.', 'Once it is marked as sent, this payout cannot be cancelled.'], yes: 'Mark as Sent',
+  },
+  {
+    what: 'the gold of an advertiser', path: '/admin/payments/advertiser', answers: { '/advertiser-payments/open': { payments: [draft], total: 1 } }, call: 'POST /advertiser-payments/payout-1/mark-sent',
+    press: async (page) => { await page.getByRole('region', { name: 'Active Payouts' }).getByRole('button', { name: 'Manage' }).click(); await page.getByRole('button', { name: 'Mark as Sent' }).click(); },
+    says: ['Have you given 20,000g to Bruno in the game?', 'They get no notice of it. They confirm it with the code, which the admin who started the payout gives them.', 'only be cancelled if the gold never arrived'], yes: 'Mark as Sent',
+  },
+  ...(['Booster', 'Advertiser'] as const).map((kind) => ({
+    what: `the application of a ${kind.toLowerCase()}`, path: `/admin/people/applications?application=app-1${kind === 'Advertiser' ? '&tab=advertisers' : ''}`, answers: applies(kind),
+    call: `PATCH /admin/${kind.toLowerCase()}-applications/app-1/review`, yes: 'Reject Application', body: { approved: false, admin_notes: 'Come back with more keys' },
+    press: async (page: Page) => { await page.getByLabel('Admin Notes (optional)').fill('Come back with more keys'); await page.getByRole('dialog').getByRole('button', { name: 'Reject' }).click(); },
+    says: ['Reject Application?', 'Ana is told in Discord, with your notes.', 'This answer cannot be changed, but they can apply again.'],
+  })),
+  {
     what: 'an order that is done, in its page', path: `/admin/orders/${DOING.id}`, answers: doing, call: `POST /orders/${DOING.id}/complete`, yes: 'Complete Order',
     press: (page) => page.getByRole('main').getByRole('button', { name: 'Complete', exact: true }).click(), says: ['Whoever boosted WOW-0001 is owed their gold', 'the customer hears it', 'cannot be undone'],
   },
 ];
 
+/** The button of the panel that asks, where another one asks too. */
+const again: Record<string, string> = { 'Mark as Sent': 'Mark as Sent', 'Reject Application': 'Reject' };
 for (const { what, path, answers, call, press, says, yes, body } of CASES) {
   test(`it asks before: ${what}`, async ({ page }) => {
     let grey = 0;
@@ -82,7 +108,7 @@ for (const { what, path, answers, call, press, says, yes, body } of CASES) {
     await expect(page.getByRole('dialog')).toHaveCount(isInPanel);
     expect(calls()).toBe(0);
 
-    await (isInPanel ? page.getByRole('dialog').getByRole('button', { name: /^(Remove|Cancel Payout|Complete)$/ }).click() : press(page));
+    await (isInPanel ? page.getByRole('dialog').getByRole('button', { name: again[yes] ?? /^(Remove|Cancel Payout|Complete)$/ }).click() : press(page));
     await question(page).getByRole('button', { name: yes, exact: true }).click();
     await expect.poll(calls).toBe(1);
     if (body) expect(asked.find((one) => `${one.method} ${one.path}` === call)!.body).toEqual(body);
@@ -133,4 +159,47 @@ test('with the keyboard, the question has the focus and gives it back', async ({
   await page.keyboard.press('Enter');
   await expect(question(page)).toHaveCount(0);
   await expect(complete).toBeFocused();
+});
+
+test('an application that is rejected without notes does not say that there are some, and one that is approved asks nothing', async ({ page }) => {
+  const { asked } = await go(page, '/admin/people/applications?application=app-1', { ...applies('Booster'), 'PATCH /admin/booster-applications/app-1/review': {} });
+  const panel = page.getByRole('dialog', { name: 'Booster Application' });
+
+  await panel.getByRole('button', { name: 'Reject' }).click();
+  await expect(question(page)).toContainText('Ana is told in Discord. This answer cannot be changed, but they can apply again.');
+  await question(page).getByRole('button', { name: 'Cancel' }).click();
+  await panel.getByRole('button', { name: 'Approve' }).click();
+
+  await expect.poll(() => asked.filter(({ method }) => method === 'PATCH').map(({ body }) => body)).toEqual([{ approved: true }]);
+  await expect(question(page)).toHaveCount(0);
+});
+
+test('the question to reject goes with the application that it is about', async ({ page }) => {
+  const { '/admin/booster-applications': [ana] } = applies('Booster') as Record<string, object[]>;
+  await go(page, '/admin/people/applications?application=app-1', { '/admin/booster-applications': [ana, { ...ana, id: 'app-2', discord_username: 'Zoë' }] });
+  await page.getByRole('dialog', { name: 'Booster Application' }).getByRole('button', { name: 'Reject' }).click();
+  await expect(question(page)).toContainText('Ana is told');
+
+  await page.evaluate(() => { history.pushState({}, '', '?application=app-2'); dispatchEvent(new PopStateEvent('popstate')); });
+
+  await expect(page.getByRole('dialog', { name: 'Booster Application' })).toContainText('Zoë');
+  await expect(question(page)).toHaveCount(0);
+});
+
+test('a payout that was started a moment ago asks too before its gold is marked as sent', async ({ page }) => {
+  const { asked } = await go(page, '/admin/payments/advertiser', {
+    '/admin/advertiser-earnings': { advertisers: [EARNER] }, '/advertiser-payments/open': { payments: [], total: 0 },
+    'POST /advertiser-payments/initiate': { id: 'payout-9', payment_code: 'PAY-NEW12345' }, 'POST /advertiser-payments/payout-9/mark-sent': {},
+  });
+  await page.getByRole('main').getByRole('listitem').filter({ hasText: 'Eva' }).getByRole('button', { name: 'Pay Now' }).click();
+  const panel = page.getByRole('dialog', { name: 'Pay Advertiser: Eva' });
+  await panel.getByRole('button', { name: 'Generate Code' }).click();
+  await expect(panel).toContainText('PAY-NEW12345');
+
+  await panel.getByRole('button', { name: 'Mark as Sent' }).click();
+
+  await expect(question(page)).toContainText('Have you given 30,000g to Eva in the game? They get no notice of it.');
+  expect(asked.filter(({ path }) => path.endsWith('/mark-sent'))).toEqual([]);
+  await question(page).getByRole('button', { name: 'Mark as Sent' }).click();
+  await expect.poll(() => asked.filter(({ path }) => path.endsWith('/mark-sent')).length).toBe(1);
 });

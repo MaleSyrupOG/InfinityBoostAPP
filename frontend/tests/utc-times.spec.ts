@@ -170,7 +170,7 @@ const PERSON = {
 };
 const PAYOUT = { ...paid('1003', 0), payment_code: null, created_at: LATE, sent_at: LATE, confirmed_at: LATE };
 const DISPUTE = {
-  id: 'd1', order_id: ORDER_ID, order_number: 'WOW-0500', status: 'open', priority: 1, category: 'other', subject: 'Late', description: 'It was late',
+  id: 'd1', order_id: ORDER_ID, order_number: 'WOW-0500', status: 'open', category: 'other', subject: 'Late', description: 'It was late',
   created_at: LATE, updated_at: LATE, resolved_at: null, resolution_type: null, refund_amount: null,
 };
 const REVIEW = {

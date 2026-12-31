@@ -19,6 +19,7 @@ from cogs.base import BaseCog, has_admin_role, refused, server
 from cogs.tickets import call_in_orders_channel, invite_without_ticket, my_orders, started_lately
 
 from config import Config
+from gold import ask_if_sure
 from roll_embed import ROLE_LABELS, countdown, order_price, seconds_left
 from ticket_access import is_of, named_channels, take_out
 from validation import as_text
@@ -137,6 +138,11 @@ class InvitationButton(
         return cls(match.group("action"), match.group("ob_id"), match.group("uid"))
 
     async def callback(self, interaction: discord.Interaction) -> None:
+        cog, message = interaction.client.get_cog("RecruitmentCog"), interaction.message
+        if self.action == "decline" and cog and str(interaction.user.id) == self.target_user_id:
+            await ask_if_sure(
+                interaction, cog.api, looks.QUESTIONS["declineInvitation"], lambda answered: self._handle_decline(answered, message, cog))
+            return
         await interaction.response.defer()
 
         # Verify the interacting user is the intended recipient
@@ -146,26 +152,22 @@ class InvitationButton(
             )
             return
 
-        cog: RecruitmentCog | None = interaction.client.get_cog("RecruitmentCog")
         if not cog:
             await interaction.followup.send(
                 "Bot is not fully loaded. Please try again.", ephemeral=True,
             )
             return
 
-        if self.action == "accept":
-            await self._handle_accept(interaction, cog)
-        else:
-            await self._handle_decline(interaction, cog)
+        await self._handle_accept(interaction, cog)
 
-    async def _was_answered(self, interaction: discord.Interaction, result: dict | None) -> bool:
+    async def _was_answered(self, interaction: discord.Interaction, message: discord.Message, result: dict | None) -> bool:
         """False if the API did not take the answer. Only a refusal ends the message: a failure can pass."""
         if not result:
             await interaction.followup.send(UNREACHABLE, ephemeral=True)
             return False
         if "error" in result:
             await interaction.followup.send(result["error"], ephemeral=True)
-            await interaction.message.edit(content=result["error"], view=None)
+            await message.edit(content=result["error"], view=None)
             return False
         return True
 
@@ -175,7 +177,7 @@ class InvitationButton(
         self, interaction: discord.Interaction, cog: "RecruitmentCog"
     ) -> None:
         result = await cog.api.accept_invitation(self.order_booster_id)
-        if not await self._was_answered(interaction, result):
+        if not await self._was_answered(interaction, interaction.message, result):
             return
 
         # Build enhanced DM update with role and team status
@@ -212,7 +214,7 @@ class InvitationButton(
                     inline=False,
                 )
 
-        await _end_message(interaction, discord.Color.green(), "You accepted this invitation")
+        await _end_message(interaction.message, discord.Color.green(), "You accepted this invitation")
 
         await interaction.followup.send(
             "You have accepted the invitation!", ephemeral=True,
@@ -224,19 +226,16 @@ class InvitationButton(
     # -- decline flow ---------------------------------------------------------
 
     async def _handle_decline(
-        self, interaction: discord.Interaction, cog: "RecruitmentCog"
-    ) -> None:
+        self, interaction: discord.Interaction, message: discord.Message, cog: "RecruitmentCog"
+    ) -> bool:
+        """`message` is the invitation. False if nobody knows the answer, and it can be pressed again."""
         result = await cog.api.decline_invitation(self.order_booster_id)
-        if not await self._was_answered(interaction, result):
-            return
+        if not await self._was_answered(interaction, message, result):
+            return bool(result)
 
         # Parse role from the embed title (format: "Team Invitation — {Role}")
         role_display = "Unknown"
-        embed = (
-            interaction.message.embeds[0]
-            if interaction.message and interaction.message.embeds
-            else None
-        )
+        embed = message.embeds[0] if message.embeds else None
         if embed and embed.title:
             title_match = re.search(r"\u2014\s*(.+)$", embed.title)
             if title_match:
@@ -245,13 +244,14 @@ class InvitationButton(
         if embed:
             embed.title = f"Declined \u2014 {role_display}"
 
-        await _end_message(interaction, discord.Color.red(), "You declined this invitation")
+        await _end_message(message, discord.Color.red(), "You declined this invitation")
         await interaction.followup.send(
             "You have declined the invitation.", ephemeral=True,
         )
 
         # The leader hears it, to invite a replacement
         await cog.sync_team(result["order_number"], {self.order_booster_id: "decline"})
+        return True
 
 
 class InvitationView(discord.ui.View):
@@ -551,23 +551,18 @@ def _build_invite_embed(team: dict, place: dict) -> discord.Embed:
 
 
 async def _end_message(
-    interaction: discord.Interaction,
+    message: discord.Message,
     color: discord.Color,
     footer_text: str,
 ) -> None:
     """Take the buttons off the DM message and recolour the embed."""
-    embed = (
-        interaction.message.embeds[0]
-        if interaction.message and interaction.message.embeds
-        else None
-    )
+    embed = message.embeds[0] if message.embeds else None
     if embed:
         embed.color = color
         embed.set_footer(text=footer_text)
 
-    if interaction.message:
-        # Without a text: the check of the teams can have written there that they answered on the website.
-        await interaction.message.edit(content=None, embed=embed, view=None)
+    # Without a text: the check of the teams can have written there that they answered on the website.
+    await message.edit(content=None, embed=embed, view=None)
 
 
 # ---------------------------------------------------------------------------

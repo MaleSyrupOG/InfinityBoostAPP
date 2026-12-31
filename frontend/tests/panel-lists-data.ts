@@ -82,7 +82,7 @@ const seller = (id: string, name: string, unpaid: number, waiting: number, more:
 });
 export const dispute = (n: number, status: string) => ({
   id: `dispute-${n}`, order_id: uuid(n), order_number: `WOW-${String(n).padStart(4, '0')}`, customer_id: 'user-1', customer_name: 'Zoë', booster_id: null, booster_name: null, team: null,
-  category: 'timing', subject: `${status} ${n}`, status, priority: 1, assigned_to: null, assigned_name: null, resolution_type: null, created_at: at(n), resolved_at: null,
+  category: 'timing', subject: `${status} ${n}`, status, assigned_to: null, assigned_name: null, resolution_type: null, created_at: at(n), resolved_at: null,
   evidence_count: 0, message_count: 0,
 });
 

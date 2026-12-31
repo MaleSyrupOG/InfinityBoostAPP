@@ -665,22 +665,32 @@ async def test_an_expiry_that_the_ticket_did_not_take(error, tries, cog, backend
 
 @pytest.fixture
 def press(fake_bot, cog, web, backend, guest):
-    """Somebody presses a button of their invitation. Tells what they read in private."""
+    """Somebody presses a button of their invitation, and the one of its question. Tells what they read in private."""
     async def run(action, message, answer, by=None):
-        said = []
+        said, questions = [], []
         backend.answers[f"/bot/assembly/{action}/{GUEST}"] = answer
 
         async def send(content=None, **kwargs):
             assert kwargs == {"ephemeral": True}
             said.append(content)
 
-        async def defer():
+        async def defer(**kwargs):
             assert said == []
 
-        await InvitationButton(action, GUEST, "333").callback(SimpleNamespace(
-            user=by or guest, client=fake_bot, message=message, response=SimpleNamespace(defer=defer),
-            followup=SimpleNamespace(send=send),
-        ))
+        async def ask(content, *, view, ephemeral):
+            questions.append(view)
+
+        async def take_off(view):
+            return None
+
+        event = SimpleNamespace(
+            user=by or guest, client=fake_bot, message=message, response=SimpleNamespace(defer=defer, send_message=ask),
+            followup=SimpleNamespace(send=send), edit_original_response=take_off,
+        )
+        await InvitationButton(action, GUEST, "333").callback(event)
+        assert len(questions) == (action == "decline")  # what it says: test_asks_first.py
+        for view in questions:
+            await view.children[0].callback(event)
         return said
     return run
 

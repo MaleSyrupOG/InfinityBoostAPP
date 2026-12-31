@@ -273,8 +273,9 @@ def _what_comes_back(page: dict) -> str:
         f"you have your {seat['balance_used']:,}g of balance again at once" if seat["balance_used"] else None,
     ]
     said = " and ".join(filter(None, back))
+    owed = " If you owe gold as an affiliate, your affiliate balance pays that first." if seat.get("affiliate_balance_used") else ""
     sent = " If you sent its gold already, an admin gives it back when it arrives." if seat["is_sent"] and not seat["gold_paid"] else ""
-    return f"Your seat in **{name}** will be for somebody else{f': {said}' if said else ''}.{sent} Is it right?"
+    return f"Your seat in **{name}** will be for somebody else{f': {said}' if said else ''}.{owed}{sent} Is it right?"
 
 
 class NotGoingView(discord.ui.View):

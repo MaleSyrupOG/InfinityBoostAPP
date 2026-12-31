@@ -416,7 +416,7 @@ class TestASoldServiceStays:
 async def test_a_disabled_service_leaves_the_rest_as_it_was(
     admin_client, customer_client, db_session, customer_user, new_service,
 ):
-    """Its orders keep their name, its SLA rule still counts for them, and a favourite says why it cannot be ordered."""
+    """Its orders keep their name, its SLA rule still counts for them, and a favourite is still in the list."""
     service = await new_service(name="Old raid")
     order = _new_order(customer_user.id, service.id, ends_in_seconds=None)
     favourite = OrderFavorite(user_id=customer_user.id, service_id=service.id, name="Mine", **CHARACTER)
@@ -428,8 +428,6 @@ async def test_a_disabled_service_leaves_the_rest_as_it_was(
     assert (await customer_client.get(f"/orders/{order.id}")).json()["service_name"] == "Old raid"
     mine = [row["service_name"] for row in (await customer_client.get("/customer/favorites")).json() if row["name"] == "Mine"]
     assert mine == ["Old raid"]
-    again = await customer_client.post(f"/customer/favorites/{favourite.id}/reorder")
-    assert (again.status_code, again.json()["detail"]) == (400, "Service is no longer available")
     rules = (await admin_client.get("/operations/sla/config")).json()["configs"]
     assert str(service.id) in {rule["service_id"] for rule in rules}
 

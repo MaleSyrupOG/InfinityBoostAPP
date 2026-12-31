@@ -681,7 +681,6 @@ async def handle_dispute_created(request):
         category = data.get("category")
         subject = data.get("subject")
         description = data.get("description")
-        priority = data.get("priority", 1)
 
         logger.info("[Webhook] Creating dispute ticket for %s", order_number)
 
@@ -766,24 +765,15 @@ async def handle_dispute_created(request):
                 reason=f"Dispute ticket for order {order_number}"
             )
 
-            # Priority colors and labels
-            priority_info = {
-                1: {"label": "Low", "color": discord.Color.blue()},
-                2: {"label": "Medium", "color": discord.Color.orange()},
-                3: {"label": "High", "color": discord.Color.red()}
-            }
-            p_info = priority_info.get(priority, priority_info[1])
-
             # Create welcome embed
             embed = discord.Embed(
                 title=f"\U0001f3ab Dispute: {as_text(subject, 240)}",  # Discord takes 256
                 description=_cut(description, 4096, _dispute_page(dispute_id)),
-                color=p_info["color"],
+                color=discord.Color.blue(),
                 url=_dispute_page(dispute_id),
             )
             embed.add_field(name="Order", value=order_number, inline=True)
             embed.add_field(name="Category", value=category.replace("_", " ").title(), inline=True)
-            embed.add_field(name="Priority", value=p_info["label"], inline=True)
 
             if service_name:
                 embed.add_field(name="Service", value=as_text(service_name), inline=True)
@@ -975,8 +965,6 @@ async def handle_dispute_resolved(request):
         # What goes back and how, for who paid it: the boosters read the channel, and of a seat of a raid run not even how much it is
         for_customer = data.get("for_customer")
         page = _dispute_page(data.get("dispute_id"))
-        # An admin opened it for the customer: it is not in their disputes, so they open the order
-        customers = f"{Config.FRONTEND_URL}{data['customer_page']}" if data.get("customer_page") else page
 
         logger.info("[Webhook] Resolving dispute for order %s: %s", order_number, resolution_type)
 
@@ -987,7 +975,7 @@ async def handle_dispute_resolved(request):
 
         ended, color = looks.DISPUTE_END.get(resolution_type, (resolution_type, discord.Color.greyple()))
 
-        def told(title: str, what: str, *, refund: bool = True, amount: bool = True, page: str = page) -> discord.Embed:
+        def told(title: str, what: str, *, refund: bool = True, amount: bool = True) -> discord.Embed:
             """The end of the dispute for one of them. The explanation is in the description: a field takes a quarter of it."""
             embed = discord.Embed(title=title, description=_cut(f"{what}\n\n{resolution_notes}", 4096, page), color=color, url=page)
             embed.add_field(name="Resolution" if refund else "Action", value=ended, inline=True)
@@ -1001,10 +989,10 @@ async def handle_dispute_resolved(request):
                 logger.warning("[Webhook] Invalid customer_discord_id: %s", customer_discord_id)
                 return web.json_response({"error": "Invalid customer_discord_id"}, status=400)
             customer_embed = told(
-                "Dispute Resolved", f"Your dispute for order **{order_number}** has been resolved.", amount=not for_customer, page=customers,
+                "Dispute Resolved", f"Your dispute for order **{order_number}** has been resolved.", amount=not for_customer,
             )
             if for_customer:
-                customer_embed.add_field(name="Refund", value=_cut(for_customer, 1024, customers), inline=False)
+                customer_embed.add_field(name="Refund", value=_cut(for_customer, 1024, page), inline=False)
             customer_embed.set_footer(text="Thank you for your patience.")
             delivered = await _send_private(customer_discord_id, embed=customer_embed)
 
@@ -1017,10 +1005,7 @@ async def handle_dispute_resolved(request):
                     "Dispute Resolution - Action Taken",
                     f"A dispute for order **{order_number}** has resulted in action against your account.", refund=False,
                 )
-                booster_embed.set_footer(
-                    text="Please review our guidelines to avoid future issues." if resolution_type == "booster_warning"
-                    else "Contact an admin if you wish to appeal this decision."
-                )
+                booster_embed.set_footer(text="Please review our guidelines to avoid future issues.")
                 delivered = await _send_private(booster_discord_id, embed=booster_embed) and delivered
 
         # Handle the ticket channel

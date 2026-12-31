@@ -1005,12 +1005,12 @@ test('My Orders of the customer says with whom their gold is', async ({ page }) 
   await expect(page.getByText(`Paid: 100,000g, to ${BRUNO}`)).toBeVisible();
 });
 
-test('the home and the terms say whom the gold is paid to', async ({ page }) => {
+test('the home and the terms say to look at the character that the order shows', async ({ page }) => {
   await open(page, 'customer', '/');
   await expect(page.getByText('Trade the gold in-game to the character that your order shows. Safe and simple.')).toBeAttached();
 
   await page.goto('/terms');
-  await expect(page.getByText('The gold of an order is paid to the character that the page of the order shows: one of Infinity Boost, or the one of an advertiser who may collect it.')).toBeVisible();
+  await expect(page.getByText('Before you give gold to anybody, check that their character is the one that the page of your order shows.')).toBeVisible();
   await expect(page.getByText('does not manage payments')).toHaveCount(0);
   await expect(page.getByText('nor guarantee recovery')).toHaveCount(0);
   // The repository has another copy of them, with the same words

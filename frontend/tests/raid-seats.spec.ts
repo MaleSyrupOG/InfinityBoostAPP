@@ -238,6 +238,14 @@ test('a seat is cancelled in time, and its customer reads what comes back', asyn
   expect(sent.map(({ path }) => path)).toEqual(['/raids/12/seat/cancel']);
 });
 
+test('the balance of an affiliate pays first what they owe, and the question says so', async ({ page }) => {
+  await open(page, '/lookup?order=WOW-0042', { '/orders/lookup/WOW-0042': { ...ORDER, status: 'confirmed', total_gold: 1150000, gold_paid: 1150000, affiliate_balance_used: 50000 } });
+  await page.getByRole('button', { name: 'Cancel seat' }).click();
+
+  await expect(page.getByRole('alertdialog', { name: 'Cancel seat' })).toContainText(
+    'You have your 50,000g of balance again at once. If you owe gold as an affiliate, your affiliate balance pays that first.');
+});
+
 test('too late they can only say that they cannot come, and read that nothing comes back', async ({ page }) => {
   const late = { ...SEAT, cancel_until: '2026-01-01T19:00:00', can_cancel: false, can_say_absent: true };
   const answers: Record<string, unknown> = { '/orders/lookup/WOW-0042': { ...ORDER, status: 'confirmed', gold_paid: 1200000, seat: late } };

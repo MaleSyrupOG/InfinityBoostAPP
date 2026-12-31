@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { ChevronDown, ChevronUp } from 'lucide-react'
 import { advertiserApi } from '../../services/api'
+import { useWhatCounts } from '../../hooks/useConfig'
 import TierBadge from './TierBadge'
 import TierProgressBar from './TierProgressBar'
 
@@ -26,6 +27,7 @@ function TierCardSkeleton() {
 /** How far they are from the next tier. Only in Tier Progress: the other pages have the line of AdvertiserStatsBar, which reads it again. */
 function TierCard() {
   const [showBenefits, setShowBenefits] = useState(false)
+  const whatCounts = useWhatCounts()
 
   const { data, isLoading, isError, refetch } = useQuery({
     queryKey: ['advertiser-tier'],
@@ -101,7 +103,7 @@ function TierCard() {
         <div className="text-sm text-gray-400">
           Next tier: <span className="text-white font-medium">{tier.next_tier_display}</span>
           {' — '}
-          {benefits.find((b) => b.is_next)?.how_to_reach}
+          {benefits.find((b) => b.is_next)?.how_to_reach}. {whatCounts}
         </div>
       )}
 

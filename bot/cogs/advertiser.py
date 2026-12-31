@@ -322,7 +322,8 @@ class Advertiser(BaseCog):
         )
         if above := earnings["next_tier"]:
             embed.add_field(
-                name="Next Tier", value=f"{as_text(above['name'])} ({above['rate_display']}): {above['how_to_reach']}", inline=False,
+                name="Next Tier", inline=False,
+                value=f"{as_text(above['name'])} ({above['rate_display']}): {above['how_to_reach']}. {above['what_counts']}",
             )
 
         embed.set_footer(text="Each order keeps the rate of the day it was booked")

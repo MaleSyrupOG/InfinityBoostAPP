@@ -82,7 +82,7 @@ export default function FriendRewardCard() {
           {info.reward && (
             <p className="text-sm text-gray-400">
               The <RouterLink to={ROUTES.affiliate} className="text-wow-gold hover:underline">affiliate program</RouterLink> is another one: a commission on the orders that
-              your customers make themselves, as balance for yours.
+              your customers make themselves, as balance for yours. Its code is for before their first order too.
             </p>
           )}
         </>

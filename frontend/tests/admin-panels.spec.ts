@@ -34,12 +34,12 @@ const TEAM = {
 const STATS = { total_orders: 25, orders_by_status: { completed: 20, pending: 3, cancelled: 2 }, total_gold_earned: 78750, orders_today: 1, last_7_days: { orders: { now: 3, before: 2 }, earnings: { now: 900, before: 1000 } } };
 const DISPUTE = {
   id: 'dispute-1', order_id: ID, order_number: 'WOW-0020', customer_id: 'user-1', customer_name: 'Zoë', booster_id: 'booster-1', booster_name: 'Ana', team: null,
-  category: 'service_quality', subject: 'Half of the keys', status: 'open', priority: 2, assigned_to: null, assigned_name: null, resolution_type: null,
+  category: 'service_quality', subject: 'Half of the keys', status: 'open', assigned_to: null, assigned_name: null, resolution_type: null,
   created_at: '2026-12-26T10:00:00', resolved_at: null, evidence_count: 0, message_count: 0,
 };
 const DETAIL = {
   id: 'dispute-9', order_id: ID, order_number: 'WOW-0009', customer: { id: 'user-1', name: 'Zoë', avatar: null }, booster: { id: 'booster-1', name: 'Ana' }, team: null,
-  category: 'timing', subject: 'An old one', description: 'Late', status: 'closed', priority: 1, assigned_to: null, resolution: null, evidence: [], messages: [],
+  category: 'timing', subject: 'An old one', description: 'Late', status: 'closed', assigned_to: null, resolution: null, evidence: [], messages: [],
   context: null, created_at: '2026-12-20T10:00:00',
 };
 const points = (specialty: number, rating: number, workload: number, response: number) => ({ specialty, rating, workload, response });
@@ -306,7 +306,7 @@ test('the old address with a dispute goes to the new one, and Operations & SLA h
 
 const MINE = {
   id: 'dispute-1', order_id: ID, order_number: 'WOW-0020', category: 'service_quality', subject: 'Half of the keys', description: 'Only two of the four', status: 'resolved',
-  priority: 1, resolution_type: 'no_action', resolution_notes: 'They talked about it', refund_amount: null, discord_channel_id: null, created_at: '2026-12-26T10:00:00',
+  resolution_type: 'no_action', resolution_notes: 'They talked about it', refund_amount: null, discord_channel_id: null, created_at: '2026-12-26T10:00:00',
   updated_at: '2026-12-26T10:00:00', resolved_at: '2026-12-27T10:00:00',
 };
 
@@ -620,4 +620,114 @@ for (const [size, viewport] of Object.entries({ ...SCREENS, 'a tablet': { width:
       expect(await page.getByRole('main').evaluate((main) => main.scrollWidth <= main.clientWidth)).toBe(true);
     });
   }
+}
+
+// --------------------------------------------------------------------------------------------- the answers of a dispute
+
+const OPENED = { ...DETAIL, ...DISPUTE, description: 'Only two of the four', customer: DETAIL.customer, booster: DETAIL.booster, resolution: null };
+const OWNER = { ...ADMIN, is_owner: true };  // the other admin of this file does not manage the users
+const settle = (page: Page) => page.getByRole('dialog', { name: 'Half of the keys' });
+
+test('a dispute bans nobody and has no priority, and the admins read which of them opened it for the customer', async ({ page }) => {
+  await as(page, '/admin/orders/disputes', { '/operations/disputes/dispute-1': { ...OPENED, opened_by: { id: 'admin-2', name: LONG } } });
+  await expect(page.getByRole('row').filter({ hasText: 'Half of the keys' })).toBeVisible();
+  await expect(page.getByText(/priority/i)).toHaveCount(0);
+  await page.getByRole('row').filter({ hasText: 'Half of the keys' }).click();
+
+  await expect(settle(page)).toContainText(`Opened by:${LONG}, for the customer`);
+  await expect(settle(page).locator('select[name=resolution_type] option')).toHaveText([
+    'Select resolution...', 'Full Refund', 'Partial Refund', 'Redo Service', 'Booster Warning', 'No Action Needed',
+  ]);
+  await expect(page.getByText(/priority/i)).toHaveCount(0);
+});
+
+test('one that the customer opened does not say who did', async ({ page }) => {
+  await as(page, '/admin/orders/disputes?dispute=dispute-1', { '/operations/disputes/dispute-1': { ...OPENED, opened_by: null } });
+
+  await expect(settle(page)).toContainText('Only two of the four');
+  await expect(settle(page)).not.toContainText('Opened by');
+});
+
+for (const width of [390, 768, 1366]) {
+  test(`after a warning, its notice leads to that booster in Users, where they are banned, at ${width} px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 800 });
+    const ana = { id: 'booster-1', discord_id: '7', discord_username: 'Ana', discord_avatar: null, role: 'booster', roles: ['customer', 'booster'], is_banned: false, is_available: true, total_completed: 3, average_rating: null, advertiser_tier: 'bronze', created_at: '2026-12-01T10:00:00', affiliate: null };
+    await as(page, '/admin/orders/disputes?dispute=dispute-1', {
+      '/operations/disputes/dispute-1': OPENED, 'POST /operations/disputes/dispute-1/resolve': { message: 'Dispute resolved', resolution_type: 'booster_warning', refund_amount: null },
+      '/admin/users': [{ ...ana, id: 'other', discord_username: 'Bea' }, ana],
+    }, OWNER);
+    await settle(page).locator('select[name=resolution_type]').selectOption('Booster Warning');
+    await settle(page).locator('textarea[name=resolution_notes]').fill('They never came');
+    await settle(page).getByRole('button', { name: 'Resolve Dispute' }).click();
+
+    const notice = page.locator('[data-sonner-toast]').filter({ hasText: 'Dispute resolved' });
+    await expect(notice).toContainText('Ana got a warning, and can still take orders. To stop them, ban them in Users.');
+    await expect.poll(async () => {  // it comes in from the right, and does not touch the edge of a phone
+      const { x, width: wide } = (await notice.boundingBox())!;
+      return [x >= 16, x + wide <= width - 16];
+    }).toEqual([true, true]);
+    await notice.getByRole('link', { name: 'Open Ana in Users' }).click();
+
+    await expect(page.getByRole('dialog', { name: 'Ana' }).getByRole('button', { name: 'Ban User' })).toBeVisible();
+    await expect(page).toHaveURL('/admin/people/users');
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('dialog')).toHaveCount(0);  // it is opened once
+  });
+}
+
+test('any other answer has a notice without a link, and so has a warning for who does not manage the users', async ({ page }) => {
+  const answers = { '/operations/disputes/dispute-1': OPENED, 'POST /operations/disputes/dispute-1/resolve': { message: 'Dispute resolved', resolution_type: 'x', refund_amount: null } };
+  for (const [how, user, says] of [
+    ['No Action Needed', OWNER, 'Dispute resolved'],
+    ['Booster Warning', ADMIN, 'Dispute resolvedAna got a warning, and can still take orders. An admin who manages the users can ban them.'],
+  ] as const) {
+    await page.unrouteAll({ behavior: 'ignoreErrors' });
+    await open(page, '/admin/orders/disputes?dispute=dispute-1', { user, answers: { ...ANSWERS, '/operations/disputes': { disputes: [DISPUTE], total: 1 }, ...answers } });
+    await settle(page).locator('select[name=resolution_type]').selectOption(how);
+    await settle(page).locator('textarea[name=resolution_notes]').fill('They talked about it');
+    await settle(page).getByRole('button', { name: 'Resolve Dispute' }).click();
+
+    const notice = page.locator('[data-sonner-toast]').filter({ hasText: 'Dispute resolved' });
+    await expect(notice.locator('[data-content]')).toHaveText(says);
+    await expect(notice.getByRole('link')).toHaveCount(0);
+  }
+});
+
+test('the notice of a warning is of the dispute that was answered, also if another one is open when the answer comes', async ({ page }) => {
+  await as(page, '/admin/orders/disputes?dispute=dispute-1', {
+    '/operations/disputes/dispute-1': OPENED, '/operations/disputes/dispute-2': { ...OPENED, id: 'dispute-2', subject: 'Another one', booster: { id: 'booster-2', name: 'Bruno' } },
+  }, OWNER);
+  let answer = () => {};
+  const waits = new Promise<void>((resolve) => { answer = resolve; });
+  await page.route('**/operations/disputes/dispute-1/resolve', async (route) => {
+    await waits;
+    await route.fulfill({ json: { message: 'Dispute resolved', resolution_type: 'booster_warning', refund_amount: null } });
+  });
+  await settle(page).locator('select[name=resolution_type]').selectOption('Booster Warning');
+  await settle(page).locator('textarea[name=resolution_notes]').fill('They never came');
+  await settle(page).getByRole('button', { name: 'Resolve Dispute' }).click();
+  await page.evaluate(() => { history.pushState({}, '', '?dispute=dispute-2'); dispatchEvent(new PopStateEvent('popstate')); });
+  await expect(page.getByRole('dialog', { name: 'Another one' })).toContainText('Bruno');
+  answer();
+
+  const notice = page.locator('[data-sonner-toast]').filter({ hasText: 'Dispute resolved' });
+  await expect(notice).toContainText('Ana got a warning');
+  await expect(notice.getByRole('link', { name: 'Open Ana in Users' })).toHaveAttribute('href', '/admin/people/users?user=booster-1');
+});
+
+for (const [name, affiliate, says] of [
+  ['owes', { balance: 0, owes: 5_000 }, 'Owes 5,000g, of commissions that were taken back after they had used them. It comes off their next ones.'], ['has a balance', { balance: 7_500, owes: 0 }, '7,500g'],
+] as const) {
+  test(`in Users an admin reads what an affiliate who ${name} has`, async ({ page }) => {
+    const ana = { id: 'booster-1', discord_id: '7', discord_username: 'Ana', discord_avatar: null, role: 'customer', roles: ['customer'], is_banned: false, is_available: true, total_completed: 0, average_rating: null, advertiser_tier: 'bronze', created_at: '2026-12-01T10:00:00', affiliate };
+    await as(page, '/admin/people/users?user=booster-1', { '/admin/users': [ana, { ...ana, id: 'other', discord_username: 'Bea', affiliate: null }] }, OWNER);
+    const panel = page.getByRole('dialog', { name: 'Ana' });
+
+    await expect(panel).toContainText('Affiliate Balance');
+    await expect(panel).toContainText(says);
+    if (!affiliate.owes) await expect(panel).not.toContainText('Owes');
+    await page.keyboard.press('Escape');
+    await page.getByRole('row').filter({ hasText: 'Bea' }).click();
+    await expect(page.getByRole('dialog', { name: 'Bea' })).not.toContainText('Affiliate');
+  });
 }

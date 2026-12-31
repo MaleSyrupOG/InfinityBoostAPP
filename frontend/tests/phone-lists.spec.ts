@@ -119,7 +119,7 @@ const MINE = [
 
 test('My Orders is a card for each order on a phone, with its buttons, and pressing one opens the order', async ({ page }) => {
   await page.setViewportSize(PHONE);
-  await open(page, '/dashboard', { answers: { 'GET /orders/': listOf(MINE), '/orders/order-2/screenshots': [PICTURE], '/customer/milestones': { achievements: [], available_milestones: [], completed_orders: 0 } } });
+  await open(page, '/dashboard', { answers: { 'GET /orders/': listOf(MINE), '/orders/order-2/screenshots': [PICTURE], '/customer/milestones': { achievements: [], available_milestones: [], orders_that_count: 0 } } });
   const [bought, done, seat] = [1, 2, 3].map((n) => card(page, `WOW-000${n}`));
 
   await expect(page.getByRole('main').getByRole('table')).toHaveCount(0);
@@ -208,7 +208,7 @@ const payout = (kind: string) => ({
   wrong_amount: null, created_at: at, sent_at: at, confirmed_at: null, expires_at: '2126-12-27T18:30:00', payment_code: null,
 });
 const TABLES: [string, object, string[]][] = [
-  ['/admin/orders/disputes', { '/operations/disputes': { disputes: [{ id: 'd-1', order_id: 'order-1', order_number: 'WOW-0001', customer_name: LONG, category: 'quality', subject: `Half of ${SERVICE}`, status: 'open', priority: 3, created_at: at }] } }, ['WOW-0001', LONG, 'High', 'Open']],
+  ['/admin/orders/disputes', { '/operations/disputes': { disputes: [{ id: 'd-1', order_id: 'order-1', order_number: 'WOW-0001', customer_name: LONG, category: 'quality', subject: `Half of ${SERVICE}`, status: 'open', created_at: at }] } }, ['WOW-0001', LONG, 'Open']],
   ['/admin/payments/booster?tab=orders', {
     '/admin/booster-earnings': { booster_totals: [], orders: [{ id: 'e-1', order_id: 'order-1', order_number: 'WOW-0001', run_number: null, required_boosters: 4, service_name: SERVICE, booster_id: 'b', booster_name: LONG, booster_avatar: null, status: 'completed', payment_status: 'unpaid', payout_status: null, gold_paid: 1, booster_earnings: 2, unpaid: 65_000_000 }] },
     '/booster-payments/queue': { queue: [], active_payments: [] },
