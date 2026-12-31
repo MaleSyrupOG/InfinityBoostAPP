@@ -1,6 +1,7 @@
 """The audit trail of what the admins do."""
 
 import enum
+from contextvars import ContextVar
 from datetime import datetime, timezone
 from sqlalchemy import Column, String, DateTime, ForeignKey, JSON
 from sqlalchemy.dialects.postgresql import UUID
@@ -8,6 +9,14 @@ from sqlalchemy.orm import relationship
 import uuid
 
 from app.database import Base
+
+# The address of whoever makes the request that is being answered (AuditLogMiddleware). None: nobody asked for it, or it came from Discord
+asked_from: ContextVar[str | None] = ContextVar("asked_from", default=None)
+
+
+def _from_where(row) -> str | None:
+    """So no route can forget it. What the app does by itself while it answers is of nobody: the address would stay after an account is deleted."""
+    return asked_from.get() if row.get_current_parameters()["user_id"] else None
 
 
 class AuditAction(str, enum.Enum):
@@ -153,7 +162,7 @@ class AuditLog(Base):
 
     # Additional context
     details = Column(JSON, default=dict)  # Flexible JSON for action-specific data
-    ip_address = Column(String(45))
+    ip_address = Column(String(45), default=_from_where)
     user_agent = Column(String(500))
 
     # Timestamps

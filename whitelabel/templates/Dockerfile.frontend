@@ -1,4 +1,4 @@
-FROM node:20-alpine AS builder
+FROM node:22.24.0-alpine@sha256:83d923b3c7447fd998cbada9d918d67f64efc7375a104f4ce681f0e8cd496400 AS builder
 
 WORKDIR /app
 
@@ -18,8 +18,8 @@ ENV VITE_VAPID_PUBLIC_KEY=$VITE_VAPID_PUBLIC_KEY
 ENV VITE_ADVERTISER_ROLE_ID=$VITE_ADVERTISER_ROLE_ID
 ENV VITE_DISCORD_INVITE_URL=$VITE_DISCORD_INVITE_URL
 
-COPY package.json ./
-RUN npm install
+COPY package.json package-lock.json ./
+RUN npm ci
 
 COPY . .
 
@@ -36,15 +36,14 @@ RUN cp /tmp/tenant-inject/logo.png ./public/logo.png && \
 
 RUN npm run build
 
-FROM node:20-alpine
+FROM node:22.24.0-alpine@sha256:83d923b3c7447fd998cbada9d918d67f64efc7375a104f4ce681f0e8cd496400
 
 WORKDIR /app
 
-RUN npm install -g serve
+RUN npm install -g serve@14.2.8
 RUN addgroup -S appgroup && adduser -S appuser -G appgroup
 
 COPY --from=builder --chown=appuser:appgroup /app/dist ./dist
-COPY --chown=appuser:appgroup serve.json ./dist/serve.json
 
 USER appuser
 EXPOSE 3000

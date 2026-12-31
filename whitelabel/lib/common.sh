@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # whitelabel/lib/common.sh — shared helpers for the white-label CLI
 set -euo pipefail
+umask 077  # what is written here has the secrets of the tenants
 
 # ── Paths ──────────────────────────────────────────────────────────────
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -19,7 +20,7 @@ log_fatal() { log_error "$@"; exit 1; }
 # ── YAML Parsing (requires yq) ────────────────────────────────────────
 require_yq() {
   if ! command -v yq &>/dev/null; then
-    log_fatal "yq is required but not installed. Install with: sudo wget -qO /usr/local/bin/yq https://github.com/mikefarah/yq/releases/latest/download/yq_linux_amd64 && sudo chmod +x /usr/local/bin/yq"
+    log_fatal "yq is required but not installed. whitelabel/README.md says how"
   fi
 }
 
@@ -145,10 +146,11 @@ ensure_network() {
   if ! docker network inspect whitelabel_net &>/dev/null; then
     log_info "Creating shared Docker network 'whitelabel_net'..."
     docker network create whitelabel_net
-    docker network connect whitelabel_net wow_pos_db 2>/dev/null || true
-    docker network connect whitelabel_net wow_pos_redis 2>/dev/null || true
     log_ok "Network 'whitelabel_net' created"
   fi
+  # Each time: when Compose makes one of the two again, it joins it only to the network of Infinity Boost. It fails if they are in already
+  docker network connect whitelabel_net wow_pos_db 2>/dev/null || true
+  docker network connect whitelabel_net wow_pos_redis 2>/dev/null || true
 }
 
 # Each tenant is a Compose project of its own, and only here is it said which one: every script goes through tenant_compose.

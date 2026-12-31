@@ -287,7 +287,7 @@ class OrdersCog(BaseCog):
 
         category = guild.get_channel(Config.WFPAYMENT_CATEGORY_ID)
         if not category:
-            logger.warning("[PaymentTicket] WFPayment category not found: %s", Config.WFPAYMENT_CATEGORY_ID)
+            logger.warning("[PaymentTicket] WFPayment category not found: <#%s>", Config.WFPAYMENT_CATEGORY_ID)
             return None
 
         # Create channel permissions - only customer and admin
@@ -378,7 +378,7 @@ class OrdersCog(BaseCog):
             # Update order with payment channel ID
             await self.api.update_order(order_number, {"discord_channel_id": str(channel.id)})
 
-            logger.info("[PaymentTicket] Created payment ticket for %s: %s", order_number, channel.id)
+            logger.info("[PaymentTicket] Created payment ticket for %s: <#%s>", order_number, channel.id)
             return channel
 
         except discord.Forbidden:
@@ -524,7 +524,7 @@ class OrdersCog(BaseCog):
                 # Send new message with fresh view
                 try:
                     await channel.send(embed=embed, view=view)
-                    logger.info("[Orders] Sent Create Order embed to %s", channel.name)
+                    logger.info("[Orders] Sent Create Order embed to %s", channel.mention)
                 except discord.HTTPException as e:
                     logger.error("[Orders] Error sending embed: %s", e)
                 break

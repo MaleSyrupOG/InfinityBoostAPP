@@ -2131,6 +2131,7 @@ async def test_the_panel_knows_if_discord_did_it(answer, done, people, as_user, 
         "discord": done,
     }
     assert [body["discord_id"] for body in told.of("user-ban", "user-kick")] == [people.booster.discord_id, people.former.discord_id]
+    assert not [body for body in told.of("user-ban", "user-kick") if "discord_username" in body]  # the bot has no use for it
 
 
 async def test_the_bell_has_no_link_to_an_order_that_they_cannot_open(world, people, as_user):  # noqa: F811

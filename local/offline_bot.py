@@ -47,6 +47,7 @@ async def open_rolls():
 
 
 async def lifecycle(app):
+    bot.in_discord = True  # as far as the monitoring knows: Discord is simulated here
     async with bot:
         await bot.load_components()
         print(f"Loaded {len(bot.extensions)} extensions, Discord gateway disconnected")

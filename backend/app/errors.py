@@ -15,6 +15,7 @@ from typing import Any
 from fastapi import FastAPI, HTTPException
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
+from redis.exceptions import ConnectionError as RedisIsNotThere, TimeoutError as RedisIsSlow
 from sqlalchemy.exc import IntegrityError
 from starlette.requests import Request
 
@@ -112,6 +113,9 @@ def why_not_saved(error: IntegrityError) -> HTTPException | None:
 # Of a request with many wrong values: nobody reads more, and whoever writes one on purpose can put thousands in it.
 MOST_REASONS = 20
 
+# Redis has the sessions, and which ones ended: without it nobody can be let in
+NO_SESSIONS = "We cannot check who is signed in right now. Nothing is lost: try again in a minute"
+
 
 def register_exception_handlers(app: FastAPI) -> None:
     """Register global exception handlers on the FastAPI application.
@@ -123,6 +127,7 @@ def register_exception_handlers(app: FastAPI) -> None:
           details, of the first ones.
         * ``IntegrityError`` -- an id that a route did not check and does not
           exist is a 404 with its name (see :func:`why_not_saved`).
+        * Redis does not answer -- a 503 that asks to wait.
         * ``Exception`` (catch-all) -- logs the full traceback and returns
           a generic 500 with no internal details exposed.
     """
@@ -140,6 +145,12 @@ def register_exception_handlers(app: FastAPI) -> None:
             raise exc
         logger.warning("%s %s: %s", request.method, short_path(request.url.path), refusal.detail)
         return await http_exception_handler(request, refusal)
+
+    @app.exception_handler(RedisIsNotThere)
+    @app.exception_handler(RedisIsSlow)
+    async def no_redis_handler(request: Request, exc: Exception) -> JSONResponse:
+        logger.error("Redis does not answer, so %s %s had to wait: %s", request.method, request.url.path, type(exc).__name__)
+        return await http_exception_handler(request, HTTPException(503, NO_SESSIONS, headers={"Retry-After": "60"}))
 
     @app.exception_handler(RequestValidationError)
     async def validation_exception_handler(

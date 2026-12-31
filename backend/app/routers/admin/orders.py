@@ -11,7 +11,7 @@ from uuid import UUID, uuid4
 from app.config import get_settings
 from app.database import get_db
 from app.routers.orders._settlement import announce_end, finish_order, settle_cancellation
-from app.middleware import _extract_client_ip
+from app.middleware import _extract_client_ip, whose_address
 from app.models.user import User
 from app.models.order import (
     Order, OrderStatus, ActorType, BoostStep,
@@ -224,7 +224,7 @@ async def set_order_team(
             "new": {"required_boosters": data.required_boosters, "roles": data.role_template_override},
             "admin_username": admin.discord_username,
         },
-        ip_address=request.client.host if request.client else None,
+        ip_address=whose_address(request),
     )
     await db.commit()
     await db.refresh(order)
@@ -407,7 +407,7 @@ async def reassign_booster(
             "original_status": original_status.value,
             "admin_username": admin.discord_username,
         },
-        ip_address=request.client.host if request.client else None,
+        ip_address=whose_address(request),
     )
 
     # 11. Validate the complete response before committing the handover.
@@ -489,7 +489,7 @@ async def confirm_order_payment(
     if order.payment_submitted_at is None and not order.paid_with_balance:
         raise HTTPException(status_code=400, detail="Payment has not been submitted by customer")
 
-    await confirm_payment(db, order, admin, request.client.host if request.client else None, data or ConfirmPayment())
+    await confirm_payment(db, order, admin, whose_address(request), data or ConfirmPayment())
 
     order_number = order.order_number
     ws_customer_id = str(order.customer_id)
@@ -575,7 +575,7 @@ async def reject_order_payment(
             "verification_code": order.verification_code,
             "admin_username": admin.discord_username,
         },
-        ip_address=request.client.host if request.client else None,
+        ip_address=whose_address(request),
     )
     db.add(audit)
 
@@ -681,7 +681,7 @@ async def override_order_status(
             "reason": data.reason,
             "admin_username": admin.discord_username,
         },
-        ip_address=request.client.host if request.client else None,
+        ip_address=whose_address(request),
     )
 
     # Save IDs before flush/refresh to avoid MissingGreenlet on lazy-load
@@ -787,7 +787,7 @@ async def review_partial_completion(
             "reason": data.reason,
             "admin_username": admin.discord_username,
         },
-        ip_address=request.client.host if request.client else None,
+        ip_address=whose_address(request),
     )
 
     await db.commit()
@@ -910,7 +910,7 @@ async def extend_assembly_timeout(
             "new_timeout_at": order.assembly_timeout_at.isoformat(),
             "admin_username": admin.discord_username,
         },
-        ip_address=request.client.host if request.client else None,
+        ip_address=whose_address(request),
     )
 
     ws_order_id = str(order.id)
@@ -971,7 +971,7 @@ async def partial_approve_assembly(
             "new_required": order.required_boosters,
             "admin_username": admin.discord_username,
         },
-        ip_address=request.client.host if request.client else None,
+        ip_address=whose_address(request),
     )
 
     ws_order_id = str(order.id)

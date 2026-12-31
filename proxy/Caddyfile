@@ -1,0 +1,26 @@
+# The way in from the Internet, with Caddy (README.md, step 4): it gets the certificates, sends http to https and lets the live updates
+# through by itself. Write your two names in place of these. local/server_check.py tries this same file.
+{
+	log {
+		format filter {
+			request delete  # an error says what failed. The address of a request can have the key of a private file
+		}
+	}
+}
+
+yourdomain.com {
+	reverse_proxy localhost:3000
+}
+
+api.yourdomain.com {
+	# The bot and the monitoring call these from inside the server
+	@inside path /bot/* /booster-payments/bot/* /metrics
+	respond @inside 404
+
+	request_body {
+		max_size 11MB  # a file of 10 MB and what goes around it: the API says when it is larger
+	}
+	reverse_proxy localhost:8000 {
+		header_up -X-Bot-Key  # nobody outside is the bot
+	}
+}

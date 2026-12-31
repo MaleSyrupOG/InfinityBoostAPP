@@ -38,7 +38,7 @@ services:
       dockerfile: __GENERATED_DIR__/Dockerfile.bot
     container_name: __TENANT_ID___bot
     restart: unless-stopped
-    env_file: __GENERATED_DIR__/.env
+    env_file: __GENERATED_DIR__/bot.env
     networks:
       - whitelabel_net
     depends_on:

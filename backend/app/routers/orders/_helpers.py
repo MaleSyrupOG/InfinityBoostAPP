@@ -116,7 +116,7 @@ async def _process_advertiser_tier(
             )
             logger.info(
                 "Advertiser %s promoted %s -> %s on order %s",
-                advertiser.discord_username, old_tier.value, evaluated_tier.value, order.order_number,
+                advertiser.id, old_tier.value, evaluated_tier.value, order.order_number,
             )
             new_tier = next(c for c in await get_active_configs(db) if c.tier_level == evaluated_tier)
             earned.tiers.append((
@@ -163,7 +163,7 @@ async def _process_customer_loyalty_tier(
             )
             logger.info(
                 "Customer %s promoted %s -> %s on order %s",
-                customer.discord_username, current_tier.value, evaluated_tier.value, order.order_number,
+                customer.id, current_tier.value, evaluated_tier.value, order.order_number,
             )
             new_tier = next(c for c in await get_active_loyalty_configs(db) if c.tier_level == evaluated_tier)
             off = new_tier.discount_percentage
@@ -207,7 +207,7 @@ async def _process_customer_milestones(
             await apply_milestone_reward(db, achievement)
             logger.info(
                 "Customer %s achieved milestone %s on order %s",
-                customer.discord_username, normalize_milestone(achievement.milestone), order.order_number,
+                customer.id, normalize_milestone(achievement.milestone), order.order_number,
             )
         earned.milestones += new_achievements
 

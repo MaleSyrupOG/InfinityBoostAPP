@@ -180,6 +180,14 @@ def _extract_client_ip(request: HTTPConnection) -> str:
     return caller
 
 
+def whose_address(request: HTTPConnection) -> str | None:
+    """For the Audit Log: from where a person asks for this. What somebody writes in Discord comes from the container of the bot, and only
+    Discord knows where they are."""
+    if not request.client or ("X-Bot-Key" in request.headers and "Authorization" not in request.headers):
+        return None
+    return _extract_client_ip(request)
+
+
 def counted_as(request: HTTPConnection) -> str:
     """Who makes this request, for whatever counts them. A line or a server with IPv6 has a network for itself (a /64), and each one of its
     addresses would have a limit of its own."""
@@ -200,10 +208,11 @@ def is_bot_key(sent: str | None) -> bool:
     )
 
 
-def bearer_of(request: HTTPConnection) -> str:
-    """What comes in "Authorization: Bearer ...", which is where the monitoring brings its key."""
-    kind, _, token = request.headers.get("Authorization", "").partition(" ")
-    return token if kind.lower() == "bearer" else ""
+def is_the_monitoring(request: HTTPConnection) -> bool:
+    """Does it bring the key that reads the numbers of the server? It opens nothing else, and without one in the settings nobody reads them."""
+    kind, _, sent = request.headers.get("Authorization", "").partition(" ")
+    key = get_settings().metrics_key
+    return bool(key) and kind.lower() == "bearer" and secrets.compare_digest(sent.encode(), key.encode())
 
 
 def verify_bot_key(request: Request) -> bool:
@@ -396,7 +405,7 @@ class BoundedRateLimiter(BaseHTTPMiddleware):
     @staticmethod
     def _is_ours(request: Request) -> bool:
         """The bot and the monitoring have no limit, by the key that they bring. No path is left out: anybody can ask for any of them."""
-        return is_bot_key(request.headers.get("X-Bot-Key")) or (request.url.path == "/metrics" and is_bot_key(bearer_of(request)))
+        return is_bot_key(request.headers.get("X-Bot-Key")) or (request.url.path == "/metrics" and is_the_monitoring(request))
 
     async def dispatch(
         self, request: Request, call_next: Callable

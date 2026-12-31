@@ -1,5 +1,7 @@
+# The alarms. Grafana sends the ones that fire to Discord, each one with what it `says`: grafana/provisioning/alerting/alarms.yml.
+# What they ask for has to be in backend/app/metrics.py, with its labels: backend/tests/test_monitoring.py compares them.
 groups:
-  - name: infinity_boost_critical
+  - name: infinity_boost
     interval: 30s
     rules:
       - alert: BackendDown
@@ -7,24 +9,35 @@ groups:
         for: 1m
         labels:
           severity: critical
+          says: "The API does not answer"
         annotations:
-          summary: "Backend /metrics scrape failing for 1m"
-          description: "Prometheus cannot scrape backend:8000/metrics. Service may be down or auth misconfigured."
+          description: "Nobody can use the website or the bot. Look at `docker compose ps` and at the log of the backend. If it works, METRICS_KEY is not the same in both places."
+
+      - alert: PartDown
+        # How many times it did not work in the last 10 minutes: the API asks each one every 15 seconds. It finds one that comes and goes too,
+        # which never fails for long, and not a bot that is still coming into Discord, which takes a minute: alarms.test.yml
+        expr: count_over_time(part_up[10m]) - sum_over_time(part_up[10m]) > 8
+        for: 2m
+        labels:
+          severity: critical
+          says: "A part of the app does not work: {{ $labels.part }}"
+        annotations:
+          description: "`database` and `redis`: nobody can sign in. `bot`: it does not answer, or it is out of Discord. Look at the log of that container."
 
       - alert: HighErrorRate
         # 5xx rate > 5% of total requests, sustained 5m
         expr: |
           (
-            sum(rate(http_requests_total{status=~"5.."}[5m]))
+            sum(rate(http_requests_total{status_code=~"5.."}[5m]))
             /
             clamp_min(sum(rate(http_requests_total[5m])), 1)
           ) > 0.05
         for: 5m
         labels:
-          severity: high
+          severity: critical
+          says: "More than 1 of each 20 requests fails"
         annotations:
-          summary: "Backend 5xx rate above 5% over last 5m"
-          description: "Investigate recent deploys or upstream (DB/Redis) failures."
+          description: "Look at the log of the backend, and at what was updated last."
 
       - alert: SlowResponses
         # p95 latency > 2s sustained 10m
@@ -36,16 +49,26 @@ groups:
         for: 10m
         labels:
           severity: warning
+          says: "The website is slow: 1 of each 20 requests takes more than 2 seconds"
         annotations:
-          summary: "p95 response time > 2s for 10m"
-          description: "Check DB query times and async-task backlog."
+          description: "The panel `Top 10 endpoints by traffic` says what is asked the most."
 
-      - alert: ActiveConnectionsSpike
-        # ACTIVE_CONNECTIONS gauge above 200 sustained 5m suggests leak
-        expr: active_connections > 200
+      - alert: DiskAlmostFull
+        # The disk where Docker keeps the volumes. When it is full PostgreSQL stops
+        expr: disk_free_ratio < 0.15
+        for: 10m
+        labels:
+          severity: critical
+          says: "The disk of the server is almost full: less than 15% is left"
+        annotations:
+          description: "`docker system prune` takes away the images of before. The copies are in their own folder: README.md."
+
+      - alert: ManyLivePages
+        # The API takes 500 at once (app/websocket.py)
+        expr: active_websocket_connections > 400
         for: 5m
         labels:
           severity: warning
+          says: "There are more than 400 live pages open, and the most is 500"
         annotations:
-          summary: "Active connections gauge > 200 for 5m"
-          description: "Possible WebSocket/connection leak — verify cleanup paths."
+          description: "Over the most, a page still works, but it reads what is new once a minute."

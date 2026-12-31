@@ -1,0 +1,35 @@
+# When the alarm of a part fires, with a reading every 15 seconds. local/server_check.py runs it, with the promtool of Prometheus
+rule_files: [alert.rules.yml]
+evaluation_interval: 30s
+tests:
+  - name: a server that starts, with a bot that takes a minute to come into Discord
+    interval: 15s
+    input_series:
+      - {series: 'part_up{part="bot"}', values: "0x4 1x60"}
+    promql_expr_test:
+      - {expr: 'count_over_time(ALERTS{alertname="PartDown"}[15m])', eval_time: 15m, exp_samples: []}
+  - name: a server that starts, with a bot that does not come in
+    interval: 15s
+    input_series:
+      - {series: 'part_up{part="bot"}', values: "0x40"}
+      - {series: 'part_up{part="redis"}', values: "1x40"}
+    promql_expr_test:
+      - expr: count by (part) (ALERTS{alertname="PartDown", alertstate="firing"})
+        eval_time: 5m
+        exp_samples: [{labels: '{part="bot"}', value: 1}]
+  - name: a part that worked for a long time and stopped
+    interval: 15s
+    input_series:
+      - {series: 'part_up{part="redis"}', values: "1x80 0x20"}
+    promql_expr_test:
+      - expr: count by (part) (ALERTS{alertname="PartDown", alertstate="firing"})
+        eval_time: 25m
+        exp_samples: [{labels: '{part="redis"}', value: 1}]
+  - name: one that comes and goes, a minute in each three
+    interval: 15s
+    input_series:
+      - {series: 'part_up{part="bot"}', values: "1x40 0x3 1x7 0x3 1x7 0x3 1x7 0x3 1x7"}
+    promql_expr_test:
+      - expr: count by (part) (ALERTS{alertname="PartDown", alertstate="firing"})
+        eval_time: 20m
+        exp_samples: [{labels: '{part="bot"}', value: 1}]

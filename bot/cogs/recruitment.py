@@ -759,7 +759,7 @@ class RecruitmentCog(BaseCog):
         try:
             await channel.send(text, allowed_mentions=only_people, **what)
         except discord.HTTPException as e:
-            logger.warning("[Recruitment] Could not write in %s: %s", channel.name, e)
+            logger.warning("[Recruitment] Could not write in %s: %s", channel.mention, e)
 
     async def _dm(self, guild: discord.Guild, discord_id: str | None, text: str) -> None:
         try:

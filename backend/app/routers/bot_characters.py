@@ -112,10 +112,7 @@ async def link_character_endpoint(
         region=data.region,
         faction=data.faction,
     )
-    logger.info(
-        "Character linked (unverified): %s-%s for discord_id=%s",
-        char.character_name, char.character_realm, char.discord_id,
-    )
+    logger.info("Character linked (unverified): %s", char.id)
     return char
 
 
@@ -134,10 +131,7 @@ async def verify_character_endpoint(
         region=data.region,
         faction=data.faction,
     )
-    logger.info(
-        "Character verified: %s-%s for discord_id=%s",
-        char.character_name, char.character_realm, char.discord_id,
-    )
+    logger.info("Character verified: %s", char.id)
     return char
 
 
@@ -183,10 +177,7 @@ async def admin_link_character_endpoint(
         db, AuditAction.CHARACTER_LINKED, admin, resource_type="character", resource_id=char.discord_id,
         resource_name=f"{char.character_name}-{char.character_realm}", details={"source": "discord"},
     )
-    logger.info(
-        "Admin-linked character: %s-%s for discord_id=%s",
-        char.character_name, char.character_realm, char.discord_id,
-    )
+    logger.info("Admin-linked character: %s", char.id)
     return AdminLinkResponse(**CharacterResponse.model_validate(char).model_dump(), taken_from=[other.discord_id for other in others])
 
 
@@ -204,12 +195,7 @@ async def set_payment_alt_endpoint(
         character_realm=data.character_realm,
     )
     action = "set" if data.character_name else "cleared"
-    logger.info(
-        "Payment alt %s for discord_id=%s: %s-%s",
-        action, char.discord_id,
-        char.payment_character_name or "none",
-        char.payment_character_realm or "none",
-    )
+    logger.info("Payment alt %s: %s", action, char.id)
     return char
 
 
@@ -229,5 +215,5 @@ async def unlink_character_endpoint(
         db, AuditAction.CHARACTER_UNLINKED, admin, resource_type="character", resource_id=discord_id,
         resource_name=f"{char.character_name}-{char.character_realm}", details={"source": "discord"},
     )
-    logger.info("Character unlinked for discord_id=%s", discord_id)
+    logger.info("Character unlinked: %s", char.id)
     return {"detail": "Character unlinked"}

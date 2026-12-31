@@ -546,12 +546,12 @@ async def test_its_line_does_not_write_their_name_again(zug, admin_client, admin
         admin_user.id, str(zug.id), DELETED_USER, {"history_kept": True, "balance_lost": 2_200})
 
 
-async def test_the_bot_does_not_write_it_either(zug, admin_client, told):  # noqa: F811
-    """It takes them out of the server, and its log keeps what it was asked."""
+async def test_the_bot_does_not_hear_it_either(zug, admin_client, told):  # noqa: F811
+    """It takes them out of the server, and it needs only their ID."""
     answer = await _delete(admin_client, zug)
 
     kick, = told.of("user-kick")
-    assert (kick["discord_id"], kick["discord_username"]) == (ID, DELETED_USER)
+    assert kick["discord_id"] == ID and NAME not in str(kick)
     assert NAME in answer.json()["message"]  # the admin who did it reads it once
 
 

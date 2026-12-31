@@ -1,22 +1,27 @@
 """An error of the database carries the values of what it could not save. None of them reaches a log. Neither does an address of the
-internet, nor whose page it was in what the monitoring counts. To look for them takes as long as the text is, whatever it says, and the
-path of a request is written with a length.
+internet, the name or the Discord ID of somebody, what goes after the "?" of a request, nor whose page it was in what the monitoring counts.
+To look for them takes as long as the text is, whatever it says, and the path of a request is written with a length.
 """
 
 from __future__ import annotations
 
+import ast
 import io
 import json
 import logging
+import re
 import time
 from contextlib import contextmanager
+from pathlib import Path
 
 import pytest
 from sqlalchemy import insert
 from sqlalchemy.exc import DBAPIError
 
+import app
 from app import database
 from app.logging_config import LONGEST_PATH, PII_PATTERNS, _redact, setup_logging
+from app.main import sync_guild_roles
 from app.metrics import REQUEST_COUNT, REQUEST_DURATION
 from app.models.user import User
 from tests.conftest import make_token
@@ -179,18 +184,12 @@ async def test_a_path_is_written_with_a_length(client, customer_user):
     assert "/auth/" + "a" * (LONGEST_PATH - 6) + "… |" in long and len(long) < LONGEST_PATH + 200
     assert "GET /auth/me |" in short
 
-    server, out = logging.getLogger("uvicorn.access"), io.StringIO()
-    handler = logging.StreamHandler(out)
-    server.addHandler(handler)
-    try:
-        with _application_log():
-            for path in ("/orders?search=" + "a" * 5000, "/uploads/disputes/a.png?expires=1&signature=secret"):
-                server.info('%s - "%s %s HTTP/%s" %d', "10.0.0.1:1", "GET", path, "1.1", 200)
-    finally:
-        server.removeHandler(handler)
+    with _request_log() as (write, out):
+        write("/orders/" + "a" * 5000)
+        write("/uploads/disputes/a.png?expires=1&signature=secret")
     long, short = out.getvalue().splitlines()
     assert "a…" in long and len(long) < LONGEST_PATH + 100
-    assert "signature=[REDACTED] HTTP" in short
+    assert "/uploads/disputes/a.png?[REDACTED] HTTP" in short
 
 
 async def test_the_path_of_a_live_connection_is_written_with_a_length():
@@ -200,13 +199,88 @@ async def test_the_path_of_a_live_connection_is_written_with_a_length():
     server.addHandler(handler)
     try:
         with _application_log():
-            server.info('%s - "WebSocket %s" 403', "10.0.0.1:1", "/ws/orders?x=" + "a" * 7000)
+            server.info('%s - "WebSocket %s" 403', "10.0.0.1:1", "/ws/" + "a" * 7000)
             server.info("Uvicorn running on %s://%s:%d (Press CTRL+C to quit)", "http", "0.0.0.0", 8000)
     finally:
         server.removeHandler(handler)
     long, listens = out.getvalue().splitlines()
-    assert long == '10.0.0.1:1 - "WebSocket /ws/orders?x=' + "a" * (LONGEST_PATH - 13) + '…" 403'
+    assert long == '10.0.0.1:1 - "WebSocket /ws/' + "a" * (LONGEST_PATH - 4) + '…" 403'
     assert listens == "Uvicorn running on http://0.0.0.0:8000 (Press CTRL+C to quit)"
+
+
+# ------------------------------------------------------------------------------- the requests
+
+
+@contextmanager
+def _request_log():
+    """What Uvicorn writes of each request, as it does it."""
+    server, out = logging.getLogger("uvicorn.access"), io.StringIO()
+    handler = logging.StreamHandler(out)
+    server.addHandler(handler)
+    level, server.level = server.level, logging.INFO
+    try:
+        with _application_log():
+            yield lambda path, status=200: server.info('%s - "%s %s HTTP/%s" %d', "172.18.0.1:52344", "POST", path, "1.1", status), out
+    finally:
+        server.level = level
+        server.removeHandler(handler)
+
+
+@pytest.mark.parametrize("path, stays", [
+    ("/auth/discord?code=s3cret&redirect_uri=https%3A%2F%2Fweb.test&state=s3cret", "/auth/discord?[REDACTED] "),
+    ("/admin/users/5f6e/ban?ban=true&reason=He%20said%20s3cret", "/admin/users/5f6e/ban?[REDACTED] "),
+    ("/admin/orders?page=2&search=s3cret", "/admin/orders?[REDACTED] "),
+    ("/uploads/disputes/a.png?expires=17&signature=s3cret", "/uploads/disputes/a.png?[REDACTED] "),
+    ("/push/subscribe?endpoint=https://push.test/s3cret?and=s3cret", "/push/subscribe?[REDACTED] "),
+    ("/bot/users/900000000000777001/profile", "/bot/users/[REDACTED_ID]/profile "),
+    ("/orders/0b5a1c1e-7c1d-4a52-9a39-111111111111", "/orders/0b5a1c1e-7c1d-4a52-9a39-111111111111 "),
+])
+async def test_a_request_is_written_without_what_was_asked_with_it(path, stays):
+    """A code to sign in, what somebody searched, why somebody was banned: whatever goes after the "?", also what comes later."""
+    with _request_log() as (write, out):
+        write(path)
+
+    assert f'"POST {stays}HTTP/1.1" 200' in out.getvalue()
+    assert "s3cret" not in out.getvalue() and "900000000000777001" not in out.getvalue()
+
+
+async def test_the_id_of_somebody_reaches_no_log():
+    """It says who they are to everybody in Discord. The one of their account is of this website only, and stays."""
+    with _application_log(debug=True) as out:
+        for write in (lambda who: ("Could not tell %s", who), lambda who: (f"User: {who} | IP",), lambda who: ("%s", ValueError(f"id={who}"))):
+            logging.getLogger("app.anything").warning(*write("912345678901234567"))
+        logging.getLogger("app.anything").warning("%s took %d g, order WOW-0021", "0b5a1c1e-7c1d-4a52-9a39-111111111111", 987654321987)
+
+    assert "912345678901234567" not in out.getvalue() and out.getvalue().count("[REDACTED_ID]") == 3
+    assert "0b5a1c1e-7c1d-4a52-9a39-111111111111 took 987654321987 g, order WOW-0021" in out.getvalue()
+
+
+async def test_a_role_that_changed_is_written_without_a_name(db_session, booster_user):
+    server = {booster_user.discord_id: {"user": {"id": booster_user.discord_id, "username": "x"}, "roles": []}}
+
+    with _application_log() as out:
+        await sync_guild_roles(db_session, server)
+
+    assert f"Updated {booster_user.id}: " in out.getvalue()
+    assert booster_user.discord_username not in out.getvalue() and booster_user.discord_id not in out.getvalue()
+
+
+# What says who somebody is, and the title of a notice, which can say it. The names of the services, the runs and the roles are of nobody
+OF_SOMEBODY = re.compile(r"\b(discord_username|username|display_name|email|to_email|battle_tag|character_name|character_realm|payment_character_\w+|title)\b")
+NOT_IN_THE_LOG = {"user.email", "updates.email", "to_email"}  # PII_PATTERNS takes the emails out
+
+
+def test_no_line_of_the_log_has_the_name_of_somebody():
+    found = []
+    for path in Path(app.__file__).parent.rglob("*.py"):
+        for call in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+            if isinstance(call, ast.Call) and re.fullmatch(r"(audit_)?logger\.\w+", ast.unparse(call.func)):
+                said = " ".join(ast.unparse(one) for one in call.args[isinstance(call.args[0], ast.Constant):])  # without its own words
+                for name in NOT_IN_THE_LOG:
+                    said = said.replace(name, "")
+                found += [f"{path.name}:{call.lineno}"] if OF_SOMEBODY.search(said) else []
+
+    assert found == []
 
 
 # ------------------------------------------------------------------------------- what the monitoring keeps

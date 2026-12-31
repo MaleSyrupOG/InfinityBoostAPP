@@ -12,7 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.database import get_db
-from app.middleware import good_partner_keys, hash_partner_key, rate_limit_partner
+from app.middleware import good_partner_keys, hash_partner_key, rate_limit_partner, whose_address
 from app.models.audit import AuditAction
 from app.models.partner import ApiPartner
 from app.models.marketing import FlashSale
@@ -444,7 +444,7 @@ async def create_partner(
     await log_audit_event(
         db, AuditAction.ADMIN_SETTING_CHANGED, current_user, resource_type="api_partner", resource_id=str(partner.id),
         resource_name=partner.name, details={"change": "created", **data.model_dump(exclude={"name"})},
-        ip_address=request.client.host if request.client else None,
+        ip_address=whose_address(request),
     )
     await db.commit()
     await db.refresh(partner)
@@ -522,7 +522,7 @@ async def revoke_partner(
         partner.revoked_at = datetime.now(timezone.utc).replace(tzinfo=None)
         await log_audit_event(
             db, AuditAction.ADMIN_SETTING_CHANGED, current_user, resource_type="api_partner", resource_id=str(partner.id),
-            resource_name=partner.name, details={"change": "revoked"}, ip_address=request.client.host if request.client else None,
+            resource_name=partner.name, details={"change": "revoked"}, ip_address=whose_address(request),
         )
     await db.commit()
     good_partner_keys.discard(partner.api_key_hash)

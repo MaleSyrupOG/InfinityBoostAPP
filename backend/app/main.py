@@ -8,6 +8,7 @@ from starlette.websockets import WebSocketState
 from contextlib import asynccontextmanager
 from pathlib import Path
 import mimetypes
+import shutil
 import time
 import logging
 import asyncio
@@ -20,13 +21,15 @@ from sqlalchemy import select, or_, update
 from sqlalchemy.orm import selectinload
 from sqlalchemy import text
 
-from app.config import get_settings
+from app.config import Settings, get_settings, refuse_weak_secrets
 from app.database import saved_before_the_answer
 from app.logging_config import PIIRedactionFilter, setup_logging, short_path
 from app.errors import register_exception_handlers
 from app.validation import refuse_unsavable_text
-from app.middleware import BodyLimit, BoundedRateLimiter, BoundedLoginTracker, _extract_client_ip, bearer_of, is_bot_key
-from app.metrics import REQUEST_COUNT, REQUEST_DURATION, ACTIVE_CONNECTIONS, generate_latest, CONTENT_TYPE_LATEST
+from app.middleware import BodyLimit, BoundedRateLimiter, BoundedLoginTracker, _extract_client_ip, is_the_monitoring, whose_address
+from app.metrics import (
+    REQUEST_COUNT, REQUEST_DURATION, ACTIVE_CONNECTIONS, PART_UP, DISK_FREE, LAST_COPY, generate_latest, CONTENT_TYPE_LATEST,
+)
 
 settings = get_settings()
 
@@ -91,6 +94,7 @@ from app.websocket import manager
 from app.services import private_files
 from app.services.auth import decode_token
 from app.services.bot_webhook import tell_bot
+from app.models.audit import asked_from
 from app.models.user import User
 from app.owner import say_if_there_is_none
 from app.wording import counted, percent
@@ -110,13 +114,13 @@ class SecurityHeadersMiddleware(BaseHTTPMiddleware):
         response.headers["Permissions-Policy"] = "geolocation=(), microphone=(), camera=()"
         # HSTS header for HTTPS enforcement (browsers will remember to use HTTPS)
         response.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
-        # Content Security Policy - primary XSS defense
+        # Content Security Policy - primary XSS defense. The one of the pages goes with them (frontend/serve.json): here there are none
         response.headers["Content-Security-Policy"] = (
             "default-src 'self'; "
             "script-src 'self'; "
             "style-src 'self' 'unsafe-inline'; "
-            "img-src 'self' data: blob: https://cdn.discordapp.com https://api.infinityboost.me; "
-            "connect-src 'self' https://discord.com https://*.infinityboost.me wss://*.infinityboost.me; "
+            "img-src 'self' data: blob:; "
+            "connect-src 'self'; "
             "font-src 'self'; "
             "frame-ancestors 'none'; "
             "base-uri 'self'; "
@@ -214,6 +218,7 @@ class AuditLogMiddleware(BaseHTTPMiddleware):
         # Log request
         start_time = time.time()
 
+        asked_from.set(whose_address(request))  # for whatever this request writes in the Audit Log
         response = await call_next(request)
 
         # Calculate duration
@@ -241,7 +246,8 @@ async def _check_db() -> tuple[bool, str]:
     """Probe database connectivity with a timeout."""
     from app.database import async_session
     try:
-        async with async_session() as session:
+        # Closing waits for the database too, so one that is stuck needs a second limit
+        async with asyncio.timeout(8.0), async_session() as session:
             await asyncio.wait_for(
                 session.execute(text("SELECT 1")),
                 timeout=5.0,
@@ -254,13 +260,36 @@ async def _check_db() -> tuple[bool, str]:
 
 
 async def _check_bot() -> tuple[bool, str]:
-    """Probe bot process reachability."""
+    """Probe whether the bot answers, and whether it is in Discord: without it, it goes on answering and nobody hears it."""
     try:
         async with httpx.AsyncClient() as client:
-            await client.get(settings.bot_webhook_url, timeout=3.0)
-        return (True, "reachable")
+            health = (await client.get(f"{settings.bot_webhook_url}/health", timeout=3.0)).json()
+        return (True, "reachable") if health.get("discord") else (False, "out of Discord")
     except Exception:
         return (False, "unreachable")
+
+
+async def _check_redis() -> bool:
+    from app.redis import redis_client
+    try:
+        return bool(await asyncio.wait_for(redis_client.ping(), timeout=3.0))
+    except Exception:
+        return False
+
+
+async def watch() -> None:
+    """What the alarms look for besides the requests (monitoring/*.rules.yml). It is asked each time that Prometheus reads the numbers, so a
+    server needs no other program for each part. It waits 10 seconds for all of them: one that never answers has to be said before."""
+    (database, _), redis, (bot, _) = await asyncio.gather(_check_db(), _check_redis(), _check_bot())
+    for part, works in (("database", database), ("redis", redis), ("bot", bot)):
+        PART_UP.labels(part=part).set(works)
+    # The volume of the uploads is in the disk of the server, with the one of the database
+    disk = shutil.disk_usage(UPLOAD_DIR)
+    DISK_FREE.set(disk[2] / disk[0])
+    try:
+        LAST_COPY.set(int((UPLOAD_DIR / ".last-copy").read_text()))  # scripts/backup.sh
+    except (OSError, ValueError):
+        LAST_COPY.set(0)
 
 
 class HealthCheckFilter(logging.Filter):
@@ -1050,7 +1079,7 @@ async def sync_guild_roles(db, guild_members: dict[str, dict]) -> None:
             updated += 1
             logger.info(
                 "[ROLE_SYNC] Updated %s: %s → %s",
-                user.discord_username, old_roles, discord_roles,
+                user.id, old_roles, discord_roles,
             )
 
         # Update guild membership
@@ -1153,10 +1182,7 @@ async def lifespan(app: FastAPI):
 
     # Startup — validate critical secrets before accepting traffic.
     _s = get_settings()
-    if len(_s.secret_key) < 32:
-        raise RuntimeError("SECRET_KEY must be at least 32 characters (use: openssl rand -hex 32)")
-    if len(_s.bot_api_key) < 16:
-        raise RuntimeError("BOT_API_KEY must be at least 16 characters")
+    refuse_weak_secrets(_s)
     if _s.previous_secret_key and not _s.secret_key_rotated_at:
         logger.warning("[SECURITY] previous_secret_key is set but secret_key_rotated_at is empty — old key accepted indefinitely")
     say_if_there_is_none()
@@ -1315,25 +1341,19 @@ app = FastAPI(
 # Register global exception handlers (structured JSON error responses)
 register_exception_handlers(app)
 
-# Build allowed origins list — localhost origins only in debug mode
-allowed_origins = [
-    # Production domains
-    "https://infinityboost.me",
-    "https://www.infinityboost.me",
-]
 
-# Include frontend_url if it is not a localhost origin, or if debug is on
-if settings.debug or "localhost" not in settings.frontend_url:
-    allowed_origins.append(settings.frontend_url)
+def origins_of_the_web(settings: Settings) -> list[str]:
+    """The website of this installation, with and without www, and no other. The ones of localhost and ngrok are only for debug mode."""
+    web = settings.frontend_url.rstrip("/").replace("://www.", "://")
+    origins = [web, web.replace("://", "://www.")] if settings.debug or "localhost" not in web else []
+    if settings.debug:
+        origins += ["http://localhost:3000", "http://localhost:5173"]
+        if settings.ngrok_domain:
+            origins.append(f"https://{settings.ngrok_domain}")
+    return origins
 
-# Only allow localhost/ngrok origins in debug mode
-if settings.debug:
-    allowed_origins.extend([
-        "http://localhost:3000",
-        "http://localhost:5173",
-    ])
-    if settings.ngrok_domain:
-        allowed_origins.append(f"https://{settings.ngrok_domain}")
+
+allowed_origins = origins_of_the_web(settings)
 
 # Middleware stack: added in reverse execution order (last added = outermost = runs first).
 # Execution order: CORS → RateLimiter → AuditLog → HTTPSRedirect → CacheControl → SecurityHeaders → BodyLimit → App
@@ -1544,12 +1564,14 @@ async def health_check(request: Request, detail: bool = Query(False)):
 async def metrics(request: Request):
     """Prometheus metrics endpoint.
 
-    Gated behind ``Authorization: Bearer <BOT_API_KEY>`` so internal Prometheus
+    Gated behind ``Authorization: Bearer <METRICS_KEY>`` so internal Prometheus
     scrapes succeed but the public-facing tunnel cannot leak request counts,
-    endpoint paths, or load patterns to anonymous callers.
+    endpoint paths, or load patterns to anonymous callers. That key opens nothing
+    else, and without it in the settings nobody reads them.
     """
-    if not is_bot_key(bearer_of(request)):
+    if not is_the_monitoring(request):
         return Response(status_code=401)
+    await watch()
     return Response(content=generate_latest(), media_type=CONTENT_TYPE_LATEST)
 
 

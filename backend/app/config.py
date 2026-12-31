@@ -2,6 +2,7 @@ from typing import Literal
 from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from functools import lru_cache
+from urllib.parse import urlsplit
 
 
 class Settings(BaseSettings):
@@ -35,6 +36,9 @@ class Settings(BaseSettings):
     # Bot API Key (REQUIRED - generate with: openssl rand -hex 32)
     bot_api_key: str
     previous_bot_api_key: str = ""  # For zero-downtime rotation
+
+    # What Prometheus shows to read /metrics (generate with: openssl rand -hex 32). Without it, nobody reads them
+    metrics_key: str = ""
 
     # JWT (REQUIRED - generate with: openssl rand -hex 32)
     secret_key: str
@@ -80,6 +84,21 @@ class Settings(BaseSettings):
 
     # ngrok domain (for public access)
     ngrok_domain: str = ""
+
+
+def refuse_weak_secrets(settings: Settings) -> None:
+    """Before the app starts: each one is written by whoever installs it, and long enough. It says which one is not, and not what it is."""
+    said = {name: getattr(settings, name).strip() for name in (
+        "secret_key", "bot_api_key", "metrics_key", "previous_secret_key", "previous_bot_api_key", "discord_bot_token", "discord_client_secret",
+    )}
+    inside = {f"The password in {name.upper()}": urlsplit(getattr(settings, name)).password or "" for name in ("database_url", "redis_url")}
+    for name, value in {**{name.upper(): value for name, value in said.items()}, **inside}.items():
+        if value.lower().startswith("your"):
+            raise RuntimeError(f"{name} still has the text of an example. Write your own (use: openssl rand -hex 32, or the one of Discord)")
+    # The ones of Discord are as long as Discord says. The others are ours, and only the first two have to be there
+    for name in ("secret_key", "bot_api_key", "metrics_key", "previous_secret_key", "previous_bot_api_key"):
+        if (said[name] or name in ("secret_key", "bot_api_key")) and len(said[name]) < 32:
+            raise RuntimeError(f"{name.upper()} must be at least 32 characters (use: openssl rand -hex 32)")
 
 
 @lru_cache()

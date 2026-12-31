@@ -56,7 +56,7 @@ async def _keep(db: AsyncSession, until: datetime, **said) -> str | None:
         await db.commit()
         return str(notice.id)
     except Exception:
-        logger.warning("Could not keep a notice for the admins: %s", said["title"], exc_info=True)
+        logger.warning("Could not keep a notice for the admins", exc_info=True)
         return None
 
 

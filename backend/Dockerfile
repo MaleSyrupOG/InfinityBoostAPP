@@ -1,4 +1,4 @@
-FROM python:3.12-slim@sha256:ccc7089399c8bb65dd1fb3ed6d55efa538a3f5e7fca3f5988ac3b5b87e593bf0
+FROM python:3.12.16-slim@sha256:df5f432ededef71dda688441d1e57f631b2427541ac6cce5cf65da41745d3f76 AS base
 
 WORKDIR /app
 
@@ -8,6 +8,15 @@ RUN pip install --no-cache-dir --require-hashes -r requirements.txt
 
 # Create non-root user and logs directory
 RUN useradd -m -u 1000 appuser && install -d -o appuser -g appuser /app/logs /app/uploads
+
+# Only for the tests (local/checks.yaml): the image of the server, which is the last one, does not have what they need
+FROM base AS test
+COPY requirements-test.txt .
+RUN pip install --no-cache-dir --require-hashes -r requirements-test.txt
+COPY --chown=appuser:appuser . .
+USER appuser
+
+FROM base
 
 # Copy application code
 COPY --chown=appuser:appuser . .

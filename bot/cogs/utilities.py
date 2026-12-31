@@ -163,12 +163,12 @@ class UtilitiesCog(BaseCog):
             embed.set_thumbnail(url=member.guild.icon.url if member.guild.icon else None)
 
             await member.send(embed=embed)
-            logger.info("[Welcome] Sent welcome DM to %s", member)
+            logger.info("[Welcome] Sent welcome DM to %s", member.id)
 
         except discord.Forbidden:
-            logger.warning("[Welcome] Could not DM %s - DMs disabled", member)
+            logger.warning("[Welcome] Could not DM %s - DMs disabled", member.id)
         except discord.HTTPException as e:
-            logger.error("[Welcome] Error sending DM to %s: %s", member, e)
+            logger.error("[Welcome] Error sending DM to %s: %s", member.id, e)
 
     # ==================== AUDIT LOGGING ====================
 
@@ -186,7 +186,7 @@ class UtilitiesCog(BaseCog):
 
         transcript_channel = channel.guild.get_channel(Config.TRANSCRIPT_CHANNEL_ID)
         if not transcript_channel:
-            logger.error("[Transcript] Channel %s not found", Config.TRANSCRIPT_CHANNEL_ID)
+            logger.error("[Transcript] Channel <#%s> not found", Config.TRANSCRIPT_CHANNEL_ID)
             return False
 
         embed = discord.Embed(
@@ -206,7 +206,7 @@ class UtilitiesCog(BaseCog):
             await transcript_channel.send(embed=embed, file=file)
             return True
         except Exception as e:  # whatever it was, the conversation is only in the ticket
-            logger.error("[Transcript] Error saving %s: %s", channel.name, e)
+            logger.error("[Transcript] Error saving %s: %s", channel.mention, e)
             return False
 
     # ==================== ORDER STATUS CHANNEL ====================
@@ -299,7 +299,7 @@ class UtilitiesCog(BaseCog):
             try:
                 await tickets_cog.attend_quiet_ticket(channel)
             except Exception as e:  # the others do not wait for this one
-                logger.error("[InactiveTickets] Could not look at %s: %s", channel.name, e)
+                logger.error("[InactiveTickets] Could not look at %s: %s", channel.mention, e)
 
     @check_inactive_tickets.before_loop
     async def before_inactive_check(self):

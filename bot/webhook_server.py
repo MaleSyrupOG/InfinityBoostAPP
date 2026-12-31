@@ -1,6 +1,7 @@
 import logging
 import time
 from aiohttp import web
+import webhook_handlers
 from webhook_handlers import (
     handle_order_complete,
     handle_order_created,
@@ -83,8 +84,9 @@ async def rate_limit_middleware(request: web.Request, handler):
 
 
 async def _health(_request):
-    """Liveness probe used by Docker healthcheck. No auth (private network only)."""
-    return web.json_response({"status": "ok"})
+    """Liveness probe used by Docker healthcheck. No auth (private network only). `discord` is for the monitoring of the backend: out of
+    Discord it still answers here, and starting it again would not bring Discord back."""
+    return web.json_response({"status": "ok", "discord": webhook_handlers._bot.in_discord})
 
 
 def create_webhook_app(*middlewares):
@@ -93,7 +95,7 @@ def create_webhook_app(*middlewares):
     # Health endpoint must be defined BEFORE the rate-limited routes hit
     # — middleware applies to all paths, but the path "/health" is not in the
     # webhook prefix so the rate limiter's allowance check is fine. Kept
-    # minimal: no DB or Discord calls — just confirms the HTTP server is alive.
+    # minimal: no DB or Discord calls — it says that the HTTP server is alive, and if the bot is in Discord.
     app.router.add_get("/health", _health)
     app.router.add_post("/webhook/order-complete", handle_order_complete)
     app.router.add_post("/webhook/order-created", handle_order_created)

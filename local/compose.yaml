@@ -6,6 +6,8 @@ x-api: &api
 
 x-settings: &settings
   BOT_API_KEY: ${IB_LOCAL_BOT:?Use local/manage.py}
+  # Of the monitoring, as the password of Grafana: the .env.runtime of a demo of before has no other
+  METRICS_KEY: &metrics metrics-${IB_LOCAL_GRAFANA:?Use local/manage.py}
   SECRET_KEY: ${IB_LOCAL_JWT:?Use local/manage.py}
   REDIS_URL: redis://:${IB_LOCAL_CACHE:?Use local/manage.py}@redis:6379/0
   BOT_WEBHOOK_URL: http://bot:8080
@@ -23,7 +25,7 @@ x-settings: &settings
 
 services:
   db:
-    image: postgres:15-alpine
+    image: postgres:15.20-alpine@sha256:9b8a3e9df409af98166c2faa940273f65a7a09fe4d5639c12027106aaaf3f8c1
     environment:
       POSTGRES_DB: ib_local
       POSTGRES_USER: ib_owner
@@ -38,7 +40,7 @@ services:
     networks: [private]
 
   redis:
-    image: redis:7.4-alpine
+    image: redis:7.4.12-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe
     environment:
       REDISCLI_AUTH: ${IB_LOCAL_CACHE:?Use local/manage.py}
     command: ["redis-server", "--requirepass", "${IB_LOCAL_CACHE:?Use local/manage.py}", "--maxmemory", "160mb", "--maxmemory-policy", "volatile-ttl", "--save", ""]
@@ -142,25 +144,23 @@ services:
     networks: [private]
 
   prometheus:
-    image: prom/prometheus:v3.4.1
+    image: prom/prometheus:v3.13.7@sha256:51c6c8c4b7866c76507995b1a16559e32ea8e96a75f77aba60d681ff40a973b9
     environment:
-      IB_TOKEN: ${IB_LOCAL_BOT}
+      METRICS_KEY: *metrics
     entrypoint: ["/bin/sh", "-ec"]
     command:
       - |
         umask 077
-        printf '%s' "$$IB_TOKEN" >/tmp/ib_key
-        sed 's@/etc/prometheus/bot_api_key@/tmp/ib_key@' /etc/prometheus/base.yml >/tmp/prometheus.yml
-        cp /etc/prometheus/alert.rules.yml /tmp/alert.rules.yml
-        exec /bin/prometheus --config.file=/tmp/prometheus.yml --storage.tsdb.path=/prometheus --storage.tsdb.retention.time=2d
+        printf '%s' "$$METRICS_KEY" >/tmp/metrics_key
+        exec /bin/prometheus --config.file=/etc/prometheus/prometheus.yml --storage.tsdb.path=/prometheus --storage.tsdb.retention.time=2d
     volumes:
-      - ../monitoring/prometheus.yml:/etc/prometheus/base.yml:ro
+      - ../monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
       - ../monitoring/alert.rules.yml:/etc/prometheus/alert.rules.yml:ro
       - metrics:/prometheus
     networks: [private]
 
   grafana:
-    image: grafana/grafana:12.4.3
+    image: grafana/grafana:12.4.18@sha256:89a5cff883122647a8e6bedd628d747264cc657c0bdedc04e9e281388bff8dcc
     environment:
       GF_SECURITY_ADMIN_PASSWORD: ${IB_LOCAL_GRAFANA:?Use local/manage.py}
       GF_AUTH_ANONYMOUS_ENABLED: "true"
@@ -177,7 +177,7 @@ services:
     networks: [private]
 
   gateway:
-    image: nginx:1.28-alpine
+    image: nginx:1.28.3-alpine@sha256:a8b39bd9cf0f83869a2162827a0caf6137ddf759d50a171451b335cecc87d236
     ports:
       - "127.0.0.1:13000:13000"
       - "127.0.0.1:13001:13001"

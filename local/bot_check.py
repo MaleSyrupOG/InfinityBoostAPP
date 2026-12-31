@@ -2725,7 +2725,7 @@ async def check_deleted_account(friend, order_id):
             "Deleted user", "Deleted", order["total_gold"], order["gold_paid"]), kept
         assert kept["customer_id"] != who and await call("GET", "/transactions/stats/summary") == panel
         kick, = await told_by("user-kick", discord_id=str(friend))
-        assert kick["discord_username"] == "Deleted user", kick
+        assert "Friendcheck" not in str(kick), kick
         gone, = await told_by("application-result", discord_message_id=str(shown.id))
         request = SimpleNamespace(headers={"X-Bot-Key": Config.BOT_API_KEY}, json=AsyncMock(return_value=gone))
         with patch.object(Config, "BOOSTER_APPLICATIONS_CHANNEL_ID", staff.id), patch.object(bot, "get_guild", return_value=FakeGuild([staff], [])):

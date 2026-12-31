@@ -50,13 +50,13 @@ async def list_games(db: AsyncSession = Depends(get_db)):
     """List active games (public). Sorted by sort_order."""
     cache_key = "games:list:active"
     
-    # Try cache first
-    cached = await redis_client.get(cache_key)
-    if cached:
-        try:
+    # Try cache first (gracefully degrade if Redis unavailable)
+    try:
+        cached = await redis_client.get(cache_key)
+        if cached:
             return json.loads(cached)
-        except Exception as e:
-            logger.error(f"Failed to parse cached games: {e}")
+    except Exception as e:
+        logger.error("Redis cache read failed for games: %s", e)
 
     result = await db.execute(
         select(Game)

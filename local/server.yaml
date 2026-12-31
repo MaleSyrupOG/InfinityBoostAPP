@@ -1,0 +1,45 @@
+# What local/server_check.py changes of docker-compose.yml to try it beside anything else: no fixed names, nothing published and no way out
+# to the Internet. The bot does not sign in to Discord, and `discord` keeps what Grafana sends there.
+services:
+  db: {container_name: !reset null, ports: !reset []}
+  redis: {container_name: !reset null, ports: !reset []}
+  backend:
+    container_name: !reset null
+    ports: !reset []
+    volumes:
+      - ./local/server_check.py:/app/server_check.py:ro
+  bot:
+    container_name: !reset null
+    environment:
+      DISCORD_BOT_TOKEN: ""
+      DISCORD_GUILD_ID: "0"
+    volumes:
+      - ./local/offline_bot.py:/app/offline_bot.py:ro
+    command: python -u offline_bot.py
+  frontend: {container_name: !reset null, ports: !reset []}
+  prometheus:
+    container_name: !reset null
+    ports: !reset []
+    volumes:
+      # The same alarms, which do not wait for minutes
+      - ${SERVER_CHECK_FILES:?Use local/server_check.py}/alert.rules.yml:/etc/prometheus/alert.rules.yml:ro
+      - ${SERVER_CHECK_FILES}/copies.rules.yml:/etc/prometheus/copies.rules.yml:ro
+  grafana: {container_name: !reset null, ports: !reset []}
+  proxy:
+    image: caddy:2.11.9-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
+    volumes:
+      - ${SERVER_CHECK_FILES}/Caddyfile:/etc/caddy/Caddyfile:ro
+    networks:
+      default:
+        aliases: [boost.test, api.boost.test]
+    depends_on:
+      frontend: {condition: service_healthy}
+  discord:
+    image: python:3.12.16-slim@sha256:df5f432ededef71dda688441d1e57f631b2427541ac6cce5cf65da41745d3f76
+    volumes:
+      - ./local/server_check.py:/app/server_check.py:ro
+    command: python -u /app/server_check.py discord
+
+networks:
+  default:
+    internal: true

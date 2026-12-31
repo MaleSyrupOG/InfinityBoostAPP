@@ -280,7 +280,7 @@ class TicketsCog(BaseCog):
                 reason=f"Support ticket by {interaction.user}"
             )
         except discord.HTTPException as e:  # its category is full, for example, or the bot has no permission
-            logger.warning("[Tickets] Could not open a support ticket for %s: %s", interaction.user, e)
+            logger.warning("[Tickets] Could not open a support ticket for %s: %s", interaction.user.id, e)
             is_told = await self._tell_no_ticket(interaction, reason)
             await interaction.followup.send(
                 "Your ticket could not be opened. "
@@ -339,7 +339,7 @@ class TicketsCog(BaseCog):
         """Somebody asked for help and has no ticket: the admins hear it where they read their alerts. False if nobody can."""
         channel = interaction.guild.get_channel(Config.alerts_channel_id())
         if not channel:
-            logger.warning("[Tickets] Nowhere to call the admins about the ticket of %s", interaction.user)
+            logger.warning("[Tickets] Nowhere to call the admins about the ticket of %s", interaction.user.id)
             return False
         embed = discord.Embed(
             title="A Support Ticket Could Not Be Opened",
@@ -356,7 +356,7 @@ class TicketsCog(BaseCog):
                 allowed_mentions=discord.AllowedMentions(everyone=False, roles=True, users=False),
             )
         except discord.HTTPException as e:
-            logger.warning("[Tickets] Could not call the admins about the ticket of %s: %s", interaction.user, e)
+            logger.warning("[Tickets] Could not call the admins about the ticket of %s: %s", interaction.user.id, e)
             return False
         return True
 
@@ -416,7 +416,7 @@ class TicketsCog(BaseCog):
                 await asyncio.sleep(5)
                 await self._delete_ticket(channel, f"Ticket closed by {closed_by}")
         except discord.HTTPException as e:
-            logger.error("[Tickets] Could not close %s: %s", channel.name, e)
+            logger.error("[Tickets] Could not close %s: %s", channel.mention, e)
 
     async def _save_transcript(self, channel: discord.TextChannel, closed_by: discord.User) -> bool | None:
         """True if it was saved, False if it should have been and was not, None if this server keeps none."""
@@ -435,7 +435,7 @@ class TicketsCog(BaseCog):
         except discord.NotFound:
             pass
         except discord.HTTPException as e:
-            logger.warning("[Tickets] Could not delete %s: %s", channel.name, e)
+            logger.warning("[Tickets] Could not delete %s: %s", channel.mention, e)
             return  # it is still theirs
         for user_id, channel_id in list(self.active_tickets.items()):
             if channel_id == channel.id:
@@ -543,7 +543,7 @@ class TicketsCog(BaseCog):
                     return
                 await self._delete_ticket(channel, "Auto-closed due to inactivity")
         except discord.HTTPException as e:
-            logger.warning("[InactiveTickets] Could not close %s: %s", channel.name, e)  # the next check tries again
+            logger.warning("[InactiveTickets] Could not close %s: %s", channel.mention, e)  # the next check tries again
 
 
 class TicketControlView(discord.ui.View):
@@ -699,7 +699,7 @@ class CannedResponsesView(discord.ui.View):
                 try:
                     text = await payment_info(self.api, self.channel)
                 except Exception as e:
-                    logger.error("[Tickets] Could not read the payments of %s: %s", self.channel.name, e)
+                    logger.error("[Tickets] Could not read the payments of %s: %s", self.channel.mention, e)
                     await interaction.followup.send("The API does not answer. Please try again later.", ephemeral=True)
                     return
             if not text:
@@ -757,7 +757,7 @@ class AddUserModal(discord.ui.Modal, title="Add User to Ticket"):
             await self.channel.send(f"Added {member.mention} to this ticket.")
             answer = "They can read this ticket and write in it now."
         except discord.HTTPException as e:
-            logger.warning("[Tickets] Could not add %s to %s: %s", written[1], self.channel.name, e)
+            logger.warning("[Tickets] Could not add %s to %s: %s", written[1], self.channel.mention, e)
             if e.status in (400, 404):  # a number that is too big for an ID is a 400
                 answer = "User not found in this server."
             elif e.status == 403:
@@ -1119,7 +1119,7 @@ class BoosterCog(BaseCog):
             return  # Its last round has to end first, or the channel would offer the order twice
 
         logger.info("[OrderCheck] Posting order %s for roll...", number)
-        logger.debug("[OrderCheck] Guild found: %s, Channel ID: %s", guild.name, Config.ORDER_CHANNEL_ID)
+        logger.debug("[OrderCheck] Guild found: %s, Channel: <#%s>", guild.name, Config.ORDER_CHANNEL_ID)
 
         if await self._close_payment_ticket(
             guild, order,
@@ -1162,7 +1162,7 @@ class BoosterCog(BaseCog):
 
         # Only the bot has the ticket of the booster. The backend tells the customer that it starts.
         await self._dm_ready(booster, now, f"Order **{number}** payment is confirmed and ready!", ticket_channel)
-        logger.info("[OrderCheck] Started pre-assigned order %s with booster %s", number, booster.display_name)
+        logger.info("[OrderCheck] Started pre-assigned order %s with booster %s", number, booster.id)
 
     async def _dm_ready(
         self, booster: discord.Member, order: dict, text: str, ticket_channel: discord.TextChannel | None,

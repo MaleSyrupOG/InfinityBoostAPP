@@ -192,8 +192,8 @@ def require_permission(permission: str):
         if has_permission(admin, permission):
             return admin
         logger.warning(
-            "Permission denied: user %s (%s) missing %s",
-            admin.discord_username, admin.id, permission,
+            "Permission denied: user %s missing %s",
+            admin.id, permission,
         )
         raise HTTPException(
             status_code=403,

@@ -1,4 +1,4 @@
-FROM node:22-alpine AS builder
+FROM node:22.24.0-alpine@sha256:83d923b3c7447fd998cbada9d918d67f64efc7375a104f4ce681f0e8cd496400 AS builder
 
 WORKDIR /app
 
@@ -31,21 +31,18 @@ COPY . .
 RUN npm run build
 
 # Production stage - serve static files
-FROM node:22-alpine
+FROM node:22.24.0-alpine@sha256:83d923b3c7447fd998cbada9d918d67f64efc7375a104f4ce681f0e8cd496400
 
 WORKDIR /app
 
 # Install serve for static file serving (pinned version)
-RUN npm install -g serve@14.2.4
+RUN npm install -g serve@14.2.8
 
 # Create non-root user
 RUN addgroup -S appgroup && adduser -S appuser -G appgroup
 
-# Copy built files from builder
+# Copy built files from builder. serve.json is with them: the build writes in it the address of the API (vite.config.ts)
 COPY --from=builder --chown=appuser:appgroup /app/dist ./dist
-
-# Copy serve config into served directory (cache-control headers)
-COPY --chown=appuser:appgroup serve.json ./dist/serve.json
 
 # Switch to non-root user
 USER appuser
@@ -53,5 +50,5 @@ USER appuser
 # Expose port
 EXPOSE 3000
 
-# Serve static files (serve.json in CWD provides cache-control headers)
+# Serve static files (serve.json provides the headers)
 CMD ["serve", "-s", "dist", "-l", "3000"]

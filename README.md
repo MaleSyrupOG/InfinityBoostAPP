@@ -105,7 +105,7 @@ flowchart LR
 | Bot, [`bot/`](bot) | Python 3.12, discord.py 2.7 |
 | Data | PostgreSQL 15, and Redis 7.4 for sessions and cache |
 | Addon, [`addon/`](addon) | Lua, for version 12.1.7 of the game. [`scripts/addon_zip.py`](scripts/addon_zip.py) makes its zip. [`companion/`](companion) is a small Windows app, in Python 3.12 or newer, that copies the live orders, to paste them in it |
-| Monitoring, [`monitoring/`](monitoring) | Prometheus 3.4, Grafana 11.7 |
+| Monitoring, [`monitoring/`](monitoring) | Prometheus 3.13, Grafana 12.4 |
 | Tests | pytest 9.0, Playwright 1.59, GitHub Actions |
 
 Everything runs with Docker Compose. [`whitelabel/`](whitelabel) adds a copy for another community next to the first one, with
@@ -154,6 +154,8 @@ npx playwright install chromium
 npx playwright test --config playwright.mock.config.ts
 ```
 
+`python3 local/server_check.py` starts a real installation from nothing in containers of its own, and takes them away at the end.
+
 On Windows, with the demo prepared, the first two are `.\local\windows.ps1 -Action test` and `-Action test-bot` in PowerShell 7.
 
 ## Run it
@@ -191,8 +193,10 @@ the data. [local/README.md](local/README.md) (in Spanish) continues with a team 
 
 ### A real installation
 
-You need a Linux server with Docker and Compose v2 (the containers are limited to about 3 GB of memory in total), a domain with HTTPS,
-and a Discord server. The API refuses a website on `localhost`: to try the app at home, use the demo.
+You need a Linux server with 4 GB of memory (the containers use about half a GB when nobody is there, and can never use more than 3 GB in
+total), Docker with Compose v2, a domain, and a Discord server. The API refuses a website on `localhost`: to try the app at home, use the demo.
+[A check](local/server_check.py) that the pipeline runs follows these steps from nothing, with invented settings: it opens the website from
+outside, makes a copy of the data, loses the server and brings it back.
 
 **1. Discord.** In the [Developer Portal](https://discord.com/developers/applications), create an application with a bot.
 
@@ -201,8 +205,8 @@ and a Discord server. The API refuses a website on `localhost`: to try the app a
 - Invite the bot with the scopes `bot` and `applications.commands`. It creates channels and gives roles, so **Administrator** is the
   simplest permission. Its own role has to be above the booster and advertiser roles.
 
-**2. Settings.** Copy `.env.example` to `.env` in the root of the repository and fill in these. To copy the ID of a server, a channel or a
-role, turn on **Developer Mode** in Discord (User Settings > Advanced) and right-click it.
+**2. Settings.** In the root of the repository, `install -m 600 .env.example .env` makes a file that only you can read. Fill in these. To
+copy the ID of a server, a channel or a role, turn on **Developer Mode** in Discord (User Settings > Advanced) and right-click it.
 
 | Variable | Value |
 |----------|-------|
@@ -211,36 +215,37 @@ role, turn on **Developer Mode** in Discord (User Settings > Advanced) and right
 | `ORDER_CHANNEL_ID`, `TICKET_CATEGORY_ID` | The channel for rolls and the category for tickets |
 | `ADMIN_ROLE_ID`, `BOOSTER_ROLE_ID`, `ADVERTISER_ROLE_ID` | The roles in your server |
 | `OWNER_DISCORD_ID` | [Your own ID](#the-owner-and-the-first-admins) |
-| `SECRET_KEY`, `BOT_API_KEY`, `DB_PASSWORD`, `APP_DB_PASSWORD`, `REDIS_PASSWORD` | A different `openssl rand -hex 32` for each |
-| `GRAFANA_ADMIN_PASSWORD` | Another one |
+| `SECRET_KEY`, `BOT_API_KEY`, `METRICS_KEY`, `DB_PASSWORD`, `APP_DB_PASSWORD`, `REDIS_PASSWORD`, `GRAFANA_ADMIN_PASSWORD` | A different `openssl rand -hex 32` for each |
 | `FRONTEND_URL`, `DISCORD_REDIRECT_URI` | `https://yourdomain.com` and the redirect from step 1 |
 | `VITE_API_URL`, `VITE_WS_URL` | `https://api.yourdomain.com` and `wss://api.yourdomain.com`, in this same file |
 | `DISCORD_INVITE_URL` | An invitation to your server that never expires |
+| `ALERTS_DISCORD_WEBHOOK_URL` | Where the [alarms](#alarms) go: a webhook of a channel that only the admins read |
 
 The other channels, e-mail and push notifications are optional, and [`.env.example`](.env.example) explains each one. Leave empty the
-ones you do not use: the bot does not start with the example text in place of a channel ID.
+ones you do not use. Keep a copy of the file where you keep your passwords: the copies of the data do not have it.
 
-**3. Start.** PostgreSQL needs a certificate, and the tables are created before the first start:
+**3. Start.** PostgreSQL needs a certificate. The last command builds everything, makes the tables and ends when every part answers:
 
 ```bash
 mkdir -p postgres/ssl
 openssl req -x509 -newkey rsa:2048 -nodes -days 3650 -subj "/CN=db" \
   -keyout postgres/ssl/server.key -out postgres/ssl/server.crt
 
-docker compose build
-docker compose up -d --wait db redis
-docker compose run --rm --no-deps -v "$PWD/backend/alembic:/app/alembic:ro" \
-  -e DATABASE_URL="postgresql+asyncpg://postgres:$(grep '^DB_PASSWORD=' .env | cut -d= -f2-)@db:5432/wow_pos" \
-  backend alembic upgrade head
-docker compose up -d
+docker compose up -d --build --wait
 ```
 
-To update later, pull the new code and repeat the four `docker compose` commands. If the API has more than one proxy
-in front, without counting Cloudflare, or a Cloudflare Tunnel that goes to a proxy of this server, write `TRUSTED_PROXY_COUNT` or
-`BEHIND_CLOUDFLARE` before that: the next step says how.
+**4. Domain.** Every port listens only on the server itself, so something has to bring in the visitors. The shortest way is
+[Caddy](https://caddyserver.com/docs/install), which gets the certificates by itself: point `yourdomain.com` and `api.yourdomain.com` to the
+server in your DNS, write them in [`proxy/Caddyfile`](proxy/Caddyfile), copy it to `/etc/caddy/Caddyfile` and run `systemctl reload caddy`.
+In the firewall, only SSH and the ports 80 and 443 are open.
 
-**4. Domain.** Every port listens only on the server itself. Point a reverse proxy or a tunnel from `yourdomain.com` to `localhost:3000`
-and from `api.yourdomain.com` to `localhost:8000`, with WebSocket. Grafana is at `localhost:3001/grafana/`.
+With another reverse proxy or a tunnel, do the same as that file: `yourdomain.com` goes to `localhost:3000` and `api.yourdomain.com` to
+`localhost:8000`, http goes to https in both, files of 11 MB and WebSocket get in, and `/bot/`, `/booster-payments/bot/`, `/metrics` and the
+header `X-Bot-Key` do not. nginx has to send `Host` and `X-Forwarded-Proto $scheme` too, and not to write the addresses of `/uploads/` in
+its log: they open private files for some minutes. With Cloudflare in front, turn on **Always Use HTTPS**.
+
+Grafana and Prometheus are only for you. From your computer, `ssh -L 3001:localhost:3001 you@your-server` opens Grafana at
+<http://localhost:3001/grafana/>, with the user `admin`.
 
 The API limits the requests and the live pages of each address, and reads it in what the proxy adds to `X-Forwarded-For`. A Cloudflare
 Tunnel and Caddy add it by themselves; nginx needs `proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;`. If there is another proxy
@@ -248,11 +253,71 @@ in front of yours that is not Cloudflare, write in `TRUSTED_PROXY_COUNT` how man
 front of nginx. Caddy also needs that one in its `trusted_proxies`, or it drops the address that it wrote. With a Cloudflare Tunnel that goes to
 your proxy, and not straight to the API, write `BEHIND_CLOUDFLARE=true`.
 
-The API takes files of up to 10 MB, and refuses anything larger than 11 MB before it reads it. Give the proxy the same limit: nginx takes 1 MB if
-nobody says it (`client_max_body_size 11m;`), and Caddy anything (`request_body` with `max_size 11MB`).
+The API takes files of up to 10 MB, and refuses anything larger than 11 MB before it reads it. nginx takes 1 MB if nobody says it: give it the
+same limit, `client_max_body_size 11m;`.
+
+**5. Copies.** The gold, the balances and the files of the disputes are only on this server. Make the first copy, and write in
+`/etc/cron.d/infinityboost` the line that makes one every night, with the folder where you have the repository:
+
+```bash
+sudo sh scripts/backup.sh
+```
+
+```
+0 4 * * * root sh /opt/InfinityBoostAPP/scripts/backup.sh 2>&1 | logger -t infinityboost-copy
+```
+
+Each copy is a folder of `/var/backups/infinityboost` that only root can read, with every database and every file, and it is kept for 30
+days (`BACKUP_DIR` and `BACKUP_DAYS` change both). The script reads the copy back before it says that there is one, and deletes the old ones
+only then. That folder is on the same disk: send it to another machine too, encrypted if it is not yours.
 
 Before the first order, create a service in **Catalog > Services**, and write in **Payments > Gold Receivers** which character receives the
 gold. An order waits while its region and faction have none.
+
+### Updates
+
+A copy first, and then the new code. The tables are brought up to date before the API starts. The last command is for the alarms, which
+Prometheus and Grafana read only when they are made:
+
+```bash
+sudo sh scripts/backup.sh && git pull && docker compose up -d --build --wait
+docker compose up -d --wait --no-deps --force-recreate prometheus grafana
+```
+
+Once a month, look for new versions of what the app is made with, also when the app itself has none: an old one can have known holes.
+
+- **Images.** `git grep -hoE '[a-z/]+:[^ ]+@sha256:[0-9a-f]+' | sort -u` lists them. For each one, look on [Docker Hub](https://hub.docker.com) for
+  the last version of the same line, such as 15.x for PostgreSQL, and ask for its hash with `docker buildx imagetools inspect postgres:15.20-alpine`.
+  Write both in every file that has the old one: the tests say if one is missing.
+- **Libraries.** `npm audit --omit=dev` in `frontend/`, and `pipx run pip-audit --require-hashes -r requirements.txt` in `backend/` and in `bot/`, which the
+  pipeline runs too. To change one, write it in `requirements.in` and run the command that is at the top of `requirements.txt`.
+- **The server.** `apt update && apt upgrade`, with Docker and Caddy in it. Then restart it if it asks for it: everything starts by itself.
+
+### Bring a copy back
+
+On a new server, follow the steps 1 and 2 with the `.env` that you kept, make the certificate of the step 3, and then:
+
+```bash
+sudo sh scripts/restore.sh /var/backups/infinityboost/2026-12-31T040000Z
+docker compose up -d --build --wait
+```
+
+It writes over nothing. To go back to a copy on the same server, first take away what there is, once you know that you have a good copy: `docker
+compose down`, and `docker volume rm` with the two volumes that end in `postgres_data` and `uploads_data` (`docker volume ls` lists them). With
+[copies for clients](whitelabel/README.md), first `docker rm -f <id>_backend <id>_bot <id>_frontend` for each one, and take away its
+`generated_<id>_uploads` too: their data is in the same copy, and `./whitelabel/cli.sh update <id>` starts each one again afterwards.
+
+If the new code was the problem, go back to the one of before too, with `git checkout`. Afterwards everything that was done after that copy is
+gone: delete again whoever asked for it since then, and tell the people whose gold moved.
+
+### Alarms
+
+Grafana sends to `ALERTS_DISCORD_WEBHOOK_URL` what needs you: the API or one of its parts (the database, Redis, the bot) does not work, many
+requests fail or are slow, the disk is almost full, or there is no good copy of the last day. [`monitoring/`](monitoring) has the rules. Without
+that setting they are only in Grafana, and its log says so.
+
+Nothing on the server can say that the whole server is off. Ask a service outside, such as [UptimeRobot](https://uptimerobot.com), to look at
+`https://api.yourdomain.com/health` every few minutes.
 
 ### The owner and the first admins
 

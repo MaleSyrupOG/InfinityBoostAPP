@@ -1,4 +1,4 @@
-FROM postgres:15-alpine@sha256:fceb6f86328c36f2438fae3b851b0cc57c4a7e69a58c866d9ce24281f2cf0c9c
+FROM postgres:15.20-alpine@sha256:9b8a3e9df409af98166c2faa940273f65a7a09fe4d5639c12027106aaaf3f8c1
 
 # Copy SSL certificates
 COPY ssl/server.crt /var/lib/postgresql/ssl/server.crt

@@ -13,7 +13,8 @@ import pytest
 from fastapi.routing import APIRoute
 
 import app as package
-from app.config import get_settings
+from app import main
+from app.config import Settings, get_settings
 from app.main import app
 from app.middleware import BoundedRateLimiter, is_bot_key
 from app.models.order import OrderStatus
@@ -26,16 +27,44 @@ pytestmark = pytest.mark.asyncio(loop_scope="session")
 WEB = "https://infinityboost.me"
 
 
-async def test_the_web_can_read_when_to_ask_again(client, monkeypatch):
+def _origins(web: str, **values) -> list[str]:
+    required = {"database_url": "postgresql+asyncpg://u:p@localhost/x", "bot_api_key": "k", "secret_key": "s"}
+    return main.origins_of_the_web(Settings(_env_file=None, **required, frontend_url=web, **values))
+
+
+async def test_only_the_website_of_this_installation_can_call_the_api():
+    """A copy for another community has its own address, and does not know the one of ours."""
+    for web in ("https://boost.example", "https://boost.example/", "https://www.boost.example"):
+        assert _origins(web) == ["https://boost.example", "https://www.boost.example"]
+    assert _origins("http://localhost:3000") == []
+    assert "http://localhost:5173" in _origins("http://localhost:3000", debug=True)
+
+
+async def test_the_api_names_no_other_address(client):
+    """It has no pages: what its answers let a browser load is what comes from itself."""
+    policy = (await client.get("/health")).headers["Content-Security-Policy"]
+
+    assert "://" not in policy and "default-src 'self'" in policy
+
+
+@pytest.fixture
+def the_web():
+    """The tests have none in their settings."""
+    main.allowed_origins.append(WEB)
+    yield WEB
+    main.allowed_origins.remove(WEB)
+
+
+async def test_the_web_can_read_when_to_ask_again(the_web, client, monkeypatch):
     await client.get("/no-page")  # the first request makes the limiter
     monkeypatch.setattr(BoundedRateLimiter.get_instance(), "requests_per_minute", 1)
     BoundedRateLimiter.get_instance().requests.clear()
 
-    answers = [await client.get("/auth/me", headers={"Origin": WEB}) for _ in range(2)]
+    answers = [await client.get("/auth/me", headers={"Origin": the_web}) for _ in range(2)]
 
     assert [one.status_code for one in answers] == [401, 429]
     assert answers[1].headers["Retry-After"] == "60"
-    assert answers[1].headers["Access-Control-Allow-Origin"] == WEB
+    assert answers[1].headers["Access-Control-Allow-Origin"] == the_web
     assert answers[1].headers.get("Access-Control-Expose-Headers") == "Retry-After"
 
 
@@ -107,12 +136,21 @@ async def test_the_bot_is_never_stopped(path, answer, bot_client, client, three_
     assert await _asks(client, "GET", "/no-page") == [404] * 3 + [429] * 2
 
 
-async def test_neither_is_the_monitoring(client, three_a_minute):
-    """With its key where Prometheus writes it. Only there: it is no key for the rest."""
-    bearer = {"Authorization": f"Bearer {KEY}"}
+@pytest.fixture
+def its_key(monkeypatch) -> dict[str, str]:
+    monkeypatch.setattr(get_settings(), "metrics_key", "m" * 64)
+    return {"Authorization": f"Bearer {'m' * 64}"}
 
-    assert await _asks(client, "GET", "/metrics", bearer) == [200] * 5
-    assert await _asks(client, "GET", "/metrics", {"Authorization": f"Bearer {KEY}x"}) == [401] * 3 + [429] * 2
+
+async def test_neither_is_the_monitoring(client, its_key, three_a_minute):
+    """With its key where Prometheus writes it. Only there: it is no key for the rest."""
+    assert await _asks(client, "GET", "/metrics", its_key) == [200] * 5
+    assert await _asks(client, "GET", "/no-page", its_key) == [404] * 3 + [429] * 2
+
+
+@pytest.mark.parametrize("sent", ["m" * 63, KEY], ids=["another one", "the one of the bot"])
+async def test_the_numbers_are_only_for_its_key(sent, client, its_key, three_a_minute):
+    assert await _asks(client, "GET", "/metrics", {"Authorization": f"Bearer {sent}"}) == [401] * 3 + [429] * 2
 
 
 # ------------------------------------------------------------------------------------------------- what a key is

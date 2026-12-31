@@ -230,7 +230,7 @@ async def handle_order_created(request):
         )
 
         if payment_channel:
-            logger.info("[Webhook] Created payment ticket for %s: %s", order_number, payment_channel.id)
+            logger.info("[Webhook] Created payment ticket for %s: <#%s>", order_number, payment_channel.id)
             return web.json_response({"success": True, "channel_id": str(payment_channel.id)})
         else:
             return web.json_response({"error": "Failed to create payment ticket"}, status=500)
@@ -298,7 +298,7 @@ async def handle_notification(request):
         data = await request.json()
         discord_id = data.get("discord_id")
 
-        logger.info("[Webhook] Notification for %s: %s", discord_id, data.get("title"))
+        logger.info("[Webhook] Notification for %s", discord_id)
 
         if not discord_id:
             return web.json_response({"error": "No discord_id provided"}, status=400)
@@ -683,7 +683,7 @@ async def handle_dispute_created(request):
         description = data.get("description")
         priority = data.get("priority", 1)
 
-        logger.info("[Webhook] Creating dispute ticket for %s: %s", order_number, subject)
+        logger.info("[Webhook] Creating dispute ticket for %s", order_number)
 
         guild = _bot.get_guild(Config.GUILD_ID)
         if not guild:
@@ -819,7 +819,7 @@ async def handle_dispute_created(request):
                     "Please provide any additional information or evidence that may help resolve this issue."
                 )
 
-            logger.info("[Webhook] Created dispute ticket for %s: %s", order_number, channel.id)
+            logger.info("[Webhook] Created dispute ticket for %s: <#%s>", order_number, channel.id)
             return web.json_response({"success": True, "channel_id": str(channel.id)})
 
         except discord.Forbidden:
@@ -847,11 +847,10 @@ async def handle_user_ban(request):
 
         data = await request.json()
         discord_id = data.get("discord_id")
-        discord_username = data.get("discord_username")
         ban = data.get("ban", True)  # True to ban, False to unban
         reason = data.get("reason", "Banned via web admin panel")
 
-        logger.info("[Webhook] %s user: %s (%s)", "Ban" if ban else "Unban", discord_username, discord_id)
+        logger.info("[Webhook] %s user: %s", "Ban" if ban else "Unban", discord_id)
 
         if not _validate_discord_id(discord_id):
             logger.warning("[Webhook] Invalid discord_id: %s", discord_id)
@@ -869,29 +868,29 @@ async def handle_user_ban(request):
                 member = guild.get_member(int(discord_id))
                 if member:
                     await member.ban(reason=reason, delete_message_days=0)
-                    logger.info("[Webhook] Banned member %s from server", discord_username)
+                    logger.info("[Webhook] Banned member %s from server", discord_id)
                 else:
                     # User not in server, ban by ID anyway (prevents rejoin)
                     user = await _bot.fetch_user(int(discord_id))
                     await guild.ban(user, reason=reason, delete_message_days=0)
-                    logger.info("[Webhook] Banned user %s from server (was not a member)", discord_username)
+                    logger.info("[Webhook] Banned user %s from server (was not a member)", discord_id)
             except discord.NotFound:
                 logger.warning("[Webhook] User %s not found", discord_id)
                 return web.json_response({"success": True, "message": "User not found in Discord"})
             except discord.Forbidden:
-                logger.error("[Webhook] Cannot ban %s - insufficient permissions", discord_username)
+                logger.error("[Webhook] Cannot ban %s - insufficient permissions", discord_id)
                 return web.json_response({"error": "Insufficient permissions to ban"}, status=403)
         else:
             # Unban the user
             try:
                 user = await _bot.fetch_user(int(discord_id))
                 await guild.unban(user, reason="Unbanned via web admin panel")
-                logger.info("[Webhook] Unbanned user %s", discord_username)
+                logger.info("[Webhook] Unbanned user %s", discord_id)
             except discord.NotFound:
                 logger.info("[Webhook] User %s was not banned", discord_id)
                 return web.json_response({"success": True, "message": "User was not banned"})
             except discord.Forbidden:
-                logger.error("[Webhook] Cannot unban %s - insufficient permissions", discord_username)
+                logger.error("[Webhook] Cannot unban %s - insufficient permissions", discord_id)
                 return web.json_response({"error": "Insufficient permissions to unban"}, status=403)
 
         return web.json_response({"success": True})
@@ -913,10 +912,9 @@ async def handle_user_kick(request):
 
         data = await request.json()
         discord_id = data.get("discord_id")
-        discord_username = data.get("discord_username")
         reason = data.get("reason", "Removed via web admin panel")
 
-        logger.info("[Webhook] Kick user: %s (%s)", discord_username, discord_id)
+        logger.info("[Webhook] Kick user: %s", discord_id)
 
         if not _validate_discord_id(discord_id):
             logger.warning("[Webhook] Invalid discord_id: %s", discord_id)
@@ -934,7 +932,7 @@ async def handle_user_kick(request):
 
             if member:
                 await member.kick(reason=reason)
-                logger.info("[Webhook] Kicked member %s from server", discord_username)
+                logger.info("[Webhook] Kicked member %s from server", discord_id)
             else:
                 logger.info("[Webhook] User %s is not a member of the server", discord_id)
                 return web.json_response({"success": True, "message": "User not in server"})
@@ -942,7 +940,7 @@ async def handle_user_kick(request):
             logger.info("[Webhook] User %s not found in server", discord_id)
             return web.json_response({"success": True, "message": "User not in server"})
         except discord.Forbidden:
-            logger.error("[Webhook] Cannot kick %s - insufficient permissions", discord_username)
+            logger.error("[Webhook] Cannot kick %s - insufficient permissions", discord_id)
             return web.json_response({"error": "Insufficient permissions to kick"}, status=403)
 
         return web.json_response({"success": True})
@@ -1051,7 +1049,7 @@ async def handle_dispute_resolved(request):
                         await asyncio.sleep(60)
                         try:
                             await channel.delete(reason=f"Dispute resolved for order {order_number}")
-                            logger.info("[Webhook] Deleted dispute channel %s", discord_channel_id)
+                            logger.info("[Webhook] Deleted dispute channel <#%s>", discord_channel_id)
                         except discord.HTTPException as e:
                             logger.warning("[Webhook] Error deleting channel: %s", e)
 
@@ -1174,7 +1172,7 @@ async def handle_payment_confirmed(request):
         team_orders = data.get("team_orders", [])
         payment_code = data.get("payment_code")
 
-        logger.info("[Webhook] Payment confirmed: %s - %sg for booster %s", payment_code, amount, booster_discord_id)
+        logger.info("[Webhook] Payment confirmed: %sg for booster %s", amount, booster_discord_id)
 
         if not booster_discord_id:
             return web.json_response({"error": "No booster_discord_id provided"}, status=400)
@@ -1243,7 +1241,7 @@ async def handle_payout_confirmed_admin(request):
         payment_code = data.get("payment_code")
         orders_updated = data.get("orders_updated", 0)
 
-        logger.info("[Webhook] Payout confirmed by booster, notifying admin %s: %s", admin_discord_id, payment_code)
+        logger.info("[Webhook] Payout confirmed by booster, notifying admin %s", admin_discord_id)
 
         if not admin_discord_id:
             return web.json_response({"error": "No admin_discord_id provided"}, status=400)
@@ -1288,7 +1286,7 @@ async def handle_payment_stale(request):
         hours_stale = data.get("hours_stale", 0)
         booster_name = data.get("booster_name", "Unknown")
 
-        logger.info("[Webhook] Stale payment alert: %s - %sg (%sh)", payment_code, amount, hours_stale)
+        logger.info("[Webhook] Stale payment alert: %sg (%sh)", amount, hours_stale)
 
         # DM booster reminder
         delivered = True
@@ -1351,7 +1349,7 @@ async def handle_payment_flagged(request):
         payment_code = data.get("payment_code")
         reason = data.get("reason", "No reason given")
 
-        logger.info("[Webhook] Payment flagged: %s by %s - reason: %s", payment_code, booster_name, reason)
+        logger.info("[Webhook] Payment flagged by its booster: %sg", amount)
 
         delivered = False
         if admin_discord_id:
@@ -1618,7 +1616,7 @@ async def handle_sla_alert(request):
             try:
                 channel = _bot.get_channel(sla_channel_id)
                 if not channel:
-                    logger.error("[SLA] Channel %s not found in cache", sla_channel_id)
+                    logger.error("[SLA] Channel <#%s> not found in cache", sla_channel_id)
                 else:
                     embed = discord.Embed(
                         title=f"{emoji} {title}: {breach_type.capitalize() if breach_type else 'Unknown'}",

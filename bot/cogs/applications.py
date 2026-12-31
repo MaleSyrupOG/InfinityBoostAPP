@@ -125,16 +125,16 @@ async def welcome(client: discord.Client, guild: discord.Guild, discord_id: str,
     if role:
         try:
             await member.add_roles(role, reason=f"{name} application approved")
-            logger.info("[Applications] Added the role %s to %s", name, member)
+            logger.info("[Applications] Added the role %s to %s", name, member.id)
         except Exception as e:
-            logger.error("[Applications] Could not add the role %s to %s: %s", name, member, e)
+            logger.error("[Applications] Could not add the role %s to %s: %s", name, member.id, e)
     try:
         api = client.shared_api
         await member.send(embed=await (_advertiser_guide(api, discord_id) if advertiser else _booster_guide(api)))
-        logger.info("[Applications] Welcomed %s", member)
+        logger.info("[Applications] Welcomed %s", member.id)
         return True
     except Exception as e:
-        logger.warning("[Applications] Could not welcome %s: %s", member, e)
+        logger.warning("[Applications] Could not welcome %s: %s", member.id, e)
         return False
 
 
@@ -388,7 +388,7 @@ class ApplicationsCog(BaseCog):
             except Exception:
                 self._looked_in.discard(channel.id)  # it can be there, if only the answer of Discord was lost
                 raise
-            logger.info("[Applications] Showed %s in %s", app_id, channel.name)
+            logger.info("[Applications] Showed %s in %s", app_id, channel.mention)
         await self._tell_api(app_id, advertiser)
 
     async def _tell_api(self, app_id: str, advertiser: bool) -> None:

@@ -4,7 +4,13 @@ Deploy branded clones of the Infinity Boost platform for new clients.
 
 ## Prerequisites
 
-- `yq` installed: `sudo wget -qO /usr/local/bin/yq https://github.com/mikefarah/yq/releases/latest/download/yq_linux_amd64 && sudo chmod +x /usr/local/bin/yq`
+- `yq` installed:
+
+  ```bash
+  wget -qO yq https://github.com/mikefarah/yq/releases/download/v4.55.1/yq_linux_amd64
+  echo "6e92be74575f4a03255b0aff9f7fcba37071a26c955387d4f62ca21ed4e190e9  yq" | sha256sum -c && sudo install yq /usr/local/bin/yq
+  ```
+
 - Docker and Docker Compose
 - Access to the shared Postgres container (`wow_pos_db`)
 
@@ -46,7 +52,8 @@ export DB_PASSWORD="..."      # postgres superuser password
 
 ### 4. Configure DNS
 
-Point `oblivionboost.gg` and `api.oblivionboost.gg` to the VPS via Cloudflare Tunnel.
+Point `oblivionboost.gg` and `api.oblivionboost.gg` to the VPS, with the same rules as the main website: the step 4 of the
+[README](../README.md) says what gets in and what does not.
 
 ## Commands
 
@@ -98,10 +105,12 @@ every update makes that file again.
 After pulling new code:
 
 ```bash
-cd /root/InfinityBoostAPP
+cd /opt/InfinityBoostAPP
+sudo sh scripts/backup.sh  # the databases and the uploads of the tenants are in it too
 git pull origin main
 # Update Infinity Boost (existing)
-docker compose up -d --build backend bot frontend
+docker compose up -d --build --wait
+docker compose up -d --wait --no-deps --force-recreate prometheus grafana
 # Update all white-label tenants, and bring the database of each one up to date with the backend that was just built, before it starts
 ./whitelabel/cli.sh update-all --migrate
 ```

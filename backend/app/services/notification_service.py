@@ -112,7 +112,7 @@ async def in_the_bell(
             "created_at": notification.created_at.isoformat(),
         }}, user_id)
     except Exception:
-        logger.warning("Could not tell somebody on the web: %s", title, exc_info=True)
+        logger.warning("Could not tell somebody on the web: %s", notification_type.value, exc_info=True)
     return notification
 
 

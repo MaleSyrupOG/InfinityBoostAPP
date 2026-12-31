@@ -307,8 +307,8 @@ nova         novaboost.io        stopped   0/3          nova_db (12MB)
 ### 8.1 Code Update (All Tenants)
 
 ```bash
-ssh root@91.98.234.106
-cd /root/InfinityBoostAPP
+ssh you@your-server
+cd /opt/InfinityBoostAPP
 git pull origin main
 
 # Update Infinity Boost (existing)

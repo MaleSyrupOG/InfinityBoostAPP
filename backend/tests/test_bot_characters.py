@@ -1,6 +1,7 @@
 """Tests for bot character linking and verification endpoints."""
 
 import asyncio
+import uuid
 
 import pytest
 from fastapi import HTTPException
@@ -311,7 +312,7 @@ class TestAdminLink:
 class TestUnlinkCharacter:
     """DELETE /bot/characters/{discord_id}"""
 
-    async def test_unlink_existing(self, bot_client):
+    async def test_unlink_existing(self, bot_client, caplog):
         discord_id = f"unlink_{__import__('uuid').uuid4().hex[:8]}"
         await bot_client.post(
             "/bot/characters/link",
@@ -323,9 +324,12 @@ class TestUnlinkCharacter:
                 "faction": "Horde",
             },
         )
-        resp = await bot_client.delete(f"/bot/characters/{discord_id}")
+        with caplog.at_level("INFO"):
+            resp = await bot_client.delete(f"/bot/characters/{discord_id}")
         assert resp.status_code == 200
         assert resp.json()["detail"] == "Character unlinked"
+        written, = [line for line in caplog.messages if line.startswith("Character unlinked: ")]
+        assert uuid.UUID(written.rpartition(" ")[2])  # which one, and not whose
 
         # Confirm deleted
         resp2 = await bot_client.get(f"/bot/characters/{discord_id}")

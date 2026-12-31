@@ -18,7 +18,7 @@ from app.services.booster_payouts import (
     OWED, jobs_of, names_of, open_payout_filter, open_payouts, owed_places, paid_orders, payout_order_ids, payouts_to_send, reservations,
     what_it_pays, what_opens_it,
 )
-from app.middleware import rate_limit_payment_mutations, verify_bot_key
+from app.middleware import rate_limit_payment_mutations, verify_bot_key, whose_address
 from app.services.auth import ACCOUNT_IS_SUSPENDED, get_current_user, get_admin_user, has_role
 from app.permissions import discord_admin, discord_permission, refuse_to_pay_oneself, require_permission, MANAGE_PAYMENTS
 from app.services.audit_service import log_audit_event
@@ -264,7 +264,7 @@ async def _prepare_payment(
         resource_type="booster_payment", resource_id=str(payment.id),
         details={"booster_id": str(booster.id), "booster_name": booster.discord_username,
                  "amount": payment.amount, "order_ids": order_ids, "bulk": bulk},
-        ip_address=request.client.host if request.client else None,
+        ip_address=whose_address(request),
     )
     return payment, booster
 
@@ -434,7 +434,7 @@ async def mark_sent(db: AsyncSession, payment: BoosterPayment, admin: User, requ
             "amount": payment.amount,
             **details,
         },
-        ip_address=request.client.host if request.client else None,
+        ip_address=whose_address(request),
     )
 
 
@@ -536,7 +536,7 @@ async def renew_expired_code(
         resource_type="booster_payment", resource_id=str(payment.id),
         details={"reason": "expired_receipt_code_renewed", "previous_status": previous,
                  "new_status": payment.status.value, "amount": payment.amount},
-        ip_address=request.client.host if request.client else None,
+        ip_address=whose_address(request),
     )
     await db.commit()
     await tell_sent(db, payment, background_tasks, admin)
@@ -583,7 +583,7 @@ async def cancel_payment(
             "amount": payment.amount,
             "reason": "admin_cancelled",
         },
-        ip_address=request.client.host if request.client else None,
+        ip_address=whose_address(request),
     )
 
     await db.commit()

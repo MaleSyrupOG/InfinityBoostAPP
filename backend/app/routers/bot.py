@@ -2411,7 +2411,7 @@ async def bot_invite_boosters(
             )
             await db.flush()  # Populate defaults (id, invited_at)
         except ValueError as exc:
-            logger.warning("Invite booster %s failed: %s", discord_id, exc)
+            logger.warning("Invite booster %s failed: %s", booster_user.id, exc)
             errors.append({"discord_id": discord_id, "error": str(exc) if isinstance(exc, AssemblyRuleError) else "Invitation failed"})
             continue
         guests.append((ob, booster_user))
@@ -2755,7 +2755,7 @@ async def bot_start_order(
     try:
         await assembly_service.start_order(db, order, lead_user.id)
     except ValueError as exc:
-        logger.warning("Start order %s failed: %s", order_number, exc)
+        logger.warning("Start order %s failed: %s", order_number, type(exc).__name__)  # not why: it can name somebody of the team
         raise HTTPException(status_code=400, detail=str(exc) if isinstance(exc, AssemblyRuleError) else "Cannot start order")
 
     # Save IDs before commit to avoid MissingGreenlet on lazy-load

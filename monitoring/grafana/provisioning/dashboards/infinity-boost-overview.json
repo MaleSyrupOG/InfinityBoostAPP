@@ -31,8 +31,8 @@
       "targets": [
         {
           "datasource": {"type": "prometheus", "uid": "prometheus"},
-          "expr": "sum(rate(http_requests_total[1m])) by (status)",
-          "legendFormat": "{{status}}",
+          "expr": "sum(rate(http_requests_total[1m])) by (status_code)",
+          "legendFormat": "{{status_code}}",
           "refId": "A"
         }
       ],
@@ -84,11 +84,17 @@
         {
           "datasource": {"type": "prometheus", "uid": "prometheus"},
           "expr": "active_connections",
-          "legendFormat": "active connections",
+          "legendFormat": "requests in progress",
           "refId": "A"
+        },
+        {
+          "datasource": {"type": "prometheus", "uid": "prometheus"},
+          "expr": "active_websocket_connections",
+          "legendFormat": "live pages",
+          "refId": "B"
         }
       ],
-      "title": "Active connections",
+      "title": "Requests in progress and live pages",
       "type": "timeseries"
     },
     {
@@ -103,13 +109,63 @@
       "targets": [
         {
           "datasource": {"type": "prometheus", "uid": "prometheus"},
-          "expr": "topk(10, sum(rate(http_requests_total[5m])) by (path))",
-          "legendFormat": "{{path}}",
+          "expr": "topk(10, sum(rate(http_requests_total[5m])) by (endpoint))",
+          "legendFormat": "{{endpoint}}",
           "refId": "A"
         }
       ],
       "title": "Top 10 endpoints by traffic",
       "type": "timeseries"
+    },
+    {
+      "datasource": {"type": "prometheus", "uid": "prometheus"},
+      "fieldConfig": {
+        "defaults": {
+          "color": {"mode": "thresholds"},
+          "mappings": [{"type": "value", "options": {"0": {"text": "Down"}, "1": {"text": "Works"}}}],
+          "thresholds": {"mode": "absolute", "steps": [{"color": "red", "value": null}, {"color": "green", "value": 1}]}
+        },
+        "overrides": []
+      },
+      "gridPos": {"h": 5, "w": 12, "x": 0, "y": 16},
+      "id": 5,
+      "options": {"colorMode": "background", "graphMode": "none", "reduceOptions": {"calcs": ["lastNotNull"]}, "textMode": "value_and_name"},
+      "targets": [
+        {
+          "datasource": {"type": "prometheus", "uid": "prometheus"},
+          "expr": "part_up",
+          "legendFormat": "{{part}}",
+          "refId": "A"
+        }
+      ],
+      "title": "What the API needs",
+      "type": "stat"
+    },
+    {
+      "datasource": {"type": "prometheus", "uid": "prometheus"},
+      "fieldConfig": {
+        "defaults": {
+          "color": {"mode": "thresholds"},
+          "mappings": [{"type": "value", "options": {"1": {"text": "Now"}}}],
+          "noValue": "None",
+          "thresholds": {"mode": "absolute", "steps": [{"color": "green", "value": null}, {"color": "red", "value": 1}]}
+        },
+        "overrides": []
+      },
+      "gridPos": {"h": 5, "w": 12, "x": 12, "y": 16},
+      "id": 6,
+      "options": {"colorMode": "value", "graphMode": "none", "reduceOptions": {"calcs": ["lastNotNull"]}, "textMode": "value_and_name"},
+      "targets": [
+        {
+          "datasource": {"type": "prometheus", "uid": "prometheus"},
+          "expr": "ALERTS{alertstate=\"firing\"}",
+          "instant": true,
+          "legendFormat": "{{says}}",
+          "refId": "A"
+        }
+      ],
+      "title": "Alarms",
+      "type": "stat"
     }
   ],
   "refresh": "30s",

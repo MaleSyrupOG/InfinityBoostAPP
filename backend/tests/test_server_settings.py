@@ -1,6 +1,8 @@
 """What docker-compose.yml gives to the backend and to the bot is what they read.
 
 A setting that is missing there does not fail: the piece uses the value written in its code, whatever the .env says.
+
+local/server_check.py starts the same file for real, from nothing.
 """
 
 from __future__ import annotations
@@ -12,11 +14,15 @@ import sys
 from pathlib import Path
 
 import pytest
+import yaml
 
 from app.config import Settings
+from app.database import engine
 
 REPOSITORY = Path(__file__).resolve().parents[2]  # in the container it is `/`, with these files (checks.yaml)
 COMPOSE = (REPOSITORY / "docker-compose.yml").read_text(encoding="utf-8")
+SERVER = yaml.safe_load(COMPOSE)["services"]
+DEMO = yaml.safe_load((REPOSITORY / "local" / "compose.yaml").read_text(encoding="utf-8"))["services"]
 
 # Whoever deploys does not choose these: the value of the code is the right one, or nothing reads it.
 OF_THE_CODE = {
@@ -46,6 +52,112 @@ def test_a_server_gives_each_piece_the_settings_that_it_reads(service):
     assert _read(service) - _given(service).keys() == OF_THE_CODE[service]
 
 
+def test_the_bot_cannot_open_the_database():
+    """It asks the API, where the rules and the Audit Log are."""
+    assert "DATABASE_URL" not in _given("bot")
+    assert "db" not in SERVER["bot"]["depends_on"]
+
+
+def test_the_monitoring_has_a_key_that_only_reads_its_numbers():
+    others = {"SECRET_KEY", "BOT_API_KEY", "DB_PASSWORD", "APP_DB_PASSWORD", "REDIS_PASSWORD", "DISCORD_BOT_TOKEN", "DISCORD_CLIENT_SECRET"}
+    for piece in ("prometheus", "grafana"):
+        assert not others & {*re.findall(r"\w+", yaml.safe_dump(SERVER[piece]))}, piece
+    assert SERVER["prometheus"]["environment"] == {"METRICS_KEY": SERVER["backend"]["environment"]["METRICS_KEY"]}
+
+
+REQUIRED = {
+    "DISCORD_CLIENT_ID", "DISCORD_CLIENT_SECRET", "DISCORD_BOT_TOKEN", "DISCORD_GUILD_ID", "SECRET_KEY", "BOT_API_KEY", "METRICS_KEY",
+    "DB_PASSWORD", "APP_DB_PASSWORD", "REDIS_PASSWORD", "GRAFANA_ADMIN_PASSWORD",
+}
+
+
+def test_nothing_starts_without_its_secrets():
+    """Compose says which one is missing. The example has none of them: a text there could be left as it is."""
+    asked = {name for name in REQUIRED if re.search(rf"\$\{{{name}:\?{name} must be set in \.env\}}", COMPOSE)}
+    example = dict(re.findall(r"^([A-Z_]+)=(.*)$", (REPOSITORY / ".env.example").read_text(encoding="utf-8"), re.M))
+
+    assert asked == REQUIRED
+    assert {name: value for name, value in example.items() if name in REQUIRED and value} == {}
+    # None of the others stops the bot, or looks like a value: it reads the IDs as numbers
+    assert {name: value for name, value in example.items() if value.startswith("your")} == {}
+
+
+def _images(services: dict) -> dict[str, str]:
+    """The image of each program, with its version: written in the file, or the first one of the Dockerfile that makes it."""
+    written = [one["image"] for one in services.values() if "@" in one.get("image", "")]
+    for piece in ("postgres", "backend", "bot", "frontend") if services is SERVER else ():
+        written += re.findall(r"^FROM (\S+:\S+)", (REPOSITORY / piece / "Dockerfile").read_text(encoding="utf-8"), re.M)
+    return {one.partition(":")[0]: one for one in written}
+
+
+def test_the_images_are_the_ones_of_the_demo():
+    """The pipeline starts that one, so they exist, and what is tested is what a server has."""
+    server, demo = _images(SERVER), _images(DEMO)
+
+    assert {"postgres", "redis", "prom/prometheus", "grafana/grafana"} <= server.keys() & demo.keys()
+    assert {name: server[name] for name in server.keys() & demo.keys()} == {name: demo[name] for name in server.keys() & demo.keys()}
+
+
+def test_what_looks_at_the_health_is_in_the_image():
+    """python:slim has neither wget nor curl. A check that cannot run is a piece that is never healthy, and the ones that wait for it."""
+    for name in ("backend", "bot"):
+        assert SERVER[name]["healthcheck"]["test"][:2] == ["CMD", "python"], name
+
+
+def test_the_tables_are_there_before_the_api_starts():
+    migrate = SERVER["migrate"]
+
+    assert migrate["command"] == "alembic upgrade head" and "./backend/alembic:/app/alembic:ro" in migrate["volumes"]
+    assert "//postgres:" in migrate["environment"]["DATABASE_URL"]  # app_user does not own them
+    assert migrate["depends_on"] == {"db": {"condition": "service_healthy"}} and migrate["restart"] == "no"
+    assert SERVER["backend"]["depends_on"]["migrate"] == {"condition": "service_completed_successfully"}
+
+
+def test_the_sessions_stay_when_redis_is_made_again():
+    redis = SERVER["redis"]
+
+    assert "redis_data:/data" in redis["volumes"] and "tmpfs" not in redis
+    assert "--appendonly yes" in redis["command"]
+
+
+def _megabytes(size: str) -> int:
+    number, unit = re.fullmatch(r"(\d+)(m|MB|g|GB)", size).groups()
+    return int(number) * (1024 if unit in ("g", "GB") else 1)
+
+
+def test_the_database_fits_in_its_memory():
+    said = dict(re.findall(r"-c (\w+)=(\S+)", SERVER["db"]["command"]))
+
+    assert _megabytes(said["shared_buffers"]) * 3 <= _megabytes(SERVER["db"]["deploy"]["resources"]["limits"]["memory"])
+    assert int(said["max_connections"]) > engine.pool.size() + engine.pool._max_overflow
+    assert said["log_error_verbosity"] == "terse"  # without it, an error writes the whole row in the log
+
+
+def test_no_log_grows_for_ever():
+    for name, piece in SERVER.items():
+        assert piece["logging"]["options"].keys() == {"max-size", "max-file"}, name
+        assert piece["deploy"]["resources"]["limits"]["memory"], name
+
+
+def test_grafana_starts_again_with_the_alarms_that_there_are_now(tmp_path):
+    """It reads a copy that its container makes when it starts, and the same container starts again when the server does."""
+    rules = tmp_path / "etc" / "provisioning" / "alerting" / "alarms.yml"
+    rules.parent.mkdir(parents=True)
+    (tmp_path / "etc" / "discord.yml").write_text("where they go")
+    script, = SERVER["grafana"]["command"]
+    for ours, here in (("$$", "$"), ("/etc/grafana", f"{tmp_path}/etc"), ("/tmp/provisioning", f"{tmp_path}/read"), ("exec /run.sh", "")):
+        assert ours in script
+        script = script.replace(ours, here)
+
+    for now in ("the first ones", "the ones of an update"):
+        rules.write_text(now)
+        subprocess.run(["sh", "-ec", script], check=True, env={**os.environ, "ALERTS_DISCORD_WEBHOOK_URL": "https://discord.test"})
+
+    assert {str(path.relative_to(tmp_path / "read")): path.read_text() for path in (tmp_path / "read").rglob("*.yml")} == {
+        "alerting/alarms.yml": "the ones of an update", "alerting/discord.yml": "where they go",
+    }
+
+
 def test_the_two_have_the_same_address_and_the_same_roles():
     backend, bot = _given("backend"), _given("bot")
     for name in ("FRONTEND_URL", "OWNER_DISCORD_ID", "ADMIN_ROLE_ID", "BOOSTER_ROLE_ID", "ADVERTISER_ROLE_ID", "BOT_API_KEY"):
@@ -72,8 +184,8 @@ def test_the_limits_and_what_is_in_front_of_the_server():
 
 @pytest.mark.parametrize("compose", ["docker-compose.yml", "local/compose.yaml"])
 def test_redis_takes_out_what_it_keeps_for_less_time_before_it_is_full(compose):
-    """The sessions last a week, and what is only kept to answer sooner, an hour at most. It does not write copies: they would go in the same
-    memory, and are lost with it."""
+    """The sessions last a week, and what is only kept to answer sooner, an hour at most. The server writes them down as they come
+    (test_the_sessions_stay_when_redis_is_made_again), and nobody makes a second copy of all of it."""
     text = (REPOSITORY / compose).read_text(encoding="utf-8")
     redis = re.search(r"^  redis:\n(.*?)(?=^  \w|^\w)", text, re.S | re.M)[1]
     command = re.search(r"^    command: (.+)$", redis, re.M)[1].translate(str.maketrans("", "", '[]",'))
@@ -112,7 +224,7 @@ def test_the_copy_of_a_client_has_its_own_owner():
     ]
 
     assert re.findall(r"^OWNER_DISCORD_ID=(.*)$", env, re.M) == ["__OWNER_DISCORD_ID__"]
-    given, = re.findall(r'-e "s\|__OWNER_DISCORD_ID__\|\$\{(\w+)\}\|g"', script)
+    given, = re.findall(r'"s\|__OWNER_DISCORD_ID__\|\$\{(\w+)\}\|g"', script)
     assert f'''  {given}="$(yq eval '.discord.owner_id // ""' "$yaml")"\n''' in script
     assert re.search(r"^discord:\n(?:  .*\n)*?  owner_id: ", example, re.M)
 
@@ -129,6 +241,16 @@ def test_the_copy_of_a_client_invites_to_their_own_server():
     assert "- VITE_DISCORD_INVITE_URL=__DISCORD_INVITE__\n" in compose
     # What the image does not name does not reach the pages
     assert given == set(re.findall(r"^ARG (\w+)$", image, re.M)) == set(re.findall(r"^ENV (\w+)=\$\1$", image, re.M))
+
+
+def test_a_copy_is_made_with_the_same_programs_as_the_app():
+    """What npm and the images are on the day of the build is not asked: two copies would not be the same app."""
+    for piece in ("backend", "bot", "frontend"):
+        ours = (REPOSITORY / piece / "Dockerfile").read_text(encoding="utf-8")
+        copy = (REPOSITORY / "whitelabel" / "templates" / f"Dockerfile.{piece}").read_text(encoding="utf-8")
+        assert {*re.findall(r"^FROM (\S+:\S+)", copy, re.M)} == {*re.findall(r"^FROM (\S+:\S+)", ours, re.M)}, piece
+        installs = [line for line in ours.splitlines() if line.startswith(("RUN npm", "COPY package"))]
+        assert [line for line in copy.splitlines() if line.startswith(("RUN npm", "COPY package"))] == installs, piece
 
 
 def test_the_database_of_a_copy_is_migrated_with_its_own_backend():
@@ -168,12 +290,14 @@ def cli(tmp_path):
             '[[ "${@: -1}" == FLUSHDB ]] && { [[ "$REDISCLI_AUTH" == a/b ]] && echo OK || echo "NOAUTH Authentication required."; exit; }\n'
             f'if [[ "$1 $2" == "container inspect" ]]; then grep "^${{@: -1}} " {tmp_path}/containers | cut -d" " -f2 | grep . ; fi\n'
         )
+        # What anybody in the server can read while it runs: the arguments
+        (tmp_path / "sed").write_text(f'#!/bin/bash\necho "$*" >> {tmp_path}/seen\nexec /usr/bin/sed "$@"\n')
         (tmp_path / "yq").write_text(
             f"#!{sys.executable}\nimport sys, yaml\npath, _, other = sys.argv[2].partition(' // ')\n"
             "found = yaml.safe_load(open(sys.argv[3]))\nfor key in path.strip('.').split('.'):\n    found = (found or {}).get(key)\n"
             "print(found if found is not None else other.strip('\"') if other else 'null')\n"
         )
-        for program in ("docker", "yq"):
+        for program in ("docker", "yq", "sed"):
             (tmp_path / program).chmod(0o755)
         done = subprocess.run(
             ["bash", "-c", f"source {REPOSITORY}/whitelabel/lib/{script}; {command}"], capture_output=True, text=True,
@@ -224,6 +348,31 @@ def test_each_copy_has_a_redis_database_of_its_own(cli, copies):
 
     assert first == {"one": 1, "two": 4, "three": 2}  # 0 is the one of Infinity Boost
     assert _redis_of(copies) == first  # the sessions of its people are in it
+
+
+def test_what_a_copy_has_written_is_only_for_its_owner(cli, copies, tmp_path):
+    here = copies({"one": 1})
+
+    cli(here + "generate_configs one", script="generate.sh")
+
+    made = copies.folder / "one" / ".generated"
+    secret = [path.name for path in made.iterdir() if "secret" in path.read_text()]
+    assert {".env", "bot.env"} <= {*secret}
+    assert {name: oct((made / name).stat().st_mode)[-3:] for name in secret} == {name: "600" for name in secret}
+    assert "__SECRET_KEY__" not in (made / ".env").read_text()
+    assert "secret" not in (tmp_path / "seen").read_text()  # nor in the list of what is running
+
+
+def test_the_bot_of_a_copy_has_what_it_reads_and_nothing_else(cli, copies):
+    cli(copies({"one": 1}) + "generate_configs one", script="generate.sh")
+
+    made = copies.folder / "one" / ".generated"
+    everything, of_the_bot = [dict(re.findall(r"^([A-Z_]+)=(.*)$", (made / name).read_text(), re.M)) for name in (".env", "bot.env")]
+    assert of_the_bot == {name: value for name, value in everything.items() if name in _read("bot")}
+    assert {"DISCORD_BOT_TOKEN", "BOT_API_KEY", "API_URL", "ORDER_CHANNEL_ID"} <= of_the_bot.keys()
+    assert not {"SECRET_KEY", "DATABASE_URL", "REDIS_URL", "DISCORD_CLIENT_SECRET", "VAPID_PRIVATE_KEY"} & of_the_bot.keys()
+    files = {name: piece.get("env_file") for name, piece in yaml.safe_load((made / "docker-compose.yml").read_text())["services"].items()}
+    assert files == {"backend": f"{made}/.env", "bot": f"{made}/bot.env", "frontend": None}
 
 
 def test_a_copy_can_choose_its_redis_database(cli, copies):
@@ -296,6 +445,16 @@ def test_each_copy_is_a_project_of_its_own(cli):
     ]
     scripts = {path.name: path.read_text(encoding="utf-8") for path in (REPOSITORY / "whitelabel" / "lib").glob("*.sh")}
     assert {name: script.count("docker compose") for name, script in scripts.items() if "docker compose" in script} == {"common.sh": 1}
+
+
+def test_the_copies_find_the_database_and_redis_after_they_are_made_again(cli):
+    """Compose joins the new containers only to the network of their own project. In the test the network of the copies exists."""
+    assert cli("ensure_network") == [
+        "network inspect whitelabel_net", "network connect whitelabel_net wow_pos_db", "network connect whitelabel_net wow_pos_redis",
+    ]
+    for name in ("create.sh", "update.sh"):
+        script = (REPOSITORY / "whitelabel" / "lib" / name).read_text(encoding="utf-8")
+        assert script.index("  ensure_network\n") < script.index("migrate_tenant "), name
 
 
 def test_a_copy_of_before_leaves_its_old_containers_and_nobody_elses(cli):

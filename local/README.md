@@ -146,6 +146,8 @@ La prueba del bot ejecuta doce comandos con interacciones simuladas y la API loc
 
 `test` ejecuta pytest en el proyecto separado `infinityboost-checks`, con PostgreSQL y Redis temporales. Las pruebas reinicializan la base de pruebas. No establezcas TEST_DATABASE_URL con datos que quieras conservar.
 
+`python3 local/server_check.py`, en Linux o en la distribución WSL, prueba la instalación de verdad, la del `docker-compose.yml` de la raíz, en un proyecto propio que borra al terminar. No publica puertos, no sale a Internet y no toca la demo ni lee ningún `.env`. Sigue los pasos del README desde cero, entra desde fuera con HTTPS por el ejemplo de Caddy, para la base de datos y Redis para ver que los avisos llegan, hace una copia de los datos, lo borra todo y lo recupera. Tarda unos ocho minutos y el pipeline también la ejecuta. Discord es simulado.
+
 `test-bot` ejecuta las pruebas del bot en ese mismo proyecto, sin base de datos ni conexión a Discord. No la lances a la vez que `test`: las dos acciones retiran el proyecto al terminar.
 
 Para las pruebas web, desde `frontend`, con Node 22 instalado y los servicios locales iniciados, ejecuta lo siguiente.

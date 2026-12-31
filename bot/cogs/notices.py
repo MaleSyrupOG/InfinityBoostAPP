@@ -58,7 +58,7 @@ async def call_admins(channel: discord.TextChannel | None, notice: dict, message
             allowed_mentions=discord.AllowedMentions(everyone=False, roles=True, users=False),
         )
     except discord.HTTPException as e:
-        logger.warning("[Notices] Could not tell the admins in %s: %s", channel.name, e)
+        logger.warning("[Notices] Could not tell the admins in %s: %s", channel.mention, e)
         return False
     return True
 
@@ -138,7 +138,7 @@ class NoticesCog(BaseCog):
                 try:
                     await self.say(notice)
                 except Exception as e:
-                    logger.error("[Notices] Could not say %s: %s", notice["title"], e, exc_info=True)
+                    logger.error("[Notices] Could not say %s: %s", notice["notice_id"], e, exc_info=True)
         except Exception as e:
             logger.error("[Notices] Could not ask for the notices: %s", e, exc_info=True)
 

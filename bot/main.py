@@ -4,6 +4,7 @@ from discord.ext import commands
 import asyncio
 import logging
 import math
+import re
 from config import Config
 from api_client import BackendAPIClient
 from cogs.base import can_act_as
@@ -12,9 +13,22 @@ from views import AlreadyPaidButton, PaymentSentButton, PayoutConfirmButton, Pay
 from webhook_handlers import set_bot as set_handlers_bot
 from webhook_server import start_webhook_server
 
+LOG_FORMAT = "%(asctime)s %(levelname)-8s [%(name)s] %(message)s"
+
+
+class PrivateFormatter(logging.Formatter):
+    """Takes the Discord IDs out of all that is written, the errors too: the log stays after an account is deleted. What happened is found by
+    its order or its hour. A channel is of nobody: it is written as Discord does, <#ID>."""
+
+    def format(self, record: logging.LogRecord) -> str:
+        return re.sub(r"(?<![#\d])\d{17,20}(?!\d)", "[REDACTED_ID]", super().format(record))
+
+
+_to_the_log = logging.StreamHandler()
+_to_the_log.setFormatter(PrivateFormatter(LOG_FORMAT))
 logging.basicConfig(
     level=logging.INFO,
-    format="%(asctime)s %(levelname)-8s [%(name)s] %(message)s",
+    handlers=[_to_the_log],
 )
 logger = logging.getLogger(__name__)
 
@@ -36,6 +50,7 @@ class WoWBoostBot(commands.Bot):
         self.api_client: BackendAPIClient | None = None
         self.shared_api = None
         self.applications_api = None
+        self.in_discord = False  # /health says it to the monitoring
 
     async def load_components(self):
         # Create and start the shared HTTP client for backend communication
@@ -88,7 +103,14 @@ class WoWBoostBot(commands.Bot):
             await self.tree.sync()
             logger.info("Synced global commands")
 
+    async def on_disconnect(self):
+        self.in_discord = False
+
+    async def on_resumed(self):
+        self.in_discord = True
+
     async def on_ready(self):
+        self.in_discord = True
         logger.info("Bot is ready! Logged in as %s", self.user)
         await self.change_presence(
             activity=discord.Activity(

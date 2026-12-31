@@ -12,7 +12,7 @@ services:
       # WARNING: Change this! Use: openssl rand -hex 32
       POSTGRES_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD must be set in .env}
       POSTGRES_DB: wow_pos
-      # Password for the least-privilege app_user (used by backend/bot at runtime)
+      # Password for the least-privilege app_user (used by the backend at runtime)
       APP_DB_PASSWORD: ${APP_DB_PASSWORD:?APP_DB_PASSWORD must be set in .env}
     volumes:
       - postgres_data:/var/lib/postgresql/data
@@ -24,13 +24,16 @@ services:
       -c ssl=on
       -c ssl_cert_file=/var/lib/postgresql/ssl/server.crt
       -c ssl_key_file=/var/lib/postgresql/ssl/server.key
-      -c shared_buffers=1GB
-      -c effective_cache_size=3GB
-      -c work_mem=64MB
-      -c maintenance_work_mem=256MB
+      -c shared_buffers=256MB
+      -c effective_cache_size=768MB
+      -c work_mem=8MB
+      -c maintenance_work_mem=128MB
       -c max_connections=200
       -c random_page_cost=1.1
       -c effective_io_concurrency=200
+      -c log_error_verbosity=terse
+    # terse: an error says which rule was broken, without the row that broke it
+    shm_size: 256m
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U postgres"]
       interval: 10s
@@ -40,8 +43,36 @@ services:
     deploy:
       resources:
         limits:
-          memory: 1536m
+          memory: 1024m
           cpus: "1.5"
+    logging:
+      driver: json-file
+      options:
+        max-size: "50m"
+        max-file: "5"
+
+  # Brings the tables up to date, and ends. The API waits for it, so an update cannot start over the tables of before
+  migrate:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    restart: "no"
+    environment:
+      # As postgres: app_user reads and writes the tables, and does not own them
+      DATABASE_URL: postgresql+asyncpg://postgres:${DB_PASSWORD}@db:5432/wow_pos?ssl=require
+      SECRET_KEY: ${SECRET_KEY}
+      BOT_API_KEY: ${BOT_API_KEY}
+    volumes:
+      - ./backend/alembic:/app/alembic:ro
+    command: alembic upgrade head
+    depends_on:
+      db:
+        condition: service_healthy
+    deploy:
+      resources:
+        limits:
+          memory: 512m
+          cpus: "1.0"
     logging:
       driver: json-file
       options:
@@ -58,18 +89,20 @@ services:
     environment:
       DATABASE_URL: postgresql+asyncpg://app_user:${APP_DB_PASSWORD}@db:5432/wow_pos?ssl=require
       REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379/0
-      DISCORD_CLIENT_ID: ${DISCORD_CLIENT_ID}
-      DISCORD_CLIENT_SECRET: ${DISCORD_CLIENT_SECRET}
-      DISCORD_BOT_TOKEN: ${DISCORD_BOT_TOKEN}
-      DISCORD_GUILD_ID: ${DISCORD_GUILD_ID}
+      DISCORD_CLIENT_ID: ${DISCORD_CLIENT_ID:?DISCORD_CLIENT_ID must be set in .env}
+      DISCORD_CLIENT_SECRET: ${DISCORD_CLIENT_SECRET:?DISCORD_CLIENT_SECRET must be set in .env}
+      DISCORD_BOT_TOKEN: ${DISCORD_BOT_TOKEN:?DISCORD_BOT_TOKEN must be set in .env}
+      DISCORD_GUILD_ID: ${DISCORD_GUILD_ID:?DISCORD_GUILD_ID must be set in .env}
       DISCORD_REDIRECT_URI: ${DISCORD_REDIRECT_URI:-http://localhost:3000/auth/callback}
       # Your Discord ID: the only account that gives permissions to the admins. The bot needs it too.
       OWNER_DISCORD_ID: ${OWNER_DISCORD_ID:-}
       ADMIN_ROLE_ID: ${ADMIN_ROLE_ID:-0}
       BOOSTER_ROLE_ID: ${BOOSTER_ROLE_ID:-0}
       ADVERTISER_ROLE_ID: ${ADVERTISER_ROLE_ID:-0}
-      SECRET_KEY: ${SECRET_KEY}
-      BOT_API_KEY: ${BOT_API_KEY}
+      SECRET_KEY: ${SECRET_KEY:?SECRET_KEY must be set in .env}
+      BOT_API_KEY: ${BOT_API_KEY:?BOT_API_KEY must be set in .env}
+      # Prometheus shows it to read /metrics, and it opens nothing else
+      METRICS_KEY: ${METRICS_KEY:?METRICS_KEY must be set in .env}
       FRONTEND_URL: ${FRONTEND_URL:-http://localhost:3000}
       BOT_WEBHOOK_URL: http://bot:8080
       PAYMENT_DEADLINE_HOURS: ${PAYMENT_DEADLINE_HOURS:-24}
@@ -79,8 +112,8 @@ services:
       LIVE_PAGES_PER_PERSON: ${LIVE_PAGES_PER_PERSON:-3}
       TRUSTED_PROXY_COUNT: ${TRUSTED_PROXY_COUNT:-1}
       BEHIND_CLOUDFLARE: ${BEHIND_CLOUDFLARE:-false}
-      VAPID_PRIVATE_KEY: ${VAPID_PRIVATE_KEY}
-      VAPID_PUBLIC_KEY: ${VAPID_PUBLIC_KEY}
+      VAPID_PRIVATE_KEY: ${VAPID_PRIVATE_KEY:-}
+      VAPID_PUBLIC_KEY: ${VAPID_PUBLIC_KEY:-}
       VAPID_CLAIMS_EMAIL: ${VAPID_CLAIMS_EMAIL:-admin@infinityboost.me}
       SMTP_HOST: ${SMTP_HOST:-}
       SMTP_PORT: ${SMTP_PORT:-587}
@@ -95,10 +128,11 @@ services:
         condition: service_healthy
       redis:
         condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
     healthcheck:
-      # python:3.12-slim ships wget; using it avoids the ~2-3s python startup
-      # cost on every probe, which made the previous urllib check slow.
-      test: ["CMD-SHELL", "wget -qO /dev/null http://localhost:8000/health || exit 1"]
+      # With Python: its image has neither wget nor curl
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8000/health', timeout=3)"]
       interval: 15s
       timeout: 5s
       retries: 5
@@ -118,20 +152,22 @@ services:
         max-size: "50m"
         max-file: "5"
 
-  # Redis keeps the sessions, and for a while what everybody asks for (data loss on restart is acceptable). It has a limit of memory, below the
-  # one of its container: over it, what had less time left goes first, so what is only kept to answer sooner goes before the sessions of a week.
-  # It writes no copy of its data: /data is memory of the same container
+  # Redis keeps the sessions, and for a while what everybody asks for. It writes them down, so nobody signs in again when it is restarted or made
+  # again. It has a limit of memory, below the one of its container: over it, what had less time left goes first, so what is only kept to answer
+  # sooner goes before the sessions of a week
   redis:
-    image: redis:7.4-alpine@sha256:8b81dd37ff027bec4e516d41acfbe9fe2460070dc6d4a4570a2ac5b9d59df065
+    image: redis:7.4.12-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe
     container_name: wow_pos_redis
     restart: unless-stopped
-    command: redis-server --requirepass ${REDIS_PASSWORD:?REDIS_PASSWORD must be set in .env} --maxmemory 160mb --maxmemory-policy volatile-ttl --save ""
+    environment:
+      REDISCLI_AUTH: ${REDIS_PASSWORD}
+    command: redis-server --requirepass ${REDIS_PASSWORD:?REDIS_PASSWORD must be set in .env} --appendonly yes --save "" --maxmemory 160mb --maxmemory-policy volatile-ttl
     ports:
       - "127.0.0.1:6379:6379"
-    tmpfs:
-      - /data
+    volumes:
+      - redis_data:/data
     healthcheck:
-      test: ["CMD-SHELL", "REDISCLI_AUTH=$REDIS_PASSWORD redis-cli ping"]
+      test: ["CMD-SHELL", "redis-cli ping | grep -q PONG"]
       interval: 10s
       timeout: 5s
       retries: 5
@@ -146,7 +182,7 @@ services:
         max-size: "50m"
         max-file: "5"
 
-  # Discord Bot
+  # Discord Bot. It has no key of the database: everything that it does, it asks the API
   bot:
     build:
       context: ./bot
@@ -154,11 +190,10 @@ services:
     container_name: wow_pos_bot
     restart: unless-stopped
     environment:
-      DATABASE_URL: postgresql+asyncpg://app_user:${APP_DB_PASSWORD}@db:5432/wow_pos?ssl=require
       DISCORD_BOT_TOKEN: ${DISCORD_BOT_TOKEN}
       DISCORD_GUILD_ID: ${DISCORD_GUILD_ID}
       API_URL: http://backend:8000
-      BOT_API_KEY: ${BOT_API_KEY}
+      BOT_API_KEY: ${BOT_API_KEY:?BOT_API_KEY must be set in .env}
       FRONTEND_URL: ${FRONTEND_URL:-http://localhost:3000}
       DISCORD_INVITE_URL: ${DISCORD_INVITE_URL:-https://discord.gg/sNNhdhGRXB}
       ORDER_CHANNEL_ID: ${ORDER_CHANNEL_ID:-0}
@@ -181,8 +216,6 @@ services:
       TICKET_INACTIVE_HOURS: ${TICKET_INACTIVE_HOURS:-48}
       PYTHONUNBUFFERED: "1"
     depends_on:
-      db:
-        condition: service_healthy
       backend:
         condition: service_healthy
     # NOTE: Do NOT mount source code here. The Dockerfile COPYs the app.
@@ -191,7 +224,7 @@ services:
     healthcheck:
       # Bot exposes /health via aiohttp on port 8080 (see webhook_server.py).
       # 60s start_period covers Discord login + cog setup time.
-      test: ["CMD-SHELL", "wget -qO /dev/null http://localhost:8080/health || exit 1"]
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8080/health', timeout=3)"]
       interval: 30s
       timeout: 5s
       retries: 3
@@ -217,7 +250,7 @@ services:
         - VITE_WS_URL=${VITE_WS_URL:-ws://localhost:8000}
         - VITE_DISCORD_CLIENT_ID=${DISCORD_CLIENT_ID}
         - VITE_DISCORD_REDIRECT_URI=${DISCORD_REDIRECT_URI:-http://localhost:3000/auth/callback}
-        - VITE_VAPID_PUBLIC_KEY=${VAPID_PUBLIC_KEY}
+        - VITE_VAPID_PUBLIC_KEY=${VAPID_PUBLIC_KEY:-}
         - VITE_DISCORD_INVITE_URL=${DISCORD_INVITE_URL:-https://discord.gg/sNNhdhGRXB}
     container_name: wow_pos_frontend
     restart: unless-stopped
@@ -235,7 +268,7 @@ services:
     deploy:
       resources:
         limits:
-          memory: 64m
+          memory: 128m
           cpus: "0.25"
     logging:
       driver: json-file
@@ -245,32 +278,34 @@ services:
 
   # Prometheus Metrics
   prometheus:
-    image: prom/prometheus:v3.4.1
+    image: prom/prometheus:v3.13.7@sha256:51c6c8c4b7866c76507995b1a16559e32ea8e96a75f77aba60d681ff40a973b9
     container_name: wow_pos_prometheus
     restart: unless-stopped
-    # BOT_API_KEY is written to a file Prometheus reads for bearer auth on
-    # /metrics scrapes. The `entrypoint` override keeps the official binary
-    # but writes the secret first so we don't have to bake it into a custom image.
-    entrypoint: ["/bin/sh", "-c"]
+    # Prometheus reads its key from a file, and only this container has it
+    entrypoint: ["/bin/sh", "-ec"]
     command:
-      - >
-        echo "$$BOT_API_KEY" > /etc/prometheus/bot_api_key &&
-        chmod 600 /etc/prometheus/bot_api_key &&
-        exec /bin/prometheus
-        --config.file=/etc/prometheus/prometheus.yml
-        --storage.tsdb.retention.time=30d
-        --web.enable-lifecycle
+      - |
+        umask 077
+        printf '%s' "$$METRICS_KEY" > /tmp/metrics_key
+        exec /bin/prometheus --config.file=/etc/prometheus/prometheus.yml --storage.tsdb.path=/prometheus --storage.tsdb.retention.time=30d
     environment:
-      BOT_API_KEY: ${BOT_API_KEY}
+      METRICS_KEY: ${METRICS_KEY:?METRICS_KEY must be set in .env}
     volumes:
       - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
       - ./monitoring/alert.rules.yml:/etc/prometheus/alert.rules.yml:ro
+      - ./monitoring/copies.rules.yml:/etc/prometheus/copies.rules.yml:ro
       - prometheus_data:/prometheus
     ports:
       - "127.0.0.1:9090:9090"
     depends_on:
       backend:
         condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-qO", "/dev/null", "http://127.0.0.1:9090/-/ready"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
     deploy:
       resources:
         limits:
@@ -282,30 +317,51 @@ services:
         max-size: "50m"
         max-file: "3"
 
-  # Grafana Dashboards
+  # Grafana: the panels, and the alarms, which it sends to a channel of Discord
   grafana:
-    image: grafana/grafana:11.7.0
+    image: grafana/grafana:12.4.18@sha256:89a5cff883122647a8e6bedd628d747264cc657c0bdedc04e9e281388bff8dcc
     container_name: wow_pos_grafana
     restart: unless-stopped
+    entrypoint: ["/bin/sh", "-ec"]
+    command:
+      - |
+        rm -rf /tmp/provisioning  # of the last time that this container started
+        cp -r /etc/grafana/provisioning /tmp/provisioning
+        if [ "$$ALERTS_DISCORD_WEBHOOK_URL" ]; then cp /etc/grafana/discord.yml /tmp/provisioning/alerting/
+        else echo "ALERTS_DISCORD_WEBHOOK_URL is not set in .env: the alarms stay in Grafana, and nobody is told"; fi
+        exec /run.sh
     environment:
       # No fallback — fail-loud if GRAFANA_ADMIN_PASSWORD is unset rather than
       # silently booting Grafana with a guessable default.
       GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?GRAFANA_ADMIN_PASSWORD must be set in .env}
+      ALERTS_DISCORD_WEBHOOK_URL: ${ALERTS_DISCORD_WEBHOOK_URL:-}
+      GF_PATHS_PROVISIONING: /tmp/provisioning
       GF_USERS_ALLOW_SIGN_UP: "false"
-      GF_SERVER_ROOT_URL: "%(protocol)s://%(domain)s:%(http_port)s/grafana/"
+      # Where you open it from your computer (README.md, step 4): the links of the alarms lead there
+      GF_SERVER_ROOT_URL: http://localhost:3001/grafana/
       GF_SERVER_SERVE_FROM_SUB_PATH: "true"
+      # It uses none of the plugins that it would download, and tells nobody how it is used
+      GF_PLUGINS_PREINSTALL_DISABLED: "true"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
     volumes:
       - grafana_data:/var/lib/grafana
       - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./monitoring/grafana/discord.yml:/etc/grafana/discord.yml:ro
     ports:
       - "127.0.0.1:3001:3000"
     depends_on:
       - prometheus
+    healthcheck:
+      test: ["CMD", "wget", "-qO", "/dev/null", "http://127.0.0.1:3000/grafana/api/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 60s
     deploy:
       resources:
         limits:
-          memory: 128m
-          cpus: "0.25"
+          memory: 512m
+          cpus: "0.5"
     logging:
       driver: json-file
       options:
@@ -315,5 +371,6 @@ services:
 volumes:
   postgres_data:
   uploads_data:
+  redis_data:
   prometheus_data:
   grafana_data:

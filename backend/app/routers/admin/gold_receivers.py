@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.database import get_db
+from app.middleware import whose_address
 from app.models.audit import AuditAction
 from app.models.gold_receiver import GoldReceiver
 from app.models.order import Faction, Region
@@ -104,7 +105,7 @@ async def _save_change(
             "change": change, "region": receiver.region.value, "faction": receiver.faction.value,
             **({"advertiser": owner.discord_username} if owner else {}),
         },
-        ip_address=request.client.host if request.client else None,
+        ip_address=whose_address(request),
     )
     filled = await fill_waiting(db)
     await db.commit()

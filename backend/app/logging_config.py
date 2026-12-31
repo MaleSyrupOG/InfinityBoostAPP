@@ -2,8 +2,8 @@
 
 Provides :func:`setup_logging` which configures the root logger with a
 consistent format and a :class:`PIIRedactionFilter` that scrubs sensitive
-data (emails, IPs, tokens, credentials, Discord usernames, the values in
-a database error) from log output before it reaches any handler.
+data (emails, IPs, tokens, credentials, Discord IDs and usernames, the values
+in a database error) from log output before it reaches any handler.
 
 In production (non-debug) mode, logs are emitted as single-line JSON
 objects with ``timestamp``, ``level``, ``logger``, and ``message`` fields
@@ -39,6 +39,8 @@ def _hide_email(found: re.Match[str]) -> str:
 def _hide_argument(found: re.Match[str]) -> str:
     return f"{found[1]}: [REDACTED]" if found[2] else found[0]
 
+
+DISCORD_ID = re.compile(r"(?<!\d)\d{17,20}(?!\d)")
 
 # ---------------------------------------------------------------------------
 # PII patterns: each entry is (compiled regex, replacement string, or what gives it).
@@ -93,6 +95,8 @@ PII_PATTERNS: list[tuple[re.Pattern[str], str | Callable[[re.Match[str]], str]]]
         ),
         "[REDACTED_IP]",
     ),
+    # Discord IDs. An account of the website has an id of its own, which says who it is only here
+    (DISCORD_ID, "[REDACTED_ID]"),
     # Discord @mentions  -- @username
     (
         re.compile(r"@[A-Za-z0-9_.]{2,32}"),
@@ -137,11 +141,12 @@ def redact_exception(record: logging.LogRecord) -> bool:
     return True
 
 
-def redact_signature(record: logging.LogRecord) -> bool:
-    """Logging filter for the requests that Uvicorn writes: whoever reads the signature of a link opens its file. Each part has a length."""
+def redact_request(record: logging.LogRecord) -> bool:
+    """Logging filter for the requests that Uvicorn writes: what was asked, and not with what. After the "?" there are codes to sign in, the
+    signature of a private file, what somebody searched and why somebody was banned. In some paths there is a Discord ID. Each part has a length."""
     if isinstance(record.args, tuple):
         record.args = tuple(
-            short_path(re.sub(r"signature=[^&\s]*", "signature=[REDACTED]", value)) if isinstance(value, str) else value
+            short_path(DISCORD_ID.sub("[REDACTED_ID]", re.sub(r"\?.*", "?[REDACTED]", value))) if isinstance(value, str) else value
             for value in record.args
         )
     return True
@@ -219,7 +224,7 @@ def setup_logging(debug: bool = False) -> None:
     Uvicorn writes the exceptions that no route caught with a handler of its
     own, so its logger gets :func:`redact_exception`. Its other messages,
     like the address it listens on, stay as they are. The one with the
-    requests gets :func:`redact_signature`, and so does the first one, which
+    requests gets :func:`redact_request`, and so does the first one, which
     writes the live connections.
 
     .. note::
@@ -252,4 +257,4 @@ def setup_logging(debug: bool = False) -> None:
 
     logging.getLogger("uvicorn.error").addFilter(redact_exception)
     for name in ("uvicorn.error", "uvicorn.access"):
-        logging.getLogger(name).addFilter(redact_signature)
+        logging.getLogger(name).addFilter(redact_request)

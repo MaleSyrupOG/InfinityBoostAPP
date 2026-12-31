@@ -12,7 +12,6 @@ class Config:
     # REQUIRED - Discord bot token from Developer Portal
     BOT_TOKEN = os.getenv("DISCORD_BOT_TOKEN", "")
     GUILD_ID = int(os.getenv("DISCORD_GUILD_ID", "0"))
-    DATABASE_URL = os.getenv("DATABASE_URL", "")
     API_URL = os.getenv("API_URL", "http://backend:8000")
     # REQUIRED - must match backend BOT_API_KEY (generate with: openssl rand -hex 32)
     BOT_API_KEY = os.getenv("BOT_API_KEY", "")
@@ -65,8 +64,6 @@ class Config:
             missing.append("DISCORD_BOT_TOKEN")
         if not cls.BOT_API_KEY:
             missing.append("BOT_API_KEY")
-        if not cls.DATABASE_URL:
-            missing.append("DATABASE_URL")
         if missing:
             raise RuntimeError(
                 f"Required environment variables are not set: {', '.join(missing)}. "

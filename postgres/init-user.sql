@@ -4,7 +4,7 @@
 --
 -- IMPORTANT: Migrations (Alembic) should still run as the postgres superuser
 -- because they need CREATE TABLE / ALTER TYPE privileges.  Only the runtime
--- application (backend, bot) should connect as app_user.
+-- application (backend) should connect as app_user.
 
 -- psql variable interpolation: the value comes from PGPASSWORD-style env or
 -- the -v flag.  docker-entrypoint runs .sql files with psql, so we use \set

@@ -181,7 +181,7 @@ class PayoutConfirmButton(discord.ui.DynamicItem[discord.ui.Button],
 
         # Validate payment code format before making API call
         if not _PAYMENT_CODE_RE.match(self.payment_code):
-            logger.warning("[Payout] Invalid payment code format: %s", self.payment_code)
+            logger.warning("[Payout] A button with a payment code that is not one")
             await interaction.followup.send(
                 f"Invalid payout code format. Expected {looks.PAYOUT_CODE}. Please try `/confirm-payout` instead.",
                 ephemeral=True,
@@ -197,7 +197,7 @@ class PayoutConfirmButton(discord.ui.DynamicItem[discord.ui.Button],
             ) as resp:
                 if resp.status == 429:
                     retry_after = resp.headers.get("Retry-After", "a few seconds")
-                    logger.warning("[Payout] Rate limited on confirm for %s (retry-after: %s)", self.payment_code, retry_after)
+                    logger.warning("[Payout] Rate limited on confirm (retry-after: %s)", retry_after)
                     await interaction.followup.send(
                         f"Too many requests. Please wait {retry_after} and try again.",
                         ephemeral=True,
@@ -224,7 +224,7 @@ class PayoutConfirmButton(discord.ui.DynamicItem[discord.ui.Button],
         """Tell it. The payout is already saved, so each message goes on its own: if Discord refuses one, the others
         still say that it is confirmed, and none says that there was an error."""
         discord_id = self.booster_discord_id
-        logger.info("[Payout] Booster %s confirmed payout %s in ticket", discord_id, self.payment_code)
+        logger.info("[Payout] Booster %s confirmed a payout in its ticket", discord_id)
         of_a_team = {f"order-{number.lower()}" for number in result.get("team_orders", [])}
         receipt = receipt_embed(
             discord_id, result.get("amount", 0), self.payment_code,
@@ -248,7 +248,7 @@ class PayoutConfirmButton(discord.ui.DynamicItem[discord.ui.Button],
             try:
                 await tell()
             except Exception as e:
-                logger.warning("[Payout] Payout %s is confirmed, and Discord refused a message: %s", self.payment_code, e)
+                logger.warning("[Payout] A payout is confirmed, and Discord refused a message: %s", e)
 
         # The last payout of an order ends its ticket, unless the order has something else open
         guild, cog = _bot.get_guild(Config.GUILD_ID), _bot.get_cog("BoosterCog")

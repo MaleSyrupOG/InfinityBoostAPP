@@ -195,7 +195,7 @@ class SharedAPIClient:
         try:
             async with self._session.post("/bot/orders", json=order_data) as resp:
                 if resp.status != 200:
-                    logger.error("API Error: %s - %s", resp.status, await resp.text())
+                    logger.error("The API answered %s to a new order", resp.status)
                 return await self._answer_or_reason(resp)
         except (aiohttp.ClientError, asyncio.TimeoutError) as e:
             logger.warning("API connection error (create_order): %s", e)
@@ -576,7 +576,7 @@ class SharedAPIClient:
         try:
             async with self._session.post("/bot/transactions", json=data) as resp:
                 if resp.status != 200:
-                    logger.error("Transaction API Error: %s", await resp.text())
+                    logger.error("The API answered %s to a payment", resp.status)
                 return await self._answer_or_reason(resp)
         except (aiohttp.ClientError, asyncio.TimeoutError) as e:
             logger.warning("API connection error (create_transaction): %s", e)
@@ -739,7 +739,7 @@ class SharedAPIClient:
             sent = {"data": body} if isinstance(body, aiohttp.FormData) else {"json": body}
             async with getattr(self._session, method)(path, **sent) as resp:
                 if resp.status != 200:
-                    logger.warning("%s %s answered %s: %s", method.upper(), path, resp.status, await resp.text())
+                    logger.warning("%s %s answered %s", method.upper(), path, resp.status)  # not why: the reason can name somebody
                 return await self._answer_or_reason(resp)
         except (aiohttp.ClientError, asyncio.TimeoutError) as e:
             logger.warning("API connection error (%s): %s", path, e)

@@ -226,7 +226,6 @@ async def ban_user(
     # Here it is saved, whatever Discord does: the admin reads if they have to do it there by hand.
     in_discord = await tell_bot("user-ban", {
         "discord_id": user.discord_id,
-        "discord_username": user.discord_username,
         "ban": ban,
         "reason": reason or f"{'Banned' if ban else 'Unbanned'} via web admin panel",
     }) is not None
@@ -298,12 +297,7 @@ async def delete_user(
     await db.commit()
     await forget_copies(user_id, discord_id, files)
 
-    # Without their name: the bot writes it in its log
-    in_discord = await tell_bot("user-kick", {
-        "discord_id": discord_id,
-        "discord_username": DELETED_USER,
-        "reason": "User deleted via web admin panel",
-    }) is not None
+    in_discord = await tell_bot("user-kick", {"discord_id": discord_id, "reason": "User deleted via web admin panel"}) is not None
     # Nobody to write to: it only deletes the message with what they wrote, whose buttons would find nothing
     left = [message for webhook, message in applications if await tell_bot(webhook, {
         "discord_id": None, "approved": False, "admin_notes": None, "discord_message_id": message,

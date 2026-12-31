@@ -86,7 +86,7 @@ async def _send_alert(
         channel = bot.get_channel(Config.ERROR_ALERT_CHANNEL_ID)
         if channel is None:
             logger.warning(
-                "ERROR_ALERT_CHANNEL_ID %s not found -- skipping alert",
+                "ERROR_ALERT_CHANNEL_ID <#%s> not found -- skipping alert",
                 Config.ERROR_ALERT_CHANNEL_ID,
             )
             return

@@ -68,8 +68,7 @@ class CharactersCog(BaseCog):
                         )
                         return None
                     return char
-                error = await resp.text()
-                logger.error("Character lookup failed: %s %s", resp.status, error)
+                logger.error("Character lookup failed: %s", resp.status)
                 await interaction.followup.send(
                     "Failed to check character status. Try again later.",
                     ephemeral=True,
@@ -160,7 +159,7 @@ class CharactersCog(BaseCog):
                     await interaction.followup.send(embed=embed, ephemeral=True)
                 else:
                     if resp.status != 409:
-                        logger.error("Link failed: %s %s", resp.status, await resp.text())
+                        logger.error("Link failed: %s", resp.status)
                     await refused(interaction, await SharedAPIClient._answer_or_reason(resp), "Failed to link character.")
         except (aiohttp.ClientError, asyncio.TimeoutError) as e:
             logger.warning("Link character API error: %s", e)
@@ -239,7 +238,7 @@ class CharactersCog(BaseCog):
                     await interaction.followup.send(embed=embed, ephemeral=True)
                 else:
                     if resp.status != 409:
-                        logger.error("Verify failed: %s %s", resp.status, await resp.text())
+                        logger.error("Verify failed: %s", resp.status)
                     await refused(interaction, await SharedAPIClient._answer_or_reason(resp), "Verification failed.")
         except (aiohttp.ClientError, asyncio.TimeoutError) as e:
             logger.warning("Verify character API error: %s", e)
@@ -444,7 +443,7 @@ class CharactersCog(BaseCog):
                     for one in others:
                         await self._tell_who_lost_it(interaction, one, linked_character(body))
                 else:
-                    logger.error("Admin link failed: %s %s", resp.status, await resp.text())
+                    logger.error("Admin link failed: %s", resp.status)
                     await refused(interaction, await SharedAPIClient._answer_or_reason(resp), "Failed to link character.")
         except (aiohttp.ClientError, asyncio.TimeoutError) as e:
             logger.warning("Admin link API error: %s", e)

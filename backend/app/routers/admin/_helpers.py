@@ -5,6 +5,7 @@ from datetime import datetime
 from fastapi import HTTPException, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.middleware import whose_address
 from app.models.audit import AuditAction
 from app.models.user import User
 from app.services.audit_service import log_audit_event
@@ -34,5 +35,5 @@ async def save_settings(
     await log_audit_event(
         db=db, action=AuditAction.ADMIN_SETTING_CHANGED, user=admin,
         resource_type=resource_type, resource_id=str(row.id), resource_name=name,
-        details={**about, "changes": changes}, ip_address=request.client.host if request.client else None,
+        details={**about, "changes": changes}, ip_address=whose_address(request),
     )

@@ -1128,7 +1128,7 @@ NOT_ANY_MORE = {
 @pytest.mark.parametrize("side", SIDES)
 @pytest.mark.parametrize("why", NOT_ANY_MORE)
 async def test_a_team_does_not_start_with_whoever_cannot_play(
-    why, side, team, take_out, as_user, admin_client, bot_client, db_session, booster_user,  # noqa: F811
+    why, side, team, take_out, as_user, admin_client, bot_client, db_session, booster_user, caplog,  # noqa: F811
 ):
     order, healer, mdps = await team(playing=False)
     changes, problem = NOT_ANY_MORE[why]
@@ -1147,6 +1147,7 @@ async def test_a_team_does_not_start_with_whoever_cannot_play(
     assert _refusal(refused)[1] == (
         f"The team cannot start with {healer.discord_username}. {problem}: take them out of the team"
     )
+    assert healer.discord_username not in caplog.text  # the leader reads who it is, and the log does not keep it
     members = (await _ok(as_user(booster_user).get(f"/orders/{order.id}/team")))["members"]
     assert {m["name"]: m["problem"] for m in members} == {
         "TestBooster": None, healer.discord_username: f"{problem}: take them out of the team", mdps.discord_username: None,

@@ -21,11 +21,18 @@ ACTIVE_WEBSOCKETS = Gauge(
     'active_websocket_connections',
     'Number of active WebSocket connections'
 )
-DB_POOL_SIZE = Gauge(
-    'db_pool_size',
-    'Database connection pool size'
+
+# What the alarms watch besides the requests: watch() in main.py writes them each time that they are read
+PART_UP = Gauge(
+    'part_up',
+    'Whether each part that the API needs works: 1, or 0',
+    ['part']
 )
-DB_POOL_CHECKED_OUT = Gauge(
-    'db_pool_checked_out',
-    'Database connections currently checked out'
+DISK_FREE = Gauge(
+    'disk_free_ratio',
+    'The part of the disk of the server that is free, from 0 to 1'
+)
+LAST_COPY = Gauge(
+    'last_copy_timestamp_seconds',
+    'When scripts/backup.sh made the last good copy. 0: never'
 )

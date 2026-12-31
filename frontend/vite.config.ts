@@ -1,6 +1,8 @@
+import { readFileSync } from 'node:fs'
 import { defineConfig, loadEnv } from 'vite'
 import react from '@vitejs/plugin-react'
 import { VitePWA } from 'vite-plugin-pwa'
+import { withTheApi } from './serveHeaders'
 
 // The invitation to the Discord server, for the pages and for index.html: the one of the bot and the e-mails, that never expires
 const DISCORD_INVITE_URL = 'https://discord.gg/sNNhdhGRXB'
@@ -13,6 +15,14 @@ export default defineConfig(({ mode }) => ({
   },
   plugins: [
     react(),
+    {
+      // The headers of the static server, beside the pages that it serves (Dockerfile)
+      name: 'serve-headers',
+      apply: 'build',
+      generateBundle() {
+        this.emitFile({ type: 'asset', fileName: 'serve.json', source: withTheApi(readFileSync('serve.json', 'utf8'), loadEnv(mode, '.', 'VITE_')) })
+      },
+    },
     VitePWA({
       injectRegister: false,
       strategies: 'injectManifest',

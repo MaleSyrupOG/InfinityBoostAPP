@@ -156,7 +156,7 @@ class ScreenshotsCog(BaseCog):
         except discord.NotFound:
             pass  # the ticket was deleted, or the message was
         except discord.Forbidden:
-            logger.warning("[Screenshots] The bot cannot read channel %s any more: message %s stays", channel_id, message_id)
+            logger.warning("[Screenshots] The bot cannot read channel <#%s> any more: message %s stays", channel_id, message_id)
 
 
 async def setup(bot):
