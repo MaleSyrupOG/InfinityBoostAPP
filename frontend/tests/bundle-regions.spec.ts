@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { sayWhere } from './shop';
 
 /** A bundle has a price for each region, and is not sold where it has none or when it is over. Its page says what it
  *  has and orders it at the price that it shows. The API is mocked. */
@@ -55,6 +56,7 @@ async function fillCharacter(page: Page) {
   await order(page).click();
   await page.getByPlaceholder('Your character name').fill('Thrall');
   await page.getByPlaceholder('e.g., Illidan, Ragnaros').fill('Illidan');
+  await sayWhere(page);
 }
 
 const region = (page: Page, name: string) => page.getByRole('button', { name: `${name} region` });
@@ -88,9 +90,10 @@ test('a form that was open cannot order in a region without a price', async ({ p
   await order(page).click();
   await page.getByPlaceholder('Your character name').fill('Thrall');
   await page.getByPlaceholder('e.g., Illidan, Ragnaros').fill('Illidan');
+  await sayWhere(page);
   await expect(order(page)).toBeEnabled();
 
-  await region(page, 'TW').click();
+  await page.getByRole('radio', { name: 'TW', exact: true }).click();  // the form asks for it, and goes away with it
 
   await expect(page.getByText('This bundle is not available in the TW region')).toBeVisible();
   await expect(order(page)).toHaveCount(0);
@@ -106,6 +109,7 @@ test('a bundle that somebody else bought while the form was open is no longer of
   await order(page).click();
   await page.getByPlaceholder('Your character name').fill('Thrall');
   await page.getByPlaceholder('e.g., Illidan, Ragnaros').fill('Illidan');
+  await sayWhere(page);
   await order(page).click();
 
   await expect(page.getByText('Failed to create order: This bundle is sold out')).toBeVisible();

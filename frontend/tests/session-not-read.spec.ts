@@ -88,10 +88,11 @@ for (const [why, says] of [['does not answer', 'nothing'], ['fails', { status: 5
 }
 
 for (const [whose, [path, user]] of Object.entries(PAGES)) {
-  test(`a session that is over does go out of the page of ${whose}`, async ({ page }) => {
+  test(`a session that is over asks to sign in first in the page of ${whose}`, async ({ page }) => {
     await as(page, path, user, { status: 401, json: { detail: 'Invalid authentication token' } });
 
-    await expect(page).toHaveURL('/');
+    await expect(page.getByRole('heading', { name: 'Sign in first' })).toBeVisible();
+    await expect(page).toHaveURL(path);
     await expect(said(page)).toHaveCount(0);
     expect(await page.evaluate(() => localStorage.getItem('refresh_token'))).toBeNull();
     await expect(page.getByRole('button', { name: 'Login with Discord' }).first()).toBeVisible();
@@ -211,7 +212,7 @@ const FREE = { has_applied: false, can_reapply: true };
 for (const [what, path, isThere, opens] of [
   ['Become an Advertiser', '/become-advertiser', (page: Page) => page.getByRole('heading', { name: 'Find Customers' }), (page: Page) => page.getByRole('button', { name: 'Submit Application' })],
   ['Join Our Team', '/join-team', (page: Page) => page.getByRole('heading', { name: 'Grow Your Rep' }), (page: Page) => page.getByRole('button', { name: 'Submit Application' })],
-  ['Custom Order', '/services?game=game-1&category=custom_order', (page: Page) => page.getByRole('heading', { name: 'Personalized Quote' }), (page: Page) => page.getByPlaceholder(/^e\.g\., Mythic \+20/)],
+  ['Custom Order', '/services?game=game-1&category=custom_order', (page: Page) => page.getByPlaceholder(/^e\.g\., Mythic \+20/), (page: Page) => page.getByRole('button', { name: 'Submit Custom Order' })],
   ['Affiliate', '/affiliate', (page: Page) => page.getByRole('heading', { name: 'How It Works' }), (page: Page) => page.getByRole('button', { name: 'Become an Affiliate' })],
 ] as const) {
   test(`${what} does not say that a login is needed while it is not known who they are`, async ({ page }) => {

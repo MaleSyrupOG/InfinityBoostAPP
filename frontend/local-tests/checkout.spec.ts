@@ -16,7 +16,7 @@ for (const role of ['admin', 'customer', 'booster', 'booster2', 'booster3', 'boo
     if (/^booster[234]$/.test(role)) expect(user.discord_username).toBe('Local Booster ' + role.slice(-1));
     await expect(page).not.toHaveURL(/\/local\//);
     await page.waitForLoadState('networkidle');
-    await page.getByRole('link', { name: 'Cambiar perfil' }).click({ timeout: 3000 });
+    await page.getByRole('link', { name: 'Switch profile' }).click({ timeout: 3000 });
     await expect(page.getByRole('heading', { name: 'Elige tu perfil de prueba' })).toBeVisible();
     const nextRole = role === 'admin' ? 'customer' : 'admin';
     const switched = page.waitForResponse(r => r.url().endsWith('/api/auth/me'));
@@ -25,15 +25,25 @@ for (const role of ['admin', 'customer', 'booster', 'booster2', 'booster3', 'boo
   });
 }
 
+test('The page of profiles comes back to the page that asked to sign in', async ({ page }) => {
+  await page.goto('/settings');
+  await expect(page.getByRole('heading', { name: 'Sign in first' })).toBeVisible();
+  await page.getByRole('main').getByRole('button', { name: 'Login with Discord' }).click();
+  await page.locator('[data-role="customer"]').click();
+  await expect(page).toHaveURL('/settings');
+  await expect(page.getByRole('button', { name: 'Save Changes' })).toBeVisible();
+});
+
 test('Customer receives the same payment code as the order API', async ({ page }) => {
   await page.goto('/local/');
   await page.locator('[data-role="customer"]').click();
-  await page.getByText('Browse Services', { exact: true }).first().click();
   await page.getByText('Mythic+ 10 · Local', { exact: true }).first().click();
   await page.getByRole('button', { name: /order now/i }).first().click();
   await page.getByLabel(/character name/i).fill('Localtest');
   await page.getByLabel(/realm/i).fill('Silvermoon');
   await page.getByLabel(/class/i).selectOption('paladin');
+  await page.getByRole('radio', { name: 'EU', exact: true }).check();
+  await page.getByRole('radio', { name: 'Horde', exact: true }).check();
   const created = page.waitForResponse(r => r.request().method() === 'POST' && r.url().endsWith('/api/orders/'));
   await page.getByRole('button', { name: /^order for/i }).click();
   const response = await created;

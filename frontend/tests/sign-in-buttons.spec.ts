@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { BUYER, open } from './shop';
+import { BUYER, open, sayWhere } from './shop';
 
 /** Who is not signed in presses the button of what they want, signs in with Discord, and goes on with it on the same page. */
 
@@ -20,7 +20,7 @@ for (const [what, path, button, goesOn, back] of [
         answers: { '/auth/oauth-state': { state: 'nonce-1' }, 'POST /auth/discord': { access_token: 'token', refresh_token: 'again', user: BUYER } },
       });
 
-      // The header has its own button, which goes to My Orders
+      // The header has its own button, which only comes back to the page
       await page.getByRole('main').getByRole('button', { name: button, exact: true }).click();
       await expect(page).toHaveURL(/^https:\/\/discord\.com\/api\/oauth2\/authorize\?.*state=nonce-1/);
 
@@ -66,6 +66,7 @@ for (const [what, path, isThere, field] of [
     await page.goto(path);
     await name.fill('Árthás');
     await page.getByRole(field).locator('input[type="text"]').nth(1).fill('Argent Dawn');
+    await sayWhere(page.getByRole(field));
     await page.getByRole('button', { name: /^Order for/ }).click();
     await expect(page.getByRole('heading', { name: 'WOW-0100' })).toBeVisible();
     await page.goBack();

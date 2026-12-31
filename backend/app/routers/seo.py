@@ -10,17 +10,17 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database import get_db
 from app.models.service import Service
-from app.models.marketing import Bundle
 from app.models.user import User
 from app.redis import redis_client
+from app.services.marketing_service import marketing_service
 
 router = APIRouter(tags=["seo"])
 
 BASE_URL = "https://infinityboost.me"
-DEFAULT_IMAGE = f"{BASE_URL}/WoW_The_War_Within_Clash_Alleria_Wallpaper_Logo_1080x1920.png"
+DEFAULT_IMAGE = f"{BASE_URL}/og-image.png"
 DEFAULT_TITLE = "Infinity Boost | Best WoW Boosting Services for In-Game Gold"
 DEFAULT_DESCRIPTION = (
-    "Best World of Warcraft boosting services paid with in-game gold. "
+    "Best World of Warcraft boosting services for Midnight, paid with in-game gold. "
     "Mythic+ dungeons, raid carries, PvP boost, leveling. Pay with gold, 100% safe!"
 )
 
@@ -38,10 +38,8 @@ STATIC_PAGES = [
     ("/", "daily", "1.0"),
     ("/services", "daily", "0.95"),
     ("/raids", "daily", "0.9"),
-    ("/bundles", "weekly", "0.85"),
     ("/join-team", "monthly", "0.8"),
     ("/become-advertiser", "monthly", "0.8"),
-    ("/order-lookup", "monthly", "0.7"),
     ("/affiliate", "monthly", "0.65"),
     ("/terms", "yearly", "0.3"),
     ("/privacy", "yearly", "0.3"),
@@ -163,19 +161,11 @@ async def _generate_sitemap(db: AsyncSession) -> str:
             _build_url_entry(f"{BASE_URL}/service/{service_id}", lastmod, "weekly", "0.8")
         )
 
-    # Active bundles (started and not expired)
-    now_naive = datetime.now(timezone.utc).replace(tzinfo=None)
-    result = await db.execute(
-        select(Bundle.id, Bundle.created_at).where(
-            Bundle.is_active.is_(True),
-            (Bundle.starts_at.is_(None)) | (Bundle.starts_at <= now_naive),
-            (Bundle.ends_at.is_(None)) | (Bundle.ends_at > now_naive),
-        )
-    )
-    for bundle_id, created_at in result.all():
-        lastmod = _format_date(created_at) if created_at else today
+    # The bundles of the catalogue: any other can have a page that says that it does not exist
+    for bundle in await marketing_service.get_active_bundles(db):
+        lastmod = _format_date(bundle.created_at) if bundle.created_at else today
         entries.append(
-            _build_url_entry(f"{BASE_URL}/bundle/{bundle_id}", lastmod, "weekly", "0.75")
+            _build_url_entry(f"{BASE_URL}/bundle/{bundle.id}", lastmod, "weekly", "0.75")
         )
 
     xml = (
@@ -242,12 +232,7 @@ async def og_bundle(bundle_id: UUID, db: AsyncSession = Depends(get_db)):
     cache_key = f"og:bundle:{bundle_id}"
 
     async def _build():
-        result = await db.execute(
-            select(
-                Bundle.name, Bundle.description, Bundle.image_url, Bundle.is_active,
-            ).where(Bundle.id == bundle_id)
-        )
-        row = result.first()
+        row = await marketing_service.get_bundle_by_id(db, bundle_id, public=True)
         if not row or not row.is_active:
             return _generic_og(f"bundle/{bundle_id}")
 
@@ -298,7 +283,7 @@ async def og_catchall(path: str):
         return Response(content=_generic_og(), media_type="text/html")
 
     # Order lookup — generic, no order details
-    if stripped == "order-lookup" or stripped.startswith("order-lookup/"):
+    if stripped == "lookup":
         html = _og_html(
             "Track Your Order | Infinity Boost",
             "Track your WoW boost order status in real-time on Infinity Boost.",

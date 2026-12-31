@@ -1,4 +1,5 @@
-"""An affiliate goes up to the tier that their referrals reached, from any other, and never down."""
+"""An affiliate goes up to the tier that their referrals reached, from any other, and never down. The page of the affiliates says what each
+one gives and asks for, and nothing else: there is no other advantage."""
 
 from __future__ import annotations
 
@@ -56,3 +57,21 @@ async def test_an_affiliate_never_goes_down(commission, tier, reached):
     now, _ = await commission(tier, reached)
 
     assert now is tier
+
+
+async def test_the_page_reads_what_each_tier_gives_and_asks_for(client):
+    tiers = (await client.get("/marketing/affiliate/tiers")).json()["tiers"]
+
+    assert [(tier["name"], tier["commission_rate"], tier["min_referrals"], tier["min_total_gold"]) for tier in tiers] == [
+        ("Bronze", 5, 0, 0), ("Silver", 7, 10, 500_000), ("Gold", 10, 25, 2_000_000), ("Platinum", 12, 50, 5_000_000), ("Diamond", 15, 100, 15_000_000),
+    ]
+    assert {key for tier in tiers for key in tier} == {"tier", "name", "commission_rate", "min_referrals", "min_total_gold", "color"}
+
+
+async def test_what_an_affiliate_earned_is_in_their_balance_at_once(booster_client, commission):
+    """Nobody confirms it and no gold is sent, so the page has one number for what they earned and one for what is left."""
+    await commission(AffiliateTier.BRONZE, AffiliateTier.BRONZE)
+    mine = (await booster_client.get("/marketing/affiliate/me")).json()
+
+    assert (mine["affiliate"]["total_earnings"], mine["affiliate"]["available_balance"]) == (5000, 5000)
+    assert not {"pending_earnings", "confirmed_earnings"} & mine.keys()

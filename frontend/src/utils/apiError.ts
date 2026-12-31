@@ -34,3 +34,8 @@ export function apiReason(error: unknown, fallback: string): string {
   }
   return typeof reason === 'string' && reason ? showTimes(reason) : fallback
 }
+
+/** What was asked for does not exist, and asking again does not help: the API says so, or that its id is no id. */
+export function isNotThere(error: unknown): boolean {
+  return [404, 422].includes((error as { response?: { status?: number } } | null)?.response?.status ?? 0)
+}

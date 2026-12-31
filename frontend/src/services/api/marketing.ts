@@ -67,7 +67,6 @@ export interface AffiliateTier {
   min_total_gold: number
   commission_rate: number
   color: string
-  perks: string[]
 }
 
 export interface AffiliateProfile {
@@ -240,7 +239,7 @@ export const marketingApi = {
   getAffiliateTiers: () =>
     api.get<{ tiers: AffiliateTier[] }>('/marketing/affiliate/tiers'),
   getMyAffiliate: () =>
-    api.get<{ enrolled: boolean; affiliate?: AffiliateProfile; recent_earnings?: AffiliateEarning[]; referrals?: AffiliateReferral[]; pending_earnings?: number; confirmed_earnings?: number; conversion_rate?: number }>('/marketing/affiliate/me'),
+    api.get<{ enrolled: boolean; affiliate?: AffiliateProfile; recent_earnings?: AffiliateEarning[]; referrals?: AffiliateReferral[]; conversion_rate?: number }>('/marketing/affiliate/me'),
   getAffiliateBalance: () =>
     api.get<{ has_balance: boolean; balance: number }>('/marketing/affiliate/balance'),
   enrollAsAffiliate: (data?: { website_url?: string; social_media?: Record<string, string> }) =>

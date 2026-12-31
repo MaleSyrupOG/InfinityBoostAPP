@@ -176,7 +176,6 @@ export const QUERY_KEYS = {
   notificationsUnreadCount: ['notifications-unread-count'] as const,
   hasReview: (orderId: string) => ['hasReview', orderId] as const,
   reviews: ['reviews'] as const,
-  publicReviews: ['public-reviews'] as const,
   publicReviewsMarquee: ['public-reviews-marquee'] as const,
 
   // ---------------------------------------------------------------------------

@@ -1,11 +1,12 @@
 import { expect, test, type Page } from '@playwright/test';
-import { isOnTheScreen, open, ORDER, SCREENS, SERVICE } from './shop';
+import { isOnTheScreen, open, ORDER, SCREENS, SERVICE, sayWhere } from './shop';
 
 /** Whatever a customer orders, they are at the page of their new order after it, with what they have to do now on the screen. */
 
 const inWindow = async (page: Page) => {
   await page.getByRole('dialog').getByLabel(/character name/i).fill('Árthás');
   await page.getByRole('dialog').getByLabel(/realm/i).fill('Argent Dawn');
+  await sayWhere(page.getByRole('dialog'));
   await page.getByRole('dialog').getByRole('button', { name: /^order for/i }).click();
 };
 const WAYS: Record<string, { path: string; order: (page: Page) => Promise<void>; made?: object; now?: string }> = {
@@ -23,6 +24,7 @@ const WAYS: Record<string, { path: string; order: (page: Page) => Promise<void>;
       await page.getByRole('button', { name: 'Order This Bundle' }).click();
       await page.getByPlaceholder('Your character name').fill('Árthás');
       await page.getByPlaceholder('e.g., Illidan, Ragnaros').fill('Argent Dawn');
+      await sayWhere(page);
       await page.getByRole('button', { name: 'Order for 80,000g' }).click();
     },
   },
@@ -31,6 +33,7 @@ const WAYS: Record<string, { path: string; order: (page: Page) => Promise<void>;
     order: async (page) => {
       const form = page.locator('form').filter({ hasText: 'Submit Custom Order' });
       await form.locator('input[required]').fill('A raid');
+      await sayWhere(form);
       await form.locator('textarea').fill('Heroic, with loot');
       await form.getByRole('button', { name: 'Submit Custom Order' }).click();
     },

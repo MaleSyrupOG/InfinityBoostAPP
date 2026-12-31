@@ -188,7 +188,6 @@ export default function FeedbackSurvey({
       setIsEditing(false)
       queryClient.invalidateQueries({ queryKey: ['reviews'] })
       queryClient.invalidateQueries({ queryKey: ['orderReview', orderId] })
-      queryClient.invalidateQueries({ queryKey: ['public-reviews'] })
       queryClient.invalidateQueries({ queryKey: ['public-reviews-marquee'] })
       onReviewSubmitted?.()
     },

@@ -1,4 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
+import { sayWhere } from './shop';
 
 // A customer can pay with gold the platform owes them. total_gold is only what is left to send, so 0 can
 // also be a paid order (the API says it), and the pay of the boosters comes from the API: the web does not work it out.
@@ -141,6 +142,7 @@ test('an order that the balance pays whole asks for no gold', async ({ page }) =
   await page.getByRole('button', { name: /order now/i }).click();
   await page.getByLabel(/character name/i).fill('Arthas');
   await page.getByLabel(/realm/i).fill('Silvermoon');
+  await sayWhere(page);
   await page.getByRole('button', { name: /^order for/i }).click();
 
   await expect(page).toHaveURL('/lookup?order=WOW-0100');

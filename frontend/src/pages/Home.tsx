@@ -10,6 +10,7 @@ import { SEO } from '../components/SEO'
 import ReviewMarquee from '../components/ReviewMarquee'
 import BoosterProfiles from '../components/BoosterProfiles'
 import { DISCORD_INVITE_URL } from '../constants'
+import { ROUTES } from '../constants/routes'
 
 function Home() {
   const heroRef = useRef<HTMLDivElement>(null)
@@ -23,6 +24,7 @@ function Home() {
       gradientFrom: 'from-yellow-500/20',
       gradientTo: 'to-amber-600/20',
       title: 'Mythic+ Dungeons',
+      category: 'MYTHIC_PLUS',
       description: 'Get your weekly keys done with our professional boosters.',
     },
     {
@@ -31,7 +33,8 @@ function Home() {
       gradientFrom: 'from-red-500/20',
       gradientTo: 'to-orange-600/20',
       title: 'Raid Boosts',
-      description: 'Clear raids on any difficulty with guaranteed loot.',
+      category: 'RAID',
+      description: 'Clear raids on any difficulty.',
     },
     {
       icon: Trophy,
@@ -39,6 +42,7 @@ function Home() {
       gradientFrom: 'from-emerald-500/20',
       gradientTo: 'to-teal-600/20',
       title: 'PvP Services',
+      category: 'PVP',
       description: 'Achieve any rating from 1800 to Gladiator.',
     },
   ]
@@ -65,7 +69,7 @@ function Home() {
     <div>
       <SEO
         title="WoW Boosting for Gold - Mythic+, Raids, PvP"
-        description="Infinity Boost offers premium WoW boosting services for gold. Mythic+ dungeons, raid clears, PvP rating, leveling, and more."
+        description="Infinity Boost offers premium WoW boosting services for Midnight, paid with gold. Mythic+ dungeons, raid clears, PvP rating, leveling, and more."
         keywords="WoW boost, WoW boosting, Mythic+ boost, raid boost, PvP boost, WoW gold, World of Warcraft"
       />
       {/* Hero Section with Background Image */}
@@ -94,7 +98,7 @@ function Home() {
             {/* Midnight badge */}
             <div className="inline-flex items-center gap-2 bg-midnight-purple/20 border border-midnight-ethereal/30 rounded-full px-4 py-1.5 mb-6">
               <span className="w-2 h-2 bg-midnight-ethereal rounded-full animate-pulse" />
-              <span className="text-midnight-silver text-sm">Ready for Midnight Expansion</span>
+              <span className="text-midnight-silver text-sm">World of Warcraft boosts for Midnight</span>
             </div>
 
             <h1 className="text-4xl sm:text-5xl md:text-6xl font-bold mb-6 leading-snug drop-shadow-[0_0_15px_rgba(255,215,0,0.3)]">
@@ -102,8 +106,7 @@ function Home() {
             </h1>
 
             <p className="text-base sm:text-lg md:text-xl text-midnight-silver/80 mb-8 max-w-2xl mx-auto">
-              Prepare for the shadows of Quel'Thalas. Get the gear, achievements, and ratings
-              you deserve before Midnight arrives. Pay with in-game gold.
+              Get the gear, achievements, and ratings you want for Midnight. Pay with in-game gold.
             </p>
 
             <div className="flex flex-col sm:flex-row justify-center gap-3 sm:gap-4">
@@ -148,7 +151,7 @@ function Home() {
           <ScrollReveal>
             <h2 className="text-2xl sm:text-3xl font-bold text-center mb-3">Our Services</h2>
             <p className="text-midnight-silver/60 text-center mb-8 sm:mb-12 max-w-xl mx-auto">
-              Professional boosting services to prepare you for the coming darkness
+              Professional boosting services for Midnight
             </p>
           </ScrollReveal>
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 sm:gap-6">
@@ -156,13 +159,16 @@ function Home() {
               const Icon = feature.icon
               return (
                 <ScrollReveal key={feature.title} delay={index * 100}>
-                  <div className="card card-interactive ethereal-glow hover:border-midnight-ethereal/50 border border-midnight-purple/20 transition-all duration-300 p-4 sm:p-6">
+                  <Link
+                    to={`${ROUTES.services}?category=${feature.category}`}
+                    className="block card card-interactive ethereal-glow hover:border-midnight-ethereal/50 border border-midnight-purple/20 transition-all duration-300 p-4 sm:p-6"
+                  >
                     <div className={`w-12 h-12 sm:w-14 sm:h-14 rounded-full bg-gradient-to-br ${feature.gradientFrom} ${feature.gradientTo} flex items-center justify-center mb-3 sm:mb-4`}>
                       <Icon className={`w-6 h-6 sm:w-7 sm:h-7 ${feature.iconColor}`} />
                     </div>
                     <h3 className="text-base sm:text-xl font-bold mb-1 sm:mb-2 text-white" style={{ fontFamily: 'inherit' }}>{feature.title}</h3>
                     <p className="text-sm sm:text-base text-midnight-silver/70">{feature.description}</p>
-                  </div>
+                  </Link>
                 </ScrollReveal>
               )
             })}

@@ -22,7 +22,7 @@ test.describe('Core Functional Flow', () => {
 
     // 5. The page of an order is private: a guest is asked to sign in
     await page.goto('/lookup?order=WOW-0001');
-    await expect(page.getByText('Please log in with Discord')).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Sign in first' })).toBeVisible();
   });
 
   test('PWA manifest exists', async ({ page }) => {

@@ -198,8 +198,7 @@ test.describe('Character selector in OrderModal (Story 2.2)', () => {
     await expect(page.getByLabel(/class/i)).toHaveValue('paladin');
 
     // Verify Alliance faction is selected
-    const allianceRadio = page.locator('input[name="faction"][value="alliance"]');
-    await expect(allianceRadio).toBeChecked();
+    await expect(page.getByRole('radio', { name: 'Alliance', exact: true })).toBeChecked();
   });
 
   test('"New Character" clears form fields', async ({ page }) => {

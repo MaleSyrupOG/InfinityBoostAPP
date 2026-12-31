@@ -189,12 +189,12 @@ test.describe('Region-Specific Service Catalogs', () => {
     await page.goto('/services?game=wow')
     await page.waitForLoadState('networkidle')
 
-    // Default is EU — Raid Carry should show 80K
-    await expect(page.getByText('80K')).toBeVisible()
+    // Default is EU — Raid Carry should show 80,000g
+    await expect(page.getByText('80,000g')).toBeVisible()
 
-    // Switch to US — Raid Carry should show 72K
+    // Switch to US — Raid Carry should show 72,000g
     await page.getByRole('button', { name: 'US' }).click()
-    await expect(page.getByText('72K')).toBeVisible()
+    await expect(page.getByText('72,000g')).toBeVisible()
   })
 
   test('region persists via URL param', async ({ page }) => {

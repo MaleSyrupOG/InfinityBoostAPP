@@ -250,9 +250,10 @@ test('the address without an order is My Orders, and one that does not exist say
   await expect(page).toHaveURL('/dashboard');
 
   await page.goto('/lookup?order=WOW-9999');
-  await expect(page.getByText('Order not found. Please check the order number.')).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Order not found', level: 1 })).toBeVisible();
+  await expect(page.getByText('There is no order WOW-9999. Check its number.')).toBeVisible();
   await expect(page.getByRole('main').getByRole('textbox')).toHaveCount(0);
-  await page.getByRole('main').getByRole('link', { name: '← My Orders' }).click();
+  await page.getByRole('main').getByRole('link', { name: 'My Orders' }).click();
   await expect(page).toHaveURL('/dashboard');
 });
 

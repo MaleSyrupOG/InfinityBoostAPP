@@ -1,8 +1,10 @@
 import { useState, type FormEvent } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Copy, Link } from 'lucide-react'
+import { Link as RouterLink } from 'react-router'
 import { customerApi } from '../../services/api'
 import { QUERY_KEYS } from '../../constants/queryKeys'
+import { ROUTES } from '../../constants/routes'
 import { apiReason } from '../../utils/apiError'
 import { copy } from '../../utils/copy'
 import { formatGold } from '../../utils/format'
@@ -76,6 +78,13 @@ export default function FriendRewardCard() {
             </p>
           )}
           {info.can_use_code && <UseCode />}
+          {/* /referral says it too (bot/cogs/orders.py) */}
+          {info.reward && (
+            <p className="text-sm text-gray-400">
+              The <RouterLink to={ROUTES.affiliate} className="text-wow-gold hover:underline">affiliate program</RouterLink> is another one: a commission on the orders that
+              your customers make themselves, as balance for yours.
+            </p>
+          )}
         </>
       )}
     </div>

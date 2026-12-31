@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { sayWhere } from './shop';
 
 /** The characters that receive the gold: the list that the admins fill, and what a customer reads of it to pay. The API is
  *  mocked, with the answers of routers/admin/gold_receivers.py. */
@@ -237,6 +238,7 @@ for (const [name, pay_to, step] of [
     await page.getByRole('button', { name: /order now/i }).click();
     await page.getByLabel(/character name/i).fill('Arthas');
     await page.getByLabel(/realm/i).fill('Silvermoon');
+    await sayWhere(page);
     await page.getByRole('button', { name: /^order for/i }).click();
 
     await expect(page.getByRole('heading', { name: 'How to Pay:' })).toBeVisible();

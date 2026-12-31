@@ -69,7 +69,7 @@ export default function ServiceCard({
       className={`card service-card-glow card-interactive border transition-all duration-300 p-4 sm:p-6 hover:-translate-y-1 hover:shadow-[0_0_15px_rgba(255,215,0,0.2)] rarity-${rarity} ${glowClass} relative overflow-hidden`}
       aria-label={`${service.name} - ${isRaid ? 'from ' : ''}${discountedPrice ?? loyaltyPrice ?? formattedPrice}`}
     >
-      <Link to={`/service/${service.id}`} className="block">
+      <Link to={`${ROUTES.serviceDetail(service.id)}${service.game_id ? `?game=${service.game_id}` : ''}`} className="block">
         {/* Service Image */}
         {service.image_url ? (
           <div className="relative -mx-4 sm:-mx-6 -mt-4 sm:-mt-6 mb-4">
@@ -126,14 +126,14 @@ export default function ServiceCard({
         </div>
       )}
 
-      <div className="flex items-center justify-between mt-auto">
-        <div className="flex flex-col">
+      <div className="flex items-center justify-between gap-2 mt-auto">
+        <div className="flex flex-col min-w-0">
           <div className="text-xs text-gray-400 uppercase tracking-wider mb-0.5 font-medium">
             {regionLabel}{isRaid && ' · from'}
           </div>
           {discountedPrice || loyaltyPrice ? (
             <div className="flex flex-col">
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-x-2">
                 <span className="text-gray-500 line-through text-sm">{formattedPrice}</span>
                 <span className={`${discountedPrice ? 'text-red-400' : 'text-green-400'} text-lg sm:text-xl font-black drop-shadow-md`}>
                   {discountedPrice ?? loyaltyPrice}

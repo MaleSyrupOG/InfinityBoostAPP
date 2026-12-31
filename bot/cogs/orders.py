@@ -712,6 +712,12 @@ class OrdersCog(BaseCog):
             if len(waiting) > FRIENDS_SHOWN:
                 lines.append(f"and {len(waiting) - FRIENDS_SHOWN} more")
             embed.add_field(name="Your Friends", value="\n".join(lines), inline=False)
+        if referral["reward"]:  # as the card of the web says it (FriendRewardCard.tsx)
+            embed.add_field(
+                name="Do You Bring Many Players?", inline=False,
+                value=f"The [affiliate program]({Config.FRONTEND_URL}/affiliate) is another one: a commission on the orders that your "
+                      "customers make themselves, as balance for yours.",
+            )
         await interaction.followup.send(embed=embed, ephemeral=True)
 
     @app_commands.command(name="apply-referral", description="Apply a referral code from a friend")

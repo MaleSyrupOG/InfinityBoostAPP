@@ -37,9 +37,9 @@ ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>
     {localDemo && (
       <div className="local-banner relative z-50 flex h-10 items-center justify-center gap-2 bg-amber-300 text-black text-xs sm:text-sm font-semibold">
-        <span>Local · Discord simulado</span>
+        <span>Local · Simulated Discord</span>
         <a className="rounded bg-black/85 px-3 py-1 text-white hover:bg-black" href="/api/local/profiles">
-          Cambiar perfil
+          Switch profile
         </a>
       </div>
     )}

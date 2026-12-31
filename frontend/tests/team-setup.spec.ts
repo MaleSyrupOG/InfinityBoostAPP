@@ -1,4 +1,5 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
+import { sayWhere } from './shop';
 
 /** How many boosters a service or an order needs, and which roles: who writes it and who reads it. The API is mocked. */
 
@@ -423,6 +424,7 @@ test.describe('A customer reads that a team does it before paying', () => {
     await expect(window.getByText(NOTICE)).toBeVisible();
     await window.locator('#order-character-name').fill('Thrall');
     await window.locator('#order-realm').fill('Illidan');
+    await sayWhere(window);
     await window.getByRole('button', { name: 'Order for 500,000g' }).click();
 
     await expect(page).toHaveURL(/\/lookup\?order=/);  // its page has the team (order-page.spec.ts)

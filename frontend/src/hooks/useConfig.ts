@@ -35,6 +35,11 @@ export function useAdvertiserRates() {
   return usePublicConfig()?.advertiser_rates ?? []
 }
 
+/** What the code of a friend gives now, in the words of the API. Nothing while it is off, or until the API says it. */
+export function useFriendReward(): string | null {
+  return usePublicConfig()?.friend_reward ?? null
+}
+
 /** Can somebody use the code of a friend now? Yes until the API says that the reward is off: it checks each code. */
 export function useFriendCodesTaken(): boolean {
   return usePublicConfig()?.friend_reward !== null

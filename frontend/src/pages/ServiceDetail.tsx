@@ -13,10 +13,13 @@ import CountdownTimer from '../components/CountdownTimer'
 import TeamNotice from '../components/TeamNotice'
 import { Shield, Zap, MessageCircle, Clock } from 'lucide-react'
 import { SEO } from '../components/SEO'
+import { FailedQuery } from '../components/ui/QueryError'
 import { getRegionPrice } from '../types/region'
 import { isBundleOrder } from '../utils/bundle'
 import { afterLoyalty, modifierLabel, salePrice } from '../utils/price'
+import { isNotThere } from '../utils/apiError'
 import { loginAndGoTo } from '../utils/discordLogin'
+import NotFound from './NotFound'
 import { ROUTES } from '../constants/routes'
 
 function getSelectChoices(choices: ServiceOption['choices']): ChoiceItem[] {
@@ -30,7 +33,7 @@ function ServiceDetail() {
   const { id } = useParams<{ id: string }>()
   const navigate = useNavigate()
   const [searchParams, setSearchParams] = useSearchParams()
-  const [region, setRegion] = useRegion()
+  const [region, setRegion, saidRegion] = useRegion()
   const [isOrderModalOpen, setIsOrderModalOpen] = useState(false)
   const [imgFailed, setImgFailed] = useState(false)
   const { isAuthenticated, isUnread } = useAuth()
@@ -51,7 +54,7 @@ function ServiceDetail() {
   const reorderBundle = fetchedReorderOrder && isBundleOrder(fetchedReorderOrder) ? fetchedReorderOrder : undefined
   useEffect(() => {
     if (!reorderBundle) return
-    navigate(reorderBundle.bundle_id ? `/bundle/${reorderBundle.bundle_id}?region=${reorderBundle.region}` : '/bundles', { replace: true })
+    navigate(reorderBundle.bundle_id ? `/bundle/${reorderBundle.bundle_id}?region=${reorderBundle.region}` : ROUTES.bundles(), { replace: true })
   }, [reorderBundle, navigate])
 
   // Persist reorder order in state so it survives the search param being cleared
@@ -73,17 +76,19 @@ function ServiceDetail() {
   }, [searchParams, setSearchParams, isAuthenticated])
 
   const handleOrderClick = () => {
-    if (isAuthenticated) setIsOrderModalOpen(true)
-    else loginAndGoTo(`/service/${id}?order=true`)
+    if (isAuthenticated) return setIsOrderModalOpen(true)
+    const here = new URLSearchParams(searchParams)
+    here.set('order', 'true')
+    loginAndGoTo(`/service/${id}?${here}`)
   }
 
-  const { data, isLoading, error } = useQuery({
+  const query = useQuery({
     queryKey: ['service', id],
     queryFn: () => servicesApi.get(id!),
     enabled: !!id,
   })
 
-  const service: Service | undefined = data?.data
+  const service: Service | undefined = query.data?.data
 
   // Auto-open order modal when reorder data is loaded (for active services)
   useEffect(() => {
@@ -129,13 +134,13 @@ function ServiceDetail() {
   const loyaltyTierColor = discountPreviewData?.data?.color || ''
 
   const backParams = new URLSearchParams()
-  const gameParam = searchParams.get('game')
+  const gameParam = searchParams.get('game') ?? service?.game_id
   const categoryParam = searchParams.get('category')
   if (gameParam) backParams.set('game', gameParam)
   if (categoryParam) backParams.set('category', categoryParam)
   const backUrl = backParams.toString() ? `/services?${backParams.toString()}` : '/services'
 
-  if (isLoading) {
+  if (query.isLoading) {
     return (
       <div className="py-12">
         <div className="container mx-auto px-4">
@@ -148,24 +153,12 @@ function ServiceDetail() {
     )
   }
 
-  if (error || !service) {
+  if (!service) {
+    if (!isNotThere(query.error)) return <div className="container mx-auto max-w-xl px-4 py-12"><FailedQuery query={query} what="this service" /></div>
     return (
-      <div className="py-12">
-        <div className="container mx-auto px-4">
-          <div className="text-center">
-            <div className="text-6xl mb-4">😕</div>
-            <h1 className="text-xl font-bold mb-2">Service Not Found</h1>
-            <p className="text-gray-400 mb-4">
-              {reorderId
-                ? 'The original service no longer exists.'
-                : 'This service may have been removed or doesn\'t exist.'}
-            </p>
-            <Link to={backUrl} className="btn-primary">
-              Browse All Services
-            </Link>
-          </div>
-        </div>
-      </div>
+      <NotFound what="Service" others={{ to: backUrl, label: 'Browse services' }}>
+        {reorderId ? 'The original service no longer exists.' : 'It may have been removed.'}
+      </NotFound>
     )
   }
 
@@ -192,7 +185,7 @@ function ServiceDetail() {
               {reorderId && ' The service from your original order has been discontinued.'}
             </p>
             <Link
-              to={`/services?category=${service.category}`}
+              to={`/services?category=${service.category}${gameParam ? `&game=${gameParam}` : ''}`}
               className="btn-primary"
             >
               Browse {categoryName(service.category)} Services
@@ -473,7 +466,8 @@ function ServiceDetail() {
       {!isRaid && (
         <OrderModal
           service={service}
-          region={reorderData?.region || region}
+          region={region}
+          saidRegion={saidRegion}
           isOpen={isOrderModalOpen}
           onClose={() => {
             setIsOrderModalOpen(false)

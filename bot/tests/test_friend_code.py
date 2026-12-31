@@ -111,6 +111,10 @@ async def test_the_code_is_shown_with_the_rule_of_the_api(use, fake_bot):
     assert f"3. The reward: **{RULE}**" in fields["How It Works"]
     assert fields["Your Friends"] == "2, and you got 30,000g for them"
     assert "50,000" not in str(shown.to_dict())
+    # The words of the card of the web (frontend/src/components/customer/FriendRewardCard.tsx)
+    assert fields["Do You Bring Many Players?"] == (
+        "The [affiliate program](https://app.test/affiliate) is another one: a commission on the orders that your customers make themselves, as balance for yours."
+    )
 
 
 THEIRS = "10% of the first order that they make themselves, for each of you, up to 50,000g"

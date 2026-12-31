@@ -68,6 +68,12 @@ export async function open(page: Page, path: string, { user = BUYER, answers = {
   };
 }
 
+/** What every form of an order asks for, because nothing of it is chosen for them. */
+export async function sayWhere(form: Page | Locator, { region = 'EU', faction = 'Alliance' } = {}) {
+  await form.getByRole('radio', { name: region, exact: true }).check();
+  await form.getByRole('radio', { name: faction, exact: true }).check();
+}
+
 export const fitsTheScreen = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth);
 
 /** All of it is on the screen, and nothing is over it. */

@@ -277,6 +277,17 @@ class SeasonalEventResponse(BaseModel):
 # ==================== BUNDLE HELPERS ====================
 
 
+def _bundle_id(bundle_id: str) -> uuid.UUID:
+    """What is no id is of no bundle: whoever has an address that was written badly reads the same as with one of a bundle that is gone."""
+    try:
+        return uuid.UUID(bundle_id)
+    except ValueError:
+        raise HTTPException(status_code=404, detail="Bundle not found") from None
+
+
+BundleId = Annotated[uuid.UUID, Depends(_bundle_id)]
+
+
 async def _refuse_what_it_cannot_have(db: AsyncSession, data: BundleCreate | BundleUpdate) -> None:
     """Somebody can delete a service or the game of a bundle while its form is open. A raid is not sold in a bundle."""
     services = {item.service_id for item in data.service_items or ()}
@@ -375,10 +386,10 @@ async def get_bundles(
     game_id: Optional[str] = Query(default=None),
     db: AsyncSession = Depends(get_db)
 ):
-    """Get all active bundles, optionally filtered by game."""
+    """Get all active bundles, optionally filtered by game. One without a game is for sale too, so every game lists it."""
     bundles = await marketing_service.get_active_bundles(db, region)
     if game_id:
-        bundles = [b for b in bundles if str(b.game_id) == game_id]
+        bundles = [b for b in bundles if b.game_id is None or str(b.game_id) == game_id]
     return {
         "bundles": [
             {
@@ -469,12 +480,12 @@ async def get_all_bundles(
 
 @router.get("/bundles/{bundle_id}")
 async def get_bundle(
-    bundle_id: str,
+    bundle_id: BundleId,
     region: str = Query(default="eu"),
     db: AsyncSession = Depends(get_db)
 ):
     """Get a specific bundle. Hidden if any component service is disabled."""
-    bundle = await marketing_service.get_bundle_by_id(db, uuid.UUID(bundle_id), public=True)
+    bundle = await marketing_service.get_bundle_by_id(db, bundle_id, public=True)
     if not bundle:
         raise HTTPException(status_code=404, detail="Bundle not found")
     for_sale = await marketing_service.bundles_for_sale(db, [bundle])
@@ -560,14 +571,14 @@ async def create_bundle(
 
 @router.put("/bundles/{bundle_id}", response_model=dict)
 async def update_bundle(
-    bundle_id: str,
+    bundle_id: BundleId,
     data: BundleUpdate,
     db: AsyncSession = Depends(get_db),
     current_user: User = require_permission(MANAGE_CATALOG)
 ):
     """Update an existing bundle (admin only)."""
     # Capture before-state for audit
-    existing = await marketing_service.get_bundle_by_id(db, uuid.UUID(bundle_id))
+    existing = await marketing_service.get_bundle_by_id(db, bundle_id)
     if not existing:
         raise HTTPException(status_code=404, detail="Bundle not found")
     await _refuse_what_it_cannot_have(db, data)
@@ -617,7 +628,7 @@ async def update_bundle(
 
     bundle = await marketing_service.update_bundle(
         db=db,
-        bundle_id=uuid.UUID(bundle_id),
+        bundle_id=bundle_id,
         name=data.name,
         description=data.description,
         discount_type=data.discount_type,
@@ -648,7 +659,7 @@ async def update_bundle(
             user_role=current_user.role.value,
             action=AuditAction.BUNDLE_UPDATED,
             resource_type="bundle",
-            resource_id=bundle_id,
+            resource_id=str(bundle_id),
             resource_name=bundle.name,
             details=audit_details,
         ))
@@ -662,15 +673,15 @@ async def update_bundle(
 
 @router.delete("/bundles/{bundle_id}", response_model=dict)
 async def delete_bundle(
-    bundle_id: str,
+    bundle_id: BundleId,
     db: AsyncSession = Depends(get_db),
     current_user: User = require_permission(MANAGE_CATALOG)
 ):
     """Delete a bundle (admin only)."""
     # Locked: an order that is being created takes the bundle first, so it is either seen here or refused there.
-    await db.execute(select(Bundle.id).where(Bundle.id == uuid.UUID(bundle_id)).with_for_update())
+    await db.execute(select(Bundle.id).where(Bundle.id == bundle_id).with_for_update())
     # Fetch bundle name before deletion for audit log
-    bundle = await marketing_service.get_bundle_by_id(db, uuid.UUID(bundle_id))
+    bundle = await marketing_service.get_bundle_by_id(db, bundle_id)
     if not bundle:
         raise HTTPException(status_code=404, detail="Bundle not found")
 
@@ -691,7 +702,7 @@ async def delete_bundle(
         user_role=current_user.role.value,
         action=AuditAction.BUNDLE_DELETED,
         resource_type="bundle",
-        resource_id=bundle_id,
+        resource_id=str(bundle_id),
         resource_name=bundle_name,
         details={"services": service_count},
     ))
@@ -709,13 +720,13 @@ BUNDLE_UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
 
 @router.post("/bundles/{bundle_id}/image")
 async def upload_bundle_image(
-    bundle_id: str,
+    bundle_id: BundleId,
     file: UploadFile = File(...),
     admin: User = require_permission(MANAGE_CATALOG),
     db: AsyncSession = Depends(get_db),
 ):
     """Upload an image for a bundle (admin only)."""
-    result = await db.execute(select(Bundle).where(Bundle.id == uuid.UUID(bundle_id)))
+    result = await db.execute(select(Bundle).where(Bundle.id == bundle_id))
     bundle = result.scalar_one_or_none()
     if not bundle:
         raise HTTPException(status_code=404, detail="Bundle not found")
@@ -756,12 +767,12 @@ async def upload_bundle_image(
 
 @router.delete("/bundles/{bundle_id}/image")
 async def delete_bundle_image(
-    bundle_id: str,
+    bundle_id: BundleId,
     admin: User = require_permission(MANAGE_CATALOG),
     db: AsyncSession = Depends(get_db),
 ):
     """Delete the image for a bundle (admin only)."""
-    result = await db.execute(select(Bundle).where(Bundle.id == uuid.UUID(bundle_id)))
+    result = await db.execute(select(Bundle).where(Bundle.id == bundle_id))
     bundle = result.scalar_one_or_none()
     if not bundle:
         raise HTTPException(status_code=404, detail="Bundle not found")
@@ -1183,8 +1194,6 @@ async def get_my_affiliate(
             for e in dashboard["recent_earnings"]
         ],
         "referrals": dashboard["referrals"],
-        "pending_earnings": dashboard["pending_earnings"],
-        "confirmed_earnings": dashboard["confirmed_earnings"],
         "conversion_rate": dashboard["conversion_rate"],
     }
 

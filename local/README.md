@@ -3,8 +3,8 @@
 ## Para empezar en el Windows ya preparado
 
 1. Abre **Iniciar-local.cmd** en la raíz de la copia de desarrollo. Inicia los servicios en la distribución WSL 2 `InfinityBoost-Local`. La primera construcción necesita Internet para descargar imágenes y paquetes.
-2. En [Perfiles de prueba](http://127.0.0.1:13000/api/local/profiles) elige **Cliente**. Entra en *Browse Services*, selecciona *Mythic+ 10 · Local*, pulsa *Order Now* e indica nombre, reino y clase. El pedido de ejemplo cuesta 50.000 de oro ficticio.
-3. Pulsa **Cambiar perfil** para acceder como administrador, anunciante o booster. El administrador, Local Admin, es el dueño de la demo (`OWNER_DISCORD_ID` en `compose.yaml`): tiene todos los permisos y solo él los da a los demás. El selector reemplaza la sesión de este origen. Para usar dos cuentas simultáneamente, usa una ventana privada además de la normal.
+2. En [Perfiles de prueba](http://127.0.0.1:13000/api/local/profiles) elige **Cliente**. En *Services* selecciona *Mythic+ 10 · Local*, pulsa *Order Now* e indica nombre, reino, clase, región y facción. El pedido de ejemplo cuesta 50.000 de oro ficticio.
+3. Pulsa **Switch profile** para acceder como administrador, anunciante o booster. El administrador, Local Admin, es el dueño de la demo (`OWNER_DISCORD_ID` en `compose.yaml`): tiene todos los permisos y solo él los da a los demás. El selector reemplaza la sesión de este origen. Para usar dos cuentas simultáneamente, usa una ventana privada además de la normal.
 4. Si el navegador carga una versión antigua, abre de nuevo el enlace del paso 2. El selector evita la caché de la PWA. El archivo `profiles.html` también redirige al servidor.
 
 | Servicio | Dirección | Qué comprobar |
@@ -34,7 +34,7 @@ En un equipo Linux de desarrollo con Python 3, Docker Engine local en `/var/run/
 
 ## Formar un equipo de cuatro boosters
 
-1. Desde [Perfiles de prueba](http://127.0.0.1:13000/api/local/profiles), entra como **Cliente**. En **Browse Services**, compra **Mythic+ Team · Local** por 50.000g ficticios y anota el número del pedido. El servicio decide las cuatro plazas. La demo deja al líder elegir las funciones de los invitados.
+1. Desde [Perfiles de prueba](http://127.0.0.1:13000/api/local/profiles), entra como **Cliente**. En **Services**, compra **Mythic+ Team · Local** por 50.000g ficticios y anota el número del pedido. El servicio decide las cuatro plazas. La demo deja al líder elegir las funciones de los invitados.
 2. Como **Administrador**, busca ese número en [All Orders](http://127.0.0.1:13000/admin/orders), ábrelo con **Open Order** y confirma una sola vez los 50.000g del cliente. El bot local abre la ronda automáticamente. Si el panel tarda, vuelve a abrir el pedido después de unos segundos.
 3. Entra por turnos con **Booster**, **Booster 2**, **Booster 3** y **Booster 4**. En [Available Orders](http://127.0.0.1:13000/booster/queue), abre el pedido y pulsa un rol en **Roll as**: ese clic es la tirada. La tirada más alta gana. En empate se prioriza la primera tirada registrada. También puedes probar con menos aspirantes al liderazgo.
 4. En la demo tienes diez minutos desde la primera tirada. Para cerrarla antes, entra como administrador y pulsa **End Roll** en el pedido. El ganador ocupa la primera plaza. El administrador puede consultar el resultado, sin elegir al líder.

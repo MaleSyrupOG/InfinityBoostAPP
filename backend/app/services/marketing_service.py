@@ -595,23 +595,6 @@ class MarketingService:
         result = await db.execute(earnings_query)
         recent_earnings = list(result.scalars().all())
 
-        # Earnings breakdown by status
-        pending_result = await db.execute(
-            select(func.coalesce(func.sum(AffiliateEarning.commission_gold), 0))
-            .where(AffiliateEarning.affiliate_id == affiliate.id, AffiliateEarning.status == "pending", *date_filters)
-        )
-        pending_earnings = int(pending_result.scalar() or 0)
-
-        confirmed_result = await db.execute(
-            select(func.coalesce(func.sum(AffiliateEarning.commission_gold), 0))
-            .where(
-                AffiliateEarning.affiliate_id == affiliate.id,
-                AffiliateEarning.status.in_(["approved", "paid"]),
-                *date_filters,
-            )
-        )
-        confirmed_earnings = int(confirmed_result.scalar() or 0)
-
         # Get referrals list with anonymized customer names (date-filtered consistently)
         from app.models.user import User
         ref_date_filters = []
@@ -658,8 +641,6 @@ class MarketingService:
             "next_tier": next_tier,
             "recent_earnings": recent_earnings,
             "referrals": referrals,
-            "pending_earnings": pending_earnings,
-            "confirmed_earnings": confirmed_earnings,
             "conversion_rate": conversion_rate,
             "referral_link": f"?ref={affiliate.get_active_code()}"
         }

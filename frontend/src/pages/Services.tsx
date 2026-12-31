@@ -1,10 +1,11 @@
-import { formatGoldCompact } from '../utils/format'
+import { formatGold } from '../utils/format'
 import { useState, useEffect } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { servicesApi, categoriesApi, marketingApi, gamesApi, Service, Category, Bundle, Game, FlashSale } from '../services/api'
 import { customerApi } from '../services/api/customer'
 import { useAuth } from '../context/AuthContext'
 import { useRegion } from '../hooks/useRegion'
+import InfinityLoader from '../components/InfinityLoader'
 import OrderModal from '../components/OrderModal'
 import BundleCard from '../components/BundleCard'
 import ServiceCard from '../components/ServiceCard'
@@ -31,8 +32,17 @@ const STATIC_TABS_AFTER: TabDef[] = [
 
 function Services() {
   const [searchParams, setSearchParams] = useSearchParams()
-  const [selectedRegion, setSelectedRegion] = useRegion()
-  const selectedGameId = searchParams.get('game') || null
+  const { data: gamesResponse, isLoading: gamesLoading } = useQuery({
+    queryKey: ['games'],
+    queryFn: () => gamesApi.list(),
+    staleTime: 60_000,
+  })
+  const games: Game[] = gamesResponse?.data || []
+  // With one game there is nothing to choose. The one of the address can be gone, and it is not known until the API says them
+  const gameOfAddress = searchParams.get('game') || null
+  const selectedGameId = gameOfAddress && (games.length === 0 || games.some(({ id }) => id === gameOfAddress)) ? gameOfAddress
+    : games.length === 1 ? games[0].id : null
+  const [selectedRegion, setSelectedRegion, saidRegion] = useRegion()
   const selectedCategory = searchParams.get('category') || 'all'
   const search = searchParams.get('search') || ''
   const rawPriceMin = searchParams.get('price_min') ? Number(searchParams.get('price_min')) : undefined
@@ -132,19 +142,6 @@ function Services() {
     priceMax !== undefined ? 'max' : '',
   ].filter(Boolean).length
 
-  const setSelectedGameId = (gameId: string | null) => {
-    setSearchParams((prev) => {
-      const next = new URLSearchParams(prev)
-      if (gameId) {
-        next.set('game', gameId)
-      } else {
-        next.delete('game')
-      }
-      next.delete('category')
-      return next
-    })
-  }
-
   const setSelectedCategory = (category: string) => {
     setSearchParams((prev) => {
       const next = new URLSearchParams(prev)
@@ -156,14 +153,6 @@ function Services() {
       return next
     })
   }
-
-  // Fetch games from API
-  const { data: gamesResponse, isLoading: gamesLoading } = useQuery({
-    queryKey: ['games'],
-    queryFn: () => gamesApi.list(),
-    staleTime: 60_000,
-  })
-  const games: Game[] = gamesResponse?.data || []
 
   // Fetch categories from API (data-driven, replaces hard-coded array)
   const { data: categoriesResponse } = useQuery({
@@ -186,11 +175,13 @@ function Services() {
     ...STATIC_TABS_AFTER,
   ]
 
+  // The category stays: whoever comes from a link to one chooses the game on their way
   const handleGameSelect = (gameId: string) => {
-    const game = games.find(g => g.id === gameId)
-    if (game?.is_active) {
-      setSelectedGameId(gameId)
-    }
+    setSearchParams((prev) => {
+      const next = new URLSearchParams(prev)
+      next.set('game', gameId)
+      return next
+    })
   }
 
   const handleBackToGames = () => {
@@ -297,13 +288,8 @@ function Services() {
 
   // Game Selection View
   if (!selectedGameId) {
-    return (
-      <GameSelector
-        games={games}
-        gamesLoading={gamesLoading}
-        onGameSelect={handleGameSelect}
-      />
-    )
+    if (gamesLoading) return <div className="flex justify-center py-24"><InfinityLoader size="lg" color="gold" /></div>
+    return <GameSelector games={games} onGameSelect={handleGameSelect} />
   }
 
   // Services View
@@ -313,22 +299,24 @@ function Services() {
     <>
       <SEO
         title="WoW Boosting Services | Mythic+, Raids, PvP Boost for Gold"
-        description="Browse our complete catalog of World of Warcraft boosting services. Mythic+ dungeon carries, raid boosts, PvP rating services, leveling, and achievements - all paid with in-game gold."
-        keywords="WoW services, Mythic+ boost, raid carry, PvP boost, leveling service, achievement boost, WoW gold boost, buy boost with gold, M+ carry, The War Within services, TWW boost"
+        description="Browse our complete catalog of World of Warcraft boosting services for Midnight. Mythic+ dungeon carries, raid boosts, PvP rating services, leveling, and achievements - all paid with in-game gold."
+        keywords="WoW services, Mythic+ boost, raid carry, PvP boost, leveling service, achievement boost, WoW gold boost, buy boost with gold, M+ carry, WoW Midnight boost, Midnight services"
       />
       <div className="py-8 sm:py-12">
         <div className="container mx-auto px-4">
           {/* Header with Back Button */}
         <div className="mb-6">
-          <button
-            onClick={handleBackToGames}
-            className="flex items-center gap-2 text-gray-400 hover:text-wow-gold transition-colors mb-4 min-h-[44px]"
-          >
-            <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 19l-7-7 7-7" />
-            </svg>
-            Back to Games
-          </button>
+          {games.length > 1 && (
+            <button
+              onClick={handleBackToGames}
+              className="flex items-center gap-2 text-gray-400 hover:text-wow-gold transition-colors mb-4 min-h-[44px]"
+            >
+              <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 19l-7-7 7-7" />
+              </svg>
+              Back to Games
+            </button>
+          )}
 
           <div className="text-center">
             <div className="inline-flex items-center gap-2 bg-wow-accent/50 rounded-full px-4 py-1 mb-3">
@@ -347,8 +335,8 @@ function Services() {
           </div>
         </div>
 
-        {/* Search & Filters */}
-        <ServicesFilters
+        {/* Search & Filters: they are of the services, and do nothing to a bundle or to a request */}
+        {selectedCategory !== 'bundles' && selectedCategory !== 'custom_order' && <ServicesFilters
           searchInput={searchInput}
           onSearchInputChange={setSearchInput}
           onSearchSubmit={() => {
@@ -378,8 +366,8 @@ function Services() {
           activeFilterCount={activeFilterCount}
           onClearFilter={clearFilter}
           onClearAllFilters={clearAllFilters}
-          formatGold={formatGoldCompact}
-        />
+          formatGold={formatGold}
+        />}
 
         {/* Category Tabs & Region */}
         <ServicesCategoryNav
@@ -412,10 +400,7 @@ function Services() {
 
         {/* Custom Order Section */}
         {selectedCategory === 'custom_order' && (
-          <CustomOrderForm
-            selectedRegion={selectedRegion}
-            onRegionChange={setSelectedRegion}
-          />
+          <CustomOrderForm region={saidRegion} onRegionChange={setSelectedRegion} />
         )}
 
         {/* Services Display (not shown when only bundles or custom_order is selected) */}
@@ -446,18 +431,18 @@ function Services() {
                                 service={service}
                                 categoryName={cat.name}
                                 categoryIcon={cat.icon}
-                                formattedPrice={formatGoldCompact(getPrice(service))}
+                                formattedPrice={formatGold(getPrice(service))}
                                 regionLabel={`${selectedRegion.toUpperCase()} server`}
                                 onOrder={handleOrder}
                                 isAuthenticated={isAuthenticated}
                                 isUnread={isUnread}
                                 apiUrl={import.meta.env.VITE_API_URL}
                                 flashSale={sale}
-                                discountedPrice={sale ? formatGoldCompact(getDiscountedPrice(service, sale)) : undefined}
+                                discountedPrice={sale ? formatGold(getDiscountedPrice(service, sale)) : undefined}
                                 loyaltyDiscount={loyaltyDiscount}
                                 loyaltyTierDisplay={loyaltyTierDisplay}
                                 loyaltyTierColor={loyaltyTierColor}
-                                loyaltyPrice={!sale && loyaltyDiscount > 0 ? formatGoldCompact(getLoyaltyPrice(service)) : undefined}
+                                loyaltyPrice={!sale && loyaltyDiscount > 0 ? formatGold(getLoyaltyPrice(service)) : undefined}
                               />
                             )
                           })}
@@ -474,18 +459,18 @@ function Services() {
                       <ServiceCard
                         key={service.id}
                         service={service}
-                        formattedPrice={formatGoldCompact(getPrice(service))}
+                        formattedPrice={formatGold(getPrice(service))}
                         regionLabel={`${selectedRegion.toUpperCase()} server`}
                         onOrder={handleOrder}
                         isAuthenticated={isAuthenticated}
                         isUnread={isUnread}
                         apiUrl={import.meta.env.VITE_API_URL}
                         flashSale={sale}
-                        discountedPrice={sale ? formatGoldCompact(getDiscountedPrice(service, sale)) : undefined}
+                        discountedPrice={sale ? formatGold(getDiscountedPrice(service, sale)) : undefined}
                         loyaltyDiscount={loyaltyDiscount}
                         loyaltyTierDisplay={loyaltyTierDisplay}
                         loyaltyTierColor={loyaltyTierColor}
-                        loyaltyPrice={!sale && loyaltyDiscount > 0 ? formatGoldCompact(getLoyaltyPrice(service)) : undefined}
+                        loyaltyPrice={!sale && loyaltyDiscount > 0 ? formatGold(getLoyaltyPrice(service)) : undefined}
                       />
                     )
                   })}
@@ -502,18 +487,18 @@ function Services() {
                       service={service}
                       categoryName={categories.find((c) => c.id === service.category)?.name}
                       categoryIcon={categories.find((c) => c.id === service.category)?.icon}
-                      formattedPrice={formatGoldCompact(getPrice(service))}
+                      formattedPrice={formatGold(getPrice(service))}
                       regionLabel={`${selectedRegion.toUpperCase()} server`}
                       onOrder={handleOrder}
                       isAuthenticated={isAuthenticated}
                       isUnread={isUnread}
                       apiUrl={import.meta.env.VITE_API_URL}
                       flashSale={sale}
-                      discountedPrice={sale ? formatGoldCompact(getDiscountedPrice(service, sale)) : undefined}
+                      discountedPrice={sale ? formatGold(getDiscountedPrice(service, sale)) : undefined}
                       loyaltyDiscount={loyaltyDiscount}
                       loyaltyTierDisplay={loyaltyTierDisplay}
                       loyaltyTierColor={loyaltyTierColor}
-                      loyaltyPrice={!sale && loyaltyDiscount > 0 ? formatGoldCompact(getLoyaltyPrice(service)) : undefined}
+                      loyaltyPrice={!sale && loyaltyDiscount > 0 ? formatGold(getLoyaltyPrice(service)) : undefined}
                     />
                   )
                 })}
@@ -586,6 +571,7 @@ function Services() {
           key={selectedService.id}
           service={selectedService}
           region={selectedRegion}
+          saidRegion={saidRegion}
           isOpen={isOrderModalOpen}
           onClose={() => setIsOrderModalOpen(false)}
         />

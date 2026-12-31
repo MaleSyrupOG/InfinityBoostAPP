@@ -83,7 +83,7 @@ test('a sale keeps its price and its countdown until it ends', async ({ page }) 
     '/marketing/flash-sales': { flash_sales: [SALE] }, '/marketing/flash-sales/for-service/s1': { has_sale: true, sale: SALE },
   });
   await page.goto('/services?game=game-1');
-  await expect(page.getByText('800 gold')).toBeVisible();
+  await expect(page.getByText('800g', { exact: true })).toBeVisible();
 
   await page.goto('/service/s1');
   await expect(page.locator('.font-mono').filter({ hasText: '30' })).toHaveText(/00\s*:?\s*30\s*:?\s*00/);

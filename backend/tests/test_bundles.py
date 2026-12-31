@@ -183,6 +183,21 @@ class TestGetBundles:
         said = {"max_purchases": 9, "times_purchased": 6, **dates}
         assert said.items() <= page.items() and said.items() <= card.items()
 
+    async def test_a_bundle_without_a_game_is_in_the_list_of_every_game(self, admin_client, client, db_session):
+        """The website lists the bundles of one game, and Discord all of them. One can have none, or its game was deleted."""
+        svc = await _create_test_service(admin_client)
+        games = [Game(name=name, slug=f"{name}-{uuid.uuid4().hex[:6]}") for name in ("this", "other")]
+        db_session.add_all(games)
+        await db_session.commit()
+        this, other, none = [
+            (await admin_client.post("/marketing/bundles", json=_bundle_payload([svc["id"]], game_id=game))).json()["id"]
+            for game in (*(str(game.id) for game in games), None)
+        ]
+
+        listed = (await client.get("/marketing/bundles", params={"game_id": str(games[0].id)})).json()["bundles"]
+
+        assert {this, other, none} & {row["id"] for row in listed} == {this, none}
+
     async def test_admin_get_all_bundles(self, admin_client):
         """Admin endpoint returns all bundles including inactive."""
         svc = await _create_test_service(admin_client, name="All Bundles Svc")
@@ -402,6 +417,18 @@ class TestDeleteBundle:
         fake_id = str(uuid.uuid4())
         resp = await admin_client.delete(f"/marketing/bundles/{fake_id}")
         assert resp.status_code == 404
+
+
+@pytest.mark.parametrize("bundle_id", ["bundle-1", "11111111-2222-4333-8444-99999999999", "null"])
+async def test_an_id_that_is_no_id_is_of_no_bundle(client, admin_client, bundle_id):
+    """An address that somebody wrote badly is of a bundle that does not exist, and not a failure of the server."""
+    path = f"/marketing/bundles/{bundle_id}"
+    answers = [
+        await client.get(path), await admin_client.put(path, json={"name": "Ghost"}), await admin_client.delete(path),
+        await admin_client.post(f"{path}/image", files={"file": ("a.png", b"x", "image/png")}), await admin_client.delete(f"{path}/image"),
+    ]
+
+    assert [(answer.status_code, answer.json()["detail"]) for answer in answers] == [(404, "Bundle not found")] * 5
 
 
 # ---------------------------------------------------------------------------

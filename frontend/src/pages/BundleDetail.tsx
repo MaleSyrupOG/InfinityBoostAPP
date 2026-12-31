@@ -9,14 +9,18 @@ import { useAuth } from '../context/AuthContext'
 import { useGoToOrder } from '../hooks/useGoToOrder'
 import { useOrderId } from '../hooks/useOrderId'
 import { useRegion } from '../hooks/useRegion'
-import { apiReason } from '../utils/apiError'
+import { ROUTES } from '../constants/routes'
+import { apiReason, isNotThere } from '../utils/apiError'
 import { bundleSaving } from '../utils/bundlePrice'
 import { loginAndGoTo } from '../utils/discordLogin'
+import Choice, { FACTIONS, regionOptions, StillToChoose, type Faction } from '../components/Choice'
 import InfinityLoader from '../components/InfinityLoader'
 import RegionSelector from '../components/RegionSelector'
 import TeamNotice from '../components/TeamNotice'
 import { Shield, Zap, MessageCircle } from 'lucide-react'
 import { SEO } from '../components/SEO'
+import { FailedQuery } from '../components/ui/QueryError'
+import NotFound from './NotFound'
 
 function resolveImageUrl(url: string | null): string | null {
   if (!url) return null
@@ -29,10 +33,10 @@ function BundleDetail() {
   const { id } = useParams<{ id: string }>()
   const [searchParams, setSearchParams] = useSearchParams()
   const { isAuthenticated, isUnread } = useAuth()
-  const [region, setRegion] = useRegion()
+  const [region, setRegion, saidRegion] = useRegion()
   const [characterName, setCharacterName] = useState('')
   const [characterRealm, setCharacterRealm] = useState('')
-  const [faction, setFaction] = useState<'horde' | 'alliance'>('horde')
+  const [faction, setFaction] = useState<Faction | ''>('')
   const [notes, setNotes] = useState('')
   const [showOrderForm, setShowOrderForm] = useState(false)
 
@@ -45,13 +49,16 @@ function BundleDetail() {
     setSearchParams(next, { replace: true })
   }, [searchParams, setSearchParams, isAuthenticated])
 
-  const { data, isLoading, error, refetch } = useQuery({
+  const query = useQuery({
     queryKey: ['bundle', id, region],
     queryFn: () => marketingApi.getBundle(id!, region),
     enabled: !!id,
+    // While the price of another region comes, the page and what they wrote stay where they are
+    placeholderData: (before) => (before?.data.id === id ? before : undefined),
   })
+  const { refetch, isPlaceholderData: isCheckingPrice } = query
 
-  const bundle = data?.data
+  const bundle = query.data?.data
 
   const { data: discountPreviewData } = useQuery({
     queryKey: ['customer-discount-preview'],
@@ -71,7 +78,7 @@ function BundleDetail() {
       character_name: string
       character_realm: string
       region: Region
-      faction: 'horde' | 'alliance'
+      faction: Faction
       notes?: string
       expected_price: number
     }) => askFor(orderData, (order_id) => ordersApi.create({ ...orderData, order_id })),
@@ -95,7 +102,7 @@ function BundleDetail() {
 
   const handleOrder = () => {
     if (!bundle) return
-    if (!characterName || !characterRealm) {
+    if (!characterName || !characterRealm || !saidRegion || !faction) {
       toast.error('Please fill in your character details')
       return
     }
@@ -105,14 +112,14 @@ function BundleDetail() {
       bundle_id: bundle.id,
       character_name: characterName,
       character_realm: characterRealm,
-      region: region,
-      faction: faction,
+      region: saidRegion,
+      faction,
       notes: notes || undefined,
       expected_price: bundle.price,
     })
   }
 
-  if (isLoading) {
+  if (query.isLoading) {
     return (
       <div className="py-12">
         <div className="container mx-auto px-4">
@@ -125,27 +132,14 @@ function BundleDetail() {
     )
   }
 
-  if (error || !bundle) {
-    return (
-      <div className="py-12">
-        <div className="container mx-auto px-4">
-          <div className="text-center">
-            <div className="text-6xl mb-4">😕</div>
-            <h2 className="text-xl font-bold mb-2">Bundle Not Found</h2>
-            <p className="text-gray-400 mb-4">
-              This bundle may have expired or doesn't exist.
-            </p>
-            <Link to="/bundles" className="btn-primary">
-              View All Bundles
-            </Link>
-          </div>
-        </div>
-      </div>
-    )
+  if (!bundle) {
+    if (!isNotThere(query.error)) return <div className="container mx-auto max-w-xl px-4 py-12"><FailedQuery query={query} what="this bundle" /></div>
+    return <NotFound what="Bundle" others={{ to: ROUTES.bundles(), label: 'Browse bundles' }}>It may have ended.</NotFound>
   }
 
   const saving = bundleSaving(bundle)
   const isSoldHere = bundle.price > 0
+  const isFormOpen = isSoldHere && showOrderForm && isAuthenticated && bundle.is_available
 
   const bundleJsonLd: Record<string, unknown> = {
     "@context": "https://schema.org",
@@ -183,7 +177,7 @@ function BundleDetail() {
       <div className="container mx-auto px-4">
         {/* Breadcrumb */}
         <div className="mb-6">
-          <Link to="/bundles" className="text-gray-400 hover:text-wow-gold transition-colors">
+          <Link to={ROUTES.bundles(bundle.game_id)} className="text-gray-400 hover:text-wow-gold transition-colors">
             ← Back to Bundles
           </Link>
         </div>
@@ -329,18 +323,18 @@ function BundleDetail() {
               </div>
             )}
 
-            {/* Region Selector */}
-            <div className="card p-6 mb-6">
+            {/* Region Selector. The form asks for it too, and it is asked once */}
+            {!isFormOpen && <div className="card p-6 mb-6">
               <label className="block text-sm font-semibold mb-2">Select Region</label>
               <RegionSelector value={region} onChange={setRegion} />
-            </div>
+            </div>}
 
             {/* Order Form or Button */}
             {!isSoldHere ? (
               <div className="w-full text-center py-4 bg-gray-800 rounded-lg text-gray-400">
                 This bundle is not available in the {region.toUpperCase()} region
               </div>
-            ) : !showOrderForm || !isAuthenticated || !bundle.is_available ? (
+            ) : !isFormOpen ? (
               <button
                 onClick={openOrderForm}
                 disabled={!bundle.is_available || isUnread}
@@ -375,31 +369,8 @@ function BundleDetail() {
                     />
                   </div>
 
-                  <div>
-                    <label className="block text-sm font-semibold mb-1">Faction</label>
-                    <div className="flex gap-2">
-                      <button
-                        onClick={() => setFaction('horde')}
-                        className={`flex-1 py-2 px-4 rounded-lg font-semibold transition-colors ${
-                          faction === 'horde'
-                            ? 'bg-red-600 text-white'
-                            : 'bg-gray-700 text-gray-300 hover:bg-gray-600'
-                        }`}
-                      >
-                        Horde
-                      </button>
-                      <button
-                        onClick={() => setFaction('alliance')}
-                        className={`flex-1 py-2 px-4 rounded-lg font-semibold transition-colors ${
-                          faction === 'alliance'
-                            ? 'bg-blue-600 text-white'
-                            : 'bg-gray-700 text-gray-300 hover:bg-gray-600'
-                        }`}
-                      >
-                        Alliance
-                      </button>
-                    </div>
-                  </div>
+                  <Choice id="bundle-region" name="Region" options={regionOptions()} value={saidRegion ?? ''} onChange={setRegion} />
+                  <Choice id="bundle-faction" name="Faction" options={FACTIONS} value={faction} onChange={setFaction} />
 
                   <div>
                     <label className="block text-sm font-semibold mb-1">Additional Notes (Optional)</label>
@@ -412,13 +383,14 @@ function BundleDetail() {
                     />
                   </div>
 
+                  <StillToChoose names={[!saidRegion && 'Region', !faction && 'Faction']} />
                   <div className="pt-4 space-y-2">
                     <button
                       onClick={handleOrder}
-                      disabled={isOrdering || !characterName || !characterRealm}
+                      disabled={isOrdering || isCheckingPrice || !characterName || !characterRealm || !saidRegion || !faction}
                       className="w-full btn-primary py-3 font-bold disabled:opacity-50"
                     >
-                      {isOrdering ? 'Creating Order...' : `Order for ${formatGold(bundle.price)}`}
+                      {isOrdering ? 'Creating Order...' : isCheckingPrice ? 'Checking price...' : `Order for ${formatGold(bundle.price)}`}
                     </button>
                     <button
                       onClick={() => setShowOrderForm(false)}

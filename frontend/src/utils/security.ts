@@ -2,21 +2,21 @@ const OAUTH_NONCE_KEY = 'oauth_nonce'
 const OAUTH_RETURN_URL_KEY = 'oauth_return_url'
 
 /**
- * Validates a return URL to prevent open-redirect attacks.
- * Only allows relative paths starting with `/` that do not escape to an external origin.
- * Returns `/dashboard` for any invalid input.
+ * Validates a return URL to prevent open-redirect attacks: only a page of this website, read as the browser would read it.
+ * Returns `/dashboard` for any other. The page of profiles of the local demo does the same (local/profiles.html).
  */
 export function sanitizeReturnUrl(raw: string | null): string {
   const fallback = '/dashboard'
-  if (!raw) return fallback
+  if (!raw?.startsWith('/')) return fallback
 
-  // Must start with exactly one `/` (not `//` which browsers treat as protocol-relative)
-  if (!raw.startsWith('/') || raw.startsWith('//')) return fallback
-
-  // Must not contain a colon (blocks `javascript:`, `data:`, and scheme-based redirects)
-  if (raw.includes(':')) return fallback
-
-  return raw
+  try {
+    // A browser takes `/\evil.com`, or `/` and `/` with a tab between them, for `//evil.com`, which is another website
+    const { origin, pathname, search, hash } = new URL(raw, window.location.origin)
+    // `/.//evil.com` is of this website, and what is left of it is not
+    return origin === window.location.origin && !pathname.startsWith('//') ? pathname + search + hash : fallback
+  } catch {
+    return fallback
+  }
 }
 
 /**

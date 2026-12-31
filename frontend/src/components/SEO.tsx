@@ -9,7 +9,7 @@ interface SEOProps {
 }
 
 const BASE_URL = 'https://infinityboost.me';
-const DEFAULT_IMAGE = `${BASE_URL}/WoW_The_War_Within_Clash_Alleria_Wallpaper_Logo_1080x1920.webp`;
+const DEFAULT_IMAGE = `${BASE_URL}/og-image.png`;
 
 /** Escape < to prevent </script> injection in inline JSON-LD blocks */
 function safeJsonLd(data: Record<string, unknown>): string {
@@ -65,7 +65,7 @@ export function SEO({
           "url": BASE_URL,
           "potentialAction": {
             "@type": "SearchAction",
-            "target": `${BASE_URL}/services?q={search_term_string}`,
+            "target": `${BASE_URL}/services?search={search_term_string}`,
             "query-input": "required name=search_term_string"
           }
         })}

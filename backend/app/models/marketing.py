@@ -479,7 +479,6 @@ AFFILIATE_TIERS = {
         "min_total_gold": 0,
         "commission_rate": 5,  # 5%
         "color": "#CD7F32",
-        "perks": ["Basic tracking dashboard", "Monthly payouts"],
     },
     AffiliateTier.SILVER: {
         "name": "Silver",
@@ -487,7 +486,6 @@ AFFILIATE_TIERS = {
         "min_total_gold": 500000,
         "commission_rate": 7,  # 7%
         "color": "#C0C0C0",
-        "perks": ["Priority support", "Weekly payouts", "Custom referral code"],
     },
     AffiliateTier.GOLD: {
         "name": "Gold",
@@ -495,7 +493,6 @@ AFFILIATE_TIERS = {
         "min_total_gold": 2000000,
         "commission_rate": 10,  # 10%
         "color": "#FFD700",
-        "perks": ["Dedicated account manager", "Custom landing page", "Bonus promotions"],
     },
     AffiliateTier.PLATINUM: {
         "name": "Platinum",
@@ -503,7 +500,6 @@ AFFILIATE_TIERS = {
         "min_total_gold": 5000000,
         "commission_rate": 12,  # 12%
         "color": "#E5E4E2",
-        "perks": ["Featured affiliate", "Early access to sales", "Exclusive discounts for referrals"],
     },
     AffiliateTier.DIAMOND: {
         "name": "Diamond",
@@ -511,7 +507,6 @@ AFFILIATE_TIERS = {
         "min_total_gold": 15000000,
         "commission_rate": 15,  # 15%
         "color": "#B9F2FF",
-        "perks": ["VIP status", "Revenue share bonuses", "Direct partnership opportunities"],
     },
 }
 

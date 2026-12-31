@@ -1,0 +1,403 @@
+import { readdirSync, readFileSync } from 'node:fs';
+import { expect, test, type Page } from '@playwright/test';
+import { BUNDLE, BUYER, fitsTheScreen, open, sayWhere, SERVICE } from './shop';
+
+/** The public pages: the list of services, its bundles and its Custom Order, what the home page leads to, what does not exist, and what the
+ *  search engines and the links that are shared read. The API is mocked. */
+
+const GAME = { id: 'game-1', name: 'Retail', slug: 'retail', subtitle: 'Midnight', is_active: true, sort_order: 1, service_count: 1, image_url: null };
+const OTHER = { ...GAME, id: 'game-2', name: 'Classic', slug: 'classic', subtitle: null };
+const TWO = { '/games': [GAME, OTHER] };
+const CATEGORIES = [['MYTHIC_PLUS', 'Mythic+', '🔑'], ['RAID', 'Raids', '⚔️'], ['PVP', 'PvP', '🏆'], ['LEVELING', 'Leveling', '📈'], ['ACHIEVEMENT', 'Achievements', '🏅'], ['GOLD', 'Gold', '💰']]
+  .map(([slug, name, icon]) => ({ slug, name, icon, service_count: 12 }));
+const SIZES = [390, 768, 1366];
+const choice = (page: Page) => page.getByRole('heading', { name: 'Select Your Game' });
+const list = (page: Page) => page.getByRole('heading', { name: 'Our Services' });
+const tab = (page: Page, name: string) => page.getByRole('tab', { name });
+
+// ------------------------------------------------------------------------------------------------ one game, or two
+
+test('with one game the list opens at once, and going back from a service is the list again', async ({ page }) => {
+  await open(page, '/services', { user: null });
+  await expect(list(page)).toBeVisible();
+  await expect(choice(page)).toHaveCount(0);
+  await expect(page.getByText('Back to Games')).toHaveCount(0);
+
+  await page.getByRole('article').getByRole('link').first().click();
+  await expect(page).toHaveURL(`/service/${SERVICE.id}?game=game-1`);
+  await page.getByRole('link', { name: 'Back to Services' }).click();
+
+  await expect(page).toHaveURL('/services?game=game-1');
+  await expect(page.getByRole('article')).toHaveCount(1);
+});
+
+for (const how of ['the mouse', 'the keyboard']) {
+  test(`with a second game it is chosen first with ${how}, and its services remember it`, async ({ page }) => {
+    const ofGame = (_: unknown, query: URLSearchParams) => ({ json: [{ ...SERVICE, game_id: query.get('game_id') }] });
+    await open(page, '/services', { user: null, answers: { ...TWO, '/services': ofGame } });
+    await expect(choice(page)).toBeVisible();
+    await expect(list(page)).toHaveCount(0);
+
+    const classic = page.getByRole('button', { name: /Classic/ });
+    if (how === 'the mouse') await classic.click();
+    else {
+      await classic.focus();
+      await page.keyboard.press('Enter');
+    }
+    await expect(page).toHaveURL('/services?game=game-2');
+    await page.getByRole('article').getByRole('link').first().click();
+    await page.getByRole('link', { name: 'Back to Services' }).click();
+    await expect(page).toHaveURL('/services?game=game-2');
+
+    await page.getByRole('button', { name: 'Back to Games' }).click();
+    await expect(choice(page)).toBeVisible();
+  });
+}
+
+test('a link to a category goes on to it once the game is chosen', async ({ page }) => {
+  await open(page, '/services?category=RAID', { user: null, answers: { ...TWO, '/services/categories': CATEGORIES } });
+
+  await page.getByRole('button', { name: /Retail/ }).click();
+
+  await expect(tab(page, 'Raids')).toHaveAttribute('aria-selected', 'true');
+});
+
+test('the address of a game that is not there any more does not leave an empty list', async ({ page }) => {
+  await open(page, '/services?game=gone', { user: null });
+  await expect(page.getByRole('article')).toHaveCount(1);
+
+  await open(page, '/services?game=gone', { user: null, answers: TWO });
+  await expect(choice(page)).toBeVisible();
+});
+
+// ------------------------------------------------------------------------------------------------ the list
+
+for (const width of SIZES) {
+  test(`every tab is whole on the screen at ${width} px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await open(page, '/services', { user: null, answers: { '/services/categories': CATEGORIES } });
+    await expect(page.getByRole('tab')).toHaveCount(CATEGORIES.length + 3);
+
+    for (const one of await page.getByRole('tab').all()) {
+      const { x, width: wide } = (await one.boundingBox())!;
+      expect(x).toBeGreaterThanOrEqual(0);
+      expect(x + wide).toBeLessThanOrEqual(width);
+    }
+    const nav = page.getByRole('navigation', { name: 'Service categories' });
+    expect(await nav.evaluate((one) => one.scrollWidth - one.clientWidth)).toBeLessThanOrEqual(0);  // nothing is out of it, to be looked for
+    expect(await fitsTheScreen(page)).toBe(true);
+  });
+}
+
+const DEAR = {
+  ...SERVICE, name: 'Mythic Raid', price_eu: 1_250_400, default_boosters_required: 1,
+};
+for (const width of SIZES) {
+  test(`every price is exact, also in a sale and with a tier, at ${width} px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    const sale = {
+      id: 's-1', name: 'Winter', discount_type: 'percentage', discount_value: 10, applies_to: 'services', service_ids: [DEAR.id], category: null, is_active: true,
+      starts_at: '2020-01-01T00:00:00', ends_at: '2120-01-01T00:00:00',
+    };
+    await open(page, '/services?price_max=9999999', { answers: {
+      '/services': [DEAR, { ...SERVICE, id: 'other', price_eu: 60_000 }], '/marketing/flash-sales': { flash_sales: [sale] },
+      '/customer/discount-preview': { discount_percentage: 3, tier_display: 'Silver', color: '#C0C0C0' },
+    } });
+    const [dear, other] = [page.getByRole('article', { name: /^Mythic Raid/ }), page.getByRole('article', { name: /^Mythic\+ 10/ })];
+
+    await expect(dear).toContainText('1,250,400g');
+    await expect(dear).toContainText('1,091,600g');  // 10% off, and 3% off what is left
+    await expect(other).toContainText('60,000g');
+    await expect(other).toContainText('58,200g');
+    await expect(page.getByText('Max: 9,999,999g')).toBeVisible();
+    await expect(page.getByRole('main').getByText(/\d[KM]\b/)).toHaveCount(0);
+    for (const card of [dear, other]) {
+      const [box, button] = [(await card.boundingBox())!, (await card.getByRole('button').boundingBox())!];
+      expect(button.x + button.width).toBeLessThanOrEqual(box.x + box.width);
+      expect(await card.evaluate((one) => one.scrollWidth - one.clientWidth)).toBeLessThanOrEqual(0);
+    }
+  });
+}
+
+// ------------------------------------------------------------------------------------------------ Custom Order
+
+for (const width of SIZES) {
+  test(`Custom Order has no filters and asks for the region once, at ${width} px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await open(page, '/services?category=custom_order');
+    await expect(page.getByRole('heading', { name: 'Create Your Custom Order' })).toBeVisible();
+
+    await expect(page.getByLabel('Search services')).toHaveCount(0);
+    await expect(page.getByRole('button', { name: /Price Range/ })).toHaveCount(0);
+    await expect(page.getByRole('group', { name: /Region/ })).toHaveCount(1);
+    await expect(page.getByText(/within minutes|Personalized Quote|Fast Response/)).toHaveCount(0);
+    expect(await fitsTheScreen(page)).toBe(true);
+
+    await tab(page, 'All Services').click();
+    await expect(page.getByLabel('Search services')).toBeVisible();
+    await expect(page.getByRole('group', { name: /Region/ })).toHaveCount(1);
+  });
+}
+
+for (const where of ['form', 'header']) test(`who writes a Custom Order and signs in with the button of the ${where} goes on with what they wrote`, async ({ page }) => {
+  await page.route('https://discord.com/**', (route) => route.fulfill({ contentType: 'text/html', body: 'Discord asks' }));
+  const { asked } = await open(page, '/services?category=custom_order', {
+    user: null, answers: { '/auth/oauth-state': { state: 'nonce-1' }, 'POST /auth/discord': { access_token: 'token', refresh_token: 'again', user: BUYER } },
+  });
+  const form = page.locator('form').filter({ hasText: 'What do you need?' });
+  const [what, name, details] = [form.getByPlaceholder(/^e\.g\., Mythic \+20/), form.getByPlaceholder('Your character name'), form.getByPlaceholder(/^Tell us exactly/)];
+  await what.fill('A raid & "more"');
+  await form.getByRole('combobox').selectOption('RAID');
+  await name.fill('Árthás');
+  await details.fill('Heroic,\nwith loot');
+  await sayWhere(form, { region: 'US', faction: 'Horde' });
+  await expect(form.getByText('Still to choose')).toHaveCount(0);  // they can sign in at any moment
+  await (where === 'form' ? form.getByRole('button', { name: 'Login to Continue' }) : page.getByRole('banner').getByRole('button', { name: 'Login with Discord' })).click();
+  await expect(page).toHaveURL(/^https:\/\/discord\.com\//);
+
+  await page.route('http://localhost:8000/auth/me', (route) => route.fulfill({ json: BUYER }));
+  await page.goto('/auth/callback?code=code&state=nonce-1');
+
+  await expect(what).toHaveValue('A raid & "more"');
+  await expect(name).toHaveValue('Árthás');
+  await expect(details).toHaveValue('Heroic,\nwith loot');
+  await expect(form.getByRole('combobox')).toHaveValue('RAID');
+  await form.getByRole('button', { name: 'Submit Custom Order' }).click();
+  await expect(page.getByRole('heading', { name: 'WOW-0100' })).toBeVisible();
+  const sent = asked.filter(({ method, path }) => method === 'POST' && path === '/orders/').map(({ body }) => body);
+  expect(sent).toEqual([expect.objectContaining({ region: 'us', faction: 'horde', character_name: 'Árthás' })]);
+
+  // Once: the next one starts empty, and the browser keeps nothing of it
+  await page.goto('/services?category=custom_order');
+  await expect(what).toHaveValue('');
+  expect(await page.evaluate(() => JSON.stringify([{ ...sessionStorage }, { ...localStorage }]))).not.toContain('Árthás');
+});
+
+test('who signs out with a Custom Order that is half written leaves nothing of it in the browser', async ({ page }) => {
+  await open(page, '/services?category=custom_order', { answers: { '/auth/logout': {} } });
+  await page.getByPlaceholder('Your character name').fill('Árthás');
+
+  await page.getByRole('banner').getByRole('button', { name: /Zoë/ }).click();
+  await page.getByRole('button', { name: 'Logout' }).click();
+  await expect(page).toHaveURL('/');
+
+  await expect(page.getByRole('banner').getByRole('button', { name: 'Login with Discord' })).toBeVisible();
+  expect(await page.evaluate(() => JSON.stringify([{ ...sessionStorage }, { ...localStorage }]))).not.toContain('Árthás');
+});
+
+test('choosing the region does not send a Custom Order that is written already', async ({ page }) => {
+  const { asked } = await open(page, '/services?category=custom_order&region=eu');
+  const form = page.locator('form').filter({ hasText: 'What do you need?' });
+  await form.getByPlaceholder(/^e\.g\., Mythic \+20/).fill('A raid');
+  await form.getByPlaceholder(/^Tell us exactly/).fill('Heroic');
+  await sayWhere(form, { region: 'US' });
+
+  await expect(form.getByRole('button', { name: 'Submit Custom Order' })).toBeEnabled();
+  expect(asked.filter(({ method }) => method === 'POST')).toEqual([]);
+});
+
+// ------------------------------------------------------------------------------------------------ bundles
+
+for (const [from, to] of [['/bundles', '/services?category=bundles'], ['/bundles?region=us', '/services?region=us&category=bundles'], ['/bundles/bundle-1?region=us', '/bundle/bundle-1?region=us']]) {
+  test(`${from} is ${to}`, async ({ page }) => {
+    await open(page, from, { user: null });
+
+    await expect(page).toHaveURL(to);
+    await expect(page.getByText('Weekly Pack').first()).toBeVisible();
+  });
+}
+
+test('the page of a pack leads back to the tab of its game, which has no filters that do nothing', async ({ page }) => {
+  await open(page, '/bundle/bundle-1', { user: null, answers: TWO });
+
+  await page.getByRole('link', { name: 'Back to Bundles' }).click();
+
+  await expect(page).toHaveURL('/services?category=bundles&game=game-1');
+  await expect(tab(page, 'Bundles')).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByLabel('Search services')).toHaveCount(0);
+  await expect(page.getByRole('link', { name: 'View Bundle' })).toHaveCount(1);
+});
+
+// ------------------------------------------------------------------------------------------------ the home page and a booster
+
+for (const [title, category] of [['Mythic+ Dungeons', 'MYTHIC_PLUS'], ['Raid Boosts', 'RAID'], ['PvP Services', 'PVP']]) {
+  test(`the card of ${title} opens its category`, async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await open(page, '/', { user: null, answers: { '/services/categories': CATEGORIES } });
+
+    await page.getByRole('link', { name: title }).click();
+
+    await expect(page).toHaveURL(`/services?category=${category}`);
+    await expect(page.getByRole('tab', { selected: true })).toContainText(CATEGORIES.find(({ slug }) => slug === category)!.name);
+  });
+}
+
+const booster = (n: number) => ({
+  id: `b-${n}`, discord_username: `Booster ${n}`, discord_avatar: null, booster_bio: null, booster_specialties: ['raid'], total_completed: 42, average_rating: 4.5,
+  is_available: true, badges: [], trust_score: 80, trust_breakdown: null,
+});
+
+test('the home page promises no loot, and no button of it leads somewhere else than it says', async ({ page }) => {
+  await open(page, '/', { user: null, answers: { '/customer/boosters': Array.from({ length: 8 }, (_, n) => booster(n)) } });
+  await expect(page.getByRole('link', { name: /Booster 0/ })).toBeAttached();
+
+  await expect(page.getByText(/guaranteed/i)).toHaveCount(0);
+  await expect(page.getByRole('link', { name: /View All.*Boosters/ })).toHaveCount(0);
+});
+
+test('a booster with a long name is whole on a phone, in the home page', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await open(page, '/', { user: null, answers: { '/customer/boosters': [{ ...booster(1), discord_username: 'Zoë_Ñúñez_with_a_very_long_name' }] } });
+  const card = page.getByRole('link', { name: /Zoë_Ñúñez/ });
+
+  await expect(card).toBeAttached();
+  const { x, width } = (await card.boundingBox())!;
+  expect(x + width).toBeLessThanOrEqual(390);
+});
+
+for (const width of SIZES) {
+  test(`the profile of a booster says each thing once, at ${width} px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    const who = { ...booster(1), discord_username: 'Zoë_Ñúñez_with_a_very_long_name', booster_specialties: ['mythic_plus', 'raid', 'pvp'] };
+    await open(page, '/boosters/b-1', { user: null, answers: { '/customer/boosters/b-1': who, '/customer/boosters/b-1/reviews': { reviews: [], total: 0, page: 1, page_size: 10 } } });
+    const main = page.getByRole('main').last();
+    await expect(main.getByRole('heading', { level: 1 })).toHaveText(who.discord_username);
+
+    for (const once of ['4.5', '42', 'Mythic+', 'PvP', 'Available']) await expect(main.getByText(once, { exact: true })).toHaveCount(1);
+    await expect(main.getByTitle('Available')).toHaveCount(0);
+    await expect(main.getByText(/Response Time|N\/A|Specialties/)).toHaveCount(0);
+    expect(await fitsTheScreen(page)).toBe(true);
+  });
+}
+
+test('a new booster is called new once', async ({ page }) => {
+  const who = { ...booster(1), total_completed: 0, average_rating: null, trust_score: null, badges: [{ key: 'VERIFIED', name: 'Verified', icon: 'award', description: '' }] };
+  await open(page, '/boosters/b-1', { user: null, answers: { '/customer/boosters/b-1': who, '/customer/boosters/b-1/reviews': { reviews: [], total: 0, page: 1, page_size: 10 } } });
+
+  await expect(page.getByText('New Booster', { exact: false })).toHaveCount(1);
+  await expect(page.getByText('N/A')).toHaveCount(0);
+});
+
+// ------------------------------------------------------------------------------------------------ what does not exist
+
+const NOTHING = () => ({ status: 404, json: { detail: 'Not found' } });
+const NO_ID = () => ({ status: 422, json: { detail: [{ loc: ['path', 'id'], msg: 'Input should be a valid UUID', type: 'uuid_parsing' }] } });
+const FAILS = () => ({ status: 503, json: { detail: 'No' } });
+const GONE: [string, string, string, string, string][] = [  // what it is, its address, what the API is asked for, and where there are others
+  ['Page', '/no-such-page', '', 'Browse services', '/services'],
+  ['Service', '/service/gone?game=game-1', '/services/gone', 'Browse services', '/services?game=game-1'],
+  ['Bundle', '/bundle/gone', '/marketing/bundles/gone', 'Browse bundles', '/services?category=bundles'],
+  ['Booster', '/boosters/gone', '/customer/boosters/gone', 'Browse services', '/services'],
+];
+for (const [what, path, asks, others, to] of GONE) {
+  for (const width of [390, 1366]) {
+    test(`${what} that does not exist has the look of all of them at ${width} px`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 844 });
+      for (const answer of asks ? [NOTHING, NO_ID] : [NOTHING]) {
+        await open(page, path, { user: null, answers: asks ? { [asks]: answer } : {} });
+        const main = page.getByRole('main');
+
+        await expect(main.getByRole('heading')).toHaveText([`${what} not found`]);
+        await expect(main.getByText('404', { exact: true })).toBeVisible();
+        await expect(main.getByRole('link')).toHaveText(['Back to home', others]);
+        await expect(main.getByRole('link', { name: others })).toHaveAttribute('href', to);
+        await expect(page.locator('meta[name="robots"]').last()).toHaveAttribute('content', /noindex/);
+        expect(await main.innerText()).not.toMatch(/\p{Extended_Pictographic}/u);
+        expect(await fitsTheScreen(page)).toBe(true);
+      }
+    });
+  }
+  if (asks) test(`${what} that could not be read is not one that does not exist`, async ({ page }) => {
+    await open(page, path, { user: null, answers: { [asks]: FAILS } });
+
+    await expect(page.getByRole('main').getByRole('alert')).toContainText(`We couldn't load this ${what.toLowerCase()}.`);
+    await expect(page.getByRole('main').getByRole('button', { name: 'Try again' })).toBeVisible();
+    await expect(page.getByText('not found')).toHaveCount(0);
+  });
+}
+
+test('an order that does not exist has it too, over the search for another', async ({ page }) => {
+  await open(page, '/lookup?order=WOW-9999', { answers: { '/orders/lookup/WOW-9999': NOTHING } });
+  const main = page.getByRole('main');
+
+  await expect(main.getByRole('heading')).toHaveText(['Order not found']);
+  await expect(main.getByText('404', { exact: true })).toBeVisible();
+  await expect(main.getByText('WOW-9999')).toBeVisible();
+  await main.getByPlaceholder(/^Enter order number/).fill('WOW-0100');
+  await main.getByRole('button', { name: 'Search' }).click();
+  await expect(page.getByRole('heading', { name: 'WOW-0100' })).toBeVisible();
+  await expect(main.getByText('404', { exact: true })).toHaveCount(0);
+});
+
+test('while another order is looked for, the one that does not exist keeps its look', async ({ page }) => {
+  let answer = () => {};
+  const held = new Promise<void>((done) => { answer = done; });
+  await open(page, '/lookup?order=WOW-9999', { answers: { '/orders/lookup/WOW-9999': NOTHING } });
+  await page.route('**/orders/lookup/WOW-9998', async (route) => { await held; await route.fulfill({ status: 404, json: { detail: 'Not found' } }); });
+  const main = page.getByRole('main'), says = (number: string) => main.getByText(`There is no order ${number}. Check its number.`);
+  await expect(says('WOW-9999')).toBeVisible();
+
+  await main.getByPlaceholder(/^Enter order number/).fill('WOW-9998');
+  await main.getByRole('button', { name: 'Search' }).click();
+
+  await expect(main.getByRole('button', { name: 'Searching...' })).toBeVisible();
+  await expect(main.getByRole('heading')).toHaveText(['Order not found']);
+  await expect(main.getByText('Please check the order number')).toHaveCount(0);
+  await expect(says('WOW-9999')).toBeVisible();
+  answer();
+  await expect(says('WOW-9998')).toBeVisible();
+  await expect(says('WOW-9999')).toHaveCount(0);
+});
+
+// ------------------------------------------------------------------------------------------------ search engines and shared links
+
+const pages = [...readFileSync('public/sitemap.xml', 'utf8').matchAll(/<loc>https:\/\/infinityboost\.me(\/[^<]*)<\/loc>/g)].map(([, path]) => path);
+
+test('the sitemap has the pages that anybody can open, and each one is there', async ({ page }) => {
+  expect(pages).toEqual(expect.arrayContaining(['/', '/services', '/raids', '/join-team', '/affiliate', '/terms', '/privacy', '/legal']));
+  for (const path of pages) {
+    await open(page, path, { user: null });
+    await expect(page.getByRole('main').getByRole('heading', { level: 1 }).first()).toBeVisible();
+    await expect(page.getByRole('heading', { name: /not found|sign in first/i })).toHaveCount(0);
+    await expect(page).toHaveURL(path);  // one that sends to another is not a page
+  }
+});
+
+test('the search of the search engines is the one of Services', async ({ page }) => {
+  await open(page, '/', { user: null });
+  await expect(page.getByRole('heading', { level: 1 }).first()).toBeVisible();
+  const targets = (await page.locator('script[type="application/ld+json"]').allTextContents()).map((text) => JSON.parse(text))
+    .filter((about) => about['@type'] === 'WebSite').map((about) => about.potentialAction.target as string);
+  expect(targets.length).toBeGreaterThan(1);  // the one of index.html, and the one of the page
+
+  for (const target of targets) {
+    const { pathname, search } = new URL(target.replace('{search_term_string}', 'key'));
+    await open(page, pathname + search, { user: null });
+    await expect(page.getByLabel('Search services')).toHaveValue('key');
+  }
+});
+
+test('the pages, and the picture of a link that is shared, are for Midnight', async ({ page, request }) => {
+  const sources = readdirSync('src', { recursive: true, encoding: 'utf8' }).filter((path) => /\.tsx?$/.test(path)).map((path) => `src/${path}`);
+  for (const path of [...sources, 'index.html', 'public/sitemap.xml', 'public/robots.txt', 'public/manifest.json']) {
+    expect(readFileSync(path, 'utf8'), path).not.toMatch(/war.within|\bTWW\b|before midnight arrives/i);
+  }
+  for (const path of ['/', '/services']) {
+    await open(page, path, { user: null });
+    await expect(page.locator('meta[property="og:image"]').last()).toHaveAttribute('content', 'https://infinityboost.me/og-image.png');
+  }
+  await page.goto('/');
+  await expect(page.getByRole('main')).toContainText('for Midnight');
+  const [width, height] = await page.evaluate(async () => {
+    const picture = new Image();
+    picture.src = '/og-image.png';
+    await picture.decode();
+    return [picture.naturalWidth, picture.naturalHeight];
+  });
+  expect([width, height]).toEqual([1200, 630]);  // as the websites that show a link ask for it
+});
+
+test('the example of the local demo is in English', () => {
+  expect(readFileSync('../local/seed.py', 'utf8')).not.toMatch(/prueba|ficticio|Se vende/);
+  expect(readFileSync('src/main.tsx', 'utf8')).not.toMatch(/Cambiar perfil|simulado/);
+});

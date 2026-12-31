@@ -7,7 +7,8 @@ export const ROUTES = {
   order: (number: string) => `/lookup?order=${number}`,
   joinTeam: '/join-team',
   becomeAdvertiser: '/become-advertiser',
-  bundles: '/bundles',
+  /** The tab of Services, with the game whose bundles they are. */
+  bundles: (gameId?: string | null) => `/services?category=bundles${gameId ? `&game=${gameId}` : ''}`,
   bundleDetail: (id: string) => `/bundle/${id}`,
   serviceDetail: (id: string) => `/service/${id}`,
   raids: '/raids',

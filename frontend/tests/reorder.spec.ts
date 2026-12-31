@@ -238,7 +238,7 @@ test.describe('One-Click Reorder', () => {
   });
 
   for (const [name, bundle_id, url] of [
-    ['its own page', 'bundle-1', /\/bundle\/bundle-1\?region=eu$/], ['the list of bundles if it was deleted', null, /\/bundles$/],
+    ['its own page', 'bundle-1', /\/bundle\/bundle-1\?region=eu$/], ['the list of bundles if it was deleted', null, /\/services\?category=bundles$/],
   ] as const) {
     test(`An older link to order a bundle again goes to ${name}`, async ({ page }) => {
       const order = makeMockOrder({ bundle_id, notes: '[BUNDLE ORDER: Weekly pack]\n\nIncluded services:\n- 1x Heroic Raid' });

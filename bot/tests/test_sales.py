@@ -331,6 +331,7 @@ async def test_a_bundle_says_its_discount_in_gold_or_in_percentage(bundles_page)
     )
 
     assert list(embed_fields(page)) == ["Gold (-20,000g)", "Percentage (-10%)"]
+    assert page.footer.text.startswith("Order them in Bundles, on https://app.test/services")  # they are a tab of it
 
 
 @pytest.mark.parametrize("sold, bundle, shown", [

@@ -1,4 +1,5 @@
 import { test, expect, type Page, type WebSocketRoute } from '@playwright/test';
+import { sayWhere } from './shop';
 
 // The API sends UTC without an offset. The customer reads their own clock: 18:30 UTC is 13:30 here.
 test.use({ timezoneId: 'America/New_York' });
@@ -153,6 +154,7 @@ async function checkout(page: Page, order: object) {
   await page.getByRole('button', { name: /order now/i }).click();
   await page.getByLabel(/character name/i).fill('Arthas');
   await page.getByLabel(/realm/i).fill('Silvermoon');
+  await sayWhere(page);
   await page.getByRole('button', { name: /^order for/i }).click();
   await expect(page).toHaveURL('/lookup?order=WOW-0100');
   await expect(page.getByRole('heading', { name: 'WOW-0100' })).toBeVisible();

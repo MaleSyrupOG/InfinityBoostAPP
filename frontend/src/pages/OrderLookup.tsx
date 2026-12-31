@@ -3,7 +3,7 @@ import { COSTS_NOTHING, formatGold, goldPaid, hasGoldToPay, isPaidWithBalance, o
 import { isCollected, isWhole, refreshHandOvers } from '../utils/handOver'
 import { formatLocalTime } from '../utils/orderTime'
 import { isBundleOrder } from '../utils/bundle'
-import { apiReason } from '../utils/apiError'
+import { apiReason, isNotThere } from '../utils/apiError'
 import { useState, useEffect, useRef, type ComponentProps } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, Navigate, useLocation, useSearchParams } from 'react-router'
@@ -24,6 +24,7 @@ import TradeStep from '../components/TradeStep'
 import QueryError from '../components/ui/QueryError'
 import { ROUTES } from '../constants/routes'
 import { useAuth } from '../context/AuthContext'
+import NotFound from './NotFound'
 import OrderRefund from '../components/OrderRefund'
 import { useWsStatus } from '../context/WebSocketContext'
 import { nameOfKey } from '../utils/wow-constants'
@@ -37,10 +38,7 @@ const NOBODY_YET = 'Not assigned yet'
 const isTeam = (order: Order) => order.required_boosters > 1
 
 /** Why there is nothing to see. Any other failure can pass: they can try again. */
-const NOT_THERE: Record<number, string> = {
-  401: 'Please log in to view orders.', 403: 'You can only view your own orders.', 404: 'Order not found. Please check the order number.',
-  422: 'Order not found. Please check the order number.',
-}
+const NOT_THEIRS: Record<number, string> = { 401: 'Please log in to view orders.', 403: 'You can only view your own orders.' }
 
 /** The list where this order is for whoever looks at it, with its name. Without an order it is the one of a customer. */
 function listOf(order: Order | null, user: User | null): [string, string] {
@@ -58,7 +56,7 @@ function Opened(box: ComponentProps<'div'>) {
 
 /** The page of an order. Its address says which one. */
 function OrderLookup() {
-  const { isAuthenticated, isUnread, user } = useAuth()
+  const { isAuthenticated, user } = useAuth()
   const { isConnected } = useWsStatus()
   const [searchParams] = useSearchParams()
   const { key: visit } = useLocation()
@@ -364,13 +362,14 @@ function OrderLookup() {
   // By a dispute, or before the last refund. What a refund of a cancelled order or of a seat gave back is in its receipt
   const givenBack = (order?.given_back ?? 0) - (order?.refund?.status === 'refunded' ? order.refund.amount : 0)
   const status = (lookupOrder.error as { response?: { status?: number } } | null)?.response?.status ?? 0
+  const isMissing = lookupOrder.isError && isNotThere(lookupOrder.error)
 
   return (
     <>
-      <SEO title={order?.order_number ?? 'Order'} description="An order: how to pay it, and how it goes." keywords="order" noIndex />
+      {!isMissing && <SEO title={order?.order_number ?? 'Order'} description="An order: how to pay it, and how it goes." keywords="order" noIndex />}
       <div className="py-8 sm:py-12">
         <div className="container mx-auto px-4 max-w-2xl">
-        {isAuthenticated && !isOpening && (
+        {!isOpening && !isMissing && (
           <Link to={list} className="text-sm text-gray-400 hover:text-wow-gold min-h-[44px] inline-flex items-center">← {listName}</Link>
         )}
         {isOpening && (
@@ -380,16 +379,12 @@ function OrderLookup() {
           </div>
         )}
 
-        {/* Login Required Message */}
-        {!isAuthenticated && !isUnread && (
-          <div className="bg-yellow-500/20 border border-yellow-500 rounded-lg p-3 sm:p-4 text-yellow-400 text-center text-sm sm:text-base mb-6 sm:mb-8">
-            Please log in with Discord to look up your orders.
-          </div>
+        {isMissing && (
+          <NotFound what="Order" others={{ to: list, label: listName }}>There is no order {orderFromUrl}. Check its number.</NotFound>
         )}
-
-        {lookupOrder.isError && (NOT_THERE[status] ? (
+        {lookupOrder.isError && !isMissing && (NOT_THEIRS[status] ? (
           <div role="alert" className="bg-red-500/20 border border-red-500 rounded-lg p-3 sm:p-4 text-red-400 text-center text-sm sm:text-base">
-            {NOT_THERE[status]}
+            {NOT_THEIRS[status]}
           </div>
         ) : <QueryError error={lookupOrder.error} what="this order" onRetry={() => doLookup(orderFromUrl)} />)}
 

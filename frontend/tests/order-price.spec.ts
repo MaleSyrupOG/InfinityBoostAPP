@@ -1,4 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
+import { sayWhere } from './shop';
 
 // The price shown is the price charged. The API works it out; the order window only asks for it.
 
@@ -73,6 +74,7 @@ async function openWindow(page: Page) {
 async function fillCharacter(page: Page) {
   await page.locator('#order-character-name').fill('Arthas');
   await page.locator('#order-realm').fill('Silvermoon');
+  await sayWhere(window_(page));
 }
 
 test('the service page and the order window show the same reduced price', async ({ page }) => {
@@ -108,7 +110,7 @@ test('the paid options are in the price before ordering, and the order asks for 
 test('the loyalty discount comes after the sale, on the cards, the page and the order window', async ({ page }) => {
   await mockApi(page, { price: priced, discount: 10 });
   await page.goto('/services?game=game-1');
-  await expect(page.getByRole('article', { name: 'Weekly Key - 837 gold' }).getByText('837 gold')).toBeVisible();
+  await expect(page.getByRole('article', { name: 'Weekly Key - 837g' }).getByText('837g')).toBeVisible();
   await expect(page.getByText('Silver -10%')).toBeVisible();
 
   await page.goto(`/service/${SERVICE.id}`);
@@ -212,5 +214,5 @@ test('the service cards show the reduced price', async ({ page }) => {
   await mockApi(page, { price: priced });
   await page.goto('/services?game=game-1');
 
-  await expect(page.getByText('930 gold')).toBeVisible();
+  await expect(page.getByText('930g', { exact: true })).toBeVisible();
 });

@@ -116,14 +116,14 @@ async def seed():
             if not await db.get(Service, service_id):
                 db.add(Service(
                     id=service_id, game_id=game_id, name=name, category=category,
-                    description="Servicio de prueba con oro ficticio.", is_active=True,
+                    description="A service to try the app with. The gold is not real.", is_active=True,
                     price_eu=price, price_us=price, price_kr=price, price_tw=price,
                     estimated_minutes=30, sort_order=i, default_boosters_required=4 if i == 4 else 1,
                 ))
         if is_new:
             raid = Service(
                 id=RAID, game_id=game_id, name="The Venomous Abyss Heroic · Local",
-                category=ServiceCategory.RAID, description="Raid de prueba con oro ficticio. Se vende por plazas, en sus runs.",
+                category=ServiceCategory.RAID, description="A raid to try the app with. The gold is not real. It is sold by the seat, in its runs.",
                 is_active=True, estimated_minutes=180, sort_order=5, raid_max_players=30, raid_prices=[
                     RaidPrice(
                         kind=kind, name=name, description=text, price_eu=price, price_us=price, price_kr=price, price_tw=price,

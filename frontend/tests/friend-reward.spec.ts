@@ -1,4 +1,5 @@
 import { expect, test, type Page, type WebSocketRoute } from '@playwright/test';
+import { sayWhere } from './shop';
 
 /** The code of a friend on the web: My Orders shows it, with its link, and takes one, and so does the order window. The API
  *  is mocked, with the answers of services/referral_service.py. The rule comes from there: no text here has the numbers. */
@@ -185,6 +186,7 @@ const code = (page: Page) => page.getByLabel(/affiliate or friend's code/i);
 async function fill(page: Page) {
   await page.locator('#order-character-name').fill('Arthas');
   await page.locator('#order-realm').fill('Silvermoon');
+  await sayWhere(page);
 }
 const send = (page: Page) => page.getByRole('button', { name: /^order for/i }).click();
 const lastOrder = ({ sent }: Server) => sent.filter(({ path }) => path === '/orders/').slice(-1)[0].body!; // the check of a code can come later

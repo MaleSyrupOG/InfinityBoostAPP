@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { sayWhere } from './shop';
 
 /** The API can refuse an order with a list: one reason for each field with a wrong value. Every form shows the reasons,
  *  not the list, which would break the page. The API is mocked. */
@@ -104,6 +105,7 @@ test('the window of a service says what is wrong with the name', async ({ page }
   const broken = await open(page, '/service/s1?order=true', refusal(NAME));
   await page.locator('#order-character-name').fill('Thr@ll');
   await page.locator('#order-realm').fill('Draenor');
+  await sayWhere(page);
   await expect(page.locator('form button[type="submit"]')).toBeEnabled();
 
   await page.locator('form button[type="submit"]').click();
@@ -117,6 +119,7 @@ test('so does the page of a bundle', async ({ page }) => {
   await page.getByRole('button', { name: 'Order This Bundle' }).click();
   await page.getByPlaceholder('Your character name').fill('Thr@ll');
   await page.getByPlaceholder('e.g., Illidan, Ragnaros').fill('Draenor');
+  await sayWhere(page);
 
   await page.getByRole('button', { name: 'Order for 120,000g' }).click();
 
@@ -128,6 +131,7 @@ test('and a custom request', async ({ page }) => {
   await open(page, '/services?game=game-1&category=custom_order', refusal(NAME));
   const form = page.locator('form').filter({ hasText: 'Submit Custom Order' });
   await form.locator('input[required]').first().fill('A raid');
+  await sayWhere(form);
   await form.locator('textarea').fill('Heroic, with loot');
 
   await form.getByRole('button', { name: 'Submit Custom Order' }).click();

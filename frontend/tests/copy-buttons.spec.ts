@@ -5,7 +5,7 @@ import { ORDER, open } from './team-page';
  *  friend-reward.spec.ts. The API is mocked. */
 
 const at = ORDER.created_at;
-const TIER = { name: 'Bronze', commission_rate: 0.05, min_referrals: 0, discount: 0, perks: [] };
+const TIER = { name: 'Bronze', commission_rate: 0.05, min_referrals: 0, discount: 0 };
 const AFFILIATE = {
   id: 'aff-1', referral_code: 'ANA1', custom_code: null, active_code: 'ANA1', tier: 'bronze', tier_info: TIER, next_tier: null, total_referrals: 0,
   successful_referrals: 0, total_gold_generated: 0, total_earnings: 0, available_balance: 0, lifetime_payouts: 0, is_active: true,
@@ -35,7 +35,7 @@ const PLACES: { what: string; copied: string; said: string; show: (page: Page) =
   {
     what: 'the link of an affiliate', copied: '/?ref=ANA1', said: 'Link copied', button: 'Copy',
     show: (page) => open(page, 'customer', '/affiliate', { answers: { '/marketing/affiliate/me': {
-      enrolled: true, affiliate: AFFILIATE, recent_earnings: [], referrals: [], pending_earnings: 0, confirmed_earnings: 0, conversion_rate: 0,
+      enrolled: true, affiliate: AFFILIATE, recent_earnings: [], referrals: [], conversion_rate: 0,
     } } }),
   },
   {

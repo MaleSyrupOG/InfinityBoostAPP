@@ -17,6 +17,7 @@ function RegionSelector({ value, onChange, size = 'md' }: RegionSelectorProps) {
       {REGIONS.map((r) => (
         <button
           key={r}
+          type="button"
           onClick={() => onChange(r)}
           aria-pressed={value === r}
           aria-label={`${REGION_LABELS[r]} region`}

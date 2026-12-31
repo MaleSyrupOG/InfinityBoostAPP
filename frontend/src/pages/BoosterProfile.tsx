@@ -9,7 +9,10 @@ import StatusBadge from '../components/ui/StatusBadge'
 import BoosterBadge from '../components/BoosterBadge'
 import TrustScoreBreakdown from '../components/TrustScoreBreakdown'
 import { formatDate } from '../utils/format'
-import { availability, stateOf } from '../utils/status'
+import { isNotThere } from '../utils/apiError'
+import { availability } from '../utils/status'
+import { FailedQuery } from '../components/ui/QueryError'
+import NotFound from './NotFound'
 
 interface ReviewCardProps {
   review: Review
@@ -135,7 +138,7 @@ function BoosterProfile() {
   const rawPage = Number(searchParams.get('page') || '1')
   const page = Number.isFinite(rawPage) && rawPage >= 1 ? Math.floor(rawPage) : 1
 
-  const { data: profileData, isLoading: profileLoading, error: profileError } = useQuery({
+  const profile = useQuery({
     queryKey: ['booster', id],
     queryFn: () => customerApi.getBooster(id!),
     enabled: !!id,
@@ -147,7 +150,7 @@ function BoosterProfile() {
     enabled: !!id,
   })
 
-  const booster: BoosterProfileType | undefined = profileData?.data
+  const booster: BoosterProfileType | undefined = profile.data?.data
   const reviewsResponse: BoosterReviewsResponse | undefined = reviewsData?.data
   const totalPages = reviewsResponse ? Math.ceil(reviewsResponse.total / reviewsResponse.page_size) : 0
 
@@ -161,7 +164,7 @@ function BoosterProfile() {
     setSearchParams(params, { replace: true })
   }
 
-  if (profileLoading) {
+  if (profile.isLoading) {
     return (
       <div className="py-12">
         <div className="container mx-auto px-4">
@@ -174,23 +177,9 @@ function BoosterProfile() {
     )
   }
 
-  if (profileError || !booster) {
-    return (
-      <div className="py-12">
-        <div className="container mx-auto px-4">
-          <div className="text-center">
-            <div className="text-6xl mb-4">😕</div>
-            <h1 className="text-xl font-bold mb-2">Booster Not Found</h1>
-            <p className="text-gray-400 mb-4">
-              This booster profile doesn't exist or has been removed.
-            </p>
-            <Link to="/" className="btn-primary min-h-[44px] inline-flex items-center">
-              Back to Home
-            </Link>
-          </div>
-        </div>
-      </div>
-    )
+  if (!booster) {
+    if (!isNotThere(profile.error)) return <div className="container mx-auto max-w-xl px-4 py-12"><FailedQuery query={profile} what="this booster" /></div>
+    return <NotFound what="Booster">They may not be in the team any more.</NotFound>
   }
 
   const isNewBooster = booster.total_completed === 0
@@ -245,27 +234,13 @@ function BoosterProfile() {
               <div className="flex items-center gap-4 mb-4">
                 <Avatar src={booster.discord_avatar} name={booster.discord_username} className="w-20 h-20 text-3xl" />
                 <div className="min-w-0">
-                  <div className="flex items-center gap-2">
-                    <h1 className="text-xl font-bold truncate">{booster.discord_username}</h1>
-                    <span
-                      className={`w-3 h-3 rounded-full flex-shrink-0 ${
-                        booster.is_available ? 'bg-green-500' : 'bg-gray-500'
-                      }`}
-                      title={stateOf('booster', availability(booster.is_available)).label}
-                    />
+                  <h1 className="text-xl font-bold break-words">{booster.discord_username}</h1>
+                  <div className="flex flex-wrap items-center gap-2 mt-1">
+                    <StatusBadge kind="booster" status={availability(booster.is_available)} />
+                    {isNewBooster && (
+                      <span className="px-2 py-0.5 bg-blue-500/20 text-blue-400 text-xs rounded">New Booster</span>
+                    )}
                   </div>
-                  {isNewBooster ? (
-                    <span className="inline-block mt-1 px-2 py-0.5 bg-blue-500/20 text-blue-400 text-sm rounded">
-                      New Booster
-                    </span>
-                  ) : (
-                    <div className="flex items-center gap-2 mt-1">
-                      <span className="text-wow-gold text-lg">★</span>
-                      <span className="font-bold text-lg">
-                        {booster.average_rating !== null ? booster.average_rating.toFixed(1) : 'N/A'}
-                      </span>
-                    </div>
-                  )}
                 </div>
               </div>
 
@@ -290,31 +265,17 @@ function BoosterProfile() {
 
           {/* Right: Stats */}
           <div className="lg:col-span-2">
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
+            <div className="grid grid-cols-2 gap-4">
               <div className="card p-4 text-center">
                 <div className="text-2xl font-bold text-wow-gold">{booster.total_completed}</div>
                 <div className="text-sm text-gray-400 mt-1">Orders Completed</div>
               </div>
               <div className="card p-4 text-center">
                 <div className="text-2xl font-bold text-wow-gold">
-                  {booster.average_rating !== null ? booster.average_rating.toFixed(1) : 'N/A'}
+                  {booster.average_rating !== null ? booster.average_rating.toFixed(1) : '—'}
                 </div>
                 <div className="text-sm text-gray-400 mt-1">Avg Rating</div>
               </div>
-              <div className="card p-4 text-center">
-                <div className="text-2xl font-bold text-wow-gold">
-                  {booster.booster_specialties.length}
-                </div>
-                <div className="text-sm text-gray-400 mt-1">Specialties</div>
-              </div>
-              <div className="card p-4 text-center">
-                <div className="text-2xl font-bold text-gray-500">N/A</div>
-                <div className="text-sm text-gray-400 mt-1">Response Time</div>
-              </div>
-            </div>
-
-            <div className="mt-4">
-              <StatusBadge kind="booster" status={availability(booster.is_available)} size="md" />
             </div>
           </div>
         </div>
@@ -331,7 +292,7 @@ function BoosterProfile() {
                 </div>
               )}
               {booster.trust_score === null && booster.total_completed < 5 && (
-                <span className="text-sm text-gray-500 italic">New Booster — score builds after 5 completions</span>
+                <span className="text-sm text-gray-500 italic">The trust score starts after 5 completed orders</span>
               )}
             </div>
             {booster.badges?.length > 0 && (

@@ -1,13 +1,17 @@
 import type { Service, ServiceOption, ChoiceItem, SavedCharacter } from '../services/api'
 import { useFriendCodesTaken } from '../hooks/useConfig'
+import Choice, { FACTIONS, regionOptions, StillToChoose, type Faction } from './Choice'
 import ClassSelect from './ClassSelect'
+import type { Region } from '../types/region'
 import { modifierLabel } from '../utils/price'
 
 interface FormData {
   character_name: string
   character_realm: string
   character_class: string
-  faction: 'alliance' | 'horde'
+  /** Both are empty until they are said. */
+  region: Region | ''
+  faction: Faction | ''
   notes: string
   referral_code: string
   selected_options: Record<string, unknown>
@@ -16,6 +20,7 @@ interface FormData {
 interface FormErrors {
   character_name?: string
   character_realm?: string
+  region?: string
   faction?: string
   [key: string]: string | undefined
 }
@@ -29,7 +34,10 @@ export function getSelectChoices(choices: ServiceOption['choices']): ChoiceItem[
 
 interface OrderFormFieldsProps {
   service: Service
+  /** The one whose price is shown. */
   region: string
+  /** Where the service is sold. */
+  regions: Region[]
   formData: FormData
   errors: FormErrors
   onFieldChange: (field: string, value: string) => void
@@ -59,6 +67,7 @@ interface OrderFormFieldsProps {
 export default function OrderFormFields({
   service,
   region,
+  regions,
   formData,
   errors,
   onFieldChange,
@@ -195,47 +204,14 @@ export default function OrderFormFields({
           />
         </div>
 
-        {/* Faction */}
-        <fieldset
-          id="order-faction"
-          tabIndex={-1}
-          aria-required="true"
-          aria-invalid={!!errors.faction}
-          aria-describedby={errors.faction ? 'error-faction' : undefined}
-        >
-          <legend className="block text-sm font-medium mb-1">
-            Faction <span className="text-red-400">*</span>
-          </legend>
-          <div className="flex space-x-4">
-            <label className="flex items-center space-x-2 cursor-pointer min-h-[44px]">
-              <input
-                type="radio"
-                name="faction"
-                value="alliance"
-                checked={formData.faction === 'alliance'}
-                onChange={() => onFieldChange('faction', 'alliance')}
-                className="accent-wow-alliance w-5 h-5"
-              />
-              <span className="text-blue-400">Alliance</span>
-            </label>
-            <label className="flex items-center space-x-2 cursor-pointer min-h-[44px]">
-              <input
-                type="radio"
-                name="faction"
-                value="horde"
-                checked={formData.faction === 'horde'}
-                onChange={() => onFieldChange('faction', 'horde')}
-                className="accent-red-500 w-5 h-5"
-              />
-              <span className="text-red-400">Horde</span>
-            </label>
-          </div>
-          {errors.faction && (
-            <span id="error-faction" className="text-red-400 text-xs mt-1 flex items-center gap-1" role="alert">
-              <span aria-hidden="true">⚠</span> {errors.faction}
-            </span>
-          )}
-        </fieldset>
+        <Choice
+          id="order-region" name="Region" options={regionOptions(regions)} value={formData.region} error={errors.region}
+          onChange={(region) => onFieldChange('region', region)}
+        />
+        <Choice
+          id="order-faction" name="Faction" options={FACTIONS} value={formData.faction} error={errors.faction}
+          onChange={(faction) => onFieldChange('faction', faction)}
+        />
 
         {characterUpdate && (
           <label className="flex items-center space-x-3 cursor-pointer min-h-[44px]">
@@ -412,9 +388,7 @@ export default function OrderFormFields({
           </div>
         )}
 
-        {missingOptions.length > 0 && (
-          <p id="order-missing-options" className="text-sm text-yellow-400">Still to choose: {missingOptions.join(', ')}</p>
-        )}
+        <StillToChoose id="order-missing-options" names={missingOptions} />
 
         {/* Submit Buttons */}
         <div className="flex flex-col sm:flex-row gap-3 pt-4">

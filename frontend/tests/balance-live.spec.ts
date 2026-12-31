@@ -1,4 +1,5 @@
 import { expect, test, type Page, type WebSocketRoute } from '@playwright/test';
+import { sayWhere } from './shop';
 
 // The balance is one for the web and for Discord, so an open page changes when an order of the other side uses it or
 // gives it back. The API sends `balance_update` after both (backend/tests/test_discord_balance.py), without a figure:
@@ -49,7 +50,7 @@ async function open(page: Page, path: string, discount = 0) {
       '/marketing/affiliate/balance': { balance: has.affiliate, has_balance: has.affiliate > 0 },
       '/customer/loyalty-balance': { balance: has.milestones, has_balance: has.milestones > 0 },
       '/marketing/affiliate/me': {
-        enrolled: true, recent_earnings: [], referrals: [], pending_earnings: 0, confirmed_earnings: 0, conversion_rate: 0,
+        enrolled: true, recent_earnings: [], referrals: [], conversion_rate: 0,
         affiliate: {
           id: 'affiliate-1', referral_code: 'ABC', custom_code: null, active_code: 'ABC', tier: 'bronze',
           tier_info: { name: 'Bronze', commission_rate: 5 }, next_tier: null, total_referrals: 0, successful_referrals: 0,
@@ -78,6 +79,7 @@ const submit = (page: Page) => page.getByRole('button', { name: /^order for/i })
 async function send(page: Page) {
   await page.getByLabel(/character name/i).fill('Arthas');
   await page.getByLabel(/realm/i).fill('Silvermoon');
+  await sayWhere(page);
   await submit(page).click();
 }
 
@@ -104,7 +106,7 @@ test('the open order window follows an order of Discord and its cancellation', a
 
 test('the open affiliate page follows them too', async ({ page }) => {
   const { has, hear } = await open(page, '/affiliate');
-  const balance = page.getByText('Available Balance').locator('..');
+  const balance = page.getByText('Balance', { exact: true }).locator('..');
   await expect(balance).toContainText('40,000g');
 
   has.affiliate = 0;

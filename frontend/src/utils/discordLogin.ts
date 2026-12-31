@@ -1,4 +1,5 @@
 import { toast } from 'sonner'
+import { ROUTES } from '../constants/routes'
 import { buildOAuthState } from './security'
 
 const DISCORD_CLIENT_ID = import.meta.env.VITE_DISCORD_CLIENT_ID || ''
@@ -20,13 +21,10 @@ const getDiscordRedirectUri = () => {
   return `${window.location.origin}/auth/callback`
 }
 
-/** The one way into the app: every login button calls this. */
-export const loginWithDiscord = (): Promise<void> => loginAndGoTo('/dashboard')
-
-/** The same, for a page that somebody wants to go on with. */
-export async function loginAndGoTo(page: string): Promise<void> {
+/** The one way into the app: every login button calls this, with the page that they come back to. Without one they go to My Orders. */
+export async function loginAndGoTo(page?: string): Promise<void> {
   if (localDemo) {
-    window.location.assign('/local/')
+    window.location.assign(page ? `/local/?to=${encodeURIComponent(page)}` : '/local/')
     return
   }
   if (!isLoginConfigured) {
@@ -34,7 +32,7 @@ export async function loginAndGoTo(page: string): Promise<void> {
     return
   }
   try {
-    const state = await buildOAuthState(page)
+    const state = await buildOAuthState(page ?? ROUTES.dashboard)
     const params = new URLSearchParams({
       client_id: DISCORD_CLIENT_ID,
       redirect_uri: getDiscordRedirectUri(),

@@ -1,4 +1,5 @@
 import { expect, test, type Page, type Request } from '@playwright/test';
+import { sayWhere } from './shop';
 
 /** The answer to an order can be lost on its way. The page asks again with the same name for the order, and the API gives
  *  the one that it made: also after the customer looks at another service, leaves the page or loads it again. Something else
@@ -84,6 +85,7 @@ const orderWindow = (path: string, show: (page: Page) => Promise<void>) => ({
     await show(page);
     await page.getByLabel(/character name/i).fill('Arthas');
     await page.getByLabel(/realm/i).fill('Silvermoon');
+    await sayWhere(page);
   },
   change: (page: Page) => page.getByLabel(/character name/i).fill('Jaina'),
   send: (page: Page) => page.getByRole('button', { name: /^order for/i }).click(),
@@ -153,6 +155,7 @@ const FORMS: Record<string, Form> = {
       await page.getByRole('button', { name: 'Order This Bundle' }).click();
       await page.getByPlaceholder('Your character name').fill('Arthas');
       await page.getByPlaceholder('e.g., Illidan, Ragnaros').fill('Silvermoon');
+      await sayWhere(page);
     },
     change: (page: Page) => page.getByPlaceholder('Your character name').fill('Jaina'),
     send: (page: Page) => page.getByRole('button', { name: 'Order for 120,000g' }).click(),
@@ -162,6 +165,7 @@ const FORMS: Record<string, Form> = {
     fill: async (page: Page) => {
       const form = page.locator('form').filter({ hasText: 'Submit Custom Order' });
       await form.locator('input[required]').first().fill('A raid');
+      await sayWhere(form);
       await form.locator('textarea').fill('Heroic, with loot');
     },
     change: (page: Page) => page.locator('form').filter({ hasText: 'Submit Custom Order' }).locator('textarea').fill('Mythic, with loot'),
@@ -241,6 +245,7 @@ test('the order of a service keeps its name while the customer orders another on
     await orderCard(page, service.name);
     await page.getByLabel(/character name/i).fill('Arthas');
     await page.getByLabel(/realm/i).fill('Silvermoon');
+    await sayWhere(page);
     await send(page);
     if (isLost) {
       await expect(page.getByText('Failed to create order. Please try again.')).toBeVisible();

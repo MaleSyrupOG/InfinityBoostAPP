@@ -1,5 +1,5 @@
 import { useSearchParams } from 'react-router'
-import { useCallback } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import type { Region } from '../types/region'
 import { REGIONS } from '../types/region'
 
@@ -10,23 +10,28 @@ function isValidRegion(value: string | null): value is Region {
   return value !== null && (REGIONS as string[]).includes(value)
 }
 
-function readStoredRegion(): Region {
+function readStoredRegion(): Region | null {
   try {
     const stored = localStorage.getItem(STORAGE_KEY)
-    return isValidRegion(stored) ? stored : DEFAULT_REGION
+    return isValidRegion(stored) ? stored : null
   } catch {
-    return DEFAULT_REGION
+    return null
   }
 }
 
-export function useRegion(): [Region, (region: Region) => void] {
+/** The region whose prices are shown, how to change it, and the one that they said. That one is null for who has not said any: the prices are
+ *  the ones of Europe then, and an order asks for it. */
+export function useRegion(): [Region, (region: Region) => void, Region | null] {
   const [searchParams, setSearchParams] = useSearchParams()
 
   const urlRegion = searchParams.get('region')
-  const region: Region = isValidRegion(urlRegion) ? urlRegion : readStoredRegion()
+  const saidBefore = () => (isValidRegion(urlRegion) ? urlRegion : readStoredRegion())
+  const [said, setSaid] = useState(saidBefore)
+  useEffect(() => setSaid(saidBefore()), [urlRegion]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const setRegion = useCallback(
     (next: Region) => {
+      setSaid(next)  // the address changes a moment later, and the button that was pressed cannot wait for it
       try {
         localStorage.setItem(STORAGE_KEY, next)
       } catch {
@@ -45,5 +50,5 @@ export function useRegion(): [Region, (region: Region) => void] {
     [setSearchParams],
   )
 
-  return [region, setRegion]
+  return [said ?? DEFAULT_REGION, setRegion, said]
 }

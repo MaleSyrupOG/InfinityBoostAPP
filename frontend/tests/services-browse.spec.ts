@@ -24,7 +24,13 @@ function collectErrors(page: import('@playwright/test').Page) {
   return errors;
 }
 
+const game = (id: string, name: string) => ({ id, name, slug: id, subtitle: null, is_active: true, sort_order: 1, service_count: 0, image_url: null });
+
 test.describe('Services page browsing (Story 1.1)', () => {
+  // With one game the list opens at once (public-site.spec.ts)
+  test.beforeEach(async ({ page }) => {
+    await page.route('http://localhost:8000/games', (route) => route.fulfill({ json: [game('fake-uuid', 'Retail'), game('other-uuid', 'Classic')] }));
+  });
 
   test('services page loads without rendering errors', async ({ page }) => {
     const errors = collectErrors(page);

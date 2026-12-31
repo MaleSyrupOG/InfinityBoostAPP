@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test';
 import {
-  counted, formatDate, formatDateTime, formatDuration, formatGold, formatGoldCompact, formatPercent, formatQuotedGold, timeAgo, utcDate,
+  counted, formatDate, formatDateTime, formatDuration, formatGold, formatPercent, formatQuotedGold, timeAgo, utcDate,
 } from '../src/utils/format';
 
 test('gold uses one English format', () => {
@@ -9,12 +9,6 @@ test('gold uses one English format', () => {
   expect(formatGold(40625)).toBe('40,625g');
   expect(formatQuotedGold(0)).toBe('TBD');
   expect(formatQuotedGold(50000)).toBe('50,000g');
-});
-
-test('compact gold is only a summary', () => {
-  expect(formatGoldCompact(950)).toBe('950 gold');
-  expect(formatGoldCompact(50000)).toBe('50K gold');
-  expect(formatGoldCompact(1500000)).toBe('1.5M gold');
 });
 
 test('dates use English month names, and a time without a zone is UTC', () => {

@@ -9,9 +9,10 @@ import { clearStoredReferralCode, getStoredReferralCode } from '../hooks/useRefe
 import { useGoToOrder } from '../hooks/useGoToOrder'
 import { useOrderId } from '../hooks/useOrderId'
 import { useAuth } from '../context/AuthContext'
-import type { Region } from '../types/region'
+import { getRegionPrice, REGIONS, type Region } from '../types/region'
 import { AxiosError } from 'axios'
 import { lockScroll, unlockScroll } from './admin/shared/scrollLock'
+import type { Faction } from './Choice'
 import OrderPricingSection from './OrderPricingSection'
 import OrderFormFields, { getSelectChoices } from './OrderFormFields'
 import type { FormData, FormErrors } from './OrderFormFields'
@@ -34,20 +35,23 @@ function changesOf(saved: SavedCharacter, form: FormData): UpdateCharacterData {
   return {
     ...(name !== saved.name && { name }),
     ...(realm !== saved.realm && { realm }),
-    ...(form.faction !== saved.faction && { faction: form.faction }),
+    ...(form.faction && form.faction !== saved.faction && { faction: form.faction }),
+    ...(form.region && form.region !== saved.region && { region: form.region }),
     ...((form.character_class || '') !== (saved.character_class || '') && { character_class: form.character_class || null }),
   }
 }
 
 interface OrderModalProps {
   service: Service
+  /** The one whose prices the page shows, and the one that they said, if they have. */
   region: Region
+  saidRegion: Region | null
   isOpen: boolean
   onClose: () => void
   reorderData?: ReorderData
 }
 
-function OrderModal({ service, region, isOpen, onClose, reorderData }: OrderModalProps) {
+function OrderModal({ service, region: shownRegion, saidRegion, isOpen, onClose, reorderData }: OrderModalProps) {
   const { isAuthenticated } = useAuth()
   const queryClient = useQueryClient()
 
@@ -55,11 +59,16 @@ function OrderModal({ service, region, isOpen, onClose, reorderData }: OrderModa
     character_name: '',
     character_realm: '',
     character_class: '',
-    faction: 'alliance',
+    region: '',
+    faction: '',
     notes: '',
     referral_code: '',
     selected_options: {},
   })
+  const region = formData.region || shownRegion
+  const regions = REGIONS.filter((one) => getRegionPrice(service, one) > 0)
+  /** A region that comes from outside of the form. Where the service is not sold there is no choice to show it, so the form asks for one. */
+  const soldIn = (wanted: string | null) => regions.find((one) => one === wanted) ?? ''
   const [errors, setErrors] = useState<FormErrors>({})
   const [useAffiliateBalance, setUseAffiliateBalance] = useState(false)
   const [useLoyaltyBalance, setUseLoyaltyBalance] = useState(false)
@@ -153,7 +162,8 @@ function OrderModal({ service, region, isOpen, onClose, reorderData }: OrderModa
         character_name: '',
         character_realm: '',
         character_class: '',
-        faction: 'alliance',
+        region: '',
+        faction: '',
         notes: '',
         referral_code: '',
         selected_options: {},
@@ -168,8 +178,8 @@ function OrderModal({ service, region, isOpen, onClose, reorderData }: OrderModa
       return
     }
     const storedCode = getStoredReferralCode()
-    if (storedCode) setFormData(prev => ({ ...prev, referral_code: storedCode }))
-  }, [isOpen])
+    setFormData(prev => ({ ...prev, region: soldIn(saidRegion), ...(storedCode && { referral_code: storedCode }) }))
+  }, [isOpen]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // Pre-fill form from reorder data when modal opens
   useEffect(() => {
@@ -185,6 +195,7 @@ function OrderModal({ service, region, isOpen, onClose, reorderData }: OrderModa
       character_name: reorderData.character_name,
       character_realm: reorderData.character_realm,
       character_class: reorderData.character_class || '',
+      region: soldIn(reorderData.region),
       faction: reorderData.faction,
       notes: reorderData.notes || '',
       referral_code: getStoredReferralCode() || '',
@@ -272,6 +283,10 @@ function OrderModal({ service, region, isOpen, onClose, reorderData }: OrderModa
       newErrors.character_realm = 'Realm must be 50 characters or less'
     }
 
+    if (!formData.region) {
+      newErrors.region = 'Region is required'
+    }
+
     if (!formData.faction) {
       newErrors.faction = 'Faction is required'
     }
@@ -286,6 +301,7 @@ function OrderModal({ service, region, isOpen, onClose, reorderData }: OrderModa
       const errorToInputId: Record<string, string> = {
         character_name: 'order-character-name',
         character_realm: 'order-realm',
+        region: 'order-region',
         faction: 'order-faction',
       }
       for (const option of service.options) {
@@ -310,7 +326,7 @@ function OrderModal({ service, region, isOpen, onClose, reorderData }: OrderModa
     e.preventDefault()
     setApiError(null)
 
-    if (!validateForm() || !price || isCheckingPrice) return
+    if (!validateForm() || !formData.region || !formData.faction || !price || isCheckingPrice) return
     if (codeProblem) {
       document.getElementById('order-referral')?.focus()
       return
@@ -326,7 +342,7 @@ function OrderModal({ service, region, isOpen, onClose, reorderData }: OrderModa
       character_realm: formData.character_realm.trim(),
       character_class: formData.character_class || undefined,
       faction: formData.faction,
-      region: region,
+      region: formData.region,
       selected_options: selectedOpts,
       notes: formData.notes || undefined,
       referral_code: code || undefined,
@@ -360,6 +376,7 @@ function OrderModal({ service, region, isOpen, onClose, reorderData }: OrderModa
       const next = { ...prev }
       delete next.character_name
       delete next.character_realm
+      delete next.region
       delete next.faction
       return next
     })
@@ -375,7 +392,8 @@ function OrderModal({ service, region, isOpen, onClose, reorderData }: OrderModa
         character_name: '',
         character_realm: '',
         character_class: '',
-        faction: 'alliance',
+        region: soldIn(saidRegion),
+        faction: '',
       }))
       clearCharacterErrors()
       return
@@ -391,7 +409,8 @@ function OrderModal({ service, region, isOpen, onClose, reorderData }: OrderModa
       character_name: character.name,
       character_realm: character.realm,
       character_class: character.character_class || '',
-      faction: character.faction as 'alliance' | 'horde',
+      region: soldIn(character.region),
+      faction: character.faction as Faction,
     }))
     clearCharacterErrors()
   }
@@ -458,6 +477,7 @@ function OrderModal({ service, region, isOpen, onClose, reorderData }: OrderModa
           <OrderFormFields
             service={service}
             region={region}
+            regions={regions}
             formData={formData}
             errors={errors}
             onFieldChange={handleFieldChange}

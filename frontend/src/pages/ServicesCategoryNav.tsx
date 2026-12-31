@@ -24,10 +24,10 @@ export default function ServicesCategoryNav({
   onRegionChange,
 }: ServicesCategoryNavProps) {
   return (
-    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6 sm:mb-8">
-      {/* Category Tabs - scrollable on mobile */}
-      <nav className="overflow-x-auto -mx-4 px-4 sm:mx-0 sm:px-0" aria-label="Service categories">
-        <div className="flex gap-2 min-w-max" role="tablist">
+    <div className="flex flex-col lg:flex-row lg:items-start justify-between gap-4 mb-6 sm:mb-8">
+      {/* In as many lines as they need: one that is out of the screen is not found */}
+      <nav className="min-w-0" aria-label="Service categories">
+        <div className="flex flex-wrap gap-2" role="tablist">
           {categories.map((cat) => (
             <button
               key={cat.id}
@@ -60,11 +60,13 @@ export default function ServicesCategoryNav({
         </div>
       </nav>
 
-      {/* Region Selector */}
-      <div className="flex items-center gap-2">
-        <span className="text-sm sm:text-base text-gray-400">Region:</span>
-        <RegionSelector value={selectedRegion} onChange={onRegionChange} size="sm" />
-      </div>
+      {/* The one of the prices. A request has none, and its form asks for the region */}
+      {selectedCategory !== 'custom_order' && (
+        <div className="flex items-center gap-2 shrink-0">
+          <span className="text-sm sm:text-base text-gray-400">Region:</span>
+          <RegionSelector value={selectedRegion} onChange={onRegionChange} size="sm" />
+        </div>
+      )}
     </div>
   )
 }

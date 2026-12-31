@@ -93,18 +93,20 @@ test.describe('Service detail page (Story 1.2)', () => {
     expect(errors).toEqual([]);
   });
 
-  test('detail page shows not-found state when service fetch fails', async ({ page }) => {
+  test('detail page shows not-found state when there is no such service', async ({ page }) => {
+    await page.route('http://localhost:8000/services/**', (route) => route.fulfill({ status: 404, json: { detail: 'Service not found' } }));
     await page.goto('/service/00000000-0000-0000-0000-000000000001');
     await page.waitForLoadState('networkidle');
     await expect(page.getByRole('heading', { name: /service not found/i })).toBeVisible();
-    const backLink = page.getByRole('link', { name: /browse all services/i });
+    const backLink = page.getByRole('link', { name: 'Browse services' });
     await expect(backLink).toBeVisible();
   });
 
   test('back link preserves URL params in href', async ({ page }) => {
+    await page.route('http://localhost:8000/services/**', (route) => route.fulfill({ status: 404, json: { detail: 'Service not found' } }));
     await page.goto('/service/00000000-0000-0000-0000-000000000001?game=test-game&category=RAID');
     await page.waitForLoadState('networkidle');
-    const backLink = page.getByRole('link', { name: /browse all services/i });
+    const backLink = page.getByRole('link', { name: 'Browse services' });
     await expect(backLink).toBeVisible();
     const href = await backLink.getAttribute('href');
     expect(href).toContain('game=test-game');

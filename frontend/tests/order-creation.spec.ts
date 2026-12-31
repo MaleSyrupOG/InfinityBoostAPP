@@ -1,4 +1,5 @@
 import { test, expect, type ConsoleMessage, type Page } from '@playwright/test';
+import { sayWhere } from './shop';
 import { CLASSES } from './raids-data';
 
 test.beforeEach(async ({ page }) => {
@@ -247,6 +248,7 @@ test.describe('Order creation form (Story 2.1)', () => {
     await page.getByLabel(/character name/i).fill('Arthas');
     await page.getByLabel(/realm/i).fill('Silvermoon');
     await page.getByLabel(/class/i).selectOption('paladin');
+    await sayWhere(page);
 
     // Submit the form
     await page.getByRole('button', { name: /^order for/i }).click();
@@ -358,8 +360,7 @@ test.describe('Order creation form (Story 2.1)', () => {
     await page.getByRole('button', { name: /order now/i }).click();
     await page.getByLabel(/character name/i).fill('Thrall');
     await page.getByLabel(/realm/i).fill('Silvermoon');
-    // Switch to Horde
-    await page.getByText('Horde').click();
+    await sayWhere(page, { faction: 'Horde' });
 
     // Submit
     await page.getByRole('button', { name: /^order for/i }).click();

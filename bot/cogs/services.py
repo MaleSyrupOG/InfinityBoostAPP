@@ -201,7 +201,7 @@ class ServiceCategoryView(discord.ui.View):
                 description="Save gold with our special bundle packages!",
                 color=discord.Color.purple()
             )
-            embed.set_footer(text=_footer(f"Order them on {Config.FRONTEND_URL}/bundles", bundles))
+            embed.set_footer(text=_footer(f"Order them in Bundles, on {Config.FRONTEND_URL}/services", bundles))
             if bundles:
                 add_all(embed, bundles, self._written_bundle)
             else:

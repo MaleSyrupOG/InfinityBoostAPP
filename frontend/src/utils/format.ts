@@ -1,5 +1,4 @@
 const LOCALE = 'en-US'
-const compact = new Intl.NumberFormat(LOCALE, { notation: 'compact', maximumFractionDigits: 1 })
 const percent = new Intl.NumberFormat(LOCALE, { maximumFractionDigits: 2 })
 const change = new Intl.NumberFormat(LOCALE, { maximumFractionDigits: 2, signDisplay: 'exceptZero' })
 
@@ -20,11 +19,6 @@ export const formatPercent = (value: number, signed = false) => `${(signed ? cha
 
 export function formatGold(amount: number): string {
   return `${amount.toLocaleString(LOCALE)}g`
-}
-
-/** Catalog summaries only. Orders and payments always show the exact amount. */
-export function formatGoldCompact(amount: number): string {
-  return `${compact.format(amount)} gold`
 }
 
 /** What a dispute gave back, and how much of it was balance, which is in the account of the customer again. */

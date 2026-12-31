@@ -1,7 +1,9 @@
-import { Routes, Route, Navigate } from 'react-router'
+import { Routes, Route, Navigate, useLocation, useParams } from 'react-router'
 import { lazy, Suspense } from 'react'
 import Layout from './components/Layout'
 import InfinityLoader from './components/InfinityLoader'
+import { PrivatePages } from './components/NoSession'
+import { ROUTES } from './constants/routes'
 
 // Lazy load pages for better initial load performance
 const Home = lazy(() => import('./pages/Home'))
@@ -11,7 +13,6 @@ const Dashboard = lazy(() => import('./pages/Dashboard'))
 const NotFound = lazy(() => import('./pages/NotFound'))
 const JoinTeam = lazy(() => import('./pages/JoinTeam'))
 const BecomeAdvertiser = lazy(() => import('./pages/BecomeAdvertiser'))
-const Bundles = lazy(() => import('./pages/Bundles'))
 const BundleDetail = lazy(() => import('./pages/BundleDetail'))
 const ServiceDetail = lazy(() => import('./pages/ServiceDetail'))
 const Raids = lazy(() => import('./pages/Raids'))
@@ -75,6 +76,15 @@ function PageLoader() {
   )
 }
 
+/** The bundles are a tab of Services. The page of one of them has another address, and somebody can ask for it by this one. */
+function ToBundles() {
+  const { id } = useParams<{ id: string }>()
+  const params = new URLSearchParams(useLocation().search)
+  if (id) return <Navigate to={{ pathname: ROUTES.bundleDetail(id), search: params.toString() }} replace />
+  params.set('category', 'bundles')
+  return <Navigate to={{ pathname: ROUTES.services, search: params.toString() }} replace />
+}
+
 function App() {
   // Don't block render while checking auth - let the page load immediately
   return (
@@ -84,21 +94,23 @@ function App() {
         <Route path="/" element={<Layout />}>
           <Route index element={<Home />} />
           <Route path="services" element={<Services />} />
-          <Route path="lookup" element={<OrderLookup />} />
           <Route path="join-team" element={<JoinTeam />} />
           <Route path="become-advertiser" element={<BecomeAdvertiser />} />
-          <Route path="bundles" element={<Bundles />} />
+          <Route path="bundles/:id?" element={<ToBundles />} />
           <Route path="bundle/:id" element={<BundleDetail />} />
           <Route path="service/:id" element={<ServiceDetail />} />
           <Route path="raids" element={<Raids />} />
           <Route path="raids/:number" element={<RaidRunPage />} />
           <Route path="boosters/:id" element={<BoosterProfilePage />} />
           <Route path="affiliate" element={<Affiliate />} />
-          <Route path="disputes" element={<DisputesPage />} />
-          <Route path="settings" element={<Settings />} />
-          <Route path="dashboard" element={<Dashboard />} />
-          {/* It opens in the card of the rewards */}
-          <Route path="dashboard/tier/history" element={<Navigate to="/dashboard?section=tier-history" replace />} />
+          <Route element={<PrivatePages />}>
+            <Route path="lookup" element={<OrderLookup />} />
+            <Route path="disputes" element={<DisputesPage />} />
+            <Route path="settings" element={<Settings />} />
+            <Route path="dashboard" element={<Dashboard />} />
+            {/* It opens in the card of the rewards */}
+            <Route path="dashboard/tier/history" element={<Navigate to="/dashboard?section=tier-history" replace />} />
+          </Route>
           <Route path="auth/callback" element={<AuthCallback />} />
           <Route path="terms" element={<TermsOfService />} />
           <Route path="privacy" element={<PrivacyPolicy />} />

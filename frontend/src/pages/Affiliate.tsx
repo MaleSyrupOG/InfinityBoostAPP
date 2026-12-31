@@ -1,24 +1,90 @@
-import { formatDate, formatGold, formatPercent } from '../utils/format'
+import { counted, formatDate, formatGold, formatPercent } from '../utils/format'
 import { useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
+import { Link } from 'react-router'
 import { toast } from 'sonner'
-import { marketingApi, AffiliateProfile, AffiliateReferral } from '../services/api'
+import { marketingApi, AffiliateProfile, AffiliateReferral, type AffiliateTier } from '../services/api'
 import { useAuth } from '../context/AuthContext'
 import { SEO } from '../components/SEO'
-import { Users, Link2, ShoppingCart, Coins, Wallet, Hash, BarChart3, CircleDollarSign } from 'lucide-react'
+import { Users, Link2, ShoppingCart, Coins } from 'lucide-react'
 import InfinityLoader from '../components/InfinityLoader'
-import { buildOAuthState } from '../utils/security'
+import LoginButton from '../components/LoginButton'
+import { FailedQuery } from '../components/ui/QueryError'
+import { ROUTES } from '../constants/routes'
+import { useFriendReward } from '../hooks/useConfig'
+import { apiReason } from '../utils/apiError'
 import { copy } from '../utils/copy'
 
 const OF_ADVERTISERS = 'An order that an advertiser books for them pays the advertiser for the customer, and gives you no commission.'
+const AS_BALANCE = 'It pays your own orders here: no gold is sent to you in the game.'
+const START = 'text-base sm:text-lg px-8 py-3 btn-primary shadow-lg shadow-wow-gold/20'
 
 const affiliateSEO = (
   <SEO
-    title="Affiliate Program | Earn Gold Referring WoW Players"
-    description="Join Infinity Boost's affiliate program and earn gold commissions by referring new customers. Share your unique link and earn on the WoW boosts that they order."
-    keywords="WoW affiliate program, earn WoW gold, referral program, boost affiliate, WoW gold commission, refer friends WoW, boost referral rewards"
+    title="Affiliate Program | Balance for the Customers That You Bring"
+    description="Share your affiliate link and earn a commission on the WoW boosts that your customers order, as balance for your own orders."
+    keywords="WoW affiliate program, boost affiliate, affiliate link, WoW boost commission"
   />
 )
+
+/** What a tier asks for. The two numbers have to be reached, as the API does it. */
+const asksFor = ({ min_referrals, min_total_gold }: AffiliateTier) => min_referrals || min_total_gold
+  ? `${counted(min_referrals, 'customer')} with a completed order, and ${formatGold(min_total_gold)} in all their orders` : 'You start here'
+
+/** What each tier gives and asks for, as the API says it, with the one of an affiliate. */
+function Tiers({ mine }: { mine?: AffiliateProfile }) {
+  const query = useQuery({ queryKey: ['affiliate', 'tiers'], queryFn: () => marketingApi.getAffiliateTiers(), staleTime: 5 * 60 * 1000 })
+  const tiers = query.data?.data?.tiers
+
+  return (
+    <div className="card p-4 sm:p-6 mb-8">
+      <h2 id="affiliate-tiers" className="text-xl font-bold mb-1">What You Earn</h2>
+      {mine && (
+        <p className="text-gray-400 text-sm">
+          You have {counted(mine.successful_referrals, 'customer')} with a completed order, and {formatGold(mine.total_gold_generated)} in all their orders.
+        </p>
+      )}
+      {query.isLoadingError ? <div className="mt-4"><FailedQuery query={query} what="the tiers" /></div>
+        : !tiers ? <div className="h-40 mt-4 rounded bg-wow-accent/30 animate-pulse" aria-hidden="true" /> : <>
+          <table aria-labelledby="affiliate-tiers" className="w-full text-sm mt-4">
+            <thead>
+              <tr className="border-b border-gray-700 text-gray-400 text-left">
+                <th className="py-2 pr-3">Tier</th>
+                <th className="py-2 pr-3">Commission</th>
+                <th className="py-2">What it asks for</th>
+              </tr>
+            </thead>
+            <tbody>
+              {tiers.map((tier) => (
+                <tr key={tier.tier} className={`border-b border-gray-800 last:border-0 align-top ${tier.tier === mine?.tier ? 'bg-wow-gold/10' : ''}`}>
+                  <td className="py-3 pr-3 font-bold" style={{ color: tier.color }}>
+                    {tier.name}
+                    {tier.tier === mine?.tier && <span className="block text-xs font-normal text-wow-gold">Your tier</span>}
+                  </td>
+                  <td className="py-3 pr-3 text-wow-gold font-bold">{formatPercent(tier.commission_rate)}</td>
+                  <td className="py-3 text-gray-300">{asksFor(tier)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <p className="text-sm text-gray-400 mt-4">
+            The commission and the tiers count the gold paid for each order, after discounts and without the balance used in it.
+          </p>
+        </>}
+    </div>
+  )
+}
+
+/** Its reward is said by the API, and while it is off nobody is sent to it. */
+function OtherProgram() {
+  const reward = useFriendReward()
+  if (!reward) return null
+  return (
+    <p role="note" className="text-sm text-gray-400">
+      Bring a friend is another program: {reward}. Its code is in <Link to={ROUTES.dashboard} className="text-wow-gold hover:underline">My Orders</Link>.
+    </p>
+  )
+}
 
 function Affiliate() {
   const { isAuthenticated, isUnread } = useAuth()
@@ -26,17 +92,19 @@ function Affiliate() {
   const [customCode, setCustomCode] = useState('')
   const [copied, setCopied] = useState(false)
 
-  const { data: affiliateData, isLoading } = useQuery({
+  const account = useQuery({
     queryKey: ['affiliate', 'me'],
     queryFn: () => marketingApi.getMyAffiliate(),
     enabled: isAuthenticated,
   })
+  const { data: affiliateData, isLoading } = account
 
   const enrollMutation = useMutation({
     mutationFn: () => marketingApi.enrollAsAffiliate(),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['affiliate'] })
     },
+    onError: (error) => toast.error(apiReason(error, 'You could not join the program. Please try again.')),
   })
 
   const setCodeMutation = useMutation({
@@ -57,7 +125,28 @@ function Affiliate() {
     }
   }
 
-  if (!isAuthenticated) {
+  if (isAuthenticated && isLoading) {
+    return (
+      <div className="py-12">
+        <div className="container mx-auto px-4 flex flex-col items-center gap-4">
+          <InfinityLoader size="lg" color="gold" />
+        </div>
+      </div>
+    )
+  }
+
+  // They can be in it already, so nothing asks them to join
+  if (isAuthenticated && account.isLoadingError) {
+    return (
+      <>
+        {affiliateSEO}
+        <div className="container mx-auto px-4 max-w-xl py-12"><FailedQuery query={account} what="your affiliate account" /></div>
+      </>
+    )
+  }
+
+  // What the program is, for whoever is not in it yet
+  if (!enrolled) {
     return (
       <>
         {affiliateSEO}
@@ -72,37 +161,16 @@ function Affiliate() {
                 <Users className="w-8 h-8 sm:w-10 sm:h-10 text-white" />
               </div>
               <h1 className="text-3xl sm:text-4xl md:text-5xl font-bold mb-4">
-                Earn <span className="text-wow-gold text-glow-gold">Gold</span> by Referring Friends
+                Bring Customers, Earn <span className="text-wow-gold text-glow-gold">Balance</span>
               </h1>
               <p className="text-midnight-silver/80 text-base sm:text-lg max-w-2xl mx-auto mb-8">
-                Share your unique affiliate link, earn commission on every order that your friends make themselves.
-                No minimum payout, real-time tracking, completely free to join.
+                Share your affiliate link and earn a commission on the orders that your customers make themselves. {AS_BALANCE}
               </p>
-              {!isUnread && <a
-                href="https://discord.com/api/oauth2/authorize"
-                onClick={async (e) => {
-                  e.preventDefault()
-                  try {
-                    const state = await buildOAuthState('/affiliate')
-                    const params = new URLSearchParams({
-                      client_id: import.meta.env.VITE_DISCORD_CLIENT_ID || '',
-                      redirect_uri: import.meta.env.VITE_DISCORD_REDIRECT_URI || `${window.location.origin}/auth/callback`,
-                      response_type: 'code',
-                      scope: 'identify',
-                      state,
-                    })
-                    window.location.href = `https://discord.com/api/oauth2/authorize?${params}`
-                  } catch {
-                    toast.error('Unable to connect to authentication service. Please try again.')
-                  }
-                }}
-                className="btn-primary text-base sm:text-lg px-8 py-3 inline-flex items-center gap-2 shadow-lg shadow-wow-gold/20"
-              >
-                <svg className="w-5 h-5" fill="currentColor" viewBox="0 0 24 24">
-                  <path d="M20.317 4.37a19.791 19.791 0 0 0-4.885-1.515.074.074 0 0 0-.079.037c-.21.375-.444.864-.608 1.25a18.27 18.27 0 0 0-5.487 0 12.64 12.64 0 0 0-.617-1.25.077.077 0 0 0-.079-.037A19.736 19.736 0 0 0 3.677 4.37a.07.07 0 0 0-.032.027C.533 9.046-.32 13.58.099 18.057a.082.082 0 0 0 .031.057 19.9 19.9 0 0 0 5.993 3.03.078.078 0 0 0 .084-.028c.462-.63.874-1.295 1.226-1.994a.076.076 0 0 0-.041-.106 13.107 13.107 0 0 1-1.872-.892.077.077 0 0 1-.008-.128 10.2 10.2 0 0 0 .372-.292.074.074 0 0 1 .077-.01c3.928 1.793 8.18 1.793 12.062 0a.074.074 0 0 1 .078.01c.12.098.246.198.373.292a.077.077 0 0 1-.006.127 12.299 12.299 0 0 1-1.873.892.077.077 0 0 0-.041.107c.36.698.772 1.362 1.225 1.993a.076.076 0 0 0 .084.028 19.839 19.839 0 0 0 6.002-3.03.077.077 0 0 0 .032-.054c.5-5.177-.838-9.674-3.549-13.66a.061.061 0 0 0-.031-.03z" />
-                </svg>
-                Login with Discord to Start Earning
-              </a>}
+              {isAuthenticated ? (
+                <button onClick={() => enrollMutation.mutate()} disabled={enrollMutation.isPending} className={START}>
+                  {enrollMutation.isPending ? 'Enrolling...' : 'Become an Affiliate'}
+                </button>
+              ) : !isUnread && <LoginButton className={START} />}
             </div>
             <div className="absolute bottom-0 left-0 right-0 h-24 bg-gradient-to-t from-wow-bg to-transparent" />
           </section>
@@ -113,9 +181,9 @@ function Affiliate() {
               <h2 className="text-2xl sm:text-3xl font-bold text-center mb-8 sm:mb-12">How It Works</h2>
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-6 sm:gap-8 max-w-4xl mx-auto">
                 {[
-                  { icon: Link2, title: 'Share Your Link', description: 'Get a unique referral link and custom code to share with friends and communities.' },
-                  { icon: ShoppingCart, title: 'Friends Order', description: 'When someone uses your link and places an order, it gets tracked automatically.' },
-                  { icon: Coins, title: 'You Earn', description: 'Receive gold commission for each order that they make and complete. Use it as discount on your orders.' },
+                  { icon: Link2, title: 'Share Your Link', description: 'You get a link and a code. The code can be the word that you want.' },
+                  { icon: ShoppingCart, title: 'Your Customers Order', description: 'Whoever comes with your link, or writes your code in their order, is your customer.' },
+                  { icon: Coins, title: 'You Earn', description: 'When an order that they make themselves is completed, your commission is in your balance.' },
                 ].map((step, index) => {
                   const Icon = step.icon
                   return (
@@ -138,102 +206,9 @@ function Affiliate() {
             </div>
           </section>
 
-          <div className="midnight-divider" />
-
-          {/* Benefits */}
-          <section className="py-12 sm:py-20 bg-wow-card relative overflow-hidden">
-            <div className="absolute inset-0 bg-gradient-to-b from-midnight-void/30 to-transparent" />
-            <div className="container mx-auto px-4 relative">
-              <h2 className="text-2xl sm:text-3xl font-bold text-center mb-8 sm:mb-12">Why Join?</h2>
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-6 max-w-5xl mx-auto">
-                {[
-                  { icon: CircleDollarSign, title: 'Passive Income', description: 'Earn gold commission on the orders of your customers without any effort after sharing.' },
-                  { icon: Wallet, title: 'No Minimum', description: 'Use your earnings as a discount immediately. No minimum balance required.' },
-                  { icon: Hash, title: 'Custom Code', description: 'Set a memorable custom referral code that represents you or your community.' },
-                  { icon: BarChart3, title: 'Real-time Dashboard', description: 'Track clicks, conversions, and earnings in a live dashboard after enrolling.' },
-                ].map((benefit) => {
-                  const Icon = benefit.icon
-                  return (
-                    <div key={benefit.title} className="card ethereal-glow border border-midnight-purple/20 p-5 text-center">
-                      <div className="w-11 h-11 bg-gradient-to-br from-wow-gold/20 to-amber-600/20 rounded-full flex items-center justify-center mx-auto mb-3">
-                        <Icon className="w-5 h-5 text-wow-gold" />
-                      </div>
-                      <h3 className="font-bold text-white mb-1">{benefit.title}</h3>
-                      <p className="text-xs text-midnight-silver/70">{benefit.description}</p>
-                    </div>
-                  )
-                })}
-              </div>
-            </div>
-          </section>
-        </div>
-      </>
-    )
-  }
-
-  if (isLoading) {
-    return (
-      <div className="py-12">
-        <div className="container mx-auto px-4 flex flex-col items-center gap-4">
-          <InfinityLoader size="lg" color="gold" />
-        </div>
-      </div>
-    )
-  }
-
-  // Not enrolled - show signup
-  if (!enrolled) {
-    return (
-      <>
-        {affiliateSEO}
-        <div className="py-12">
-          <div className="container mx-auto px-4 max-w-4xl">
-            <div className="text-center mb-12">
-              <div className="text-6xl mb-4">🤝</div>
-              <h1 className="text-3xl font-bold mb-4">Join Our Affiliate Program</h1>
-            <p className="text-gray-400 max-w-2xl mx-auto">
-              Earn gold commissions by referring new customers. Share your unique link and earn on every order that your customers make themselves.
-            </p>
-          </div>
-
-          {/* Benefits */}
-          <div className="card p-6 mb-8">
-            <h2 className="text-xl font-bold mb-4">How It Works</h2>
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-              <div className="text-center">
-                <div className="text-3xl mb-2">🔗</div>
-                <h3 className="font-bold mb-1">Share Your Link</h3>
-                <p className="text-gray-400 text-sm">
-                  Get a unique referral link to share with friends
-                </p>
-              </div>
-              <div className="text-center">
-                <div className="text-3xl mb-2">🛒</div>
-                <h3 className="font-bold mb-1">They Order</h3>
-                <p className="text-gray-400 text-sm">
-                  When someone uses your link and places an order
-                </p>
-              </div>
-              <div className="text-center">
-                <div className="text-3xl mb-2">💰</div>
-                <h3 className="font-bold mb-1">You Earn</h3>
-                <p className="text-gray-400 text-sm">
-                  Receive commission for each order that they make and complete
-                </p>
-              </div>
-            </div>
-            <p className="text-gray-400 text-sm text-center mt-6">{OF_ADVERTISERS}</p>
-          </div>
-
-          <div className="text-center">
-            <button
-              onClick={() => enrollMutation.mutate()}
-              disabled={enrollMutation.isPending}
-              className="btn-primary px-8 py-3 text-lg"
-            >
-              {enrollMutation.isPending ? 'Enrolling...' : 'Become an Affiliate'}
-            </button>
-          </div>
+          <div className="container mx-auto px-4 max-w-4xl pb-12 sm:pb-20">
+            <Tiers />
+            <OtherProgram />
           </div>
         </div>
       </>
@@ -249,9 +224,9 @@ function Affiliate() {
           <h1 className="text-3xl font-bold mb-8">Affiliate Dashboard</h1>
 
         {/* Stats Overview */}
-        <div className="grid grid-cols-2 md:grid-cols-5 gap-4 mb-8">
+        <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-8">
           <div className="card p-4 text-center">
-            <p className="text-gray-500 text-xs mb-1">Referrals</p>
+            <p className="text-gray-500 text-xs mb-1">Customers Who Ordered</p>
             <p className="text-2xl font-bold text-wow-gold">{affiliate?.successful_referrals || 0}<span className="text-gray-500 text-sm">/{affiliate?.total_referrals || 0}</span></p>
           </div>
           <div className="card p-4 text-center">
@@ -259,22 +234,20 @@ function Affiliate() {
             <p className="text-2xl font-bold text-purple-400">{formatPercent(affiliateData?.data?.conversion_rate || 0)}</p>
           </div>
           <div className="card p-4 text-center">
-            <p className="text-gray-500 text-xs mb-1">Pending Earnings</p>
-            <p className="text-2xl font-bold text-yellow-400">{formatGold(affiliateData?.data?.pending_earnings || 0)}</p>
+            <p className="text-gray-500 text-xs mb-1">Earned</p>
+            <p className="text-2xl font-bold text-green-400">{formatGold(affiliate?.total_earnings || 0)}</p>
           </div>
           <div className="card p-4 text-center">
-            <p className="text-gray-500 text-xs mb-1">Confirmed Earnings</p>
-            <p className="text-2xl font-bold text-green-400">{formatGold(affiliateData?.data?.confirmed_earnings || 0)}</p>
-          </div>
-          <div className="card p-4 text-center">
-            <p className="text-gray-500 text-xs mb-1">Available Balance</p>
+            <p className="text-gray-500 text-xs mb-1">Balance</p>
             <p className="text-2xl font-bold text-blue-400">{formatGold(affiliate?.available_balance || 0)}</p>
           </div>
         </div>
 
-        {/* Referral Link */}
+        <Tiers mine={affiliate} />
+
+        {/* Their link */}
         <div className="card p-6 mb-8">
-          <h2 className="text-xl font-bold mb-4">Your Referral Link</h2>
+          <h2 className="text-xl font-bold mb-4">Your Affiliate Link</h2>
           <div className="flex flex-col md:flex-row gap-4">
             <div className="flex-1">
               <div className="flex">
@@ -323,15 +296,15 @@ function Affiliate() {
           </div>
         </div>
 
-        {/* Referral History */}
+        {/* Who came with it */}
         <div className="card p-6 mb-8">
-          <h2 className="text-xl font-bold mb-1">Referral History</h2>
+          <h2 className="text-xl font-bold mb-1">Your Customers</h2>
           <p className="text-gray-400 text-sm mb-4">It counts the orders that gave you a commission.</p>
           {(affiliateData?.data?.referrals || []).length === 0 ? (
             <div className="text-center py-8">
               <div className="text-4xl mb-3">🔗</div>
-              <p className="text-gray-400 mb-2">No referrals yet</p>
-              <p className="text-gray-500 text-sm">Share your referral link above to start earning commissions!</p>
+              <p className="text-gray-400 mb-2">No customers yet</p>
+              <p className="text-gray-500 text-sm">Whoever comes with your link is here.</p>
             </div>
           ) : (
             <div className="overflow-x-auto">
@@ -365,10 +338,11 @@ function Affiliate() {
         <div className="card p-6 bg-gradient-to-r from-blue-500/10 to-purple-500/10">
           <h2 className="text-xl font-bold mb-2">How Your Balance Works</h2>
           <p className="text-gray-400">
-            When friends use your referral link and complete orders that they make themselves, you earn commission that's added
-            to your balance. {OF_ADVERTISERS} Use your balance as a discount when ordering any service at checkout!
+            When an order that your customers make themselves is completed, your commission is in your balance. {AS_BALANCE} Turn it on when you order.
+            {' '}{OF_ADVERTISERS}
           </p>
         </div>
+        <div className="mt-8"><OtherProgram /></div>
         </div>
       </div>
     </>

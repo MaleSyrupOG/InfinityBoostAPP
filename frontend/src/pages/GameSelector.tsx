@@ -1,5 +1,4 @@
 import { ChevronRight } from 'lucide-react'
-import InfinityLoader from '../components/InfinityLoader'
 import { DISCORD_INVITE_URL } from '../constants'
 import type { Game } from '../services/api'
 import { API_URL } from '../services/api'
@@ -12,11 +11,10 @@ function resolveImageUrl(url: string | null) {
 
 interface GameSelectorProps {
   games: Game[]
-  gamesLoading: boolean
   onGameSelect: (gameId: string) => void
 }
 
-export default function GameSelector({ games, gamesLoading, onGameSelect }: GameSelectorProps) {
+export default function GameSelector({ games, onGameSelect }: GameSelectorProps) {
   return (
     <div className="py-8 sm:py-12">
       <div className="container mx-auto px-4">
@@ -27,23 +25,19 @@ export default function GameSelector({ games, gamesLoading, onGameSelect }: Game
           </p>
         </div>
 
-        {gamesLoading ? (
-          <div className="flex justify-center py-12">
-            <InfinityLoader size="lg" color="gold" />
-          </div>
-        ) : games.length === 0 ? (
+        {games.length === 0 ? (
           <div className="text-center py-12 text-gray-400">
             No games available at the moment. Check back soon!
           </div>
         ) : (
           <div className={`grid grid-cols-1 ${games.length > 1 ? 'md:grid-cols-2' : ''} gap-6 max-w-3xl mx-auto justify-center`}>
             {games.map((game, index) => (
-              <div
+              <button
                 key={game.id}
-                onClick={() => {
-                  if (game.is_active) onGameSelect(game.id)
-                }}
-                className={`group relative rounded-xl h-64 sm:h-80 overflow-hidden transition-all duration-300 bg-black ${
+                type="button"
+                disabled={!game.is_active}
+                onClick={() => onGameSelect(game.id)}
+                className={`group relative text-left rounded-xl h-64 sm:h-80 overflow-hidden transition-all duration-300 bg-black ${
                   game.is_active
                     ? 'cursor-pointer hover:scale-105 hover:shadow-2xl hover:shadow-wow-gold/20 hover:ring-2 hover:ring-wow-gold'
                     : 'cursor-not-allowed'
@@ -105,7 +99,7 @@ export default function GameSelector({ games, gamesLoading, onGameSelect }: Game
                     </div>
                   )}
                 </div>
-              </div>
+              </button>
             ))}
           </div>
         )}

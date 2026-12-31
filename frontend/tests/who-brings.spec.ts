@@ -4,9 +4,9 @@ import { expect, test, type Page } from '@playwright/test';
  *  that an advertiser books. The page of the affiliates says it in its three forms, and the terms too. The API is mocked. */
 
 const RULE = 'An order that an advertiser books for them pays the advertiser for the customer, and gives you no commission.';
-const TIER = { name: 'Bronze', min_referrals: 0, min_total_gold: 0, commission_rate: 5, color: '#CD7F32', perks: [] };
+const TIER = { name: 'Bronze', min_referrals: 0, min_total_gold: 0, commission_rate: 5, color: '#CD7F32' };
 const ENROLLED = {
-  enrolled: true, conversion_rate: 50, pending_earnings: 2500, confirmed_earnings: 0, recent_earnings: [],
+  enrolled: true, conversion_rate: 50, recent_earnings: [],
   affiliate: {
     id: 'a1', referral_code: 'PARTNER', custom_code: null, active_code: 'PARTNER', tier: 'bronze', tier_info: TIER, next_tier: null,
     total_referrals: 2, successful_referrals: 1, total_gold_generated: 50000, total_earnings: 2500, available_balance: 2500,
