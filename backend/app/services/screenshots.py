@@ -68,7 +68,7 @@ async def add_screenshot(
         refuse_unless_can(user, MANAGE_ORDERS, "Only the boosters of this order or an admin can upload screenshots")
     content = await _read(file)
     try:
-        extension = validate_image_upload(content, MAX_BYTES)
+        content, extension = validate_image_upload(content, MAX_BYTES)
     except ValueError:
         raise HTTPException(status_code=400, detail="Invalid image format")
 

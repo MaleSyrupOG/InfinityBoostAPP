@@ -109,7 +109,7 @@ NOT_SAVED = {
     "BotTrackingUpdate.discord_id", "BotTransactionCreate.order_number", "CharacterVerifyRequest.character_name",
     "CharacterVerifyRequest.character_realm", "CharacterVerifyRequest.discord_id", "CharacterVerifyRequest.faction",
     "CharacterVerifyRequest.region", "ConfirmPaymentRequest.payment_code", "InviteBoostersBody.invited_by_discord_id",
-    "LogoutRequest.refresh_token", "NewLeaderBody.booster_discord_id", "NewLeaderBody.changed_by_discord_id",
+    "LogoutRequest.refresh_token", "LogoutRequest.push_endpoint", "NewLeaderBody.booster_discord_id", "NewLeaderBody.changed_by_discord_id",
     "PartnerCreateOrder.customer_discord_id", "PaymentAltRequest.discord_id", "Receipt.code", "RefreshRequest.refresh_token",
     "RemoveBoosterBody.booster_discord_id", "RemoveBoosterBody.removed_by_discord_id", "RollBotRequest.discord_id",
     "StartOrderBody.lead_discord_id", "TrackReferralRequest.code", "TransactionCreate.order_number",

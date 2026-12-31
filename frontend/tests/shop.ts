@@ -44,7 +44,7 @@ export async function open(page: Page, path: string, { user = BUYER, answers = {
   await page.routeWebSocket('**/ws/orders', (ws) => { ws.onMessage(() => { socket = ws; }); });
   if (user) await page.addInitScript(() => localStorage.setItem('token', 'fake-jwt-token'));
   const known: Record<string, Answer> = {
-    ...(user ? { '/auth/me': user } : {}), '/games': [GAME], '/services': [SERVICE], [`/services/${SERVICE.id}`]: SERVICE,
+    ...(user ? { '/auth/me': user } : {}), '/games': [GAME], '/services': [SERVICE], '/services/all': [SERVICE], [`/services/${SERVICE.id}`]: SERVICE,
     [`/services/${SERVICE.id}/price`]: { total_gold: 80000, full_price: 80000, sale_name: null }, '/marketing/bundles': { bundles: [BUNDLE] },
     '/marketing/bundles/bundle-1': BUNDLE, '/customer/characters': [], '/customer/favorites': [FAVOURITE], '/customer/boosters': [],
     '/customer/reviews': [], '/config/classes': [], 'GET /orders/': { orders: [], total: 0, page: 1, page_size: 20 }, 'POST /orders/': ORDER,

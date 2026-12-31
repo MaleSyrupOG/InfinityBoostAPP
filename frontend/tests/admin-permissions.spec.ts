@@ -22,7 +22,7 @@ const ROUTES: Record<string, string[]> = {
   MANAGE_TIERS: ['/admin/tiers', '/admin/loyalty-tiers', '/admin/milestone-configs', '/admin/referral-reward'],
   VIEW_AUDIT_LOGS: ['/admin/audit-logs'],
   MANAGE_SYSTEM: ['/admin/partners'],
-  MANAGE_CATALOG: ['/games/all', '/marketing/bundles/all', '/marketing/flash-sales/all'],
+  MANAGE_CATALOG: ['/services/all', '/games/all', '/marketing/bundles/all', '/marketing/flash-sales/all'],
 };
 
 const needs = (path: string) => Object.keys(ROUTES).find((permission) => ROUTES[permission].some((one) => path.startsWith(one)));
@@ -303,11 +303,60 @@ test('the owner gives an admin each permission by its name, or all of them', asy
   for (const mark of marks) await expect(mark).toBeVisible();
   await expect(detail(page).getByText(/superadmin/i)).toHaveCount(0);
 
+  // Also the last one that is left
+  expect(await given(() => marks[0].click())).toEqual([]);
+  await expect(marks[0]).not.toBeChecked();
+  expect(await given(() => marks[0].click())).toEqual(['MANAGE_ORDERS']);
   expect(await given(() => marks[6].click())).toEqual(['MANAGE_ORDERS', 'MANAGE_SYSTEM']);
   const all = detail(page).getByRole('button', { name: 'Mark all of them' });
   expect(await given(() => all.click())).toEqual(Object.keys(PERMISSIONS));
   for (const mark of marks) await expect(mark).toBeChecked();
   await expect(all).toHaveCount(0);
+});
+
+test('the owner signs somebody out everywhere, after a question', async ({ page }) => {
+  const asked: string[] = [];
+  await open(page, '/admin/people/users', [], PEOPLE, OWNER);
+  await page.route('http://localhost:8000/admin/users/*/sign-out', (route) => {
+    asked.push(`${route.request().method()} ${new URL(route.request().url()).pathname}`);
+    return route.fulfill({ json: { message: 'Hugo is signed out everywhere' } });
+  });
+  await page.getByRole('row').filter({ hasText: 'Hugo' }).click();
+  const press = () => detail(page).getByRole('button', { name: 'Sign out everywhere' }).click();
+  const question = page.getByRole('alertdialog');
+
+  await press();
+  await expect(question).toContainText('Hugo is signed out of every computer and phone. They can sign in again with Discord. '
+    + 'To keep them out, take away their admin role in the Discord server, and then ban them.');
+  await question.getByRole('button', { name: 'Cancel' }).click();
+  expect(asked).toEqual([]);
+  await press();
+  await question.getByRole('button', { name: 'Sign out everywhere' }).click();
+
+  await expect(page.getByRole('alert').filter({ hasText: 'Hugo is signed out everywhere' })).toBeVisible();
+  await expect(question).toHaveCount(0);
+  expect(asked).toEqual(['POST /admin/users/admin-2/sign-out']);
+});
+
+test('the question about somebody who is no admin says that a ban keeps them out', async ({ page }) => {
+  await open(page, '/admin/people/users', [], { '/admin/users': [SELLER] }, OWNER);
+  await page.getByRole('row').filter({ hasText: 'Seller' }).click();
+  await detail(page).getByRole('button', { name: 'Sign out everywhere' }).click();
+
+  await expect(page.getByRole('alertdialog')).toContainText('They can sign in again with Discord. To keep them out, ban them.');
+});
+
+test('no other admin signs somebody out, and the owner does it from Settings for themselves', async ({ page }) => {
+  await open(page, '/admin/people/users', Object.keys(PERMISSIONS), { '/admin/users': [SELLER] });
+  await page.getByRole('row').filter({ hasText: 'Seller' }).click();
+  await expect(detail(page).getByRole('button', { name: 'Ban User' })).toBeVisible();
+  await expect(detail(page).getByRole('button', { name: 'Sign out everywhere' })).toHaveCount(0);
+
+  await page.unrouteAll();
+  await open(page, '/admin/people/users', [], PEOPLE, OWNER);
+  await page.getByRole('row').filter({ hasText: 'Olga' }).click();
+  await expect(detail(page)).toContainText('The owner of the website');
+  await expect(detail(page).getByRole('button', { name: 'Sign out everywhere' })).toHaveCount(0);
 });
 
 test('nobody else changes the owner, and the panel says who they are', async ({ page }) => {

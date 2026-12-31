@@ -122,7 +122,7 @@ async function mockAdminApis(page: Page, services = ALL_SERVICES) {
     }
 
     // Single service by ID (PUT/DELETE/GET)
-    if (/\/services\/[0-9a-f-]+/.test(url) && !url.includes('/image')) {
+    if (/\/services\/[0-9a-f-]{36}/.test(url) && !url.includes('/image')) {
       if (method === 'PUT') {
         const body = route.request().postDataJSON();
         await route.fulfill({

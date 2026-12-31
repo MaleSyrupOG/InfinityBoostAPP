@@ -1,8 +1,8 @@
-import { Order, User } from '../../services/api'
+import type { BoosterToChoose, Order } from '../../services/api'
 
 interface ReassignBoosterFormProps {
   order: Order
-  boosters: User[]
+  boosters: BoosterToChoose[]
   reassignBoosterId: string
   setReassignBoosterId: (v: string) => void
   reassignReason: string

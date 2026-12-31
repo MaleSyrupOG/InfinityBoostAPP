@@ -10,7 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database import get_db
 from app.models.user import User
-from app.routers.bot import verify_bot_key
+from app.middleware import verify_bot_key
 from app.schemas.user import SpecialtiesUpdate
 from app.services.auth import discord_account, get_booster_or_admin, refuse_unless_booster
 from app.validation import DiscordId

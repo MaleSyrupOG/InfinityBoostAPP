@@ -288,6 +288,11 @@ export interface AdminStats {
   last_7_days: Record<'orders' | 'earnings', { now: number; before: number }>
 }
 
+/** Who can be given an order. The rest of their account is for the admins of the users. */
+export type BoosterToChoose = Pick<
+  User, 'id' | 'discord_id' | 'discord_username' | 'discord_avatar' | 'roles' | 'is_available' | 'is_banned' | 'said_specialties'
+>
+
 export const adminApi = {
   createOrder: (data: AdminCreateOrderData) =>
     api.post<AdminOrderResponse>('/admin/orders', data),
@@ -307,6 +312,8 @@ export const adminApi = {
   // `balance`: what they lose with the account.
   beforeDeleting: (id: string) =>
     api.get<{ open: string[]; orders: Record<string, string>; has_history: boolean; balance: number }>(`/admin/users/${id}/deletion`),
+  /** Every session of theirs ends. Only the owner. */
+  signOut: (id: string) => api.post<{ message: string }>(`/admin/users/${id}/sign-out`),
   deleteUser: (id: string) =>
     api.delete<{ message: string; discord: boolean }>(`/admin/users/${id}`),
   overrideTier: (userId: string, newTier: string, reason?: string) =>
@@ -315,7 +322,7 @@ export const adminApi = {
     api.patch(`/admin/users/${userId}/permissions`, { permissions }),
   /** All of them, by their name: an order can be given to any. */
   listBoosters: (availableOnly?: boolean) =>
-    everyPage(100, (page) => api.get<User[]>('/admin/boosters', { params: { available_only: availableOnly, page, page_size: 100 } }).then(({ data }) => ({ rows: data }))),
+    everyPage(100, (page) => api.get<BoosterToChoose[]>('/admin/boosters', { params: { available_only: availableOnly, page, page_size: 100 } }).then(({ data }) => ({ rows: data }))),
   assignBooster: (orderId: string, boosterId: string, version?: number) =>
     api.post(`/admin/orders/${orderId}/assign`, null, { params: { booster_id: boosterId, version } }),
   recordTransaction: (data: CreateTransactionData) =>

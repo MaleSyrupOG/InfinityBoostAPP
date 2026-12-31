@@ -7,6 +7,7 @@ from sqlalchemy import select
 from uuid import UUID
 
 from app.database import get_db
+from app.routers.orders._helpers import for_a_booster
 from app.routers.orders._settlement import announce_end, finish_order
 from app.websocket import manager
 
@@ -32,7 +33,8 @@ async def complete_order(
 ):
     """Mark order as completed."""
     order = await db.scalar(select(Order).where(Order.id == order_id).with_for_update())
-    return OrderResponse.model_validate(await complete(db, order, user, tasks))
+    order = await complete(db, order, user, tasks)
+    return for_a_booster(OrderResponse.model_validate(order), order, user, taken=True)
 
 
 async def complete(db: AsyncSession, order: Order | None, user: User, tasks: BackgroundTasks) -> Order:

@@ -4,12 +4,16 @@ or while the server sent to it.
 
 Starlette does not say WebSocketDisconnect once a send has found that the page is not there, or once the server closed it: it raises a
 RuntimeError. The WebSocket here is the one of Starlette, over a page that is played.
+
+And whose it is can change while it is open: the page of somebody who is suspended, deleted or signed out is closed, without waiting for it,
+and the one of somebody with other roles hears what is theirs from then on.
 """
 
 from __future__ import annotations
 
 import asyncio
 import json
+import uuid
 from contextlib import asynccontextmanager
 
 import pytest
@@ -17,7 +21,9 @@ from sqlalchemy import update
 from starlette.websockets import WebSocket
 
 from app import database, main
-from app.models.user import User
+from app.models.user import User, UserRole
+from app.redis import redis_client
+from app.services import auth
 from app.websocket import manager
 from tests.conftest import make_token
 
@@ -30,20 +36,25 @@ CLOSED = {"type": "websocket.disconnect", "code": 1001}
 class Page:
     """A page that says who it is and then does what `then` says, in order: a message for the server, or something that happens first."""
 
-    def __init__(self, discord_id: str | None, *then, peer: str = "10.9.9.9", headers: tuple = ()):
+    def __init__(self, discord_id: str | None, *then, peer: str = "10.9.9.9", headers: tuple = (), is_asleep: bool = False):
         said = [{"type": "websocket.receive", "text": f'{{"type": "auth", "token": "{make_token(discord_id)}"}}'}] if discord_id else []
         self.then, self.is_there, self.codes, self.heard = [{"type": "websocket.connect"}, *said, *then], True, [], []
+        self.answers = asyncio.Event()  # one that sleeps does not say that it has closed
+        if not is_asleep:
+            self.answers.set()
         self.socket = WebSocket({"type": "websocket", "client": (peer, 1), "headers": [*headers]}, self._says, self._hears)
 
     async def _says(self) -> dict:
         while callable(self.then[0]):
             await self.then.pop(0)()
+        await asyncio.sleep(0)  # what the server was closing goes on meanwhile
         return self.then.pop(0)
 
     async def _hears(self, message: dict) -> None:
         self.heard.append(json.loads(message["text"]) if "text" in message else message["type"].removeprefix("websocket."))
         if message["type"] == "websocket.close":
             self.codes.append(message["code"])
+            await self.answers.wait()
         if not self.is_there:
             raise OSError("gone")  # what uvicorn says of a page that closed
 
@@ -308,3 +319,161 @@ async def test_any_other_error_is_seen(visitor):
 
     with pytest.raises(RuntimeError, match="something else"):
         await main.websocket_orders(Page(visitor, breaks).socket)
+
+
+# ------------------------------------------------------------------------------------- whose account changes meanwhile
+
+
+@pytest.fixture
+def ask(client, admin_user):
+    async def send(method: str, path: str, **sent):
+        answer = await client.request(method, path, headers={"Authorization": f"Bearer {make_token(admin_user.discord_id)}"}, **sent)
+        assert answer.status_code == 200, answer.text
+    return send
+
+
+async def _hears_of_a_new_order(page: Page) -> bool:
+    before = len(page.heard)
+    await manager.notify_new_order({"id": "o-1"})
+    return page.heard[before:] == [{"type": "new_order", "data": {"id": "o-1"}}]
+
+
+@pytest.fixture
+async def booster(visitor, db_session) -> User:
+    """Not the one of the other tests, whose token would be over for them too."""
+    user = User(id=uuid.uuid4(), discord_id=f"9{uuid.uuid4().int % 10**17:017d}", discord_username="Bruno", role=UserRole.BOOSTER, roles=["customer", "booster"])
+    db_session.add(user)
+    await db_session.commit()
+    return user
+
+
+async def test_the_page_of_whoever_is_suspended_is_closed_at_once(booster, ask, db_session):
+    heard = []
+
+    async def they_are_suspended():
+        heard.append(await _hears_of_a_new_order(page))
+        await ask("POST", f"/admin/users/{booster.id}/ban")
+        heard.append(await _hears_of_a_new_order(page))
+        await ask("POST", f"/admin/users/{booster.id}/ban", params={"ban": False})
+    page = Page(booster.discord_id, they_are_suspended, CLOSED)
+
+    await main.websocket_orders(page.socket)
+
+    assert heard == [True, False] and page.codes == [4003]
+
+
+async def test_a_page_that_does_not_answer_keeps_nobody_waiting(booster, ask):
+    """On a computer that sleeps, it takes many seconds to close. Meanwhile the others of that person hear nothing, and the admin has their
+    answer."""
+    heard = []
+
+    async def they_are_suspended():
+        assert [await _hears_of_a_new_order(one) for one in (page, asleep)] == [True, True]
+        await asyncio.wait_for(ask("POST", f"/admin/users/{booster.id}/ban"), timeout=5)
+        heard.extend([await _hears_of_a_new_order(one) for one in (page, asleep)])
+
+    async def another_opens():
+        await main.websocket_orders(page.socket)
+    page = Page(booster.discord_id, they_are_suspended, CLOSED)
+    asleep = Page(booster.discord_id, another_opens, CLOSED, is_asleep=True)
+
+    await main.websocket_orders(asleep.socket)
+
+    assert heard == [False, False] and (page.codes, asleep.codes) == ([4003], [4003])
+    asleep.answers.set()
+
+
+@pytest.mark.parametrize("who_does_it", ["an admin", "the server, in the sync", "the server, on their page"])
+async def test_the_page_of_whoever_loses_a_role_hears_what_is_theirs_at_once(who_does_it, booster, ask, client, db_session, monkeypatch):
+    member = {"user": {"id": booster.discord_id, "username": "Bruno"}, "roles": []}
+
+    async def they_lose_it():
+        assert await _hears_of_a_new_order(page)
+        if who_does_it == "an admin":
+            await ask("PATCH", f"/admin/users/{booster.id}", json={"roles": ["customer"]})
+        elif who_does_it == "the server, in the sync":
+            await main.sync_guild_roles(db_session, {booster.discord_id: member})
+        else:
+            async def says(discord_id):
+                return member
+            monkeypatch.setattr("app.routers.auth.get_discord_guild_member", says)
+            await redis_client.delete(f"role_sync:{booster.discord_id}")
+            await client.get("/auth/me", headers={"Authorization": f"Bearer {make_token(booster.discord_id)}"})
+        assert not await _hears_of_a_new_order(page)
+        assert await manager.send_personal({"type": "notification"}, booster.discord_id)  # it is still theirs
+    page = Page(booster.discord_id, they_lose_it, CLOSED)
+
+    await main.websocket_orders(page.socket)
+
+    assert page.codes == []
+
+
+async def test_what_changed_somewhere_else_is_seen_in_the_next_pass(booster, db_session):
+    """Another copy of the API, the database by hand or a notice that was lost: it is read again every minute."""
+    heard = []
+
+    async def the_account_changes():
+        for values in ({"roles": ["customer"]}, {"roles": ["customer", "booster"]}, {"is_banned": True}):
+            await db_session.execute(update(User).where(User.id == booster.id).values(**values))
+            await main.follow_who_is_connected(db_session)
+            heard.append(await _hears_of_a_new_order(page))
+    page = Page(booster.discord_id, the_account_changes, CLOSED)
+
+    await main.websocket_orders(page.socket)
+
+    assert heard == [False, True, False] and page.codes == [4003]
+
+
+async def test_a_page_whose_session_ended_somewhere_else_is_closed_in_the_next_pass(booster, db_session):
+    """In another copy of the API, or while the page was opening. The one of who signs in again after that stays."""
+    async def they_sign_out_everywhere():
+        await auth.revoke_sessions(booster.discord_id)
+        await main.websocket_orders(again.socket)
+
+    async def the_pass():
+        await main.follow_who_is_connected(db_session)
+        assert not await _hears_of_a_new_order(page) and await _hears_of_a_new_order(again)
+
+    async def they_sign_in():
+        said = {"type": "auth", "token": auth.create_access_token({"sub": booster.discord_id})}
+        again.then.insert(0, {"type": "websocket.receive", "text": json.dumps(said)})
+    page, again = Page(booster.discord_id, they_sign_out_everywhere, CLOSED), Page(None, they_sign_in, the_pass, CLOSED)
+
+    await main.websocket_orders(page.socket)
+
+    assert (page.codes, again.codes) == ([4001], []) and manager.tokens == {}
+
+
+async def test_the_page_of_an_account_that_is_not_there_is_closed(booster, db_session):
+    async def the_account_goes():
+        manager.active_connections["900000000000000999"] = manager.active_connections.pop(booster.discord_id)
+        await main.follow_who_is_connected(db_session)
+    page = Page(booster.discord_id, the_account_goes, CLOSED)
+
+    await main.websocket_orders(page.socket)
+
+    assert page.codes == [4001] and "900000000000000999" not in manager.active_connections
+
+
+async def test_the_pass_goes_every_minute_and_its_failure_stops_nothing(booster, monkeypatch, db_session):
+    done = []
+
+    async def times(db):
+        done.append("times")
+        raise asyncio.CancelledError
+
+    async def sleep(seconds):
+        assert seconds == 60
+
+    async def fails(*args, **kwargs):
+        done.append("looked")
+        raise ConnectionError("The database is not there")
+    monkeypatch.setattr(main, "run_team_times", times)
+    monkeypatch.setattr(main.asyncio, "sleep", sleep)
+    monkeypatch.setitem(manager.active_connections, "900000000000000999", set())
+    monkeypatch.setattr(db_session, "execute", fails)
+
+    with pytest.raises(asyncio.CancelledError):
+        await main.expired_assignment_task()
+
+    assert done == ["looked", "times"]

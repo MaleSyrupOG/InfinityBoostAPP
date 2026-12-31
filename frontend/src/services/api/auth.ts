@@ -13,8 +13,12 @@ export const authApi = {
   saySpecialties: (specialties: string[]) => api.put<{ specialties: string[] }>('/booster/specialties', { specialties }),
   refresh: (refreshToken: string) =>
     api.post('/auth/refresh', { refresh_token: refreshToken }),
-  logout: (refreshToken?: string) =>
-    api.post('/auth/logout', refreshToken ? { refresh_token: refreshToken } : null),
+  /** `token`: the one of the session that ends. It is sent by hand, because the page has forgotten it when the request goes.
+   *  `pushEndpoint`: where this browser gets the notices, if it does. */
+  logout: (token: string | null, refreshToken?: string, pushEndpoint?: string) =>
+    api.post('/auth/logout', { refresh_token: refreshToken, push_endpoint: pushEndpoint }, token ? { headers: { Authorization: `Bearer ${token}` } } : undefined),
+  /** Every session of theirs, also this one. */
+  logoutEverywhere: () => api.post('/auth/logout-everywhere'),
 }
 
 export interface User {

@@ -94,7 +94,7 @@ IN_THEIR_WAY = {
 }
 OF_WHOEVER_ASKS = {
     "their account": (
-        "GET /auth/me", "PATCH /auth/me", "PUT /booster/specialties", "PATCH /admin/me/walkthrough", "POST /admin/me/walkthrough/reset",
+        "GET /auth/me", "PATCH /auth/me", "POST /auth/logout-everywhere", "PUT /booster/specialties", "PATCH /admin/me/walkthrough", "POST /admin/me/walkthrough/reset",
     ),
     "what every booster sees before they take an order": (
         "GET /orders/queue", "GET /orders/recommended", "GET /orders/rolling/active", "GET /orders/{order_id}/rolls",

@@ -15,7 +15,8 @@ from app.models.raid import RaidRun
 from app.models.service import Service
 from app.models.user import User
 from app.permissions import MANAGE_ORDERS, refuse_unless_can, require_permission
-from app.routers.bot import BotPerson, customer_account, verify_bot_key
+from app.middleware import verify_bot_key
+from app.routers.bot import BotPerson, customer_account
 from app.routers.orders._helpers import announce_balance, announce_new_order
 from app.routers.orders.crud import cancel_own_order
 from app.schemas.raid import (

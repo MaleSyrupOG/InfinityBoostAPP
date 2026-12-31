@@ -15,8 +15,9 @@ from app.models.user import User
 from app.permissions import ALL_PERMISSIONS
 from app.routers import advertiser_applications, booster_applications
 from app.services import applications
+from app.websocket import manager
 from tests.test_friend_reward import account, web  # noqa: F401  fixtures
-from tests.test_team_invitations import as_user, person  # noqa: F401  fixtures
+from tests.test_team_invitations import as_user, pages, person  # noqa: F401  fixtures
 
 pytestmark = pytest.mark.asyncio(loop_scope="session")
 
@@ -207,6 +208,21 @@ async def test_an_answer_needs_an_account_on_the_web(kind, applied, bot_client, 
     assert refused.status_code == 403 and "has no profile on the website" in refused.json()["detail"]
     alone = await client.patch(path, headers={"X-Bot-Key": bot_client.headers["X-Bot-Key"]}, json=answer)
     assert alone.status_code == 422  # it has to say who answers
+
+
+@pytest.mark.parametrize("where", ["web", "Discord"])
+async def test_the_open_page_of_whoever_is_approved_hears_of_the_orders_at_once(where, kind, applied, admin_client, bot_client, admin_user, account, pages):  # noqa: F811
+    who = await account("Applicant")
+    page, path, answer = await pages(who), f"-applications/{await applied(who.discord_id)}/review", {"approved": True}
+    await manager.notify_new_order({"id": "o-1"})
+    assert page.sent == []
+
+    done = await (admin_client.patch(f"/admin/{kind}{path}", json=answer) if where == "web"
+                  else bot_client.patch(f"/bot/{kind}{path}", params={"admin_discord_id": admin_user.discord_id}, json=answer))
+    await manager.notify_new_order({"id": "o-1"})
+
+    assert done.status_code == 200, done.text
+    assert page.sent == [{"type": "new_order", "data": {"id": "o-1"}}]
 
 
 @pytest.mark.parametrize("approved", [True, False], ids=["approved", "rejected"])

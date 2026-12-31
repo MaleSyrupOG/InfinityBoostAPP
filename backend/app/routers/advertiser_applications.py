@@ -17,8 +17,10 @@ from app.schemas.advertiser_application import (
     AdvertiserApplicationMessageUpdate
 )
 from app.services.applications import account_of, for_discord, for_the_staff
+from app.services.auth import roles_of
 from app.services.bot_webhook import tell_bot
 from app.permissions import discord_admin, require_permission, MANAGE_RECRUITMENT
+from app.websocket import manager
 
 
 router = APIRouter(tags=["Advertiser Applications"])
@@ -146,6 +148,8 @@ async def review_application(
 
     await db.commit()
     await db.refresh(application)
+    if data.approved:
+        manager.give_roles(user.discord_id, roles_of(user))
 
     # Notify bot to assign role, send DM, and delete Discord message
     await tell_bot("advertiser-application-result", {
@@ -225,6 +229,8 @@ async def review_bot_application(
 
     await db.commit()
     await db.refresh(application)
+    if data.approved:
+        manager.give_roles(user.discord_id, roles_of(user))
 
     return {
         "success": True,

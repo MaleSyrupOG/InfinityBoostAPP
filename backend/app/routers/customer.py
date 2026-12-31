@@ -919,7 +919,7 @@ async def get_public_reviews(
             comment=review.comment,
             is_public=review.is_public,
             customer_name=customer.discord_username,
-            booster_id=review.booster_id,
+            booster_id=booster.id if booster and not booster.deleted_at else None,  # it opens their profile
             booster_name=booster.discord_username if booster else None,
             team_size=order.team_size,
             service_name=order.sold_as(service),

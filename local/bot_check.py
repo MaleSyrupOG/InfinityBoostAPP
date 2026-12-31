@@ -1126,8 +1126,10 @@ async def check_one_ticket():
 # A picture of one point
 PICTURE = bytes.fromhex(
     "89504e470d0a1a0a0000000d49484452000000010000000108020000009077"
-    "53de0000000c49444154789c63f80f00000101000518d84e0000000049454e44ae426082"
+    "53de0000000c49444154789c63f8cfc0000003010100c9fe92ef0000000049454e44ae426082"
 )
+# As a phone sends it: with where it was. The API takes that out, and it is the same picture
+FROM_A_PHONE = PICTURE[:33] + bytes.fromhex("0000000d74455874506c61636500417420686f6d654297ce4c") + PICTURE[33:]
 
 
 async def check_late_gold():
@@ -1226,7 +1228,7 @@ async def check_balance():
         # All of it covers the price of Europe, and not the one of America. A service that was sold is not deleted, so
         # the one of an earlier check comes back.
         prices = {"price_eu": gold, "price_us": 3 * gold, "is_active": True}
-        sold = [one for one in await call(boss, "GET", "/services?active_only=false") if one["name"] == "Balance check"]
+        sold = [one for one in await call(boss, "GET", "/services/all") if one["name"] == "Balance check"]
         service = await call(boss, "PUT", f"/services/{sold[0]['id']}", **prices) if sold else await call(
             boss, "POST", "/services", name="Balance check", category="MYTHIC_PLUS", description="For the bot check",
             game_id=(await api.fetch_games())[0]["id"], **prices,
@@ -1360,7 +1362,7 @@ async def check_shared_rules():
 
 def picture_form(**fields):
     form = aiohttp.FormData(fields)
-    form.add_field("file", PICTURE, filename="boss.png", content_type="image/png")
+    form.add_field("file", FROM_A_PHONE, filename="boss.png", content_type="image/png")
     return form
 
 
@@ -1447,7 +1449,7 @@ async def check_screenshots():
                 event = interaction()
                 event.guild, event.user = guild, booster
                 await cog.post_progress.callback(cog, event, number, "Second boss", 50, SimpleNamespace(
-                    filename="second.png", size=len(PICTURE), read=AsyncMock(return_value=PICTURE),
+                    filename="second.png", size=len(FROM_A_PHONE), read=AsyncMock(return_value=FROM_A_PHONE),
                 ))
                 assert event.followup.send.call_args.args[0] == f"Progress update posted for order {number}!"
                 await live_message(buyer_page, order_id, "screenshots_update")
@@ -2410,6 +2412,11 @@ async def check_permissions():
             })
             assert "Its booster is paid once it is completed." in refused["error"], refused
 
+            # The permissions go with the role, and do not come back with it.
+            for admin in (False, True):
+                await in_the_server(admin=admin)
+            assert (await says("admin payments", number)).startswith("Your admin account has no permission to manage payments. The owner of the website")
+
             # Nobody becomes a booster because an admin names them.
             buyer = FakeMember(interaction().user.id, "Local Customer")
             assert "They are not a booster on the website" in await says("admin assign", number, buyer, user_id=ADMIN)
@@ -2421,8 +2428,6 @@ async def check_permissions():
         finally:
             if (await api.get_order(number))["status"] != "cancelled":
                 await cancel(number)
-            if user["admin_permissions"]:  # only an admin can have them, so before the role
-                await call("PATCH", f"/admin/users/{user['id']}/permissions", json={"permissions": user["admin_permissions"]})
             await in_the_server(admin=False)
     print("OK The owner has every permission and nobody else gives one, and naming somebody makes nobody a booster")
 
@@ -2795,7 +2800,7 @@ async def check_raid_runs():
                 {"kind": kind, "name": name, "price_eu": price}
                 for kind, name, price in (("seat", "VIP", 1_200_000), ("seat", "Shared loot", 400_000), ("item", "Trinket", 200_000))
             ]}
-            made = [one for one in await call("GET", "/services?active_only=false") if one["name"] == "Raid check"]
+            made = [one for one in await call("GET", "/services/all") if one["name"] == "Raid check"]
             raid = await call("PUT", f"/services/{made[0]['id']}", **on_sale) if made else await call(
                 "POST", "/services", name="Raid check", category="RAID", description="For the bot check",
                 game_id=(await api.fetch_games())[0]["id"], **on_sale,
@@ -2919,7 +2924,7 @@ async def check_raid_boosters():
         with patch.object(Config, "RAIDS_CHANNEL_ID", runs_channel.id), patch.object(bot, "get_guild", return_value=guild), \
                 patch.object(type(bot), "user", guild.me), patch.object(Config, "SLA_ALERT_CHANNEL_ID", alerts.id), \
                 patch.object(bot, "fetch_user", AsyncMock(side_effect=lambda ident: guild.members.get(ident) or FakeMember(ident))):
-            raid = next(one for one in await call("GET", "/services?active_only=false") if one["name"] == "Raid check")
+            raid = next(one for one in await call("GET", "/services/all") if one["name"] == "Raid check")
             await call("PUT", f"/services/{raid['id']}", is_active=True)
             who_leads = next(one for one in (await call("GET", "/admin/raids/form"))["boosters"] if one["name"] == "Local Booster")
             start = datetime.now(timezone.utc).replace(microsecond=0) + timedelta(days=6)
@@ -3116,7 +3121,7 @@ async def check_raid_seats():
                 patch.object(type(bot), "user", guild.me), patch.object(Config, "SLA_ALERT_CHANNEL_ID", alerts.id), \
                 patch("cogs.tickets.asyncio.sleep", AsyncMock()), \
                 patch.object(bot, "fetch_user", AsyncMock(side_effect=lambda ident: guild.members.get(ident) or FakeMember(ident))):
-            raid = next(one for one in await call("GET", "/services?active_only=false") if one["name"] == "Raid check")
+            raid = next(one for one in await call("GET", "/services/all") if one["name"] == "Raid check")
             await call("PUT", f"/services/{raid['id']}", is_active=True)
             start = datetime.now(timezone.utc).replace(microsecond=0) + timedelta(days=6)
             run = await call(
@@ -3271,7 +3276,7 @@ async def check_raid_night():
         with patch.object(Config, "RAIDS_CHANNEL_ID", runs_channel.id), patch.object(bot, "get_guild", return_value=guild), \
                 patch.object(Config, "GUILD_ID", 1), patch.object(type(bot), "user", guild.me), patch.object(Config, "SLA_ALERT_CHANNEL_ID", alerts.id), \
                 patch.object(bot, "fetch_user", AsyncMock(side_effect=lambda ident: guild.members.get(ident) or FakeMember(ident))):
-            raid = next(one for one in await call("GET", "/services?active_only=false") if one["name"] == "Raid check")
+            raid = next(one for one in await call("GET", "/services/all") if one["name"] == "Raid check")
             await call("PUT", f"/services/{raid['id']}", is_active=True)
             who_leads = next(one for one in (await call("GET", "/admin/raids/form"))["boosters"] if one["name"] == "Local Booster")
             now = datetime.now(timezone.utc).replace(microsecond=0)
@@ -3572,7 +3577,7 @@ async def check_whole_run():
                 patch.object(Config, "GUILD_ID", 1), patch.object(type(bot), "user", guild.me), patch.object(Config, "SLA_ALERT_CHANNEL_ID", alerts.id), \
                 patch.object(bot.get_cog("CharactersCog"), "_require_linked_character", AsyncMock(return_value=True)), \
                 patch.object(bot, "fetch_user", AsyncMock(side_effect=lambda ident: guild.members.get(ident) or FakeMember(ident))):
-            raid = next(one for one in await call("GET", "/services?active_only=false") if one["name"] == "Raid check")
+            raid = next(one for one in await call("GET", "/services/all") if one["name"] == "Raid check")
             await call("PUT", f"/services/{raid['id']}", is_active=True)
             try:
                 # An admin schedules it on the web, near enough to start it in this check

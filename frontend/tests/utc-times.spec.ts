@@ -101,7 +101,7 @@ test('a bundle says the day on which it ends in Spain', async ({ page }) => {
 });
 
 test('a sale that is running is active in the admin catalog', async ({ page }) => {
-  await mockApi(page, 'admin', { '/services': [SERVICE], '/marketing/flash-sales/all': { flash_sales: [SALE] }, '/marketing/bundles/all': { bundles: [] } });
+  await mockApi(page, 'admin', { '/services/all': [SERVICE], '/marketing/flash-sales/all': { flash_sales: [SALE] }, '/marketing/bundles/all': { bundles: [] } });
   await page.goto('/admin/catalog/bundles');
 
   const card = page.locator('.bg-wow-accent').filter({ hasText: 'Last minutes' });

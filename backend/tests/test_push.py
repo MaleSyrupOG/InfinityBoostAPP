@@ -77,6 +77,26 @@ async def test_nothing_else_can(endpoint, customer_client, db_session):
     assert await db_session.scalar(select(func.count()).select_from(PushSubscription)) == 0
 
 
+async def test_an_address_is_of_the_browser_that_has_its_keys(customer_client, booster_client, customer_user, booster_user, db_session):
+    """Two people can use one browser, which sends the same keys. With others it is another one, and whoever had it keeps their notices."""
+    async def whose() -> tuple:
+        row = await db_session.scalar(select(PushSubscription).where(PushSubscription.endpoint == CHROME).execution_options(populate_existing=True))
+        return row.user_id, row.auth_key, row.p256dh_key
+    theirs = {"p256dh_key": _encoded(b"another key"), "auth_key": _encoded(b"another secret")}
+    assert (await _subscribe(customer_client, CHROME)).status_code == 200
+
+    for keys in (theirs, {**KEYS, "auth_key": theirs["auth_key"]}, {**KEYS, "p256dh_key": theirs["p256dh_key"]}):
+        refused = await booster_client.post("/push/subscribe", json={"endpoint": CHROME, **keys})
+        assert (refused.status_code, refused.json()["detail"]) == (409, "The notices of this address are of somebody else")
+        assert await whose() == (customer_user.id, KEYS["auth_key"], KEYS["p256dh_key"])
+
+    assert (await _subscribe(booster_client, CHROME)).status_code == 200
+    assert await whose() == (booster_user.id, KEYS["auth_key"], KEYS["p256dh_key"])
+    # Their own browser can have new ones
+    assert (await booster_client.post("/push/subscribe", json={"endpoint": CHROME, **theirs})).status_code == 200
+    assert await whose() == (booster_user.id, theirs["auth_key"], theirs["p256dh_key"])
+
+
 @pytest.fixture
 def network(monkeypatch):
     """What each address answers. Keeps the ones that were asked."""

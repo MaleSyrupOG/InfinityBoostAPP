@@ -4,9 +4,11 @@ import { useAuth } from '../context/AuthContext'
 import { show } from '../hooks/useInPlace'
 import { ABOUT_SPECIALTIES, authApi, NO_SPECIALTIES, SPECIALTIES, type User } from '../services/api'
 import { hasRole } from '../services/api/auth'
+import { ConfirmAction } from '../components/admin/shared/ConfirmAction'
 import InfinityLoader from '../components/InfinityLoader'
 import SavedCharacters from '../components/SavedCharacters'
 import { SEO } from '../components/SEO'
+import { apiReason, cameNoAnswer } from '../utils/apiError'
 import { GAME_ROLES } from '../utils/wow-constants'
 
 export default function Settings() {
@@ -62,9 +64,10 @@ function SettingsForm({ user }: { user: User }) {
     setSaveMessage(null)
 
     try {
+      // Only what they changed: one of before can have another form, and it does not stop the rest from being saved
       await authApi.updateMe({
-        email: email.trim() || null,
-        battle_tag: battleTag.trim() || null,
+        ...(email.trim() !== (user.email ?? '') ? { email: email.trim() || null } : {}),
+        ...(battleTag.trim() !== (user.battle_tag ?? '') ? { battle_tag: battleTag.trim() || null } : {}),
         email_order_updates: emailOrderUpdates,
         ...(isBooster ? { wow_roles: selectedRoles } : {}),
       })
@@ -73,11 +76,12 @@ function SettingsForm({ user }: { user: User }) {
       setSaveMessage({ type: 'success', text: 'Settings saved successfully!' })
     } catch (error) {
       console.error('Failed to save settings:', error)
-      setSaveMessage({ type: 'error', text: 'Failed to save settings. Please try again.' })
+      const failed = 'Failed to save settings. Please try again.'
+      setSaveMessage({ type: 'error', text: cameNoAnswer(error) ? failed : apiReason(error, failed) })
     }
 
     setIsSaving(false)
-    setTimeout(() => setSaveMessage(null), 3000)
+    setTimeout(() => setSaveMessage((said) => (said?.type === 'success' ? null : said)), 3000)  // why it was not saved stays
   }
 
   const isBooster = hasRole(user, 'booster') || hasRole(user, 'admin')
@@ -242,7 +246,7 @@ function SettingsForm({ user }: { user: User }) {
         </button>
 
         {saveMessage && (
-          <p className={`text-sm ${saveMessage.type === 'success' ? 'text-green-400' : 'text-red-400'}`}>
+          <p role={saveMessage.type === 'success' ? 'status' : 'alert'} className={`text-sm ${saveMessage.type === 'success' ? 'text-green-400' : 'text-red-400'}`}>
             {saveMessage.text}
           </p>
         )}
@@ -252,6 +256,51 @@ function SettingsForm({ user }: { user: User }) {
       <div className="mt-8">
         <SavedCharacters />
       </div>
+
+      <SignOutEverywhere />
     </div>
+  )
+}
+
+/** For a computer that is not theirs, or one that they lost. */
+function SignOutEverywhere() {
+  const { logoutEverywhere } = useAuth()
+  const [isAsking, setIsAsking] = useState(false)
+  const [isPending, setIsPending] = useState(false)
+  const [refusal, setRefusal] = useState<string | null>(null)
+
+  const signOut = async () => {
+    setIsPending(true)
+    setRefusal(null)
+    try {
+      await logoutEverywhere()  // this page is of nobody then
+    } catch (error) {
+      const failed = 'We could not sign you out everywhere. Please try again.'
+      setRefusal(cameNoAnswer(error) ? failed : apiReason(error, failed))
+      setIsPending(false)
+      setIsAsking(false)
+    }
+  }
+
+  return (
+    <section aria-labelledby="sessions-title" className="mt-8 bg-wow-card border border-midnight-purple/30 rounded-lg p-6">
+      <h2 id="sessions-title" className="text-lg font-semibold text-white mb-4">Where You Are Signed In</h2>
+      <p className="text-sm text-gray-400 mb-4">
+        If you left your account open on another computer or phone, sign out of all of them at once. It also stops the notices of each browser.
+      </p>
+      <button type="button" onClick={() => setIsAsking(true)} className="px-4 py-2 min-h-[44px] rounded border-2 border-red-500 text-red-400 hover:bg-red-500/20 transition-colors">
+        Sign out everywhere
+      </button>
+      {refusal && <p role="alert" className="mt-3 text-sm text-red-400">{refusal}</p>}
+      <ConfirmAction
+        isOpen={isAsking}
+        onConfirm={signOut}
+        onCancel={() => setIsAsking(false)}
+        title="Sign Out Everywhere"
+        message="You will be signed out here and on every other computer and phone. You can sign in again with Discord."
+        confirmLabel="Sign out everywhere"
+        isPending={isPending}
+      />
+    </section>
   )
 }

@@ -10,8 +10,8 @@ from app.schemas.service import ServiceResponse
 from app.schemas.raid import SeatOfOrder
 from app.schemas.team import TeamRoles, TeamSize, check_roles
 from app.validation import (
-    CharacterName, ClassName, DiscordId, OrderNotes, OrderVersion, RealmName, sanitize_string, validate_dict_size,
-    validate_discord_id,
+    CharacterName, ClassName, DiscordId, OrderNotes, OrderVersion, RealmName, only_what_was_chosen, sanitize_string,
+    validate_dict_size, validate_discord_id,
 )
 
 
@@ -45,9 +45,7 @@ class OrderInput(OrderBase):
     @field_validator('selected_options')
     @classmethod
     def validate_selected_options(cls, v):
-        if v is not None:
-            return validate_dict_size(v, max_bytes=10240)
-        return v
+        return only_what_was_chosen(validate_dict_size(v, max_bytes=10240))
 
 
 class OrderCreate(OrderInput):
@@ -325,7 +323,7 @@ class OrderResponse(OrderBase):
     id: UUID
     order_number: str
     service_id: UUID | None  # Override to allow NULL (deleted services)
-    customer_id: UUID
+    customer_id: UUID | None  # none for a booster who has not taken the order (orders/_helpers.py, for_a_booster)
     booster_id: UUID | None
     advertiser_id: UUID | None = None
     status: OrderStatus
@@ -334,7 +332,7 @@ class OrderResponse(OrderBase):
     # nothing (a sale). Only the order knows which.
     needs_price: bool = False
     paid_with_balance: bool = False
-    gold_paid: int
+    gold_paid: int | None
     discord_channel_id: str | None
     created_at: datetime
     scheduled_for: datetime | None = None
@@ -419,7 +417,7 @@ class OrderMemberDetail(OrderResponse):
     """An order for a booster or the advertiser in it. my_payout is the only payout it can carry."""
     model_config = ConfigDict(from_attributes=True)
 
-    customer: OrderPerson
+    customer: OrderPerson | None  # none for a booster who was only invited
     booster: OrderPerson | None
     service: ServiceResponse | None = None
     order_boosters: list[OrderPlace] = []

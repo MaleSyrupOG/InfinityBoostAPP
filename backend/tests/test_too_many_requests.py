@@ -167,8 +167,7 @@ async def test_a_key_is_the_one_of_now_or_the_one_of_before(monkeypatch):
 
 
 ONLY_THE_BOT = sorted({
-    (method, route.path) for route in app.routes if isinstance(route, APIRoute) and (
-        "/bot/" in route.path or route.path.endswith("/mark-cancellation-dm-sent")) for method in route.methods
+    (method, route.path) for route in app.routes if isinstance(route, APIRoute) and "/bot/" in route.path for method in route.methods
 })
 
 

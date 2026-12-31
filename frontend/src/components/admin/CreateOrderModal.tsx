@@ -41,8 +41,8 @@ export default function CreateOrderModal({ isOpen, onClose }: CreateOrderModalPr
 
   // Services query
   const { data: servicesData } = useQuery({
-    queryKey: ['services-all'],
-    queryFn: () => servicesApi.listAll(),
+    queryKey: ['services-for-sale'],
+    queryFn: () => servicesApi.list(),
     enabled: isOpen,
   })
   const services: Service[] = servicesData?.data ?? []

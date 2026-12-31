@@ -88,7 +88,8 @@ export interface Order {
   id: string
   order_number: string
   verification_code: string
-  customer_id: string
+  /** Null for a booster who has not taken the order, as the name and the picture. */
+  customer_id: string | null
   booster_id: string | null
   advertiser_id: string | null
   service_id: string | null
@@ -101,6 +102,7 @@ export interface Order {
   total_gold: number
   needs_price: boolean
   paid_with_balance: boolean
+  /** A booster only gets it while the order has to be paid. */
   gold_paid: number
   refund?: Refund | null
   /** Gold that its customer has again. Only their list and the page of the order have it. */

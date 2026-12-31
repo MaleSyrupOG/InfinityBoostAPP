@@ -38,6 +38,7 @@ export default function UsersTab() {
   const [deleteTarget, setDeleteTarget] = useState<User | null>(null)
   const [banTarget, setBanTarget] = useState<User | null>(null)
   const [banReason, setBanReason] = useState('')
+  const [signOutTarget, setSignOutTarget] = useState<User | null>(null)
 
   const usersQuery = useQuery({
     queryKey: ['admin-users'],
@@ -68,6 +69,13 @@ export default function UsersTab() {
     onError: (error: unknown) => {
       addToast({ type: 'error', title: 'Action failed', message: apiReason(error, 'Could not update ban status. Try again.') })
     },
+  })
+
+  const signOutMutation = useMutation({
+    mutationFn: (id: string) => adminApi.signOut(id),
+    onSuccess: ({ data }) => addToast({ type: 'success', title: 'Signed out', message: data.message }),
+    onError: (error: unknown) => addToast({ type: 'error', title: 'Action failed', message: apiReason(error, 'Could not sign them out. Try again.') }),
+    onSettled: () => setSignOutTarget(null),
   })
 
   // Read again each time: something can have been closed since
@@ -319,6 +327,15 @@ export default function UsersTab() {
         {selectedUser.is_banned ? 'Unban User' : 'Ban User'}
       </button>}
 
+      {/* The owner does it from Settings for themselves */}
+      {isOwner && !selectedUser.is_owner && <button
+        type="button"
+        onClick={() => setSignOutTarget(selectedUser)}
+        className="text-sm px-3 py-1.5 rounded border border-gray-500 text-gray-300 hover:bg-gray-700 transition-colors"
+      >
+        Sign out everywhere
+      </button>}
+
       {!selectedUser.is_owner && <button
         type="button"
         onClick={() => setDeleteTarget(selectedUser)}
@@ -534,10 +551,6 @@ export default function UsersTab() {
                           const newPerms = isChecked
                             ? currentPerms.filter((p: string) => p !== permission)
                             : [...currentPerms, permission]
-                          if (newPerms.length === 0) {
-                            addToast({ type: 'error', title: 'Cannot remove all permissions' })
-                            return
-                          }
                           updatePermissionsMutation.mutate({
                             id: selectedUser.id,
                             permissions: newPerms,
@@ -638,6 +651,16 @@ export default function UsersTab() {
           </div>
         </div>
       )}
+
+      <ConfirmAction
+        isOpen={signOutTarget !== null}
+        onConfirm={() => { if (signOutTarget) signOutMutation.mutate(signOutTarget.id) }}
+        onCancel={() => setSignOutTarget(null)}
+        title="Sign Out Everywhere"
+        message={`${signOutTarget?.discord_username} is signed out of every computer and phone. They can sign in again with Discord. To keep them out, ${hasRole(signOutTarget, 'admin') ? 'take away their admin role in the Discord server, and then ' : ''}ban them.`}
+        confirmLabel="Sign out everywhere"
+        isPending={signOutMutation.isPending}
+      />
 
       {/* Delete Confirmation */}
       <ConfirmAction

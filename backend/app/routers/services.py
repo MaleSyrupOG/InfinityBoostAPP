@@ -74,14 +74,13 @@ async def invalidate_services_cache():
 async def list_services(
     category: ServiceCategory | None = None,
     game_id: UUID | None = None,
-    active_only: bool = True,
     search: Search = None,
     price_min: int | None = Query(None, ge=0, le=999_999_999),
     price_max: int | None = Query(None, ge=0, le=999_999_999),
     region: str | None = None,
     db: AsyncSession = Depends(get_db)
 ):
-    """List all services, optionally filtered by category, game, search text, and price range."""
+    """List the services that are for sale, optionally filtered by category, game, search text, and price range."""
     # Normalize empty search to None
     if search is not None:
         search = search.strip() or None
@@ -93,7 +92,7 @@ async def list_services(
 
     # What everybody asks for in the same few ways is kept. A search or a price is of who writes it, and there is no end of them.
     is_kept = search is None and price_min is None and price_max is None
-    cache_key = f"services:list:{category}:{game_id}:{active_only}:{region}"
+    cache_key = f"services:list:{category}:{game_id}:{region}"
 
     # Try cache first (gracefully degrade if Redis unavailable)
     try:
@@ -103,14 +102,12 @@ async def list_services(
     except Exception as e:
         logger.error("Redis cache read failed for services: %s", e, exc_info=True)
 
-    query = select(Service).options(*WHOLE)
+    query = select(Service).options(*WHOLE).where(Service.is_active == True)
 
     if category:
         query = query.where(Service.category == category)
     if game_id:
         query = query.where(Service.game_id == game_id)
-    if active_only:
-        query = query.where(Service.is_active == True)
 
     # Text search across name, description, plain_description
     if search:
@@ -153,6 +150,17 @@ async def list_services(
             logger.error("Failed to cache services: %s", e, exc_info=True)
 
     return response_data
+
+
+@router.get("/all", response_model=list[CatalogueService], dependencies=[require_permission(MANAGE_CATALOG)])
+async def list_every_service(category: ServiceCategory | None = None, game_id: UUID | None = None, db: AsyncSession = Depends(get_db)):
+    """List all of them, also the ones that are off, as an admin of the catalogue left them a moment ago."""
+    query = select(Service).options(*WHOLE).order_by(Service.sort_order, Service.name)
+    if category:
+        query = query.where(Service.category == category)
+    if game_id:
+        query = query.where(Service.game_id == game_id)
+    return (await db.scalars(query)).all()
 
 
 # The ones that are sold, in the order of the web
@@ -608,7 +616,7 @@ async def upload_service_image(
 
     # Validate via magic bytes
     try:
-        ext = validate_image_upload(content)
+        content, ext = validate_image_upload(content)
     except ValueError:
         raise HTTPException(status_code=400, detail="Invalid image format")
 

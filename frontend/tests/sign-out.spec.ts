@@ -1,0 +1,281 @@
+import { expect, test, type Page, type WebSocketRoute } from '@playwright/test';
+import { BUYER, fitsTheScreen, open, SCREENS } from './shop';
+
+/** Signing out ends the session on the server too, and the notices of this browser: whoever uses it afterwards reads nothing of whoever left.
+ *  From Settings somebody ends all of their sessions. What the API does with it is in backend/tests/test_end_of_a_session.py. */
+
+const ENDPOINT = 'https://fcm.googleapis.com/fcm/send/of-this-browser';
+const CORS = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': '*' };
+
+/** A browser that gets the notices, or one without them. `window.unsubscribed` says how many times they were turned off. */
+async function withNotices(page: Page, has = true) {
+  await page.addInitScript(([endpoint, isOn]) => {
+    const browser = window as unknown as { unsubscribed: number };
+    browser.unsubscribed = 0;
+    const subscription = {
+      endpoint, toJSON: () => ({ endpoint, keys: { p256dh: 'a-key', auth: 'a-secret' } }),
+      unsubscribe: async () => { browser.unsubscribed += 1; localStorage.setItem('is_off', 'yes'); return true; },
+    };
+    const registration = { pushManager: { getSubscription: async () => (isOn && !localStorage.getItem('is_off') ? subscription : null) } };
+    Object.defineProperty(navigator, 'serviceWorker', { configurable: true, value: {
+      ready: Promise.resolve(registration), getRegistration: async () => registration, register: async () => registration, addEventListener: () => {},
+    } });
+    Object.defineProperty(Notification, 'permission', { configurable: true, get: () => 'granted' });
+    Notification.requestPermission = async () => 'granted';
+  }, [ENDPOINT, has] as const);
+}
+
+/** Opens a page of somebody who is signed in, with both tokens. Returns each logout that reaches the API, with what it carries. */
+async function signedIn(page: Page, path: string, answers: Record<string, object> = {}) {
+  const outs: { authorization?: string; body: unknown }[] = [];
+  await page.addInitScript(() => { if (!sessionStorage.getItem('began')) { localStorage.setItem('refresh_token', 'again'); sessionStorage.setItem('began', 'yes'); } });
+  const { asked, tells } = await open(page, '/legal', { answers });
+  await page.route('http://localhost:8000/auth/logout', (route) => {
+    if (route.request().method() === 'POST') outs.push({ authorization: route.request().headers().authorization, body: route.request().postDataJSON() });
+    return route.fulfill({ json: { detail: 'Logged out successfully' } });
+  });
+  if (path !== '/legal') await page.goto(path);
+  await expect(name(page)).toBeVisible();
+  return { outs, asked, tells };
+}
+
+const name = (page: Page) => page.getByRole('banner').getByText(BUYER.discord_username);
+const tokens = (page: Page) => page.evaluate(() => [localStorage.getItem('token'), localStorage.getItem('refresh_token')]);
+const signOut = async (page: Page) => {
+  await name(page).click();
+  await page.getByRole('button', { name: /Logout/ }).filter({ visible: true }).click();
+};
+
+test('signing out sends the token of the session that ends', async ({ page }) => {
+  const { outs } = await signedIn(page, '/services');
+
+  await signOut(page);
+
+  await expect.poll(() => outs).toEqual([{ authorization: 'Bearer fake-jwt-token', body: { refresh_token: 'again' } }]);
+  await expect(name(page)).toHaveCount(0);
+  expect(await tokens(page)).toEqual([null, null]);
+});
+
+test('it turns off the notices of this browser, and asks for them again to who signs in', async ({ page }) => {
+  await withNotices(page);
+  const { outs } = await signedIn(page, '/services');
+  await page.evaluate(() => localStorage.setItem('notification-prompt-dismissed', new Date().toISOString()));
+
+  await signOut(page);
+
+  await expect.poll(() => outs).toEqual([{ authorization: 'Bearer fake-jwt-token', body: { refresh_token: 'again', push_endpoint: ENDPOINT } }]);
+  await expect.poll(() => page.evaluate(() => (window as unknown as { unsubscribed: number }).unsubscribed)).toBe(1);
+  expect(await page.evaluate(() => localStorage.getItem('notification-prompt-dismissed'))).toBeNull();
+});
+
+test('a session that nobody uses ends in the same way', async ({ page }) => {
+  await page.clock.install();
+  await withNotices(page);
+  const { outs } = await signedIn(page, '/services');
+
+  await page.clock.fastForward(31 * 60_000);
+
+  await expect(name(page)).toHaveCount(0);
+  await expect.poll(() => outs).toEqual([{ authorization: 'Bearer fake-jwt-token', body: { refresh_token: 'again', push_endpoint: ENDPOINT } }]);
+});
+
+test('without an answer of the server nobody stays signed in here', async ({ page }) => {
+  await withNotices(page);
+  await signedIn(page, '/services');
+  await page.route('http://localhost:8000/auth/logout', (route) => route.abort());
+
+  await signOut(page);
+
+  await expect(name(page)).toHaveCount(0);
+  expect(await tokens(page)).toEqual([null, null]);
+  await expect.poll(() => page.evaluate(() => localStorage.getItem('is_off'))).toBe('yes');
+});
+
+test('a session that is over turns off the notices of this browser', async ({ page }) => {
+  await withNotices(page);
+  await signedIn(page, '/services');
+  for (const path of ['me', 'refresh']) {
+    await page.route(`http://localhost:8000/auth/${path}`, (route) => route.fulfill({ status: 401, json: { detail: 'Refresh token has been revoked' }, headers: CORS }));
+  }
+
+  await page.goto('/dashboard');
+
+  await expect(page.getByRole('heading', { level: 1, name: 'Sign in first' })).toBeVisible();
+  await expect.poll(() => page.evaluate(() => localStorage.getItem('is_off'))).toBe('yes');
+});
+
+test('nobody reads the notices of a browser where nobody is signed in', async ({ page }) => {
+  await withNotices(page);
+
+  await open(page, '/services', { user: null });
+
+  await expect.poll(() => page.evaluate(() => localStorage.getItem('is_off'))).toBe('yes');
+});
+
+test('the other tabs forget whoever signed out', async ({ page, context }) => {
+  await signedIn(page, '/services');
+  const other = await context.newPage();
+  await signedIn(other, '/dashboard');
+
+  await signOut(page);
+
+  await expect(name(other)).toHaveCount(0);
+  await expect(other.getByRole('heading', { level: 1, name: 'Sign in first' })).toBeVisible();
+});
+
+test('a browser that gets the notices of who signed in before gets the ones of who signs in now', async ({ page }) => {
+  await withNotices(page);
+  const { asked } = await signedIn(page, '/services', { 'POST /push/subscribe': { id: 's-1' } });
+
+  await expect.poll(() => asked.filter((one) => one.path === '/push/subscribe').map((one) => one.body)).toContainEqual(
+    expect.objectContaining({ endpoint: ENDPOINT, p256dh_key: 'a-key', auth_key: 'a-secret' }),
+  );
+});
+
+// ------------------------------------------------------------------------------------------------- while it is renewed
+
+/** Tabs of one browser with the same session, whose live connections the server closes at once because their token is over. The one that renews
+ *  it is for one use, as in the API. With `isHeld` the renewal waits for `goOn`. */
+async function tabsThatRenew(tabs: Page[], isHeld = false) {
+  const state = { isOver: false, taken: [] as string[], goOn: () => {}, outs: [] as unknown[] };
+  const held = isHeld ? new Promise<void>((resolve) => { state.goOn = resolve; }) : undefined;
+  const sockets: WebSocketRoute[] = [];
+  for (const tab of tabs) {
+    const { outs } = await signedIn(tab, '/legal');
+    state.outs = outs;
+    await tab.routeWebSocket('**/ws/orders', (ws) => ws.onMessage(() => { sockets.push(ws); ws.send(JSON.stringify({ type: 'connected' })); }));
+    await tab.route('http://localhost:8000/auth/me', (route) => (state.isOver && route.request().headers().authorization === 'Bearer fake-jwt-token'
+      ? route.fulfill({ status: 401, json: { detail: 'Token has expired' }, headers: CORS }) : route.fulfill({ json: BUYER })));
+    await tab.route('http://localhost:8000/auth/refresh', async (route) => {
+      const sent = route.request().postDataJSON().refresh_token, isUsed = state.taken.includes(sent);
+      if (!isUsed) state.taken.push(sent);
+      const next = state.taken.length;
+      await (held ?? new Promise((resolve) => setTimeout(resolve, 300)));
+      await route.fulfill(isUsed ? { status: 401, json: { detail: 'Refresh token has been revoked' }, headers: CORS }
+        : { json: { access_token: `token-${next}`, refresh_token: `renewal-${next}`, user: BUYER }, headers: CORS });
+    });
+    const before = sockets.length;
+    await tab.goto('/services');
+    await expect(name(tab)).toBeVisible();
+    await expect.poll(() => sockets.length).toBeGreaterThan(before);
+  }
+  state.isOver = true;
+  for (const socket of [...sockets]) await socket.close({ code: 4001 });
+  await expect.poll(() => state.taken.length).toBeGreaterThan(0);
+  return state;
+}
+
+test('two tabs whose token is over at the same moment stay signed in', async ({ page, context }) => {
+  const tabs = [page, await context.newPage()];
+  const state = await tabsThatRenew(tabs);
+
+  await page.waitForTimeout(1_500);
+
+  const last = state.taken.length;  // once for both, or once more if one of them was slow to know
+  for (const tab of tabs) {
+    await expect(name(tab)).toBeVisible();
+    expect(await tokens(tab)).toEqual([`token-${last}`, `renewal-${last}`]);
+  }
+});
+
+test('a session that is being renewed when they sign out does not come back', async ({ page }) => {
+  const state = await tabsThatRenew([page], true);
+
+  await signOut(page);
+  await expect(name(page)).toHaveCount(0);
+  state.goOn();
+
+  // The new ones end too: nobody has them
+  await expect.poll(() => state.outs).toEqual([
+    { authorization: 'Bearer fake-jwt-token', body: { refresh_token: 'again' } }, { authorization: 'Bearer token-1', body: { refresh_token: 'renewal-1' } },
+  ]);
+  expect(await tokens(page)).toEqual([null, null]);
+});
+
+// --------------------------------------------------------------------------------------------------- everywhere
+
+const everywhere = (page: Page) => page.getByRole('main').getByRole('button', { name: 'Sign out everywhere' });
+const question = (page: Page) => page.getByRole('alertdialog');
+const presses = (asked: { method: string; path: string }[]) => asked.filter((one) => one.path === '/auth/logout-everywhere').length;
+
+test('from Settings they sign out everywhere, after a question', async ({ page }) => {
+  await withNotices(page);
+  const { asked, outs } = await signedIn(page, '/settings', { 'POST /auth/logout-everywhere': { detail: 'Signed out everywhere' } });
+
+  await everywhere(page).click();
+  await expect(question(page)).toContainText('You will be signed out here and on every other computer and phone. You can sign in again with Discord.');
+  await question(page).getByRole('button', { name: 'Cancel' }).click();
+  await expect(question(page)).toHaveCount(0);
+  expect(presses(asked)).toBe(0);
+  await everywhere(page).click();
+  await question(page).getByRole('button', { name: 'Sign out everywhere' }).click();
+
+  await expect(page.getByRole('heading', { level: 1, name: 'Sign in first' })).toBeVisible();
+  expect(await tokens(page)).toEqual([null, null]);
+  expect(presses(asked)).toBe(1);
+  expect(outs).toEqual([]);  // that session is over already
+  await expect.poll(() => page.evaluate(() => localStorage.getItem('is_off'))).toBe('yes');
+});
+
+test('if it could not be done they read it, and are still signed in', async ({ page }) => {
+  await signedIn(page, '/settings', { 'POST /auth/logout-everywhere': () => ({ status: 500, json: { detail: 'Internal server error (ConnectionError)' } }) });
+  await everywhere(page).click();
+  await question(page).getByRole('button', { name: 'Sign out everywhere' }).click();
+
+  await expect(page.getByRole('alert').filter({ hasText: 'We could not sign you out everywhere. Please try again.' })).toBeVisible();
+  await expect(question(page)).toHaveCount(0);
+  await expect(name(page)).toBeVisible();
+  expect(await tokens(page)).toEqual(['fake-jwt-token', 'again']);
+});
+
+for (const [screen, size] of Object.entries(SCREENS)) {
+  test(`the button and its question are on the screen, and the keyboard uses them, on ${screen}`, async ({ page }) => {
+    await page.setViewportSize(size);
+    await open(page, '/settings', { answers: { 'POST /auth/logout-everywhere': { detail: 'Signed out everywhere' } } });
+    await everywhere(page).focus();
+    await page.keyboard.press('Enter');
+
+    for (const button of ['Cancel', 'Sign out everywhere']) await expect(question(page).getByRole('button', { name: button })).toBeInViewport({ ratio: 1 });
+    await expect(question(page).getByRole('button', { name: 'Cancel' })).toBeFocused();
+    expect(await fitsTheScreen(page)).toBe(true);
+    await page.keyboard.press('Escape');
+    await expect(everywhere(page)).toBeFocused();
+  });
+}
+
+/** The server closes the live connection of a page whose session it ended. */
+async function closedByTheServer(page: Page, refresh: { status: number; json: object }) {
+  const state = { ended: false, sockets: 0 };
+  await page.addInitScript(() => { if (!sessionStorage.getItem('began')) { localStorage.setItem('refresh_token', 'again'); sessionStorage.setItem('began', 'yes'); } });
+  await open(page, '/legal');
+  await page.routeWebSocket('**/ws/orders', (ws) => {
+    ws.onMessage((message) => {
+      state.sockets += 1;
+      if (state.ended && String(message).includes('fake-jwt-token')) return void ws.close({ code: 4001 });
+      ws.send(JSON.stringify({ type: 'connected' }));
+      if (!state.ended) setTimeout(() => { state.ended = true; ws.close({ code: 4001 }); }, 300);
+    });
+  });
+  await page.route('http://localhost:8000/auth/me', (route) => (state.ended && route.request().headers().authorization === 'Bearer fake-jwt-token'
+    ? route.fulfill({ status: 401, json: { detail: 'Token has been revoked' }, headers: { 'Access-Control-Allow-Origin': '*' } })
+    : route.fulfill({ json: BUYER })));
+  await page.route('http://localhost:8000/auth/refresh', (route) => route.fulfill({ ...refresh, headers: { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': '*' } }));
+  await page.goto('/dashboard');
+  return state;
+}
+
+test('a page whose session was ended somewhere else forgets whose it was', async ({ page }) => {
+  await closedByTheServer(page, { status: 401, json: { detail: 'Refresh token has been revoked' } });
+
+  await expect(page.getByRole('heading', { level: 1, name: 'Sign in first' })).toBeVisible();
+  await expect(name(page)).toHaveCount(0);
+  expect(await tokens(page)).toEqual([null, null]);
+});
+
+test('a page whose token was only over gets another one, and goes on', async ({ page }) => {
+  const state = await closedByTheServer(page, { status: 200, json: { access_token: 'the-next-one', refresh_token: 'again-2', user: BUYER } });
+
+  await expect.poll(() => tokens(page)).toEqual(['the-next-one', 'again-2']);
+  await expect.poll(() => state.sockets).toBeGreaterThan(1);
+  await expect(name(page)).toBeVisible();
+});

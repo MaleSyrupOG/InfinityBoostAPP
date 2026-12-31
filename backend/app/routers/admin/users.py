@@ -1,5 +1,6 @@
 """Admin user management endpoints."""
 
+import logging
 import re
 
 from pydantic import BaseModel, Field
@@ -13,9 +14,10 @@ from app.models.audit import AuditAction
 from app.models.order import Order
 from app.models.user import User, UserRole
 from app.owner import is_owner, refuse_to_touch
-from app.schemas.user import UserResponse, AdminUserUpdate
+from app.schemas.user import AdminUserUpdate, BoosterToChoose, UserResponse
 from app.services.accounts import (
-    DELETED_USER, applications_shown, delete_account, forget_copies, has_history, hold_back_the_sync, lock_account,
+    DELETED_USER, applications_shown, delete_account, end_sessions, forget_copies, has_history, hold_back_the_sync, lock_account,
+    sign_out_everywhere,
 )
 from app.services.audit_service import log_audit_event, log_user_event
 from app.services.auth import has_role, roles_of
@@ -24,7 +26,10 @@ from app.services.collected_orders import what_they_have
 from app.services.order_service import balances_of
 from app.services.still_open import what_is_open
 from app.permissions import ALL_PERMISSIONS, require_permission, MANAGE_USERS, MANAGE_ORDERS
+from app.websocket import manager
 from app.wording import category_name
+
+logger = logging.getLogger("app")
 
 router = APIRouter()
 
@@ -106,6 +111,7 @@ async def update_user(
 
     await db.commit()
     await db.refresh(user)
+    manager.give_roles(user.discord_id, roles_of(user))
 
     updated = UpdatedUser.model_validate(user)
     if "advertiser" in old_roles and "advertiser" not in new_roles:
@@ -121,7 +127,7 @@ async def update_user(
 
 
 class UpdatePermissionsRequest(BaseModel):
-    permissions: list[str] = Field(..., min_length=1, max_length=len(ALL_PERMISSIONS))
+    permissions: list[str] = Field(max_length=len(ALL_PERMISSIONS))  # all that they have from now on: none of them, too
 
 
 @router.patch("/users/{user_id}/permissions")
@@ -171,7 +177,21 @@ async def update_admin_permissions(
     return {"message": "Permissions updated", "permissions": data.permissions}
 
 
-@router.get("/boosters", response_model=list[UserResponse])
+@router.post("/users/{user_id}/sign-out")
+async def sign_somebody_out(
+    user_id: UUID,
+    admin: User = require_permission(MANAGE_USERS),
+    db: AsyncSession = Depends(get_db),
+):
+    """End every session of somebody, who can sign in again. Only the owner does it, also to another admin, who cannot be banned."""
+    if not is_owner(admin.discord_id):
+        raise HTTPException(status_code=403, detail="Only the owner of the website can sign somebody out everywhere")
+    user = await _account(db, user_id)
+    await sign_out_everywhere(db, user, by=admin)
+    return {"message": f"{user.discord_username} is signed out everywhere"}
+
+
+@router.get("/boosters", response_model=list[BoosterToChoose])
 async def list_boosters(
     available_only: bool = False,
     page: int = Query(1, ge=1),
@@ -179,7 +199,7 @@ async def list_boosters(
     admin: User = require_permission(MANAGE_ORDERS),
     db: AsyncSession = Depends(get_db),
 ):
-    """List all boosters and admins (who can also be assigned to orders)."""
+    """List all boosters and admins (who can also be assigned to orders), with what it takes to choose one."""
     query = select(User).where(
         or_(
             User.roles.contains(["booster"]),
@@ -195,7 +215,7 @@ async def list_boosters(
     result = await db.execute(query)
     boosters = result.scalars().all()
 
-    return [UserResponse.model_validate(b) for b in boosters]
+    return [BoosterToChoose.model_validate(b) for b in boosters]
 
 
 @router.post("/users/{user_id}/ban")
@@ -222,6 +242,11 @@ async def ban_user(
         db, AuditAction.USER_BANNED if ban else AuditAction.USER_UNBANNED, user, admin, details={"reason": reason},
     )
     await db.commit()
+    if ban:
+        try:
+            await end_sessions(user.discord_id, 4003)
+        except Exception:  # they are suspended already: no request of theirs is answered
+            logger.error("Could not end the sessions of somebody who was suspended", exc_info=True)
 
     # Here it is saved, whatever Discord does: the admin reads if they have to do it there by hand.
     in_discord = await tell_bot("user-ban", {

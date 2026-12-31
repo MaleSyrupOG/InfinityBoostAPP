@@ -7,6 +7,7 @@ Covers:
 - Signing in while Discord does not answer takes none of their other roles
 - No other admin becomes one, makes one or touches the owner. The list of the routes that change who somebody is, is the one of
   the code
+- The permissions of an admin go with the role, wherever they lose it, and do not come back with it. The owner can take away all of them
 - Another id in the setting is another owner, at once
 - Without the setting, or with something else in it, there is no owner, and the log says once what to write
 - Whoever had "*" keeps every permission, and gives none
@@ -28,6 +29,7 @@ from sqlalchemy import delete, select, text
 import app as package
 from app import database, main
 from app.config import get_settings
+from app.middleware import rate_limit_auth
 from app.models.advertiser_application import AdvertiserApplication
 from app.models.audit import AuditAction, AuditLog
 from app.models.booster_application import BoosterApplication
@@ -216,7 +218,7 @@ async def test_the_page_of_the_owner_hears_what_the_admins_hear(owner, db_sessio
     monkeypatch.setattr(database, "async_session", session)
     heard = []
 
-    async def connect(socket, user_id, roles=(), account_id=None):
+    async def connect(socket, user_id, roles=(), **_):
         heard.append((user_id, set(roles)))
         raise main.WebSocketDisconnect
     monkeypatch.setattr(manager, "connect", connect)
@@ -274,13 +276,18 @@ ROUTES = {
     ("DELETE", "/bot/characters/{discord_id}"): {},
 }
 # The sign in and the Discord server change it too: test_nothing_locks_the_owner_out.
-OF_DISCORD = {("routers/auth.py", "discord_callback"), ("routers/auth.py", "get_me"), ("main.py", "sync_guild_roles")}
+OF_DISCORD = {
+    ("routers/auth.py", "discord_callback"), ("routers/auth.py", "get_me"), ("main.py", "sync_guild_roles"), ("services/auth.py", "follow_the_server"),
+}
 # Nobody asks for these: whoever has the orders of a higher tier gets it.
 BY_THEIR_ORDERS = {
     ("routers/orders/_helpers.py", "_process_advertiser_tier"), ("routers/orders/_helpers.py", "_process_customer_loyalty_tier"),
     ("services/customer_tier_service.py", "tier_progress"),
 }
-GIVEN_BY = {"assign_tier": "tier", "assign_customer_tier": "tier", "admin_link_character": "character", "unlink_character": "character"}
+GIVEN_BY = {
+    "assign_tier": "tier", "assign_customer_tier": "tier", "admin_link_character": "character", "unlink_character": "character",
+    "follow_the_server": "roles",
+}
 SAYS_WHO = {"roles", "admin_permissions", "is_banned", "discord_id"}
 
 
@@ -428,6 +435,60 @@ async def test_no_other_admin_becomes_one_nor_makes_one(owner, helper, account, 
     me = (await web(helper, "PATCH", "/auth/me", json={})).json()
     assert (me["is_owner"], me["discord_id"], me["admin_permissions"]) == (False, HELPER, ALL_PERMISSIONS)
     assert (await _saved(db_session, third.discord_id)).admin_permissions == [MANAGE_ORDERS]
+
+
+@pytest.mark.parametrize("where", ["in the sync", "on their page", "when they sign in", "in the demo"])
+async def test_the_permissions_of_an_admin_go_with_the_role(where, helper, server, sign_in, web, db_session):  # noqa: F811
+    """The role is given in the Discord server, and the permissions by the owner: whoever gets the role again has none until they give them."""
+    async def follows(*roles) -> User:
+        members = server(HELPER, *roles)
+        await redis_client.delete(f"role_sync:{HELPER}")
+        if where == "in the sync":
+            await main.sync_guild_roles(db_session, members)
+        elif where == "on their page":
+            assert (await web(helper, "GET", "/auth/me")).status_code == 200
+        elif where == "when they sign in":
+            rate_limit_auth._hits.clear()
+            assert (await sign_in(HELPER)).status_code == 200
+        else:  # local/demo.py, which does what the server would
+            auth.follow_the_server(await _saved(db_session, HELPER), ["customer", *(["admin"] if roles else [])])
+            await db_session.commit()
+        return await _saved(db_session, HELPER)
+
+    assert (await follows(ADMIN_ROLE)).admin_permissions == ALL_PERMISSIONS  # they still have the role
+    assert (await web(helper, "GET", "/admin/stats")).status_code == 200
+
+    lost = await follows()
+    assert ("admin" in lost.roles, lost.admin_permissions) == (False, None)
+    again = await follows(ADMIN_ROLE)
+
+    assert ("admin" in again.roles, again.admin_permissions) == (True, None)
+    refused = await web(helper, "GET", "/admin/stats")
+    assert (refused.status_code, refused.json()["detail"]) == (403, MISSING)
+
+
+async def test_a_server_that_does_not_answer_takes_no_permission_away(helper, web, sign_in, db_session, monkeypatch):  # noqa: F811
+    async def nothing(discord_id):
+        return None
+    monkeypatch.setattr("app.routers.auth.get_discord_guild_member", nothing)
+
+    assert (await web(helper, "GET", "/auth/me")).json()["roles"] == ["customer", "admin"]
+    assert (await sign_in(HELPER)).status_code == 403  # as somebody who is not in it
+
+    saved = await _saved(db_session, HELPER)
+    assert (saved.roles, saved.admin_permissions) == (["customer", "admin"], ALL_PERMISSIONS)
+
+
+async def test_the_owner_takes_away_all_of_them(owner, helper, web, db_session):  # noqa: F811
+    assert (await web(helper, "GET", "/admin/stats")).status_code == 200
+
+    taken = await web(owner, "PATCH", f"/admin/users/{helper.id}/permissions", json={"permissions": []})
+
+    assert (taken.status_code, taken.json()["permissions"]) == (200, [])
+    assert (await web(helper, "GET", "/admin/stats")).json()["detail"] == MISSING
+    line = await db_session.scalar(select(AuditLog).where(AuditLog.action == AuditAction.ADMIN_SETTING_CHANGED))
+    assert (line.details["old_permissions"], line.details["new_permissions"]) == (ALL_PERMISSIONS, [])
+    assert (await web(owner, "PATCH", f"/admin/users/{helper.id}/permissions", json={})).status_code == 422  # it has to be said
 
 
 async def test_what_somebody_writes_by_hand_in_the_database_makes_no_owner(account, helper, web):  # noqa: F811

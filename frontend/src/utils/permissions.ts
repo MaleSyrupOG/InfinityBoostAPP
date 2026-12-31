@@ -18,7 +18,7 @@ export const ANOTHER_ADMIN_PAYS = 'Another admin of the payments has to pay you'
 
 /** Nobody writes down the gold of their own order, as its customer or its advertiser, gives it back or changes its price. The owner can. */
 export const leavesItsGold = (
-  user: { id: string; is_owner?: boolean } | null, order: { customer_id: string; advertiser_id: string | null },
+  user: { id: string; is_owner?: boolean } | null, order: { customer_id: string | null; advertiser_id: string | null },
 ) => !!user && !user.is_owner && [order.customer_id, order.advertiser_id].includes(user.id)
 
 /** What they read where the buttons would be, in the words of the API (GOLD_OF_YOUR_OWN). */

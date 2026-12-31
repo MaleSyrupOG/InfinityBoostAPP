@@ -138,6 +138,25 @@ LinkedName = Annotated[str, AfterValidator(validate_linked_name)]
 RealmName = Annotated[str, AfterValidator(partial(validate_wow_name, what="realm"))]
 ClassName = Annotated[str, AfterValidator(lambda value: value and class_key(value))]  # a form sends ""
 DiscordId = Annotated[str, AfterValidator(validate_discord_id)]
+
+# What each of these looks like. An account of before can have any text, so whoever reads one looks too (services/accounts.py).
+# An address is one, for a mail server and in the line of a message: nothing in it makes two, nor another line
+EMAIL = re.compile(r"""[^\s@,;:<>()\[\]\\"\x00-\x1f\x7f]+@(?:[^\W_](?:[\w-]*[^\W_])?\.)+[^\W_][\w-]*[^\W_]""")
+BATTLE_TAG = re.compile(r"[^\W\d_]\w{1,11}#\d{4,8}")
+
+
+def _looks_like(form: re.Pattern, refusal: str, value: str | None) -> str | None:
+    """Empty is none: whoever empties it in Settings takes it off."""
+    value = (value or "").strip() or None
+    if value and not form.fullmatch(value):
+        raise ValueError(refusal)
+    return value
+
+
+Email = Annotated[str | None, Field(max_length=254), AfterValidator(
+    partial(_looks_like, EMAIL, "This is not an email address. It looks like name@example.com"))]
+BattleTag = Annotated[str | None, Field(max_length=50), AfterValidator(
+    partial(_looks_like, BATTLE_TAG, "This is not a Battle.net tag. It looks like Name#1234"))]
 OrderNotes = Annotated[str, AfterValidator(refuse_bundle_mark)]
 
 
@@ -167,6 +186,12 @@ def validate_url(value: str, allowed_domains: list[str] | None = None) -> str:
         if not any(hostname == d or hostname.endswith(f".{d}") for d in allowed_domains):
             raise ValueError(f"URL domain must be one of: {', '.join(allowed_domains)}")
     return stripped
+
+
+def only_what_was_chosen(options: dict | None) -> dict | None:
+    """The options of an order that have a value: the ones of its service, which check_options looks at. A form also sends the others,
+    without one, and nobody looks at their names."""
+    return {name: value for name, value in (options or {}).items() if value is not None} or None
 
 
 def validate_dict_size(value: dict | list | None, max_bytes: int = 10240) -> dict | list | None:

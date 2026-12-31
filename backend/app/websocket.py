@@ -32,6 +32,10 @@ class ConnectionManager:
         self.broadcast_connections: Set[WebSocket] = set()
         # Roles of each authenticated connection: this is what a broadcast is addressed by.
         self._roles: Dict[WebSocket, frozenset[str]] = {}
+        # What the token of each one says: its session can end while it is open.
+        self.tokens: Dict[WebSocket, dict] = {}
+        # The ones that are being closed: asyncio only keeps a weak reference to a task.
+        self._closing: Set[asyncio.Task] = set()
         # Internal user id -> Discord id, for the users connected right now.
         self._discord_ids: Dict[str, str] = {}
         # Track connections per IP for DoS prevention
@@ -95,12 +99,14 @@ class ConnectionManager:
         user_id: str,
         roles: Iterable[str] = (),
         account_id=None,
+        token: dict | None = None,
     ) -> bool:
         """Register a connection that has said whose it is. False if they have too many, and it is closed.
 
         `user_id` is the Discord id the token carries. `roles` decides which
         broadcasts the connection receives, and `account_id` (the internal user
-        id) lets callers address the user by either identifier.
+        id) lets callers address the user by either identifier. `token` is what
+        the token says, for whoever looks later if it has ended.
         """
         if websocket not in self._counted and not await self.open(websocket):
             return False
@@ -118,6 +124,8 @@ class ConnectionManager:
         self.broadcast_connections.discard(websocket)
         self.active_connections.setdefault(user_id, set()).add(websocket)
         self._roles[websocket] = frozenset(roles)
+        if token:
+            self.tokens[websocket] = token
         if account_id:
             self._discord_ids[str(account_id)] = user_id
         return True
@@ -131,6 +139,7 @@ class ConnectionManager:
                 del self._ip_connections[client_ip]
 
         self._roles.pop(websocket, None)
+        self.tokens.pop(websocket, None)
         self.broadcast_connections.discard(websocket)
         if user_id and user_id in self.active_connections:
             self.active_connections[user_id].discard(websocket)
@@ -205,14 +214,30 @@ class ConnectionManager:
         """Tell the customer, the booster and the staff about boost step progress."""
         await self._notify_parties({"type": "step_update", "data": order_data}, customer_id, booster_id)
 
-    async def close_user(self, discord_id: str) -> None:
-        """The open pages of somebody whose account is gone hear nothing more. Their token does not open another one."""
+    def give_roles(self, discord_id: str, roles: Iterable[str]) -> None:
+        """Their open pages hear what is of these roles from now on. They had the ones of when they opened."""
+        for connection in self.active_connections.get(discord_id, ()):
+            self._roles[connection] = frozenset(roles)
+
+    def close_user(self, discord_id: str, code: int = 4001) -> None:
+        """The open pages of somebody whose account is gone, or who is not signed in any more, hear nothing more. Their token does not open
+        another one."""
         for connection in list(self.active_connections.get(discord_id, ())):
-            try:
-                await connection.close(code=4001)
-            except Exception:  # Intentionally broad: the page can have gone already
-                pass
-            self.disconnect(connection, discord_id)
+            self.close_page(connection, discord_id, code)
+
+    def close_page(self, connection: WebSocket, discord_id: str, code: int = 4001) -> None:
+        """It hears nothing from now on. Nobody waits until it is closed: one that does not answer, as on a computer that sleeps, takes many
+        seconds."""
+        self.disconnect(connection, discord_id)
+        closing = asyncio.create_task(self._close(connection, code))
+        self._closing.add(closing)
+        closing.add_done_callback(self._closing.discard)
+
+    async def _close(self, connection: WebSocket, code: int) -> None:
+        try:
+            await connection.close(code=code)
+        except Exception:  # Intentionally broad: the page can have gone already
+            pass
 
     async def close_all(self) -> int:
         """Close all WebSocket connections gracefully during shutdown.
@@ -232,6 +257,7 @@ class ConnectionManager:
         self._ip_connections.clear()
         self._counted.clear()
         self._roles.clear()
+        self.tokens.clear()
         self._discord_ids.clear()
 
         return len(pages)

@@ -95,7 +95,7 @@ async def test_only_a_redis_that_does_not_answer_is_said_so(error, status, monke
 
     async def fails(*_):
         raise error
-    monkeypatch.setattr(our_redis.redis_client, "_client", type("Redis", (), {"exists": staticmethod(fails)})())
+    monkeypatch.setattr(our_redis.redis_client, "_client", type("Redis", (), {"mget": staticmethod(fails)})())
 
     async with httpx.AsyncClient(
         transport=httpx.ASGITransport(app=test_app, raise_app_exceptions=False), base_url="http://localhost",

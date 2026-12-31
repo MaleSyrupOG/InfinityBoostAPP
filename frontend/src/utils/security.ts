@@ -1,5 +1,19 @@
-const OAUTH_NONCE_KEY = 'oauth_nonce'
-const OAUTH_RETURN_URL_KEY = 'oauth_return_url'
+/** The sign-ins that this browser asked for and that have not come back, with the page that each one goes to. It is for all of its tabs: on a
+ *  phone, the app of Discord comes back in another one. */
+const SIGN_INS_KEY = 'oauth_sign_ins'
+/** As long as the API waits for one (generate_oauth_state in backend/app/routers/auth.py). */
+const SIGN_IN_MS = 10 * 60 * 1000
+
+interface SignIn { state: string; to: string; at: number }
+
+function signIns(): SignIn[] {
+  try {
+    const saved = JSON.parse(localStorage.getItem(SIGN_INS_KEY) ?? '[]') as SignIn[]
+    return saved.filter(({ at }) => Date.now() - at < SIGN_IN_MS)
+  } catch {
+    return []
+  }
+}
 
 /**
  * Validates a return URL to prevent open-redirect attacks: only a page of this website, read as the browser would read it.
@@ -31,29 +45,19 @@ export async function buildOAuthState(returnUrl: string): Promise<string> {
   }
   const { authApi } = await import('../services/api/auth')
   const response = await authApi.generateOAuthState()
-  const nonce = response.data.state
-  sessionStorage.setItem(OAUTH_NONCE_KEY, nonce)
-  sessionStorage.setItem(OAUTH_RETURN_URL_KEY, returnUrl)
-  return nonce
+  const { state } = response.data
+  localStorage.setItem(SIGN_INS_KEY, JSON.stringify([...signIns(), { state, to: returnUrl, at: Date.now() }]))
+  return state
 }
 
 /**
- * Validates the OAuth state (nonce) returned by Discord and retrieves
- * the stored return URL from sessionStorage.
- * Returns the sanitized return URL on success, or `/dashboard` on any failure.
- * Always cleans up stored values after validation.
+ * The page that a sign-in goes to, or null if this browser did not ask for it. Each one is for one time.
  */
-export function validateOAuthState(state: string | null): string {
-  const fallback = '/dashboard'
-
-  const storedNonce = sessionStorage.getItem(OAUTH_NONCE_KEY)
-  const storedReturnUrl = sessionStorage.getItem(OAUTH_RETURN_URL_KEY)
-  sessionStorage.removeItem(OAUTH_NONCE_KEY)
-  sessionStorage.removeItem(OAUTH_RETURN_URL_KEY)
-
-  if (!state || !storedNonce) return fallback
-
-  if (state !== storedNonce) return fallback
-
-  return sanitizeReturnUrl(storedReturnUrl)
+export function finishSignIn(state: string | null): string | null {
+  const asked = signIns()
+  const mine = asked.find((one) => one.state === state)
+  const left = asked.filter((one) => one !== mine)
+  if (left.length) localStorage.setItem(SIGN_INS_KEY, JSON.stringify(left))
+  else localStorage.removeItem(SIGN_INS_KEY)
+  return mine ? sanitizeReturnUrl(mine.to) : null
 }

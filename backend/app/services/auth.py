@@ -1,4 +1,5 @@
 from datetime import datetime, timedelta, timezone
+import asyncio
 import logging
 import uuid
 import jwt
@@ -11,7 +12,7 @@ import httpx
 
 from app.config import get_settings
 from app.database import get_db
-from app.models.user import User, UserRole
+from app.models.user import User, UserRole, compute_primary_role
 from app.owner import with_admin
 from app.redis import redis_client
 
@@ -49,6 +50,12 @@ DISCORD_API_URL = "https://discord.com/api/v10"
 # Redis key prefixes for token management
 _REFRESH_PREFIX = "refresh:"
 _BLACKLIST_PREFIX = "blacklist:"
+_EVERYWHERE_PREFIX = "signed_out_everywhere:"
+
+
+def _now() -> float:
+    """With its fractions: somebody can sign in right after signing out everywhere (has_ended)."""
+    return datetime.now(timezone.utc).timestamp()
 
 
 def create_access_token(data: dict, expires_delta: timedelta | None = None) -> str:
@@ -57,25 +64,30 @@ def create_access_token(data: dict, expires_delta: timedelta | None = None) -> s
     expire = datetime.now(timezone.utc) + (expires_delta or timedelta(minutes=settings.access_token_expire_minutes))
     to_encode.update({
         "exp": expire,
-        "iat": datetime.now(timezone.utc),
+        "iat": _now(),
         "jti": str(uuid.uuid4()),
     })
     return jwt.encode(to_encode, settings.secret_key, algorithm=settings.algorithm)
 
 
-async def create_refresh_token(discord_id: str) -> str:
-    """Create a refresh token JWT and register it in Redis."""
-    jti = str(uuid.uuid4())
-    expire = datetime.now(timezone.utc) + timedelta(days=settings.refresh_token_expire_days)
+async def create_refresh_token(discord_id: str, signed_in_at: float | None = None) -> str:
+    """Create a refresh token JWT and register it in Redis. `signed_in_at`: when the session that it renews began. It carries that moment, so
+    that the session has an end however many times it is renewed."""
+    jti, now = str(uuid.uuid4()), _now()
+    signed_in_at = signed_in_at or now
+    expire = min(now + settings.refresh_token_expire_days * 86400, signed_in_at + settings.session_max_days * 86400)
+    ttl_seconds = int(expire - now)
+    if ttl_seconds <= 0:
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Your session has ended. Sign in again")
     payload = {
         "sub": discord_id,
         "type": "refresh",
         "jti": jti,
-        "exp": expire,
-        "iat": datetime.now(timezone.utc),
+        "exp": int(expire),
+        "iat": now,
+        "auth_time": signed_in_at,
     }
     token = jwt.encode(payload, settings.secret_key, algorithm=settings.algorithm)
-    ttl_seconds = settings.refresh_token_expire_days * 86400
     await redis_client.setex(f"{_REFRESH_PREFIX}{jti}", ttl_seconds, discord_id)
     return token
 
@@ -129,7 +141,9 @@ async def revoke_refresh_token(jti: str) -> None:
 
 
 async def revoke_sessions(discord_id: str) -> None:
-    """Every refresh token of somebody. Each one is found by whose it is, which is all that Redis keeps of it."""
+    """Every token of somebody that there is now. The access ones are not kept, so it is their hour that says it, until the last of them
+    would be over by itself. Each refresh one is found by whose it is, which is all that Redis keeps of it."""
+    await redis_client.setex(f"{_EVERYWHERE_PREFIX}{discord_id}", settings.access_token_expire_minutes * 60, repr(_now()))
     async for key in redis_client.scan_iter(match=f"{_REFRESH_PREFIX}*", count=500):
         if await redis_client.get(key) == discord_id:
             await redis_client.delete(key)
@@ -146,9 +160,12 @@ async def blacklist_access_token(jti: str, exp: datetime) -> None:
         await redis_client.setex(f"{_BLACKLIST_PREFIX}{jti}", ttl, "1")
 
 
-async def is_token_blacklisted(jti: str) -> bool:
-    """Check if an access token jti has been blacklisted."""
-    return bool(await redis_client.exists(f"{_BLACKLIST_PREFIX}{jti}"))
+async def has_ended(payload: dict) -> bool:
+    """Was this token ended before its time? Because they signed out with it, or everywhere since it was given."""
+    out, everywhere = await redis_client.mget(
+        f"{_BLACKLIST_PREFIX}{payload.get('jti')}", f"{_EVERYWHERE_PREFIX}{payload.get('sub')}",
+    )
+    return out is not None or (everywhere is not None and payload.get("iat", 0) <= float(everywhere))
 
 
 def decode_token(token: str) -> dict:
@@ -194,8 +211,7 @@ async def get_current_user(
         raise HTTPException(status_code=401, detail="Invalid token payload")
 
     # Check if this access token has been revoked (logout)
-    jti = payload.get("jti")
-    if jti and await is_token_blacklisted(jti):
+    if await has_ended(payload):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Token has been revoked",
@@ -223,6 +239,16 @@ def roles_of(user: User) -> list[str]:
 def has_role(user: User, role: str) -> bool:
     """Does this account have this role? The owner is always an admin."""
     return role in roles_of(user)
+
+
+def follow_the_server(user: User, roles: list[str]) -> bool:
+    """Give an account the roles that the Discord server says. Whoever is no admin any more has no permission left either: others give that
+    role there, and only the owner gives the permissions. True if something of the account changed."""
+    now = set(roles), compute_primary_role(roles), user.admin_permissions if "admin" in roles else None
+    changes = now != (set(user.roles or []), user.role, user.admin_permissions)
+    if changes:
+        user.roles, (_, user.role, user.admin_permissions) = roles, now
+    return changes
 
 
 async def discord_account(db: AsyncSession, discord_id: str) -> User:
@@ -297,6 +323,34 @@ async def get_discord_user(access_token: str) -> dict:
         if response.status_code != 200:
             raise HTTPException(status_code=400, detail="Failed to get Discord user")
         return response.json()
+
+
+# The ones that Discord is ending: asyncio only keeps a weak reference to a task.
+on_their_way: set[asyncio.Task] = set()
+
+
+async def _end_discord_token(token: str) -> None:
+    try:
+        async with httpx.AsyncClient() as client:
+            answer = await client.post(
+                f"{DISCORD_API_URL}/oauth2/token/revoke",
+                data={"token": token, "client_id": settings.discord_client_id, "client_secret": settings.discord_client_secret},
+                headers={"Content-Type": "application/x-www-form-urlencoded"},
+                timeout=5.0,
+            )
+        if answer.status_code != 200:
+            logger.warning("Discord did not end the token of a sign-in: %s", answer.status_code)
+    except httpx.HTTPError as e:
+        logger.warning("Discord did not end the token of a sign-in: %s", type(e).__name__)
+
+
+def end_discord_token(token: str) -> None:
+    """It says who signs in, once, and nothing else needs it: it is not kept. On its own, so that nobody waits for Discord."""
+    if not settings.discord_client_secret:  # Discord gives none without it, nor takes one back
+        return
+    ending = asyncio.create_task(_end_discord_token(token))
+    on_their_way.add(ending)
+    ending.add_done_callback(on_their_way.discard)
 
 
 async def get_discord_guild_member(user_id: str) -> dict | None:
@@ -376,7 +430,6 @@ def determine_user_role(discord_id: str, member_data: dict | None) -> UserRole:
     Priority: ADMIN > ADVERTISER > BOOSTER > CUSTOMER
     Kept for backward compatibility — use determine_user_roles() for the full list.
     """
-    from app.models.user import compute_primary_role
     return compute_primary_role(determine_user_roles(discord_id, member_data))
 
 

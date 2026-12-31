@@ -11,12 +11,15 @@ Covers:
 
 from __future__ import annotations
 
+import ast
 import uuid
+from pathlib import Path
 
 import pytest
 from fastapi.routing import APIRoute
 from sqlalchemy import select
 
+import app as app_package
 from app import permissions
 from app.main import app
 from app.models.audit import AuditLog
@@ -109,7 +112,7 @@ OF_OTHERS = {
     "POST /bot/orders/{order_number}/start-roll", "POST /bot/orders/{order_number}/roll",
     "GET /bot/orders/{order_number}/rolls", "POST /bot/orders/{order_number}/end-roll",
     "POST /bot/orders/{order_number}/assignment/accept", "POST /bot/orders/{order_number}/assignment/decline",
-    "POST /bot/orders/{order_id}/mark-cancellation-dm-sent", "POST /orders/{order_id}/mark-cancellation-dm-sent",
+    "POST /bot/orders/{order_id}/mark-cancellation-dm-sent",
     # A team is built by its leader or by an admin of the orders: test_team_invitations and test_team_recovery
     "POST /bot/orders/{order_number}/invite", "POST /bot/orders/{order_number}/remove", "POST /bot/orders/{order_number}/start",
     "GET /bot/orders/{order_number}/group", "GET /bot/assembly/teams", "GET /bot/assembly/timed-out",
@@ -126,7 +129,7 @@ def _takes_the_key_of_the_bot(route: APIRoute) -> bool:
         if "verify_bot_key" in getattr(dependant.call, "__name__", ""):
             return True
         waiting += dependant.dependencies
-    return "/bot/" in route.path or route.path.endswith("/mark-cancellation-dm-sent")
+    return "/bot/" in route.path
 
 
 def test_every_route_of_the_bot_is_in_one_of_the_two_lists():
@@ -138,6 +141,22 @@ def test_every_route_of_the_bot_is_in_one_of_the_two_lists():
     of_the_admins = {" ".join(route) for route in ASKS}
     assert not of_the_admins & OF_OTHERS
     assert routes == of_the_admins | OF_OTHERS
+
+
+def test_there_is_one_check_of_the_key_of_the_bot():
+    """A copy that nobody uses, or that does not take the key of before while it is changed, is found by whoever needs one."""
+    from app.routers.bot import verify_bot_key
+
+    checks = {
+        (dependency.call.__module__, dependency.call.__name__) for route in app.routes if isinstance(route, APIRoute) and _takes_the_key_of_the_bot(route)
+        for dependency in route.dependant.dependencies if "verify_bot_key" in getattr(dependency.call, "__name__", "")
+    }
+    written = [
+        function.name for path in Path(app_package.__file__).parent.rglob("*.py") for function in ast.walk(ast.parse(path.read_text(encoding="utf-8")))
+        if isinstance(function, (ast.FunctionDef, ast.AsyncFunctionDef)) and "verify_bot_key" in function.name
+    ]
+
+    assert checks == {(verify_bot_key.__module__, "verify_bot_key")} and written == ["verify_bot_key"]
 
 
 @pytest.fixture

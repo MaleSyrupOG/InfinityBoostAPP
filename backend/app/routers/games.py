@@ -255,7 +255,7 @@ async def upload_game_image(
     content = b"".join(chunks)
 
     try:
-        ext = validate_image_upload(content)
+        content, ext = validate_image_upload(content)
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
 

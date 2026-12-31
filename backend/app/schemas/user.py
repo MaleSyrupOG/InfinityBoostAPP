@@ -6,6 +6,7 @@ from datetime import datetime
 from app.models.user import BOOSTER_SPECIALTIES, Specialty, UserRole
 from app.models.marketing import AdvertiserTier
 from app.owner import is_owner, with_admin
+from app.validation import BattleTag, Email
 
 
 class UserBase(BaseModel):
@@ -43,15 +44,10 @@ class SpecialtiesUpdate(BaseModel):
 
 class UserSelfUpdate(BaseModel):
     """Fields a user can update on their own profile via PATCH /me."""
-    battle_tag: str | None = Field(None, max_length=50)
-    email: str | None = Field(None, max_length=254)
+    battle_tag: BattleTag = None
+    email: Email = None
     email_order_updates: bool | None = None
     wow_roles: WowRoles | None = None
-
-    @field_validator("battle_tag", "email")
-    @classmethod
-    def empty_is_none(cls, v: str | None) -> str | None:
-        return (v or "").strip() or None
 
     @field_validator("wow_roles")
     @classmethod
@@ -75,8 +71,8 @@ class AdminUserUpdate(BaseModel):
     model_config = ConfigDict()  # strict=True removed: has UserRole enum that fails FastAPI validate_python in strict mode
 
     # What is not sent stays as it was. A null is only for what a user can be without.
-    battle_tag: str | None = Field(None, max_length=50)
-    email: str | None = Field(None, max_length=254)
+    battle_tag: BattleTag = None
+    email: Email = None
     role: UserRole = None
     roles: list[str] | None = Field(None, max_length=len(UserRole))
     is_available: bool = None
@@ -160,6 +156,20 @@ class UserResponse(UserBase):
         if self.is_owner:
             self.role, self.roles = UserRole.ADMIN, with_admin(self.discord_id, self.roles)
         return self
+
+
+class BoosterToChoose(BaseModel):
+    """Who can be given an order, for the admins of the orders. The account is for the ones of the users."""
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    discord_id: str
+    discord_username: str
+    discord_avatar: str | None
+    roles: list[str] | None = None
+    is_available: bool
+    is_banned: bool
+    said_specialties: list[str] | None = None
 
 
 class TokenResponse(BaseModel):

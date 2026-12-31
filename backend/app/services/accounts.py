@@ -21,10 +21,13 @@ from sqlalchemy.dialects.postgresql import JSONB, array
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database import Base
+from app.models.audit import AuditAction
+from app.models.notification import PushSubscription
 from app.models.order import CUSTOM_REQUEST, _utc_now_naive
 from app.models.transaction import TransactionType
 from app.models.user import User, UserRole
 from app.redis import redis_client
+from app.services.audit_service import log_user_event
 from app.services.auth import revoke_sessions
 from app.services.collected_orders import KEPT, NOT_HANDED_OVER
 from app.services.payment_confirmation import WITHOUT_CODE
@@ -32,7 +35,7 @@ from app.services.payment_deadline import UNPAID_REASON
 from app.services.private_files import UPLOADS
 from app.services.refunds_to_give import refund_page
 from app.services.state_machine import FROM_DISCORD
-from app.validation import as_written
+from app.validation import BATTLE_TAG, EMAIL, as_written
 from app.websocket import manager
 
 logger = logging.getLogger("app")
@@ -267,8 +270,8 @@ async def _take_copies_out(db: AsyncSession, me: User) -> None:
 # ------------------------------------------------------------------------------- their names, in other texts
 
 
-async def _characters(db: AsyncSession, me: User) -> set[tuple[str, str | None]]:
-    """Each of their characters, with its realm."""
+def _with_characters(me: User) -> list[tuple]:
+    """Each place with the character of a person: the column of its name, the one of its realm, and which rows are of theirs."""
     t = TABLES
     bought = select(t["orders"].c.id).where(t["orders"].c.customer_id == me.id)
     paid = t["transactions"].c
@@ -286,10 +289,23 @@ async def _characters(db: AsyncSession, me: User) -> set[tuple[str, str | None]]
             paid.paid_by_discord_id == me.discord_id, and_(paid.order_id.in_(bought), paid.paid_by_discord_id.is_(None)),
         )),
     )
+    return [(t[table].c[name], t[table].c[realm], whose) for table, name, realm, whose in where]
+
+
+async def _characters(db: AsyncSession, me: User) -> set[tuple[str, str | None]]:
+    """Each of their characters, with its realm."""
     found = set()
-    for table, name, realm, whose in where:
-        found |= {tuple(row) for row in await db.execute(select(t[table].c[name], t[table].c[realm]).where(whose).distinct())}
+    for name, realm, whose in _with_characters(me):
+        found |= {tuple(row) for row in await db.execute(select(name, realm).where(whose).distinct())}
     return {(name, realm) for name, realm in found if name and len(name) > 1}
+
+
+async def _is_of_another(db: AsyncSession, me: User, name: str, realm: str) -> bool:
+    """Did somebody else save this character too, or order for it, or is it one of the platform? Then what is said of it can be about them."""
+    return bool(await db.scalar(select(or_(*(
+        exists().where(func.lower(a_name) == name.lower(), func.lower(a_realm) == realm.lower(), whose.is_not(True))
+        for a_name, a_realm, whose in _with_characters(me)
+    )))))
 
 
 async def _called(db: AsyncSession, me: User) -> set[str]:
@@ -327,12 +343,20 @@ async def _first_heard_of(db: AsyncSession, me: User, names: set[str]) -> dateti
     return min(filter(None, found))
 
 
-async def _is_an_old_word(db: AsyncSession, name: str, since: datetime) -> bool:
+# Texts of the app, which have its words
+OURS = ("notifications.message", "admin_notices.message", "audit_logs.resource_name", "order_transition_history.reason")
+
+
+def _as_text(column):
+    return cast(cast(column, JSONB), Text) if isinstance(column.type, JSON) else column
+
+
+async def _is_an_old_word(db: AsyncSession, name: str, since: datetime, columns: tuple[str, ...] = OURS) -> bool:
     """Was it in a text from before anybody heard of them? Then it is a word of ours, or of somebody else: a customer can be called "gold"."""
+    written = ((_column(column), _column(column).table.c) for column in columns)
     return bool(await db.scalar(select(or_(*(
-        exists().where(table.c.created_at < since, _column(column).regexp_match(_pattern({name})))
-        for column in ("notifications.message", "admin_notices.message", "audit_logs.resource_name", "order_transition_history.reason")
-        for table in (_column(column).table,)
+        exists().where(when < since, _as_text(column).regexp_match(_pattern({name})))
+        for column, of in written if (when := of.get("created_at", of.get("uploaded_at"))) is not None  # the seat of a raid does not say it
     )))))
 
 
@@ -354,14 +378,28 @@ def _without(value, names: re.Pattern, *, by_name: bool = False):
     return value
 
 
+def _as_the_game_writes_it(name: str, realm: str) -> bool:
+    """A character and its realm: letters with a capital first, and a realm that is no number. An order takes any text for them, and with a
+    hyphen between they can be the number of another order, a code or two words."""
+    return name.isalpha() and len(name) <= 12 and name == name.capitalize() and realm[0].isalpha() and realm[0] == realm[0].upper()
+
+
 async def _take_names_out(db: AsyncSession, me: User) -> None:
     """Out of the texts of the app and of the others. What is of nobody else, as their Discord ID or a character with its realm, goes from
-    everywhere. The name of a character alone can be a word, or of somebody else's, so it goes only from what is about them."""
+    everywhere. The name of a character alone can be a word, or of somebody else's, so it goes only from what is about them. So does what they
+    saved as theirs without the form of it, which can be a word or the number of an order, and a character that somebody else has too or that
+    somebody wrote before: "Follow-Up" has the form of one."""
     characters, called = await _characters(db, me), await _called(db, me)
-    everywhere = {me.discord_id, me.battle_tag, me.email, *(f"{name}-{realm}" for name, realm in characters if realm)} - {None, ""}
+    whole = {f"{name}-{realm}": (name, realm) for name, realm in characters if realm}
+    addresses = {one: form for one, form in ((me.battle_tag, BATTLE_TAG), (me.email, EMAIL)) if one}
     since = await _first_heard_of(db, me, called)
-    everywhere |= {name for name in called if not await _is_an_old_word(db, name, since)}
-    anywhere, about = _pattern(everywhere), _pattern(everywhere | called | {name for name, _ in characters})
+    everywhere = {me.discord_id} | {
+        one for one in called | {one for one, form in addresses.items() if form.fullmatch(one)} if not await _is_an_old_word(db, one, since)
+    } | {
+        one for one, character in whole.items()
+        if _as_the_game_writes_it(*character) and not await _is_of_another(db, me, *character) and not await _is_an_old_word(db, one, since, NAMED)
+    }
+    anywhere, about = _pattern(everywhere), _pattern(everywhere | called | addresses.keys() | whole.keys() | {name for name, _ in characters})
     await _write(db, TABLES["audit_logs"], _left_behind(called), user_name=DELETED_USER, ip_address=None, user_agent=None)
     for name in NAMED:
         column = _column(name)
@@ -373,7 +411,7 @@ async def _take_names_out(db: AsyncSession, me: User) -> None:
             if where is None:
                 continue
             if isinstance(column.type, JSON):
-                has_them, names = cast(cast(column, JSONB), Text).regexp_match(pattern, flags=flags or None), re.compile(pattern, re.I if flags else 0)
+                has_them, names = _as_text(column).regexp_match(pattern, flags=flags or None), re.compile(pattern, re.I if flags else 0)
                 for row_id, value in (await db.execute(select(table.c.id, column).where(where, has_them))).all():
                     await _write(db, table, table.c.id == row_id, **{column.name: _without(value, names)})
                 continue
@@ -419,6 +457,22 @@ async def hold_back_the_sync(discord_id: str) -> None:
         logger.error("The sync of the roles could make an account again that is being deleted now", exc_info=True)
 
 
+async def end_sessions(discord_id: str, code: int = 4001) -> None:
+    """All of them, and their open pages, which hear `code`: 4001 to sign in again, 4003 if they cannot."""
+    try:
+        await revoke_sessions(discord_id)
+    finally:
+        manager.close_user(discord_id, code)
+
+
+async def sign_out_everywhere(db: AsyncSession, user: User, by: User, ip_address: str | None = None) -> None:
+    """Every session of somebody ends, and no browser gets their notices. They turn them on again where they sign in."""
+    await db.execute(delete(PushSubscription).where(PushSubscription.user_id == user.id))
+    await log_user_event(db, AuditAction.USER_LOGOUT, user, by, details={"everywhere": True}, ip_address=ip_address)
+    await end_sessions(user.discord_id)  # before it is saved: if it fails, nobody reads that it is done
+    await db.commit()
+
+
 async def was_just_deleted(discord_id: str) -> bool:
     return bool(await redis_client.exists(_just_deleted(discord_id)))
 
@@ -437,7 +491,7 @@ async def forget_copies(user_id: UUID, discord_id: str, files: list[Path]) -> No
         await revoke_sessions(discord_id)
     except Exception:
         logger.error("Could not forget the pages and the sessions of somebody who was deleted", exc_info=True)
-    await manager.close_user(discord_id)
+    manager.close_user(discord_id)
 
 
 # ------------------------------------------------------------------------------------------------ the account

@@ -50,6 +50,7 @@ class Settings(BaseSettings):
     algorithm: Literal["HS256", "HS384", "HS512"] = "HS256"
     access_token_expire_minutes: int = 15  # Short-lived access tokens (refresh via refresh_token)
     refresh_token_expire_days: int = 7
+    session_max_days: int = Field(default=30, ge=1)  # Since the sign-in, however much the session is used
 
     # Frontend
     frontend_url: str = "http://localhost:3000"

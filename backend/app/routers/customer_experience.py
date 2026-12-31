@@ -30,7 +30,9 @@ from app.services.private_files import signed
 from app.services.screenshots import (
     CAPTION_LENGTH, add_screenshot, announce_screenshots, delete_screenshot, may_delete, refuse_unless_deletes, refuse_unless_sees,
 )
-from app.validation import CharacterName, ClassName, OrderNotes, RealmName, as_written, validate_dict_size, validate_wow_name
+from app.validation import (
+    CharacterName, ClassName, OrderNotes, RealmName, as_written, only_what_was_chosen, validate_dict_size, validate_wow_name,
+)
 from app.websocket import manager
 
 router = APIRouter(tags=["Customer Experience"])
@@ -54,7 +56,7 @@ class OrderFavoriteCreate(BaseModel):
     @field_validator('selected_options')
     @classmethod
     def validate_selected_options(cls, v):
-        return validate_dict_size(v, max_bytes=10240)
+        return only_what_was_chosen(validate_dict_size(v, max_bytes=10240))
 
 
 class OrderFavoriteResponse(BaseModel):
@@ -307,11 +309,13 @@ async def reorder_from_favorite(
     except ValueError as e:
         raise HTTPException(status_code=400, detail=f"{e}. Please order it again from the page of the service.")
 
+    chosen = only_what_was_chosen(favorite.selected_options)
+
     def is_this(order: Order) -> bool:
-        same = ("service_id", "character_class", "faction", "region", "selected_options")
+        same = ("service_id", "character_class", "faction", "region")
         return (order.character_name, order.character_realm, order.notes or "") == (name, realm, as_written(notes or "")) and all(
             (getattr(order, field) or None) == (getattr(favorite, field) or None) for field in same
-        )
+        ) and only_what_was_chosen(order.selected_options) == chosen
 
     if order_id and (before := await given_before(db, order_id, user.discord_id, is_this)):
         return made(before)
@@ -327,7 +331,7 @@ async def reorder_from_favorite(
     refuse_raids(service)
 
     try:
-        check_options(service, favorite.selected_options)
+        check_options(service, chosen)
     except ValueError as e:
         # Not ordered without it: the price could change without a word, and a favorite cannot be edited.
         raise HTTPException(
@@ -338,7 +342,7 @@ async def reorder_from_favorite(
     # The same price as in the order window
     try:
         price = await charge_order_total(
-            db, service, favorite.region, favorite.selected_options, customer_id=user.id
+            db, service, favorite.region, chosen, customer_id=user.id
         )
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
@@ -381,7 +385,7 @@ async def reorder_from_favorite(
         character_class=favorite.character_class,
         faction=Faction(favorite.faction),
         region=Region(favorite.region),
-        selected_options=favorite.selected_options,
+        selected_options=chosen,
         notes=notes,
         flash_sale_id=price.sale.id if price.sale else None,
     )

@@ -104,6 +104,9 @@ async def subscribe_to_push(
     existing = result.scalar_one_or_none()
 
     if existing:
+        # Two people can use one browser, and it sends the same keys for both. With others it is another browser
+        if existing.user_id != user.id and (existing.p256dh_key, existing.auth_key) != (subscription.p256dh_key, subscription.auth_key):
+            raise HTTPException(status_code=409, detail="The notices of this address are of somebody else")
         # Update existing subscription
         existing.p256dh_key = subscription.p256dh_key
         existing.auth_key = subscription.auth_key

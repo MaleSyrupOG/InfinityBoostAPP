@@ -37,7 +37,7 @@ async function openCatalogue(page: Page, bundle: object = LIMITED, services: obj
         id: 'u1', discord_id: '1', discord_username: 'Admin', role: 'admin', roles: ['customer', 'admin'], is_guild_member: true,
         is_owner: true, has_seen_walkthrough: true,
       },
-      '/services': services, '/games/all': GAMES, '/marketing/flash-sales/all': { flash_sales: [] }, '/marketing/bundles/all': { bundles: [bundle] },
+      '/services/all': services, '/games/all': GAMES, '/marketing/flash-sales/all': { flash_sales: [] }, '/marketing/bundles/all': { bundles: [bundle] },
     };
     if (request.method() !== 'GET') {
       sent.push(request.postDataJSON());

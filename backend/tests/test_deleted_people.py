@@ -10,6 +10,9 @@ Covers:
 - An account without history goes whole, with its applications and its character
 - Their files go from the disk, and the bot deletes the pictures and the application that it showed
 - What they wrote goes from its copies too: the Audit Log, the notices of the others and the context of a dispute
+- What they saved as theirs is looked for in what is of others only if it has the form of what it says, and is no word nor number of ours, nor
+  the character of somebody else
+- The public reviews do not put together the ones of a booster who is gone
 """
 
 from __future__ import annotations
@@ -438,6 +441,8 @@ async def _figures(admin_client, web, booster_user, friend) -> dict:  # noqa: F8
     ):
         answer = await admin_client.get(path)
         pages[path] = answer.json() if answer.status_code == 200 else answer.status_code
+    for one in pages["/customer/reviews"]:  # it is no figure: test_the_public_reviews_do_not_say_which_ones_are_of_the_same_booster
+        del one["booster_id"]
     pages["affiliate"] = (await web(friend, "GET", "/marketing/affiliate/dashboard")).json()
     return pages
 
@@ -525,7 +530,7 @@ async def test_nobody_finds_them_and_nobody_changes_what_stays(zug, admin_client
 
     assert not [one for one in (await admin_client.get("/admin/users", params={"page_size": 100})).json() if one["discord_username"] == DELETED_USER]
     for method, path, body in (
-        ("PATCH", "", {"battle_tag": "A#1"}), ("POST", "/ban", None), ("DELETE", "", None), ("GET", "/deletion", None), ("DELETE", "", None),
+        ("PATCH", "", {"battle_tag": "Zug#1234"}), ("POST", "/ban", None), ("DELETE", "", None), ("GET", "/deletion", None), ("DELETE", "", None),
     ):
         for one in (heir.id, zug.id):
             answer = await admin_client.request(method, f"/admin/users/{one}{path}", json=body)
@@ -1021,6 +1026,100 @@ async def test_a_name_that_is_a_word_does_not_spoil_what_is_of_others(name, acco
     assert await db_session.scalar(select(Notification.message).where(Notification.order_id == order.id, Notification.title == "Hi")) == f"{DELETED_USER} waits"
     line = await db_session.scalar(select(AuditLog).where(AuditLog.resource_id == str(order.id), AuditLog.action == "payout_made"))
     assert set(line.details) == {"gold", "source", "who"} and line.details["who"] == DELETED_USER
+
+
+async def _records_of_others(db_session, admin_user, customer_user, bought) -> dict[str, str]:  # noqa: F811
+    """The number of an order, what an admin did with its gold and a character that other people talk of. None is about whoever goes."""
+    order = await bought(customer_user, status=OrderStatus.COMPLETED, order_number="WOW-000123", notes="gold first, refund later")
+    db_session.add_all([
+        AuditLog(user_id=admin_user.id, user_name="TestAdmin", action="refund_sent", resource_type="other", resource_id="x", resource_name="WOW-000123 - gold", details={
+            "note": "TestAdmin gave the gold of the refund of WOW-000123", "says": "Follow-up: one-click, PAY-ABC234XY. Follow-Up",
+        }),
+        AdminNotice(title="A refund", message="WOW-000123: a refund of the gold, says TestAdmin", url="/admin", call_admins=False),
+    ])
+    await db_session.commit()
+
+    async def read() -> dict[str, str]:
+        line = await db_session.scalar(select(AuditLog).where(AuditLog.action == "refund_sent").execution_options(populate_existing=True))
+        notice = await db_session.scalar(select(AdminNotice).where(AdminNotice.title == "A refund").execution_options(populate_existing=True))
+        notes = await db_session.scalar(select(Order.notes).where(Order.id == order.id))
+        return {"notes": notes, "line": f"{line.user_name} {line.resource_name} {line.details}", "notice": f"{notice.title} {notice.message}"}
+    return read
+
+
+@pytest.mark.parametrize("theirs", [
+    {"battle_tag": "gold"}, {"battle_tag": "TestAdmin"}, {"battle_tag": "refund"}, {"battle_tag": "WOW-000123"}, {"email": "gold"}, {"email": "TestAdmin"},
+    {"character": ("WOW", "000123")}, {"character": ("wow", "000123")}, {"character": ("one", "click")}, {"character": ("PAY", "ABC234XY")},
+    {"character": ("Follow", "up")}, {"character": ("Follow", "Up")},
+], ids=str)
+async def test_what_somebody_calls_themselves_takes_nothing_out_of_the_records_of_others(  # noqa: F811
+    theirs, account, bought, admin_user, customer_user, admin_client, db_session,
+):
+    """An account of before can have any text there, and an order takes any name for a character."""
+    read = await _records_of_others(db_session, admin_user, customer_user, bought)
+    before = await read()
+    character = theirs.get("character")
+    guest = await account("Guest", **{key: value for key, value in theirs.items() if key != "character"}, created_at=_now() + timedelta(seconds=1))
+    if character:
+        db_session.add(SavedCharacter(user_id=guest.id, name=character[0], realm=character[1], region="EU", faction="horde"))
+        await db_session.commit()
+
+    assert (gone := await _delete(admin_client, guest)).status_code == 200, gone.text
+
+    assert await read() == before
+
+
+async def _what_is_said_of(character: str, admin_user, db_session):
+    """A line of the Audit Log that is about nobody, and what it says now."""
+    line = AuditLog(user_id=admin_user.id, action="payout_sent", resource_type="other", resource_id="x", details={"lines": [f"5,000g to {character}"]})
+    db_session.add(line)
+    await db_session.commit()
+
+    async def read() -> list[str]:
+        await db_session.refresh(line)
+        return line.details["lines"]
+    return read
+
+
+@pytest.mark.parametrize("whose", ["who saved it", "a booster", "who ordered for it", "the platform", "nobody else"])
+async def test_the_character_of_somebody_else_stays_in_what_is_said_of_them(whose, account, bought, customer_user, admin_user, admin_client, db_session):  # noqa: F811
+    """Two people can save the same one. It is written after they came, so it is no old word."""
+    guest = await account("Guest", created_at=_now() - timedelta(days=1))
+    db_session.add(SavedCharacter(user_id=guest.id, name="Goldbank", realm="Kazzak", region="EU", faction="horde"))
+    if whose == "who ordered for it":
+        await bought(customer_user, character_name="goldbank", character_realm="Kazzak")
+    elif whose != "nobody else":
+        db_session.add({
+            "who saved it": lambda: SavedCharacter(user_id=customer_user.id, name="Goldbank", realm="kazzak", region="EU", faction="horde"),
+            "a booster": lambda: BoosterCharacter(discord_id="900000000000000077", character_name="Goldbank", character_realm="Kazzak", region="EU", faction="horde"),
+            "the platform": lambda: GoldReceiver(region=Region.EU, faction=Faction.HORDE, character_name="Goldbank", character_realm="Kazzak"),
+        }[whose]())
+    read = await _what_is_said_of("Goldbank-Kazzak", admin_user, db_session)
+
+    assert (gone := await _delete(admin_client, guest)).status_code == 200, gone.text
+
+    assert await read() == [f"5,000g to {DELETED_USER if whose == 'nobody else' else 'Goldbank-Kazzak'}"]
+
+
+async def test_a_word_that_is_no_tag_still_goes_from_what_is_about_them(account, bought, admin_user, admin_client, db_session):  # noqa: F811
+    guest = await account("Guest", battle_tag="Thrallson", email="not an email")
+    order = await bought(guest, status=OrderStatus.COMPLETED, booster_id=None)
+    db_session.add(Notification(user_id=admin_user.id, order_id=order.id, type=NotificationType.ORDER_CREATED, title="Hi", message="Thrallson waits, not an email"))
+    await db_session.commit()
+
+    assert (gone := await _delete(admin_client, guest)).status_code == 200, gone.text
+
+    assert await db_session.scalar(select(Notification.message).where(Notification.order_id == order.id, Notification.title == "Hi")) == f"{DELETED_USER} waits, {DELETED_USER}"
+
+
+async def test_the_public_reviews_do_not_say_which_ones_are_of_the_same_booster(zug, admin_client, client, booster_user):
+    before = (await client.get("/customer/reviews")).json()
+    assert {one["booster_id"] for one in before} == {str(zug.id), str(booster_user.id)}
+
+    assert (await _delete(admin_client, zug)).status_code == 200
+
+    after = {one["booster_name"]: one["booster_id"] for one in (await client.get("/customer/reviews")).json()}
+    assert after == {DELETED_USER: None, "TestBooster": str(booster_user.id)}
 
 
 @pytest.mark.parametrize("name", ["request", "commission", "payment", "bot"])

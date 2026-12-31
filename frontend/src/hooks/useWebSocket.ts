@@ -68,6 +68,8 @@ interface WebSocketMessage {
 /** A page that is not connected asks again after a second, then after two, four... and once a minute in the end. Up to half of it sooner,
  *  each page by chance: after a restart of the server all of them come back, and it has no room for all of them at the same moment. */
 const LONGEST_WAIT_MS = 60_000
+/** The server does not take the token of this page: it is over, and it is renewed, or they signed out everywhere, and the page forgets them. */
+const SIGN_IN_AGAIN = 4001
 /** And it reads by itself this often what the messages would have refreshed. */
 const READ_ALONE_MS = 60_000
 
@@ -88,7 +90,7 @@ type LiveKey = readonly [(typeof LIVE_KEYS)[number][0], ...unknown[]]
 
 export function useOrderWebSocket() {
   const queryClient = useQueryClient()
-  const { user } = useAuth()
+  const { user, refreshUser } = useAuth()
   const userId = user?.id
   const navigate = useNavigate()
   // The connection outlives many renders, and its messages need the values of the last one.
@@ -312,8 +314,9 @@ export function useOrderWebSocket() {
       }
     }
 
-    ws.onclose = () => {
+    ws.onclose = ({ code }) => {
       setIsConnected(false)
+      if (code === SIGN_IN_AGAIN) void refreshUser()
       // Only reconnect if user is still authenticated
       const currentToken = localStorage.getItem('token')
       if (currentToken) {
@@ -331,7 +334,7 @@ export function useOrderWebSocket() {
     }
 
     wsRef.current = ws
-  }, [live])
+  }, [live, refreshUser])
 
   // Keep ref current after each render
   connectRef.current = connect

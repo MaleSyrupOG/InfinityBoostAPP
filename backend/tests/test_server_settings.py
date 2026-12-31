@@ -170,12 +170,12 @@ def test_who_the_owner_is_is_written_once():
     assert Settings.model_fields["owner_discord_id"].default == ""
 
 
-def test_the_limits_and_what_is_in_front_of_the_server():
+def test_the_limits_the_sessions_and_what_is_in_front_of_the_server():
     """The same in a server that says nothing, in the code and in the copy of a client."""
     env = (REPOSITORY / "whitelabel" / "templates" / "env.template").read_text(encoding="utf-8")
     for name, value in (
         ("LIVE_PAGES_PER_ADDRESS", 5), ("LIVE_PAGES_PER_PERSON", 3), ("TRUSTED_PROXY_COUNT", 1), ("BEHIND_CLOUDFLARE", False),
-        ("UNPAID_ORDERS_PER_CUSTOMER", 10),
+        ("UNPAID_ORDERS_PER_CUSTOMER", 10), ("SESSION_MAX_DAYS", 30),
     ):
         assert Settings.model_fields[name.lower()].default == value
         assert _given("backend")[name] == f"${{{name}:-{str(value).lower()}}}"

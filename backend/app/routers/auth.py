@@ -5,21 +5,24 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select
+from sqlalchemy import delete, select
 
 from app.config import get_settings
 from app.middleware import counted_as, rate_limit_auth, _extract_client_ip
 from app.database import get_db
-from app.models.user import User, UserRole
+from app.models.notification import PushSubscription
+from app.models.user import User
 from app.owner import is_owner, with_admin
 from app.schemas.user import UserResponse, TokenResponse, UserSelfUpdate
+from app.services.accounts import sign_out_everywhere
 from app.services.auth import (
     exchange_discord_code, get_discord_user, create_access_token,
     get_current_user, get_discord_guild_member, determine_user_role,
     determine_user_roles, get_discord_roles_json, create_refresh_token,
     validate_refresh_token, revoke_refresh_token, blacklist_access_token,
-    decode_token,
+    decode_token, end_discord_token, follow_the_server, has_ended, roles_of,
 )
+from app.websocket import manager
 
 logger = logging.getLogger("app")
 
@@ -96,7 +99,10 @@ async def discord_callback(
         raise
 
     # Get Discord user info
-    discord_user = await get_discord_user(discord_access_token)
+    try:
+        discord_user = await get_discord_user(discord_access_token)
+    finally:
+        end_discord_token(discord_access_token)
 
     # Get guild member info to check roles
     member_data = await get_discord_guild_member(discord_user["id"])
@@ -107,18 +113,25 @@ async def discord_callback(
     # Neither the server nor a ban of before leaves the owner out: nobody else could let them in again
     the_owner = is_owner(discord_user["id"])
 
+    # Find or create user
+    result = await db.execute(
+        select(User).where(User.discord_id == discord_user["id"])
+    )
+    user = result.scalar_one_or_none()
+
+    # Before the server: the ban took them out of there too, and joining it again is not what they need
+    if user and user.is_banned and not the_owner:
+        raise HTTPException(
+            status_code=403,
+            detail="Your account has been banned. Contact support for details."
+        )
+
     # Block login for non-guild members
     if not is_guild_member and not the_owner:
         raise HTTPException(
             status_code=403,
             detail="DISCORD_MEMBERSHIP_REQUIRED"
         )
-
-    # Find or create user
-    result = await db.execute(
-        select(User).where(User.discord_id == discord_user["id"])
-    )
-    user = result.scalar_one_or_none()
 
     if not user:
         # Create new user
@@ -130,7 +143,6 @@ async def discord_callback(
             discord_id=discord_user["id"],
             discord_username=discord_user["username"],
             discord_avatar=avatar_url,
-            email=discord_user.get("email"),
             role=user_role,
             roles=user_roles,
             is_guild_member=is_guild_member,
@@ -139,28 +151,19 @@ async def discord_callback(
         db.add(user)
         await db.flush()
     else:
-        # Check if user is banned
-        if user.is_banned and not the_owner:
-            raise HTTPException(
-                status_code=403,
-                detail="Your account has been banned. Contact support for details."
-            )
-
         # Update existing user info
         user.discord_username = discord_user["username"]
         if discord_user.get("avatar"):
             user.discord_avatar = f"https://cdn.discordapp.com/avatars/{discord_user['id']}/{discord_user['avatar']}.png"
         # Discord roles are authoritative — replace DB roles on login
-        from app.models.user import compute_primary_role
         if is_guild_member:
-            user.roles = user_roles
+            follow_the_server(user, user_roles)
             # Store all Discord roles for multi-role dashboard access
             user.discord_roles = discord_roles_json
         else:
             # Only the owner gets here. A server that does not answer looks the same as one where they are not, so they keep
             # what they had: the sync, which reads the whole list, takes away what is not true.
-            user.roles = with_admin(user.discord_id, user.roles or user_roles)
-        user.role = compute_primary_role(user.roles)
+            follow_the_server(user, with_admin(user.discord_id, user.roles or user_roles))
         # Update guild membership status
         user.is_guild_member = is_guild_member
         if user.is_banned:  # the owner again: nobody else gets here with a ban
@@ -173,17 +176,11 @@ async def discord_callback(
 
     await db.commit()
     await db.refresh(user)
+    manager.give_roles(user.discord_id, roles_of(user))
 
     # Create JWT tokens
     access_token = create_access_token({"sub": user.discord_id})
     refresh_token = await create_refresh_token(user.discord_id)
-
-    # Store Discord OAuth token in Redis keyed by JWT JTI (session-specific, not per-user)
-    # so multi-device logins don't overwrite each other's Discord tokens
-    access_payload = decode_token(access_token)
-    jti = access_payload.get("jti")
-    if jti:
-        await redis_client.setex(f"discord_token:{jti}", 86400, discord_access_token)
 
     # Record successful login
     login_tracker.record_attempt(who, success=True)
@@ -227,24 +224,14 @@ async def get_me(
         new_role = determine_user_role(user.discord_id, member_data)
         new_roles = determine_user_roles(user.discord_id, member_data)
         new_roles_json = get_discord_roles_json(member_data)
-        changed = False
         if user.role != new_role:
             logger.info(
                 "[ROLE_SYNC] User %s role changed: %s -> %s",
                 user.discord_id, user.role.value, new_role.value,
             )
-            user.role = new_role
-            changed = True
         # Discord roles are authoritative — replace DB roles on sync
         # If a role is revoked in Discord, it is revoked in the webapp
-        from app.models.user import compute_primary_role
-        if set(new_roles) != set(user.roles or []):
-            user.roles = new_roles
-            changed = True
-        new_primary = compute_primary_role(new_roles)
-        if user.role != new_primary:
-            user.role = new_primary
-            changed = True
+        changed = follow_the_server(user, new_roles)
         if user.discord_roles != new_roles_json:
             user.discord_roles = new_roles_json
             changed = True
@@ -254,6 +241,7 @@ async def get_me(
         if changed:
             await db.commit()
             await db.refresh(user)
+            manager.give_roles(user.discord_id, roles_of(user))
     elif user.is_guild_member:
         # User left the guild
         user.is_guild_member = False
@@ -300,6 +288,7 @@ class RefreshRequest(BaseModel):
 
 class LogoutRequest(BaseModel):
     refresh_token: str | None = Field(None, max_length=2048)
+    push_endpoint: str | None = Field(None, max_length=2048)  # where this browser gets their notices, if it does
 
 
 _bearer = HTTPBearer(auto_error=False)
@@ -325,9 +314,12 @@ async def refresh_tokens(
     if user.is_banned:
         raise HTTPException(status_code=403, detail="Your account has been suspended")
 
-    # The previous grant was consumed atomically before issuing this pair.
+    # The previous grant was consumed atomically before issuing this pair. A session of before does not say when it began.
+    new_refresh_token = await create_refresh_token(discord_id, payload.get("auth_time") or payload.get("iat"))
     new_access_token = create_access_token({"sub": discord_id})
-    new_refresh_token = await create_refresh_token(discord_id)
+    if await has_ended(payload):  # they signed out everywhere meanwhile, when neither of the two was there to be ended
+        await validate_refresh_token(new_refresh_token, consume=True)
+        raise HTTPException(status_code=401, detail="Refresh token has been revoked")
 
     return TokenResponse(
         access_token=new_access_token,
@@ -340,12 +332,15 @@ async def refresh_tokens(
 async def logout(
     body: LogoutRequest | None = None,
     credentials: HTTPAuthorizationCredentials | None = Depends(_bearer),
+    db: AsyncSession = Depends(get_db),
 ):
-    """Revoke the current access token and optionally the refresh token."""
+    """Revoke the current access token and optionally the refresh token, and stop sending their notices to this browser."""
+    who = None  # either of the two says it: a page that nobody used signs out with an access token that is over already
     # Blacklist the access token so it cannot be reused
     if credentials:
         try:
             payload = decode_token(credentials.credentials)
+            who = payload.get("sub")
             jti = payload.get("jti")
             exp_ts = payload.get("exp")
             if jti and exp_ts:
@@ -359,6 +354,7 @@ async def logout(
     if body and body.refresh_token:
         try:
             rf_payload = await validate_refresh_token(body.refresh_token)
+            who = who or rf_payload["sub"]
             rf_jti = rf_payload.get("jti")
             if rf_jti:
                 await revoke_refresh_token(rf_jti)
@@ -366,40 +362,17 @@ async def logout(
             # Refresh token already invalid — nothing to revoke
             pass
 
-    # Revoke the Discord OAuth token keyed by JWT JTI
-    access_jti = None
-    if credentials:
-        try:
-            payload = decode_token(credentials.credentials)
-            access_jti = payload.get("jti")
-        except HTTPException:
-            pass
-    if access_jti:
-        from app.redis import redis_client
-        import httpx
-        discord_token = await redis_client.getdel(f"discord_token:{access_jti}")
-        if discord_token:
-            try:
-                _s = get_settings()
-                async with httpx.AsyncClient() as client:
-                    resp = await client.post(
-                        "https://discord.com/api/v10/oauth2/token/revoke",
-                        data={
-                            "token": discord_token if isinstance(discord_token, str) else discord_token.decode(),
-                            "client_id": _s.discord_client_id,
-                            "client_secret": _s.discord_client_secret,
-                        },
-                        headers={"Content-Type": "application/x-www-form-urlencoded"},
-                        timeout=5.0,
-                    )
-                    if resp.status_code not in (200, 204):
-                        logger.warning(
-                            "Discord token revocation returned %s for jti %s: %s",
-                            resp.status_code, access_jti, resp.text[:200],
-                        )
-            except Exception:
-                logger.warning("Failed to revoke Discord OAuth token for jti %s", access_jti, exc_info=True)
+    if who and body and body.push_endpoint:
+        await db.execute(delete(PushSubscription).where(
+            PushSubscription.endpoint == body.push_endpoint, PushSubscription.user_id == select(User.id).where(User.discord_id == who).scalar_subquery(),
+        ))
+        await db.commit()
 
     return {"detail": "Logged out successfully"}
 
 
+@router.post("/logout-everywhere")
+async def logout_everywhere(request: Request, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    """End every session of whoever asks, also this one."""
+    await sign_out_everywhere(db, user, by=user, ip_address=_extract_client_ip(request))
+    return {"detail": "Signed out everywhere"}

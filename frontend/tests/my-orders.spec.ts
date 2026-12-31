@@ -293,7 +293,7 @@ test('Settings asks for nothing that is not used', async ({ page }) => {
   await expect(page.getByText(/Marketing|Promotions/)).toHaveCount(0);
   await page.getByRole('button', { name: 'Save Changes' }).click();
 
-  await expect.poll(() => asked.find(({ method }) => method === 'PATCH')?.body).toEqual({ email: 'zoe@example.com', battle_tag: null, email_order_updates: true });
+  await expect.poll(() => asked.find(({ method }) => method === 'PATCH')?.body).toEqual({ email_order_updates: true });
 });
 
 // ---------------------------------------------------------------------------------------------------------------- the bell

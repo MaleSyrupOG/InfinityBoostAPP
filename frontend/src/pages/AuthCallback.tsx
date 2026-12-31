@@ -4,7 +4,8 @@ import { useAuth } from '../context/AuthContext'
 import { authApi, marketingApi } from '../services/api'
 import { getStoredReferralCode, clearStoredReferralCode } from '../hooks/useReferral'
 import { apiReason } from '../utils/apiError'
-import { validateOAuthState } from '../utils/security'
+import { finishSignIn } from '../utils/security'
+import LoginButton from '../components/LoginButton'
 import { DISCORD_INVITE_URL } from '../constants'
 
 function AuthCallback() {
@@ -13,6 +14,7 @@ function AuthCallback() {
   const { login } = useAuth()
   const [error, setError] = useState<string | null>(null)
   const [requiresDiscord, setRequiresDiscord] = useState(false)
+  const [isNotOurs, setIsNotOurs] = useState(false)
   const hasRun = useRef(false)
 
   useEffect(() => {
@@ -33,9 +35,13 @@ function AuthCallback() {
       return
     }
 
-    // Validate the OAuth state (nonce check + sanitize return URL)
+    // Only the sign-in that somebody began in this browser goes on
     const stateParam = searchParams.get('state')
-    const returnUrl = validateOAuthState(stateParam)
+    const returnUrl = finishSignIn(stateParam)
+    if (returnUrl === null) {
+      setIsNotOurs(true)
+      return
+    }
 
     // Exchange code for token — pass state for server-side CSRF validation
     const redirectUri = `${window.location.origin}/auth/callback`
@@ -66,7 +72,9 @@ function AuthCallback() {
         if (apiReason(err, '') === 'DISCORD_MEMBERSHIP_REQUIRED') {
           setRequiresDiscord(true)
         } else {
-          setError('Failed to authenticate with Discord. Please try again.')
+          // A 403 says why they cannot come in, as a ban. In any other case what helps is to try again
+          const failed = 'Failed to authenticate with Discord. Please try again.'
+          setError(err?.response?.status === 403 ? apiReason(err, failed) : failed)
         }
       })
   }, [searchParams, login, navigate])
@@ -108,6 +116,20 @@ function AuthCallback() {
               </button>
             </div>
           </div>
+        </div>
+      </div>
+    )
+  }
+
+  if (isNotOurs) {
+    return (
+      <div className="min-h-screen flex items-center justify-center px-4">
+        <div className="card max-w-md text-center" role="alert">
+          <h1 className="text-2xl font-bold mb-2">This Sign-In Cannot Go On</h1>
+          <p className="text-gray-400 mb-6">
+            It did not start in this browser, or it was used already. Nothing has changed here. Start again to sign in with your account.
+          </p>
+          <LoginButton />
         </div>
       </div>
     )

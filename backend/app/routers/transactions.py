@@ -231,10 +231,12 @@ async def get_order_transactions(
     result = await db.execute(query.order_by(Transaction.created_at.desc()))
     transactions = result.scalars().all()
 
-    # The notes are of the admins: who looked at it, or that its gold came without a code
-    return [
-        TransactionResponse.model_validate(t).model_copy(update={} if manages_payments else {"notes": None}) for t in transactions
-    ]
+    # Who paid, with which character and what was seen of it is for who manages the payments. So are the notes: who looked at it, or that its
+    # gold came without a code
+    left_out = {} if manages_payments else dict.fromkeys((
+        "paid_by_discord_id", "paid_by_character", "paid_by_realm", "screenshot_url", "confirmed_by_discord_id", "notes",
+    ))
+    return [TransactionResponse.model_validate(t).model_copy(update=left_out) for t in transactions]
 
 
 @router.get("/stats/summary")

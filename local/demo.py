@@ -7,11 +7,11 @@ from app.config import get_settings
 from app.database import engine, async_session
 from app.main import app
 from app.models import User
-from app.models.user import UserRole, compute_primary_role
+from app.models.user import UserRole
 from crowd import BOOSTERS, CUSTOMERS
 from demo_profiles import PROFILES
 from app.redis import redis_client
-from app.services.auth import create_access_token, create_refresh_token
+from app.services.auth import create_access_token, create_refresh_token, follow_the_server
 
 ORIGIN = "http://127.0.0.1:13000"
 settings = get_settings()
@@ -45,8 +45,7 @@ async def local_server_admin(profile: str, admin: bool, request: Request):
     subject, _, _ = _demo_account(profile, request)
     async with async_session.begin() as db:
         user = await db.scalar(select(User).where(User.discord_id == subject).with_for_update())
-        user.roles = [role for role in user.roles if role != "admin"] + (["admin"] if admin else [])
-        user.role = compute_primary_role(user.roles)
+        follow_the_server(user, [role for role in user.roles if role != "admin"] + (["admin"] if admin else []))
     return {"roles": user.roles}
 
 

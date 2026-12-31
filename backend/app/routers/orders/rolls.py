@@ -26,6 +26,7 @@ from app.services.roll_service import add_roll, close_roll, load_rolls, reset_ro
 
 from app.routers.orders._helpers import (
     announce_roll_closed_by_request,
+    for_a_booster,
     notify_bot_roll_started,
     notify_bot_roll_state,
 )
@@ -258,6 +259,6 @@ async def get_active_rolls(
         response.roll_count = len(order.rolls)
         response.my_payout = booster_share(order)
         response.service_name = order.sold_as(order.service)
-        responses.append(response)
+        responses.append(for_a_booster(response, order, user, taken=False))
 
     return responses

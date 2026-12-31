@@ -242,8 +242,7 @@ test('whoever opens the link of a friend and then signs in has used the code', a
   await page.goto(pathOf(LINK));
   await expect(page).toHaveURL('/');
   await page.evaluate(() => {
-    sessionStorage.setItem('oauth_nonce', 'nonce');
-    sessionStorage.setItem('oauth_return_url', '/services');
+    localStorage.setItem('oauth_sign_ins', JSON.stringify([{ state: 'nonce', to: '/services', at: Date.now() }]));
   });
 
   await page.goto('/auth/callback?code=code&state=nonce');

@@ -78,7 +78,7 @@ async def test_the_catalogue_is_kept_and_what_somebody_looks_for_in_it_is_not(cl
     await _ok(client, "/services", "/services?search=", "/services?search=%20", "/services?region=eu", "/services?region=moon")
     assert len(await kept()) == 1
     await _ok(client, "/services?region=us", "/services?category=MYTHIC_PLUS", "/services?active_only=false")
-    assert len(await kept()) == 3
+    assert len(await kept()) == 2  # nobody asks here for the ones that are off
 
 
 async def test_a_search_is_as_long_as_in_any_other_list(client):

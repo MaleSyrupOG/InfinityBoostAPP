@@ -8,7 +8,6 @@ from sqlalchemy.orm import selectinload
 from uuid import UUID
 
 from app.database import get_db
-from app.middleware import verify_bot_key
 
 from app.models.order import Order, OrderStatus, OrderBooster, FORMER_BOOSTER_STATUSES
 from app.models.user import User
@@ -22,7 +21,6 @@ from app.services.auth import get_current_user
 from app.services.assembly_service import assembly_service as _assembly_svc, filled_team_slots
 from app.services.assignment_service import refuse_unless_follows
 from app.services.state_machine import get_transition_history, why_cancelled
-
 
 logger = logging.getLogger(__name__)
 
@@ -149,22 +147,3 @@ async def get_order_history(
     return [
         OrderChange.model_validate(change).model_copy(update={"reason": why_cancelled(change)}) for change in history
     ]
-
-
-@router.post("/{order_id}/mark-cancellation-dm-sent")
-async def mark_cancellation_dm_sent(
-    order_id: UUID,
-    db: AsyncSession = Depends(get_db),
-    _: bool = Depends(verify_bot_key),
-):
-    """Mark that cancellation DM has been sent for this order (called by bot)."""
-    result = await db.execute(select(Order).where(Order.id == order_id))
-    order = result.scalar_one_or_none()
-
-    if not order:
-        raise HTTPException(status_code=404, detail="Order not found")
-
-    order.cancellation_dm_sent = True
-    await db.commit()
-
-    return {"success": True, "order_id": str(order_id)}

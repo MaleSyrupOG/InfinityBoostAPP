@@ -26,7 +26,7 @@ async function open(page: Page, path: string, more: Partial<Server> = {}): Promi
     }
     const answers: Record<string, unknown> = {
       '/auth/me': ADMIN, '/config/classes': CLASSES, '/admin/raids': { runs: searchParams.get('ended') === 'true' ? server.ended : server.runs },
-      '/admin/raids/form': server.form, '/services': server.services, '/games/all': [], '/marketing/bundles/all': { bundles: [] },
+      '/admin/raids/form': server.form, '/services': server.services, '/services/all': server.services, '/games/all': [], '/marketing/bundles/all': { bundles: [] },
       '/marketing/flash-sales/all': { flash_sales: [] },
     };
     await route.fulfill(answers[pathname] ? { json: answers[pathname] } : { status: 404, json: { detail: 'Not mocked' } });

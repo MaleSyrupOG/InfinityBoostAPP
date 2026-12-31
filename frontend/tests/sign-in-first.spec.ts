@@ -92,6 +92,87 @@ for (const [from, to] of [['/services?category=RAID', '/services?category=RAID']
   });
 }
 
+// ------------------------------------------------------------------------------------------- an answer of another sign-in
+
+const NOT_OURS = 'This Sign-In Cannot Go On';
+/** What this browser asked for, as the page saves it. */
+const signIn_ = (state: string, to = '/services', minutes = 0) => ({ state, to, minutes });
+const save = (page: Page, asked: ReturnType<typeof signIn_>[]) => page.evaluate((all) => localStorage.setItem('oauth_sign_ins', JSON.stringify(
+  all.map(({ state, to, minutes }) => ({ state, to, at: Date.now() - minutes * 60_000 })))), asked);
+
+for (const [what, asked, state] of [
+  ['that nobody asked for here', [], 'theirs'], ['that is not the one of here', [signIn_('ours')], 'theirs'], ['without its mark', [signIn_('ours')], null],
+  ['of a while ago', [signIn_('ours', '/services', 11)], 'ours'], ['with a name of the program', [signIn_('ours')], 'constructor'],
+] as const) {
+  for (const user of [null, BUYER]) {
+    test(`a sign-in ${what} does not go on, ${user ? 'and whoever is signed in stays so' : 'and nobody is signed in'}`, async ({ page }) => {
+      await atDiscord(page);
+      const { asked: sent } = await open(page, '/legal', { user, answers: withDiscord({ ...BUYER, id: 'another', discord_username: 'Another' }) });
+      await save(page, [...asked]);
+
+      await page.goto(`/auth/callback?code=theirs${state ? `&state=${state}` : ''}`);
+
+      const refusal = page.getByRole('alert').filter({ hasText: NOT_OURS });
+      await expect(refusal).toContainText('It did not start in this browser, or it was used already. Nothing has changed here.');
+      expect(sent.filter((one) => one.path === '/auth/discord')).toEqual([]);
+      expect(await page.evaluate(() => localStorage.getItem('token'))).toBe(user ? 'fake-jwt-token' : null);
+      if (user) await expect(page.getByRole('banner').getByText(BUYER.discord_username)).toBeVisible();
+
+      await refusal.getByRole('button', { name: 'Login with Discord' }).click();
+      await expect(page).toHaveURL(/^https:\/\/discord\.com\/.*state=nonce-1/);
+    });
+  }
+}
+
+test('a sign-in is used once', async ({ page }) => {
+  const { asked } = await open(page, '/legal', { user: null, answers: withDiscord(BUYER) });
+  await page.route('http://localhost:8000/auth/me', (route) => route.fulfill({ json: BUYER }));
+  await save(page, [signIn_('nonce-1')]);
+  await page.goto('/auth/callback?code=code&state=nonce-1');
+  await expect(page).toHaveURL('/services');
+
+  await page.goto('/auth/callback?code=code&state=nonce-1');
+
+  await expect(page.getByRole('alert').filter({ hasText: NOT_OURS })).toBeVisible();
+  expect(asked.filter((one) => one.path === '/auth/discord')).toHaveLength(1);
+  expect(await page.evaluate(() => localStorage.getItem('oauth_sign_ins'))).toBeNull();
+});
+
+for (const [status, detail, says] of [
+  [403, 'Your account has been banned. Contact support for details.', 'Your account has been banned. Contact support for details.'],
+  [400, 'Invalid or expired OAuth state', 'Failed to authenticate with Discord. Please try again.'],
+] as const) {
+  test(`whoever cannot sign in reads ${status === 403 ? 'why' : 'what helps'}, after a ${status}`, async ({ page }) => {
+    await open(page, '/legal', { user: null, answers: { ...withDiscord(BUYER), 'POST /auth/discord': () => ({ status, json: { detail } }) } });
+    await save(page, [signIn_('nonce-1')]);
+
+    await page.goto('/auth/callback?code=code&state=nonce-1');
+
+    await expect(page.getByRole('heading', { name: 'Authentication Failed' })).toBeVisible();
+    await expect(page.getByText(says)).toBeVisible();
+  });
+}
+
+test('two sign-ins at once go on, each one to its page, and also in another tab', async ({ page, context }) => {
+  let given = 0;
+  await atDiscord(page);
+  await open(page, '/lookup?order=WOW-0100', { user: null, answers: { ...withDiscord(BUYER), '/auth/oauth-state': () => ({ json: { state: `nonce-${++given}` } }) } });
+  await signIn(page).click();
+  await expect(page).toHaveURL(/state=nonce-1/);
+  await page.goto('/settings');
+  await signIn(page).click();
+  await expect(page).toHaveURL(/state=nonce-2/);
+
+  // The app of Discord opens the answer in a tab of its own
+  for (const [state, to] of [['nonce-1', '/lookup?order=WOW-0100'], ['nonce-2', '/settings']]) {
+    const tab = await context.newPage();
+    await open(tab, '/legal', { user: null, answers: { ...withDiscord(BUYER), '/auth/me': BUYER } });
+    await tab.goto(`/auth/callback?code=code&state=${state}`);
+    await expect(tab).toHaveURL(to);
+    await tab.close();
+  }
+});
+
 const OUT = ['https://evil.test/x', '//evil.test/x', '/\\evil.test/x', '/\t/evil.test/x', '/.//evil.test/x', '\\\\evil.test', 'javascript:alert(1)', 'evil.test', ''];
 for (const [saved, goes] of [...OUT.map((one) => [one, '/dashboard']), ['/lookup?order=WOW-0100&at=12:30#top', '/lookup?order=WOW-0100&at=12:30#top']]) {
   test(`after signing in, ${JSON.stringify(saved)} leads to ${goes}`, async ({ page }) => {
@@ -99,10 +180,7 @@ for (const [saved, goes] of [...OUT.map((one) => [one, '/dashboard']), ['/lookup
     await page.route(/evil\.test/, (route) => { left.push(route.request().url()); return route.fulfill({ body: 'Out' }); });
     await open(page, '/legal', { user: null, answers: withDiscord(BUYER) });
     await page.route('http://localhost:8000/auth/me', (route) => route.fulfill({ json: BUYER }));
-    await page.evaluate((url) => {
-      sessionStorage.setItem('oauth_nonce', 'nonce-1');
-      sessionStorage.setItem('oauth_return_url', url);
-    }, saved);
+    await page.evaluate((url) => localStorage.setItem('oauth_sign_ins', JSON.stringify([{ state: 'nonce-1', to: url, at: Date.now() }])), saved);
 
     await page.goto('/auth/callback?code=code&state=nonce-1');
 

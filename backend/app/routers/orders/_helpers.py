@@ -9,8 +9,9 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from uuid import UUID
 from fastapi import BackgroundTasks
+from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select
+from sqlalchemy import and_, or_, select
 from sqlalchemy.orm import selectinload
 
 from app.websocket import manager
@@ -35,7 +36,7 @@ from app.services.customer_milestone_service import apply_milestone_reward, chec
 from app.services.notification_service import notify_booster_assigned, notify_order_status_change, notify_person
 from app.services.push_service import push_soon
 from app.services.recommendation_service import _compute_filled_roles
-from app.services.assembly_service import booster_share
+from app.services.assembly_service import SAID_YES, booster_share
 from app.services.team_sync import tell_customer, tell_leader
 from app.wording import percent
 
@@ -59,6 +60,45 @@ def may_open(order: Order, user: User) -> bool:
     return has_permission(user, MANAGE_ORDERS) or user.id in (order.customer_id, order.booster_id, order.advertiser_id) or any(
         ob.booster_id == user.id and ob.status not in FORMER_BOOSTER_STATUSES for ob in order.order_boosters
     )
+
+
+def has_taken(order: Order, user: User) -> bool:
+    """Does this booster do the order, or did they? Not whoever was only invited, nor the winner of a roll who has not answered. The order comes
+    with its places. An old one can have a booster without a place."""
+    place = next((one for one in order.order_boosters if one.booster_id == user.id), None)
+    return place.status in SAID_YES if place else order.booster_id == user.id
+
+
+def reads_who_bought_it(user: User):
+    """Condition: the orders where this person reads the name of the customer, without being an admin (for_a_booster)."""
+    places = select(OrderBooster.order_id).where(OrderBooster.booster_id == user.id)
+    return or_(
+        Order.customer_id == user.id, Order.advertiser_id == user.id, Order.id.in_(places.where(OrderBooster.status.in_(SAID_YES))),
+        and_(Order.booster_id == user.id, Order.id.not_in(places)),
+    )
+
+
+# What an answer with an order says of whoever buys, besides the character and what they ask for
+WHO_BUYS = {
+    "customer_id", "customer", "customer_discord_username", "customer_discord_avatar", "discord_channel_id", "gold_paid",
+    "reorder_from_id",  # whoever did that one knows who bought it
+}
+# What its page says to its booster only while it has to be paid
+UNTIL_IT_IS_PAID = {"gold_paid", "payment_submitted_at"}
+
+
+def for_a_booster(answer: BaseModel, order: Order, user: User, *, taken: bool) -> BaseModel:
+    """The same answer, once it is written, with what a booster reads of whoever buys: nothing before they take the order, and then who it is,
+    as in its ticket of Discord. Whoever bought or booked the order, and the admins of the orders, read all of it."""
+    if has_permission(user, MANAGE_ORDERS) or user.id in (order.customer_id, order.advertiser_id):
+        return answer
+    left_out = set() if taken else WHO_BUYS
+    if order.status != OrderStatus.PENDING:
+        left_out = left_out | UNTIL_IT_IS_PAID
+    for name in left_out:
+        if name in type(answer).model_fields:
+            setattr(answer, name, None)
+    return answer
 
 
 def refuse_unless_opens(order: Order, user: User) -> None:

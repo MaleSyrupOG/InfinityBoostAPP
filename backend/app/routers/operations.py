@@ -843,7 +843,7 @@ async def add_dispute_evidence(
 
     # Validate via magic bytes
     try:
-        ext, file_type = validate_evidence_upload(content)
+        content, ext, file_type = validate_evidence_upload(content)
         await operations_service.refuse_more_evidence(db, dispute_id)
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))

@@ -272,7 +272,7 @@ async function mockFlashSaleApis(page: Page, flashSales = ALL_FLASH_SALES) {
     }
 
     // Admin services
-    if (new URL(url).pathname === '/services') {
+    if (new URL(url).pathname === '/services/all') {
       await route.fulfill({
         status: 200,
         contentType: 'application/json',

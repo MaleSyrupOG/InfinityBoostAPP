@@ -92,7 +92,7 @@ from app.routers.raids import (
 from app.routers.specialties import router as specialties_router, bot_router as specialties_bot_router
 from app.websocket import manager
 from app.services import private_files
-from app.services.auth import decode_token
+from app.services.auth import decode_token, follow_the_server, has_ended, roles_of
 from app.services.bot_webhook import tell_bot
 from app.models.audit import asked_from
 from app.models.user import User
@@ -656,13 +656,40 @@ async def run_team_times(db) -> None:
     await team_sync.tell_late_teams(db)
 
 
+async def follow_who_is_connected(db) -> None:
+    """One pass: the open pages of whoever was suspended, is not there any more or ended that session are closed, and the others hear what is
+    of their roles. What changes them here does it at once: this is for any other way, and for a page that was opening at that moment. What
+    fails is only logged, and it is looked at again in the next one."""
+    try:
+        connected = list(manager.active_connections)
+        if not connected:
+            return
+        people = {one.discord_id: one for one in await db.scalars(
+            select(User).where(User.discord_id.in_(connected)).execution_options(populate_existing=True)
+        )}
+        for discord_id in connected:
+            user = people.get(discord_id)
+            if user is None or user.is_banned:
+                manager.close_user(discord_id, 4003 if user else 4001)
+            else:
+                manager.give_roles(discord_id, roles_of(user))
+        for page, token in list(manager.tokens.items()):
+            if await has_ended(token):
+                manager.close_page(page, token["sub"])
+    except Exception as e:
+        logger.error("Could not look at who has a page open: %s", e, exc_info=True)
+
+
 async def expired_assignment_task():
-    """Run out the time of the invitations and of the teams: the backend owns it, with or without the bot."""
+    """Run out the time of the invitations and of the teams: the backend owns it, with or without the bot. It also looks at who has a page
+    open."""
     from app.database import async_session
 
     while True:
         try:
             await asyncio.sleep(60)  # Check every 60 seconds
+            async with async_session() as db:
+                await follow_who_is_connected(db)
             async with async_session() as db:
                 await run_team_times(db)
         except asyncio.CancelledError:
@@ -1060,7 +1087,7 @@ async def sync_guild_roles(db, guild_members: dict[str, dict]) -> None:
     invited to a team, neither there nor in Discord.
     """
     from sqlalchemy.dialects.postgresql import insert
-    from app.models.user import User, compute_primary_role
+    from app.models.user import compute_primary_role
     from app.services.accounts import was_just_deleted
     from app.services.auth import determine_user_roles
 
@@ -1072,10 +1099,8 @@ async def sync_guild_roles(db, guild_members: dict[str, dict]) -> None:
         member_data = guild_members.get(user.discord_id)
         discord_roles = determine_user_roles(user.discord_id, member_data)
 
-        if set(discord_roles) != set(user.roles or []):
-            old_roles = list(user.roles or [])
-            user.roles = discord_roles
-            user.role = compute_primary_role(discord_roles)
+        old_roles = list(user.roles or [])
+        if follow_the_server(user, discord_roles):
             updated += 1
             logger.info(
                 "[ROLE_SYNC] Updated %s: %s → %s",
@@ -1105,6 +1130,8 @@ async def sync_guild_roles(db, guild_members: dict[str, dict]) -> None:
 
     if updated or created:
         await db.commit()
+        for user in users:
+            manager.give_roles(user.discord_id, roles_of(user))
         logger.info(
             "[ROLE_SYNC] Synced %d user(s) and created %d from %d guild members", updated, created, len(guild_members)
         )
@@ -1508,9 +1535,8 @@ async def health_check(request: Request, detail: bool = Query(False)):
             status_code=401,
         )
     # Check token blacklist (revoked tokens)
-    from app.services.auth import has_role, is_token_blacklisted
-    jti = payload.get("jti")
-    if jti and await is_token_blacklisted(jti):
+    from app.services.auth import has_role
+    if await has_ended(payload):
         return JSONResponse(
             {"detail": "Token has been revoked"},
             status_code=401,
@@ -1579,8 +1605,8 @@ async def metrics(request: Request):
 SECONDS_TO_SAY_WHO = 5
 
 
-async def _who_opens(websocket: WebSocket) -> User | None:
-    """Whose page this is, by the first thing that it says. None if it does not say it, or it is of nobody who can be here: it is closed."""
+async def _who_opens(websocket: WebSocket) -> tuple[User, dict] | None:
+    """Whose page this is, by the first thing that it says, and what its token says. None if it does not say it, or it is of nobody who can be here: it is closed."""
     # Wait for the auth message with a short timeout and size limit.
     import json as _json
     _WS_MAX_AUTH_SIZE = 8192  # 8KB max for auth frame
@@ -1617,20 +1643,17 @@ async def _who_opens(websocket: WebSocket) -> User | None:
         return None
 
     # Check if access token has been revoked (logout)
-    from app.services.auth import is_token_blacklisted
-    jti = payload.get("jti")
-    if jti:
-        try:
-            if await is_token_blacklisted(jti):
-                await websocket.close(code=4001)
-                return None
-        except Exception as e:
-            # Redis down — allow connection, token expiry is the fallback.
-            # Logged at WARNING so ops can detect silent fail-open windows.
-            logger.warning(
-                "WS blacklist check skipped (Redis unavailable): %s: %s",
-                type(e).__name__, e,
-            )
+    try:
+        if await has_ended(payload):
+            await websocket.close(code=4001)
+            return None
+    except Exception as e:
+        # Redis down — allow connection, token expiry is the fallback.
+        # Logged at WARNING so ops can detect silent fail-open windows.
+        logger.warning(
+            "WS blacklist check skipped (Redis unavailable): %s: %s",
+            type(e).__name__, e,
+        )
 
     # Query DB to verify user exists and is not banned
     # Note: JWT sub contains discord_id (string), not UUID user ID
@@ -1653,7 +1676,7 @@ async def _who_opens(websocket: WebSocket) -> User | None:
     if getattr(user, "is_banned", False):
         await websocket.close(code=4003)
         return None
-    return user
+    return user, payload
 
 
 @app.websocket("/ws/orders")
@@ -1670,19 +1693,18 @@ async def websocket_orders(websocket: WebSocket):
     and too many pages of one person with 1008.  A page that is in is told
     so with ``{"type": "connected"}``: until then it can still be refused.
     """
-    from app.services.auth import roles_of
-
     if not await manager.open(websocket):
         return
     user_id = None
     try:
         # The protocol does not carry any data before this.
         await websocket.accept()
-        user = await _who_opens(websocket)
-        if user is None:
+        opened = await _who_opens(websocket)
+        if opened is None:
             return
+        user, token = opened
         user_id = user.discord_id
-        if not await manager.connect(websocket, user_id, roles=roles_of(user), account_id=user.id):
+        if not await manager.connect(websocket, user_id, roles=roles_of(user), account_id=user.id, token=token):
             return
         _WS_MAX_MSG_SIZE = 65536  # 64KB max per message, as in the server that runs this (--ws-max-size)
         try:

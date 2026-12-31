@@ -122,9 +122,10 @@ export const categoriesApi = {
 
 export const servicesApi = {
   list: (category?: string, game_id?: string, search?: string, price_min?: number, price_max?: number, region?: string) =>
-    api.get('/services', { params: { category, game_id, active_only: true, search, price_min, price_max, region } }),
+    api.get('/services', { params: { category, game_id, search, price_min, price_max, region } }),
+  /** Also the ones that are off, for who manages the catalogue. */
   listAll: (category?: string, game_id?: string) =>
-    api.get('/services', { params: { category, game_id, active_only: false } }),
+    api.get('/services/all', { params: { category, game_id } }),
   get: (id: string) => api.get(`/services/${id}`),
   /** Why a service cannot be deleted. Null if it can. */
   checkDelete: (id: string) => api.get<{ refusal: string | null }>(`/services/${id}/delete-check`),

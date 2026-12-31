@@ -43,6 +43,7 @@ from app.routers.orders._helpers import (
     _fetch_queue_orders,
     _build_queue_fields,
     _compute_delta,
+    for_a_booster,
     notify_bot_assignment,
 )
 
@@ -554,7 +555,8 @@ async def accept_assignment(
 ):
     """Accept an assigned order (booster only)."""
     order = await db.scalar(select(Order).where(Order.id == order_id).with_for_update())
-    return OrderResponse.model_validate(await answer_assignment(db, order, user, "accepted", background_tasks))
+    order = await answer_assignment(db, order, user, "accepted", background_tasks)
+    return for_a_booster(OrderResponse.model_validate(order), order, user, taken=True)
 
 
 @router.post("/{order_id}/decline-assignment", response_model=OrderResponse)
@@ -566,4 +568,5 @@ async def decline_assignment(
 ):
     """Decline an assigned order (booster only). Returns order to queue."""
     order = await db.scalar(select(Order).where(Order.id == order_id).with_for_update())
-    return OrderResponse.model_validate(await answer_assignment(db, order, user, "declined", background_tasks))
+    order = await answer_assignment(db, order, user, "declined", background_tasks)
+    return for_a_booster(OrderResponse.model_validate(order), order, user, taken=False)

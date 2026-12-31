@@ -18,9 +18,10 @@ from app.schemas.booster_application import (
     BoosterApplicationMessageUpdate
 )
 from app.services.applications import account_of, for_discord, for_the_staff
-from app.services.auth import has_role
+from app.services.auth import has_role, roles_of
 from app.services.bot_webhook import tell_bot
 from app.permissions import discord_admin, discord_permission, require_permission, MANAGE_RECRUITMENT
+from app.websocket import manager
 
 
 router = APIRouter(tags=["Booster Applications"])
@@ -156,6 +157,8 @@ async def review_application(
 
     await db.commit()
     await db.refresh(application)
+    if data.approved:
+        manager.give_roles(user.discord_id, roles_of(user))
 
     # Notify bot to assign role, send DM, and delete Discord message
     await tell_bot("application-result", {
@@ -258,6 +261,8 @@ async def review_bot_application(
 
     await db.commit()
     await db.refresh(application)
+    if data.approved:
+        manager.give_roles(user.discord_id, roles_of(user))
 
     return {
         "success": True,

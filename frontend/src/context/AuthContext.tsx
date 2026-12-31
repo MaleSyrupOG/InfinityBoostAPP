@@ -2,6 +2,7 @@ import { createContext, useContext, useState, useEffect, useCallback, ReactNode 
 import { AxiosError } from 'axios'
 import { User, authApi } from '../services/api'
 import { saysNothing } from '../services/api/client'
+import { currentSubscription } from '../services/pushNotifications'
 
 interface AuthContextType {
   user: User | null
@@ -14,6 +15,8 @@ interface AuthContextType {
   isAsking: boolean
   login: (token: string, user: User, refreshToken?: string) => void
   logout: () => void
+  /** Ends all of their sessions, also this one. It throws if the API did not do it, and then nothing ended. */
+  logoutEverywhere: () => Promise<void>
   /** False if the API did not say who they are. */
   refreshUser: () => Promise<boolean>
 }
@@ -22,6 +25,23 @@ const IDLE_LIMIT_MS = 30 * 60 * 1000
 const LAST_ACTIVITY_KEY = 'last_activity'
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined)
+
+/** Nobody who uses this browser afterwards reads the notices of whoever left. It asks again for them when somebody signs in. */
+async function stopNotices(subscription: PushSubscription | null) {
+  if (!subscription) return
+  localStorage.removeItem('notification-prompt-dismissed')
+  await subscription.unsubscribe().catch(() => {})  // the API has forgotten it, or it will when the browser says that it is not there
+}
+
+/** What is left of a session, on the server and in this browser, once the page has forgotten it. Nobody waits for it: a server that does not
+ *  answer keeps nobody signed in here. */
+async function endSession(token: string | null, refreshToken?: string) {
+  const subscription = await currentSubscription()
+  authApi.logout(token, refreshToken, subscription?.endpoint).catch(() => {
+    // The access token ends in 15 minutes, and the other one when nobody renews it
+  })
+  await stopNotices(subscription)
+}
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null>(null)
@@ -47,6 +67,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         localStorage.removeItem('token')
         localStorage.removeItem('refresh_token')
         setUser(null)
+        void currentSubscription().then(stopNotices)
       }
       // On 429 (rate limited) or network errors, leave token and user intact
       // to avoid logout cascades when the server is temporarily unavailable
@@ -72,6 +93,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       refreshUser()
     } else {
       setIsLoading(false)
+      void currentSubscription().then(stopNotices)  // of a session that ended without this page: another request found that it was over
     }
   }, [refreshUser])
 
@@ -84,19 +106,34 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setUnread(null)
   }, [])
 
-  const logout = useCallback(() => {
-    const refreshToken = localStorage.getItem('refresh_token') || undefined
-    // Fire-and-forget: call backend logout to revoke tokens server-side.
-    // Even if this fails, we clear local state immediately.
-    authApi.logout(refreshToken).catch(() => {
-      // Swallowing intentionally: user experience takes priority over
-      // server-side revocation. The access token will expire shortly (15 min)
-      // and the refresh token TTL will handle eventual cleanup.
-    })
+  const forgetSession = useCallback(() => {
     localStorage.removeItem('token')
     localStorage.removeItem('refresh_token')
     setUser(null)
     setUnread(null)
+  }, [])
+
+  const logout = useCallback(() => {
+    void endSession(localStorage.getItem('token'), localStorage.getItem('refresh_token') || undefined)
+    forgetSession()
+  }, [forgetSession])
+
+  const logoutEverywhere = useCallback(async () => {
+    await authApi.logoutEverywhere()
+    void currentSubscription().then(stopNotices)
+    forgetSession()
+  }, [forgetSession])
+
+  // The tabs share the session: when it ends in one of them, the others do not go on showing whose it was. One that was asleep hears it late,
+  // when somebody can have signed in again
+  useEffect(() => {
+    const onChange = ({ key }: StorageEvent) => {
+      if (key !== 'token' || localStorage.getItem('token')) return
+      setUser(null)
+      setUnread(null)
+    }
+    window.addEventListener('storage', onChange)
+    return () => window.removeEventListener('storage', onChange)
   }, [])
 
   // Ends a session that nobody uses. The tabs share the tokens, so they share the last
@@ -141,6 +178,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         isAsking,
         login,
         logout,
+        logoutEverywhere,
         refreshUser,
       }}
     >

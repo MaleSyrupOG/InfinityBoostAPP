@@ -102,8 +102,7 @@ test.describe('Session timeout', () => {
     const logouts = await mockApi(context);
     await page.goto('/');
     await page.evaluate(() => {
-      sessionStorage.setItem('oauth_nonce', 'nonce');
-      sessionStorage.setItem('oauth_return_url', '/services');
+      localStorage.setItem('oauth_sign_ins', JSON.stringify([{ state: 'nonce', to: '/services', at: Date.now() }]));
     });
     await page.goto('/auth/callback?code=code&state=nonce');
     await expect(page).toHaveURL('/services');

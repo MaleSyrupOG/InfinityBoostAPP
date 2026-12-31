@@ -329,6 +329,9 @@ give them to other admins. Nobody else can change its roles, tier or character, 
 3. To add an admin, give them the role of `ADMIN_ROLE_ID` in your Discord server and ask them to sign in on the website.
 4. In **People > Users**, choose them and mark what they can do. Until then they can only open the panel.
 
+Whoever loses the role in Discord loses their permissions with it, and has none if they get it again. In **People > Users** the owner can also
+sign somebody out of every computer and phone, as everybody can do for themselves in Settings.
+
 Discord only shows `/admin`, `/applications` and `/report` to administrators of the server. For anybody else, allow them in Server
 Settings > Integrations. The ticket channels are open to the role of `ADMIN_ROLE_ID` and to administrators of the server: without one of
 the two, not even the owner sees them.

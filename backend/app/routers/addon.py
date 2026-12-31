@@ -14,7 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.database import get_db
-from app.middleware import rate_limit_payment_mutations
+from app.middleware import rate_limit_payment_mutations, verify_bot_key
 from app.models.advertiser_payment import AdvertiserPayment, AdvertiserPaymentStatus
 from app.models.audit import AuditAction, AuditLog
 from app.models.booster_payment import BoosterPayment, PaymentStatus
@@ -24,7 +24,6 @@ from app.permissions import (
     MANAGE_PAYMENTS, discord_permission, has_permission, refuse_to_pay_oneself, refuse_unless_can, require_permission,
 )
 from app.routers import advertiser_payments, booster_payments
-from app.routers.bot import verify_bot_key
 from app.services.addon_codes import RowOf, SentCode, SentMail, read_arrived, read_sent, what_it_pays
 from app.services.arrived_mail import Arrived, ArrivedTicked, ArrivedWritten, look_at, write_down_arrived
 from app.services.audit_service import log_audit_event

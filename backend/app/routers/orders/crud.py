@@ -63,7 +63,10 @@ from app.routers.orders._helpers import (
     announce_assigned_over_roll,
     announce_balance,
     announce_new_order,
+    for_a_booster,
+    has_taken,
     my_share,
+    reads_who_bought_it,
     refuse_unless_opens,
     tell_paid_with_balance,
 )
@@ -138,9 +141,11 @@ async def list_orders(
         if sla:
             q = q.where(Order.id.in_(late))
         if search:
-            # In the orders of one customer, their name would find all of them
-            who = [] if my_orders else [_ORDER_OF["customer_discord_username"]]
-            q = q.where(has_text(search, Order.order_number, sold_as_column(), *who))
+            found = has_text(search, Order.order_number, sold_as_column())
+            if not my_orders:  # in the orders of one customer, their name would find all of them
+                by_name = has_text(search, _ORDER_OF["customer_discord_username"])
+                found = or_(found, by_name if manages else and_(reads_who_bought_it(user), by_name))
+            q = q.where(found)
         return q
 
     include_roster = manages and not (my_orders or booster_orders)
@@ -162,6 +167,8 @@ async def list_orders(
     total = count_result.scalar() or 0
 
     # Paginate
+    if sort == "customer_discord_username" and not manages:  # that order would say it of the ones whose customer they do not read
+        sort = None
     query = in_order(query, _ORDER_OF, sort, direction, Order.created_at, Order.id)
     query = query.offset((page - 1) * page_size).limit(page_size)
 
@@ -196,7 +203,7 @@ async def list_orders(
         if o.booster:
             resp.booster_discord_username = o.booster.discord_username
             resp.booster_discord_avatar = o.booster.discord_avatar
-        order_responses.append(resp)
+        order_responses.append(for_a_booster(resp, o, user, taken=has_taken(o, user)))
     if not booster_orders:
         await say_who_collects(db, user, *zip(orders, order_responses), brief=True)
     await say_which_seat(db, *zip(orders, order_responses))
@@ -250,7 +257,7 @@ async def get_order(
     if order.booster:
         resp.booster_discord_username = order.booster.discord_username
         resp.booster_discord_avatar = order.booster.discord_avatar
-    return resp
+    return for_a_booster(resp, order, user, taken=has_taken(order, user))
 
 
 @router.get(
@@ -288,7 +295,7 @@ async def _as_looked_up(db: AsyncSession, order: Order, user: User) -> CheckoutO
     response.booster_names = (await who_does_it(db, [order]))[order.id]
     await say_who_collects(db, user, (order, response))
     await say_which_seat(db, (order, response))
-    return response
+    return for_a_booster(response, order, user, taken=has_taken(order, user))
 
 
 async def _say_what_it_is(db: AsyncSession, order: Order, response: OrderResponse) -> None:

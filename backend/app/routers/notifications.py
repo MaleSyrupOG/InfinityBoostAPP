@@ -11,7 +11,7 @@ from app.database import get_db
 from app.models.notification import AdminNotice, Notification
 from app.models.order import Order
 from app.models.user import User
-from app.routers.bot import verify_bot_key
+from app.middleware import verify_bot_key
 from app.routers.orders._helpers import may_open
 from app.services.admin_notices import in_their_channel
 from app.services.auth import get_current_user

@@ -749,7 +749,7 @@ async def upload_bundle_image(
     content = b"".join(chunks)
 
     try:
-        ext = validate_image_upload(content)
+        content, ext = validate_image_upload(content)
     except ValueError:
         raise HTTPException(status_code=400, detail="Invalid image format")
 

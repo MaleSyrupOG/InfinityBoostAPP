@@ -155,7 +155,7 @@ class TestListServices:
         assert inactive_id not in ids
 
     async def test_list_all_includes_inactive(self, admin_client, db_session):
-        """Services with is_active=false ARE included when active_only=false."""
+        """The panel reads the services with is_active=false too, in a list of its own."""
         # Create an inactive service
         payload = _service_payload(name="All Listing Test", is_active=False)
         create_resp = await admin_client.post("/services", json=payload)
@@ -163,10 +163,22 @@ class TestListServices:
         inactive_id = create_resp.json()["id"]
 
         # All list should contain the inactive service
-        resp = await admin_client.get("/services", params={"active_only": False})
+        resp = await admin_client.get("/services/all")
         assert resp.status_code == 200
         ids = [s["id"] for s in resp.json()]
         assert inactive_id in ids
+
+    async def test_what_is_off_is_only_for_who_manages_the_catalogue(self, admin_client, client, customer_client, booster_client):
+        """Whatever is asked for, and also after an admin has read all of them: a list is kept for some time."""
+        off = (await admin_client.post("/services", json=_service_payload(name="Next season", is_active=False))).json()["id"]
+
+        for _ in range(2):
+            for who in (client, customer_client, booster_client, admin_client):
+                for asked in ({}, {"active_only": False}, {"active_only": False, "category": "MYTHIC_PLUS"}, {"search": "Next season", "active_only": "false"}):
+                    listed = await who.get("/services", params=asked)
+                    assert listed.status_code == 200 and off not in {one["id"] for one in listed.json()}
+            assert off in {one["id"] for one in (await admin_client.get("/services/all")).json()}
+        assert [(await who.get("/services/all")).status_code for who in (client, customer_client, booster_client)] == [401, 403, 403]
 
     async def test_get_service_by_id_returns_inactive(self, admin_client):
         """GET /services/{id} returns a service even when is_active=false."""

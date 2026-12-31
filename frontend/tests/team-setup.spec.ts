@@ -62,7 +62,7 @@ async function open(page: Page, path: string, { user = ADMIN, order = {}, bundle
       return;
     }
     const answers: Record<string, unknown> = {
-      '/auth/me': user, '/games': [GAME], '/games/all': [GAME], '/services': [RAID, KEY], [`/services/${RAID.id}`]: RAID,
+      '/auth/me': user, '/games': [GAME], '/games/all': [GAME], '/services': [RAID, KEY], '/services/all': [RAID, KEY], [`/services/${RAID.id}`]: RAID,
       [`/services/${KEY.id}`]: KEY, [`/services/${RAID.id}/price`]: { total_gold: 500000, full_price: 500000, sale_name: null },
       [`/services/${KEY.id}/price`]: { total_gold: 500000, full_price: 500000, sale_name: null },
       '/marketing/bundles': { bundles: [sold] }, '/marketing/bundles/all': { bundles: [sold] }, '/marketing/bundles/bundle-1': sold,

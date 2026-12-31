@@ -11,6 +11,7 @@ import pytest
 import pytest_asyncio
 
 from app.models.audit import AuditAction, AuditLog
+from app.models.customer_experience import OrderFavorite
 from app.models.order import (
     ActorType, BoosterRole, BoostStep, Faction, Order, OrderBooster, OrderBoosterStatus, OrderStatus, OrderTransitionHistory,
     PaymentStatus, Region, TransitionType,
@@ -265,7 +266,11 @@ async def test_the_answer_to_an_action_has_no_private_data_either(client, db_ses
 async def test_the_names_and_avatars_are_still_there(client, order, who):
     body = (await _ask(client, order, who, *DETAIL)).json()
 
-    assert (body["customer"]["discord_username"], body["customer"]["discord_avatar"]) == ("customer-name", "customer-avatar")
+    if who == "invited":  # they have not taken it yet: nothing that they see says whose it is
+        assert (body["customer"], body["customer_discord_username"]) == (None, None)
+        body["customer"] = dict.fromkeys(("id", "discord_username", "discord_avatar"))
+    else:
+        assert (body["customer"]["discord_username"], body["customer"]["discord_avatar"]) == ("customer-name", "customer-avatar")
     assert (body["booster"]["discord_username"], body["booster"]["discord_avatar"]) == ("lead-name", "lead-avatar")
     # Nothing else of another person, whatever is added to an account later.
     others = [body["booster"]] if who == "customer" else [body["booster"], body["customer"]]
@@ -378,3 +383,218 @@ async def test_a_dispute_does_not_say_why_the_booster_was_changed(client, db_ses
     for who in ("customer", "lead"):
         assert read[who]["reassignment_history"] == [{"created_at": whole["created_at"]}]
         assert WHO_LEFT not in str(read[who])
+
+
+# -------------------------------------------------------------------------- what a booster gets of whoever buys
+
+OF_THE_CUSTOMER = (
+    "customer_id", "customer_discord_username", "customer_discord_avatar", "gold_paid", "discord_channel_id", "reorder_from_id", "payment_submitted_at",
+)
+ROLLING = ("GET", "/orders/rolling/active")
+
+
+@pytest.fixture
+async def waiting(db_session, order, test_service):
+    """An order that is paid and waits for a booster, with a ticket in Discord. The booster who looks at it is in no order."""
+    people = SimpleNamespace(**vars(order.people), another=_user("another", UserRole.BOOSTER))
+    db_session.add(people.another)
+    row = Order(
+        id=uuid.uuid4(), order_number=f"WOW-Q{uuid.uuid4().hex[:6].upper()}", customer_id=people.customer.id, service_id=test_service.id,
+        advertiser_id=people.advertiser.id, status=OrderStatus.CONFIRMED, total_gold=100000, gold_paid=77777, character_name="Privatechar",
+        character_realm="Silvermoon", character_class="mage", faction=Faction.HORDE, region=Region.EU, verification_code="PAY-SECRET02",
+        discord_channel_id="900000000000000555", notes="After nine", payment_submitted_at=datetime(2026, 12, 1),
+        reorder_from_id=order.row.id,  # whose booster knows who bought it
+    )
+    db_session.add(row)
+    await db_session.commit()
+    return SimpleNamespace(row=row, id=str(row.id), number=row.order_number, people=people)
+
+
+async def _listed(client, order, who: str, route=LISTED, **params) -> dict | None:
+    headers = {"Authorization": f"Bearer {make_token(getattr(order.people, who).discord_id)}"}
+    body = (await client.request(*route, headers=headers, params=params)).json()
+    return next((one for one in (body["orders"] if isinstance(body, dict) else body) if one["id"] == order.id), None)
+
+
+@pytest.mark.parametrize("status, route", [(OrderStatus.CONFIRMED, LISTED), (OrderStatus.ROLLING, LISTED), (OrderStatus.ROLLING, ROLLING)])
+async def test_an_order_that_waits_for_a_booster_does_not_say_whose_it_is(client, db_session, waiting, status, route):
+    """Any booster reads all of them: what they need to choose one is what the queue and the roll show."""
+    waiting.row.status = status
+    await db_session.commit()
+
+    read = await _listed(client, waiting, "another", route)
+
+    assert {name: read[name] for name in OF_THE_CUSTOMER} == dict.fromkeys(OF_THE_CUSTOMER)
+    customer = waiting.people.customer
+    assert not [secret for secret in (str(customer.id), customer.discord_id, "customer-name", "customer-avatar", "77777") if secret in str(read)]
+    assert (read["character_name"], read["character_class"], read["notes"], read["total_gold"], read["status"]) == (
+        "Privatechar", "mage", "After nine", 100000, status.value)
+
+
+async def test_nobody_finds_an_order_that_waits_by_the_name_of_who_bought_it(client, waiting):
+    for who, finds in (("another", False), ("customer", True), ("advertiser", True), ("admin", True)):
+        assert bool(await _listed(client, waiting, who, search="customer-NAME")) is finds, who
+    assert await _listed(client, waiting, "another", search=waiting.number)
+    # Nor does the order of the list say it
+    for direction in ("asc", "desc"):
+        assert await _listed(client, waiting, "another", sort="customer_discord_username", direction=direction, page_size=100)
+
+
+async def test_the_order_of_the_list_does_not_say_who_bought_each_one(client, db_session, waiting, test_service):
+    """In the order of a name that they do not read, they would know which orders are of the same person."""
+    people = [_user(name, UserRole.CUSTOMER) for name in ("aaa", "zzz")]
+    db_session.add_all(people)
+    await db_session.flush()
+    rows = [Order(
+        id=uuid.uuid4(), order_number=f"WOW-S{n}{uuid.uuid4().hex[:6].upper()}", customer_id=people[n % 2].id, service_id=test_service.id, status=OrderStatus.CONFIRMED,
+        total_gold=5, character_name="A", character_realm="B", faction=Faction.HORDE, region=Region.EU, verification_code=f"PAY-SECRET1{n}", created_at=datetime(2030, 1, 1 + n),
+    ) for n in range(4)]
+    db_session.add_all(rows)
+    await db_session.commit()
+
+    async def numbers(who: str) -> list[int]:
+        headers = {"Authorization": f"Bearer {make_token(getattr(waiting.people, who).discord_id)}"}
+        listed = (await client.get("/orders/", headers=headers, params={"sort": "customer_discord_username", "page_size": 100})).json()["orders"]
+        found = [one["id"] for one in listed]
+        return sorted(range(4), key=lambda n: found.index(str(rows[n].id)))
+
+    assert await numbers("admin") == [0, 2, 1, 3]
+    assert await numbers("another") == [3, 2, 1, 0]  # the newest first, as without asking for it
+
+
+@pytest.mark.parametrize("who", ["customer", "advertiser", "admin"])
+async def test_whoever_bought_it_booked_it_or_manages_it_still_reads_it(client, waiting, who):
+    read = await _listed(client, waiting, who)
+
+    assert {name: read[name] for name in OF_THE_CUSTOMER} == {
+        "customer_id": str(waiting.people.customer.id), "customer_discord_username": "customer-name", "customer_discord_avatar": "customer-avatar", "gold_paid": 77777,
+        "discord_channel_id": "900000000000000555", "reorder_from_id": str(waiting.row.reorder_from_id), "payment_submitted_at": "2026-12-01T00:00:00",
+    }
+
+
+@pytest.fixture
+async def taken(db_session, order):
+    """The same with a booster, who is in its ticket with whoever bought it."""
+    order.row.gold_paid, order.row.discord_channel_id, order.row.notes = 77777, "900000000000000555", "After nine"
+    order.row.payment_submitted_at = datetime(2026, 12, 1)
+    await db_session.commit()
+    return order
+
+
+@pytest.mark.parametrize("route", [DETAIL, LOOKUP, LISTED], ids=["detail", "lookup", "list"])
+async def test_the_booster_of_an_order_reads_who_bought_it_and_not_what_they_paid(client, taken, route):
+    """Their ticket in Discord shows them the name and the picture."""
+    read = _of_this_order(await _ask(client, taken, "lead", *route), taken)
+
+    assert read.get("customer_discord_username") == (None if route == LOOKUP else "customer-name")
+    assert (read["customer_id"], read.get("gold_paid"), read.get("payment_submitted_at"), read["discord_channel_id"], read["notes"]) == (
+        str(taken.people.customer.id), None, None, "900000000000000555", "After nine")
+
+
+async def test_the_winner_of_a_roll_reads_who_bought_it_once_they_say_yes(client, db_session, taken):
+    """The order is given to them before they answer."""
+    for place, reads in ((OrderBoosterStatus.INVITED, False), (OrderBoosterStatus.ACTIVE, True)):
+        taken.lead_place.status = place
+        await db_session.commit()
+
+        read = await _listed(client, taken, "lead")
+        assert {name: read[name] for name in OF_THE_CUSTOMER if read[name]} == ({
+            "customer_id": str(taken.people.customer.id), "customer_discord_username": "customer-name", "customer_discord_avatar": "customer-avatar",
+            "discord_channel_id": "900000000000000555",
+        } if reads else {}), place
+        assert bool(await _listed(client, taken, "lead", search="customer-name")) is reads, place
+        assert await _listed(client, taken, "lead", search=taken.number)
+
+
+async def test_the_page_of_an_order_that_is_not_paid_says_what_has_arrived(client, db_session, taken):
+    """An admin can take an order back from its booster: its page says what it waits for."""
+    taken.row.status = OrderStatus.PENDING
+    await db_session.commit()
+
+    read = (await _ask(client, taken, "lead", *LOOKUP)).json()
+    assert (read["gold_paid"], read["payment_submitted_at"]) == (77777, "2026-12-01T00:00:00")
+
+
+@pytest.mark.parametrize("route", [DETAIL, LOOKUP], ids=["detail", "lookup"])
+async def test_whoever_was_only_invited_does_not_read_whose_it_is(client, taken, route):
+    answer = await _ask(client, taken, "invited", *route)
+
+    read = answer.json()
+    assert {name: read.get(name) for name in OF_THE_CUSTOMER} == dict.fromkeys(OF_THE_CUSTOMER)
+    assert not [secret for secret in (str(taken.people.customer.id), "customer-name", "customer-avatar", "77777") if secret in answer.text]
+    assert read["notes"] == "After nine"
+
+
+@pytest.mark.parametrize("action, status", [("accept-assignment", OrderStatus.CONFIRMED), ("decline-assignment", OrderStatus.CONFIRMED), ("complete", OrderStatus.IN_PROGRESS)])
+async def test_the_answer_to_what_a_booster_does_says_no_more(client, db_session, taken, action, status):
+    taken.row.status, taken.row.required_boosters = status, 1
+    taken.row.current_step = BoostStep.WAITING_COMPLETION if status == OrderStatus.IN_PROGRESS else None
+    taken.lead_place.status = OrderBoosterStatus.ACTIVE if status == OrderStatus.IN_PROGRESS else OrderBoosterStatus.INVITED
+    await db_session.commit()
+
+    answer = await _ask(client, taken, "lead", "POST", f"/orders/{{id}}/{action}")
+
+    assert answer.status_code == 200, answer.text
+    said_no = action.startswith("decline")  # then it is of somebody that they do not read any more
+    assert (answer.json()["customer_id"], answer.json()["gold_paid"]) == (None if said_no else str(taken.people.customer.id), None)
+
+
+# ----------------------------------------------------------------------------------------- who paid, and with what
+
+WHO_PAID = ("paid_by_discord_id", "paid_by_character", "paid_by_realm", "screenshot_url", "confirmed_by_discord_id", "notes")
+
+
+@pytest.mark.parametrize("who", ["admin", "customer", "lead", "invited", "advertiser"])
+async def test_who_paid_and_with_which_character_is_for_who_manages_the_payments(client, db_session, order, who):
+    wrote = dict(zip(WHO_PAID, ("900000000000000777", "Bankchar", "Draenor", "https://picture.test/x.png", "900000000000000888", "Looked at it")))
+    db_session.add(Transaction(
+        order_id=order.row.id, type=TransactionType.PAYMENT, gold_amount=4321, character_received="Bank", realm_received="Kazzak", **wrote,
+    ))
+    await db_session.commit()
+
+    answer = await _ask(client, order, who, *MONEY)
+
+    line, = [one for one in answer.json() if one["gold_amount"] == 4321]
+    assert {name: line[name] for name in WHO_PAID} == (wrote if who == "admin" else dict.fromkeys(WHO_PAID))
+    assert (line["type"], line["character_received"]) == ("payment", "Bank")
+
+
+async def test_the_list_of_boosters_says_what_it_takes_to_choose_one(client, db_session, order):
+    """The admins of the orders choose there who does one. The accounts are in the page of the users, for who manages them."""
+    boss = _user("boss", UserRole.ADMIN, admin_permissions=["MANAGE_ORDERS"])
+    db_session.add(boss)
+    await db_session.commit()
+
+    answer = await client.get("/admin/boosters", headers={"Authorization": f"Bearer {make_token(boss.discord_id)}"}, params={"page_size": 100})
+
+    lead = next(one for one in answer.json() if one["id"] == str(order.people.lead.id))
+    assert lead == {
+        "id": str(order.people.lead.id), "discord_id": order.people.lead.discord_id, "discord_username": "lead-name", "discord_avatar": "lead-avatar",
+        "roles": ["customer", "booster"], "is_available": False, "is_banned": False, "said_specialties": None,
+    }
+    assert not _read(answer.text)
+    assert (await client.get("/admin/users", headers={"Authorization": f"Bearer {make_token(boss.discord_id)}"})).status_code == 403
+
+
+# ---------------------------------------------------------------------------------------------- what was chosen
+
+
+async def test_an_order_keeps_only_the_options_of_its_service(client, db_session, order, test_service):
+    """One without a choice is not of anybody's order: the page sends it for what was not chosen, and its name could be any text."""
+    headers = {"Authorization": f"Bearer {make_token(order.people.customer.discord_id)}"}
+    asked = {
+        "service_id": str(test_service.id), "character_name": "Privatechar", "character_realm": "Silvermoon", "faction": "horde", "region": "eu",
+        "selected_options": {"Write to me at any place": None}, "order_id": str(uuid.uuid4()),
+    }
+
+    made, again = [(await client.post("/orders/", headers=headers, json=asked)) for _ in range(2)]
+    favorite = await client.post("/customer/favorites", headers=headers, json={**{key: value for key, value in asked.items() if key != "order_id"}, "name": "Mine"})
+
+    assert (made.status_code, again.json()["id"]) == (200, made.json()["id"]), again.text  # asked twice it is one, as before
+    assert made.json()["selected_options"] is None and favorite.json()["selected_options"] is None
+    # One that was saved before
+    row = await db_session.get(OrderFavorite, uuid.UUID(favorite.json()["id"]))
+    row.selected_options = {"Write to me at any place": None}
+    await db_session.commit()
+    ordered = (await client.post(f"/customer/favorites/{row.id}/reorder", headers=headers)).json()
+    assert (await db_session.get(Order, uuid.UUID(ordered["order_id"]))).selected_options is None

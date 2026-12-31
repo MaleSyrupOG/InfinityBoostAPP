@@ -44,6 +44,20 @@ for (const [who, order, says] of [
   });
 }
 
+test('its booster reads how it goes, and nothing of what was paid', async ({ page }) => {
+  const booster = { ...BUYER, id: 'b-1', role: 'booster', roles: ['customer', 'booster'] };
+  // As the API gives it to who does it: what is empty is not there
+  const { gold_paid, verification_code, pay_to, ...order } = ORDER;
+  for (const more of [{ status: 'in_progress', customer_id: 'user-9' }, { status: 'confirmed', customer_id: undefined }]) {
+    await open(page, PATH, { user: booster, answers: { [LOOKUP]: { ...order, ...more, booster_id: 'b-1', booster_names: ['Zoë'] } } });
+
+    await expect(page.getByRole('heading', { name: 'WOW-0100', level: 1 })).toBeVisible();
+    await expect(fact(page, 'Total Price')).toHaveText('80,000g');
+    await expect(page.getByText(/Gold Paid|Given Back|NaN|undefined/)).toHaveCount(0);
+    await expect(page.getByRole('link', { name: '← My Orders' })).toHaveAttribute('href', '/booster/orders');
+  }
+});
+
 test('it names each one of the team, and says while there is nobody', async ({ page }) => {
   const order = { ...ORDER, ...PAID, status: 'rolling', required_boosters: 4, filled_slots: 0 };
   const answers = { [LOOKUP]: order as object };

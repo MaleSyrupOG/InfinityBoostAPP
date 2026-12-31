@@ -37,6 +37,35 @@ test('an email and a Battle.net tag that are emptied in Settings are saved empty
   expect(saved.body).toEqual({ email: null, battle_tag: null, email_order_updates: true });
 });
 
+test('Settings says why an email is not saved', async ({ page }) => {
+  const why = 'This is not an email address. It looks like name@example.com';
+  await open(page, 'customer', '/settings');
+  await page.route('http://localhost:8000/auth/me', (route) => (route.request().method() !== 'PATCH' ? route.fallback() : route.fulfill({
+    status: 422, json: { detail: [{ type: 'value_error', loc: ['body', 'email'], msg: `Value error, ${why}` }] },
+  })));
+  await page.getByPlaceholder('your@email.com').fill('one@example');
+
+  await page.getByRole('button', { name: 'Save Changes' }).click();
+
+  await expect(page.getByRole('alert').filter({ hasText: why })).toBeVisible();
+  await expect(page.getByText('Settings saved successfully!')).toHaveCount(0);
+  // It is not a notice that goes away: they have to correct it
+  await page.waitForTimeout(3_500);
+  await expect(page.getByText(why)).toBeVisible();
+});
+
+test('what an account had before does not stop the rest of Settings from being saved', async ({ page }) => {
+  const sent = await open(page, 'customer', '/settings', { '/auth/me': person('customer', { battle_tag: 'Zug', email: 'zug at home' }) });
+  await expect(page.getByPlaceholder('YourTag#1234')).toHaveValue('Zug');
+  await page.getByText('Order Updates').click();
+
+  await page.getByRole('button', { name: 'Save Changes' }).click();
+
+  await expect(page.getByText('Settings saved successfully!')).toBeVisible();
+  const [saved] = sent.filter((one) => one.what === 'PATCH /auth/me');
+  expect(saved.body).toEqual({ email_order_updates: false });
+});
+
 test('Settings waits for what the account has, and does not take off what nobody touched', async ({ page }) => {
   const mine = person('booster', { battle_tag: null, email_order_updates: false, wow_roles: ['healer'] });
   const sent = await open(page, 'booster', '/', { '/auth/me': mine });
@@ -60,7 +89,7 @@ test('Settings waits for what the account has, and does not take off what nobody
 
   await expect(page.getByText('Settings saved successfully!')).toBeVisible();
   const [saved] = sent.filter((one) => one.what === 'PATCH /auth/me');
-  expect(saved.body).toEqual({ email: 'one@example.com', battle_tag: 'One#1234', email_order_updates: false, wow_roles: ['healer'] });
+  expect(saved.body).toEqual({ battle_tag: 'One#1234', email_order_updates: false, wow_roles: ['healer'] });
 });
 
 // ------------------------------------------------------------------------------------------------ deleting somebody

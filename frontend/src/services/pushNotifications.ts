@@ -112,32 +112,14 @@ export async function subscribeToPush(): Promise<boolean> {
   }
 }
 
-/**
- * Unsubscribe from push notifications
- */
-export async function unsubscribeFromPush(): Promise<boolean> {
-  if (!isPushSupported()) {
-    return false
-  }
-
+/** The subscription of this browser, if it has one. `ready` never comes in a browser without the worker, and signing out does not wait. */
+export async function currentSubscription(): Promise<PushSubscription | null> {
+  if (!isPushSupported() || getPermissionStatus() !== 'granted') return null
   try {
-    const registration = await navigator.serviceWorker.ready
-    const subscription = await registration.pushManager.getSubscription()
-
-    if (subscription) {
-      // Unsubscribe from browser
-      await subscription.unsubscribe()
-
-      // Notify backend
-      await api.delete('/push/unsubscribe', {
-        params: { endpoint: subscription.endpoint }
-      })
-    }
-
-    return true
-
+    const registration = await navigator.serviceWorker.getRegistration()
+    return await registration?.pushManager.getSubscription() ?? null
   } catch {
-    return false
+    return null
   }
 }
 

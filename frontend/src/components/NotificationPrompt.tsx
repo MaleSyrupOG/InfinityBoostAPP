@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import { useAuth } from '../context/AuthContext'
 import { hasRole } from '../services/api/auth'
 import {
@@ -12,6 +12,7 @@ export function NotificationPrompt() {
   const { isAuthenticated, user } = useAuth()
   const [showPrompt, setShowPrompt] = useState(false)
   const [isLoading, setIsLoading] = useState(false)
+  const saidOf = useRef<string>(undefined)
 
   useEffect(() => {
     if (!isAuthenticated || !user) {
@@ -36,6 +37,11 @@ export function NotificationPrompt() {
         const alreadySubscribed = await isSubscribed()
         if (alreadySubscribed) {
           setShowPrompt(false)
+          // The API can have forgotten this browser: they signed out everywhere, or the session of before was of somebody else
+          if (saidOf.current !== user.id) {
+            saidOf.current = user.id
+            await subscribeToPush()
+          }
           return
         }
       }

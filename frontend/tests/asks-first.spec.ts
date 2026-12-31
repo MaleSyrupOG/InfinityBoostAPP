@@ -18,7 +18,7 @@ const go = async (page: Page, path: string, more: object = {}) => {
   return open(page, path, { user: ADMIN, answers: { ...manyOfEach().answers, ...more } });
 };
 const services = {
-  '/services': [{ ...SERVICE, image_url: 'https://pictures.test/b.png' }], '/games/all': [GAME], '/marketing/bundles/all': { bundles: [{ ...BUNDLE, image_url: 'https://pictures.test/c.png' }] },
+  '/services/all': [{ ...SERVICE, image_url: 'https://pictures.test/b.png' }], '/games/all': [GAME], '/marketing/bundles/all': { bundles: [{ ...BUNDLE, image_url: 'https://pictures.test/c.png' }] },
   '/marketing/flash-sales/all': { flash_sales: [] },
 };
 const doing = { [`/orders/${DOING.id}`]: DOING, [`/orders/${DOING.id}/history`]: [], [`/orders/${DOING.id}/screenshots`]: [] };

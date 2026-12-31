@@ -35,7 +35,7 @@ export const api = axios.create({
 // Add auth token to requests and fix Content-Type for FormData uploads
 api.interceptors.request.use((config) => {
   const token = localStorage.getItem('token')
-  if (token) {
+  if (token && !config.headers.has('Authorization')) {
     config.headers.Authorization = `Bearer ${token}`
   }
   // When sending FormData, delete the default Content-Type so axios
@@ -64,28 +64,58 @@ function clearAuthTokens(): void {
 /** An answer that says nothing of a session: too many requests, or a server that fails or is not there. */
 export const saysNothing = (status?: number): boolean => !status || status === 429 || status >= 500
 
+/** A phone can put a tab to sleep while it renews the session: the others wait for it this long. */
+const LONGEST_WAIT_MS = 10_000
+
+/** The tabs share the session, and the token that renews it is for one use: if two did it at once, one of them would be told that it is over. */
+async function oneTabAtATime<T>(work: () => Promise<T>): Promise<T> {
+  if (!navigator.locks) return work()  // an old browser
+  const waiting = new AbortController()
+  const timer = setTimeout(() => waiting.abort(), LONGEST_WAIT_MS)
+  let hasBegun = false
+  try {
+    return await navigator.locks.request('token-refresh', { signal: waiting.signal }, () => {
+      hasBegun = true
+      clearTimeout(timer)
+      return work()
+    })
+  } catch (error) {
+    if (hasBegun) throw error
+    return work()
+  }
+}
+
 /** The new token, or null if the session is over. If the API could not say it, because it asks to wait, fails or does not answer, the
  *  tokens stay and this throws why. */
 async function attemptTokenRefresh(): Promise<string | null> {
   const refreshToken = localStorage.getItem('refresh_token')
-  if (!refreshToken) return null
+  return refreshToken ? oneTabAtATime(() => renew(refreshToken)) : null
+}
 
+async function renew(refreshToken: string): Promise<string | null> {
+  const isTheSame = () => localStorage.getItem('refresh_token') === refreshToken
+  if (!isTheSame()) return localStorage.getItem('token')  // another tab did it while this one waited, or they signed out
+
+  // Use plain axios calls to bypass our interceptors and avoid recursion
+  let given: { access_token: string; refresh_token?: string }
   try {
-    // Use a plain axios call to bypass our interceptors and avoid recursion
-    const response = await axios.post(`${API_URL}/auth/refresh`, {
-      refresh_token: refreshToken,
-    })
-    const { access_token, refresh_token: newRefresh } = response.data
-    localStorage.setItem('token', access_token)
-    if (newRefresh) {
-      localStorage.setItem('refresh_token', newRefresh)
-    }
-    return access_token
+    given = (await axios.post(`${API_URL}/auth/refresh`, { refresh_token: refreshToken })).data
   } catch (error) {
     if (saysNothing((error as AxiosError).response?.status)) throw error
-    clearAuthTokens()
+    if (isTheSame()) clearAuthTokens()  // if not, another tab had just done it, and this one read what there was before
+    return localStorage.getItem('token')
+  }
+  const { access_token, refresh_token: newRefresh } = given
+  if (!isTheSame()) {
+    // They signed out meanwhile, and that could not end these ones: nobody has them
+    axios.post(`${API_URL}/auth/logout`, { refresh_token: newRefresh }, { headers: { Authorization: `Bearer ${access_token}` } }).catch(() => {})
     return null
   }
+  localStorage.setItem('token', access_token)
+  if (newRefresh) {
+    localStorage.setItem('refresh_token', newRefresh)
+  }
+  return access_token
 }
 
 // Handle auth errors with automatic token refresh.
