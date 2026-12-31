@@ -210,7 +210,7 @@ test('the notice of a dispute that an admin opened for them opens it, and they a
   await expect(page.getByText('Continue on Discord')).toBeVisible();
   await page.locator('.fixed input[type=file]').setInputFiles([{ name: 'a.png', mimeType: 'image/png', buffer: Buffer.from('png') }]);
 
-  await expect(page.getByText('Evidence uploaded')).toBeVisible();
+  await expect(page.getByText('Evidence uploaded', { exact: true })).toBeVisible();
   expect(files).toBe(1);
 });
 
