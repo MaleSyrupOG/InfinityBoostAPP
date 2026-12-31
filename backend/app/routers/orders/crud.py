@@ -99,6 +99,7 @@ async def list_orders(
 ):
     """List orders. The admins of the orders see all (unless my_orders/booster_orders=true), and anybody else their own."""
     manages = has_permission(user, MANAGE_ORDERS)
+    my_orders = my_orders and not booster_orders  # of the two, it is the list of a booster: what is only for its customer is not in it
     late = []
     if sla:
         refuse_unless_can(user, MANAGE_ORDERS)

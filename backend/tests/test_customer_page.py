@@ -157,6 +157,9 @@ async def test_who_does_an_order_does_not_read_what_went_back(paid_with, solve, 
     assert page.status_code == 200 and "given_back" not in page.json()
     listed = (await booster_client.get("/orders/", params={"booster_orders": True})).json()["orders"]
     assert [one["given_back"] for one in listed if one["order_number"] == order.order_number] == [None]
+    # Nor if they ask for the two lists at once: they get their list of booster, as it always is
+    both = (await booster_client.get("/orders/", params={"booster_orders": True, "my_orders": True})).json()["orders"]
+    assert both == listed
 
 
 # ---------------------------------------------------------------------------------------------- the search of their orders
