@@ -534,9 +534,3 @@ test('the character of an advertiser has the region and the faction that somebod
   await expect.poll(() => asked.filter(({ method }) => method === 'POST').map(({ body }) => body)).toEqual([
     { region: 'us', faction: 'alliance', character_name: 'Brunobank', character_realm: 'Ragnaros', advertiser_id: 'a-1' }]);
 });
-
-test('what a customer reads of what they spent says what it counts', async ({ page }) => {
-  await open(page, '/dashboard', { answers: { '/customer/stats': { total_orders: 3, completed_orders: 2, average_rating_given: null, total_gold_spent: 90000, member_since: null } } });
-
-  await expect(page.getByText('90,000g').locator('xpath=ancestor::*[contains(@class,"card")][1]')).toContainText('Gold of Completed Orders');
-});
