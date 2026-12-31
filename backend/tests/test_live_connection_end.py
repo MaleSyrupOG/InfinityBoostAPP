@@ -17,6 +17,8 @@ import uuid
 from contextlib import asynccontextmanager
 
 import pytest
+import uvicorn
+import websockets
 from sqlalchemy import update
 from starlette.websockets import WebSocket
 
@@ -24,7 +26,7 @@ from app import database, main
 from app.models.user import User, UserRole
 from app.redis import redis_client
 from app.services import auth
-from app.websocket import manager
+from app.websocket import ConnectionManager, manager
 from tests.conftest import make_token
 
 pytestmark = pytest.mark.asyncio(loop_scope="session")
@@ -121,6 +123,58 @@ async def test_one_page_too_many_of_an_address_never_opens(monkeypatch):
     assert third.heard == ["close"] and third.codes == [1008]
     assert of_somebody_else.heard == ["accept"]
     assert manager._ip_connections == {} and manager._total_count() == 0
+
+
+async def test_an_address_opens_so_many_in_a_minute(monkeypatch):
+    """One after the other. Whoever is refused does not wait longer for having tried."""
+    monkeypatch.setattr(manager.opened, "limit", 3)
+
+    async def opens(peer: str = "10.9.9.9") -> list:
+        page = Page(None, CLOSED, peer=peer)
+        await main.websocket_orders(page.socket)
+        return page.heard
+
+    assert [await opens() for _ in range(6)] == [["accept"]] * 3 + [["close"]] * 3
+    assert await opens(peer="10.9.9.10") == ["accept"]
+    assert manager._ip_connections == {} and manager._total_count() == 0
+
+    first, *others = manager.opened._hits["10.9.9.9"]
+    manager.opened._hits["10.9.9.9"] = [first - 60, *others]  # a minute goes by for the first one
+    assert [await opens() for _ in range(2)] == [["accept"], ["close"]]
+
+
+async def test_who_is_refused_is_not_written_one_by_one(monkeypatch, caplog):
+    """By the real server, which writes three lines of each. A minute after the first one, a line says how many there have been."""
+    manager = ConnectionManager()
+    monkeypatch.setattr(main, "manager", manager)
+    monkeypatch.setattr(manager.opened, "limit", 1)
+    server = uvicorn.Server(uvicorn.Config(main.app, port=0, lifespan="off", log_config=None))
+    serves = asyncio.create_task(server.serve())
+    async with asyncio.timeout(10):
+        while not server.started:
+            await asyncio.sleep(0.01)
+    address = f"ws://127.0.0.1:{server.servers[0].sockets[0].getsockname()[1]}/ws/orders"
+    try:
+        with caplog.at_level("INFO"):
+            async with websockets.connect(address):
+                pass
+            for times in (5, 1):
+                for _ in range(times):
+                    with pytest.raises(websockets.exceptions.InvalidStatus):
+                        await websockets.connect(address)
+                assert 50 < manager.says_refused.when() - asyncio.get_running_loop().time() <= 60
+                manager.says_refused.cancel()  # and the minute goes by
+                manager._say_how_many_were_refused()
+                assert (manager.refused, manager.says_refused) == (0, None)
+    finally:
+        server.should_exit = True
+        await serves
+
+    said = [record.getMessage() for record in caplog.records if record.name in ("uvicorn.error", "app.websocket")]
+    assert len([line for line in said if line.endswith("[accepted]")]) == 1
+    assert [line for line in said if "403" in line or line == "connection closed"] == []
+    assert [line for line in said if "refused" in line] == [
+        f"Live connections refused in a minute: {number}. Their address has too many open, or has opened too many" for number in (5, 1)]
 
 
 async def test_with_too_many_people_in_all_no_other_gets_in(visitor, monkeypatch):

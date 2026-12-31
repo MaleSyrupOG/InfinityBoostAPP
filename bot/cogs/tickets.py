@@ -3,14 +3,13 @@ from contextlib import asynccontextmanager, contextmanager
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 import logging
-import random
 import re
 from weakref import WeakValueDictionary
 
 import discord
 import looks
 from addon_text import FIELD
-from discord.ext import commands, tasks
+from discord.ext import tasks
 from discord import app_commands
 from cogs.base import BaseCog, can_act_as, has_admin_role, is_booster_or_admin, server
 from cogs.orders import (

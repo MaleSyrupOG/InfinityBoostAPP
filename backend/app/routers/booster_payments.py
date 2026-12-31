@@ -3,7 +3,7 @@ import logging
 import json
 from uuid import UUID
 from datetime import datetime, timedelta
-from fastapi import APIRouter, Depends, Header, HTTPException, Query, BackgroundTasks, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, BackgroundTasks, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import case, select, func, or_, and_
 from sqlalchemy.orm import selectinload
@@ -19,13 +19,13 @@ from app.services.booster_payouts import (
     what_it_pays, what_opens_it,
 )
 from app.middleware import rate_limit_payment_mutations, verify_bot_key, whose_address
-from app.services.auth import ACCOUNT_IS_SUSPENDED, get_current_user, get_admin_user, has_role
+from app.services.auth import ACCOUNT_IS_SUSPENDED, get_current_user, has_role
 from app.permissions import discord_admin, discord_permission, refuse_to_pay_oneself, require_permission, MANAGE_PAYMENTS
 from app.services.audit_service import log_audit_event
 from app.services.bot_webhook import tell_bot
 from app.services.gold_by_mail import ForTheAddon, LeftOut, payouts_by_mail
 from app.models.audit import AuditAction, AuditLog
-from app.models.user import User, UserRole
+from app.models.user import User
 from app.models.booster_payment import BoosterPayment, PaymentStatus, generate_payment_code, _utc_now_naive
 from app.models.order import Order, OrderBooster, PaymentStatus as OrderPaymentStatus
 from app.models.raid import RaidRun

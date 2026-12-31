@@ -18,6 +18,7 @@ from app.services.audit_service import log_audit_event
 from app.services.character_service import (
     others_who_have,
     get_character_by_discord_id,
+    same_character,
     link_character,
     verify_character,
     admin_link_character,
@@ -93,6 +94,7 @@ class CharacterResponse(BaseModel):
 
 class AdminLinkResponse(CharacterResponse):
     taken_from: list[str]  # the Discord ID of whoever had it, who has none now. The bot tells them
+    payouts_taken_from: list[str]  # and of whoever was only paid with it: their payouts go to the one that they linked
 
 
 # --- Endpoints ---
@@ -154,16 +156,24 @@ async def admin_link_character_endpoint(
     admin: User = discord_permission(MANAGE_USERS),
     db: AsyncSession = Depends(get_db),
 ):
-    """Admin override: link or replace a character, always verified. Whoever else had it loses it."""
+    """Admin override: link or replace a character, always verified. Whoever else had it, or was paid with it, loses it."""
     refuse_to_touch(data.discord_id, admin)
     others = await others_who_have(db, data.discord_id, data.character_name, data.character_realm, data.region)
     for other in others:
         refuse_to_touch(other.discord_id, admin, "This character is linked to")
+    taken_from, payouts_taken_from = [], []
     for other in others:
-        await unlink_character(db, other.discord_id)
+        character, details = f"{other.character_name}-{other.character_realm}", {"source": "discord", "given_to": data.discord_id}
+        if same_character(f"{data.character_name}-{data.character_realm}", character):
+            await unlink_character(db, other.discord_id)
+            taken_from.append(other.discord_id)
+        else:  # only their payouts go to it: they keep the one that they linked
+            character, details = f"{other.payout_name}-{other.payout_realm}", {**details, "was": "payout character"}
+            await set_payment_alt(db, other.discord_id, None, None)
+            payouts_taken_from.append(other.discord_id)
         await log_audit_event(
-            db, AuditAction.CHARACTER_UNLINKED, admin, resource_type="character", resource_id=other.discord_id,
-            resource_name=f"{other.character_name}-{other.character_realm}", details={"source": "discord", "given_to": data.discord_id},
+            db, AuditAction.CHARACTER_UNLINKED, admin, resource_type="character", resource_id=other.discord_id, resource_name=character,
+            details=details,
         )
     char = await admin_link_character(
         db,
@@ -178,7 +188,9 @@ async def admin_link_character_endpoint(
         resource_name=f"{char.character_name}-{char.character_realm}", details={"source": "discord"},
     )
     logger.info("Admin-linked character: %s", char.id)
-    return AdminLinkResponse(**CharacterResponse.model_validate(char).model_dump(), taken_from=[other.discord_id for other in others])
+    return AdminLinkResponse(
+        **CharacterResponse.model_validate(char).model_dump(), taken_from=taken_from, payouts_taken_from=payouts_taken_from,
+    )
 
 
 @router.post("/payment-alt", response_model=CharacterResponse)
@@ -187,7 +199,7 @@ async def set_payment_alt_endpoint(
     db: AsyncSession = Depends(get_db),
     _: bool = Depends(verify_bot_key),
 ):
-    """Set or clear payment alt character. Pass null names to clear."""
+    """Set or clear payment alt character. Pass null names to clear. Rejects the one of somebody else."""
     char = await set_payment_alt(
         db,
         discord_id=data.discord_id,
@@ -207,10 +219,9 @@ async def unlink_character_endpoint(
 ):
     """Remove a character link (admin use)."""
     refuse_to_touch(discord_id, admin)
-    char = await get_character_by_discord_id(db, discord_id)
+    char = await unlink_character(db, discord_id)
     if not char:
         raise HTTPException(status_code=404, detail="No character linked for this user")
-    await unlink_character(db, discord_id)
     await log_audit_event(
         db, AuditAction.CHARACTER_UNLINKED, admin, resource_type="character", resource_id=discord_id,
         resource_name=f"{char.character_name}-{char.character_realm}", details={"source": "discord"},

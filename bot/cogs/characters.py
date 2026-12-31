@@ -11,7 +11,6 @@ import time
 import aiohttp
 import discord
 from addon_codes import TOKEN, code_of
-from discord.ext import commands
 from cogs.base import BaseCog, has_admin_role, refused
 from discord import app_commands
 from roll_embed import local_time
@@ -232,6 +231,7 @@ class CharactersCog(BaseCog):
                         value=f"Type this in WoW:\n```\n/ib unlock {unlock_code}\n```",
                         inline=False,
                     )
+                    embed.add_field(name="Payouts Go To", value=f"**{linked_character(body, 'payout')}**", inline=False)
                     embed.set_footer(
                         text="After unlocking, all InfinityBoost addon features will be available."
                     )
@@ -409,9 +409,9 @@ class CharactersCog(BaseCog):
                     embed.add_field(
                         name="Status", value="Verified (admin)", inline=True
                     )
-                    others = body.get("taken_from") or []
-                    if others:
-                        embed.add_field(name="Taken From", value=", ".join(f"<@{one}>" for one in others), inline=False)
+                    others, paid = body.get("taken_from") or [], body.get("payouts_taken_from") or []
+                    if others or paid:
+                        embed.add_field(name="Taken From", value=", ".join(f"<@{one}>" for one in (*others, *paid)), inline=False)
                     await interaction.followup.send(embed=embed, ephemeral=True)
 
                     # DM the target user with unlock code
@@ -432,6 +432,7 @@ class CharactersCog(BaseCog):
                                   "ask the admin to link you again.",
                             inline=False,
                         )
+                        dm_embed.add_field(name="Payouts Go To", value=f"**{linked_character(body, 'payout')}**", inline=False)
                         await user.send(embed=dm_embed)
                     except NOT_SENT as e:
                         logger.warning("Could not send %s their unlock code: %s", user.id, e)
@@ -442,6 +443,8 @@ class CharactersCog(BaseCog):
                         )
                     for one in others:
                         await self._tell_who_lost_it(interaction, one, linked_character(body))
+                    for one in paid:
+                        await self._tell_who_lost_it(interaction, one, linked_character(body), only_paid=True)
                 else:
                     logger.error("Admin link failed: %s", resp.status)
                     await refused(interaction, await SharedAPIClient._answer_or_reason(resp), "Failed to link character.")
@@ -449,7 +452,7 @@ class CharactersCog(BaseCog):
             logger.warning("Admin link API error: %s", e)
             await interaction.followup.send(
                 "The API did not answer, so the character may be linked already. Use the command again to get its code. If somebody else had it, "
-                "the Audit Log of the website says who: tell them that they have no character now.", ephemeral=True,
+                "the Audit Log of the website says who: tell them that it is not theirs now.", ephemeral=True,
             )
         except Exception as e:
             logger.error("Admin link error: %s", e)
@@ -458,23 +461,30 @@ class CharactersCog(BaseCog):
             )
 
 
-    async def _tell_who_lost_it(self, interaction: discord.Interaction, discord_id: str, character: str) -> None:
-        """A character is of one person. The admin reads it if they cannot be told."""
+    async def _tell_who_lost_it(
+        self, interaction: discord.Interaction, discord_id: str, character: str, *, only_paid: bool = False,
+    ) -> None:
+        """A character is of one person. The admin reads it if they cannot be told. `only_paid`: they had linked another one, and only their
+        payouts went to this."""
+        what_now = (
+            "so your payouts do not go to it now: they go to the character that you linked. Use `/set-payout-alt` in the server to choose "
+            "another one." if only_paid else
+            "so you have no character now. Use `/link-character` in the server to link another one: your invites and your payouts go to it."
+        )
         try:
             person = await self.bot.fetch_user(int(discord_id))
             await person.send(embed=discord.Embed(
                 title="Character Linked to Another Account",
-                description=(
-                    f"An admin has linked **{character}** to another account, so you have no character now. Use `/link-character` in the "
-                    "server to link another one: your invites and your payouts go to it. If it is yours, talk to an admin."
-                ),
+                description=f"An admin has linked **{character}** to another account, {what_now} If it is yours, talk to an admin.",
                 color=discord.Color.orange(),
             ))
         except NOT_SENT as e:
             logger.warning("Could not tell %s that their character is of somebody else now: %s", discord_id, e)
-            await interaction.followup.send(
-                f"Could not DM <@{discord_id}>, who had **{character}** and has no character now. Tell them.", ephemeral=True,
+            had = (
+                f"whose payouts went to **{character}** and go to the character that they linked now" if only_paid
+                else f"who had **{character}** and has no character now"
             )
+            await interaction.followup.send(f"Could not DM <@{discord_id}>, {had}. Tell them.", ephemeral=True)
 
     # ------------------------------------------------------------------
     # /set-payout-alt — choose the character that receives the payouts

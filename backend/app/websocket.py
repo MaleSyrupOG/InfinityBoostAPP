@@ -1,18 +1,21 @@
 import asyncio
 import logging
-from fastapi import WebSocket, WebSocketDisconnect
+from fastapi import WebSocket
 from typing import Dict, Iterable, Set
-import json
 
 from app.config import get_settings
 from app.metrics import ACTIVE_WEBSOCKETS
-from app.middleware import counted_as
+from app.middleware import RouteRateLimiter, counted_as
 
 logger = logging.getLogger(__name__)
 
 # Who a broadcast reaches unless the caller narrows it. Customers only get the
 # messages addressed to them.
 STAFF_ROLES = frozenset({"admin", "booster", "advertiser"})
+
+# How many times each page of an address can come in a minute. One that comes back by itself after a restart waits longer each time, and tries
+# seven times in the first minute (LONGEST_WAIT_MS in useWebSocket.ts). The rest is for whoever loads it again and again.
+TIMES_A_MINUTE = 12
 
 
 class ConnectionManager:
@@ -25,6 +28,11 @@ class ConnectionManager:
         settings = get_settings()
         self.MAX_CONNECTIONS_PER_IP: int = settings.live_pages_per_address
         self.MAX_CONNECTIONS_PER_USER: int = settings.live_pages_per_person
+        # The ones that each address has opened in the last minute, as every other limit counts them
+        self.opened = RouteRateLimiter(requests_per_minute=TIMES_A_MINUTE * settings.live_pages_per_address)
+        # How many were refused since the last line about them in the log, and what writes the next one
+        self.refused = 0
+        self.says_refused: asyncio.TimerHandle | None = None
         # Map of Discord id -> set of websocket connections
         self.active_connections: Dict[str, Set[WebSocket]] = {}
         # Connections that have not said yet who they are. They have places of their
@@ -53,19 +61,22 @@ class ConnectionManager:
     async def open(self, websocket: WebSocket) -> bool:
         """Count a connection that opens, before anybody accepts it or knows whose it is.
 
-        False if its address has too many: it is closed, and one that was not
-        accepted never opens. Whoever opens one also calls `disconnect`. With no
+        False if its address has too many, or has opened too many in a minute:
+        it is closed, and one that was not accepted never opens. Whoever opens
+        one also calls `disconnect`. With no
         place left for the ones that nobody knows, the one that has waited
         longest leaves its own: a page says who it is as soon as it opens
         (`is_of_somebody`).
         """
-        # Enforce per-IP limit, as the limits of the requests count it
+        # Enforce per-IP limits, as the limits of the requests count it
         client_ip = counted_as(websocket)
         ip_count = self._ip_connections.get(client_ip, 0)
-        if ip_count >= self.MAX_CONNECTIONS_PER_IP:
+        if ip_count >= self.MAX_CONNECTIONS_PER_IP or self.opened.seconds_to_wait(client_ip):
+            self._count_as_refused()
             await websocket.close(code=1008)  # Policy Violation
             return False
 
+        self.opened.count(client_ip)
         self._ip_connections[client_ip] = ip_count + 1
         self._counted[websocket] = client_ip
         self.broadcast_connections.add(websocket)
@@ -78,6 +89,16 @@ class ConnectionManager:
             leaves.add_done_callback(self._leaving.discard)
         ACTIVE_WEBSOCKETS.set(self._total_count())
         return True
+
+    def _count_as_refused(self) -> None:
+        """The log does not have them one by one (logging_config.leave_out_refused): a minute after the first one, it says how many."""
+        self.refused += 1
+        if not self.says_refused:
+            self.says_refused = asyncio.get_running_loop().call_later(60, self._say_how_many_were_refused)
+
+    def _say_how_many_were_refused(self) -> None:
+        logger.info("Live connections refused in a minute: %d. Their address has too many open, or has opened too many", self.refused)
+        self.refused, self.says_refused = 0, None
 
     def is_of_somebody(self, websocket: WebSocket) -> bool:
         """A connection has brought a good token. It is not of nobody any more, so no other one takes its place while its account is looked

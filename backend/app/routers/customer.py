@@ -18,8 +18,8 @@ from app.models.user import User
 from app.models.order import Order, OrderStatus
 from app.models.customer import Review, SavedCharacter, OrderProgress
 from app.models.marketing import (
-    CustomerLoyaltyTier, CustomerLoyaltyTierConfig, CustomerTierHistory, normalize_customer_tier,
-    CustomerMilestone, CustomerMilestoneConfig, CustomerMilestoneAchievement,
+    CustomerLoyaltyTierConfig, CustomerTierHistory, normalize_customer_tier,
+    CustomerMilestoneConfig, CustomerMilestoneAchievement,
     normalize_milestone,
 )
 from app.services.bot_webhook import tell_bot
@@ -35,7 +35,7 @@ from app.services.referral_service import (
 )
 from app.services.badge_service import compute_badges, compute_trust_score, get_category_counts, get_booster_ob_stats
 from app.services.customer_milestone_service import (
-    get_customer_achievements, check_and_award_milestones, apply_milestone_reward,
+    check_and_award_milestones, apply_milestone_reward,
 )
 
 
@@ -1234,7 +1234,6 @@ async def get_booster_reviews(
     db: AsyncSession = Depends(get_db),
 ):
     """Get paginated public reviews for a specific booster."""
-    from app.models.user import UserRole
     from app.models.service import Service
     from app.redis import redis_client
 

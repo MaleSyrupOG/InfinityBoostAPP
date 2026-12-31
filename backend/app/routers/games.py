@@ -14,7 +14,6 @@ from app.upload_validation import validate_image_upload
 from app.models.game import Game
 from app.models.service import Service
 from app.schemas.game import GameCreate, GameUpdate, GameResponse
-from app.services.auth import get_admin_user
 from app.permissions import require_permission, MANAGE_CATALOG
 from app.models.user import User
 from app.wording import counted

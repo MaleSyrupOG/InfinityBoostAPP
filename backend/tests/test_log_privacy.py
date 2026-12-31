@@ -199,13 +199,29 @@ async def test_the_path_of_a_live_connection_is_written_with_a_length():
     server.addHandler(handler)
     try:
         with _application_log():
-            server.info('%s - "WebSocket %s" 403', "10.0.0.1:1", "/ws/" + "a" * 7000)
+            server.info('%s - "WebSocket %s" [accepted]', "10.0.0.1:1", "/ws/" + "a" * 7000)
             server.info("Uvicorn running on %s://%s:%d (Press CTRL+C to quit)", "http", "0.0.0.0", 8000)
     finally:
         server.removeHandler(handler)
     long, listens = out.getvalue().splitlines()
-    assert long == '10.0.0.1:1 - "WebSocket /ws/' + "a" * (LONGEST_PATH - 4) + '…" 403'
+    assert long == '10.0.0.1:1 - "WebSocket /ws/' + "a" * (LONGEST_PATH - 4) + '…" [accepted]'
     assert listens == "Uvicorn running on http://0.0.0.0:8000 (Press CTRL+C to quit)"
+
+
+async def test_only_what_is_counted_of_the_refused_connections_is_left_out():
+    """websocket.py counts the ones of its own path. One that comes to another path is of something that is set wrong, and it is seen."""
+    server, out = logging.getLogger("uvicorn.error"), io.StringIO()
+    handler = logging.StreamHandler(out)
+    server.addHandler(handler)
+    try:
+        with _application_log():
+            for path in ("/ws/orders", "/ws/orders?x=1", "/orders", "/api/ws/orders"):
+                server.info('%s - "WebSocket %s" 403', "10.0.0.1:1", path)
+                server.info("connection rejected (%d %s)", 403, "Forbidden")
+                server.info("connection closed")
+    finally:
+        server.removeHandler(handler)
+    assert out.getvalue().splitlines() == [f'10.0.0.1:1 - "WebSocket {path}" 403' for path in ("/orders", "/api/ws/orders")]
 
 
 # ------------------------------------------------------------------------------- the requests

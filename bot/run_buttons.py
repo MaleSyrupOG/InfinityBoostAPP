@@ -452,6 +452,8 @@ def table_embed(page: dict) -> discord.Embed:
     # Not the ones that are reserved, but for the gold that goes back of them once the run is closed
     if payments := [_payment(one) for one in page.get("seats") or () if not one["is_reserved"] or one["to_give_back"]]:
         embed.add_field(name="Payments", value=_as_many(payments, FIELD, "on the website"), inline=False)
+    if page.get("cannot_cancel"):  # they have a seat in it, and it is late for that seat
+        embed.add_field(name="For Another Admin", value=page["cannot_cancel"], inline=False)
     return embed
 
 
@@ -485,7 +487,8 @@ class TableView(PagedMenu):
         if self.page["can_choose_leader"] and self.page.get("version"):  # an admin of the orders
             if status == "scheduled":
                 buttons += [("Seats", style.secondary, self.seats), ("Move", style.secondary, self.move)]
-            if status == "scheduled" or status == "reported" and self.page["report"] and not self.page["report"]["bosses_killed"]:
+            no_boss_died = status == "reported" and self.page["report"] and not self.page["report"]["bosses_killed"]
+            if (status == "scheduled" or no_boss_died) and not self.page.get("cannot_cancel"):
                 buttons.append(("Cancel the run", style.danger, self.cancel))
         if status == "scheduled" and "cannot_start" in self.page:
             buttons.append(("Start", style.success, self.start))
@@ -583,10 +586,14 @@ class MoveModal(discord.ui.Modal):
             return
         run, changes = self.page["run"], {"version": self.page["version"]}
         changes["start_at"] = start.isoformat()
+        what_it_gives = (
+            "You have a seat in it, so you can only delay it, 3 hours at most: with another date it could be cancelled again."
+            if self.page.get("cannot_cancel") else
+            "After more than 3 hours of delay, or with an earlier date, its customers can cancel and get everything back."
+        )
         await interaction.response.edit_message(
             content=f"**{_name(self.page)}** starts {local_time(changes['start_at'], 'F')}, and not {local_time(run['start_at'], 'F')}. Everybody "
-            "who is in it hears it. After more than 3 hours of delay, or with an earlier date, its customers can cancel and get everything back. "
-            "Is it right?",
+            f"who is in it hears it. {what_it_gives} Is it right?",
             embed=None,
             view=SureView("Yes, move it", lambda event: event.client.shared_api.move_run(run["number"], event.user.id, changes), self.page, self.classes),
         )

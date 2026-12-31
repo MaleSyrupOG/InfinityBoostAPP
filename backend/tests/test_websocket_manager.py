@@ -239,6 +239,14 @@ async def test_how_many_an_address_and_a_person_can_have_is_a_setting(monkeypatc
     assert (await _join(manager, "222", ["booster"], host="10.8.8.8")).closed == []
 
 
+@pytest.mark.parametrize("pages, a_minute", [(5, 60), (20, 240)])
+async def test_how_many_an_address_opens_in_a_minute_goes_with_how_many_it_has(pages, a_minute, monkeypatch):
+    """After a restart a page tries seven times in the first minute, and each one that is open can do it."""
+    monkeypatch.setattr(get_settings(), "live_pages_per_address", pages)
+
+    assert ConnectionManager().opened.limit == a_minute
+
+
 async def test_each_person_has_their_own_connections():
     """By the address that the limits of the requests use."""
     manager = ConnectionManager()

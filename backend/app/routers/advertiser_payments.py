@@ -8,7 +8,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import Row, and_, func, or_, select
 from sqlalchemy.orm import selectinload
 import logging
-import secrets
 from pydantic import BaseModel, ConfigDict, Field
 
 logger = logging.getLogger(__name__)

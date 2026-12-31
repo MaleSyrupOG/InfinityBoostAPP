@@ -6,7 +6,6 @@ from uuid import UUID
 from datetime import datetime
 from app.models.order import Region
 from app.models.service import MAX_QUANTITY, MAX_RAID_PLAYERS, MIN_RAID_PLAYERS, ServiceCategory, OptionType
-from app.schemas.game import GameResponse
 from app.schemas.raid import PriceList, RaidPriceResponse, check_raid
 from app.schemas.team import TeamRoles, TeamSize, check_roles
 from app.validation import Name, validate_dict_size

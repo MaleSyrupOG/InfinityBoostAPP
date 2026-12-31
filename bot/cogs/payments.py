@@ -1,12 +1,10 @@
 import logging
 
 import discord
-from discord.ext import commands
 
 import looks
 from cogs.base import BaseCog
 from discord import app_commands
-from config import Config
 
 logger = logging.getLogger(__name__)
 

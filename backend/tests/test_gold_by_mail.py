@@ -95,9 +95,9 @@ def with_them(made):  # noqa: F811
 
 @pytest.fixture
 def character(db_session):
-    async def link(who: User, name: str, **alt) -> None:
+    async def link(who: User, name: str, region: str = "eu", **alt) -> None:
         db_session.add(BoosterCharacter(
-            discord_id=who.discord_id, character_name=name, character_realm="Argent Dawn", region="eu", faction="horde", **alt,
+            discord_id=who.discord_id, character_name=name, character_realm="Argent Dawn", region=region, faction="horde", **alt,
         ))
         await db_session.commit()
     return link
@@ -132,7 +132,8 @@ async def test_each_order_is_a_mail_with_its_code(side, his_list, with_them, pla
         for order, gold in ((whole, 80_000), (part, 30_000))
     ]
     assert (answer["total"], answer["left_out"], len(answer["how"])) == (110_000, [], 3)
-    assert "/ib gold-list" in answer["how"][0] and "hour" in answer["how"][2]
+    assert answer["how"][0] == "In the game, with a character in EU, open a mailbox, type /ib gold-list and paste this code."
+    assert "hour" in answer["how"][2]
 
 
 async def test_a_cancelled_order_is_handed_over_whole(his_list, with_them, places):  # noqa: F811
@@ -194,6 +195,23 @@ async def test_a_list_has_fifty_at_most(his_list, with_them, places):  # noqa: F
 
     assert [mail["what"] for mail in answer["mails"]] == [order.order_number for order in orders[:50]]
     assert [row["why"] for row in answer["left_out"]] == ["A list has 50 mails at most. Copy another one after these"] * 2
+
+
+async def test_a_list_is_for_one_region(his_list, with_them, places, db_session):  # noqa: F811
+    """The game sends them all from where whoever pastes it is playing, and there the other names are of somebody else."""
+    db_session.add(_receiver({**VAULT, "region": "us"}))
+    here = await with_them()
+    there = await with_them(region=Region.US, created_at=_now() + timedelta(minutes=1))
+
+    answer = await his_list()
+
+    assert ([mail["what"] for mail in answer["mails"]], len(_list(answer)), answer["total"]) == ([here.order_number], 1, 80_000)
+    assert answer["left_out"] == [{
+        "what": there.order_number, "gold": 80_000, "why": "It is gold of US, and a list is for one region. Copy another one after these"}]
+    here.handed_over_at = _now()
+    await db_session.commit()
+    for answer in (await his_list(), await his_list(order=there.order_number)):
+        assert [mail["what"] for mail in answer["mails"]] == [there.order_number] and "with a character in US," in answer["how"][0]
 
 
 # --------------------------------------------------------------------------------------------- the list of an admin
@@ -278,6 +296,30 @@ async def test_who_has_a_name_that_the_game_cannot_have_is_left_out(kind, opened
         for who, gold, name in (("Bruno", 1_000, "-Bruno-Ragnaros"), ("Nadia", 1_002, "Nadia-Draenor-Argent Dawn"), ("Carla", 1_003, "Carla-R x"))]
 
 
+@pytest.mark.parametrize("kind", KINDS)
+async def test_who_has_no_character_where_the_gold_is_is_left_out(kind, opened, us, bought, customer_user, account, character, as_user):  # noqa: F811
+    """What they did in America is paid in America, where the character with that name is of somebody else. A list is for one region."""
+    here, there = [await bought(customer_user, region=region) for region in (Region.EU, Region.US)]
+    nadia, carla = await account("Nadia", "booster", "advertiser"), await account("Carla", "booster", "advertiser")
+    for who, region in ((us.boris, "EU"), (us.bruno, "eu"), (nadia, "us"), (carla, "us")):
+        await character(who, who.discord_username, region=region)
+    for gold, (who, orders) in enumerate((
+        (us.boris, [here]), (us.bruno, [there]), (us.bruno, [here, there]), (nadia, [there]), (nadia, [here]), (carla, []),
+    ), 1_000):
+        await opened(kind, who, gold, *(order.id for order in orders), created_at=_now() + timedelta(minutes=gold - 1_000))
+
+    answer = await _ok(as_user(us.goldie).get(f"/addon/payouts/{kind}"))
+
+    assert [(mail["to"], mail["gold"]) for mail in _list(answer)] == [("Boris-Argent Dawn", 1_000)]
+    in_eu, in_us = [f"Their character is in {one}, and this pays orders of {other}: trade it there, or correct it with /admin-link in Discord"
+                    for one, other in (("EU", "US"), ("US", "EU"))]
+    another = "It is gold of US, and a list is for one region. Copy another one after these"
+    assert {(row["what"], row["gold"], row["why"]) for row in answer["left_out"]} == {
+        ("Bruno", 1_001, in_eu), ("Bruno", 1_002, in_eu), ("Nadia", 1_003, another), ("Nadia", 1_004, in_us),
+        ("Carla", 1_005, another),  # of before a payout named its orders: it is where they are
+    }
+
+
 async def test_a_character_that_receives_gold_with_such_a_name_is_left_out_too(his_list, with_them, places, db_session):  # noqa: F811
     order = await with_them()
     places.vault.character_name = "-Goldvault"
@@ -319,6 +361,45 @@ async def test_the_export_leaves_out_a_name_that_the_game_cannot_have(export, ow
     assert (seen["to_open"], seen["left_out"]) == ([], [{
         "order_number": number, "boosters": ["Boris"],
         "reason": "without a character that the game can have. They change it with /set-payout-alt"}])
+
+
+async def test_the_export_looks_at_where_the_order_was(export, open_them, owes, us, account, character, db_session):  # noqa: F811
+    """The gold of one region does not go to another."""
+    nadia = await account("Nadia")
+    await character(us.boris, "Boris")
+    await character(nadia, "Nadia", region="us")
+    asked = [await owes(who, gold) for who, gold in ((us.boris, 10_000), (us.boris, 5_000), (nadia, 7_000))]
+    here, there, hers = await _numbers(db_session, *asked)
+    await db_session.execute(update(Order).where(Order.order_number.in_([there, hers])).values(region=Region.US))
+
+    seen = await export(here, there, hers)
+
+    assert {(one["name"], one["to"], one["amount"]) for one in seen["to_open"]} == {
+        ("Boris", "Boris-Argent Dawn", 10_000), ("Nadia", "Nadia-Argent Dawn", 7_000)}
+    left_out = [{
+        "order_number": there, "boosters": ["Boris"],
+        "reason": "with a character in EU, and this is gold of US: pay it in Booster Payouts, or correct it with /admin-link"}]
+    assert seen["left_out"] == left_out
+
+    first = await open_them(seen)  # each list is for one region
+    assert (len(first["mails"]), [row["why"] for row in first["left_out"]]) == (1, [
+        f"It is gold of {'US' if first['mails'][0]['what'] == 'Boris' else 'EU'}, and a list is for one region. Copy another one after these"])
+    assert [mail["to"] for mail in (await open_them(await export(hers)))["mails"]] == ["Nadia-Argent Dawn"]
+
+
+async def test_the_export_looks_at_every_order_of_an_open_payout(export, open_them, owes, us, character, db_session):  # noqa: F811
+    """It is one mail, so it waits whole, whichever of its orders is asked for."""
+    await character(us.boris, "Boris")
+    here, there = await _numbers(db_session, await owes(us.boris, 10_000), await owes(us.boris, 5_000))
+    await open_them(await export(here, there))
+    assert [one["amount"] for one in (await export(here))["open_already"]] == [15_000]
+    await db_session.execute(update(Order).where(Order.order_number == there).values(region=Region.US))
+
+    for number in (here, there):
+        seen = await export(number)
+        assert (seen["to_open"], seen["open_already"], seen["left_out"]) == ([], [], [{
+            "order_number": number, "boosters": ["Boris"],
+            "reason": "with a character in EU, and their open payout has gold of US: pay it in Booster Payouts, or correct it with /admin-link"}])
 
 
 async def _numbers(db_session, *asked: dict) -> list[str]:

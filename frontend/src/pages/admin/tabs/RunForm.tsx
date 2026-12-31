@@ -188,8 +188,11 @@ export default function RunForm({ offers, run, isCopy = false, onSaved, onCancel
         <input id={`${id}-start`} type="datetime-local" className="input" value={start} onChange={(e) => setStart(e.target.value)} disabled={isReserved} required />
       </Field>
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-        <Field label="Cancel for the gold until, hours before" id={`${id}-cancel`} note={cancelUntil && formatMoment(cancelUntil)}>
-          <input id={`${id}-cancel`} type="number" className="input" min={0} step="any" value={cancelHours} onChange={(e) => setCancelHours(e.target.value)} required />
+        <Field
+          label="Cancel for the gold until, hours before" id={`${id}-cancel`}
+          note={edited?.cannot_cancel ? 'You have a seat in it: another admin, or the owner, changes this.' : cancelUntil && formatMoment(cancelUntil)}
+        >
+          <input id={`${id}-cancel`} type="number" className="input" min={0} step="any" value={cancelHours} onChange={(e) => setCancelHours(e.target.value)} disabled={!!edited?.cannot_cancel} required />
         </Field>
         <Field label="The sales close, hours before" id={`${id}-sales`} note={salesCloseAt && formatMoment(salesCloseAt)}>
           <input id={`${id}-sales`} type="number" className="input" min={0} step="any" value={salesHours} onChange={(e) => setSalesHours(e.target.value)} required />

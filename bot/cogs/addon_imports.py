@@ -9,7 +9,6 @@ import logging
 from datetime import datetime, timezone
 
 import discord
-from discord.ext import commands
 from cogs.base import BaseCog, is_booster_advertiser_or_admin
 from discord import app_commands
 from config import Config

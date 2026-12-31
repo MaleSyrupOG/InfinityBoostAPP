@@ -28,7 +28,7 @@ from app.schemas.order import (
     RecommendedOrderResponse,
 )
 from app.services import assignment_service
-from app.services.auth import get_booster_or_admin, has_role
+from app.services.auth import get_booster_or_admin
 from app.services.bot_webhook import tell_ticket
 from app.services.notification_service import notify_booster_assigned, notify_order_status_change
 from app.services.team_sync import tell_customer

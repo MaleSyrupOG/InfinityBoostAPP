@@ -1682,8 +1682,8 @@ async def _who_opens(websocket: WebSocket) -> tuple[User, dict] | None:
 async def websocket_orders(websocket: WebSocket):
     """WebSocket endpoint for real-time order updates.
 
-    The limits of the address are looked at first: a page over them is never
-    accepted. One that is has to send ``{"type": "auth", "token": "<JWT>"}``
+    The limits of the address are looked at first, how many it has open and
+    how many it opened in a minute: a page over them is never accepted. One that is has to send ``{"type": "auth", "token": "<JWT>"}``
     as the first frame, and until then a newer one can take its place.
     The token is validated and the DB is queried to verify the user exists
     and is not banned.  Only after successful authentication is the connection added to the broadcast manager, so

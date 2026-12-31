@@ -1,9 +1,10 @@
 import asyncio
 import logging
+import re
 from datetime import datetime, timezone
 
 import discord
-from discord.ext import commands, tasks
+from discord.ext import tasks
 from addon_text import FIELD
 from apply_form import SPECIALTIES, open_form
 from cogs.base import BaseCog, has_admin_role, is_admin, refused, server
@@ -200,7 +201,7 @@ class AppReviewButton(discord.ui.DynamicItem[discord.ui.Button],
         self.application_id = application_id
 
     @classmethod
-    async def from_custom_id(cls, interaction: discord.Interaction, item: discord.ui.Button, match: __import__('re').Match):
+    async def from_custom_id(cls, interaction: discord.Interaction, item: discord.ui.Button, match: re.Match):
         return cls(action=match.group("action"), application_id=match.group("app_id"))
 
     async def callback(self, interaction: discord.Interaction):
@@ -504,7 +505,7 @@ class AdvAppReviewButton(discord.ui.DynamicItem[discord.ui.Button],
         self.application_id = application_id
 
     @classmethod
-    async def from_custom_id(cls, interaction: discord.Interaction, item: discord.ui.Button, match: __import__('re').Match):
+    async def from_custom_id(cls, interaction: discord.Interaction, item: discord.ui.Button, match: re.Match):
         return cls(action=match.group("action"), application_id=match.group("app_id"))
 
     async def callback(self, interaction: discord.Interaction):

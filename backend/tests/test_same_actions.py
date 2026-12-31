@@ -370,7 +370,7 @@ async def test_who_is_in_an_order_exports_it(export, playing, person, db_session
 
     for who in (booster_user, mate, advertiser_user, admin_user, boss):
         read = await _ok(export(order, who.discord_id))
-        assert (read["order_number"], read["service_name"]) == (order.order_number, "Mythic+ 10 Carry")
+        assert (read["order_number"], read["service_name"], read["region"]) == (order.order_number, "Mythic+ 10 Carry", "eu")
         assert (read["character_name"], read["character_realm"]) == ("ExpiryTest", "Silvermoon")
         assert {one["discord_id"]: one["role"] for one in read["boosters"]} == {booster_user.discord_id: "lead", mate.discord_id: "tank"}
 

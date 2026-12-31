@@ -14,7 +14,7 @@ from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.database import Base
-from app.models.order import Faction
+from app.models.order import Faction, Region
 from app.validation import is_in_the_game
 
 
@@ -52,7 +52,7 @@ class BoosterCharacter(Base):
     linked_by: Mapped[str] = mapped_column(
         String(10), default=LinkedBy.SELF.value
     )
-    # Optional payment alt — if set, payouts go here instead of main character
+    # Optional payment alt — if set, payouts go here instead of main character. It is in the same region
     payment_character_name: Mapped[str | None] = mapped_column(
         String(50), nullable=True
     )
@@ -92,6 +92,10 @@ class BoosterCharacter(Base):
     def gets_gold(self) -> bool:
         """The same, of the one that gets the payouts."""
         return is_in_the_game(self.payout_name, self.payout_realm)
+
+    def is_in(self, region: Region) -> bool:
+        """Is it there? In another region its name is of somebody else, and no gold gets from one to another."""
+        return self.region.lower() == region.value
 
     @property
     def names(self) -> list[str]:

@@ -13,7 +13,7 @@ logger = logging.getLogger(__name__)
 
 from app.middleware import rate_limit_orders, rate_limit_uploads
 from app.database import get_db
-from app.models.user import User, UserRole
+from app.models.user import User
 from app.models.order import Order, OrderStatus, BoostStep, ActorType, Faction, Region
 from app.models.service import Service
 from app.models.customer_experience import STEP_INFO, OrderFavorite, OrderScreenshot

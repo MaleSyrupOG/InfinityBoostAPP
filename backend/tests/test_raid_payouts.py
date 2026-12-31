@@ -290,6 +290,17 @@ async def test_a_run_is_exported_whole(closed, night, ana, bea, export, opens, c
         (night["name"], "sent, and not confirmed yet", ["Ana"]), (night["name"], "already paid", ["Bea"])]
 
 
+async def test_who_has_no_character_where_the_run_was_is_left_out(closed, night, ana, bea, export, character):  # noqa: F811
+    await closed()
+    await character(ana, "Cruzada")
+    await character(bea, "Mago", region="us")
+
+    seen = await export(night["name"])
+
+    assert [one["name"] for one in seen["to_open"]] == ["Ana"]
+    assert _why_left_out(seen) == [(night["name"], "with a character in US, and this is gold of EU: pay it in Booster Payouts, or correct it with /admin-link", ["Bea"])]
+
+
 async def test_a_suspended_account_is_said_in_the_export_too(closed, night, ana, bea, export, opens, character, db_session):  # noqa: F811
     """Before it is opened, and before its mail goes out if it was open already. The admin decides, as on the web."""
     await closed()

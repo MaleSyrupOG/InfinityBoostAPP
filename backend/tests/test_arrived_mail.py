@@ -25,7 +25,7 @@ from sqlalchemy import func, select, update
 from app.config import get_settings
 from app.models.booster_character import BoosterCharacter
 from app.models.customer import Referral
-from app.models.order import Order, OrderStatus
+from app.models.order import Order, OrderStatus, Region
 from app.models.transaction import PaymentMethod, Transaction, TransactionType
 from app.models.user import User
 from app.permissions import GOLD_OF_YOUR_OWN
@@ -188,6 +188,22 @@ async def test_who_gave_it_is_known_by_the_character(how, look, with_them, place
         assert [one["given_by"] for one in row["outcomes"]] == ["advertiser", "customer"]
     else:
         assert (row["given_by"], row["tick"], row["notes"]) == ("advertiser", True, [])
+
+
+@pytest.mark.parametrize("sender", ["Brunobank-Ragnaros", "Brunito-Argent Dawn", "Brunopay-Quel'Thalas"], ids=["they collect with it", "linked", "for payouts"])
+async def test_a_character_is_theirs_in_its_region(sender, look, with_them, places, us, db_session):  # noqa: F811
+    """A mail does not say its region, so it is the one of its order. Whoever has the same name in another one is somebody else."""
+    db_session.add(BoosterCharacter(
+        discord_id=us.bruno.discord_id, character_name="Brunito", character_realm="Argent Dawn", region="eu", faction="horde",
+        payment_character_name="Brunopay", payment_character_realm="Quel'Thalas",
+    ))
+    await db_session.commit()
+
+    here, there = await look(mail(await with_them(), 80_000, sender), mail(await with_them(region=Region.US), 80_000, sender))
+
+    assert (here["given_by"], here["tick"]) == ("advertiser", True)
+    assert (there["given_by"], there["tick"], there["notes"]) == (
+        None, False, [f"{sender} is not a character of Bruno that we know. Say who gave it."])
 
 
 @pytest.mark.parametrize("values, gold, doubt", [

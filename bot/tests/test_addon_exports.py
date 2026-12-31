@@ -23,8 +23,10 @@ PEOPLE = {ORDER: "all_invite_targets", ROSTER: "players", WHISPER: "targets"}
 @pytest.fixture
 def export(fake_bot):
     """Run the command for these orders. Each one has a buyer and a booster of its own, or all of them the booster `who`. `plays`: the faction of
-    who boosts, None if nobody said it."""
-    async def run(command, orders: str, known: int, linked=True, buyer="Buyer", booster="Booster", plays="horde", odd=(), who=None):
+    who boosts, None if nobody said it. `in_us`: the orders that are not in EU, where the characters are. `alone`: the ones without a booster."""
+    async def run(
+        command, orders: str, known: int, linked=True, buyer="Buyer", booster="Booster", plays="horde", odd=(), who=None, in_us=(), alone=(),
+    ):
         run.asked = []
 
         def get(url, params=None):
@@ -33,14 +35,15 @@ def export(fake_bot):
             n = int("".join(filter(str.isdigit, number)) or 0)
             if what == "characters":
                 character = {"character_name": f"{booster}{n}", "character_realm": "Twisting Nether", "faction": "horde", "known_faction": plays,
-                             "in_the_game": n not in odd}
+                             "in_the_game": n not in odd, "region": "eu"}
                 return FakeReply(200, character) if linked else FakeReply(404, {})
             if not 0 < n <= known:
                 return FakeReply(404, {"detail": "Order not found"})
             assert number.endswith("/export") and params == {"discord_id": "1"}
             return FakeReply(200, {
                 "character_name": f"{buyer}{n}", "character_realm": "Argent Dawn", "faction": "alliance", "service_name": "Mythic+ 10",
-                "boosters": [{"discord_id": str(who or n), "discord_username": f"somebody-with-a-long-name-{who or n}"}],
+                "region": "us" if n in in_us else "eu",
+                "boosters": [] if n in alone else [{"discord_id": str(who or n), "discord_username": f"somebody-with-a-long-name-{who or n}"}],
             })
 
         said = []
@@ -152,6 +155,58 @@ async def test_a_name_that_the_game_cannot_have_is_left_out(command, others, exp
         assert message["content"] == f"There is nobody to invite. {why}."
 
 
+@pytest.mark.parametrize("command, others", [(ORDER, ["Buyer1", "Buyer2"]), (ROSTER, None)], ids=["order", "roster"])
+async def test_who_has_no_character_where_the_order_is_is_left_out(command, others, export):
+    """In another region their name is of somebody else, who would get the invite."""
+    message, fields = await export(command, _numbers(2), known=2, in_us={1, 2}, who=3)
+
+    why = (
+        "Booster3-Twisting Nether, of somebody-with-a-long-name-3, is in EU and the order in US: invite the one that they play there by hand, or an "
+        "admin corrects it with /admin-link"
+    )
+    if others:
+        assert [one["name"] for one in _said(message, fields)[PEOPLE[command]]] == others and fields["Not Exported"] == why
+    else:
+        assert message["content"] == f"There is nobody to invite. {why}."
+
+
+@ALL
+async def test_a_text_is_for_one_region(command, export, fake_api):
+    """Whoever pastes it plays in one of them, and there the names of the other are of somebody else."""
+    fake_api.responses["get_run_crew"] = _page(region="us")
+
+    message, fields = await export(command, "WOW-0001,WOW-0002,RUN-12", known=2, in_us={2})
+
+    assert fields["Not Exported"] == "WOW-0002 is in US and WOW-0001 in EU: export it apart, RUN-12 is in US and WOW-0001 in EU: export it apart"
+    people = {one["name"].partition("-")[0] for one in _said(message, fields)[PEOPLE[command]]}
+    assert people == {ORDER: {"Buyer1", "Booster1"}, ROSTER: {"Booster1"}, WHISPER: {"Buyer1"}}[command]
+    assert fields["Import"].startswith("In WoW, in EU: `/ib ")
+    if command is not WHISPER:
+        assert _said(message, fields)["order_numbers" if command is ORDER else "orders"] == ["WOW-0001"]
+
+    _, fields = await export(command, "RUN-12,WOW-0002,WOW-0001", known=2, in_us={2})
+    assert "WOW-0001 is in EU and RUN-12 in US: export it apart" in fields["Not Exported"] and "WOW-0002 is in" not in fields["Not Exported"]
+    assert fields["Import"].startswith("In WoW, in US: `/ib ")
+
+
+@ALL
+async def test_a_run_that_gives_nobody_does_not_choose_the_region(command, export, fake_api):
+    """Nobody of it is in the text, so the order that comes after it is not left out for its sake."""
+    fake_api.responses["get_run_crew"] = _page(crew=GOES if command is WHISPER else [], customers=[], region="us")
+
+    message, fields = await export(command, "RUN-12,WOW-0001", known=1)
+
+    assert "Not Exported" not in fields and fields["Import"].startswith("In WoW, in EU: ")
+    assert [one["name"].partition("-")[0] for one in _said(message, fields)[PEOPLE[command]]] == {
+        ORDER: ["Booster1", "Buyer1"], ROSTER: ["Booster1"], WHISPER: ["Buyer1"]}[command]
+
+
+async def test_nor_does_an_order_that_nobody_boosts_yet(export):
+    message, fields = await export(ROSTER, "WOW-0001,WOW-0002", known=2, in_us={1}, alone={1})
+
+    assert "Not Exported" not in fields and [one["name"] for one in _said(message, fields)["players"]] == ["Booster2"]
+
+
 @pytest.mark.parametrize("command", [ORDER, ROSTER], ids=lambda command: command.name)
 async def test_each_reason_is_said_once(command, export, fake_api):
     """The same booster in several orders, and a run that somebody wrote twice."""
@@ -194,9 +249,12 @@ STARTS = "Hi! The Venomous Abyss Heroic is about to start. Please accept the gro
 CREW = [{"name": "Cruzada", "realm": "Draenor", "role": "tank"}, {"name": "Mago", "realm": "Twisting Nether", "role": "rdps"}]
 
 
-def _page(crew=GOES, customers=CUSTOMERS, status="scheduled") -> dict:
+def _page(crew=GOES, customers=CUSTOMERS, status="scheduled", region="eu") -> dict:
     """GET /bot/raids/12/crew, of what these commands read."""
-    return {"run": {"name": "RUN-12", "status": status, "service": {"name": "The Venomous Abyss Heroic"}}, "crew": crew, "customers": customers}
+    return {
+        "run": {"name": "RUN-12", "status": status, "region": region, "service": {"name": "The Venomous Abyss Heroic"}},
+        "crew": crew, "customers": customers,
+    }
 
 
 def _said(message: dict, fields: dict) -> dict:

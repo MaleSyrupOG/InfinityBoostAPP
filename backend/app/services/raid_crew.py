@@ -29,7 +29,7 @@ from app.services.raid_pay import GoesBack, goes_back, share_of
 from app.services.raid_runs import (
     IS_OVER, STARTS_BEFORE, WHILE_THEY_GO, as_public, comes, has_a_seat, how_it_is, is_coming, linked_character, lock_run, log_run,
     may_not_be_invited, name_leader, new_leader, out_of, people_in, places_left, read_runs, refuse_other_faction, run_of_number, signups_of,
-    why_not_play,
+    who_else_cancels, why_not_play,
 )
 from app.wow_classes import CLASSES, check_spec, role_of
 
@@ -521,6 +521,7 @@ async def crew_of(db: AsyncSession, number: int, who: User) -> RunCrew:
         ) if run.report_version and goes else None,
         objection=mine.objection if mine else None, can_object=mine is not None and raid_night.can_object(run, mine),
         closing=await raid_night.closing_of(db, run, by=who) if of_orders and run.status == "reported" else None,
+        cannot_cancel=(await who_else_cancels(db, [run], who)).get(run.id) if of_orders else None,
     )
 
 

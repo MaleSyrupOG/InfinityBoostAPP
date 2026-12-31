@@ -15,7 +15,7 @@ from app.middleware import _extract_client_ip, whose_address
 from app.models.user import User
 from app.models.order import (
     Order, OrderStatus, ActorType, BoostStep,
-    OrderBooster, BoosterRole, OrderBoosterStatus, AssemblyStatus,
+    OrderBooster, OrderBoosterStatus, AssemblyStatus,
     FORMER_BOOSTER_STATUSES, TransitionType, _utc_now_naive,
 )
 from app.models.service import Service

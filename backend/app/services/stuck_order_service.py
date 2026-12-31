@@ -9,7 +9,7 @@ Identifies orders that haven't progressed within expected timeframes:
 import logging
 from datetime import timedelta
 
-from sqlalchemy import select, and_, or_, func
+from sqlalchemy import select, and_, or_
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 

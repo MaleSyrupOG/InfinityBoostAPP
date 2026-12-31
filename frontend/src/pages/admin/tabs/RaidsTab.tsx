@@ -20,6 +20,16 @@ import RunForm from './RunForm'
 
 type Open = { run?: AdminRun; isCopy?: boolean }
 
+const SHORT_DELAY = 3 * 3_600_000
+
+/** An admin with a seat in the run that is late to be cancelled only delays it a little: with another date it could be cancelled again. The API
+ *  counts several delays together. */
+const canMoveTo = (run: AdminRun, date: string): boolean => {
+  if (!run.cannot_cancel) return true
+  const later = Date.parse(date) - utcDate(run.start_at).getTime()  // the field is on their clock
+  return later >= 0 && later <= SHORT_DELAY
+}
+
 function RunCard({ run, onOpen, onMove, onCancel }: {
   run: AdminRun; onOpen: (open: Open) => void; onMove: () => void; onCancel: () => void
 }) {
@@ -37,7 +47,7 @@ function RunCard({ run, onOpen, onMove, onCancel }: {
         <StatusBadge kind="run" status={run.status} />
       </div>
       <p className="font-semibold">{formatMoment(run.start_at)}</p>
-      {isScheduled && utcDate(run.start_at) <= new Date() && <p className="text-sm text-yellow-400">Its time has come. Start it on its page, move it or cancel it.</p>}
+      {isScheduled && utcDate(run.start_at) <= new Date() && <p className="text-sm text-yellow-400">Its time has come. Start it on its page{run.cannot_cancel ? '.' : ', move it or cancel it.'}</p>}
       <dl className="text-sm grid grid-cols-[auto_1fr] gap-x-3 gap-y-1">
         <dt className="text-gray-400">Seats</dt><dd>{run.seats_taken} of {run.seats}</dd>
         <dt className="text-gray-400">Boosters</dt><dd>{run.spots_taken} of {run.boosters}{run.roles && ` · ${rolesText(run.roles)}`}</dd>
@@ -65,8 +75,9 @@ function RunCard({ run, onOpen, onMove, onCancel }: {
         {isScheduled && <button type="button" aria-label={`Edit ${run.name}`} className={`${action} text-wow-gold`} onClick={() => onOpen({ run })}>Edit</button>}
         <button type="button" aria-label={`Copy ${run.name}`} className={`${action} text-wow-gold`} onClick={() => onOpen({ run, isCopy: true })}>Copy run</button>
         {isScheduled && <button type="button" aria-label={`Move ${run.name}`} className={`${action} text-wow-gold`} onClick={onMove}>Move run</button>}
-        {isScheduled && <button type="button" aria-label={`Cancel ${run.name}`} className={`${action} text-red-400`} onClick={onCancel}>Cancel run</button>}
+        {isScheduled && !run.cannot_cancel && <button type="button" aria-label={`Cancel ${run.name}`} className={`${action} text-red-400`} onClick={onCancel}>Cancel run</button>}
       </div>
+      {run.cannot_cancel && <p className="text-sm text-gray-400">{run.cannot_cancel}</p>}
     </article>
   )
 }
@@ -178,11 +189,12 @@ export default function RaidsTab() {
         title={target?.what === 'cancel' ? `Cancel ${target.run.name}` : `Move ${target?.run.name}`}
         message={target?.what === 'cancel'
           ? `Cancel the run of ${target.run.service.name}, ${formatMoment(target.run.start_at)}? It is final. Everybody in it hears it, and its page and its message in Discord will say it.${target.run.seats_taken ? ` ${target.run.seats_taken === 1 ? 'The customer gets' : `The ${target.run.seats_taken} customers get`} everything back: the balance at once, and the gold when an admin returns it.` : ''}`
+          : target?.run.cannot_cancel ? 'You have a seat in it, so you can only delay it, 3 hours at most: with another date it could be cancelled again. Everybody in it hears it.'
           : `The limit to cancel and the close of the sales keep their distance from the new date. Everybody in it hears it.${target?.run.seats_taken ? ' Its customers get 48 hours at least to cancel for their gold, until the sales close. A delay of up to 3 hours does not give them that again.' : ''}`}
         confirmLabel={target?.what === 'cancel' ? 'Cancel run' : 'Move run'}
         cancelLabel={target?.what === 'cancel' ? 'Keep it' : 'Cancel'}
         variant={target?.what === 'cancel' ? 'danger' : 'warning'}
-        isReady={target?.what === 'cancel' || (!!date && date !== (target ? fieldTime(target.run.start_at) : ''))}
+        isReady={!target || target.what === 'cancel' || !!date && date !== fieldTime(target.run.start_at) && canMoveTo(target.run, date)}
         isPending={change.isPending}
       >
         {target?.what === 'move' && (

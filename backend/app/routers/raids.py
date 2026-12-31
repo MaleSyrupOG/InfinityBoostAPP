@@ -68,7 +68,7 @@ async def _save(db: AsyncSession, run: RaidRun, by: User, tasks: BackgroundTasks
 async def list_admin_runs(
     ended: bool = False, admin: User = require_permission(MANAGE_ORDERS), db: AsyncSession = Depends(get_db),
 ):
-    return AdminRuns(runs=await raid_runs.listed_for_admins(db, ended=ended))
+    return AdminRuns(runs=await raid_runs.listed_for_admins(db, admin, ended=ended))
 
 
 @admin_router.get("/form", response_model=RunForm)
@@ -86,7 +86,7 @@ async def _save_and_follow(db: AsyncSession, run: RaidRun, by: User, tasks: Back
 async def _saved(db: AsyncSession, run: RaidRun, admin: User, tasks: BackgroundTasks) -> AdminRun:
     number = run.number
     await _save_and_follow(db, run, admin, tasks)
-    answer, = await raid_runs.admin_runs(db, [await raid_runs.run_of_number(db, number)])  # again: its seats were read without its raid
+    answer, = await raid_runs.admin_runs(db, [await raid_runs.run_of_number(db, number)], admin)  # again: its seats were read without its raid
     await db.commit()  # it only read: Discord is told after the answer, which can take seconds, and needs no connection
     return answer
 

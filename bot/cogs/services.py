@@ -4,7 +4,6 @@ from collections.abc import Callable
 
 import aiohttp
 import discord
-from discord.ext import commands
 from cogs.base import BaseCog
 from discord import app_commands
 from config import Config

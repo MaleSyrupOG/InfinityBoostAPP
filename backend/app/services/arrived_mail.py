@@ -23,7 +23,7 @@ from app.models.user import User
 from app.permissions import is_their_own
 from app.schemas.transaction import TransactionCreate
 from app.services.addon_codes import COPPER, MOST, ArrivedCode, ArrivedMail, Name
-from app.services.character_service import get_character_by_discord_id, same_character
+from app.services.character_service import is_character_of, same_character
 from app.services.collected_orders import never_arrived, summaries
 from app.services.commission_service import kept_of
 from app.services.ledger import Written, announce_written, write_down
@@ -199,11 +199,11 @@ async def _again(db: AsyncSession, order_id: UUID) -> Order:
         .where(Order.id == order_id).execution_options(populate_existing=True))
 
 
-async def _is_a_character_of(db: AsyncSession, advertiser: User, sender: str) -> bool:
-    """The ones that they collect with, and the ones that they linked in Discord."""
-    collects_with = [row.full_name for row in await db.scalars(select(GoldReceiver).where(GoldReceiver.advertiser_id == advertiser.id))]
-    linked = await get_character_by_discord_id(db, advertiser.discord_id)
-    return same_character(sender, *collects_with, *(linked.names if linked else ()))
+async def _is_from_its_advertiser(db: AsyncSession, order: Order, sender: str) -> bool:
+    """The ones that they collect with, and the ones that they linked in Discord. Where the order is: in another region they are of others."""
+    collects_with = [row.full_name for row in await db.scalars(
+        select(GoldReceiver).where(GoldReceiver.advertiser_id == order.advertiser_id, GoldReceiver.region == order.region))]
+    return same_character(sender, *collects_with) or await is_character_of(db, order.advertiser.discord_id, sender, order.region)
 
 
 def _what_is_odd(order: Order, gold: int) -> str | None:
@@ -232,7 +232,7 @@ async def _look(db: AsyncSession, order_id: UUID, mail: ArrivedMail, row: MailSe
         row.doubts.append("It is your own order.")
     if not advertiser:
         row.given_by = "customer"
-    elif await _is_a_character_of(db, advertiser, mail.sender):
+    elif await _is_from_its_advertiser(db, order, mail.sender):
         row.given_by = "advertiser"
     else:
         row.notes.append(f"{mail.sender} is not a character of {advertiser.discord_username} that we know. Say who gave it.")

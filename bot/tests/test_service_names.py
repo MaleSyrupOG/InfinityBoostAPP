@@ -492,6 +492,7 @@ async def test_the_character_that_somebody_linked(command, args, world):
     saved = {
         **HIS, "region": "eu", "faction": "horde", "verified": True, "linked_by": "self", "verified_at": None,
         "payment_character_name": HIS["character_name"], "payment_character_realm": HIS["character_realm"],
+        "payout_name": HIS["character_name"], "payout_realm": HIS["character_realm"],
     }
     world.bot.api_client = SimpleNamespace(session=SimpleNamespace(**{
         verb: lambda *args, **kwargs: FakeReply(200, saved) for verb in ("get", "post")

@@ -15,7 +15,7 @@ const PEOPLE = {
 };
 
 const at = (hours: number) => new Date(Date.now() + hours * 3_600_000).toISOString().slice(0, 19);
-const HOW = ['In the game, open a mailbox, type /ib gold-list and paste this code.', 'The addon asks once before it sends anything.', 'Then bring back the code. A mail can take an hour to arrive.'];
+const HOW = ['In the game, with a character in EU, open a mailbox, type /ib gold-list and paste this code.', 'The addon asks once before it sends anything.', 'Then bring back the code. A mail can take an hour to arrive.'];
 const LIST = {
   code: `[IBGold:1]${'QUJD'.repeat(300)}`, total: 110000, how: HOW, left_out: [{ what: 'WOW-0015', gold: 20000000, why: 'It is more than a mail takes, which is 9,999,999g: trade it' }],
   mails: [{ what: 'WOW-0012', to: VAULT, gold: 80000, subject: 'PAY-7F3K9Q2M' }, { what: 'WOW-0013', to: VAULT, gold: 30000, subject: 'PAY-8G4M2R5N' }],

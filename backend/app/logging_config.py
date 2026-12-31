@@ -15,7 +15,7 @@ import json
 import logging
 import re
 from datetime import datetime, timezone
-from typing import Callable, Sequence
+from typing import Callable
 
 
 def _hide_ipv6(found: re.Match[str]) -> str:
@@ -152,6 +152,18 @@ def redact_request(record: logging.LogRecord) -> bool:
     return True
 
 
+# What Uvicorn writes of a live connection that it refuses: whose it was, and two lines with nothing of it. The last one is of any connection
+OF_A_REFUSED_ONE = ('%s - "WebSocket %s" 403', "connection rejected (%d %s)", "connection closed")
+
+
+def leave_out_refused(record: logging.LogRecord) -> bool:
+    """Logging filter for the live connections that are refused: somebody who opens one after the other would fill the log. websocket.py says how
+    many there are of its path. One of any other path is still written, with whose it was: a proxy can send them to the wrong one."""
+    if record.levelno > logging.INFO or record.msg not in OF_A_REFUSED_ONE:
+        return True
+    return record.msg == OF_A_REFUSED_ONE[0] and not str(record.args[1]).startswith("/ws/orders")
+
+
 class PIIRedactionFilter(logging.Filter):
     """Logging filter that scrubs PII from log records in-place.
 
@@ -225,7 +237,7 @@ def setup_logging(debug: bool = False) -> None:
     own, so its logger gets :func:`redact_exception`. Its other messages,
     like the address it listens on, stay as they are. The one with the
     requests gets :func:`redact_request`, and so does the first one, which
-    writes the live connections.
+    writes the live connections, without the ones that are refused.
 
     .. note::
         This function does **not** touch the audit file handler
@@ -255,6 +267,7 @@ def setup_logging(debug: bool = False) -> None:
     root.handlers.clear()
     root.addHandler(handler)
 
-    logging.getLogger("uvicorn.error").addFilter(redact_exception)
+    for one in (redact_exception, leave_out_refused):
+        logging.getLogger("uvicorn.error").addFilter(one)
     for name in ("uvicorn.error", "uvicorn.access"):
         logging.getLogger(name).addFilter(redact_request)

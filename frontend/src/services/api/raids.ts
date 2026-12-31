@@ -157,6 +157,8 @@ export interface AdminRun extends Omit<RaidRun, 'seats_left' | 'sales' | 'sale' 
   /** Somebody has bought a seat at any time, or a booster signed up: some things do not change since then. */
   bought: boolean
   signed_up: boolean
+  /** Why another admin has to: whoever asks has a seat in it, and it is late for that seat. Null: they can. */
+  cannot_cancel?: string | null
 }
 
 export interface RunData {
@@ -318,6 +320,8 @@ export interface RunCrew extends RunForBooster {
   can_object?: boolean
   /** Only for the admins, once it has its report. */
   closing?: RunClosing | null
+  /** For the admins too, as in AdminRun. */
+  cannot_cancel?: string | null
 }
 
 /** A seat before the run is closed: what goes back of it, and why. */

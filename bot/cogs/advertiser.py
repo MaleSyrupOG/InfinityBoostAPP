@@ -4,7 +4,6 @@ import re
 
 import discord
 import looks
-from discord.ext import commands
 from cogs.base import BaseCog, has_admin_role, refused
 from cogs.orders import receiver
 from discord import app_commands

@@ -1,7 +1,6 @@
 """Marketing service for bundles, flash sales and affiliates."""
 import logging
 import uuid
-import secrets
 from collections.abc import Sequence
 
 logger = logging.getLogger(__name__)
@@ -13,7 +12,7 @@ from sqlalchemy.orm import selectinload
 
 from app.models.marketing import (
     Bundle, BundleItem, FlashSale,
-    Affiliate, AffiliateReferral, AffiliateEarning, AffiliatePayout,
+    Affiliate, AffiliateReferral, AffiliateEarning,
     AffiliateTier, AFFILIATE_TIERS,
 )
 from app.models.order import Order

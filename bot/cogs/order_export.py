@@ -12,7 +12,6 @@ from urllib.parse import quote
 
 import aiohttp
 import discord
-from discord.ext import commands
 from addon_codes import addon_code
 from addon_text import FIELD, WHICH, add_import_text
 from cogs.base import BaseCog, has_admin_role
@@ -60,15 +59,46 @@ class RunPeople(NamedTuple):
     unnamed: list[str]  # a booster writes it when they sign up, and an admin can name a leader who did not
     over: str | None  # why nobody is called to it any more, or None
     may_apply: frozenset[str]  # the factions that its leader may not be able to invite
+    region: str | None
 
     def whisper(self, one: dict) -> dict:
         return _whisper(one, f"{self.raid} is about to start.", may_apply=one.get("faction") in self.may_apply)
 
 
-def _not_a_name(character: dict, booster: dict) -> str:
-    """Why somebody is not exported. It was linked before anybody looked at the names."""
-    name = f"{character['character_name']}-{character['character_realm']}"
-    return f"The game has no character called {name}, of {booster.get('discord_username')}. An admin changes it with /admin-link"
+def _why_not(character: dict, booster: dict, region: str | None) -> str | None:
+    """Why somebody is not exported: it was linked before anybody looked at the names, or it is not where the order is. None: they are."""
+    name = f"{character['character_name']}-{character['character_realm']}, of {booster.get('discord_username')}"
+    if character.get("in_the_game") is False:
+        return f"The game has no character called {name}. An admin changes it with /admin-link"
+    if region and (theirs := character.get("region")) and theirs.lower() != region:
+        return (
+            f"{name}, is in {theirs.upper()} and the order in {region.upper()}: invite the one that they play there by hand, or an admin corrects "
+            "it with /admin-link"
+        )
+    return None
+
+
+class OneRegion:
+    """Whoever pastes a text plays in one region, and there the names of the others are of somebody else. It is the one of the first order."""
+
+    def __init__(self) -> None:
+        self.first: tuple[str, str] | None = None
+        self.apart: list[str] = []
+
+    def why_not(self, number: str, region: str | None) -> str | None:
+        """Why this order or run does not go in the same text. None: it does. One that gives nobody to it has no region here."""
+        if not region:
+            return None
+        self.first = self.first or (number, region)
+        if region == self.first[1]:
+            return None
+        self.apart.append(number)
+        return f"{number} is in {region.upper()} and {self.first[0]} in {self.first[1].upper()}: export it apart"
+
+    @property
+    def in_wow(self) -> str:
+        """Where the text is pasted: the addon does not know where its names are."""
+        return f"In WoW, in {self.first[1].upper()}" if self.first else "In WoW"
 
 
 def _listed(names: list[str], limit: int = FIELD, each: int = 40) -> str:
@@ -137,13 +167,13 @@ class OrderExportCog(BaseCog):
         except Exception:
             return None
 
-    async def _resolve_booster_name(self, booster: dict, left_out: list[str]) -> dict | None:
+    async def _resolve_booster_name(self, booster: dict, region: str | None, left_out: list[str]) -> dict | None:
         """Resolve booster to {name, realm} from linked character or fallback. `left_out`: who cannot be invited, and why."""
         did = booster.get("discord_id") or booster.get("booster_discord_id")
         if did:
             ch = await self._get_character(did)
-            if ch and ch.get("in_the_game") is False:
-                left_out.append(_not_a_name(ch, booster))
+            if ch and (why := _why_not(ch, booster, region)):
+                left_out.append(why)
                 return None
             if ch:
                 return _with_faction({"name": ch["character_name"], "realm": ch["character_realm"]}, ch.get("known_faction"))
@@ -167,7 +197,7 @@ class OrderExportCog(BaseCog):
             page["run"]["service"]["name"], [named(one, one["role"]) for one in page["crew"] if one["character_name"]],
             [named(one, "customer") for one in page["customers"] or ()], [one["name"] for one in page["crew"] if not one["character_name"]],
             None if status in ("scheduled", "in_progress") else f"{page['run']['name']} is {'cancelled' if status == 'cancelled' else 'over'}",
-            frozenset(page["run"].get("gets_in") or ()),
+            frozenset(page["run"].get("gets_in") or ()), page["run"].get("region"),
         )
 
     # ------------------------------------------------------------------
@@ -207,6 +237,7 @@ class OrderExportCog(BaseCog):
         without_character = []
         over = []
         not_found = []
+        place = OneRegion()
 
         for on in order_numbers:
             if run := _RUN.fullmatch(on):
@@ -216,6 +247,9 @@ class OrderExportCog(BaseCog):
                     continue
                 if going.over:
                     over.append(going.over)
+                    continue
+                if why := place.why_not(on, going.region if going.boosters or going.customers else None):
+                    over.append(why)
                     continue
                 has_run = True
                 all_boosters |= {_key(one): one for one in going.boosters}
@@ -228,13 +262,16 @@ class OrderExportCog(BaseCog):
             if not order:
                 not_found.append(on)
                 continue
+            if why := place.why_not(on, order.get("region")):
+                over.append(why)
+                continue
 
             buyer, whisper = _customer(order, char)
             all_buyers[_key(buyer)] = buyer
             whispers.setdefault(_key(buyer), whisper)
 
             for b in order["boosters"]:
-                resolved = await self._resolve_booster_name(b, over)
+                resolved = await self._resolve_booster_name(b, order.get("region"), over)
                 if resolved:
                     all_boosters[_key(resolved)] = resolved
 
@@ -249,7 +286,7 @@ class OrderExportCog(BaseCog):
 
         payload = {
             "version": 1,
-            "order_numbers": [one for one in order_numbers if one not in not_found],
+            "order_numbers": [one for one in order_numbers if one not in not_found and one not in place.apart],
             "all_invite_targets": [
                 {name: value for name, value in one.items() if name != "role"} for group in groups for one in group.values()],
             "targets": targets,
@@ -275,7 +312,7 @@ class OrderExportCog(BaseCog):
             embed.add_field(name="Not Exported", value=_listed(over, each=300), inline=False)
         if not_found:
             embed.add_field(name="Not Found", value=_listed(not_found), inline=False)
-        embed.add_field(name="Import", value="In WoW: `/ib order` and paste below.", inline=False)
+        embed.add_field(name="Import", value=f"{place.in_wow}: `/ib order` and paste below.", inline=False)
 
         attached = add_import_text(embed, "String", encoded, "ib_order.txt")
         await interaction.followup.send(embed=embed, ephemeral=True, **attached)
@@ -315,6 +352,7 @@ class OrderExportCog(BaseCog):
         without_character = []
         over = []
         not_found = []
+        place = OneRegion()
 
         for on in order_numbers:
             if run := _RUN.fullmatch(on):
@@ -325,6 +363,9 @@ class OrderExportCog(BaseCog):
                 if going.over:
                     over.append(going.over)
                     continue
+                if why := place.why_not(on, going.region if going.boosters or going.customers else None):
+                    over.append(why)
+                    continue
                 for one in (*going.boosters, *going.customers):
                     all_players.setdefault(_key(one), one)
                 without_character += going.unnamed
@@ -332,6 +373,9 @@ class OrderExportCog(BaseCog):
             order = await self._fetch_order(on, interaction.user)
             if not order:
                 not_found.append(on)
+                continue
+            if why := place.why_not(on, order.get("region") if order["boosters"] else None):
+                over.append(why)
                 continue
 
             for b in order["boosters"]:
@@ -343,8 +387,8 @@ class OrderExportCog(BaseCog):
                     continue
 
                 ch = await self._get_character(did)
-                if ch and ch.get("in_the_game") is False:
-                    over.append(_not_a_name(ch, b))
+                if ch and (why := _why_not(ch, b, order.get("region"))):
+                    over.append(why)
                 elif ch:
                     key = f"{ch['character_name']}-{ch['character_realm']}"
                     if key not in all_players:
@@ -373,7 +417,7 @@ class OrderExportCog(BaseCog):
 
         payload = {
             "version": 1,
-            "orders": [one for one in order_numbers if one not in not_found],
+            "orders": [one for one in order_numbers if one not in not_found and one not in place.apart],
             "players": list(all_players.values()),
         }
         encoded = addon_code("IBRoster", payload)
@@ -391,7 +435,7 @@ class OrderExportCog(BaseCog):
             embed.add_field(name="Not Exported", value=_listed(over, each=300), inline=False)
         if not_found:
             embed.add_field(name="Not Found", value=_listed(not_found), inline=False)
-        embed.add_field(name="Import", value="In WoW: `/ib roster`", inline=False)
+        embed.add_field(name="Import", value=f"{place.in_wow}: `/ib roster`", inline=False)
 
         attached = add_import_text(embed, "String", encoded, "ib_roster.txt")
         await interaction.followup.send(embed=embed, ephemeral=True, **attached)
@@ -429,6 +473,7 @@ class OrderExportCog(BaseCog):
         no_customers = []
         over = []
         not_found = []
+        place = OneRegion()
 
         for on in order_numbers:
             if run := _RUN.fullmatch(on):
@@ -439,6 +484,9 @@ class OrderExportCog(BaseCog):
                 if going.over:
                     over.append(going.over)
                     continue
+                if why := place.why_not(on, going.region if going.customers else None):
+                    over.append(why)
+                    continue
                 if not going.customers:
                     no_customers.append(on)
                 for one in going.customers:
@@ -447,6 +495,9 @@ class OrderExportCog(BaseCog):
             order = await self._fetch_order(on, interaction.user)
             if not order:
                 not_found.append(on)
+                continue
+            if why := place.why_not(on, order.get("region")):
+                over.append(why)
                 continue
 
             buyer, whisper = _customer(order, char)
@@ -477,7 +528,7 @@ class OrderExportCog(BaseCog):
             embed.add_field(name="Not Exported", value=_listed(over, each=300), inline=False)
         if not_found:
             embed.add_field(name="Not Found", value=_listed(not_found), inline=False)
-        embed.add_field(name="Import", value="In WoW: `/ib import` and paste below.", inline=False)
+        embed.add_field(name="Import", value=f"{place.in_wow}: `/ib import` and paste below.", inline=False)
 
         attached = add_import_text(embed, "String", encoded, "ib_whisper.txt")
         await interaction.followup.send(embed=embed, ephemeral=True, **attached)

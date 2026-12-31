@@ -3,7 +3,6 @@ import logging
 
 import discord
 import looks
-from discord.ext import commands
 from cogs.base import BaseCog, is_admin, refused
 from cogs.orders import add_how_to_pay, add_payment_deadline, asks_for_gold, sent_button
 from gold import (

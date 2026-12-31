@@ -19,22 +19,23 @@ from app.models.order import HandOverState, Order
 from app.models.user import User
 from app.permissions import NOBODY_PAYS_THEMSELVES, pays_themselves
 from app.services.addon_codes import MOST, MOST_IN_A_MAIL, Mail, RowOf, gold_code, row_of_order, subject_of
-from app.services.booster_payouts import characters_of, names_of, payout_order_ids, what_it_pays
+from app.services.booster_payouts import away_from, characters_of, names_of, payout_order_ids, regions_of, what_it_pays
 from app.services.collected_orders import hand_overs, named
 from app.services.gold_receivers import place
 from app.validation import is_in_the_game
 
 Kind = Literal["booster", "advertiser"]
 
-# What to do with a list, wherever it is copied
+# What to do with a list, wherever it is copied. The addon does not know where its names are
 HOW_TO_SEND = [
-    "In the game, open a mailbox, type /ib gold-list and paste this code.",
+    "In the game, with a character in {region}, open a mailbox, type /ib gold-list and paste this code.",
     "The addon says how much it sends and to whom, and asks once before it sends anything.",
     "Then bring back the code that it gives: press Paste the Code of the Addon on the website, or use /gold-sent in Discord. A mail can take "
     "an hour to arrive.",
 ]
 TOO_MUCH = f"It is more than a mail takes, which is {MOST_IN_A_MAIL:,}g: trade it"
 NEXT_LIST = f"A list has {MOST} mails at most. Copy another one after these"
+OF_ANOTHER_REGION = "It is gold of {}, and a list is for one region. Copy another one after these"
 NOT_IN_THE_GAME = "The game has no character called {}. "  # the addon takes a list whole or not at all, and with it the others would wait
 NO_CHARACTER = "They have no character. They need /link-character in Discord"
 
@@ -57,16 +58,22 @@ class ForTheAddon(BaseModel):
     mails: list[MailToSend]
     total: int
     left_out: list[LeftOut]
-    how: list[str] = HOW_TO_SEND
+    how: list[str]
 
 
-def _for_the_addon(mails: list[tuple[str, Mail]], left_out: list[LeftOut]) -> ForTheAddon:
-    """With as many as a list takes."""
+def _for_the_addon(found: list[tuple[str, str, Mail]], left_out: list[LeftOut]) -> ForTheAddon:
+    """With as many as a list takes, of one region: the game sends them all from where whoever pastes it is, and there the other names are of
+    somebody else."""
+    here = found[0][1] if found else None
+    left_out += [LeftOut(what=what, gold=mail.gold, why=OF_ANOTHER_REGION.format(region.upper())) for what, region, mail in found
+                 if region != here]
+    mails = [(what, mail) for what, region, mail in found if region == here]
     left_out += [LeftOut(what=what, gold=mail.gold, why=NEXT_LIST) for what, mail in mails[MOST:]]
     mails = mails[:MOST]
     return ForTheAddon(
         code=gold_code([mail for _, mail in mails]) if mails else None, left_out=left_out, total=sum(mail.gold for _, mail in mails),
         mails=[MailToSend(what=what, to=mail.to, gold=mail.gold, subject=mail.subject) for what, mail in mails],
+        how=[step.format(region=here.upper()) for step in HOW_TO_SEND] if here else [],
     )
 
 
@@ -104,7 +111,7 @@ async def hand_overs_by_mail(db: AsyncSession, advertiser: User, number: str | N
         elif view.left > MOST_IN_A_MAIL:
             left_out.append(LeftOut(what=order.order_number, gold=view.left, why=TOO_MUCH))
         elif view.left > 0:
-            mails.append((order.order_number, Mail(row_of_order(order), named(view.to), view.left, order.verification_code)))
+            mails.append((order.order_number, order.region.value, Mail(row_of_order(order), named(view.to), view.left, order.verification_code)))
     return _for_the_addon(mails, left_out)
 
 
@@ -135,6 +142,7 @@ async def payouts_by_mail(db: AsyncSession, admin: User, kind: Kind, only: Seque
     characters = await characters_of(db, list(people.values()))
     orders = {payout.id: payout_order_ids(payout) for payout in payouts}
     names = await names_of(db, (one for ids in orders.values() for one in ids))
+    where = await regions_of(db, names)
     mails, left_out = [], []
     for payout in payouts:
         who = people[payout.id]
@@ -148,11 +156,17 @@ async def payouts_by_mail(db: AsyncSession, admin: User, kind: Kind, only: Seque
             why = NO_CHARACTER
         elif not character.gets_gold:
             why = NOT_IN_THE_GAME.format(" ".join(to.split())) + "They change it with /set-payout-alt in Discord"
+        elif away := away_from(character, orders[payout.id], where):
+            why = (
+                f"Their character is in {character.region.upper()}, and this pays orders of {away.value.upper()}: trade it there, or correct it with "
+                "/admin-link in Discord"
+            )
         elif payout.amount > MOST_IN_A_MAIL:
             why = TOO_MUCH
         else:
             subject = subject_of(what_it_pays(sorted(names[one] for one in orders[payout.id] if one in names)))
-            mails.append((who.discord_username, Mail(RowOf(kind, payout=payout.id), to, payout.amount, subject)))
+            # One from before a payout named its orders goes where they are
+            mails.append((who.discord_username, character.region.lower(), Mail(RowOf(kind, payout=payout.id), to, payout.amount, subject)))
             continue
         left_out.append(LeftOut(what=who.discord_username, gold=payout.amount, why=why))
     return _for_the_addon(mails, left_out)

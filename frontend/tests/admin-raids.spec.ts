@@ -320,6 +320,31 @@ test('a run is moved and cancelled, and it asks before', async ({ page }) => {
   expect(server.sent[1]).toMatchObject({ path: '/admin/raids/12/cancel', body: { version: 3 } });
 });
 
+test('where an admin has a seat that can no longer be cancelled, another one cancels the run', async ({ page }) => {
+  const why = 'You have a seat in RUN-12 that can no longer be cancelled for gold. Another admin, or the owner, cancels the run, or gives it another date or another limit to cancel: you can only delay it, 3 hours at most';
+  const server = await open(page, '/admin/raids', { runs: [
+    { ...ADMIN_RUN, seats_taken: 1, cancel_until: inDays(-1), start_at: inDays(9, 12), cannot_cancel: why }, { ...ADMIN_RUN, number: 13, name: 'RUN-13', cannot_cancel: null },
+  ] });
+  await expect(card(page)).toContainText(why);
+  await expect(page.getByRole('button', { name: 'Cancel RUN-12' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Cancel RUN-13' })).toBeVisible();
+  await page.getByRole('button', { name: 'Edit RUN-12' }).click();
+  await expect(panel(page).getByLabel('Cancel for the gold until, hours before')).toBeDisabled();
+  await expect(panel(page).getByText('You have a seat in it: another admin, or the owner, changes this.')).toBeVisible();
+  await panel(page).getByRole('button', { name: 'Cancel', exact: true }).click();
+
+  await page.getByRole('button', { name: 'Move RUN-12' }).click();
+  const ask = page.getByRole('alertdialog'), date = ask.getByLabel(/New date, on your clock/), move = ask.getByRole('button', { name: 'Move run' });
+  await expect(ask).toContainText('You have a seat in it, so you can only delay it, 3 hours at most: with another date it could be cancelled again.');
+  for (const refused of [inDays(12), inDays(9, 11), inDays(9, 16)]) {
+    await date.fill(await inField(page, refused));
+    await expect(move).toBeDisabled();
+  }
+  await date.fill(await inField(page, inDays(9, 15)));
+  await move.click();
+  await expect.poll(() => server.sent.map((one) => one.path)).toEqual(['/admin/raids/12/move']);
+});
+
 test('a change that is refused says why, and the list is read again', async ({ page }) => {
   const server = await open(page, '/admin/raids', { refuse: 'RUN-12 has customers, so it cannot be cancelled' });
   await page.getByRole('button', { name: 'Cancel RUN-12' }).click();

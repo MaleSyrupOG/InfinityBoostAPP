@@ -16,7 +16,7 @@ from app.models.audit import AuditLog, AuditAction
 from app.models.game import Game
 from app.models.order import Order
 from app.models.service import Service
-from app.services.auth import get_current_user, get_admin_user
+from app.services.auth import get_current_user
 from app.permissions import require_permission, MANAGE_CATALOG
 from app.services.marketing_service import marketing_service
 from app.services.order_service import team_for

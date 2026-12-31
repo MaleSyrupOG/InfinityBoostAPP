@@ -1,7 +1,7 @@
 """Group assembly state machine for multi-booster orders."""
 import uuid
 from collections import Counter
-from datetime import datetime, timedelta, timezone
+from datetime import timedelta
 from typing import Iterable, TypedDict
 
 from sqlalchemy import and_, func, literal, or_, select, update

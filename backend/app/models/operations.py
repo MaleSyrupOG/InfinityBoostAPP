@@ -3,8 +3,8 @@ import uuid
 import enum
 from datetime import datetime, timezone
 from sqlalchemy import (
-    BigInteger, Column, String, Integer, Boolean, DateTime, Text, ForeignKey,
-    Enum as SQLEnum, JSON, UniqueConstraint
+    BigInteger, String, Integer, Boolean, DateTime, Text, ForeignKey,
+    Enum as SQLEnum, JSON
 )
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship

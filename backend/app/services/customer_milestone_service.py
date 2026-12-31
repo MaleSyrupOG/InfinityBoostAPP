@@ -18,7 +18,6 @@ from app.models.marketing import (
     CustomerMilestone,
     CustomerMilestoneConfig,
     CustomerMilestoneAchievement,
-    normalize_milestone,
     _utc_now_naive,
 )
 from app.models.user import User

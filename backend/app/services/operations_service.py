@@ -15,7 +15,7 @@ def _utc_now_naive() -> datetime:
     """
     return datetime.now(timezone.utc).replace(tzinfo=None)
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select, func, and_, or_, update, text
+from sqlalchemy import select, func, and_, or_, text
 from sqlalchemy.orm import selectinload
 
 from app.models.operations import (

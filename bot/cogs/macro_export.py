@@ -7,7 +7,6 @@ that boosters can import into the WoW addon.
 import re
 
 import discord
-from discord.ext import commands
 from addon_codes import addon_code
 from addon_text import add_import_text
 from cogs.base import BaseCog, has_admin_role, refused

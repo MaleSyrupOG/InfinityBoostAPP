@@ -6,7 +6,6 @@ from dataclasses import dataclass
 from fastapi import HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import String, case, cast, select, func, text
-from sqlalchemy.exc import IntegrityError
 from uuid import UUID
 from datetime import datetime, timedelta, timezone
 

@@ -29,6 +29,7 @@ from app.models.order import Faction, Order, OrderStatus, Region, _utc_now_naive
 from app.models.raid import BOTH, ENDED, IN_THE_RUN, TAKES_A_SEAT, WENT, RaidRun, RaidRunPrice, RaidSeat, RaidSignup
 from app.models.service import Service
 from app.models.user import User
+from app.owner import is_owner
 from app.schemas.raid import (
     AdminRun, FormBooster, FormRaid, LeaderResponse, PublicRun, RunEdit, RunForm, RunLeader, RunMove, RunRaid, RunSale, RunSeats,
     RunSellsResponse, RunVersion, RunWrite, SoldInRun,
@@ -558,6 +559,8 @@ async def edit_run(db: AsyncSession, number: int, data: RunEdit, admin: User) ->
         _refuse_past(data.start_at)
     if _dates(data) != (run.start_at, run.cancel_until, run.sales_close_at):
         _check_dates(*_dates(data))
+        if _dates(data)[1] > _utc_now_naive():
+            await _refuse_to_give_back_ones_own(db, run, admin)
     # Of another raid it keeps nothing: nobody has bought it
     lines = _lines(run.prices if raid.id == run.service_id else [], raid, data, people)
     leads = await new_leader(db, run, data.leader, data.boosters, signups, keep=data.keep_leader, written=data)
@@ -570,6 +573,31 @@ async def edit_run(db: AsyncSession, number: int, data: RunEdit, admin: User) ->
     if changes := {name: {"old": before[name], "new": value} for name, value in now.items() if before[name] != value}:
         await log_run(db, AuditAction.RAID_RUN_UPDATED, run, admin, {"changes": changes})
     return run
+
+
+async def who_else_cancels(db: AsyncSession, runs: Sequence[RaidRun], admin: User) -> dict[uuid.UUID, str]:
+    """The runs where this admin has a seat that its customer cannot cancel any more, with what they read where the button would be. Cancelling the
+    run, or giving everybody time to cancel again, is for another admin there, as cancelling that seat is (refuse_to_cancel_ones_own).
+    Not for the owner, who may be the only admin."""
+    now = _utc_now_naive()
+    late = [run for run in runs if (
+        run.cancel_until <= now if run.status == "scheduled" else run.status == "reported" and not run.bosses_killed)]
+    if not late or is_owner(admin.discord_id):
+        return {}
+    theirs = set(await db.scalars(select(Order.raid_run_id).where(
+        Order.raid_run_id.in_([run.id for run in late]), Order.status.in_(TAKES_A_SEAT),
+        or_(Order.customer_id == admin.id, Order.advertiser_id == admin.id),  # is_their_own
+    )))
+    or_moves_it = ", or gives it another date or another limit to cancel: you can only delay it, 3 hours at most"  # SHORT_DELAY
+    return {run.id: (
+        f"You have a seat in {run.name} that can no longer be cancelled for gold. Another admin, or the owner, cancels the run"
+        f"{or_moves_it if run.status == 'scheduled' else ''}"
+    ) for run in late if run.id in theirs}
+
+
+async def _refuse_to_give_back_ones_own(db: AsyncSession, run: RaidRun, admin: User) -> None:
+    if why := (await who_else_cancels(db, [run], admin)).get(run.id):
+        raise HTTPException(403, why)
 
 
 async def set_seats(db: AsyncSession, number: int, data: RunSeats, admin: User) -> RaidRun:
@@ -625,7 +653,9 @@ async def move_run(db: AsyncSession, number: int, data: RunMove, admin: User) ->
     elif is_short:  # nobody has lost anything yet: the limit goes with the run
         dates, run.agreed_start_at = (data.start_at, run.cancel_until + later, run.sales_close_at + later), data.start_at
     else:
-        dates, run.agreed_start_at = _with_another_date(run, data.start_at, now, has_customers), data.start_at
+        dates = _with_another_date(run, data.start_at, now, has_customers)
+        await _refuse_to_give_back_ones_own(db, run, admin)
+        run.agreed_start_at = data.start_at
         # Who could not come said it of the other date. With this one they decide again
         seats = select(Order.id).where(Order.raid_run_id == run.id)
         await db.execute(update(RaidSeat).where(RaidSeat.order_id.in_(seats), RaidSeat.is_absent).values(is_absent=False))
@@ -644,6 +674,7 @@ async def cancel_run(db: AsyncSession, number: int, data: RunVersion, admin: Use
         raise HTTPException(409, f"{run.name} has started: write its report first. If no boss died, it can be cancelled")
     if run.bosses_killed:
         raise HTTPException(409, f"A boss died in {run.name}, so it is closed with what goes back, and not cancelled")
+    await _refuse_to_give_back_ones_own(db, run, admin)
     run.status, run.ended_at = "cancelled", _utc_now_naive()
     run.version += 1
     await db.execute(
@@ -727,8 +758,8 @@ async def one_run(db: AsyncSession, number: int) -> PublicRun:
     return PublicRun(**(await as_public(db, [await run_of_number(db, number)]))[0])
 
 
-async def admin_runs(db: AsyncSession, runs: Sequence[RaidRun]) -> list[AdminRun]:
-    people = await people_in(db, runs)
+async def admin_runs(db: AsyncSession, runs: Sequence[RaidRun], admin: User) -> list[AdminRun]:
+    people, cannot_cancel = await people_in(db, runs), await who_else_cancels(db, runs, admin)
     led = [run.id for run in runs if run.leader_id]
     leaders = {
         signup.run_id: LeaderResponse(
@@ -754,18 +785,18 @@ async def admin_runs(db: AsyncSession, runs: Sequence[RaidRun]) -> list[AdminRun
                 ) for line in run.prices if line.is_active
             ],
             seats_taken=people[run.id].seats, spots_taken=people[run.id].spots, bought=people[run.id].was_bought,
-            signed_up=people[run.id].signed_up,
+            signed_up=people[run.id].signed_up, cannot_cancel=cannot_cancel.get(run.id),
         ) for run in runs
     ]
 
 
-async def listed_for_admins(db: AsyncSession, *, ended: bool) -> list[AdminRun]:
+async def listed_for_admins(db: AsyncSession, admin: User, *, ended: bool) -> list[AdminRun]:
     """The ones that are not over, the next one first, or the last ones that are."""
     if ended:
         return await admin_runs(db, await read_runs(
             db, RaidRun.status.in_(ENDED), order_by=(RaidRun.start_at.desc(), RaidRun.number.desc()), limit=LISTED,
-        ))
-    return await admin_runs(db, await read_runs(db, RaidRun.status.not_in(ENDED)))
+        ), admin)
+    return await admin_runs(db, await read_runs(db, RaidRun.status.not_in(ENDED)), admin)
 
 
 def _by_name(rows: Iterable) -> list:

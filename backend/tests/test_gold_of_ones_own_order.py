@@ -6,6 +6,7 @@ Covers:
 - The owner of the website can: they may be the only admin
 - What moves no gold stays: an order that a balance covers, one that is paid already, and cancelling while a customer could
 - Cancelling it once somebody has begun it, or a seat after the limit of its run, is for another admin too, also if it was taken back
+- And so is what gives back a seat of theirs after that limit: cancelling its whole run, or giving it another date or another limit
 - Who did an order, or led it, does not solve its dispute
 - Nobody is paid for having brought the customer of an order whose gold they wrote down, nor of a price that nobody else has looked at
 
@@ -26,14 +27,14 @@ from app.models.marketing import Affiliate, AffiliateEarning, AffiliateReferral
 from app.models.notification import Notification
 from app.models.operations import Dispute, DisputeCategory, DisputeStatus
 from app.models.order import BoosterRole, Order, OrderBooster, OrderBoosterStatus, OrderStatus
-from app.models.raid import RaidSignup
+from app.models.raid import RaidRun, RaidSignup
 from app.models.transaction import Transaction
 from app.models.user import User, UserRole
 from app.permissions import MANAGE_ORDERS, MANAGE_PAYMENTS
 from tests.test_friend_reward import account, web  # noqa: F401  fixtures
 from tests.test_raid_boosters import booster  # noqa: F401  a fixture
 from tests.test_raid_prices import buy, new_raid, raid  # noqa: F401  fixtures
-from tests.test_raid_runs import edit, form, schedule  # noqa: F401  fixtures
+from tests.test_raid_runs import _in, edit, form, schedule  # noqa: F401  some are fixtures
 from tests.test_raid_seats import at, buys, confirm, eva, leo, reserved, seat_of, sent, too_late  # noqa: F401  fixtures
 from tests.test_rates_and_rewards import saved  # noqa: F401  the tiers of a new database
 from tests.test_roll_expiry import _new_order, _now
@@ -416,6 +417,150 @@ async def test_a_seat_is_theirs_to_cancel_until_the_limit_of_its_run(way, schedu
     order.raid_run.cancel_until = before
     await db_session.commit()
     await _ok(does(goldie, order, way))  # as any customer can
+
+
+THE_RUN = "You have a seat in {} that can no longer be cancelled for gold. Another admin, or the owner, cancels the run"
+OR_MOVES_IT = ", or gives it another date or another limit to cancel: you can only delay it, 3 hours at most"
+
+
+@pytest.fixture
+async def with_her_seat(schedule, leo, reserved, goldie, db_session) -> dict:  # noqa: F811
+    """A run of the next week where she has a seat, and its limit to cancel has passed."""
+    run = await schedule()
+    order = await reserved(leo, run)
+    order.customer_id, order.raid_run.cancel_until = goldie.id, _now() - timedelta(minutes=1)
+    await db_session.commit()
+    return run
+
+
+@pytest.fixture
+def to_the_run(web, bot_client):  # noqa: F811
+    """An admin does something with a run: in Raid Runs, in its page or in Discord."""
+    async def ask(where: str, who: User, run: dict, what: str, **sent):
+        path, sent = f"/raids/{run['number']}/{what}", {"json": {"version": run["version"], **sent}}
+        if where == "discord":
+            return await bot_client.post(f"/bot{path}", params={"discord_id": who.discord_id}, **sent)
+        return await web(who, "POST", f"/{'admin' if where == 'panel' else 'booster'}{path}", **sent)
+    return ask
+
+
+async def _run(db_session, run: dict) -> RaidRun:
+    return await db_session.scalar(select(RaidRun).where(RaidRun.number == run["number"]).execution_options(populate_existing=True))
+
+
+in_each_place = pytest.mark.parametrize("where", ["panel", "page", "discord"])
+
+
+@in_each_place
+@pytest.mark.parametrize("what, body", [
+    ("cancel", {}), ("move", {"start_at": _in(days=9)}), ("move", {"start_at": _in(days=5)}), ("move", {"start_at": _in(days=7, hours=4)}),
+], ids=["cancel", "later", "sooner", "after a long delay"])
+async def test_what_gives_her_seat_back_is_for_another_admin(where, what, body, with_her_seat, to_the_run, goldie, admin_user, db_session):
+    run, before = with_her_seat, await _run(db_session, with_her_seat)
+    was = (before.status, before.start_at, before.cancel_until, before.version)
+
+    refused = await to_the_run(where, goldie, run, what, **body)
+
+    assert _refusal(refused) == (403, THE_RUN.format(run["name"]) + OR_MOVES_IT)
+    after = await _run(db_session, run)
+    assert (after.status, after.start_at, after.cancel_until, after.version) == was
+    await _ok(to_the_run(where, admin_user, run, what, **body))
+
+
+@in_each_place
+async def test_she_delays_it_as_long_as_nobody_can_cancel(where, with_her_seat, to_the_run, goldie, db_session):
+    """The same night: the limit stays where it was."""
+    limit = (await _run(db_session, with_her_seat)).cancel_until
+
+    await _ok(to_the_run(where, goldie, with_her_seat, "move", start_at=_in(days=7, hours=2)))
+
+    assert (await _run(db_session, with_her_seat)).cancel_until == limit
+
+
+async def test_nor_does_she_give_it_another_limit(with_her_seat, form, web, goldie, admin_user, db_session):  # noqa: F811
+    """With the form of the run. The rest of it is hers to change."""
+    run, passed = with_her_seat, (await _run(db_session, with_her_seat)).cancel_until
+
+    def sends(who: User, limit, version: int, **changes):
+        return web(who, "PUT", f"/admin/raids/{run['number']}", json=form(**{
+            "start_at": run["start_at"], "cancel_until": limit.isoformat(), "sales_close_at": run["sales_close_at"], "version": version, **changes}))
+
+    assert _refusal(await sends(goldie, _now() + timedelta(days=1), 1)) == (403, THE_RUN.format(run["name"]) + OR_MOVES_IT)
+    changed = await _ok(sends(goldie, passed, 1, seats=9))
+    assert (changed["seats"], changed["version"]) == (9, 2)
+    await _ok(sends(goldie, passed, 2, seats=9, sales_close_at=_in(days=6)))  # when it sells no more gives nobody their gold back
+    await _ok(sends(admin_user, _now() + timedelta(days=1), 3))
+
+
+@in_each_place
+@pytest.mark.parametrize("why", ["before the limit", "it is not paid", "it was cancelled", "she leads it", "she is the owner"])
+async def test_the_run_is_hers_to_cancel(why, where, with_her_seat, to_the_run, goldie, leo, db_session, monkeypatch):  # noqa: F811
+    """Whoever could not get their seat back with it, or could without it, cancels the run as any other."""
+    row = await _run(db_session, with_her_seat)
+    order = await db_session.scalar(select(Order).where(Order.raid_run_id == row.id))
+    if why == "before the limit":
+        row.cancel_until = _now() + timedelta(hours=1)
+    elif why == "it is not paid":  # and that one she can cancel at any time
+        order.status, order.gold_paid = OrderStatus.PENDING, 0
+    elif why == "it was cancelled":
+        order.status = OrderStatus.CANCELLED
+    elif why == "she leads it":
+        order.customer_id, row.leader_id = leo.id, goldie.id
+        db_session.add(RaidSignup(run_id=row.id, booster_id=goldie.id, character_class="mage", spec="fire", status="accepted", is_named=True))
+    else:
+        monkeypatch.setattr(get_settings(), "owner_discord_id", goldie.discord_id)
+    await db_session.commit()
+
+    await _ok(to_the_run(where, goldie, with_her_seat, "cancel"))
+
+
+@pytest.mark.parametrize("where", ["page", "discord"])
+async def test_a_run_where_no_boss_died_too(where, with_her_seat, to_the_run, web, goldie, admin_user, db_session):  # noqa: F811
+    row = await _run(db_session, with_her_seat)
+    row.status, row.report_version, row.bosses_killed, row.bosses_total = "reported", 1, 0, 8
+    row.cancel_until = row.sales_close_at  # it began before its hour
+    await db_session.commit()
+
+    async def reads() -> str | None:
+        return (await _ok(web(goldie, "GET", f"/booster/raids/{with_her_seat['number']}/crew")))["cannot_cancel"]
+
+    assert await reads() == THE_RUN.format(with_her_seat["name"])
+    row.bosses_killed = 1  # nobody cancels it, so no other admin does
+    await db_session.commit()
+    assert await reads() is None
+    row.bosses_killed = 0
+    await db_session.commit()
+    assert _refusal(await to_the_run(where, goldie, with_her_seat, "cancel")) == (403, THE_RUN.format(with_her_seat["name"]))
+    await _ok(to_the_run(where, admin_user, with_her_seat, "cancel"))
+
+
+async def test_she_reads_who_does_it(with_her_seat, schedule, web, bot_client, goldie, admin_user, db_session):  # noqa: F811
+    """Where the button would be. The others read nothing of it, and neither does she in a run where she has no seat."""
+    other, number = await schedule(), with_her_seat["number"]
+
+    async def reads(who: User) -> list[str | None]:
+        listed = {run["number"]: run["cannot_cancel"] for run in (await _ok(web(who, "GET", "/admin/raids")))["runs"]}
+        page = await _ok(web(who, "GET", f"/booster/raids/{number}/crew"))
+        in_discord = await _ok(bot_client.get(f"/bot/raids/{number}/crew", params={"discord_id": who.discord_id}))
+        assert listed[other["number"]] is None
+        return [listed[number], page["cannot_cancel"], in_discord["cannot_cancel"]]
+
+    assert await reads(goldie) == [THE_RUN.format(with_her_seat["name"]) + OR_MOVES_IT] * 3
+    assert await reads(admin_user) == [None] * 3
+    row = await _run(db_session, with_her_seat)
+    row.cancel_until = _now() + timedelta(hours=1)
+    await db_session.commit()
+    assert await reads(goldie) == [None] * 3
+
+
+async def test_a_leader_who_does_not_manage_the_orders_reads_nothing_of_it(with_her_seat, booster, web, db_session):  # noqa: F811
+    """They cannot cancel it anyway."""
+    ana, row = await booster("Ana"), await _run(db_session, with_her_seat)
+    row.leader_id = ana.id
+    db_session.add(RaidSignup(run_id=row.id, booster_id=ana.id, character_class="mage", spec="fire", status="accepted", is_named=True))
+    await db_session.commit()
+
+    assert (await _ok(web(ana, "GET", f"/booster/raids/{with_her_seat['number']}/crew")))["cannot_cancel"] is None
 
 
 # --------------------------------------------------------------------------------------------- who did it, or led it

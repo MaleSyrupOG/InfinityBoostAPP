@@ -28,7 +28,7 @@ from app.models.booster_character import BoosterCharacter
 from app.models.booster_payment import BoosterPayment, PaymentStatus
 from app.models.marketing import AdvertiserTier
 from app.models.notification import Notification
-from app.models.order import OrderStatus
+from app.models.order import OrderStatus, Region
 from app.models.transaction import Transaction
 from app.models.user import User, UserRole
 from app.permissions import MANAGE_PAYMENTS
@@ -204,8 +204,11 @@ async def test_a_payout_by_hand_of_ones_own_order_too(side, by_hand, goldie, per
     ))
     of_nobody = await bought(customer_user, 100_000, **done)
     of_boris = await bought(customer_user, 100_000, booster_id=boris.id, **done)
+    in_america = await bought(customer_user, 100_000, booster_id=boris.id, region=Region.US, **done)
 
     assert _refusal(await by_hand(side, goldie, hers)) == (403, WHY)
     assert _refusal(await by_hand(side, goldie, of_nobody, "goldiebank")) == (403, WHY)
+    assert _refusal(await by_hand(side, goldie, of_boris, "goldiebank")) == (403, WHY)
     await _ok(by_hand(side, goldie, of_boris))
-    assert list(await db_session.scalars(select(Transaction.order_id))) == [of_boris.id]
+    await _ok(by_hand(side, goldie, in_america, "goldiebank"))  # there it is the character of somebody else
+    assert set(await db_session.scalars(select(Transaction.order_id))) == {of_boris.id, in_america.id}

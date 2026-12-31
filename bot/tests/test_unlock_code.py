@@ -19,14 +19,17 @@ WHERE = (SimpleNamespace(value="US"), SimpleNamespace(value="Alliance"))
 @pytest.fixture
 def use(fake_bot):
     """Use a command. Tells what it said and what it asked the API, which answers with the character that it was asked for."""
-    async def run(command, *args, taken_from=(), no_answer=None):
+    async def run(command, *args, taken_from=(), payouts_taken_from=(), paid_with=None, no_answer=None):
         said, asked = [], []
 
         def post(url, json=None):
             asked.append((url.partition("?")[0], json))
             if no_answer:
                 raise no_answer
-            return FakeReply(200, {**json, "region": json["region"].lower(), "faction": json["faction"].lower(), "taken_from": taken_from})
+            return FakeReply(200, {
+                **json, "region": json["region"].lower(), "faction": json["faction"].lower(), "taken_from": taken_from,
+                "payouts_taken_from": payouts_taken_from, "payout_name": paid_with or json["character_name"], "payout_realm": json["character_realm"],
+            })
 
         async def defer(**kwargs):
             return None
@@ -100,6 +103,38 @@ async def test_whoever_loses_it_is_told(use, fake_bot):
     assert embed_fields(said[0]["embed"])["Taken From"] == "<@7>" and len(said) == 1
 
 
+async def test_whoever_is_paid_with_it_is_told_too(use, fake_bot):
+    """They keep the one that they linked."""
+    linked, paid = fake_bot.users[7], fake_bot.users[8] = FakeMember(7, "Before"), FakeMember(8, "Paid")
+
+    said, _ = await use(ADMIN_LINK, FakeMember(5, "Somebody"), "Zânkor", "Azjol-Nerub", *WHERE, taken_from=["7"], payouts_taken_from=["8"])
+
+    told, = paid.dms
+    assert told["embed"].title == "Character Linked to Another Account"
+    assert told["embed"].description == (
+        "An admin has linked **Zânkor-Azjol-Nerub** to another account, so your payouts do not go to it now: they go to the character that you "
+        "linked. Use `/set-payout-alt` in the server to choose another one. If it is yours, talk to an admin.")
+    assert "you have no character now" in linked.dms[0]["embed"].description
+    assert embed_fields(said[0]["embed"])["Taken From"] == "<@7>, <@8>" and len(said) == 1
+
+
+async def test_the_admin_reads_that_whoever_is_paid_with_it_does_not_know(use):
+    said, _ = await use(ADMIN_LINK, FakeMember(5, "Somebody"), "Zânkor", "Azjol-Nerub", *WHERE, payouts_taken_from=["8"])
+
+    assert said[-1]["content"] == "Could not DM <@8>, whose payouts went to **Zânkor-Azjol-Nerub** and go to the character that they linked now. Tell them."
+
+
+@pytest.mark.parametrize("paid_with", ["Zânkor", "Goldbank"])
+async def test_they_read_where_their_payouts_go(paid_with, use):
+    """With a character of another region, the one that they had chosen for them does not count any more."""
+    somebody = FakeMember(5, "Somebody")
+    await use(ADMIN_LINK, somebody, "Zânkor", "Azjol-Nerub", *WHERE, paid_with=paid_with)
+    said, _ = await use(VERIFY, "IBV-Zânkor-Azjol-Nerub-US-Alliance-68c7bd6219", paid_with=paid_with)
+
+    for embed in (somebody.dms[0]["embed"], said[0]["embed"]):
+        assert embed_fields(embed)["Payouts Go To"] == f"**{paid_with}-Azjol-Nerub**"
+
+
 @pytest.mark.parametrize("closed", [True, False], ids=["closed", "gone"])
 async def test_the_admin_reads_that_whoever_loses_it_does_not_know(closed, use, fake_bot):
     if closed:
@@ -133,7 +168,7 @@ async def test_without_an_answer_it_can_be_linked_already(no_answer, use):
 
     assert [one["content"] for one in said] == [
         "The API did not answer, so the character may be linked already. Use the command again to get its code. If somebody else had it, "
-        "the Audit Log of the website says who: tell them that they have no character now."]
+        "the Audit Log of the website says who: tell them that it is not theirs now."]
 
 
 async def test_nobody_loses_one_that_was_free(use):

@@ -6,7 +6,7 @@ and utility functions used by multiple endpoint modules.
 import logging
 from dataclasses import dataclass, field
 
-from datetime import datetime, timedelta, timezone
+from datetime import datetime
 from uuid import UUID
 from fastapi import BackgroundTasks
 from pydantic import BaseModel
@@ -16,7 +16,7 @@ from sqlalchemy.orm import selectinload
 
 from app.websocket import manager
 from app.models.order import (
-    FORMER_BOOSTER_STATUSES, Order, OrderStatus, OrderRoll, OrderBooster, OrderBoosterStatus, _utc_now_naive,
+    FORMER_BOOSTER_STATUSES, Order, OrderStatus, OrderBooster,
 )
 from app.models.service import Service
 from app.models.user import User

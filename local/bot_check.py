@@ -2445,8 +2445,8 @@ async def check_permissions():
 async def check_unlock_code():
     """Somebody verifies their character with the token of the addon, and does it again from another computer: they get the code again, and what
     is written of them stays. For another character they ask an admin, whose /admin-link sends them its code. That the addon takes them is in
-    backend/tests/test_addon_and_bot.py. A character is of one person: nobody else can link theirs, and an admin who gives it to somebody
-    else takes it from them, and they are told."""
+    backend/tests/test_addon_and_bot.py. A character is of one person: nobody else can link theirs, nor be paid with it, and an admin who
+    gives it to somebody else takes it from them, and they are told."""
     who, name, realm = FakeMember(900000000000000051, "Unlockcheck"), "Unlockcheck", "Azjol-Nerub"
     other = FakeMember(900000000000000052, "Othercheck")
 
@@ -2489,6 +2489,17 @@ async def check_unlock_code():
         assert [field.value for field in given.fields if field.name == "Taken From"] == [f"<@{who.id}>"], given.to_dict()
         assert await written() is None and (await written(other))["character_name"] == "Another"
         assert who.dms[-1]["embed"].title == "Character Linked to Another Account" and len(other.dms) == 1, who.dms[-1]
+
+        # The one that gets their gold is theirs too, until an admin gives it to somebody else
+        await verifies(f"IBV-{name}-{realm}-EU-Horde-68c7bd6219")
+        said = (await invoke("set-payout-alt", None, "another", "Draenor", user_id=who.id)).followup.send.call_args
+        assert said.args == (f"another-Draenor {theirs}",), said
+        said = (await invoke("set-payout-alt", None, "Paycheck", "Draenor", user_id=who.id)).followup.send.call_args
+        assert said.kwargs["embed"].title == "Payout Character Set", said
+        with patch.object(bot, "fetch_user", AsyncMock(side_effect={who.id: who, other.id: other}.get)):
+            await invoke("admin-link", "admin", other, "Paycheck", "Draenor", *EU_HORDE)
+        assert "your payouts do not go to it now" in who.dms[-1]["embed"].description, who.dms[-1]["embed"].to_dict()
+        assert ((await written())["payout_name"], (await written(other))["payout_name"]) == (name, "Paycheck")
     finally:
         for person in (who, other):
             async with bot.api_client.session.delete(f"/bot/characters/{person.id}?admin_discord_id={ADMIN}") as response:

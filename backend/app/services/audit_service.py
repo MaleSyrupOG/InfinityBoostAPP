@@ -1,7 +1,7 @@
 """Audit logging service for tracking admin actions."""
 
 from datetime import datetime
-from typing import Optional, Any
+from typing import Optional
 from uuid import UUID
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import func, select

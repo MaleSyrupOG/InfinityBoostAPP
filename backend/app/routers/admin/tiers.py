@@ -14,7 +14,7 @@ from app.models.user import User
 from app.models.customer import ReferralRewardConfig
 from app.models.marketing import (
     AdvertiserTier, TierChangeTrigger, TierConfig, TierHistory,
-    CustomerLoyaltyTier, CustomerTierHistory,
+    CustomerLoyaltyTier,
     CUSTOMER_TIER_ORDER, normalize_customer_tier,
 )
 from app.config import get_settings

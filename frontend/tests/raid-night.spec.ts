@@ -543,6 +543,16 @@ test('a run where no boss died can be cancelled after its report', async ({ page
   await expect.poll(() => server.sent[0]).toEqual({ method: 'POST', path: `${HERE}/cancel`, body: { version: 4 } });
 });
 
+test('an admin with a seat in a run where no boss died reads who cancels it', async ({ page }) => {
+  const why = 'You have a seat in RUN-12 that can no longer be cancelled for gold. Another admin, or the owner, cancels the run';
+  await open(page, PANEL, {
+    user: ADMIN, answers: { [`${HERE}/crew`]: { ...TO_CLOSE, report: { bosses_killed: 0, bosses_total: 8, note: '', number: 1 }, cannot_cancel: why } },
+  });
+
+  await expect(region(page, 'It did not get anywhere')).toContainText(why);
+  await expect(page.getByRole('button', { name: 'Cancel the run' })).toHaveCount(0);
+});
+
 test('whoever finished it and was left out is paid too', async ({ page }) => {
   const over = { ...TO_CLOSE, run: as('completed'), closing: null, pay: { sold: 2, seats: 8, share: 370500, leader: 409500, is_final: true } };
   const server = await open(page, PANEL, { user: ADMIN, answers: { [`${HERE}/crew`]: over }, after: { '/admin/raids/12/boosters/b-3/pay': { ...over, table: WENT.map((one) => ({ ...one, status: 'finished' })) } } });

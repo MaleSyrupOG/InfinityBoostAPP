@@ -590,6 +590,41 @@ async def test_an_admin_cancels_the_run_and_reads_first_what_it_does(runs_it, ev
     assert fake_api.called("cancel_run") == [((12, 111, 3), {})]
 
 
+async def test_an_admin_with_a_seat_that_is_late_reads_who_cancels_the_run(runs_it):
+    why = ("You have a seat in RUN-12 that can no longer be cancelled for gold. Another admin, or the owner, cancels the run, or gives it another date "
+           "or another limit to cancel: you can only delay it, 3 hours at most")
+
+    sent = await runs_it(seats=[paying(is_reserved=True)], cannot_cancel=why)
+
+    assert [label for label in _labels(sent["view"]) if label != "Another leader"] == ["Seats", "Move"]
+    assert embed_fields(sent["embed"])["For Another Admin"] == why
+
+
+@pytest.mark.parametrize("why", [None, "You have a seat in RUN-12 that can no longer be cancelled for gold. Another admin, or the owner, cancels the run"])
+async def test_so_it_is_with_a_run_where_no_boss_died(why, runs_it, asked):  # noqa: F811
+    sent = await runs_it(
+        run={**crew()["run"], "status": "reported"}, report={"bosses_killed": 0, "bosses_total": 8, "note": "", "number": 1}, cannot_cancel=why)
+
+    assert ("Cancel the run" in _labels(sent["view"])) is (why is None)
+    assert embed_fields(sent["embed"]).get("For Another Admin") == why
+
+
+@pytest.mark.parametrize("why, says", [
+    (None, "After more than 3 hours of delay, or with an earlier date, its customers can cancel and get everything back."),
+    ("Another admin does it", "You have a seat in it, so you can only delay it, 3 hours at most: with another date it could be cancelled again."),
+])
+async def test_before_it_moves_they_read_what_they_can_do(why, says, runs_it, event):  # noqa: F811
+    opens, sends = event(), event()
+    await button((await runs_it(cannot_cancel=why))["view"], "Move").callback(opens)
+    form = opens.response.send_modal.call_args.args[0]
+    fill(form, new_date="2100-02-03 20:00")
+
+    await form.on_submit(sends)
+
+    asks = sends.response.edit_message.call_args.kwargs["content"]
+    assert asks.endswith(f"Everybody who is in it hears it. {says} Is it right?") and asks.count("3 hours") == 1
+
+
 def gold(**more) -> dict:
     return {
         "order_number": "WOW-0042", "status": "pending", "service_name": "The raid · RUN-12", "character_name": "Eva", "character_realm": "Draenor",

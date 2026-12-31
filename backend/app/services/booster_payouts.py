@@ -18,7 +18,7 @@ from sqlalchemy.orm import aliased, selectinload
 
 from app.models.booster_character import BoosterCharacter
 from app.models.booster_payment import BoosterPayment, PaymentStatus, _utc_now_naive
-from app.models.order import Order, OrderBooster, OrderBoosterStatus, OrderStatus
+from app.models.order import Order, OrderBooster, OrderBoosterStatus, OrderStatus, Region
 from app.models.order import PaymentStatus as SharePaymentStatus
 from app.models.raid import NOT_CLOSED, RaidRun
 from app.models.transaction import Transaction, TransactionType
@@ -26,7 +26,7 @@ from app.models.user import User
 from app.permissions import NOBODY_PAYS_THEMSELVES, is_their_own, pays_themselves, refuse_to_pay_oneself
 from app.services.assembly_service import estimated_share, share_to_lock
 from app.services.auth import ACCOUNT_IS_SUSPENDED, has_role
-from app.services.character_service import get_character_by_discord_id, same_character
+from app.services.character_service import is_character_of
 from app.wording import counted
 
 
@@ -225,6 +225,10 @@ async def payouts_to_send(db: AsyncSession, numbers: list[str], admin: User) -> 
     reserved = reservations(open_now)
     due = {place.id for place in await owed_places(db, open_now, Order.id.in_([order.id for order in orders]))}
     characters = await characters_of(db, [place.booster for order in orders for place in order.order_boosters])
+    # A payout that is open is one mail for all of its orders, also the ones that nobody asks for here
+    where = await regions_of(db, [order.id for order in orders] + [
+        one for payment in {reserved.get((place.booster_id, order.id)) for order in orders for place in order.order_boosters} - {None}
+        for one in payout_order_ids(payment)])
 
     to_open: dict[UUID, dict] = {}
     theirs: dict[UUID, dict] = {}
@@ -267,6 +271,11 @@ async def payouts_to_send(db: AsyncSession, numbers: list[str], admin: User) -> 
                 reason = "without a character. They need /link-character"
             elif owed and not character.gets_gold:
                 reason = "without a character that the game can have. They change it with /set-payout-alt"
+            elif owed and (away := away_from(character, payout_order_ids(payment) if payment else [what.orders[0].id], where)):
+                reason = (
+                    f"with a character in {character.region.upper()}, and {'their open payout has' if payment else 'this is'} gold of "
+                    f"{away.value.upper()}: pay it in Booster Payouts, or correct it with /admin-link"
+                )
             elif payment:
                 one = theirs.setdefault(payment.id, {**about, "payment_id": str(payment.id), "amount": payment.amount, "orders": []})
                 one["orders"].append({"order_number": job.name, "amount": job.gold})
@@ -296,6 +305,15 @@ async def characters_of(db: AsyncSession, people: Iterable[User]) -> dict[str, B
     ids = {one.discord_id for one in people}
     return {one.discord_id: one for one in await db.scalars(
         select(BoosterCharacter).where(BoosterCharacter.discord_id.in_(ids)))} if ids else {}
+
+
+async def regions_of(db: AsyncSession, order_ids: Iterable[UUID]) -> dict[UUID, Region]:
+    return {order_id: region for order_id, region in await db.execute(select(Order.id, Order.region).where(Order.id.in_(set(order_ids))))}
+
+
+def away_from(character: BoosterCharacter, order_ids: Iterable[UUID], where: dict[UUID, Region]) -> Region | None:
+    """The region of one of these orders where their character is not: no gold gets there. None: it is where all of them are. `where`: regions_of."""
+    return next((where[one] for one in order_ids if one in where and not character.is_in(where[one])), None)
 
 
 async def _whom_it_pays(db: AsyncSession, order: Order, discord_id: str | None) -> User | None:
@@ -331,8 +349,7 @@ async def guard_manual_payout(
             409, f"Nobody is paid for this order yet: it is {order.status.value.replace('_', ' ')}. Its booster is paid once it is completed.",
         )
     named = await _whom_it_pays(db, order, booster_discord_id)
-    theirs = await get_character_by_discord_id(db, admin.discord_id)
-    is_theirs = theirs and same_character(f"{character}-{realm}", *theirs.names)
+    is_theirs = await is_character_of(db, admin.discord_id, f"{character}-{realm}", order.region)
     refuse_to_pay_oneself(admin, admin.id if is_theirs else named.id if named else order.booster_id)
     most, before = share_to_lock(order) * max(order.required_boosters, 1), await paid_by_hand(db, order.id)
     if before + gold > most:

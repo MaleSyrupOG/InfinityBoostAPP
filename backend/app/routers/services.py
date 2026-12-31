@@ -9,7 +9,6 @@ from sqlalchemy.orm import selectinload
 from pydantic import BaseModel, ValidationError
 from uuid import UUID
 from typing import Any
-import os
 import uuid as uuid_lib
 import json
 from pathlib import Path
@@ -42,7 +41,6 @@ from app.schemas.service import (
 )
 from app.schemas.raid import check_raid
 from app.schemas.team import check_roles
-from app.services.auth import get_admin_user
 from app.permissions import require_permission, MANAGE_CATALOG
 from app.models.user import User
 from app.wording import category_name

@@ -550,6 +550,7 @@ class RunCrew(RunForBooster):
     objection: str | None  # why whoever asks does not agree with it
     can_object: bool
     closing: RunClosing | None  # for the admins, once it has its report
+    cannot_cancel: str | None  # for them too, as in AdminRun
 
 
 # ---------------------------------------------------------------------------------- what the bot shows
@@ -640,6 +641,7 @@ class AdminRun(BaseModel):
     spots_taken: int
     bought: bool
     signed_up: bool
+    cannot_cancel: str | None  # why another admin has to: whoever asks has a seat in it, and it is late for that seat
 
 
 class AdminRuns(BaseModel):

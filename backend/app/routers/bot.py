@@ -2,7 +2,7 @@
 import logging
 import re
 
-from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, HTTPException, Header, Query, Response, UploadFile
+from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, HTTPException, Query, Response, UploadFile
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 from sqlalchemy import and_, or_, select, func
@@ -46,7 +46,7 @@ from app.services.assembly_service import (
     locked_share,
     open_orders,
 )
-from sqlalchemy.orm import selectinload, joinedload
+from sqlalchemy.orm import joinedload
 from uuid import UUID, uuid4
 from app.models.user import User, UserRole
 from app.services.auth import (
@@ -905,7 +905,8 @@ async def export_order(
 
     return {
         "order_number": order.order_number, "service_name": order.sold_as(order.service),
-        "character_name": order.character_name, "character_realm": order.character_realm, "faction": order.faction, "boosters": boosters,
+        "character_name": order.character_name, "character_realm": order.character_realm, "faction": order.faction, "region": order.region,
+        "boosters": boosters,
     }
 
 

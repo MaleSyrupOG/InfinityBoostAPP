@@ -8,10 +8,9 @@ from uuid import UUID
 
 from app.database import get_db
 
-from app.models.order import Order, OrderStatus
+from app.models.order import Order
 from app.models.user import User
 from app.schemas.order import (
-    OrderResponse,
     OrderChange, OrderTransitionHistoryResponse,
 )
 from app.permissions import MANAGE_ORDERS, has_permission

@@ -185,6 +185,7 @@ def _reset_rate_limiters():
         rate_limit_payment_mutations,
         rate_limit_partner,
     )
+    from app.websocket import manager
     global_limiter = BoundedRateLimiter.get_instance()
     if global_limiter is not None:
         global_limiter.requests.clear()
@@ -202,6 +203,7 @@ def _reset_rate_limiters():
         rate_limit_partner,
     ):
         limiter._hits.clear()
+    manager.opened._hits.clear()
 
 
 # ---------------------------------------------------------------------------

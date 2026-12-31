@@ -2,12 +2,12 @@
 from typing import Annotated, Literal
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Query, HTTPException
-from sqlalchemy import select, func, case
+from fastapi import APIRouter, Depends, Query
+from sqlalchemy import select, func
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database import get_db
-from app.models.order import Order, OrderStatus, OrderBooster, OrderBoosterStatus
+from app.models.order import Order, OrderBooster, OrderBoosterStatus
 from app.models.customer import Review
 from app.models.user import User
 from app.own_days import FirstDay, LastDay, days_of

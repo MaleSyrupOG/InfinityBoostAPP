@@ -114,7 +114,8 @@ export default function CloseRun({ crew, number }: { crew: RunCrew; number: stri
       <Closing crew={crew} closing={crew.closing} number={number} />
       {crew.report?.bosses_killed === 0 && (
         <Section name="It did not get anywhere" note="No boss died, so the run can be cancelled instead of closed.">
-          <button type="button" onClick={() => setIsAsked(true)} className="text-sm text-red-400 hover:underline min-h-[44px]">Cancel the run</button>
+          {crew.cannot_cancel ? <p className="text-sm text-gray-400">{crew.cannot_cancel}</p>
+            : <button type="button" onClick={() => setIsAsked(true)} className="text-sm text-red-400 hover:underline min-h-[44px]">Cancel the run</button>}
           <ConfirmAction
             isOpen={isAsked}
             onCancel={() => setIsAsked(false)}
