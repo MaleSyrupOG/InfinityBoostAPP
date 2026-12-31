@@ -18,20 +18,10 @@ from config import Config
 from shared_api import ApplicationsAPIClient
 from tests.fakes import FakeChannel, FakeMessage, FakeReply, embed_fields, forbidden
 from tests.test_schedule import interact  # noqa: F401  a fixture
-from tests.test_applications import RIO, an_advertiser_from_discord, faces, from_discord  # noqa: F401  fixtures
+from tests.test_applications import BOTH_ASK, PARTS, an_advertiser_from_discord, faces, from_discord  # noqa: F401  fixtures
 
 FIRST, SECOND = (f"00000000-0000-0000-0000-0000000000a{number}" for number in (1, 2))
-COMMON = {"discord_username": "newcomer", "character_name": "Thrall", "character_realm": "Illidan", "region": "EU"}
-WROTE = {
-    "booster": {
-        **COMMON, "specialties": ["raid"], "hours_per_week": 10, "raiderio_url": RIO, "warcraftlogs_url": None,
-        "payment_preference": "trade", "experience_description": "Ten years of keys and raids",
-    },
-    "advertiser": {
-        **COMMON, "experience_level": "some", "languages": ["English"], "availability": "10-20", "previous_communities": None,
-        "why_join": "I know a lot of people who buy",
-    },
-}
+WROTE = {kind: {"discord_username": "newcomer", **BOTH_ASK, **part} for kind, part in PARTS.items()}
 SENT_AT = "2026-12-20T09:15:30.123456"  # UTC, as the API says it
 CHANNELS = {"booster": ("BOOSTER_APPLICATIONS_CHANNEL_ID", 60), "advertiser": ("ADVERTISER_APPLICATIONS_CHANNEL_ID", 61)}
 pytestmark = pytest.mark.parametrize("kind", ["booster", "advertiser"])
@@ -75,7 +65,7 @@ def api(kind, fake_bot, monkeypatch):
 
     def post(url, **kwargs):
         state.message[FIRST] = None
-        return FakeReply(200, {"id": FIRST})
+        return FakeReply(200, {kind: {"application_id": FIRST, "discord_id": "222", **WROTE[kind]}})
 
     fake_bot.api_client = SimpleNamespace(session=SimpleNamespace(get=get, patch=patch, post=post))
     fake_bot.applications_api = ApplicationsAPIClient(fake_bot)

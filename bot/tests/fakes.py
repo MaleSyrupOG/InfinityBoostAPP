@@ -22,7 +22,9 @@ def fill(form: discord.ui.Modal, **values) -> None:
     for name, value in values.items():
         field = getattr(form, name)
         if isinstance(field, discord.ui.Label):
-            field.component._values = [value]
+            field = field.component
+        if isinstance(field, discord.ui.Select):
+            field._values = value if isinstance(value, list) else [value]
         else:
             field._value = value
 

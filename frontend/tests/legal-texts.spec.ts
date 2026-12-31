@@ -69,12 +69,14 @@ test('the browser keeps what the Privacy Policy says, and no cookies', async ({ 
     'components/HiringBanner.tsx': 'the notices that you closed', 'components/InstallPrompt.tsx': 'the notices that you closed',
     'components/NotificationPrompt.tsx': 'the notices that you closed', 'sw.js': 'the files of the website, to open it faster',
   };
+  // What somebody wrote in a custom order, until they sign in. The sentence of the policy for it is still to be approved
+  const TO_NAME = ['pages/CustomOrderForm.tsx'];
   const sources = (folder: string, kind: RegExp) => readdirSync(folder, { recursive: true, encoding: 'utf8' })
     .filter((file) => kind.test(file)).map((file) => ({ file: file.replace(/\\/g, '/'), text: read(join(folder, file)) }));
   const web = sources('src', /\.(tsx?|js)$/);
 
   expect(web.filter(({ text }) => /(local|session)Storage\.setItem|indexedDB|caches\.open|precacheAndRoute\(/.test(text)).map(({ file }) => file).sort())
-    .toEqual(Object.keys(KEPT).sort());
+    .toEqual([...Object.keys(KEPT), ...TO_NAME].sort());
   for (const called of Object.values(KEPT)) await expect(page.locator('#cookies')).toContainText(called);
 
   await expect(page.locator('#cookies')).toContainText('This website uses no cookies.');

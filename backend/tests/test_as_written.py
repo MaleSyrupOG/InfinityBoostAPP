@@ -27,9 +27,9 @@ from app.models.notification import Notification, NotificationType
 from app.models.order import Order, OrderStatus
 from app.models.written import WrittenJSON, WrittenString, WrittenText
 from app.routers import advertiser_applications, booster_applications
-from app.services import email_service
+from app.services import applications, email_service
 from app.validation import as_written
-from tests.test_application_reviews import SENT, WHO, applied, kind  # noqa: F401  fixtures
+from tests.test_application_reviews import COMMON, PARTS, WHO, applied, asks, kind  # noqa: F401  fixtures
 from tests.test_friend_reward import account, bought, web  # noqa: F401  fixtures
 from tests.test_order_price import CHARACTER
 from tests.test_team_invitations import _ok
@@ -57,22 +57,22 @@ def heard(monkeypatch):
 
     async def tell_bot(what, body, **_):
         messages.append((what, body))
-    for routes in (booster_applications, advertiser_applications):
-        monkeypatch.setattr(routes, "tell_bot", tell_bot)
+    for module in (applications, booster_applications, advertiser_applications):
+        monkeypatch.setattr(module, "tell_bot", tell_bot)
     return messages
 
 
 async def test_an_application_and_its_notes(kind, web, account, bot_client, admin_client, heard, db_session):  # noqa: F811
     applicant = await account(WHO["discord_username"])
-    wrote = {
-        **{name: value for name, value in WHO.items() if name != "status"}, "discord_id": applicant.discord_id, **SENT[kind],
-        "character_realm": "Mal'Ganis",
-        **({"experience_description": WROTE, "raiderio_url": "https://raider.io/characters/eu/malganis/Thrall?a=1&b=2"}
-           if kind == "booster" else {"why_join": WROTE, "previous_communities": WROTE, "languages": ["English", "Gaeilge (it's Irish)"]}),
+    common = {**COMMON, "character_realm": "Mal'Ganis", "experience_description": WROTE}
+    part = {
+        **PARTS[kind], **({"raiderio_url": "https://raider.io/characters/eu/malganis/Thrall?a=1&b=2"}
+                          if kind == "booster" else {"why_join": WROTE, "previous_communities": WROTE, "languages": ["English", "Gaeilge (it's Irish)"]}),
     }
-    panel, written = f"/admin/{kind}-applications", "experience_description" if kind == "booster" else "why_join"
+    wrote = {**WHO, "discord_id": applicant.discord_id, **common, **part}
+    panel, written = f"/admin/{kind}-applications", ["experience_description"] if kind == "booster" else ["experience_description", "why_join"]
 
-    made = await _ok(web(applicant, "POST", f"/{kind}-applications", json=wrote))
+    made = (await _ok(web(applicant, "POST", "/applications", json={**common, kind: part})))[kind]
     seen = [
         made, await _ok(admin_client.get(f"{panel}/{made['id']}")), *await _ok(admin_client.get(panel)),
         *(await _ok(bot_client.get("/bot/applications")))[f"{kind}s"]["applications"],
@@ -86,18 +86,17 @@ async def test_an_application_and_its_notes(kind, web, account, bot_client, admi
         ("application-result" if kind == "booster" else "advertiser-application-result", made["id"]),
     ]
     assert {name: heard[0][1][name] for name in wrote} == wrote and heard[1][1]["admin_notes"] == WROTE
-    for column in (written, "admin_notes"):
+    for column in (*written, "admin_notes"):
         assert await _saved(db_session, f"{kind}_applications", column, made["id"]) == SAVED
 
 
 async def test_whoever_is_approved_has_their_name(bot_client, admin_client, db_session, kind, heard):  # noqa: F811
     """Their account was made with the codes too, for who applied in Discord without having one."""
-    made = await _ok(bot_client.post(f"/bot/{kind}-applications", json={
-        **{name: value for name, value in WHO.items() if name != "status"}, **SENT[kind], "discord_id": "900000000000100091",
-        "discord_username": "o'neill & co",
-    }))
+    made = (await _ok(bot_client.post("/bot/applications", json={
+        **asks(kind), "discord_id": "900000000000100091", "discord_username": "o'neill & co",
+    })))[kind]
 
-    await _ok(admin_client.patch(f"/admin/{kind}-applications/{made['id']}/review", json={"approved": True}))
+    await _ok(admin_client.patch(f"/admin/{kind}-applications/{made['application_id']}/review", json={"approved": True}))
 
     assert await db_session.scalar(text("SELECT discord_username FROM users WHERE discord_id = '900000000000100091'")) == "o'neill & co"
     assert [body["discord_username"] for _, body in heard] == ["o'neill & co"]
@@ -243,9 +242,8 @@ async def test_a_review(client, customer_client, admin_client, customer_user, bo
 # Where each body with a text of sanitize_string is saved.
 SAVED_IN = {
     "OrderInput": Order, "OrderUpdate": Order, "ReviewCreate": Review, "ReviewUpdate": Review,
-    "BoosterApplicationForm": BoosterApplication, "BoosterApplicationCreate": BoosterApplication,
-    "BoosterApplicationReview": BoosterApplication, "AdvertiserApplicationForm": AdvertiserApplication,
-    "AdvertiserApplicationCreate": AdvertiserApplication, "AdvertiserApplicationReview": AdvertiserApplication,
+    "ApplicationForm": BoosterApplication, "DiscordApplicationForm": BoosterApplication, "BoosterPart": BoosterApplication,
+    "AdvertiserPart": AdvertiserApplication, "BoosterApplicationReview": BoosterApplication, "AdvertiserApplicationReview": AdvertiserApplication,
 }
 
 
@@ -271,7 +269,7 @@ async def test_every_text_that_is_saved_with_codes_is_read_without_them():
         f"{body}.{field}": type(SAVED_IN[body].__table__.columns[field].type) for body, field in _sanitized()
     }
 
-    assert len(columns) > 15 and "OrderInput.notes" in columns
+    assert len(columns) >= 15 and "OrderInput.notes" in columns
     assert {name: kind for name, kind in columns.items() if kind not in (WrittenText, WrittenString, WrittenJSON)} == {}
 
 

@@ -517,24 +517,21 @@ async def applied(db_session, person):  # noqa: F811
     who = await person("Applicant", "customer", role=UserRole.CUSTOMER)
     db_session.add(BoosterApplication(
         discord_id=who.discord_id, discord_username="Applicant", character_name="Thrall", character_realm="Draenor", region="EU",
-        specialties=["Raids"], experience_description="Two seasons", hours_per_week=5, status=BoosterApplicationStatus.REJECTED,
+        specialties=["raid"], experience_description="Two seasons", hours_per_week=5, status=BoosterApplicationStatus.REJECTED,
     ))
     await db_session.commit()
     return who
 
 
-@pytest.mark.parametrize("kind", ["booster", "advertiser"])
-async def test_only_they_and_the_bot_know_if_somebody_applied(kind, applied, client, as_user, bot_client, person):  # noqa: F811
-    path = f"/{kind}-applications/check/{applied.discord_id}"
-    answer = {"has_applied": kind == "booster", "can_reapply": True}
+async def test_only_they_and_the_bot_know_if_somebody_applied(applied, client, as_user, bot_client, person):  # noqa: F811
+    mine = await _ok(as_user(applied).get("/applications/mine"))
+    asked_by_the_bot = await _ok(bot_client.get(f"/bot/applications/of/{applied.discord_id}"))
 
-    mine = await _ok(as_user(applied).get(path))
-    asked_by_the_bot = await _ok(bot_client.get(f"/bot{path}"))
-
-    assert {key: mine[key] for key in answer} == answer and asked_by_the_bot == mine
-    assert (await client.get(path)).status_code == 401
-    assert (await as_user(await person("Curious")).get(path)).status_code == 403
-    assert (await client.get(f"/bot{path}")).status_code in (401, 422)  # without the key of the bot
+    assert {kind: one["state"] for kind, one in mine.items()} == {"booster": "refused", "advertiser": "open"} and asked_by_the_bot == mine
+    assert (await client.get("/applications/mine")).status_code == 401
+    of_another = await _ok(as_user(await person("Curious", "customer")).get("/applications/mine"))
+    assert {one["state"] for one in of_another.values()} == {"open"}
+    assert (await client.get(f"/bot/applications/of/{applied.discord_id}")).status_code in (401, 422)  # without the key of the bot
 
 
 # --------------------------------------------------------------------------------------------- the catalogue

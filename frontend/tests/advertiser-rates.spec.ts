@@ -124,7 +124,7 @@ for (const width of [390, 1440]) {
       })),
     } }, null);
 
-    const rates = page.getByRole('region', { name: 'What You Earn' });
+    const rates = page.getByRole('list', { name: 'Tiers' });
     await expect(rates.getByRole('listitem')).toHaveText([
       'Bronze15%From the start', `Silver20%${RULES.Silver[1]}`, `Platinum30%${RULES.Platinum[1]}`, 'Diamond32%Given by an admin',
     ]);
@@ -135,6 +135,6 @@ for (const width of [390, 1440]) {
 test('without the rates, the page of the application still opens', async ({ page }) => {
   await open(page, '/become-advertiser', {}, null);
 
-  await expect(page.getByRole('heading', { name: 'Become an Advertiser' })).toBeVisible();
-  await expect(page.getByRole('region', { name: 'What You Earn' })).toHaveCount(0);
+  await expect(page.getByRole('heading', { name: 'What You Earn' })).toBeVisible();
+  await expect(page.getByRole('list', { name: 'Tiers' })).toHaveCount(0);
 });

@@ -347,11 +347,11 @@ async def applied(owner, db_session) -> dict[str, str]:
     """An application of the owner to each of the two: approving it gives a role. And their character."""
     booster = BoosterApplication(
         discord_id=OWNER, discord_username="Owner", character_name="Thrall", character_realm="Draenor", region="EU",
-        experience_description="Ten years of keys", specialties=["raid"], hours_per_week=5, payment_preference="mail",
+        experience_description="Ten years of keys", specialties=["raid"], hours_per_week=5,
     )
     advertiser = AdvertiserApplication(
         discord_id=OWNER, discord_username="Owner", character_name="Thrall", character_realm="Draenor", region="EU",
-        experience_level="some", languages=["English"], availability="5-10", why_join="I know many people",
+        experience_description="Ten years of keys", languages=["English"], hours_per_week=5, why_join="I know many people",
     )
     db_session.add_all([booster, advertiser, BoosterCharacter(
         discord_id=OWNER, character_name="Thrall", character_realm="Draenor", region="eu", faction="horde", linked_by="self",

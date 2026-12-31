@@ -30,7 +30,7 @@ We're a new gold-only boosting community looking for skilled players.
 • Good communication
 • WoW experience in your boost category
 
-Apply → https://infinityboost.me/join-team
+Apply → https://infinityboost.me/join-team?as=booster
 Discord → https://discord.gg/sNNhdhGRXB
 
 Gold only. No real money. Professional platform.
@@ -57,11 +57,11 @@ Infinity Boost is looking for advertisers — people who find customers and earn
 • Diamond: 32%, given by an admin
 
 **Requirements:**
-• Active in WoW communities (Discord servers, guilds, trade chat)
+• Active in the game
 • Good at talking to people
 • Reliable
 
-Apply → https://infinityboost.me/become-advertiser
+Apply → https://infinityboost.me/join-team?as=advertiser
 Discord → https://discord.gg/sNNhdhGRXB
 ```
 
@@ -88,7 +88,7 @@ We're currently looking for:
 If you're already boosting through trade chat or random Discord communities and want something more organized, check it out:
 
 Site: https://infinityboost.me
-Apply: https://infinityboost.me/join-team
+Apply: https://infinityboost.me/join-team?as=booster
 Discord: https://discord.gg/sNNhdhGRXB
 
 Happy to answer any questions.

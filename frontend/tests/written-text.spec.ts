@@ -33,11 +33,10 @@ const ANSWERS: Record<string, unknown> = {
   },
   '/admin/booster-applications': [{
     ...APPLICANT, experience_description: WROTE, specialties: ['raid'], hours_per_week: 10, raiderio_url: LINK, warcraftlogs_url: null,
-    payment_preference: 'trade',
   }],
   '/admin/advertiser-applications': [{
-    ...APPLICANT, id: 'application-2', experience_level: 'some', languages: ["Gaeilge (it's Irish)"], availability: '10-20', previous_communities: WROTE,
-    why_join: `Because: ${WROTE}`,
+    ...APPLICANT, id: 'application-2', experience_description: `Before: ${WROTE}`, hours_per_week: 10, languages: ["Gaeilge (it's Irish)"],
+    previous_communities: WROTE, why_join: `Because: ${WROTE}`,
   }],
   '/admin/booster-applications/stats': COUNTS, '/admin/advertiser-applications/stats': COUNTS,
   '/admin/reviews': { reviews: [REVIEW], stats: null }, '/orders/lookup/WOW-0100': ORDER,
@@ -80,7 +79,7 @@ test('an application of an advertiser', async ({ page }) => {
 
   await page.getByText("o'neill & co").first().click();
 
-  await isOnlyText(page, `Because: ${WROTE}`, `Notes: ${WROTE}`, "Gaeilge (it's Irish)");
+  await isOnlyText(page, `Before: ${WROTE}`, `Because: ${WROTE}`, `Notes: ${WROTE}`, "Gaeilge (it's Irish)");
 });
 
 test('the request of a custom order, and its name', async ({ page }) => {

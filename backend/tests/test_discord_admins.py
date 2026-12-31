@@ -28,6 +28,7 @@ from app.models.user import User, UserRole
 from app.services.addon_codes import ARRIVED
 from tests.conftest import channel_id
 from tests.test_addon_codes import made as coded
+from tests.test_application_reviews import asks
 from tests.test_friend_reward import account, bought, web  # noqa: F401  fixtures
 
 pytestmark = pytest.mark.asyncio(loop_scope="session")
@@ -86,8 +87,7 @@ OF_OTHERS = {
     "POST /bot/orders/{order_number}/refund/confirm", "POST /bot/orders/{order_number}/submit-payment",
     "GET /bot/users/{discord_id}/profile", "POST /bot/users/{discord_id}/referral",
     "POST /bot/users/{discord_id}/referral/apply",
-    "POST /bot/booster-applications", "POST /bot/advertiser-applications",
-    "GET /bot/booster-applications/check/{discord_id}", "GET /bot/advertiser-applications/check/{discord_id}",
+    "POST /bot/applications", "GET /bot/applications/of/{discord_id}",
     "PATCH /bot/booster-applications/{app_id}/message", "PATCH /bot/advertiser-applications/{app_id}/message",
     "GET /bot/booster-applications/waiting", "GET /bot/advertiser-applications/waiting",
     "GET /bot/advertiser/orders/{discord_id}", "GET /bot/advertiser/earnings/{discord_id}",
@@ -452,11 +452,7 @@ async def test_linking_the_character_of_somebody_writes_who_did_it(bot_client, d
 
 async def test_the_applications_are_the_ones_of_the_panel(bot_client, admin_client):
     """The command asked for a page that wants a session, and always said that there were none."""
-    sent = await bot_client.post("/bot/booster-applications", json={
-        "discord_id": "900000000000000664", "discord_username": "Applicant", "character_name": "Thrall",
-        "character_realm": "Illidan", "region": "EU", "experience_description": "Ten years of keys and raids",
-        "specialties": ["raid"], "hours_per_week": 10, "payment_preference": "mail",
-    })
+    sent = await bot_client.post("/bot/applications", json={**asks("booster"), "discord_id": "900000000000000664", "discord_username": "Applicant"})
     assert sent.status_code == 200, sent.text
 
     for asked in ({}, {"status": "pending"}, {"status": "approved"}):

@@ -1,5 +1,6 @@
 import { Link } from 'react-router'
 import { useState, useEffect } from 'react'
+import { ROUTES } from '../constants/routes'
 
 function HiringBanner() {
   const [isVisible, setIsVisible] = useState(true)
@@ -63,13 +64,13 @@ function HiringBanner() {
           {/* CTA Buttons */}
           <div className="flex items-center gap-3">
             <Link
-              to="/join-team"
+              to={ROUTES.joinAs('booster')}
               className="bg-white text-purple-700 font-bold px-4 py-2 rounded-lg hover:bg-gray-100 transition-colors text-sm whitespace-nowrap"
             >
               Become Booster
             </Link>
             <Link
-              to="/become-advertiser"
+              to={ROUTES.joinAs('advertiser')}
               className="bg-white/20 text-white font-bold px-4 py-2 rounded-lg hover:bg-white/30 transition-colors text-sm whitespace-nowrap border border-white/30"
             >
               Become Advertiser

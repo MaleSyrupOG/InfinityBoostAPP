@@ -12,7 +12,6 @@ const OrderLookup = lazy(() => import('./pages/OrderLookup'))
 const Dashboard = lazy(() => import('./pages/Dashboard'))
 const NotFound = lazy(() => import('./pages/NotFound'))
 const JoinTeam = lazy(() => import('./pages/JoinTeam'))
-const BecomeAdvertiser = lazy(() => import('./pages/BecomeAdvertiser'))
 const BundleDetail = lazy(() => import('./pages/BundleDetail'))
 const ServiceDetail = lazy(() => import('./pages/ServiceDetail'))
 const Raids = lazy(() => import('./pages/Raids'))
@@ -85,6 +84,13 @@ function ToBundles() {
   return <Navigate to={{ pathname: ROUTES.services, search: params.toString() }} replace />
 }
 
+/** To be an advertiser is a choice of Join Team. Old messages still have this address. */
+function ToJoinAsAdvertiser() {
+  const params = new URLSearchParams(useLocation().search)
+  params.set('as', 'advertiser')
+  return <Navigate to={{ pathname: ROUTES.joinTeam, search: params.toString() }} replace />
+}
+
 function App() {
   // Don't block render while checking auth - let the page load immediately
   return (
@@ -95,7 +101,7 @@ function App() {
           <Route index element={<Home />} />
           <Route path="services" element={<Services />} />
           <Route path="join-team" element={<JoinTeam />} />
-          <Route path="become-advertiser" element={<BecomeAdvertiser />} />
+          <Route path="become-advertiser" element={<ToJoinAsAdvertiser />} />
           <Route path="bundles/:id?" element={<ToBundles />} />
           <Route path="bundle/:id" element={<BundleDetail />} />
           <Route path="service/:id" element={<ServiceDetail />} />

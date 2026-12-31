@@ -29,7 +29,8 @@ def slow(fake_bot, fake_api):
 
     fake_api.responses |= {
         "fetch_games": asked(GAMES), "fetch_services": asked([listed_service()]), "fetch_categories": asked(CATEGORIES),
-        "check_booster_status": asked(None), "check_advertiser_status": asked(None), "get_advertiser_rates": asked(""),
+        "applications_of": asked({kind: {"state": "open"} for kind in ("booster", "advertiser")}), "get_advertiser_rates": asked(""),
+        "get_booster_rate": asked(""),
         "get_order": asked({"booster_discord_id": "111", "customer_discord_id": "222", "booster_earnings": 65000}),
         "get_group": asked(None), "create_transaction": asked({"transaction_id": "t-1", "gold_paid": 5000, "total_gold": 9000}),
         "get_gold": asked({

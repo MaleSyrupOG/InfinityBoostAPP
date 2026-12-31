@@ -14,15 +14,25 @@ from app.models.booster_application import BoosterApplication
 from app.models.user import User
 from app.permissions import ALL_PERMISSIONS
 from app.routers import advertiser_applications, booster_applications
+from app.services import applications
 from tests.test_friend_reward import account, web  # noqa: F401  fixtures
 from tests.test_team_invitations import as_user, person  # noqa: F401  fixtures
 
 pytestmark = pytest.mark.asyncio(loop_scope="session")
 
-WHO = {
-    "discord_id": "900000000000100077", "discord_username": "Applicant", "character_name": "Thrall",
-    "character_realm": "Illidan", "region": "EU", "status": "pending",
+WHO = {"discord_id": "900000000000100077", "discord_username": "Applicant"}
+COMMON = {
+    "character_name": "Thrall", "character_realm": "Illidan", "region": "EU", "experience_description": "Ten years of keys and raids", "hours_per_week": 10,
 }
+PARTS = {
+    "booster": {"specialties": ["raid"], "raiderio_url": None, "warcraftlogs_url": None},
+    "advertiser": {"languages": ["English"], "previous_communities": None, "why_join": "I know a lot of people who buy"},
+}
+
+
+def asks(*kinds: str, **changes) -> dict:
+    """What the form sends to apply for these, on the web and in Discord."""
+    return {**COMMON, **{kind: PARTS[kind] for kind in kinds}, **changes}
 
 
 @pytest.fixture(params=["booster", "advertiser"])
@@ -30,15 +40,10 @@ async def application(request, session_factory):
     """Saved for every connection, so it is deleted after. With the routes that answer it."""
     if request.param == "booster":
         routes, review = booster_applications, booster_applications.BoosterApplicationReview
-        saved = BoosterApplication(id=uuid.uuid4(), **{
-            **WHO, "status": booster_applications.BoosterApplicationStatus.PENDING,
-        }, experience_description="Ten years of keys and raids", specialties=["raid"], hours_per_week=10)
+        saved = BoosterApplication(id=uuid.uuid4(), **WHO, **COMMON, **PARTS["booster"])
     else:
         routes, review = advertiser_applications, advertiser_applications.AdvertiserApplicationReview
-        saved = AdvertiserApplication(
-            id=uuid.uuid4(), **WHO, experience_level="some", languages=["English"], availability="10-20",
-            why_join="I know a lot of people who buy",
-        )
+        saved = AdvertiserApplication(id=uuid.uuid4(), **WHO, **COMMON, **PARTS["advertiser"])
     model, app_id = type(saved), saved.id
     async with session_factory() as session:
         session.add(saved)
@@ -78,19 +83,7 @@ async def test_a_second_answer_waits_for_the_first_one_and_is_refused(where, app
         assert await first.scalar(select(model.status).where(model.id == app_id)) == approved
 
 
-SENT = {
-    "booster": {
-        "experience_description": "Ten years of keys and raids", "specialties": ["raid"], "hours_per_week": 10,
-        "payment_preference": "mail",
-    },
-    "advertiser": {
-        "experience_level": "some", "languages": ["English"], "availability": "10-20",
-        "why_join": "I know a lot of people who buy",
-    },
-}
-
-
-@pytest.fixture(params=SENT)
+@pytest.fixture(params=PARTS)
 def kind(request):
     return request.param
 
@@ -99,38 +92,37 @@ def kind(request):
 def applied(kind, bot_client):
     """An application that waits for its answer, and what the buttons of Discord do with it."""
     async def send(name: str) -> str:
-        sent = await bot_client.post(f"/bot/{kind}-applications", json={
-            **{key: value for key, value in WHO.items() if key != "status"}, "discord_id": name, **SENT[kind],
-        })
+        sent = await bot_client.post("/bot/applications", json={**asks(kind), **WHO, "discord_id": name})
         assert sent.status_code == 200, sent.text
-        return sent.json()["id"]
+        return sent.json()[kind]["application_id"]
     return send
 
 
 async def test_the_staff_reads_in_discord_all_that_the_applicant_wrote(kind, web, account, monkeypatch):  # noqa: F811
     """Without why they want to join, or what they have done, the message of the web was not enough to answer it."""
     applicant = await account("Applicant")
-    wrote = {
-        **{key: value for key, value in WHO.items() if key != "status"}, "discord_id": applicant.discord_id, **SENT[kind],
-        "character_realm": "Mal'Ganis",
-        **({"raiderio_url": "https://raider.io/characters/eu/malganis/Thrall?a=1&b=2",
-            "experience_description": "I've led raids & keys, all <10 deaths"} if kind == "booster"
+    common = {**COMMON, "character_realm": "Mal'Ganis", "experience_description": "I've led raids & keys, all <10 deaths"}
+    part = {
+        **PARTS[kind],
+        **({"raiderio_url": "https://raider.io/characters/eu/malganis/Thrall?a=1&b=2"} if kind == "booster"
            else {"previous_communities": "Gallywix & Dawn", "languages": ["English", "Gaeilge (it's Irish)"],
                  "why_join": "I'm the one who sells & I don't want to stop"}),
     }
+    wrote = {"discord_id": applicant.discord_id, "discord_username": "Applicant", **common, **part}
     told = []
 
     async def tell_bot(what, body, **_):
         told.append((what, body))
-    monkeypatch.setattr(booster_applications if kind == "booster" else advertiser_applications, "tell_bot", tell_bot)
+    monkeypatch.setattr(applications, "tell_bot", tell_bot)
 
-    made = await web(applicant, "POST", f"/{kind}-applications", json=wrote)
+    sent = await web(applicant, "POST", "/applications", json={**common, kind: part})
 
-    assert made.status_code == 200, made.text
+    assert sent.status_code == 200, sent.text
+    made = sent.json()[kind]
     (what, body), = told
     assert what == ("new-application" if kind == "booster" else "new-advertiser-application")
-    assert body["application_id"] == made.json()["id"] and {key: body[key] for key in wrote} == wrote
-    assert body["created_at"] == made.json()["created_at"]  # it can be shown much later
+    assert body["application_id"] == made["id"] and {key: body[key] for key in wrote} == wrote
+    assert body["created_at"] == made["created_at"]  # it can be shown much later
 
 
 async def test_the_bot_reads_the_ones_that_have_no_message(
@@ -141,12 +133,10 @@ async def test_the_bot_reads_the_ones_that_have_no_message(
 
     async def tell_bot(what, body, **_):
         told.append(body)
-    monkeypatch.setattr(booster_applications if kind == "booster" else advertiser_applications, "tell_bot", tell_bot)
+    monkeypatch.setattr(applications, "tell_bot", tell_bot)
     path = f"/bot/{kind}-applications"
-    lost = await web(await account("Applicant"), "POST", f"/{kind}-applications", json={
-        **{key: value for key, value in WHO.items() if key != "status"}, **SENT[kind], "character_realm": "Mal'Ganis",
-    })
-    lost_id = lost.json()["id"]
+    lost = await web(await account("Applicant"), "POST", "/applications", json=asks(kind, character_realm="Mal'Ganis"))
+    lost_id = lost.json()[kind]["id"]
     shown, answered, waits = [await applied(f"90000000000010008{number}") for number in (1, 2, 3)]
     assert (await bot_client.patch(f"{path}/{shown}/message", json={"discord_message_id": "5001"})).status_code == 200
     assert (await admin_client.patch(f"/admin/{kind}-applications/{answered}/review", json={"approved": False})).status_code == 200

@@ -135,8 +135,7 @@ OF_WHOEVER_ASKS = {
         "DELETE /push/subscriptions/{subscription_id}",
     ),
     "their application": (
-        "GET /booster-applications/check/{discord_id}", "GET /advertiser-applications/check/{discord_id}",
-        "POST /booster-applications", "POST /advertiser-applications",
+        "GET /applications/mine", "POST /applications",
     ),
     "the gold that they get": (
         "GET /booster-payments/my-payments", "GET /booster-payments/my-history", "POST /booster-payments/{payment_id}/flag-amount",

@@ -10,9 +10,10 @@ const SELLER = { ...BUYER, role: 'advertiser', roles: ['customer', 'advertiser']
 const ADMIN = { ...BUYER, role: 'admin', roles: ['customer', 'admin'], is_owner: true };
 const PAGES: [string, object, (page: Page) => ReturnType<Page['getByRole']>, string?][] = [
   ['/lookup?order=WOW-0100', BUYER, (page) => page.getByRole('heading', { name: 'WOW-0100' })],
-  ['/lookup', BUYER, (page) => page.getByRole('heading', { name: 'Order Lookup' })],
+  // Without an order it is the list of them
+  ['/lookup', BUYER, (page) => page.getByRole('heading', { name: 'My Orders' }), '/dashboard'],
   ['/dashboard?section=milestones', BUYER, (page) => page.getByRole('main').getByRole('heading', { level: 1 })],
-  ['/dashboard/tier/history', BUYER, (page) => page.getByRole('heading', { name: 'Loyalty Tier History' })],
+  ['/dashboard/tier/history', BUYER, (page) => page.getByRole('heading', { name: 'My Orders' }), '/dashboard?section=tier-history'],
   ['/settings#specialties', BOOSTER, (page) => page.getByRole('button', { name: /^Save/ })],
   // It opens the form of that order, and cleans its address
   ['/disputes?order=order-1', BUYER, (page) => page.getByRole('heading', { name: /Open.*Dispute/ }), '/disputes'],

@@ -316,37 +316,16 @@ for (const [what, path, asks, others, to] of GONE) {
   });
 }
 
-test('an order that does not exist has it too, over the search for another', async ({ page }) => {
+test('an order that does not exist has it too, with the way to the list of them', async ({ page }) => {
   await open(page, '/lookup?order=WOW-9999', { answers: { '/orders/lookup/WOW-9999': NOTHING } });
   const main = page.getByRole('main');
 
   await expect(main.getByRole('heading')).toHaveText(['Order not found']);
   await expect(main.getByText('404', { exact: true })).toBeVisible();
-  await expect(main.getByText('WOW-9999')).toBeVisible();
-  await main.getByPlaceholder(/^Enter order number/).fill('WOW-0100');
-  await main.getByRole('button', { name: 'Search' }).click();
-  await expect(page.getByRole('heading', { name: 'WOW-0100' })).toBeVisible();
+  await expect(main.getByText('There is no order WOW-9999. Check its number.')).toBeVisible();
+  await main.getByRole('link', { name: 'My Orders' }).click();
+  await expect(page).toHaveURL('/dashboard');
   await expect(main.getByText('404', { exact: true })).toHaveCount(0);
-});
-
-test('while another order is looked for, the one that does not exist keeps its look', async ({ page }) => {
-  let answer = () => {};
-  const held = new Promise<void>((done) => { answer = done; });
-  await open(page, '/lookup?order=WOW-9999', { answers: { '/orders/lookup/WOW-9999': NOTHING } });
-  await page.route('**/orders/lookup/WOW-9998', async (route) => { await held; await route.fulfill({ status: 404, json: { detail: 'Not found' } }); });
-  const main = page.getByRole('main'), says = (number: string) => main.getByText(`There is no order ${number}. Check its number.`);
-  await expect(says('WOW-9999')).toBeVisible();
-
-  await main.getByPlaceholder(/^Enter order number/).fill('WOW-9998');
-  await main.getByRole('button', { name: 'Search' }).click();
-
-  await expect(main.getByRole('button', { name: 'Searching...' })).toBeVisible();
-  await expect(main.getByRole('heading')).toHaveText(['Order not found']);
-  await expect(main.getByText('Please check the order number')).toHaveCount(0);
-  await expect(says('WOW-9999')).toBeVisible();
-  answer();
-  await expect(says('WOW-9998')).toBeVisible();
-  await expect(says('WOW-9999')).toHaveCount(0);
 });
 
 // ------------------------------------------------------------------------------------------------ search engines and shared links
@@ -361,6 +340,11 @@ test('the sitemap has the pages that anybody can open, and each one is there', a
     await expect(page.getByRole('heading', { name: /not found|sign in first/i })).toHaveCount(0);
     await expect(page).toHaveURL(path);  // one that sends to another is not a page
   }
+});
+
+test('the page that is a choice of another one is not in it', () => {
+  expect(pages.filter((path) => /advertiser/.test(path))).toEqual([]);
+  expect(readFileSync('public/robots.txt', 'utf8')).not.toContain('/become-advertiser');
 });
 
 test('the search of the search engines is the one of Services', async ({ page }) => {

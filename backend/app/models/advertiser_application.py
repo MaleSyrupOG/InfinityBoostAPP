@@ -1,7 +1,7 @@
 import uuid
 import enum
 from datetime import datetime, timezone
-from sqlalchemy import String, Enum, DateTime, ForeignKey
+from sqlalchemy import String, Enum, DateTime, Integer, ForeignKey
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from sqlalchemy.dialects.postgresql import UUID
 from app.database import Base
@@ -33,10 +33,10 @@ class AdvertiserApplication(Base):
     region: Mapped[str] = mapped_column(String(10))  # EU, US, KR, TW
 
     # Application details
-    experience_level: Mapped[str] = mapped_column(String(50))  # none, some, experienced, veteran
+    experience_description: Mapped[str] = mapped_column(WrittenText)
+    hours_per_week: Mapped[int] = mapped_column(Integer)
     previous_communities: Mapped[str | None] = mapped_column(WrittenText, nullable=True)
     languages: Mapped[list] = mapped_column(WrittenJSON, default=list)
-    availability: Mapped[str] = mapped_column(String(20))  # 5-10, 10-20, 20-30, 30+
     why_join: Mapped[str] = mapped_column(WrittenText)
 
     # Status

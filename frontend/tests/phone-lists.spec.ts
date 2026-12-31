@@ -200,7 +200,8 @@ test('the card of an order has a line under it only when there is something to s
 const at = '2026-12-26T18:30:00';
 const application = {
   id: 'app-1', discord_id: '900000000000000009', discord_username: LONG, created_at: at, updated_at: at, reviewed_at: null, reviewed_by: null, admin_notes: null, character_name: 'Áççentüatêdn', character_realm: 'Argent Dawn',
-  region: 'eu', status: 'pending', specialties: ['raid', 'mythic_plus', 'pvp'], hours_per_week: 10, experience_level: 'some_experience', languages: ['English', 'Spanish', 'French'],
+  region: 'eu', status: 'pending', specialties: ['raid', 'mythic_plus', 'pvp'], hours_per_week: 10, languages: ['English', 'Spanish', 'French'],
+  other: { id: 'app-2', status: 'pending' },
 };
 const payout = (kind: string) => ({
   id: 'p-1', amount: 125_000_000, status: 'awaiting_confirmation', admin_name: 'Boss', [`${kind}_id`]: 'x-1', [`${kind}_name`]: LONG, order_numbers: ['WOW-0001'], orders: [{ order_number: 'WOW-0001', order_id: 'order-1', run_number: null }],

@@ -69,16 +69,16 @@ export { boosterPaymentsApi, advertiserPaymentsApi } from './api/payments'
 export type { AdvertiserPayment, PayoutQueueItem, BulkInitiateResult, AdvertiserBulkInitiateResult } from './api/payments'
 
 // Applications
-export { boosterApplicationsApi, advertiserApplicationsApi } from './api/applications'
+export { applicationsApi, boosterApplicationsApi, advertiserApplicationsApi } from './api/applications'
 export type {
+  ApplicationForm,
+  ApplicationState,
+  ApplicationStates,
+  SentApplications,
   BoosterApplication,
-  CreateBoosterApplication,
-  BoosterApplicationStatusCheck,
   BoosterApplicationReview,
   BoosterApplicationStats,
   AdvertiserApplication,
-  CreateAdvertiserApplication,
-  AdvertiserApplicationStatusCheck,
   AdvertiserApplicationReview,
   AdvertiserApplicationStats,
 } from './api/applications'

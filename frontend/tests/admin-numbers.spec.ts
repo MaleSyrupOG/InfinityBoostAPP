@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { ADMIN, LONG, manyOfEach, nothingYet } from './panel-lists-data';
+import { ADMIN, LONG, manyOfEach, nothingYet, person } from './panel-lists-data';
 import { BUNDLE, SERVICE, isOnTheScreen, open } from './shop';
 
 /** The numbers of the admins say what they count, and each thing has one page: Revenue & Trends, Operations & SLA, Bundles & Sales and
@@ -324,6 +324,130 @@ test('what is answered is not waiting any more', async ({ page }) => {
   await expect(tab(page, 'Advertisers')).toContainText('0 pending');
   await expect(page.getByText('Advertiser application has been approved.')).toBeVisible();
   await expect(page.getByRole('dialog')).toHaveCount(0);
+});
+
+/** Ana asked for both. Her booster application waits, and the other one was refused. Bea asked for one. */
+const toBoost = { ...person(1, 'Ana'), id: 'to-boost', discord_username: 'Ana', experience_description: 'Ten years of keys', other: { id: 'to-sell', status: 'rejected' } };
+const toSell = { ...person(1, 'Ana', 'rejected'), id: 'to-sell', discord_username: 'Ana', hours_per_week: 12, why_join: 'I know many people', other: { id: 'to-boost', status: 'pending' } };
+const of = <Row extends { id: string; status: string }>(rows: Row[], kind: string) => ({
+  [`/admin/${kind}-applications`]: (_body: unknown, query: URLSearchParams) => ({ json: rows.filter((row) => !query.get('status') || row.status === query.get('status')) }),
+  ...Object.fromEntries(rows.map((row) => [`/admin/${kind}-applications/${row.id}`, row])),
+});
+const bea = { ...person(2, 'Bea'), discord_username: 'Bea' };
+const ASKED_FOR_BOTH = { ...nothingYet(), ...of([toBoost, bea], 'booster'), ...of([toSell], 'advertiser') };
+const panel = (page: Page, name: 'Booster' | 'Advertiser') => page.getByRole('dialog', { name: `${name} Application` });
+
+for (const [width, height] of [[390, 844], [768, 1024], [1366, 768]]) {
+  test(`who asked for both is seen in the list, and one application opens the other, at ${width} pixels`, async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    // The other one is not in the list with this filter, and it opens all the same
+    await open(page, '/admin/people/applications?boosters=pending&advertisers=pending', { user: ADMIN, answers: ASKED_FOR_BOTH });
+    const main = page.getByRole('main'), both = main.getByRole('link', { name: 'Also as an advertiser' });
+    await expect(main.getByText('Bea', { exact: true })).toBeVisible();
+    await expect(both).toHaveCount(1);
+    await both.click();
+
+    await expect(page).toHaveURL('/admin/people/applications?boosters=pending&advertisers=pending&tab=advertisers&application=to-sell');
+    await expect(tab(page, 'Advertisers')).toHaveAttribute('aria-selected', 'true');
+    await expect(panel(page, 'Advertiser')).toContainText('I know many people');
+    await expect(panel(page, 'Advertiser')).toContainText('Rejected');
+    const back = panel(page, 'Advertiser').getByRole('link', { name: 'Their booster application' });
+    await isOnTheScreen(back);
+    await expect(back.locator('xpath=..')).toContainText('Pending');
+    await back.click();
+
+    await expect(page).toHaveURL('/admin/people/applications?boosters=pending&advertisers=pending&application=to-boost');
+    await expect(panel(page, 'Booster')).toContainText('Ten years of keys');
+    await expect(panel(page, 'Advertiser')).toHaveCount(0);
+    // It is in the address: it can be sent to another admin
+    await page.reload();
+    await expect(panel(page, 'Booster')).toContainText('Ten years of keys');
+    await page.keyboard.press('Escape');
+    await expect(page).toHaveURL('/admin/people/applications?boosters=pending&advertisers=pending');
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    expect(await over(page)).toEqual([]);
+  });
+}
+
+test('what is answered of one is seen in the other one', async ({ page }) => {
+  const now = { booster: 'pending' };
+  await open(page, '/admin/people/applications?tab=advertisers', { user: ADMIN, answers: {
+    ...ASKED_FOR_BOTH, '/admin/booster-applications': () => ({ json: [{ ...toBoost, status: now.booster }] }),
+    '/admin/advertiser-applications': () => ({ json: [{ ...toSell, other: { id: 'to-boost', status: now.booster } }] }),
+    'PATCH /admin/booster-applications/to-boost/review': () => { now.booster = 'approved'; return { json: {} }; },
+  } });
+  await page.getByRole('main').getByRole('link', { name: 'Also as a booster' }).click();
+  await panel(page, 'Booster').getByRole('button', { name: 'Approve' }).click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+
+  await tab(page, 'Advertisers').click();
+  await rows(page).first().click();
+  await expect(panel(page, 'Advertiser').getByRole('link', { name: 'Their booster application' }).locator('xpath=..')).toContainText('Approved');
+});
+
+test('the longest name does not go over what is next to it in the panel', async ({ page }) => {
+  await page.setViewportSize({ width: 1366, height: 768 });
+  await open(page, '/admin/people/applications?application=to-boost', { user: ADMIN, answers: { ...ASKED_FOR_BOTH, ...of([{ ...toBoost, discord_username: 'W'.repeat(32) }], 'booster') } });
+  const name = panel(page, 'Booster').getByText('W'.repeat(32), { exact: true }), character = panel(page, 'Booster').getByText('Thrall-Draenor', { exact: true });
+  await expect(name).toBeVisible();
+
+  // The two at once: the panel is still coming in
+  const room = await name.evaluate((one, other) => {
+    const text = document.createRange();
+    text.selectNodeContents(one);
+    return other!.getBoundingClientRect().left - text.getBoundingClientRect().right;
+  }, await character.elementHandle());
+  expect(room).toBeGreaterThanOrEqual(0);
+});
+
+test('a language as long as its box takes stays in its place in the panel', async ({ page }) => {
+  const long = 'W'.repeat(200);
+  for (const [width, height] of [[390, 844], [1366, 768]]) {
+    await page.setViewportSize({ width, height });
+    await open(page, '/admin/people/applications?tab=advertisers&application=to-sell', { user: ADMIN, answers: { ...ASKED_FOR_BOTH, ...of([{ ...toSell, languages: ['English', long] }], 'advertiser') } });
+    const language = panel(page, 'Advertiser').getByText(long, { exact: true });
+    await expect(language).toBeVisible();
+
+    const beyond = await language.evaluate((one) => one.getBoundingClientRect().right - one.parentElement!.getBoundingClientRect().right);
+    expect(beyond, `${width}`).toBeLessThanOrEqual(0);
+    expect(await over(page), `${width}`).toEqual([]);
+  }
+});
+
+test('the notes that are written for one application are not in the other', async ({ page }) => {
+  const answered = { ...toSell, admin_notes: 'Come back later' };
+  await open(page, '/admin/people/applications?application=to-boost', { user: ADMIN, answers: { ...ASKED_FOR_BOTH, ...of([answered], 'advertiser') } });
+  const notes = page.getByRole('textbox', { name: 'Admin Notes (optional)' });
+  await notes.fill('She is good');
+  await panel(page, 'Booster').getByRole('link', { name: 'Their advertiser application' }).click();
+  // It was answered: what was written then is only read
+  await expect(panel(page, 'Advertiser').getByText('Come back later')).toBeVisible();
+  await expect(notes).toHaveCount(0);
+  await panel(page, 'Advertiser').getByRole('link', { name: 'Their booster application' }).click();
+  await expect(notes).toHaveValue('');
+});
+
+test('an application that is not there any more says so, and its panel closes', async ({ page }) => {
+  await open(page, '/admin/people/applications?application=gone', { user: ADMIN, answers: ASKED_FOR_BOTH });
+
+  await expect(panel(page, 'Booster')).toContainText("We couldn't load this application.");
+  await expect(panel(page, 'Booster').getByRole('button', { name: 'Approve' })).toHaveCount(0);
+  await panel(page, 'Booster').getByRole('button', { name: 'Close panel' }).click();
+  await expect(page).toHaveURL('/admin/people/applications');
+});
+
+test('the two kinds say what both ask in the same way, and nothing that nobody asks', async ({ page }) => {
+  await open(page, '/admin/people/applications', { user: ADMIN, answers: ASKED_FOR_BOTH });
+  for (const [name, hours, wrote] of [['Boosters', '10h', ['Experience']], ['Advertisers', '12h', ['Experience', 'Why do they want to join?']]] as const) {
+    await tab(page, name).click();
+    await expect(page.getByRole('columnheader', { name: 'Hours/Week' })).toBeVisible();
+    await rows(page).filter({ hasText: 'Ana' }).click();
+    const details = page.getByRole('dialog');
+    await expect(details.getByText('Hours/Week').locator('xpath=..')).toContainText(hours);
+    for (const question of wrote) await expect(details.getByText(question, { exact: true })).toBeVisible();
+    await expect(details.getByText(/Payout Preference|Experience Level|Availability/)).toHaveCount(0);
+    await page.keyboard.press('Escape');
+  }
 });
 
 test('the card of Command Center opens the tab that has some', async ({ page }) => {

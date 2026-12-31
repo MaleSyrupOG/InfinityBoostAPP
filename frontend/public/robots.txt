@@ -7,7 +7,6 @@ Allow: /
 Allow: /services
 Allow: /raids
 Allow: /join-team
-Allow: /become-advertiser
 Allow: /affiliate
 Allow: /terms
 Allow: /privacy

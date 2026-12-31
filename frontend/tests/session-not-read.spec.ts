@@ -208,23 +208,23 @@ for (const [what, path, button] of [
   });
 }
 
-const FREE = { has_applied: false, can_reapply: true };
+const FREE = { state: 'open', applied_at: null, answered_at: null };
 for (const [what, path, isThere, opens] of [
-  ['Become an Advertiser', '/become-advertiser', (page: Page) => page.getByRole('heading', { name: 'Find Customers' }), (page: Page) => page.getByRole('button', { name: 'Submit Application' })],
-  ['Join Our Team', '/join-team', (page: Page) => page.getByRole('heading', { name: 'Grow Your Rep' }), (page: Page) => page.getByRole('button', { name: 'Submit Application' })],
+  ['Become an Advertiser', '/become-advertiser', (page: Page) => page.getByRole('heading', { name: 'How It Works' }), (page: Page) => page.getByRole('button', { name: 'Submit Application' })],
+  ['Join Our Team', '/join-team?as=both', (page: Page) => page.getByRole('heading', { name: 'How It Works' }), (page: Page) => page.getByRole('button', { name: 'Submit Both Applications' })],
   ['Custom Order', '/services?game=game-1&category=custom_order', (page: Page) => page.getByPlaceholder(/^e\.g\., Mythic \+20/), (page: Page) => page.getByRole('button', { name: 'Submit Custom Order' })],
   ['Affiliate', '/affiliate', (page: Page) => page.getByRole('heading', { name: 'How It Works' }), (page: Page) => page.getByRole('button', { name: 'Become an Affiliate' })],
 ] as const) {
   test(`${what} does not say that a login is needed while it is not known who they are`, async ({ page }) => {
     await page.clock.install();
     const session = await as(page, path, BUYER, BUSY, {
-      [`/booster-applications/check/${BUYER.discord_id}`]: FREE, [`/advertiser-applications/check/${BUYER.discord_id}`]: FREE, '/marketing/affiliate/me': { enrolled: false },
+      '/applications/mine': { booster: FREE, advertiser: FREE }, '/marketing/affiliate/me': { enrolled: false },
     });
-    if (path === '/join-team') await page.getByRole('button', { name: /^⚔️ Booster/ }).click();
 
     await expect(isThere(page)).toBeVisible();  // what is for everybody is there
     await expect(said(page)).toHaveCount(1);
     await expect(page.getByRole('main').getByText(ASKS_TO_SIGN_IN)).toHaveCount(0);
+    await expect(page.getByRole('region', { name: 'Your application' })).toHaveCount(0);  // nor an empty box in its place
 
     session.me = { status: 200, json: BUYER };
     await page.clock.fastForward(61_000);

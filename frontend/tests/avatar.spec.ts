@@ -103,15 +103,15 @@ test('the longest name fits next to its picture on a phone, on every page that h
   const total = { booster_id: 'long', booster_name: LONG, booster_avatar: null, total_earnings: 5, total_paid: 5, total_unpaid: 0, pending_payout: 0, order_count: 1 };
   const answers = {
     '/customer/boosters': [booster], '/customer/boosters/long': booster, '/admin/users': [long], '/admin/reviews': { reviews: [review], stats: null },
+    '/applications/mine': { booster: { state: 'open' }, advertiser: { state: 'has_role' } },
     '/admin/booster-earnings': { orders: [], booster_totals: [total] }, '/booster-payments/queue': { queue: [], active_payments: [] }, '/booster-payments': { payments: [], total: 0 },
   };
   await page.setViewportSize({ width: 390, height: 844 });
   for (const [path, user] of [
-    ['/', null], ['/boosters/long', null], ['/become-advertiser', long], ['/join-team', { ...long, roles: ['booster'] }], ['/join-team', long],
+    ['/', null], ['/boosters/long', null], ['/join-team?as=both', long], ['/join-team?as=booster', { ...long, is_guild_member: false }],
     ['/admin/people/reviews', BOSS], ['/admin/payments/booster', BOSS], ['/admin/people/users', BOSS],
   ] as const) {
     await open(page, path, { user, answers });
-    if (path === '/join-team' && user === long) await page.getByRole('main').getByText('Booster', { exact: true }).first().click();
     const names = page.getByRole('main').getByText(LONG).filter({ visible: true });
     await expect(names.first(), path).toBeVisible();
     if (path === '/admin/people/users') await names.first().click();

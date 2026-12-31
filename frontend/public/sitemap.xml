@@ -36,29 +36,16 @@
     <priority>0.9</priority>
   </url>
 
-  <!-- Join Team - Booster Recruitment -->
+  <!-- Join Team - Boosters and Advertisers -->
   <url>
     <loc>https://infinityboost.me/join-team</loc>
-    <lastmod>2026-01-10</lastmod>
+    <lastmod>2026-12-31</lastmod>
     <changefreq>monthly</changefreq>
     <priority>0.8</priority>
     <image:image>
       <image:loc>https://infinityboost.me/og-image.png</image:loc>
-      <image:title>Join Infinity Boost - Become a WoW Booster</image:title>
-      <image:caption>Earn gold by helping players conquer WoW content</image:caption>
-    </image:image>
-  </url>
-
-  <!-- Become Advertiser - Advertiser Recruitment -->
-  <url>
-    <loc>https://infinityboost.me/become-advertiser</loc>
-    <lastmod>2026-01-10</lastmod>
-    <changefreq>monthly</changefreq>
-    <priority>0.8</priority>
-    <image:image>
-      <image:loc>https://infinityboost.me/og-image.png</image:loc>
-      <image:title>Become an Advertiser at Infinity Boost</image:title>
-      <image:caption>Earn gold commissions by finding customers for WoW boosts</image:caption>
+      <image:title>Join Infinity Boost - Become a WoW Booster or an Advertiser</image:title>
+      <image:caption>Earn gold by completing the orders, or by finding the customers</image:caption>
     </image:image>
   </url>
 

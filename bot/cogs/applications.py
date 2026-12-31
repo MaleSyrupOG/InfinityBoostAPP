@@ -1,16 +1,15 @@
 import asyncio
 import logging
 from datetime import datetime, timezone
-from urllib.parse import urlparse
 
 import discord
 from discord.ext import commands, tasks
 from addon_text import FIELD
+from apply_form import SPECIALTIES, open_form
 from cogs.base import BaseCog, has_admin_role, is_admin, refused, server
 from cogs.services import MAX_LISTED
 from discord import app_commands, ui
 from config import Config
-from roll_embed import local_time
 from shared_api import ApplicationsAPIClient
 from validation import as_text
 
@@ -25,6 +24,7 @@ async def tell_rejected(client: discord.Client, discord_id: str, notes: str | No
     The answer is already saved, so a message that cannot be sent stops nothing: their private messages can be closed. False
     if it did not arrive.
     """
+    kind = "advertiser" if advertiser else "booster"
     embed = discord.Embed(
         title="Advertiser Application Update" if advertiser else "Application Update",
         description=f"Thank you for your interest in joining our {'advertiser' if advertiser else 'boosting'} team.",
@@ -35,8 +35,7 @@ async def tell_rejected(client: discord.Client, discord_id: str, notes: str | No
         embed.add_field(name="Feedback", value=as_text(notes, FIELD), inline=False)
     embed.add_field(
         name="Next Steps",
-        value="You may reapply in the future. Feel free to "
-              + ("try again!" if advertiser else "gain more experience and try again!"),
+        value=f"You can apply again now: `/apply-{kind}` in the server, or [Join Team]({Config.FRONTEND_URL}/join-team?as={kind}) on the website.",
         inline=False,
     )
     embed.set_footer(text="Thank you for your interest in Infinity Boost")
@@ -88,7 +87,7 @@ async def _advertiser_guide(api, discord_id: str) -> discord.Embed:
         color=discord.Color.purple(),
     )
     embed.add_field(name="Getting Started", inline=False, value=(
-        "1. **Find customers**: Advertise in Trade chat, Discord, forums. They have to join this server\n"
+        "1. **Find customers in the game**: They have to join this server\n"
         "2. **Book orders**: Use `/book-order` to create orders\n"
         "3. **Track earnings**: Use `/ad-earnings` to check commissions\n"
         "4. **Get paid**: Gold commission on completed orders"
@@ -139,54 +138,26 @@ async def welcome(client: discord.Client, guild: discord.Guild, discord_id: str,
         return False
 
 
-# What somebody can say that they boost, with the names of the services (CATEGORY_DISPLAY on the web)
-SPECIALTIES = {
-    "mythic_plus": ("Mythic+", "M+ key boosting"),
-    "raid": ("Raids", "Normal/Heroic/Mythic raids"),
-    "pvp": ("PvP", "Arena, RBG, Honor"),
-    "leveling": ("Leveling", "Character leveling"),
-    "achievement": ("Achievements", "Achievement hunting"),
-}
-
-
 def specialties_text(chosen: list[str] | None) -> str:
     return ", ".join(SPECIALTIES.get(one, (one,))[0] for one in chosen or []) or "None"
 
 
-def split_links(written: str) -> tuple[str | None, str | None, list[str]]:
-    """What somebody wrote in the box of the links, one in each line: the one of Raider.io, the one of Warcraftlogs, and the
-    rest as it was written. https:// can be missing."""
-    found, rest = {"raider.io": None, "warcraftlogs.com": None}, []
-    for line in filter(None, map(str.strip, written.splitlines())):
-        link = line if "://" in line else f"https://{line}"
-        try:
-            parsed = urlparse(link)
-            host = (parsed.hostname or "").lower() if parsed.scheme in ("http", "https") and len(link.split()) == 1 else ""
-        except ValueError:
-            host = ""
-        site = next((site for site in found if host == site or host.endswith(f".{site}")), None)
-        if site and not found[site]:
-            found[site] = link
-        else:
-            rest.append(line)
-    return *found.values(), rest
-
-
-def _application(kind: str, application: dict, text: str, face: str | None, color: discord.Color) -> discord.Embed:
-    """What both have. The text is in the description, where the longest one that the API takes fits whole: a field takes half of
-    it. The answer of the staff reads the name and the second line of Discord: it says who gets the role and the welcome."""
+def _application(kind: str, application: dict, face: str | None, color: discord.Color, more: str = "") -> discord.Embed:
+    """What both have. The texts are in the description, where the longest ones that the API takes fit whole: a field takes less. The
+    answer of the staff reads the name and the second line of Discord: it says who gets the role and the welcome."""
     sent_at = application.get("created_at")  # in UTC. It can be shown much later, and one of a command, which is of now, does not say it
     embed = discord.Embed(
         title=f"New {kind} Application", color=color,
         timestamp=datetime.fromisoformat(sent_at).replace(tzinfo=timezone.utc) if sent_at else discord.utils.utcnow(),
         description=f"**{as_text(application['discord_username'])}** has applied to become {'an' if kind[0] in 'AEIOU' else 'a'} {kind.lower()}."
-                    f"\n\n{text}"[:4096],
+                    f"\n\n**Experience**\n{as_text(application['experience_description'])}{more}"[:4096],
     )
     if face:
         embed.set_thumbnail(url=face)
     embed.add_field(name="Discord", value=f"<@{application['discord_id']}>\n`{application['discord_id']}`", inline=True)
     embed.add_field(name="Character", value=as_text(f"{application['character_name']}-{application['character_realm']}"), inline=True)
     embed.add_field(name="Region", value=application["region"].upper(), inline=True)
+    embed.add_field(name="Hours/Week", value=str(application["hours_per_week"]), inline=True)
     embed.set_footer(text=f"{FOOTER}{application['application_id']}")
     return embed
 
@@ -194,11 +165,7 @@ def _application(kind: str, application: dict, text: str, face: str | None, colo
 def booster_application(application: dict, face: str | None = None) -> discord.Embed:
     """What the staff reads of somebody who wants to be a booster, wherever they sent it from. `application` is what the API
     got, with its id."""
-    embed = _application(
-        "Booster", application, f"**Experience**\n{as_text(application['experience_description'])}", face, discord.Color.blue(),
-    )
-    embed.add_field(name="Hours/Week", value=str(application["hours_per_week"]), inline=True)
-    embed.add_field(name="Payout Preference", value=application["payment_preference"].title(), inline=True)
+    embed = _application("Booster", application, face, discord.Color.blue())
     embed.add_field(name="Specialties", value=specialties_text(application["specialties"]), inline=True)
     for name, link in (("Raider.io", "raiderio_url"), ("Warcraftlogs", "warcraftlogs_url")):
         if application[link]:
@@ -209,128 +176,12 @@ def booster_application(application: dict, face: str | None = None) -> discord.E
 def advertiser_application(application: dict, face: str | None = None) -> discord.Embed:
     """The same of somebody who wants to be an advertiser."""
     embed = _application(
-        "Advertiser", application, f"**Why They Want to Join**\n{as_text(application['why_join'])}", face, discord.Color.purple(),
+        "Advertiser", application, face, discord.Color.purple(), f"\n\n**Why They Want to Join**\n{as_text(application['why_join'])}",
     )
-    embed.add_field(name="Experience", value=application["experience_level"].title(), inline=True)
-    embed.add_field(name="Availability", value=f"{application['availability']} hrs/week", inline=True)
     embed.add_field(name="Languages", value=as_text(", ".join(application["languages"])) or "Not specified", inline=True)
     if application["previous_communities"]:
         embed.add_field(name="Previous Communities", value=as_text(application["previous_communities"]), inline=False)
     return embed
-
-
-async def _tell_staff(interaction: discord.Interaction, application: dict, *, advertiser: bool) -> None:
-    """After an application that was sent with its command. It is saved by then: if this fails, the next round shows it."""
-    cog, guild = interaction.client.get_cog("ApplicationsCog"), server(interaction.client)
-    if not cog or not guild:
-        return
-    try:
-        await cog.show(guild, application, advertiser=advertiser, face=interaction.user.display_avatar.url)
-    except Exception as e:
-        logger.error("[Applications] Could not show %s to the staff: %s", application["application_id"], e)
-
-
-class BoosterApplicationModal(ui.Modal, title="Booster Application"):
-    """Modal for booster application form."""
-
-    character_name = ui.TextInput(
-        label="Main Character Name",
-        placeholder="e.g., Arthas",
-        max_length=50,
-        required=True
-    )
-
-    character_realm = ui.TextInput(
-        label="Realm",
-        placeholder="e.g., Illidan",
-        max_length=50,
-        required=True
-    )
-
-    experience = ui.TextInput(
-        label="Boosting Experience (min 20 characters)",
-        style=discord.TextStyle.paragraph,
-        placeholder="Describe your WoW boosting experience, achievements, highest keys, raid progress, PvP ratings...",
-        min_length=20,
-        max_length=1000,
-        required=True
-    )
-
-    hours_per_week = ui.TextInput(
-        label="Hours Available Per Week",
-        placeholder="e.g., 20",
-        max_length=3,
-        required=True
-    )
-
-    profile_links = ui.TextInput(
-        label="Raider.io / Warcraftlogs URLs (optional)",
-        style=discord.TextStyle.paragraph,
-        placeholder="Paste your profile links here (one per line)",
-        max_length=500,
-        required=False
-    )
-
-    def __init__(self, api: ApplicationsAPIClient, region: str, specialties: list[str], payment_pref: str):
-        super().__init__()
-        self.api = api
-        self.region = region
-        self.specialties = specialties
-        self.payment_pref = payment_pref
-
-    async def on_submit(self, interaction: discord.Interaction):
-        await interaction.response.defer(ephemeral=True)
-
-        # Parse hours
-        try:
-            hours = int(self.hours_per_week.value)
-        except ValueError:
-            await interaction.followup.send("Invalid hours value. Please enter a number.", ephemeral=True)
-            return
-
-        raiderio_url, warcraftlogs_url, rest = split_links(self.profile_links.value)
-        experience = self.experience.value
-        if rest:  # the application has no other place for it, and the staff reads this one on the web too
-            experience += "\n\nOther links:\n" + "\n".join(rest)
-
-        # Submit application
-        data = {
-            "discord_id": str(interaction.user.id),
-            "discord_username": str(interaction.user),
-            "character_name": self.character_name.value,
-            "character_realm": self.character_realm.value,
-            "region": self.region,
-            "experience_description": experience,
-            "specialties": self.specialties,
-            "hours_per_week": hours,
-            "raiderio_url": raiderio_url,
-            "warcraftlogs_url": warcraftlogs_url,
-            "payment_preference": self.payment_pref
-        }
-
-        result, error = await self.api.submit_booster_application(data)
-
-        if result:
-            embed = discord.Embed(
-                title="Application Submitted!",
-                description="Thank you for applying to join our boosting team!",
-                color=discord.Color.green()
-            )
-            embed.add_field(name="What happens next?", value=(
-                "1. Our team will review your application\n"
-                "2. You'll receive a DM with the result\n"
-                "3. If approved, you'll get the Booster role"
-            ), inline=False)
-            await interaction.followup.send(embed=embed, ephemeral=True)
-
-            await _tell_staff(interaction, {**data, "application_id": result["id"]}, advertiser=False)
-        else:
-            embed = discord.Embed(
-                title="Application Failed",
-                description=error or "Failed to submit application.",
-                color=discord.Color.red()
-            )
-            await interaction.followup.send(embed=embed, ephemeral=True)
 
 
 class AppReviewButton(discord.ui.DynamicItem[discord.ui.Button],
@@ -442,63 +293,6 @@ class ReviewNotesModal(ui.Modal, title="Review Application"):
             )
         else:
             await interaction.followup.send(result["error"] if result else "Failed to process review.", ephemeral=True)
-
-
-class SpecialtySelectView(ui.View):
-    """View for selecting specialties before showing the main form."""
-
-    def __init__(self, api: ApplicationsAPIClient):
-        super().__init__(timeout=300)
-        self.api = api
-        self.specialties = []
-        self.region = "EU"
-        self.payment_pref = "trade"
-
-    @ui.select(
-        placeholder="Select your specialties (multiple allowed)",
-        min_values=1,
-        max_values=5,
-        options=[
-            discord.SelectOption(label=label, value=value, description=about) for value, (label, about) in SPECIALTIES.items()
-        ]
-    )
-    async def specialty_select(self, interaction: discord.Interaction, select: ui.Select):
-        self.specialties = select.values
-        await interaction.response.defer()
-
-    @ui.select(
-        placeholder="Select your region",
-        options=[
-            discord.SelectOption(label="Europe (EU)", value="EU"),
-            discord.SelectOption(label="Americas (US)", value="US"),
-            discord.SelectOption(label="Korea (KR)", value="KR"),
-            discord.SelectOption(label="Taiwan (TW)", value="TW"),
-        ]
-    )
-    async def region_select(self, interaction: discord.Interaction, select: ui.Select):
-        self.region = select.values[0]
-        await interaction.response.defer()
-
-    @ui.select(
-        placeholder="Preferred payout method",
-        options=[
-            discord.SelectOption(label="Direct Trade", value="trade", description="In-person gold trade"),
-            discord.SelectOption(label="In-game Mail", value="mail", description="Gold via mailbox"),
-            discord.SelectOption(label="Auction House", value="auction", description="AH undercut method"),
-        ]
-    )
-    async def payment_select(self, interaction: discord.Interaction, select: ui.Select):
-        self.payment_pref = select.values[0]
-        await interaction.response.defer()
-
-    @ui.button(label="Continue to Application", style=discord.ButtonStyle.primary)
-    async def continue_button(self, interaction: discord.Interaction, button: ui.Button):
-        if not self.specialties:
-            await interaction.response.send_message("Please select at least one specialty.", ephemeral=True)
-            return
-
-        modal = BoosterApplicationModal(self.api, self.region, self.specialties, self.payment_pref)
-        await interaction.response.send_modal(modal)
 
 
 class ApplicationsCog(BaseCog):
@@ -618,55 +412,8 @@ class ApplicationsCog(BaseCog):
     @app_commands.command(name="apply-booster", description="Apply to become a booster")
     @app_commands.checks.cooldown(1, 120.0)
     async def apply_booster(self, interaction: discord.Interaction):
-        """Start the booster application process."""
-        await interaction.response.defer(ephemeral=True)  # Discord waits three seconds, and the API can take more
-        # Check if already applied
-        status = await self.api.check_booster_status(str(interaction.user.id))
-
-        if status and status.get("has_applied") and not status.get("can_reapply"):
-            current_status = status.get("status", "pending")
-            status_colors = {
-                "pending": discord.Color.yellow(),
-                "reviewing": discord.Color.blue(),
-                "approved": discord.Color.green(),
-                "rejected": discord.Color.red()
-            }
-
-            embed = discord.Embed(
-                title="Application Already Submitted",
-                description="You have already submitted a booster application.",
-                color=status_colors.get(current_status, discord.Color.greyple())
-            )
-            embed.add_field(name="Current Status", value=current_status.title(), inline=True)
-            if status.get("applied_at"):
-                embed.add_field(name="Applied On", value=local_time(status["applied_at"], "D"), inline=True)
-
-            if current_status == "approved":
-                embed.add_field(name="Congratulations!", value="Check your DMs for next steps.", inline=False)
-            elif current_status == "rejected":
-                embed.add_field(name="Note", value="You may reapply in the future.", inline=False)
-            else:
-                embed.add_field(name="Note", value="Our team is reviewing your application.", inline=False)
-
-            await interaction.followup.send(embed=embed, ephemeral=True)
-            return
-
-        # Show selection view
-        embed = discord.Embed(
-            title="Booster Application",
-            description=(
-                "Welcome! We're excited you want to join our boosting team.\n\n"
-                "**Benefits:**\n"
-                "- Competitive commission on all orders\n"
-                "- Flexible hours - work when you want\n"
-                "- Access to premium customers\n\n"
-                "Please select your options below, then click Continue."
-            ),
-            color=discord.Color.gold()
-        )
-
-        view = SpecialtySelectView(self.api)
-        await interaction.followup.send(embed=embed, view=view, ephemeral=True)
+        """The form of Join Team, for a booster."""
+        await open_form(interaction, self.bot, "booster")
 
     @app_commands.command(name="applications", description="View the applications of the boosters and of the advertisers")
     @app_commands.guild_only()
@@ -719,13 +466,15 @@ class ApplicationsCog(BaseCog):
         for kind, app in newest:
             emoji = status_emoji.get(app["status"], "❓")
             if kind == "Booster":
-                hours, more = app["hours_per_week"], f"Specialties: {specialties_text(app.get('specialties', [])[:2])}"
+                more, other = f"Specialties: {specialties_text(app.get('specialties', [])[:2])}", "an advertiser"
             else:
-                hours, more = app["availability"], f"Languages: {as_text(', '.join(app['languages']), 100) or 'Not specified'}"
+                more, other = f"Languages: {as_text(', '.join(app['languages']), 100) or 'Not specified'}", "a booster"
+            if app.get("other"):
+                more += f"\nAlso as {other}"
             name = f"{emoji} {as_text(app['discord_username'])} · {kind}"
             value = (
                 f"Character: {as_text(app['character_name'] + '-' + app['character_realm'])}\n"
-                f"Region: {app['region']} | Hours: {hours}h\n{more}"
+                f"Region: {app['region']} | Hours: {app['hours_per_week']}h\n{more}"
             )[:FIELD]
             if len(embed) + len(name) + len(value) > MAX_LISTED:  # with one more, Discord would refuse all of them
                 break
@@ -738,100 +487,6 @@ class ApplicationsCog(BaseCog):
 # =============================================================================
 # ADVERTISER APPLICATION SYSTEM
 # =============================================================================
-
-class AdvertiserApplicationModal(ui.Modal, title="Advertiser Application"):
-    """Modal for advertiser application form."""
-
-    character_name = ui.TextInput(
-        label="Main Character Name",
-        placeholder="e.g., Arthas",
-        max_length=50,
-        required=True
-    )
-
-    character_realm = ui.TextInput(
-        label="Realm",
-        placeholder="e.g., Illidan",
-        max_length=50,
-        required=True
-    )
-
-    previous_communities = ui.TextInput(
-        label="Previous Communities (optional)",
-        placeholder="Names of communities you've advertised for before",
-        max_length=300,
-        required=False
-    )
-
-    languages = ui.TextInput(
-        label="Languages You Speak",
-        placeholder="e.g., English, Spanish, German",
-        max_length=200,
-        required=True
-    )
-
-    why_join = ui.TextInput(
-        label="Why do you want to join? (min 20 chars)",
-        style=discord.TextStyle.paragraph,
-        placeholder="Tell us about yourself and why you'd be a great advertiser...",
-        min_length=20,
-        max_length=1000,
-        required=True
-    )
-
-    def __init__(self, api: ApplicationsAPIClient, region: str, experience_level: str, availability: str):
-        super().__init__()
-        self.api = api
-        self.region = region
-        self.experience_level = experience_level
-        self.availability = availability
-
-    async def on_submit(self, interaction: discord.Interaction):
-        await interaction.response.defer(ephemeral=True)
-
-        # Parse languages
-        languages = [lang.strip() for lang in self.languages.value.split(',') if lang.strip()]
-        if not languages:
-            languages = [self.languages.value.strip()]
-
-        # Submit application
-        data = {
-            "discord_id": str(interaction.user.id),
-            "discord_username": str(interaction.user),
-            "character_name": self.character_name.value,
-            "character_realm": self.character_realm.value,
-            "region": self.region,
-            "experience_level": self.experience_level,
-            "previous_communities": self.previous_communities.value if self.previous_communities.value else None,
-            "languages": languages,
-            "availability": self.availability,
-            "why_join": self.why_join.value
-        }
-
-        result, error = await self.api.submit_advertiser_application(data)
-
-        if result:
-            embed = discord.Embed(
-                title="Application Submitted!",
-                description="Thank you for applying to become an advertiser!",
-                color=discord.Color.purple()
-            )
-            embed.add_field(name="What happens next?", value=(
-                "1. Our team will review your application\n"
-                "2. You'll receive a DM with the result\n"
-                "3. If approved, you'll get the Advertiser role"
-            ), inline=False)
-            await interaction.followup.send(embed=embed, ephemeral=True)
-
-            await _tell_staff(interaction, {**data, "application_id": result["id"]}, advertiser=True)
-        else:
-            embed = discord.Embed(
-                title="Application Failed",
-                description=error or "Failed to submit application.",
-                color=discord.Color.red()
-            )
-            await interaction.followup.send(embed=embed, ephemeral=True)
-
 
 class AdvAppReviewButton(discord.ui.DynamicItem[discord.ui.Button],
                          template=r"advapp:review:(?P<action>approve|deny):(?P<app_id>[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})"):
@@ -938,61 +593,6 @@ class AdvertiserReviewNotesModal(ui.Modal, title="Review Advertiser Application"
             await interaction.followup.send(result["error"] if result else "Failed to process review.", ephemeral=True)
 
 
-class AdvertiserSelectView(ui.View):
-    """View for selecting options before showing the advertiser application form."""
-
-    def __init__(self, api: ApplicationsAPIClient):
-        super().__init__(timeout=300)
-        self.api = api
-        self.region = "EU"
-        self.experience_level = "none"
-        self.availability = "10-20"
-
-    @ui.select(
-        placeholder="Select your region",
-        options=[
-            discord.SelectOption(label="Europe (EU)", value="EU"),
-            discord.SelectOption(label="Americas (US)", value="US"),
-            discord.SelectOption(label="Korea (KR)", value="KR"),
-            discord.SelectOption(label="Taiwan (TW)", value="TW"),
-        ]
-    )
-    async def region_select(self, interaction: discord.Interaction, select: ui.Select):
-        self.region = select.values[0]
-        await interaction.response.defer()
-
-    @ui.select(
-        placeholder="Advertising experience",
-        options=[
-            discord.SelectOption(label="No prior experience", value="none", description="New to advertising"),
-            discord.SelectOption(label="Some experience (1-6 months)", value="some"),
-            discord.SelectOption(label="Experienced (6+ months)", value="experienced"),
-            discord.SelectOption(label="Veteran (2+ years)", value="veteran"),
-        ]
-    )
-    async def experience_select(self, interaction: discord.Interaction, select: ui.Select):
-        self.experience_level = select.values[0]
-        await interaction.response.defer()
-
-    @ui.select(
-        placeholder="Weekly availability",
-        options=[
-            discord.SelectOption(label="5-10 hours/week", value="5-10"),
-            discord.SelectOption(label="10-20 hours/week", value="10-20"),
-            discord.SelectOption(label="20-30 hours/week", value="20-30"),
-            discord.SelectOption(label="30+ hours/week", value="30+"),
-        ]
-    )
-    async def availability_select(self, interaction: discord.Interaction, select: ui.Select):
-        self.availability = select.values[0]
-        await interaction.response.defer()
-
-    @ui.button(label="Continue to Application", style=discord.ButtonStyle.primary)
-    async def continue_button(self, interaction: discord.Interaction, button: ui.Button):
-        modal = AdvertiserApplicationModal(self.api, self.region, self.experience_level, self.availability)
-        await interaction.response.send_modal(modal)
-
-
 class AdvertiserApplicationsCog(BaseCog):
     def __init__(self, bot):
         self.bot = bot
@@ -1001,72 +601,8 @@ class AdvertiserApplicationsCog(BaseCog):
     @app_commands.command(name="apply-advertiser", description="Apply to become an advertiser")
     @app_commands.checks.cooldown(1, 120.0)
     async def apply_advertiser(self, interaction: discord.Interaction):
-        """Start the advertiser application process."""
-        await interaction.response.defer(ephemeral=True)  # Discord waits three seconds, and the API can take more
-        # Check if already applied
-        status, rates = await asyncio.gather(
-            self.api.check_advertiser_status(str(interaction.user.id)), self.bot.shared_api.get_advertiser_rates(),
-        )
-
-        if status and status.get("is_advertiser"):
-            embed = discord.Embed(
-                title="Already an Advertiser!",
-                description="You already have the Advertiser role. Start booking orders!",
-                color=discord.Color.green()
-            )
-            embed.add_field(name="Commands", value=(
-                "`/book-order` - Book an order for a customer\n"
-                "`/my-ad-orders` - View your orders\n"
-                "`/ad-earnings` - Check your earnings"
-            ), inline=False)
-            await interaction.followup.send(embed=embed, ephemeral=True)
-            return
-
-        if status and status.get("has_applied") and not status.get("can_reapply"):
-            current_status = status.get("status", "pending")
-            status_colors = {
-                "pending": discord.Color.yellow(),
-                "reviewing": discord.Color.blue(),
-                "approved": discord.Color.green(),
-                "rejected": discord.Color.red()
-            }
-
-            embed = discord.Embed(
-                title="Application Already Submitted",
-                description="You have already submitted an advertiser application.",
-                color=status_colors.get(current_status, discord.Color.greyple())
-            )
-            embed.add_field(name="Current Status", value=current_status.title(), inline=True)
-            if status.get("applied_at"):
-                embed.add_field(name="Applied On", value=local_time(status["applied_at"], "D"), inline=True)
-
-            if current_status == "approved":
-                embed.add_field(name="Congratulations!", value="Check your DMs for next steps.", inline=False)
-            elif current_status == "rejected":
-                embed.add_field(name="Note", value="You may reapply in the future.", inline=False)
-            else:
-                embed.add_field(name="Note", value="Our team is reviewing your application.", inline=False)
-
-            await interaction.followup.send(embed=embed, ephemeral=True)
-            return
-
-        # Show selection view
-        embed = discord.Embed(
-            title="Advertiser Application",
-            description=(
-                "Welcome! We're excited you want to become an advertiser.\n\n"
-                "**Benefits:**\n"
-                "- Gold commission on every order" + (f": {rates}" if rates else "") + "\n"
-                "- No boosting skills required\n"
-                "- Work whenever you want\n"
-                "- Top advertisers earn 200K+ gold/week\n\n"
-                "Please select your options below, then click Continue."
-            ),
-            color=discord.Color.purple()
-        )
-
-        view = AdvertiserSelectView(self.api)
-        await interaction.followup.send(embed=embed, view=view, ephemeral=True)
+        """The same form, for an advertiser."""
+        await open_form(interaction, self.bot, "advertiser")
 
 
 async def setup(bot):

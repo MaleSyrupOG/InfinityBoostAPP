@@ -374,8 +374,8 @@ test('an admin reads in their own account who gives them their permissions', asy
 const APPLICATION = {
   id: 'app-1', discord_id: OWNER.discord_id, discord_username: 'Olga', character_name: 'Thrall', character_realm: 'Draenor', region: 'EU',
   status: 'pending', admin_notes: null, reviewed_by: null, reviewed_at: null, created_at: '2026-12-28T10:00:00', updated_at: '2026-12-28T10:00:00',
-  experience_description: 'Years', specialties: ['raid'], hours_per_week: 10, raiderio_url: null, warcraftlogs_url: null, payment_preference: 'mail',
-  experience_level: 'some_experience', previous_communities: null, languages: ['English'], availability: '10', why_join: 'To sell',
+  experience_description: 'Years', specialties: ['raid'], hours_per_week: 10, raiderio_url: null, warcraftlogs_url: null,
+  previous_communities: null, languages: ['English'], why_join: 'To sell', other: null,
 };
 
 for (const kind of ['booster', 'advertiser']) {

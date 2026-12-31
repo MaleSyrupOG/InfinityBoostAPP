@@ -423,23 +423,27 @@ async def test_an_export_says_who_asks_and_takes_what_the_api_gives(command, fak
 # ----------------------------------------------------------------------------------------- applying, and booking
 
 
-@pytest.mark.parametrize("cog, command, check", [
-    (ApplicationsCog, ApplicationsCog.apply_booster, "check_booster_status"),
-    (AdvertiserApplicationsCog, AdvertiserApplicationsCog.apply_advertiser, "check_advertiser_status"),
+@pytest.mark.parametrize("cog, command, kind", [
+    (ApplicationsCog, ApplicationsCog.apply_booster, "booster"),
+    (AdvertiserApplicationsCog, AdvertiserApplicationsCog.apply_advertiser, "advertiser"),
 ], ids=["booster", "advertiser"])
-@pytest.mark.parametrize("can_reapply, title", [(True, " Application"), (False, "Application Already Submitted")])
-async def test_whoever_was_refused_can_apply_again(cog, command, check, can_reapply, title, fake_bot, fake_api, click, customer_member):
+@pytest.mark.parametrize("state, says", [
+    ("refused", "Your last {} application was not approved"), ("waiting", "Your {} application waits for an answer"),
+])
+async def test_whoever_was_refused_can_apply_again(cog, command, kind, state, says, fake_bot, fake_api, click, customer_member):
     """The web let them, and Discord said "You may reapply in the future" for ever."""
     fake_bot.applications_api = fake_api
-    fake_api.responses[check] = {
-        "has_applied": True, "status": "rejected", "applied_at": "2026-12-01T10:00:00", "can_reapply": can_reapply,
+    at = "2026-12-01T10:00:00"
+    fake_api.responses |= {
+        "applications_of": {one: {"state": state if one == kind else "open", "applied_at": at, "answered_at": at} for one in ("booster", "advertiser")},
+        "get_advertiser_rates": "", "get_booster_rate": "",
     }
-    fake_api.responses["get_advertiser_rates"] = ""
     use = click(customer_member)
 
     await command.callback(cog(fake_bot), use)
 
-    assert use.said[0].title.endswith(title)
+    fields = embed_fields(use.said[0])
+    assert says.format(kind) in fields and ("About You" in fields) is (state == "refused")
 
 
 async def test_the_ticket_of_a_booked_order_has_its_name_and_the_whole_request(fake_bot, fake_api, fake_guild, click, booster_member, make_order):

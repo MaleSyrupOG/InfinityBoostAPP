@@ -178,8 +178,7 @@ for (const [kind, title] of [['booster', 'Booster Application'], ['advertiser', 
       id: 'app-1', discord_id: '900000000000000009', discord_username: 'Hopeful', created_at: '2026-12-28T10:00:00', reviewed_at: null,
       reviewed_by: null, updated_at: '2026-12-28T10:00:00', admin_notes: null, character_name: 'Thrall', character_realm: 'Illidan', region: 'eu',
       status: 'pending', experience_description: 'Years', specialties: ['raid'], hours_per_week: 10, raiderio_url: null, warcraftlogs_url: null,
-      payment_preference: 'trade', experience_level: 'some_experience', previous_communities: null, languages: ['English'], availability: '10',
-      why_join: 'To sell',
+      previous_communities: null, languages: ['English'], why_join: 'To sell', other: null,
     }] });
     await page.getByRole('row').filter({ hasText: 'Hopeful' }).click();
 

@@ -1,5 +1,6 @@
 """An application to be a booster or an advertiser, sent from the web or with its command, reaches the staff."""
 import json
+from functools import partial
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
@@ -7,9 +8,8 @@ import aiohttp
 import pytest
 
 import webhook_handlers
-from cogs.applications import (
-    AdvertiserApplicationModal, AdvertiserApplicationsCog, ApplicationsCog, BoosterApplicationModal,
-)
+from apply_form import ApplyView
+from cogs.applications import AdvertiserApplicationsCog, ApplicationsCog
 from config import Config
 from shared_api import ApplicationsAPIClient
 from tests.fakes import FakeChannel, FakeMember, FakeReply, FakeRole, embed_fields, forbidden
@@ -17,6 +17,31 @@ from tests.test_schedule import interact  # noqa: F401  a fixture
 
 APPLICATION = "00000000-0000-0000-0000-0000000000a1"
 MESSAGE_PATH = f"/bot/booster-applications/{APPLICATION}/message"
+BOTH_ASK = {
+    "character_name": "Thrall", "character_realm": "Illidan", "region": "EU", "experience_description": "Ten years of keys and raids", "hours_per_week": 10,
+}
+PARTS = {
+    "booster": {"specialties": ["raid"], "raiderio_url": None, "warcraftlogs_url": None},
+    "advertiser": {"languages": ["English"], "previous_communities": None, "why_join": "I know a lot of people who buy"},
+}
+
+
+def in_discord(fake_bot, interact):  # noqa: F811
+    """Somebody sends the form there for one of the two (test_apply_form.py), and it is saved."""
+    async def send(kind: str) -> None:
+        event = interact(client=fake_bot)
+        event.user.display_avatar = SimpleNamespace(url="https://cdn.test/avatar.png")
+
+        async def show(**message):
+            event.said.append(message)
+        event.edit_original_response = show
+        page = ApplyView(fake_bot, event.user, kind, states={one: {"state": "open"} for one in PARTS}, earns=dict.fromkeys(PARTS, "Gold"), is_inside=True)
+        page.written = {**BOTH_ASK, **PARTS[kind], "hours_per_week": "10", **({"languages": "English"} if kind == "advertiser" else {})}
+
+        await page._send(event)
+
+        assert [message["embed"].title for message in event.said] == ["Application Submitted!"]
+    return send
 
 
 @pytest.fixture
@@ -25,8 +50,10 @@ def saved(fake_bot):
     messages = []
 
     def post(url, **kwargs):
-        assert url in ("/bot/booster-applications", "/bot/advertiser-applications")
-        return FakeReply(200, {"id": APPLICATION})
+        assert url == "/bot/applications"
+        sent = kwargs["json"]
+        both_ask = {name: value for name, value in sent.items() if name not in PARTS}
+        return FakeReply(200, {kind: {"application_id": APPLICATION, **both_ask, **sent[kind]} for kind in PARTS if sent[kind]})
 
     def patch(url, **kwargs):
         messages.append((url, kwargs["json"]))
@@ -56,12 +83,7 @@ def from_the_web(fake_bot, monkeypatch):
         monkeypatch.setattr(Config, "BOT_API_KEY", "test-key")
 
         async def body():
-            return {
-                "application_id": APPLICATION, "discord_id": "333", "discord_username": "newbooster",
-                "character_name": "Thrall", "character_realm": "Illidan", "region": "EU", "specialties": ["raid"],
-                "hours_per_week": 10, "raiderio_url": None, "warcraftlogs_url": None, "payment_preference": "trade",
-                "experience_description": "Ten years of keys and raids", **changes,
-            }
+            return {"application_id": APPLICATION, "discord_id": "333", "discord_username": "newbooster", **BOTH_ASK, **PARTS["booster"], **changes}
 
         response = await webhook_handlers.handle_new_application(
             SimpleNamespace(headers={"X-Bot-Key": "test-key"}, json=body)
@@ -72,20 +94,7 @@ def from_the_web(fake_bot, monkeypatch):
 
 @pytest.fixture
 def from_discord(fake_bot, interact):  # noqa: F811
-    async def send(links=""):
-        form = BoosterApplicationModal(fake_bot.applications_api, "EU", ["raid"], "trade")
-        for name, value in {
-            "character_name": "Thrall", "character_realm": "Illidan", "hours_per_week": "10",
-            "experience": "Ten years of keys and raids", "profile_links": links,
-        }.items():
-            getattr(form, name)._value = value
-        event = interact(client=fake_bot)
-        event.user.display_avatar = SimpleNamespace(url="https://cdn.test/avatar.png")
-
-        await form.on_submit(event)
-
-        assert [message["embed"].title for message in event.said] == ["Application Submitted!"]
-    return send
+    return partial(in_discord(fake_bot, interact), "booster")
 
 
 @pytest.mark.parametrize("entrance", ["from_the_web", "from_discord"])
@@ -121,50 +130,22 @@ async def test_the_staff_reads_the_same_wherever_it_was_sent_from(of_an_advertis
     assert {field["name"]: field["value"] for field in web["fields"]}["Discord"] == "<@222>\n`222`"
 
 
-RIO, LOGS = "https://raider.io/characters/eu/illidan/Thrall", "https://www.warcraftlogs.com/character/id/1"
-
-
-@pytest.mark.parametrize("written, links, rest", [
-    (f"{RIO}\n{LOGS}", (RIO, LOGS), None),
-    (f" {RIO.removeprefix('https://')} \n\nwww.warcraftlogs.com/character/id/1", (RIO, LOGS), None),
-    (f"{RIO}\n{RIO}Alt\nhttps://armory.test/Thrall", (RIO, None), f"{RIO}Alt\nhttps://armory.test/Thrall"),
-    ("Search for Thrall on raider.io: it is the first one\nhttp://[", (None, None),
-     "Search for Thrall on raider.io: it is the first one\nhttp://["),
-    ("", (None, None), None),
-], ids=["both", "without https", "one more of a site, and another site", "not a link", "nothing"])
-async def test_the_staff_reads_all_that_was_written_in_the_box_of_the_links(
-    written, links, rest, from_discord, fake_bot, saved, staff_channel, monkeypatch,
-):
-    """What the bot did not know as a link of one of the two sites was lost, and nobody was told."""
-    sent, submit = [], fake_bot.applications_api.submit_booster_application
-
-    async def keep(data):
-        sent.append(data)
-        return await submit(data)
-    monkeypatch.setattr(fake_bot.applications_api, "submit_booster_application", keep)
-
-    await from_discord(written)
-
-    (message,), (data,) = staff_channel.sent, sent
-    fields = embed_fields(message.embed)
-    assert (data["raiderio_url"], data["warcraftlogs_url"]) == (fields.get("Raider.io"), fields.get("Warcraftlogs")) == links
-    # With their experience, so that the panel of the web has it too
-    text = "Ten years of keys and raids" + (f"\n\nOther links:\n{rest}" if rest else "")
-    assert data["experience_description"] == text and message.embed.description.endswith(f"**Experience**\n{text}")
-
-
 @pytest.mark.parametrize("entrance, long", [
     ("from_the_web", {"experience_description": "x" * 2000, "raiderio_url": "https://raider.io/" + "y" * 480}),
     ("an_advertiser_from_the_web", {
-        "why_join": "x" * 2000, "previous_communities": "y" * 500, "languages": ["z" * 50] * 10,
+        "why_join": "x" * 1000, "experience_description": "w" * 1000, "previous_communities": "y" * 500, "languages": ["z" * 50] * 10,
     }),
-])
+    # One of before, whose experience was chosen in a list
+    ("an_advertiser_from_the_web", {
+        "why_join": "x" * 2000, "experience_description": "Some experience (1-6 months). 10-20 hours a week", "previous_communities": "y" * 500, "languages": ["z" * 50] * 10,
+    }),
+], ids=["a booster", "an advertiser", "an advertiser of before"])
 async def test_the_longest_application_fits_in_its_message(entrance, long, request, saved, staff_channel):
-    """As long as the API takes it: Discord refuses the whole message over its limits, and nobody would answer it."""
+    """As long as the API takes it, or has it: Discord refuses the whole message over its limits, and nobody would answer it."""
     await request.getfixturevalue(entrance)(**long)
 
     embed, = [message.embed for message in staff_channel.sent]
-    assert "x" * 2000 in embed.description and len(embed.description) <= 4096
+    assert len(embed.description) <= 4096 and all(text in embed.description for name, text in long.items() if name in ("why_join", "experience_description"))
     assert all(len(field.value) <= 1024 for field in embed.fields) and len(embed) <= 6000
     assert ("y" * 480) in str(embed.to_dict())
 
@@ -219,6 +200,8 @@ async def test_whoever_is_rejected_in_discord_hears_the_same_as_from_the_web(
     fields = embed_fields(told["embed"])
     assert fields["Status"] == "Unfortunately, your application was not approved at this time."
     assert fields.get("Feedback") == (notes or None)
+    kind = "advertiser" if of_an_advertiser else "booster"  # when they can ask again, as the page and the command say it
+    assert fields["Next Steps"] == f"You can apply again now: `/apply-{kind}` in the server, or [Join Team](https://app.test/join-team?as={kind}) on the website."
     assert "**rejected**" in said[0] and message.deleted
 
     applicant.dms.clear()
@@ -308,12 +291,7 @@ def an_advertiser_from_the_web(fake_bot, monkeypatch):
         monkeypatch.setattr(Config, "BOT_API_KEY", "test-key")
 
         async def body():
-            return {
-                "application_id": APPLICATION, "discord_id": "222", "discord_username": "Customer",
-                "character_name": "Thrall", "character_realm": "Illidan", "region": "EU", "experience_level": "some",
-                "languages": ["English"], "availability": "10-20", "previous_communities": None,
-                "why_join": "I know a lot of people who buy", **changes,
-            }
+            return {"application_id": APPLICATION, "discord_id": "222", "discord_username": "Customer", **BOTH_ASK, **PARTS["advertiser"], **changes}
 
         response = await webhook_handlers.handle_new_advertiser_application(
             SimpleNamespace(headers={"X-Bot-Key": "test-key"}, json=body)
@@ -324,20 +302,7 @@ def an_advertiser_from_the_web(fake_bot, monkeypatch):
 
 @pytest.fixture
 def an_advertiser_from_discord(fake_bot, interact):  # noqa: F811
-    async def send():
-        form = AdvertiserApplicationModal(fake_bot.applications_api, "EU", "some", "10-20")
-        for name, value in {
-            "character_name": "Thrall", "character_realm": "Illidan", "previous_communities": "", "languages": "English",
-            "why_join": "I know a lot of people who buy",
-        }.items():
-            getattr(form, name)._value = value
-        event = interact(client=fake_bot)
-        event.user.display_avatar = SimpleNamespace(url="https://cdn.test/avatar.png")
-
-        await form.on_submit(event)
-
-        assert [message["embed"].title for message in event.said] == ["Application Submitted!"]
-    return send
+    return partial(in_discord(fake_bot, interact), "advertiser")
 
 
 ADVERTISERS = pytest.mark.parametrize("entrance", ["an_advertiser_from_the_web", "an_advertiser_from_discord"])

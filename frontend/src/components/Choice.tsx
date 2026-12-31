@@ -1,5 +1,6 @@
 import type { Region } from '../types/region'
 import { REGIONS, REGION_LABELS } from '../types/region'
+import { say } from '../utils/applications'
 
 export type Faction = 'alliance' | 'horde'
 
@@ -56,8 +57,8 @@ export default function Choice<T extends string>({ id, name, options, value, onC
   )
 }
 
-/** What a form waits for, which its button cannot say. What is chosen already comes as false. */
+/** What a form waits for, which its button cannot say. What is chosen already comes as false. The bot has the same words. */
 export function StillToChoose({ names, id }: { names: (string | false)[]; id?: string }) {
   const left = names.filter(Boolean)
-  return left.length > 0 && <p id={id} className="text-sm text-yellow-400">Still to choose: {left.join(', ')}</p>
+  return left.length > 0 && <p id={id} className="text-sm text-yellow-400">{say('left', { names: left.join(', ') })}</p>
 }

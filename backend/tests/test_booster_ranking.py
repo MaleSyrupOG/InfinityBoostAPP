@@ -27,6 +27,7 @@ from app.models.order import BoosterRole, OrderBooster, OrderBoosterStatus, Orde
 from app.models.service import Service, ServiceCategory
 from app.models.user import BOOSTER_SPECIALTIES, User, UserRole
 from app.services.booster_ranking import FACTORS, MAX_ORDERS, MIN_RATING, UNKNOWN, points, what_is_known
+from tests.test_application_reviews import asks
 from tests.test_friend_reward import account, bought, web  # noqa: F401  fixtures
 
 pytestmark = pytest.mark.asyncio(loop_scope="session")
@@ -273,12 +274,11 @@ async def test_only_who_manages_the_orders_reads_it(booster_client, customer_cli
 @pytest.fixture
 def applies(bot_client):
     async def send(discord_id: str, *specialties: str) -> str:
-        sent = await bot_client.post("/bot/booster-applications", json={
-            "discord_id": discord_id, "discord_username": "Applicant", "character_name": "Thrall", "character_realm": "Illidan",
-            "region": "EU", "experience_description": "Ten years of keys and raids", "specialties": specialties, "hours_per_week": 10,
+        sent = await bot_client.post("/bot/applications", json={
+            **asks(), "booster": {"specialties": specialties}, "discord_id": discord_id, "discord_username": "Applicant",
         })
         assert sent.status_code == 200, sent.text
-        return sent.json()["id"]
+        return sent.json()["booster"]["application_id"]
     return send
 
 

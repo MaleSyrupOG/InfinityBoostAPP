@@ -181,10 +181,7 @@ export const QUERY_KEYS = {
   // ---------------------------------------------------------------------------
   // Application Status
   // ---------------------------------------------------------------------------
-  applicationStatus: (discordId: string) =>
-    ['application-status', discordId] as const,
-  advertiserApplicationStatus: (discordId: string) =>
-    ['advertiser-application-status', discordId] as const,
+  myApplications: ['my-applications'] as const,
 
   // ---------------------------------------------------------------------------
   // Import

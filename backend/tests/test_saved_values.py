@@ -26,11 +26,11 @@ from tests.test_request_bodies import _models
 # The table of each body. Its columns have the names of the fields, except the ones in ELSEWHERE.
 TABLES = {
     "AdminLinkRequest": "BoosterCharacter", "AdminOrderCreate": "Order", "AdminUserUpdate": "User",
-    "AdvertiserApplicationCreate": "AdvertiserApplication", "AdvertiserApplicationForm": "AdvertiserApplication",
     "AdvertiserApplicationMessageUpdate": "AdvertiserApplication", "AdvertiserApplicationReview": "AdvertiserApplication",
     "AffiliateCreate": "Affiliate",
-    "BoosterApplicationCreate": "BoosterApplication", "BoosterApplicationForm": "BoosterApplication",
-    "BoosterApplicationMessageUpdate": "BoosterApplication",
+    # What both ask is saved in the two, whose columns are the same
+    "AdvertiserPart": "AdvertiserApplication", "ApplicationForm": "BoosterApplication", "BoosterPart": "BoosterApplication",
+    "DiscordApplicationForm": "BoosterApplication", "BoosterApplicationMessageUpdate": "BoosterApplication",
     "BoosterApplicationReview": "BoosterApplication", "BoosterCapacityUpdate": "BoosterCapacity",
     "BotOrderCreate": "Order", "BotOrderUpdate": "Order", "BotProgressCreate": "OrderProgress",
     "BotTransactionCreate": "Transaction", "BundleCreate": "Bundle", "BundleItemCreate": "BundleItem",

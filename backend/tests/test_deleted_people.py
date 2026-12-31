@@ -246,7 +246,7 @@ async def zug(account, bought, booster_user, booster2_user, admin_user, customer
             admin_notes=notes, reviewed_by=who.id,
         ) for one, name, character, what, notes in ((ID, BEFORE, MAIN, WROTE, WROTE), ("912345678901234000", "Another", "Another", "Ten years", f"A friend of {NAME}"))),
         *(AdvertiserApplication(
-            discord_id=one, discord_username=name, character_name=character, character_realm=REALM, region="EU", experience_level="some", availability="5-10", why_join=what,
+            discord_id=one, discord_username=name, character_name=character, character_realm=REALM, region="EU", experience_description=what, hours_per_week=5, why_join=what,
             admin_notes=notes,
         ) for one, name, character, what, notes in ((ID, NAME, MAIN, WROTE, None), ("912345678901234000", "Another", "Another", "Gold", f"{MAIN}-{REALM} knows them"))),
         TierHistory(user_id=who.id, old_tier="bronze", new_tier="gold", trigger="admin_override", triggered_by_id=admin_user.id, reason=f"{NAME} sells a lot"),
@@ -563,7 +563,7 @@ async def test_the_application_that_the_staff_sees_in_discord_goes_too(answers, 
     db_session.add_all([
         *(BoosterApplication(**said, experience_description=WROTE, hours_per_week=5, status=status, discord_message_id=message)
           for status, message in ((BoosterApplicationStatus.REJECTED, "551"), (BoosterApplicationStatus.REVIEWING, "552"))),
-        AdvertiserApplication(**said, experience_level="some", availability="5-10", why_join=WROTE, discord_message_id="553"),
+        AdvertiserApplication(**said, experience_description=WROTE, hours_per_week=5, why_join=WROTE, discord_message_id="553"),
         BoosterApplication(**{**said, "discord_id": "912345678901234000"}, experience_description="Ten years", hours_per_week=5, discord_message_id="554"),
     ])
     await db_session.commit()

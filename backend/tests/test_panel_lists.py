@@ -536,7 +536,7 @@ async def test_discord_reads_the_applications_of_both(bot_client, admin_client, 
             **who, discord_username="An old one", experience_description="Ten years", hours_per_week=1, status=BoosterApplicationStatus.REJECTED, created_at=at,
         ),
         AdvertiserApplication(
-            **who, discord_username=LONG, experience_level="some", availability="5-10", why_join="I know them all", languages=["English"], created_at=at + timedelta(days=1),
+            **who, discord_username=LONG, experience_description="Ten years", hours_per_week=5, why_join="I know them all", languages=["English"], created_at=at + timedelta(days=1),
         ),
     )
 

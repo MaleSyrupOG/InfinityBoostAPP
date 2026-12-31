@@ -15,12 +15,6 @@ class BoosterApplicationStatus(str, enum.Enum):
     REJECTED = "rejected"
 
 
-class PaymentPreference(str, enum.Enum):
-    TRADE = "trade"
-    MAIL = "mail"
-    AUCTION = "auction"
-
-
 class BoosterApplication(Base):
     __tablename__ = "booster_applications"
 
@@ -46,11 +40,6 @@ class BoosterApplication(Base):
     # Optional profile links
     raiderio_url: Mapped[str | None] = mapped_column(WrittenString(500), nullable=True)
     warcraftlogs_url: Mapped[str | None] = mapped_column(WrittenString(500), nullable=True)
-
-    # Payment preference
-    payment_preference: Mapped[PaymentPreference] = mapped_column(
-        Enum(PaymentPreference), default=PaymentPreference.TRADE
-    )
 
     # Status
     status: Mapped[BoosterApplicationStatus] = mapped_column(

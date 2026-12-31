@@ -20,7 +20,7 @@ async def test_the_sitemap_has_only_pages_that_exist(client):
 
     # The ones of a service or of a bundle come after them, from the catalogue. The ones that ask to sign in are not here
     assert [page for page in pages if not re.match(r"/(service|bundle)/", page)] == [
-        "/", "/services", "/raids", "/join-team", "/become-advertiser", "/affiliate", "/terms", "/privacy", "/legal",
+        "/", "/services", "/raids", "/join-team", "/affiliate", "/terms", "/privacy", "/legal",
     ]
 
 

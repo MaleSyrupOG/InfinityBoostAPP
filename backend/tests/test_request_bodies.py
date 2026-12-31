@@ -56,30 +56,24 @@ def test_no_body_refuses_what_json_can_say():
     assert refused == []
 
 
-APPLICATION = {  # what JoinTeam.tsx and the form of Discord send
+APPLICATION = {  # what ApplicationForm.tsx and bot/apply_form.py send
     "discord_id": "900000000000000321", "discord_username": "newbooster", "character_name": "Thrall",
-    "character_realm": "Illidan", "region": "EU", "experience_description": "Ten years of keys and raids",
-    "specialties": ["mythic_plus", "raid"], "hours_per_week": 10, "raiderio_url": "", "warcraftlogs_url": "",
-    "payment_preference": "mail",
+    "character_realm": "Illidan", "region": "EU", "experience_description": "Ten years of keys and raids", "hours_per_week": 10,
+    "booster": {"specialties": ["mythic_plus", "raid"], "raiderio_url": None, "warcraftlogs_url": None}, "advertiser": None,
 }
 
 
-@pytest.mark.parametrize("path", ["/booster-applications", "/bot/booster-applications"])
+@pytest.mark.parametrize("path", ["/applications", "/bot/applications"])
 async def test_somebody_can_apply_to_be_a_booster(path, customer_client, customer_user, bot_client, db_session):
     in_discord = path.startswith("/bot")
     sent = await (bot_client if in_discord else customer_client).post(path, json=APPLICATION)
 
     assert sent.status_code == 200, sent.text
-    assert (sent.json()["payment_preference"], sent.json()["status"]) == ("mail", "pending")
-    saved = await db_session.get(BoosterApplication, uuid.UUID(sent.json()["id"]))
-    assert (saved.discord_id, saved.hours_per_week) == (APPLICATION["discord_id"] if in_discord else customer_user.discord_id, 10)
-
-
-async def test_an_application_with_another_payment_is_refused(customer_client):
-    sent = await customer_client.post("/booster-applications", json={**APPLICATION, "payment_preference": "bitcoin"})
-
-    assert sent.status_code == 422
-    assert sent.json()["detail"][0]["loc"] == ["body", "payment_preference"]
+    made = sent.json()["booster"]
+    saved = await db_session.get(BoosterApplication, uuid.UUID(made["application_id" if in_discord else "id"]))
+    assert (saved.discord_id, saved.hours_per_week, saved.status) == (
+        APPLICATION["discord_id"] if in_discord else customer_user.discord_id, 10, "pending",
+    )
 
 
 # ---------------------------------------------------------------------- what the database cannot save

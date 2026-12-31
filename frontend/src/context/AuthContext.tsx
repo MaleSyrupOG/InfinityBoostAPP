@@ -14,7 +14,8 @@ interface AuthContextType {
   isAsking: boolean
   login: (token: string, user: User, refreshToken?: string) => void
   logout: () => void
-  refreshUser: () => Promise<void>
+  /** False if the API did not say who they are. */
+  refreshUser: () => Promise<boolean>
 }
 
 const IDLE_LIMIT_MS = 30 * 60 * 1000
@@ -35,6 +36,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       const response = await authApi.getMe()
       setUser(response.data)
       setUnread(null)
+      return true
     } catch (error) {
       const answer = (error instanceof AxiosError) ? error.response : undefined
       const status = answer?.status
@@ -49,6 +51,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       // On 429 (rate limited) or network errors, leave token and user intact
       // to avoid logout cascades when the server is temporarily unavailable
       setUnread(saysNothing(status) ? { wait: Number(answer?.headers['retry-after']) || 0 } : null)
+      return false
     } finally {
       setIsLoading(false)
       setIsAsking(false)

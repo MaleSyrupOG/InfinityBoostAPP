@@ -20,7 +20,7 @@ import pytest
 import looks
 import webhook_handlers
 from cogs.admin import AdminCog
-from cogs.applications import ApplicationsCog, SpecialtySelectView
+from cogs.applications import SPECIALTIES, ApplicationsCog
 from cogs.characters import CharactersCog
 from cogs.orders import CreateOrderView, CustomOrderModal, OrderModalWithService, OrdersCog, customer_look, order_made
 from cogs.services import ServicesCog
@@ -172,14 +172,13 @@ async def test_the_other_dates_too(fake_bot, interact, api, booster_member, fake
     async def send_message(content=None, *, embed, ephemeral):
         said.append(embed_fields(embed))
 
-    for current, reads in (("pending", "Pending"), ("reviewing", "Reviewing")):
-        event = interact()
-        event.followup.send = send_message
-        fake_bot.applications_api = SimpleNamespace(check_booster_status=AsyncMock(return_value={
-            "has_applied": True, "can_reapply": False, "status": current, "applied_at": NOON,
-        }))
-        await ApplicationsCog.apply_booster.callback(ApplicationsCog(fake_bot), event)
-        assert (said[-1]["Current Status"], said[-1]["Applied On"]) == (reads, f"<t:{NOON_AT}:D>")
+    event = interact()
+    event.followup.send = AsyncMock(side_effect=lambda *, embed, view, ephemeral: said.append(embed_fields(embed)))
+    fake_bot.applications_api = SimpleNamespace(applications_of=AsyncMock(return_value={
+        "booster": {"state": "waiting", "applied_at": NOON, "answered_at": None}, "advertiser": {"state": "has_role"},
+    }))
+    await ApplicationsCog.apply_booster.callback(ApplicationsCog(fake_bot), event)
+    assert said[-1]["Your booster application waits for an answer"].startswith(f"You sent it on <t:{NOON_AT}:D>.")
 
     api.answers["/bot/characters/111"] = (200, {
         "verified": True, "character_name": "Thrall", "character_realm": "Draenor", "region": "eu", "faction": "horde",
@@ -397,7 +396,7 @@ async def test_the_recruiting_message_has_the_rate_and_the_links_of_now(config, 
         texts[target], = event.said
 
     assert says in texts["booster"] and "65%" not in texts["booster"]
-    for target, page in (("booster", "/join-team"), ("advertiser", "/become-advertiser"), ("customer", "/services")):
+    for target, page in (("booster", "/join-team?as=booster"), ("advertiser", "/join-team?as=advertiser"), ("customer", "/services")):
         assert f"https://app.test{page}\n" in texts[target] and "Discord: https://discord.gg/test" in texts[target]
 
 
@@ -588,5 +587,5 @@ async def test_the_applications_say_what_somebody_does_with_its_name(run, admin_
     (shown,), _ = await run(ApplicationsCog.view_applications, "pending")
 
     assert shown.title == "Applications (Pending)"
-    names = [option.label for option in SpecialtySelectView(None).specialty_select.options if option.value in ("mythic_plus", "pvp")]
+    names = [SPECIALTIES[one][0] for one in ("mythic_plus", "pvp")]
     assert shown.fields[0].value.endswith("Specialties: " + ", ".join(names))

@@ -48,10 +48,10 @@ export const STATS = {
 const NO_STATS = {
   total_orders: 0, orders_by_status: {}, total_gold_earned: 0, orders_today: 0, last_7_days: { orders: { now: 0, before: 0 }, earnings: { now: 0, before: 0 } },
 };
-const person = (n: number, name: string, status = 'pending') => ({
+export const person = (n: number, name: string, status = 'pending') => ({
   id: `app-${name}-${n}`, discord_id: `90000000000000${100 + n}`, discord_username: `${name} ${n}`, character_name: 'Thrall', character_realm: 'Draenor', region: 'EU', status,
   admin_notes: null, reviewed_by: null, reviewed_at: null, created_at: at(n), updated_at: at(n), experience_description: 'Years of it', specialties: ['raid'], hours_per_week: 10,
-  raiderio_url: null, warcraftlogs_url: null, payment_preference: 'mail', experience_level: 'some', previous_communities: null, languages: ['English'], availability: '5-10', why_join: 'To sell',
+  raiderio_url: null, warcraftlogs_url: null, previous_communities: null, languages: ['English'], why_join: 'To sell', other: null as { id: string; status: string } | null,
 });
 const paged = (rows: object[]) => (_body: any, query: URLSearchParams) => {
   const size = Number(query.get('page_size') ?? 50), wanted = rows.filter((row: any) => !query.get('status') || row.status === query.get('status'));

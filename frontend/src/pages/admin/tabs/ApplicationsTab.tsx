@@ -1,8 +1,8 @@
 import PageTitle from '../../../components/PageTitle'
 import { formatDateTime } from '../../../utils/format'
-import { useState, type ReactNode } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
+import { Link, useLocation } from 'react-router'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
-import { Link } from 'react-router'
 import { ROUTES } from '../../../constants/routes'
 import { useAuth } from '../../../context/AuthContext'
 import { useAsked } from '../../../hooks/useAsked'
@@ -14,9 +14,11 @@ import {
   AdvertiserApplication, categoryName,
 } from '../../../services/api'
 import { DataTable, type Column, SlidePanel, ConfirmAction, Tabs, tabPanel, useToast } from '../../../components/admin/shared'
+import { FailedQuery } from '../../../components/ui/QueryError'
 import StatusBadge from '../../../components/ui/StatusBadge'
 import { apiReason } from '../../../utils/apiError'
 import { stateOf } from '../../../utils/status'
+import { otherThan, type Kind as Role } from '../../../utils/applications'
 
 // Nothing puts one in review. An old one that is says so in the list
 const STATUS_OPTIONS = ['pending', 'approved', 'rejected'] as const
@@ -25,9 +27,10 @@ type Application = BoosterApplication | AdvertiserApplication
 
 /** What only one of the two kinds has. */
 interface Kind<T extends Application> {
-  name: 'booster' | 'advertiser'
+  name: Role
   api: {
     list: (status?: string) => Promise<T[]>
+    get: (id: string) => Promise<{ data: T }>
     review: (id: string, data: BoosterApplicationReview) => Promise<unknown>
     delete: (id: string) => Promise<unknown>
   }
@@ -35,8 +38,8 @@ interface Kind<T extends Application> {
   keys: { list: string; stats: string }
   columns: Column<T>[]
   details: (app: T) => ReactNode
-  /** What they wrote about themselves, and what it answers. */
-  wrote: (app: T) => [question: string, answer: string]
+  /** What only this one asks to write about, and what they wrote. */
+  wrote?: (app: T) => [question: string, answer: string]
 }
 
 const BOOSTERS: Kind<BoosterApplication> = {
@@ -61,21 +64,9 @@ const BOOSTERS: Kind<BoosterApplication> = {
       ),
       csvValue: (app) => app.specialties.map(categoryName).join(', '),
     },
-    {
-      key: 'hours_per_week',
-      header: 'Hours/Week',
-      sortable: true,
-      render: (app) => <span className="text-gray-300">{app.hours_per_week}h</span>,
-    },
   ],
   details: (app) => (
     <>
-      <DetailField label="Hours/Week">
-        <p className="text-white">{app.hours_per_week}h</p>
-      </DetailField>
-      <DetailField label="Payout Preference">
-        <p className="text-white capitalize">{app.payment_preference}</p>
-      </DetailField>
       <DetailField label="Specialties">
         <div className="flex flex-wrap gap-1 mt-1">
           {app.specialties.map((s) => (
@@ -94,7 +85,6 @@ const BOOSTERS: Kind<BoosterApplication> = {
       ))}
     </>
   ),
-  wrote: (app) => ['Experience', app.experience_description],
 }
 
 const ADVERTISERS: Kind<AdvertiserApplication> = {
@@ -102,16 +92,6 @@ const ADVERTISERS: Kind<AdvertiserApplication> = {
   api: advertiserApplicationsApi,
   keys: { list: 'admin-advertiser-applications', stats: 'admin-advertiser-application-stats' },
   columns: [
-    {
-      key: 'experience_level',
-      header: 'Experience',
-      sortable: true,
-      render: (app) => (
-        <span className="text-xs bg-wow-accent px-2 py-0.5 rounded capitalize">
-          {app.experience_level.replace('_', ' ')}
-        </span>
-      ),
-    },
     {
       key: 'languages',
       header: 'Languages',
@@ -132,18 +112,10 @@ const ADVERTISERS: Kind<AdvertiserApplication> = {
   ],
   details: (app) => (
     <>
-      <DetailField label="Experience Level">
-        <span className="text-xs bg-wow-accent px-2 py-1 rounded capitalize">
-          {app.experience_level.replace('_', ' ')}
-        </span>
-      </DetailField>
-      <DetailField label="Availability">
-        <p className="text-white">{app.availability} hours/week</p>
-      </DetailField>
       <DetailField label="Languages">
         <div className="flex flex-wrap gap-1 mt-1">
           {app.languages.map((lang) => (
-            <span key={lang} className="text-xs bg-blue-600/30 px-2 py-1 rounded">
+            <span key={lang} className="max-w-full text-xs bg-blue-600/30 px-2 py-1 rounded">
               {lang}
             </span>
           ))}
@@ -161,8 +133,9 @@ const ADVERTISERS: Kind<AdvertiserApplication> = {
 
 export default function ApplicationsTab() {
   const { user, isAuthenticated } = useAuth()
-  // In the address: Command Center and Discord open the ones that wait
-  const { filters, ask } = useAsked('tab', 'boosters', 'advertisers')
+  // In the address: Command Center and Discord open the ones that wait. And the one that is open, which leads to the other one of whoever
+  // asked for both
+  const { filters, ask } = useAsked('tab', 'boosters', 'advertisers', 'application')
   const enabled = isAuthenticated && hasRole(user, 'admin')
   const open = filters.tab === 'advertisers' ? 'advertisers' : 'boosters'
   // An old address can ask for the ones in review, and the filter does not have them
@@ -183,7 +156,7 @@ export default function ApplicationsTab() {
               id, name, more: data?.data && `${data.data.pending} pending`,
             }))}
             open={open}
-            onOpen={(id) => ask({ tab: id === 'boosters' ? '' : id })}
+            onOpen={(id) => ask({ tab: id === 'boosters' ? '' : id, application: '' })}
             panel="applications"
           />
           <select
@@ -203,20 +176,27 @@ export default function ApplicationsTab() {
 
         <div {...tabPanel('applications', open)}>
           {open === 'boosters'
-            ? <Applications key={open} kind={BOOSTERS} status={status} />
-            : <Applications key={open} kind={ADVERTISERS} status={status} />}
+            ? <Applications key={open} kind={BOOSTERS} status={status} openId={filters.application} onOpen={(application) => ask({ application })} />
+            : <Applications key={open} kind={ADVERTISERS} status={status} openId={filters.application} onOpen={(application) => ask({ application })} />}
         </div>
       </div>
     </div>
   )
 }
 
+interface ApplicationsProps<T extends Application> {
+  kind: Kind<T>
+  status: string
+  /** The one whose panel is open. */
+  openId: string
+  onOpen: (id: string) => void
+}
+
 /** The list of one of the two kinds, and the panel where one is answered. */
-function Applications<T extends Application>({ kind: { name, api, keys, columns, details, wrote }, status }: { kind: Kind<T>; status: string }) {
+function Applications<T extends Application>({ kind: { name, api, keys, columns, details, wrote }, status, openId, onOpen }: ApplicationsProps<T>) {
   const { user, isAuthenticated } = useAuth()
   const queryClient = useQueryClient()
   const { addToast } = useToast()
-  const [selected, setSelected] = useState<T | null>(null)
   const [deleteTarget, setDeleteTarget] = useState<T | null>(null)
   const [adminNotes, setAdminNotes] = useState('')
   const title = name === 'booster' ? 'Booster' : 'Advertiser'
@@ -226,6 +206,17 @@ function Applications<T extends Application>({ kind: { name, api, keys, columns,
     queryFn: () => api.list(status || undefined),
     enabled: isAuthenticated && hasRole(user, 'admin'),
   })
+  // The filter can leave out the one that is asked for
+  const listed = query.data?.find(({ id }) => id === openId)
+  const alone = useQuery({
+    queryKey: [keys.list, 'one', openId],
+    queryFn: () => api.get(openId).then(({ data }) => data),
+    enabled: !!openId && query.isFetched && !listed,
+  })
+  const selected: T | null = (openId && (listed ?? alone.data)) || null
+  const close = () => onOpen('')
+  // Of each one: not when the list is read again, while somebody writes them. The ones of an answer are read in the panel
+  useEffect(() => setAdminNotes(''), [selected?.id])
 
   const readAgain = () => {
     queryClient.invalidateQueries({ queryKey: [keys.list] })
@@ -236,8 +227,7 @@ function Applications<T extends Application>({ kind: { name, api, keys, columns,
     mutationFn: ({ id, data }: { id: string; data: BoosterApplicationReview }) => api.review(id, data),
     onSuccess: (_data, variables) => {
       readAgain()
-      setSelected(null)
-      setAdminNotes('')
+      close()
       addToast({
         type: 'success',
         title: variables.data.approved ? 'Application approved' : 'Application rejected',
@@ -254,7 +244,7 @@ function Applications<T extends Application>({ kind: { name, api, keys, columns,
     onSuccess: () => {
       readAgain()
       setDeleteTarget(null)
-      setSelected(null)
+      close()
       addToast({ type: 'success', title: 'Application deleted', message: `${title} application has been removed.` })
     },
     onError: () => {
@@ -273,6 +263,7 @@ function Applications<T extends Application>({ kind: { name, api, keys, columns,
         <div>
           <div className="font-medium text-white">{app.discord_username}</div>
           <div className="text-xs text-gray-500">{app.discord_id}</div>
+          {app.other && <OtherLink of={name} id={app.other.id}>Also as {name === 'booster' ? 'an advertiser' : 'a booster'}</OtherLink>}
         </div>
       ),
       csvValue: (app) => app.discord_username,
@@ -290,6 +281,12 @@ function Applications<T extends Application>({ kind: { name, api, keys, columns,
       csvValue: (app) => `${app.character_name}-${app.character_realm} (${app.region})`,
     },
     ...columns,
+    {
+      key: 'hours_per_week',
+      header: 'Hours/Week',
+      sortable: true,
+      render: (app) => <span className="text-gray-300">{app.hours_per_week}h</span>,
+    },
     {
       key: 'status',
       header: 'Status',
@@ -348,7 +345,10 @@ function Applications<T extends Application>({ kind: { name, api, keys, columns,
     </div>
   )
 
-  const written = selected ? [wrote(selected), ...(selected.admin_notes ? [['Admin Notes', selected.admin_notes] as const] : [])] : []
+  const written = selected ? [
+    ['Experience', selected.experience_description], ...(wrote ? [wrote(selected)] : []),
+    ...(selected.admin_notes ? [['Admin Notes', selected.admin_notes]] : []),
+  ] : []
 
   return (
     <>
@@ -359,25 +359,22 @@ function Applications<T extends Application>({ kind: { name, api, keys, columns,
         from={{ query, what: `the ${name} applications` }}
         searchPlaceholder={`Search ${name} applications...`}
         searchKeys={['discord_username', 'discord_id', 'character_name']}
-        onRowClick={(app) => {
-          setSelected(app)
-          setAdminNotes('')
-        }}
+        onRowClick={(app) => onOpen(app.id)}
         emptyMessage={`No ${name} applications`}
         emptyDescription={status ? 'No applications match the selected status' : `No ${name} applications submitted yet`}
         exportFilename={`${name}-applications`}
       />
 
       <SlidePanel
-        isOpen={selected !== null}
-        onClose={() => {
-          setSelected(null)
-          setAdminNotes('')
-        }}
+        isOpen={!!openId}
+        onClose={close}
         title={`${title} Application`}
         footer={footer}
         width="lg"
       >
+        {!selected && (alone.isLoadingError
+          ? <FailedQuery query={alone} what="this application" />
+          : <p className="text-gray-400">Loading...</p>)}
         {selected && (
           <div className="space-y-6">
             {isAnswered && (
@@ -402,6 +399,17 @@ function Applications<T extends Application>({ kind: { name, api, keys, columns,
                   {selected.character_name}-{selected.character_realm}
                 </p>
                 <p className="text-xs text-gray-500">{selected.region}</p>
+              </DetailField>
+              {selected.other && (
+                <DetailField label="Asked for Both">
+                  <span className="flex flex-wrap items-center gap-2">
+                    <OtherLink of={name} id={selected.other.id}>Their {otherThan(name)} application</OtherLink>
+                    <StatusBadge kind="application" status={selected.other.status} />
+                  </span>
+                </DetailField>
+              )}
+              <DetailField label="Hours/Week">
+                <p className="text-white">{selected.hours_per_week}h</p>
               </DetailField>
               {details(selected)}
               {!isAnswered && (
@@ -441,9 +449,19 @@ function Applications<T extends Application>({ kind: { name, api, keys, columns,
   )
 }
 
+/** Opens the one of the other kind of the same person, with the filters as they are. `of`: the kind of the one where it is. */
+function OtherLink({ of, id, children }: { of: Role; id: string; children: ReactNode }) {
+  const to = new URLSearchParams(useLocation().search)
+  if (of === 'booster') to.set('tab', 'advertisers')
+  else to.delete('tab')
+  to.set('application', id)
+  // The row where it is opens its own
+  return <Link to={{ search: to.toString() }} replace onClick={(event) => event.stopPropagation()} className="text-xs text-wow-gold hover:underline">{children}</Link>
+}
+
 function DetailField({ label, children }: { label: string; children: ReactNode }) {
   return (
-    <div>
+    <div className="min-w-0 break-words">
       <span className="text-xs text-gray-400 uppercase tracking-wider">{label}</span>
       <div className="mt-1">{children}</div>
     </div>

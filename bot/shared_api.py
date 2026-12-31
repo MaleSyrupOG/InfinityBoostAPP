@@ -7,7 +7,6 @@ All methods delegate to the shared aiohttp session from BackendAPIClient.
 """
 
 import asyncio
-import json
 import logging
 from urllib.parse import urlencode
 
@@ -17,6 +16,8 @@ from validation import as_text
 from wording import percent
 
 logger = logging.getLogger(__name__)
+
+SOON = {"timeout": aiohttp.ClientTimeout(total=1.5)}  # for a figure that a message can go without
 
 
 class SharedAPIClient:
@@ -496,12 +497,12 @@ class SharedAPIClient:
 
         Discord waits three seconds for the first answer to a command, and no message needs the rates to be sent.
         """
-        rates = (await self._get_config(timeout=aiohttp.ClientTimeout(total=1.5))).get("advertiser_rates", [])
+        rates = (await self._get_config(**SOON)).get("advertiser_rates", [])
         return ", ".join(f"{as_text(tier['name'])} {tier['rate_display']}" for tier in rates)
 
-    async def get_booster_rate(self) -> str:
-        """What the boosters of an order earn of its price: "65%". Empty if the API does not say it."""
-        rate = (await self._get_config()).get("booster_earnings_rate")
+    async def get_booster_rate(self, *, soon: bool = False) -> str:
+        """What the boosters of an order earn of its price: "65%". Empty if the API does not say it, or not `soon`, as above."""
+        rate = (await self._get_config(**(SOON if soon else {}))).get("booster_earnings_rate")
         return percent(rate * 100) if rate else ""
 
     async def get_friend_reward(self) -> str | None:
@@ -880,47 +881,22 @@ class ApplicationsAPIClient:
     def _session(self):
         return self._bot.api_client.session
 
-    async def submit_booster_application(self, data: dict) -> tuple[dict | None, str | None]:
-        """POST /bot/booster-applications — returns (result, error_message)."""
-        return await self._submit("/bot/booster-applications", data)
-
-    async def submit_advertiser_application(self, data: dict) -> tuple[dict | None, str | None]:
-        """POST /bot/advertiser-applications — returns (result, error_message)."""
-        return await self._submit("/bot/advertiser-applications", data)
-
-    async def _submit(self, path: str, data: dict) -> tuple[dict | None, str | None]:
+    async def send_applications(self, data: dict) -> dict | None:
+        """POST /bot/applications: all that the form asks for, or none. By their kind, as the staff reads each one (webhook new-application).
+        {"error": reason} if the API refuses them, None if it fails."""
         try:
-            async with self._session.post(path, json=data) as resp:
-                if resp.status == 200:
-                    return await resp.json(), None
-                else:
-                    error_text = await resp.text()
-                    logger.error("Application API Error: %s - %s", resp.status, error_text)
-                    try:
-                        error_data = json.loads(error_text)
-                        if "detail" in error_data:
-                            if isinstance(error_data["detail"], list):
-                                errors = [e.get("msg", str(e)) for e in error_data["detail"]]
-                                return None, as_text("\n".join(errors))
-                            else:
-                                return None, as_text(error_data["detail"])
-                    except Exception:
-                        pass
-                    return None, "Failed to submit application"
+            async with self._session.post("/bot/applications", json=data) as resp:
+                return await SharedAPIClient._answer_or_reason(resp)
         except (aiohttp.ClientError, asyncio.TimeoutError) as e:
-            logger.warning("API connection error: %s", e)
-            return None, "An error occurred. Please try again or contact an admin."
+            logger.warning("API connection error (send_applications): %s", e)
+            return None
         except Exception as e:
-            logger.error("API connection error: %s", e)
-            return None, "An error occurred. Please try again or contact an admin."
+            logger.error("API connection error (send_applications): %s", e)
+            return None
 
-    async def check_booster_status(self, discord_id: str) -> dict | None:
-        """GET /bot/booster-applications/check/{discord_id}"""
-        return await self._check(f"/bot/booster-applications/check/{discord_id}")
-
-    async def check_advertiser_status(self, discord_id: str) -> dict | None:
-        """GET /bot/advertiser-applications/check/{discord_id}"""
-        return await self._check(f"/bot/advertiser-applications/check/{discord_id}")
+    async def applications_of(self, discord_id: int) -> dict | None:
+        """GET /bot/applications/of/{discord_id}: how each of theirs is. None if the API does not say it."""
+        return await self._check(f"/bot/applications/of/{discord_id}")
 
     async def _check(self, path: str) -> dict | None:
         try:

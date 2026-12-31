@@ -6,7 +6,8 @@ export const ROUTES = {
   /** The page of an order, for whoever is in it. */
   order: (number: string) => `/lookup?order=${number}`,
   joinTeam: '/join-team',
-  becomeAdvertiser: '/become-advertiser',
+  /** With a choice made there. */
+  joinAs: (choice: 'booster' | 'advertiser' | 'both') => `/join-team?as=${choice}`,
   /** The tab of Services, with the game whose bundles they are. */
   bundles: (gameId?: string | null) => `/services?category=bundles${gameId ? `&game=${gameId}` : ''}`,
   bundleDetail: (id: string) => `/bundle/${id}`,

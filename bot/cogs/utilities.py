@@ -364,7 +364,7 @@ class UtilitiesCog(BaseCog):
                 "- Tracked orders, verified payouts (payout codes, no trust trading)\n"
                 "- Set your own hours, pick from a queue\n"
                 "- M+, PvP, Leveling, Achievements\n\n"
-                f"Apply: {links('join-team')}"
+                f"Apply: {links('join-team?as=booster')}"
             ),
             "advertiser": (
                 "**Infinity Boost — Earn Gold Without Boosting**\n\n"
@@ -373,7 +373,7 @@ class UtilitiesCog(BaseCog):
                 "- Tiered commission" + (f": {rates}" if rates else "") + "\n"
                 "- The more orders you complete in 30 days, the higher your tier\n"
                 "- Professional platform with tracked orders\n\n"
-                f"Apply: {links('become-advertiser')}"
+                f"Apply: {links('join-team?as=advertiser')}"
             ),
             "customer": (
                 "**Infinity Boost — WoW Boosting, Gold Only**\n\n"

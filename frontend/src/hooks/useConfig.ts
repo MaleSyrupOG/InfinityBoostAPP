@@ -1,5 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import { api } from '../services/api'
+import { formatPercent } from '../utils/format'
 
 interface PublicConfig {
   booster_earnings_rate: number
@@ -28,6 +29,12 @@ function usePublicConfig(): PublicConfig | undefined {
 
 export function useBoosterEarningsRate(): number {
   return usePublicConfig()?.booster_earnings_rate ?? FALLBACK_EARNINGS_RATE
+}
+
+/** The same for who reads it before they are one: "65%". Nothing until the API says it. */
+export function useBoosterShare(): string | null {
+  const rate = usePublicConfig()?.booster_earnings_rate
+  return rate ? formatPercent(rate * 100) : null
 }
 
 /** Empty until the API says them: a page never guesses what somebody will earn. */

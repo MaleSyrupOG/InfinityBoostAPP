@@ -39,7 +39,6 @@ STATIC_PAGES = [
     ("/services", "daily", "0.95"),
     ("/raids", "daily", "0.9"),
     ("/join-team", "monthly", "0.8"),
-    ("/become-advertiser", "monthly", "0.8"),
     ("/affiliate", "monthly", "0.65"),
     ("/terms", "yearly", "0.3"),
     ("/privacy", "yearly", "0.3"),

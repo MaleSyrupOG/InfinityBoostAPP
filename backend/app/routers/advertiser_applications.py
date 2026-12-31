@@ -3,26 +3,21 @@
 from fastapi import APIRouter, HTTPException, Depends, Header, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, func
-from sqlalchemy.orm import selectinload
 from uuid import UUID
 from datetime import datetime, timezone
 import secrets
 
 from app.config import get_settings
-from app.middleware import rate_limit_submissions
 from app.database import get_db
 from app.models.advertiser_application import AdvertiserApplication, AdvertiserApplicationStatus
 from app.models.user import User, UserRole
 from app.owner import refuse_to_touch
 from app.schemas.advertiser_application import (
-    AdvertiserApplicationCreate,
-    AdvertiserApplicationForm,
     AdvertiserApplicationReview,
     AdvertiserApplicationResponse,
-    AdvertiserApplicationStatusCheck,
     AdvertiserApplicationMessageUpdate
 )
-from app.services.auth import TO_APPLY, get_admin_user, get_current_user, has_role, refuse_outside_the_server
+from app.services.applications import account_of, for_discord, for_the_staff
 from app.services.bot_webhook import tell_bot
 from app.permissions import discord_admin, require_permission, MANAGE_RECRUITMENT
 
@@ -38,140 +33,6 @@ def verify_bot_key(x_bot_key: str = Header(...)):
     return True
 
 
-def _for_the_admins(application: AdvertiserApplication) -> AdvertiserApplicationResponse:
-    """With who answered it. It comes with its reviewer."""
-    who = application.reviewer
-    return AdvertiserApplicationResponse.model_validate(application).model_copy(update={"reviewed_by_name": who and who.discord_username})
-
-
-def _for_discord(application: AdvertiserApplication) -> dict:
-    """What the staff reads there: all that was sent, as with the command, and when."""
-    saved = AdvertiserApplicationResponse.model_validate(application)
-    return {
-        "application_id": str(application.id),
-        **saved.model_dump(mode="json", include={*AdvertiserApplicationCreate.model_fields, "created_at"}),
-    }
-
-
-# =============================================================================
-# WHO APPLIES
-# =============================================================================
-
-@router.post("/advertiser-applications", response_model=AdvertiserApplicationResponse)
-async def submit_application(
-    data: AdvertiserApplicationForm,
-    user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
-    _rl=Depends(rate_limit_submissions),
-):
-    """Apply to be an advertiser. The application is of the account that sends it, whatever else it says: a yes gives a role."""
-    if has_role(user, "advertiser"):
-        raise HTTPException(
-            status_code=400,
-            detail="You are already an advertiser! No need to reapply."
-        )
-    await refuse_outside_the_server(user.discord_id, TO_APPLY)
-
-    # Check for pending/reviewing applications (block duplicates, but allow reapply after rejection)
-    existing = await db.execute(
-        select(AdvertiserApplication).where(
-            AdvertiserApplication.discord_id == user.discord_id,
-            AdvertiserApplication.status.in_([
-                AdvertiserApplicationStatus.PENDING.value,
-                AdvertiserApplicationStatus.REVIEWING.value
-            ])
-        )
-    )
-    if existing.scalar_one_or_none():
-        raise HTTPException(
-            status_code=400,
-            detail="You already have a pending application. Please wait for review."
-        )
-
-    # Create application
-    application = AdvertiserApplication(
-        discord_id=user.discord_id,
-        discord_username=user.discord_username,
-        character_name=data.character_name,
-        character_realm=data.character_realm,
-        region=data.region,
-        experience_level=data.experience_level,
-        previous_communities=data.previous_communities,
-        languages=data.languages,
-        availability=data.availability,
-        why_join=data.why_join,
-        status=AdvertiserApplicationStatus.PENDING.value
-    )
-
-    db.add(application)
-    await db.commit()
-    await db.refresh(application)
-
-    # If Discord is out, the bot finds it later: it has no message
-    await tell_bot("new-advertiser-application", _for_discord(application))
-
-    return AdvertiserApplicationResponse.model_validate(application)
-
-
-@router.get("/advertiser-applications/check/{discord_id}", response_model=AdvertiserApplicationStatusCheck)
-async def check_application_status(
-    discord_id: str,
-    user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db)
-):
-    """Check if a user has already applied as advertiser. Only for themselves."""
-    if discord_id != user.discord_id:
-        raise HTTPException(status_code=403, detail="You can only ask about your own application")
-    return await _application_status(db, discord_id)
-
-
-@router.get(
-    "/bot/advertiser-applications/check/{discord_id}", response_model=AdvertiserApplicationStatusCheck, dependencies=[Depends(verify_bot_key)],
-)
-async def bot_check_application_status(discord_id: str, db: AsyncSession = Depends(get_db)):
-    """The same for whoever applies in Discord."""
-    return await _application_status(db, discord_id)
-
-
-async def _application_status(db: AsyncSession, discord_id: str) -> AdvertiserApplicationStatusCheck:
-    # Check if user already has advertiser role
-    user_result = await db.execute(
-        select(User).where(User.discord_id == discord_id)
-    )
-    user = user_result.scalar_one_or_none()
-    is_advertiser = user and has_role(user, "advertiser")
-
-    # Get the most recent application
-    result = await db.execute(
-        select(AdvertiserApplication)
-        .where(AdvertiserApplication.discord_id == discord_id)
-        .order_by(AdvertiserApplication.created_at.desc())
-    )
-    application = result.scalars().first()
-
-    if not application:
-        return AdvertiserApplicationStatusCheck(
-            has_applied=False,
-            can_reapply=not is_advertiser
-        )
-
-    # Check if there's a pending/reviewing application
-    has_pending = application.status in [
-        AdvertiserApplicationStatus.PENDING.value,
-        AdvertiserApplicationStatus.REVIEWING.value
-    ]
-
-    # Can reapply only if: not an advertiser AND no pending application
-    can_reapply = not is_advertiser and not has_pending
-
-    return AdvertiserApplicationStatusCheck(
-        has_applied=True,
-        status=application.status,
-        applied_at=application.created_at,
-        can_reapply=can_reapply
-    )
-
-
 # =============================================================================
 # ADMIN ENDPOINTS
 # =============================================================================
@@ -185,8 +46,7 @@ async def list_applications(
     db: AsyncSession = Depends(get_db)
 ):
     """List all advertiser applications (admin only)."""
-    query = select(AdvertiserApplication).options(selectinload(AdvertiserApplication.reviewer))
-    query = query.order_by(AdvertiserApplication.created_at.desc(), AdvertiserApplication.id)
+    query = select(AdvertiserApplication).order_by(AdvertiserApplication.created_at.desc(), AdvertiserApplication.id)
 
     if status:
         query = query.where(AdvertiserApplication.status == status.value)
@@ -196,7 +56,7 @@ async def list_applications(
     result = await db.execute(query)
     applications = result.scalars().all()
 
-    return [_for_the_admins(app) for app in applications]
+    return await for_the_staff(db, "advertiser", applications)
 
 
 @router.get("/admin/advertiser-applications/stats")
@@ -216,14 +76,14 @@ async def get_application(
 ):
     """Get a specific advertiser application (admin only)."""
     result = await db.execute(
-        select(AdvertiserApplication).options(selectinload(AdvertiserApplication.reviewer)).where(AdvertiserApplication.id == app_id)
+        select(AdvertiserApplication).where(AdvertiserApplication.id == app_id)
     )
     application = result.scalar_one_or_none()
 
     if not application:
         raise HTTPException(status_code=404, detail="Application not found")
 
-    return _for_the_admins(application)
+    return (await for_the_staff(db, "advertiser", [application]))[0]
 
 
 @router.delete("/admin/advertiser-applications/{app_id}")
@@ -277,10 +137,7 @@ async def review_application(
 
     # If approved, create or update user as advertiser
     if data.approved:
-        user_result = await db.execute(
-            select(User).where(User.discord_id == application.discord_id)
-        )
-        user = user_result.scalar_one_or_none()
+        user = await account_of(db, application.discord_id)
 
         if user:
             from app.models.user import compute_primary_role
@@ -315,62 +172,6 @@ async def review_application(
 # BOT ENDPOINTS
 # =============================================================================
 
-@router.post("/bot/advertiser-applications", response_model=AdvertiserApplicationResponse)
-async def submit_bot_application(
-    data: AdvertiserApplicationCreate,
-    db: AsyncSession = Depends(get_db),
-    _: bool = Depends(verify_bot_key)
-):
-    """Submit an advertiser application from Discord bot."""
-    # Check if user already has advertiser role
-    user_result = await db.execute(
-        select(User).where(User.discord_id == data.discord_id)
-    )
-    user = user_result.scalar_one_or_none()
-    if user and has_role(user, "advertiser"):
-        raise HTTPException(
-            status_code=400,
-            detail="You are already an advertiser! No need to reapply."
-        )
-
-    # Check for pending/reviewing applications
-    existing = await db.execute(
-        select(AdvertiserApplication).where(
-            AdvertiserApplication.discord_id == data.discord_id,
-            AdvertiserApplication.status.in_([
-                AdvertiserApplicationStatus.PENDING.value,
-                AdvertiserApplicationStatus.REVIEWING.value
-            ])
-        )
-    )
-    if existing.scalar_one_or_none():
-        raise HTTPException(
-            status_code=400,
-            detail="You already have a pending application. Please wait for review."
-        )
-
-    # Create application
-    application = AdvertiserApplication(
-        discord_id=data.discord_id,
-        discord_username=data.discord_username,
-        character_name=data.character_name,
-        character_realm=data.character_realm,
-        region=data.region,
-        experience_level=data.experience_level,
-        previous_communities=data.previous_communities,
-        languages=data.languages,
-        availability=data.availability,
-        why_join=data.why_join,
-        status=AdvertiserApplicationStatus.PENDING.value
-    )
-
-    db.add(application)
-    await db.commit()
-    await db.refresh(application)
-
-    return AdvertiserApplicationResponse.model_validate(application)
-
-
 @router.get("/bot/advertiser-applications/waiting", dependencies=[Depends(verify_bot_key)])
 async def list_applications_without_message(db: AsyncSession = Depends(get_db)):
     """The ones that the staff has not seen in Discord, which was out when they came, and that nobody has answered."""
@@ -379,7 +180,7 @@ async def list_applications_without_message(db: AsyncSession = Depends(get_db)):
         .where(AdvertiserApplication.discord_message_id.is_(None), AdvertiserApplication.status.in_(WAITING))
         .order_by(AdvertiserApplication.created_at)
     )
-    return [_for_discord(application) for application in waiting]
+    return [for_discord("advertiser", application) for application in waiting]
 
 
 @router.patch("/bot/advertiser-applications/{app_id}/review")
@@ -415,10 +216,7 @@ async def review_bot_application(
 
     # If approved, create or update user as advertiser
     if data.approved:
-        user_result = await db.execute(
-            select(User).where(User.discord_id == application.discord_id)
-        )
-        user = user_result.scalar_one_or_none()
+        user = await account_of(db, application.discord_id)
 
         if user:
             from app.models.user import compute_primary_role

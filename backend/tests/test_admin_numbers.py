@@ -272,7 +272,7 @@ async def test_only_the_pending_applications_are_counted(kind, admin_client, db_
         said = {**who, "discord_id": f"90000000000000077{n}", "status": status}
         db_session.add(
             BoosterApplication(**said, experience_description="Ten years", hours_per_week=10) if kind == "booster" else
-            AdvertiserApplication(**said, experience_level="some", availability="5-10", why_join="I know them all"),
+            AdvertiserApplication(**said, experience_description="Ten years", hours_per_week=10, why_join="I know them all"),
         )
     await db_session.commit()
 

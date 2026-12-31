@@ -1,688 +1,281 @@
+import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import ApplicationForm, { NOTHING, type Written } from '../components/ApplicationForm'
 import Avatar from '../components/Avatar'
-import { useState, useEffect } from 'react'
-import { Link } from 'react-router'
-import { useMutation, useQuery } from '@tanstack/react-query'
-import { toast } from 'sonner'
-import { useAuth } from '../context/AuthContext'
-import { boosterApplicationsApi, CreateBoosterApplication, SPECIALTIES } from '../services/api'
-import { hasRole } from '../services/api/auth'
-import { SEO } from '../components/SEO'
-import StatusBadge from '../components/ui/StatusBadge'
 import InfinityLoader from '../components/InfinityLoader'
-import { apiReason } from '../utils/apiError'
-import { buildOAuthState } from '../utils/security'
-import { DISCORD_INVITE_URL } from '../constants'
+import { SEO } from '../components/SEO'
+import { SignIn } from '../components/SignInFirst'
+import { FailedQuery } from '../components/ui/QueryError'
+import { DISCORD_INVITE_URL, QUERY_KEYS, ROUTES } from '../constants'
+import { useAuth } from '../context/AuthContext'
+import { useAsked } from '../hooks/useAsked'
+import { useAdvertiserRates, useBoosterShare } from '../hooks/useConfig'
+import { applicationsApi, type ApplicationState } from '../services/api'
+import { CHOICES, kindsOf, otherThan, say, WORDS, type Choice, type Kind } from '../utils/applications'
 import { formatDate } from '../utils/format'
 
-const DISCORD_CLIENT_ID = import.meta.env.VITE_DISCORD_CLIENT_ID || ''
-const getDiscordRedirectUri = () => {
-  if (import.meta.env.VITE_DISCORD_REDIRECT_URI) {
-    return import.meta.env.VITE_DISCORD_REDIRECT_URI
-  }
-  return `${window.location.origin}/auth/callback`
+/** What each one is about after it is approved, step by step. */
+const STEPS: Record<Kind, string[]> = {
+  booster: [WORDS.step_send, WORDS.booster_2, WORDS.booster_3, WORDS.step_gold],
+  advertiser: [WORDS.step_send, WORDS.advertiser_2, WORDS.advertiser_3, WORDS.step_gold],
 }
+const canBeSent = ({ state }: ApplicationState) => state === 'open' || state === 'refused'
 
-type RoleSelection = 'booster' | 'advertiser' | 'both' | null
+/** One page to be a booster, an advertiser or both. The choice is in its address, and opens the form in place, or says why there is none. */
+export default function JoinTeam() {
+  const { filters, ask } = useAsked('as')
+  const asked = CHOICES.find((one) => one === filters.as)
+  const [choice, setChoice] = useState(asked)  // the address changes a moment later, and what was pressed cannot wait for it
+  useEffect(() => setChoice(asked), [asked])
+  const [written, setWritten] = useState<Written>(NOTHING)
+  const frame = useRef<HTMLElement>(null)
 
-const regionOptions = [
-  { value: 'EU', label: 'Europe (EU)' },
-  { value: 'US', label: 'Americas (US)' },
-  { value: 'KR', label: 'Korea (KR)' },
-  { value: 'TW', label: 'Taiwan (TW)' },
-]
-
-const paymentOptions = [
-  { value: 'trade', label: 'Direct Trade' },
-  { value: 'mail', label: 'In-game Mail' },
-  { value: 'auction', label: 'Auction House' },
-]
-
-function JoinTeam() {
-  const { user, isAuthenticated, isUnread } = useAuth()
-  const [submitted, setSubmitted] = useState(false)
-  const [selectedRole, setSelectedRole] = useState<RoleSelection>(null)
-  const [formData, setFormData] = useState<CreateBoosterApplication>({
-    discord_id: '',
-    discord_username: '',
-    character_name: '',
-    character_realm: '',
-    region: 'EU',
-    experience_description: '',
-    specialties: [],
-    hours_per_week: 10,
-    raiderio_url: '',
-    warcraftlogs_url: '',
-    payment_preference: 'trade',
-  })
-
-  // Pre-fill Discord info if logged in
-  useEffect(() => {
-    if (user) {
-      setFormData(prev => ({
-        ...prev,
-        discord_id: user.discord_id,
-        discord_username: user.discord_username,
-      }))
-    }
-  }, [user])
-
-  // Check if user already applied (for any role - the backend will tell us if they can reapply)
-  const { data: statusCheck, isLoading: isCheckingStatus } = useQuery({
-    queryKey: ['application-status', formData.discord_id],
-    queryFn: () => boosterApplicationsApi.checkStatus(formData.discord_id),
-    enabled: !!formData.discord_id && !!user?.is_guild_member,
-  })
-
-  const submitMutation = useMutation({
-    mutationFn: (data: CreateBoosterApplication) => boosterApplicationsApi.submit(data),
-    onSuccess: () => {
-      setSubmitted(true)
-    },
-  })
-
-  const handleSpecialtyChange = (specialty: string) => {
-    setFormData(prev => ({
-      ...prev,
-      specialties: prev.specialties.includes(specialty)
-        ? prev.specialties.filter(s => s !== specialty)
-        : [...prev.specialties, specialty],
-    }))
-  }
-
-  const handleLogin = async () => {
-    try {
-      const state = await buildOAuthState('/join-team')
-      const params = new URLSearchParams({
-        client_id: DISCORD_CLIENT_ID,
-        redirect_uri: getDiscordRedirectUri(),
-        response_type: 'code',
-        scope: 'identify',
-        state,
-      })
-      window.location.href = `https://discord.com/api/oauth2/authorize?${params}`
-    } catch {
-      toast.error('Unable to connect to authentication service. Please try again.')
-    }
-  }
-
-  const handleSubmit = (e: React.FormEvent) => {
-    e.preventDefault()
-
-    if (formData.specialties.length === 0) {
-      toast.error('Please select at least one specialty')
-      return
-    }
-    if (formData.experience_description.length < 20) {
-      toast.error('Please provide more details about your experience')
-      return
-    }
-
-    submitMutation.mutate(formData)
-  }
-
-  // Already a booster - show message
-  if (isAuthenticated && user && (hasRole(user, 'booster') || hasRole(user, 'admin'))) {
-    return (
-      <div className="py-12 sm:py-20">
-        <div className="container mx-auto px-4 max-w-2xl text-center">
-          <div className="card p-8">
-            <div className="text-6xl mb-6">🎉</div>
-            <h1 className="text-2xl sm:text-3xl font-bold text-wow-gold mb-4">
-              You're Already a Booster!
-            </h1>
-            <div className="flex items-center justify-center gap-3 mb-6">
-              <Avatar src={user.discord_avatar} name={user.discord_username} className="w-16 h-16 text-2xl ring-2 ring-green-500/50" />
-              <div className="min-w-0 break-words text-left">
-                <p className="text-white font-medium text-lg">{user.discord_username}</p>
-                <p className="text-green-400 text-sm flex items-center gap-1">
-                  <span>✓</span> {hasRole(user, 'admin') ? 'Admin' : 'Verified Booster'}
-                </p>
-              </div>
-            </div>
-            <p className="text-gray-300 mb-6">
-              You already have the Booster role and can start taking orders right away!
-            </p>
-            <div className="flex flex-col sm:flex-row gap-4 justify-center">
-              <a href="/booster" className="btn-primary">
-                Go to Booster Dashboard
-              </a>
-              <a href="/services" className="btn-secondary">
-                View Available Services
-              </a>
-            </div>
-          </div>
-        </div>
-      </div>
-    )
-  }
-
-  // Loading state while checking application status (only show for booster/both roles)
-  if ((selectedRole === 'booster' || selectedRole === 'both') && isAuthenticated && user?.is_guild_member && isCheckingStatus) {
-    return (
-      <div className="py-12 sm:py-20">
-        <div className="container mx-auto px-4 max-w-2xl text-center">
-          <div className="card p-8">
-            <div className="flex flex-col items-center gap-4">
-              <InfinityLoader size="lg" color="gold" />
-              <p className="text-gray-400">Checking application status...</p>
-            </div>
-          </div>
-        </div>
-      </div>
-    )
-  }
-
-  // Already applied - show status (but allow reapply if rejected and not yet a booster)
-  // Only show for booster/both role selection
-  if ((selectedRole === 'booster' || selectedRole === 'both') && statusCheck?.data?.has_applied && !statusCheck?.data?.can_reapply) {
-    const status = statusCheck.data.status || 'pending'
-
-    return (
-      <div className="py-12 sm:py-20">
-        <div className="container mx-auto px-4 max-w-2xl text-center">
-          <div className="card p-8">
-            <h1 className="text-2xl sm:text-3xl font-bold text-wow-gold mb-4">
-              Application Submitted
-            </h1>
-            <p className="text-gray-300 mb-6">
-              You have already submitted an application.
-            </p>
-            <div className="bg-wow-dark/50 rounded-lg p-4 mb-6">
-              <p className="text-gray-400 mb-2">Current Status:</p>
-              <StatusBadge kind="application" size="md" status={status} />
-              {statusCheck.data.applied_at && (
-                <p className="text-gray-500 text-sm mt-2">
-                  Applied on {formatDate(statusCheck.data.applied_at)}
-                </p>
-              )}
-            </div>
-            {status === 'pending' && (
-              <p className="text-gray-400">
-                Our team is reviewing your application. You'll receive a Discord DM when there's an update.
-              </p>
-            )}
-            {status === 'reviewing' && (
-              <p className="text-blue-400">
-                Your application is being reviewed by our team. Hang tight!
-              </p>
-            )}
-            {status === 'approved' && (
-              <p className="text-green-400">
-                Congratulations! Check your Discord DMs for next steps.
-              </p>
-            )}
-            {status === 'rejected' && (
-              <p className="text-gray-400">
-                Unfortunately, your application was not approved at this time.
-              </p>
-            )}
-          </div>
-        </div>
-      </div>
-    )
-  }
-
-  // Success state
-  if (submitted) {
-    return (
-      <div className="py-12 sm:py-20">
-        <div className="container mx-auto px-4 max-w-2xl text-center">
-          <div className="card p-8">
-            <div className="text-6xl mb-6">🎉</div>
-            <h1 className="text-2xl sm:text-3xl font-bold text-wow-gold mb-4">
-              Application Submitted!
-            </h1>
-            <p className="text-gray-300 mb-6">
-              Thank you for applying to join our boosting team!
-            </p>
-            <div className="bg-wow-dark/50 rounded-lg p-4 text-left mb-6">
-              <h3 className="font-semibold text-wow-gold mb-2">What happens next?</h3>
-              <ul className="text-gray-400 space-y-2">
-                <li>1. Our team will review your application</li>
-                <li>2. You'll receive a Discord DM with the result</li>
-                <li>3. If approved, you'll get the Booster role and a welcome guide</li>
-              </ul>
-            </div>
-
-            {/* Prompt to also apply as advertiser if they chose both */}
-            {selectedRole === 'both' && (
-              <div className="bg-purple-500/10 border border-purple-500/30 rounded-lg p-4 text-left">
-                <h3 className="font-semibold text-purple-400 mb-2 flex items-center gap-2">
-                  <span>📣</span> Also interested in advertising?
-                </h3>
-                <p className="text-gray-400 text-sm mb-4">
-                  You selected both roles! While waiting for your booster application,
-                  you can also apply to become an advertiser.
-                </p>
-                <Link to="/become-advertiser" className="btn-secondary text-sm inline-flex items-center gap-2">
-                  Apply as Advertiser
-                  <span>→</span>
-                </Link>
-              </div>
-            )}
-          </div>
-        </div>
-      </div>
-    )
+  const choose = (one: Choice) => {
+    setChoice(one)
+    ask({ as: one })
   }
 
   return (
-    <>
+    <div className="container mx-auto px-4 py-8 sm:py-12 max-w-6xl">
       <SEO
         title="Join Our Team | Become a WoW Booster or Advertiser - Earn Gold"
-        description="Join Infinity Boost as a booster or advertiser and earn gold. Apply now to become part of our professional team. Boosters complete orders, advertisers find customers."
-        keywords="become WoW booster, join boosting team, earn WoW gold, booster application, WoW carry job, professional booster, M+ booster recruitment, advertiser job, WoW gold earning"
+        description="Join Infinity Boost as a booster, an advertiser or both, and earn gold. Boosters complete the orders, and advertisers find the customers."
+        keywords="become WoW booster, become WoW advertiser, join boosting team, earn WoW gold, booster application, advertiser application"
       />
-      <div className="py-8 sm:py-12">
-        <div className="container mx-auto px-4 max-w-4xl">
-          {/* Hero Section */}
-        <div className="text-center mb-8 sm:mb-12">
-          <h1 className="text-3xl sm:text-4xl lg:text-5xl font-bold text-wow-gold mb-4">
-            Join Our Team
-          </h1>
-          <p className="text-gray-300 text-lg max-w-2xl mx-auto">
-            Earn gold with Infinity Boost. Choose your path - become a booster, advertiser, or both!
-          </p>
-        </div>
+      <h1 className="text-3xl sm:text-4xl font-bold text-wow-gold text-center">{WORDS.title}</h1>
+      <p className="text-gray-300 text-center mt-2 mb-6">{WORDS.intro}</p>
 
-        {/* Role Selection - Show if no role selected yet */}
-        {!selectedRole && (
-          <div className="mb-8 sm:mb-12">
-            <h2 className="text-xl font-bold text-center mb-6">How would you like to earn?</h2>
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-              {/* Booster Card */}
-              <button
-                onClick={() => setSelectedRole('booster')}
-                className="card p-6 text-left border border-wow-gold/30 hover:border-wow-gold transition-all hover:-translate-y-1 group"
-              >
-                <div className="text-4xl mb-3">⚔️</div>
-                <h3 className="text-xl font-bold text-wow-gold mb-2 group-hover:text-white transition-colors">Booster</h3>
-                <p className="text-gray-400 text-sm mb-4">
-                  Complete M+, raids, PvP, and other content for customers.
-                </p>
-                <ul className="text-gray-500 text-xs space-y-1">
-                  <li>• High skill required</li>
-                  <li>• Professional environment</li>
-                  <li>• Pick orders you like</li>
-                </ul>
-              </button>
-
-              {/* Advertiser Card */}
-              <button
-                onClick={() => setSelectedRole('advertiser')}
-                className="card p-6 text-left border border-purple-500/30 hover:border-purple-500 transition-all hover:-translate-y-1 group"
-              >
-                <div className="text-4xl mb-3">📣</div>
-                <h3 className="text-xl font-bold text-purple-400 mb-2 group-hover:text-white transition-colors">Advertiser</h3>
-                <p className="text-gray-400 text-sm mb-4">
-                  Find customers in Trade chat, Discord, forums - no boosting needed.
-                </p>
-                <ul className="text-gray-500 text-xs space-y-1">
-                  <li>• No skill required</li>
-                  <li>• Competitive commission</li>
-                  <li>• Work from anywhere</li>
-                </ul>
-              </button>
-
-              {/* Both Card */}
-              <button
-                onClick={() => setSelectedRole('both')}
-                className="card p-6 text-left border border-green-500/30 hover:border-green-500 transition-all hover:-translate-y-1 group bg-gradient-to-br from-green-500/5 to-transparent"
-              >
-                <div className="text-4xl mb-3">🌟</div>
-                <h3 className="text-xl font-bold text-green-400 mb-2 group-hover:text-white transition-colors">Both Roles</h3>
-                <p className="text-gray-400 text-sm mb-4">
-                  Maximize earnings - boost orders AND find customers.
-                </p>
-                <ul className="text-gray-500 text-xs space-y-1">
-                  <li>• Double income streams</li>
-                  <li>• Top earner potential</li>
-                  <li>• Most flexibility</li>
-                </ul>
-              </button>
-            </div>
-          </div>
-        )}
-
-        {/* Role Selected - Show back button */}
-        {selectedRole && (
-          <div className="mb-6">
-            <button
-              onClick={() => setSelectedRole(null)}
-              className="text-gray-400 hover:text-white flex items-center gap-2 text-sm"
+      <fieldset>
+        <legend className="font-bold mb-3">{WORDS.question}</legend>
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+          {CHOICES.map((one) => (
+            <label
+              key={one}
+              className={`card flex items-start gap-3 p-4 cursor-pointer transition-colors has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-wow-gold ${
+                one === choice ? 'border-wow-gold bg-wow-gold/10' : 'hover:border-wow-gold/50'
+              }`}
             >
-              <span>←</span> Choose a different role
-            </button>
-          </div>
-        )}
-
-        {/* Advertiser Selected - Redirect to Advertiser Page */}
-        {selectedRole === 'advertiser' && (
-          <div className="card p-8 text-center">
-            <div className="text-5xl mb-4">📣</div>
-            <h2 className="text-2xl font-bold text-purple-400 mb-4">Become an Advertiser</h2>
-            <p className="text-gray-400 mb-6 max-w-lg mx-auto">
-              Great choice! As an advertiser, you'll earn gold commissions by finding customers
-              for our boosting services. No gaming skill required - just be social!
-            </p>
-            <Link to="/become-advertiser" className="btn-primary inline-flex items-center gap-2 px-8 py-3">
-              Continue to Advertiser Application
-              <span>→</span>
-            </Link>
-          </div>
-        )}
-
-        {/* Both Selected - Show info and booster form first */}
-        {selectedRole === 'both' && !submitted && (
-          <div className="bg-green-500/10 border border-green-500/30 rounded-lg p-4 mb-6">
-            <p className="text-green-400 text-sm">
-              <strong>Applying for both roles:</strong> Complete the booster application below first.
-              After approval, you can also apply as an advertiser to maximize your earnings!
-            </p>
-          </div>
-        )}
-
-        {/* Benefits - Show for booster or both */}
-        {(selectedRole === 'booster' || selectedRole === 'both') && !submitted && (
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-8 sm:mb-12">
-            <div className="card p-4 text-center">
-              <div className="text-3xl mb-2">💰</div>
-              <h3 className="font-semibold text-wow-gold">Competitive Commission</h3>
-              <p className="text-gray-400 text-sm">Earn gold for every order you complete</p>
-            </div>
-            <div className="card p-4 text-center">
-              <div className="text-3xl mb-2">🕐</div>
-              <h3 className="font-semibold text-wow-gold">Flexible Hours</h3>
-              <p className="text-gray-400 text-sm">Work when you want, pick orders you like</p>
-            </div>
-            <div className="card p-4 text-center">
-              <div className="text-3xl mb-2">🏆</div>
-              <h3 className="font-semibold text-wow-gold">Grow Your Rep</h3>
-              <p className="text-gray-400 text-sm">Build ratings and become a top booster</p>
-            </div>
-          </div>
-        )}
-
-        {/* Steps Progress - Show for booster or both, once it is known in which one they are */}
-        {(selectedRole === 'booster' || selectedRole === 'both') && !isUnread && (
-        <div className="flex items-center justify-center gap-2 sm:gap-4 mb-8">
-          <div className={`flex items-center gap-2 ${isAuthenticated ? 'text-green-400' : 'text-wow-gold'}`}>
-            <div className={`w-8 h-8 rounded-full flex items-center justify-center text-sm font-bold ${
-              isAuthenticated ? 'bg-green-500/20 border-2 border-green-500' : 'bg-wow-gold/20 border-2 border-wow-gold'
-            }`}>
-              {isAuthenticated ? '✓' : '1'}
-            </div>
-            <span className="hidden sm:inline text-sm">Join Discord</span>
-          </div>
-          <div className="w-8 sm:w-16 h-0.5 bg-gray-700" />
-          <div className={`flex items-center gap-2 ${isAuthenticated && user?.is_guild_member ? 'text-green-400' : isAuthenticated ? 'text-wow-gold' : 'text-gray-500'}`}>
-            <div className={`w-8 h-8 rounded-full flex items-center justify-center text-sm font-bold ${
-              isAuthenticated && user?.is_guild_member ? 'bg-green-500/20 border-2 border-green-500' :
-              isAuthenticated ? 'bg-wow-gold/20 border-2 border-wow-gold' : 'bg-gray-700 border-2 border-gray-600'
-            }`}>
-              {isAuthenticated && user?.is_guild_member ? '✓' : '2'}
-            </div>
-            <span className="hidden sm:inline text-sm">Login</span>
-          </div>
-          <div className="w-8 sm:w-16 h-0.5 bg-gray-700" />
-          <div className={`flex items-center gap-2 ${isAuthenticated && user?.is_guild_member ? 'text-wow-gold' : 'text-gray-500'}`}>
-            <div className={`w-8 h-8 rounded-full flex items-center justify-center text-sm font-bold ${
-              isAuthenticated && user?.is_guild_member ? 'bg-wow-gold/20 border-2 border-wow-gold' : 'bg-gray-700 border-2 border-gray-600'
-            }`}>
-              3
-            </div>
-            <span className="hidden sm:inline text-sm">Apply</span>
-          </div>
+              <input
+                type="radio"
+                name="as"
+                value={one}
+                checked={one === choice}
+                onChange={() => choose(one)}
+                aria-labelledby={`as-${one}`}
+                aria-describedby={`as-${one}-does`}
+                className="accent-wow-gold w-5 h-5 mt-0.5 shrink-0"
+              />
+              <span>
+                <span id={`as-${one}`} className="block font-bold">{WORDS[one]}</span>
+                <span id={`as-${one}-does`} className="block text-sm text-gray-400">{WORDS[`${one}_does`]}</span>
+              </span>
+            </label>
+          ))}
         </div>
-        )}
+      </fieldset>
 
-        {/* Step 1: Not logged in - Show for booster or both */}
-        {(selectedRole === 'booster' || selectedRole === 'both') && !isAuthenticated && !isUnread && (
-          <div className="card p-6 sm:p-8 text-center">
-            <div className="text-5xl mb-4">👋</div>
-            <h2 className="text-xl sm:text-2xl font-bold text-wow-gold mb-4">
-              Step 1: Join Our Discord & Login
-            </h2>
-            <p className="text-gray-400 mb-6 max-w-lg mx-auto">
-              To apply as a booster, you first need to be a member of our Discord community.
-              Join our server and then login with Discord to continue your application.
-            </p>
-            <div className="flex flex-col sm:flex-row gap-4 justify-center">
-              <a
-                href={DISCORD_INVITE_URL}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="btn-secondary inline-flex items-center justify-center gap-2"
-              >
-                <svg className="w-5 h-5" viewBox="0 0 24 24" fill="currentColor">
-                  <path d="M20.317 4.37a19.791 19.791 0 0 0-4.885-1.515.074.074 0 0 0-.079.037c-.21.375-.444.864-.608 1.25a18.27 18.27 0 0 0-5.487 0 12.64 12.64 0 0 0-.617-1.25.077.077 0 0 0-.079-.037A19.736 19.736 0 0 0 3.677 4.37a.07.07 0 0 0-.032.027C.533 9.046-.32 13.58.099 18.057a.082.082 0 0 0 .031.057 19.9 19.9 0 0 0 5.993 3.03.078.078 0 0 0 .084-.028c.462-.63.874-1.295 1.226-1.994a.076.076 0 0 0-.041-.106 13.107 13.107 0 0 1-1.872-.892.077.077 0 0 1-.008-.128 10.2 10.2 0 0 0 .372-.292.074.074 0 0 1 .077-.01c3.928 1.793 8.18 1.793 12.062 0a.074.074 0 0 1 .078.01c.12.098.246.198.373.292a.077.077 0 0 1-.006.127 12.299 12.299 0 0 1-1.873.892.077.077 0 0 0-.041.107c.36.698.772 1.362 1.225 1.993a.076.076 0 0 0 .084.028 19.839 19.839 0 0 0 6.002-3.03.077.077 0 0 0 .032-.054c.5-5.177-.838-9.674-3.549-13.66a.061.061 0 0 0-.031-.03z" />
-                </svg>
-                Join Discord Server
-              </a>
-              <button
-                onClick={handleLogin}
-                className="btn-primary inline-flex items-center justify-center gap-2"
-              >
-                <svg className="w-5 h-5" viewBox="0 0 24 24" fill="currentColor">
-                  <path d="M20.317 4.37a19.791 19.791 0 0 0-4.885-1.515.074.074 0 0 0-.079.037c-.21.375-.444.864-.608 1.25a18.27 18.27 0 0 0-5.487 0 12.64 12.64 0 0 0-.617-1.25.077.077 0 0 0-.079-.037A19.736 19.736 0 0 0 3.677 4.37a.07.07 0 0 0-.032.027C.533 9.046-.32 13.58.099 18.057a.082.082 0 0 0 .031.057 19.9 19.9 0 0 0 5.993 3.03.078.078 0 0 0 .084-.028c.462-.63.874-1.295 1.226-1.994a.076.076 0 0 0-.041-.106 13.107 13.107 0 0 1-1.872-.892.077.077 0 0 1-.008-.128 10.2 10.2 0 0 0 .372-.292.074.074 0 0 1 .077-.01c3.928 1.793 8.18 1.793 12.062 0a.074.074 0 0 1 .078.01c.12.098.246.198.373.292a.077.077 0 0 1-.006.127 12.299 12.299 0 0 1-1.873.892.077.077 0 0 0-.041.107c.36.698.772 1.362 1.225 1.993a.076.076 0 0 0 .084.028 19.839 19.839 0 0 0 6.002-3.03.077.077 0 0 0 .032-.054c.5-5.177-.838-9.674-3.549-13.66a.061.061 0 0 0-.031-.03z" />
-                </svg>
-                Login with Discord
-              </button>
-            </div>
-            <p className="text-gray-500 text-sm mt-4">
-              Already a member? Just click "Login with Discord" above.
-            </p>
-          </div>
-        )}
-
-        {/* Step 2: Logged in but not guild member - Show for booster or both */}
-        {(selectedRole === 'booster' || selectedRole === 'both') && isAuthenticated && !user?.is_guild_member && (
-          <div className="card p-6 sm:p-8 text-center">
-            <div className="text-5xl mb-4">🔗</div>
-            <h2 className="text-xl sm:text-2xl font-bold text-wow-gold mb-4">
-              Step 2: Join Our Discord Server
-            </h2>
-            <div className="flex items-center justify-center gap-3 mb-6">
-              <Avatar src={user?.discord_avatar} name={user?.discord_username} className="w-12 h-12 text-lg ring-2 ring-wow-gold/50" />
-              <div className="min-w-0 break-words text-left">
-                <p className="text-white font-medium">{user?.discord_username}</p>
-                <p className="text-gray-400 text-sm">Logged in</p>
-              </div>
-            </div>
-            <p className="text-gray-400 mb-6 max-w-lg mx-auto">
-              Great! You're logged in. Now join our Discord server to become part of the community
-              and unlock access to the booster application.
-            </p>
-            <a
-              href={DISCORD_INVITE_URL}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="btn-primary inline-flex items-center justify-center gap-2"
-            >
-              <svg className="w-5 h-5" viewBox="0 0 24 24" fill="currentColor">
-                <path d="M20.317 4.37a19.791 19.791 0 0 0-4.885-1.515.074.074 0 0 0-.079.037c-.21.375-.444.864-.608 1.25a18.27 18.27 0 0 0-5.487 0 12.64 12.64 0 0 0-.617-1.25.077.077 0 0 0-.079-.037A19.736 19.736 0 0 0 3.677 4.37a.07.07 0 0 0-.032.027C.533 9.046-.32 13.58.099 18.057a.082.082 0 0 0 .031.057 19.9 19.9 0 0 0 5.993 3.03.078.078 0 0 0 .084-.028c.462-.63.874-1.295 1.226-1.994a.076.076 0 0 0-.041-.106 13.107 13.107 0 0 1-1.872-.892.077.077 0 0 1-.008-.128 10.2 10.2 0 0 0 .372-.292.074.074 0 0 1 .077-.01c3.928 1.793 8.18 1.793 12.062 0a.074.074 0 0 1 .078.01c.12.098.246.198.373.292a.077.077 0 0 1-.006.127 12.299 12.299 0 0 1-1.873.892.077.077 0 0 0-.041.107c.36.698.772 1.362 1.225 1.993a.076.076 0 0 0 .084.028 19.839 19.839 0 0 0 6.002-3.03.077.077 0 0 0 .032-.054c.5-5.177-.838-9.674-3.549-13.66a.061.061 0 0 0-.031-.03z" />
-              </svg>
-              Join Discord Server
-            </a>
-            <p className="text-gray-500 text-sm mt-4">
-              After joining, refresh this page to continue your application.
-            </p>
-          </div>
-        )}
-
-        {/* Step 3: Application Form (logged in + guild member) - Show for booster or both */}
-        {(selectedRole === 'booster' || selectedRole === 'both') && isAuthenticated && user?.is_guild_member && (
-          <div className="card p-6 sm:p-8">
-            {/* Logged in user info */}
-            <div className="flex items-center gap-4 mb-6 p-4 bg-green-500/10 border border-green-500/30 rounded-lg">
-              <Avatar src={user?.discord_avatar} name={user?.discord_username} className="w-12 h-12 text-lg ring-2 ring-green-500/50" />
-              <div className="min-w-0 break-words">
-                <p className="text-green-400 font-medium">
-                  ✓ Applying as {user?.discord_username}
-                </p>
-                <p className="text-gray-400 text-sm">Discord member verified</p>
-              </div>
-            </div>
-
-            <h2 className="text-xl sm:text-2xl font-bold text-wow-gold mb-6">
-              Booster Application
-            </h2>
-
-            <form onSubmit={handleSubmit} className="space-y-6">
-              {/* Character Info */}
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                <div>
-                  <label className="block text-gray-300 mb-2">Main Character *</label>
-                  <input
-                    type="text"
-                    value={formData.character_name}
-                    onChange={e => setFormData({ ...formData, character_name: e.target.value })}
-                    className="input w-full"
-                    placeholder="Character name"
-                    required
-                  />
-                </div>
-                <div>
-                  <label className="block text-gray-300 mb-2">Realm *</label>
-                  <input
-                    type="text"
-                    value={formData.character_realm}
-                    onChange={e => setFormData({ ...formData, character_realm: e.target.value })}
-                    className="input w-full"
-                    placeholder="e.g., Illidan"
-                    required
-                  />
-                </div>
-                <div>
-                  <label className="block text-gray-300 mb-2">Region *</label>
-                  <select
-                    value={formData.region}
-                    onChange={e => setFormData({ ...formData, region: e.target.value })}
-                    className="input w-full"
-                    required
-                  >
-                    {regionOptions.map(opt => (
-                      <option key={opt.value} value={opt.value}>{opt.label}</option>
-                    ))}
-                  </select>
-                </div>
-              </div>
-
-              {/* Specialties */}
-              <div>
-                <label className="block text-gray-300 mb-2">Specialties * (select all that apply)</label>
-                <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
-                  {SPECIALTIES.map(opt => (
-                    <label
-                      key={opt.value}
-                      className={`flex items-center justify-center p-3 rounded-lg cursor-pointer border transition-colors ${
-                        formData.specialties.includes(opt.value)
-                          ? 'border-wow-gold bg-wow-gold/20 text-wow-gold'
-                          : 'border-gray-700 bg-wow-dark hover:border-gray-600'
-                      }`}
-                    >
-                      <input
-                        type="checkbox"
-                        checked={formData.specialties.includes(opt.value)}
-                        onChange={() => handleSpecialtyChange(opt.value)}
-                        className="sr-only"
-                      />
-                      <span className="text-sm text-center">{opt.label}</span>
-                    </label>
-                  ))}
-                </div>
-              </div>
-
-              {/* Experience */}
-              <div>
-                <label className="block text-gray-300 mb-2">Tell us about your boosting experience *</label>
-                <textarea
-                  value={formData.experience_description}
-                  onChange={e => setFormData({ ...formData, experience_description: e.target.value })}
-                  className="input w-full min-h-[120px]"
-                  placeholder="Describe your experience with WoW boosting, your achievements, highest keys completed, raid progress, PvP ratings, etc."
-                  required
-                />
-                <p className="text-gray-500 text-xs mt-1">Minimum 20 characters</p>
-              </div>
-
-              {/* Hours per week */}
-              <div>
-                <label className="block text-gray-300 mb-2">Hours available per week *</label>
-                <input
-                  type="number"
-                  value={formData.hours_per_week}
-                  onChange={e => setFormData({ ...formData, hours_per_week: parseInt(e.target.value) || 0 })}
-                  className="input w-32"
-                  min="1"
-                  max="168"
-                  required
-                />
-                <p className="text-gray-500 text-xs mt-1">Approximate hours you can dedicate to boosting</p>
-              </div>
-
-              {/* Profile Links */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div>
-                  <label className="block text-gray-300 mb-2">Raider.io Profile (optional)</label>
-                  <input
-                    type="url"
-                    value={formData.raiderio_url}
-                    onChange={e => setFormData({ ...formData, raiderio_url: e.target.value })}
-                    className="input w-full"
-                    placeholder="https://raider.io/characters/..."
-                  />
-                </div>
-                <div>
-                  <label className="block text-gray-300 mb-2">Warcraftlogs Profile (optional)</label>
-                  <input
-                    type="url"
-                    value={formData.warcraftlogs_url}
-                    onChange={e => setFormData({ ...formData, warcraftlogs_url: e.target.value })}
-                    className="input w-full"
-                    placeholder="https://www.warcraftlogs.com/character/..."
-                  />
-                </div>
-              </div>
-
-              {/* Payment Preference */}
-              <div>
-                <label className="block text-gray-300 mb-2">Preferred Payout Method *</label>
-                <select
-                  value={formData.payment_preference}
-                  onChange={e => setFormData({ ...formData, payment_preference: e.target.value as 'trade' | 'mail' | 'auction' })}
-                  className="input w-full sm:w-auto"
-                  required
-                >
-                  {paymentOptions.map(opt => (
-                    <option key={opt.value} value={opt.value}>{opt.label}</option>
-                  ))}
-                </select>
-                <p className="text-gray-500 text-xs mt-1">How you prefer to receive your gold earnings</p>
-              </div>
-
-              {/* Submit */}
-              <div className="pt-4">
-                <button
-                  type="submit"
-                  disabled={submitMutation.isPending}
-                  className="btn-primary w-full sm:w-auto px-8 py-3 text-lg disabled:opacity-50"
-                >
-                  {submitMutation.isPending ? 'Submitting...' : 'Submit Application'}
-                </button>
-                {submitMutation.isError && (
-                  <p className="text-red-400 mt-2">
-                    {apiReason(submitMutation.error, 'Failed to submit application. Please try again.')}
-                  </p>
-                )}
-              </div>
-            </form>
-          </div>
-        )}
+      {choice && (
+        <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)] gap-6 items-start mt-6">
+          <section ref={frame} tabIndex={-1} aria-label="Your application" className="card p-4 sm:p-6 focus:outline-none empty:hidden">
+            <Frame
+              choice={choice}
+              onChoose={(kind) => {
+                choose(kind)
+                frame.current?.focus()  // the button that was pressed goes away
+              }}
+              written={written}
+              onWrite={(change) => setWritten((before) => ({ ...before, ...change }))}
+            />
+          </section>
+          <About choice={choice} />
         </div>
-      </div>
+      )}
+    </div>
+  )
+}
+
+interface FrameProps {
+  choice: Choice
+  onChoose: (kind: Kind) => void
+  written: Written
+  onWrite: (change: Partial<Written>) => void
+}
+
+/** The form, or what comes before it, in the same place for each choice. */
+function Frame({ choice, onChoose, written, onWrite }: FrameProps) {
+  const { user, isAuthenticated, isLoading, isUnread, isAsking, refreshUser } = useAuth()
+  const queryClient = useQueryClient()
+  const [sent, setSent] = useState<Kind[]>([])
+  const [answer, setAnswer] = useState('')  // to whoever says that they have joined the server
+  const kinds = kindsOf(choice)
+
+  const query = useQuery({ queryKey: QUERY_KEYS.myApplications, queryFn: () => applicationsApi.mine(), enabled: !!user?.is_guild_member })
+  const states = query.data?.data
+
+  if (isUnread) return null  // the page says over it that it is not known who they are (Layout.tsx)
+  if (!isLoading && !isAuthenticated) {
+    return <div className="py-6 text-center"><SignIn title="h2">You need an account to apply, and you come back here.</SignIn></div>
+  }
+  if (!user) return <Waits />
+
+  const who = (
+    <div className="flex items-center gap-3 mb-6">
+      <Avatar src={user.discord_avatar} name={user.discord_username} />
+      <span className="min-w-0 break-words font-medium">{user.discord_username}</span>
+    </div>
+  )
+  if (!user.is_guild_member) {
+    return (
+      <>
+        {who}
+        <h2 className="text-2xl font-bold">{WORDS.outside}</h2>
+        <p className="mt-2 mb-6 text-gray-400">{WORDS.outside_text}</p>
+        <div className="flex flex-wrap gap-3">
+          <a href={DISCORD_INVITE_URL} target="_blank" rel="noopener noreferrer" className="btn-primary">{WORDS.outside_link}</a>
+          <button
+            type="button"
+            className="btn-secondary"
+            disabled={isAsking}
+            onClick={() => void refreshUser().then((isRead) => setAnswer(isRead ? WORDS.outside_still : "We couldn't load your account. Please try again."))}
+          >
+            {WORDS.outside_button}
+          </button>
+        </div>
+        {answer && <p role="status" className="mt-4 text-sm text-yellow-400">{answer}</p>}
+      </>
+    )
+  }
+  if (query.isLoadingError) return <FailedQuery query={query} what="your applications" />
+  if (!states) return <Waits />
+
+  const blocked = kinds.filter((kind) => !canBeSent(states[kind]))
+  if (kinds.every((kind) => sent.includes(kind) && states[kind].state === 'waiting')) return <>{who}<Sent both={kinds.length > 1} /></>
+  if (blocked.length > 0) {
+    const free = choice === 'both' ? kinds.find((kind) => canBeSent(states[kind])) : [otherThan(choice)].find((kind) => canBeSent(states[kind]))
+    return (
+      <>
+        {who}
+        <div className="space-y-6">{blocked.map((kind) => <Blocked key={kind} kind={kind} is={states[kind]} />)}</div>
+        {free && (
+          <div className="mt-6 pt-6 border-t border-gray-700">
+            <p className="text-gray-300 mb-4">{say(choice === 'both' ? 'only' : 'other', { kind: free })}</p>
+            <button type="button" className="btn-primary" onClick={() => onChoose(free)}>{say(choice === 'both' ? 'only_button' : 'other_button', { kind: free })}</button>
+          </div>
+        )}
+      </>
+    )
+  }
+  return (
+    <>
+      {who}
+      {kinds.filter((kind) => states[kind].state === 'refused').map((kind) => (
+        <div key={kind} role="note" className="rounded-lg border border-yellow-500/30 bg-yellow-500/5 p-4 mb-4 text-sm">
+          <p className="font-medium text-yellow-400">{say('refused', { kind })}</p>
+          <p className="text-gray-300">{say('refused_text', { day: dayOf(states[kind].answered_at ?? states[kind].applied_at) })}</p>
+        </div>
+      ))}
+      {/* What the API said of one choice is not of another */}
+      <ApplicationForm
+        key={choice}
+        kinds={kinds}
+        written={written}
+        onWrite={onWrite}
+        onSent={(saved) => {
+          setSent((before) => [...before, ...kinds])
+          const now = Object.fromEntries(kinds.map((kind) => [kind, { state: 'waiting', applied_at: saved[kind]?.created_at ?? null, answered_at: null }]))
+          queryClient.setQueryData<typeof query.data>(QUERY_KEYS.myApplications, (before) => before && { ...before, data: { ...before.data, ...now } })
+        }}
+        onRefused={() => void query.refetch()}
+      />
     </>
   )
 }
 
-export default JoinTeam
+const dayOf = (at: string | null) => (at ? formatDate(at) : '—')
+const Waits = () => <div className="flex justify-center py-12"><InfinityLoader size="lg" color="gold" /></div>
+
+/** One that cannot be sent now, and why. */
+function Blocked({ kind, is: { state, applied_at } }: { kind: Kind; is: ApplicationState }) {
+  const isTheirs = state === 'has_role'
+  return (
+    <div>
+      <h2 className="text-2xl font-bold">{say(isTheirs ? 'has_role' : 'waiting', { kind })}</h2>
+      <p className="mt-2 text-gray-400">{isTheirs ? WORDS.has_role_text : say('waiting_text', { day: dayOf(applied_at) })}</p>
+      {/* A whole load: this page can have been open since before they had the role, and the dashboard would send them home */}
+      {isTheirs && (
+        <a href={kind === 'booster' ? ROUTES.booster : ROUTES.advertiser} className="inline-block mt-2 text-wow-gold hover:underline">
+          {WORDS[`${kind}_dashboard`]}
+        </a>
+      )}
+    </div>
+  )
+}
+
+function Sent({ both }: { both: boolean }) {
+  const title = useRef<HTMLHeadingElement>(null)
+  // The form was longer than this, and its button is gone
+  useEffect(() => title.current?.focus(), [])
+  return (
+    <>
+      <h2 ref={title} tabIndex={-1} className="text-2xl font-bold text-wow-gold scroll-mt-24 focus:outline-none">{both ? WORDS.sent_both : WORDS.sent}</h2>
+      <h3 className="mt-6 mb-2 font-bold">{WORDS.next}</h3>
+      <Steps steps={[both ? WORDS.next_1_both : WORDS.next_1, WORDS.next_2, WORDS.next_3]} />
+    </>
+  )
+}
+
+const Steps = ({ steps }: { steps: string[] }) => (
+  <ol className="list-decimal pl-5 space-y-1 text-sm text-gray-300">{steps.map((step) => <li key={step}>{step}</li>)}</ol>
+)
+
+/** What they earn, how it works and what is asked the most, of what they have chosen. */
+function About({ choice }: { choice: Choice }) {
+  const kinds = kindsOf(choice), share = useBoosterShare(), tiers = useAdvertiserRates()
+  const earns: Record<Kind, ReactNode> = {
+    booster: <p>{say('booster_earns', { rate: share ?? WORDS.some })}</p>,
+    advertiser: (
+      <>
+        <p>{say('advertiser_earns', { rate: WORDS.some })}</p>
+        {tiers.length > 0 && (
+          <>
+            <ul aria-label="Tiers" className="my-3 space-y-2">
+              {tiers.map(({ tier, name, rate_display, how_to_reach }) => (
+                <li key={tier} className="grid grid-cols-[4.5rem_3rem_minmax(0,1fr)] gap-2">
+                  <span className="font-bold">{name}</span>
+                  <span className="font-bold text-wow-gold">{rate_display}</span>
+                  <span className="text-gray-400">{how_to_reach}</span>
+                </li>
+              ))}
+            </ul>
+            <p>{WORDS.keeps_its_rate}</p>
+          </>
+        )}
+      </>
+    ),
+  }
+  /** With the two, each part says whose it is. */
+  const ofEach = (part: (kind: Kind) => ReactNode) => kinds.map((kind) => (
+    <div key={kind}>
+      {kinds.length > 1 && <h3 className="font-bold text-white mb-1">{WORDS[kind]}</h3>}
+      {part(kind)}
+    </div>
+  ))
+
+  return (
+    <aside aria-label={`About it: ${WORDS[choice]}`} className="card p-4 sm:p-6 space-y-6 text-sm text-gray-300">
+      <section className="space-y-3"><h2 className="text-lg font-bold text-wow-gold">{WORDS.earn}</h2>{ofEach((kind) => earns[kind])}</section>
+      <section className="space-y-3"><h2 className="text-lg font-bold text-wow-gold">{WORDS.steps}</h2>{ofEach((kind) => <Steps steps={STEPS[kind]} />)}</section>
+      <section className="space-y-3">
+        <h2 className="text-lg font-bold text-wow-gold">{WORDS.questions}</h2>
+        <dl className="space-y-3">
+          {(['hours', ...kinds] as const).map((one) => (
+            <div key={one}>
+              <dt className="font-bold text-white">{WORDS[`${one}_question`]}</dt>
+              <dd>{WORDS[`${one}_answer`]}</dd>
+            </div>
+          ))}
+        </dl>
+      </section>
+    </aside>
+  )
+}

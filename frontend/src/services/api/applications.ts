@@ -1,6 +1,42 @@
 import { api } from './client'
 import { everyPage } from '../../utils/everyPage'
 
+/** What the one form sends: what both ask, and the part of each one that they want to be. */
+export interface ApplicationForm {
+  character_name: string
+  character_realm: string
+  region: string
+  experience_description: string
+  hours_per_week: number
+  booster: { specialties: string[]; raiderio_url: string | null; warcraftlogs_url: string | null } | null
+  advertiser: { languages: string[]; previous_communities: string | null; why_join: string } | null
+}
+
+/** How one of theirs is. `open`: it can be sent. `refused`: the last one was, and it can be sent again. */
+export interface ApplicationState {
+  state: 'open' | 'waiting' | 'refused' | 'has_role'
+  applied_at: string | null
+  answered_at: string | null
+}
+export type ApplicationStates = Record<'booster' | 'advertiser', ApplicationState>
+
+export interface SentApplications {
+  booster: BoosterApplication | null
+  advertiser: AdvertiserApplication | null
+}
+
+export const applicationsApi = {
+  /** All of them are saved, or none is. */
+  send: (form: ApplicationForm) => api.post<SentApplications>('/applications', form),
+  mine: () => api.get<ApplicationStates>('/applications/mine'),
+}
+
+/** The last one of the other kind of the same person. */
+interface OtherApplication {
+  id: string
+  status: string
+}
+
 // Booster Applications
 export interface BoosterApplication {
   id: string
@@ -14,7 +50,6 @@ export interface BoosterApplication {
   hours_per_week: number
   raiderio_url: string | null
   warcraftlogs_url: string | null
-  payment_preference: 'trade' | 'mail' | 'auction'
   status: 'pending' | 'reviewing' | 'approved' | 'rejected'
   reviewed_by: string | null
   reviewed_by_name?: string | null
@@ -22,27 +57,8 @@ export interface BoosterApplication {
   admin_notes: string | null
   created_at: string
   updated_at: string
-}
-
-export interface CreateBoosterApplication {
-  discord_id: string
-  discord_username: string
-  character_name: string
-  character_realm: string
-  region: string
-  experience_description: string
-  specialties: string[]
-  hours_per_week: number
-  raiderio_url?: string
-  warcraftlogs_url?: string
-  payment_preference: 'trade' | 'mail' | 'auction'
-}
-
-export interface BoosterApplicationStatusCheck {
-  has_applied: boolean
-  status: 'pending' | 'reviewing' | 'approved' | 'rejected' | null
-  applied_at: string | null
-  can_reapply: boolean
+  /** If they asked for both. Only what the staff reads has it. */
+  other?: OtherApplication | null
 }
 
 export interface BoosterApplicationReview {
@@ -56,11 +72,6 @@ export interface BoosterApplicationStats {
 }
 
 export const boosterApplicationsApi = {
-  submit: (data: CreateBoosterApplication) =>
-    api.post<BoosterApplication>('/booster-applications', data),
-  checkStatus: (discordId: string) =>
-    api.get<BoosterApplicationStatusCheck>(`/booster-applications/check/${discordId}`),
-  // Admin endpoints
   /** All of them: the page searches here. */
   list: (status?: string) =>
     everyPage(100, (page) => api.get<BoosterApplication[]>('/admin/booster-applications', { params: { status, page, page_size: 100 } }).then(({ data }) => ({ rows: data }))),
@@ -75,19 +86,6 @@ export const boosterApplicationsApi = {
 }
 
 // Advertiser Applications
-export interface CreateAdvertiserApplication {
-  discord_id: string
-  discord_username: string
-  character_name: string
-  character_realm: string
-  region: string
-  experience_level: string
-  previous_communities?: string
-  languages: string[]
-  availability: string
-  why_join: string
-}
-
 export interface AdvertiserApplication {
   id: string
   discord_id: string
@@ -96,10 +94,10 @@ export interface AdvertiserApplication {
   character_name: string
   character_realm: string
   region: string
-  experience_level: string
-  previous_communities: string | null
+  experience_description: string
+  hours_per_week: number
   languages: string[]
-  availability: string
+  previous_communities: string | null
   why_join: string
   status: 'pending' | 'reviewing' | 'approved' | 'rejected'
   reviewed_by: string | null
@@ -108,13 +106,8 @@ export interface AdvertiserApplication {
   admin_notes: string | null
   created_at: string
   updated_at: string
-}
-
-export interface AdvertiserApplicationStatusCheck {
-  has_applied: boolean
-  status: 'pending' | 'reviewing' | 'approved' | 'rejected' | null
-  applied_at: string | null
-  can_reapply: boolean
+  /** If they asked for both. Only what the staff reads has it. */
+  other?: OtherApplication | null
 }
 
 export interface AdvertiserApplicationReview {
@@ -128,11 +121,6 @@ export interface AdvertiserApplicationStats {
 }
 
 export const advertiserApplicationsApi = {
-  submit: (data: CreateAdvertiserApplication) =>
-    api.post<AdvertiserApplication>('/advertiser-applications', data),
-  checkStatus: (discordId: string) =>
-    api.get<AdvertiserApplicationStatusCheck>(`/advertiser-applications/check/${discordId}`),
-  // Admin endpoints
   /** All of them: the page searches here. */
   list: (status?: string) =>
     everyPage(100, (page) => api.get<AdvertiserApplication[]>('/admin/advertiser-applications', { params: { status, page, page_size: 100 } }).then(({ data }) => ({ rows: data }))),

@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Link, Outlet, useNavigate, useSearchParams } from 'react-router'
+import { Link, Outlet, useLocation, useNavigate, useSearchParams } from 'react-router'
 import { useAuth } from '../context/AuthContext'
 import { WebSocketProvider } from '../context/WebSocketContext'
 import Avatar from './Avatar'
@@ -11,7 +11,8 @@ import { InstallPrompt } from './InstallPrompt'
 import { NotificationPrompt } from './NotificationPrompt'
 import { useReferralCapture } from '../hooks/useReferral'
 import { parseDiscordRoles } from '../utils/discord'
-import { DISCORD_INVITE_URL } from '../constants'
+import { pagePath } from '../utils/panels'
+import { DISCORD_INVITE_URL, ROUTES } from '../constants'
 import { hasRole } from '../services/api/auth'
 
 
@@ -19,6 +20,7 @@ function Layout() {
   const { user, isAuthenticated, isUnread, logout } = useAuth()
   const navigate = useNavigate()
   const [searchParams] = useSearchParams()
+  const { pathname } = useLocation()
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false)
 
   // Capture referral codes from URL (?ref=CODE)
@@ -212,8 +214,8 @@ function Layout() {
       {/* Main Content */}
       <main className="flex-1">
         {isUnread && <SessionUnread />}
-        {/* Show restricted page for authenticated non-guild members (admins bypass, or admin preview) */}
-        {isAuthenticated && user && (isPreviewingRestricted || (!user.is_guild_member && !hasRole(user, 'admin'))) ? (
+        {/* Show restricted page for authenticated non-guild members (admins bypass, or admin preview). Join Team says it in its own words */}
+        {isAuthenticated && user && (isPreviewingRestricted || (!user.is_guild_member && !hasRole(user, 'admin') && pagePath(pathname) !== ROUTES.joinTeam)) ? (
           <div className="container mx-auto px-4 py-16">
             <div className="max-w-2xl mx-auto text-center">
               <div className="bg-wow-card border border-yellow-500/30 rounded-lg p-8">

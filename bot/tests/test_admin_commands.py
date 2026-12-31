@@ -235,8 +235,8 @@ def _booster(name: str, minute: int = 0) -> dict:
 
 
 ANGELA = {
-    "discord_username": "Ángela-Sofía", "status": "pending", "character_name": "Zoë", "character_realm": "Illidan", "region": "US", "availability": "5-10",
-    "languages": ["English", "Spanish"], "created_at": "2026-12-30T10:05:00",
+    "discord_username": "Ángela-Sofía", "status": "pending", "character_name": "Zoë", "character_realm": "Illidan", "region": "US", "hours_per_week": 5,
+    "languages": ["English", "Spanish"], "created_at": "2026-12-30T10:05:00", "other": {"id": "a-1", "status": "pending"},
 }
 
 
@@ -267,7 +267,7 @@ async def test_the_applications_of_the_advertisers_are_there_too(run, api):
     (shown,), _ = await run(ApplicationsCog.view_applications)
     fields = embed_fields(shown)
     assert list(fields) == ["⏳ Ángela-Sofía · Advertiser", "⏳ Leo · Booster"]
-    assert list(fields.values())[0] == "Character: Zoë-Illidan\nRegion: US | Hours: 5-10h\nLanguages: English, Spanish"
+    assert list(fields.values())[0] == "Character: Zoë-Illidan\nRegion: US | Hours: 5h\nLanguages: English, Spanish\nAlso as a booster"
 
 
 @pytest.mark.parametrize("status, boosters, advertisers, opens", [
@@ -298,7 +298,7 @@ async def test_nobody_looks_for_the_ones_in_review_but_an_old_one_is_shown(run, 
 async def test_a_list_with_long_applications_is_not_refused_whole(run, api):
     """Discord takes 6,000 characters in an embed. Whoever sells writes their languages, their character and their realm as they want."""
     long = {
-        **ANGELA, "discord_username": "Á" * 100, "character_name": "Z" * 100, "character_realm": "I" * 100, "availability": "10-20", "languages": ["Español de España y de América, y algo de italiano"[:50]] * 10,
+        **ANGELA, "discord_username": "Á" * 100, "character_name": "Z" * 100, "character_realm": "I" * 100, "hours_per_week": 168, "languages": ["Español de España y de América, y algo de italiano"[:50]] * 10,
     }
     api.answers["get", "/bot/applications"] = (200, {
         "boosters": {"total": 0, "applications": []}, "advertisers": {"total": 14, "applications": [{**long, "created_at": f"2026-12-30T10:{n}:00"} for n in range(10, 20)]},

@@ -205,8 +205,8 @@ async function reads(where: Locator, name: string, colour: string) {
 const APPLICATION = {
   id: 'app-1', discord_id: '900000000000000009', discord_username: 'Hopeful', created_at: ORDER.created_at, reviewed_at: null, admin_notes: null,
   updated_at: ORDER.created_at, reviewed_by: null, character_name: 'Thrall', character_realm: 'Illidan', region: 'eu', status: 'pending',
-  experience_description: 'Years of raids', specialties: ['raid'], hours_per_week: 10, raiderio_url: null, warcraftlogs_url: null, payment_preference: 'trade',
-  experience_level: 'some_experience', previous_communities: null, languages: ['English'], availability: '10', why_join: 'To sell',
+  experience_description: 'Years of raids', specialties: ['raid'], hours_per_week: 10, raiderio_url: null, warcraftlogs_url: null,
+  previous_communities: null, languages: ['English'], why_join: 'To sell', other: null,
 };
 
 for (const [kind, title] of [['booster', 'Booster Application'], ['advertiser', 'Advertiser Application']] as const) {

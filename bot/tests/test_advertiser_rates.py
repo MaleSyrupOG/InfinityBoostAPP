@@ -10,11 +10,11 @@ from aiohttp.test_utils import TestServer
 
 from api_client import BackendAPIClient
 from cogs.advertiser import Advertiser, BookOrderModal
-from cogs.applications import AdvertiserApplicationsCog
+from cogs.applications import AdvertiserApplicationsCog, _booster_guide
 from cogs.utilities import UtilitiesCog
 from config import Config
 from shared_api import SharedAPIClient
-from tests.fakes import FakeMember, FakeRole, embed_fields
+from tests.fakes import FakeMember, FakeReply, FakeRole, embed_fields
 from tests.test_who_does_what import backend  # noqa: F401  a fixture
 
 NUMBER, ADVERTISER_ROLE = "WOW-0001", 70
@@ -140,13 +140,13 @@ async def test_my_earnings_say_the_tier_and_how_to_go_up(ask, backend, fake_bot,
 
 
 async def _apply(ask, fake_bot):
-    fake_bot.applications_api = SimpleNamespace(check_advertiser_status=_nothing)
+    fake_bot.applications_api = SimpleNamespace(applications_of=_nothing)
     cog = AdvertiserApplicationsCog(fake_bot)
 
     async def command(interaction):
         interaction.followup.send = _without_view(interaction.followup.send)
         await AdvertiserApplicationsCog.apply_advertiser.callback(cog, interaction)
-    return (await ask(command)).description
+    return embed_fields(await ask(command))["What You Earn"]
 
 
 def _without_view(send):
@@ -156,7 +156,7 @@ def _without_view(send):
 
 
 async def _nothing(discord_id):
-    return None
+    return {kind: {"state": "open", "applied_at": None, "answered_at": None} for kind in ("booster", "advertiser")}
 
 
 async def _recruit(ask, fake_bot):
@@ -176,7 +176,7 @@ async def test_who_may_become_an_advertiser_reads_the_rates_of_now(ask, backend,
 
     text = await said_by(ask, fake_bot)
 
-    assert "commission" in text and ("%" in text) == bool(says)
+    assert ("commission" if said_by is _recruit else "of the gold paid for each order that you book") in text and ("%" in text) == bool(says)
     assert says is None or says in text
 
 
@@ -199,4 +199,18 @@ async def test_the_application_does_not_wait_for_rates_that_take_long(ask, fake_
             stop.set()
             await client.close()
 
-    assert "commission" in text and "%" not in text
+    assert "of the gold paid for each order that you book" in text and "%" not in text
+
+
+async def test_the_welcome_of_a_booster_waits_for_the_rate(fake_bot):
+    """It is sent once, and nothing hurries it: only the form goes on without the figure."""
+    asked = []
+
+    def get(url, **limits):
+        asked.append((url, limits))
+        return FakeReply(200, {"booster_earnings_rate": 0.65})
+    fake_bot.api_client = SimpleNamespace(session=SimpleNamespace(get=get))
+
+    guide = await _booster_guide(SharedAPIClient(fake_bot))
+
+    assert "You earn 65% of the price" in embed_fields(guide)["Getting Started"] and asked == [("/config", {})]

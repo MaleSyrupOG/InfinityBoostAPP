@@ -6,6 +6,7 @@ import re
 import time
 import uuid
 from collections import Counter
+from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from itertools import count
 from types import SimpleNamespace
@@ -1658,11 +1659,12 @@ async def check_solo_discord():
 
 
 async def check_advertiser_application():
-    """An application, from /apply-advertiser and from the web, reaches the channel of the staff, who answer it there. One whose
+    """The form for both, from /apply-advertiser and from the web, reaches the channels of the staff, who answer each one there. One whose
     notice was lost, because Discord was out, reaches it when it is back. Nothing of it is left after."""
     from webhook_handlers import handle_new_advertiser_application
 
     channel, admin = FakeChannel(44, "applications"), FakeMember(900000000000000004, "Local Admin", [Config.ADMIN_ROLE_ID])
+    of_boosters = FakeChannel(45, "booster-applications")
     # In Discord, somebody without a profile: whoever uses the demo can have applied with one of those
     who = SimpleNamespace(id=900000000000000090, name="Local Applicant")
     # On the web it is of the account that is signed in, whoever the page says: the first of these that has not applied by itself
@@ -1670,8 +1672,19 @@ async def check_advertiser_application():
         ("booster3", 900000000000000006, "Local Booster 3"), ("booster4", 900000000000000007, "Local Booster 4"),
         ("booster2", 900000000000000005, "Local Booster 2"), ("customer", 900000000000000001, "Local Customer"),
     )
-    guild, path = FakeGuild([channel], [admin]), "/admin/advertiser-applications"
+    guild = FakeGuild([channel, of_boosters], [admin])
     why = "I know a lot of people who'd buy & don't want to wait"  # the API keeps it with the codes of HTML
+    asked = {
+        "character_name": "Localcheck", "character_realm": "Silvermoon", "region": "EU", "experience_description": "Ten years of keys and raids", "hours_per_week": 10,
+        "booster": {"specialties": ["raid"], "raiderio_url": "raider.io/characters/eu/silvermoon/Localcheck", "warcraftlogs_url": None},
+        "advertiser": {"languages": ["English", "Spanish"], "previous_communities": None, "why_join": why},
+    }
+
+    @contextmanager
+    def in_the_server():
+        with patch.object(Config, "ADVERTISER_APPLICATIONS_CHANNEL_ID", channel.id), patch.object(Config, "BOOSTER_APPLICATIONS_CHANNEL_ID", of_boosters.id), \
+                patch.object(bot, "get_guild", return_value=guild):
+            yield
 
     def applicant():
         event = interaction()
@@ -1681,8 +1694,8 @@ async def check_advertiser_application():
     async with web_client() as web:
         session, _ = await sign_in(web, "admin")
 
-        async def everybody():
-            async with web.get(path, params={"page_size": 100}, headers=session) as response:
+        async def everybody(kind="advertiser"):
+            async with web.get(f"/admin/{kind}-applications", params={"page_size": 100}, headers=session) as response:
                 response.raise_for_status()
                 return await response.json()
 
@@ -1692,10 +1705,24 @@ async def check_advertiser_application():
         async def delete_them():
             """The ones of this check, which are of its character. One that somebody made in the demo stays."""
             ours = {str(who.id), *(str(discord_id) for _, discord_id, _ in profiles)}
-            for one in await everybody():
-                if one["character_name"] == "Localcheck" and one["discord_id"] in ours:
-                    async with web.delete(f"{path}/{one['id']}", headers=session) as response:
-                        response.raise_for_status()
+            for kind in ("booster", "advertiser"):
+                for one in await everybody(kind):
+                    if one["character_name"] == "Localcheck" and one["discord_id"] in ours:
+                        async with web.delete(f"/admin/{kind}-applications/{one['id']}", headers=session) as response:
+                            response.raise_for_status()
+
+        async def how_they_are():
+            """The same for the page and for the command."""
+            said = await bot.applications_api.applications_of(who.id)
+            return {kind: one["state"] for kind, one in said.items()}
+
+        async def with_its_booster():
+            """The other one of the form: the panel knows it, and it is for its own channel. It waits, whatever is answered to this one."""
+            (one,), (other,) = await applications(), [each for each in await everybody("booster") if each["discord_id"] == str(who.id)]
+            assert (one["other"], other["other"]) == ({"id": other["id"], "status": "pending"}, {"id": one["id"], "status": "pending"}), (one, other)
+            assert (other["experience_description"], other["hours_per_week"], other["region"]) == (one["experience_description"], one["hours_per_week"], "EU"), other
+            assert other["raiderio_url"] == "https://raider.io/characters/eu/silvermoon/Localcheck", other
+            return other
 
         async def reject():
             """It is in the channel, the API knows in which message, its button answers it and the applicant hears it."""
@@ -1721,39 +1748,60 @@ async def check_advertiser_application():
         try:
             command, event = bot.tree.get_command("apply-advertiser"), applicant()
             await command.callback(command.binding, event)
-            form = event.followup.send.call_args.kwargs["view"]
-            await form.children[-1].callback(event)
-            modal = event.response.send_modal.call_args.args[0]
-            for field, value in (
-                ("character_name", "Localcheck"), ("character_realm", "Silvermoon"), ("previous_communities", ""),
-                ("languages", "English, Spanish"), ("why_join", why),
+            page = event.followup.send.call_args.kwargs["view"]
+
+            async def press(label):
+                button, = [one for one in page.children if one.label == label]
+                assert not button.disabled, label
+                pressed = applicant()
+                with in_the_server():
+                    await button.callback(pressed)
+                return pressed
+            await press("Both")
+            for part, written in (
+                ("About You", {**{name: asked[name] for name in ("character_name", "character_realm", "region", "experience_description")}, "hours_per_week": "10"}),
+                ("As a Booster", {**asked["booster"], "warcraftlogs_url": ""}),
+                ("As an Advertiser", {"languages": "English, Spanish", "previous_communities": "", "why_join": why}),
             ):
-                getattr(modal, field)._value = value
-            event = applicant()
-            with patch.object(Config, "ADVERTISER_APPLICATIONS_CHANNEL_ID", channel.id), \
-                    patch.object(bot, "get_guild", return_value=guild):
-                await modal.on_submit(event)
-            assert "Submitted" in event.followup.send.call_args.kwargs["embed"].title, event.followup.send.call_args
+                modal = (await press(part)).response.send_modal.call_args.args[0]
+                fill(modal, **written)
+                await modal.on_submit(applicant())
+            sent = await press("Submit Both Applications")
+            assert sent.edit_original_response.call_args.kwargs["embed"].title == "Applications Submitted!", (sent.edit_original_response.call_args, sent.followup.send.call_args)
+            assert await how_they_are() == {"booster": "waiting", "advertiser": "waiting"}
+            other, message = await with_its_booster(), of_boosters.sent.pop()
+            assert message.embed.footer.text.endswith(other["id"]) and other["discord_message_id"] == str(message.id), (message.embed.to_dict(), other)
+            again = applicant()
+            await command.callback(command.binding, again)
+            assert "Your advertiser application waits for an answer" in str(again.followup.send.call_args.kwargs["embed"].to_dict())
             await reject()
 
-            applied = {one["discord_id"] for one in await everybody()}
+            applied = {one["discord_id"] for kind in ("booster", "advertiser") for one in await everybody(kind)}
             free = [one for one in profiles if str(one[1]) not in applied]
             assert free, "Every profile has an application of its own: delete one in Applications to run this check"
             profile, who.id, who.name = free[0]
             theirs, _ = await sign_in(web, profile)
-            asked = {
-                "discord_id": "900000000000000090", "discord_username": "Local Applicant", "region": "EU", "character_name": "Localcheck",
-                "character_realm": "Silvermoon", "experience_level": "some", "languages": ["English"], "availability": "10-20", "why_join": why,
-            }
-            async with web.post("/advertiser-applications", json=asked) as response:
+            of_another = {**asked, "discord_id": "900000000000000090", "discord_username": "Local Applicant"}
+            async with web.post("/applications", json=of_another) as response:
                 assert response.status == 401, response.status
+            # A profile that boosts already can only ask for the other one: the form for both says it, and saves nothing
+            state = (await how_they_are())["booster"]
+            if state == "has_role":
+                async with web.post("/applications", headers=theirs, json=of_another) as response:
+                    said = await response.json()
+                    assert (response.status, said["detail"]) == (
+                        400, "You are a booster already. Nothing was sent: you can still apply only as an advertiser"), said
+                of_another["booster"] = None
+            assert await applications() == []
 
             async def apply_on_the_web():
-                async with web.post("/advertiser-applications", headers=theirs, json=asked) as response:
+                async with web.post("/applications", headers=theirs, json=of_another) as response:
                     response.raise_for_status()
-                    sent = await response.json()
+                    sent = (await response.json())["advertiser"]
                     assert (sent["discord_id"], sent["discord_username"]) == (str(who.id), who.name), sent
-                    return sent
+                async with web.get("/applications/mine", headers=theirs) as response:
+                    assert (await response.json())["advertiser"]["state"] == (await how_they_are())["advertiser"] == "waiting"
+                return sent
 
             before, sent = await deliveries(), await apply_on_the_web()
             assert (await deliveries() - before)["/webhook/new-advertiser-application"] == 1
@@ -1761,8 +1809,7 @@ async def check_advertiser_application():
                 notice, = [body for route, body in (await response.json())["told"]
                            if route == "new-advertiser-application" and body["application_id"] == sent["id"]]
             request = SimpleNamespace(headers={"X-Bot-Key": Config.BOT_API_KEY}, json=AsyncMock(return_value=notice))
-            with patch.object(Config, "ADVERTISER_APPLICATIONS_CHANNEL_ID", channel.id), \
-                    patch.object(bot, "get_guild", return_value=guild):
+            with in_the_server():
                 assert (await handle_new_advertiser_application(request)).status == 200
             await reject()
 
@@ -1772,15 +1819,14 @@ async def check_advertiser_application():
 
             async def only_this_one(advertiser):  # whoever uses the demo can have others
                 return [one for one in await waiting(advertiser) if one["application_id"] == lost["id"]]
-            with patch.object(Config, "ADVERTISER_APPLICATIONS_CHANNEL_ID", channel.id), \
-                    patch.object(bot.applications_api, "applications_without_message", only_this_one), \
-                    patch.object(bot, "get_guild", return_value=guild), patch.object(type(bot), "user", guild.me):
+            with in_the_server(), patch.object(bot.applications_api, "applications_without_message", only_this_one), \
+                    patch.object(type(bot), "user", guild.me):
                 for _ in range(2):  # the second round does not repeat it
                     await cog.follow_applications_task.coro(cog)
             await reject()
         finally:
             await delete_them()
-    print("OK An advertiser applies in Discord and on the web, and the staff answers in their channel, also after an outage")
+    print("OK Somebody applies for both in Discord and on the web, and the staff answers each one in its channel, also after an outage")
 
 
 async def book_order(customer_id, asked, seller=(900000000000000003, "Local Advertiser")):
@@ -2609,13 +2655,13 @@ async def check_deleted_account(friend, order_id):
     from webhook_handlers import handle_application_result
 
     api, staff = bot.shared_api, FakeChannel(45, "applications")
-    applied, why_not = await bot.applications_api.submit_booster_application({
+    applied = await bot.applications_api.send_applications({
         "discord_id": str(friend), "discord_username": "Friendcheck", "character_name": "Friendcheck", "character_realm": "Silvermoon", "region": "EU",
-        "experience_description": "I have played for ten years, in every raid", "specialties": ["raid"], "hours_per_week": 10,
+        "experience_description": "I have played for ten years, in every raid", "hours_per_week": 10, "booster": {"specialties": ["raid"]},
     })
-    assert applied, why_not
+    assert applied and "booster" in applied, applied
     shown = await staff.send(content="Friendcheck wants to be a booster")
-    assert await bot.applications_api.application_shown(False, applied["id"], str(shown.id)) == "saved"
+    assert await bot.applications_api.application_shown(False, applied["booster"]["application_id"], str(shown.id)) == "saved"
     async with web_client() as web:
         boss, _ = await sign_in(web, "admin")
 
@@ -3734,21 +3780,19 @@ async def check_first_page():
         # One of each kind, which are deleted after
         who = {"discord_id": "900000000000000091", "discord_username": "Local Both", "character_name": "Localcheck", "character_realm": "Silvermoon", "region": "EU"}
         try:
-            for made in (
-                await bot.applications_api.submit_booster_application({
-                    **who, "experience_description": "Ten years of keys and raids", "specialties": ["raid"], "hours_per_week": 10, "payment_preference": "trade",
-                }),
-                await bot.applications_api.submit_advertiser_application({
-                    **who, "experience_level": "some", "languages": ["English"], "availability": "10-20", "why_join": "I know a lot of people who buy",
-                }),
-            ):
-                assert made[0], made
+            made = await bot.applications_api.send_applications({
+                **who, "experience_description": "Ten years of keys and raids", "hours_per_week": 10, "booster": {"specialties": ["raid"]},
+                "advertiser": {"languages": ["English"], "why_join": "I know a lot of people who buy"},
+            })
+            assert made and made.keys() == {"booster", "advertiser"}, made
             event = await invoke("applications", "admin", "pending")
             said = event.followup.send.call_args.kwargs["embed"]
             for kind in ("booster", "advertiser"):
                 pending = (await read(f"/admin/{kind}-applications/stats"))["pending"]
                 assert pending and f"**{kind.title()}s:** {pending}" in said.description, (said.to_dict(), kind, pending)
-            assert {f"⏳ Local Both · {kind}" for kind in ("Booster", "Advertiser")} <= {field.name for field in said.fields}, said.to_dict()
+            shown = {field.name: field.value for field in said.fields}
+            for kind, other in (("Booster", "an advertiser"), ("Advertiser", "a booster")):
+                assert f"Also as {other}" in shown[f"⏳ Local Both · {kind}"], said.to_dict()
         finally:
             for kind in ("booster", "advertiser"):
                 for one in await read(f"/admin/{kind}-applications", page_size=100):
