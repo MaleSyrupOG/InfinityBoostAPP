@@ -355,7 +355,7 @@ test('a customer reads their line on the page of their order, and says that it i
   const server = await open(page, LOOKUP, { user: CARLA, answers: { '/orders/lookup/WOW-0042': ORDER }, after: { '/raids/12/seat/wrong': {} } });
   const seat = region(page, 'Your seat');
   await expect(seat).toContainText('By the report of its leader, 6 of 8 bosses died and your item did not drop. An admin looks at it and closes the run.');
-  await expect(page.getByText('A booster is currently working on your order')).toHaveCount(0);  // its run says how it goes
+  await expect(page.getByText("You'll be notified when it's completed.")).toHaveCount(0);  // its run says how it goes
   await seat.getByRole('button', { name: 'This is not right' }).click();
   await seat.getByLabel('What happened').fill('It dropped for somebody else');
   server.answers['/orders/lookup/WOW-0042'] = { ...ORDER, seat: { ...SEAT, can_object: false, objection: 'It dropped for somebody else' } };

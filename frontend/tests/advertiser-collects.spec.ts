@@ -139,7 +139,7 @@ const STATES: Record<string, { what: Case; advertiser: string[]; button?: string
   },
   'an admin has it': {
     what: { order: { status: 'confirmed', gold_paid: 100000 }, gold: { state: 'arrived', arrived: 80000, kept: 20000, left: 0, collect_with: null } },
-    advertiser: ['An admin has the 80,000g. Your commission of 20,000g is paid: you kept it.'], customer: ['Payment Confirmed!'], not: [`to ${BRUNO}`],
+    advertiser: ['An admin has the 80,000g. Your commission of 20,000g is paid: you kept it.'], customer: ['Payment Confirmed'], not: ['How to Pay:', `to ${BRUNO}`],
   },
   'they kept a part': {
     what: { order: { status: 'confirmed', gold_paid: 100000 }, gold: { state: 'arrived', arrived: 90000, kept: 10000, left: 0, collect_with: null } },

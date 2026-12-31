@@ -158,8 +158,8 @@ for (const path of [...Object.values(PAGES).flatMap((pages) => Object.values(pag
       return asked;
     };
 
-    const asAdmin = await read(ADMIN);
-    const asAnother = await read({ ...ADMIN, role: 'advertiser', roles: ['customer', 'advertiser', 'admin'] });
+    // At once: each one waits until its page asks for nothing more, and one after the other did not end in time on a busy machine
+    const [asAdmin, asAnother] = await Promise.all([read(ADMIN), read({ ...ADMIN, role: 'advertiser', roles: ['customer', 'advertiser', 'admin'] })]);
 
     // A slow machine can be quiet for a moment before a page asks for the rest, so both tabs stay open meanwhile.
     await expect(() => {

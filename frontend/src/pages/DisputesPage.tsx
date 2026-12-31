@@ -14,9 +14,8 @@ import { SEO } from '../components/SEO'
 import { FailedQuery } from '../components/ui/QueryError'
 import StatusBadge from '../components/ui/StatusBadge'
 import { apiReason } from '../utils/apiError'
-import { BOOST_STEPS } from '../utils/boostSteps'
 import { everyPage } from '../utils/everyPage'
-import { customerStatus, orderStatus, soldAs } from '../utils/status'
+import { orderStatus, soldAs } from '../utils/status'
 
 const MAX_EVIDENCE_SIZE = 10 * 1024 * 1024 // 10 MB
 const ALLOWED_EVIDENCE_TYPES = ['image/jpeg', 'image/png', 'image/gif', 'image/webp', 'application/pdf']
@@ -58,11 +57,6 @@ const DISPUTE_CATEGORIES = [
   { value: 'behavior', label: 'Behavior', description: 'Inappropriate behavior from booster' },
   { value: 'other', label: 'Other', description: 'Other issue not listed above' },
 ]
-
-/** The history of an order keeps its statuses and the stages of the boost. With a total of 0g, nobody had to pay it. */
-const nameOfChange = (type: string, value: string, total_gold: number) => (
-  BOOST_STEPS.find((step) => type === 'step' && step.value === value)?.label ?? customerStatus({ status: value, total_gold }).label
-)
 
 const PRIORITY_LABELS: Record<number, { color: string; label: string }> = {
   1: { color: 'text-blue-400', label: 'Low' },
@@ -516,7 +510,7 @@ export default function DisputesPage() {
         <div className="fixed inset-0 bg-black/70 flex items-center justify-center z-50 p-4">
           <div className="card p-6 max-w-2xl w-full max-h-[90vh] overflow-y-auto">
             <div className="flex justify-between items-start mb-6">
-              <div>
+              <div className="min-w-0 break-words">
                 <div className="flex items-center gap-3 mb-2">
                   <StatusBadge kind="dispute" status={viewingDispute.status} />
                   <span className={`text-xs ${PRIORITY_LABELS[viewingDispute.priority]?.color}`}>
@@ -525,7 +519,7 @@ export default function DisputesPage() {
                 </div>
                 <h2 className="text-xl font-bold">{viewingDispute.subject}</h2>
               </div>
-              <button onClick={() => setViewingId(undefined)} className="text-gray-400 hover:text-white">
+              <button onClick={() => setViewingId(undefined)} className="flex-shrink-0 text-gray-400 hover:text-white">
                 <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
                 </svg>
@@ -566,38 +560,12 @@ export default function DisputesPage() {
                 </div>
               </div>
 
-              {/* Context Snapshot */}
+              {/* How its payment was when it was opened, and who did it. How the order goes is on its page, which its number opens */}
               {(() => {
                 const ctx = (disputeDetailData?.data as any)?.context
                 if (!ctx) return null
-                const total = ctx.payment_status?.total_gold
                 return (
                   <div className="space-y-3">
-                    {/* Order Timeline */}
-                    {ctx.timeline && ctx.timeline.length > 0 && (
-                      <div>
-                        <div className="text-sm text-gray-400 mb-2">Order Timeline</div>
-                        <div className="bg-midnight-deep rounded-lg p-3 space-y-2">
-                          {ctx.timeline.map((t: any, i: number) => (
-                            <div key={i} className="flex items-center gap-3 text-sm">
-                              <div className="text-xs text-gray-500 w-28 flex-shrink-0">
-                                {t.created_at ? formatLocalTime(t.created_at) : '—'}
-                              </div>
-                              <div className="w-2 h-2 rounded-full bg-blue-400 flex-shrink-0" />
-                              <div>
-                                <span className="text-gray-300">{t.from_value ? nameOfChange(t.type, t.from_value, total) : '—'}</span>
-                                <span className="text-gray-500 mx-1">→</span>
-                                <span className="text-white font-medium">{nameOfChange(t.type, t.to_value, total)}</span>
-                                {t.actor_type && (
-                                  <span className="text-gray-500 ml-2 text-xs">by {t.actor_type}</span>
-                                )}
-                              </div>
-                            </div>
-                          ))}
-                        </div>
-                      </div>
-                    )}
-
                     {/* Payment Status */}
                     {ctx.payment_status && ctx.payment_status.total_gold != null && (
                       <div>

@@ -427,7 +427,7 @@ function OrderLookup() {
                   />
                   {!canPay(order) && whyNotSaid && <div className="mt-4">{whyNotSaid}</div>}
                 </>
-              ) : <FollowOrder key={order.id} order={order} history={transitionHistory} />}
+              ) : <FollowOrder key={order.id} order={order} history={transitionHistory} isTheirs={isCustomer} />}
             </div>
             {!isFirst && whatNow}
 
@@ -584,34 +584,10 @@ function OrderLookup() {
               </div>
             )}
 
-            {/* Status-specific messages. A seat that is reserved has none: it says how it is above */}
+            {/* The gold that its advertiser has, or that goes back. How the order goes is above */}
             <div className="mt-6 pt-6 border-t border-gray-700 empty:hidden">
               {isWhole(order.hand_over) && user?.id === order.advertiser_id && (
                 <HandOver key={order.id} order={order} gold={order.hand_over} onChange={(changed) => { dropEarlierRead(); setOrder(changed) }} />
-              )}
-              {order.status === 'confirmed' && !order.seat && (
-                <div className="bg-green-500/10 border border-green-500/50 rounded p-4">
-                  <p className="text-green-400">
-                    <strong>Payment Confirmed!</strong> {order.booster_names?.length ? 'Your order starts soon.'
-                      : 'Your order is in queue and will be assigned to a booster soon.'}
-                  </p>
-                </div>
-              )}
-              {order.status === 'in_progress' && !order.seat && (
-                <div className="bg-blue-500/10 border border-blue-500/50 rounded p-4">
-                  <p className="text-blue-400">
-                    <strong>In Progress:</strong> A booster is currently working on your
-                    order. You'll be notified when it's complete.
-                  </p>
-                </div>
-              )}
-              {order.status === 'completed' && !order.seat && (
-                <div className="bg-wow-gold/10 border border-wow-gold/50 rounded p-4">
-                  <p className="text-wow-gold">
-                    <strong>Completed!</strong> Your boost has been completed. Thank you
-                    for using our services!
-                  </p>
-                </div>
               )}
               {canGoBack && (
                 <OrderRefund key={order.id} order={order} onConfirmed={user?.id === order.customer_id

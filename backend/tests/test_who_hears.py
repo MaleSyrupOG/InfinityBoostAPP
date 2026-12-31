@@ -1404,10 +1404,14 @@ async def test_both_sides_hear_the_end_of_a_dispute(how, booster_reads, world, t
     for who in (people.customer, people.booster):  # it opens the dispute, and not the order
         assert await _pages_of(db_session, who) == [f"/disputes?dispute={dispute}"]
     assert told[0][1]["dispute_id"] == dispute
-    assert [(route, body["customer_discord_id"], body["booster_discord_id"]) for route, body in told] == [
-        ("dispute-resolved", people.customer.discord_id, people.booster.discord_id),
+    assert [(body["customer_discord_id"], body["booster_discord_id"]) for body in told.of("dispute-resolved")] == [
+        (people.customer.discord_id, people.booster.discord_id),
     ]
-    assert (await heard(people.advertiser), await heard(people.admin), emails) == ({}, {}, [])
+    # Whoever pays hears that there is gold to give, once and in one place of Discord
+    gives = how == "partial_refund"
+    assert channel(told) == ([("Gold to Give Back", "channel", True)] if gives else []) and len(told) == 1 + gives
+    assert await heard(people.admin) == (hears("Gold to Give Back", discord=False) if gives else {})
+    assert (await heard(people.advertiser), emails) == ({}, [])
 
 
 async def test_the_channel_of_a_dispute_is_saved(world, told, db_session):

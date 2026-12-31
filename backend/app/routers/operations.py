@@ -637,7 +637,7 @@ async def resolve_dispute(
     )
 
     order = await db.get(Order, dispute.order_id)
-    is_seat, given_back = bool(order and order.raid_run_id), None
+    is_seat, given_back, to_give = bool(order and order.raid_run_id), None, 0  # to_give: of its gold, what no admin has given yet
     if is_seat and dispute.refund_amount:  # what is decided of a seat is done, when its run is closed or now if it was
         given_back = await decide_return(db, order, dispute.refund_amount, current_user)
         dispute.refund_balance = given_back and given_back.loyalty + given_back.affiliate
@@ -679,9 +679,8 @@ async def resolve_dispute(
         # before they solved it
         receipt = is_seat or order.status == OrderStatus.CANCELLED
         had = 0 if receipt else await given_before(db, dispute, given_back.gold)
-        refund_text = " " + what_comes_back(
-            given_back.gold - had, given_back.loyalty + given_back.affiliate, BY_A_DISPUTE, had=had, receipt=receipt,
-        )
+        to_give = given_back.gold - had
+        refund_text = " " + what_comes_back(to_give, given_back.loyalty + given_back.affiliate, BY_A_DISPUTE, had=had, receipt=receipt)
     elif is_seat and refund_text:
         refund_text = f" {dispute.refund_amount:,}g goes back to you when {order.raid_run.name} is closed."
     # An admin can have opened it for them: what goes back is of the customer of the order, and they read it. The dispute is of who opened it, so
@@ -749,9 +748,9 @@ async def resolve_dispute(
     })
     if is_seat or dispute.refund_balance:
         await announce_balance(order)
+    if to_give and order.status != OrderStatus.CANCELLED:  # all the gold of a cancelled one was to go back already
+        await tell_gold_to_give_back(db, [order.id], background_tasks)
     if is_seat:
-        if given_back and given_back.gold and order.status == OrderStatus.COMPLETED:  # of a cancelled one they heard it then
-            await tell_gold_to_give_back(db, [order.id], background_tasks)
         await refresh_pages(db, order.raid_run, [])
     # Exactly when they reach them, and not every time after. Suspending somebody is in Users.
     if warned and warned.warning_count == WARNING_THRESHOLD:

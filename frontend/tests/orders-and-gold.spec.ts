@@ -9,6 +9,8 @@ import { BUYER, ORDER, SCREENS, fitsTheScreen, isOnTheScreen, open } from './sho
 
 const main = (page: Page) => page.getByRole('main');
 const rows = (page: Page) => main(page).locator('tbody').getByRole('row');
+/** The row with these words: a table has empty ones while it is read, and the first of them opens nothing. */
+const rowWith = (page: Page, says: string) => rows(page).filter({ hasText: says });
 const go = (page: Page, path: string, more: object = {}, user: object = ADMIN) => open(page, path, { user, answers: { ...manyOfEach().answers, ...more } });
 const CLERK = { ...ADMIN, id: 'clerk-1', discord_username: 'Clerk', admin_permissions: ['MANAGE_PAYMENTS'] };
 /** The blocks of a page from top to bottom, by their headings and their tabs. */
@@ -38,7 +40,7 @@ for (const [name, values, says] of LOOKS) {
   test(`the panel of an order says who, what, how it is, the gold and who does it, and does nothing: one that ${name}`, async ({ page }) => {
     const one = order(1, { customer_discord_username: LONG, service_name: 'Mythic+ 10', ...values });
     await go(page, '/admin/orders', withOne(one));
-    await rows(page).first().click();
+    await rowWith(page, 'WOW-0001').click();
     const panel = page.getByRole('dialog', { name: 'Order WOW-0001' });
 
     for (const what of [LONG, 'Mythic+ 10', 'Árthás-Argent Dawn', 'EU Alliance', /Total Price\s*50,000g/, ...says]) await expect(panel).toContainText(what);
@@ -53,7 +55,7 @@ test('the panel says how the order is now, also when it leaves the list', async 
   const { tells } = await go(page, '/admin/orders?status=pending', {
     ...withOne(now), 'GET /orders/': () => ({ json: { orders: now.status === 'pending' ? [now] : [], total: now.status === 'pending' ? 1 : 0, page: 1, page_size: 25 } }), [`/orders/${now.id}`]: () => ({ json: now }),
   });
-  await rows(page).first().click();
+  await rowWith(page, 'WOW-0001').click();
   const panel = page.getByRole('dialog', { name: 'Order WOW-0001' });
   await expect(panel).toContainText('Pending');
 
@@ -475,7 +477,7 @@ for (const [status, says, where] of [['approved', 'Approved', 'Their role is giv
       reviewed_at: '2026-12-26T18:30:00', created_at: '2026-12-20T10:00:00', updated_at: '2026-12-26T18:30:00', experience_description: 'Years of it', specialties: ['raid'], hours_per_week: 10, raiderio_url: null, warcraftlogs_url: null, payment_preference: 'mail',
     };
     await go(page, '/admin/people/applications', { '/admin/booster-applications': [one] });
-    await rows(page).first().click();
+    await rowWith(page, 'Zoë').click();
     const panel = page.getByRole('dialog', { name: 'Booster Application' });
 
     await expect(panel).toContainText(new RegExp(`${says} by ${LONG} on Dec 2[67], \\d\\d:30 [AP]M`));
@@ -488,7 +490,7 @@ for (const [status, says, where] of [['approved', 'Approved', 'Their role is giv
 
     // Users is for who manages them: the others read who gives it
     await go(page, '/admin/people/applications', { '/admin/booster-applications': [one] }, { ...ADMIN, admin_permissions: ['MANAGE_RECRUITMENT'] });
-    await rows(page).first().click();
+    await rowWith(page, 'Zoë').click();
     await expect(panel).toContainText(where);
     await expect(panel.getByRole('link', { name: 'Users' })).toHaveCount(0);
   });

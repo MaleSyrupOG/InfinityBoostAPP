@@ -560,8 +560,11 @@ test('an order that is open is still open when the page is loaded again', async 
   await expect(row(page, 1)).toBeVisible();
 });
 
-for (const [size, viewport] of [['a phone', PHONE], ['a tablet', TABLET], ['a laptop', LAPTOP]] as const) {
-  test(`nothing of the panel goes over the edge on ${size}`, async ({ page }, info) => {
+for (const [size, viewport] of [['a phone', PHONE], ['a tablet', TABLET], ['a laptop', LAPTOP]] as const) for (const [name, path, opens] of [
+  ['available', '/booster/queue'], ['roll', '/booster/queue', 1], ['next', '/booster/queue', 3], ['mine', '/booster/orders'], ['waiting', '/booster/orders', 5], ['playing', '/booster/orders', 2], ['earnings', '/booster/earnings'],
+  ['performance', '/booster/performance'], ['trends', '/booster/performance?tab=trends'],
+] as const) {
+  test(`nothing of the panel goes over the edge on ${size}: ${name}`, async ({ page }, info) => {
     await page.setViewportSize(viewport);
     const long = { service_name: SERVICE.repeat(2), character_name: LONG, character_realm: 'Aggra (Português)', total_gold: 123_456_789_012, my_payout: 123_456_789_012, payout_gold: 123_456_789_012, payout_amount: 123_456_789_012, required_boosters: 4, notes: `Look at https://example.test/${'a'.repeat(150)}` };
     const said: Said = {
@@ -573,29 +576,25 @@ for (const [size, viewport] of [['a phone', PHONE], ['a tablet', TABLET], ['a la
         '/booster-payments/my-history': { payments: [payout(2, 'confirmed', { confirmed_at: AT, amount: 123_456_789_012, admin_name: LONG.repeat(2), payment_code: 'PAY-7K3MQW9X' })], total: 1 },
       },
     };
-    for (const [name, path, opens] of [
-      ['available', '/booster/queue'], ['roll', '/booster/queue', 1], ['next', '/booster/queue', 3], ['mine', '/booster/orders'], ['waiting', '/booster/orders', 5], ['playing', '/booster/orders', 2], ['earnings', '/booster/earnings'],
-      ['performance', '/booster/performance'], ['trends', '/booster/performance?tab=trends'],
-    ] as const) {
-      await asBooster(page, path, said);
-      if (opens) {
-        await row(page, opens).last().click();  // a recommended one is there twice
-        await isOnTheScreen(detail(page, opens));
-      }
-      await page.waitForTimeout(600);  // the charts and what comes in slowly
-      expect(await fitsTheScreen(page), name).toBe(true);
-      if (name === 'earnings') {  // a number that breaks reads as two
-        for (const says of ['100,000g', '250,000g', '350,000g']) expect((await main(page).getByText(says, { exact: true }).boundingBox())!.height, says).toBeLessThan(45);
-      }
-      // Nor over its own card: main cuts what does not fit, and the page does not grow
-      expect(await main(page).evaluate((element) => [...element.querySelectorAll('.card *, .card')].filter((one) => {
-        const box = one.getBoundingClientRect(), edge = element.getBoundingClientRect();
-        return box.width > 0 && one.closest('svg') === null && (box.right > edge.right + 1 || box.left < edge.left - 1);
-      }).map((one) => `${one.tagName} ${one.className} ${one.textContent?.slice(0, 40)}`)), name).toEqual([]);
-      // A word that is too long goes over it without making its box wider
-      expect(await main(page).locator('.card').evaluateAll((cards) => cards.filter((one) => one.scrollWidth > one.clientWidth + 1).map((one) => one.textContent?.slice(0, 40))), name).toEqual([]);
-      await info.attach(`${name}-${viewport.width}`, { body: await page.screenshot({ fullPage: true }), contentType: 'image/png' });
+    await asBooster(page, path, said);
+    if (opens) {
+      if (name === 'next') await expect(row(page, opens)).toHaveCount(2);  // a recommended one is there twice, and the two lists come one by one
+      await row(page, opens).last().click();
+      await isOnTheScreen(detail(page, opens));
     }
+    await page.waitForTimeout(600);  // the charts and what comes in slowly
+    expect(await fitsTheScreen(page)).toBe(true);
+    if (name === 'earnings') {  // a number that breaks reads as two
+      for (const says of ['100,000g', '250,000g', '350,000g']) expect((await main(page).getByText(says, { exact: true }).boundingBox())!.height, says).toBeLessThan(45);
+    }
+    // Nor over its own card: main cuts what does not fit, and the page does not grow
+    expect(await main(page).evaluate((element) => [...element.querySelectorAll('.card *, .card')].filter((one) => {
+      const box = one.getBoundingClientRect(), edge = element.getBoundingClientRect();
+      return box.width > 0 && one.closest('svg') === null && (box.right > edge.right + 1 || box.left < edge.left - 1);
+    }).map((one) => `${one.tagName} ${one.className} ${one.textContent?.slice(0, 40)}`))).toEqual([]);
+    // A word that is too long goes over it without making its box wider
+    expect(await main(page).locator('.card').evaluateAll((cards) => cards.filter((one) => one.scrollWidth > one.clientWidth + 1).map((one) => one.textContent?.slice(0, 40)))).toEqual([]);
+    await info.attach(`${name}-${viewport.width}`, { body: await page.screenshot({ fullPage: true }), contentType: 'image/png' });
   });
 }
 

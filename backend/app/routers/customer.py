@@ -27,7 +27,7 @@ from app.services.assignment_service import refuse_unless_follows
 from app.services.auth import get_current_user
 from app.services.booster_stats import led_by, refresh_average_ratings, review_credits
 from app.services.raid_seats import seats_of
-from app.services.customer_tier_service import get_customer_completed_count, tier_progress
+from app.services.customer_tier_service import get_customer_completed_count, reason_shown, tier_progress
 from app.services.referral_service import (
     HOW_IT_WORKS, YOURS, promise_text, read_code, referral_info, use_friend_code, what_it_gives,
 )
@@ -391,7 +391,7 @@ async def get_customer_tier_history(
             new_tier=new_tier_val,
             trigger=trigger_val,
             triggered_by_name=triggered_by_names.get(h.triggered_by_id),
-            reason=h.reason,
+            reason=reason_shown(h.reason),
             created_at=h.created_at,
         ))
 

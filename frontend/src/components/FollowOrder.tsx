@@ -4,8 +4,9 @@ import type { Order, OrderProgress, OrderTransitionHistory } from '../services/a
 import { formatDateTime, formatDuration, formatPercent } from '../utils/format'
 import OrderProgressTracker from './OrderProgressTracker'
 
-/** How an order goes, for whoever follows it: the line of its steps, the time that is left and what its booster wrote. */
-export default function FollowOrder({ order, history }: { order: Order; history: OrderTransitionHistory[] }) {
+/** How an order goes, for whoever follows it: the line of its steps, the time that is left and what its booster wrote. `isTheirs`: they bought
+ *  it, so they hear when it is done. */
+export default function FollowOrder({ order, history, isTheirs }: { order: Order; history: OrderTransitionHistory[]; isTheirs: boolean }) {
   const isPlaying = order.status === 'in_progress'
   const { data: eta } = useQuery({
     queryKey: ['eta', order.id],
@@ -24,7 +25,10 @@ export default function FollowOrder({ order, history }: { order: Order; history:
   return (
     <>
       <OrderProgressTracker order={order} history={history} />
-      {!!left && <p className="mt-4 text-sm text-gray-300 md:text-center">Time left: <span className="font-medium text-wow-gold">{formatDuration(left)}</span></p>}
+      <div className="mt-4 space-y-1 text-sm md:text-center empty:hidden">
+        {!!left && <p className="text-gray-300">Time left: <span className="font-medium text-wow-gold">{formatDuration(left)}</span></p>}
+        {isPlaying && isTheirs && <p className="text-gray-400">You'll be notified when it's completed.</p>}
+      </div>
       {updates.length > 0 && (
         <section aria-labelledby="progress-updates" className="mt-6">
           <h3 id="progress-updates" className="text-base sm:text-lg font-bold mb-3">Progress Updates</h3>

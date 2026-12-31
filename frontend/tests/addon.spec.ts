@@ -229,7 +229,7 @@ const AD_PAYOUT = {
 };
 const advertisers = (page: Page, who: keyof typeof PEOPLE, earners: object[], payouts: (typeof AD_PAYOUT)[], width?: number) => open(page, who, '/admin/payments/advertiser', {
   '/admin/hand-overs': { orders: [] }, '/admin/advertiser-earnings': { orders: [], advertisers: earners }, '/advertiser-payments': { payments: payouts, total: payouts.length },
-  '/admin/owed': owes(payouts), '/addon/payouts/advertiser': LIST,
+  '/advertiser-payments/open': { payments: payouts, total: payouts.length }, '/admin/owed': owes(payouts), '/addon/payouts/advertiser': LIST,
 }, width);
 const SENT_NOW = { status: 'awaiting_confirmation', sent_at: at(0) };
 
@@ -330,12 +330,12 @@ test('and so does an advertiser', async ({ page }) => {
   await page.getByRole('checkbox', { name: 'Select All' }).check();
   await expect(page.getByRole('button', { name: 'Initiate Selected (1)' })).toBeVisible();
 
-  await page.getByRole('row').filter({ hasText: 'Clerk' }).first().click();
+  await page.getByRole('row').filter({ hasText: 'Clerk' }).click();
   await expect(page.getByRole('dialog')).toContainText(ONESELF);
   await expect(page.getByRole('button', { name: 'Pay Advertiser' })).toHaveCount(0);
   await page.getByRole('button', { name: 'Close' }).last().click();
-  await page.getByRole('row').filter({ hasText: 'Clerk' }).last().click();
-  await expect(page.getByRole('dialog')).toContainText(ONESELF);
+  await page.getByRole('button', { name: 'Manage' }).click();  // the payout that is open. The press on their row opened the same panel again
+  await expect(page.getByRole('dialog', { name: 'Payout Detail' })).toContainText(ONESELF);
   await expect(page.getByRole('button', { name: 'Mark as Sent' })).toHaveCount(0);
 });
 
@@ -423,32 +423,26 @@ const STATS = {
   top_receiving_characters: [{ character: 'Gôldväûltêrö', realm: 'Pozzodell’Eternità', total_gold: MUCH, transaction_count: 9 }],
 };
 
-for (const width of [390, 1280, 1366, 1440]) {
-  test(`no figure of nine digits leaves its card, at ${width} px`, async ({ page }) => {
-    const figures = {
-      '/admin/payments/transactions': 6, '/admin/payments/booster': 2, '/admin/payments/advertiser': 2,
-    };
+for (const width of [390, 1280, 1366, 1440]) for (const [path, count] of [['/admin/payments/transactions', 6], ['/admin/payments/booster', 2], ['/admin/payments/advertiser', 2]] as const) {
+  test(`no figure of nine digits leaves its card, at ${width} px: ${path}`, async ({ page }) => {
     const totals = { booster_id: 'boris', booster_name: 'Boris', booster_avatar: null, total_earnings: MUCH, total_paid: MUCH, total_unpaid: MUCH, pending_payout: 0, order_count: 1, unpaid_order_ids: ['o-1'] };
-    await open(page, 'clerk', '/admin/payments/transactions', {
+    await open(page, 'clerk', path, {
       '/transactions': { transactions: [], total: 0, page: 1, page_size: 50 }, '/transactions/stats/summary': STATS,
       '/booster-payments/queue': { queue: [], active_payments: [{ ...PAYOUT, amount: MUCH }] }, '/booster-payments': { payments: [], total: 0 }, '/admin/booster-earnings': { orders: [], booster_totals: [totals] },
       '/admin/hand-overs': { orders: [] }, '/admin/advertiser-earnings': { orders: [], advertisers: [{ ...EARNER, unpaid: MUCH, waiting: MUCH, total_paid: MUCH }] }, '/advertiser-payments': { payments: [], total: 0 },
     }, width);
-    for (const [path, count] of Object.entries(figures)) {
-      await page.goto(path);
-      const figure = page.getByText(/^-?999,999,999g$/).and(page.locator(':visible:not(table *)'));  // a table can be moved to the side
-      await expect.poll(() => figure.count(), path).toBeGreaterThanOrEqual(count);
-      // How far each one goes out of the box that has it, with its padding
-      const out = await figure.evaluateAll((all) => all.map((one) => {
-        const text = document.createRange();
-        text.selectNodeContents(one);
-        let box = one.parentElement!;
-        while (getComputedStyle(box).borderTopWidth === '0px' && !box.className.includes('rounded')) box = box.parentElement!;
-        const inside = box.getBoundingClientRect(), right = parseFloat(getComputedStyle(box).paddingRight);
-        return Math.round(text.getBoundingClientRect().right - (inside.right - right));
-      }));
-      expect(out.filter((over) => over > 0), `${path}: ${out}`).toEqual([]);
-      await fits(page);
-    }
+    const figure = page.getByText(/^-?999,999,999g$/).and(page.locator(':visible:not(table *)'));  // a table can be moved to the side
+    await expect.poll(() => figure.count()).toBeGreaterThanOrEqual(count);
+    // How far each one goes out of the box that has it, with its padding
+    const out = await figure.evaluateAll((all) => all.map((one) => {
+      const text = document.createRange();
+      text.selectNodeContents(one);
+      let box = one.parentElement!;
+      while (getComputedStyle(box).borderTopWidth === '0px' && !box.className.includes('rounded')) box = box.parentElement!;
+      const inside = box.getBoundingClientRect(), right = parseFloat(getComputedStyle(box).paddingRight);
+      return Math.round(text.getBoundingClientRect().right - (inside.right - right));
+    }));
+    expect(out.filter((over) => over > 0), `${out}`).toEqual([]);
+    await fits(page);
   });
 }

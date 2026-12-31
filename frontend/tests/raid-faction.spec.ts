@@ -67,28 +67,23 @@ const region = (page: Page, name: string) => page.getByRole('region', { name, ex
 // ------------------------------------------------------------------------------------ a run of only one
 
 for (const [faction, says] of [['horde', 'Only Horde'], ['both', null]] as const) {
-  test(`every page of a run of ${faction} says ${says ?? 'nothing of it'}`, async ({ page }) => {
-    const run = { ...RUN, faction, armor: 'plate' };
-    await open(page, '/raids', ADMIN, {
-      '/raids': [run], '/raids/12': run, '/booster/raids': [{ ...RUN_FOR_BOOSTER, run }], '/booster/raids/12/crew': { ...CREW, run }, '/admin/raids': { runs: [{ ...ADMIN_RUN, faction }] },
-    });
-    const isSaid = async (where: ReturnType<typeof card>) => {
+  for (const path of ['/raids', '/raids/12', '/booster/raids', '/admin/raids', '/booster/raids/12']) {
+    test(`every page of a run of ${faction} says ${says ?? 'nothing of it'}: ${path}`, async ({ page }) => {
+      const run = { ...RUN, faction, armor: 'plate' };
+      await open(page, path, ADMIN, {
+        '/raids': [run], '/raids/12': run, '/booster/raids': [{ ...RUN_FOR_BOOSTER, run }], '/booster/raids/12/crew': { ...CREW, run }, '/admin/raids': { runs: [{ ...ADMIN_RUN, faction }] },
+      });
+      if (path === '/booster/raids/12') {
+        if (says) await expect(region(page, 'The run')).toContainText(`Faction${says}`);
+        else await expect(region(page, 'The run')).not.toContainText('Faction');
+        return;
+      }
+      const where = path === '/raids/12' ? region(page, 'The run') : card(page);
       await expect(where).toContainText('Plate', { ignoreCase: true });
       if (says) await expect(where).toContainText(says);
       else await expect(where).not.toContainText(/Only (Alliance|Horde)/);
-    };
-
-    await isSaid(card(page));
-    await page.goto('/raids/12');
-    await isSaid(region(page, 'The run'));
-    await page.goto('/booster/raids');
-    await isSaid(card(page));
-    await page.goto('/admin/raids');
-    await isSaid(card(page));
-    await page.goto('/booster/raids/12');
-    if (says) await expect(region(page, 'The run')).toContainText(`Faction${says}`);
-    else await expect(region(page, 'The run')).not.toContainText('Faction');
-  });
+    });
+  }
 }
 
 test('nobody is asked for their faction to buy a seat in a run of only one', async ({ page }) => {

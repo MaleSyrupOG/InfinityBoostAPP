@@ -72,49 +72,49 @@ test('the boosters of the website and of the orders are a letter too', async ({ 
   await isLetter(letter(page, 'Ñoño', page.getByRole('main')), 'Ñ');
 });
 
-test('somebody who was deleted is a letter, and their name opens nothing', async ({ page }) => {
-  // As the API gives the history of an account that is gone (accounts.py): it has no picture, and it is no booster any more
-  const GONE_NAME = 'Deleted user', long = 'Ñandúcórrêveïdîlê_Áéíóú_Çüœßõãñý';
-  const order = { id: 'o-1', order_number: 'WOW-0001', status: 'completed', service_name: 'Mythic+ 10', total_gold: 5, gold_paid: 5, customer_discord_username: GONE_NAME, customer_discord_avatar: null, booster_id: 'gone', order_boosters: [{ id: 'p-1', booster_id: 'gone', booster_name: GONE_NAME, role: 'lead', status: 'completed' }], required_boosters: 1, created_at: at };
-  const review = { id: 'r-1', order_id: 'o-1', order_number: 'WOW-0001', rating: 5, comment: null, is_public: true, customer_name: GONE_NAME, customer_avatar: null, booster_name: GONE_NAME, booster_avatar: null, team_size: 1, service_name: 'Mythic+ 10', created_at: at, updated_at: null };
-  const total = { booster_id: 'gone', booster_name: GONE_NAME, booster_avatar: null, total_earnings: 5, total_paid: 5, total_unpaid: 0, pending_payout: 0, order_count: 1 };
-  const answers = {
-    'GET /orders/': { orders: [order], total: 1, page: 1, page_size: 20 }, '/admin/boosters': [person(long, null)], '/admin/reviews': { reviews: [review], stats: null },
-    '/admin/booster-earnings': { orders: [], booster_totals: [total] }, '/booster-payments/queue': { queue: [], active_payments: [] }, '/booster-payments': { payments: [], total: 0 },
-  };
-  for (const width of [390, 768, 1366]) {
+for (const width of [390, 768, 1366]) for (const path of ['/admin/orders', '/admin/people/reviews', '/admin/payments/booster']) {
+  test(`somebody who was deleted is a letter, and their name opens nothing, at ${width} px: ${path}`, async ({ page }) => {
+    // As the API gives the history of an account that is gone (accounts.py): it has no picture, and it is no booster any more
+    const GONE_NAME = 'Deleted user', long = 'Ñandúcórrêveïdîlê_Áéíóú_Çüœßõãñý';
+    const order = { id: 'o-1', order_number: 'WOW-0001', status: 'completed', service_name: 'Mythic+ 10', total_gold: 5, gold_paid: 5, customer_discord_username: GONE_NAME, customer_discord_avatar: null, booster_id: 'gone', order_boosters: [{ id: 'p-1', booster_id: 'gone', booster_name: GONE_NAME, role: 'lead', status: 'completed' }], required_boosters: 1, created_at: at };
+    const review = { id: 'r-1', order_id: 'o-1', order_number: 'WOW-0001', rating: 5, comment: null, is_public: true, customer_name: GONE_NAME, customer_avatar: null, booster_name: GONE_NAME, booster_avatar: null, team_size: 1, service_name: 'Mythic+ 10', created_at: at, updated_at: null };
+    const total = { booster_id: 'gone', booster_name: GONE_NAME, booster_avatar: null, total_earnings: 5, total_paid: 5, total_unpaid: 0, pending_payout: 0, order_count: 1 };
+    const answers = {
+      'GET /orders/': { orders: [order], total: 1, page: 1, page_size: 20 }, '/admin/boosters': [person(long, null)], '/admin/reviews': { reviews: [review], stats: null },
+      '/admin/booster-earnings': { orders: [], booster_totals: [total] }, '/booster-payments/queue': { queue: [], active_payments: [] }, '/booster-payments': { payments: [], total: 0 },
+    };
     await page.setViewportSize({ width, height: 844 });
-    for (const path of ['/admin/orders', '/admin/people/reviews', '/admin/payments/booster']) {
-      await open(page, path, { user: BOSS, answers });
-      const main = page.getByRole('main');
+    await open(page, path, { user: BOSS, answers });
+    const main = page.getByRole('main');
 
-      await isLetter(letter(page, GONE_NAME, main), 'D');
-      await expect(main.getByRole('link').filter({ hasText: GONE_NAME }), path).toHaveCount(0);
-    }
-  }
-});
+    await isLetter(letter(page, GONE_NAME, main), 'D');
+    await expect(main.getByRole('link').filter({ hasText: GONE_NAME })).toHaveCount(0);
+  });
+}
 
-test('the longest name fits next to its picture on a phone, on every page that has both', async ({ page }) => {
-  test.setTimeout(60_000);
-  const LONG = 'WWÑandúcórrêveïdîlêWWÁéíóúWWÇüœß';  // as long as one of Discord can be, and wide
-  const long = { ...person(LONG, null), id: 'long' };
-  const booster = { ...long, is_available: true, average_rating: 5, total_completed: 1, booster_bio: null, booster_specialties: [], badges: [], recent_reviews: [], reviews: [] };
-  const review = { id: 'r-1', order_id: 'o-1', order_number: 'WOW-0001', rating: 5, comment: 'Fast', is_public: true, customer_name: LONG, customer_avatar: null, booster_name: LONG, booster_avatar: null, team_size: 1, service_name: 'Mythic+ 10', created_at: at, updated_at: null };
-  const total = { booster_id: 'long', booster_name: LONG, booster_avatar: null, total_earnings: 5, total_paid: 5, total_unpaid: 0, pending_payout: 0, order_count: 1 };
-  const answers = {
-    '/customer/boosters': [booster], '/customer/boosters/long': booster, '/admin/users': [long], '/admin/reviews': { reviews: [review], stats: null },
-    '/applications/mine': { booster: { state: 'open' }, advertiser: { state: 'has_role' } },
-    '/admin/booster-earnings': { orders: [], booster_totals: [total] }, '/booster-payments/queue': { queue: [], active_payments: [] }, '/booster-payments': { payments: [], total: 0 },
-  };
-  await page.setViewportSize({ width: 390, height: 844 });
-  for (const [path, user] of [
-    ['/', null], ['/boosters/long', null], ['/join-team?as=both', long], ['/join-team?as=booster', { ...long, is_guild_member: false }],
-    ['/admin/people/reviews', BOSS], ['/admin/payments/booster', BOSS], ['/admin/people/users', BOSS],
-  ] as const) {
+const LONG = 'WWÑandúcórrêveïdîlêWWÁéíóúWWÇüœß';  // as long as one of Discord can be, and wide
+const long = { ...person(LONG, null), id: 'long' };
+for (const [path, user] of [
+  ['/', null], ['/boosters/long', null], ['/join-team?as=both', long], ['/join-team?as=booster', { ...long, is_guild_member: false }],
+  ['/admin/people/reviews', BOSS], ['/admin/payments/booster', BOSS], ['/admin/people/users', BOSS],
+] as const) {
+  test(`the longest name fits next to its picture on a phone: ${path}, ${user ? user.roles[user.roles.length - 1] : 'signed out'}`, async ({ page }) => {
+    const booster = { ...long, is_available: true, average_rating: 5, total_completed: 1, booster_bio: null, booster_specialties: [], badges: [], recent_reviews: [], reviews: [] };
+    const review = { id: 'r-1', order_id: 'o-1', order_number: 'WOW-0001', rating: 5, comment: 'Fast', is_public: true, customer_name: LONG, customer_avatar: null, booster_name: LONG, booster_avatar: null, team_size: 1, service_name: 'Mythic+ 10', created_at: at, updated_at: null };
+    const total = { booster_id: 'long', booster_name: LONG, booster_avatar: null, total_earnings: 5, total_paid: 5, total_unpaid: 0, pending_payout: 0, order_count: 1 };
+    const answers = {
+      '/customer/boosters': [booster], '/customer/boosters/long': booster, '/admin/users': [long], '/admin/reviews': { reviews: [review], stats: null },
+      '/applications/mine': { booster: { state: 'open' }, advertiser: { state: 'has_role' } },
+      '/admin/booster-earnings': { orders: [], booster_totals: [total] }, '/booster-payments/queue': { queue: [], active_payments: [] }, '/booster-payments': { payments: [], total: 0 },
+    };
+    await page.setViewportSize({ width: 390, height: 844 });
     await open(page, path, { user, answers });
     const names = page.getByRole('main').getByText(LONG).filter({ visible: true });
-    await expect(names.first(), path).toBeVisible();
-    if (path === '/admin/people/users') await names.first().click();
+    await expect(names.first()).toBeVisible();
+    if (path === '/admin/people/users') {
+      await names.first().click();
+      await expect(page.getByRole('dialog').getByText(LONG).first()).toBeVisible();
+    }
     for (const name of await page.locator('main, [role=dialog]').getByText(LONG).filter({ visible: true }).all()) {
       // Its letters, and not its box, which can be smaller than them
       const right = await name.evaluate((one) => {
@@ -123,10 +123,10 @@ test('the longest name fits next to its picture on a phone, on every page that h
         const letters = getComputedStyle(one).textOverflow === 'ellipsis' ? one : text;  // what does not fit is cut there, and it is seen
         return letters.getBoundingClientRect().right - around.getBoundingClientRect().right;
       });
-      expect(right, path).toBeLessThanOrEqual(0);
+      expect(right).toBeLessThanOrEqual(0);
     }
-  }
-});
+  });
+}
 
 test('All Orders names a booster who was deleted, in the list, in its panel and in the file', async ({ page }) => {
   // The list of the boosters has only who is one now: the order says who did it

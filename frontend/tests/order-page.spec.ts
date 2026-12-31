@@ -176,8 +176,8 @@ test('a notice opens its order from the page of another one', async ({ page }) =
 
   await expect(page.getByRole('heading', { name: 'WOW-0200' })).toBeVisible();
   // It is paid and has a booster: it does not look for one
-  await expect(page.getByText('Your order starts soon.')).toBeVisible();
-  await expect(page.getByText('will be assigned to a booster soon')).toHaveCount(0);
+  await expect(fact(page, 'Booster')).toHaveText('Áña');
+  await expect(page.getByText('Not assigned yet')).toHaveCount(0);
 });
 
 test('a notice opens its order from the end of another one, at its beginning', async ({ page }) => {
@@ -304,6 +304,43 @@ for (const [size, viewport] of Object.entries({ ...SCREENS, 'a tablet': { width:
   });
 }
 
+for (const [size, viewport] of Object.entries({ ...SCREENS, 'a tablet': { width: 768, height: 1024 } })) {
+  for (const [what, more, step] of [
+    ['is paid', PAID, 'Payment Confirmed'], ['is paid and has its booster', { ...PAID, booster_id: 'b-1', booster_names: [LONG] }, 'Payment Confirmed'],
+    ['is being done', PLAYING, 'Preparing'], ['is done', { ...PLAYING, status: 'completed', completed_at: '2026-12-26T22:00:00' }, null],
+  ] as const) {
+    test(`an order that ${what} says it in the line, and in no box at the end, on ${size}`, async ({ page }) => {
+      await page.setViewportSize(viewport);
+      await lookup(page, more, FOLLOWED);
+      const steps = page.getByRole('main').getByRole('list').filter({ hasText: 'Booster Assigned' });
+      await expect(steps.getByRole('listitem').last()).toContainText('Completed');
+      await expect(now(page)).toHaveCount(step ? 1 : 0);
+      if (step) await expect(now(page)).toContainText(step);
+
+      await expect(page.getByText(/Payment Confirmed!|In Progress:|Completed!|in queue|starts soon|currently working|has been completed|Thank you/)).toHaveCount(0);
+      // Nothing is left where they were, not even the line over it
+      const card = page.locator('.card').filter({ has: page.getByRole('heading', { name: 'WOW-0100' }) });
+      const under = await card.evaluate((box) => box.getBoundingClientRect().bottom - Math.max(...[...box.querySelectorAll('dl')].map((facts) => facts.getBoundingClientRect().bottom)));
+      expect(under).toBeLessThan(40);
+      expect(await fitsTheScreen(page)).toBe(true);
+    });
+  }
+}
+
+test('its customer reads by the line that they hear when it is done, and nobody else does', async ({ page }) => {
+  const says = page.getByText("You'll be notified when it's completed.");
+  await lookup(page, PLAYING, FOLLOWED);
+  await isOnTheScreen(says);
+
+  await open(page, PATH, { user: { ...BUYER, id: 'b-1', roles: ['customer', 'booster'] }, answers: { ...FOLLOWED, [LOOKUP]: { ...ORDER, ...PLAYING } } });
+  await expect(now(page)).toContainText('Preparing');
+  await expect(says).toHaveCount(0);
+
+  await lookup(page, { ...PLAYING, status: 'completed', completed_at: '2026-12-26T22:00:00' }, FOLLOWED);
+  await expect(fact(page, 'Completed')).toBeVisible();
+  await expect(says).toHaveCount(0);
+});
+
 test('without a time to work out, or once it is over, nothing is said of it', async ({ page }) => {
   await lookup(page, PLAYING, { ...FOLLOWED, [`/orders/${ORDER.id}/eta`]: { ...ETA, remaining_minutes: 0 }, [`/customer/orders/${ORDER.id}/progress`]: [] });
   await expect(now(page)).toContainText('Preparing');
@@ -323,7 +360,7 @@ test('the line moves when the booster does, and what they wrote stays after the 
 
   answers[LOOKUP] = { ...ORDER, ...PLAYING, status: 'completed', completed_at: '2026-12-26T22:00:00' };
   await tells('order_update', { order_id: ORDER.id, order_number: ORDER.order_number, status: 'completed' });
-  await expect(page.getByText('Completed!')).toBeVisible();
+  await expect(fact(page, 'Completed')).toBeVisible();
   await expect(page.getByRole('region', { name: 'Progress Updates' })).toContainText('I am in the dungeon');
   await expect(page.getByText('Time left')).toHaveCount(0);
 });
@@ -373,7 +410,7 @@ test('the code and what was paid are there while there is something to pay', asy
   await expect(fact(page, 'Gold Paid')).toHaveText('30,000g');
 
   await lookup(page, PAID);
-  await expect(page.getByText('Payment Confirmed!')).toBeVisible();
+  await expect(now(page)).toHaveText('Payment Confirmed');
   await expect(page.getByText(/PAY-|Verification Code|Gold Paid/)).toHaveCount(0);
 });
 

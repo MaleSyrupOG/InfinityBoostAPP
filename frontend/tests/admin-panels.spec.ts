@@ -482,7 +482,7 @@ test('a team that plays says the gold of each one in the panel that changes it',
 
 // ------------------------------------------------------------------------------------------------- the numbers
 
-test('the four numbers are only in Command Center, with the orders by status, and no other page asks for them', async ({ page }) => {
+test('the four numbers are in Command Center, with the orders by status', async ({ page }) => {
   const { asked } = await as(page, '/admin');
   const numbers = page.getByRole('region', { name: 'Key Metrics' });
 
@@ -490,16 +490,18 @@ test('the four numbers are only in Command Center, with the orders by status, an
   await expect(numbers).toContainText('78,750g');
   await expect(numbers.getByRole('list', { name: 'Orders by Status' }).getByRole('listitem')).toHaveText([/^Pending\s*3$/, /^Completed\s*20$/, /^Cancelled\s*2$/]);
   expect(asked.some(({ path }) => path === '/admin/stats')).toBe(true);
+});
 
-  for (const path of ['/admin/orders', '/admin/analytics/operations', `/admin/orders/${ID}`]) {
-    const { asked: there } = await as(page, path);
+for (const path of ['/admin/orders', '/admin/analytics/operations', `/admin/orders/${ID}`]) {
+  test(`${path} neither has the four numbers nor asks for them`, async ({ page }) => {
+    const { asked } = await as(page, path);
     await expect(page.getByRole('main').getByRole('heading').first()).toBeVisible();
     await page.waitForLoadState('networkidle');
-    expect(there.map((one) => one.path)).not.toContain('/admin/stats');
-    expect(there.map((one) => one.path)).not.toContain('/analytics/revenue');
+    expect(asked.map((one) => one.path)).not.toContain('/admin/stats');
+    expect(asked.map((one) => one.path)).not.toContain('/analytics/revenue');
     await expect(page.getByText('Platform Earnings')).toHaveCount(0);
-  }
-});
+  });
+}
 
 test('the address of Stats Overview sends to Command Center, and the menu does not have it', async ({ page }) => {
   await as(page, '/admin/stats');
@@ -572,14 +574,14 @@ test('without anybody available the page says so', async ({ page }) => {
 });
 
 for (const [size, viewport] of Object.entries({ ...SCREENS, 'a tablet': { width: 768, height: 1024 } })) {
-  test(`nothing goes over the edge on ${size}`, async ({ page }) => {
-    await page.setViewportSize(viewport);
-    for (const path of ['/admin', '/admin/orders/disputes', '/admin/analytics/operations', `/admin/orders/${ID}`]) {
+  for (const [path, says] of [['/admin', 'Pending Orders'], ['/admin/orders/disputes', 'Half of the keys'], ['/admin/analytics/operations', '91 points'], [`/admin/orders/${ID}`, 'Order Details']]) {
+    test(`nothing goes over the edge on ${size}: ${path}`, async ({ page }) => {
+      await page.setViewportSize(viewport);
       await as(page, path, { [`/orders/${ID}`]: TEAM });
-      await expect(page.getByRole('main').getByText(/Pending Orders|Half of the keys|91 points|Order Details/).first()).toBeVisible();
-      expect(await fitsTheScreen(page), path).toBe(true);
+      await expect(page.getByRole('main').getByText(says).first()).toBeVisible();
+      expect(await fitsTheScreen(page)).toBe(true);
       // The tables move sideways inside their own box
-      expect(await page.getByRole('main').evaluate((main) => main.scrollWidth <= main.clientWidth), path).toBe(true);
-    }
-  });
+      expect(await page.getByRole('main').evaluate((main) => main.scrollWidth <= main.clientWidth)).toBe(true);
+    });
+  }
 }

@@ -104,8 +104,8 @@ Desde el 29 de diciembre, todo lo que un administrador oye en la web se dice tam
 | Al completarse da un hito, un nivel o la recompensa por un amigo | C y D, cada cosa una vez, y también el amigo | | | C y D, si sube de nivel | |
 | Se abre una disputa | su canal | su canal | | | su canal |
 | Discord no puede abrir el canal de una disputa | lo lee al abrirla | | | | C y A con mención, quien gestiona pedidos |
-| Se resuelve una disputa | C, D y su canal | C, y D si hay sanción | | | C y A, quien gestiona usuarios, si el booster llega a tres avisos |
-| Alguien espera su oro desde hace más de 24 horas, también el cliente de un pedido cancelado | | | | | C y A con mención, quien gestiona pagos: la lista, una vez al día. No está quien solo tiene que confirmar que lo recibió |
+| Se resuelve una disputa | C, D y su canal | C, y D si hay sanción | | | C y A, quien gestiona usuarios, si el booster llega a tres avisos. C y A con mención, quien gestiona pagos, si hay oro que dar al cliente: cuánto y de quién. El de una plaza espera a que se cierre su run |
+| Alguien espera su oro desde hace más de 24 horas, también el cliente de un pedido cancelado o a quien una disputa le devolvió oro | | | | | C y A con mención, quien gestiona pagos: la lista, una vez al día. No está quien solo tiene que confirmar que lo recibió |
 | Un pago al booster se prepara, o se cancela antes de enviarlo | | solo su página | | | |
 | El oro del booster se ha enviado, o cambia su código | | D y T | | | |
 | El booster confirma su pago | | D y T, si lo hace en la web | | | D, quien lo envió |

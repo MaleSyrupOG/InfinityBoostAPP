@@ -139,12 +139,14 @@ for (const [name, change, shown] of [
   ['the order is partly paid', { gold_paid: 40000 }, 'How to Pay:'],
   ['the order waits for a price', { total_gold: 0, needs_price: true }, /Awaiting Quote/],
   ['the order has no deadline', { payment_due_at: undefined }, 'How to Pay:'],
-  ['the payment is confirmed', { status: 'confirmed', gold_paid: 80000 }, 'Payment Confirmed!'],
+  ['the payment is confirmed', { status: 'confirmed', gold_paid: 80000 }, 'Payment Confirmed'],
 ] as const) {
   test(`the order page promises nothing when ${name}`, async ({ page }) => {
     await lookup(page, { ...ORDER, ...change });
 
-    await expect(page.getByText(shown).first()).toBeVisible();
+    // The steps that are still to come have their name in the page too
+    const where = 'status' in change ? page.locator('[aria-current=step]') : page;
+    await expect(where.getByText(shown).first()).toBeVisible();
     await expect(promise(page)).toHaveCount(0);
   });
 }

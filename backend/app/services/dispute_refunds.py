@@ -31,6 +31,7 @@ class _Back:
     gold: int = 0  # that its disputes decided
     balance: int = 0
     since: datetime | None = None  # when the first of those disputes was opened
+    decided: list[tuple[datetime, int]] = field(default_factory=list)  # when each one was solved, with its gold
     refunds: list[tuple[datetime, int]] = field(default_factory=list)
     in_the_ledger: bool = False  # somebody wrote down gold of it
 
@@ -39,17 +40,27 @@ class _Back:
         first = min(filter(None, (self.since, since)), default=None)
         return sum(gold for at, gold in self.refunds if first and at >= first)
 
+    def waits(self) -> tuple[int, datetime | None]:
+        """The gold that nobody has written down as given, and since when: what was given is of the disputes that were solved first."""
+        left = -self.given(None)
+        for at, gold in sorted(self.decided):
+            left += gold
+            if left > 0:
+                return self.gold - self.given(None), at
+        return 0, None
+
 
 async def _back_of(db: AsyncSession, order_ids: Iterable[UUID]) -> dict[UUID, _Back]:
     ids, back = set(order_ids), defaultdict(_Back)
     if not ids:
         return back
-    for order_id, amount, balance, opened in await db.execute(
-        select(Dispute.order_id, Dispute.refund_amount, Dispute.refund_balance, Dispute.created_at)
+    for order_id, amount, balance, opened, solved in await db.execute(
+        select(Dispute.order_id, Dispute.refund_amount, Dispute.refund_balance, Dispute.created_at, Dispute.resolved_at)
         .where(Dispute.order_id.in_(ids), Dispute.refund_amount > 0).order_by(Dispute.created_at)
     ):
         one = back[order_id]
         one.gold, one.balance, one.since = one.gold + amount - (balance or 0), one.balance + (balance or 0), one.since or opened
+        one.decided.append((solved or opened, amount - (balance or 0)))
     for order_id, kind, gold, at in await db.execute(
         select(Transaction.order_id, Transaction.type, Transaction.gold_amount, Transaction.created_at)
         .where(Transaction.order_id.in_(ids), Transaction.type != TransactionType.PAYOUT)
@@ -94,14 +105,17 @@ async def left_of(db: AsyncSession, *disputes: Dispute) -> dict[UUID, Parts]:
     return left
 
 
-async def gold_to_give(db: AsyncSession, *orders: Order) -> dict[UUID, int]:
+async def gold_that_waits(db: AsyncSession, *orders: Order) -> dict[UUID, tuple[int, datetime]]:
     """The gold that the disputes of each of these orders gave back, that is still in it and that nobody has written down as given
-    (refunds_to_give.py lists it). Not of a seat nor of a cancelled order, which have a receipt (Order.refund)."""
+    (refunds_to_give.py lists it), and since when. Not of a seat nor of a cancelled order, which have a receipt (Order.refund)."""
     back = await _back_of(db, (order.id for order in orders if not order.raid_run_id and order.status != OrderStatus.CANCELLED))
-    return {
-        order.id: gold for order in orders if order.id in back
-        and (gold := min(max(0, back[order.id].gold - back[order.id].given(None)), order.gold_paid or 0))
-    }
+    waits = {order: back[order.id].waits() for order in orders if order.id in back}
+    return {order.id: (min(gold, order.gold_paid), since) for order, (gold, since) in waits.items() if gold and order.gold_paid}
+
+
+async def gold_to_give(db: AsyncSession, *orders: Order) -> dict[UUID, int]:
+    """How much it is, without since when."""
+    return {order_id: gold for order_id, (gold, _) in (await gold_that_waits(db, *orders)).items()}
 
 
 async def given_back(db: AsyncSession, *orders: Order) -> dict[UUID, int]:

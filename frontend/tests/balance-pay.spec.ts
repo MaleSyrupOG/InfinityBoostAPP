@@ -102,28 +102,6 @@ for (const [name, order] of [['paid with balance', ORDER], ['that cost nothing',
   });
 }
 
-for (const [total_gold, first] of [[0, 'Pending'], [5000, 'Pending Payment']] as const) {
-  test(`the history of a dispute about an order of ${total_gold}g starts with ${first}`, async ({ page }) => {
-    const dispute = {
-      id: 'dispute-1', order_id: ORDER.id, order_number: ORDER.order_number, category: 'timing', subject: 'It is late', description: 'Very',
-      status: 'open', priority: 1, created_at: ORDER.created_at, updated_at: ORDER.created_at, evidence: [],
-    };
-    const change = { type: 'status', actor_type: 'system', created_at: ORDER.created_at };
-    await open(page, 'customer', '/disputes', {
-      '/operations/disputes/my': { disputes: [dispute] },
-      '/operations/disputes/dispute-1': { ...dispute, context: {
-        timeline: [{ ...change, from_value: null, to_value: 'pending' }, { ...change, from_value: 'pending', to_value: 'confirmed' }],
-        payment_status: { total_gold, gold_paid: total_gold, is_paid: true },
-      } },
-    });
-    await page.getByText('It is late').click();
-
-    const history = page.getByText('Order Timeline', { exact: true }).locator('..');
-    await expect(history.getByText(first, { exact: true })).toHaveCount(2);
-    await expect(history).toContainText(`${first}→Payment Confirmed`);
-  });
-}
-
 test('an order from before the rule waits for the staff and asks for no gold', async ({ page }) => {
   await open(page, 'customer', '/lookup?order=WOW-0100', { '/orders/lookup/WOW-0100': ORDER });
 

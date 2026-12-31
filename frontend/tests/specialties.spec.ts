@@ -145,15 +145,17 @@ for (const width of [320, 390, 768, 1366]) {
   });
 }
 
-test('it is asked in one page, and not any more once they answer that they do not say it', async ({ page }) => {
-  const saved = await asBooster(page, '/booster/queue', null);
-  await expect(question(page)).toHaveCount(1);
-  for (const other of ['/booster/orders', '/booster/earnings', '/booster/raids']) {
-    await page.goto(other);
+for (const other of ['/booster/orders', '/booster/earnings', '/booster/raids']) {
+  test(`it is asked in one page, which is not ${other}`, async ({ page }) => {
+    await asBooster(page, other, null);
     await expect(page.getByRole('main').getByRole('heading').first()).toBeVisible();
     await expect(question(page)).toHaveCount(0);
-  }
-  await page.goto('/booster/queue');
+  });
+}
+
+test('it is not asked any more once they answer that they do not say it', async ({ page }) => {
+  const saved = await asBooster(page, '/booster/queue', null);
+  await expect(question(page)).toHaveCount(1);
   await question(page).getByRole('button', { name: 'I would rather not say it' }).click();
 
   await expect(question(page)).toHaveCount(0);

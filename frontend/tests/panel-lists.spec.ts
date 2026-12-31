@@ -38,33 +38,29 @@ test('there is one card for the boosters who wait for gold, with the payouts tha
   await expect(menu(page).getByRole('link', { name: /Booster Payouts/ })).toHaveText(/Booster Payouts\s*4/);
 });
 
-test('each card opens the list of what it counts, and the list has as many', async ({ page }) => {
-  await go(page, '/admin');
-  const shown = async (name: string) => Number(await number(page, name).textContent());
-
-  for (const [name, address, how] of [
-    ['Pending Orders', '/admin/orders?status=pending', async () => expect(page.getByText('Showing 1-25 of 31 results')).toBeVisible()],
-    ['SLA Alerts', '/admin/orders?sla=late', async () => expect(rows(page)).toHaveCount(4)],
-    ['Active Disputes', '/admin/orders/disputes?status=unresolved', async () => expect(rows(page)).toHaveCount(3)],
-    ['Open Applications', '/admin/people/applications?boosters=pending&advertisers=pending', async () => {
-      await expect(rows(page)).toHaveCount(3);
-      await page.getByRole('tab', { name: /Advertisers/ }).click();
-      await expect(rows(page)).toHaveCount(1);
-      await page.getByRole('tab', { name: /Boosters/ }).click();
-    }],
-    ['Unpaid Boosters', '/admin/payments/booster', async () => expect(page.getByRole('list', { name: 'Payout Queue' }).getByRole('listitem')).toHaveCount(4)],
-    ['Unpaid Advertisers', '/admin/payments/advertiser', async () => expect(page.getByRole('list', { name: 'Payout Queue' }).getByRole('listitem')).toHaveCount(2)],
-  ] as const) {
-    const many = { 'Pending Orders': 31, 'SLA Alerts': 4, 'Active Disputes': 3, 'Open Applications': 4, 'Unpaid Boosters': 4, 'Unpaid Advertisers': 2 }[name];
-    await expect(number(page, name), name).toHaveText(String(many));
-    expect(await shown(name)).toBe(many);
+for (const [name, many, address, how] of [
+  ['Pending Orders', 31, '/admin/orders?status=pending', (page) => expect(page.getByText('Showing 1-25 of 31 results')).toBeVisible()],
+  ['SLA Alerts', 4, '/admin/orders?sla=late', (page) => expect(rows(page)).toHaveCount(4)],
+  ['Active Disputes', 3, '/admin/orders/disputes?status=unresolved', (page) => expect(rows(page)).toHaveCount(3)],
+  ['Open Applications', 4, '/admin/people/applications?boosters=pending&advertisers=pending', async (page) => {
+    await expect(rows(page)).toHaveCount(3);
+    await page.getByRole('tab', { name: /Advertisers/ }).click();
+    await expect(rows(page)).toHaveCount(1);
+    await page.getByRole('tab', { name: /Boosters/ }).click();
+  }],
+  ['Unpaid Boosters', 4, '/admin/payments/booster', (page) => expect(page.getByRole('list', { name: 'Payout Queue' }).getByRole('listitem')).toHaveCount(4)],
+  ['Unpaid Advertisers', 2, '/admin/payments/advertiser', (page) => expect(page.getByRole('list', { name: 'Payout Queue' }).getByRole('listitem')).toHaveCount(2)],
+] as [string, number, string, (page: Page) => Promise<void>][]) {
+  test(`the card of ${name} opens the list of what it counts, and the list has as many`, async ({ page }) => {
+    await go(page, '/admin');
+    await expect(number(page, name)).toHaveText(String(many));
     await card(page, name).click();
     await expect(page).toHaveURL(address);
-    await how();
+    await how(page);
     await page.goBack();
     await expect(page).toHaveURL('/admin');
-  }
-});
+  });
+}
 
 test('a booster whose payout is only prepared is in the queue, and it is not paid twice', async ({ page }) => {
   await go(page, '/admin/payments/booster');
@@ -166,6 +162,7 @@ test('the disputes that nobody has settled are a filter in the address, which st
   await go(page, '/admin/orders/disputes?status=unresolved', { '/operations/disputes/dispute-1': { ...dispute(1, 'open'), customer: { id: 'user-1', name: 'Zoë' }, booster: null, resolution: null, evidence: [], messages: [], context: null, description: 'Late' } });
   await expect(page.getByLabel('Status of the disputes')).toHaveValue('unresolved');
 
+  await expect(rows(page)).toHaveCount(3);  // a table has empty ones while it is read
   await rows(page).first().click();
   const panel = page.getByRole('dialog');
   await expect(panel).toBeVisible();
@@ -344,7 +341,7 @@ test('without reviews there are no zeros', async ({ page }) => {
   await expect(main.getByText('Rating Distribution')).toHaveCount(0);
 });
 
-test('a list that is cut says how many it does not have', async ({ page }) => {
+test('a list of payouts that is cut says how many it does not have', async ({ page }) => {
   await go(page, '/admin/payments/booster?tab=history');
   await expect(page.getByText('These are the last 50 of 132')).toBeVisible();
   await page.goto('/admin/payments/advertiser?tab=history');
@@ -352,7 +349,9 @@ test('a list that is cut says how many it does not have', async ({ page }) => {
   // It is counted by the API, and not in the payouts that came
   await expect(page.getByText('Active Payouts', { exact: true }).first().locator('..')).toHaveText('Active Payouts1');
   await expect(page.getByText('No payout is open and not sent.')).toBeVisible();
+});
 
+test('and so does the one of what is late, and the one of the disputes, which says nothing if it is whole', async ({ page }) => {
   await go(page, '/admin/analytics/operations', {
     '/operations/sla/breaches': { total: 64, breaches: [{ id: 'x', order_id: 'o', order_number: 'WOW-0001', breach_type: 'start', status: 'breached', expected_by: '2026-12-26T10:00:00', actual_time: null, time_over_minutes: 5, admin_notified: true, created_at: '2026-12-26T10:00:00' }] },
   });
@@ -408,7 +407,7 @@ test('an order that leaves the list because of what was done in its page says ho
     'GET /orders/': list.answer, [`/orders/${now.id}`]: () => ({ json: now }),
     'POST /transactions': () => { now = { ...now, status: 'confirmed', gold_paid: 50000, version: 2 }; return { json: {} }; },
   });
-  await rows(page).first().click();
+  await rows(page).filter({ hasText: 'WOW-0001' }).click();
   await page.getByRole('dialog', { name: 'Order WOW-0001' }).getByRole('link', { name: 'Open Order' }).click();
   const main = page.getByRole('main');
   await main.getByRole('button', { name: 'Record Payment' }).click();

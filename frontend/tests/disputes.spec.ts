@@ -1,8 +1,9 @@
 import { expect, test, type Page } from '@playwright/test';
 import { BUYER, ORDER, SCREENS, fitsTheScreen, isOnTheScreen, open } from './shop';
 
-/** The disputes of a customer: each one names its order, all of their own orders are there to open one, and there is one button for it. The
- *  API is mocked: what each one reads of a dispute is in backend/tests/test_customer_page.py. */
+/** The disputes of a customer: each one names its order, all of their own orders are there to open one, and there is one button for it. How the
+ *  order goes is on its page, which its number opens. The API is mocked: what each one reads of a dispute is in
+ *  backend/tests/test_customer_page.py. */
 
 const LONG = 'Mythic+ Keystone Dungeon With Every Bonus Loot Option And A Very Long Name';
 const dispute = (n: number, more: object = {}) => ({
@@ -44,6 +45,40 @@ for (const [size, viewport] of Object.entries({ ...SCREENS, 'a tablet': { width:
     await expect(page.getByText(LONG)).toHaveCount(3);
     await expect(page.getByText(/SLA|min over|Breached/)).toHaveCount(0);
     expect(await fitsTheScreen(page)).toBe(true);
+  });
+}
+
+test('a long word in what a dispute is about does not push its close button out of a phone', async ({ page }) => {
+  await page.setViewportSize(SCREENS['a phone']);
+  const one = dispute(1, { subject: 'Ñandúàéîõü'.repeat(3) });
+  await open(page, '/disputes', { answers: { '/operations/disputes/my': { disputes: [one] }, '/operations/disputes/d-1': { ...one, resolution: null, evidence: [], messages: [] } } });
+  await page.getByText(one.subject).click();
+  const heading = page.getByRole('heading', { name: one.subject, level: 2 });
+
+  await expect(heading).toBeVisible();
+  await isOnTheScreen(heading.locator('xpath=../following-sibling::button'));
+  expect(await page.locator('.fixed .card').evaluate((card) => card.scrollWidth <= card.clientWidth)).toBe(true);
+});
+
+for (const [who, can_open] of [['who has its order', true], ['who boosted in its run', false]] as const) {
+  test(`a dispute does not tell the steps of its order again to ${who}: the page of the order has them`, async ({ page }) => {
+    const change = { actor_type: 'admin', created_at: '2026-12-26T18:30:00' };
+    const one = dispute(1, { order_number: ORDER.order_number, can_open, context: {
+      timeline: [{ ...change, type: 'status', from_value: 'pending', to_value: 'confirmed' }, { ...change, type: 'step', from_value: 'waiting', to_value: 'final_stage' }],
+      payment_status: { total_gold: 80_000, gold_paid: 80_000, is_paid: true }, reassignment_history: [{ created_at: '2026-12-26T19:30:00' }],
+    } });
+    await open(page, '/disputes', { answers: { '/operations/disputes/my': { disputes: [one] }, '/operations/disputes/d-1': { ...one, resolution: null, evidence: [], messages: [] } } });
+    await page.getByText('It is late').click();
+
+    await expect(page.getByText('80,000g / 80,000g')).toBeVisible();  // what else was saved of it when it was opened is there
+    await expect(page.getByText('Reassignment History')).toBeVisible();
+    await expect(page.getByText(/Order Timeline|→|by admin|Final Stage|Payment Confirmed/)).toHaveCount(0);
+    const number = page.locator('.fixed').getByText(ORDER.order_number, { exact: true });
+    await expect(number).toBeVisible();
+    if (!can_open) return expect(page.getByRole('link', { name: ORDER.order_number })).toHaveCount(0);
+    await number.click();
+    await expect(page).toHaveURL(`/lookup?order=${ORDER.order_number}`);
+    await expect(page.getByRole('listitem').filter({ hasText: 'Booster Assigned' })).toBeVisible();
   });
 }
 

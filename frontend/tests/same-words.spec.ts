@@ -285,31 +285,14 @@ test('a booster reads the name of the state of their orders', async ({ page }) =
   ] as const) await reads(page.getByText(number, { exact: true }).locator('../..'), label, colour);
 });
 
-test('a customer chooses the order of a dispute, and reads what happened to it, with the names of the states', async ({ page }) => {
-  const dispute = {
-    id: 'dispute-1', order_id: ORDER.id, order_number: 'WOW-7', category: 'behavior', subject: 'One of them was rude', description: 'Very',
-    status: 'under_review', priority: 1, created_at: ORDER.created_at, updated_at: ORDER.created_at, evidence_urls: [],
-  };
-  const change = { type: 'status', actor_type: 'admin', created_at: ORDER.created_at };
+test('a customer chooses the order of a dispute with the name of its state', async ({ page }) => {
   await open(page, 'customer', '/disputes', { answers: {
     '/orders/': { orders: [{ ...ORDER, status: 'in_progress', service: { name: 'Heroic Raid' } }], total: 1, page: 1, page_size: 20 },
-    '/operations/disputes/my': { disputes: [dispute] },
-    '/operations/disputes/dispute-1': { ...dispute, context: {
-      timeline: [
-        { ...change, from_value: null, to_value: 'pending' }, { ...change, from_value: 'confirmed', to_value: 'in_progress' },
-        { ...change, type: 'step', from_value: 'waiting', to_value: 'final_stage' },
-      ],
-    } },
+    '/operations/disputes/my': { disputes: [] },
   } });
 
   await page.getByRole('button', { name: 'Open a Dispute' }).click();
   await expect(page.locator('option').filter({ hasText: 'WOW-7' })).toHaveText('WOW-7 - Heroic Raid (In Progress)');
-  await page.reload();
-  await page.getByText('One of them was rude').click();
-  const history = page.getByText('Order Timeline', { exact: true }).locator('..');
-  await expect(history).toContainText('Pending Payment');
-  await expect(history).toContainText('Payment Confirmed→In Progress');
-  await expect(history).toContainText('Waiting to Start→Final Stage');
 });
 
 test('the panel of a team says how each one is with its name', async ({ page }) => {

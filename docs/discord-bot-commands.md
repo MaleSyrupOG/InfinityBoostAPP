@@ -147,6 +147,7 @@ see it there, and who takes care of it. Each one links to the page that the bell
 | The time to complete a team ran out | The ticket of the team, or the channel | Yes |
 | Somebody asks for help with `/ticket` and it cannot be opened | The channel | Yes |
 | An order was completed and somebody has to be paid for it: who, and how much | The channel, one message for each order | No |
+| A dispute gave back gold that nobody has given yet: how much, and to whom. It opens Refunds to Send, in Transactions | The channel | Yes |
 | Somebody has waited for their gold for more than 24 hours: who, how much and since when. And the advertisers who have not handed over the gold of a customer in that time | The channel, once a day | Yes |
 | An advertiser says that they handed over the gold of a customer: how much, of which order and to which character. Of several orders at once with the code of the addon, in one message | The channel. Never the ticket: the customer reads it | Yes |
 | An admin says with the code of the addon that they sent gold, and no payout waits for it: it was cancelled, or its orders were paid | The channel, once for each payout | Yes |

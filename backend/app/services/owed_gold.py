@@ -1,6 +1,6 @@
 """The gold that somebody waits for: the admins hear who has to be paid when an order is completed, and once a day who still waits.
-That is also the customers of the cancelled orders, and the platform itself, for the gold that the advertisers have collected and not
-handed over.
+That is also the customers of the cancelled orders and the ones that a dispute gave gold back to, and the platform itself, for the gold that
+the advertisers have collected and not handed over.
 
 The amounts are the ones that are saved for each person: the share of a booster (OWED in booster_payouts.py), the commission of an
 advertiser (commission_service.py) and what is left of a hand-over (collected_orders.py). No code of a payout is said here.
@@ -134,13 +134,15 @@ async def _advertisers(db: AsyncSession, before: datetime) -> list[Waiting]:
 
 
 async def _customers(db: AsyncSession, before: datetime) -> list[Waiting]:
-    """Whoever has to get their gold back with a code, and nobody has sent it: of a cancelled order, or a part of a seat of a raid run."""
+    """Whoever has to get their gold back, and nobody has given it: with a code, of a cancelled order or a part of a seat of a raid run, or
+    written down by hand, what a dispute gave back of another order. What waits for its run or for its advertiser is not there."""
     return [
         Waiting(
-            order.customer.discord_username, order.refund["amount"], f"as the refund of {order.order_number}", one.since,
-            HAND_OVERS if order.was_collected else refund_page(order.order_number), f"/admin refund {order.order_number}",
-        ) for one in await to_give_back(db) for order in [one.order]
-        if one.since < before and order.refund and order.refund["status"] == "pending"  # once it was sent, it waits for the customer
+            order.customer.discord_username, one.gold if by_hand else order.refund["amount"], f"as the refund of {order.order_number}", one.since,
+            HAND_OVERS if order.was_collected and not by_hand else refund_page(order.order_number),
+            "give it in the game and write it down in Transactions" if by_hand else f"/admin refund {order.order_number}",
+        ) for one in await to_give_back(db) for order, by_hand in [(one.order, one.how == "by_hand")]
+        if one.since < before and (by_hand or order.refund and order.refund["status"] == "pending")  # once it was sent, it waits for the customer
     ]
 
 

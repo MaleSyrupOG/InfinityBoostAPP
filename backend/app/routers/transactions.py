@@ -2,7 +2,7 @@ from typing import Literal, Sequence
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import Row, String, and_, case, cast, func, or_, select, union_all
+from sqlalchemy import Row, String, and_, case, cast, func, select, union_all
 from sqlalchemy.orm import selectinload
 from uuid import UUID
 
@@ -256,7 +256,8 @@ async def get_transaction_stats(
             func.sum(Transaction.gold_amount).label("total"),
             func.count(Transaction.id).label("count")
         )
-        .where(Transaction.type == TransactionType.PAYMENT, or_(Transaction.notes.is_(None), ~never_arrived()))
+        # Without a realm it is no character: what an advertiser kept, or a payment that an admin confirmed
+        .where(Transaction.type == TransactionType.PAYMENT, Transaction.realm_received != "N/A")
         .group_by(Transaction.character_received, Transaction.realm_received)
         .order_by(func.sum(Transaction.gold_amount).desc())
         .limit(10)

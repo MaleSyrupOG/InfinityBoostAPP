@@ -64,8 +64,8 @@ test('the page of the orders of a booster has the numbers that the bar had', asy
   for (const said of [/Assigned \(1\)/, /In Progress \(2\)/, /Completed \(41\)/]) await expect(page.getByText(said)).toBeVisible();
 });
 
-test('the card of the tier is only in Tier Progress, and the other pages have one line', async ({ page }) => {
-  for (const path of PAGES) {
+for (const path of PAGES) {
+  test(`the card of the tier is only in Tier Progress, and the other pages have one line: ${path}`, async ({ page }) => {
     await open(page, path, { user: SELLER, answers: FOR_SELLERS });
     const line = page.getByRole('region', { name: 'Your commission', exact: true });
 
@@ -74,21 +74,20 @@ test('the card of the tier is only in Tier Progress, and the other pages have on
     await expect(page.getByRole('region', { name: 'Your tier status' })).toHaveCount(path.endsWith('/tier/history') ? 1 : 0);
     for (const name of ['Total Orders', 'Completed', 'Earnings']) await expect(line.getByText(name, { exact: true })).toHaveCount(0);
     await expect(debts(page)).toHaveCount(0);
-  }
-});
+  });
 
-test('what an advertiser owes is said in every page, and each thing opens the page that ends it', async ({ page }) => {
-  for (const path of PAGES) {
+  test(`what an advertiser owes is said in every page, and each thing opens the page that ends it: ${path}`, async ({ page }) => {
     await open(page, path, { user: SELLER, answers: { ...FOR_SELLERS, '/advertiser/earnings': { ...EARNINGS, unpaid: 0, owes: 5_000, to_hand_over: { gold: 1_082_000, orders: 2 } } } });
 
     await expect(debts(page)).toHaveText([/^You Owe\s*5,000g$/, /^To Hand Over\s*1,082,000g, 2 orders$/]);
     await expect(page.getByRole('region', { name: 'Your commission', exact: true }).getByText('Waiting to be paid')).toHaveCount(0);
-  }
-  await debts(page).nth(0).getByRole('link').click();
-  await expect(page).toHaveURL('/advertiser/earnings');
-  await debts(page).nth(1).getByRole('link').click();
-  await expect(page).toHaveURL('/advertiser/orders');
-});
+
+    await debts(page).nth(0).getByRole('link').click();
+    await expect(page).toHaveURL('/advertiser/earnings');
+    await debts(page).nth(1).getByRole('link').click();
+    await expect(page).toHaveURL('/advertiser/orders');
+  });
+}
 
 for (const [before, after, says] of [[1, 2, "Congratulations! You've been promoted to Gold!"], [1, 0, 'Your tier has been updated to Bronze.']] as const) {
   test(`a tier that changes is said wherever they are, and once: ${says}`, async ({ page }) => {

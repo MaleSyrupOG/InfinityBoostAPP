@@ -8,7 +8,9 @@ Covers:
   what the page says that goes back, and whoever only manages the payments reads them and sends them
 - The ones that nobody can give yet say why: the advertiser of the order has the gold, or its run is not closed
 - What is given goes out of the list, and nobody writes down the gold of their own order from it
-- The notice of a refund, and the reminder of each day, open the list with that refund
+- The notice of a refund, and the reminder of each day, open the list with that refund. What a dispute gave back of an order is told as the
+  others, once, and is in the reminder until all of it is written down
+- Only characters are in the list of the ones that received the most gold
 """
 
 from __future__ import annotations
@@ -17,20 +19,23 @@ from collections import Counter
 from datetime import timedelta
 
 import pytest
+from fastapi import BackgroundTasks
 from sqlalchemy import delete, func, select, text, update
 
 from app.middleware import rate_limit_payment_mutations
 from app.models.advertiser_payment import AdvertiserPayment, AdvertiserPaymentStatus
 from app.models.notification import Notification
+from app.models.operations import Dispute
 from app.models.order import Order, OrderStatus
 from app.models.transaction import Transaction, TransactionType
 from app.models.user import User, UserRole
 from app.permissions import GOLD_OF_YOUR_OWN, MANAGE_ORDERS, MANAGE_PAYMENTS
 from app.routers import transactions
 from app.services import owed_gold
+from app.wording import time_mark
 from tests.test_advertiser_collects import account, book, booked, desk, places, us  # noqa: F401  fixtures
 from tests.test_booster_payments import owes  # noqa: F401  a fixture
-from tests.test_dispute_refunds import FULL, part, solve  # noqa: F401  solve is a fixture
+from tests.test_dispute_refunds import FULL, paid_with, part, solve  # noqa: F401  solve and paid_with are fixtures
 from tests.test_friend_reward import bought, web  # noqa: F401  fixtures
 from tests.test_payment_deadline import _migration_sql, _now
 from tests.test_raid_boosters import accepts, ask, bea, booster, cruz, done, signs_up  # noqa: F401  fixtures
@@ -257,6 +262,27 @@ async def test_a_payout_with_a_code_says_whom_it_paid_and_so_do_the_ones_of_befo
     assert said == {10_000: us.boris.id, 5: None}  # nobody guesses it of one that was written by hand
 
 
+async def test_only_characters_are_in_the_ones_that_received_the_most(bought, customer_user, test_service, admin_client, summary, db_session):  # noqa: F811
+    """An admin who confirms a payment, or creates an order that was paid, writes no character: it was one called "Admin confirmation-N/A"."""
+    waits, order = [await bought(customer_user, 90_000, status=OrderStatus.PENDING, gold_paid=0, booster_id=None, payment_submitted_at=_now()) for _ in range(2)]
+    await _ok(admin_client.post(f"/admin/orders/{waits.id}/confirm-payment", json={"without_code": True}))
+    await _ok(admin_client.post("/admin/orders", json={
+        "service_id": str(test_service.id), "total_gold": 70_000, "customer_discord_id": customer_user.discord_id, "character_name": "Thrall",
+        "character_realm": "Draenor", "faction": "horde", "region": "eu"}))
+    db_session.add_all([
+        Transaction(order_id=order.id, type=TransactionType.PAYMENT, gold_amount=gold, character_received=who, realm_received="Draenor", notes=notes)
+        for who, gold, notes in (("Vault", 20_000, None), ("Vault", 10_000, "On Friday"), ("Bankalt", 5_000, None))])
+    await db_session.commit()
+
+    says = await summary()
+
+    assert says["top_receiving_characters"] == [
+        {"character": "Vault", "realm": "Draenor", "total_gold": 30_000, "transaction_count": 2},
+        {"character": "Bankalt", "realm": "Draenor", "total_gold": 5_000, "transaction_count": 1},
+    ]
+    assert says["total_payments_received"] == 195_000  # their gold is still in the figures
+
+
 async def test_a_row_that_is_undone_while_the_list_is_read_is_left_out(bought, customer_user, clerk, db_session):  # noqa: F811
     """An admin says that an order was a mistake, and its rows go. Whoever reads the page at that moment gets the others."""
     order = await bought(customer_user, 50_000)
@@ -412,3 +438,162 @@ async def test_the_reminder_of_each_day_opens_it_too(cancelled, desk, us, bought
          f"/admin refund {desk.order.order_number}"),
     }
     assert await owed_gold._customers(db_session, _now() - timedelta(hours=1)) == []
+
+
+@pytest.fixture
+def hears_of_gold(clerk, told, db_session):  # noqa: F811
+    """The notices of gold that goes back, the oldest first: what the bell of the clerk has, which is the same as their channel in Discord."""
+    async def read() -> list[str]:
+        title = "Gold to Give Back"
+        bell = (await db_session.execute(select(Notification.message, Notification.url).where(
+            Notification.user_id == clerk.id, Notification.title == title).order_by(Notification.created_at))).all()
+        channel = [one for one in told.of("admin-notice") if one["title"] == title]
+        assert [(one["message"], one["url"]) for one in channel] == [tuple(one) for one in bell]
+        assert all(one["call_admins"] for one in channel)
+        assert [url for _, url in bell] == [REFUNDS + message.partition("customer: ")[2].partition(" ")[0] for message, _ in bell]
+        return [message for message, _ in bell]
+    return read
+
+
+def _goes_back(order: Order, gold: int, whose: str = "Leo") -> str:
+    return (
+        f"{gold:,}g that a dispute gave back is still to be given to its customer: {order.order_number} ({whose}) {gold:,}g. Give it in the game, "
+        "and write it down in Transactions on the website."
+    )
+
+
+@pytest.mark.parametrize("status", [OrderStatus.CONFIRMED, OrderStatus.IN_PROGRESS, OrderStatus.COMPLETED], ids=lambda one: one.value)
+@pytest.mark.parametrize("answer, gold", [(FULL, 60_000), (part(5_000), 5_000), (part(70_000, "redo_service"), 60_000)], ids=[
+    "all of it", "a part", "gold and balance"])
+async def test_who_pays_hears_the_gold_that_a_dispute_gave_back(answer, gold, status, paid_with, solve, hears_of_gold, waiting):  # noqa: F811
+    """Nobody did: it was in the list, and somebody had to look at it."""
+    _, order = await paid_with(status=status)
+
+    assert (await solve(order, answer)).status_code == 200
+
+    assert await hears_of_gold() == [_goes_back(order, gold)]
+    assert [(one["order_number"], one["gold"]) for one in await waiting()] == [(order.order_number, gold)]  # what it opens
+
+
+async def test_gold_that_nobody_has_to_give_is_not_told(paid_with, solve, hears_of_gold, admin_client, waiting, db_session):  # noqa: F811
+    """An order that only the balance paid, one without a refund, gold that was given before the dispute was solved, and an order that is cancelled:
+    its gold goes back with that, and not with the dispute."""
+    async def given_before() -> None:
+        leo, order = await paid_with(status=OrderStatus.IN_PROGRESS)
+        dispute = Dispute(order_id=order.id, customer_id=leo.id, category="other", subject="Late", description="Nobody has come")
+        db_session.add(dispute)
+        await db_session.commit()
+        await _ok(admin_client.post("/transactions", json={
+            "order_id": str(order.id), "type": "refund", "gold_amount": 60_000, "character_received": "Friendly", "realm_received": "Silvermoon"}))
+        await _ok(admin_client.post(f"/operations/disputes/{dispute.id}/resolve", json={"resolution_notes": "They have it already", **FULL}))
+
+    assert (await solve((await paid_with(gold=0))[1], FULL)).status_code == 200
+    assert (await solve((await paid_with())[1], {"resolution_type": "no_action"})).status_code == 200
+    await given_before()
+    assert await waiting() == []
+    assert (await solve((await paid_with(status=OrderStatus.CANCELLED))[1], FULL)).status_code == 200
+
+    assert await hears_of_gold() == []
+
+
+async def test_a_second_dispute_is_told_only_if_it_gives_more_gold(paid_with, solve, hears_of_gold, waiting, admin_client):  # noqa: F811
+    """With all that waits then, which is what an admin gives and writes down."""
+    _, order = await paid_with()
+    for gold in (20_000, 15_000):
+        assert (await solve(order, part(gold))).status_code == 200
+    first, second = _goes_back(order, 20_000), _goes_back(order, 35_000)
+    assert await hears_of_gold() == [first, second]
+
+    await _ok(admin_client.post("/transactions", json={
+        "order_id": str(order.id), "type": "refund", "gold_amount": 35_000, "character_received": "Friendly", "realm_received": "Silvermoon"}))
+    assert (await solve(order, part(25_000))).status_code == 200  # the rest of the gold
+    third = _goes_back(order, 25_000)
+    assert await hears_of_gold() == [first, second, third]
+    assert (await solve(order, part(10_000))).status_code == 200  # there is only balance left
+
+    assert await hears_of_gold() == [first, second, third]
+    assert [one["gold"] for one in await waiting()] == [25_000]
+
+
+async def test_the_reminder_counts_what_a_dispute_gave_back_until_it_is_written_down(  # noqa: F811
+    cancelled, paid_with, solve, admin_client, clerk, told, started, night, disputes, leo, db_session,
+):
+    _, order = await paid_with()
+    assert (await solve(order, part(20_000))).status_code == 200
+    gone = await cancelled(created_at=_now() - timedelta(days=3))
+    await started()
+    assert (await disputes(leo, (await _orders(db_session, night))[1], "partial_refund", 50_000)).status_code == 200  # it waits for its run
+    decided = await db_session.scalar(select(Dispute.resolved_at).where(Dispute.order_id == order.id))
+
+    async def reads(days: int) -> tuple[str, list[str]]:
+        """The notice of that day: whom it counts, and its lines about an order that a dispute gave gold back of."""
+        told.clear()
+        tasks = BackgroundTasks()
+        await owed_gold.remind_owed(db_session, tasks, (_now() + timedelta(days=days)).replace(hour=12))
+        await tasks()
+        note, = told.of("admin-notice")
+        said = await db_session.scalar(select(Notification.message).where(
+            Notification.user_id == clerk.id, Notification.title == note["title"]).order_by(Notification.created_at.desc()).limit(1))
+        assert said == note["message"]
+        first, *lines = said.splitlines()
+        return first, [line for line in lines if order.order_number in line]
+
+    line = "Leo · {gold}g as the refund of {number} · since {since} · give it in the game and write it down in Transactions"
+    first, lines = await reads(2)
+    assert first == "2 people have waited for their gold for more than 24 hours: 60,000g in all."
+    assert lines == [line.format(gold="20,000", number=order.order_number, since=time_mark(decided))]
+
+    for day, gold, says, left in ((3, 5_000, "2 people have waited for their gold for more than 24 hours: 55,000g in all.", "15,000"),
+                                  (4, 15_000, "1 person has waited for their gold for more than 24 hours: 40,000g in all.", None)):
+        await _ok(admin_client.post("/transactions", json={
+            "order_id": str(order.id), "type": "refund", "gold_amount": gold, "character_received": "Friendly", "realm_received": "Silvermoon"}))
+        assert await reads(day) == (says, [line.format(gold=left, number=order.order_number, since=time_mark(decided))] if left else [])
+    assert gone.order_number in told.of("admin-notice")[0]["message"]
+
+
+async def test_the_reminder_of_only_that_gold_opens_it(paid_with, solve, db_session, told):  # noqa: F811
+    _, order = await paid_with()
+    assert (await solve(order, part(20_000))).status_code == 200
+    tasks = BackgroundTasks()
+
+    await owed_gold.remind_owed(db_session, tasks, (_now() + timedelta(days=2)).replace(hour=12))
+    await tasks()
+
+    assert [one["url"] for one in told.of("admin-notice") if one["title"] == "Payouts Are Waiting"] == [REFUNDS + order.order_number]
+
+
+async def test_that_gold_waits_since_the_oldest_dispute_that_nobody_has_given(paid_with, solve, waiting, admin_client, db_session):  # noqa: F811
+    """It was since the last dispute of the order, so the next one took what waited already out of the reminder for a day, also if it gave back
+    only balance."""
+    _, order = await paid_with()
+    decided = [_now() - timedelta(days=days) for days in (5, 3, 0)]
+    for gold, at in zip((20_000, 40_000, 10_000), decided):  # the last one is balance: all the gold went back before
+        await _ok(solve(order, part(gold)))
+        dispute = await db_session.scalar(select(Dispute.id).where(Dispute.order_id == order.id).order_by(Dispute.created_at.desc()).limit(1))
+        await db_session.execute(update(Dispute).where(Dispute.id == dispute).values(created_at=at - timedelta(hours=1), resolved_at=at))
+        await db_session.commit()
+
+    async def waits() -> list[tuple]:
+        late = [(one.gold, one.since) for one in await owed_gold._customers(db_session, _now() - owed_gold.LATE)]
+        assert [(one["gold"], one["since"]) for one in await waiting()] == [(gold, since.isoformat()) for gold, since in late]  # as in the list
+        return late
+
+    assert await waits() == [(60_000, decided[0])]
+    for given, left in ((5_000, [(55_000, decided[0])]), (15_000, [(40_000, decided[1])]), (10_000, [(30_000, decided[1])]), (30_000, [])):
+        await _ok(admin_client.post("/transactions", json={
+            "order_id": str(order.id), "type": "refund", "gold_amount": given, "character_received": "Friendly", "realm_received": "Silvermoon"}))
+        assert await waits() == left
+
+
+async def test_what_a_dispute_gave_back_of_an_order_that_its_advertiser_collected_opens_the_list_too(desk, solve, hears_of_gold, db_session):  # noqa: F811
+    """They handed it over, so an admin has it. Advertiser Payouts has the refund of a collected order only if it is cancelled."""
+    await desk.open()
+    await _ok(desk.paid())
+    await desk.hand(80_000)
+
+    assert (await solve(desk.order, part(30_000))).status_code == 200
+
+    assert await hears_of_gold() == [_goes_back(desk.order, 30_000, "Ana")]
+    one, = await owed_gold._customers(db_session, _now() + timedelta(hours=1))
+    assert (one.gold, one.page) == (30_000, REFUNDS + desk.order.order_number)
+    assert str(one).endswith(" · give it in the game and write it down in Transactions")

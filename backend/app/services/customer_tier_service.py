@@ -20,6 +20,15 @@ from app.models.user import User
 from app.models.audit import AuditAction
 from app.services.audit_service import log_audit_event
 
+# Why a tier changed when its customer looked at it, for them and for the admins: they had the orders of a higher one
+HAD_THE_ORDERS = "Promoted for the orders completed so far"
+_BEFORE = "Self-healing promotion on tier endpoint access"  # how it was saved until 2026-12-31
+
+
+def reason_shown(saved: Optional[str]) -> Optional[str]:
+    """Why a tier changed, in words that its customer understands."""
+    return HAD_THE_ORDERS if saved == _BEFORE else saved
+
 
 async def get_active_loyalty_configs(db: AsyncSession, *, lock: bool = False) -> list[CustomerLoyaltyTierConfig]:
     """Load all active customer loyalty tier configs ordered by sort_order. lock: for who is going to change one."""
@@ -157,7 +166,7 @@ async def tier_progress(db: AsyncSession, user: User | None) -> dict:
         if shown != current_tier:
             await assign_customer_tier(
                 db=db, user_id=user.id, new_tier=shown, trigger=TierChangeTrigger.ORDER_COMPLETION,
-                reason="Self-healing promotion on tier endpoint access",
+                reason=HAD_THE_ORDERS,
             )
             current_tier = shown
     current_idx = CUSTOMER_TIER_ORDER.index(current_tier)

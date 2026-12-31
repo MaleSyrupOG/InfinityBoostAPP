@@ -40,34 +40,35 @@ for (const [whose, [start, user]] of Object.entries(PANELS)) {
   });
 }
 
-test('the route is only for the admins, and each part of it opens its page', async ({ page }) => {
-  await open(page, '/admin', { user: BOSS, answers: ANSWERS });
-  const parts = async () => route(page).getByRole('link').evaluateAll((all) => all.map((one) => [one.textContent, one.getAttribute('href')]));
-  const admin = ['Admin', '/admin'], orders = ['Orders', '/admin/orders'];
-
-  for (const [path, expected] of [
-    ['/admin', [admin, ['Command Center', '/admin']]],
-    ['/admin/orders', [admin, orders]],
-    ['/admin/orders/disputes', [admin, orders, ['Disputes', '/admin/orders/disputes']]],
-    [`/admin/orders/${ORDER_ID}`, [admin, orders, ['WOW-0020', `/admin/orders/${ORDER_ID}`]]],
-    ['/admin/raids/12', [admin, orders, ['Raid Runs', '/admin/raids'], ['RUN-12', '/admin/raids/12']]],
-    ['/admin/payments/advertiser', [admin, ['Payments', '/admin/payments/booster'], ['Advertiser Payouts', '/admin/payments/advertiser']]],
-    ['/admin/system/audit', [admin, ['System', '/admin/system/partners'], ['Audit Log', '/admin/system/audit']]],
-  ] as const) {
-    await page.goto(path);
-    await expect.poll(parts, path).toEqual(expected);
+const HOME = ['Admin', '/admin'], ORDERS = ['Orders', '/admin/orders'];
+for (const [path, expected] of [
+  ['/admin', [HOME, ['Command Center', '/admin']]],
+  ['/admin/orders', [HOME, ORDERS]],
+  ['/admin/orders/disputes', [HOME, ORDERS, ['Disputes', '/admin/orders/disputes']]],
+  [`/admin/orders/${ORDER_ID}`, [HOME, ORDERS, ['WOW-0020', `/admin/orders/${ORDER_ID}`]]],
+  ['/admin/raids/12', [HOME, ORDERS, ['Raid Runs', '/admin/raids'], ['RUN-12', '/admin/raids/12']]],
+  ['/admin/payments/advertiser', [HOME, ['Payments', '/admin/payments/booster'], ['Advertiser Payouts', '/admin/payments/advertiser']]],
+  ['/admin/system/audit', [HOME, ['System', '/admin/system/partners'], ['Audit Log', '/admin/system/audit']]],
+] as const) {
+  test(`each part of the route opens its page: ${path}`, async ({ page }) => {
+    await open(page, path, { user: BOSS, answers: ANSWERS });
+    await expect.poll(() => route(page).getByRole('link').evaluateAll((all) => all.map((one) => [one.textContent, one.getAttribute('href')]))).toEqual(expected);
     await expect(route(page)).toHaveText(expected.map(([name]) => name).join('>'));
-  }
-  await route(page).getByRole('link', { name: 'Admin' }).click();
-  await expect(page).toHaveURL('/admin');
-  await expect(page.locator('body')).not.toContainText('Dashboard>');
 
-  for (const [path, user] of [PANELS['the boosters'], PANELS['the advertisers']]) {
+    await route(page).getByRole('link', { name: 'Admin' }).click();
+    await expect(page).toHaveURL('/admin');
+    await expect(page.locator('body')).not.toContainText('Dashboard>');
+  });
+}
+
+for (const whose of ['the boosters', 'the advertisers'] as const) {
+  test(`the route is only for the admins, and not for ${whose}`, async ({ page }) => {
+    const [path, user] = PANELS[whose];
     await open(page, path, { user, answers: ANSWERS });
     await expect(page.getByRole('main').getByRole('heading').first()).toBeVisible();
     await expect(route(page)).toHaveCount(0);
-  }
-});
+  });
+}
 
 test('a part of the route opens the first page of it that the account can use', async ({ page }) => {
   await open(page, '/admin/payments/rates', { user: { ...BOSS, is_owner: false, admin_permissions: ['MANAGE_TIERS'] }, answers: ANSWERS });
@@ -101,16 +102,16 @@ for (const [whose, [start, user]] of Object.entries(PANELS)) {
   }
 }
 
-test('"My Orders" under the name of somebody opens what they bought, wherever they are', async ({ page }) => {
-  await page.setViewportSize({ width: 1366, height: 768 });
-  for (const [path, user] of [...Object.values(PANELS), ['/', BUYER] as const]) {
+for (const [path, user] of [...Object.values(PANELS), ['/', BUYER] as const]) {
+  test(`"My Orders" under the name of somebody opens what they bought, also from ${path}`, async ({ page }) => {
+    await page.setViewportSize({ width: 1366, height: 768 });
     await open(page, path, { user, answers: ANSWERS });
     await page.getByRole('banner').getByRole('button', { name: user.discord_username }).click();
     await page.getByRole('banner').getByRole('link', { name: 'My Orders' }).click();
 
-    await expect(page, path).toHaveURL('/dashboard');
-  }
-});
+    await expect(page).toHaveURL('/dashboard');
+  });
+}
 
 for (const [size, viewport] of Object.entries({ 'a computer': { width: 1366, height: 768 }, 'a phone': { width: 390, height: 700 } })) {
   test(`who has two roles goes from one panel to the other on ${size}`, async ({ page }) => {

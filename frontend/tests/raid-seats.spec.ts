@@ -210,7 +210,7 @@ test('the page of the order says how the seat is, without a queue nor stages', a
   await expect(seat).toContainText('Ana. Cruzada-Draenor invites you in the game');
   await expect(seat).toContainText(/Cancel for your goldUntil/);
   await expect(page.getByText('Seat Reserved')).toBeVisible();
-  for (const gone of ['Your order is in queue', 'Booster Assigned', 'Unassigned', 'Save as Favorite']) await expect(page.getByText(gone)).toHaveCount(0);
+  for (const gone of ['Not assigned yet', 'Booster Assigned', 'Unassigned', 'Save as Favorite']) await expect(page.getByText(gone)).toHaveCount(0);
 });
 
 test('a seat is cancelled in time, and its customer reads what comes back', async ({ page }) => {

@@ -318,7 +318,7 @@ test('what is answered is not waiting any more', async ({ page }) => {
   } });
   await expect(tab(page, 'Advertisers')).toContainText('1 pending');
 
-  await rows(page).first().click();
+  await rows(page).filter({ hasText: 'Advertiser 1' }).click();  // the number of the tab can come before the table
   await page.getByRole('dialog').getByRole('button', { name: 'Approve' }).click();
 
   await expect(tab(page, 'Advertisers')).toContainText('0 pending');
@@ -460,7 +460,7 @@ test('the card of Command Center opens the tab that has some', async ({ page }) 
 });
 
 for (const [width, height] of [[390, 844], [768, 1024], [1366, 768]]) {
-  test(`nothing goes over the edge at ${width} pixels`, async ({ page }) => {
+  test(`no figure of Revenue & Trends goes over the edge at ${width} pixels`, async ({ page }) => {
     await page.setViewportSize({ width, height });
     await trends(page, {
       '/analytics/customers': customers({ customers: 12_345, average_gold: 25_000_000, months: [{ month: `${THIS_YEAR - 1}-09`, customers: 125, came_back: 50, percent: 40 }] }),
@@ -470,13 +470,16 @@ for (const [width, height] of [[390, 844], [768, 1024], [1366, 768]]) {
       },
     });
     expect(await over(page)).toEqual([]);
-    for (const path of ['/admin/catalog/bundles', '/admin/catalog/services', '/admin/people/applications?tab=advertisers']) {
-      await page.unrouteAll();
-      await open(page, path, { user: ADMIN, answers: CATALOG });
-      await expect(page.getByRole('main').getByText({ bundles: BUNDLE.name, services: SERVICE.name }[path.split('/').pop()!] ?? 'Advertiser 1').first()).toBeVisible();
-      expect(await over(page), path).toEqual([]);
-      const game = page.getByRole('main').getByRole('combobox', { name: 'Game' });
-      if (path.includes('catalog')) expect((await game.boundingBox())!.width, path).toBeGreaterThan(100);  // it can be read
-    }
   });
+
+  for (const [path, says] of [['/admin/catalog/bundles', BUNDLE.name], ['/admin/catalog/services', SERVICE.name], ['/admin/people/applications?tab=advertisers', 'Advertiser 1']]) {
+    test(`nothing goes over the edge at ${width} pixels: ${path}`, async ({ page }) => {
+      await page.setViewportSize({ width, height });
+      await open(page, path, { user: ADMIN, answers: CATALOG });
+      await expect(page.getByRole('main').getByText(says).first()).toBeVisible();
+      expect(await over(page)).toEqual([]);
+      const game = page.getByRole('main').getByRole('combobox', { name: 'Game' });
+      if (path.includes('catalog')) expect((await game.boundingBox())!.width).toBeGreaterThan(100);  // it can be read
+    });
+  }
 }

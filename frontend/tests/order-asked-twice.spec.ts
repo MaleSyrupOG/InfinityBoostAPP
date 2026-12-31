@@ -187,8 +187,8 @@ for (const [name, form] of Object.entries(FORMS)) {
     expect(new Set(names).size).toBe(1);  // a refusal makes no order: its name is still free
   });
 
-  test(`${name} asks for the same order after the page is loaded again, until it is answered`, async ({ page }) => {
-    const answers = ['lost', 'made', 'lost', 'refused', 'made'] as const;
+  // The API says that the name is of an order that has gone on, and to load the page again: what comes after a refusal is another order too
+  for (const answers of [['lost', 'made', 'lost'], ['lost', 'refused', 'made']] as const) test(`${name} asks for the same order after the page is loaded again, until it is ${answers[1]}`, async ({ page }) => {
     const names = await open(page, form.path, [...answers], form.user);
     const isOrder = (request: Request) => request.method() === 'POST' && ORDERS.includes(new URL(request.url()).pathname);
 
@@ -202,8 +202,7 @@ for (const [name, form] of Object.entries(FORMS)) {
       await page.evaluate(() => new Promise(requestAnimationFrame));  // the page has read the answer
     }
 
-    // The API says that the name is of an order that has gone on, and to load the page again: that is another order.
-    expect(names.map((one) => names.indexOf(one))).toEqual([0, 0, 2, 2, 4]);
+    expect(names.map((one) => names.indexOf(one))).toEqual([0, 0, 2]);
   });
 
   const { change } = form;

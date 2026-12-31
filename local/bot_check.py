@@ -2594,9 +2594,11 @@ async def told_by(route, **which):
 
 
 async def check_dispute_with_balance():
-    """An order that gold and balance paid: its dispute gives back the two, and its customer reads how in Discord. It is cancelled after
-    that: the balance does not come twice, and the gold comes with the receipt of every cancelled order."""
-    api, part = bot.shared_api, 1_000
+    """An order that gold and balance paid: its dispute gives back the two, and its customer reads how in Discord, and whoever pays that there is
+    gold to give. It is cancelled after that: the balance does not come twice, and the gold comes with the receipt of every cancelled order."""
+    import webhook_handlers
+
+    api, part, alerts = bot.shared_api, 1_000, FakeChannel(60, "alerts")
     async with web_client() as web:
         (owner, page), (boss, _) = [await sign_in(web, one) for one in ("customer", "admin")]
 
@@ -2635,9 +2637,21 @@ async def check_dispute_with_balance():
             assert await to_give(number) == ("by_hand", gold)  # or in Transactions
             told, = await told_by("dispute-resolved", order_number=number)
             assert f"An admin gives you {gold:,}g in the game. {part:,}g of balance is in your account again." in told["for_customer"], told
+            opens = {"title": "Gold to Give Back", "url": f"/admin/payments/transactions?refund={number}"}
+            to_pay, = await told_by("admin-notice", **opens)
+            with patch.object(Config, "GUILD_ID", 1), patch.object(bot, "get_guild", return_value=FakeGuild([alerts])), \
+                    patch.object(Config, "SLA_ALERT_CHANNEL_ID", 60):
+                request = SimpleNamespace(headers={"X-Bot-Key": Config.BOT_API_KEY}, json=AsyncMock(return_value=to_pay))
+                assert b'"delivered": true' in (await webhook_handlers.handle_admin_notice(request)).body
+            said, = alerts.sent
+            assert said.content == f"<@&{Config.ADMIN_ROLE_ID}>" and f"{gold:,}g that a dispute gave back" in said.embed.description, said.embed.to_dict()
+            assert f"{opens['url']})" in str(said.embed.to_dict()), said.embed.to_dict()
+            bell = (await call(boss, "GET", "/notifications?page_size=100"))["notifications"]
+            assert [one["message"] for one in bell if one["url"] == opens["url"]] == [said.embed.description], bell
         finally:
             await cancel(number)
         assert await balance() == before
+        assert await told_by("admin-notice", **opens) == [to_pay]  # once
         order = await api.get_order(number)
         assert (order["refund"]["status"], order["refund"]["amount"]) == ("pending", gold), order
         assert await to_give(number) == ("receipt", gold)
@@ -2646,7 +2660,7 @@ async def check_dispute_with_balance():
         assert (await call(owner, "POST", f"/orders/{order['id']}/refund/confirm", code=back["code"]))["status"] == "refunded"
         assert (await api.get_order(number))["given_back"] == (await call(owner, "GET", f"/orders/lookup/{number}"))["given_back"] == gold
         assert await to_give(number) is None
-    print("OK a dispute gives back the gold and the balance of an order, once, and its customer reads how in Discord")
+    print("OK a dispute gives back the gold and the balance of an order, once, and its customer and whoever pays read it in Discord")
 
 
 async def check_deleted_account(friend, order_id):
