@@ -10,12 +10,12 @@ import discord
 
 from addon_text import FIELD, add_import_text
 from gold import OnceView
+from talk import NO_ANSWER
 from validation import as_text
 from wording import counted, in_utc
 
 MENU, MENUS = 25, 4  # the options of a menu of Discord, and how many go in a message with a row for the buttons
 TEXT = 4000  # Discord takes 4,096 in the text of a message
-SILENT = "The API does not answer. Please try again later."
 MARKS = {"done": "✅", "already": "☑️", "refused": "❌"}
 
 
@@ -62,7 +62,7 @@ def the_list(answer: dict) -> dict:
         len("\n".join(lines)) > FIELD for lines in (mails, left_out)) else []
     if answer["code"]:
         embed.add_field(name="What to Do", value="\n".join(f"{n}. {step}" for n, step in enumerate(answer["how"], 1)), inline=False)
-        code = add_import_text(embed, "Code", answer["code"], "ib_gold_list.txt")
+        code = add_import_text(embed, answer["code"], "ib_gold_list.txt")
         files += code.values()
     return {"embed": embed, **({"files": files} if files else {})}
 
@@ -78,7 +78,7 @@ class CopyButton(discord.ui.Button):
         await interaction.response.defer(ephemeral=True)
         answer = await self.api.hand_overs_by_mail(str(interaction.user.id), self.number)
         if not answer or "error" in answer:
-            await interaction.followup.send(answer["error"] if answer else SILENT, ephemeral=True)
+            await interaction.followup.send(answer["error"] if answer else NO_ANSWER, ephemeral=True)
             return
         await interaction.followup.send(**the_list(answer), ephemeral=True)
 
@@ -160,7 +160,7 @@ async def open_and_list(interaction: discord.Interaction, api, seen: dict) -> bo
         return False
     if not answer:
         await interaction.followup.send(
-            "The API does not answer, so they may be open already. Use `/payout-export` again: it says which ones are.", ephemeral=True)
+            "The server does not answer, so they may be open already. Use `/payout-export` again: it says which ones are.", ephemeral=True)
         return True
     await interaction.followup.send(**the_list(answer), ephemeral=True)
     return True
@@ -246,7 +246,7 @@ class ArrivedView(OnceView):
             return False
         if not answer:
             await interaction.followup.send(
-                "The API did not answer, so some may be written down already. Use `/admin arrived` again with the same code: it says which ones "
+                "The server does not answer, so some may be written down already. Use `/admin arrived` again with the same code: it says which ones "
                 "are.", ephemeral=True)
             return True
         await interaction.followup.send(**what_was_said("Gold Written Down", answer, "order_number"), ephemeral=True)

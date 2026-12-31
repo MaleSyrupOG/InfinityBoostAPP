@@ -12,10 +12,11 @@ from cogs.base import server
 from cogs.notices import call_admins, call_admins_in_their_channel, notice_message, send_private
 from cogs.orders import how_its_payment_is
 from config import Config
+from pages import add_page
 from ticket_access import kind_of_ticket, order_ticket, saved_channel, take_out
 from validation import as_text
 from views import FeedbackView, PayoutConfirmView, PayoutShowView, payout_embed, receipt_embed
-from wording import counted
+from wording import counted, lasted
 
 logger = logging.getLogger(__name__)
 
@@ -89,24 +90,12 @@ async def handle_order_complete(request):
             if not _validate_discord_id(customer_discord_id):
                 logger.warning("[Webhook] Invalid customer_discord_id: %s", customer_discord_id)
                 return web.json_response({"error": "Invalid customer_discord_id"}, status=400)
+            whom = "the team did: what you write counts for everybody in it" if data.get("team") else "your booster did"
             embed = discord.Embed(
-                title=f"{looks.ORDER['completed'].icon} Order Completed!",
-                description=f"Your order **{order_number}** has been completed successfully!",
-                color=looks.ORDER["completed"].color
+                **looks.heading("completed", "Order Completed"),
+                description=f"Your order **{order_number}** is completed. Thank you for choosing us. Tell us how {whom}.",
             )
             embed.add_field(name="Service", value=as_text(service_name or looks.CUSTOM_ORDER), inline=True)
-            embed.add_field(
-                name="Thank You!",
-                value="Thank you for using our boosting service. We hope you're satisfied with the results!",
-                inline=False
-            )
-            rate = "review the team. Your review counts for everybody in it" if data.get("team") else "review your booster"
-            embed.add_field(
-                name=f"\u2b50 {looks.LEAVE_A_REVIEW}",
-                value=f"We'd love to hear about your experience! Click the button below to {rate}.",
-                inline=False
-            )
-            embed.set_footer(text="Your review helps us improve!")
             delivered = await _send_private(customer_discord_id, embed=embed, view=FeedbackView(order_number))
 
         # Transition ticket to payout phase: remove customer, keep channel for booster + admin
@@ -116,7 +105,7 @@ async def handle_order_complete(request):
                 if channel:
                     try:
                         # Remove customer access (payout details are admin + booster only)
-                        access = "Customer access has been removed."
+                        access = "Its customer does not read this ticket any more."
                         if customer_discord_id and _validate_discord_id(customer_discord_id):
                             try:
                                 await take_out(
@@ -128,18 +117,10 @@ async def handle_order_complete(request):
                                 logger.error("[Webhook] Could not remove the customer from ticket %s: %s", order_number, e)
                                 access = "\u26a0\ufe0f The customer can still read this ticket: an admin has to remove them."
 
-                        # Post phase transition embed
-                        phase_embed = discord.Embed(
-                            title=f"{looks.ORDER['completed'].icon} Order Completed \u2014 Payout Phase",
-                            description=(
-                                f"Order **{order_number}** has been completed.\n\n"
-                                f"{access} This ticket will remain open "
-                                "for payout coordination between admin and booster(s).\n\n"
-                                "The ticket will be deleted once all payouts are confirmed."
-                            ),
-                            color=looks.ORDER["completed"].color
-                        )
-                        await channel.send(embed=phase_embed)
+                        await channel.send(embed=discord.Embed(
+                            **looks.heading("completed", "Order Completed"),
+                            description=f"Order **{order_number}** is completed. {access} It stays until everybody is paid, and then it is deleted.",
+                        ))
                     except discord.HTTPException as e:
                         logger.error("[Webhook] Error transitioning ticket to payout phase: %s", e)
                     break
@@ -267,16 +248,11 @@ async def handle_booster_payout(request):
         if not _validate_discord_id(booster_discord_id):
             logger.warning("[Webhook] Invalid booster_discord_id: %s", booster_discord_id)
             return web.json_response({"error": "Invalid booster_discord_id"}, status=400)
-        embed = discord.Embed(
-            title="Payout Received!",
-            description=f"You've been paid for order **{order_number}**",
-            color=discord.Color.gold()
-        )
+        embed = discord.Embed(**looks.heading("payout_started", "Payout Received"), description=f"You have been paid for order **{order_number}**.")
         embed.add_field(name="Amount", value=f"{gold_amount:,}g", inline=True)
         embed.add_field(name="Sent To", value=as_text(f"{character_received}-{realm_received}"), inline=True)
         if service_name:
             embed.add_field(name="Service", value=as_text(service_name), inline=True)
-        embed.set_footer(text="Thank you for boosting with Infinity Boost!")
         return web.json_response({"success": True, "delivered": await _send_private(booster_discord_id, embed=embed)})
     except (json.JSONDecodeError, KeyError, ValueError) as e:
         logger.warning("[Webhook] Booster payout bad payload: %s", e)
@@ -501,9 +477,9 @@ async def handle_new_review(request):
         stars = "\u2605" * rating + "\u2606" * (5 - rating)
 
         embed = discord.Embed(
-            title="New Review Received!",
-            description=f"Your team received a review for order **{order_number}**. It counts for each of you."
-            if data.get("team") else f"You received a review for order **{order_number}**",
+            title=f"{looks.of_notice('review')[0]} New Review",
+            description=f"Your team has a review of order **{order_number}**. It counts for each of you."
+            if data.get("team") else f"You have a review of order **{order_number}**.",
             color=discord.Color.gold() if rating >= 4 else discord.Color.orange() if rating >= 3 else discord.Color.red()
         )
         embed.add_field(name="Overall Rating", value=stars, inline=True)
@@ -562,6 +538,8 @@ async def handle_tracking_update(request):
         customer_discord_id = data.get("customer_discord_id")
         order_number = data.get("order_number")
         step_name = data.get("step_name")
+        icon = next((icon for name, icon in looks.STAGES.values() if name == step_name), looks.of_notice("progress_update")[0])
+        new_stage = {"title": f"{icon} New Stage: {step_name}", "color": looks.ORDER["in_progress"].color}
         step_order = data.get("step_order", 0)
         total_steps = data["total_steps"]
 
@@ -570,12 +548,9 @@ async def handle_tracking_update(request):
         # First its ticket: it shows every stage, also when the customer cannot be told.
         channel = _ticket(data.get("channel_id"))
         if channel:
-            track_embed = discord.Embed(
-                title="\U0001f4cd Tracking Update", description="Order status has been updated!", color=discord.Color.blue(),
-            )
+            track_embed = discord.Embed(**new_stage)
             track_embed.add_field(name="Order", value=order_number, inline=True)
-            track_embed.add_field(name="Current Step", value=step_name, inline=True)
-            track_embed.set_footer(text=f"Updated by {data.get('moved_by') or 'an admin'}")
+            track_embed.set_footer(text=f"By {data.get('moved_by') or 'an admin'}")
             try:
                 await channel.send(embed=track_embed)
             except discord.HTTPException as e:
@@ -589,19 +564,17 @@ async def handle_tracking_update(request):
             return web.json_response({"error": "Invalid customer_discord_id"}, status=400)
 
         embed = discord.Embed(
-            title="Order Progress Update",
-            description=f"Your order **{order_number}** has been updated!",
-            color=discord.Color.blue()
+            **new_stage, description=f"Order **{order_number}**\n{data.get('step_description') or ''}".strip(),
         )
         embed.add_field(name="Service", value=as_text(data.get("service_name") or looks.CUSTOM_ORDER), inline=True)
-        embed.add_field(name="Booster", value=as_text(data.get("booster_name") or "N/A"), inline=True)
-        embed.add_field(name="Current Step", value=f"**{step_name}**\n{data.get('step_description') or ''}".strip(), inline=False)
+        if data.get("booster_name"):
+            embed.add_field(name="Booster", value=as_text(data["booster_name"]), inline=True)
         embed.add_field(
             name=f"Progress ({step_order}/{total_steps})",
             value=f"`{chr(0x2593) * step_order}{chr(0x2591) * (total_steps - step_order)}`",
             inline=False
         )
-        embed.set_footer(text="Track live progress on your order page!")
+        add_page(embed, f"/lookup?order={order_number}")
         return web.json_response({"success": True, "delivered": await _send_private(customer_discord_id, embed=embed)})
     except (json.JSONDecodeError, KeyError, ValueError) as e:
         logger.warning("[Webhook] Tracking update bad payload: %s", e)
@@ -624,7 +597,7 @@ async def handle_admin_notice(request):
         data = await request.json()
         ticket, kept = data["ticket"], _bot.get_cog("NoticesCog") if data.get("notice_id") else None
         told = await kept.say(data) if kept else bool(ticket) and await call_admins(
-            _ticket(ticket["channel_id"]), data, ticket["message"], "For the Admins", "Open it on the website",
+            _ticket(ticket["channel_id"]), data, ticket["message"], "For the admins: {}",
         ) or await call_admins_in_their_channel(guild, data)
     except (json.JSONDecodeError, KeyError, TypeError) as e:
         logger.warning("[Webhook] Admin notice bad payload: %s", e)
@@ -773,7 +746,7 @@ async def handle_dispute_created(request):
                 url=_dispute_page(dispute_id),
             )
             embed.add_field(name="Order", value=order_number, inline=True)
-            embed.add_field(name="Category", value=category.replace("_", " ").title(), inline=True)
+            embed.add_field(name="Category", value=looks.DISPUTE_CATEGORIES.get(category, looks.DISPUTE_CATEGORIES["other"]), inline=True)
 
             if service_name:
                 embed.add_field(name="Service", value=as_text(service_name), inline=True)
@@ -805,8 +778,7 @@ async def handle_dispute_created(request):
             if ping_parts:
                 await channel.send(
                     f"{' '.join(ping_parts)}\n\n"
-                    "A new dispute has been opened. An admin will review this shortly.\n"
-                    "Please provide any additional information or evidence that may help resolve this issue."
+                    "This is a new dispute, and an admin looks at it. Write here what can help to settle it, or add a picture."
                 )
 
             logger.info("[Webhook] Created dispute ticket for %s: <#%s>", order_number, channel.id)
@@ -975,11 +947,13 @@ async def handle_dispute_resolved(request):
 
         ended, color = looks.DISPUTE_END.get(resolution_type, (resolution_type, discord.Color.greyple()))
 
-        def told(title: str, what: str, *, refund: bool = True, amount: bool = True) -> discord.Embed:
+        def told(title: str, what: str, *, amount: bool = True) -> discord.Embed:
             """The end of the dispute for one of them. The explanation is in the description: a field takes a quarter of it."""
-            embed = discord.Embed(title=title, description=_cut(f"{what}\n\n{resolution_notes}", 4096, page), color=color, url=page)
-            embed.add_field(name="Resolution" if refund else "Action", value=ended, inline=True)
-            if refund and refund_amount and amount:
+            embed = discord.Embed(
+                **{**looks.heading("dispute_resolved", title), "color": color}, description=_cut(f"{what}\n\n{resolution_notes}", 4096, page), url=page,
+            )
+            embed.add_field(name="Resolution", value=ended, inline=True)
+            if refund_amount and amount:
                 embed.add_field(name="Refund Amount", value=f"{refund_amount:,}g", inline=True)
             return embed
 
@@ -993,19 +967,18 @@ async def handle_dispute_resolved(request):
             )
             if for_customer:
                 customer_embed.add_field(name="Refund", value=_cut(for_customer, 1024, page), inline=False)
-            customer_embed.set_footer(text="Thank you for your patience.")
             delivered = await _send_private(customer_discord_id, embed=customer_embed)
 
-        # The booster only if there is a penalty
-        if booster_discord_id and resolution_type in ("booster_warning", "booster_suspended"):
+        # The booster only if it is against them: with the words of the bell (PENALTIES in the backend)
+        if booster_discord_id and resolution_type == "booster_warning":
             if not _validate_discord_id(booster_discord_id):
                 logger.warning("[Webhook] Invalid booster_discord_id: %s", booster_discord_id)
             else:
-                booster_embed = told(
-                    "Dispute Resolution - Action Taken",
-                    f"A dispute for order **{order_number}** has resulted in action against your account.", refund=False,
+                ends = "If you do not agree, tell us with `/ticket`."
+                booster_embed = discord.Embed(
+                    **looks.heading("warning", "You Have a Warning"), url=page,
+                    description=_cut(f"It comes from the dispute about order **{order_number}**.\n\n{resolution_notes}", 4000, page) + f"\n\n{ends}",
                 )
-                booster_embed.set_footer(text="Please review our guidelines to avoid future issues.")
                 delivered = await _send_private(booster_discord_id, embed=booster_embed) and delivered
 
         # Handle the ticket channel
@@ -1071,7 +1044,7 @@ async def handle_payment_initiated(request):
             logger.warning("[Webhook] Invalid booster_discord_id: %s", booster_discord_id)
             return web.json_response({"error": "Invalid booster_discord_id"}, status=400)
 
-        # Build payout embed (shared between the DM and the ticket of an order for one booster)
+        # Shared between the DM and the ticket of an order for one booster
         embed = payout_embed("The gold of your payout has been sent.", amount, payment_code, order_numbers)
 
         # Post in order ticket channel(s) with confirm button (pinned to Config.GUILD_ID)
@@ -1090,10 +1063,9 @@ async def handle_payment_initiated(request):
                     await channel.send(
                         f"<@{booster_discord_id}>",
                         embed=discord.Embed(
-                            title="\U0001f4b0 Payout Sent",
+                            **looks.heading("payout_started", "Payout Sent"),
                             description=f"The gold of your payout has been sent, <@{booster_discord_id}>. "
                                         "Only you can see its amount and its code: they are in your private messages and here.",
-                            color=0xFFD700,
                         ),
                         view=PayoutShowView(data["payment_id"], booster_discord_id),
                     )
@@ -1103,8 +1075,8 @@ async def handle_payment_initiated(request):
                 try:
                     ticket_embed = embed.copy()
                     ticket_embed.add_field(
-                        name="Confirm Receipt",
-                        value=f"<@{booster_discord_id}> \u2014 Click the button below or use `/confirm-payout {payment_code}` after receiving gold.",
+                        name="Confirm Payout",
+                        value=f"<@{booster_discord_id}> Once you have the gold, press the button, or use `/confirm-payout {payment_code}`.",
                         inline=False,
                     )
                     view = PayoutConfirmView(payment_code, booster_discord_id)
@@ -1118,11 +1090,9 @@ async def handle_payment_initiated(request):
         # Also send DM to booster
         dm_embed = embed.copy()
         dm_embed.add_field(
-            name="Confirm Receipt",
-            value=f"After receiving the gold, use `/confirm-payout {payment_code}` in Discord or confirm it in "
-                  f"[Earnings]({Config.FRONTEND_URL}/booster/earnings).",
-            inline=False,
+            name="Confirm Payout", value=f"Once you have the gold, use `/confirm-payout {payment_code}`, or confirm it on the website.", inline=False,
         )
+        add_page(dm_embed, "/booster/earnings")
         return web.json_response({"success": True, "delivered": await _send_private(booster_discord_id, embed=dm_embed)})
 
     except (json.JSONDecodeError, KeyError, ValueError) as e:
@@ -1176,20 +1146,15 @@ async def handle_payment_confirmed(request):
                 logger.warning("[Webhook] No ticket channel found for order %s (confirmation)", order_num)
 
         # Send DM to booster
-        embed = discord.Embed(
-            title="\u2705 Payout Confirmed!",
-            description="Your payout has been verified and recorded.",
-            color=discord.Color.green()
-        )
+        embed = discord.Embed(**looks.heading("payout_confirmed", "Payout Confirmed"), description="Your payout is confirmed.")
         embed.add_field(name="Amount", value=f"{amount:,}g", inline=True)
         embed.add_field(name="Payout Code", value=f"`{payment_code}`", inline=True)
         if order_numbers:
             embed.add_field(
                 name="Orders",
-                value=", ".join(order_numbers) if len(order_numbers) <= 5 else f"{len(order_numbers)} orders",
+                value=", ".join(order_numbers) if len(order_numbers) <= 5 else counted(len(order_numbers), "order"),
                 inline=False
             )
-        embed.set_footer(text="Thank you for boosting with Infinity Boost!")
         delivered = await _send_private(booster_discord_id, embed=embed)
 
         return web.json_response({"success": True, "delivered": delivered})
@@ -1226,14 +1191,11 @@ async def handle_payout_confirmed_admin(request):
             return web.json_response({"error": "Invalid admin_discord_id"}, status=400)
 
         embed = discord.Embed(
-            title="Payout Confirmed by Booster",
-            description="A booster has confirmed receipt of their payout.",
-            color=discord.Color.green(),
+            **looks.heading("payout_confirmed", "Payout Confirmed"), description=f"Its booster has confirmed the gold of {counted(orders_updated, 'order')}.",
         )
         embed.add_field(name="Booster", value=as_text(booster_name), inline=True)
         embed.add_field(name="Amount", value=f"{amount:,}g", inline=True)
         embed.add_field(name="Payout Code", value=f"`{payment_code}`", inline=True)
-        embed.add_field(name="Orders Updated", value=str(orders_updated), inline=True)
         delivered = await _send_private(admin_discord_id, embed=embed)
 
         return web.json_response({"success": True, "delivered": delivered})
@@ -1270,18 +1232,13 @@ async def handle_payment_stale(request):
                 logger.warning("[Webhook] Invalid booster_discord_id: %s", booster_discord_id)
                 return web.json_response({"error": "Invalid booster_discord_id"}, status=400)
             embed = discord.Embed(
-                title="Payout Awaiting Confirmation",
-                description="You have a payout that waits for you to confirm it.",
-                color=0xFFA500,
+                **looks.heading("payout_waits", "Payout Awaiting Confirmation"),
+                description="Do you have the gold of this payout? Confirm it with `/confirm-payout`, or on the website.",
             )
             embed.add_field(name="Amount", value=f"{amount:,}g", inline=True)
             embed.add_field(name="Payout Code", value=f"`{payment_code}`", inline=True)
-            embed.add_field(name="Waiting", value=counted(round(hours_stale), "hour"), inline=True)
-            embed.add_field(
-                name="Action Required",
-                value=f"Use `/confirm-payout` in Discord or confirm it in [Earnings]({Config.FRONTEND_URL}/booster/earnings).",
-                inline=False,
-            )
+            embed.add_field(name="Waiting", value=lasted(hours_stale * 60), inline=True)
+            add_page(embed, "/booster/earnings")
             delivered = await _send_private(booster_discord_id, embed=embed)
 
         # DM admin alert
@@ -1290,14 +1247,14 @@ async def handle_payment_stale(request):
                 logger.warning("[Webhook] Invalid admin_discord_id: %s", admin_discord_id)
             else:
                 embed = discord.Embed(
-                    title="Payout Not Confirmed Yet",
-                    description="A payout has been waiting for its booster to confirm it.",
-                    color=0xFFA500,
+                    **looks.heading("payout_waits", "Payout Awaiting Confirmation"),
+                    description="Its booster has not said that they have the gold. Ask them, or see if it arrived.",
                 )
                 embed.add_field(name="Booster", value=as_text(booster_name), inline=True)
                 embed.add_field(name="Amount", value=f"{amount:,}g", inline=True)
                 embed.add_field(name="Payout Code", value=f"`{payment_code}`", inline=True)
-                embed.add_field(name="Waiting", value=counted(round(hours_stale), "hour"), inline=True)
+                embed.add_field(name="Waiting", value=lasted(hours_stale * 60), inline=True)
+                add_page(embed, "/admin/payments/booster")
                 delivered = await _send_private(admin_discord_id, embed=embed) and delivered
 
         return web.json_response({"success": True, "delivered": delivered})
@@ -1332,23 +1289,15 @@ async def handle_payment_flagged(request):
                 logger.warning("[Webhook] Invalid admin_discord_id: %s", admin_discord_id)
                 return web.json_response({"error": "Invalid admin_discord_id"}, status=400)
             embed = discord.Embed(
-                title=f"Payout: {looks.WRONG_AMOUNT['button']}",
-                description="A booster says that the amount of a payout is wrong.",
-                color=discord.Color.red(),
+                **looks.heading("payout_wrong", f"Payout: {looks.WRONG_AMOUNT['button']}"),
+                description="The gold was sent, so the payout cannot be cancelled any more. Talk to the booster and, if gold is missing, send the "
+                            "difference. They confirm it when it is right.",
             )
             embed.add_field(name="Booster", value=as_text(booster_name), inline=True)
             embed.add_field(name="Amount", value=f"{amount:,}g", inline=True)
             embed.add_field(name="Payout Code", value=f"`{payment_code}`", inline=True)
             embed.add_field(name="Reason", value=as_text(reason, FIELD), inline=False)
-            embed.add_field(
-                name="Action",
-                value=(
-                    "The gold was sent, so the payout cannot be cancelled any more: talk to the booster and, if gold is "
-                    "missing, send the difference. They confirm it when it is right. "
-                    f"It is marked in [Booster Payouts]({Config.FRONTEND_URL}/admin/payments/booster)."
-                ),
-                inline=False,
-            )
+            add_page(embed, "/admin/payments/booster")
             delivered = await _send_private(admin_discord_id, embed=embed)
 
         return web.json_response({"success": True, "delivered": delivered})
@@ -1512,7 +1461,7 @@ async def handle_sla_alert(request):
             else:
                 embed = discord.Embed(title=heading, description=as_text(for_booster), color=look.color)
                 embed.add_field(name="Service", value=service, inline=True)
-                embed.add_field(name="On the Website", value=f"[My Orders]({Config.FRONTEND_URL}/booster/orders)", inline=False)
+                add_page(embed, "/booster/orders")
                 delivered = await _send_private(booster_discord_id, embed=embed)
 
         # The channel of the alerts of the admins
@@ -1529,8 +1478,8 @@ async def handle_sla_alert(request):
                     embed.add_field(name="Service", value=service, inline=True)
                     if booster_name:
                         embed.add_field(name="Booster", value=as_text(booster_name), inline=True)
-                    if data.get("frontend_url"):
-                        embed.add_field(name="On the Website", value=f"[The page of the order]({data['frontend_url']})", inline=False)
+                    if data.get("order_id"):
+                        add_page(embed, f"/admin/orders/{data['order_id']}")
 
                     # Mention admin role for visibility
                     await channel.send(content=f"<@&{Config.ADMIN_ROLE_ID}>" if Config.ADMIN_ROLE_ID else None, embed=embed)
@@ -1562,7 +1511,7 @@ async def handle_stuck_order(request):
         service = as_text(data.get("service_name") or looks.CUSTOM_ORDER)
         hours_stuck = data.get("hours_stuck", 0)
         status = data.get("status")
-        reason = data.get("reason", "Order stuck")
+        reason = data.get("reason") or "Nobody has said why"
 
         if not order_number or not status:
             return web.json_response({"error": "Missing required fields: order_number, status"}, status=400)
@@ -1570,16 +1519,15 @@ async def handle_stuck_order(request):
         logger.info("[STUCK] Alert for %s: %s (%.1fh)", order_number, status, hours_stuck)
 
         embed = discord.Embed(
-            title="Stuck Order Detected",
-            description=f"Order **{order_number}** appears stuck in **{looks.of(status).name}**.",
-            color=discord.Color.red(),
+            **looks.heading("stuck", f"Order {order_number} Is Stuck"),
+            description=f"It has been **{looks.of(status).name}** for too long. {looks.STUCK.get(status) or as_text(reason, FIELD)}.",
         )
         embed.add_field(name="Service", value=service, inline=True)
-        embed.add_field(name="Status", value=f"{looks.of(status).icon} {looks.of(status).name}", inline=True)
-        embed.add_field(name="Time Stuck", value=f"{hours_stuck:.1f} hours", inline=True)
-        embed.add_field(name="Reason", value=as_text(reason, FIELD), inline=False)
+        embed.add_field(name="Stuck For", value=lasted(hours_stuck * 60), inline=True)
         if booster_name:
             embed.add_field(name="Booster", value=as_text(booster_name), inline=True)
+        if data.get("order_id"):
+            add_page(embed, f"/admin/orders/{data['order_id']}")
 
         # Post to admin SLA alert channel
         sla_channel_id = Config.alerts_channel_id()
@@ -1598,12 +1546,15 @@ async def handle_stuck_order(request):
             if not _validate_discord_id(booster_discord_id):
                 logger.warning("[Webhook] Invalid booster_discord_id: %s", booster_discord_id)
                 return web.json_response({"error": "Invalid booster_discord_id"}, status=400)
-            dm_embed = discord.Embed(
-                title="Order Needs Attention",
-                description=f"Your order **{order_number}** ({service}) hasn't had progress updates. Please check in.",
-                color=discord.Color.orange(),
+            # What takes it out of there. A progress update does not: the time runs until its stage changes
+            now = (
+                f"It has waited for {lasted(hours_stuck * 60)} to start. Start it on the website or, if you lead a team, with `/start` in its ticket once "
+                "every place is taken." if status == "confirmed" else
+                f"Its stage has not changed for {lasted(hours_stuck * 60)}. Say which one it is at with `/booster track`, or on the website."
             )
-            dm_embed.add_field(name="Time Since Update", value=f"{hours_stuck:.1f} hours", inline=True)
+            dm_embed = discord.Embed(**looks.heading("stuck", f"How Is Order {order_number} Going?"), description=now)
+            dm_embed.add_field(name="Service", value=service, inline=True)
+            add_page(dm_embed, "/booster/orders")
             delivered = await _send_private(booster_discord_id, embed=dm_embed)
 
         return web.json_response({"success": True, "delivered": delivered})
@@ -1626,23 +1577,18 @@ async def handle_recovery_scan(request):
         data = await request.json()
         flagged_count = data.get("flagged_count", 0)
         breakdown = data.get("breakdown", {})
-        message = data.get("message", "Recovery scan completed.")
+        message = data["message"]
 
         logger.info("[RECOVERY] Scan results: %d flagged orders", flagged_count)
 
         if flagged_count == 0:
             return web.json_response({"success": True, "message": "No issues found"})
 
-        embed = discord.Embed(
-            title="Startup Recovery Scan",
-            description=as_text(message),
-            color=discord.Color.dark_orange(),
-        )
-        embed.add_field(name="Total Flagged", value=str(flagged_count), inline=True)
+        embed = discord.Embed(**looks.heading("stuck", "Orders That Have Not Moved"), description=as_text(message))
         for status_name, count in breakdown.items():
             if count > 0:
                 embed.add_field(name=looks.of(status_name).name, value=str(count), inline=True)
-        embed.set_footer(text="Review flagged orders in the admin panel")
+        add_page(embed, "/admin/orders")
 
         sla_channel_id = Config.alerts_channel_id()
         try:
@@ -1679,17 +1625,11 @@ async def handle_review_reminder(request):
         delivered = False
         if _validate_discord_id(customer_discord_id):
             embed = discord.Embed(
-                title="How was your boost?",
-                description=f"Your order **{order_number}** was completed recently. We'd love to read your review!",
-                color=discord.Color.blue()
+                **looks.heading("review", "How Was Your Boost?"),
+                description=f"Your order **{order_number}** is completed. Your review helps the other customers and our boosters.",
             )
             embed.add_field(name="Service", value=service, inline=True)
-            embed.add_field(
-                name="Share Your Experience",
-                value="Your review helps other customers and our boosters improve.",
-                inline=False
-            )
-            embed.set_footer(text="This is a one-time reminder. No further messages will be sent about this order.")
+            embed.set_footer(text="We do not ask again about this order.")
             delivered = await _send_private(customer_discord_id, embed=embed, view=FeedbackView(order_number))
 
         return web.json_response({"success": True, "delivered": delivered})

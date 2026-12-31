@@ -1,6 +1,6 @@
 """Order, roster, and whisper export cog for addon integration.
 
-Generates [IBOrder:1], [IBRoster:1], [IBWhisper:1] encoded strings
+Generates [IBOrder:1], [IBRoster:1], [IBWhisper:1] codes
 from orders and from the runs of a raid. Several of them go at once, each character once.
 """
 
@@ -13,8 +13,8 @@ from urllib.parse import quote
 import aiohttp
 import discord
 from addon_codes import addon_code
-from addon_text import FIELD, WHICH, add_import_text
-from cogs.base import BaseCog, has_admin_role
+from addon_text import FIELD, WHICH, add_code
+from cogs.base import BaseCog, RoleNeeded, has_admin_role
 from discord import app_commands
 
 import looks
@@ -96,9 +96,9 @@ class OneRegion:
         return f"{number} is in {region.upper()} and {self.first[0]} in {self.first[1].upper()}: export it apart"
 
     @property
-    def in_wow(self) -> str:
+    def region(self) -> str | None:
         """Where the text is pasted: the addon does not know where its names are."""
-        return f"In WoW, in {self.first[1].upper()}" if self.first else "In WoW"
+        return self.first and self.first[1]
 
 
 def _listed(names: list[str], limit: int = FIELD, each: int = 40) -> str:
@@ -206,14 +206,14 @@ class OrderExportCog(BaseCog):
 
     @app_commands.command(
         name="order-export",
-        description="Export order data for addon (Group Inviter + Whisper). Supports multiple orders, and raid runs.",
+        description="Get the code that invites and whispers everybody of some orders or raid runs with the addon",
     )
     @app_commands.checks.cooldown(2, 15.0)
     @app_commands.describe(orders=WHICH)
     @app_commands.guild_only()
     async def order_export(self, interaction: discord.Interaction, orders: str):
         if not self._is_team_member(interaction.user):
-            await interaction.response.send_message("You need the Booster or the Advertiser role to use this command.", ephemeral=True)
+            await interaction.response.send_message(str(RoleNeeded("Booster or the Advertiser")), ephemeral=True)
             return
 
         await interaction.response.defer(ephemeral=True)
@@ -298,13 +298,13 @@ class OrderExportCog(BaseCog):
         }
         encoded = addon_code("IBOrder", payload)
 
-        embed = discord.Embed(title="Order Export", color=discord.Color.blue())
+        embed = discord.Embed(title="Orders for the Addon", color=discord.Color.blue())
         embed.add_field(
             name="Orders",
             value=_listed(order_numbers[:10]) + ("..." if len(order_numbers) > 10 else ""),
             inline=False,
         )
-        embed.add_field(name="Buyers", value=str(len(all_buyers)), inline=True)
+        embed.add_field(name="Customers", value=str(len(all_buyers)), inline=True)
         embed.add_field(name="Boosters", value=str(len(all_boosters)), inline=True)
         if without_character:
             embed.add_field(name="Without a Character", value=_listed(without_character), inline=False)
@@ -312,9 +312,8 @@ class OrderExportCog(BaseCog):
             embed.add_field(name="Not Exported", value=_listed(over, each=300), inline=False)
         if not_found:
             embed.add_field(name="Not Found", value=_listed(not_found), inline=False)
-        embed.add_field(name="Import", value=f"{place.in_wow}: `/ib order` and paste below.", inline=False)
 
-        attached = add_import_text(embed, "String", encoded, "ib_order.txt")
+        attached = add_code(embed, "/ib order", encoded, "ib_order.txt", place.region)
         await interaction.followup.send(embed=embed, ephemeral=True, **attached)
 
     # ------------------------------------------------------------------
@@ -323,14 +322,14 @@ class OrderExportCog(BaseCog):
 
     @app_commands.command(
         name="roster-export",
-        description="Export booster roster for addon Group Inviter. Supports multiple orders, and raid runs.",
+        description="Get the code of the roster of some orders or raid runs for the addon",
     )
     @app_commands.checks.cooldown(2, 15.0)
     @app_commands.describe(orders=WHICH)
     @app_commands.guild_only()
     async def roster_export(self, interaction: discord.Interaction, orders: str):
         if not self._is_team_member(interaction.user):
-            await interaction.response.send_message("You need the Booster or the Advertiser role to use this command.", ephemeral=True)
+            await interaction.response.send_message(str(RoleNeeded("Booster or the Advertiser")), ephemeral=True)
             return
 
         await interaction.response.defer(ephemeral=True)
@@ -404,8 +403,8 @@ class OrderExportCog(BaseCog):
 
         if unlinked:
             await interaction.followup.send(
-                "Cannot export roster. Unlinked boosters: " + _listed(unlinked, 1800) +
-                "\nThey need to run `/link-character` first.",
+                f"Nothing was exported: these boosters have no character. {_listed(unlinked, 1800)}\n"
+                "Each one links theirs with `/link-character`.",
                 ephemeral=True,
             )
             return
@@ -422,7 +421,7 @@ class OrderExportCog(BaseCog):
         }
         encoded = addon_code("IBRoster", payload)
 
-        embed = discord.Embed(title="Roster Export", color=discord.Color.green())
+        embed = discord.Embed(title="Roster for the Addon", color=discord.Color.green())
         embed.add_field(
             name="Orders",
             value=_listed(order_numbers[:10]) + ("..." if len(order_numbers) > 10 else ""),
@@ -435,9 +434,8 @@ class OrderExportCog(BaseCog):
             embed.add_field(name="Not Exported", value=_listed(over, each=300), inline=False)
         if not_found:
             embed.add_field(name="Not Found", value=_listed(not_found), inline=False)
-        embed.add_field(name="Import", value=f"{place.in_wow}: `/ib roster`", inline=False)
 
-        attached = add_import_text(embed, "String", encoded, "ib_roster.txt")
+        attached = add_code(embed, "/ib roster", encoded, "ib_roster.txt", place.region)
         await interaction.followup.send(embed=embed, ephemeral=True, **attached)
 
     # ------------------------------------------------------------------
@@ -446,14 +444,14 @@ class OrderExportCog(BaseCog):
 
     @app_commands.command(
         name="whisper-export",
-        description="Export whisper templates for addon Buyer Whisperer. Supports multiple orders, and raid runs.",
+        description="Get the code that whispers to the customers of some orders or raid runs with the addon",
     )
     @app_commands.checks.cooldown(2, 15.0)
     @app_commands.describe(orders=WHICH)
     @app_commands.guild_only()
     async def whisper_export(self, interaction: discord.Interaction, orders: str):
         if not self._is_team_member(interaction.user):
-            await interaction.response.send_message("You need the Booster or the Advertiser role to use this command.", ephemeral=True)
+            await interaction.response.send_message(str(RoleNeeded("Booster or the Advertiser")), ephemeral=True)
             return
 
         await interaction.response.defer(ephemeral=True)
@@ -504,7 +502,7 @@ class OrderExportCog(BaseCog):
             targets.setdefault(_key(buyer), whisper)
 
         if not targets:
-            msg = "No whisper targets found."
+            msg = "There is no customer to whisper to."
             if no_customers:
                 msg += f" {_listed(no_customers, 300)} {'has' if len(no_customers) == 1 else 'have'} no customers yet."
             if over:
@@ -517,20 +515,19 @@ class OrderExportCog(BaseCog):
         payload = {"version": 1, "targets": list(targets.values())}
         encoded = addon_code("IBWhisper", payload)
 
-        embed = discord.Embed(title="Whisper Export", color=discord.Color.purple())
+        embed = discord.Embed(title="Whispers for the Addon", color=discord.Color.purple())
         embed.add_field(
             name="Orders",
             value=_listed(order_numbers[:10]) + ("..." if len(order_numbers) > 10 else ""),
             inline=False,
         )
-        embed.add_field(name="Targets", value=str(len(targets)), inline=True)
+        embed.add_field(name="Customers", value=str(len(targets)), inline=True)
         if over:
             embed.add_field(name="Not Exported", value=_listed(over, each=300), inline=False)
         if not_found:
             embed.add_field(name="Not Found", value=_listed(not_found), inline=False)
-        embed.add_field(name="Import", value=f"{place.in_wow}: `/ib import` and paste below.", inline=False)
 
-        attached = add_import_text(embed, "String", encoded, "ib_whisper.txt")
+        attached = add_code(embed, "/ib import", encoded, "ib_whisper.txt", place.region)
         await interaction.followup.send(embed=embed, ephemeral=True, **attached)
 
 

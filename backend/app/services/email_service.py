@@ -224,13 +224,13 @@ def send_order_status_update(
             "color": "#3b82f6"
         },
         "in_progress": {
-            "title": "Boost Started!",
-            "message": "Great news! A booster has started working on your order.",
+            "title": "Boost Started",
+            "message": "A booster has started working on your order.",
             "color": "#8b5cf6"
         },
         "completed": {
-            "title": "Order Completed!",
-            "message": "Your boost has been completed successfully. Thank you for choosing Infinity Boost!",
+            "title": "Order Completed",
+            "message": "Your boost has been completed. Thank you for choosing Infinity Boost.",
             "color": "#10b981"
         },
         "cancelled": {
@@ -347,7 +347,7 @@ def send_booster_assigned(
     """Send email when a booster is assigned to an order."""
     content = f"""
     <h1 style="margin: 0 0 16px; font-size: 20px; font-weight: 600; color: #ffffff;">
-        Booster Assigned!
+        Booster Assigned
     </h1>
     <p style="margin: 0 0 24px; font-size: 14px; color: #9ca3af; line-height: 1.6;">
         Hi {customer_name}, a booster has been assigned to your order and will begin working on it soon.

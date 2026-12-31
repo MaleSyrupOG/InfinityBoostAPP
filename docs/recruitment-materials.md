@@ -1,7 +1,8 @@
 # Recruitment Materials — Ready to Copy-Paste
 
 > The 65% of the boosters and the tiers of the advertisers are the ones of the day that this was written. `/recruit` writes a message
-> with the ones of now: check them there before pasting any of these.
+> with the ones of now: check them there before pasting any of these. It also names what is sold now, by its categories: take out of these
+> texts the ones that it does not name.
 
 ## Discord Recruitment Post (for WoW boosting/community servers)
 
@@ -20,10 +21,7 @@ We're a new gold-only boosting community looking for skilled players.
 • Discord-integrated live tracking and notifications
 
 **What we need:**
-• M+ boosters (10-20+ keys, timed)
-• PvP boosters (1600-2100+ rated players)
-• Leveling/campaign boosters
-• Mount/achievement farmers
+• Boosters for Mythic+, Raids, PvP, Leveling and Achievements
 
 **Requirements:**
 • Consistent availability (a few hours per week minimum)
@@ -44,7 +42,7 @@ Gold only. No real money. Professional platform.
 Infinity Boost is looking for advertisers — people who find customers and earn commission on every sale. No boosting required.
 
 **How it works:**
-• You find customers who need WoW services (M+, PvP, leveling, etc.)
+• You find customers who need WoW services (Mythic+, Raids, PvP, Leveling, Achievements)
 • You submit orders through our platform
 • The customer pays in gold, booster completes the service
 • You earn a commission on every order: a part of the gold paid, by your tier
@@ -81,10 +79,7 @@ I'm building a gold-only WoW boosting platform called Infinity Boost. We pay boo
 
 The platform is fully built: tracked orders, automated payout verification codes, Discord bot integration, live order tracking, dispute protection. It's not a sketchy Discord-only operation — it's a proper web app.
 
-We're currently looking for:
-- M+ boosters (10-20+ timed keys)
-- PvP players (Arena 1600+)
-- Leveling/campaign boosters
+We're currently looking for boosters for Mythic+, Raids, PvP, Leveling and Achievements.
 
 If you're already boosting through trade chat or random Discord communities and want something more organized, check it out:
 
@@ -105,7 +100,7 @@ Hi everyone,
 I built a web platform for WoW boosting services where everything is paid in in-game gold. No real money, no tokens — just gold.
 
 Features:
-- Browse services (M+, PvP, leveling, achievements)
+- Browse services (Mythic+, Raids, PvP, Leveling, Achievements)
 - Place orders and track progress in real-time
 - Discord integration for notifications
 - Payment verification system (no scam risk)
@@ -124,7 +119,7 @@ Would love to hear what you think.
 ## WoW Trade Chat Macro
 
 ```
-/2 [Infinity Boost] Professional gold-only boosting: M+ 10-20, PvP Rating, Leveling, Achievements. Tracked orders, verified payouts. discord.gg/sNNhdhGRXB
+/2 [Infinity Boost] Professional gold-only boosting: Mythic+, Raids, PvP, Leveling, Achievements. Tracked orders, verified payouts. discord.gg/sNNhdhGRXB
 ```
 
 ---
@@ -132,5 +127,5 @@ Would love to hear what you think.
 ## Guild Recruitment Whisper Template
 
 ```
-Hey! I'm recruiting for Infinity Boost — a gold-only boosting platform. If you're interested in earning gold by boosting M+/PvP/leveling, we pay 65% per order with a tracked payout system. Check discord.gg/sNNhdhGRXB if interested.
+Hey! I'm recruiting for Infinity Boost — a gold-only boosting platform. If you're interested in earning gold by boosting Mythic+, Raids, PvP, Leveling or Achievements, we pay 65% per order with a tracked payout system. Check discord.gg/sNNhdhGRXB if interested.
 ```

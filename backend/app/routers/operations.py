@@ -64,9 +64,13 @@ class DisputeResolve(BaseModel):
 
     @field_validator("resolution_type")
     @classmethod
-    def suspends_nobody(cls, answer: DisputeResolution) -> DisputeResolution:
-        if answer == DisputeResolution.BOOSTER_SUSPENDED:
-            raise ValueError("A dispute bans nobody. Answer it with a warning, and ban the booster in Users")
+    def bans_nobody(cls, answer: DisputeResolution) -> DisputeResolution:
+        instead = {
+            DisputeResolution.BOOSTER_SUSPENDED: "Answer it with a warning, and ban the booster in Users",
+            DisputeResolution.CUSTOMER_BANNED: "Answer it, and ban the customer in Users",
+        }.get(answer)
+        if instead:
+            raise ValueError(f"A dispute bans nobody. {instead}")
         return answer
 
 

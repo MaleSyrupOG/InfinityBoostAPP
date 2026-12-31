@@ -205,7 +205,7 @@ def test_only_what_has_to_be_handed_over(fake_api):
 
 
 @pytest.mark.parametrize("answer, says", [
-    (None, "The API does not answer. Please try again later."), ({"error": "Order not found"}, "Order not found"),
+    (None, "The server does not answer. Try again, or use the website."), ({"error": "Order not found"}, "Order not found"),
     (_list(left_out=[{"what": "WOW-0012", "gold": None, "why": "You said already that you handed it over"}]),
      "**WOW-0012**: You said already that you handed it over"),
 ])
@@ -241,7 +241,7 @@ async def test_gold_sent_says_what_happened_to_each_mail(window, fake_api):
 
 @pytest.mark.parametrize("answer, says", [
     ({"error": "A part of this code is missing or changed. Copy all of it again from the addon."}, "A part of this code is missing or changed."),
-    (None, "You can paste the same code again: nothing is said twice."),
+    (None, "The server does not answer. Paste the same code again: nothing is said twice."),
 ])
 async def test_gold_sent_says_why_not(answer, says, window, fake_api):
     fake_api.responses["gold_sent"] = answer

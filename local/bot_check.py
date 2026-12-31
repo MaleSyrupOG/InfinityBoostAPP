@@ -107,7 +107,7 @@ async def check_status_embed():
         "service_name": "Mythic+ 10", "total_gold": 50000, "customer_discord_id": str(interaction().user.id),
     }
     with patch.object(bot.shared_api, "list_orders", AsyncMock(return_value=[order])), \
-            patch.object(bot.shared_api, "get_order", AsyncMock(return_value=order)):
+            patch.object(bot.shared_api, "read_order", AsyncMock(return_value=order)):
         for number in (None, order["order_number"]):
             event = interaction()
             await command.callback(command.binding, event, number)
@@ -139,7 +139,7 @@ async def check_status_embed():
         msg = result.followup.send.call_args.kwargs
         assert msg["ephemeral"] and "Awaiting" in str(msg["embed"].to_dict())
         button = msg["view"].children[0]
-        assert button.label == "Confirm refund"
+        assert button.label == "Confirm Refund"
         await button.callback(result)
         modal = result.response.send_modal.call_args.args[0]
         modal.code._value = "REF-000000000001"
@@ -242,7 +242,7 @@ async def check_custom_order():
     await modal.on_submit(event)
     first, last = event.followup.send.call_args_list
     embed = first.kwargs["embed"]
-    assert embed.title == "Custom Order Created!", embed.title
+    assert embed.title == "✨ Custom Order Created", embed.title
     # Discord has no category for the tickets here: nobody is sent to one that is not there
     assert last.args[0].startswith("The ticket of your order could not be opened. The admins know it"), last
     number = (await api.list_orders(customer_discord_id=str(event.user.id), limit=1))[0]["order_number"]
@@ -297,7 +297,7 @@ async def check_team_discord():
     number = "WOW-9123"
     order = {
         "order_number": number, "status": "rolling", "required_boosters": 4,
-        "service_name": "Team", "region": "eu", "total_gold": 50000, "booster_earnings": 8125,
+        "service_name": "Team", "region": "eu", "faction": "horde", "total_gold": 50000, "booster_earnings": 8125,
         "character_name": "Local", "character_realm": "Silvermoon",
     }
     lead = {"role": "lead", "status": "active", "discord_id": "900000000000000002"}
@@ -511,7 +511,7 @@ async def check_team_invitations():
                     await cog.follow_teams_task.coro(cog)
             (opened,) = guild.created
             ticket = opened["channel"]
-            assert ticket.overwrites_for(leader).read_messages and "Your order ticket is ready" in ticket.sent[1].content
+            assert ticket.overwrites_for(leader).read_messages and "This is the ticket of your order" in ticket.sent[1].content
             assert (await this_team())[0]["discord_channel_id"] == str(ticket.id)
 
             with patch.object(Config, "ORDER_CHANNEL_ID", 42), patch.object(bot, "get_guild", return_value=guild), \
@@ -525,7 +525,7 @@ async def check_team_invitations():
                 await told("invite", first, healer)
                 (question,) = healer.dm_channel
                 text, share = str(question.embed.to_dict()), (await api.get_group(number))["order"]["payout_per_booster"]
-                assert "**Local Booster** invites you" in text and f"'{share:,}g'" in text and share, text
+                assert "**Local Booster** invites you" in text and f"'{share:,}g each'" in text and share, text
                 assert (await seen(healer))["delivery"] == "sent"
 
                 # They accept with the button of Discord: the web knows it and the ticket opens for them.
@@ -536,7 +536,7 @@ async def check_team_invitations():
                     return click.followup.send.call_args.args[0]
 
                 assert await press(question, tank) == "This invitation is not for you."
-                assert await press(question, healer) == "You have accepted the invitation!"
+                assert await press(question, healer) == "You have accepted the invitation."
                 assert question.view is None and (await seen(healer))["status"] == "accepted"
                 assert ticket.overwrites_for(healer).read_messages
 
@@ -585,7 +585,7 @@ async def check_team_invitations():
                 # With one more it starts with fewer, and the new leader starts it on the web.
                 fourth = (await call(admin_session, "POST", "/invite", booster_id=people[tank.name], role="tank"))["id"]
                 await told("invite", fourth, tank)
-                assert await press(tank.dm_channel[-1], tank) == "You have accepted the invitation!"
+                assert await press(tank.dm_channel[-1], tank) == "You have accepted the invitation."
                 await manage("partial-approve")
                 await told("fewer")
                 assert any("can start with 2 boosters" in (line.content or "") for line in ticket.sent)
@@ -788,8 +788,8 @@ async def check_team_money():
                 assert (await press(posted.view.children[0], tank)).args[0] == "This payout is not yours."
                 shown = (await press(posted.view.children[0], healer)).kwargs
                 assert shown["ephemeral"] and code in str(shown["embed"].to_dict()) and f"{share:,}g" in str(shown["embed"].to_dict())
-                assert (await press(shown["view"].children[0], healer)).args[0] == "Payout confirmed!"
-            assert ticket.sent[-1].embed.description == f"{healer.mention} confirmed their payout."
+                assert (await press(shown["view"].children[0], healer)).args[0] == "Your payout is confirmed."
+            assert ticket.sent[-1].embed.description == f"{healer.mention} has confirmed their payout."
             written = str([(line.content, line.embed.to_dict(), [b.custom_id for b in line.view.children] if line.view else [])
                            for line in ticket.sent])
             assert code not in written and f"{share:,}" not in written, written
@@ -908,7 +908,7 @@ async def check_notices():
                 await call(plays, "PATCH", f"/orders/{order_id}/tracking", step="preparing")
                 heard.append(("tracking-update",))
                 await show(webhook_handlers.handle_tracking_update, await told_of(number, *heard), "tracking-update")
-                assert "Updated by Local Booster 2" in str(ticket.sent[-1].embed.to_dict())
+                assert "By Local Booster 2" in str(ticket.sent[-1].embed.to_dict())
                 assert (await api.post_progress(number, str(second.id), "Second boss down", 40, None))["success"]
                 heard.append(("notification", "Progress Update", buyer_id))
                 await live_message(page, order_id, "progress_update")
@@ -948,7 +948,7 @@ async def check_notices():
                 assert len(sent) == 1
                 await show(webhook_handlers.handle_payment_initiated, sent, "payment-initiated")
                 buttons = ticket.sent[-1].view.children
-                assert [button.item.label for button in buttons] == ["Confirm Payout Received", "Amount Is Wrong"]
+                assert [button.item.label for button in buttons] == ["Confirm Payout", "Amount Is Wrong"]
                 click = interaction()
                 click.user, click.channel, click.edit_original_response = second, ticket, AsyncMock()
                 await buttons[1].callback(click)
@@ -960,7 +960,7 @@ async def check_notices():
                           if row["id"] == payout["id"]]
                 assert marked == [("I got less", [{"order_number": number, "order_id": order_id, "run_number": None}])], marked
                 await buttons[0].callback(click)
-                assert click.followup.send.call_args.args[0] == "Payout confirmed!", click.followup.send.call_args
+                assert click.followup.send.call_args.args[0] == "Your payout is confirmed.", click.followup.send.call_args
         finally:
             if (await api.get_order(number))["status"] != "completed":
                 if (await api.get_order(number))["gold_paid"]:
@@ -1181,7 +1181,7 @@ async def check_late_gold():
         event = await invoke("admin confirm", "admin", number, 5000, "Localtest", "Silvermoon")
         window = event.followup.send.call_args.kwargs
         read = {field.name: field.value for field in window["embed"].fields}
-        assert read["Character"] == "Lategold-Silvermoon" and read["Code of the Order"] == f"`{(await api.get_gold(number, ADMIN))['code']}`", read
+        assert read["Character"] == "Lategold-Silvermoon" and read["Payment Code"] == f"`{(await api.get_gold(number, ADMIN))['code']}`", read
         assert (await api.get_order(number))["gold_paid"] == 0
         await next(button for button in window["view"].children if button.label == "It Came Without a Code").callback(event)
         assert event.followup.send.call_args.kwargs["embed"].title == "Gold Written Down", event.followup.send.call_args
@@ -1286,7 +1286,7 @@ async def check_balance():
         try:
             # Part of the price: nothing is taken until they confirm, and the ticket asks for the rest.
             view = await order_form("US")
-            shown = str((await press(view, "Use affiliate"))["embed"].to_dict())
+            shown = str((await press(view, "Use Affiliate"))["embed"].to_dict())
             left = view.quote["to_pay"]
             assert f"-{gold:,}g" in shown and f"{left:,}g" in shown and 0 < left <= 2 * gold, shown
             assert await balance(changed=False) == gold
@@ -1300,9 +1300,9 @@ async def check_balance():
 
             # All of the price: confirmed on its own, and nobody has to pay.
             view = await order_form("EU")
-            await press(view, "Use affiliate")
+            await press(view, "Use Affiliate")
             used = view.quote["affiliate_balance_used"]
-            order, shown, ticket = await confirm(view, "Order with your balance")
+            order, shown, ticket = await confirm(view, "Order With Your Balance")
             assert order["paid_with_balance"] and order["status"] in ("confirmed", "rolling"), order
             assert "Paid with balance" in shown and not ticket.called
             assert await balance() == gold - used
@@ -1311,13 +1311,13 @@ async def check_balance():
 
             # Spent on the web while the message of Discord is open: it is refused, with what there is now.
             view = await order_form("US")
-            await press(view, "Use affiliate")
+            await press(view, "Use Affiliate")
             order = await call(buyer, "POST", "/orders/", service_id=service["id"], character_name="Balancecheck",
                                character_realm="Silvermoon", faction="horde", region="us", use_affiliate_balance=True)
             assert await balance() == 0
             refused = await press(view, "Order for")
             assert "Nothing was ordered" in refused["content"], refused["content"]
-            assert not [button.label for button in view.children if "affiliate" in button.label]
+            assert not [button.label for button in view.children if "Affiliate" in button.label]
             await cancel(order["order_number"])
             assert await balance() == gold
         finally:
@@ -1476,7 +1476,7 @@ async def check_screenshots():
                 await cog.post_progress.callback(cog, event, number, "Second boss", 50, SimpleNamespace(
                     filename="second.png", size=len(FROM_A_PHONE), read=AsyncMock(return_value=FROM_A_PHONE),
                 ))
-                assert event.followup.send.call_args.args[0] == f"Progress update posted for order {number}!"
+                assert event.followup.send.call_args.args[0] == f"Your progress update of order **{number}** is posted."
                 await live_message(buyer_page, order_id, "screenshots_update")
                 assert [one["caption"] for one in await listed(buyer)] == ["First boss", "Second boss"]
                 await told()
@@ -1504,7 +1504,7 @@ async def check_screenshots():
                     assert (await api.create_transaction({**gold, "type": "refund", "arrived_before": gold["gold_amount"]}))["success"]
                     await cancel(number)
                     await cog.check_stale_payout_tickets_task.coro(cog)
-                assert ticket.deleted and ticket.sent[-1].embed.title == "Order Cancelled"
+                assert ticket.deleted and ticket.sent[-1].embed.title == "❌ Order Cancelled"
 
             async with asyncio.timeout(10):  # the backend sent every notice by itself
                 while True:
@@ -1577,7 +1577,7 @@ async def check_solo_discord():
         order = await api.create_order({
             "discord_id": str(customer.id), "discord_username": customer.name,
             "service_id": SERVICE, "service_name": "Mythic+ 10", "total_gold": price,
-            "character_name": "Rollcheck", "character_realm": "Silvermoon", "region": "eu", "faction": "horde",
+            "character_name": "Rollcheck", "character_realm": "Silvermoon", "region": "eu", "faction": "horde", "notes": "After 20:00, please",
         })
         number, order_id = order["order_number"], order["id"]
         gold = {
@@ -1594,6 +1594,7 @@ async def check_solo_discord():
                 opened, painted = await show_round()
                 offer = channel.sent[0]
                 assert "Order Available: " + number in painted and "Current Rolls" not in painted
+                assert "EU Horde" in painted, painted
 
                 # Discord rolls with one click: the open page of the web hears it, and its API has the same roll and role.
                 click = interaction()
@@ -1606,13 +1607,13 @@ async def check_solo_discord():
                 role, value = rolls[booster.name]
                 assert role == "mdps", rolls
                 reply = click.followup.send.call_args
-                assert reply.kwargs["ephemeral"] and reply.args[0] == f"You rolled {value} as Melee DPS!"
+                assert reply.kwargs["ephemeral"] and reply.args[0] == f"You rolled {value} as Melee DPS."
                 state, painted = await show_round()
                 assert "Current Rolls" in painted and f"{booster.name} (Melee DPS): **{value}**" in painted, painted
                 # The first roll starts the countdown. Without it the round would wait for an hour.
                 deadline = state["roll_ends_at"]
                 assert deadline != opened["roll_ends_at"], "The first roll did not set the deadline"
-                assert f"Roll closes {countdown(deadline)}" in painted, painted
+                assert f"It closes {countdown(deadline)}" in painted, painted
 
                 # The web rolls: both sides show the two rolls, and the deadline stays.
                 async with web.post(f"/orders/{order_id}/roll", headers=session, json={"role": "healer"}) as response:
@@ -1634,9 +1635,11 @@ async def check_solo_discord():
                 role = ROLE_LABELS[rolls[winner.name][0]]
                 assert f"(🎲 {best}, {role})" in painted, painted
                 assert offer.embed.title == won_title(number) and all(button.disabled for button in offer.view.children)
-                assert f"**{winner.name}** won the roll with **{best}**. Pending acceptance." in painted
+                assert f"**{winner.name}** won the roll with **{best}**, and has to accept the order." in painted
                 (question,) = winner.dm_channel
                 assert [button.label for button in question.view.children] == ["Accept", "Decline"]
+                asked = {field.name: field.value for field in question.embed.fields}  # what they have to know before they accept
+                assert (asked["Region"], asked["Notes"]) == ("EU Horde", "After 20:00, please"), asked
                 assert f"{Config.FRONTEND_URL}/booster/orders" in str(question.embed.to_dict())
                 assert not loser.dm_channel
                 saved = await api.get_order(number)
@@ -1757,7 +1760,7 @@ async def check_advertiser_application():
 
         async def reject():
             """It is in the channel, the API knows in which message, its button answers it and the applicant hears it."""
-            assert len(channel.sent) == 1, "The application did not reach the channel of the staff"
+            assert len(channel.sent) == 1, "The application did not reach its channel"
             message = channel.sent.pop()
             assert why in message.embed.description, message.embed.description
             (saved,) = await applications()
@@ -2235,7 +2238,7 @@ async def check_advertiser_collects():
 
                 # 4. A part arrives, and the order waits. With the rest it starts, and nothing is owed for it
                 part = left // 4  # not half of it: two mails of the same gold look like one
-                assert (await confirm(number, part)).description == f"Partial hand-over recorded. {left - part:,}g is left."
+                assert (await confirm(number, part)).description == f"Part of the payment is written down. {left - part:,}g is left to hand over."
                 await asyncio.sleep(5)  # offline_bot.py opens the round of a paid order each four seconds
                 assert (await api.get_order(number))["status"] == "pending"
                 # The rest goes with the addon: the list of /hand-over, what was sent with /gold-sent, and what arrived with /admin arrived
@@ -2338,6 +2341,27 @@ async def check_advertiser_collects():
     print("OK An advertiser collects the gold of their customer: booked, paid, handed over in parts, cancelled, given back and paid back")
 
 
+async def check_code_of_an_advertiser():
+    """The code of an advertiser is confirmed on the website: /confirm-payout says where, and that page takes it."""
+    async with web_client() as web:
+        (boss, _), (seller, _) = [await sign_in(web, one) for one in ("admin", "advertiser")]
+
+        async def call(session, method, path, **body):
+            async with web.request(method, path, headers=session, json=body or None) as response:
+                assert response.status == 200, (path, response.status, await response.text())
+                return await response.json()
+
+        owed = next(one for one in (await call(boss, "GET", "/admin/advertiser-earnings"))["advertisers"] if one["discord_username"] == "Local Advertiser")
+        assert owed["waiting"] > 0, owed
+        payout = await call(boss, "POST", "/advertiser-payments/initiate", advertiser_id=owed["id"], amount=owed["waiting"])
+        await call(boss, "POST", f"/advertiser-payments/{payout['id']}/mark-sent")
+        said = (await invoke("confirm-payout", "advertiser", payout["payment_code"])).followup.send.call_args.kwargs["embed"]
+        assert said.description == "An advertiser confirms theirs in Payouts, on the website" and {field.name: field.value for field in said.fields} == {
+            "On the Website": f"[Payouts]({Config.FRONTEND_URL}/advertiser/earnings)"}, said.to_dict()
+        assert (await call(seller, "POST", "/advertiser-payments/confirm", payment_code=payout["payment_code"]))["amount"] == owed["waiting"]
+    print("OK The code of an advertiser: Discord says where it is confirmed, and that page takes it")
+
+
 async def check_permissions():
     """An admin of Discord can do what their account can on the web: Local Booster 4 manages the users, and then the payments, for
     a moment. Local Admin is the owner: nobody else gives permissions, nor changes their account."""
@@ -2432,7 +2456,7 @@ async def check_permissions():
                 for name, *written in (("admin confirm", mine, 5, "Bank", "Draenor"), ("admin refund", mine), ("admin setprice", mine, 5)):
                     said = await says(name, *written)
                     assert said == own, (name, said)
-                assert await says("admin setprice", mine, 5, user_id=ADMIN) == "Price Set"
+                assert await says("admin setprice", mine, 5, user_id=ADMIN) == "💰 Price Set"
             finally:
                 await cancel(mine)
             # A payout by hand waits for the end of its order (backend/tests/test_whom_a_payout_by_hand_pays.py says the rest: no order of now
@@ -2451,10 +2475,10 @@ async def check_permissions():
             # Nobody becomes a booster because an admin names them.
             buyer = FakeMember(interaction().user.id, "Local Customer")
             assert "They are not a booster on the website" in await says("admin assign", number, buyer, user_id=ADMIN)
-            assert await api.get_booster_info(str(buyer.id)) is None  # the API gives it for boosters and admins
+            assert "error" in await api.get_booster_info(str(buyer.id))  # the API gives it for boosters and admins
 
             # Somebody did it a moment before: a reason that is not kept does not look kept.
-            assert await says("admin cancel", number, "Too late", user_id=ADMIN) == "Order Cancelled"
+            assert await says("admin cancel", number, "Too late", user_id=ADMIN) == "❌ Order Cancelled"
             assert await says("admin cancel", number, "Twice", user_id=ADMIN) == "This order is already cancelled"
         finally:
             if (await api.get_order(number))["status"] != "cancelled":
@@ -2491,7 +2515,7 @@ async def check_unlock_code():
         assert said.args and f"You already have {name}-{realm} verified" in said.args[0] and "ask an admin for /admin-link, with /ticket" in said.args[0].lower(), said
         assert await written() == before and before["known_faction"] == "horde"
         done = await invoke("admin-link", "admin", who, "Another", "Draenor", *EU_HORDE)
-        assert done.followup.send.call_args.kwargs["embed"].title == "Admin Character Link", done.followup.send.call_args
+        assert done.followup.send.call_args.kwargs["embed"].title == "Character Linked", done.followup.send.call_args
         told, = who.dms
         assert code(told["embed"]) == code_of("Another", "Draenor") and (await written())["character_name"] == "Another", told
         assert (await written())["known_faction"] is None  # it cannot be told apart from when they could leave it out: nothing goes by it
@@ -2883,7 +2907,7 @@ async def check_raid_runs():
             assert message().embed.title == f"RUN-{number} · {raid['name']}", message().embed.title
             assert f"<t:{int(start.timestamp())}:F>" in fields["When"] and fields["Seats"] == "8 of 8 left", fields
             assert f"{sold['VIP']['price']:,}g · 2 left" in fields["Seats for Sale"], fields
-            assert labels(message().view) == ["Buy a seat", "Sign up", "My raid", "Manage", "See the Run"]
+            assert labels(message().view) == ["Buy a seat", "Sign up", "My raid", "Manage", "See the run"]
 
             assert "Faction" not in fields
             run = await call("PUT", f"/admin/raids/{number}", **{**form, "seats": 10, "faction": "horde", "version": run["version"]})
@@ -2922,7 +2946,7 @@ async def check_raid_runs():
             # Turned off, its runs are in no list. This one can still be cancelled, and its message says both things
             await call("PUT", f"/services/{raid['id']}", is_active=False)
             await cog.follow_runs()
-            assert labels(message().view) == ["Sales closed", "Sign up", "My raid", "Manage", "See the Run"]
+            assert labels(message().view) == ["Sales closed", "Sign up", "My raid", "Manage", "See the run"]
             assert f"RUN-{number} · " not in str((await invoke("raids")).followup.send.call_args.kwargs["embed"].to_dict())
             await call("POST", f"/admin/raids/{number}/cancel", version=run["version"])
             await told(number, 4)
@@ -3221,7 +3245,7 @@ async def check_raid_seats():
                 paid = await call("GET", f"/orders/{(await api.get_order(mine))['id']}")
                 ticket = next(made["channel"] for made in guild.created if made["name"] == f"payment-{mine.lower()}")
                 said = await invoke("admin confirm", "admin", mine, 1_000_000, "Bank", "Draenor", "trade", None, paid["verification_code"])
-                assert "The seat is reserved" in said.followup.send.call_args.kwargs["embed"].description
+                assert "the seat is reserved" in said.followup.send.call_args.kwargs["embed"].description
                 await cog.follow_runs(number)
                 await asyncio.gather(*tickets._cleanup_tasks)
                 room, = [room for room in guild.text_channels if room.name == f"raid-{number}"]
@@ -3388,7 +3412,7 @@ async def check_raid_night():
             assert {(await api.get_order(order["order_number"]))["status"] for order in orders.values()} == {"in_progress"}
             await call("POST", f"/raids/{number}/seat/cancel", buyer, 409)
             await cog.follow_runs(number)
-            assert labels(runs_channel.sent[-1].view) == ["Sign up", "My raid", "Manage", "See the Run"], labels(runs_channel.sent[-1].view)
+            assert labels(runs_channel.sent[-1].view) == ["Sign up", "My raid", "Manage", "See the run"], labels(runs_channel.sent[-1].view)
             assert not room.overwrites_for(discord.Object(ids["booster3"])).read_messages
             await call("POST", f"/booster/raids/{number}/boosters/{late}/accept", leader, instead_of=None)
 
@@ -3396,7 +3420,7 @@ async def check_raid_night():
             export = event("booster")
             with patch.object(bot, "get_cog", side_effect=lambda cog_name: None if cog_name == "CharactersCog" else bot.cogs.get(cog_name)):
                 await OrderExportCog.roster_export.callback(OrderExportCog(bot), export, name)
-            text = fields(export.followup.send.call_args.kwargs)["String"]
+            text = fields(export.followup.send.call_args.kwargs)["Code"]
             going = json.loads(base64.b64decode(text.removeprefix("```\n[IBRoster:1]").removesuffix("\n```")))["players"]
             assert {one["name"] for one in going} >= {"Mago", "Salva", "Compra", "Weber"}, going
             assert {one["faction"] for one in going if one["role"] == "customer"} == {"horde"} and {one["faction"] for one in going if one["role"] != "customer"} == {"alliance"}, going
@@ -3468,7 +3492,7 @@ async def check_raid_night():
                 order = await api.get_order(orders[who]["order_number"])
                 assert (order["status"], order["total_gold"], order["refund"]["status"], order["refund"]["amount"]) == ("completed", price, "pending", back), order
             await cog.follow_runs(number)
-            assert "Completed" in runs_channel.sent[-1].embed.description and labels(runs_channel.sent[-1].view) == ["See the Run"]
+            assert "Completed" in runs_channel.sent[-1].embed.description and labels(runs_channel.sent[-1].view) == ["See the run"]
 
             # Each one hears it once. A booster opens the run and not the orders of its customers
             for _ in range(2):
@@ -3616,7 +3640,7 @@ async def check_whole_run():
             if why := event.followup.send.call_args.args:
                 return why[0]
             sent = event.followup.send.call_args.kwargs
-            text = sent["file"].fp.read().decode() if "file" in sent else fields(sent)["String"].strip("`\n")
+            text = sent["file"].fp.read().decode() if "file" in sent else fields(sent)["Code"].strip("`\n")
             return json.loads(base64.b64decode(text.partition("]")[2]))
 
         async def pays(name):
@@ -3683,7 +3707,7 @@ async def check_whole_run():
                         await call("POST", f"/admin/orders/{made['id']}/confirm-payment", payment_code=code, left=price)
                     else:
                         said = await invoke("admin confirm", "admin", made["order_number"], price, "Bank", "Draenor", "trade", None, code)
-                        assert "The seat is reserved" in said.followup.send.call_args.kwargs["embed"].description, said.followup.send.call_args
+                        assert "the seat is reserved" in said.followup.send.call_args.kwargs["embed"].description, said.followup.send.call_args
                 await cog.follow_runs(number)
                 assert labels(runs_channel.sent[-1].view)[0] == "Full", labels(runs_channel.sent[-1].view)
                 assert (await api.get_seat(number, ADMIN))["cannot_buy"] == f"{name} is full"
@@ -3728,7 +3752,7 @@ async def check_whole_run():
                 await call("POST", f"/booster/raids/{number}/close", version=page["version"], returns=[
                     {"seat_id": one["seat_id"], "gold": one["gives_back"]} for one in closing["seats"]])
 
-                assert await exports(OrderExportCog.whisper_export, name) == f"No whisper targets found. {name} is over."  # nobody is called to it now
+                assert await exports(OrderExportCog.whisper_export, name) == f"There is no customer to whisper to. {name} is over."  # nobody is called to it now
 
                 # Each one hears once how it ended for them, although the bot was off
                 for _ in range(2):
@@ -3961,9 +3985,10 @@ async def main():
         assert "/schedule" in help_text
         services = await invoke("services")
         view = services.followup.send.call_args.kwargs["view"]
-        async with web_client() as web, web.get("/services/categories") as response:  # the menu of the web, and the bundles
-            names = [category["name"] for category in await response.json()]
-        assert [option.label for option in view.children[0].options] == [*names, "Bundles"] and "Achievements" in names and "Gold" not in names, names
+        async with web_client() as web, web.get("/services/categories") as response, web.get("/marketing/bundles") as packs:
+            sold = await response.json()  # the menu of the web, but for the categories with nothing to order, and the bundles if there are any
+            names = [category["name"] for category in sold if category["service_count"]] + ["Bundles"] * any(one["is_active"] for one in (await packs.json())["bundles"])
+        assert [option.label for option in view.children[0].options] == names and "Achievements" in [one["name"] for one in sold] and "Gold" not in names, names
         services.data = {"values": ["MYTHIC_PLUS"]}
         await view.children[0].callback(services)
         result = services.edit_original_response.call_args.kwargs["embed"]
@@ -3994,11 +4019,12 @@ async def main():
         await check_whole_run()
         await check_missed_hour(missed)
         await check_first_page()
+        await check_code_of_an_advertiser()
+        assert (await invoke("my-payouts", "booster")).followup.send.call_args.args[0].startswith("No payout waits for you.")
         for role, command, title in (
             (None, "profile", "Customer Profile"),
-            ("booster", "my-payouts", "Payouts to Confirm"),
-            ("advertiser", "ad-earnings", "Your Advertiser Earnings"),
-            ("admin", "admin stats", "Order Statistics"),
+            ("advertiser", "ad-earnings", "Earnings"),
+            ("admin", "admin stats", "Figures of the Orders"),
         ):
             event = await invoke(command, role)
             reply = event.followup.send.call_args.kwargs

@@ -72,6 +72,7 @@ def test_an_hour_is_written_once_for_everybody():
 def test_a_time_that_has_passed_is_written_as_on_the_web():
     """formatDuration, of utils/format.ts, without the "~" of what is only expected."""
     assert [lasted(minutes) for minutes in (0, 1, 45, 60, 95, 1570)] == ["under 1 min", "1 min", "45 min", "1h", "1h 35m", "26h 10m"]
+    assert [lasted(minutes) for minutes in (0.5, 4.1 * 60, 2.5, 59.6)] == ["under 1 min", "4h 6m", "3 min", "1h"]  # as Math.round does it on the web
 
 
 async def test_a_phone_and_an_email_say_the_hour_in_utc(monkeypatch):

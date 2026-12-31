@@ -9,7 +9,9 @@ import looks
 from config import Config
 from paid_to_advertiser import SAY_IT, they_know
 from shared_api import SharedAPIClient
+from talk import NO_ANSWER
 from validation import as_text
+from wording import counted
 
 _PAYMENT_CODE_RE = re.compile(r"^PAY-[A-Z0-9]{6,20}$")
 
@@ -42,20 +44,18 @@ class FeedbackView(discord.ui.View):
 def receipt_embed(discord_id: str, amount: int, code: str, team: bool) -> discord.Embed:
     """What a ticket reads when somebody has their gold. The rest of a team does not read how much, nor the code."""
     return discord.Embed(
-        title="\u2705 Payout Confirmed",
-        description=f"<@{discord_id}> confirmed their payout." if team
-        else f"<@{discord_id}> confirmed receipt of **{amount:,}g** (code: `{code}`).",
-        color=discord.Color.green(),
+        **looks.heading("payout_confirmed", "Payout Confirmed"),
+        description=f"<@{discord_id}> has confirmed their payout" + ("." if team else f" of **{amount:,}g** (Payout Code: `{code}`)."),
     )
 
 
 def payout_embed(description: str, amount: int, code: str, order_numbers: list[str]) -> discord.Embed:
     """A payout with its amount and its code: only for whoever gets it, and the admins."""
-    embed = discord.Embed(title="\U0001f4b0 Payout Sent", description=description, color=0xFFD700)
+    embed = discord.Embed(**looks.heading("payout_started", "Payout Sent"), description=description)
     embed.add_field(name="Amount", value=f"{amount:,}g", inline=True)
     embed.add_field(name="Payout Code", value=f"`{code}`", inline=True)
     if order_numbers:
-        orders = ", ".join(order_numbers) if len(order_numbers) <= 5 else f"{len(order_numbers)} orders"
+        orders = ", ".join(order_numbers) if len(order_numbers) <= 5 else counted(len(order_numbers), "order")
         embed.add_field(name="Orders", value=orders, inline=False)
     return embed
 
@@ -158,7 +158,7 @@ class PayoutConfirmButton(discord.ui.DynamicItem[discord.ui.Button],
 
     def __init__(self, payment_code: str, booster_discord_id: str = "0"):
         super().__init__(discord.ui.Button(
-            label="Confirm Payout Received",
+            label="Confirm Payout",
             style=discord.ButtonStyle.success,
             emoji="\u2705",
             custom_id=f"payout:confirm:{payment_code}:{booster_discord_id}",
@@ -176,14 +176,14 @@ class PayoutConfirmButton(discord.ui.DynamicItem[discord.ui.Button],
 
         # Client-side auth: only the target booster can confirm
         if discord_id != self.booster_discord_id:
-            await interaction.followup.send("This confirmation button is not for you.", ephemeral=True)
+            await interaction.followup.send("This payout is not yours.", ephemeral=True)
             return
 
         # Validate payment code format before making API call
         if not _PAYMENT_CODE_RE.match(self.payment_code):
             logger.warning("[Payout] A button with a payment code that is not one")
             await interaction.followup.send(
-                f"Invalid payout code format. Expected {looks.PAYOUT_CODE}. Please try `/confirm-payout` instead.",
+                f"This button has no payout code like {looks.PAYOUT_CODE}. Use `/confirm-payout` with the one that you received.",
                 ephemeral=True,
             )
             return
@@ -196,29 +196,25 @@ class PayoutConfirmButton(discord.ui.DynamicItem[discord.ui.Button],
                 timeout=timeout,
             ) as resp:
                 if resp.status == 429:
-                    retry_after = resp.headers.get("Retry-After", "a few seconds")
-                    logger.warning("[Payout] Rate limited on confirm (retry-after: %s)", retry_after)
-                    await interaction.followup.send(
-                        f"Too many requests. Please wait {retry_after} and try again.",
-                        ephemeral=True,
-                    )
+                    logger.warning("[Payout] Rate limited on confirm (retry-after: %s)", resp.headers.get("Retry-After"))
+                    await interaction.followup.send("The server is busy. Press it again in a minute.", ephemeral=True)
                     return
 
                 result = await SharedAPIClient._answer_or_reason(resp) or {}
                 if result.get("success"):
                     await self._confirmed(interaction, result)
                 else:
-                    error_msg = result.get("error") or "Unknown error"
-                    await interaction.followup.send(f"Confirmation failed: {as_text(error_msg)}", ephemeral=True)
+                    why = result.get("error") or NO_ANSWER
+                    await interaction.followup.send(as_text(why), ephemeral=True)
         except (aiohttp.ClientError, asyncio.TimeoutError) as e:
             logger.warning("[Payout] Confirm button API error: %s", e)
-            await interaction.followup.send("Could not reach the server. Please try `/confirm-payout` instead.", ephemeral=True)
+            await interaction.followup.send(NO_ANSWER, ephemeral=True)
         except discord.HTTPException as e:
             logger.error("[Payout] Confirm button Discord error: %s", e, exc_info=True)
-            await interaction.followup.send("An error occurred. Please try `/confirm-payout` instead.", ephemeral=True)
+            await interaction.followup.send("Something went wrong. Use `/confirm-payout` instead.", ephemeral=True)
         except Exception as e:
             logger.error("[Payout] Confirm button error: %s", e, exc_info=True)
-            await interaction.followup.send("An error occurred. Please try `/confirm-payout` instead.", ephemeral=True)
+            await interaction.followup.send("Something went wrong. Use `/confirm-payout` instead.", ephemeral=True)
 
     async def _confirmed(self, interaction: discord.Interaction, result: dict) -> None:
         """Tell it. The payout is already saved, so each message goes on its own: if Discord refuses one, the others
@@ -239,7 +235,7 @@ class PayoutConfirmButton(discord.ui.DynamicItem[discord.ui.Button],
         new_view.add_item(self.item)
 
         messages = [
-            lambda: interaction.followup.send("Payout confirmed!", ephemeral=True),
+            lambda: interaction.followup.send("Your payout is confirmed.", ephemeral=True),
             lambda: interaction.edit_original_response(view=new_view),  # also a message that only they see
         ]
         if not result.get("already_confirmed"):  # they pressed again, and the ticket does not need another receipt
@@ -281,7 +277,7 @@ class PayoutShowButton(discord.ui.DynamicItem[discord.ui.Button],
             return
         payout = await _bot.shared_api.get_payout(self.booster_discord_id, self.payment_id)
         if payout is None:
-            await interaction.followup.send("Could not reach the server. Please try again later.", ephemeral=True)
+            await interaction.followup.send(NO_ANSWER, ephemeral=True)
         elif not payout:
             await interaction.followup.send("This payout is not waiting for you any more.", ephemeral=True)
         elif payout.get("status") == "pending":  # from a message of before, when they came before the gold
@@ -289,12 +285,12 @@ class PayoutShowButton(discord.ui.DynamicItem[discord.ui.Button],
                 "An admin is preparing this payout. You confirm it once the gold has been sent.", ephemeral=True,
             )
         elif not payout["payment_code"]:
-            await interaction.followup.send("The code of this payout has expired. Ask an admin for a new one.", ephemeral=True)
+            await interaction.followup.send("The code of this payout has expired. Ask an admin for a new one with `/ticket`.", ephemeral=True)
         else:
             code = payout["payment_code"]
             await interaction.followup.send(
                 embed=payout_embed(
-                    f"Only you can see this. After receiving the gold, click the button below or use `/confirm-payout {code}`.",
+                    f"Only you can see this. Once you have the gold, press **Confirm Payout**, or use `/confirm-payout {code}`.",
                     payout["amount"], code, payout["order_numbers"],
                 ),
                 view=PayoutConfirmView(code, self.booster_discord_id), ephemeral=True,
@@ -315,7 +311,7 @@ class WrongAmountModal(discord.ui.Modal, title=looks.WRONG_AMOUNT["button"]):
         await interaction.response.defer(ephemeral=True)
         answer = await _bot.shared_api.flag_payout(str(interaction.user.id), self.payment_code, self.reason.value)
         if answer is None:
-            text = "Could not reach the server. Please try again later."
+            text = f"The admins do not know it yet. {NO_ANSWER}"
         else:
             text = answer.get("error") or looks.WRONG_AMOUNT["thanks"]
         await interaction.followup.send(text, ephemeral=True)

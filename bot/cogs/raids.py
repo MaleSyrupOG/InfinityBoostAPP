@@ -12,12 +12,11 @@ from cogs.tickets import TRY_AGAIN
 from config import Config
 from raid_embed import channel_embed, channel_view, run_embed, run_summary, run_view
 from service_prices import TIER_DISCOUNT
+from talk import NO_ANSWER
 from ticket_access import is_of, take_out
 from validation import as_text
 
 logger = logging.getLogger(__name__)
-
-NOT_READ = "The runs could not be read. Please try again later."
 
 
 class RaidsCog(BaseCog):
@@ -246,7 +245,7 @@ class RaidsCog(BaseCog):
         await interaction.response.defer(ephemeral=True)
         runs = await self.api.get_raid_runs()
         if runs is None:
-            await interaction.followup.send(NOT_READ, ephemeral=True)
+            await interaction.followup.send(NO_ANSWER, ephemeral=True)
             return
         coming = [run for run in runs if run["is_listed"]]
         embed = discord.Embed(title="📅 Raid Runs", color=discord.Color.gold())

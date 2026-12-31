@@ -4,6 +4,7 @@ Covers:
 - Each status, each state of a team and each stage is the one of the web, for the staff and for the customers
 - Nobody keeps another table: each message had its own, and the same tick was "paid" in one and "finished" in the next
 - The words that both sides use for the same thing, in every text of the bot
+- No text shouts, no colour is written by hand, and the names of what is shown and pressed have a capital in each word
 """
 import ast
 import json
@@ -120,6 +121,12 @@ def test_who_boosts_in_a_run_is_as_on_the_web():
     assert looks.SIGNUP == _others("signup") and "declined" in looks.SIGNUP
 
 
+def test_what_a_dispute_is_about_is_as_on_the_web():
+    rows = re.search(r"^export const DISPUTE_CATEGORIES\b.*?\{$(.*?)^\}$", STATUS, re.S | re.M)[1]
+
+    assert looks.DISPUTE_CATEGORIES == dict(re.findall(r"(\w+): '([^']+)'", rows)) and len(looks.DISPUTE_CATEGORIES) == 8
+
+
 def test_a_payout_is_as_on_the_web():
     """A code that was ready was "Pending" here, and a wrong amount was flagged there."""
     assert looks.PAYOUT == _others("payout") and "expired" in looks.PAYOUT
@@ -224,14 +231,16 @@ SOURCES = sorted(path for path in BOT.rglob("*.py") if "tests" not in path.parts
 
 
 def _texts(path: Path) -> list[str]:
-    """What people can read of a file: neither its comments and docstrings, nor what goes to the log."""
+    """What people can read of a file: neither its comments and docstrings, nor what goes to the log or to the backend."""
     tree = ast.parse(path.read_text(encoding="utf-8"))
     hidden = set()
     for node in ast.walk(tree):
         body = getattr(node, "body", None)
         if isinstance(body, list) and body and isinstance(body[0], ast.Expr) and isinstance(body[0].value, ast.Constant):
             hidden.add(body[0].value)
-        if isinstance(node, ast.Call) and getattr(getattr(node.func, "value", None), "id", None) == "logger":
+        if isinstance(node, ast.Call) and (
+            getattr(getattr(node.func, "value", None), "id", None) == "logger" or getattr(node.func, "attr", None) == "json_response"
+        ):
             hidden |= set(ast.walk(node))
     return [
         node.value for node in ast.walk(tree)
@@ -267,6 +276,19 @@ def test_nobody_keeps_another_table():
     (r"\d ?% cut", "the rate that the API gives"),
     (r"\b[Yy]our [Cc]ut\b", "Commission"),
     (r"Create Order\b", "Browse Services or Custom Order"),
+    (r"\bAPI\b(?! client)|Could not reach|[Tt]ry again later|Failed to (?!submit application)", "NO_ANSWER of talk.py, and what was not saved"),
+    (r"\b[Ss]taff\b", "an admin, or the boosters and the admins"),
+    (r"\b[Ss]lots?\b", "a place in a team, and a spot in a raid run"),
+    (r"[Tt]racking (update|step)|[Cc]urrent [Ss]tep|boost step", "Stage"),
+    (r"guidelines|[Cc]ontact an admin|permission to use|role required|[Oo]nly staff", "an admin with /ticket, and RoleNeeded"),
+    (r"\[Admin\]|\((Advertiser|Staff)\b", "(admins) or (advertisers)"),
+    (r"\b[Ss]trings?\b|\bBuyers\b|\bTargets\b", "Code and Customers"),
+    (r"\bin-game\b", "in the game"),
+    (r"Verification Token|Code of the (Order|payment)|the code of your order", "Payment Code"),
+    (r"Total Gold\b|Total Price", "Total"),
+    (r"View on website|Web Dashboard|Open it on the website", "On the Website, with the name of the page"),
+    (r"Payout Phase|Recovery Scan|Flagged|fully loaded", "a plain sentence"),
+    (r"\bSelect an? ", "Choose a"),
 ], ids=lambda value: value if len(value) < 40 else "")
 def test_a_thing_has_one_name(instead_of, says):
     """Each name is the one of the web. What is not for people has no space and is in lower case: a path, a key."""
@@ -277,6 +299,77 @@ def test_a_thing_has_one_name(instead_of, says):
     ]
 
     assert found == [], says
+
+
+# What a player reads in the chat of the game is written as they write there, and the form to join has the words of the web
+OF_THE_GAME, OF_THE_WEB = ("order_export.py", "macro_export.py"), ("apply_form.py",)
+
+
+def test_no_text_shouts():
+    found = [
+        (path.name, text) for path in SOURCES if path.name not in (*OF_THE_GAME, *OF_THE_WEB, "main.py") for text in _texts(path)
+        if re.search(r"!(\s|$|\*)", text) or "successfully" in text
+    ]
+    found += [(path.name, text) for path in SOURCES if path.name == "main.py" for text in _texts(path) if re.search(r"\w!(\s|$)", text)]
+
+    assert found == []
+
+
+def test_no_colour_is_written_by_hand():
+    """Two golds and two oranges were not the ones of the table. A tier has the colour that the API gives."""
+    found = [(path.name, line.strip()) for path in SOURCES for line in path.read_text(encoding="utf-8").splitlines() if re.search(r"0x[0-9A-Fa-f]{6}|[\"']#[0-9A-Fa-f]{6}", line)]
+
+    assert found == []
+
+
+def test_what_happened_has_the_icon_of_the_table():
+    """A tick, a cross and a clock were written by hand in some titles, each one with the colour that somebody chose."""
+    found = [
+        (path.name, text) for path in SOURCES for node in ast.walk(ast.parse(path.read_text(encoding="utf-8")))
+        if isinstance(node, ast.Call) and getattr(node.func, "attr", "") == "Embed"
+        for word in node.keywords if word.arg == "title" for text in _written(word.value)[:1] if re.match("[✅❌⏰⚠🚨🎲↩]", text)
+    ]
+
+    assert found == []
+
+
+SMALL = {"a", "an", "the", "of", "to", "for", "in", "on", "or", "and", "with", "by", "at", "from"}
+
+
+def _titles(path: Path) -> list[str]:
+    """The titles of the messages and of the forms, and the names of the fields and of the buttons, if they are written there."""
+    found = []
+    for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+        if not isinstance(node, (ast.Call, ast.ClassDef)):
+            continue
+        called = getattr(node.func, "attr", getattr(node.func, "id", "")) if isinstance(node, ast.Call) else "Modal"
+        if called == "heading":  # looks.heading("price_set", "Price Set")
+            found.append(node.args[1])
+        names = {"add_field": ("name",), "Embed": ("title",), "Modal": ("title",), "Button": ("label",), "button": ("label",), "TextInput": ("label",), "_add": ()}.get(called, ())
+        found += [word.value for word in node.keywords if word.arg in names]
+        if called == "_add":  # of BalanceView: the label is the first
+            found.append(node.args[0])
+    return [text for value in found for text in _written(value) if re.search("[A-Za-z]", text)]
+
+
+def _written(value: ast.expr) -> list[str]:
+    """What is written of it there, without what is filled in."""
+    if isinstance(value, ast.Constant):
+        return [value.value] if isinstance(value.value, str) else []
+    parts = {ast.JoinedStr: lambda: value.values, ast.IfExp: lambda: [value.body, value.orelse], ast.BinOp: lambda: [value.left, value.right]}.get(type(value), list)()
+    return [text for part in parts for text in _written(part)]
+
+
+def test_what_is_a_name_has_capitals():
+    """The raid runs keep the ones of their page, and what the form to join asks has the words of the web."""
+    of_the_runs = {"run_buttons.py", "night_buttons.py", "seat_buttons.py", "raid_embed.py", "talk.py"}
+    found = [
+        (path.name, title) for path in SOURCES if path.name not in (*of_the_runs, *OF_THE_WEB, "specialties.py") for title in _titles(path)
+        if not title.endswith("?")  # a question of a form
+        and [word for word in re.findall(r"(?<![\w/`.'])[a-z][a-z']+", re.sub(r"\(.*?\)|`.*?`|/[a-z\-]+", "", title)) if word not in SMALL]
+    ]
+
+    assert found == []
 
 
 def test_the_links_are_the_ones_of_the_settings():

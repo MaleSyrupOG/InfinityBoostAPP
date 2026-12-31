@@ -22,7 +22,7 @@ from tests.test_team_invitations import (  # noqa: F401  most of them are fixtur
 )
 from tests.test_who_does_what import _interaction
 
-READY = "All slots are filled! The leader can now use `/start` to begin the boost."
+READY = "Every place is taken. The leader can now use `/start` to begin the boost."
 OUT = "You are out of the team for order **WOW-0001**, so you are not paid for it."
 
 
@@ -58,7 +58,7 @@ async def known(web, backend, guest, mate, ticket, booster_member):  # noqa: F81
 
 
 ANSWERS = [
-    ("accept", "accepted", "<@444> has accepted the invitation and joined the team!",
+    ("accept", "accepted", "<@444> has accepted the invitation and joined the team.",
      "Cid accepted the invitation for order **WOW-0001**."),
     ("decline", "declined", "Cid has declined the invitation.",
      "Cid declined the invitation for order **WOW-0001**. You can invite a replacement with `/invite`."),
@@ -170,7 +170,7 @@ async def test_the_last_answer_says_that_the_group_is_ready(known, web, backend,
 
     await web("accept", "444", MATE)
 
-    assert said(ticket) == [ANSWERS[0][2], "Team Ready"]
+    assert said(ticket) == [ANSWERS[0][2], "👥 Team Ready"]
     assert ticket.sent[-1].embed.description == READY
     assert told(booster_member) == [
         "Cid accepted the invitation for order **WOW-0001**. The team is complete: start it with `/start` in its ticket."
@@ -186,7 +186,7 @@ async def test_a_start_of_the_web_is_said(notice, known, web, cog, backend, tick
         await web("start", member_id=None)
     await follow(cog)
 
-    assert said(ticket) == ["Boost Started"]
+    assert said(ticket) == ["🎮 Boost Started"]
 
 
 async def test_a_ticket_that_cannot_be_written_does_not_stop_the_rest(
@@ -311,7 +311,7 @@ async def test_the_payment_ticket_of_a_team_closes_when_it_is_paid_again(status,
     await paid_again.check(status)
 
     told, = paid_again.payment.sent
-    assert told.embed.title == "✅ Payment Confirmed!" and "Your team goes on with your order." in told.embed.description
+    assert told.embed.title == "✅ Payment Confirmed" and "Your team goes on with your order." in told.embed.description
     assert paid_again.payment.deleted and paid_again.playing.sent == [] and not paid_again.playing.deleted
     assert fake_api.called("start_roll") == []
 
@@ -338,7 +338,7 @@ async def test_a_team_that_is_paid_again_has_its_own_ticket_again(closed, paid_a
     answer = await webhook_handlers.handle_order_complete(SimpleNamespace(headers={"X-Bot-Key": "test-key"}, json=body))
 
     assert answer.status == 200 and customer_member not in paid_again.playing.overwrites
-    assert "Payout Phase" in paid_again.playing.sent[-1].embed.title
+    assert "Order Completed" in paid_again.playing.sent[-1].embed.title
 
 
 @pytest.fixture
@@ -544,7 +544,7 @@ MINE = "[My Orders](https://app.test/booster/orders)"
 
 
 @pytest.mark.parametrize("what, how", [
-    ("it opens", "Use `/invite` in the ticket channel to recruit your team."),
+    ("it opens", "Build it in its ticket."),
     ("Discord does not allow it", f"Your ticket is on its way. Until then, invite your team in {MINE}."),
     ("this server has none", f"Invite your team in {MINE}."),
 ])
@@ -556,9 +556,9 @@ async def test_the_winner_reads_where_to_invite(what, how, refused_once, booster
 
     await booster_cog._open_lead_ticket(fake_guild, refused_once.order, booster_member, None)
 
-    fields = embed_fields(booster_member.dms[-1]["embed"])
-    assert fields["Team"] == f"This order requires **5** boosters, and you lead them. {how}"
-    assert ("Ticket" in fields) is (what == "it opens")
+    said = booster_member.dms[-1]["embed"]
+    assert said.description == f"You lead the team of order **{NUMBER}**, of **5** boosters. {how}"
+    assert ("Ticket" in embed_fields(said)) is (what == "it opens")
 
 
 async def test_a_leader_without_a_ticket_reads_where_to_invite_too(
@@ -671,14 +671,14 @@ async def test_an_admin_changes_the_leader_in_discord(
 async def test_only_an_admin_changes_it(known, command, backend, mate, booster_member):  # noqa: F811
     backend.asked.clear()
 
-    assert await command("leader", booster_member, mate, None) == ["Only an admin can choose another leader."]
+    assert await command("leader", booster_member, mate, None) == ["You need the Admin role to choose another leader."]
 
     assert backend.asked == []
 
 
 @pytest.mark.parametrize("answer, reason", [
     ((409, {"detail": "No place is left for a Tank. Free roles: Healer"}), "No place is left for a Tank. Free roles: Healer"),
-    (DOWN, "Could not reach the server. Try again or use the website."),
+    (DOWN, "The server does not answer. Try again, or use the website."),
 ])
 async def test_a_refusal_to_change_it_says_why(answer, reason, known, command, backend, mate, admin):  # noqa: F811
     backend.answers[f"/bot/orders/{NUMBER}/leader"] = answer
@@ -856,13 +856,11 @@ async def test_the_leader_and_the_admins_are_called_when_the_time_runs_out(
 
     call, = ticket.sent
     assert call.content == "<@111> <@&40>"
-    assert call.embed.title == "The team is not complete"
+    assert call.embed.title == "⏰ The Team Is Not Complete"
     fields = embed_fields(call.embed)
-    assert fields["Fill Status"] == f"{filled}/5 slots filled" and fields["Role Breakdown"] == "**Melee DPS**: 1/2"
-    assert fields["What an admin can do"] == (
-        f"{choices}, in [the page of the order](https://app.test/admin/orders/o-1). "
-        "`/leader` also changes the leader from here."
-    )
+    assert fields["Team"] == f"{filled} of 5 places taken" and fields["Roles"] == "**Melee DPS**: 1/2"
+    assert fields["What an Admin Can Do"] == f"{choices}. `/leader` also changes the leader from here."
+    assert fields["On the Website"] == "[The page of the order](https://app.test/admin/orders/o-1)"
     assert told(booster_member) == [
         f"The time to complete the team for order **WOW-0001** ran out with {filled} of 5 boosters. "
         "An admin decides how it goes on."
@@ -876,7 +874,7 @@ async def test_without_a_ticket_the_admins_are_called_in_their_channel(late, fak
     await late()
 
     call, = alerts.sent
-    assert call.content == "<@111> <@&40>" and "`/leader`" not in embed_fields(call.embed)["What an admin can do"]
+    assert call.content == "<@111> <@&40>" and "`/leader`" not in embed_fields(call.embed)["What an Admin Can Do"]
     assert len(told(booster_member)) == 1
 
 
@@ -976,10 +974,10 @@ async def test_everybody_in_a_cancelled_team_is_told_and_the_invitations_end(
     assert (question.content, question.view) == ("🚫 This order was cancelled.", None)
     for member in (booster_member, mate, customer_member):
         message, = member.dms
-        assert message["embed"].title == "Order Cancelled" and NUMBER in message["embed"].description
+        assert message["embed"].title == "❌ Order Cancelled" and NUMBER in message["embed"].description
     assert guest.dms == [] and len(marked) == 1
     # The invitations that end with the order are not news for the ticket.
-    assert said(ticket) == ["Order Cancelled"]
+    assert said(ticket) == ["❌ Order Cancelled"]
 
 
 async def _command_of_an_admin(name, fake_bot, admin, fake_guild, **options) -> None:  # noqa: F811
@@ -996,7 +994,7 @@ async def _command_of_an_admin(name, fake_bot, admin, fake_guild, **options) -> 
     await getattr(AdminCog, name).callback(AdminCog(fake_bot), SimpleNamespace(
         user=admin, guild=fake_guild, response=SimpleNamespace(defer=answer), followup=SimpleNamespace(send=answer),
     ), NUMBER, **options)
-    assert told == [None, {"cancel_order": "Order Cancelled", "complete_order": "Order Completed!"}[name]]
+    assert told == [None, {"cancel_order": "❌ Order Cancelled", "complete_order": "🏆 Order Completed"}[name]]
 
 
 async def test_a_team_cancelled_with_the_command_is_told_once(
@@ -1013,8 +1011,8 @@ async def test_a_team_cancelled_with_the_command_is_told_once(
         await cancelled()
 
     for member in (booster_member, mate, customer_member):
-        assert [message["embed"].title for message in member.dms] == ["Order Cancelled"]
-    assert said(ticket) == ["Order Cancelled"]
+        assert [message["embed"].title for message in member.dms] == ["❌ Order Cancelled"]
+    assert said(ticket) == ["❌ Order Cancelled"]
 
 
 async def test_the_command_that_completes_an_order_leaves_the_rest_to_its_notice(
@@ -1080,7 +1078,7 @@ async def test_anybody_in_the_team_posts_how_it_goes(progress, backend, guest, t
     """The API decides who is in it: the bot does not say no before asking."""
     backend.answers[f"/bot/orders/{NUMBER}/progress"] = (200, {"success": True})
 
-    assert await progress(guest) == [f"Progress update posted for order {NUMBER}!"]
+    assert await progress(guest) == [f"Your progress update of order **{NUMBER}** is posted."]
 
     assert backend.asked[-1][2]["booster_discord_id"] == "333"
     assert said(ticket) == ["📊 Progress Update"]

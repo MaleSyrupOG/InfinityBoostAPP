@@ -365,7 +365,7 @@ async def test_everybody_is_told_who_leads_the_team_now(
     assert out in await _bell(db_session, booster_user)
     for mate in (healer, mdps):
         assert ("Team Update", f"Newcomer leads the team of order {number} now.") in await _bell(db_session, mate)
-    assert ("Booster Assigned", f"A booster (Newcomer) has been assigned to your order {number}!") \
+    assert ("Booster Assigned", f"A booster (Newcomer) has been assigned to your order {number}.") \
         in await _bell(db_session, customer_user)
     await _pushed()
     assert (new.id, "You Lead a Team", chosen, "/booster/orders") in pushes
@@ -933,7 +933,7 @@ async def test_the_customer_is_told_that_the_team_starts(
         f"/bot/orders/{order.order_number}/start", json={"lead_discord_id": booster_user.discord_id},
     ))
 
-    told = ("Order In Progress", f"Your order {order.order_number} is now being worked on by your team!")
+    told = ("Order In Progress", f"Your order {order.order_number} is now being worked on by your team.")
     assert (await _bell(db_session, customer_user)).count(told) == 1
     assert told[0] in [notice["title"] for notice in _messages(page, "notification")]
 
@@ -995,7 +995,7 @@ async def test_an_order_ends_the_same_with_every_button(
     assert (order.status, order.current_step) == (OrderStatus.COMPLETED, BoostStep.COMPLETED)
     number = order.order_number
     assert (await _bell(db_session, customer_user)).count(
-        ("Order Completed", f"Your order {number} has been completed! Thank you for choosing us.")
+        ("Order Completed", f"Your order {number} has been completed. Thank you for choosing us.")
     ) == 1
     # The message of Discord with the button to rate the order, which also closes the ticket for the customer.
     assert asked == [(number, customer_user.discord_id, "Mythic+ 10 Carry")]

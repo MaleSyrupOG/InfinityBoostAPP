@@ -34,17 +34,17 @@ STATUS_MESSAGES = {
     OrderStatus.CONFIRMED: {
         "type": NotificationType.ORDER_CONFIRMED,
         "title": "Payment Confirmed",
-        "message": "Payment for order {order_number} has been confirmed! A booster will be assigned soon."
+        "message": "Payment for order {order_number} has been confirmed. A booster will be assigned soon."
     },
     OrderStatus.IN_PROGRESS: {
         "type": NotificationType.ORDER_IN_PROGRESS,
         "title": "Order In Progress",
-        "message": "Your order {order_number} is now being worked on by a booster!"
+        "message": "Your order {order_number} is now being worked on by a booster."
     },
     OrderStatus.COMPLETED: {
         "type": NotificationType.ORDER_COMPLETED,
         "title": "Order Completed",
-        "message": "Your order {order_number} has been completed! Thank you for choosing us."
+        "message": "Your order {order_number} has been completed. Thank you for choosing us."
     },
     OrderStatus.CANCELLED: {
         "type": NotificationType.ORDER_CANCELLED,
@@ -209,9 +209,9 @@ async def notify_order_status_change(
     title = status_config["title"]
     message = status_config["message"].format(order_number=number)
     if new_status == OrderStatus.IN_PROGRESS and team:
-        message = f"Your order {number} is now being worked on by your team!"
+        message = f"Your order {number} is now being worked on by your team."
     elif new_status == OrderStatus.CONFIRMED and order.booster_id:
-        message = f"Payment for order {number} has been confirmed! Your {'team' if team else 'booster'} will start soon."
+        message = f"Payment for order {number} has been confirmed. Your {'team' if team else 'booster'} will start soon."
     if note:
         message = f"{message} {note}"
 
@@ -296,7 +296,7 @@ async def notify_booster_assigned(
 ):
     """Tell the customer who their booster is, or who leads their team."""
     title = "Booster Assigned"
-    message = f"A booster ({booster_name}) has been assigned to your order {order.order_number}!"
+    message = f"A booster ({booster_name}) has been assigned to your order {order.order_number}."
     customer, service_name = await _tell_customer(
         db, order, NotificationType.BOOSTER_ASSIGNED, title, message, tag="booster-assigned", data={"type": "booster_assigned"},
         send_mail=email_service.send_booster_assigned, booster_name=booster_name,

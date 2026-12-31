@@ -31,8 +31,7 @@ def test_one_is_one_and_the_others_are_many():
     # "order{'s' if n != 1 else ''}" and "booster(s)"
     assert _by_hand(r"""[a-z]\{['"]s?(?: \w+)?['"] if |\{[^{}]*\} [a-z ]+\(s\)""") == []
     assert _by_hand(r"""['"]1 [a-z]""") == []  # "1 payment waits" if n == 1 else f"{n} payments wait"
-    # The orders of a payout are only counted when they are more than five
-    assert [(name, line) for name, line in _by_hand(COUNTED) if "{len(order_numbers)} orders" not in line] == []
+    assert _by_hand(COUNTED) == []
     assert len(SOURCES) > 40 and "cogs/orders.py" in SOURCES
 
 
@@ -49,5 +48,4 @@ def test_an_hour_can_be_said_in_utc():
         assert in_utc(f"Wrote it on {mark}") == f"Wrote it on {mark}"
     assert said_in_utc(datetime(2026, 12, 31, 14, tzinfo=timezone.utc)) == "Dec 31, 2026, 14:00 UTC"
     assert said_in_utc(datetime(2026, 12, 3, 9, 5, tzinfo=timezone.utc), with_year=False) == "Dec 3, 09:05 UTC"  # in a menu, where the year does not fit
-    # One is written in another way: what a customer asked for, as the form of /schedule does
-    assert sorted(name for name, _ in _by_hand(r":%d |:%H|:%b|\} UTC")) == ["roll_embed.py"]
+    assert _by_hand(r":%d |:%H|:%b|\} UTC") == []

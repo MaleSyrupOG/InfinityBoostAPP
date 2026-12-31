@@ -77,7 +77,7 @@ async def test_what_was_not_heard_is_said_once_when_the_bot_is_back(cog, kept, b
 
     assert titles(booster_member) == ["↩️ Out of RUN-12", "↩️ Out of RUN-13"] and kept.notices == []
     fields = embed_fields(booster_member.dms[0]["embed"])
-    assert fields == {"Website": "[View on website](https://app.test/booster/raids/12)"}
+    assert fields == {"On the Website": "[The page of the run](https://app.test/booster/raids/12)"}
 
 
 async def test_the_webhook_says_it_and_marks_it(cog, kept, booster_member):
@@ -215,7 +215,7 @@ async def test_the_channel_of_the_admins_says_it_once(by, cog, kept, alerts):
 
     written, = alerts.sent
     assert (written.content, written.embed.title, written.embed.description) == ("<@&40>", "RUN-12 Has No Leader", "Choose another one.")
-    assert embed_fields(written.embed) == {"Website": "[View on website](https://app.test/admin/raids/12)"} and kept.notices == []
+    assert embed_fields(written.embed) == {"On the Website": "[The page of the run](https://app.test/admin/raids/12)"} and kept.notices == []
 
 
 @pytest.mark.parametrize("why", ["no channel", "no permission", "no server"])

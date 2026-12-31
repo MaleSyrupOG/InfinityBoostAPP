@@ -152,7 +152,7 @@ async def test_an_order_with_a_booster_gets_one_ticket(
     channel = made["channel"]
     assert (made["name"], {who.id for who in made["overwrites"]}) == ("order-wow-0001", {1, 999, 111, 222, 40})
     assert now["discord_channel_id"] == str(channel.id)
-    assert [message.content for message in channel.sent[1:]] == ["<@111> <@222> - Your order ticket is ready!"]
+    assert [message.content for message in channel.sent[1:]] == ["<@111> <@222> This is the ticket of your order."]
     assert booster_member.dms == [] and customer_member.dms == []  # the backend tells both
 
 
@@ -164,7 +164,7 @@ async def test_the_ticket_waits_for_the_payment(told, assign, booster_cog, order
     await check(booster_cog, 2)
 
     assert fake_guild.created == []
-    assert embed_fields(embed) == {"Ticket Channel": "It opens when the order is paid, and then it starts."}
+    assert embed_fields(embed) == {"Ticket": "It opens when the order is paid, and then it starts."}
 
 
 @pytest.mark.parametrize("status, extra", [
@@ -207,7 +207,7 @@ async def test_whoever_had_the_order_leaves_the_ticket_and_the_new_one_enters(
 
     assert readers(channel) == {111, 222, 444} and fake_guild.created == []
     # Both are called into it, once, with what the order is
-    assert [message.content for message in channel.sent[1:]] == ["<@111> <@222> - Your order ticket is ready!"]
+    assert [message.content for message in channel.sent[1:]] == ["<@111> <@222> This is the ticket of your order."]
     assert channel.sent[0].embed.description == "Booster <@111> has been assigned to this order."
 
 
@@ -236,7 +236,7 @@ async def test_a_customer_who_joins_the_server_later_enters_the_ticket(told, boo
     await check(booster_cog, 2)
 
     assert readers(channel) == {111, 222}
-    assert [message.content for message in channel.sent[2:]] == ["<@222> - Your order ticket is ready!"]
+    assert [message.content for message in channel.sent[2:]] == ["<@222> This is the ticket of your order."]
 
 
 async def test_somebody_who_had_it_without_a_place_leaves_it_too(told, order, ticket, booster_cog, bea):
@@ -406,7 +406,7 @@ async def test_a_paid_order_starts_before_its_ticket_opens(booster_cog, order, f
     started, saved = [change for (_, change), _ in fake_api.called("update_order")]
     assert (started, now["status"]) == ({"status": "in_progress"}, "in_progress")
     assert saved == {"discord_channel_id": str(fake_guild.created[0]["channel"].id)}
-    assert booster_member.dms[0]["embed"].title == "🎯 Order Ready to Start!"
+    assert booster_member.dms[0]["embed"].title == "🎯 Order Ready to Start"
     assert embed_fields(booster_member.dms[0]["embed"])["Ticket"].startswith("Go to <#")
 
 
@@ -553,7 +553,7 @@ async def test_the_command_waits_for_whoever_is_opening_the_ticket(
 
     assert (await notice)[0] == 200
     assert len(fake_guild.created) == 1
-    assert embed_fields(await command) == {"Ticket Channel": fake_guild.created[0]["channel"].mention}
+    assert embed_fields(await command) == {"Ticket": fake_guild.created[0]["channel"].mention}
     assert not booster_cog.is_opening(NUMBER)
 
 
@@ -596,7 +596,7 @@ async def test_a_notice_has_until_the_next_check_to_arrive(booster_cog, order, t
     await check(booster_cog, 2)
 
     assert len(fake_guild.created) == 1
-    assert [dm["embed"].title for dm in booster_member.dms] == ["🎯 Order Ready to Start!"]
+    assert [dm["embed"].title for dm in booster_member.dms] == ["🎯 Order Ready to Start"]
 
 
 async def test_a_ticket_that_somebody_deleted_stays_deleted(booster_cog, order, ticket, booster_member, fake_guild):
@@ -708,4 +708,4 @@ async def test_the_command_says_that_it_is_assigned_when_discord_fails(assign, o
 
     embed = await assign(booster_member)
 
-    assert embed.description == "**Ana** has been assigned to order **WOW-0001**"
+    assert embed.description == "**Ana** has been assigned to order **WOW-0001**."

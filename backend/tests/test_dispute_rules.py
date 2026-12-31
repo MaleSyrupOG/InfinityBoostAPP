@@ -144,30 +144,34 @@ async def test_they_hear_the_end_as_of_one_of_theirs(paid_with, for_them, bell, 
 # ---------------------------------------------------------------------------------------------- the answers
 
 
-async def test_a_dispute_suspends_nobody(paid_with, solve, booster_user, db_session):  # noqa: F811
+@pytest.mark.parametrize("answer, instead", [
+    ("booster_suspended", "Answer it with a warning, and ban the booster in Users"), ("customer_banned", "Answer it, and ban the customer in Users"),
+])
+async def test_a_dispute_bans_nobody(answer, instead, paid_with, solve, booster_user, db_session):  # noqa: F811
     _, order = await paid_with()
 
-    refused = await solve(order, {"resolution_type": "booster_suspended"})
+    refused = await solve(order, {"resolution_type": answer})
 
     assert refused.status_code == 422
-    assert "A dispute bans nobody. Answer it with a warning, and ban the booster in Users" in refused.text
+    assert f"A dispute bans nobody. {instead}" in refused.text
     dispute = await db_session.scalar(select(Dispute).where(Dispute.order_id == order.id).execution_options(populate_existing=True))
     warnings = await db_session.scalar(select(User.warning_count).where(User.id == booster_user.id))
     assert (dispute.status, dispute.resolution_type, warnings) == (DisputeStatus.OPEN, None, 0)
 
 
-async def test_an_old_one_still_says_what_it_said(paid_with, web, admin_client, db_session):  # noqa: F811
+@pytest.mark.parametrize("answer", [DisputeResolution.BOOSTER_SUSPENDED, DisputeResolution.CUSTOMER_BANNED])
+async def test_an_old_one_still_says_what_it_said(answer, paid_with, web, admin_client, db_session):  # noqa: F811
     leo, order = await paid_with()
     db_session.add(old := Dispute(
         order_id=order.id, customer_id=leo.id, category=DisputeCategory.BEHAVIOR, subject="Rude", description="They were rude to me",
-        status=DisputeStatus.RESOLVED, resolution_type=DisputeResolution.BOOSTER_SUSPENDED, resolution_notes=NOTES, resolved_at=_now(),
+        status=DisputeStatus.RESOLVED, resolution_type=answer, resolution_notes=NOTES, resolved_at=_now(),
     ))
     await db_session.commit()
 
     mine, = (await web(leo, "GET", "/operations/disputes/my")).json()["disputes"]
     page = (await admin_client.get(f"/operations/disputes/{old.id}")).json()
 
-    assert mine["resolution_type"] == page["resolution"]["type"] == "booster_suspended"
+    assert mine["resolution_type"] == page["resolution"]["type"] == answer.value
 
 
 async def test_the_notice_of_a_third_warning_opens_that_booster_in_users(paid_with, for_them, admin_client, booster_user, told, db_session):  # noqa: F811

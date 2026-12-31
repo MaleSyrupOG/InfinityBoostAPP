@@ -11,22 +11,24 @@ import looks
 from addon_text import FIELD
 from discord.ext import tasks
 from discord import app_commands
-from cogs.base import BaseCog, can_act_as, has_admin_role, is_booster_or_admin, server
+from cogs.base import BaseCog, RoleNeeded, can_act_as, has_admin_role, is_booster_or_admin, refused, server
 from cogs.orders import (
-    ANOTHER_ONE, HOW_TO_PAY, NOT_YET, SEAT_IS_FREE, WAIT_WITH_THE_GOLD, add_custom_request, how_its_payment_is, receiver,
+    ANOTHER_ONE, HOW_TO_PAY, NOT_YET, SEAT_IS_FREE, WAIT_WITH_THE_GOLD, add_what_was_asked, how_its_payment_is, receiver,
 )
 from config import Config
 from gold import ask_if_sure
+from pages import add_page, link
 from paid_to_advertiser import IT_WAS_PAID, add_already_paid, collector, comes_back, named, who_has_it
 from ticket_access import is_of, kind_of_ticket, named_channels, order_ticket, saved_channel, take_out
 from roll_embed import (
     ROLE_LABELS, build_order_assigned_embed, build_released_embed, build_roll_closed_embed, build_roll_embed,
-    countdown, empty_roll_state, offer_title, order_price, seconds_left, winner_in, with_role, won_title,
+    countdown, empty_roll_state, offered_in, order_price, seconds_left, winner_in, with_role, won_title,
 )
 from specialties import show_specialties
+from talk import NO_ANSWER, may_be_done
 from validation import as_text, validate_order_number
 from views import AlreadyPaidView, PaymentSentView
-from wording import counted, percent as as_percent  # the command has a `percent` too
+from wording import counted, lasted, payout_each, percent as as_percent, region_and_faction  # the command has a `percent` too
 
 logger = logging.getLogger(__name__)
 
@@ -75,9 +77,13 @@ def _paid_until_now(order: dict) -> str | None:
     return None if _is_new(datetime.fromisoformat(who["until"]).replace(tzinfo=timezone.utc)) else who["name"]
 
 
+def _page_of(order_number: str) -> str:
+    return f"[the page of the order]({Config.FRONTEND_URL}/lookup?order={order_number})"
+
+
 def my_orders() -> str:
     """The page where a booster answers for an order and follows it, and whoever leads a team invites and starts, for a message."""
-    return f"[My Orders]({Config.FRONTEND_URL}/booster/orders)"
+    return link("/booster/orders")
 
 
 async def call_in_orders_channel(
@@ -110,18 +116,21 @@ def invite_without_ticket() -> str:
     return f"Your ticket is on its way. Until then, invite your team in {my_orders()}."
 
 
+def add_what_to_do(embed: discord.Embed, order: dict) -> None:
+    """What an order is, for the private messages of whoever does it or leads its team."""
+    embed.add_field(name="Service", value=as_text(order["service_name"]), inline=True)
+    embed.add_field(name="Your Payout", value=payout_each(order["booster_earnings"], order.get("required_boosters", 1)), inline=True)
+    embed.add_field(name="Region", value=region_and_faction(order["region"], order["faction"]), inline=True)
+    embed.add_field(name="Character", value=as_text(f"{order['character_name']}-{order['character_realm']}"), inline=False)
+    add_what_was_asked(embed, order)
+
+
 def build_pending_dm_embed(order: dict) -> discord.Embed:
     """DM for the winner of a solo roll, who still has to accept the order."""
     number = order["order_number"]
-    embed = discord.Embed(
-        title="🎉 You won the roll!",
-        description=f"You won the roll for order **{number}**. {accept_in_time(order['invitation_expires_at'])}.",
-        color=discord.Color.green()
-    )
-    embed.add_field(name="Service", value=as_text(order["service_name"]), inline=True)
-    embed.add_field(name="Your Payout", value=f"{order['booster_earnings']:,}g", inline=True)
-    embed.add_field(name="Character", value=as_text(f"{order['character_name']}-{order['character_realm']}"), inline=False)
-    embed.add_field(name="Accept or decline", value=my_orders(), inline=False)
+    embed = discord.Embed(**looks.heading("roll_won", "You Won the Roll"), description=f"Order **{number}**. {accept_in_time(order['invitation_expires_at'])}.")
+    add_what_to_do(embed, order)
+    add_page(embed, "/booster/orders", "Accept or decline in {}")
     embed.set_footer(text=f"Order {number}")  # order_number_from_dm reads it
     return embed
 
@@ -214,7 +223,7 @@ class TicketsCog(BaseCog):
         if recovered:
             logger.info("[Tickets] Recovered %d active ticket(s) from channel scan", recovered)
 
-    @app_commands.command(name="ticket", description="Create a support ticket")
+    @app_commands.command(name="ticket", description="Ask us anything")
     @app_commands.checks.cooldown(1, 30.0)
     @app_commands.describe(reason="Reason for creating the ticket")
     async def create_ticket(self, interaction: discord.Interaction, reason: str = "General Support"):
@@ -294,17 +303,17 @@ class TicketsCog(BaseCog):
         # Send welcome message in ticket
         embed = discord.Embed(
             title="Support Ticket",
-            description=f"Welcome {interaction.user.mention}!\n\nA staff member will be with you shortly.",
+            description=f"Hello {interaction.user.mention},\n\nAn admin or a booster will answer you here.",
             color=discord.Color.blue()
         )
         embed.add_field(name="Reason", value=as_text(reason, FIELD), inline=False)
         embed.add_field(
             name="Information",
             value=(
-                "Please provide as much detail as possible:\n"
-                "- If this is about an order, include your order number\n"
-                "- Your character name and realm\n"
-                "- Any relevant screenshots"
+                "Tell us as much as you can:\n"
+                "- The number of your order, if it is about one\n"
+                "- Your character and its realm\n"
+                "- A screenshot, if it helps"
             ),
             inline=False
         )
@@ -318,7 +327,6 @@ class TicketsCog(BaseCog):
                 ),
                 inline=False,
             )
-        embed.set_footer(text="Use the button below to close this ticket when resolved.")
 
         view = TicketControlView(self)
         await channel.send(embed=embed, view=view)
@@ -330,7 +338,7 @@ class TicketsCog(BaseCog):
         await channel.send(f"{staff_ping} New ticket from {interaction.user.mention}")
 
         await interaction.followup.send(
-            f"Ticket created! Please continue in {channel.mention}",
+            f"Your ticket is open: {channel.mention}",
             ephemeral=True
         )
 
@@ -360,7 +368,7 @@ class TicketsCog(BaseCog):
             return False
         return True
 
-    @app_commands.command(name="close-ticket", description="Close the current ticket (Staff only)")
+    @app_commands.command(name="close-ticket", description="Close this support ticket")
     @app_commands.guild_only()
     @app_commands.checks.cooldown(2, 15.0)
     @is_booster_or_admin()
@@ -405,7 +413,7 @@ class TicketsCog(BaseCog):
                     await channel.send(f"{NOT_SAVED}. Check the transcript channel and close it again.")
                     return
                 embed = discord.Embed(
-                    title="Ticket Closed",
+                    title="🔒 Ticket Closed",
                     description=f"This ticket was closed by {closed_by.mention}",
                     color=discord.Color.red()
                 )
@@ -529,7 +537,7 @@ class TicketsCog(BaseCog):
                         await self._call_the_admins(channel, f"{NOT_SAVED}. Check the transcript channel.")
                     return
                 embed = discord.Embed(
-                    title="Ticket Auto-Closed",
+                    title="🔒 Ticket Closed",
                     description=f"Nobody has written here for {counted(Config.TICKET_INACTIVE_HOURS, 'hour')}.",
                     color=discord.Color.orange()
                 )
@@ -553,9 +561,8 @@ class TicketControlView(discord.ui.View):
 
     @discord.ui.button(label="Close Ticket", style=discord.ButtonStyle.danger, emoji="🔒", custom_id="close_ticket_btn")
     async def close_ticket(self, interaction: discord.Interaction, button: discord.ui.Button):
-        # Only staff can close tickets
         if not can_act_as(interaction.user, "BOOSTER_ROLE_ID"):
-            await interaction.response.send_message("Only staff members can close tickets.", ephemeral=True)
+            await interaction.response.send_message(str(RoleNeeded("Booster", "close a ticket")), ephemeral=True)
             return
 
         embed = discord.Embed(
@@ -568,22 +575,20 @@ class TicketControlView(discord.ui.View):
 
     @discord.ui.button(label="Add User", style=discord.ButtonStyle.secondary, emoji="➕", custom_id="add_user_btn")
     async def add_user(self, interaction: discord.Interaction, button: discord.ui.Button):
-        # Only staff can add users to tickets
         if not can_act_as(interaction.user, "BOOSTER_ROLE_ID"):
-            await interaction.response.send_message("Only staff members can add users to tickets.", ephemeral=True)
+            await interaction.response.send_message(str(RoleNeeded("Booster", "add somebody to a ticket")), ephemeral=True)
             return
         modal = AddUserModal(interaction.channel)
         await interaction.response.send_modal(modal)
 
     @discord.ui.button(label="Quick Replies", style=discord.ButtonStyle.primary, emoji="💬", custom_id="canned_responses_btn")
     async def canned_responses(self, interaction: discord.Interaction, button: discord.ui.Button):
-        # Check if user is staff
         if not can_act_as(interaction.user, "BOOSTER_ROLE_ID"):
-            await interaction.response.send_message("Only staff can use quick replies.", ephemeral=True)
+            await interaction.response.send_message(str(RoleNeeded("Booster", "use the quick replies")), ephemeral=True)
             return
 
         view = CannedResponsesView(interaction.channel, self.cog.bot.shared_api)
-        await interaction.response.send_message("Select a quick reply:", view=view, ephemeral=True)
+        await interaction.response.send_message("Choose a quick reply:", view=view, ephemeral=True)
 
 
 # How the quick reply of a payment starts. The rest is of the orders of whoever asks.
@@ -622,55 +627,45 @@ class CannedResponsesView(discord.ui.View):
     RESPONSES = {
         "payment_info": {"label": "Payment Info", "emoji": "💰"},  # payment_info writes it
         "eta": {
-            "label": "ETA Info",
+            "label": "Time",
             "emoji": "⏱️",
-            "message": "**Estimated Time**\n\n"
-                       "Your boost will typically be completed within:\n"
-                       "• **M+ Dungeons:** 30-60 minutes per run\n"
-                       "• **Raid Clears:** 2-4 hours depending on difficulty\n"
-                       "• **PvP Rating:** Varies based on current rating\n\n"
-                       "Your booster will give you a more precise ETA once they start."
+            "message": "**How Long It Takes**\n\n"
+                       "It depends on the service: its page on the website says about how long it lasts, if we know it. Your booster can tell "
+                       "you more once they start."
         },
         "requirements": {
             "label": "Requirements",
             "emoji": "📋",
-            "message": "**Boost Requirements**\n\n"
-                       "Please ensure:\n"
-                       "• Your character meets the minimum item level\n"
-                       "• You have completed any required attunements\n"
-                       "• You're available at the scheduled time\n"
-                       "• You have Discord notifications enabled\n\n"
-                       "Let us know if you have any questions!"
+            "message": "**Before Your Boost**\n\n"
+                       "Please:\n"
+                       "• Be there at the time that you asked for\n"
+                       "• Keep your private messages of Discord open: we write to you there\n\n"
+                       "Ask us here if you have any question."
         },
         "starting_soon": {
             "label": "Starting Soon",
             "emoji": "🚀",
-            "message": "**Your boost is starting soon!**\n\n"
+            "message": "**Your boost is about to start.**\n\n"
                        "Please:\n"
                        "• Log into your character\n"
                        "• Be ready to accept a group invite\n"
-                       "• Stay in this ticket for communication\n\n"
-                       "Your booster will contact you shortly!"
+                       "• Look at this ticket: your booster writes to you here"
         },
         "completed": {
             "label": "Completed",
             "emoji": looks.ORDER["completed"].icon,
-            "message": "**Your boost has been completed!**\n\n"
-                       "Thank you for using our services!\n\n"
-                       "If you're satisfied, we'd appreciate:\n"
-                       "• Leaving a review in our reviews channel\n"
-                       "• Recommending us to friends\n\n"
-                       "This ticket will be closed shortly. Feel free to create a new one if you need anything else!"
+            "message": "**Your boost is completed.**\n\n"
+                       "Thank you for choosing us. You can leave a review on the page of your order.\n\n"
+                       "If you need anything else, write here, or open another ticket later with `/ticket`."
         },
         "need_info": {
             "label": "Need More Info",
             "emoji": "❓",
-            "message": "**Additional Information Needed**\n\n"
-                       "To proceed with your order, please provide:\n"
-                       "• Your character name and realm\n"
-                       "• Your preferred time for the boost\n"
-                       "• Any specific requirements or preferences\n\n"
-                       "Thank you!"
+            "message": "**We Need to Know More**\n\n"
+                       "To go on with your order, please tell us:\n"
+                       "• Your character and its realm\n"
+                       "• When you can play\n"
+                       "• What else you want us to know"
         }
     }
 
@@ -700,7 +695,7 @@ class CannedResponsesView(discord.ui.View):
                     text = await payment_info(self.api, self.channel)
                 except Exception as e:
                     logger.error("[Tickets] Could not read the payments of %s: %s", self.channel.mention, e)
-                    await interaction.followup.send("The API does not answer. Please try again later.", ephemeral=True)
+                    await interaction.followup.send(NO_ANSWER, ephemeral=True)
                     return
             if not text:
                 await interaction.followup.send("Nobody in this ticket has an order that waits for its payment.", ephemeral=True)
@@ -735,7 +730,7 @@ class AddUserModal(discord.ui.Modal, title="Add User to Ticket"):
         self.channel = channel
 
     user_id = discord.ui.TextInput(
-        label="User ID or mention",
+        label="User ID or Mention",
         placeholder="123456789012345678 (right-click them, Copy User ID) or <@123456789012345678>",
         required=True
     )
@@ -761,9 +756,9 @@ class AddUserModal(discord.ui.Modal, title="Add User to Ticket"):
             if e.status in (400, 404):  # a number that is too big for an ID is a 400
                 answer = "User not found in this server."
             elif e.status == 403:
-                answer = "I don't have permission to add somebody to this ticket."
+                answer = "Discord does not let me add somebody to this ticket."
             else:
-                answer = "Discord does not answer. Please try again later."
+                answer = "Discord does not answer. Try again in a minute."
         await interaction.followup.send(answer, ephemeral=True)
 
 
@@ -802,8 +797,8 @@ class StaleOrderRollView(discord.ui.View):
 
     async def roll(self, interaction: discord.Interaction, role: str | None = None):
         await interaction.response.send_message(
-            "This roll is no longer active (the bot restarted). Wait for the order to be re-posted, "
-            "or contact an admin if it's still listed as pending.",
+            "The bot started again, and this roll is not here any more. It comes back in a moment if the order is still Rolling. If it does not, "
+            "tell us with `/ticket`.",
             ephemeral=True,
         )
 
@@ -836,16 +831,13 @@ class OrderRollView(discord.ui.View):
             member = interaction.user  # interaction.user is a Member in guild context with fresh roles
             is_solo = self.order.get("required_boosters", 1) == 1  # a team is only for the boosters
             if not (any(role.id == Config.BOOSTER_ROLE_ID for role in member.roles) or is_solo and has_admin_role(member)):
-                await interaction.response.send_message(
-                    "Only boosters can roll for orders.",
-                    ephemeral=True
-                )
+                await interaction.response.send_message(str(RoleNeeded("Booster", "roll for orders")), ephemeral=True)
                 return
 
         # Quick check if already rolled. The round says who did: this message may go on to the next one.
         if any(roll["discord_id"] == str(interaction.user.id) for roll in self.rolls):
             await interaction.response.send_message(
-                "You have already rolled for this order!",
+                "You have already rolled for this order.",
                 ephemeral=True
             )
             return
@@ -860,10 +852,7 @@ class OrderRollView(discord.ui.View):
         result = await self.api.roll_on_order(self.order["order_number"], str(interaction.user.id), role)
 
         if not result:
-            await interaction.followup.send(
-                "Failed to register roll. Please try again.",
-                ephemeral=True
-            )
+            await interaction.followup.send(f"Your roll was not saved. {NO_ANSWER}", ephemeral=True)
             return
 
         if "error" in result:
@@ -878,15 +867,15 @@ class OrderRollView(discord.ui.View):
         all_rolls = result.get("all_rolls", [])
 
         # Send ephemeral confirmation
-        await interaction.followup.send(f"You rolled {roll_value} as {ROLE_LABELS[role]}!", ephemeral=True)
+        await interaction.followup.send(f"You rolled {roll_value} as {ROLE_LABELS[role]}.", ephemeral=True)
 
         # Send public announcement. The first roll starts the countdown to the deadline the API stored.
         if len(all_rolls) == 1:
-            note = f"Timer started - {counted(seconds_left(result.get('roll_ends_at')), 'second')} remaining!"
+            note = f"The roll closes {countdown(result['roll_ends_at'])}." if result.get("roll_ends_at") else ""
         else:
             note = f"({len(all_rolls)} boosters in the roll)"
         msg = await interaction.channel.send(
-            f"🎲 {with_role(f'**{as_text(interaction.user.display_name)}**', role)} rolled **{roll_value}**! {note}",
+            f"🎲 {with_role(f'**{as_text(interaction.user.display_name)}**', role)} rolled **{roll_value}**. {note}".rstrip(),
             # A name is free text: it must not ping anyone.
             allowed_mentions=discord.AllowedMentions.none(),
         )
@@ -934,9 +923,7 @@ class AssignmentDecisionView(discord.ui.View):
         answer = self.api.accept_assignment if action == "accepted" else self.api.decline_assignment
         result = await answer(order_number, str(interaction.user.id))
         if not result:
-            await interaction.followup.send(
-                "Could not reach the server. Try again or use the website.", ephemeral=True
-            )
+            await interaction.followup.send(NO_ANSWER, ephemeral=True)
             return False
         if "error" in result:
             reason = result["error"]
@@ -972,14 +959,11 @@ def _ended_embed(order: dict) -> tuple[discord.Embed, int, str]:
     number = order["order_number"]
     if order["status"] == "completed":
         return discord.Embed(
-            title="\U0001f512 Order Completed",  # everybody was paid, or the order had nothing to pay
+            **looks.heading("completed", "Order Completed"),  # everybody was paid, or the order had nothing to pay
             description=f"Order **{number}** is completed, and nothing is left to pay. This ticket will be deleted in 30 seconds.",
-            color=looks.ORDER["completed"].color,
         ), 30, f"Order {number} completed, with nothing left to pay"
     embed = discord.Embed(
-        title="Order Cancelled",
-        description=f"Order **{number}** has been cancelled.\n\nThis ticket will be deleted in 60 seconds.",
-        color=discord.Color.red()
+        **looks.heading("cancelled", "Order Cancelled"), description=f"Order **{number}** has been cancelled.\n\nThis ticket will be deleted in 60 seconds.",
     )
     reason = cancellation_reason(order)
     if reason:
@@ -1000,6 +984,12 @@ TRY_AGAIN = timedelta(minutes=10)
 def started_lately(order: dict) -> bool:
     started = order.get("started_at")
     return bool(started) and datetime.now(timezone.utc) - datetime.fromisoformat(started).replace(tzinfo=timezone.utc) < TICKET_MISSED
+
+
+def _state_of(order: dict) -> str:
+    """While its team is built, how far that is says more than the state of the order, as in My Orders on the web."""
+    is_built = order["status"] == "confirmed" and order.get("required_boosters", 1) > 1
+    return is_built and order.get("assembly_status") or order["status"]
 
 
 # Booster commands (without claim)
@@ -1164,18 +1154,16 @@ class BoosterCog(BaseCog):
             return  # an admin gave it to them just now, and the backend tells them
 
         # Only the bot has the ticket of the booster. The backend tells the customer that it starts.
-        await self._dm_ready(booster, now, f"Order **{number}** payment is confirmed and ready!", ticket_channel)
+        await self._dm_ready(booster, now, f"Order **{number}** is paid, and you can start it.", ticket_channel)
         logger.info("[OrderCheck] Started pre-assigned order %s with booster %s", number, booster.id)
 
     async def _dm_ready(
         self, booster: discord.Member, order: dict, text: str, ticket_channel: discord.TextChannel | None,
     ) -> None:
         """Tell a booster that their order plays, with what it is and where its ticket is."""
-        embed = discord.Embed(title="🎯 Order Ready to Start!", description=text, color=discord.Color.green())
-        embed.add_field(name="Service", value=as_text(order["service_name"]), inline=True)
-        embed.add_field(name="Your Payout", value=f"{order['booster_earnings']:,}g", inline=True)
-        embed.add_field(name="Character", value=as_text(f"{order['character_name']}-{order['character_realm']}"), inline=False)
-        embed.add_field(name="On the website", value=my_orders(), inline=False)
+        embed = discord.Embed(**looks.heading("assigned", "Order Ready to Start"), description=text)
+        add_what_to_do(embed, order)
+        add_page(embed, "/booster/orders")
         if ticket_channel:
             embed.add_field(name="Ticket", value=f"Go to {ticket_channel.mention}", inline=False)
         try:
@@ -1226,9 +1214,7 @@ class BoosterCog(BaseCog):
         try:
             if channel.id not in self._told_end:  # or Discord did not let the bot delete it the last time
                 await channel.send(embed=discord.Embed(
-                    title="✅ Payment Confirmed!",
-                    description=f"Payment for order **{number}** has been confirmed!\n\n{what_now}",
-                    color=discord.Color.green()
+                    **looks.heading("confirmed", "Payment Confirmed"), description=f"The payment of order **{number}** is confirmed.\n\n{what_now}",
                 ))
                 self._told_end.add(channel.id)
                 waited = True
@@ -1331,9 +1317,7 @@ class BoosterCog(BaseCog):
             customer = await self.bot.fetch_user(int(order["customer_discord_id"]))
             if customer:
                 customer_embed = discord.Embed(
-                    title="Order Cancelled",
-                    description=f"Your order **{order_number}** has been cancelled.",
-                    color=discord.Color.red()
+                    **looks.heading("cancelled", "Order Cancelled"), description=f"Your order **{order_number}** has been cancelled.",
                 )
                 customer_embed.add_field(name="Service", value=as_text(order["service_name"]), inline=True)
                 if reason:
@@ -1341,11 +1325,7 @@ class BoosterCog(BaseCog):
                 if who := who_has_it(order):
                     customer_embed.add_field(name="Gold With Your Advertiser", value=comes_back(who), inline=False)
                 can_say_it = add_already_paid(customer_embed, order.get("collected_by"), is_cancelled=True)
-                customer_embed.add_field(
-                    name="Browse Services",
-                    value=f"[Order again]({Config.FRONTEND_URL}/services)",
-                    inline=False,
-                )
+                add_page(customer_embed, "/services", "Order again in {}")
                 customer_embed.set_footer(text="If you have any questions, tell us with /ticket.")
                 await customer.send(
                     embed=customer_embed, **({"view": AlreadyPaidView(order_number, order["customer_discord_id"])} if can_say_it else {}),
@@ -1362,9 +1342,7 @@ class BoosterCog(BaseCog):
                 booster = await self.bot.fetch_user(int(booster_discord_id))
                 if booster:
                     booster_embed = discord.Embed(
-                        title="Order Cancelled",
-                        description=f"Order **{order_number}** that you were assigned to has been cancelled.",
-                        color=discord.Color.red()
+                        **looks.heading("cancelled", "Order Cancelled"), description=f"Your order **{order_number}** has been cancelled.",
                     )
                     booster_embed.add_field(name="Service", value=as_text(order["service_name"]), inline=True)
                     if reason:
@@ -1680,32 +1658,27 @@ class BoosterCog(BaseCog):
             ),
             color=discord.Color.green()
         )
-        add_custom_request(embed, order)
         embed.add_field(name="Customer", value=customer_mention, inline=True)
         embed.add_field(name="Booster", value=with_role(booster.mention, role), inline=True)
         embed.add_field(name="Service", value=as_text(order["service_name"]), inline=True)
         embed.add_field(name="Character", value=as_text(f"{order['character_name']}-{order['character_realm']}"), inline=True)
-        embed.add_field(name="Region", value=order["region"].upper(), inline=True)
+        embed.add_field(name="Region", value=region_and_faction(order["region"], order["faction"]), inline=True)
         embed.add_field(name="Total", value=order_price(order), inline=True)
+        add_what_was_asked(embed, order)
 
-        if is_multi:
+        if is_multi:  # how many there are is in the message of the team, which changes with it
             embed.add_field(
-                name="Team",
-                value=f"**1/{required}** boosters",
-                inline=False,
-            )
-            embed.add_field(
-                name="Next Steps",
+                name="Next Steps for the Leader",
                 value=(
-                    f"Use `/invite @booster1 @booster2` to invite {counted(required - 1, 'more booster')}.\n"
-                    "Use `/invite` (no mentions) to see available boosters.\n"
-                    "Use `/start` when the team is ready."
+                    f"1. `/invite @booster1 @booster2` invites the {counted(required - 1, 'booster')} that you need. Without names, `/invite` says who can come.\n"
+                    "2. `/remove @booster` takes somebody out.\n"
+                    "3. `/start` begins the boost, when every place is taken."
                 ),
                 inline=False,
             )
 
         await channel.send(embed=embed)
-        await channel.send(f"{booster.mention} {customer_mention} - Your order ticket is ready!")
+        await channel.send(f"{booster.mention} {customer_mention} This is the ticket of your order.")
 
         # Post the message of the team
         if is_multi:
@@ -1852,7 +1825,7 @@ class BoosterCog(BaseCog):
             if booster in outside:
                 await self.introduce_order_ticket(guild, channel, order, booster, int(order["customer_discord_id"]), role)
             else:
-                await channel.send(f"{customer.mention} - Your order ticket is ready!")
+                await channel.send(f"{customer.mention} This is the ticket of your order.")
         if booster and (channel or plays):
             channel, _ = await self.open_ticket(guild, order, booster, role)
         if channel:
@@ -2139,14 +2112,14 @@ class BoosterCog(BaseCog):
         channel = guild.get_channel(Config.ORDER_CHANNEL_ID) if guild and Config.ORDER_CHANNEL_ID else None
         if not channel:
             return None
-        offered, won, left_open = offer_title(""), won_title(""), set()
+        won, left_open = won_title(""), set()
         try:
             async for message in channel.history(limit=50):
                 if message.author != self.bot.user or not message.embeds:
                     continue
                 title = message.embeds[0].title or ""
-                if title.startswith(offered):
-                    left_open.add(title.removeprefix(offered))
+                if number := offered_in(title):
+                    left_open.add(number)
                 elif title.startswith(won):
                     self._left_waiting[title.removeprefix(won)] = winner_in(message.embeds[0])
         except discord.HTTPException as e:
@@ -2215,7 +2188,7 @@ class BoosterCog(BaseCog):
                 child.disabled = True
             return view, view.message
         message = await self.find_roll_message(number)
-        if message and message.embeds[0].title != offer_title(number):
+        if message and offered_in(message.embeds[0].title or "") != number:
             message = None  # It shows the end of another round, or of this one
         return None, message
 
@@ -2310,12 +2283,6 @@ class BoosterCog(BaseCog):
         if ticket_channel and recruitment_cog:
             try:
                 await recruitment_cog.update_group_embed(order["order_number"], ticket_channel)
-                await ticket_channel.send(
-                    f"{leader.mention} You lead the team of this order. "
-                    f"This order requires **{order['required_boosters']}** boosters. "
-                    f"Use `/invite @user1 @user2` to invite boosters to fill the remaining slots, "
-                    f"and `/remove @user` to take somebody out."
-                )
             except discord.HTTPException as e:
                 logger.warning("[OrderRoll] Could not present the group of %s: %s", order["order_number"], e)
         await self._announce_leader(order, leader, ticket_channel)
@@ -2328,21 +2295,12 @@ class BoosterCog(BaseCog):
         order_number = order["order_number"]
         try:
             leader_embed = discord.Embed(
-                title="🎉 You won the roll!",
-                description=f"You have been assigned to order **{order_number}**",
-                color=discord.Color.green()
+                **looks.heading("roll_won", "You Won the Roll"),
+                description=f"You lead the team of order **{order_number}**, of **{order['required_boosters']}** boosters. "
+                            + ("Build it in its ticket." if ticket_channel else invite_without_ticket()),
             )
-            leader_embed.add_field(name="Service", value=as_text(order["service_name"]), inline=True)
-            leader_embed.add_field(name="Your Payout", value=f"{order['booster_earnings']:,}g", inline=True)
-            leader_embed.add_field(name="Character", value=as_text(f"{order['character_name']}-{order['character_realm']}"), inline=False)
-            leader_embed.add_field(
-                name="Team",
-                value=(
-                    f"This order requires **{order['required_boosters']}** boosters, and you lead them. "
-                    + ("Use `/invite` in the ticket channel to recruit your team." if ticket_channel else invite_without_ticket())
-                ),
-                inline=False,
-            )
+            add_what_to_do(leader_embed, order)
+            add_page(leader_embed, "/booster/orders")
             if ticket_channel:
                 leader_embed.add_field(name="Ticket", value=f"Go to {ticket_channel.mention}", inline=False)
             await leader.send(embed=leader_embed)
@@ -2400,11 +2358,11 @@ class BoosterCog(BaseCog):
 
         return message
 
-    @booster_group.command(name="available", description="Toggle your availability status")
+    @booster_group.command(name="available", description="Say if you take orders now")
     @is_booster_or_admin()
     @app_commands.checks.cooldown(2, 15.0)
     async def toggle_available(self, interaction: discord.Interaction):
-        """Toggle booster availability for orders."""
+        """It changes to the other one each time."""
         await interaction.response.defer(ephemeral=True)
 
         result = await self.api.toggle_booster_availability(str(interaction.user.id))
@@ -2414,20 +2372,15 @@ class BoosterCog(BaseCog):
         if presence_cog:
             presence_cog.record_manual_toggle(str(interaction.user.id))
 
-        if not result:
-            await interaction.followup.send(
-                "❌ Could not toggle availability. Make sure you have the booster role in the system.",
-                ephemeral=True
-            )
+        if await refused(interaction, result):
             return
 
         is_available = result["is_available"]
 
         if is_available:
             embed = discord.Embed(
-                title="🟢 You are now AVAILABLE",
+                title="🟢 You Are Available",
                 description=(
-                    "**Your status:** Available for orders\n\n"
                     "✓ You are suggested to the admins for the orders that fit you\n"
                     "✓ You are among the first candidates for a team\n"
                     f"✓ Your public profile says **{looks.BOOSTER['available']}**\n"
@@ -2435,35 +2388,23 @@ class BoosterCog(BaseCog):
                 ),
                 color=discord.Color.green()
             )
-            embed.add_field(
-                name="💡 What's Next?",
-                value="Watch the orders channel, and press your role in an order that you want.",
-                inline=False
-            )
         else:
             embed = discord.Embed(
-                title="🔴 You are now UNAVAILABLE",
+                title="⚫ You Are Unavailable",
                 description=(
-                    "**Your status:** Unavailable for orders\n\n"
                     "✗ You are not suggested to the admins. They can still choose you\n"
                     "✗ You are among the last candidates for a team\n"
                     f"✗ Your public profile says **{looks.BOOSTER['unavailable']}**\n"
                     "✓ You can still roll for orders"
                 ),
-                color=discord.Color.red()
-            )
-            embed.add_field(
-                name="💡 To Go Available Again",
-                value="Use `/booster available` again to toggle back on.",
-                inline=False
+                color=discord.Color.greyple()
             )
 
         embed.add_field(
-            name="⏱️ For How Long",
-            value=f"After {counted(Config.PRESENCE_MANUAL_OVERRIDE_MINUTES, 'minute')} it goes back to following your status in Discord.",
-            inline=False,
+            name="For How Long", inline=False,
+            value=f"After {lasted(Config.PRESENCE_MANUAL_OVERRIDE_MINUTES)} it follows your status in Discord again. To change it before, use "
+                  "`/booster available` again.",
         )
-        embed.set_footer(text=f"Status changed for {interaction.user.display_name}")
 
         await interaction.followup.send(embed=embed, ephemeral=True)
 
@@ -2482,10 +2423,13 @@ class BoosterCog(BaseCog):
         await interaction.response.defer(ephemeral=True)
 
         orders = await self.api.get_booster_orders(str(interaction.user.id))
+        if await refused(interaction, orders):
+            return
         my_orders = [o for o in orders if o["status"] in ("confirmed", "in_progress", "completed")]
 
         if not my_orders:
-            await interaction.followup.send("You have no orders yet.", ephemeral=True)
+            await interaction.followup.send(
+                f"You have no orders yet. Look in the orders channel, or in {link('/booster/queue')} on the website.", ephemeral=True)
             return
 
         embed = discord.Embed(
@@ -2495,13 +2439,13 @@ class BoosterCog(BaseCog):
 
         # The ones that wait for their answer are first, as on the web
         for order in sorted(my_orders, key=lambda order: not order["pending_acceptance"])[:10]:
-            look = looks.WAITS_FOR_THEM if order["pending_acceptance"] else looks.of(order["status"])
+            look = looks.WAITS_FOR_THEM if order["pending_acceptance"] else looks.of(_state_of(order))
             embed.add_field(
                 name=f"{look.icon} {order['order_number']}",
                 value=(
                     f"**{as_text(order['service_name'])}**\n"
                     f"{as_text(order['character_name'] + '-' + order['character_realm'])}\n"
-                    f"Your Payout: {order['booster_earnings']:,}g\n"
+                    f"Your Payout: {payout_each(order['booster_earnings'], order.get('required_boosters', 1))}\n"
                     f"Status: {look.name}"
                 ),
                 inline=True
@@ -2509,12 +2453,12 @@ class BoosterCog(BaseCog):
 
         await interaction.followup.send(embed=embed, ephemeral=True)
 
-    @booster_group.command(name="track", description="Update the tracking step for your order")
+    @booster_group.command(name="track", description="Say which stage your order is at")
     @app_commands.checks.cooldown(2, 15.0)
     @is_booster_or_admin()
     @app_commands.describe(
         order_number="Order number",
-        step="Current boost step"
+        step="The stage that it is at now"
     )
     @app_commands.choices(step=[
         app_commands.Choice(name=stage, value=value) for value, stage in STAGES.items()
@@ -2525,7 +2469,7 @@ class BoosterCog(BaseCog):
         order_number: str,
         step: app_commands.Choice[str]
     ):
-        """Update the tracking step for an order."""
+        """Move an order to another stage."""
         await interaction.response.defer(ephemeral=True)
 
         order_number = validate_order_number(order_number)
@@ -2533,9 +2477,8 @@ class BoosterCog(BaseCog):
             await interaction.followup.send("Invalid order number format. Expected e.g. WOW-0001.", ephemeral=True)
             return
 
-        order = await self.api.get_order(order_number)
-        if not order:
-            await interaction.followup.send("Order not found.", ephemeral=True)
+        order = await self.api.read_order(order_number)
+        if await refused(interaction, order):
             return
 
         if order["status"] != "in_progress":
@@ -2544,12 +2487,11 @@ class BoosterCog(BaseCog):
 
         # The API decides who moves it: the same people as on the web
         result = await self.api.move_stage(order_number, str(interaction.user.id), step.value)
-        if not result or "error" in result:
-            await interaction.followup.send(result["error"] if result else "Failed to update tracking.", ephemeral=True)
+        if await refused(interaction, result, lost=may_be_done(f"the stage of order **{order_number}** may be saved", _page_of(order_number))):
             return
 
         # The notice of the backend writes it in the ticket, as when it is moved on the web (handle_tracking_update)
-        text = f"✅ Tracking updated for order **{order_number}**\nCurrent step: **{STAGES[step.value]}**"
+        text = f"✅ Order **{order_number}** is at a new stage: **{STAGES[step.value]}**."
         if step.value == "waiting_completion":
             text += "\nThe admins know that it is ready. When it is done, complete it with `/booster complete`."
         await interaction.followup.send(text, ephemeral=True)
@@ -2567,22 +2509,19 @@ class BoosterCog(BaseCog):
             return
         # The API decides who completes it and when: the rules of the web. It tells the customer too.
         result = await self.api.complete_order(order_number, str(interaction.user.id))
-        if not result or "error" in result:
-            await interaction.followup.send(
-                result["error"] if result else "The order could not be completed. Please try again later.", ephemeral=True,
-            )
+        if await refused(interaction, result, lost=may_be_done(f"order **{order_number}** may be completed", "`/booster my-orders`")):
             return
         await interaction.followup.send(
             f"🏆 Order **{order_number}** is completed. See what you earned with `/booster earnings`.", ephemeral=True,
         )
 
-    @booster_group.command(name="progress", description="Post a progress update for your current order")
+    @booster_group.command(name="progress", description="Tell the customer how your order goes")
     @app_commands.checks.cooldown(2, 15.0)
     @is_booster_or_admin()
     @app_commands.describe(
         order_number="Order number",
-        message="Progress update message",
-        percent="Progress percentage (0-100)",
+        message="What happened",
+        percent="How much is done, from 0 to 100",
         picture="A picture of the progress, up to 10 MB. The customer sees it here and on the web"
     )
     async def post_progress(
@@ -2601,9 +2540,8 @@ class BoosterCog(BaseCog):
             await interaction.followup.send("Invalid order number format. Expected e.g. WOW-0001.", ephemeral=True)
             return
 
-        order = await self.api.get_order(order_number)
-        if not order:
-            await interaction.followup.send("Order not found.", ephemeral=True)
+        order = await self.api.read_order(order_number)
+        if await refused(interaction, order):
             return
 
         if order["status"] != "in_progress":
@@ -2612,7 +2550,7 @@ class BoosterCog(BaseCog):
 
         # Validate percent
         if percent is not None and (percent < 0 or percent > 100):
-            await interaction.followup.send("Progress percentage must be between 0 and 100.", ephemeral=True)
+            await interaction.followup.send("How much is done is a number from 0 to 100.", ephemeral=True)
             return
 
         attached = None
@@ -2630,10 +2568,10 @@ class BoosterCog(BaseCog):
         # The API decides who posts: the booster of the order, or anybody of its team. It takes the picture by the
         # rules of the web, and ScreenshotsCog brings it to the ticket like the ones of the web
         result = await self.api.post_progress(order_number, str(interaction.user.id), message, percent, attached)
-        if not result or "error" in result:
-            await interaction.followup.send(
-                result["error"] if result else "Failed to post progress update.", ephemeral=True,
-            )
+        # Posted twice, the customer is told twice
+        if await refused(
+            interaction, result, lost=may_be_done(f"your progress update of order **{order_number}** may be posted", _page_of(order_number)),
+        ):
             return
 
         # Send progress update to ticket channel
@@ -2641,11 +2579,7 @@ class BoosterCog(BaseCog):
             try:
                 ticket_channel = saved_channel(interaction.guild, order)
                 if ticket_channel:
-                    progress_embed = discord.Embed(
-                        title="📊 Progress Update",
-                        description=as_text(message),
-                        color=discord.Color.blue()
-                    )
+                    progress_embed = discord.Embed(**looks.heading("progress_update", "Progress Update"), description=as_text(message))
                     progress_embed.add_field(name="Order", value=order_number, inline=True)
                     if percent is not None:
                         progress_bar = "█" * (percent // 10) + "░" * (10 - percent // 10)
@@ -2658,9 +2592,9 @@ class BoosterCog(BaseCog):
                 logger.error("Error sending to ticket channel: %s", e)
 
         # The backend tells the customer
-        await interaction.followup.send(f"Progress update posted for order {order_number}!", ephemeral=True)
+        await interaction.followup.send(f"Your progress update of order **{order_number}** is posted.", ephemeral=True)
 
-    @booster_group.command(name="earnings", description="View your earnings statistics")
+    @booster_group.command(name="earnings", description="View what you have earned")
     @app_commands.checks.cooldown(2, 15.0)
     @is_booster_or_admin()
     async def view_earnings(self, interaction: discord.Interaction):
@@ -2668,14 +2602,9 @@ class BoosterCog(BaseCog):
         await interaction.response.defer(ephemeral=True)
 
         info = await self.api.get_booster_info(str(interaction.user.id))
-        if not info:
-            await interaction.followup.send("Earnings are currently unavailable.", ephemeral=True)
+        if await refused(interaction, info):
             return
-        embed = discord.Embed(
-            title="Your Booster Statistics",
-            description=f"Earnings overview for {as_text(interaction.user.display_name)}",
-            color=discord.Color.gold(),
-        )
+        embed = discord.Embed(title="Earnings", color=discord.Color.gold())
         on_its_way = f"\n{info['on_its_way']:,}g of it is on its way" if info["on_its_way"] else ""
         embed.add_field(name=looks.EARNING["pending"], value=f"{info['pending_earnings']:,}g{on_its_way}")
         embed.add_field(name=looks.EARNING["confirmed"], value=f"{info['confirmed_earnings']:,}g")

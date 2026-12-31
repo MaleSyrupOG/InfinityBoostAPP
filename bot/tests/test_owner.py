@@ -73,7 +73,7 @@ def click(fake_guild, fake_bot):
         )
         await button(event, *args)
         said = str(event.response.send_message.call_args or "")
-        return bool(re.search(r"[Oo]nly staff|don't have permission|Only boosters", said)), said
+        return bool(re.search(r"You need the \w+ role", said)), said
     return press
 
 
@@ -117,7 +117,7 @@ async def test_without_the_setting_nobody_is_the_owner(written, use, monkeypatch
 
     said, _ = await use("payout-export", FakeMember(owner, "Owner"))
 
-    assert "Admin role required" in str(said)
+    assert "You need the Admin role" in str(said)
 
 
 def test_only_one_place_asks_who_is_an_admin():

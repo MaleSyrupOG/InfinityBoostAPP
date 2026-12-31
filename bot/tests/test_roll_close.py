@@ -83,17 +83,18 @@ def discord_down():
 def test_pending_dm_tells_the_winner_to_accept(make_order):
     embed = build_pending_dm_embed(make_order(invitation_expires_at="2026-12-26T10:30:00"))
 
-    assert embed.title == "🎉 You won the roll!"
+    assert embed.title == "🎲 You Won the Roll"
     # Until when, and not how long: the bot can write this well after the round closed.
     assert embed.description == (
-        "You won the roll for order **WOW-0001**. "
+        "Order **WOW-0001**. "
         f"Accept it before it goes back to the queue {countdown('2026-12-26T10:30:00')}."
     )
     assert embed_fields(embed) == {
         "Service": "Mythic+ 10",
         "Your Payout": "65,000g",
+        "Region": "EU Horde",
         "Character": "Thrall-Draenor",
-        "Accept or decline": "[My Orders](https://app.test/booster/orders)",
+        "On the Website": "Accept or decline in [My Orders](https://app.test/booster/orders)",
     }
     assert embed.footer.text == "Order WOW-0001"
 
@@ -151,7 +152,7 @@ async def test_a_closed_roll_opens_the_ticket_of_a_team_leader(
     assert answer == (200, {"success": True})
     ticket = fake_guild.created[0]["channel"]
     assert fake_api.called("update_order") == [((NUMBER, {"discord_channel_id": str(ticket.id)}), {})]
-    assert booster_member.dms[0]["embed"].description == "You have been assigned to order **WOW-0001**"
+    assert booster_member.dms[0]["embed"].description == "You lead the team of order **WOW-0001**, of **4** boosters. Build it in its ticket."
 
 
 # ---------------------------------------------------------------- accepting
@@ -185,7 +186,7 @@ async def test_accepted_assignment_opens_the_ticket_once(
     assert [created["name"] for created in fake_guild.created] == ["order-wow-0001"]
     ticket = fake_guild.created[0]["channel"]
     assert fake_api.called("update_order") == [((NUMBER, {"discord_channel_id": str(ticket.id)}), {})]
-    assert [dm["embed"].title for dm in booster_member.dms] == ["🎯 Order Ready to Start!"]
+    assert [dm["embed"].title for dm in booster_member.dms] == ["🎯 Order Ready to Start"]
     dm = booster_member.dms[0]["embed"]
     assert dm.description == "You accepted order **WOW-0001**. It is now in progress."
     assert embed_fields(dm)["Your Payout"] == "65,000g"
@@ -196,7 +197,7 @@ async def test_accepted_assignment_opens_the_ticket_once(
     assert customer_member.mention in ticket.sent[-1].content
 
     assert roll_message.edits[-1]["view"] is None
-    assert roll_message.embed.title == "🎉 Order Assigned: WOW-0001"
+    assert roll_message.embed.title == "🎯 Order Assigned: WOW-0001"
     assert roll_message.embed.description == "**Ana** accepted the order."
     assert embed_fields(roll_message.embed) == {"Ticket": ticket.mention}
     assert roll_message.deleted is True
@@ -232,7 +233,7 @@ async def test_a_notice_repeated_after_a_restart_opens_no_second_ticket(
     assert await booster_cog.on_assignment_update(NUMBER, "accepted", WINNER) is True
 
     assert len(fake_guild.created) == 1
-    assert roll_message.embed.title == "🎉 Order Assigned: WOW-0001"
+    assert roll_message.embed.title == "🎯 Order Assigned: WOW-0001"
     # A ticket the order does not know about is an attempt that failed halfway: it is
     # finished now, and that includes calling the customer into it.
     assert fake_api.called("update_order") == (
@@ -257,7 +258,7 @@ async def test_a_winner_who_is_not_in_the_server_gets_no_ticket(
 
     assert fake_guild.created == []
     # They accepted all the same: the channel must not go on asking them to.
-    assert roll_message.embed.title == "🎉 Order Assigned: WOW-0001"
+    assert roll_message.embed.title == "🎯 Order Assigned: WOW-0001"
     assert roll_message.embed.description == "**The winner** accepted the order."
     assert roll_message.deleted is True
 
@@ -520,7 +521,7 @@ async def test_an_acceptance_is_not_forgotten_while_it_cannot_be_attended(
     await check_orders(booster_cog)
     assert fake_guild.created == []
     assert [message.embed.title for message in orders_channel.sent] == [
-        "Order Available: WOW-0002", "Order Available: WOW-0003",
+        "🎲 Order Available: WOW-0002", "🎲 Order Available: WOW-0003",
     ]
 
     monkeypatch.setattr(fake_guild, "create_text_channel", create)

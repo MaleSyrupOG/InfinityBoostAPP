@@ -15,6 +15,7 @@ from app.models.order import (
 from app.models.user import User
 from app.services import assignment_service
 from app.services.assembly_service import assembly_service, estimate_payout_per_booster
+from app.services.auth import YOU_HAVE_NO_PROFILE
 from app.websocket import manager
 from tests.test_roll_close import _pending_order, _slot
 from tests.test_roll_expiry import _now, _rolling_order, _slots
@@ -174,7 +175,7 @@ async def test_discord_refuses_what_the_web_refuses(
 
     for answer in ("accept", "decline"):
         assert await refused(answer, booster2_user.discord_id) == (403, "You are not the assigned booster")
-        assert await refused(answer, "000000000000000000") == (404, "User not found")
+        assert await refused(answer, "000000000000000000") == (404, YOU_HAVE_NO_PROFILE)
         assert await refused(answer, customer_user.discord_id) == (403, "Booster or admin access required")
         assert await refused(answer, booster_user.discord_id, "/bot/orders/WOW-999999/assignment") == (
             404, "Order not found",

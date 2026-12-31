@@ -8,12 +8,14 @@ import looks
 from discord.ext import tasks
 from addon_text import FIELD
 from apply_form import SPECIALTIES, WORDS, open_form
-from cogs.base import BaseCog, has_admin_role, is_admin, refused, server
+from cogs.base import BaseCog, RoleNeeded, has_admin_role, is_admin, refused, server
 from cogs.services import MAX_LISTED
 from discord import app_commands, ui
 from config import Config
 from gold import ask_if_sure
+from pages import add_page
 from shared_api import ApplicationsAPIClient
+from talk import NO_ANSWER, STARTING
 from validation import as_text
 
 logger = logging.getLogger(__name__)
@@ -29,19 +31,13 @@ async def tell_rejected(client: discord.Client, discord_id: str, notes: str | No
     """
     kind = "advertiser" if advertiser else "booster"
     embed = discord.Embed(
-        title="Advertiser Application Update" if advertiser else "Application Update",
-        description=f"Thank you for your interest in joining our {'advertiser' if advertiser else 'boosting'} team.",
-        color=discord.Color.orange(),
+        **looks.heading("application_rejected", f"{'Advertiser' if advertiser else 'Booster'} Application Not Approved"),
+        description="Thank you for your interest in Infinity Boost. Your application was not approved this time.",
     )
-    embed.add_field(name="Status", value="Unfortunately, your application was not approved at this time.", inline=False)
     if notes:
-        embed.add_field(name="Feedback", value=as_text(notes, FIELD), inline=False)
-    embed.add_field(
-        name="Next Steps",
-        value=f"You can apply again now: `/apply-{kind}` in the server, or [Join Team]({Config.FRONTEND_URL}/join-team?as={kind}) on the website.",
-        inline=False,
-    )
-    embed.set_footer(text="Thank you for your interest in Infinity Boost")
+        embed.add_field(name="Notes", value=as_text(notes, FIELD), inline=False)
+    embed.add_field(name="Next Steps", value=f"You can apply again now, with `/apply-{kind}` in the server or on the website.", inline=False)
+    add_page(embed, f"/join-team?as={kind}")
     try:
         user = await client.fetch_user(int(discord_id))
         await user.send(embed=embed)
@@ -56,29 +52,25 @@ async def _booster_guide(api) -> discord.Embed:
     """What a new booster does, with what they earn as the API says it."""
     rate = await api.get_booster_rate()
     embed = discord.Embed(
-        title="Welcome to the Infinity Boost Team!", description="Congratulations! Your booster application has been approved.",
-        color=discord.Color.gold(),
+        **looks.heading("application_approved", "You Are a Booster Now"), description="Your application is approved. This is how to start.",
     )
     embed.add_field(name="Getting Started", inline=False, value=(
-        "1. **Toggle availability**: `/booster available`\n"
-        "2. **Watch for orders**: Check the orders channel\n"
-        "3. **Roll for orders**: Click your role on orders you want\n"
-        "4. **Complete orders**: A ticket is created for you and the customer\n"
-        "5. **Get paid**: You earn " + (f"{rate} of the price" if rate else "a part of the price")
-        + " of every order you complete. A team shares it"
+        "1. **Say if you take orders now**: `/booster available`\n"
+        "2. **Look for orders**: in the orders channel\n"
+        "3. **Roll for one**: click your role in its message\n"
+        "4. **Do it**: its ticket has you and the customer\n"
+        "5. **Get paid**: you earn " + (f"{rate} of the price" if rate else "a part of the price")
+        + " of every order that you complete. A team shares it"
     ))
     embed.add_field(name="Useful Commands", inline=False, value=(
         "`/booster my-orders` - View the orders that you boost\n"
         "`/booster track` - Say which stage your order is at\n"
         "`/booster progress` - Tell the customer how it goes\n"
-        "`/booster earnings` - Check your earnings\n"
+        "`/booster earnings` - View what you have earned\n"
         "`/my-payouts` - The payouts that wait for you to confirm them\n"
         "`/ticket` - Ask us anything"
     ))
-    embed.add_field(
-        name="Web Dashboard", value=f"[Open Booster Dashboard]({Config.FRONTEND_URL}/booster/queue)", inline=False,
-    )
-    embed.set_footer(text="Happy boosting!")
+    add_page(embed, "/booster/queue")
     return embed
 
 
@@ -86,14 +78,13 @@ async def _advertiser_guide(api, discord_id: str) -> discord.Embed:
     """What a new advertiser does. The API says what they earn now and what comes next, as in /ad-earnings."""
     earns = await api.get_advertiser_earnings(discord_id)
     embed = discord.Embed(
-        title="Welcome to Infinity Boost Advertisers!", description="Congratulations! Your advertiser application has been approved.",
-        color=discord.Color.purple(),
+        **looks.heading("application_approved", "You Are an Advertiser Now"), description="Your application is approved. This is how to start.",
     )
     embed.add_field(name="Getting Started", inline=False, value=(
-        "1. **Find customers in the game**: They have to join this server\n"
-        "2. **Book orders**: Use `/book-order` to create orders\n"
-        "3. **Track earnings**: Use `/ad-earnings` to check commissions\n"
-        "4. **Get paid**: Gold commission on completed orders"
+        "1. **Find customers in the game**: they have to join this server\n"
+        "2. **Book their orders**: `/book-order`\n"
+        "3. **See your commissions**: `/ad-earnings`\n"
+        "4. **Get paid**: in gold, once each order is completed"
     ))
     share = f"**{earns['current_rate_display']}** ({as_text(earns['current_tier'])} tier)" if earns else "A part"
     lines = [f"{share} of the gold paid for each order that you book, once it is completed. The ones that a customer makes do not count"]
@@ -102,14 +93,11 @@ async def _advertiser_guide(api, discord_id: str) -> discord.Embed:
     embed.add_field(name="Your Commission", value="\n".join(lines), inline=False)
     embed.add_field(name="Useful Commands", inline=False, value=(
         "`/book-order` - Book an order for a customer\n"
-        "`/my-ad-orders` - View orders you've booked\n"
-        "`/ad-earnings` - Check your earnings\n"
+        "`/my-ad-orders` - View the orders that you have booked\n"
+        "`/ad-earnings` - View your commissions, your rate and your tier\n"
         "`/ticket` - Ask us anything"
     ))
-    embed.add_field(
-        name="Web Dashboard", value=f"[Open Advertiser Dashboard]({Config.FRONTEND_URL}/advertiser/orders)", inline=False,
-    )
-    embed.set_footer(text="Happy advertising!")
+    add_page(embed, "/advertiser/orders")
     return embed
 
 
@@ -209,12 +197,12 @@ class AppReviewButton(discord.ui.DynamicItem[discord.ui.Button],
     async def callback(self, interaction: discord.Interaction):
         # Check admin permission — deny by default if neither condition met
         if not (interaction.user.guild_permissions.administrator or has_admin_role(interaction.user)):
-            await interaction.response.send_message("You don't have permission to review applications.", ephemeral=True)
+            await interaction.response.send_message(str(RoleNeeded("Admin", "answer applications")), ephemeral=True)
             return
 
         cog = interaction.client.get_cog("ApplicationsCog")
         if not cog:
-            await interaction.response.send_message("Application system unavailable. Try again later.", ephemeral=True)
+            await interaction.response.send_message(STARTING, ephemeral=True)
             return
 
         approved = self.action == "approve"
@@ -308,7 +296,7 @@ class ReviewNotesModal(ui.Modal, title="Review Application"):
                 ephemeral=False
             )
         else:
-            await interaction.followup.send(result["error"] if result else "Failed to process review.", ephemeral=True)
+            await interaction.followup.send(result["error"] if result else f"Your answer was not saved. {NO_ANSWER}", ephemeral=True)
         return bool(result)
 
 
@@ -448,12 +436,12 @@ class ApplicationsCog(BaseCog):
         await interaction.response.defer(ephemeral=True)
 
         found = await self.api.list_applications(interaction.user.id, status)
-        if await refused(interaction, found, "The applications could not be read. Please try again later."):
+        if await refused(interaction, found):
             return
 
         total = found["boosters"]["total"] + found["advertisers"]["total"]
         if not total:
-            await interaction.followup.send("No applications found.", ephemeral=True)
+            await interaction.followup.send(f"No application is {status.title()} now." if status else "There are no applications yet.", ephemeral=True)
             return
 
         asked = [f"boosters={status}", f"advertisers={status}"] if status else []
@@ -526,12 +514,12 @@ class AdvAppReviewButton(discord.ui.DynamicItem[discord.ui.Button],
 
     async def callback(self, interaction: discord.Interaction):
         if not (interaction.user.guild_permissions.administrator or has_admin_role(interaction.user)):
-            await interaction.response.send_message("You don't have permission to review applications.", ephemeral=True)
+            await interaction.response.send_message(str(RoleNeeded("Admin", "answer applications")), ephemeral=True)
             return
 
         cog = interaction.client.get_cog("AdvertiserApplicationsCog")
         if not cog:
-            await interaction.response.send_message("Application system unavailable. Try again later.", ephemeral=True)
+            await interaction.response.send_message(STARTING, ephemeral=True)
             return
 
         approved = self.action == "approve"
@@ -614,7 +602,7 @@ class AdvertiserReviewNotesModal(ui.Modal, title="Review Advertiser Application"
                 ephemeral=False
             )
         else:
-            await interaction.followup.send(result["error"] if result else "Failed to process review.", ephemeral=True)
+            await interaction.followup.send(result["error"] if result else f"Your answer was not saved. {NO_ANSWER}", ephemeral=True)
         return bool(result)
 
 

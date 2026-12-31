@@ -8,6 +8,9 @@ Covers:
 - The board of the orders in Discord counts all of them, also the ones that it does not list
 - A team is a team and has a leader, in every refusal and in every notice
 - What the platform sends is a payout, and the example of its code looks like a real one
+- What Discord reads of an order is what its page says: the side of the character, when it was asked for, and how its team is
+- An order that waits for its price says so to its advertiser, and somebody without an account reads how to get one
+- No text ends with an exclamation mark, nor says that something was done "successfully"
 - The invitation to the Discord server is one setting
 """
 
@@ -16,6 +19,7 @@ from __future__ import annotations
 import ast
 import json
 import re
+from datetime import datetime
 from pathlib import Path
 
 import pytest
@@ -25,7 +29,7 @@ from app.models.advertiser_payment import AdvertiserPaymentStatus
 from app.models.booster_payment import BoosterPayment, PaymentStatus
 from app.models.customer_experience import STEP_INFO
 from app.models.operations import DisputeResolution
-from app.models.order import BoostStep, OrderStatus
+from app.models.order import AssemblyStatus, BoosterRole, BoostStep, Faction, OrderBooster, OrderBoosterStatus, OrderStatus
 from app.models.service import ServiceCategory
 from app.utils.code_generation import generate_payment_code
 from app.wording import CATEGORY_NAMES, DISPUTE_ENDS, PAYOUT_STATES, category_name
@@ -164,6 +168,68 @@ async def test_discord_calls_a_payout_that_changed_a_payout(
     assert (refused.status_code, refused.json()["detail"]) == (
         409, "This payout no longer matches what is owed for its orders. An admin has to check it",
     )
+
+
+async def test_discord_reads_of_an_order_what_its_page_says(bot_client, db_session, customer_user, booster_user):
+    """Whoever worked only from Discord took an order without knowing which side the character plays, or when it was asked for."""
+    asked_for = datetime(2027, 1, 2, 20, 0)
+    order = _order(
+        customer_user, None, status=OrderStatus.CONFIRMED, required_boosters=2, assembly_status=AssemblyStatus.ASSEMBLING,
+        booster_id=booster_user.id, scheduled_for=asked_for, notes="After the first boss, please", faction=Faction.ALLIANCE,
+    )
+    db_session.add(order)
+    await db_session.flush()
+    db_session.add(OrderBooster(order_id=order.id, booster_id=booster_user.id, role=BoosterRole.LEAD, status=OrderBoosterStatus.ACCEPTED))
+    await db_session.commit()
+
+    of_the_bot = f"/bot/orders/{order.order_number}"
+    whole = (await bot_client.get(of_the_bot)).json()
+    listed, = (await bot_client.get("/bot/orders", params={"status": "confirmed"})).json()["orders"]
+    invited = (await bot_client.get(f"{of_the_bot}/group")).json()["order"]
+    theirs, = (await bot_client.get(f"/bot/boosters/{booster_user.discord_id}/orders")).json()["orders"]
+
+    for said in (whole, listed, invited):
+        assert (said["region"], said["faction"], said["notes"]) == ("eu", "alliance", order.notes)
+        assert datetime.fromisoformat(said["scheduled_for"]) == asked_for
+    assert (theirs["status"], theirs["assembly_status"], theirs["required_boosters"]) == ("confirmed", "assembling", 2)
+
+
+async def test_an_advertiser_reads_in_discord_that_an_order_waits_for_its_price(bot_client, db_session, customer_user, advertiser_user):
+    """Its total is 0 until then, and it said "0g"."""
+    db_session.add(_order(customer_user, advertiser_user, status=OrderStatus.PENDING, total_gold=0, gold_paid=0))
+    await db_session.commit()
+
+    listed, = (await bot_client.get(f"/bot/advertiser/orders/{advertiser_user.discord_id}")).json()["orders"]
+
+    assert (listed["total_gold"], listed["needs_price"], listed["paid_with_balance"]) == (0, True, False)
+
+
+@pytest.mark.parametrize("method, path", [
+    ("POST", "/bot/boosters/{who}/toggle-availability"), ("GET", "/bot/boosters/{who}"), ("GET", "/bot/boosters/{who}/orders"),
+    ("POST", "/bot/orders/{number}/progress"),
+])
+async def test_somebody_without_an_account_reads_how_to_get_one(method, path, bot_client, db_session, customer_user, booster_user):
+    """They have the role in Discord, and read "User not found" about themselves."""
+    order = _order(customer_user, None, status=OrderStatus.IN_PROGRESS, booster_id=booster_user.id)
+    db_session.add(order)
+    await db_session.commit()
+    who = "900000000000009999"
+
+    answer = await bot_client.request(
+        method, path.format(who=who, number=order.order_number), json={"booster_discord_id": who, "message": "x"} if "progress" in path else None)
+
+    assert (answer.status_code, answer.json()["detail"]) == (
+        404, "Your Discord account has no profile on the website. Sign in there once and try again")
+
+
+def test_nobody_is_shouted_at():
+    """The notices, their emails and the answers. What a search engine shows of the shop is another thing (seo.py)."""
+    found = [
+        (path.name, text) for path in sorted(APP.rglob("*.py")) if path.name != "seo.py" for text in _texts(path)
+        if re.search(r"(^|\w|\})!(\s|$)", text) or path.name == "email_service.py" and "successfully" in text
+    ]
+
+    assert found == []
 
 
 def test_a_category_has_the_name_of_the_web():

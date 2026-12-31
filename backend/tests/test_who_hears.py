@@ -46,7 +46,7 @@ from app.models.notification import Notification
 from app.models.order import BoosterRole, BoostStep, Faction, Order, OrderBooster, OrderBoosterStatus, OrderStatus, Region
 from app.models.transaction import Transaction, TransactionType
 from app.models.user import User, UserRole
-from app.routers import advertiser_payments
+from app.routers import advertiser_payments, booster_payments
 from app.routers.orders import _settlement
 from app.services import collected_orders, email_service, notification_service, order_notices, push_service
 from app.services.addon_codes import SENT
@@ -407,7 +407,7 @@ ASSIGNED = {
 }
 CANCELLED = hears("Order Cancelled", discord=False, email="Order Cancelled")  # Discord hears it from the bot, with the reason
 PAID = hears("Payment Confirmed", email="Payment Confirmed")
-STARTED = hears("Order In Progress", email="Boost Started!")
+STARTED = hears("Order In Progress", email="Boost Started")
 
 TABLE = {
     "the payment is confirmed": Row(
@@ -565,7 +565,7 @@ TABLE = {
     ),
     "the order is completed": Row(  # and its booster and its advertiser have to be paid
         order={**PLAYING, "has": "booster"},
-        customer=hears("Order Completed", discord="order-complete", email="Order Completed!"),
+        customer=hears("Order Completed", discord="order-complete", email="Order Completed"),
         admin=hears("Payouts to Send", discord=False), channel=(("Payouts to Send", "channel", False),),
         ways={way: _ends(way) for way in ENDS},
     ),
@@ -837,7 +837,7 @@ async def test_a_part_of_a_payment_says_what_is_left(world, people, db_session, 
     assert said == [
         f"We received 30,000g for order {w.number}. 70,000g of 100,000g is left to pay.",
         f"We received 20,000g for order {w.number}. 40,000g of 90,000g is left to pay.",
-        f"Payment for order {w.number} has been confirmed! A booster will be assigned soon.",
+        f"Payment for order {w.number} has been confirmed. A booster will be assigned soon.",
         f"We received 5,000g for order {w.number}. It is paid in full.",
     ]
     assert [body["message"] for body in told.of("notification")] == said
@@ -1002,7 +1002,7 @@ async def test_a_paid_order_that_has_its_booster_does_not_look_for_one(world, pe
     await _do(TABLE["the payment is confirmed"].ways["Confirm Payment"], w)
 
     assert await _messages_of(db_session, people.customer) == [
-        f"Payment for order {w.number} has been confirmed! Your booster will start soon.",
+        f"Payment for order {w.number} has been confirmed. Your booster will start soon.",
     ]
 
 
@@ -1173,7 +1173,7 @@ async def test_the_customer_hears_who_leads_their_team(
 
 @pytest.mark.parametrize("side", SIDES)
 @pytest.mark.parametrize("what, title, email", [
-    ("start", "Order In Progress", "Boost Started!"), ("lead", "Booster Assigned", "Booster Assigned"),
+    ("start", "Order In Progress", "Boost Started"), ("lead", "Booster Assigned", "Booster Assigned"),
 ])
 async def test_the_customer_hears_of_their_team_after_the_answer(
     what, title, email, side, team, lead, as_user, bot_client, booster_user, customer_user, person, db_session,  # noqa: F811
@@ -1250,6 +1250,23 @@ async def test_an_advertiser_hears_that_they_went_up(way, rich, people, admin_cl
         "You are Steel now, so you earn 17.17% of the orders that you book from now on.",
     ]
     assert await _pages_of(db_session, people.advertiser) == [TIER_PROGRESS]  # and not the order, where nothing speaks of it
+
+
+@pytest.mark.parametrize("way, body, tier", [
+    ("override", {"new_tier": "silver", "reason": "They buy a lot"}, "Regulars"), ("override", {"new_tier": "bronze", "reason": "A mistake"}, None),
+    ("evaluate", None, "Regulars"),
+], ids=["another one", "the same one", "what their orders say"])
+async def test_a_customer_hears_it_when_an_admin_changes_their_tier(way, body, tier, rich, people, as_user, heard, db_session):  # noqa: F811
+    """An advertiser heard it, and a customer only when an order took them up."""
+    if way == "evaluate":  # an order that is completed already, and that nobody has counted
+        await db_session.execute(update(Order).where(Order.id == rich.order.id).values(status=OrderStatus.COMPLETED))
+        await db_session.commit()
+
+    await _ok(as_user(people.admin).post(f"/admin/loyalty-tiers/{way}/{people.customer.id}", json=body))
+
+    assert await heard(people.customer) == (hears(f"You Are {tier} Now") if tier else {})
+    assert await _messages_of(db_session, people.customer) == (["You are Regulars now, so your next orders cost 4% less."] if tier else [])
+    assert await _pages_of(db_session, people.customer) == (["/dashboard"] if tier else [])
 
 
 @pytest.mark.parametrize("order, where", [(CONFIRMED, "Transactions"), (ARRIVED, "Advertiser Payouts")], ids=["paid here", "collected"])
@@ -1696,6 +1713,23 @@ async def test_an_advertiser_hears_when_their_payout_starts_and_when_it_is_confi
     # The code is what proves that the gold arrived: only an admin gives it.
     assert payment.payment_code not in json.dumps(told)
     assert people.admin.discord_username not in json.dumps(told)
+
+
+async def test_an_advertiser_with_a_good_code_is_sent_to_their_page(people, as_user, bot_client, earned, db_session):  # noqa: F811
+    """/confirm-payout is of the boosters. They read that no payout had their code. Nobody else reads whose it is."""
+    await _ok(as_user(people.admin).post("/advertiser-payments/initiate", json={"advertiser_id": str(people.advertiser.id), "amount": 12_000}))
+    payment = await db_session.scalar(select(AdvertiserPayment).where(AdvertiserPayment.advertiser_id == people.advertiser.id))
+
+    said = {who.discord_username: await _ok(bot_client.post("/booster-payments/bot/confirm", params={
+        "discord_id": who.discord_id, "payment_code": f" {payment.payment_code.lower()} ",
+    })) for who in (people.advertiser, people.booster, people.customer)}
+
+    assert said.pop(people.advertiser.discord_username) == {
+        "success": False, "error": "An advertiser confirms theirs in Payouts, on the website", "url": "/advertiser/earnings",
+    }
+    assert all(one == {"success": False, "error": booster_payments.NO_PAYOUT} for one in said.values()) and len(said) == 2
+    await db_session.refresh(payment)
+    assert payment.status == AdvertiserPaymentStatus.PENDING
 
 
 async def test_an_advertiser_hears_that_a_payout_was_cancelled(people, as_user, heard, told, db_session, earned):  # noqa: F811

@@ -136,11 +136,11 @@ def menu(view):
 async def test_the_message_of_a_run_has_its_buttons():
     shown = [getattr(one, "item", one) for one in run_view(run()).children]
 
-    assert [one.label for one in shown] == ["Buy a seat", "Sign up", "My raid", "Manage", "See the Run"]
+    assert [one.label for one in shown] == ["Buy a seat", "Sign up", "My raid", "Manage", "See the run"]
     assert [one.custom_id for one in shown[1:4]] == ["raid:signup:12", "raid:mine:12", "raid:manage:12"]
     assert len({one.row for one in shown}) == 1  # Discord takes five in a line
     over = [getattr(one, "item", one).label for one in run_view(run(**CANCELLED)).children]
-    assert over == ["See the Run"]
+    assert over == ["See the run"]
 
 
 def test_the_buttons_work_after_a_restart():
@@ -158,7 +158,7 @@ async def test_what_is_read_before_signing_up(press, asked):
 
     fields = embed_fields(sent["embed"])
     assert sent["embed"].title == "Sign up for RUN-12 · The Venomous Abyss Heroic"
-    assert fields["When"].startswith(f"<t:{START}:F>") and fields["Lasts"] == "About 3h"
+    assert fields["When"].startswith(f"<t:{START}:F>") and fields["Lasts"] == "~3h"
     assert fields["Your Payout"] == "About **154,375g** at least. 2 of 8 seats are sold, and the others count at the cheapest price."
     assert fields["Leader"] == "Ana"
     assert fields["Boosters"] == "4 of 20 · Tank 1 of 2 · Healer 3 of 4 · Melee DPS 0 of 6 · Ranged DPS 0 of 8"

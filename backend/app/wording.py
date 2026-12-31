@@ -40,9 +40,11 @@ def percent(value: float) -> str:
 
 def lasted(minutes: float) -> str:
     """How long something took: "45 min", "2h 30m" and "under 1 min". The web has the same for what is only expected, with a "~" (formatDuration)."""
-    hours, rest = divmod(int(minutes), 60)
+    if minutes < 1:
+        return "under 1 min"
+    hours, rest = divmod(int(minutes + 0.5), 60)  # half a minute is one more, as Math.round does it on the web
     if not hours:
-        return f"{rest} min" if rest else "under 1 min"
+        return f"{rest} min"
     return f"{hours}h {rest}m" if rest else f"{hours}h"
 
 

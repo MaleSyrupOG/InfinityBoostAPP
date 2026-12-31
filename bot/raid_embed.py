@@ -11,6 +11,7 @@ from config import Config
 from roll_embed import ROLE_LABELS, countdown, local_time
 from service_prices import TIER_DISCOUNT
 from validation import as_text
+from wording import lasts
 
 FIELD = 1024  # the characters that Discord takes in a field
 TEXT = 120  # of what a seat or an item is. The whole of it is on the page of the run
@@ -56,11 +57,6 @@ def who_leads(page: dict) -> str:
     """The leader of a run with their faction, once they have said it, for who boosts in it."""
     faction = page["run"].get("leader_faction") if page["leader"] else None
     return as_text(page["leader"] or "Nobody yet") + (f" · {faction.capitalize()}" if faction else "")
-
-
-def lasts(minutes: int) -> str:
-    hours, rest = divmod(minutes, 60)
-    return "About " + " ".join(filter(None, (f"{hours}h" if hours else "", f"{rest}m" if rest else "")))
 
 
 def _line(sold: dict) -> str:
@@ -160,7 +156,7 @@ def _view(run: dict, *buttons: discord.ui.Item) -> discord.ui.View:
     view = discord.ui.View(timeout=None)
     for button in buttons if run["status"] not in ("completed", "cancelled") else ():
         view.add_item(button)
-    view.add_item(discord.ui.Button(label="See the Run", url=run_page(run)))
+    view.add_item(discord.ui.Button(label="See the run", url=run_page(run)))
     return view
 
 

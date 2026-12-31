@@ -58,7 +58,7 @@ COMES_BACK = "Bruno has your 100,000g. They hand it to an admin, and an admin gi
 IF_THEY_PAID = f"Until {at(UNTIL)} this order was paid to Bruno. If you had paid them already, do not pay again: press **I Had Already Paid**."
 HOW = (
     "1. Trade **100,000g** to **Brunobank-Ragnaros** (EU Horde), the character of Bruno, your advertiser\n"
-    "2. Whisper your code `PAY-7F3K9Q2M` during the trade\n"
+    "2. Whisper your payment code `PAY-7F3K9Q2M` during the trade\n"
     f"3. Press **I Sent the Gold** below, or on {PAGE}\n"
     "4. Bruno hands it to an admin, and your order starts then. Pay only this amount, and only to this character"
 )
@@ -389,12 +389,12 @@ GOLD = {
 WITH_THEM = {**GOLD, "state": "to_hand_over", "collect_with": None, "before": BEFORE, "since": iso_in(-3600)}
 CANCELLED = {"is_cancelled": True, "keep": 0, "left": 100_000}
 ARRIVED = {**GOLD, "state": "arrived", "collect_with": None, "left": 0, "arrived": 80_000, "kept": 20_000}
-TO_VAULT = "Trade it to **Goldvault-Draenor** (EU Horde) and whisper the code `PAY-7F3K9Q2M`, or mail it with the code as the subject, or let the addon do it."
+TO_VAULT = "Trade it to **Goldvault-Draenor** (EU Horde) and whisper the payment code `PAY-7F3K9Q2M`, or mail it with the code as the subject, or let the addon do it."
 CLOSED = {**GOLD, "state": "closed", "is_cancelled": True, "keep": 0, "left": 100_000, "collect_with": None, "code": None}
 
 STATES = {
     "to collect": (GOLD, [
-        "Collect **100,000g** from Ana with **Brunobank-Ragnaros** (EU Horde). They whisper you the code `PAY-7F3K9Q2M`.",
+        "Collect **100,000g** from Ana with **Brunobank-Ragnaros** (EU Horde). They whisper you the payment code `PAY-7F3K9Q2M`.",
         "You keep 20,000g (20%) and hand over 80,000g to an admin. The order starts then."], "I Have the Gold"),
     "to hand over": (WITH_THEM, [
         f"**Hand over 80,000g before {at(BEFORE)}.**", TO_VAULT, "You keep 20,000g: it is your commission."], "I Handed It Over"),
@@ -469,7 +469,7 @@ async def test_what_to_do_with_the_gold(name, handing, fake_api):
 
 @pytest.mark.parametrize("number, answer, says", [
     ("the one of Ana", None, "Invalid order number format. Expected e.g. WOW-0001."),
-    (NUMBER, {"error": "Order not found"}, "Order not found"), (NUMBER, None, "The API does not answer. Please try again later."),
+    (NUMBER, {"error": "Order not found"}, "Order not found"), (NUMBER, None, "The server does not answer. Try again, or use the website."),
 ])
 async def test_an_order_that_is_not_theirs(number, answer, says, handing):
     assert (await handing(number, answer))[0] == says
@@ -504,8 +504,9 @@ async def test_a_long_list_says_how_many_more_there_are(handing, fake_api):
 
     said, *_ = await handing()
 
-    assert list(embed_fields(said)) == [f"WOW-{one:04}" for one in range(1, 21)]
-    assert said.footer.text == "And 6 more in My Orders, on the website"
+    fields = embed_fields(said)
+    assert fields.pop("On the Website") == "6 more are in [My Orders](https://app.test/advertiser/orders)"
+    assert list(fields) == [f"WOW-{one:04}" for one in range(1, 21)]
 
 
 @pytest.mark.parametrize("earnings, says", [
@@ -642,7 +643,7 @@ async def test_my_orders_say_what_to_do_with_each_one(fake_bot, fake_api, click,
 
     await Advertiser.my_ad_orders.callback(Advertiser(fake_bot), event)
 
-    assert [field.value.splitlines()[1:] for field in event.said[0].fields] == [
+    assert [field.value.splitlines()[2:] for field in event.said[0].fields[:3]] == [
         ["Total: 100,000g | Commission: 20,000g (20%) · Not done yet", f"Hand over 80,000g, before {at(BEFORE)}: `/hand-over WOW-0002`"],
         ["Total: 100,000g | Commission: 20,000g (20%) · Paid", "Kept 20,000g"], ["Total: 100,000g | Commission: 20,000g (20%) · Not done yet"],
     ]
@@ -701,9 +702,9 @@ def confirm(window, fake_api):  # noqa: F811
 
 @pytest.mark.parametrize("order, gold, asks, saved, title, says, fields", [
     (ORDER, 80_000, "80,000g arrived. Bruno keeps 20,000g of the 100,000g, and 80,000g is left to hand over", _saved(100_000), "Payment Recorded",
-     "Payment fully confirmed! Order is ready for boosting.", {"Total Paid": "100,000g / 100,000g", "Kept by Bruno": "20,000g"}),
+     "It is paid in full, and a booster can do the order.", {"Total Paid": "100,000g / 100,000g", "Kept by Bruno": "20,000g"}),
     (ORDER, 50_000, "50,000g arrived. Bruno keeps 20,000g of the 100,000g, and 80,000g is left to hand over", _saved(50_000, "pending", 50_000),
-     "Payment Recorded", "Partial hand-over recorded. 30,000g is left.", {"Total Paid": "50,000g / 100,000g"}),
+     "Payment Recorded", "Part of the payment is written down. 30,000g is left to hand over.", {"Total Paid": "50,000g / 100,000g"}),
     (ENDED, 50_000, "50,000g arrived. Bruno hands over all of it, and 100,000g is left to hand over. If they keep 20,000g, they owe them",
      _saved(50_000, "cancelled", 50_000), "Gold Written Down",
      f"Order **{NUMBER}** stays cancelled. **Do not give anything back yet: 50,000g is still with Bruno.**", {"Arrived": "50,000g / 100,000g"}),
@@ -751,7 +752,7 @@ async def test_with_the_code_it_only_asks_who_gave_it(confirm, fake_api):
 
     (sent,), _ = fake_api.called("create_transaction")[0]
     assert (sent["given_by"], sent["payment_code"]) == ("customer", "PAY-7F3K9Q2M")
-    assert shown.said[-1].description == "Partial payment recorded. 20,000g remaining." and shown.closed == 1
+    assert shown.said[-1].description == "Part of the payment is written down. 20,000g is left to pay." and shown.closed == 1
 
 
 async def test_gold_of_the_customer_says_what_it_changes(confirm):
@@ -866,5 +867,5 @@ async def test_whoever_cancels_it_reads_where_the_gold_is(answer, says, window, 
     shown = await window(AdminCog.cancel_order, NUMBER)
 
     first, *rest = shown.said
-    assert first.title == "Order Cancelled" and "Bruno" not in str(first.to_dict()) and rest == ([says] if says else [])
+    assert first.title == "❌ Order Cancelled" and "Bruno" not in str(first.to_dict()) and rest == ([says] if says else [])
     assert shown.private == [False, False, *([True] if says else [])]

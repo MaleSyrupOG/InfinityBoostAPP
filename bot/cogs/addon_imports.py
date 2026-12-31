@@ -1,6 +1,6 @@
-"""Addon imports cog — receives data from the WoW addon via encoded strings.
+"""Addon imports cog — receives data from the WoW addon as codes.
 
-Handles [IBStats:1] and [IBTrades:1] strings pasted by boosters and advertisers.
+Handles the [IBStats:1] and [IBTrades:1] codes pasted by boosters and advertisers.
 """
 
 import json
@@ -49,7 +49,7 @@ def _number(data: dict, field: str) -> int:
 
 
 def _wrong_number(error: NotANumber, export: str) -> str:
-    return f"The number in `{error}` is not right: it has to be 0 or more. Copy the text again from `{export}`."
+    return f"The number in `{error}` is not right: it has to be 0 or more. Copy the code again from `{export}`."
 
 
 def _gold(copper: int) -> str:
@@ -87,8 +87,7 @@ class AddonImportsCog(BaseCog):
         if not linked or data.get("character") == linked.get("character_name"):
             return False
         await interaction.followup.send(
-            f"Character mismatch: {what} are from **{as_text(str(data.get('character')), NAME)}** "
-            f"but your linked character is **{as_text(linked['character_name'])}**.",
+            f"These {what} are of **{as_text(str(data.get('character')), NAME)}**, and your linked character is **{as_text(linked['character_name'])}**.",
             ephemeral=True,
         )
         return True
@@ -107,8 +106,8 @@ class AddonImportsCog(BaseCog):
         if not channel:
             logger.warning("[AddonImports] The %s of %s did not reach the staff", what, interaction.user.id)
         await interaction.followup.send(
-            sent if channel else f"Your {what} could not be sent to the staff: their channel is not set up, or I cannot write in it. "
-                                 "Tell an admin.",
+            sent if channel else f"Your {what} could not be sent to the admins: their channel is not set up, or I cannot write in it. "
+                                 "Tell them with `/ticket`.",
             ephemeral=True,
         )
 
@@ -118,11 +117,11 @@ class AddonImportsCog(BaseCog):
 
     @app_commands.command(
         name="report-session",
-        description="Submit addon session stats (paste [IBStats:1] string from /ib stats export)",
+        description="Send the figures of your session: paste the code of /ib stats export",
     )
     @app_commands.checks.cooldown(2, 15.0)
     @is_booster_advertiser_or_admin()
-    @app_commands.describe(paste_string="The encoded string from the addon")
+    @app_commands.describe(paste_string="The code that the addon gives. It starts with [IBStats:1]")
     @app_commands.guild_only()
     async def report_session(self, interaction: discord.Interaction, paste_string: str):
         await interaction.response.defer(ephemeral=True)
@@ -136,7 +135,7 @@ class AddonImportsCog(BaseCog):
         data = _decode_payload(paste_string.strip(), "IBStats")
         if not data:
             await interaction.followup.send(
-                "Invalid format. Expected `[IBStats:1]` string from `/ib stats export`.",
+                "This is not the code of `/ib stats export`, which starts with `[IBStats:1]`.",
                 ephemeral=True,
             )
             return
@@ -151,13 +150,13 @@ class AddonImportsCog(BaseCog):
             await interaction.followup.send(_wrong_number(e, "/ib stats export"), ephemeral=True)
             return
 
-        embed = discord.Embed(title="Session Stats Report", color=discord.Color.blue())
+        embed = discord.Embed(title="Session Stats", color=discord.Color.blue())
         embed.add_field(name="Character", value=_character(data), inline=True)
         embed.add_field(name="Macros Today", value=str(macros_today), inline=True)
         embed.add_field(name="Macros Total", value=str(macros_total), inline=True)
         embed.add_field(name="Gold Sent Today", value=f"{gold_today:,}g", inline=True)
         embed.add_field(name="Gold Sent Total", value=f"{gold_total:,}g", inline=True)
-        await self._send_to_the_staff(interaction, embed, "session stats", "Session stats submitted.")
+        await self._send_to_the_staff(interaction, embed, "session stats", "Your session stats are sent to the admins.")
 
     # ------------------------------------------------------------------
     # /log-trades — receive [IBTrades:1] from addon
@@ -165,11 +164,11 @@ class AddonImportsCog(BaseCog):
 
     @app_commands.command(
         name="log-trades",
-        description="Submit addon trade log (paste [IBTrades:1] string from /ib tradelog export)",
+        description="Send your trade log: paste the code of /ib tradelog export",
     )
     @app_commands.checks.cooldown(2, 15.0)
     @is_booster_advertiser_or_admin()
-    @app_commands.describe(paste_string="The encoded string from the addon")
+    @app_commands.describe(paste_string="The code that the addon gives. It starts with [IBTrades:1]")
     @app_commands.guild_only()
     async def log_trades(self, interaction: discord.Interaction, paste_string: str):
         await interaction.response.defer(ephemeral=True)
@@ -184,12 +183,12 @@ class AddonImportsCog(BaseCog):
         trades = data.get("trades", []) if data else None
         if not isinstance(trades, list) or not all(isinstance(trade, dict) for trade in trades):
             await interaction.followup.send(
-                "Invalid format. Expected `[IBTrades:1]` string from `/ib tradelog export`.", ephemeral=True
+                "This is not the code of `/ib tradelog export`, which starts with `[IBTrades:1]`.", ephemeral=True
             )
             return
 
         if not trades:
-            await interaction.followup.send("No trades in the export.", ephemeral=True)
+            await interaction.followup.send("There are no trades in this code.", ephemeral=True)
             return
 
         if await self._is_of_another(interaction, data, "trades"):
@@ -202,13 +201,13 @@ class AddonImportsCog(BaseCog):
             await interaction.followup.send(_wrong_number(e, "/ib tradelog export"), ephemeral=True)
             return
 
-        embed = discord.Embed(title="Trade Log Submission", color=discord.Color.orange())
+        embed = discord.Embed(title="Trade Log", color=discord.Color.orange())
         embed.add_field(name="Character", value=_character(data), inline=True)
         embed.add_field(name="Trades", value=str(len(trades)), inline=True)
         embed.add_field(name="Gold In", value=_gold(total_in), inline=True)
         embed.add_field(name="Gold Out", value=_gold(total_out), inline=True)
         embed.add_field(name="Net", value=_gold(total_in - total_out), inline=True)
-        await self._send_to_the_staff(interaction, embed, "trade log", f"Trade log submitted: {counted(len(trades), 'trade')}.")
+        await self._send_to_the_staff(interaction, embed, "trade log", f"Your trade log is sent to the admins: {counted(len(trades), 'trade')}.")
 
 
 async def setup(bot):

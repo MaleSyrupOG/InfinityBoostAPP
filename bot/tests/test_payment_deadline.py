@@ -173,9 +173,9 @@ async def test_the_customer_is_told_once_that_the_payment_did_not_arrive(cancell
 
     message, = customer_member.dms
     fields = embed_fields(message["embed"])
-    assert message["embed"].title == "Order Cancelled" and NUMBER in message["embed"].description
+    assert message["embed"].title == "❌ Order Cancelled" and NUMBER in message["embed"].description
     assert fields["Reason"] == CANCELLED_BY_ITSELF
-    assert "Order again" in fields["Browse Services"] and "https://app.test/services" in fields["Browse Services"]
+    assert fields["On the Website"] == "Order again in [Services](https://app.test/services)"
     # The ticket says the same before it goes away.
     notice, = ticket.sent
     assert embed_fields(notice.embed)["Reason"] == CANCELLED_BY_ITSELF

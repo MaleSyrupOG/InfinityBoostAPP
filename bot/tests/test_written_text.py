@@ -136,7 +136,7 @@ async def test_a_private_message_of_the_backend(api, customer_member):  # noqa: 
     )
 
     assert_shown(customer_member.dms[0]["embed"])
-    assert "[View on website](https://app.test/lookup?order=WOW-0001)" in written(customer_member.dms[0]["embed"])
+    assert "[The page of the order](https://app.test/lookup?order=WOW-0001)" in written(customer_member.dms[0]["embed"])
 
 
 @pytest.mark.parametrize("where", ["ticket", "channel"])
@@ -225,9 +225,9 @@ TOO_LONG = [{"type": "string_too_long", "loc": ["body", "character_name"], "msg"
 
 @pytest.mark.parametrize("detail, reads", [(HIDDEN, SHOWN), (TOO_LONG, None)], ids=["a reason", "a field that is too long"])
 @pytest.mark.parametrize("command, args, failed", [
-    (CharactersCog.link_character, ("n", "r", SimpleNamespace(value="EU"), SimpleNamespace(value="Horde")), "Failed to link character."),
-    (CharactersCog.verify_character, ("IBV-Thrall-Draenor-EU-Horde-68c7bd6219",), "Verification failed."),
-    (CharactersCog.set_payout_alt, ("n", "r"), "Failed to set your payout character."),
+    (CharactersCog.link_character, ("n", "r", SimpleNamespace(value="EU"), SimpleNamespace(value="Horde")), "The character was not linked. The server does not answer. Try again, or use the website."),
+    (CharactersCog.verify_character, ("IBV-Thrall-Draenor-EU-Horde-68c7bd6219",), "Your character was not verified. The server does not answer. Try again, or use the website."),
+    (CharactersCog.set_payout_alt, ("n", "r"), "Your payout character was not saved. The server does not answer. Try again, or use the website."),
 ], ids=["link", "verify", "another one for the gold"])
 async def test_why_a_character_is_refused(command, args, failed, detail, reads, world, caplog):  # noqa: F811
     """The API gives a list for a field that is wrong. It was taken for a text, and the command broke."""
@@ -240,7 +240,7 @@ async def test_why_a_character_is_refused(command, args, failed, detail, reads, 
 
 
 @pytest.mark.parametrize("status, answer, reads", [
-    (200, {"success": False, "error": HIDDEN}, SHOWN), (409, {"detail": HIDDEN}, SHOWN), (422, {"detail": TOO_LONG}, "Unknown error"),
+    (200, {"success": False, "error": HIDDEN}, SHOWN), (409, {"detail": HIDDEN}, SHOWN), (422, {"detail": TOO_LONG}, "The server does not answer. Try again, or use the website."),
 ], ids=["it says no", "a reason", "a list"])
 async def test_why_a_payout_is_not_confirmed(status, answer, reads, api, fake_bot, customer_member):  # noqa: F811
     api.answers["/booster-payments/bot/confirm"] = (status, answer)
@@ -248,7 +248,7 @@ async def test_why_a_payout_is_not_confirmed(status, answer, reads, api, fake_bo
 
     await views.PayoutConfirmButton("PAY-ABC123", str(customer_member.id)).callback(click)
 
-    assert [message["content"] for message in click.said] == [f"Confirmation failed: {reads}"]
+    assert [message["content"] for message in click.said] == [f"{reads}"]
 
 
 async def test_what_the_catalog_says():

@@ -60,7 +60,7 @@ def paste(fake_bot, fake_guild, monkeypatch):
 async def test_the_staff_gets_the_session(paste):
     said, (embed,) = await paste(STATS, pasted(STATS, **NUMBERS))
 
-    assert said == "Session stats submitted."
+    assert said == "Your session stats are sent to the admins."
     assert embed_fields(embed) == {
         "Character": "Thrall-Draenor", "Macros Today": "12", "Macros Total": "340", "Gold Sent Today": "5,000g",
         "Gold Sent Total": "1,250,000g",
@@ -70,7 +70,7 @@ async def test_the_staff_gets_the_session(paste):
 async def test_the_staff_gets_the_trades(paste):
     said, (embed,) = await paste(TRADES, pasted(TRADES, trades=[TRADE, {**TRADE, "gold_in": 0, "gold_out": 90_000_000}]))
 
-    assert said == "Trade log submitted: 2 trades."
+    assert said == "Your trade log is sent to the admins: 2 trades."
     assert embed_fields(embed) == {
         "Character": "Thrall-Draenor", "Trades": "2", "Gold In": "7,000g", "Gold Out": "11,000g", "Net": "-4,000g",
     }
@@ -102,7 +102,7 @@ async def test_whoever_sends_it_reads_that_the_staff_did_not_get_it(why, command
     said, there = await paste(command, pasted(command, **NUMBERS, trades=[TRADE]))
 
     assert there == [] and said == (
-        f"Your {sent} could not be sent to the staff: their channel is not set up, or I cannot write in it. Tell an admin."
+        f"Your {sent} could not be sent to the admins: their channel is not set up, or I cannot write in it. Tell them with `/ticket`."
     )
 
 
@@ -126,7 +126,7 @@ async def test_a_number_of_the_session_that_is_not_one(field, value, paste):
     said, sent = await paste(STATS, pasted(STATS, **{**NUMBERS, field: value}))
 
     assert sent == [] and said == (
-        f"The number in `{field}` is not right: it has to be 0 or more. Copy the text again from `/ib stats export`."
+        f"The number in `{field}` is not right: it has to be 0 or more. Copy the code again from `/ib stats export`."
     )
 
 
@@ -136,19 +136,19 @@ async def test_a_number_of_a_trade_that_is_not_one(field, value, paste):
     said, sent = await paste(TRADES, pasted(TRADES, trades=[TRADE, {**TRADE, field: value}]))
 
     assert sent == [] and said == (
-        f"The number in `{field}` is not right: it has to be 0 or more. Copy the text again from `/ib tradelog export`."
+        f"The number in `{field}` is not right: it has to be 0 or more. Copy the code again from `/ib tradelog export`."
     )
 
 
 @pytest.mark.parametrize("trades", ["many", 5, {"gold_in": 5}, [5], ["one"], [None], [TRADE, []]], ids=str)
 async def test_trades_that_are_not_trades(trades, paste):
     assert await paste(TRADES, pasted(TRADES, trades=trades)) == (
-        "Invalid format. Expected `[IBTrades:1]` string from `/ib tradelog export`.", [],
+        "This is not the code of `/ib tradelog export`, which starts with `[IBTrades:1]`.", [],
     )
 
 
 async def test_an_export_without_trades(paste):
-    assert await paste(TRADES, pasted(TRADES, trades=[])) == ("No trades in the export.", [])
+    assert await paste(TRADES, pasted(TRADES, trades=[])) == ("There are no trades in this code.", [])
 
 
 @pytest.mark.parametrize("command, prefix, export", [
@@ -159,7 +159,7 @@ async def test_a_text_that_is_not_an_export(command, prefix, export, inside, pas
     text = f"[{prefix}:1]" + base64.b64encode(inside.encode()).decode()
 
     for one in (text, "hello", f"[{prefix}:1]áé"):
-        assert await paste(command, one) == (f"Invalid format. Expected `[{prefix}:1]` string from `{export}`.", [])
+        assert await paste(command, one) == (f"This is not the code of `{export}`, which starts with `[{prefix}:1]`.", [])
 
 
 @pytest.mark.parametrize("command", [STATS, TRADES], ids=["session", "trades"])
@@ -175,5 +175,5 @@ async def test_what_is_written_in_it_is_shown_as_text(command, paste):
 async def test_what_is_of_another_character_is_refused(command, what, paste):
     said, sent = await paste(command, pasted(command, character=HIDDEN + "x" * 3000, trades=[TRADE]))
 
-    assert sent == [] and said.startswith(rf"Character mismatch: {what} are from **[Draenor]\(https://a.test)")
-    assert said.endswith("but your linked character is **Thrall**.")
+    assert sent == [] and said.startswith(rf"These {what} are of **[Draenor]\(https://a.test)")
+    assert said.endswith("and your linked character is **Thrall**.")

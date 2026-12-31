@@ -77,7 +77,7 @@ async def test_a_question_can_be_pressed_again_when_the_api_does_not_answer(anno
     for _ in range(2):
         again = Press(booster_member)
         await first.view.children[0].callback(again.event)
-        assert again.said == ["Could not reach the server. Try again or use the website."] and not again.taken_off
+        assert again.said == ["The server does not answer. Try again, or use the website."] and not again.taken_off
     assert dm.edits == []
 
 

@@ -275,7 +275,7 @@ async def test_the_minute_of_one_ticket_does_not_hold_up_the_others(open_ticket,
     await asyncio.gather(*cogs.tickets._closures)
 
     assert first.deleted and other.deleted
-    assert all(len([m for m in one.sent if m.embed and m.embed.title == "Ticket Auto-Closed"]) == 1 for one in (first, other))
+    assert all(len([m for m in one.sent if m.embed and m.embed.title == "🔒 Ticket Closed"]) == 1 for one in (first, other))
 
 
 async def test_a_restart_in_the_last_minute_closes_it_at_the_next_check(open_ticket, staff, one_pass, fake_guild):

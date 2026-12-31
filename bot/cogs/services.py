@@ -8,7 +8,8 @@ from cogs.base import BaseCog
 from discord import app_commands
 from config import Config
 from menus import PagedMenu, game_options
-from service_prices import NOT_SOLD, REGIONS, TIER_DISCOUNT, WHOLE_TEAM, embed_price, with_team
+from service_prices import NOT_SOLD, REGIONS, TIER_DISCOUNT, WHOLE_TEAM, embed_price, nothing_sold, with_team
+from talk import NO_ANSWER
 from validation import as_text
 from wording import percent
 
@@ -40,7 +41,6 @@ def add_all(embed: discord.Embed, sold: list[dict], written: Callable[[dict], tu
         embed.add_field(name=name, value=value, inline=False)
 
 
-NOT_READ = "The services could not be read. Please try again later."
 BUNDLES = {"slug": "BUNDLES", "name": "Bundles", "icon": "📦"}  # they have no category, on the web either
 
 
@@ -48,10 +48,16 @@ class ServicesCog(BaseCog):
     def __init__(self, bot):
         self.bot = bot
 
-    async def category_menu(self, game_id: str | None) -> "ServiceCategoryView | None":
-        """The menu with the categories of the web. None if they could not be read."""
+    async def category_menu(self, game_id: str | None) -> "ServiceCategoryView | str":
+        """The menu with what is sold now: the categories of the web that have a service, and the bundles if there is one. Or why there is none."""
         categories = await self.bot.shared_api.fetch_categories(game_id)
-        return ServiceCategoryView(self, categories, game_id=game_id) if categories is not None else None
+        if categories is None:
+            return NO_ANSWER
+        bundles = await self.fetch_bundles()
+        if bundles is None and not categories:
+            return NO_ANSWER
+        sold = [*categories, *([BUNDLES] if bundles else [])]
+        return ServiceCategoryView(self, sold, game_id=game_id) if sold else nothing_sold()
 
     async def fetch_games(self) -> list:
         """Fetch active games from the API."""
@@ -67,8 +73,8 @@ class ServicesCog(BaseCog):
             logger.error("Error fetching games: %s", e)
             return []
 
-    async def fetch_bundles(self, region: str = "eu") -> list:
-        """Fetch bundles from the API."""
+    async def fetch_bundles(self, region: str = "eu") -> list | None:
+        """The bundles that are sold now. None if the API fails."""
         try:
             async with self.bot.api_client.session.get(
                 "/marketing/bundles",
@@ -79,13 +85,13 @@ class ServicesCog(BaseCog):
                     bundles = data.get("bundles", [])
                     # Filter to only active bundles
                     return [b for b in bundles if b.get("is_active", True)]
-                return []
+                return None
         except (aiohttp.ClientError, asyncio.TimeoutError) as e:
             logger.warning("API connection error fetching bundles: %s", e)
-            return []
+            return None
         except Exception as e:
             logger.error("Error fetching bundles: %s", e)
-            return []
+            return None
 
     @staticmethod
     def _written_game(game: dict) -> tuple[str, str]:
@@ -93,7 +99,7 @@ class ServicesCog(BaseCog):
         name = f"{game['name']} - {subtitle}" if subtitle else game["name"]
         return as_text(name), as_text((game.get("description") or "")[:80]) or "Browse services"
 
-    @app_commands.command(name="services", description="Browse available boosting services")
+    @app_commands.command(name="services", description="See what we sell, with its prices")
     @app_commands.checks.cooldown(2, 15.0)
     async def services(self, interaction: discord.Interaction):
         await interaction.response.defer(ephemeral=True)
@@ -104,12 +110,12 @@ class ServicesCog(BaseCog):
             # Without a game to choose, straight to the categories. None configured: the services of all of them.
             game = games[0] if games else None
             view = await self.category_menu(game["id"] if game else None)
-            if view is None:
-                await interaction.followup.send(NOT_READ, ephemeral=True)
+            if isinstance(view, str):
+                await interaction.followup.send(view, ephemeral=True)
                 return
             embed = discord.Embed(
-                title=f"🎮 {self._written_game(game)[0]}" if game else "Available Services",
-                description="Select a category to view our services and pricing.",
+                title=f"🎮 {self._written_game(game)[0]}" if game else "Services",
+                description="Choose a category to see its services and their prices.",
                 color=discord.Color.gold(),
             )
             await interaction.followup.send(embed=embed, view=view, ephemeral=True)
@@ -117,7 +123,7 @@ class ServicesCog(BaseCog):
 
         # Multiple games: show game selection
         embed = discord.Embed(
-            title="🎮 Select a Game",
+            title="🎮 Choose a Game",
             description="Choose the game you want to browse services for.",
             color=discord.Color.gold(),
         )
@@ -137,16 +143,16 @@ class GameSelectView(PagedMenu):
     async def chosen(self, interaction: discord.Interaction):
         await interaction.response.defer()  # Discord waits three seconds, and the API can take more
         view = await self.cog.category_menu(interaction.data["values"][0])
-        if view is None:
-            await interaction.edit_original_response(content=NOT_READ, embed=None, view=None)
+        if isinstance(view, str):
+            await interaction.edit_original_response(content=view, embed=None, view=None)
             return
 
         embed = discord.Embed(
-            title="Select a Category",
-            description="Choose a category to view services and pricing.",
+            title="Choose a Category",
+            description="Choose a category to see its services and their prices.",
             color=discord.Color.gold(),
         )
-        embed.set_footer(text="Use /order to place an order | Prices in WoW Gold")
+        embed.set_footer(text="Use /order to order")
 
         await interaction.edit_original_response(embed=embed, view=view)
 
@@ -156,14 +162,14 @@ class ServiceCategoryView(discord.ui.View):
         super().__init__(timeout=300)
         self.cog = cog
         self.game_id = game_id
-        self.categories = {category["slug"]: category for category in [*categories, BUNDLES]}
+        self.categories = {category["slug"]: category for category in categories}
 
         options = [
             discord.SelectOption(label=category["name"], value=slug, emoji=category["icon"])
             for slug, category in self.categories.items()
         ]
 
-        select = discord.ui.Select(placeholder="Select a category...", options=options)
+        select = discord.ui.Select(placeholder="Choose a category...", options=options)
         select.callback = self.category_select
         self.add_item(select)
 
@@ -197,14 +203,14 @@ class ServiceCategoryView(discord.ui.View):
             bundles = await self.cog.fetch_bundles()
             embed = discord.Embed(
                 title=title,
-                description="Save gold with our special bundle packages!",
+                description="Several services together, for less than each one on its own.",
                 color=discord.Color.purple()
             )
-            embed.set_footer(text=_footer(f"Order them in Bundles, on {Config.FRONTEND_URL}/services", bundles))
+            embed.set_footer(text=_footer(f"Order them in Bundles, on {Config.FRONTEND_URL}/services", bundles or []))
             if bundles:
                 add_all(embed, bundles, self._written_bundle)
             else:
-                embed.description = "No bundles available at the moment."
+                embed.description = NO_ANSWER if bundles is None else "There are no bundles now."
             await interaction.edit_original_response(embed=embed, view=self)
             return
 
@@ -212,11 +218,11 @@ class ServiceCategoryView(discord.ui.View):
 
         embed = discord.Embed(title=title, color=discord.Color.gold())
 
-        embed.set_footer(text=_footer("Use /order to place an order", services))
+        embed.set_footer(text=_footer("Use /order to order", services or []))
         if services:
             add_all(embed, services, self._written_service)
         else:
-            embed.description = "No services available in this category."
+            embed.description = NO_ANSWER if services is None else "Nothing of this category is sold now."
 
         await interaction.edit_original_response(embed=embed, view=self)
 

@@ -111,7 +111,8 @@ class FakeAPI:
 
         async def method(*args, **kwargs):
             self.calls.append((name, args, kwargs))
-            answer = self.responses.get(name)
+            # A command reads the same order as the loops, and only it hears why there is none
+            answer = self.responses.get("get_order" if name == "read_order" and name not in self.responses else name)
             return answer(*args, **kwargs) if callable(answer) else answer
 
         method.__name__ = name

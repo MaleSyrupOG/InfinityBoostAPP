@@ -251,13 +251,15 @@ def follow_the_server(user: User, roles: list[str]) -> bool:
     return changes
 
 
+# Whoever uses a command of the bot, and has never signed in on the web
+YOU_HAVE_NO_PROFILE = "Your Discord account has no profile on the website. Sign in there once and try again"
+
+
 async def discord_account(db: AsyncSession, discord_id: str) -> User:
     """Whoever uses a command of the bot. What they can do depends on their account, as on the web."""
     user = await db.scalar(select(User).where(User.discord_id == discord_id))
     if not user:
-        raise HTTPException(
-            403, "Your Discord account has no profile on the website. Sign in there once and try again"
-        )
+        raise HTTPException(403, YOU_HAVE_NO_PROFILE)
     return user
 
 

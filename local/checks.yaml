@@ -102,6 +102,9 @@ services:
       - ../frontend/src/utils/boostSteps.ts:/frontend/src/utils/boostSteps.ts:ro
       - ../frontend/src/utils/payouts.ts:/frontend/src/utils/payouts.ts:ro
       - ../frontend/src/services/api/services.ts:/frontend/src/services/api/services.ts:ro
+      # The names of the pages that its messages link to
+      - ../frontend/src/utils/panels.ts:/frontend/src/utils/panels.ts:ro
+      - ../frontend/src/constants/routes.ts:/frontend/src/constants/routes.ts:ro
       # The questions and the words of the form to join the team
       - ../frontend/src/utils/applications.ts:/frontend/src/utils/applications.ts:ro
       - ../docs/discord-bot-commands.md:/docs/discord-bot-commands.md:ro

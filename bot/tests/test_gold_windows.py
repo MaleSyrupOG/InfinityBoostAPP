@@ -75,7 +75,7 @@ async def test_the_window_says_whose_the_gold_is(confirm, fake_api):
     shown = await confirm()
 
     fields = embed_fields(shown.said[0])
-    assert fields["Character"] == "Thrall-Draenor" and fields["Code of the Order"] == "`PAY-ABC123`"
+    assert fields["Character"] == "Thrall-Draenor" and fields["Payment Code"] == "`PAY-ABC123`"
     assert fields["Service"] == r"[Custom] [here]\(https://bad.test)"
     assert fields["Gold"] == "50,000g arrived. 50,000g of 70,000g is left to pay"
     assert [one.label for one in shown.view.children] == ["Write the Code", "It Came Without a Code"]
@@ -101,8 +101,8 @@ async def test_the_code_is_written_as_it_was_pasted_and_the_api_looks_at_it(how,
     (sent,), _ = fake_api.called("create_transaction")[0]
     assert (sent["payment_code"], sent["without_code"], sent["gold_amount"], sent["paid_by_discord_id"]) == (" pay-abc123 ", False, 50000, "222")
     told = shown.said[-1]
-    assert told.title == "Payment Recorded" and "fully confirmed" in told.description
-    assert embed_fields(told)["Character"] == "Thrall-Draenor" and embed_fields(told)["Code"] == "It is the one of the order"
+    assert told.title == "Payment Recorded" and "paid in full" in told.description
+    assert embed_fields(told)["Character"] == "Thrall-Draenor" and embed_fields(told)["Payment Code"] == "It is the one of the order"
     assert shown.closed == (how == "in the window")  # nobody writes the same gold twice with the window
 
 
@@ -148,7 +148,7 @@ async def test_a_payout_says_what_was_paid_by_hand_before(pays, fake_api):
     shown = await pays()
 
     (sent,), _ = fake_api.called("create_transaction")[0]
-    assert (sent["type"], sent["arrived_before"]) == ("payout", 0) and shown.said[0].title == "Booster Payout Recorded"
+    assert (sent["type"], sent["arrived_before"]) == ("payout", 0) and shown.said[0].title == "✅ Payout Written Down"
 
 
 async def test_with_a_payout_in_the_order_it_asks_if_this_is_another(pays, fake_api):
@@ -161,7 +161,7 @@ async def test_with_a_payout_in_the_order_it_asks_if_this_is_another(pays, fake_
     await button(shown, "It Is Other Gold: Write It Down").callback(shown.event)
 
     (sent,), _ = fake_api.called("create_transaction")[0]
-    assert sent["arrived_before"] == 40000 and shown.said[-1].title == "Booster Payout Recorded"
+    assert sent["arrived_before"] == 40000 and shown.said[-1].title == "✅ Payout Written Down"
 
 
 async def test_a_payout_that_is_refused_can_be_sent_again(pays, fake_api):
@@ -206,7 +206,7 @@ async def test_gold_without_a_code_is_confirmed_only_if_the_admin_says_so(confir
 
     (sent,), _ = fake_api.called("create_transaction")[0]
     assert (sent["payment_code"], sent["without_code"]) == (None, True)
-    assert embed_fields(shown.said[-1])["Code"] == "It came without one. The history of the order says it"
+    assert embed_fields(shown.said[-1])["Payment Code"] == "It came without one. The history of the order says it"
 
 
 async def test_the_code_of_another_order_is_refused_and_they_can_write_it_again(confirm, fake_api):
@@ -253,10 +253,10 @@ async def test_the_gold_of_a_cancelled_order_can_come_without_a_code_too(confirm
     shown = await confirm()
     await button(shown, "It Came Without a Code").callback(shown.event)
 
-    assert embed_fields(shown.said[-1])["Code"] == "It came without one. `/admin payments` says it"  # it is confirmed nowhere
+    assert embed_fields(shown.said[-1])["Payment Code"] == "It came without one. `/admin payments` says it"  # it is confirmed nowhere
 
 
-@pytest.mark.parametrize("answer, says", [({"error": "Order not found"}, "Order not found"), (None, "The API does not answer. Please try again later.")])
+@pytest.mark.parametrize("answer, says", [({"error": "Order not found"}, "Order not found"), (None, "The server does not answer. Try again, or use the website.")])
 @pytest.mark.parametrize("command", ["confirm", "refund"])
 async def test_without_the_order_nothing_is_asked(command, answer, says, window, fake_api):
     fake_api.responses["get_gold"] = answer
@@ -386,7 +386,7 @@ async def test_a_window_that_they_dismissed_is_closed_all_the_same(confirm, fake
 
 @pytest.mark.parametrize("gold, says", [
     (GOLD, "Only the gold of a cancelled order is given back here, and this one is not cancelled. The gold that a dispute gave back is written "
-           f"down on the website, in [Refunds to Send](https://app.test/admin/payments/transactions?refund={NUMBER})."),
+           f"down in Refunds to Send, in [Transactions](https://app.test/admin/payments/transactions?refund={NUMBER}) on the website."),
     ({**GOLD, "status": "cancelled", "gold_paid": 0}, "This order has no gold to give back. If some arrived, write it down with `/admin confirm`."),
     (_refund("refunded"), "The customer has confirmed already that they have their gold."),
 ])

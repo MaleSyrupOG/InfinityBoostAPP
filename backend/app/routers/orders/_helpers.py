@@ -22,7 +22,8 @@ from app.models.service import Service
 from app.models.user import User
 from app.models.marketing import (
     AdvertiserTier, TierChangeTrigger, TIER_ORDER,
-    CUSTOMER_TIER_ORDER, CustomerMilestoneAchievement, CustomerMilestoneConfig, TierConfig, normalize_customer_tier, normalize_milestone,
+    CUSTOMER_TIER_ORDER, CustomerLoyaltyTierConfig, CustomerMilestoneAchievement, CustomerMilestoneConfig, TierConfig, normalize_customer_tier,
+    normalize_milestone,
 )
 from app.models.notification import NotificationType
 from app.permissions import MANAGE_ORDERS, has_permission, refuse_unless_can
@@ -202,10 +203,7 @@ async def _process_customer_loyalty_tier(
                 customer.id, current_tier.value, evaluated_tier.value, order.order_number,
             )
             new_tier = next(c for c in await get_active_loyalty_configs(db) if c.tier_level == evaluated_tier)
-            off = new_tier.discount_percentage
-            earned.tiers.append((
-                customer, new_tier.display_name, f"so your next orders cost {percent(off)} less" if off else None, "/dashboard",
-            ))
+            earned.tiers.append(news_of_a_loyalty_tier(customer, new_tier))
     except Exception:
         logger.exception("Customer loyalty tier processing failed for customer_id=%s", order.customer_id)
 
@@ -260,14 +258,20 @@ def news_of_a_tier(advertiser: User, tier: TierConfig) -> tuple[User, str, str |
         TIER_PROGRESS
 
 
+def news_of_a_loyalty_tier(customer: User, tier: CustomerLoyaltyTierConfig) -> tuple[User, str, str | None, str]:
+    """The same of a customer."""
+    off = tier.discount_percentage
+    return customer, tier.display_name, f"so your next orders cost {percent(off)} less" if off else None, "/dashboard"
+
+
 async def tell_new_tier(
     db: AsyncSession, person: User, tier: str, gives: str | None, url: str, tasks: BackgroundTasks, order: Order | None = None,
 ) -> None:
     """After the commit. `url` is the page of their tier, and it is what the bell of an advertiser opens: the page of the order says nothing of
-    it."""
+    it. So does the one of a customer if an admin changed it, and no order."""
     await notify_person(
         db, person, NotificationType.MILESTONE_ACHIEVED, f"You Are {tier} Now", f"You are {tier} now{f', {gives}' if gives else ''}.", tasks,
-        order=order, url=url, bell_opens_url=url == TIER_PROGRESS,
+        order=order, url=url, bell_opens_url=order is None or url == TIER_PROGRESS,
     )
 
 
@@ -289,7 +293,7 @@ async def announce_earned(db: AsyncSession, order: Order, earned: Earned, tasks:
         one = {
             "milestone": normalize_milestone(achievement.milestone), "label": config.label, "icon": config.icon or "",
             "reward_type": achievement.reward_type or "recognition", "reward_value": achievement.reward_value or 0,
-            "description": config.description or f"You achieved the {config.label} milestone!",
+            "description": config.description or f"You achieved the {config.label} milestone.",
         }
         shown.append(one)
         await notify_person(
@@ -304,8 +308,8 @@ async def announce_earned(db: AsyncSession, order: Order, earned: Earned, tasks:
         data = {"type": "milestone", "milestone": one["milestone"]}
     else:
         bonus = sum(one["reward_value"] for one in shown if one["reward_type"] == "bonus_gold")
-        title, tag = f"\U0001f389 {len(shown)} Milestones Achieved!", "milestone-batch"
-        body = ", ".join(one["label"] for one in shown) + (f" \u2014 {bonus} gold bonus credited!" if bonus else "")
+        title, tag = f"\U0001f389 {len(shown)} Milestones Achieved", "milestone-batch"
+        body = ", ".join(one["label"] for one in shown) + (f" \u2014 {bonus} gold bonus credited" if bonus else "")
         data = {"type": "milestone_batch", "milestones": [one["milestone"] for one in shown]}
     push_soon(user_id=order.customer_id, title=title, body=body, url=page, tag=tag, data=data, require_promotions=True)
     await db.commit()

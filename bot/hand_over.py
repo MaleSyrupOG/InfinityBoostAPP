@@ -20,7 +20,7 @@ def _g(gold: int) -> str:
 def _to_whom(order: dict) -> str:
     if not order["to"]:
         return "An admin will tell you which character receives it."
-    return f"Trade it to {receiver(order['to'])} and whisper the code `{order['code']}`, or mail it with the code as the subject, or let the addon do it."
+    return f"Trade it to {receiver(order['to'])} and whisper the payment code `{order['code']}`, or mail it with the code as the subject, or let the addon do it."
 
 
 def _to_hand_over(order: dict) -> list[str]:
@@ -70,7 +70,7 @@ def _handed_over(order: dict) -> list[str]:
 def _to_collect(order: dict) -> list[str]:
     with_them = f" with {receiver(order['collect_with'])}" if order["collect_with"] else ""
     return [
-        f"Collect **{_g(order['price'])}** from {named(order['customer'])}{with_them}. They whisper you the code `{order['code']}`.",
+        f"Collect **{_g(order['price'])}** from {named(order['customer'])}{with_them}. They whisper you the payment code `{order['code']}`.",
         f"You keep {_g(order['keep'])} ({order['rate_display']}) and hand over {_g(order['left'])} to an admin. The order starts then.",
     ]
 

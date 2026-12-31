@@ -79,10 +79,10 @@ async def test_the_text_is_in_the_message_or_in_a_file(command, orders, export):
 
     if "file" in message:
         assert message["file"].filename == FILES[command]
-        assert fields["String"] == "String too long for message — see attached file."
+        assert fields["Code"] == "It is too long for a message: it is in the file."
         text = message["file"].fp.read().decode()
     else:
-        text = fields["String"].removeprefix("```\n").removesuffix("\n```")
+        text = fields["Code"].removeprefix("```\n").removesuffix("\n```")
     prefix, _, encoded = text.partition("]")
     assert prefix.startswith("[IB")
     people = json.loads(base64.b64decode(encoded))[PEOPLE[command]]
@@ -95,7 +95,7 @@ async def test_the_text_is_in_the_message_or_in_a_file(command, orders, export):
 async def test_a_short_one_is_still_in_the_message(command, export):
     message, fields = await export(command, _numbers(1), known=1)
 
-    assert "file" not in message and fields["String"].startswith("```\n[IB")
+    assert "file" not in message and fields["Code"].startswith("```\n[IB")
 
 
 @ALL
@@ -103,7 +103,7 @@ async def test_the_names_go_as_they_are(command, export):
     """The addon does not read the codes of JSON for a letter: Zânkor arrived as Zu00e2nkor, and the game knew nobody with that name."""
     _, fields = await export(command, _numbers(1), known=1, buyer="Zânkor", booster="Бориска")
 
-    text = base64.b64decode(fields["String"].partition("]")[2].removesuffix("\n```")).decode()
+    text = base64.b64decode(fields["Code"].partition("]")[2].removesuffix("\n```")).decode()
     assert [name in text for name in ("Zânkor1", "Бориска1")] == [command is not ROSTER, command is not WHISPER] and "\\u" not in text
 
 
@@ -180,13 +180,15 @@ async def test_a_text_is_for_one_region(command, export, fake_api):
     assert fields["Not Exported"] == "WOW-0002 is in US and WOW-0001 in EU: export it apart, RUN-12 is in US and WOW-0001 in EU: export it apart"
     people = {one["name"].partition("-")[0] for one in _said(message, fields)[PEOPLE[command]]}
     assert people == {ORDER: {"Buyer1", "Booster1"}, ROSTER: {"Booster1"}, WHISPER: {"Buyer1"}}[command]
-    assert fields["Import"].startswith("In WoW, in EU: `/ib ")
+    steps = "1. Copy this code.\n2. Type `/ib {}` in the game, in {}.\n3. Paste it there and press Import."
+    typed = {ORDER: "order", ROSTER: "roster", WHISPER: "import"}[command]
+    assert fields["What to Do"] == steps.format(typed, "EU")
     if command is not WHISPER:
         assert _said(message, fields)["order_numbers" if command is ORDER else "orders"] == ["WOW-0001"]
 
     _, fields = await export(command, "RUN-12,WOW-0002,WOW-0001", known=2, in_us={2})
     assert "WOW-0001 is in EU and RUN-12 in US: export it apart" in fields["Not Exported"] and "WOW-0002 is in" not in fields["Not Exported"]
-    assert fields["Import"].startswith("In WoW, in US: `/ib ")
+    assert fields["What to Do"] == steps.format(typed, "US")
 
 
 @ALL
@@ -196,7 +198,7 @@ async def test_a_run_that_gives_nobody_does_not_choose_the_region(command, expor
 
     message, fields = await export(command, "RUN-12,WOW-0001", known=1)
 
-    assert "Not Exported" not in fields and fields["Import"].startswith("In WoW, in EU: ")
+    assert "Not Exported" not in fields and " in the game, in EU." in fields["What to Do"]
     assert [one["name"].partition("-")[0] for one in _said(message, fields)[PEOPLE[command]]] == {
         ORDER: ["Booster1", "Buyer1"], ROSTER: ["Booster1"], WHISPER: ["Buyer1"]}[command]
 
@@ -235,7 +237,7 @@ async def test_the_boosters_without_a_character_fit(export):
 
     said = message["content"]
     assert "somebody-with-a-long-name-1, " in said and " more" in said
-    assert said.endswith("They need to run `/link-character` first.")
+    assert said.endswith("Each one links theirs with `/link-character`.")
 
 
 # -------------------------------------------------------------------------------------- the run of a raid
@@ -259,7 +261,7 @@ def _page(crew=GOES, customers=CUSTOMERS, status="scheduled", region="eu") -> di
 
 def _said(message: dict, fields: dict) -> dict:
     """What the addon reads: it does not know how JSON writes a letter with an accent as six others."""
-    text = message["file"].fp.read().decode() if "file" in message else fields["String"].removeprefix("```\n").removesuffix("\n```")
+    text = message["file"].fp.read().decode() if "file" in message else fields["Code"].removeprefix("```\n").removesuffix("\n```")
     raw = base64.b64decode(text.partition("]")[2]).decode()
     assert "\\u" not in raw, raw
     return json.loads(raw)
@@ -267,7 +269,7 @@ def _said(message: dict, fields: dict) -> dict:
 
 @pytest.mark.parametrize("kind", ["IBRoster", "IBDiscord"])
 def test_a_letter_with_an_accent_goes_as_it_is(kind):
-    assert _said({}, {"String": f"```\n{addon_code(kind, {'name': 'Áccéntúatíon', 'raid': 'Mythic+ 10 · Local'})}\n```"}) == {
+    assert _said({}, {"Code": f"```\n{addon_code(kind, {'name': 'Áccéntúatíon', 'raid': 'Mythic+ 10 · Local'})}\n```"}) == {
         "name": "Áccéntúatíon", "raid": "Mythic+ 10 · Local"}
 
 
@@ -296,7 +298,7 @@ async def test_the_order_of_a_run_invites_everybody_and_writes_to_each_customer(
     assert payload["targets"] == [
         {"name": "Eva-Argent Dawn", "realm": "Argent Dawn", "message": STARTS}, {"name": "Leo-Draenor", "realm": "Draenor", "message": STARTS}]
     assert (payload["buyer"], payload["boosters"]) == ({"name": "Eva", "realm": "Argent Dawn"}, CREW)  # what an addon of before reads
-    assert (fields["Buyers"], fields["Boosters"], fields["Without a Character"]) == ("2", "2", "Cruz")
+    assert (fields["Customers"], fields["Boosters"], fields["Without a Character"]) == ("2", "2", "Cruz")
 
 
 async def test_the_whispers_of_a_run_are_for_its_customers(export, fake_api):
@@ -305,7 +307,7 @@ async def test_the_whispers_of_a_run_are_for_its_customers(export, fake_api):
     message, fields = await export(WHISPER, "RUN-12", known=0)
 
     assert [(one["name"], one["message"]) for one in _said(message, fields)["targets"]] == [("Eva-Argent Dawn", STARTS), ("Leo-Draenor", STARTS)]
-    assert fields["Targets"] == "2"
+    assert fields["Customers"] == "2"
 
 
 async def test_a_run_that_nobody_has_bought_yet(export, fake_api):
@@ -315,7 +317,7 @@ async def test_a_run_that_nobody_has_bought_yet(export, fake_api):
     payload = _said(message, fields)
     assert (payload["buyer"], payload["targets"], len(payload["all_invite_targets"])) == (None, [], 2)
     message, _ = await export(WHISPER, "RUN-12", known=0)
-    assert message["content"] == "No whisper targets found. RUN-12 has no customers yet."
+    assert message["content"] == "There is no customer to whisper to. RUN-12 has no customers yet."
 
 
 @pytest.mark.parametrize("command", [ORDER, ROSTER], ids=lambda command: command.name)
@@ -342,7 +344,7 @@ async def test_nobody_is_called_to_a_run_that_is_over(command, status, says, exp
 
     assert ("embed" in message) is (says is None) and fields.get("Not Exported") == says
     if says:
-        assert message["content"] == f"{'No whisper targets found' if command is WHISPER else 'There is nobody to invite'}. {says}."
+        assert message["content"] == f"{'There is no customer to whisper to' if command is WHISPER else 'There is nobody to invite'}. {says}."
 
 
 @pytest.mark.parametrize("command, people", [(ORDER, 28), (ROSTER, 28), (WHISPER, 8)], ids=["order", "roster", "whisper"])
@@ -368,7 +370,7 @@ async def test_a_run_is_exported_for_who_goes(command, answer, export, fake_api)
 
     assert message["content"] == {
         ORDER: "No orders found. Not found: RUN-12", ROSTER: "No players to export. Orders not found: RUN-12",
-        WHISPER: "No whisper targets found. Orders not found: RUN-12",
+        WHISPER: "There is no customer to whisper to. Orders not found: RUN-12",
     }[command]
 
 

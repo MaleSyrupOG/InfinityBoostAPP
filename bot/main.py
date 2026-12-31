@@ -145,14 +145,14 @@ set_views_bot(bot)
 set_handlers_bot(bot)
 
 
-@bot.tree.command(name="ping", description="Check if the bot is responsive")
+@bot.tree.command(name="ping", description="See if the bot answers")
 async def ping(interaction: discord.Interaction):
     latency = bot.latency
     status = f"Latency: {round(latency * 1000)}ms" if math.isfinite(latency) else "Measuring latency..."
-    await interaction.response.send_message(f"Pong! {status}", ephemeral=True)
+    await interaction.response.send_message(f"Pong. {status}", ephemeral=True)
 
 
-@bot.tree.command(name="help", description="Show available commands")
+@bot.tree.command(name="help", description="See the commands that you can use")
 @app_commands.guild_only()
 async def help_command(interaction: discord.Interaction):
     # What each one can use. The admins can use all of them.
@@ -168,16 +168,16 @@ async def help_command(interaction: discord.Interaction):
     embed.add_field(
         name="Customer Commands",
         value=(
-            "`/services` - Browse available services\n"
+            "`/services` - See what we sell, with its prices\n"
             "`/raids` - The raid runs that come, sold by the seat\n"
-            "`/order` - Create a new order\n"
-            "`/schedule` - Request an order for a future time (UTC)\n"
-            "`/my-status` - Check your order status\n"
-            "`/my-orders` - View your order history\n"
-            "`/profile` - View your loyalty status & stats\n"
-            "`/referral` - Get your referral code and link\n"
-            "`/apply-referral` - Apply a referral code\n"
-            "`/apply-booster` - Apply to join our boosting team\n"
+            "`/order` - Create an order\n"
+            "`/schedule` - Order for a day and an hour (UTC)\n"
+            "`/my-status` - See how your order goes\n"
+            "`/my-orders` - View your orders\n"
+            "`/profile` - View your loyalty tier and your figures\n"
+            "`/referral` - Get your code to bring a friend\n"
+            "`/apply-referral` - Use the code of a friend\n"
+            "`/apply-booster` - Apply to become a booster\n"
             "`/apply-advertiser` - Apply to become an advertiser"
         ),
         inline=False
@@ -200,22 +200,22 @@ async def help_command(interaction: discord.Interaction):
         embed.add_field(
             name="Booster Commands",
             value=(
-                "`/booster available` - Toggle your availability\n"
+                "`/booster available` - Say if you take orders now\n"
                 "`/booster specialties` - Say what you boost\n"
                 "`/booster my-orders` - View the orders that you boost\n"
-                "`/booster track` - Update tracking step for your order\n"
+                "`/booster track` - Say which stage your order is at\n"
                 "`/booster complete` - Complete your order at its last stage\n"
-                "`/booster progress` - Post a progress update\n"
-                "`/booster earnings` - View your earnings stats\n"
+                "`/booster progress` - Tell the customer how it goes\n"
+                "`/booster earnings` - View what you have earned\n"
                 "`/my-payouts` - View the payouts to confirm\n"
-                "`/confirm-payout` - Confirm payout receipt\n"
+                "`/confirm-payout` - Confirm a payout\n"
                 "`/link-character` - Link your WoW character\n"
-                "`/verify-character` - Verify a linked character\n"
+                "`/verify-character` - Verify it with the addon\n"
                 "`/set-payout-alt` - Choose a payout character\n"
                 "`/my-character` - View your linked character\n"
                 "`/invite` - Invite boosters to the team of an order\n"
                 "`/remove` - Take a booster or an invitation out of a team\n"
-                "`/start` - Start the boost of a team\n"
+                "`/start` - Begin the boost of a team\n"
                 "`/leave` - Leave the team of an order"
             ),
             inline=False
@@ -223,13 +223,13 @@ async def help_command(interaction: discord.Interaction):
 
     if is_booster or is_advertiser:
         embed.add_field(
-            name="Addon Integration",
+            name="Addon Commands",
             value=(
-                "`/order-export` - Export orders, or a raid run, for addon\n"
-                "`/roster-export` - Export the roster of orders, or of a raid run, for addon\n"
-                "`/whisper-export` - Export the whispers for the customers of orders, or of a raid run\n"
-                "`/report-session` - Submit addon session stats\n"
-                "`/log-trades` - Submit addon trade log"
+                "`/order-export` - Invite and whisper everybody of orders, or of a raid run\n"
+                "`/roster-export` - The roster of orders, or of a raid run\n"
+                "`/whisper-export` - Whisper to the customers of orders, or of a raid run\n"
+                "`/report-session` - Send the figures of your session\n"
+                "`/log-trades` - Send your trade log"
             ),
             inline=False
         )
@@ -239,11 +239,11 @@ async def help_command(interaction: discord.Interaction):
             name="Advertiser Commands",
             value=(
                 "`/book-order` - Book an order for a customer\n"
-                "`/my-ad-orders` - View orders you've booked\n"
-                "`/ad-earnings` - View your advertiser earnings\n"
+                "`/my-ad-orders` - View the orders that you have booked\n"
+                "`/ad-earnings` - View your commissions and your rate\n"
                 "`/hand-over` - The gold that you collect for an order\n"
                 "`/gold-sent` - Say what the addon sent by mail\n"
-                "`/macro-export` - Generate addon price list"
+                "`/macro-export` - The price list for the addon"
             ),
             inline=False
         )
@@ -252,24 +252,24 @@ async def help_command(interaction: discord.Interaction):
         embed.add_field(
             name="Admin Commands",
             value=(
-                "`/admin orders` - View all orders\n"
-                "`/admin assign` - Assign booster to order\n"
-                "`/admin confirm` - Confirm payment received\n"
+                "`/admin orders` - View the orders\n"
+                "`/admin assign` - Assign a booster to an order\n"
+                "`/admin confirm` - Write down the gold that arrived\n"
                 "`/admin refund` - Give back the gold of a cancelled order, or a part of a seat\n"
                 "`/admin arrived` - Write down what the addon saw in your mail\n"
                 "`/admin cancel` - Cancel an order\n"
-                "`/admin complete` - Mark order completed\n"
-                "`/admin setprice` - Set custom order price\n"
-                "`/admin payout` - Record a booster payout\n"
-                "`/admin payments` - View payment history\n"
+                "`/admin complete` - Complete an order\n"
+                "`/admin setprice` - Set the price of an order\n"
+                "`/admin payout` - Write down a payout paid by hand\n"
+                "`/admin payments` - View the gold of an order\n"
                 "`/leader` - Choose another leader for a team\n"
-                "`/admin stats` - View statistics\n"
+                "`/admin stats` - View the figures\n"
                 "`/admin summary` - The figures and the best boosters\n"
-                "`/report` - Generate performance report\n"
-                "`/applications` - View the applications of boosters and advertisers\n"
-                "`/announce-prices` - Post price list in channel\n"
+                "`/report` - Post how many orders there are\n"
+                "`/applications` - View the applications\n"
+                "`/announce-prices` - Post the price list for the addon\n"
                 "`/payout-export` - Open the payouts of orders, or of a raid run, for the addon\n"
-                "`/admin-link` - Link character for another user\n"
+                "`/admin-link` - Change the character of a user\n"
                 "`/close-ticket` - Close a support ticket"
             ),
             inline=False
@@ -278,9 +278,9 @@ async def help_command(interaction: discord.Interaction):
     embed.add_field(
         name="Support",
         value=(
-            "`/ticket` - Create a support ticket\n"
-            "`/recruit` - Get a recruitment message\n"
-            "`/ping` - Check bot responsiveness"
+            "`/ticket` - Ask us anything\n"
+            "`/recruit` - Get a message to look for people\n"
+            "`/ping` - See if the bot answers"
         ),
         inline=False
     )

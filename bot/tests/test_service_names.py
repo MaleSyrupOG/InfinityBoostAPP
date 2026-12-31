@@ -246,15 +246,14 @@ async def a_roll_that_somebody_won(world):
     return [build_roll_embed(order, {**empty_roll_state(order), "closed": True, "winner": won, "rolls": [won], "pending_acceptance": True})]
 
 
-@written_by("cogs/tickets.py build_pending_dm_embed")
-async def the_winner_has_to_answer(world):
-    return [build_pending_dm_embed(world.order(invitation_expires_at=iso_in(600)))]
-
-
-@written_by("cogs/tickets.py _dm_ready")
-async def an_order_is_ready_to_start(world):
+@written_by("cogs/tickets.py add_what_to_do")
+async def what_a_booster_does(world):
+    """The winner who has to answer, whose order is ready and who leads a team."""
     await world.booster_cog._dm_ready(world.booster, world.order(), "It is paid", None)
-    return world.booster.dms
+    await world.booster_cog._announce_leader(world.order(required_boosters=5), world.booster, None)
+    assert len(world.booster.dms) == 2
+    assert_shown(world.booster.dms)
+    return [build_pending_dm_embed(world.order(invitation_expires_at=iso_in(600)))]
 
 
 @written_by("cogs/tickets.py _tell_cancelled")
@@ -270,12 +269,6 @@ async def a_cancelled_order(world):
 async def the_ticket_of_an_order(world):
     ticket = await world.booster_cog.create_order_ticket(world.guild, world.order(), world.booster, 222)
     return ticket.sent
-
-
-@written_by("cogs/tickets.py _announce_leader")
-async def whoever_leads_a_team(world):
-    await world.booster_cog._announce_leader(world.order(required_boosters=5), world.booster, None)
-    return world.booster.dms
 
 
 @written_by("cogs/tickets.py my_assigned_orders")

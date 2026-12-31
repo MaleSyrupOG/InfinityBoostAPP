@@ -87,7 +87,7 @@ async def test_the_profile_says_what_is_left(changes, following, use):
 
 
 async def test_a_profile_that_cannot_be_read_says_so(use):
-    assert await use(OrdersCog.view_profile, (500, {})) == "Your profile could not be read. Please try again later."
+    assert await use(OrdersCog.view_profile, (500, {})) == "The server does not answer. Try again, or use the website."
 
 
 # ------------------------------------------------------------------------------------------------ /referral
@@ -188,7 +188,7 @@ async def test_the_welcome_reads_the_rule_too(reward, fake_bot, fake_guild, monk
 
     await UtilitiesCog(fake_bot).on_member_join(new)
 
-    text = embed_fields(new.dms[0]["embed"])["Customer Benefits"]
+    text = embed_fields(new.dms[0]["embed"])["What You Get"]
     assert ("/referral" in text) is (reward is not None) and "50,000" not in text
     if reward:
         assert reward in text

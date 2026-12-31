@@ -110,7 +110,7 @@ async def test_the_message_of_a_run():
     assert embed.title == "RUN-12 · The Venomous Abyss Heroic" and embed.color == looks.RUN["scheduled"].color
     fields = embed_fields(embed)
     assert fields["When"] == f"<t:{START}:F> (<t:{START}:R>)"
-    assert (fields["Region"], fields["Seats"], fields["Boosters"], fields["Lasts"]) == ("EU", "8 of 8 left", "20", "About 3h")
+    assert (fields["Region"], fields["Seats"], fields["Boosters"], fields["Lasts"]) == ("EU", "8 of 8 left", "20", "~3h")
     assert fields["Armor"] == "All the plate that drops is for the customers"
     assert fields["Seats for Sale"] == (
         "**VIP** · 1,200,000g · 2 left\nAll the loot of your armor\n**Shared loot** · 400,000g · 8 left\nAll the loot of your armor"
@@ -129,7 +129,7 @@ async def test_nothing_says_that_all_the_loot_will_be_of_one_armour():
 async def test_what_the_button_says_when_nobody_can_buy():
     assert _buttons(run_view(run(sales="closed")))[0] == ("Sales closed", True, None)
     # What is over sells nothing
-    assert _buttons(run_view(run(status="cancelled", sales="closed"))) == [("See the Run", False, "https://app.test/raids/12")]
+    assert _buttons(run_view(run(status="cancelled", sales="closed"))) == [("See the run", False, "https://app.test/raids/12")]
 
 
 async def test_a_run_that_is_cancelled_says_it():
@@ -453,7 +453,7 @@ async def test_no_runs_and_no_answer(ask, api):
     api.runs = []
     assert "No run is scheduled now" in (await ask())["embed"].description
     api.fails = {"read"}
-    assert await ask() == "The runs could not be read. Please try again later."
+    assert await ask() == "The server does not answer. Try again, or use the website."
 
 
 # --------------------------------------------------------------------------- the raids among the services
@@ -514,11 +514,11 @@ async def test_order_and_schedule_lead_to_its_runs(sells, fake_bot, interact, co
 
 
 @pytest.mark.parametrize("changes, shown", [
-    ({}, "EU: from 400k | US: from 1.1M | "), (ON_SALE, "EU: from 360k | US: from 990k | "),
+    ({}, "EU: from 400k / US: from 1.1M. "), (ON_SALE, "EU: from 360k / US: from 990k. "),
 ])
 def test_both_exports_of_prices_say_from(changes, shown):
     """/macro-export and /announce-prices write the same macros."""
     raid, other = MacroExportCog(None)._build_macro_templates([listed_service(**{**RAID, **changes}), listed_service()])
 
     assert raid["macrotext"].startswith(f"WTS [Raids] The Venomous Abyss Heroic! {shown}")
-    assert other["macrotext"].startswith("WTS [Mythic+] Mythic+ 10! EU: 100k | US: 90k | ")
+    assert other["macrotext"].startswith("WTS [Mythic+] Mythic+ 10! EU: 100k / US: 90k. ")

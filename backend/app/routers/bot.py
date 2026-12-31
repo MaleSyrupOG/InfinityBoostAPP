@@ -50,7 +50,7 @@ from sqlalchemy.orm import joinedload
 from uuid import UUID, uuid4
 from app.models.user import User, UserRole
 from app.services.auth import (
-    NOT_A_BOOSTER, discord_account, has_role, refuse_outside_the_server, refuse_unless_booster,
+    NOT_A_BOOSTER, YOU_HAVE_NO_PROFILE, discord_account, has_role, refuse_outside_the_server, refuse_unless_booster,
 )
 from app.models.service import MAX_BOOSTERS, Service, ServiceCategory
 from app.models.customer import OrderProgress
@@ -331,6 +331,7 @@ class BotOrderResponse(BaseModel):
     character_name: str
     character_realm: str
     region: str
+    faction: str
     notes: str | None = None
     required_boosters: int = 1
     role_template_override: dict[str, int] | None = None
@@ -397,6 +398,7 @@ def _made_order(order: Order, data: BotOrderCreate, hand_over: HandOver | None) 
         character_name=order.character_name,
         character_realm=order.character_realm,
         region=order.region.value,
+        faction=order.faction.value,
         required_boosters=order.required_boosters,
         booster_earnings=booster_share(order),
         assembly_status=order.assembly_status.value if order.assembly_status else None,
@@ -722,6 +724,7 @@ async def get_bot_order(
         character_name=order.character_name,
         character_realm=order.character_realm,
         region=order.region.value,
+        faction=order.faction.value,
         notes=order.notes,
         required_boosters=order.required_boosters,
         role_template_override=order.role_template_override,
@@ -1035,6 +1038,7 @@ async def list_bot_orders(
             "character_name": order.character_name,
             "character_realm": order.character_realm,
             "region": order.region.value,
+            "faction": order.faction.value,
             "booster_id": str(order.booster_id) if order.booster_id else None,
             "notes": order.notes,
             "required_boosters": order.required_boosters,
@@ -1320,7 +1324,7 @@ async def create_order_progress(
     booster = booster_result.scalar_one_or_none()
 
     if not booster:
-        raise HTTPException(status_code=404, detail="Booster not found")
+        raise HTTPException(status_code=404, detail=YOU_HAVE_NO_PROFILE)
 
     # Its booster, or anybody of its team
     if not await is_in_order(db, order, booster):
@@ -1772,10 +1776,10 @@ async def toggle_booster_availability(
     user = result.scalar_one_or_none()
 
     if not user:
-        raise HTTPException(status_code=404, detail="User not found")
+        raise HTTPException(status_code=404, detail=YOU_HAVE_NO_PROFILE)
 
     if not (has_role(user, "booster") or has_role(user, "admin")):
-        raise HTTPException(status_code=403, detail="User is not a booster or admin")
+        raise HTTPException(status_code=403, detail="You are not a booster on the website. An admin gives you the role")
 
     # Toggle availability
     user.is_available = not user.is_available
@@ -1803,10 +1807,10 @@ async def set_booster_availability(
     user = result.scalar_one_or_none()
 
     if not user:
-        raise HTTPException(status_code=404, detail="User not found")
+        raise HTTPException(status_code=404, detail=YOU_HAVE_NO_PROFILE)
 
     if not (has_role(user, "booster") or has_role(user, "admin")):
-        raise HTTPException(status_code=403, detail="User is not a booster or admin")
+        raise HTTPException(status_code=403, detail="You are not a booster on the website. An admin gives you the role")
 
     if user.is_available == available:
         return {"success": True, "discord_id": discord_id, "is_available": available, "changed": False}
@@ -1830,10 +1834,10 @@ async def get_booster_info(
     user = result.scalar_one_or_none()
 
     if not user:
-        raise HTTPException(status_code=404, detail="User not found")
+        raise HTTPException(status_code=404, detail=YOU_HAVE_NO_PROFILE)
 
     if not (has_role(user, "booster") or has_role(user, "admin")):
-        raise HTTPException(status_code=403, detail="User is not a booster or admin")
+        raise HTTPException(status_code=403, detail="You are not a booster on the website. An admin gives you the role")
 
     # Count orders
     in_progress_count = await current_orders_of(db, user.id)
@@ -1869,10 +1873,10 @@ async def get_booster_orders(
     user = user_result.scalar_one_or_none()
 
     if not user:
-        raise HTTPException(status_code=404, detail="User not found")
+        raise HTTPException(status_code=404, detail=YOU_HAVE_NO_PROFILE)
 
     if not (has_role(user, "booster") or has_role(user, "admin")):
-        raise HTTPException(status_code=403, detail="User is not a booster or admin")
+        raise HTTPException(status_code=403, detail="You are not a booster on the website. An admin gives you the role")
 
     query = select(Order).options(selectinload(Order.order_boosters)).where(booster_order_filter(user.id))
 
@@ -1907,6 +1911,8 @@ async def get_booster_orders(
             "region": order.region.value,
             "total_gold": order.total_gold,
             "booster_earnings": payout,
+            "required_boosters": order.required_boosters,
+            "assembly_status": order.assembly_status.value if order.assembly_status else None,
             "customer_discord_id": customer.discord_id if customer else None,
             "customer_name": customer.discord_username if customer else "Unknown",
             "created_at": order.created_at.isoformat()
@@ -2142,7 +2148,7 @@ async def _answer_from_discord(
     """The roll winner answers from their DM. First the checks that a web session goes through."""
     user = await db.scalar(select(User).where(User.discord_id == discord_id))
     if not user:
-        raise HTTPException(status_code=404, detail="User not found")
+        raise HTTPException(status_code=404, detail=YOU_HAVE_NO_PROFILE)
     refuse_unless_booster(user)
 
     order = await db.scalar(select(Order).where(Order.order_number == order_number.upper()).with_for_update())
@@ -2247,6 +2253,8 @@ async def bot_get_advertiser_orders(
             "status": order.status.value,
             "service_name": service_name,
             "total_gold": order.total_gold,
+            "needs_price": order.needs_price,
+            "paid_with_balance": order.paid_with_balance,
             "gold_paid": order.gold_paid,
             "hand_over": hand_overs.get(order.id),
             "created_at": order.created_at.isoformat()

@@ -321,7 +321,7 @@ def text_of(export, fake_api):  # noqa: F811
             "run": {"name": "RUN-12", "status": "scheduled", "service": {"name": "The Raid"}, "gets_in": {"horde": HOW}}, "crew": GOES, "customers": CUSTOMERS,
         }
         message, fields = await export(command, orders, known=known, **more)
-        text = message["file"].fp.read().decode() if "file" in message else fields["String"].removeprefix("```\n").removesuffix("\n```")
+        text = message["file"].fp.read().decode() if "file" in message else fields["Code"].removeprefix("```\n").removesuffix("\n```")
         return json.loads(base64.b64decode(text.partition("]")[2]))
     return read
 

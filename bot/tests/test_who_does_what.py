@@ -76,7 +76,7 @@ async def test_the_api_hears_who_moves_the_stage(who, track, backend, booster_me
     said = await track(by)
 
     assert backend.asked[-1] == ("patch", TRACKING, {"step": "preparing", "discord_id": str(by.id)})
-    assert said[0].startswith("✅ Tracking updated for order **WOW-0001**")
+    assert said[0].startswith("✅ Order **WOW-0001** is at a new stage: ")
 
 
 @pytest.mark.parametrize("answer, reason", [
@@ -84,7 +84,7 @@ async def test_the_api_hears_who_moves_the_stage(who, track, backend, booster_me
     ((409, {"detail": "This order has been reassigned to another booster. Your update cannot be applied."}),
      "This order has been reassigned to another booster. Your update cannot be applied."),
     ((400, {"detail": "Invalid step transition: waiting → final_stage"}), "Invalid step transition: waiting → final_stage"),
-    (None, "Failed to update tracking."),
+    (None, "The server does not answer, so the stage of order **WOW-0001** may be saved already. See [the page of the order](https://app.test/lookup?order=WOW-0001) before you try again."),
 ])
 async def test_whoever_cannot_move_it_reads_why(answer, reason, track, backend, booster_member):
     backend.answers["patch", TRACKING] = answer
@@ -127,6 +127,8 @@ def book(backend, fake_bot, fake_guild, booster_member):
     ("Жанна - Гордунни (EU / Alliance)", ("Жанна", "Гордунни", "eu", "alliance")),
     ("전사님 - 아즈샤라 (KR/Horde)", ("전사님", "아즈샤라", "kr", "horde")),
     ("Thrall - Aggra (Português) (EU/Alliance)", ("Thrall", "Aggra (Português)", "eu", "alliance")),
+    # As the bot writes one everywhere, which is how the form asks for it now
+    ("Brannor-Azjol-Nerub (EU Horde)", ("Brannor", "Azjol-Nerub", "eu", "horde")), ("Ølaf-Aggra (Português) (us alliance)", ("Ølaf", "Aggra (Português)", "us", "alliance")),
 ])
 async def test_the_character_gets_to_the_api_as_it_was_written(written, read, book, backend):
     backend.answers["post", "/bot/orders"] = (200, {
@@ -137,7 +139,7 @@ async def test_the_character_gets_to_the_api_as_it_was_written(written, read, bo
 
     sent = next(body for method, path, body in backend.asked if path == "/bot/orders")
     assert tuple(sent[field] for field in ("character_name", "character_realm", "region", "faction")) == read
-    assert said == ["Order Booked Successfully"]
+    assert said == ["📦 Order Booked"]
 
 
 @pytest.mark.parametrize("written", [
@@ -150,7 +152,7 @@ async def test_the_character_gets_to_the_api_as_it_was_written(written, read, bo
 async def test_nothing_is_guessed_about_the_character(written, book, backend):
     """The realm was booked as "Unknown", the region as EU and the faction as Horde, with a payment ticket for the customer."""
     assert await book(character_info=written) == [
-        "Write the character as `CharName - Realm (EU/Horde)`. The region is EU, US, KR or TW, and the faction Alliance or Horde."
+        "Write the character as `Name-Realm (EU Horde)`. The region is EU, US, KR or TW, and the faction Alliance or Horde."
     ]
     assert backend.asked == []
 
@@ -172,7 +174,8 @@ async def test_a_malformed_request_is_not_shown_to_anybody(book, backend):
         {"type": "missing", "loc": ["body", "region"], "msg": "Field required"},
     ]})
 
-    assert await book() == ["Failed to create order. Please try again or contact an admin."]
+    assert await book() == [
+        "The server does not answer, so the order may be booked already. Look in `/my-ad-orders` before you book it again."]
 
 
 def test_a_note_of_progress_is_as_long_as_the_order_can_keep():

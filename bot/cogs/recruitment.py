@@ -15,24 +15,25 @@ import discord
 import looks
 from discord import app_commands
 from discord.ext import commands, tasks
-from cogs.base import BaseCog, has_admin_role, refused, server
+from cogs.base import BaseCog, RoleNeeded, has_admin_role, refused, server
+from cogs.orders import add_what_was_asked
 from cogs.tickets import call_in_orders_channel, invite_without_ticket, my_orders, started_lately
 
 from config import Config
 from gold import ask_if_sure
+from pages import add_page, link
 from roll_embed import ROLE_LABELS, countdown, order_price, seconds_left
+from talk import NO_ANSWER, STARTING
 from ticket_access import is_of, named_channels, take_out
 from validation import as_text
-from wording import counted
+from wording import lasts, payout_each, region_and_faction
 
 logger = logging.getLogger(__name__)
 
 _MENTION_RE = re.compile(r"<@!?(\d+)>")
 _INVITATION_RE = re.compile(r"invite:(?:accept|decline):([a-f0-9\-]+):\d+")
 
-UNREACHABLE = "Could not reach the server. Try again or use the website."
 NOT_YOURS = "Only the team leader or an admin can do this."
-ONLY_ADMINS = "Only an admin can choose another leader."
 
 # What the message of an invitation says once nobody can answer it, by what ended it
 ENDED_BY = {
@@ -54,7 +55,7 @@ SETTLED = ("sent", "dm_closed", "not_mentioned")
 # What the ticket reads of each change of a team, wherever it was made. The customer reads it too.
 # With " ready" at the end, what is read if every place is taken: then there is nobody to wait for.
 TICKET_READS = {
-    "accept": "{mention} has accepted the invitation and joined the team!",
+    "accept": "{mention} has accepted the invitation and joined the team.",
     "decline": "{name} has declined the invitation.",
     "leave": "{name} has left the team.",
     "remove": "{name} was removed from the team.",
@@ -154,7 +155,7 @@ class InvitationButton(
 
         if not cog:
             await interaction.followup.send(
-                "Bot is not fully loaded. Please try again.", ephemeral=True,
+                STARTING, ephemeral=True,
             )
             return
 
@@ -163,7 +164,7 @@ class InvitationButton(
     async def _was_answered(self, interaction: discord.Interaction, message: discord.Message, result: dict | None) -> bool:
         """False if the API did not take the answer. Only a refusal ends the message: a failure can pass."""
         if not result:
-            await interaction.followup.send(UNREACHABLE, ephemeral=True)
+            await interaction.followup.send(NO_ANSWER, ephemeral=True)
             return False
         if "error" in result:
             await interaction.followup.send(result["error"], ephemeral=True)
@@ -184,8 +185,7 @@ class InvitationButton(
         role = result.get("role", "unknown")
         role_display = _role_label(role)
         emoji = _ROLE_EMOJI.get(role, "\u2694\ufe0f")
-        filled = result.get("filled_slots", "?")
-        required = result.get("required_boosters", "?")
+        filled, required = result["filled_slots"], result["required_boosters"]
 
         # Mutate existing embed — _end_message reads the same object reference
         embed = (
@@ -196,28 +196,14 @@ class InvitationButton(
         if embed:
             embed.title = f"Accepted \u2014 {emoji} {role_display}"
 
-            if result.get("group_ready"):
-                embed.add_field(
-                    name="Team Status",
-                    value=f"\U0001f389 All {required} slots filled! Team ready.",
-                    inline=False,
-                )
-            else:
-                remaining = (
-                    required - filled
-                    if isinstance(required, int) and isinstance(filled, int)
-                    else "?"
-                )
-                embed.add_field(
-                    name="Team Status",
-                    value=f"{filled}/{required} slots filled. Waiting for {remaining} more...",
-                    inline=False,
-                )
+            embed.add_field(
+                name="Team Status", value=taken(filled, required) + (". The team is ready" if result.get("group_ready") else ""), inline=False,
+            )
 
         await _end_message(interaction.message, discord.Color.green(), "You accepted this invitation")
 
         await interaction.followup.send(
-            "You have accepted the invitation!", ephemeral=True,
+            "You have accepted the invitation.", ephemeral=True,
         )
 
         # The ticket opens for them, and the message of the team counts them
@@ -278,6 +264,10 @@ def resolve_order_number(channel: discord.TextChannel) -> str | None:
     if name.startswith("order-"):
         return name.replace("order-", "", 1).upper()
     return None
+
+
+def taken(filled: int, required: int) -> str:
+    return f"{filled} of {required} places taken"
 
 
 def _find_caller_in_group(group: dict, discord_id: str) -> dict | None:
@@ -481,12 +471,11 @@ def _build_invite_embed(team: dict, place: dict) -> discord.Embed:
     order_number, sender = team["order_number"], _who_invites(place)
 
     embed = discord.Embed(
-        title=f"Team Invitation \u2014 {role_display}",
+        **looks.heading("team_invitation", f"Team Invitation \u2014 {role_display}"),
         description=(
             f"**{sender}** invites you to join order **{order_number}**." if sender
             else f"You have been invited to join order **{order_number}**."
         ),
-        color=discord.Color.from_str("#FFD700"),
     )
     if place["invitation_expires_at"]:
         # The mark of the time left works in the description, not in a footer
@@ -501,17 +490,11 @@ def _build_invite_embed(team: dict, place: dict) -> discord.Embed:
     char_name = order_context.get("character_name", "?")
     char_realm = order_context.get("character_realm", "?")
     embed.add_field(name="Character", value=as_text(f"{char_name}-{char_realm}"), inline=True)
-    region = order_context.get("region", "?")
-    embed.add_field(name="Region", value=region.upper() if region else "?", inline=True)
+    embed.add_field(name="Region", value=region_and_faction(order_context["region"], order_context["faction"]), inline=True)
 
     # Role and payout
     embed.add_field(name="Your Role", value=f"{emoji} {role_display}", inline=True)
-    payout = order_context["payout_per_booster"]
-    embed.add_field(
-        name="Your Payout",
-        value=f"{payout:,}g",
-        inline=True,
-    )
+    embed.add_field(name="Your Payout", value=payout_each(order_context["payout_per_booster"], order_context["required_boosters"]), inline=True)
     # What the customer sends: with a balance it is less than what the team shares
     embed.add_field(
         name="Total",
@@ -519,16 +502,8 @@ def _build_invite_embed(team: dict, place: dict) -> discord.Embed:
         inline=True,
     )
 
-    # Estimated duration from service config
-    estimated_minutes = order_context.get("estimated_minutes")
-    if estimated_minutes:
-        if estimated_minutes >= 60:
-            hours = estimated_minutes // 60
-            mins = estimated_minutes % 60
-            duration_str = f"{hours}h {mins}m" if mins else f"{hours}h"
-        else:
-            duration_str = f"{estimated_minutes}m"
-        embed.add_field(name="Expected Duration", value=duration_str, inline=True)
+    if estimated_minutes := order_context.get("estimated_minutes"):
+        embed.add_field(name="Expected Duration", value=lasts(estimated_minutes), inline=True)
 
     # The roles of the team (full-width field)
     role_breakdown = order_context.get("role_breakdown")
@@ -542,11 +517,8 @@ def _build_invite_embed(team: dict, place: dict) -> discord.Embed:
             inline=False,
         )
 
-    embed.add_field(
-        name="On the website",
-        value=f"[Accept or decline in My Orders]({Config.FRONTEND_URL}/booster/orders)",
-        inline=False,
-    )
+    add_what_was_asked(embed, order_context)
+    add_page(embed, "/booster/orders", "Accept or decline in {}")
     return embed
 
 
@@ -618,7 +590,7 @@ class RecruitmentCog(BaseCog):
         if team and "error" not in team and is_of(interaction.channel, team["created_at"]):
             return team
         await interaction.followup.send(
-            UNREACHABLE if number and not team else "This command can only be used in an order ticket channel.", ephemeral=True,
+            NO_ANSWER if number and not team else "Use this command in the ticket of an order.", ephemeral=True,
         )
         return None
 
@@ -723,15 +695,13 @@ class RecruitmentCog(BaseCog):
                 await self._write(channel, read(TICKET_READS, happened).format(**words))
             elif happened == "start":
                 await self._write(channel, embed=discord.Embed(
-                    title="Boost Started",
-                    description=f"Order **{number}** is now **in progress**!",
-                    color=looks.ORDER["in_progress"].color,
+                    **looks.heading("in_progress", "Boost Started"), description=f"Order **{number}** is in progress now.",
                 ))
             elif happened == "ready":
+                look = looks.TEAM["ready"]
                 await self._write(channel, embed=discord.Embed(
-                    title="Team Ready",
-                    description="All slots are filled! The leader can now use `/start` to begin the boost.",
-                    color=looks.TEAM["ready"].color,
+                    title=f"{look.icon} Team Ready", color=look.color,
+                    description="Every place is taken. The leader can now use `/start` to begin the boost.",
                 ))
             if happened in THEY_READ:
                 text = read(THEY_READ, happened)
@@ -1067,11 +1037,7 @@ class RecruitmentCog(BaseCog):
             color=look.color,
         )
 
-        if assembly == "ready":
-            embed.set_footer(text=f"{filled}/{required} slots filled | Leader: use /start to begin")
-        else:
-            embed.set_footer(text=f"{filled}/{required} slots filled")
-
+        embed.set_footer(text=taken(filled, required) + (". Leader: use /start to begin" if assembly == "ready" else ""))
         return embed
 
     async def update_group_embed(self, order_number: str, channel: discord.TextChannel | None = None) -> None:
@@ -1141,26 +1107,22 @@ class RecruitmentCog(BaseCog):
         ticket = self.find_ticket(item)
         channel = ticket or guild.get_channel(Config.alerts_channel_id())
         embed = discord.Embed(
-            title="The team is not complete",
+            **looks.heading("team_late", "The Team Is Not Complete"),
             description=f"The time to build the team for order **{number}** ({as_text(item['service_name'] or looks.CUSTOM_ORDER)}) ran out.",
-            color=discord.Color.orange(),
         )
-        embed.add_field(name="Fill Status", value=f"{filled}/{required} slots filled", inline=True)
+        embed.add_field(name="Team", value=taken(filled, required), inline=True)
         if item["role_breakdown"]:
-            embed.add_field(name="Role Breakdown", inline=True, value="\n".join(
+            embed.add_field(name="Roles", inline=True, value="\n".join(
                 f"**{_role_label(role)}**: {places['filled']}/{places['required']}"
                 for role, places in item["role_breakdown"].items()
             ))
         # Only what they will find there: one booster is not a team
         choices = "**Give More Time**, **Change Leader** or **Start With Fewer**" if filled > 1 \
             else "**Give More Time** or **Change Leader**"
-        page = f"{Config.FRONTEND_URL}/admin/orders/{item['order_id']}"
         embed.add_field(
-            name="What an admin can do",
-            value=f"{choices}, in [the page of the order]({page})."
-                  + (" `/leader` also changes the leader from here." if ticket else ""),
-            inline=False,
+            name="What an Admin Can Do", value=f"{choices}." + (" `/leader` also changes the leader from here." if ticket else ""), inline=False,
         )
+        add_page(embed, f"/admin/orders/{item['order_id']}")
         people = [f"<@{item['leader_discord_id']}>"] if item["leader_discord_id"] else []
         if Config.ADMIN_ROLE_ID:
             people.append(f"<@&{Config.ADMIN_ROLE_ID}>")
@@ -1200,7 +1162,7 @@ class RecruitmentCog(BaseCog):
         booster_role = guild.get_role(Config.BOOSTER_ROLE_ID) if Config.BOOSTER_ROLE_ID else None
         if not booster_role:
             await interaction.followup.send(
-                "Booster role not configured. Please mention boosters directly: `/invite @user1 @user2`",
+                "This server has no Booster role to look for. Mention the boosters that you want: `/invite @booster1 @booster2`.",
                 ephemeral=True,
             )
             return
@@ -1215,8 +1177,7 @@ class RecruitmentCog(BaseCog):
 
         if not available:
             await interaction.followup.send(
-                "No available boosters found outside the current team.\n"
-                "Only members with the Booster role can be invited.",
+                "Nobody else has the Booster role, and only they can be invited.",
                 ephemeral=True,
             )
             return
@@ -1232,11 +1193,8 @@ class RecruitmentCog(BaseCog):
 
         # Build embed with recommendations (max 20)
         embed = discord.Embed(
-            title=f"Available Boosters for {team['order_number']}",
-            description=(
-                "These guild members have the **Booster** role and are not in this team.\n"
-                "Copy-paste their mentions into `/invite` to invite them."
-            ),
+            title=f"Boosters for {team['order_number']}",
+            description="They have the **Booster** role and are not in this team. Copy their mentions into `/invite` to invite them.",
             color=discord.Color.blue(),
         )
 
@@ -1253,16 +1211,13 @@ class RecruitmentCog(BaseCog):
             lines.append(f"{emoji} {m.mention} ({as_text(m.display_name)})")
 
         embed.add_field(
-            name=f"Boosters ({len(available)} total)",
+            name=f"Boosters ({len(available)})",
             value="\n".join(lines) if lines else "None",
             inline=False,
         )
 
-        remaining = team["required_boosters"] - team["filled_slots"]
-        if remaining > 0:
-            embed.set_footer(text=f"{counted(remaining, 'slot')} remaining | Use /invite @user1 @user2 to invite")
-        else:
-            embed.set_footer(text="All slots filled! Use /start to begin")
+        is_full = team["filled_slots"] >= team["required_boosters"]
+        embed.set_footer(text=taken(team["filled_slots"], team["required_boosters"]) + (". Use /start to begin" if is_full else ""))
 
         await interaction.followup.send(embed=embed, ephemeral=True)
 
@@ -1270,10 +1225,10 @@ class RecruitmentCog(BaseCog):
 
     @app_commands.command(
         name="invite",
-        description="Invite boosters to this order's team (no args = show available boosters)",
+        description="Invite boosters to the team of this order. Without names, see who can come",
     )
     @app_commands.describe(
-        mentions="Mention boosters with optional roles: @user1 tank @user2 healer @user3. Omit to see recommendations.",
+        mentions="The boosters, each one with a role if you want: @booster1 tank @booster2 healer @booster3",
     )
     @app_commands.guild_only()
     @app_commands.checks.cooldown(2, 15.0)
@@ -1299,8 +1254,7 @@ class RecruitmentCog(BaseCog):
 
         if not discord_ids:
             await interaction.followup.send(
-                "Please mention at least one booster (e.g. @user).\n"
-                "Optional role syntax: `/invite @user1 tank @user2 healer @user3 mdps`",
+                "Mention at least one booster, with a role if you want: `/invite @booster1 tank @booster2 healer`.",
                 ephemeral=True,
             )
             return
@@ -1309,8 +1263,7 @@ class RecruitmentCog(BaseCog):
         result = await self.api.invite_boosters(
             order_number, discord_ids, str(interaction.user.id), roles=roles,
         )
-        if not result or "error" in result:
-            await interaction.followup.send(result["error"] if result else UNREACHABLE, ephemeral=True)
+        if await refused(interaction, result):
             return
 
         invited, errors = result["invited"], result["errors"]
@@ -1323,7 +1276,7 @@ class RecruitmentCog(BaseCog):
         by_result: dict[str | None, list[dict]] = {}
         for inv in invited:
             by_result.setdefault(ended.get(inv["order_booster_id"]), []).append(inv)
-        on_the_web = "they can answer in My Orders on the website."
+        on_the_web = f"they can answer in {link('/booster/orders')} on the website."
         parts: list[str] = []
         if invited:
             parts.append(f"Invited: {mentions(invited, lambda inv: ' as ' + _role_label(inv['role']))}")
@@ -1338,7 +1291,7 @@ class RecruitmentCog(BaseCog):
         if by_result.get("not_mentioned"):
             parts.append(
                 f"Private messages closed: {mentions(by_result['not_mentioned'])}. "
-                "I could not mention them either: tell them to answer in My Orders on the website."
+                f"I could not mention them either: tell them to answer in {link('/booster/orders')} on the website."
             )
         if by_result.get("not_in_server"):
             parts.append(
@@ -1362,7 +1315,7 @@ class RecruitmentCog(BaseCog):
             await interaction.followup.send(NOT_YOURS, ephemeral=True)
             return False
         allowed = await self.api.check_permission(interaction.user.id, "MANAGE_ORDERS")
-        return not await refused(interaction, allowed, UNREACHABLE)
+        return not await refused(interaction, allowed)
 
     @staticmethod
     def _is_admin(user: discord.Member) -> bool:
@@ -1386,8 +1339,7 @@ class RecruitmentCog(BaseCog):
         order_number = team["order_number"]
 
         result = await self.api.remove_booster(order_number, str(booster.id), str(interaction.user.id))
-        if not result or "error" in result:
-            await interaction.followup.send(result["error"] if result else UNREACHABLE, ephemeral=True)
+        if await refused(interaction, result):
             return
 
         await self.sync_team(order_number, {result["order_booster_id"]: "remove"}, by=str(interaction.user.id))
@@ -1414,7 +1366,7 @@ class RecruitmentCog(BaseCog):
         await interaction.response.defer(ephemeral=True)
 
         if not self._is_admin(interaction.user):
-            await interaction.followup.send(ONLY_ADMINS, ephemeral=True)
+            await interaction.followup.send(str(RoleNeeded("Admin", "choose another leader")), ephemeral=True)
             return
         team = await self._team_here(interaction)
         if not team:
@@ -1422,8 +1374,7 @@ class RecruitmentCog(BaseCog):
 
         order_number, by = team["order_number"], str(interaction.user.id)
         result = await self.api.change_leader(order_number, str(booster.id), role.value if role else None, by)
-        if not result or "error" in result:
-            await interaction.followup.send(result["error"] if result else UNREACHABLE, ephemeral=True)
+        if await refused(interaction, result):
             return
 
         await self.sync_team(order_number, {result["order_booster_id"]: "lead"}, by=by)
@@ -1451,11 +1402,10 @@ class RecruitmentCog(BaseCog):
             return
 
         result = await self.api.start_order(order_number, caller_id)
-        if not result or "error" in result:
-            await interaction.followup.send(result["error"] if result else UNREACHABLE, ephemeral=True)
+        if await refused(interaction, result):
             return
 
-        await interaction.followup.send("Boost started!", ephemeral=True)
+        await interaction.followup.send("The boost has started.", ephemeral=True)
         await self.sync_team(order_number, action="start", by=caller_id)
 
     # -- /leave ---------------------------------------------------------------
@@ -1483,8 +1433,7 @@ class RecruitmentCog(BaseCog):
 
         order_booster_id = caller_booster["id"]
         result = await self.api.leave_group(order_booster_id)
-        if not result or "error" in result:
-            await interaction.followup.send(result["error"] if result else UNREACHABLE, ephemeral=True)
+        if await refused(interaction, result):
             return
 
         # As when they leave on the web: the ticket closes for them, and it is tried again if Discord fails.

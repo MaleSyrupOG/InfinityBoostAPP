@@ -66,6 +66,11 @@ SENT_THE_GOLD, YES_SENT = "I Sent the Gold", "Yes, I Sent It"
 ARE_YOU_SURE = "Have you made the trade for order {number} in the game? Say it only if you did."
 CUSTOM_ORDER = "Custom Order"  # an order made to measure, when nobody wrote what it is
 
+# What a dispute is about
+DISPUTE_CATEGORIES = {
+    "service_quality": "Service Quality", "wrong_service": "Wrong Service", "communication": "Communication", "timing": "Timing", "payment": "Payment",
+    "account_issue": "Account Issue", "behavior": "Behavior", "other": "Other",
+}
 # A payout, for whoever gets it: the name of its state, its code, and what they say when the amount is wrong
 PAYOUT = {
     "pending": "Code Ready", "awaiting_confirmation": "Awaiting Confirmation", "confirmed": "Confirmed", "expired": "Expired", "cancelled": "Cancelled",
@@ -85,6 +90,10 @@ TIME_LIMIT = {
     "warning": Look("At Risk", "⏰", discord.Color.yellow()),
     "critical": Look("Almost Late", "⚠️", discord.Color.orange()),
     "breached": Look("Late", "🚨", discord.Color.red()),
+}
+# Why an order that does not move is one for an admin, by where it is
+STUCK = {
+    "confirmed": "Its booster has not started it", "in_progress": "Its stage has not changed", "rolling": "Its roll is over, and nobody has it",
 }
 # How a dispute ended: its name and its colour
 DISPUTE_END = {
@@ -174,6 +183,24 @@ NOTICES = {
     "seat_last_call": ("⏳", discord.Color.gold()),
     "seat_soon": ("⏰", discord.Color.gold()),
     "seat_report": ("📝", discord.Color.purple()),
+    # What the bot writes by itself
+    "order_made": ("📦", discord.Color.green()),
+    "roll_open": ("🎲", discord.Color.gold()),
+    "roll_won": ("🎲", discord.Color.green()),
+    "roll_closed": ("🎲", discord.Color.light_grey()),
+    "roll_expired": ("⏰", discord.Color.orange()),
+    "roll_back": ("↩️", discord.Color.orange()),
+    "team_invitation": ("👥", discord.Color.gold()),
+    "team_late": ("⏰", discord.Color.orange()),
+    "review": ("⭐", discord.Color.gold()),
+    "warning": ("⚠️", discord.Color.orange()),
+    "stuck": ("⚠️", discord.Color.orange()),
+    "payout_waits": ("⏳", discord.Color.yellow()),
+    "payout_wrong": ("⚠️", discord.Color.red()),
+    "dispute_resolved": ("⚖️", discord.Color.greyple()),  # its messages have the colour of how it ended
+    "application_approved": ("✅", discord.Color.green()),
+    "application_rejected": ("❌", discord.Color.red()),
+    "character_verified": ("✅", discord.Color.green()),
 }
 
 
@@ -187,10 +214,21 @@ def nothing_to_pay(order: dict) -> bool:
     return order["status"] == "pending" and not order["total_gold"]
 
 
+def for_customer(order: dict) -> str:
+    """The name of how an order is, for its customer and for the advertiser who booked it."""
+    return FOR_CUSTOMERS.get("nothing_to_pay" if nothing_to_pay(order) else order["status"], of(order["status"]).name)
+
+
 def of_notice(status: str | None) -> tuple[str, discord.Color]:
     """The icon and the colour of a private message of the backend."""
     look = ORDER.get(status)
     return (look.icon, look.color) if look else NOTICES.get(status, ("🔔", discord.Color.blue()))
+
+
+def heading(status: str, title: str) -> dict:
+    """The title of a message with the icon and the colour of what it is about: discord.Embed(**heading("price_set", "Price Set"))."""
+    icon, color = of_notice(status)
+    return {"title": f"{icon} {title}", "color": color}
 
 
 class Question(NamedTuple):

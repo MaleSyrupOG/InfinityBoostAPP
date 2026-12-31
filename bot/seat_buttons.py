@@ -6,10 +6,10 @@ web (GET /bot/raids/{number}/seat): the bot shows its reason. The boosters have 
 import discord
 
 import looks
-from cogs.orders import BalanceView, region_and_faction
+from cogs.orders import BalanceView
 from menus import MENU
 from raid_embed import (
-    add_only_faction, add_what_is_sold, class_name, lasts, only_faction, run_title, until_when_it_is_cancelled, when, your_seat,
+    add_only_faction, add_what_is_sold, class_name, only_faction, run_title, until_when_it_is_cancelled, when, your_seat,
 )
 from roll_embed import local_time
 from run_buttons import RunButton
@@ -17,6 +17,7 @@ from service_prices import add_total
 from talk import name_of, refused_by_the_api, say
 from config import Config
 from validation import as_text
+from wording import lasts, region_and_faction
 
 NO_ITEM = "none"
 

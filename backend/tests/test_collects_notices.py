@@ -221,7 +221,7 @@ async def test_the_advertiser_reads_what_arrived(gold, says, world, reads, db_se
 
     assert await reads("advertiser") == says.format(number=w.number, code=w.order.verification_code)
     customer = await _messages_of(db_session, people.customer)
-    assert customer == ([f"Payment for order {w.number} has been confirmed! A booster will be assigned soon."] if gold >= 85_000 else [])
+    assert customer == ([f"Payment for order {w.number} has been confirmed. A booster will be assigned soon."] if gold >= 85_000 else [])
 
 
 async def test_the_customer_of_a_cancelled_order_hears_once_that_all_of_it_comes_back(world, reads, db_session, people):  # noqa: F811

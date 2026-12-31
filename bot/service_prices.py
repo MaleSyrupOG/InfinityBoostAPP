@@ -118,6 +118,12 @@ def sale_ends_notice(services: list[dict]) -> str | None:
     return "\n".join([*lines, "The macros keep the price of the sale, so export them again after that."])
 
 
+def nothing_sold() -> str:
+    """There is nothing to choose, and somebody can still ask for what they need."""
+    how = f"with **Custom Order** in <#{Config.CREATE_ORDER_CHANNEL_ID}>" if Config.CREATE_ORDER_CHANNEL_ID else "with `/ticket`"
+    return f"Nothing is sold here now. Ask for what you need {how}."
+
+
 def raid_notice(service: dict) -> str | None:
     """A raid is not ordered like the other services, here or on the web."""
     if not service["is_raid"]:

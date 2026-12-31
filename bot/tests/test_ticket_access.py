@@ -138,14 +138,14 @@ async def test_the_customer_is_taken_out_when_the_order_is_completed(ticket, cus
     assert await _complete() == 200
 
     assert customer_member not in ticket.overwrites and booster_member in ticket.overwrites
-    assert "Customer access has been removed." in ticket.sent[0].embed.description
+    assert "Its customer does not read this ticket any more." in ticket.sent[0].embed.description
 
 
 async def test_also_if_they_left_the_server(ticket, gone):
     assert await _complete() == 200
 
     assert not gone()
-    assert "Customer access has been removed." in ticket.sent[0].embed.description
+    assert "Its customer does not read this ticket any more." in ticket.sent[0].embed.description
 
 
 async def test_the_ticket_does_not_say_what_did_not_happen(ticket, gone, monkeypatch):

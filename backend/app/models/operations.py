@@ -41,7 +41,7 @@ class DisputeResolution(str, enum.Enum):
     BOOSTER_WARNING = "booster_warning"
     BOOSTER_SUSPENDED = "booster_suspended"  # only in the old ones: a dispute suspends nobody
     NO_ACTION = "no_action"
-    CUSTOMER_BANNED = "customer_banned"
+    CUSTOMER_BANNED = "customer_banned"  # the same
 
 
 class Dispute(Base):

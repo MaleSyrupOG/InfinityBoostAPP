@@ -26,12 +26,12 @@ def closed(**changes) -> dict:
 def test_open_round_without_rolls_invites_to_roll(make_order, state):
     embed = build_roll_embed(make_order(), state())
 
-    assert embed.title == "Order Available: WOW-0001"
-    assert embed.description == "A new order is ready for boosters! Click your role to roll."
+    assert embed.title == "🎲 Order Available: WOW-0001"
+    assert embed.description == "Click your role to roll. **Highest roll wins.**"
     assert embed_fields(embed) == {
-        "Service": "Mythic+ 10", "Region": "EU", "Your Payout": "65,000g", "Total": "100,000g", "Character": "Thrall-Draenor",
+        "Service": "Mythic+ 10", "Region": "EU Horde", "Your Payout": "65,000g", "Total": "100,000g", "Character": "Thrall-Draenor",
     }
-    assert embed.footer.text == "Click your role below to roll for this order!"
+    assert embed.footer.text is None  # the text says it
 
 
 def test_open_team_round_says_what_the_roll_decides(make_order, state):
@@ -41,23 +41,23 @@ def test_open_team_round_says_what_the_roll_decides(make_order, state):
     rolled = build_roll_embed(order, state(rolls=[ANA]))
 
     assert waiting.description == (
-        "Highest roll leads a team of **4**. "
-        "The leader chooses the rest of the team in My Orders or with /invite."
+        "Click your role to roll. Highest roll leads a team of **4**, and chooses the rest of it in My Orders or with `/invite`."
     )
-    assert embed_fields(rolled)["Leader roll"] == "4 boosters · 16,250g each"
+    assert embed_fields(rolled)["Leader Roll"] == "The winner leads a team of 4 boosters"
+    assert embed_fields(waiting)["Your Payout"] == embed_fields(rolled)["Your Payout"] == "16,250g each"
 
 
 def test_open_round_with_rolls_shows_them_and_the_stored_deadline(make_order, state):
     embed = build_roll_embed(make_order(), state(rolls=[ANA, BEN], roll_ends_at="2026-12-26T10:00:10"))
 
     fields = embed_fields(embed)
-    assert embed.description.endswith("**Highest roll wins!**")
+    assert embed.description.endswith("**Highest roll wins.**")
     assert fields["Total"] == "100,000g"
     assert fields["🎲 Current Rolls"] == "🥇 Ana: **87**\n🎲 Ben: **12**"
     # Discord turns the mark into a countdown, and only outside the footer. No length is
     # promised: each environment configures its own.
     epoch = int(datetime(2026, 12, 26, 10, 0, 10, tzinfo=timezone.utc).timestamp())
-    assert fields["Roll timer"] == f"⏱️ Roll closes <t:{epoch}:R>. Highest roll wins!"
+    assert fields["Roll Timer"] == f"⏱️ It closes <t:{epoch}:R>"
     assert "10 seconds" not in str(embed.to_dict())
 
 
@@ -68,14 +68,14 @@ def test_solo_winner_is_pending_acceptance(make_order, state):
     )))
 
     assert embed.title == "🎲 Roll Won: WOW-0001"
-    assert embed.description == "**Ana** won the roll with **87**. Pending acceptance."
-    assert embed.color == discord.Color.blue()
+    assert embed.description == "**Ana** won the roll with **87**, and has to accept the order."
+    assert embed.color == discord.Color.green()
     assert embed_fields(embed) == {
         "Service": "Mythic+ 10",
-        "Region": "EU",
+        "Region": "EU Horde",
         "Winner": "<@111> (🎲 87)",
         # Until when, and not how long: the message can be painted well after the round closed.
-        "Time to accept": f"⏱️ Ends {countdown('2026-12-26T10:30:10')}",
+        "Time to Accept": f"⏱️ Ends {countdown('2026-12-26T10:30:10')}",
         "All Rolls": "🏆 Ana: **87**\n🎲 Ben: **12**",
     }
 
@@ -85,19 +85,19 @@ def test_team_winner_is_the_leader(make_order, state):
         rolls=[ANA, BEN], winner=ANA, booster=BOOSTER,
     )))
 
-    assert embed.title == "🎉 Order Assigned: WOW-0001"
-    assert embed.description == "**Ana** won with a roll of **87**!"
-    assert embed.color == discord.Color.green()
+    assert embed.title == "🎯 Order Assigned: WOW-0001"
+    assert embed.description == "**Ana** won with a roll of **87**, and leads the team."
+    assert embed.color == discord.Color.teal()
     assert embed_fields(embed)["Winner"] == "<@111> (🎲 87)"
 
 
 @pytest.mark.parametrize("change, title, description", [
     (closed(), "⏰ Roll Expired: WOW-0001", "No boosters rolled for this order."),
     (closed(status="in_progress", winner=ANA, rolls=[ANA], booster=BOOSTER),
-     "🎉 Order Assigned: WOW-0001", "**Ana** accepted the order."),
+     "🎯 Order Assigned: WOW-0001", "**Ana** accepted the order."),
     # Named by an admin while the roll was open: nobody won it.
     (closed(status="in_progress", booster=BOOSTER),
-     "🎉 Order Assigned: WOW-0001", "**Ana** has been assigned to this order."),
+     "🎯 Order Assigned: WOW-0001", "**Ana** has been assigned to this order."),
     (closed(status="cancelled"), "🎲 Roll Closed: WOW-0001", "This order is no longer open for rolls."),
     # The winner and the booster stay on a cancelled order: neither of them is going to do it.
     (closed(status="cancelled", winner=ANA, rolls=[ANA], booster=BOOSTER),

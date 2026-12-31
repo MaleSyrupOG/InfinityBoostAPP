@@ -143,7 +143,7 @@ async def test_what_is_read_before_paying(shop, press):  # noqa: F811
 
     fields, text = embed_fields(sent["embed"]), str(sent["embed"].to_dict())
     assert sent["embed"].title == "A Seat in RUN-12 · The Venomous Abyss Heroic"
-    assert fields["When"].startswith(f"<t:{START}:F>") and fields["Lasts"] == "About 3h"
+    assert fields["When"].startswith(f"<t:{START}:F>") and fields["Lasts"] == "~3h"
     assert fields["Cancel for Your Gold"].startswith(f"Until <t:{CANCEL}:f>")
     assert "VIP" in fields["Seats for Sale"] and "Voidheart" in fields["On Top of a Seat"]
     assert fields["Who Gets What"] == looks.WHO_GETS_WHAT and fields["Before You Pay"] == "\n".join(f"• {line}" for line in looks.BEFORE_A_SEAT)
@@ -179,21 +179,21 @@ async def test_a_customer_buys_a_seat(shop, chooses, event, fake_api):  # noqa: 
         "faction": "horde", "use_affiliate_balance": False, "use_loyalty_balance": False, "expected_price": 1_400_000, "expected_to_pay": 1_400_000,
     }
     made = confirms.edit_original_response.call_args.kwargs["embed"]
-    assert made.title == "Order Created!" and "WOW-0042" in made.description
+    assert made.title == "📦 Order Created" and "WOW-0042" in made.description
     assert [(number, about["total_gold"], about["region"]) for number, about in shop.tickets] == [("WOW-0042", 1_400_000, "EU")]
 
 
 async def test_the_balance_is_used_only_if_they_choose_it(shop, chooses, event, fake_api):  # noqa: F811
     shop.price = price(loyalty_balance=1_400_000)
     _, sent = said(await chooses())
-    assert _labels(sent["view"]) == ["Use milestone balance (1,400,000g)", "Order for 1,400,000g", "Cancel"]
+    assert _labels(sent["view"]) == ["Use Milestone Balance (1,400,000g)", "Order for 1,400,000g", "Cancel"]
     shop.price = price(loyalty_balance=1_400_000, loyalty_balance_used=1_400_000, to_pay=0)
-    await button(sent["view"], "Use milestone balance (1,400,000g)").callback(event())
+    await button(sent["view"], "Use Milestone Balance (1,400,000g)").callback(event())
     assert fake_api.called("get_seat_price")[-1][0][2]["use_loyalty_balance"] is True
 
     shop.order = {**shop.order, "status": "confirmed", "total_gold": 0, "paid_with_balance": True, "loyalty_balance_used": 1_400_000}
     confirms = event()
-    await button(sent["view"], "Order with your balance").callback(confirms)
+    await button(sent["view"], "Order With Your Balance").callback(confirms)
 
     fields = embed_fields(confirms.edit_original_response.call_args.kwargs["embed"])
     assert "your seat is reserved" in fields["Next Steps"] and shop.tickets == []
@@ -341,7 +341,7 @@ def test_a_notice_of_a_seat_has_its_button(look, custom_id):
 
 async def test_the_ticket_says_what_they_bought(fake_bot, fake_api, fake_guild):
     fake_api.responses["get_payment"] = {"left": 1_400_000, "pay_to": None, "waits": False, "code": "PAY-SEAT01", "hold": False}
-    order = {"order_number": "WOW-0042", "status": "pending", "total_gold": 1_400_000, "payment_due_at": None, "seat": seat()}
+    order = {"order_number": "WOW-0042", "status": "pending", "total_gold": 1_400_000, "payment_due_at": None, "region": "eu", "faction": "horde", "seat": seat()}
 
     embed, view, _ = await OrdersCog(fake_bot)._ask_to_pay(
         "WOW-0042", order, SimpleNamespace(id=111, mention="<@111>"), service_name="The raid · RUN-12", total_gold=1_400_000, character="Eva-Draenor",
@@ -738,7 +738,7 @@ def test_the_channel_says_who_cannot_come_and_never_what_they_paid():
 def test_an_order_that_is_a_seat_says_it_in_my_status(fake_bot):
     order = {
         "order_number": "WOW-0042", "status": "confirmed", "total_gold": 5, "service_name": "The raid · RUN-12", "character_name": "Eva",
-        "character_realm": "Draenor", "region": "eu", "seat": seat(),
+        "character_realm": "Draenor", "region": "eu", "faction": "horde", "seat": seat(),
     }
 
     fields = embed_fields(OrdersCog(fake_bot).create_order_embed(order))

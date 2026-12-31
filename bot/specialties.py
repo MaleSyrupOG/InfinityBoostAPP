@@ -45,7 +45,7 @@ class SpecialtiesMenu(PickMany):
 
     async def save(self, interaction: discord.Interaction) -> None:
         answer = await self.api.say_specialties(interaction.user.id, [one for one in SPECIALTIES if one in self.picked])
-        if not await refused(interaction, answer, "What you boost could not be saved. Please try again later."):
+        if not await refused(interaction, answer, "What you boost was not saved."):
             self.said = answer["specialties"]
         self.picked = set(self.said or ())
         self.show_from(0)
@@ -54,6 +54,6 @@ class SpecialtiesMenu(PickMany):
 
 async def show_specialties(interaction: discord.Interaction, api) -> None:
     answer = await api.get_specialties(interaction.user.id)
-    if await refused(interaction, answer, "What you boost could not be read. Please try again later."):
+    if await refused(interaction, answer):
         return
     await interaction.followup.send(embed=_embed(answer["specialties"]), view=SpecialtiesMenu(api, answer["specialties"]), ephemeral=True)

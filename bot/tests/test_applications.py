@@ -203,12 +203,13 @@ async def test_whoever_is_rejected_in_discord_hears_the_same_as_from_the_web(
 
     applicant = outside if entrance == "from_the_web" else customer_member
     (told,) = applicant.dms
-    assert told["embed"].title == ("Advertiser Application Update" if of_an_advertiser else "Application Update")
+    assert told["embed"].title == f"❌ {'Advertiser' if of_an_advertiser else 'Booster'} Application Not Approved"
     fields = embed_fields(told["embed"])
-    assert fields["Status"] == "Unfortunately, your application was not approved at this time."
-    assert fields.get("Feedback") == (notes or None)
+    assert "Your application was not approved this time." in told["embed"].description
+    assert fields.get("Notes") == (notes or None)
     kind = "advertiser" if of_an_advertiser else "booster"  # when they can ask again, as the page and the command say it
-    assert fields["Next Steps"] == f"You can apply again now: `/apply-{kind}` in the server, or [Join Team](https://app.test/join-team?as={kind}) on the website."
+    assert fields["Next Steps"] == f"You can apply again now, with `/apply-{kind}` in the server or on the website."
+    assert fields["On the Website"] == f"[Join Team](https://app.test/join-team?as={kind})"
     assert "**rejected**" in said[0] and message.deleted
 
     applicant.dms.clear()
@@ -267,14 +268,14 @@ async def test_long_notes_of_the_web_are_cut_and_not_lost(of_an_advertiser, fake
     """The page takes 2,000 characters and a field 1,024: Discord refused the whole message."""
     assert await answered_on_the_web(fake_bot, request, of_an_advertiser, customer_member, "x" * 2000) == 200
 
-    assert embed_fields(customer_member.dms[0]["embed"])["Feedback"] == "x" * 1023 + "…"
+    assert embed_fields(customer_member.dms[0]["embed"])["Notes"] == "x" * 1023 + "…"
 
 
 @pytest.mark.parametrize("button", [0, 1], ids=["approve", "reject"])
 @pytest.mark.parametrize("status, detail, said", [
     (403, "Your admin account has no permission to manage recruitment", "Your admin account has no permission to manage recruitment"),
     (400, "Application has already been reviewed", "Application has already been reviewed"),
-    (500, "Internal Server Error", "Failed to process review."),
+    (500, "Internal Server Error", "Your answer was not saved. The server does not answer. Try again, or use the website."),
 ], ids=["no permission", "answered", "it fails"])
 @pytest.mark.parametrize("entrance", ["from_discord", "an_advertiser_from_discord"])
 async def test_an_answer_that_is_refused_says_why_and_does_nothing(
@@ -356,5 +357,5 @@ async def test_the_staff_answers_an_advertiser_from_their_channel(
     assert message.deleted and ("**approved**" if approved else "**rejected**") in said[0]
     assert given == ([role] if approved else [])
     assert [dm["embed"].title for dm in customer_member.dms] == (
-        ["Welcome to Infinity Boost Advertisers!"] if approved else ["Advertiser Application Update"]
+        ["✅ You Are an Advertiser Now"] if approved else ["❌ Advertiser Application Not Approved"]
     )

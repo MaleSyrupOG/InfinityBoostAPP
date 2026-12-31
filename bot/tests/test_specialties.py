@@ -20,8 +20,8 @@ from shared_api import SharedAPIClient
 from tests.fakes import FakeReply, embed_fields
 from tests.test_looks import CATEGORIES
 
-NOT_READ = "What you boost could not be read. Please try again later."
-NOT_SAVED = "What you boost could not be saved. Please try again later."
+NOT_READ = "The server does not answer. Try again, or use the website."
+NOT_SAVED = "What you boost was not saved. The server does not answer. Try again, or use the website."
 
 
 def _event(member):

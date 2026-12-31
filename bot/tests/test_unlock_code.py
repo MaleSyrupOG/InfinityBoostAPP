@@ -70,7 +70,7 @@ async def test_the_token_says_who_it_is_and_has_its_code(token, name, realm, use
 async def test_what_is_no_token(token, use):
     said, asked = await use(VERIFY, token)
 
-    assert asked == [] and said[0]["content"].startswith("Invalid token format.")
+    assert asked == [] and said[0]["content"].startswith("This is not what `/ib verify` gives in the game.")
 
 
 async def test_an_admin_gives_the_code_of_that_character(use):
@@ -99,7 +99,7 @@ async def test_whoever_loses_it_is_told(use, fake_bot):
     assert told["embed"].title == "Character Linked to Another Account"
     assert told["embed"].description == (
         "An admin has linked **Zânkor-Azjol-Nerub** to another account, so you have no character now. Use `/link-character` in the server "
-        "to link another one: your invites and your payouts go to it. If it is yours, talk to an admin.")
+        "to link another one: your invites and your payouts go to it. If it is yours, tell us with `/ticket` in the server.")
     assert embed_fields(said[0]["embed"])["Taken From"] == "<@7>" and len(said) == 1
 
 
@@ -113,7 +113,7 @@ async def test_whoever_is_paid_with_it_is_told_too(use, fake_bot):
     assert told["embed"].title == "Character Linked to Another Account"
     assert told["embed"].description == (
         "An admin has linked **Zânkor-Azjol-Nerub** to another account, so your payouts do not go to it now: they go to the character that you "
-        "linked. Use `/set-payout-alt` in the server to choose another one. If it is yours, talk to an admin.")
+        "linked. Use `/set-payout-alt` in the server to choose another one. If it is yours, tell us with `/ticket` in the server.")
     assert "you have no character now" in linked.dms[0]["embed"].description
     assert embed_fields(said[0]["embed"])["Taken From"] == "<@7>, <@8>" and len(said) == 1
 
@@ -121,7 +121,7 @@ async def test_whoever_is_paid_with_it_is_told_too(use, fake_bot):
 async def test_the_admin_reads_that_whoever_is_paid_with_it_does_not_know(use):
     said, _ = await use(ADMIN_LINK, FakeMember(5, "Somebody"), "Zânkor", "Azjol-Nerub", *WHERE, payouts_taken_from=["8"])
 
-    assert said[-1]["content"] == "Could not DM <@8>, whose payouts went to **Zânkor-Azjol-Nerub** and go to the character that they linked now. Tell them."
+    assert said[-1]["content"] == "I could not write to <@8>, whose payouts went to **Zânkor-Azjol-Nerub** and go to the character that they linked now. Tell them."
 
 
 @pytest.mark.parametrize("paid_with", ["Zânkor", "Goldbank"])
@@ -142,7 +142,7 @@ async def test_the_admin_reads_that_whoever_loses_it_does_not_know(closed, use, 
 
     said, _ = await use(ADMIN_LINK, FakeMember(5, "Somebody"), "Zânkor", "Azjol-Nerub", *WHERE, taken_from=["7"])
 
-    assert said[-1]["content"] == "Could not DM <@7>, who had **Zânkor-Azjol-Nerub** and has no character now. Tell them."
+    assert said[-1]["content"] == "I could not write to <@7>, who had **Zânkor-Azjol-Nerub** and has no character now. Tell them."
 
 
 BROKEN = discord.DiscordServerError(SimpleNamespace(status=500, reason="Internal Server Error"), "Try again")
@@ -158,8 +158,8 @@ async def test_a_message_that_does_not_arrive_does_not_stop_the_others(fails, us
 
     assert len(before.dms) == 1
     assert [one["content"] for one in said[1:]] == [
-        f"Could not DM <@5> the unlock code. Send them manually: `{re.search(r'IBOK-[0-9a-f]+-[0-9]+', said[1]['content'])[0]}`",
-        "Could not DM <@8>, who had **Zânkor-Azjol-Nerub** and has no character now. Tell them."]
+        f"<@5> could not get their unlock code in private. Send it to them: `{re.search(r'IBOK-[0-9a-f]+-[0-9]+', said[1]['content'])[0]}`",
+        "I could not write to <@8>, who had **Zânkor-Azjol-Nerub** and has no character now. Tell them."]
 
 
 @pytest.mark.parametrize("no_answer", [TimeoutError(), aiohttp.ServerDisconnectedError()], ids=["late", "cut"])
@@ -167,7 +167,7 @@ async def test_without_an_answer_it_can_be_linked_already(no_answer, use):
     said, _ = await use(ADMIN_LINK, FakeMember(5, "Somebody"), "Zânkor", "Azjol-Nerub", *WHERE, no_answer=no_answer)
 
     assert [one["content"] for one in said] == [
-        "The API did not answer, so the character may be linked already. Use the command again to get its code. If somebody else had it, "
+        "The server does not answer, so the character may be linked already. Use the command again to get its code. If somebody else had it, "
         "the Audit Log of the website says who: tell them that it is not theirs now."]
 
 

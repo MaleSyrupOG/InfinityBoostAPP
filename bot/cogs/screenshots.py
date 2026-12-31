@@ -22,11 +22,11 @@ logger = logging.getLogger(__name__)
 
 def _build_embed(picture: dict) -> discord.Embed:
     embed = discord.Embed(
-        title="📸 New Screenshot", description=as_text(picture["caption"] or "The order has a new picture of its progress."),
+        title="📸 New Picture", description=as_text(picture["caption"] or "The order has a new picture of its progress."),
         color=discord.Color.blue(),
     )
     embed.add_field(name="Order", value=picture["order_number"], inline=True)
-    embed.add_field(name="Uploaded by", value=as_text(picture["booster_name"]), inline=True)
+    embed.add_field(name="Uploaded By", value=as_text(picture["booster_name"]), inline=True)
     return embed
 
 

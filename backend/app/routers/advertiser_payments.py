@@ -767,7 +767,7 @@ async def confirm_payment(
     await db.commit()
     background_tasks.add_task(  # the page where they confirm it says it already
         send_discord_notification, discord_id=user.discord_id, title="Payout Confirmed", order_number=None,
-        message=f"You confirmed your payout of {payment.amount:,}g. Thank you for advertising with Infinity Boost!",
+        message=f"You confirmed your payout of {payment.amount:,}g. Thank you for advertising with Infinity Boost.",
         status="payout_confirmed", url="/advertiser/earnings",
     )
 

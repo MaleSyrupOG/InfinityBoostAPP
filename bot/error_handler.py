@@ -9,15 +9,18 @@ Provides:
   (c) sends admin-channel alerts on error spikes.
 """
 
+import asyncio
 import logging
 import time
 from datetime import datetime, timezone
 
+import aiohttp
 import discord
 from discord import app_commands
 
-from cogs.base import RoleNeeded
+from cogs.base import RoleNeeded, too_soon
 from config import Config
+from talk import NO_ANSWER
 from wording import counted
 
 logger = logging.getLogger(__name__)
@@ -122,13 +125,13 @@ def setup_error_handler(bot: discord.Client) -> None:
         if isinstance(error, app_commands.CommandOnCooldown):
             if interaction.response.is_done():
                 return  # its cog has said how long to wait
-            msg = f"This command is on cooldown. Try again in {error.retry_after:.0f}s."
+            msg = too_soon(error)
         elif isinstance(error, app_commands.MissingPermissions):
-            msg = f"You are missing required permissions: {', '.join(error.missing_permissions)}"
+            msg = f"You need the {', '.join(error.missing_permissions).title()} permission of this server to use this command."
         elif isinstance(error, RoleNeeded):
             msg = str(error)
         elif isinstance(error, app_commands.CheckFailure):
-            msg = "You don't have permission to use this command."
+            msg = "You cannot use this command here."
         if msg:
             try:
                 if interaction.response.is_done():
@@ -154,7 +157,8 @@ def setup_error_handler(bot: discord.Client) -> None:
         )
 
         # Always respond so the user never sees "This interaction failed"
-        user_msg = "Something went wrong. Please try again."
+        is_down = isinstance(getattr(error, "original", None), (aiohttp.ClientError, asyncio.TimeoutError))
+        user_msg = NO_ANSWER if is_down else "Something went wrong. Please try again."
         try:
             if interaction.response.is_done():
                 await interaction.followup.send(user_msg, ephemeral=True)

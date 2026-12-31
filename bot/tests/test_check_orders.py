@@ -38,7 +38,7 @@ async def test_confirmed_solo_order_with_booster_is_moved_to_in_progress(
     assert fake_api.called("update_order") == [
         (("WOW-0001", {"status": "in_progress"}), {}), (("WOW-0001", {"discord_channel_id": str(ticket.id)}), {}),
     ]
-    assert booster_member.dms[0]["embed"].title == "🎯 Order Ready to Start!"
+    assert booster_member.dms[0]["embed"].title == "🎯 Order Ready to Start"
     assert embed_fields(booster_member.dms[0]["embed"])["Your Payout"] == "65,000g"
     assert customer_member.dms == []  # the backend tells the customer
     assert "WOW-0001" in booster_cog.posted_orders
@@ -140,9 +140,9 @@ async def test_unassigned_confirmed_order_is_posted_for_roll(
     assert fake_api.called("start_roll") == [(("WOW-0001",), {"duration_minutes": 60})]
     message = orders_channel.sent[0]
     assert message.content == "<@&50>"
-    assert message.embeds[0].title == "Order Available: WOW-0001"
+    assert message.embeds[0].title == "🎲 Order Available: WOW-0001"
     assert embed_fields(message.embeds[0])["Your Payout"] == "65,000g"
-    assert message.embeds[0].footer.text == "Click your role below to roll for this order!"
+    assert "Click your role to roll" in message.embeds[0].description
     view = booster_cog._active_roll_views["WOW-0001"]
     assert view.message is message
     assert message.view is view
@@ -163,7 +163,7 @@ async def test_a_confirmed_order_forgets_its_payment_ticket_and_no_other(
     await booster_cog.check_orders_task.coro(booster_cog)
     await asyncio.gather(*booster_cog._cleanup_tasks)
 
-    assert payment.sent[0].embed.title == "✅ Payment Confirmed!" and payment.deleted and 30 in no_sleep
+    assert payment.sent[0].embed.title == "✅ Payment Confirmed" and payment.deleted and 30 in no_sleep
     # The API leaves the ticket of the order as it is when it is not the one that was deleted.
     assert (("WOW-0001", {"discord_channel_id": None, "deleted_channel_id": "77"}), {}) in fake_api.called("update_order")
 
@@ -241,7 +241,7 @@ async def test_an_order_that_is_the_same_after_the_wait_goes_on(booster_cog, fak
 
     await booster_cog.check_orders_task.coro(booster_cog)
 
-    assert [message.embed.title for message in orders_channel.sent] == ["Order Available: WOW-0001"]
+    assert [message.embed.title for message in orders_channel.sent] == ["🎲 Order Available: WOW-0001"]
 
 
 async def test_an_order_is_not_read_twice_without_a_wait(booster_cog, fake_api, orders_channel, make_order):
@@ -347,7 +347,7 @@ async def test_a_round_that_fails_does_not_stop_the_others(booster_cog, fake_api
     await booster_cog.check_orders_task.coro(booster_cog)
 
     assert synced == ["WOW-0001", "WOW-0002"]
-    assert orders_channel.sent[0].embed.title == "Order Available: WOW-0003"
+    assert orders_channel.sent[0].embed.title == "🎲 Order Available: WOW-0003"
 
 
 async def test_an_expired_solo_round_nobody_rolled_on_is_posted_again(
@@ -363,7 +363,7 @@ async def test_an_expired_solo_round_nobody_rolled_on_is_posted_again(
 
     # Closed without a winner, the order is confirmed again: the same check offers it.
     assert orders_channel.sent[0].embed.title == "⏰ Roll Expired: WOW-0001"
-    assert orders_channel.sent[1].embed.title == "Order Available: WOW-0001"
+    assert orders_channel.sent[1].embed.title == "🎲 Order Available: WOW-0001"
     assert len(fake_api.called("start_roll")) == 2
     assert fake_api.called("end_roll") == []
 

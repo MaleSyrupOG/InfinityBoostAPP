@@ -14,7 +14,7 @@ NUMBER = "WOW-0001"
 ORDER = f"/bot/orders/{NUMBER}"
 REQUEST = "Heroic raid with loot, on two evenings.\n" + "We need a tank, a healer and all the bosses. " * 10
 NO_PRICE = "This order has no price yet. It needs one before it can be paid or confirmed."
-ASK_FOR_A_PRICE = "<@&40> New custom order! Set its price with `/admin setprice`."
+ASK_FOR_A_PRICE = "<@&40> New custom order. Set its price with `/admin setprice`."
 
 
 class Customer(FakeMember):
@@ -27,7 +27,7 @@ class Customer(FakeMember):
 @pytest.fixture
 def backend(fake_bot):
     """The real API client over a session with one answer for each request. Keeps what was asked."""
-    answers = {("patch", ORDER): (200, {"success": True}), ("get", ORDER): (200, {"needs_price": True})}
+    answers = {("patch", ORDER): (200, {"success": True}), ("get", ORDER): (200, {"needs_price": True, "region": "eu", "faction": "horde"})}
     asked = []
 
     def verb(name):
@@ -89,11 +89,11 @@ async def test_the_form_creates_the_order_and_opens_its_ticket(send_form, backen
         "total_gold": 0,
     })
     fields = embed_fields(confirmation)
-    assert confirmation.title == "Custom Order Created!" and NUMBER in confirmation.description
-    assert fields["Request"] == REQUEST and fields["Price"] == "Price TBD"
+    assert confirmation.title == "✨ Custom Order Created" and NUMBER in confirmation.description
+    assert fields["Request"] == REQUEST and fields["Total"] == "Price TBD"
     assert fields["Next Steps"] == (
-        "1. An admin will review your request and set the price\n"
-        "2. Your time to pay starts when the price is set\n"
+        "1. An admin writes its price in its ticket\n"
+        "2. Your time to pay starts then\n"
         "3. When your payment is confirmed, we look for a booster\n\n"
         f"Use `/my-status {NUMBER}` to see the price and check your order."
     )
@@ -143,7 +143,7 @@ async def test_a_ticket_with_a_price_still_calls_for_the_payment(ticket_of, make
     details, ping = await ticket_of(make_order(status="pending", needs_price=False), "Mythic+ 10", 100000)
 
     assert details.title == f"💰 Payment Required: {NUMBER}" and "📋 How to Pay" in embed_fields(details)
-    assert ping == "<@&40> New order awaiting payment!"
+    assert ping == "<@&40> New order that waits for its payment."
 
 
 @pytest.mark.parametrize("read", [True, False], ids=["order read", "no answer"])
@@ -160,7 +160,7 @@ async def test_an_order_that_costs_nothing_asks_for_no_price_and_no_gold(read, t
     assert fields["📋 What Happens Next"] == (
         "The total is 0g: there is no gold to trade now. An admin will review your order."
     )
-    assert ping == "<@&40> New order with a total of 0g! Review it in the admin panel."
+    assert ping == "<@&40> New order with a total of 0g. Review it in the admin panel."
 
 
 @pytest.mark.parametrize("read", [True, False], ids=["order read", "no answer"])
@@ -282,10 +282,12 @@ PAYOUT = ("record_payout", 5000, "Bank", "Draenor")
 @pytest.mark.parametrize("args, order, answer, said", [
     (CONFIRM, {"status": "pending"}, (400, {"detail": NO_PRICE}), NO_PRICE),
     (CONFIRM, {"status": "pending"}, (500, {"detail": "Internal server error"}), (
-        f"The API did not answer, so the gold may be written down already. See `/admin payments` of order **{NUMBER}** before you try again."
+        f"The server does not answer, so the gold may be written down already. See `/admin payments` of order **{NUMBER}** before you try again."
     )),
     (PAYOUT, {"booster_discord_id": "111"}, (409, {"detail": "Already paid"}), "Already paid"),
-    (PAYOUT, {"booster_discord_id": "111"}, (500, {"detail": "Internal server error"}), "Failed to record payout."),
+    (PAYOUT, {"booster_discord_id": "111"}, (500, {"detail": "Internal server error"}), (
+        f"The server does not answer, so the payout may be written down already. See `/admin payments` of order **{NUMBER}** before you try again."
+    )),
 ], ids=["payment without a price", "payment error", "payout refused", "payout error"])
 async def test_the_admin_reads_why_the_gold_was_not_recorded(
     args, order, answer, said, command, backend, customer_member, booster_member,
@@ -328,14 +330,14 @@ async def test_setprice_answers_discord_before_it_waits_for_the_api(fake_bot, fa
         done.append(kwargs["embed"].title)
 
     fake_api.responses.update(
-        get_order=api("get_order", make_order(status="pending", total_gold=0, needs_price=True)),
+        read_order=api("read_order", make_order(status="pending", total_gold=0, needs_price=True)),
         change_order=api("change_order", {"success": True}),
     )
     await AdminCog.set_price.callback(AdminCog(fake_bot), SimpleNamespace(
         guild=fake_guild, user=SimpleNamespace(id=888), response=SimpleNamespace(defer=defer), followup=SimpleNamespace(send=send),
     ), NUMBER, 90000)
 
-    assert done == [("defer", {"ephemeral": True}), "get_order", "change_order", "Price Set"]
+    assert done == [("defer", {"ephemeral": True}), "read_order", "change_order", "💰 Price Set"]
 
 
 # ------------------------------------------------------------- the ticket of the job

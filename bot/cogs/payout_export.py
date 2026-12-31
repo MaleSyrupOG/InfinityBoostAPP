@@ -6,9 +6,10 @@ code that the addon gives back. The API makes the one and reads the other.
 
 import discord
 from addon_text import WHICH
-from cogs.base import BaseCog, can_act_as, refused
+from cogs.base import BaseCog, RoleNeeded, can_act_as, refused
 from discord import app_commands
-from gold_by_mail import SILENT, OpenPayoutsView, open_and_list, what_it_opens, what_was_said
+from gold_by_mail import OpenPayoutsView, open_and_list, what_it_opens, what_was_said
+from talk import NO_ANSWER
 
 
 class PayoutExportCog(BaseCog):
@@ -19,16 +20,14 @@ class PayoutExportCog(BaseCog):
 
     @app_commands.command(
         name="payout-export",
-        description="Open the payouts of some orders or raid runs, and get their list for the addon",
+        description="Open the payouts of some orders or raid runs, and get their list for the addon (admins)",
     )
     @app_commands.checks.cooldown(2, 15.0)
     @app_commands.describe(orders=WHICH)
     @app_commands.guild_only()
     async def payout_export(self, interaction: discord.Interaction, orders: str):
         if not can_act_as(interaction.user):
-            await interaction.response.send_message(
-                "Admin role required.", ephemeral=True
-            )
+            await interaction.response.send_message(str(RoleNeeded("Admin")), ephemeral=True)
             return
 
         await interaction.response.defer(ephemeral=True)
@@ -49,7 +48,7 @@ class PayoutExportCog(BaseCog):
         api = self.bot.shared_api
         seen = await api.payouts_to_send(order_numbers, str(interaction.user.id))
         if not seen or "error" in seen:
-            reason = seen["error"] if seen else "I could not read the payouts. Try again later."
+            reason = seen["error"] if seen else NO_ANSWER
             await interaction.followup.send(f"Nothing was exported. {reason}", ephemeral=True)
             return
 
@@ -69,7 +68,7 @@ class PayoutExportCog(BaseCog):
         """It asks for no role: the API looks at whose each mail is."""
         await interaction.response.defer(ephemeral=True)
         answer = await self.bot.shared_api.gold_sent(str(interaction.user.id), code)
-        if await refused(interaction, answer, f"{SILENT} You can paste the same code again: nothing is said twice."):
+        if await refused(interaction, answer, lost="The server does not answer. Paste the same code again: nothing is said twice."):
             return
         await interaction.followup.send(**what_was_said("Gold Sent", answer, "what"), ephemeral=True)
 

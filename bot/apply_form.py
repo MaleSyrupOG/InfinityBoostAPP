@@ -356,7 +356,7 @@ class ApplyView(ui.View):
         sent = await self.bot.applications_api.send_applications({
             **said, "hours_per_week": int(said["hours_per_week"]), **parts, "discord_id": str(self.user.id), "discord_username": self.user.name,
         })
-        if await refused(interaction, sent, WORDS["failed"]):
+        if await refused(interaction, sent or {"error": WORDS["failed"]}):  # with the words of the page
             self.is_sending = False
             # One of them can have been sent from the web meanwhile
             self.states = await self.bot.applications_api.applications_of(self.user.id) or self.states
@@ -389,7 +389,7 @@ async def open_form(interaction: discord.Interaction, bot: discord.Client, choic
         bot.applications_api.applications_of(interaction.user.id), bot.shared_api.get_booster_rate(soon=True), bot.shared_api.get_advertiser_rates(),
         _is_in_the_server(bot, interaction.user.id),
     )
-    if await refused(interaction, states, f"{WORDS['unread']} Please try again later."):
+    if await refused(interaction, states, WORDS["unread"]):
         return
     earns = {
         "booster": say("booster_earns", rate=share or WORDS["some"]),

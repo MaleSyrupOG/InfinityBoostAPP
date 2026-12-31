@@ -111,9 +111,9 @@ async def test_my_orders_say_the_commission_of_each_one_and_if_it_was_paid(ask, 
     ]})
 
     embed = await ask(Advertiser.my_ad_orders.callback, Advertiser(fake_bot))
-    assert embed.footer.text == "All of them are in My Orders, on the website"
+    assert embed.fields[-1].value == "All of them are in [My Orders](https://app.test/advertiser/orders)"
 
-    assert [field.value.splitlines()[1] for field in embed.fields] == [
+    assert [field.value.splitlines()[2] for field in embed.fields[:-1]] == [
         "Total: 100,000g | Commission: 15,000g (15%) · Not done yet", "Total: 100,000g | Commission: 38,000g (38%) · Paid",
         "Total: 100,000g | Commission: 20,000g (20%) · Waiting to be paid, and 5,000g of it is paid", "Total: 100,000g | Commission: 0g",
     ]
@@ -213,4 +213,4 @@ async def test_the_welcome_of_a_booster_waits_for_the_rate(fake_bot):
 
     guide = await _booster_guide(SharedAPIClient(fake_bot))
 
-    assert "You earn 65% of the price" in embed_fields(guide)["Getting Started"] and asked == [("/config", {})]
+    assert "you earn 65% of the price" in embed_fields(guide)["Getting Started"] and asked == [("/config", {})]

@@ -109,7 +109,7 @@ async def test_a_stage_moved_in_discord_is_written_by_its_notice(work, fake_api,
     ticket, said = await work(BoosterCog.update_track, SimpleNamespace(value="preparing"))
 
     assert ticket.sent == [] and customer_member.dms == []
-    assert "Tracking updated" in said[0]
+    assert "is at a new stage: **⚙️ Preparing**" in said[0]
 
 
 async def test_what_a_booster_writes_is_in_the_ticket_and_the_backend_tells_the_customer(work, fake_api, customer_member):
@@ -131,7 +131,7 @@ async def test_an_order_paid_after_its_booster_was_named_starts_with_one_message
 
     await booster_cog.check_orders_task.coro(booster_cog)
 
-    assert [dm["embed"].title for dm in booster_member.dms] == ["🎯 Order Ready to Start!"]
+    assert [dm["embed"].title for dm in booster_member.dms] == ["🎯 Order Ready to Start"]
     assert "Ticket" in embed_fields(booster_member.dms[0]["embed"]) and customer_member.dms == []
 
 
@@ -174,7 +174,7 @@ async def test_a_notice_leads_to_its_page(api, customer_member):  # noqa: F811
 
     first, second = [embed_fields(dm["embed"]) for dm in customer_member.dms]
     assert first == {
-        "Order": NUMBER, "Service": "Mythic+ 10", "Website": "[View on website](https://app.test/lookup?order=WOW-0001)",
+        "Order": NUMBER, "Service": "Mythic+ 10", "On the Website": "[The page of the order](https://app.test/lookup?order=WOW-0001)",
     }
     assert second == {}
 
@@ -295,14 +295,14 @@ async def stage(**more) -> tuple[int, dict]:
     })
 
 
-@pytest.mark.parametrize("moved_by, footer", [("Ana", "Updated by Ana"), (None, "Updated by an admin")])
+@pytest.mark.parametrize("moved_by, footer", [("Ana", "By Ana"), (None, "By an admin")])
 async def test_the_ticket_shows_the_stage(moved_by, footer, api, tickets, customer_member):  # noqa: F811
     assert await stage(moved_by=moved_by) == (200, {"success": True, "delivered": True})
 
     written, = tickets[0].sent
-    assert embed_fields(written.embed) == {"Order": NUMBER, "Current Step": "Preparing"}
+    assert written.embed.title == "⚙️ New Stage: Preparing" and embed_fields(written.embed) == {"Order": NUMBER}
     assert written.embed.footer.text == footer
-    assert embed_fields(customer_member.dms[0]["embed"])["Current Step"] == "**Preparing**\nGetting ready"
+    assert customer_member.dms[0]["embed"].description.endswith("\nGetting ready")
 
 
 @pytest.mark.parametrize("why", ["closed messages", "nobody to tell"])
@@ -347,7 +347,7 @@ async def test_the_channel_of_the_admins_has_the_notice_and_its_page(api, alerts
         "<@&40>", "Payment Marked as Sent", "Carla says that they sent 5,000g",
     )
     assert embed_fields(written.embed) == {
-        "Order": NUMBER, "Website": "[View on website](https://app.test/admin/orders/o-1)",
+        "Order": NUMBER, "On the Website": "[The page of the order](https://app.test/admin/orders/o-1)",
     }
 
 
@@ -375,7 +375,7 @@ async def test_the_payment_ticket_calls_the_admins(api, tickets, alerts):  # noq
     assert written.content == "<@&40>" and alerts.sent == []
     assert (written.embed.title, written.embed.description) == ("Payment Marked as Sent", "The customer says that they sent 5,000g")
     assert embed_fields(written.embed) == {
-        "Order": NUMBER, "For the Admins": "[Open it on the website](https://app.test/admin/orders/o-1)",
+        "Order": NUMBER, "On the Website": "For the admins: [The page of the order](https://app.test/admin/orders/o-1)",
     }
 
 
@@ -423,13 +423,13 @@ async def test_every_alert_is_in_the_channel_of_the_audit_log_without_one_of_its
     await tell_admins()
     await ask(webhook_handlers.handle_sla_alert, **late, title="Order Is Late", message="Nobody has taken it", breach_type="assignment", alert_status="warning")
     await ask(webhook_handlers.handle_stuck_order, **late, status="in_progress", hours_stuck=30)
-    await ask(webhook_handlers.handle_recovery_scan, flagged_count=3, breakdown={"in_progress": 3})
+    await ask(webhook_handlers.handle_recovery_scan, flagged_count=3, breakdown={"in_progress": 3}, message="3 orders have not moved")
 
     assert len(audit.sent) == 4
 
 
 LATE = {"title": f"Order {NUMBER} Is Late", "service_name": "[BUNDLE] A pack", "breach_type": "start", "alert_status": "breached",
-        "frontend_url": "https://boost.test/admin/orders/o-1"}
+        "order_id": "o-1"}
 
 
 @pytest.mark.parametrize("status, icon, color", [("warning", "⏰", discord.Color.yellow()), ("critical", "⚠️", discord.Color.orange()), ("breached", "🚨", discord.Color.red())])
@@ -451,7 +451,7 @@ async def test_an_order_that_is_late_is_told_in_the_words_of_the_bell(status, ic
     assert embed_fields(private["embed"]) == {
         "Service": "[BUNDLE] A pack", "On the Website": f"[My Orders]({webhook_handlers.Config.FRONTEND_URL}/booster/orders)"}
     assert embed_fields(public.embed) == {
-        "Service": "[BUNDLE] A pack", "Booster": "Ana", "On the Website": "[The page of the order](https://boost.test/admin/orders/o-1)"}
+        "Service": "[BUNDLE] A pack", "Booster": "Ana", "On the Website": "[The page of the order](https://app.test/admin/orders/o-1)"}
     for embed in (private["embed"], public.embed):
         assert embed.footer.text is None and "SLA" not in str(embed.to_dict())
 
@@ -474,7 +474,7 @@ async def test_the_ticket_says_that_it_will_be_deleted(api, tickets, fake_bot, f
               discord_channel_id="70")
 
     said = tickets[0].sent[0].embed.description
-    assert "will be deleted" in said and "archived" not in said
+    assert "and then it is deleted" in said and "archived" not in said
 
 
 # --------------------------------------------------------------------------------------------- the payouts
@@ -503,7 +503,7 @@ async def test_the_button_and_the_command_say_why_a_payout_cannot_be_confirmed(
     typed = Click(booster_member, guild=fake_guild)
     await PaymentsCog.confirm_payout.callback(PaymentsCog(fake_bot), typed, CODE)
 
-    assert clicked.said[0]["content"] == f"Confirmation failed: {NOT_SENT}"
+    assert clicked.said[0]["content"] == f"{NOT_SENT}"
     assert typed.said[0]["embed"].description == NOT_SENT
 
 
@@ -561,7 +561,7 @@ async def test_a_booster_says_in_discord_that_the_amount_is_wrong(wrong, api):  
 @pytest.mark.parametrize("answer, text", [
     ((400, {"detail": "You have already said that this amount is wrong. An admin is looking at it"}),
      "You have already said that this amount is wrong. An admin is looking at it"),
-    (DOWN, "Could not reach the server. Please try again later."),
+    (DOWN, "The admins do not know it yet. The server does not answer. Try again, or use the website."),
 ])
 async def test_a_wrong_amount_that_is_not_taken_says_why(answer, text, wrong, api):  # noqa: F811
     api.answers["/booster-payments/bot/flag"] = answer
@@ -579,9 +579,9 @@ async def test_the_admin_reads_what_can_be_done_with_a_wrong_amount(api, custome
     await ask(webhook_handlers.handle_payment_flagged, admin_discord_id="222", booster_name="Ana", amount=86666,
               payment_code=CODE, reason="I got 80,000g")
 
-    fields = embed_fields(customer_member.dms[0]["embed"])
-    assert fields["Reason"] == "I got 80,000g" and "Cancel" not in fields["Action"]
-    assert "talk to the booster" in fields["Action"]
+    said = customer_member.dms[0]["embed"]
+    assert embed_fields(said)["Reason"] == "I got 80,000g" and "cannot be cancelled any more" in said.description
+    assert "Talk to the booster" in said.description
 
 
 # -------------------------------------------------------------------------------------------- the disputes
@@ -650,8 +650,7 @@ async def test_a_warning_says_what_it_is_and_no_suspension(api, tickets, booster
     await finish(tickets[0])
 
     theirs = booster_member.dms[0]["embed"]
-    assert embed_fields(theirs) == {"Action": "Booster Warning"}
-    assert theirs.footer.text == "Please review our guidelines to avoid future issues."
+    assert theirs.title == "⚠️ You Have a Warning" and "They came late" in theirs.description and "uspen" not in str(theirs.to_dict())
 
 
 async def test_the_channel_of_a_dispute_says_no_priority(dispute, fake_guild):  # noqa: F811

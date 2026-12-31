@@ -1,5 +1,6 @@
 """A roll made in Discord: the backend registers it and the bot announces it. The message follows the round's state."""
 import re
+import time
 from types import SimpleNamespace
 
 import pytest
@@ -48,13 +49,13 @@ async def test_first_roll_is_announced_with_the_deadline_the_backend_stored(
     await view.handle_roll(event, "tank")
 
     assert fake_api.called("roll_on_order") == [(("WOW-0001", "111", "tank"), {})]
-    assert event.followup.sent == [("You rolled 87 as Tank!", {"ephemeral": True})]
+    assert event.followup.sent == [("You rolled 87 as Tank.", {"ephemeral": True})]
     announced = re.fullmatch(
-        r"🎲 \*\*Ana\*\* \(Tank\) rolled \*\*87\*\*! Timer started - (\d+) seconds remaining!",
+        r"🎲 \*\*Ana\*\* \(Tank\) rolled \*\*87\*\*\. The roll closes <t:(\d+):R>\.",
         orders_channel.sent[0].content,
     )
     assert announced, orders_channel.sent[0].content
-    assert 40 < int(announced[1]) <= 45
+    assert 40 < int(announced[1]) - time.time() <= 46
     assert len(orders_channel.sent) == 1
     # The backend sends the state of the round for this roll too: painting it here would be a second source.
     assert view.message.edits == []
@@ -88,7 +89,7 @@ async def test_whoever_rolled_can_roll_again_in_the_next_round(
     await booster_cog.apply_roll_state({**view.state, "rolls": [], "roll_ends_at": iso_in(3600)})
     await press()
 
-    assert shown == ["You have already rolled for this order!", "rolls"]
+    assert shown == ["You have already rolled for this order.", "rolls"]
 
 
 async def test_roll_announcements_never_ping_whoever_a_name_mentions(
@@ -106,8 +107,8 @@ async def test_roll_announcements_never_ping_whoever_a_name_mentions(
         await view.handle_roll(interaction(member), "rdps")
 
     first, later = orders_channel.sent
-    assert "Timer started" in first.content
-    assert later.content == "🎲 **@everyone** (Ranged DPS) rolled **50**! (2 boosters in the roll)"
+    assert "The roll closes <t:" in first.content
+    assert later.content == "🎲 **@everyone** (Ranged DPS) rolled **50**. (2 boosters in the roll)"
     # An empty "parse" list is what tells Discord to ping nobody.
     assert [message.sent_with["allowed_mentions"].to_dict() for message in (first, later)] == [
         {"parse": []}, {"parse": []},
@@ -116,7 +117,7 @@ async def test_roll_announcements_never_ping_whoever_a_name_mentions(
 
 @pytest.mark.parametrize("answer, shown", [
     ({"error": "Roll period has ended"}, "Roll period has ended"),
-    (None, "Failed to register roll. Please try again."),
+    (None, "Your roll was not saved. The server does not answer. Try again, or use the website."),
 ])
 async def test_a_refused_roll_is_only_told_to_the_booster(
     answer, shown, make_order, make_roll_view, fake_api, orders_channel, booster_member, interaction,
@@ -158,5 +159,5 @@ async def test_a_roll_announced_after_the_close_leaves_nothing_behind(
         await task
 
     assert view.message.embed.title == "🎲 Roll Won: WOW-0001"
-    assert orders_channel.sent[-1].content.startswith("🎲 **Ana** (Tank) rolled **87**!")
+    assert orders_channel.sent[-1].content.startswith("🎲 **Ana** (Tank) rolled **87**. ")
     assert orders_channel.sent[-1].deleted is True

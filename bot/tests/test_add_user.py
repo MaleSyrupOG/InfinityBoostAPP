@@ -71,8 +71,8 @@ async def test_whoever_is_not_in_the_server_is_not_added(add):
 
 
 @pytest.mark.parametrize("status, says", [
-    (400, "User not found in this server."), (500, "Discord does not answer. Please try again later."),
-    (503, "Discord does not answer. Please try again later."),
+    (400, "User not found in this server."), (500, "Discord does not answer. Try again in a minute."),
+    (503, "Discord does not answer. Try again in a minute."),
 ], ids=["a number that is too big for an ID", "after all its tries", "unavailable"])
 async def test_when_discord_does_not_answer_they_are_not_said_to_be_missing(status, says, add, fake_guild, monkeypatch):
     async def out(member_id):
@@ -88,7 +88,7 @@ async def test_without_the_permission_nobody_is_said_to_be_added(add, monkeypatc
         raise _error(403)
     monkeypatch.setattr(add.ticket, "set_permissions", refused)
 
-    assert await add(str(SOMEBODY)) == ([], ["I don't have permission to add somebody to this ticket."], [])
+    assert await add(str(SOMEBODY)) == ([], ["Discord does not let me add somebody to this ticket."], [])
 
 
 @pytest.mark.parametrize("text", ["@ana", "ana", "<@ana>", "", "-5", "1" * 30])
@@ -99,6 +99,6 @@ async def test_a_name_is_answered_with_what_to_write(text, add):
 def test_the_form_promises_only_what_works():
     field = AddUserModal.user_id.to_component_dict()  # what Discord gets
 
-    assert field["label"] == "User ID or mention" and "username" not in field["placeholder"]
+    assert field["label"] == "User ID or Mention" and "username" not in field["placeholder"]
     assert field["placeholder"].startswith("123456789012345678 ") and field["placeholder"].endswith(" <@123456789012345678>")
     assert len(field["placeholder"]) <= 100  # Discord takes no more

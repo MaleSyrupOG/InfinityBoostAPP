@@ -57,7 +57,7 @@ class Backend:
             "order": {
                 "service_name": "Heroic Raid", "total_gold": 100000, "needs_price": False, "paid_with_balance": False,
                 "required_boosters": 5, "notes": None, "character_name": "Thrall", "character_realm": "Draenor",
-                "region": "eu", "estimated_minutes": 90, "payout_per_booster": 13000,
+                "region": "eu", "faction": "horde", "scheduled_for": None, "estimated_minutes": 90, "payout_per_booster": 13000,
                 "role_breakdown": {"tank": {"required": 1, "filled": 1}, "healer": {"required": 1, "filled": 0}},
             },
         }
@@ -182,15 +182,15 @@ async def test_an_invitation_of_the_web_arrives(web, backend, guest, ticket):
     assert await web("invite") == 200
 
     message, = guest.dm_channel
-    assert message.embed.title == "Team Invitation — Healer"
+    assert message.embed.title == "👥 Team Invitation — Healer"
     expires = backend.places[1]["invitation_expires_at"]
     assert message.embed.description == (
         f"**Ana** invites you to join order **WOW-0001**.\nExpires {countdown(expires)}"
     )
     assert embed_fields(message.embed) == {
-        "Service": "Heroic Raid", "Character": "Thrall-Draenor", "Region": "EU", "Your Role": "⚕️ Healer",
-        "Your Payout": "13,000g", "Total": "100,000g", "Expected Duration": "1h 30m",
-        "Team": "Tank: 1/1 | Healer: 0/1", "On the website": f"[Accept or decline in My Orders]({MY_ORDERS})",
+        "Service": "Heroic Raid", "Character": "Thrall-Draenor", "Region": "EU Horde", "Your Role": "⚕️ Healer",
+        "Your Payout": "13,000g each", "Total": "100,000g", "Expected Duration": "~1h 30m",
+        "Team": "Tank: 1/1 | Healer: 0/1", "On the Website": f"Accept or decline in [My Orders]({MY_ORDERS})",
     }
     assert buttons(message) == [f"invite:accept:{GUEST}:333", f"invite:decline:{GUEST}:333"]
     assert backend.deliveries == [(GUEST, "sent")]
@@ -257,7 +257,7 @@ async def test_nobody_says_that_they_were_mentioned_if_they_were_not(
     assert len(tries) == (0 if channel == "none" else 1)
     assert said.split("\n")[1:] == [
         "Private messages closed: <@333>. I could not mention them either: "
-        "tell them to answer in My Orders on the website.",
+        "tell them to answer in [My Orders](https://app.test/booster/orders) on the website.",
     ]
 
 
@@ -708,7 +708,7 @@ async def message(web, backend, guest):
 async def test_a_momentary_failure_keeps_the_buttons(answer, action, press, message):
     said = await press(action, message, answer)
 
-    assert said == ["Could not reach the server. Try again or use the website."]
+    assert said == ["The server does not answer. Try again, or use the website."]
     assert len(buttons(message)) == 2 and message.edits == []
 
 
@@ -735,12 +735,12 @@ async def test_accepting_in_discord_opens_the_ticket(press, message, backend, gu
         "group_ready": True,
     }))
 
-    assert said == ["You have accepted the invitation!"]
+    assert said == ["You have accepted the invitation."]
     assert message.view is None and message.embed.title == "Accepted — ⚕️ Healer"
     assert message.content is None  # they accepted here, not on the website
     assert ticket.overwrites_for(guest).read_messages
     posted = [m.content or m.embed.title for m in ticket.sent]
-    assert "<@333> has accepted the invitation and joined the team!" in posted and "Team Ready" in posted
+    assert "<@333> has accepted the invitation and joined the team." in posted and "👥 Team Ready" in posted
 
 
 @pytest.mark.parametrize("action, status", [("accept", "accepted"), ("decline", "declined")])
@@ -758,7 +758,7 @@ async def test_the_check_in_the_middle_of_an_answer_does_not_say_that_it_was_on_
 
     monkeypatch.setattr(cog.api, name, ask)
 
-    await press(action, message, (200, {"order_number": NUMBER, "role": "healer"}))
+    await press(action, message, (200, {"order_number": NUMBER, "role": "healer", "filled_slots": 2, "required_boosters": 5}))
 
     assert (message.content, message.view) == (None, None)
     assert message.embed.footer.text == f"You {status} this invitation"
@@ -849,9 +849,9 @@ async def test_whoever_invites_reads_what_went_wrong(command, backend, booster_m
     assert said.split("\n") == [
         "Invited: <@333> as Healer, <@444> as Melee DPS, <@777> as Ranged DPS",
         "Also in another order now: <@333> (2), <@444> (1)",
-        "Private messages closed: <@333>. I mentioned them in the orders channel, and they can answer in My Orders on the website.",
+        "Private messages closed: <@333>. I mentioned them in the orders channel, and they can answer in [My Orders](https://app.test/booster/orders) on the website.",
         "Not in this server: <@777>. They get the invitation when they join.",
-        "Not sent yet: <@444>. I will try again, and they can answer in My Orders on the website.",
+        "Not sent yet: <@444>. I will try again, and they can answer in [My Orders](https://app.test/booster/orders) on the website.",
         "Not invited:",
         "<@222>: The customer cannot boost their own order",
     ]
@@ -888,7 +888,7 @@ async def test_nobody_else_builds_the_team(name, args, command, backend, guest):
 
 @pytest.mark.parametrize("answer, reason", [
     ((400, {"detail": "This team is not accepting invitations"}), "This team is not accepting invitations"),
-    (DOWN, "Could not reach the server. Try again or use the website."),
+    (DOWN, "The server does not answer. Try again, or use the website."),
 ])
 @pytest.mark.parametrize("name", ["invite", "remove"])
 async def test_a_command_says_the_reason_of_the_api(name, answer, reason, command, backend, guest, booster_member):
@@ -904,7 +904,7 @@ async def test_the_leader_is_not_taken_for_somebody_else_when_the_api_is_down(
     backend.answers[f"/bot/orders/{NUMBER}/group"] = DOWN
 
     assert await command(name, booster_member, "<@333>" if name == "invite" else guest) == [
-        "Could not reach the server. Try again or use the website."
+        "The server does not answer. Try again, or use the website."
     ]
 
 
@@ -941,13 +941,12 @@ async def test_the_list_of_boosters_offers_who_is_free(command, backend, booster
 
     page, = await command("invite", booster_member)
 
-    assert embed_fields(page) == {"Boosters (1 total)": "🟢 <@444> (Out)"}
+    assert embed_fields(page) == {"Boosters (1)": "🟢 <@444> (Out)"}
 
     fake_guild.get_role(50).members = []
     said, = await command("invite", booster_member)
     assert said == (
-        "No available boosters found outside the current team.\n"
-        "Only members with the Booster role can be invited."
+        "Nobody else has the Booster role, and only they can be invited."
     )
 
 
@@ -1043,15 +1042,15 @@ ROLE = "Booster or admin access required"
 async def test_the_leader_starts_the_team(command, backend, booster_member, ticket):
     backend.answers[f"/bot/orders/{NUMBER}/start"] = (200, {"status": "in_progress"})
 
-    assert await command("start", booster_member) == ["Boost started!"]
+    assert await command("start", booster_member) == ["The boost has started."]
 
     assert ("post", f"/bot/orders/{NUMBER}/start", {"lead_discord_id": "111"}) in backend.asked
-    assert "Boost Started" in [m.embed.title for m in ticket.sent if m.embed]
+    assert "🎮 Boost Started" in [m.embed.title for m in ticket.sent if m.embed]
 
 
 @pytest.mark.parametrize("answer, reason", [
     ((403, {"detail": ROLE}), ROLE), ((400, {"detail": "Order must be in READY state"}), "Order must be in READY state"),
-    (DOWN, "Could not reach the server. Try again or use the website."),
+    (DOWN, "The server does not answer. Try again, or use the website."),
 ])
 async def test_start_says_the_reason_of_the_api(answer, reason, command, backend, booster_member, ticket):
     backend.answers[f"/bot/orders/{NUMBER}/start"] = answer
@@ -1086,7 +1085,7 @@ async def test_whoever_leaves_loses_the_ticket(command, web, backend, guest, boo
 
 @pytest.mark.parametrize("answer, reason", [
     ((403, {"detail": ROLE}), ROLE), ((400, {"detail": "Cannot leave after order started"}), "Cannot leave after order started"),
-    (DOWN, "Could not reach the server. Try again or use the website."),
+    (DOWN, "The server does not answer. Try again, or use the website."),
 ])
 async def test_leave_says_the_reason_of_the_api(answer, reason, command, web, backend, guest, ticket):
     backend.places.append(place(GUEST, "333", "healer", "accepted"))

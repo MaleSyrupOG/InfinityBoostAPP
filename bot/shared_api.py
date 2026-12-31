@@ -122,8 +122,12 @@ class SharedAPIClient:
             page = await resp.json()
         return page["orders"], page["total"]
 
+    async def read_order(self, order_number: str) -> dict | None:
+        """GET /bot/orders/{order_number}, for a command: {"error": reason} if there is no such order, and None only if the API fails."""
+        return await self._ask("get", f"/bot/orders/{order_number}")
+
     async def get_order(self, order_number: str) -> dict | None:
-        """GET /bot/orders/{order_number}"""
+        """GET /bot/orders/{order_number}, for what the bot does by itself: None if there is no such order, and if the API fails."""
         try:
             async with self._session.get(f"/bot/orders/{order_number}") as resp:
                 if resp.status == 200:
@@ -340,8 +344,8 @@ class SharedAPIClient:
             logger.error("API connection error (fetch_games): %s", e)
             return []
 
-    async def fetch_services(self, game_id: str = None, category: str = None, customer_discord_id: str = None) -> list:
-        """GET /bot/services: what is sold now, at the price of an order made now.
+    async def fetch_services(self, game_id: str = None, category: str = None, customer_discord_id: str = None) -> list | None:
+        """GET /bot/services: what is sold now, at the price of an order made now. None if the API fails: it is not that nothing is sold.
 
         customer_discord_id is for what only this customer reads: it adds what they pay with their loyalty discount.
         """
@@ -356,18 +360,19 @@ class SharedAPIClient:
             async with self._session.get("/bot/services", params=params) as resp:
                 if resp.status == 200:
                     return await resp.json()
-                return []
+                return None
         except (aiohttp.ClientError, asyncio.TimeoutError) as e:
             logger.warning("API connection error (fetch_services): %s", e)
-            return []
+            return None
         except Exception as e:
             logger.error("API connection error (fetch_services): %s", e)
-            return []
+            return None
 
     async def fetch_categories(self, game_id: str | None = None) -> list[dict] | None:
-        """GET /services/categories: the ones of the web, each with its name, its icon and its slug. None if the API fails."""
+        """GET /services/categories: the ones of the web that have a service now, each with its name, its icon and its slug. None if the API
+        fails."""
         answer = await self._ask("get", "/services/categories" + (f"?{urlencode({'game_id': game_id})}" if game_id else ""))
-        return answer if isinstance(answer, list) else None
+        return [one for one in answer if one["service_count"]] if isinstance(answer, list) else None
 
     async def get_raid_runs(self) -> list[dict] | None:
         """GET /bot/raids: the runs that come (`is_listed`), and the ones whose message does not say yet how they ended. None if it fails."""
@@ -512,20 +517,8 @@ class SharedAPIClient:
     # ======================== Boosters ========================
 
     async def toggle_booster_availability(self, discord_id: str) -> dict | None:
-        """POST /bot/boosters/{discord_id}/toggle-availability"""
-        try:
-            async with self._session.post(
-                f"/bot/boosters/{discord_id}/toggle-availability"
-            ) as resp:
-                if resp.status == 200:
-                    return await resp.json()
-                return None
-        except (aiohttp.ClientError, asyncio.TimeoutError) as e:
-            logger.warning("API connection error (toggle_booster_availability): %s", e)
-            return None
-        except Exception as e:
-            logger.error("API connection error (toggle_booster_availability): %s", e)
-            return None
+        """POST /bot/boosters/{discord_id}/toggle-availability. {"error": reason} if they are no booster on the website."""
+        return await self._ask("post", f"/bot/boosters/{discord_id}/toggle-availability")
 
     async def get_specialties(self, discord_id: int) -> dict | None:
         """GET /bot/boosters/{discord_id}/specialties: what they say that they boost, or None if nobody has asked them yet."""
@@ -536,38 +529,13 @@ class SharedAPIClient:
         return await self._ask("put", f"/bot/boosters/{discord_id}/specialties", {"specialties": specialties})
 
     async def get_booster_info(self, discord_id: str) -> dict | None:
-        """GET /bot/boosters/{discord_id}"""
-        try:
-            async with self._session.get(f"/bot/boosters/{discord_id}") as resp:
-                if resp.status == 200:
-                    return await resp.json()
-                return None
-        except (aiohttp.ClientError, asyncio.TimeoutError) as e:
-            logger.warning("API connection error (get_booster_info): %s", e)
-            return None
-        except Exception as e:
-            logger.error("API connection error (get_booster_info): %s", e)
-            return None
+        """GET /bot/boosters/{discord_id}. {"error": reason} if they are no booster on the website, None if it fails."""
+        return await self._ask("get", f"/bot/boosters/{discord_id}")
 
-    async def get_booster_orders(self, discord_id: str, status: str = None) -> list:
-        """GET /bot/boosters/{discord_id}/orders"""
-        try:
-            params = {}
-            if status:
-                params["status"] = status
-            async with self._session.get(
-                f"/bot/boosters/{discord_id}/orders", params=params
-            ) as resp:
-                if resp.status == 200:
-                    data = await resp.json()
-                    return data if isinstance(data, list) else data.get("orders", [])
-                return []
-        except (aiohttp.ClientError, asyncio.TimeoutError) as e:
-            logger.warning("API connection error (get_booster_orders): %s", e)
-            return []
-        except Exception as e:
-            logger.error("API connection error (get_booster_orders): %s", e)
-            return []
+    async def get_booster_orders(self, discord_id: str) -> list | dict | None:
+        """GET /bot/boosters/{discord_id}/orders: the orders that they do. The same if there is none to give."""
+        answer = await self._ask("get", f"/bot/boosters/{discord_id}/orders")
+        return answer and answer.get("orders", answer)
 
     # ======================== Transactions ========================
 
@@ -841,27 +809,17 @@ class SharedAPIClient:
 
     # ======================== Advertiser ========================
 
-    async def get_advertiser_orders(self, discord_id: str) -> list:
-        """GET /bot/advertiser/orders/{discord_id}"""
-        try:
-            async with self._session.get(f"/bot/advertiser/orders/{discord_id}") as resp:
-                if resp.status == 200:
-                    data = await resp.json()
-                    return data.get("orders", [])
-                return []
-        except (aiohttp.ClientError, asyncio.TimeoutError) as e:
-            logger.warning("API connection error (get_advertiser_orders): %s", e)
-            return []
-        except Exception as e:
-            logger.error("API connection error (get_advertiser_orders): %s", e)
-            return []
+    async def get_advertiser_orders(self, discord_id: str) -> list | dict | None:
+        """GET /bot/advertiser/orders/{discord_id}: the orders that they have booked. {"error": reason} if the API refuses it, None if it fails."""
+        answer = await self._ask("get", f"/bot/advertiser/orders/{discord_id}")
+        return answer and answer.get("orders", answer)
 
     async def get_advertiser_earnings(self, discord_id: str) -> dict | None:
-        """GET /bot/advertiser/earnings/{discord_id}"""
+        """GET /bot/advertiser/earnings/{discord_id}. Empty if they have no account yet, None if it fails."""
         try:
             async with self._session.get(f"/bot/advertiser/earnings/{discord_id}") as resp:
                 if resp.status == 200:
-                    return await resp.json()
+                    return await resp.json() or {}
                 return None
         except (aiohttp.ClientError, asyncio.TimeoutError) as e:
             logger.warning("API connection error (get_advertiser_earnings): %s", e)

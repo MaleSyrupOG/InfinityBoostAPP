@@ -181,7 +181,7 @@ async def test_a_late_button_says_why_and_goes_away(refusal, said, announced, pr
 async def test_a_button_stays_when_the_api_does_not_answer(announced, press):
     _, dm = await announced()
 
-    assert await press(dm, "Decline") == ["Could not reach the server. Try again or use the website."]
+    assert await press(dm, "Decline") == ["The server does not answer. Try again, or use the website."]
 
     assert dm.edits == []
 
@@ -222,7 +222,7 @@ async def test_an_order_without_its_winner_is_offered_again(
     await check_orders(booster_cog)
     await cleaned(booster_cog)
     assert channel_message.deleted is True and 20 in no_sleep
-    assert [m.embed.title for m in orders_channel.sent if not m.deleted] == ["Order Available: WOW-0001"]
+    assert [m.embed.title for m in orders_channel.sent if not m.deleted] == ["🎲 Order Available: WOW-0001"]
     assert len(fake_api.called("start_roll")) == 1
 
 
@@ -318,7 +318,7 @@ async def test_the_order_is_offered_again_even_if_the_answer_cannot_be_shown(
     fake_api.responses["get_order"] = free
     list_orders(fake_api, confirmed=[free])
     await check_orders(booster_cog)
-    assert orders_channel.sent[-1].embed.title == "Order Available: WOW-0001"
+    assert orders_channel.sent[-1].embed.title == "🎲 Order Available: WOW-0001"
 
 
 # --------------------------------------------------- notices that come late, or twice
@@ -403,7 +403,7 @@ async def test_a_winner_who_answers_while_their_victory_is_being_shown(
         await noticing  # An acceptance writes to the winner too, and has to wait
     go_on.set()
     await asyncio.gather(closing, noticing)
-    victory = next(m for m in booster_member.dm_channel if m.embed.title == "🎉 You won the roll!")
+    victory = next(m for m in booster_member.dm_channel if m.embed.title == "🎲 You Won the Roll")
     assert victory.view is not None
 
     list_orders(fake_api, confirmed=[free] if answer == "declined" else [])
@@ -413,7 +413,7 @@ async def test_a_winner_who_answers_while_their_victory_is_being_shown(
     assert victory.view is None and view.message.deleted is True
     if answer == "declined":
         assert view.message.embed.title == "↩️ Back in the Queue: WOW-0001"
-        assert orders_channel.sent[-1].embed.title == "Order Available: WOW-0001"
+        assert orders_channel.sent[-1].embed.title == "🎲 Order Available: WOW-0001"
     else:
         assert victory.content == ACCEPTED
         assert [created["name"] for created in fake_guild.created] == ["order-wow-0001"]
@@ -441,7 +441,7 @@ async def test_the_order_check_offers_again_an_order_whose_winner_is_gone(
     assert channel_message.embed.description == "**Ana** did not take the order."
     assert channel_message.deleted is True
     assert dm.edits == [{"content": OVER, "view": None}]
-    assert [m.embed.title for m in orders_channel.sent if not m.deleted] == ["Order Available: WOW-0001"]
+    assert [m.embed.title for m in orders_channel.sent if not m.deleted] == ["🎲 Order Available: WOW-0001"]
     assert len(fake_api.called("get_order")) == 1
 
 
@@ -469,7 +469,7 @@ async def test_a_restarted_bot_ends_the_win_that_was_answered_meanwhile(
     title = "↩️ Back in the Queue" if answer == "declined" else "🎲 Roll Closed"
     assert channel_message.embed.title == f"{title}: WOW-0001" and channel_message.deleted is True
     assert dm.edits == [{"content": OVER, "view": None}]
-    offers = ["Order Available: WOW-0001"] if answer == "declined" else []
+    offers = ["🎲 Order Available: WOW-0001"] if answer == "declined" else []
     assert [m.embed.title for m in orders_channel.sent if not m.deleted] == offers
     # Its ticket is for the check of the orders in progress, which looks if it has one (test_one_ticket.py).
     assert fake_guild.created == []
@@ -488,7 +488,7 @@ async def test_a_restarted_bot_still_opens_the_ticket_of_a_winner_who_answers_la
     fake_api.responses["get_order"] = make_order(status="in_progress", booster_id="b-1", booster_discord_id="111")
     await check_orders(booster_cog)
 
-    assert channel_message.embed.title == "🎉 Order Assigned: WOW-0001"
+    assert channel_message.embed.title == "🎯 Order Assigned: WOW-0001"
     assert dm.edits == [{"content": ACCEPTED, "view": None}]
     assert [created["name"] for created in fake_guild.created] == ["order-wow-0001"]
 
@@ -536,7 +536,7 @@ async def test_an_order_sent_back_to_pending_is_offered_when_it_is_confirmed_aga
     await check_orders(booster_cog)
     await cleaned(booster_cog)
 
-    assert [m.embed.title for m in orders_channel.sent if not m.deleted] == ["Order Available: WOW-0001"]
+    assert [m.embed.title for m in orders_channel.sent if not m.deleted] == ["🎲 Order Available: WOW-0001"]
     assert len(fake_api.called("start_roll")) == 1
 
 
@@ -552,7 +552,7 @@ async def test_an_order_paid_again_does_not_ask_for_gold_while_its_winner_answer
     await cleaned(booster_cog)
 
     told, = payment.sent
-    assert told.embed.title == "✅ Payment Confirmed!" and "has to accept" in told.embed.description and payment.deleted
+    assert told.embed.title == "✅ Payment Confirmed" and "has to accept" in told.embed.description and payment.deleted
     assert fake_api.called("start_roll") == fake_guild.created == []
 
 

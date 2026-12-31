@@ -10,7 +10,7 @@ import pytest
 from cogs.admin import AdminCog
 from cogs.applications import AdvertiserApplicationsCog, ApplicationsCog
 from cogs.orders import CreateOrderView, GameSelectForOrderView, OrdersCog
-from cogs.services import GameSelectView, ServiceCategoryView, ServicesCog
+from cogs.services import BUNDLES, GameSelectView, ServiceCategoryView, ServicesCog
 from tests.fakes import CATEGORIES, FakeReply, listed_service
 
 GAMES = [{"id": f"g-{n}", "name": f"Game {n}"} for n in range(30)]
@@ -75,7 +75,7 @@ WAYS = {
     "/services": lambda slow: ServicesCog.services.callback(ServicesCog(slow.bot), slow.event),
     "the game of /services": _choose(lambda slow: GameSelectView(ServicesCog(slow.bot), GAMES[:2]), "g-1"),
     "a category": _choose(lambda slow: ServiceCategoryView(ServicesCog(slow.bot), CATEGORIES), "MYTHIC_PLUS"),
-    "the bundles": _choose(lambda slow: ServiceCategoryView(ServicesCog(slow.bot), CATEGORIES), "BUNDLES"),
+    "the bundles": _choose(lambda slow: ServiceCategoryView(ServicesCog(slow.bot), [*CATEGORIES, BUNDLES]), "BUNDLES"),
     "/apply-booster": lambda slow: ApplicationsCog.apply_booster.callback(ApplicationsCog(slow.bot), slow.event),
     "/apply-advertiser": lambda slow: AdvertiserApplicationsCog.apply_advertiser.callback(
         AdvertiserApplicationsCog(slow.bot), slow.event),
@@ -100,7 +100,7 @@ async def test_a_game_without_services_says_so(slow, fake_api):
     await WAYS["the game of an order"](slow)
 
     message, = slow.shown
-    assert (message["embed"].title, message["view"]) == ("No Services Available", None)
+    assert message == {"content": "Nothing is sold here now. Ask for what you need with `/ticket`.", "embed": None, "view": None}
 
 
 # ------------------------------------------------------------------------------- more games than a menu takes

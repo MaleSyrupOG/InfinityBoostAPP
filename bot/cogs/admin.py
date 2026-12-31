@@ -10,20 +10,19 @@ from gold import (
     ask_to_give_back, ask_to_return, ask_who_gave_it, nothing_to_return, refusal, write_down,
 )
 from gold_by_mail import ArrivedView, what_arrived
+from pages import link
 from paid_to_advertiser import named
 from service_prices import add_team
 from discord import app_commands
 from addon_text import FIELD
 from config import Config
 from roll_embed import local_time, order_price
+from talk import NO_ANSWER, may_be_done
 from ticket_access import kind_of_ticket, saved_channel
 from validation import as_text, validate_order_number
 from wording import counted, percent
 
 logger = logging.getLogger(__name__)
-
-NOT_READ = "The API does not answer. Please try again later."
-
 
 def add_orders(embed: discord.Embed, stats: dict) -> None:
     """How many orders there are, as /admin stats, /admin summary and /report say it. With every status, or they would not
@@ -67,7 +66,7 @@ class AdminCog(BaseCog):
         guild_only=True
     )
 
-    @admin_group.command(name="orders", description="View all orders")
+    @admin_group.command(name="orders", description="View the orders")
     @is_admin()
     @app_commands.checks.cooldown(3, 30.0)
     @app_commands.describe(status="Filter by status")
@@ -76,12 +75,12 @@ class AdminCog(BaseCog):
         await interaction.response.defer(ephemeral=True)
 
         answer = await self.api.staff_orders(interaction.user.id, status)
-        if await refused(interaction, answer, NOT_READ):
+        if await refused(interaction, answer):
             return
         orders = answer["orders"]
 
         if not orders:
-            await interaction.followup.send("No orders found.", ephemeral=True)
+            await interaction.followup.send(f"No order is {looks.of(status).name} now." if status else "There are no orders yet.", ephemeral=True)
             return
 
         embed = discord.Embed(
@@ -90,14 +89,15 @@ class AdminCog(BaseCog):
         )
 
         for order in orders[:15]:
-            booster = "Unassigned" if not order.get("booster_id") else "Assigned"
+            look = looks.of(order["status"])
             embed.add_field(
-                name=f"{looks.of(order['status']).icon} {order['order_number']}",
+                name=f"{look.icon} {order['order_number']}",
                 value=(
                     f"**{as_text(order['service_name'])}**\n"
                     f"Customer: {as_text(order['customer_name'])}\n"
                     f"Total: {order_price(order)}\n"
-                    f"Booster: {booster}"
+                    f"Booster: {as_text(', '.join(order.get('booster_names') or []), 100) or 'Unassigned'}\n"
+                    f"Status: {look.name}"
                 ),
                 inline=True
             )
@@ -127,9 +127,8 @@ class AdminCog(BaseCog):
         booster_cog, ticket_channel = self.bot.get_cog("BoosterCog"), None
         async with booster_cog.opening_ticket(order_number) if booster_cog else nullcontext():
             # Read now: whoever was opening its ticket can have started it
-            order = await self.api.get_order(order_number)
-            if not order:
-                await interaction.followup.send("Order not found.", ephemeral=True)
+            order = await self.api.read_order(order_number)
+            if await refused(interaction, order, public=True):
                 return
 
             # Update order with booster
@@ -138,7 +137,7 @@ class AdminCog(BaseCog):
                 "in_progress" if order["status"] == "confirmed" else order["status"], interaction.user.id,
             )
 
-            if await refused(interaction, result, "Failed to assign booster.", public=True):
+            if await refused(interaction, result, lost=may_be_done(f"order **{order_number}** may have its booster", "`/admin orders`"), public=True):
                 return
 
             # Its ticket, as from the web: opened, or with the booster who had the order out of it
@@ -152,30 +151,29 @@ class AdminCog(BaseCog):
                     logger.warning("[Admin] Could not match the ticket of %s: %s", order_number, e)
 
         embed = discord.Embed(
-            title="Booster Assigned",
-            description=f"**{as_text(booster.display_name)}** has been assigned to order **{order_number}**",
-            color=discord.Color.green()
+            **looks.heading("booster_assigned", "Booster Assigned"),
+            description=f"**{as_text(booster.display_name)}** has been assigned to order **{order_number}**.",
         )
         if ticket_channel:
-            embed.add_field(name="Ticket Channel", value=ticket_channel.mention, inline=False)
+            embed.add_field(name="Ticket", value=ticket_channel.mention, inline=False)
         elif now and now["status"] == "pending":
-            embed.add_field(name="Ticket Channel", value="It opens when the order is paid, and then it starts.", inline=False)
+            embed.add_field(name="Ticket", value="It opens when the order is paid, and then it starts.", inline=False)
 
         await interaction.followup.send(embed=embed)
 
         # The backend tells the booster, the customer and whoever had the order. The ticket calls the two of them.
 
-    @admin_group.command(name="confirm", description="Confirm payment received for an order")
+    @admin_group.command(name="confirm", description="Write down the gold that arrived for an order")
     @is_admin()
     @app_commands.checks.cooldown(3, 30.0)
     @app_commands.describe(
         order_number="Order number (e.g., WOW-0001)",
-        gold_amount="Amount of gold received",
-        character_received="Character that received the gold",
-        realm_received="Realm of the receiving character",
-        payment_method="How the gold was received",
-        total_gold="Override total gold for this order (for price negotiations)",
-        code="The code that came with the gold (PAY-...). Without it, the bot asks for it",
+        gold_amount="How much gold arrived",
+        character_received="The character that got it",
+        realm_received="The realm of that character",
+        payment_method="How it arrived",
+        total_gold="Another total for this order, if you agreed on one",
+        code="The payment code that came with the gold (PAY-...). Without it, the bot asks for it",
         given_by="Only if its advertiser collects or collected it: who gave you the gold"
     )
     @app_commands.choices(payment_method=[
@@ -205,7 +203,7 @@ class AdminCog(BaseCog):
             return
         await interaction.response.defer(ephemeral=True)  # Discord waits three seconds, and the API can take more
         gold = await self.api.get_gold(order_number, interaction.user.id)
-        if await refused(interaction, gold, NOT_READ):
+        if await refused(interaction, gold):
             return
 
         # What the API saves. The code says whose the gold is: with it, nothing else has to be asked.
@@ -251,14 +249,14 @@ class AdminCog(BaseCog):
             return
         await interaction.response.defer(ephemeral=True)
         gold = await self.api.get_gold(order_number, interaction.user.id)
-        if await refused(interaction, gold, NOT_READ):
+        if await refused(interaction, gold):
             return
         if why := nothing_to_return(gold):
             await interaction.followup.send(why, ephemeral=True)
             return
         await interaction.followup.send(embed=ask_to_return(gold), view=ReturnView(self.api, gold), ephemeral=True)
 
-    @admin_group.command(name="payments", description="View payment history for an order")
+    @admin_group.command(name="payments", description="View the gold of an order: what arrived and what was paid")
     @is_admin()
     @app_commands.checks.cooldown(3, 30.0)
     @app_commands.describe(order_number="Order number (e.g., WOW-0001)")
@@ -273,7 +271,7 @@ class AdminCog(BaseCog):
             return
         await interaction.response.defer(ephemeral=True)
         result = await self.api.get_transactions(order_number, interaction.user.id)
-        if await refused(interaction, result, NOT_READ):
+        if await refused(interaction, result):
             return
 
         embed = discord.Embed(
@@ -283,7 +281,7 @@ class AdminCog(BaseCog):
         )
 
         if not result["transactions"]:
-            embed.add_field(name="No Payments", value="No payments recorded yet.", inline=False)
+            embed.description += "\nNothing is written down yet. When its gold arrives, use `/admin confirm`."
         else:
             for i, t in enumerate(result["transactions"][:10], 1):
                 method = t.get("payment_method", "unknown").title()
@@ -305,17 +303,17 @@ class AdminCog(BaseCog):
 
         await interaction.followup.send(embed=embed, ephemeral=True)
 
-    @admin_group.command(name="stats", description="View order statistics")
+    @admin_group.command(name="stats", description="View the figures of the orders")
     @is_admin()
     @app_commands.checks.cooldown(3, 30.0)
     async def view_stats(self, interaction: discord.Interaction):
         await interaction.response.defer(ephemeral=True)
 
         stats = await self.api.order_stats(interaction.user.id)
-        if await refused(interaction, stats, NOT_READ):
+        if await refused(interaction, stats):
             return
 
-        embed = discord.Embed(title="Order Statistics", color=discord.Color.gold())
+        embed = discord.Embed(title="Figures of the Orders", color=discord.Color.gold())
         add_orders(embed, stats)
         add_earnings(embed, stats)
 
@@ -324,7 +322,7 @@ class AdminCog(BaseCog):
     @admin_group.command(name="cancel", description="Cancel an order")
     @is_admin()
     @app_commands.checks.cooldown(3, 30.0)
-    @app_commands.describe(order_number="Order number to cancel", reason="Reason for cancellation")
+    @app_commands.describe(order_number="Order number (e.g., WOW-0001)", reason="Why: everybody in the order reads it")
     async def cancel_order(
         self,
         interaction: discord.Interaction,
@@ -338,21 +336,16 @@ class AdminCog(BaseCog):
             await interaction.followup.send("Invalid order number format. Expected e.g. WOW-0001.", ephemeral=True)
             return
 
-        order = await self.api.get_order(order_number)
-        if not order:
-            await interaction.followup.send("Order not found.", ephemeral=True)
+        order = await self.api.read_order(order_number)
+        if await refused(interaction, order, public=True):
             return
 
         # The history of the order keeps the reason and who wrote it. Its notes are what the customer asked for.
         result = await self.api.change_order(order_number, {"status": "cancelled", "reason": reason}, interaction.user.id)
-        if await refused(interaction, result, "Failed to cancel order. Please try again.", public=True):
+        if await refused(interaction, result, lost=may_be_done(f"order **{order_number}** may be cancelled", "`/admin orders`"), public=True):
             return
 
-        embed = discord.Embed(
-            title="Order Cancelled",
-            description=f"Order **{order_number}** has been cancelled.",
-            color=looks.ORDER["cancelled"].color
-        )
+        embed = discord.Embed(**looks.heading("cancelled", "Order Cancelled"), description=f"Order **{order_number}** has been cancelled.")
         if reason:
             embed.add_field(name="Reason", value=as_text(reason, FIELD), inline=False)
 
@@ -362,10 +355,10 @@ class AdminCog(BaseCog):
 
         # The check of the cancelled orders (tickets.py) closes the ticket and tells the customer and the boosters
 
-    @admin_group.command(name="complete", description="Mark an order as completed")
+    @admin_group.command(name="complete", description="Complete an order")
     @is_admin()
     @app_commands.checks.cooldown(3, 30.0)
-    @app_commands.describe(order_number="Order number to complete")
+    @app_commands.describe(order_number="Order number (e.g., WOW-0001)")
     async def complete_order(
         self,
         interaction: discord.Interaction,
@@ -378,27 +371,22 @@ class AdminCog(BaseCog):
             await interaction.followup.send("Invalid order number format. Expected e.g. WOW-0001.", ephemeral=True)
             return
 
-        order = await self.api.get_order(order_number)
-        if not order:
-            await interaction.followup.send("Order not found.", ephemeral=True)
+        order = await self.api.read_order(order_number)
+        if await refused(interaction, order, public=True):
             return
 
         if order["status"] != "in_progress":
             await interaction.followup.send(
-                "This order is not in progress. Only in-progress orders can be completed.",
+                "Only an order that is In Progress can be completed.",
                 ephemeral=True
             )
             return
 
         result = await self.api.change_order(order_number, {"status": "completed"}, interaction.user.id)
-        if await refused(interaction, result, "Failed to complete order. Please try again.", public=True):
+        if await refused(interaction, result, lost=may_be_done(f"order **{order_number}** may be completed", "`/admin orders`"), public=True):
             return
 
-        embed = discord.Embed(
-            title="Order Completed!",
-            description=f"Order **{order_number}** has been marked as completed.",
-            color=looks.ORDER["completed"].color
-        )
+        embed = discord.Embed(**looks.heading("completed", "Order Completed"), description=f"Order **{order_number}** is completed.")
         embed.add_field(name="Service", value=as_text(order["service_name"]), inline=True)
         if order.get("booster_discord_id"):
             embed.add_field(name="Booster", value=f"<@{order['booster_discord_id']}>", inline=True)
@@ -407,12 +395,12 @@ class AdminCog(BaseCog):
 
         # The backend tells the customer, and the ticket stays open for the payouts (webhook_handlers.py)
 
-    @admin_group.command(name="setprice", description="Set the price for a custom order")
+    @admin_group.command(name="setprice", description="Set the price of an order, or change it")
     @is_admin()
     @app_commands.checks.cooldown(3, 30.0)
     @app_commands.describe(
         order_number="Order number (e.g., WOW-0001)",
-        gold_amount="Total gold price for this order"
+        gold_amount="The total of the order, in gold"
     )
     async def set_price(
         self,
@@ -427,30 +415,25 @@ class AdminCog(BaseCog):
         if not order_number:
             await interaction.followup.send("Invalid order number format. Expected e.g. WOW-0001.", ephemeral=True)
             return
-        order = await self.api.get_order(order_number)
-        if not order:
-            await interaction.followup.send("Order not found.", ephemeral=True)
+        order = await self.api.read_order(order_number)
+        if await refused(interaction, order):
             return
 
         if order["status"] not in ["pending", "confirmed"]:
             await interaction.followup.send(
-                "Can only set price for pending or confirmed orders.",
+                "Only an order that is Pending or Confirmed can get another price.",
                 ephemeral=True
             )
             return
 
         # Update order with new price
         result = await self.api.change_order(order_number, {"total_gold": gold_amount}, interaction.user.id)
-        if await refused(interaction, result, "Failed to update price."):
+        if await refused(interaction, result, lost=may_be_done(f"the price of order **{order_number}** may be saved", "`/admin orders`")):
             return
 
-        embed = discord.Embed(
-            title="Price Set",
-            description=f"Price for order **{order_number}** has been set.",
-            color=discord.Color.green()
-        )
+        says = {**looks.heading("price_set", "Price Set"), "description": f"The price of order **{order_number}** is **{gold_amount:,}g** now."}
+        embed = discord.Embed(**says)
         embed.add_field(name="Service", value=as_text(order["service_name"]), inline=True)
-        embed.add_field(name="New Price", value=f"{gold_amount:,}g", inline=True)
         embed.add_field(name="Previous Price", value=order_price(order), inline=True)
 
         await interaction.followup.send(embed=embed, ephemeral=True)
@@ -460,11 +443,7 @@ class AdminCog(BaseCog):
             try:
                 ticket_channel = saved_channel(interaction.guild, order)
                 if ticket_channel:
-                    price_embed = discord.Embed(
-                        title="Price Confirmed!",
-                        description=f"The price for this order has been set to **{gold_amount:,}g**",
-                        color=discord.Color.gold()
-                    )
+                    price_embed = discord.Embed(**says)
                     price_embed.add_field(name="Service", value=as_text(order["service_name"]), inline=False)
                     add_team(price_embed, order)
                     payment, view = await self.api.get_payment(order_number), None
@@ -482,14 +461,7 @@ class AdminCog(BaseCog):
                     add_payment_deadline(
                         price_embed, await self.api.get_order(order_number), has_button=view is not None and asks_for_gold(payment),
                     )
-                    await ticket_channel.send(embed=price_embed, view=view)
-
-                    # Ping the customer
-                    customer_id = order.get("customer_discord_id")
-                    if customer_id:
-                        await ticket_channel.send(
-                            f"<@{customer_id}> The price has been set!" + (" Please proceed with payment." if to_pay else "")
-                        )
+                    await ticket_channel.send(f"<@{order['customer_discord_id']}>", embed=price_embed, view=view)
             except discord.Forbidden:
                 logger.warning("No permission to update ticket channel for price set")
             except discord.HTTPException as e:
@@ -498,14 +470,14 @@ class AdminCog(BaseCog):
                 logger.error("Error updating ticket channel: %s", e)
         # The backend tells the customer in private, also when a price changes
 
-    @admin_group.command(name="payout", description="Record a payout to a booster for an order")
+    @admin_group.command(name="payout", description="Write down a payout that you paid by hand to the booster of an order")
     @is_admin()
     @app_commands.checks.cooldown(3, 30.0)
     @app_commands.describe(
         order_number="Order number (e.g., WOW-0001)",
-        gold_amount="Amount of gold paid to booster",
-        booster_character="Booster's character that received the gold",
-        booster_realm="Realm of the booster's character",
+        gold_amount="How much gold you paid",
+        booster_character="The character of the booster that got it",
+        booster_realm="The realm of that character",
         booster="Only for an old order that names no booster: who did it, and gets this gold"
     )
     async def record_payout(
@@ -522,23 +494,22 @@ class AdminCog(BaseCog):
             await interaction.response.send_message("Invalid order number format. Expected e.g. WOW-0001.", ephemeral=True)
             return
         await interaction.response.defer(ephemeral=True)  # Discord waits three seconds, and the API can take more
-        order = await self.api.get_order(order_number)
-        if not order:
-            await interaction.followup.send("Order not found.", ephemeral=True)
+        order = await self.api.read_order(order_number)
+        if await refused(interaction, order):
             return
 
         if not order.get("booster_discord_id") and order["status"] != "completed":
-            await interaction.followup.send("This order has no booster assigned.", ephemeral=True)
+            await interaction.followup.send("This order has no booster.", ephemeral=True)
             return
 
         if order.get("required_boosters", 1) > 1 or (await self.api.get_group(order_number) or {}).get("boosters"):
             await interaction.followup.send(
-                "Use Booster Payouts in the admin panel. Each booster confirms their own payout code.",
+                f"A team is paid in {link('/admin/payments/booster')}, on the website: each booster confirms their own payout.",
                 ephemeral=True,
             )
             return
         ledger = await self.api.get_transactions(order_number, interaction.user.id)
-        if await refused(interaction, ledger, NOT_READ):
+        if await refused(interaction, ledger):
             return
         booster_earnings, before = order["booster_earnings"], sum(
             one["gold_amount"] for one in ledger["transactions"] if one["type"] == "payout")
@@ -563,17 +534,17 @@ class AdminCog(BaseCog):
             result = await self.api.create_transaction(transaction_data)
             if not result or "error" in result:
                 # Without an answer it can have been saved
-                reason, is_over = refusal(result["error"]) if result else ("Failed to record payout.", True)
+                reason, is_over = refusal(result["error"]) if result else (
+                    f"The server does not answer, so the payout may be written down already. See `/admin payments` of order **{order_number}** "
+                    "before you try again.", True)
                 await event.followup.send(reason, ephemeral=True)
                 return is_over
 
             embed = discord.Embed(
-                title="Booster Payout Recorded",
-                description=f"Payout recorded for order **{order_number}**",
-                color=discord.Color.green()
+                **looks.heading("payout_confirmed", "Payout Written Down"), description=f"What you paid for order **{order_number}** is written down.",
             )
-            embed.add_field(name="Amount Paid", value=f"{gold_amount:,}g", inline=True)
-            embed.add_field(name="Booster Payout", value=f"{booster_earnings:,}g", inline=True)
+            embed.add_field(name="Paid Now", value=f"{gold_amount:,}g", inline=True)
+            embed.add_field(name="Its Booster Earns", value=f"{booster_earnings:,}g", inline=True)
             embed.add_field(name="Sent To", value=as_text(f"{booster_character}-{booster_realm}"), inline=True)
             embed.add_field(name="Booster", value=f"<@{booster.id if booster else order['booster_discord_id']}>", inline=True)
 
@@ -597,7 +568,7 @@ class AdminCog(BaseCog):
         """It says what each mail would do, and writes down only the ones that the admin chooses."""
         await interaction.response.defer(ephemeral=True)
         answer = await self.api.what_arrived(code, interaction.user.id)
-        if await refused(interaction, answer, NOT_READ):
+        if await refused(interaction, answer):
             return
         view = ArrivedView(self.api, answer)
         await interaction.followup.send(**what_arrived(answer), view=view, ephemeral=True)
@@ -610,14 +581,14 @@ class AdminCog(BaseCog):
         await interaction.response.defer(ephemeral=True)
 
         stats = await self.api.order_stats(interaction.user.id)
-        if await refused(interaction, stats, NOT_READ):
+        if await refused(interaction, stats):
             return
 
         # An order names only the leader of its team, with the gold of all of it: the API knows who earned what
         top_boosters = await self.api.top_boosters(interaction.user.id)
 
         embed = discord.Embed(
-            title="Performance Summary", description=f"All time, as of {discord.utils.format_dt(discord.utils.utcnow(), 'f')}",
+            title="Summary", description=f"All time, as of {discord.utils.format_dt(discord.utils.utcnow(), 'f')}",
             color=discord.Color.gold(),
         )
         add_orders(embed, stats)
@@ -637,7 +608,7 @@ class AdminCog(BaseCog):
 
             embed.add_field(name="Top Boosters", value="\n".join(leaderboard), inline=False)
         else:
-            nobody = "*No completed orders yet*" if top_boosters is not None else "*Could not read it. Try again later*"
+            nobody = "*No completed orders yet*" if top_boosters is not None else f"*{NO_ANSWER}*"
             embed.add_field(name="Top Boosters", value=nobody, inline=False)
 
         await interaction.followup.send(embed=embed, ephemeral=True)

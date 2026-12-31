@@ -9,7 +9,7 @@ import pytest
 
 from cogs.macro_export import MacroExportCog, _format_gold
 from cogs.orders import CreateOrderView, OrdersCog
-from cogs.services import ServiceCategoryView, ServicesCog
+from cogs.services import BUNDLES, ServiceCategoryView, ServicesCog
 from config import Config
 from tests.fakes import CATEGORIES, FakeChannel, FakeMember, embed_fields, listed_service
 from tests.test_schedule import (  # noqa: F401
@@ -293,7 +293,7 @@ async def test_a_bundle_shows_no_price_where_it_is_not_sold(fake_bot, backend): 
     async def edit_message(*, embed, view):
         shown.append(embed)
 
-    await ServiceCategoryView(ServicesCog(fake_bot), CATEGORIES).children[0].callback(
+    await ServiceCategoryView(ServicesCog(fake_bot), [*CATEGORIES, BUNDLES]).children[0].callback(
         SimpleNamespace(data={"values": ["BUNDLES"]}, response=AsyncMock(), edit_original_response=edit_message)
     )
 
@@ -320,7 +320,7 @@ def bundles_page(fake_bot, backend):  # noqa: F811
         async def edit_message(*, embed, view):
             shown.append(embed)
 
-        await ServiceCategoryView(ServicesCog(fake_bot), CATEGORIES).children[0].callback(
+        await ServiceCategoryView(ServicesCog(fake_bot), [*CATEGORIES, BUNDLES]).children[0].callback(
             SimpleNamespace(data={"values": ["BUNDLES"]}, response=AsyncMock(), edit_original_response=edit_message)
         )
         return shown[0]
@@ -363,7 +363,7 @@ def services_page(fake_bot, sells):
         async def edit_message(*, embed, view):
             shown.append(embed)
 
-        await ServiceCategoryView(ServicesCog(fake_bot), CATEGORIES).children[0].callback(
+        await ServiceCategoryView(ServicesCog(fake_bot), [*CATEGORIES, BUNDLES]).children[0].callback(
             SimpleNamespace(data={"values": ["MYTHIC_PLUS"]}, response=AsyncMock(), edit_original_response=edit_message)
         )
         return shown[0]
@@ -446,7 +446,7 @@ def staff(fake_guild):
 
 
 def _macros(embed) -> list[str]:
-    text = embed_fields(embed)["Import String"].strip("`\n").removeprefix("[IBDiscord:1]")
+    text = embed_fields(embed)["Code"].strip("`\n").removeprefix("[IBDiscord:1]")
     return [macro["macrotext"] for macro in json.loads(base64.b64decode(text))["macros"]]
 
 
@@ -463,7 +463,7 @@ async def test_the_export_says_when_its_sales_end(fake_bot, sells, staff):
 
     first, _ = _macros(embed)
     assert first == (
-        "WTS [Mythic+] Mythic+ 10! EU: 80k | US: 72k | Fast & Safe! discord.gg/sNNhdhGRXB Whisper ..pname.. on ..realm..!"
+        "WTS [Mythic+] Mythic+ 10! EU: 80k / US: 72k. Fast & Safe! discord.gg/sNNhdhGRXB Whisper ..pname.. on ..realm..!"
     )
     assert embed_fields(embed)["Sales in These Prices"] == NOTICE  # once, though two services have it
 
@@ -476,7 +476,7 @@ async def test_the_name_of_a_service_goes_as_it_is(command, fake_bot, sells, sta
     private, public = await staff(command, fake_bot)
 
     embed = private[0] if command is MacroExportCog.macro_export else public[0].embed
-    text = base64.b64decode(embed_fields(embed)["Import String"].strip("`\n").removeprefix("[IBDiscord:1]")).decode()
+    text = base64.b64decode(embed_fields(embed)["Code"].strip("`\n").removeprefix("[IBDiscord:1]")).decode()
     assert "Palacio del Sueño" in text and "Дворец Снов" in text and "\\u" not in text
 
 
@@ -496,11 +496,11 @@ NOWHERE = {"price_eu": 0, "full_price_eu": 0, "price_us": 0, "full_price_us": 0}
 
 @pytest.mark.parametrize("command", [MacroExportCog.macro_export, MacroExportCog.announce_prices], ids=lambda command: command.name)
 @pytest.mark.parametrize("service, prices", [
-    ({}, "EU: 100k | US: 90k"),
+    ({}, "EU: 100k / US: 90k"),
     ({"price_us": 0, "full_price_us": 0}, "EU: 100k"),
     ({"price_eu": 0, "full_price_eu": 0}, "US: 90k"),
-    ({**NOWHERE, **IN_ASIA}, "KR: 70k | TW: 60k"),
-    ({**ON_SALE, "price_eu": 0}, "EU: 0g | US: 72k"),  # it is sold there, and the sale takes the whole price off
+    ({**NOWHERE, **IN_ASIA}, "KR: 70k / TW: 60k"),
+    ({**ON_SALE, "price_eu": 0}, "EU: 0g / US: 72k"),  # it is sold there, and the sale takes the whole price off
 ], ids=["everywhere", "only in Europe", "only in America", "only in Asia", "free in a sale"])
 async def test_a_region_where_it_is_not_sold_has_no_price(fake_bot, sells, staff, command, service, prices):
     """It said "EU: 0g", and somebody pasted it in the chat of the game."""
@@ -510,7 +510,7 @@ async def test_a_region_where_it_is_not_sold_has_no_price(fake_bot, sells, staff
 
     (macro,) = _macros(channel[0].embed if channel else private[0])
     assert macro == (
-        f"WTS [Mythic+] Mythic+ 10! {prices} | Fast & Safe! discord.gg/sNNhdhGRXB Whisper ..pname.. on ..realm..!"
+        f"WTS [Mythic+] Mythic+ 10! {prices}. Fast & Safe! discord.gg/sNNhdhGRXB Whisper ..pname.. on ..realm..!"
     )
 
 
@@ -522,12 +522,12 @@ async def test_a_service_that_is_sold_nowhere_is_not_announced(fake_bot, sells, 
 
     embed = channel[0].embed if channel else private[0]
     assert ["Heroic Raid" in macro for macro in _macros(embed)] == [True]
-    assert "**1**" in embed.description
+    assert embed.description.startswith("1 macro, ")
     assert "Of nothing" not in str([message if isinstance(message, str) else message.to_dict() for message in private])
 
     sells(listed_service(**NOWHERE))
     private, channel = await staff(command, fake_bot)
-    assert (private, channel) == (["No active services found."], [])
+    assert (private, channel) == (["Nothing is sold now."], [])
 
 
 async def test_the_export_names_the_first_sales_to_end_and_counts_the_rest(fake_bot, sells, staff):
@@ -566,7 +566,7 @@ async def test_the_text_to_import_goes_in_a_file_when_it_does_not_fit(fake_bot, 
     assert all(len(field.value) <= 1024 for field in message["embed"].fields)
     assert ("file" in message) == in_a_file
     if in_a_file:
-        assert embed_fields(message["embed"])["Import String"] == "String too long for message — see attached file."
+        assert embed_fields(message["embed"])["Code"] == "It is too long for a message: it is in the file."
         text = message["file"].fp.read().decode().removeprefix("[IBDiscord:1]")
         macros = [macro["macrotext"] for macro in json.loads(base64.b64decode(text))["macros"]]
     else:
@@ -579,7 +579,7 @@ async def test_the_announcement_says_it_only_to_who_posts_it(fake_bot, sells, st
 
     private, (posted,) = await staff(MacroExportCog.announce_prices, fake_bot)
 
-    assert private == [f"Price announcement posted.\n\n{NOTICE}"]
+    assert private == [f"The price list is posted.\n\n{NOTICE}"]
     assert "Weekend" not in str(posted.embed.to_dict())
     assert "EU: 80k" in _macros(posted.embed)[0]
 
@@ -590,8 +590,8 @@ async def test_without_sales_both_say_what_they_did_before(fake_bot, sells, staf
     (embed,), _ = await staff(MacroExportCog.macro_export, fake_bot)
     private, _ = await staff(MacroExportCog.announce_prices, fake_bot)
 
-    assert list(embed_fields(embed)) == ["How to Import", "Import String"]
-    assert private == ["Price announcement posted."]
+    assert list(embed_fields(embed)) == ["What to Do", "Code"]
+    assert private == ["The price list is posted."]
 
 
 @pytest.mark.parametrize("gold, text", [

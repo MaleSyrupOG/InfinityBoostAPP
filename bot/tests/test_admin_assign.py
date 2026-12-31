@@ -96,7 +96,7 @@ async def test_the_booster_is_sent_with_the_status_of_the_order(
     said = await assign(booster_member)
 
     assert fake_api.called("assign_booster") == [((NUMBER, "111", sent, 888), {})]
-    assert said == ["**Ana** has been assigned to order **WOW-0001**"]
+    assert said == ["**Ana** has been assigned to order **WOW-0001**."]
     if status == "pending":  # its ticket waits for the payment: test_one_ticket.py
         assert fake_guild.created == [] and fake_api.called("update_order") == []
     else:
@@ -107,7 +107,7 @@ async def test_the_booster_is_sent_with_the_status_of_the_order(
 @pytest.mark.parametrize("answer, said", [
     ({"error": "Cannot assign a booster whose account is suspended"},
      "Cannot assign a booster whose account is suspended"),
-    (None, "Failed to assign booster."),
+    (None, "The server does not answer, so order **WOW-0001** may have its booster already. See `/admin orders` before you try again."),
 ], ids=["refused", "no answer"])
 async def test_the_admin_reads_why_the_booster_was_refused(
     answer, said, assign, fake_api, fake_guild, make_order, booster_member, customer_member,

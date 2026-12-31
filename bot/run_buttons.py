@@ -13,11 +13,11 @@ import discord
 import looks
 import night_buttons
 from menus import PagedMenu
-from raid_embed import add_only_faction, as_many as _as_many, class_name, lasts, only_faction, plays, role_counts, run_title, when, who_leads
+from raid_embed import add_only_faction, as_many as _as_many, class_name, only_faction, plays, role_counts, run_title, when, who_leads
 from roll_embed import ROLE_LABELS, local_time
 from talk import NO_ANSWER, name_of as _name, refused_by_the_api as _refused, say as _say
 from validation import as_text
-from wording import counted
+from wording import counted, lasts
 
 FIELD = 1024  # the characters that Discord takes in a field
 WHILE_THEY_GO = ("scheduled", "in_progress")  # somebody can still sign up, get in or leave

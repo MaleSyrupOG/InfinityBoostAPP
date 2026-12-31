@@ -87,8 +87,8 @@ async def test_one_click_rolls_with_the_role_of_the_button(
 
     assert fake_api.called("roll_on_order") == [((NUMBER, "111", custom_id.split(":")[1]), {})]
     # Discord waits three seconds: it is answered before the API is asked, and only the booster reads it.
-    assert event.answers == [("defer", None, True), ("followup", f"You rolled 87 as {label}!", True)]
-    assert orders_channel.sent[0].content.startswith(f"🎲 **Ana** ({label}) rolled **87**!")
+    assert event.answers == [("defer", None, True), ("followup", f"You rolled 87 as {label}.", True)]
+    assert orders_channel.sent[0].content.startswith(f"🎲 **Ana** ({label}) rolled **87**. ")
 
 
 async def test_the_click_is_answered_before_the_api_is_asked(make_order, make_roll_view, fake_api, booster_member):
@@ -120,7 +120,7 @@ async def test_two_clicks_at_once_are_one_roll(
         press(view, "order_roll:tank", booster_member), press(view, "order_roll:healer", booster_member),
     )
 
-    assert first.said == ["You rolled 87 as Tank!"] and second.said == [ALREADY]
+    assert first.said == ["You rolled 87 as Tank."] and second.said == [ALREADY]
     assert len(orders_channel.sent) == 1
 
 
@@ -130,12 +130,12 @@ async def test_the_checks_before_the_click_stay(
     view = make_roll_view(make_order())
     view.state = {**view.state, "rolls": [ANA]}
     assert (await press(view, "order_roll:tank", booster_member)).answers == [
-        ("message", "You have already rolled for this order!", True),
+        ("message", "You have already rolled for this order.", True),
     ]
     monkeypatch.setattr(Config, "BOOSTER_ROLE_ID", 777)
     stranger = FakeMember(444, "Eve", [1])
     assert (await press(view, "order_roll:tank", stranger)).answers == [
-        ("message", "Only boosters can roll for orders.", True),
+        ("message", "You need the Booster role to roll for orders.", True),
     ]
     assert fake_api.called("roll_on_order") == []
 
@@ -187,7 +187,7 @@ async def test_a_failure_is_not_shown_as_a_reason(
     view.api, _ = real_api(status, payload)
 
     assert (await press(view, "order_roll:tank", booster_member)).said == [
-        "Failed to register roll. Please try again.",
+        "Your roll was not saved. The server does not answer. Try again, or use the website.",
     ]
 
 
@@ -204,7 +204,7 @@ async def test_old_and_new_buttons_are_answered_after_a_restart(press, fake_api,
     for custom_id in ids:
         event = await press(view, custom_id, booster_member)
         (kind, text, private), = event.answers
-        assert (kind, private) == ("message", True) and "no longer active" in text
+        assert (kind, private) == ("message", True) and "is not here any more" in text
     assert fake_api.calls == []
 
 
@@ -222,7 +222,7 @@ async def test_a_round_taken_up_again_changes_the_old_button_for_the_new_ones(
     assert await booster_cog.sync_roll(NUMBER)
 
     assert [button.custom_id for button in message.view.children] == [custom_id for custom_id, _ in BUTTONS]
-    assert (await press(message.view, "order_roll:healer", booster_member)).said == ["You rolled 87 as Healer!"]
+    assert (await press(message.view, "order_roll:healer", booster_member)).said == ["You rolled 87 as Healer."]
 
 
 # ------------------------------------------------- the role next to the name

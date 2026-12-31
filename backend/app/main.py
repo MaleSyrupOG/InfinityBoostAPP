@@ -338,7 +338,6 @@ async def _send_sla_alert_to_bot(db, alert_id, details: dict, order, breach: dic
                     "title": title,
                     "message": for_admins,
                     "for_booster": for_booster,
-                    "frontend_url": f"{settings.frontend_url.rstrip('/')}/admin/orders/{order.id}",
                     "idempotency_key": f"{alert_id}:{bot_errors}",
                 },
                 headers={"X-Bot-Key": settings.bot_api_key},
@@ -1234,7 +1233,7 @@ async def lifespan(app: FastAPI):
                 await tell_bot("recovery-scan", {
                     "flagged_count": len(recovery_flagged),
                     "breakdown": breakdown,
-                    "message": f"Startup recovery scan flagged {counted(len(recovery_flagged), 'order')} for admin review.",
+                    "message": f"{counted(len(recovery_flagged), 'order has', 'orders have')} not moved for too long. The website looks for them when it starts.",
                 })
     except Exception as e:
         logger.error("Recovery scan failed: %s", e, exc_info=True)

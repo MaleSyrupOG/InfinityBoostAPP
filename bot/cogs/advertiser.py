@@ -4,24 +4,27 @@ import re
 
 import discord
 import looks
-from cogs.base import BaseCog, has_admin_role, refused
+from cogs.base import BaseCog, RoleNeeded, has_admin_role, refused
 from cogs.orders import receiver
 from discord import app_commands
 from datetime import datetime, timezone
 from config import Config
 from gold_by_mail import CopyButton
 from hand_over import debt, in_a_list, its_button, the_gold_of
+from pages import add_page
+from roll_embed import order_price
 from validation import as_text, validate_order_number
-from wording import counted
+from wording import counted, region_and_faction
 
 logger = logging.getLogger(__name__)
 
 MOST = 20  # orders in one message: Discord takes 25 fields
 
-# "CharName - Realm (EU/Horde)". The region and the faction are in the last parentheses: a realm can have its own. Both are asked for, as in
-# every other form: who receives the gold, and who can invite the customer in the game, depend on them.
+# "Name-Realm (EU Horde)", or as it was asked for before: "Name - Realm (EU/Horde)". The region and the faction are in the last parentheses: a
+# realm can have its own. Both are asked for, as in every other form: who receives the gold, and who can invite the customer in the game, depend
+# on them. A name has no hyphen, and a realm can have one.
 _CHARACTER = re.compile(
-    r"(?P<name>.+?) - (?P<realm>[^/]+?)\s*\(\s*(?P<region>EU|US|KR|TW)\s*/\s*(?P<faction>Alliance|Horde)\s*\)",
+    r"(?P<name>[^-]+?)\s*-\s*(?P<realm>[^\s/(][^/]*?)\s*\(\s*(?P<region>EU|US|KR|TW)\s*[/ ]\s*(?P<faction>Alliance|Horde)\s*\)",
     re.IGNORECASE,
 )
 
@@ -41,28 +44,28 @@ class BookOrderModal(discord.ui.Modal, title="Book Order for Customer"):
 
     customer_discord_id = discord.ui.TextInput(
         label="Customer Discord ID",
-        placeholder="Right-click user -> Copy User ID (e.g., 123456789012345678)",
+        placeholder="Right-click them, Copy User ID (e.g., 123456789012345678)",
         required=True,
         max_length=20
     )
 
     service_description = discord.ui.TextInput(
         label="Service Description",
-        placeholder="e.g., Mythic+20 carry, Heroic Raid, PvP 2100...",
+        placeholder="e.g., Mythic+ 20, a PvP rating of 2100...",
         required=True,
         style=discord.TextStyle.paragraph,
         max_length=300
     )
 
     character_info = discord.ui.TextInput(
-        label="Character Name - Realm (Region/Faction)",
-        placeholder="e.g., CharName - Ragnaros (EU/Horde)",
+        label="Name-Realm (Region Faction)",
+        placeholder="e.g., Brannor-Ragnaros (EU Horde)",
         required=True,
         max_length=100
     )
 
     total_gold = discord.ui.TextInput(
-        label="Total Gold Price",
+        label="Total",
         placeholder="e.g., 500000",
         required=True,
         max_length=15
@@ -84,21 +87,21 @@ class BookOrderModal(discord.ui.Modal, title="Book Order for Customer"):
             gold_str = self.total_gold.value.replace(",", "").replace("g", "").replace("k", "000").strip()
             total_gold = int(gold_str)
             if total_gold <= 0:
-                await interaction.followup.send("Invalid gold amount.", ephemeral=True)
+                await interaction.followup.send("The total has to be more than 0g.", ephemeral=True)
                 return
         except ValueError:
-            await interaction.followup.send("Please enter a valid number for gold.", ephemeral=True)
+            await interaction.followup.send("Write the total as a number, for example 500000.", ephemeral=True)
             return
 
         # Gold amount max check (L6)
         if total_gold > 999_999_999:
-            await interaction.followup.send("Gold amount exceeds maximum (999,999,999).", ephemeral=True)
+            await interaction.followup.send("The total can be 999,999,999g at most.", ephemeral=True)
             return
 
         character = _CHARACTER.fullmatch(self.character_info.value.strip())
         if not character:
             await interaction.followup.send(
-                "Write the character as `CharName - Realm (EU/Horde)`. The region is EU, US, KR or TW, and the faction Alliance or Horde.",
+                "Write the character as `Name-Realm (EU Horde)`. The region is EU, US, KR or TW, and the faction Alliance or Horde.",
                 ephemeral=True,
             )
             return
@@ -161,13 +164,9 @@ class BookOrderModal(discord.ui.Modal, title="Book Order for Customer"):
             # An admin who is no advertiser books for the platform, and has none.
             rate = result["commission_rate_display"]
             cut = f"{result['advertiser_cut']:,}g ({rate})" if rate else None
-            embed = discord.Embed(
-                title="Order Booked Successfully",
-                color=discord.Color.green(),
-                timestamp=datetime.now(timezone.utc)
-            )
+            embed = discord.Embed(**looks.heading("order_made", "Order Booked"), timestamp=datetime.now(timezone.utc))
             embed.add_field(name="Order Number", value=result["order_number"], inline=True)
-            embed.add_field(name="Total Gold", value=f"{total_gold:,}g", inline=True)
+            embed.add_field(name="Total", value=f"{total_gold:,}g", inline=True)
             if gold := result.get("hand_over"):  # they collect it, and an admin gets the rest
                 embed.add_field(name="Collect", value=f"{gold['price']:,}g with {receiver(gold['collect_with'])}", inline=False)
                 embed.add_field(name="You Keep", value=cut, inline=True)
@@ -180,11 +179,11 @@ class BookOrderModal(discord.ui.Modal, title="Book Order for Customer"):
                 embed.add_field(name="Commission", value=cut, inline=True)
             embed.add_field(name="Customer ID", value=self.customer_discord_id.value, inline=True)
             embed.add_field(name="Service", value=as_text(self.service_description.value, 100), inline=False)
-            embed.add_field(name="Character", value=as_text(f"{character_name} - {character_realm} ({region.upper()}/{faction.capitalize()})"), inline=False)
+            embed.add_field(name="Character", value=as_text(f"{character_name}-{character_realm} ({region_and_faction(region, faction)})"), inline=False)
 
             if payment_channel:
-                embed.add_field(name="Payment Channel", value=payment_channel.mention, inline=False)
-                embed.set_footer(text="Payment ticket created. Customer will be contacted.")
+                embed.add_field(name="Payment Ticket", value=payment_channel.mention, inline=False)
+                embed.set_footer(text="Your customer reads there how to pay it.")
             else:
                 embed.set_footer(text="Its payment ticket could not be opened. The admins know it, and your customer can pay from the page of the order.")
 
@@ -192,7 +191,7 @@ class BookOrderModal(discord.ui.Modal, title="Book Order for Customer"):
         else:
             await interaction.followup.send(
                 result["error"] if result and "error" in result
-                else "Failed to create order. Please try again or contact an admin.",
+                else "The server does not answer, so the order may be booked already. Look in `/my-ad-orders` before you book it again.",
                 ephemeral=True
             )
 
@@ -210,47 +209,43 @@ class Advertiser(BaseCog):
             return False
         return _has_advertiser_role(member) or has_admin_role(member)
 
-    @app_commands.command(name="book-order", description="Book an order for a customer (Advertiser only)")
+    @app_commands.command(name="book-order", description="Book an order for a customer (advertisers)")
     @app_commands.guild_only()
     @app_commands.checks.cooldown(1, 30.0)
     @app_commands.describe(collect="Do you collect the gold yourself? An admin has to allow it")
     async def book_order(self, interaction: discord.Interaction, collect: bool = False):
         """Open modal to book an order for a customer."""
         if not self.is_advertiser(interaction.user):
-            await interaction.response.send_message(
-                "You need the Advertiser role to use this command.",
-                ephemeral=True
-            )
+            await interaction.response.send_message(str(RoleNeeded("Advertiser")), ephemeral=True)
             return
 
         modal = BookOrderModal(self, collect)
         await interaction.response.send_modal(modal)
 
-    @app_commands.command(name="my-ad-orders", description="View orders you've booked (Advertiser only)")
+    @app_commands.command(name="my-ad-orders", description="View the orders that you have booked (advertisers)")
     @app_commands.guild_only()
     @app_commands.checks.cooldown(2, 15.0)
     async def my_ad_orders(self, interaction: discord.Interaction):
         """View orders created by this advertiser."""
         if not self.is_advertiser(interaction.user):
-            await interaction.response.send_message(
-                "You need the Advertiser role to use this command.",
-                ephemeral=True
-            )
+            await interaction.response.send_message(str(RoleNeeded("Advertiser")), ephemeral=True)
             return
 
         await interaction.response.defer(ephemeral=True)
 
         orders = await self.api.get_advertiser_orders(str(interaction.user.id))
+        if await refused(interaction, orders):
+            return
 
         if not orders:
             await interaction.followup.send(
-                "You haven't booked any orders yet. Use `/book-order` to create one!",
+                "You have not booked any order yet. Use `/book-order` to create one.",
                 ephemeral=True
             )
             return
 
         embed = discord.Embed(
-            title="Your Booked Orders",
+            title="My Orders",
             color=discord.Color.gold(),
             timestamp=datetime.now(timezone.utc)
         )
@@ -267,38 +262,35 @@ class Advertiser(BaseCog):
             embed.add_field(
                 name=f"{looks.of(order['status']).icon} {order['order_number']}",
                 value=f"**{as_text(order['service_name'], 50)}**\n"
-                      f"Total: {order.get('total_gold', 0):,}g | Commission: {cut}" + (f"\n{to_do}" if to_do else ""),
+                      f"Status: {looks.for_customer(order)}\n"
+                      f"Total: {order_price(order)} | Commission: {cut}" + (f"\n{to_do}" if to_do else ""),
                 inline=False
             )
 
-        embed.set_footer(text="All of them are in My Orders, on the website")
+        add_page(embed, "/advertiser/orders", "All of them are in {}")
         await interaction.followup.send(embed=embed, ephemeral=True)
 
-    @app_commands.command(name="ad-earnings", description="View your advertiser earnings (Advertiser only)")
+    @app_commands.command(name="ad-earnings", description="View your commissions, your rate and your tier (advertisers)")
     @app_commands.guild_only()
     @app_commands.checks.cooldown(2, 15.0)
     async def ad_earnings(self, interaction: discord.Interaction):
         """View earnings summary."""
         if not self.is_advertiser(interaction.user):
-            await interaction.response.send_message(
-                "You need the Advertiser role to use this command.",
-                ephemeral=True
-            )
+            await interaction.response.send_message(str(RoleNeeded("Advertiser")), ephemeral=True)
             return
 
         await interaction.response.defer(ephemeral=True)
 
         earnings = await self.api.get_advertiser_earnings(str(interaction.user.id))
+        if await refused(interaction, earnings):
+            return
 
         if not earnings:
-            await interaction.followup.send(
-                "No earnings data found. Start booking orders with `/book-order`!",
-                ephemeral=True
-            )
+            await interaction.followup.send("You have earned nothing yet. Use `/book-order` to book an order.", ephemeral=True)
             return
 
         embed = discord.Embed(
-            title="Your Advertiser Earnings",
+            title="Earnings",
             color=discord.Color.green(),
             timestamp=datetime.now(timezone.utc)
         )
@@ -336,21 +328,21 @@ class Advertiser(BaseCog):
     async def hand_over(self, interaction: discord.Interaction, order_number: str = None):
         """It asks for no role: the API looks at whose the order is, and they can have lost it with the gold in their hands."""
         await interaction.response.defer(ephemeral=True)
-        person, failed = str(interaction.user.id), "The API does not answer. Please try again later."
+        person = str(interaction.user.id)
         if order_number:
             number = validate_order_number(order_number)
             if not number:
                 await interaction.followup.send("Invalid order number format. Expected e.g. WOW-0001.", ephemeral=True)
                 return
             order = await self.api.get_hand_over(number, person)
-            if await refused(interaction, order, failed):
+            if await refused(interaction, order):
                 return
             view = its_button(self.api, number, order)
             await interaction.followup.send(embed=the_gold_of(number, order), ephemeral=True, **({"view": view} if view else {}))
             return
 
         answer = await self.api.gold_to_hand_over(person)
-        if await refused(interaction, answer, failed):
+        if await refused(interaction, answer):
             return
         orders, earnings = answer["orders"], await self.api.get_advertiser_earnings(person) or {}
         owes = debt(earnings["owes"], earnings["pay_back_to"]) if earnings.get("owes") else None
@@ -363,7 +355,7 @@ class Advertiser(BaseCog):
         for order in orders[:MOST]:
             embed.add_field(name=order["order_number"], value=in_a_list(order), inline=False)
         if len(orders) > MOST:
-            embed.set_footer(text=f"And {len(orders) - MOST} more in My Orders, on the website")
+            add_page(embed, "/advertiser/orders", f"{len(orders) - MOST} more are in {{}}")
         more = {}
         if any(order["hand_over"]["state"] == "to_hand_over" for order in orders):
             more["view"] = discord.ui.View(timeout=600).add_item(CopyButton(self.api))

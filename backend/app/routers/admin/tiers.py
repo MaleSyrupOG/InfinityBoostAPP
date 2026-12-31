@@ -20,7 +20,7 @@ from app.models.marketing import (
 from app.config import get_settings
 from app.owner import refuse_to_touch
 from app.routers.admin._helpers import refuse_if_changed, save_settings
-from app.routers.orders._helpers import news_of_a_tier, tell_new_tier
+from app.routers.orders._helpers import news_of_a_loyalty_tier, news_of_a_tier, tell_new_tier
 from app.services.auth import has_role
 from app.services import tier_service
 from app.services import customer_tier_service
@@ -240,11 +240,13 @@ async def update_tier_config(
     return _tier_response(config)
 
 
-async def _tell_their_tier(db: AsyncSession, advertiser: User, tasks: BackgroundTasks) -> None:
-    """After the commit: an admin changed it. They hear it as when an order takes them up."""
-    config = next((one for one in await tier_service.get_active_configs(db) if one.tier_level == advertiser.advertiser_tier), None)
+async def _tell_their_tier(db: AsyncSession, person: User, tasks: BackgroundTasks, *, loyalty: bool = False) -> None:
+    """After the commit: an admin changed it. They hear it as when an order takes them up. `loyalty`: the one that they have as a customer."""
+    configs = await (customer_tier_service.get_active_loyalty_configs(db) if loyalty else tier_service.get_active_configs(db))
+    now = person.customer_loyalty_tier if loyalty else person.advertiser_tier
+    config = next((one for one in configs if one.tier_level == now), None)
     if config:
-        await tell_new_tier(db, *news_of_a_tier(advertiser, config), tasks)
+        await tell_new_tier(db, *(news_of_a_loyalty_tier if loyalty else news_of_a_tier)(person, config), tasks)
     await db.commit()
 
 
@@ -451,6 +453,7 @@ async def update_loyalty_tier_config(
 @router.post("/loyalty-tiers/evaluate/{user_id}")
 async def evaluate_customer_loyalty_tier(
     user_id: UUID,
+    tasks: BackgroundTasks,
     admin: User = require_permission(MANAGE_TIERS),
     db: AsyncSession = Depends(get_db),
 ):
@@ -475,6 +478,7 @@ async def evaluate_customer_loyalty_tier(
             reason="Manual loyalty tier evaluation by admin",
         )
         await db.commit()
+        await _tell_their_tier(db, user, tasks, loyalty=True)
         changed = True
 
     return {
@@ -489,6 +493,7 @@ async def evaluate_customer_loyalty_tier(
 async def override_customer_loyalty_tier(
     user_id: UUID,
     data: LoyaltyTierOverrideRequest,
+    tasks: BackgroundTasks,
     admin: User = require_permission(MANAGE_TIERS),
     db: AsyncSession = Depends(get_db),
 ):
@@ -520,6 +525,7 @@ async def override_customer_loyalty_tier(
         reason=data.reason,
     )
     await db.commit()
+    await _tell_their_tier(db, user, tasks, loyalty=True)
 
     return {
         "user_id": str(user_id),

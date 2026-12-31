@@ -98,10 +98,10 @@ async def _press(event, view, label: str, *chosen) -> dict:  # noqa: F811
 
 async def test_the_messages_of_a_run_that_is_played_keep_its_buttons():
     """Who leads it needs them then more than before. Nobody buys, and somebody can still sign up to take a place."""
-    assert _labels(run_view(run(status="in_progress", sales="closed"))) == ["Sign up", "My raid", "Manage", "See the Run"]
-    assert _labels(run_view(run(status="reported", sales="closed"))) == ["My raid", "Manage", "See the Run"]
-    assert _labels(channel_view(run(status="in_progress"))) == _labels(channel_view(run(status="reported"))) == ["My raid", "Manage", "See the Run"]
-    assert _labels(run_view(run(status="completed", sales="closed"))) == ["See the Run"]
+    assert _labels(run_view(run(status="in_progress", sales="closed"))) == ["Sign up", "My raid", "Manage", "See the run"]
+    assert _labels(run_view(run(status="reported", sales="closed"))) == ["My raid", "Manage", "See the run"]
+    assert _labels(channel_view(run(status="in_progress"))) == _labels(channel_view(run(status="reported"))) == ["My raid", "Manage", "See the run"]
+    assert _labels(run_view(run(status="completed", sales="closed"))) == ["See the run"]
 
 
 @pytest.mark.parametrize("status, more, buttons", [

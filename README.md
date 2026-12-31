@@ -346,7 +346,7 @@ The main ones. `/help` lists what each person can use, and [docs/discord-bot-com
 | Who | Commands | What they do |
 |-----|----------|--------------|
 | Everybody | `/services`, `/raids`, `/order`, `/schedule` | See the prices and the next raid runs, and order now or for a date |
-| | `/my-status`, `/my-orders`, `/profile`, `/ticket` | Follow your orders, see your loyalty tier, ask the staff for help |
+| | `/my-status`, `/my-orders`, `/profile`, `/ticket` | Follow your orders, see your loyalty tier, ask the boosters and the admins for help |
 | | `/apply-booster`, `/apply-advertiser` | Apply to join |
 | Boosters | `/booster track`, `/booster progress`, `/booster complete` | Change the stage, post an update with a picture, finish |
 | | `/invite`, `/start` | Build the team and start, in the ticket of the order |

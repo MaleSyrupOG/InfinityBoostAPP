@@ -14,6 +14,7 @@ import looks
 from addon_text import FIELD
 from cogs.base import BaseCog, server
 from config import Config
+from pages import add_page
 from run_buttons import RunButton
 from validation import as_text
 
@@ -44,14 +45,15 @@ async def send_private(bot: discord.Client, discord_id: str, **message) -> bool 
         return None
 
 
-async def call_admins(channel: discord.TextChannel | None, notice: dict, message: str, name: str, link: str) -> bool:
-    """Write a notice for the admins in a channel, and mention them if somebody waits for one of them. False if it is not there."""
+async def call_admins(channel: discord.TextChannel | None, notice: dict, message: str, page: str = "{}") -> bool:
+    """Write a notice for the admins in a channel, and mention them if somebody waits for one of them. False if it is not there. `page`: what is
+    said of the link to its page, where others read it too."""
     if channel is None:
         return False
     embed = discord.Embed(title=as_text(notice["title"], 256), description=as_text(message, 4096), color=discord.Color.gold())
     if notice["order_number"]:
         embed.add_field(name="Order", value=notice["order_number"], inline=True)
-    embed.add_field(name=as_text(name), value=f"[{as_text(link)}]({Config.FRONTEND_URL}{notice['url']})", inline=False)
+    add_page(embed, notice["url"], page)
     try:
         await channel.send(
             f"<@&{Config.ADMIN_ROLE_ID}>" if notice["call_admins"] and Config.ADMIN_ROLE_ID else None, embed=embed,
@@ -64,7 +66,7 @@ async def call_admins(channel: discord.TextChannel | None, notice: dict, message
 
 
 async def call_admins_in_their_channel(guild: discord.Guild, notice: dict) -> bool:
-    return await call_admins(guild.get_channel(Config.alerts_channel_id()), notice, notice["message"], "Website", "View on website")
+    return await call_admins(guild.get_channel(Config.alerts_channel_id()), notice, notice["message"])
 
 
 def notice_message(notice: dict) -> dict:
@@ -76,7 +78,7 @@ def notice_message(notice: dict) -> dict:
     if notice.get("service_name"):
         embed.add_field(name="Service", value=as_text(notice["service_name"], FIELD), inline=True)
     if notice.get("url"):
-        embed.add_field(name="Website", value=f"[View on website]({Config.FRONTEND_URL}{notice['url']})", inline=False)
+        add_page(embed, notice["url"])
     embed.set_footer(text="Infinity Boost")
     message = {"embed": embed}
     if (what := _BOOSTER_BUTTONS.get(notice.get("status"))) and (page := _RUN_PAGE.fullmatch(notice.get("url") or "")):

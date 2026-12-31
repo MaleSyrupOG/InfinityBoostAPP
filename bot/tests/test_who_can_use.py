@@ -214,7 +214,7 @@ async def test_the_buttons_of_a_support_ticket(name, who, opens, is_in_the_list,
     await getattr(TicketControlView(SimpleNamespace(bot=fake_bot)), name).callback(event)
 
     said = str(event.response.send_message.call_args)
-    assert ("Only staff" in said) is not opens and event.response.method_calls
+    assert ("You need the Booster role" in said) is not opens and event.response.method_calls
 
 
 async def test_whoever_repeats_a_command_too_soon_reads_only_that(use, monkeypatch):

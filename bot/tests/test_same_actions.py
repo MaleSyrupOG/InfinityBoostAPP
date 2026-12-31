@@ -32,7 +32,7 @@ PAYMENT = {"order_number": NUMBER, "left": 70000, "pay_to": PAY_TO, "code": "PAY
 SENT = {"order_number": NUMBER, "left": 0, "pay_to": None, "code": None, "is_sent": True}
 HOW = (
     "1. Trade **70,000g** to **Bankalt-Aggra (Português)** (EU Horde)\n"
-    "2. Whisper your code `PAY-SECRET` during the trade\n"
+    "2. Whisper your payment code `PAY-SECRET` during the trade\n"
     "3. Press **I Sent the Gold** below, or on [your order page](https://app.test/lookup?order=WOW-0001)\n"
     "4. An admin will confirm it. You can post a screenshot of the trade here, but you do not need one"
 )
@@ -83,7 +83,7 @@ async def test_the_last_stage_says_what_comes_next(booster_cog, fake_api, booste
     ({"success": True, "status": "completed"}, "🏆 Order **WOW-0001** is completed. See what you earned with `/booster earnings`."),
     ({"error": "Move the order to its last stage first: Waiting for Completion"},
      "Move the order to its last stage first: Waiting for Completion"),
-    (None, "The order could not be completed. Please try again later."),
+    (None, "The server does not answer, so order **WOW-0001** may be completed already. See `/booster my-orders` before you try again."),
 ])
 async def test_a_booster_completes_their_order(answer, says, booster_cog, fake_api, booster_member, click):
     fake_api.responses["complete_order"] = answer
@@ -148,16 +148,13 @@ async def test_a_custom_order_says_nothing_of_paying_until_it_has_a_price(pay, f
     assert "📋 How to Pay" not in embed_fields(channel.sent[0].embed) and fake_api.called("get_payment") == []
 
 
-GO_ON = "<@222> The price has been set! Please proceed with payment."
-
-
-@pytest.mark.parametrize("name, payment, how, call", [
-    ("payment-wow-0001", PAYMENT, HOW, GO_ON),
+@pytest.mark.parametrize("name, payment, how", [
+    ("payment-wow-0001", PAYMENT, HOW),
     # An order that went back to wait for its payment still has the ticket that its booster reads
-    ("order-wow-0001", PAYMENT, "The steps are on [your order page](https://app.test/lookup?order=WOW-0001)", GO_ON),
-    ("payment-wow-0001", SENT, None, "<@222> The price has been set!"),
+    ("order-wow-0001", PAYMENT, "The steps are on [your order page](https://app.test/lookup?order=WOW-0001)"),
+    ("payment-wow-0001", SENT, None),
 ], ids=["its payment ticket", "the ticket of its booster", "marked as sent"])
-async def test_the_price_of_an_order_says_how_to_pay_it(name, payment, how, call, fake_bot, fake_api, fake_guild, make_order, click):
+async def test_the_price_of_an_order_says_how_to_pay_it(name, payment, how, fake_bot, fake_api, fake_guild, make_order, click):
     ticket = fake_guild.add_channel(FakeChannel(id=77, name=name))
     fake_api.responses.update(
         get_order=make_order(status="pending", total_gold=0, discord_channel_id="77"), change_order={"success": True},
@@ -166,8 +163,8 @@ async def test_the_price_of_an_order_says_how_to_pay_it(name, payment, how, call
 
     await AdminCog.set_price.callback(AdminCog(fake_bot), click(FakeMember(888, "Boss")), NUMBER, 70000)
 
-    said, called = ticket.sent
-    assert (embed_fields(said.embed).get("📋 How to Pay"), called.content) == (how, call)
+    said, = ticket.sent  # one message, which calls them too
+    assert (embed_fields(said.embed).get("📋 How to Pay"), said.content) == (how, "<@222>")
 
 
 @pytest.fixture
@@ -368,7 +365,7 @@ async def test_the_quick_reply_in_the_ticket_of_an_order_is_about_that_one(quick
 
 
 @pytest.mark.parametrize("orders, says", [
-    ([], "Nobody in this ticket has an order that waits for its payment."), (None, "The API does not answer. Please try again later."),
+    ([], "Nobody in this ticket has an order that waits for its payment."), (None, "The server does not answer. Try again, or use the website."),
 ])
 async def test_the_quick_reply_without_an_order_tells_only_the_admin(orders, says, quick, fake_api):
     def answer(**kwargs):
@@ -416,7 +413,7 @@ async def test_an_export_says_who_asks_and_takes_what_the_api_gives(command, fak
     assert orders == [(f"/bot/orders/WOW-000{n}/export", {"discord_id": "111"}) for n in (1, 2)]
     fields = embed_fields(use.said[0])
     assert fields["Not Found"] == "WOW-0002"
-    text = json.loads(base64.b64decode(fields["String"].split("]", 1)[1].removesuffix("\n```")))
+    text = json.loads(base64.b64decode(fields["Code"].split("]", 1)[1].removesuffix("\n```")))
     assert "Buyer" in str(text) or "Boosty" in str(text)
 
 
@@ -527,6 +524,6 @@ async def test_being_available_says_what_it_does(available, booster_cog, fake_ap
     assert "will NOT appear" not in text and "assign booster list" not in text
     assert f"Your public profile says **{looks.BOOSTER['available' if available else 'unavailable']}**" in text
     assert "click **Roll**" not in text  # the buttons are the roles of the order
-    assert "goes back to following your status in Discord" in text
+    assert "it follows your status in Discord again" in text
     if not available:
         assert "can still choose you" in text

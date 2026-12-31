@@ -210,7 +210,7 @@ async def test_the_summary_is_shown_if_only_the_boosters_fail(run, api):
 
     (summary,), _ = await run(AdminCog.view_summary)
 
-    assert embed_fields(summary)["Top Boosters"] == "*Could not read it. Try again later*"
+    assert embed_fields(summary)["Top Boosters"] == "*The server does not answer. Try again, or use the website.*"
 
 
 @pytest.mark.parametrize("command", [
@@ -316,7 +316,7 @@ async def test_without_applications_it_says_so(run, api):
 
     said, _ = await run(ApplicationsCog.view_applications, "approved")
 
-    assert said == ["No applications found."]
+    assert said == ["No application is Approved now."]
 
 
 async def test_who_can_be_in_a_team_is_for_whoever_builds_it(run, api, fake_guild):
@@ -346,7 +346,7 @@ async def test_the_prices_are_posted_by_whoever_can_change_them(run, api):
     said, channel = await run(MacroExportCog.announce_prices)
 
     assert api.asked[0].query == {"permission": "MANAGE_CATALOG", "admin_discord_id": BOSS}
-    assert said[0].startswith("Price announcement posted.") and len(channel) == 1
+    assert said[0].startswith("The price list is posted.") and len(channel) == 1
 
 
 # ------------------------------------------------------------------- whom a payout pays, if the order does not say it
@@ -397,7 +397,8 @@ async def test_an_order_with_places_is_paid_in_booster_pays_whoever_is_named(run
 
     for more in ((), (SOMEBODY,)):
         said, _ = await run(AdminCog.record_payout, *PAYS, *more)
-        assert said == ["Use Booster Payouts in the admin panel. Each booster confirms their own payout code."]
+        assert said == [
+            "A team is paid in [Booster Payouts](https://app.test/admin/payments/booster), on the website: each booster confirms their own payout."]
     assert _sent(api) == []
 
 
@@ -407,7 +408,7 @@ async def test_an_order_that_waits_for_its_booster_is_not_paid_yet(run, api, fin
 
     said, _ = await run(AdminCog.record_payout, *PAYS, SOMEBODY)
 
-    assert said == ["This order has no booster assigned."] and _sent(api) == []
+    assert said == ["This order has no booster."] and _sent(api) == []
 
 
 async def test_an_order_with_its_booster_asks_for_nothing_more(run, api, finished):

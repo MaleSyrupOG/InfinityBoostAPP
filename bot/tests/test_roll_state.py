@@ -235,17 +235,16 @@ async def test_a_team_leader_gets_the_ticket_once(
     assert [created["name"] for created in fake_guild.created] == ["order-wow-0001"]
     ticket = fake_guild.created[0]["channel"]
     assert fake_api.called("update_order") == [((NUMBER, {"discord_channel_id": str(ticket.id)}), {})]
-    assert message.embed.title == "🎉 Order Assigned: WOW-0001"
-    assert message.embed.description == "**Ana** won with a roll of **87**!"
+    assert message.embed.title == "🎯 Order Assigned: WOW-0001"
+    assert message.embed.description == "**Ana** won with a roll of **87**, and leads the team."
     assert embed_fields(message.embed)["All Rolls"] == "🏆 Ana: **87**\n🎲 Ben: **12**"
     assert embed_fields(message.embed)["Ticket"] == ticket.mention
     assert message.deleted is True
 
     leader_dm, = booster_member.dms
-    assert leader_dm["embed"].title == "🎉 You won the roll!"
-    assert leader_dm["embed"].description == "You have been assigned to order **WOW-0001**"
-    assert embed_fields(leader_dm["embed"])["Your Payout"] == "16,250g"
-    assert "requires **4** boosters" in embed_fields(leader_dm["embed"])["Team"]
+    assert leader_dm["embed"].title == "🎲 You Won the Roll"
+    assert leader_dm["embed"].description == "You lead the team of order **WOW-0001**, of **4** boosters. Build it in its ticket."
+    assert embed_fields(leader_dm["embed"])["Your Payout"] == "16,250g each"
     assert embed_fields(leader_dm["embed"])["Ticket"] == f"Go to {ticket.mention}"
     assert customer_member.dms == []  # the backend tells the customer, also when the leader is not in the server
 
@@ -266,7 +265,7 @@ async def test_the_boosters_corrected_before_the_roll_are_the_ones_that_count(
     # A leader gets the ticket to build the team. One booster has to accept first.
     assert [created["name"] for created in fake_guild.created] == (["order-wow-0001"] if now > 1 else [])
     dm, = booster_member.dms
-    assert ("Team" in embed_fields(dm["embed"])) is (now > 1) and bool(dm.get("view")) is (now == 1)
+    assert ("You lead the team" in dm["embed"].description) is (now > 1) and bool(dm.get("view")) is (now == 1)
 
 
 async def test_the_group_is_presented_in_the_leader_ticket(booster_cog, fake_bot, fake_guild, offered):
@@ -282,7 +281,7 @@ async def test_the_group_is_presented_in_the_leader_ticket(booster_cog, fake_bot
 
     assert (NUMBER, "order-wow-0001") in shown
     ticket = fake_guild.created[0]["channel"]
-    assert ticket.sent[-1].content.startswith("<@111> You lead the team of this order.")
+    assert "/remove" in embed_fields(ticket.sent[0].embed)["Next Steps for the Leader"] and len(ticket.sent) == 2  # and nothing after it
 
 
 async def test_an_order_assigned_by_hand_ends_its_roll(
@@ -296,7 +295,7 @@ async def test_an_order_assigned_by_hand_ends_its_roll(
     await tell(booster_cog, assigned_by_hand())
     await cleaned(booster_cog)
 
-    assert message.embed.title == "🎉 Order Assigned: WOW-0001"
+    assert message.embed.title == "🎯 Order Assigned: WOW-0001"
     assert message.embed.description == "**Ana** has been assigned to this order."
     assert all(child.disabled for child in message.edits[-1]["view"].children)
     assert view.is_finished()
@@ -326,7 +325,7 @@ async def test_a_round_without_a_booster_is_offered_again(
     list_orders(fake_api, confirmed=[make_order(status="confirmed")])
     fake_api.responses["start_roll"] = {"roll_ends_at": iso_in(3600), "booster_earnings": 65000, "required_boosters": 1}
     await check_orders(booster_cog)
-    assert orders_channel.sent[-1].embed.title == "Order Available: WOW-0001"
+    assert orders_channel.sent[-1].embed.title == "🎲 Order Available: WOW-0001"
     assert len(orders_channel.sent) == 2
 
 
@@ -346,7 +345,7 @@ async def test_a_closure_told_late_does_not_end_the_next_round(
     await booster_cog.apply_roll_state(closed())
 
     assert [message.embed.title for message in orders_channel.sent] == [
-        "⏰ Roll Expired: WOW-0001", "Order Available: WOW-0001",
+        "⏰ Roll Expired: WOW-0001", "🎲 Order Available: WOW-0001",
     ]
     assert booster_cog._active_roll_views[NUMBER] is orders_channel.sent[1].view
 
@@ -370,7 +369,7 @@ async def test_a_late_or_repeated_winner_does_not_end_the_next_round(
     assert await booster_cog.apply_roll_state(late) is True
     await cleaned(booster_cog)
 
-    assert message.embed.title == "Order Available: WOW-0001"
+    assert message.embed.title == "🎲 Order Available: WOW-0001"
     assert message.edits == [] and message.deleted is False
     assert booster_cog._active_roll_views[NUMBER] is message.view and not message.view.is_finished()
     assert len(booster_member.dms) == told and len(fake_guild.created) == tickets
@@ -399,7 +398,7 @@ async def test_a_round_opened_while_a_late_closure_is_read_stays_open(
     await asyncio.gather(notice, checking)
 
     message, = orders_channel.sent
-    assert message.embed.title == "Order Available: WOW-0001"
+    assert message.embed.title == "🎲 Order Available: WOW-0001"
     assert booster_cog._active_roll_views[NUMBER] is message.view
 
 
@@ -443,7 +442,7 @@ async def test_a_ticket_discord_refused_is_tried_again_by_the_order_check(
     monkeypatch.setattr(fake_guild, "create_text_channel", fail)
     with pytest.raises(discord.HTTPException):
         await tell(booster_cog, state)
-    assert message.embed.title == "Order Available: WOW-0001"
+    assert message.embed.title == "🎲 Order Available: WOW-0001"
 
     # Still down on the next pass, which does not stop the check. Then it works.
     list_orders(fake_api)
@@ -454,7 +453,7 @@ async def test_a_ticket_discord_refused_is_tried_again_by_the_order_check(
 
     assert len(fake_guild.created) == 1
     assert len(booster_member.dms) == 1
-    assert message.embed.title == "🎉 Order Assigned: WOW-0001"
+    assert message.embed.title == "🎯 Order Assigned: WOW-0001"
 
 
 async def test_a_closing_edit_that_failed_is_repeated_without_a_second_dm(
@@ -485,7 +484,7 @@ async def test_a_closing_edit_that_failed_is_repeated_without_a_second_dm(
 
 @pytest.mark.parametrize("state, title", [
     (pending(), "🎲 Roll Won: WOW-0001"),
-    (assigned_by_hand(), "🎉 Order Assigned: WOW-0001"),
+    (assigned_by_hand(), "🎯 Order Assigned: WOW-0001"),
     (closed(), "⏰ Roll Expired: WOW-0001"),
     (closed(status="cancelled"), "🎲 Roll Closed: WOW-0001"),
 ], ids=["won", "assigned by hand", "nobody rolled", "cancelled"])
@@ -528,7 +527,7 @@ async def test_after_a_restart_a_closure_is_read_until_the_api_answers(
     for _ in range(3):
         await check_orders(booster_cog)
 
-    assert message.embed.title == ("🎉 Order Assigned: WOW-0001" if is_team else "🎲 Roll Won: WOW-0001")
+    assert message.embed.title == ("🎯 Order Assigned: WOW-0001" if is_team else "🎲 Roll Won: WOW-0001")
     assert len(booster_member.dms) == 1
     assert len(fake_guild.created) == (1 if is_team else 0)
     assert len(fake_api.called("get_order_rolls")) == 2  # not asked again once it was shown
@@ -580,16 +579,16 @@ async def test_an_order_is_not_offered_twice_while_its_last_round_cannot_be_read
     await check_orders(booster_cog)
 
     assert [message.embed.title for message in orders_channel.sent] == [
-        "⏰ Roll Expired: WOW-0001", "Order Available: WOW-0001",
+        "⏰ Roll Expired: WOW-0001", "🎲 Order Available: WOW-0001",
     ]
 
 
 @pytest.mark.parametrize("restarted", [False, True])
 @pytest.mark.parametrize("status, required_boosters, title", [
-    ("in_progress", 4, "🎉 Order Assigned: WOW-0001"),
-    ("completed", 4, "🎉 Order Assigned: WOW-0001"),
+    ("in_progress", 4, "🎯 Order Assigned: WOW-0001"),
+    ("completed", 4, "🎯 Order Assigned: WOW-0001"),
     ("cancelled", 4, "🎲 Roll Closed: WOW-0001"),
-    ("completed", 1, "🎉 Order Assigned: WOW-0001"),
+    ("completed", 1, "🎯 Order Assigned: WOW-0001"),
     ("cancelled", 1, "🎲 Roll Closed: WOW-0001"),
 ])
 async def test_an_order_that_went_on_without_the_bot_is_not_announced_as_just_won(
@@ -627,7 +626,7 @@ async def test_a_lost_answer_after_a_lost_closure_still_opens_the_ticket(
     await check_orders(booster_cog)
 
     assert [created["name"] for created in fake_guild.created] == ["order-wow-0001"]
-    assert message.embed.title == "🎉 Order Assigned: WOW-0001"
+    assert message.embed.title == "🎯 Order Assigned: WOW-0001"
 
 
 async def test_a_restart_opens_the_ticket_of_a_leader_only_if_it_is_missing(
@@ -678,14 +677,14 @@ async def test_a_channel_that_cannot_be_read_does_not_stop_the_order_check(
     fake_api.responses["get_order_rolls"] = assigned_by_hand()
     fake_api.responses["get_order"] = make_order(status="in_progress")
     await check_orders(booster_cog)
-    assert orders_channel.sent[-1].embed.title == "Order Available: WOW-0002"
+    assert orders_channel.sent[-1].embed.title == "🎲 Order Available: WOW-0002"
     assert left.edits == []
 
     # It is read as soon as it can be.
     monkeypatch.setattr(orders_channel, "history", history)
     list_orders(fake_api, rolling=[make_order(order_number="WOW-0002", roll_ends_at=deadline)])
     await check_orders(booster_cog)
-    assert left.embed.title == "🎉 Order Assigned: WOW-0001"
+    assert left.embed.title == "🎯 Order Assigned: WOW-0001"
 
 
 async def test_an_order_the_backend_cannot_close_is_not_announced_again_and_again(
@@ -719,7 +718,7 @@ async def test_a_roll_closed_by_an_admin_on_the_web_ends_well(
 
     assert answer == (200, {"success": True})
     assert fake_api.called("end_roll") == []
-    assert [edit["embed"].title for edit in message.edits] == ["Order Available: WOW-0001", "🎲 Roll Won: WOW-0001"]
+    assert [edit["embed"].title for edit in message.edits] == ["🎲 Order Available: WOW-0001", "🎲 Roll Won: WOW-0001"]
     assert len(booster_member.dms) == 1
 
 

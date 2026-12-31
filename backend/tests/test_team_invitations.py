@@ -591,7 +591,7 @@ async def test_discord_reads_the_whole_invitation(side, build, invite, bot_clien
     assert group["order"] == {
         "service_name": "Mythic+ 10 Carry", "total_gold": 100000, "needs_price": False, "paid_with_balance": False,
         "required_boosters": 5, "notes": None, "character_name": "ExpiryTest", "character_realm": "Silvermoon",
-        "region": "eu", "estimated_minutes": 30, "payout_per_booster": 13000,
+        "region": "eu", "faction": "horde", "scheduled_for": None, "estimated_minutes": 30, "payout_per_booster": 13000,
         "role_breakdown": {
             "tank": {"required": 1, "filled": 1}, "healer": {"required": 1, "filled": 0},
             "mdps": {"required": 2, "filled": 0}, "rdps": {"required": 1, "filled": 0},

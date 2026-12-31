@@ -1,6 +1,6 @@
 """Macro/price export cog for addon integration.
 
-Generates [IBDiscord:1] encoded strings from live service prices
+Generates [IBDiscord:1] codes from live service prices
 that boosters can import into the WoW addon.
 """
 
@@ -8,11 +8,13 @@ import re
 
 import discord
 from addon_codes import addon_code
-from addon_text import add_import_text
-from cogs.base import BaseCog, has_admin_role, refused
+from addon_text import add_code
+from cogs.base import BaseCog, RoleNeeded, has_admin_role, refused
 from discord import app_commands
 from config import Config
 from service_prices import sale_ends_notice, sold_in
+from talk import NO_ANSWER
+from wording import counted
 
 
 def _format_gold(amount: int) -> str:
@@ -44,9 +46,10 @@ class MacroExportCog(BaseCog):
     def _is_advertiser_or_admin(self, member: discord.Member) -> bool:
         return has_admin_role(member) or any(role.id == Config.ADVERTISER_ROLE_ID for role in member.roles)
 
-    async def _for_sale(self) -> list:
-        """The services to announce: one without a price in any region has nothing to say."""
-        return [service for service in await self.bot.shared_api.fetch_services() if sold_in(service)]
+    async def _for_sale(self) -> list | None:
+        """The services to announce: one without a price in any region has nothing to say. None if the API does not say them."""
+        services = await self.bot.shared_api.fetch_services()
+        return services and [service for service in services if sold_in(service)]
 
     def _build_macro_templates(self, services: list) -> list:
         """Convert services to addon macro template dicts."""
@@ -55,10 +58,11 @@ class MacroExportCog(BaseCog):
             name = svc["name"]
             category = svc.get("category", "OTHER")
             least = "from " if svc["is_raid"] else ""  # a raid has the price of its cheapest seat
-            prices = "".join(f"{region.upper()}: {least}{_format_gold(svc[f'price_{region}'])} | " for region in sold_in(svc))
+            # The chat of the game takes a | out
+            prices = " / ".join(f"{region.upper()}: {least}{_format_gold(svc[f'price_{region}'])}" for region in sold_in(svc))
 
             macrotext = (
-                f"WTS [{_as_said(svc['category_name'])}] {_as_said(name)}! {prices}"
+                f"WTS [{_as_said(svc['category_name'])}] {_as_said(name)}! {prices}. "
                 f"Fast & Safe! {Config.DISCORD_INVITE_URL.removeprefix('https://')} "
                 "Whisper ..pname.. on ..realm..!"
             )
@@ -75,15 +79,13 @@ class MacroExportCog(BaseCog):
 
     @app_commands.command(
         name="macro-export",
-        description="Generate addon import string with current service prices (Advertiser/Admin)",
+        description="Get the code of the price list for the addon, with the prices of now (advertisers)",
     )
     @app_commands.checks.cooldown(2, 15.0)
     @app_commands.guild_only()
     async def macro_export(self, interaction: discord.Interaction):
         if not self._is_advertiser_or_admin(interaction.user):
-            await interaction.response.send_message(
-                "Advertiser or Admin role required.", ephemeral=True
-            )
+            await interaction.response.send_message(str(RoleNeeded("Advertiser")), ephemeral=True)
             return
 
         await interaction.response.defer(ephemeral=True)
@@ -97,9 +99,7 @@ class MacroExportCog(BaseCog):
 
         services = await self._for_sale()
         if not services:
-            await interaction.followup.send(
-                "No active services found.", ephemeral=True
-            )
+            await interaction.followup.send(NO_ANSWER if services is None else "Nothing is sold now.", ephemeral=True)
             return
 
         macros = self._build_macro_templates(services)
@@ -111,47 +111,38 @@ class MacroExportCog(BaseCog):
         encoded = addon_code("IBDiscord", payload)
 
         embed = discord.Embed(
-            title="Macro Export",
-            description=f"Generated **{len(macros)}** macro templates from active services.",
+            title="Price List for the Addon",
+            description=f"{counted(len(macros), 'macro')}, with the prices of now.",
             color=discord.Color.gold(),
-        )
-        embed.add_field(
-            name="How to Import",
-            value="1. In WoW: `/ib pricelist`\n2. Paste the string below\n3. Click Import",
-            inline=False,
         )
         notice = sale_ends_notice(services)
         if notice:
             embed.add_field(name="Sales in These Prices", value=notice, inline=False)
 
-        attached = add_import_text(embed, "Import String", encoded, "ib_macros.txt")
+        attached = add_code(embed, "/ib pricelist", encoded, "ib_macros.txt")
         await interaction.followup.send(embed=embed, ephemeral=True, **attached)
 
     @app_commands.command(
         name="announce-prices",
-        description="[Admin] Post macro export string in a channel for all advertisers",
+        description="Post the code of the price list for the addon in this channel (admins)",
     )
     @app_commands.checks.cooldown(3, 30.0)
     @app_commands.guild_only()
     async def announce_prices(self, interaction: discord.Interaction):
         if not has_admin_role(interaction.user):
-            await interaction.response.send_message(
-                "Admin role required.", ephemeral=True
-            )
+            await interaction.response.send_message(str(RoleNeeded("Admin")), ephemeral=True)
             return
 
         await interaction.response.defer(ephemeral=True)
 
         # Everybody can read the prices. Announcing them is for who manages the services on the web.
         allowed = await self.bot.shared_api.check_permission(interaction.user.id, "MANAGE_CATALOG")
-        if await refused(interaction, allowed, "The API does not answer. Please try again later."):
+        if await refused(interaction, allowed):
             return
 
         services = await self._for_sale()
         if not services:
-            await interaction.followup.send(
-                "No active services found.", ephemeral=True
-            )
+            await interaction.followup.send(NO_ANSWER if services is None else "Nothing is sold now.", ephemeral=True)
             return
 
         macros = self._build_macro_templates(services)
@@ -163,21 +154,18 @@ class MacroExportCog(BaseCog):
         encoded = addon_code("IBDiscord", payload)
 
         embed = discord.Embed(
-            title="Updated Price List Macros",
-            description=(
-                f"**{len(macros)}** macro templates updated with latest prices.\n\n"
-                "**To import:** In WoW type `/ib pricelist`, paste the string below, click Import."
-            ),
+            title="New Price List for the Addon",
+            description=f"{counted(len(macros), 'macro')}, with the prices of now.",
             color=discord.Color.gold(),
         )
 
         # Post in the current channel (non-ephemeral)
-        attached = add_import_text(embed, "Import String", encoded, "ib_macros.txt")
+        attached = add_code(embed, "/ib pricelist", encoded, "ib_macros.txt")
         await interaction.channel.send(embed=embed, **attached)
 
         notice = sale_ends_notice(services)
         await interaction.followup.send(
-            "Price announcement posted." + (f"\n\n{notice}" if notice else ""), ephemeral=True
+            "The price list is posted." + (f"\n\n{notice}" if notice else ""), ephemeral=True
         )
 
 

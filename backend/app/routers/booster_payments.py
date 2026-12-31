@@ -26,6 +26,7 @@ from app.services.bot_webhook import tell_bot
 from app.services.gold_by_mail import ForTheAddon, LeftOut, payouts_by_mail
 from app.models.audit import AuditAction, AuditLog
 from app.models.user import User
+from app.models.advertiser_payment import AdvertiserPayment
 from app.models.booster_payment import BoosterPayment, PaymentStatus, generate_payment_code, _utc_now_naive
 from app.models.order import Order, OrderBooster, PaymentStatus as OrderPaymentStatus
 from app.models.raid import RaidRun
@@ -1133,6 +1134,8 @@ async def bot_confirm_payment(
         return {"success": False, "error": NO_PAYOUT}
 
     code = payment_code.strip().upper()
+    if await db.scalar(select(AdvertiserPayment.id).where(AdvertiserPayment.payment_code == code, AdvertiserPayment.advertiser_id == user.id)):
+        return {"success": False, "error": "An advertiser confirms theirs in Payouts, on the website", "url": "/advertiser/earnings"}
 
     result = await db.execute(
         select(BoosterPayment)
@@ -1191,7 +1194,7 @@ async def bot_confirm_payment(
 
     return {
         "success": True,
-        "message": "Payout confirmed!",
+        "message": "Payout confirmed",
         "amount": payment.amount,
         "orders_updated": len(order_numbers),
         "all_confirmed": all_confirmed,

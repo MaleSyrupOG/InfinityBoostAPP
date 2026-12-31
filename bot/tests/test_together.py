@@ -62,7 +62,7 @@ async def test_the_payment_tickets_close_together(clock, booster_cog, fake_api, 
     await booster_cog.check_orders_task.coro(booster_cog)
 
     assert clock[0] == 30 and all(ticket.deleted for _, ticket in paid)
-    assert sorted(message.embed.title for message in orders_channel.sent) == [f"Order Available: {number}" for number in NUMBERS]
+    assert sorted(message.embed.title for message in orders_channel.sent) == [f"🎲 Order Available: {number}" for number in NUMBERS]
 
 
 async def test_an_order_without_a_ticket_does_not_wait_for_the_others(clock, booster_cog, fake_api, fake_guild, make_order, orders_channel):
@@ -135,7 +135,7 @@ PAGE = "[its page](https://app.test/lookup?order=WOW-0001)"
 
 @pytest.mark.parametrize("gold, what_now", [(5000, f"{PAGE} says how to pay it."), (0, f"you can follow it on {PAGE}.")], ids=["to pay", "no price"])
 @pytest.mark.parametrize("answer, says", [
-    ({"success": True}, "The admins know it and will write to you."), (None, "Please tell an admin."),
+    ({"success": True}, "The admins know it and will write to you."), (None, "Please tell an admin with `/ticket`."),
 ])
 @pytest.mark.parametrize("error", [full, forbidden, broken])
 async def test_whoever_orders_reads_that_they_have_no_ticket(

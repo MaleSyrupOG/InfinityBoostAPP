@@ -12,8 +12,8 @@ from tests.fakes import FakeChannel, FakeReply, embed_fields, fill, listed_servi
 
 SERVICE = listed_service()
 REASON = "Provide a time within the next 45 days"
-TRY_LATER = "Failed to create order. Please try again later."
-ASK_AN_ADMIN = "Failed to create order. Please try again or contact an admin."
+MAY_EXIST = "The server does not answer, so your order may be made already. Look in `/my-orders` before you order it again."
+MAY_BE_BOOKED = "The server does not answer, so the order may be booked already. Look in `/my-ad-orders` before you book it again."
 # What FastAPI answers to a malformed request: a list for whoever writes the bot.
 MALFORMED = (422, {"detail": [{"loc": ["body", "total_gold"], "msg": "Input should be greater than 0"}]})
 BROKEN = (500, {"detail": "Internal server error (KeyError)"})
@@ -126,7 +126,7 @@ async def test_the_form_says_how_far_ahead_the_time_can_be(config, placeholder, 
     field = (await open_form()).schedule_time.to_component_dict()  # what Discord receives
 
     assert field["placeholder"] == placeholder
-    assert field["label"] == "Preferred date and time (UTC)"
+    assert field["label"] == "Preferred Date and Time (UTC)"
     assert len(field["placeholder"]) <= 100 and len(field["label"]) <= 45  # its limits
 
 
@@ -156,9 +156,9 @@ THRALL = {"character": "Thrall", "realm": "Draenor", "place": "eu:horde"}
 
 @pytest.mark.parametrize("answer, said", [
     ((422, {"detail": REASON}), REASON),
-    (BROKEN, TRY_LATER),
-    (MALFORMED, TRY_LATER),
-    (UNREACHABLE, TRY_LATER),
+    (BROKEN, MAY_EXIST),
+    (MALFORMED, MAY_EXIST),
+    (UNREACHABLE, MAY_EXIST),
 ], ids=["too far", "error", "malformed", "no connection"])
 async def test_the_customer_reads_why_the_time_was_refused(
     answer, said, open_form, backend, interact, tickets_opened,
@@ -181,17 +181,17 @@ async def test_an_accepted_time_is_confirmed_as_before(open_form, backend, inter
 
     message, _ = await send_form(form, interact(), schedule_time="2090-01-01 20:00", **THRALL)
 
-    assert message["embed"].title == "Order Created!"
-    assert embed_fields(message["embed"])["Requested Time"].endswith(" (2090-01-01 20:00 UTC)")
+    assert message["embed"].title == "📦 Order Created"
+    assert embed_fields(message["embed"])["Requested Time"].endswith(" (Jan 1, 2090, 20:00 UTC)")
     assert tickets_opened == ["WOW-0001"]
 
 
 @pytest.mark.parametrize("form, values, general", [
-    (CustomOrderModal, {"service_description": "A raid", **THRALL}, TRY_LATER),
+    (CustomOrderModal, {"service_description": "A raid", **THRALL}, MAY_EXIST),
     (BookOrderModal, {
         "customer_discord_id": "222", "service_description": "A raid", "total_gold": "50000",
         "character_info": "Thrall - Draenor (EU/Horde)",
-    }, ASK_AN_ADMIN),
+    }, MAY_BE_BOOKED),
 ], ids=["custom order", "booked by an advertiser"])
 @pytest.mark.parametrize("answer", [
     (400, {"detail": "Service not found"}), BROKEN, MALFORMED, UNREACHABLE,

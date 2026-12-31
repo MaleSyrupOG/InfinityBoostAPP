@@ -95,7 +95,7 @@ async def test_my_status_says_what_went_back_as_the_page_of_the_order(status_of,
 
 
 @pytest.mark.parametrize("total_gold, reads, next_steps", [
-    (80000, "⏳ Pending Payment", "Wait for payment instructions from staff."),
+    (80000, "⏳ Pending Payment", "Pay it in its ticket: it says which character gets the gold and until when."),
     (0, "⏳ Pending", "The total is 0g: there is no gold to trade now. An admin will review your order."),
 ])
 async def test_an_order_that_was_just_made_asks_only_for_what_there_is_to_pay(total_gold, reads, next_steps):
@@ -156,7 +156,7 @@ async def test_the_names_of_a_big_team_fit_in_the_message(status_of, make_order)
 async def test_the_times_are_in_the_clock_of_the_reader(status_of, make_order, fake_bot, admin_api, run, monkeypatch):  # noqa: F811
     embed = status_of(make_order(scheduled_for=NOON, created_at=NOON))
     # The form of /schedule asks for it in UTC, so that one is there too
-    assert embed_fields(embed)["Requested Time"] == f"<t:{NOON_AT}:f> (2099-12-28 12:00 UTC)"
+    assert embed_fields(embed)["Requested Time"] == f"<t:{NOON_AT}:f> (Dec 28, 2099, 12:00 UTC)"
     assert embed_fields(embed)["Created"] == f"<t:{NOON_AT}:f>" and not embed.footer.text  # a footer shows no local time
 
     admin_api.answers["get", f"/bot/transactions/{NUMBER}"] = (200, {"gold_paid": 5, "total_gold": 5, "transactions": [{
@@ -189,7 +189,7 @@ async def test_the_other_dates_too(fake_bot, interact, api, booster_member, fake
     click = Click(booster_member, guild=fake_guild)
     await CharactersCog.my_character.callback(CharactersCog(fake_bot), click)
     fields = embed_fields(click.said[0]["embed"])
-    assert (fields["Verified At"], fields["Payout Character"]) == (f"<t:{NOON_AT}:f>", "Same as main")
+    assert (fields["Verified At"], fields["Payout Character"]) == (f"<t:{NOON_AT}:f>", "The same one")
 
 
 async def test_a_stage_is_explained_under_its_name(api, customer_member):  # noqa: F811
@@ -200,9 +200,9 @@ async def test_a_stage_is_explained_under_its_name(api, customer_member):  # noq
         booster_name="Ana",
     ))[0] == 200
 
-    fields = embed_fields(customer_member.dms[0]["embed"])
-    assert fields["Current Step"] == "**Preparing**\nGetting character/account ready" and "Status" not in fields
-    assert "Progress (2/7)" in fields
+    said = customer_member.dms[0]["embed"]
+    assert said.title == "⚙️ New Stage: Preparing" and said.description.endswith("\nGetting character/account ready")
+    assert "Progress (2/7)" in embed_fields(said) and "Status" not in embed_fields(said)
 
 
 async def test_the_welcome_names_the_buttons_that_there_are(fake_bot, fake_guild, fake_api):
@@ -273,7 +273,7 @@ async def test_a_booster_without_orders_reads_it(booster_cog, fake_api, fake_gui
     click = Click(booster_member, guild=fake_guild)
     await BoosterCog.my_assigned_orders.callback(booster_cog, click)
 
-    assert click.said[-1]["content"] == "You have no orders yet."
+    assert click.said[-1]["content"].startswith("You have no orders yet. Look in the orders channel")
 
 
 @pytest.mark.parametrize("on_its_way, says", [(5000, "8,125g\n5,000g of it is on its way"), (0, "8,125g")])
@@ -313,10 +313,10 @@ async def test_every_message_of_a_payout_calls_it_a_payout(api, tickets, fake_bo
     labels = [button.item.label for message in messages for button in getattr(message.get("view"), "children", ())]
 
     assert len(texts) >= 7 and [text for text in texts if re.search(r"\bpayments?\b", text, re.I)] == []
-    assert [text for text in texts if CODE in text and "Payout Code" not in text and "confirmed receipt" not in text] == []
-    assert "Confirm Payout Received" in labels
+    assert [text for text in texts if CODE in text and "Payout Code" not in text] == []
+    assert "Confirm Payout" in labels
     stale = next(message["embed"] for message in booster_member.dms if "Awaiting" in message["embed"].title)
-    assert "[Earnings](https://app.test/booster/earnings)" in embed_fields(stale)["Action Required"]
+    assert "[Earnings](https://app.test/booster/earnings)" in embed_fields(stale)["On the Website"]
 
 
 async def test_my_payouts_promises_what_it_shows(api, fake_bot, booster_member, fake_guild):  # noqa: F811
@@ -422,6 +422,7 @@ def open_catalogue(fake_bot, backend, interact):  # noqa: F811
     """/services, until its menu of categories."""
     async def run_it(categories=(200, CATEGORIES), games=1):
         backend.answers["/games"] = (200, [{"id": f"g-{n}", "name": f"Game {n}", "description": ""} for n in range(games)])
+        backend.answers["/marketing/bundles"] = (200, {"bundles": [{"name": "Pack"}]})
         backend.answers["/services/categories"] = lambda asked: backend.asked.append(asked) or categories
         fake_bot.api_client = SimpleNamespace(session=fake_bot.shared_api._session)
         event, edited = interact(data={"values": ["g-1"]}), []
@@ -450,20 +451,20 @@ async def test_the_catalogue_has_the_categories_of_the_web(open_catalogue, backe
     menu = shown["view"].children[0]
 
     assert [(option.label, option.value, str(option.emoji)) for option in menu.options] == [
-        ("Mythic+", "MYTHIC_PLUS", "🔑"), ("Raids", "RAID", "⚔️"), ("Achievements", "ACHIEVEMENT", "🎖️"),
+        ("Mythic+", "MYTHIC_PLUS", "🔑"), ("Raids", "RAID", "⚔️"),  # Achievements has nothing now
         ("Bundles", "BUNDLES", "📦"),
     ]
     assert [{}, {"game_id": "g-0"}, {"game_id": "g-1"}][games] in backend.asked
-    event.data = {"values": ["ACHIEVEMENT"]}
+    event.data = {"values": ["RAID"]}
     await menu.callback(event)
-    assert edited[-1]["embed"].title == "🎖️ Achievements"
+    assert edited[-1]["embed"].title == "⚔️ Raids"
 
 
 @pytest.mark.parametrize("games", [1, 2])
 async def test_a_catalogue_that_cannot_be_read_says_so(open_catalogue, backend, games):  # noqa: F811
     shown, *_ = await open_catalogue(categories=(500, {}), games=games)
 
-    said = "The services could not be read. Please try again later."
+    said = "The server does not answer. Try again, or use the website."
     assert shown == (said if games == 1 else {"content": said, "embed": None, "view": None})
     # Discord waits three seconds for the first answer, and the API can take more
     assert [one for one in backend.asked if isinstance(one, str) or one == {"game_id": f"g-{games - 1}"}] == [
@@ -584,12 +585,11 @@ async def test_no_message_shows_a_word_of_the_program(api, fake_guild, run, admi
     monkeypatch.setattr(Config, "SLA_ALERT_CHANNEL_ID", 60)
     alerts = fake_guild.add_channel(FakeChannel(60, "alerts"))
     await ask(webhook_handlers.handle_stuck_order, order_number=NUMBER, status="in_progress", hours_stuck=30, service_name="M+")
-    await ask(webhook_handlers.handle_recovery_scan, flagged_count=3, breakdown={"in_progress": 2, "rolling": 1})
+    await ask(webhook_handlers.handle_recovery_scan, flagged_count=3, breakdown={"in_progress": 2, "rolling": 1}, message="3 orders have not moved")
 
     stuck, scan = [message.embed for message in alerts.sent]
-    assert "**In Progress**" in stuck.description and embed_fields(stuck)["Status"] == "🎮 In Progress"
-    assert embed_fields(scan) == {"Total Flagged": "3", "In Progress": "2", "Rolling": "1"}
-    assert scan.footer.text == "Review flagged orders in the admin panel"
+    assert "**In Progress** for too long. Its stage has not changed." in stuck.description
+    assert embed_fields(scan) == {"In Progress": "2", "Rolling": "1", "On the Website": "[All Orders](https://app.test/admin/orders)"}
 
 
 async def test_the_applications_say_what_somebody_does_with_its_name(run, admin_api):  # noqa: F811

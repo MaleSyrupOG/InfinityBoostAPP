@@ -24,7 +24,7 @@ async def test_the_booster_named_before_the_payment_is_told_the_whole_pay(
     fake_api.responses["list_orders"] = lambda **query: [order] if query.get("status") == "confirmed" else []
     fake_api.responses["get_order"] = {**order, "status": "in_progress"}
     await booster_cog.check_orders_task.coro(booster_cog)
-    ready = next(m["embed"] for m in booster_member.dms if m["embed"].title.endswith("Order Ready to Start!"))
+    ready = next(m["embed"] for m in booster_member.dms if m["embed"].title.endswith("Order Ready to Start"))
     assert _field(ready, "Your Payout") == "65,000g"
 
 
@@ -86,9 +86,9 @@ async def test_the_status_board_says_the_price(
 
 @PRICES
 def test_the_invitation_to_a_team_says_the_price(order, text):
-    team = {"order_number": "WOW-0001", "order": {**order, "payout_per_booster": 16250}}
+    team = {"order_number": "WOW-0001", "order": {**order, "payout_per_booster": 16250, "region": "eu", "faction": "horde", "required_boosters": 4}}
     embed = _build_invite_embed(team, {"plays": "healer", "invitation_expires_at": None})
-    assert _field(embed, "Total") == text and _field(embed, "Your Payout") == "16,250g"
+    assert _field(embed, "Total") == text and _field(embed, "Your Payout") == "16,250g each"
 
 
 def test_the_roll_message_of_an_order_paid_with_balance(make_order):

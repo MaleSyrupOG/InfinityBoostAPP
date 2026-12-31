@@ -5,13 +5,13 @@ from unittest.mock import AsyncMock
 import pytest
 
 from cogs.orders import OrdersCog
-from cogs.services import ServiceCategoryView, ServicesCog
+from cogs.services import BUNDLES, ServiceCategoryView, ServicesCog
 from tests.fakes import CATEGORIES, embed_fields, listed_service
 from tests.test_sales import LONG_NAME, ON_SALE, WEEKEND, open_menu, sells  # noqa: F401  fixtures
 from tests.test_schedule import THRALL, backend, interact, open_form, send_form, tickets_opened  # noqa: F401  fixtures
 
 both_commands = pytest.mark.parametrize("command", [OrdersCog.create_order, OrdersCog.schedule_boost])
-FOOTER = "Use /order to place an order"
+FOOTER = "Use /order to order"
 DISCOUNT = "If your loyalty tier has a discount, it comes off when you order"
 WHOLE_TEAM = "Team prices are for the whole team"
 
@@ -25,7 +25,7 @@ def catalogue(fake_bot):
         async def edit_message(*, embed, view):
             shown.append(embed)
 
-        await ServiceCategoryView(ServicesCog(fake_bot), CATEGORIES).children[0].callback(
+        await ServiceCategoryView(ServicesCog(fake_bot), [*CATEGORIES, BUNDLES]).children[0].callback(
             SimpleNamespace(data={"values": [category]}, response=AsyncMock(), edit_original_response=edit_message)
         )
         return shown[0]

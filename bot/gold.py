@@ -9,6 +9,7 @@ import discord
 
 from config import Config
 from looks import Question
+from pages import link
 from paid_to_advertiser import named, who_has_it
 from raid_embed import your_seat
 from validation import as_text
@@ -167,7 +168,7 @@ def ask_for_code(gold: dict, sent: dict) -> discord.Embed:
     embed.add_field(name="Gold", value=money, inline=False)
     if gold["gold_paid"]:
         embed.add_field(name="Written Down Already", value=f"{gold['gold_paid']:,}g", inline=True)
-    embed.add_field(name="Code of the Order", value=f"`{gold['code']}`", inline=True)
+    embed.add_field(name="Payment Code", value=f"`{gold['code']}`", inline=True)
     return embed
 
 
@@ -186,12 +187,12 @@ async def write_down(interaction: discord.Interaction, api, gold: dict, sent: di
     result = await api.create_transaction(sent)
     if not result:  # it can have been saved, with an answer that did not arrive
         await interaction.followup.send(
-            f"The API did not answer, so the gold may be written down already. See `/admin payments` of order **{number}** before you "
+            f"The server does not answer, so the gold may be written down already. See `/admin payments` of order **{number}** before you "
             "try again.", ephemeral=True,
         )
         return True
     if "error" in result:
-        page = f"\n[Advertiser Payouts]({Config.FRONTEND_URL}/admin/payments/advertiser#gold-with-advertisers)" if any(
+        page = f"\n{link('/admin/payments/advertiser#gold-with-advertisers')}" if any(
             name in result["error"] for name in ONLY_ON_THE_WEB) else ""
         why, is_over = refusal(result["error"])
         await interaction.followup.send(why + page, ephemeral=True)
@@ -209,11 +210,11 @@ async def write_down(interaction: discord.Interaction, api, gold: dict, sent: di
     elif late:
         text = f"Order **{number}** stays cancelled. **Do not give anything back yet: {result['with_advertiser']:,}g is still with {name}.**"
     elif result.get("fully_paid"):
-        text = "Payment fully confirmed! The seat is reserved." if gold.get("seat") else "Payment fully confirmed! Order is ready for boosting."
+        text = "It is paid in full, and " + ("the seat is reserved." if gold.get("seat") else "a booster can do the order.")
     elif order:
-        text = f"Partial hand-over recorded. {result['with_advertiser'] - order['keep']:,}g is left."
+        text = f"Part of the payment is written down. {result['with_advertiser'] - order['keep']:,}g is left to hand over."
     else:
-        text = f"Partial payment recorded. {result['total_gold'] - result['gold_paid']:,}g remaining."
+        text = f"Part of the payment is written down. {result['total_gold'] - result['gold_paid']:,}g is left to pay."
     embed = whose("Gold Written Down" if late else "Payment Recorded", gold, text)
     embed.color = discord.Color.green()
     embed.add_field(name="Order", value=number, inline=True)
@@ -229,13 +230,13 @@ async def write_down(interaction: discord.Interaction, api, gold: dict, sent: di
     embed.add_field(name="Received By", value=as_text(f"{sent['character_received']}-{sent['realm_received']}"), inline=True)
     embed.add_field(name="Method", value=sent["payment_method"].title(), inline=True)
     embed.add_field(
-        name="Code", inline=True,
+        name="Payment Code", inline=True,
         value="It is the one of the order" if not sent["without_code"]
         else f"It came without one. {'`/admin payments`' if late else 'The history of the order'} says it",
     )
     embed.add_field(name="Transaction ID", value=result["transaction_id"][:8], inline=True)
     if sent.get("total_gold") is not None:
-        embed.add_field(name="Price Override", value=f"Total changed to {sent['total_gold']:,}g", inline=False)
+        embed.add_field(name="Total", value=f"Changed to {sent['total_gold']:,}g", inline=False)
     await interaction.followup.send(embed=embed, ephemeral=True)
     return True
 
@@ -302,8 +303,8 @@ class GiverView(OnceView):
         self.stop()
 
 
-class CodeModal(discord.ui.Modal, title="Code of the payment"):
-    code = discord.ui.TextInput(label="Code that came with the gold", placeholder="PAY-…", max_length=64)
+class CodeModal(discord.ui.Modal, title="Payment Code"):
+    code = discord.ui.TextInput(label="The Code That Came With the Gold", placeholder="PAY-…", max_length=64)
 
     def __init__(self, view: "CodeView"):
         super().__init__(timeout=600)
@@ -345,7 +346,7 @@ def nothing_to_return(gold: dict) -> str | None:
     if gold["status"] != "cancelled" and not is_part:
         return (
             "Only the gold of a cancelled order is given back here, and this one is not cancelled. The gold that a dispute gave back is written "
-            f"down on the website, in [Refunds to Send]({Config.FRONTEND_URL}/admin/payments/transactions?refund={gold['order_number']})."
+            f"down in Refunds to Send, in {link('/admin/payments/transactions?refund=' + gold['order_number'])} on the website."
         )
     if who := who_has_it(gold):
         return (
@@ -394,10 +395,10 @@ class ReturnView(OnceView):
             await interaction.followup.send(answer["error"], ephemeral=True)
             return False
         await interaction.followup.send(
-            f"The code of the return of order **{self.number}** is `{answer['code']}`. Give it to the customer in private: it is only "
-            f"shown now, and it ends in 24 hours. They confirm it with `/my-status {self.number}`, or on "
+            f"The refund code of order **{self.number}** is `{answer['code']}`. Give it to the customer in private: it is only "
+            f"shown now, and it ends in 24 hours. They confirm it with `/my-status {self.number}`, or in "
             f"[the page of the order]({Config.FRONTEND_URL}/lookup?order={self.number})." if answer
-            else "The API does not answer. See how the order is with `/admin refund` before you try again.",
+            else "The server does not answer, so it may be written down already. See how the order is with `/admin refund` before you try again.",
             ephemeral=True,
         )
         return True

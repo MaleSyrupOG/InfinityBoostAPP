@@ -127,27 +127,27 @@ class UtilitiesCog(BaseCog):
 
         try:
             embed = discord.Embed(
-                title="Welcome to Infinity Boost!",
-                description=f"Hey **{as_text(member.display_name)}**, welcome to our community!",
+                title="Welcome to Infinity Boost",
+                description=f"Hello **{as_text(member.display_name)}**, this is how to start.",
                 color=discord.Color.gold()
             )
 
             embed.add_field(
                 name="Getting Started",
                 value=(
-                    "**1.** Browse our services with `/services`\n"
-                    "**2.** Use `/order`, or click **Browse Services** or **Custom Order**, to place an order\n"
-                    "**3.** Check your order status with `/my-status`\n"
-                    "**4.** View your loyalty profile with `/profile`"
+                    "**1.** See what we sell with `/services`\n"
+                    "**2.** Order with `/order`, or with **Browse Services** or **Custom Order**\n"
+                    "**3.** See how your order goes with `/my-status`\n"
+                    "**4.** See your loyalty tier with `/profile`"
                 ),
                 inline=False
             )
 
             reward = await self.api.get_friend_reward()
             embed.add_field(
-                name="Customer Benefits",
+                name="What You Get",
                 value=(
-                    "**Loyalty Tiers:** Earn discounts as you order more!"
+                    "**Loyalty Tiers:** The more you order, the higher your discount."
                     + (f"\n**Bring a Friend:** Use `/referral` to get your code: {reward}" if reward else "")
                 ),
                 inline=False
@@ -155,11 +155,10 @@ class UtilitiesCog(BaseCog):
 
             embed.add_field(
                 name="Need Help?",
-                value="Use `/ticket` to create a support ticket and our team will assist you!",
+                value="Open a ticket with `/ticket`: an admin or a booster answers you there.",
                 inline=False
             )
 
-            embed.set_footer(text="Thank you for choosing us!")
             embed.set_thumbnail(url=member.guild.icon.url if member.guild.icon else None)
 
             await member.send(embed=embed)
@@ -307,7 +306,7 @@ class UtilitiesCog(BaseCog):
 
     # ==================== MANUAL COMMANDS ====================
 
-    @app_commands.command(name="report", description="Generate a performance report")
+    @app_commands.command(name="report", description="Post how many orders there are, for everybody in this channel")
     @app_commands.guild_only()
     @app_commands.default_permissions(administrator=True)
     @is_administrator()
@@ -317,11 +316,11 @@ class UtilitiesCog(BaseCog):
         await interaction.response.defer()
 
         stats = await self.api.order_stats(interaction.user.id)
-        if await refused(interaction, stats, "The orders could not be read. Please try again later.", public=True):
+        if await refused(interaction, stats, public=True):
             return
 
         embed = discord.Embed(
-            title="Performance Report",
+            title="Report of the Orders",
             color=discord.Color.gold(),
             timestamp=datetime.now(timezone.utc)
         )
@@ -331,16 +330,16 @@ class UtilitiesCog(BaseCog):
 
         # Log action
         await self.log_action(
-            "Report Generated",
+            "Report Posted",
             interaction.user,
-            "Manual performance report generated",
+            "The report of the orders was posted in a channel",
             color=discord.Color.blue()
         )
 
 
     # ==================== RECRUITMENT ====================
 
-    @app_commands.command(name="recruit", description="Get a recruitment message you can copy-paste anywhere")
+    @app_commands.command(name="recruit", description="Get a message to look for boosters, advertisers or customers, to paste anywhere")
     @app_commands.choices(target=[
         app_commands.Choice(name="Boosters", value="booster"),
         app_commands.Choice(name="Advertisers", value="advertiser"),
@@ -352,6 +351,8 @@ class UtilitiesCog(BaseCog):
         await interaction.response.defer(ephemeral=True)
         rates = await self.api.get_advertiser_rates() if target.value == "advertiser" else ""
         share = await self.api.get_booster_rate() if target.value == "booster" else ""
+        sold = ", ".join(one["name"] for one in await self.api.fetch_categories() or ()) if target.value != "advertiser" else ""
+        what_we_sell = f"- {sold}\n" if sold else ""
 
         def links(page: str) -> str:
             return f"{Config.FRONTEND_URL}/{page}\nDiscord: {Config.DISCORD_INVITE_URL}"
@@ -363,7 +364,7 @@ class UtilitiesCog(BaseCog):
                 f"- **{share or 'A part'} of the price** of every order\n"
                 "- Tracked orders, verified payouts (payout codes, no trust trading)\n"
                 "- Set your own hours, pick from a queue\n"
-                "- M+, PvP, Leveling, Achievements\n\n"
+                f"{what_we_sell}\n"
                 f"Apply: {links('join-team?as=booster')}"
             ),
             "advertiser": (
@@ -377,8 +378,8 @@ class UtilitiesCog(BaseCog):
             ),
             "customer": (
                 "**Infinity Boost — WoW Boosting, Gold Only**\n\n"
-                "Professional boosting services paid with in-game gold. No real money.\n\n"
-                "- M+ 10-20 Timed | PvP Rating 1600-2100 | Leveling | Achievements\n"
+                "Professional boosting services paid with the gold of the game. No real money.\n\n"
+                f"{what_we_sell}"
                 "- Tracked orders with live progress\n"
                 "- Verified boosters with ratings\n"
                 "- Dispute protection if anything goes wrong\n\n"

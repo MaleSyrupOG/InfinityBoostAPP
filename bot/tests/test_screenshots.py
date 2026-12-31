@@ -163,7 +163,7 @@ async def test_the_picture_goes_to_the_ticket_and_the_customer_is_called(backend
     (message,) = ticket.sent
     name, content = _file(message.sent_with)
     assert content == PICTURE and message.embed.image.url == f"attachment://{name}"
-    assert "Last boss" in message.embed.description and embed_fields(message.embed) == {"Order": NUMBER, "Uploaded by": "Ana"}
+    assert "Last boss" in message.embed.description and embed_fields(message.embed) == {"Order": NUMBER, "Uploaded By": "Ana"}
     assert message.content == customer_member.mention
     assert [user.id for user in message.sent_with["allowed_mentions"].users] == [222]
     assert customer_member.dms == []  # never both
@@ -505,7 +505,7 @@ def attachment(content=PICTURE, size=None, error=None):
 
 
 async def test_the_picture_of_an_update_reaches_the_api(progress, backend, ticket):
-    assert await progress(attachment()) == f"Progress update posted for order {NUMBER}!"
+    assert await progress(attachment()) == f"Your progress update of order **{NUMBER}** is posted."
 
     (path, body), = backend.posted
     assert path == f"/bot/orders/{NUMBER}/progress/picture"

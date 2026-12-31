@@ -156,10 +156,10 @@ THE_ORDER, NO_ORDER = object(), (404, {"detail": "Order not found"})
 
 
 @pytest.mark.parametrize("first, says", [
-    (THE_ORDER, "This command can only be used in an order ticket channel."),
-    (NO_ORDER, "This command can only be used in an order ticket channel."),  # the new database has not come to this number
-    (DOWN, "Could not reach the server. Try again or use the website."),
-    ((500, {"detail": "Internal error"}), "Could not reach the server. Try again or use the website."),
+    (THE_ORDER, "Use this command in the ticket of an order."),
+    (NO_ORDER, "Use this command in the ticket of an order."),  # the new database has not come to this number
+    (DOWN, "The server does not answer. Try again, or use the website."),
+    ((500, {"detail": "Internal error"}), "The server does not answer. Try again, or use the website."),
 ], ids=["another order has its number", "no order has its number", "the API does not answer at first", "the API fails at first"])
 @pytest.mark.parametrize("name", ["invite", "remove", "leader", "start", "leave"])
 async def test_a_command_of_a_team_does_nothing_in_the_old_ticket(

@@ -106,6 +106,7 @@ def make_order():
             "status": "rolling",
             "service_name": "Mythic+ 10",
             "region": "eu",
+            "faction": "horde",
             "total_gold": 100000,
             "gold_paid": 100000,
             "character_name": "Thrall",

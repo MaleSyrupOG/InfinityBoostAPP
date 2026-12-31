@@ -390,7 +390,7 @@ async def test_if_the_api_does_not_answer_there_is_no_form(run, api):
     api.fails = True
     page = await run()
 
-    assert page.said == ["We couldn't load your applications. Please try again later."] and page.view is None
+    assert page.said == ["We couldn't load your applications. The server does not answer. Try again, or use the website."] and page.view is None
 
 
 # ----------------------------------------------------------------------------------------------- what the API refuses
