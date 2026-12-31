@@ -456,6 +456,8 @@ class OrderDetailResponse(OrderOwnerResponse):
     order_boosters: list[OrderBoosterResponse] = []
     hand_over: HandOver | None = None
     gold_to_give: int = 0  # a dispute gave it back, and nobody has written it down as given (dispute_refunds.gold_to_give)
+    open_dispute_id: UUID | None = None  # an admin opens one for its customer only if it has none
+    customer_is_deleted: bool = False  # nobody hears of one then
 
 
 class OrderListEntry(OrderOwnerResponse):

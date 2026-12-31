@@ -2347,7 +2347,11 @@ async def check_advertiser_collects():
 
 
 async def check_code_of_an_advertiser():
-    """The code of an advertiser is confirmed on the website: /confirm-payout says where, and that page takes it."""
+    """An advertiser reads in private that their gold was sent, with the code. It is confirmed on the website: /confirm-payout says where, and
+    that page takes it."""
+    from webhook_handlers import handle_advertiser_payout_sent
+
+    account = FakeMember(900000000000000003, "Local Advertiser")
     async with web_client() as web:
         (boss, _), (seller, _) = [await sign_in(web, one) for one in ("admin", "advertiser")]
 
@@ -2359,12 +2363,26 @@ async def check_code_of_an_advertiser():
         owed = next(one for one in (await call(boss, "GET", "/admin/advertiser-earnings"))["advertisers"] if one["discord_username"] == "Local Advertiser")
         assert owed["waiting"] > 0, owed
         payout = await call(boss, "POST", "/advertiser-payments/initiate", advertiser_id=owed["id"], amount=owed["waiting"])
+        assert not await told_by("advertiser-payout-sent", payment_code=payout["payment_code"])  # nobody has sent it yet
         await call(boss, "POST", f"/advertiser-payments/{payout['id']}/mark-sent")
+        async with asyncio.timeout(10):
+            while not (sent := await told_by("advertiser-payout-sent", payment_code=payout["payment_code"])):
+                await asyncio.sleep(0.25)
+        assert [body["discord_id"] for body in sent] == [str(account.id)], sent
+        with patch.object(bot, "fetch_user", FakeGuild([], [account]).fetch_member):
+            answer = await handle_advertiser_payout_sent(SimpleNamespace(
+                headers={"X-Bot-Key": Config.BOT_API_KEY}, json=AsyncMock(return_value=sent[0])))
+        assert answer.status == 200 and b'"delivered": true' in answer.body, answer.body
+        private = {field.name: field.value for field in account.dms[0]["embed"].fields}
+        assert (private["Amount"], private["Payout Code"]) == (f"{owed['waiting']:,}g", f"`{payout['payment_code']}`"), private
+        bell = (await call(seller, "GET", "/notifications"))["notifications"]
+        told = [one for one in bell if one["title"] == "Payout Sent"]
+        assert told[0]["url"] == "/advertiser/earnings" and payout["payment_code"] not in str(bell), told
         said = (await invoke("confirm-payout", "advertiser", payout["payment_code"])).followup.send.call_args.kwargs["embed"]
         assert said.description == "An advertiser confirms theirs in Payouts, on the website" and {field.name: field.value for field in said.fields} == {
             "On the Website": f"[Payouts]({Config.FRONTEND_URL}/advertiser/earnings)"}, said.to_dict()
         assert (await call(seller, "POST", "/advertiser-payments/confirm", payment_code=payout["payment_code"]))["amount"] == owed["waiting"]
-    print("OK The code of an advertiser: Discord says where it is confirmed, and that page takes it")
+    print("OK The payout of an advertiser: they get its code in private when the gold was sent, and confirm it on the website")
 
 
 async def check_permissions():
@@ -2736,6 +2754,7 @@ async def check_dispute_with_balance():
                 boss, "POST", "/operations/disputes", order_id=order["id"], category="timing", subject="Nobody came", description="They have waited for two days",
             )
             theirs = f"/disputes?dispute={dispute['id']}"
+            assert (await call(boss, "GET", f"/orders/{order['id']}"))["open_dispute_id"] == dispute["id"]  # what its button opens there from now on
             assert dispute["id"] in [one["id"] for one in (await call(owner, "GET", "/operations/disputes/my"))["disputes"]]
             read, by_an_admin = [await call(who, "GET", f"/operations/disputes/{dispute['id']}") for who in (owner, boss)]
             assert read["opened_by"] is None and by_an_admin["opened_by"]["name"] == "Local Admin", (read, by_an_admin)
@@ -2749,7 +2768,8 @@ async def check_dispute_with_balance():
             assert listed["gives_back"] == {"gold": gold, "balance": part, "is_cancelled": False}, listed
             solved = await call(boss, "POST", f"/operations/disputes/{dispute['id']}/resolve", resolution_type="full_refund", resolution_notes="They are right about it")
             assert solved["refund_amount"] == gold + part and await balance() == before, solved
-            assert (await call(boss, "GET", f"/orders/{order['id']}"))["gold_to_give"] == gold  # until an admin writes it down there
+            its_page = await call(boss, "GET", f"/orders/{order['id']}")
+            assert (its_page["gold_to_give"], its_page["open_dispute_id"]) == (gold, None), its_page  # until an admin writes it down there
             assert await to_give(number) == ("by_hand", gold)  # or in Transactions
             told, = await told_by("dispute-resolved", order_number=number)
             assert f"An admin gives you {gold:,}g in the game. {part:,}g of balance is in your account again." in told["for_customer"], told

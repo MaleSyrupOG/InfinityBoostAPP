@@ -24,6 +24,7 @@ from app.permissions import discord_admin, discord_permission, refuse_to_pay_one
 from app.services.audit_service import log_audit_event
 from app.services.bot_webhook import tell_bot
 from app.services.gold_by_mail import MOST_OPENED, ForTheAddon, LeftOut, payouts_by_mail
+from app.services.payout_notices import tell_payout_sent, who_has_the_gold
 from app.models.audit import AuditAction, AuditLog
 from app.models.user import User
 from app.models.advertiser_payment import AdvertiserPayment
@@ -286,22 +287,26 @@ async def _refresh_payout_views(*discord_ids: str | None):
 OF_A_TEAM = (Order.required_boosters > 1, Order.takes_a_booster)
 
 
-async def tell_sent(db: AsyncSession, payment: BoosterPayment, tasks: BackgroundTasks, *admins: User) -> None:
-    """After the commit: the gold was sent, or its receipt has another code. The booster reads the code in Discord with the
+async def tell_sent(
+    db: AsyncSession, payment: BoosterPayment, tasks: BackgroundTasks, *admins: User, has_new_code: bool = False,
+    went_out: datetime | None = None,
+) -> None:
+    """After the commit: the gold was sent, or its receipt has another code (has_new_code). The booster reads the code in Discord with the
     button that confirms it, which works from now on. While an admin only prepares the payout, just the web shows it. `admins`: whose
-    pages have changed too."""
+    pages have changed too. `went_out`: see who_has_the_gold."""
     tasks.add_task(_refresh_payout_views, payment.booster.discord_id, *(admin.discord_id for admin in admins))
-    ids = payout_order_ids(payment)
-    teams = await db.scalars(select(Order.order_number).where(*OF_A_TEAM, Order.id.in_(ids)).order_by(Order.order_number))
-    tasks.add_task(tell_bot, "payment-initiated", {
-        "booster_discord_id": payment.booster.discord_id,
-        "amount": payment.amount,
-        "payment_code": payment.payment_code,
-        "payment_id": str(payment.id),
-        "order_numbers": what_it_pays(sorted((await names_of(db, ids)).values())),
-        "team_orders": list(teams),
-    })
-    await db.commit()
+    try:
+        async with db.begin_nested():
+            tickets = {"team_orders": list(await db.scalars(
+                select(Order.order_number).where(*OF_A_TEAM, Order.id.in_(payout_order_ids(payment))).order_by(Order.order_number)))}
+    except Exception:  # a whole team would read the code in its ticket, so it is in none
+        logger.warning("Could not read which orders of a payout are of a team", exc_info=True)
+        tickets = {"order_numbers": []}
+    await tell_payout_sent(
+        db, payment, payment.booster, tasks, webhook="payment-initiated", page=("/booster/earnings", "Earnings"), has_new_code=has_new_code,
+        went_out=went_out, in_a_ticket=", and in the ticket of the order if it is still open",
+        booster_discord_id=payment.booster.discord_id, payment_id=str(payment.id), **tickets,
+    )
 
 
 # Whoever it is not for reads the same as for a code that nobody has.
@@ -540,7 +545,7 @@ async def renew_expired_code(
         ip_address=whose_address(request),
     )
     await db.commit()
-    await tell_sent(db, payment, background_tasks, admin)
+    await tell_sent(db, payment, background_tasks, admin, has_new_code=True)
     return {"payment_code": payment.payment_code, "expires_at": payment.expires_at}
 
 
@@ -1304,6 +1309,7 @@ async def bot_get_pending_payments(
                 # Discord shows it only to them. One that has expired is of no use: an admin renews it.
                 "payment_code": None if p in expired else p.payment_code,
                 "order_numbers": what_it_pays([names[one] for one in order_ids[p.id] if one in names]),
+                "character": await who_has_the_gold(db, p, user) if p.sent_at else None,
             }
             for p in payments
         ]

@@ -22,7 +22,7 @@ from sqlalchemy import select
 from app.models.notification import Notification, NotificationType
 from app.models.operations import Dispute, DisputeCategory, DisputeStatus
 from app.models.order import CUSTOM_REQUEST, OrderStatus
-from app.models.user import User
+from app.models.user import User, UserRole
 from tests.test_dispute_refunds import paid_with, part, solve  # noqa: F401  fixtures
 from tests.test_friend_reward import account, bought, web  # noqa: F401  fixtures
 from tests.test_rates_and_rewards import saved  # noqa: F401  the tiers as the migrations save them
@@ -251,6 +251,42 @@ async def test_a_dispute_that_an_admin_opened_for_them_is_offered_too(account, b
     again = await web(eva, "POST", "/operations/disputes", json={
         "order_id": str(order.id), "category": "timing", "subject": "Late", "description": "It took two days"})
     assert (again.status_code, again.json()["detail"]) == (409, "You have a dispute open about this order already. Add to it in My Disputes.")
+
+
+@pytest.mark.parametrize("opens", ["the customer", "an admin"])
+async def test_the_page_of_an_order_tells_an_admin_which_dispute_it_has_open(opens, account, bought, web, admin_client, db_session):  # noqa: F811
+    """Whoever manages the orders opens one for its customer there, or goes to the one that there is. Nobody else reads it with the order."""
+    eva, bea = await account("Eva"), await account("Bea", role=UserRole.BOOSTER, roles=["customer", "booster"])
+    order, other = await bought(eva, status=OrderStatus.IN_PROGRESS, booster_id=bea.id), await bought(eva, status=OrderStatus.COMPLETED)
+    asks = {"json": {"order_id": str(order.id), "category": "timing", "subject": "Late", "description": "It took two days"}}
+
+    async def read() -> list:
+        return [(await admin_client.get(f"/orders/{one.id}")).json()["open_dispute_id"] for one in (order, other)]
+
+    assert await read() == [None, None]
+    made = await (web(eva, "POST", "/operations/disputes", **asks) if opens == "the customer" else admin_client.post("/operations/disputes", **asks))
+    dispute = made.json()["id"]
+    assert await read() == [dispute, None]
+    for who in (eva, bea):
+        assert "open_dispute_id" not in (await web(who, "GET", f"/orders/{order.id}")).json()
+
+    solved = await admin_client.post(f"/operations/disputes/{dispute}/resolve", json={
+        "resolution_type": "no_action", "resolution_notes": "They have what they bought"})
+    assert solved.status_code == 200 and await read() == [None, None]
+
+
+async def test_the_page_of_an_order_tells_an_admin_that_its_customer_is_gone(account, bought, admin_client, db_session):  # noqa: F811
+    """A dispute that they open for one is told to nobody."""
+    eva = await account("Eva")
+    order = await bought(eva, status=OrderStatus.COMPLETED)
+
+    async def is_gone() -> bool:
+        return (await admin_client.get(f"/orders/{order.id}")).json()["customer_is_deleted"]
+
+    assert await is_gone() is False
+    eva.deleted_at = datetime(2026, 12, 30, 10)  # as the account that keeps its orders (services/accounts.py)
+    await db_session.commit()
+    assert await is_gone() is True
 
 
 async def test_their_disputes_come_in_pages(account, bought, web, db_session):  # noqa: F811

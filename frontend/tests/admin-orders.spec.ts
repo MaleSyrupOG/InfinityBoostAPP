@@ -2,7 +2,9 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { stateOf } from '../src/utils/status';
 import { ADMIN, LONG, dispute, manyOfEach, nothingYet, order } from './panel-lists-data';
-import { SCREENS, fitsTheScreen, open } from './shop';
+import { SCREENS, fitsTheScreen, isOnTheScreen, open } from './shop';
+
+declare const Buffer: { from(text: string): any };
 
 /** The orders as the admins see and change them: the page of one with its buttons, its forms and its questions, the lists, the disputes, the time
  *  limits and Command Center. One look and one name for each thing. The API is mocked. */
@@ -252,7 +254,7 @@ test('Partly Done asks before it ends an order, as Complete does', async ({ page
 
 for (const [name, opener, values, saves] of [
   ['Reject Payment', 'Reject Payment', PAYS, 'Reject Payment'], ['Change Status', 'Change Status', { status: 'confirmed' }, 'Change Status'], ['Change Boosters Needed', 'Change Boosters Needed', { status: 'confirmed' }, 'Save'],
-  ['Partly Done', 'Partly Done', DOING, 'Save'], ['Reassign Booster', 'Reassign Booster', DOING, 'Reassign Booster'],
+  ['Partly Done', 'Partly Done', DOING, 'Save'], ['Reassign Booster', 'Reassign Booster', DOING, 'Reassign Booster'], ['Open a Dispute', 'Open a Dispute', DOING, 'Open Dispute'],
 ] as const) {
   test(`the form of ${name} has one Cancel, next to the button that sends, and each box has its name`, async ({ page }) => {
     await onPage(page, values);
@@ -352,6 +354,179 @@ test('the pages of the orders have only the three buttons of the design', () => 
 
   expect(files.length).toBeGreaterThan(30);
   expect(files.filter((name) => /\bbg-(green|red|blue|yellow|orange|purple|gray)-(600|700)\b[^'"`]*\bhover:bg-|\bhover:bg-(green|red|blue|yellow|orange|purple|gray)-(600|700)\b/.test(readFileSync(name, 'utf8')))).toEqual([]);
+});
+
+// ------------------------------------------------------------------------------------- a dispute for its customer
+
+const OPENS = 'POST /operations/disputes';
+const files = (...names: string[]) => names.map((name) => ({ name, mimeType: name.endsWith('.txt') ? 'text/plain' : 'image/png', buffer: Buffer.from('png') }));
+/** The page of an order that answers with a dispute from the moment that one is opened. `refuses`: why each of the first files is not taken. */
+const untilItHasOne = async (page: Page, values: object, more: object = {}, refuses: string[] = []) => {
+  let opened: string | null = null;
+  const evidence: string[] = [];
+  const { asked } = await onPage(page, values, {
+    [`/orders/${ONE.id}`]: () => ({ json: { ...order(1, values), open_dispute_id: opened } }),
+    [OPENS]: () => { opened = 'dispute-9'; return { json: { message: 'Dispute created', id: 'dispute-9', status: 'open', discord_channel_id: '1' } }; },
+    '/operations/disputes/dispute-9': { ...dispute(9, 'open'), customer: { id: 'user-1', name: 'Leo' }, description: 'Nobody came', evidence: [], context: null }, ...more,
+  });
+  // A file is no JSON, which is what the other answers read
+  await page.route((url) => url.port === '8000' && url.pathname === '/operations/disputes/dispute-9/evidence', async (route) => {
+    evidence.push(/filename="([^"]+)"/.exec(route.request().postData() ?? '')?.[1] ?? '');
+    const why = refuses.shift();
+    await route.fulfill(why ? { status: 400, json: { detail: why } } : { json: { id: 'e-1' } });
+  });
+  return { asked, evidence };
+};
+const writes = async (page: Page) => {
+  await button(page, 'Open a Dispute').click();
+  await form(page).getByLabel('Category').selectOption('Timing');
+  await form(page).getByLabel('Subject').fill('It is late');
+  await form(page).getByLabel('Description').fill('They have waited for two days');
+};
+const notice = (page: Page, title: string) => page.locator('[data-sonner-toast]').filter({ hasText: title });
+
+for (const [name, values] of [['an order that is being done', DOING], ['a seat of a raid run', { status: 'completed', seat: seat({ run_status: 'completed' }) }]] as const) {
+  for (const [size, viewport] of Object.entries({ ...SCREENS, 'a tablet': { width: 768, height: 1024 } })) {
+    test(`an admin opens a dispute for the customer of ${name} from its page, on ${size}`, async ({ page }) => {
+      await page.setViewportSize(viewport);
+      const { asked, evidence } = await untilItHasOne(page, values), long = `${'a-long-name-of-a-picture-'.repeat(5)}.png`;
+      await button(page, 'Open a Dispute').click();
+
+      await expect(form(page).getByRole('heading', { level: 2 })).toHaveText('Open a Dispute');
+      await expect(form(page)).toContainText('Leo is told. They read everything you write here in My Disputes, and can add pictures or files. The dispute also gets a Discord ticket for them, the boosters of the order and the admins.');
+      await expect(form(page)).toContainText('Still to choose: Category, Subject, Description');
+      await expect(form(page).getByLabel('Category').locator('option')).toHaveText([
+        'Choose the category', 'Service Quality', 'Wrong Service', 'Communication', 'Timing', 'Payment', 'Account Issue', 'Behavior', 'Other']);
+      const send = form(page).getByRole('button', { name: 'Open Dispute' });
+      await expect(send).toBeDisabled();
+      if (viewport.width > 1000) await isOnTheScreen(send);  // the whole form, without moving the page
+      await form(page).getByLabel('Category').selectOption('Timing');
+      await form(page).getByLabel('Subject').fill('It is late');
+      await form(page).getByLabel('Description').fill('Too short');
+      await expect(form(page)).toContainText('Still to choose: Description');
+      await form(page).getByLabel('Description').fill('They have waited for two days');
+      await form(page).locator('input[type=file]').setInputFiles(files('trade.png', long));
+      await expect(form(page).getByRole('list', { name: 'Evidence' }).getByRole('listitem')).toHaveCount(2);
+      await expect(form(page)).not.toContainText('Still to choose');
+      await nothingOver(page);
+      await send.click();
+
+      await expect(notice(page, 'Dispute opened for Leo')).toBeVisible();
+      await expect(form(page)).toHaveCount(0);
+      expect(asked.filter(({ method }) => method === 'POST')).toEqual([
+        { method: 'POST', path: '/operations/disputes', body: { order_id: ONE.id, category: 'timing', subject: 'It is late', description: 'They have waited for two days' } },
+      ]);
+      expect(evidence).toEqual(['trade.png', long]);
+      // And from then on its button goes there
+      await expect(button(page, 'Open a Dispute')).toHaveCount(0);
+      await main(page).getByRole('link', { name: 'See the Dispute' }).click();
+      await expect(page).toHaveURL('/admin/orders/disputes?dispute=dispute-9');
+      await expect(page.getByRole('dialog', { name: 'open 9' })).toBeVisible();
+    });
+  }
+}
+
+for (const [name, values, opens, sees] of [
+  ['waits for its payment', PAYS, false, false], ['is paid', { status: 'confirmed' }, true, false], ['has its roll open', { status: 'rolling' }, true, false], ['is done', { status: 'completed' }, true, false],
+  ['is cancelled', { status: 'cancelled' }, false, false], ['has one', { ...DOING, open_dispute_id: 'dispute-1' }, false, true], ['was cancelled with one', { status: 'cancelled', open_dispute_id: 'dispute-1' }, false, true],
+] as const) {
+  test(`an order that ${name} ${opens ? 'can have a dispute' : sees ? 'opens the one that it has' : 'has no dispute to open'}`, async ({ page }) => {
+    await onPage(page, values);
+    await expect(button(page, 'Change Status')).toBeVisible();
+
+    await expect(button(page, 'Open a Dispute')).toHaveCount(opens ? 1 : 0);
+    const link = main(page).getByRole('link', { name: 'See the Dispute' });
+    await expect(link).toHaveCount(sees ? 1 : 0);
+    if (sees) await expect(link).toHaveAttribute('href', '/admin/orders/disputes?dispute=dispute-1');
+  });
+}
+
+test('a dispute that somebody opened meanwhile is not opened twice, and the button goes to it', async ({ page }) => {
+  let opened: string | null = null;
+  await untilItHasOne(page, DOING, {
+    [`/orders/${ONE.id}`]: () => ({ json: { ...order(1, DOING), open_dispute_id: opened } }),
+    [OPENS]: () => { opened = 'dispute-9'; return { status: 409, json: { detail: 'This order has a dispute open already. Add to it in Disputes.' } }; },
+  });
+  await writes(page);
+  await form(page).getByRole('button', { name: 'Open Dispute' }).click();
+
+  await expect(notice(page, 'Failed to open the dispute')).toContainText('This order has a dispute open already. Add to it in Disputes.');
+  await expect(main(page).getByRole('link', { name: 'See the Dispute' })).toBeVisible();
+  await expect(form(page)).toHaveCount(0);
+});
+
+for (const saved of [true, false]) {
+  test(`when the answer is lost the admin looks before they try again, and ${saved ? 'finds the dispute' : 'has what they wrote'}`, async ({ page }) => {
+    let opened: string | null = null;
+    await untilItHasOne(page, DOING, {
+      [`/orders/${ONE.id}`]: () => ({ json: { ...order(1, DOING), open_dispute_id: opened } }),
+      [OPENS]: () => { opened = saved ? 'dispute-9' : null; return { status: 502, body: 'Bad Gateway' }; },
+    });
+    await writes(page);
+    await form(page).locator('input[type=file]').setInputFiles(files('a.png'));
+    await form(page).getByRole('button', { name: 'Open Dispute' }).click();
+
+    await expect(notice(page, 'It may be open already')).toContainText('No answer came. If the button says See the Dispute now, it is open, and you have to add your files there. If not, try again.');
+    await expect(main(page).getByRole('link', { name: 'See the Dispute' })).toHaveCount(saved ? 1 : 0);
+    await expect(form(page)).toHaveCount(saved ? 0 : 1);
+    if (!saved) {
+      await expect(form(page).getByLabel('Subject')).toHaveValue('It is late');
+      await expect(form(page).getByRole('list', { name: 'Evidence' }).getByRole('listitem')).toHaveText([/^a\.png/]);
+    }
+  });
+}
+
+for (const [name, more, says] of [
+  ['of their own', { customer_id: BOSS.id, customer_discord_username: 'Boss' }, 'This is your own order, so the dispute is yours: it is in My Disputes too. The dispute also gets a Discord ticket for you, the boosters of the order and the admins.'],
+  ['whose customer was deleted', { customer_discord_username: 'Deleted user', customer_is_deleted: true }, 'The account of the customer was deleted, so they are not told. The dispute also gets a Discord ticket for the boosters of the order and the admins.'],
+] as const) {
+  for (const ticket of ['777', null]) {
+    test(`the dispute of an order ${name} is told to nobody else, ${ticket ? 'with' : 'without'} its Discord ticket`, async ({ page }) => {
+      await untilItHasOne(page, { ...DOING, ...more }, { [OPENS]: { message: 'Dispute created', id: 'dispute-9', status: 'open', discord_channel_id: ticket } });
+      await writes(page);
+      await expect(form(page)).toContainText(says);
+      await expect(form(page)).not.toContainText('is told');
+      await form(page).getByRole('button', { name: 'Open Dispute' }).click();
+
+      await expect(notice(page, 'Dispute opened')).toHaveText(ticket ? 'Dispute opened' : 'Dispute openedIts Discord ticket could not be opened.');
+    });
+  }
+}
+
+test('a file that was not sent with the dispute is added where the notice says', async ({ page }) => {
+  const { evidence } = await untilItHasOne(page, DOING, {}, ['This is no picture']);
+  await writes(page);
+  await form(page).locator('input[type=file]').setInputFiles(files('a.png'));
+  await form(page).getByRole('button', { name: 'Open Dispute' }).click();
+  await expect(notice(page, 'Failed to send a.png')).toContainText('This is no picture');
+  await main(page).getByRole('link', { name: 'See the Dispute' }).click();
+  const panel = page.getByRole('dialog', { name: 'open 9' });
+
+  await panel.getByLabel('Add Evidence').setInputFiles(files('b.png', 'notes.txt', 'c.png'));
+
+  await expect(notice(page, '2 files added')).toBeVisible();
+  await expect(page.getByText('notes.txt is not a JPG, PNG, GIF, WebP or PDF')).toBeVisible();
+  expect(evidence).toEqual(['a.png', 'b.png', 'c.png']);
+});
+
+test('without its Discord ticket, and with a file that is refused, the admin reads it', async ({ page }) => {
+  await untilItHasOne(page, DOING, {
+    [OPENS]: { message: 'Dispute created', id: 'dispute-9', status: 'open', discord_channel_id: null },
+  }, ['This is no picture']);
+  await writes(page);
+  const chosen = form(page).getByRole('list', { name: 'Evidence' }).getByRole('listitem');
+  await form(page).locator('input[type=file]').setInputFiles(files('a.png', 'notes.txt'));
+  await expect(page.getByText('notes.txt is not a JPG, PNG, GIF, WebP or PDF')).toBeVisible();  // it is not sent
+  await expect(chosen).toHaveText([/^a\.png/]);
+  await form(page).locator('input[type=file]').setInputFiles(files(...Array.from({ length: 20 }, (_, n) => `b-${n}.png`)));
+  await expect(page.getByText('A dispute takes 20 files at most')).toBeVisible();
+  await expect(chosen).toHaveCount(20);
+  for (let n = 19; n > 0; n -= 1) await chosen.last().getByRole('button', { name: /^Remove b-/ }).click();
+  await expect(chosen).toHaveText([/^a\.png/]);
+  await form(page).getByRole('button', { name: 'Open Dispute' }).click();
+
+  await expect(notice(page, 'Dispute opened for Leo')).toContainText('Its Discord ticket could not be opened, so write to them.');
+  await expect(notice(page, 'Failed to send a.png')).toContainText('This is no picture');
 });
 
 // ---------------------------------------------------------------------------------------------- the states of the lists

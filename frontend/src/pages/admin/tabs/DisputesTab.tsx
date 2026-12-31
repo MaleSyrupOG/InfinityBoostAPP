@@ -9,6 +9,7 @@ import { useAuth } from '../../../context/AuthContext'
 import { QUERY_KEYS } from '../../../constants/queryKeys'
 import { ConfirmAction, DataTable, type Column, DetailRow, OnlySome, SlidePanel, useToast } from '../../../components/admin/shared'
 import { GAME_ROLE_LABELS } from '../../../utils/wow-constants'
+import AddFiles from '../../../components/admin/AddFiles'
 import OrderLink from '../../../components/admin/OrderLink'
 import DisputeEvidence, { useDisputeDetail } from '../../../components/DisputeEvidence'
 import { StillToChoose } from '../../../components/Choice'
@@ -18,7 +19,8 @@ import StatCard, { StatCards } from '../../../components/ui/StatCard'
 import StatusBadge from '../../../components/ui/StatusBadge'
 import { DISPUTE_CATEGORIES, DISPUTE_STATES, stateOf } from '../../../utils/status'
 import { apiReason } from '../../../utils/apiError'
-import { formatGold, formatPercent, refunded } from '../../../utils/format'
+import { sendEvidence } from '../../../utils/evidence'
+import { counted, formatGold, formatPercent, refunded } from '../../../utils/format'
 import { formatLocalTime } from '../../../utils/orderTime'
 import { ANOTHER_ADMIN_WRITES } from '../../../utils/permissions'
 
@@ -164,6 +166,16 @@ export default function DisputesTab() {
     },
   })
 
+  const addEvidenceMutation = useMutation({
+    mutationFn: ({ disputeId, files }: { disputeId: string; files: File[] }) => (
+      sendEvidence(disputeId, files, (name, why) => addToast({ type: 'error', title: `Failed to send ${name}`, message: why }))
+    ),
+    onSuccess: (sent) => {
+      if (sent > 0) addToast({ type: 'success', title: `${counted(sent, 'file')} added` })
+    },
+    onSettled: (_sent, _error, { disputeId }) => queryClient.invalidateQueries({ queryKey: ['dispute-detail', disputeId] }),
+  })
+
   // A part of it is as much as the admin says
   const isPart = answer.type === 'partial_refund'
   const missing = [!answer.type && 'Resolution', isPart && !answer.refund && 'Refund Amount', !answer.notes.trim() && 'Resolution Notes']
@@ -304,7 +316,13 @@ export default function DisputesTab() {
               </div>
             )}
 
-            <DisputeEvidence disputeId={dispute.id} />
+            <DisputeEvidence disputeId={dispute.id}>
+              {!isOver && (
+                <AddFiles disabled={addEvidenceMutation.isPending} onChoose={(files) => addEvidenceMutation.mutate({ disputeId: dispute.id, files })}>
+                  {addEvidenceMutation.isPending ? 'Sending...' : 'Add Evidence'}
+                </AddFiles>
+              )}
+            </DisputeEvidence>
 
             {!isOver && (
               <div className="border-t border-gray-700 pt-4 mt-4 space-y-4">

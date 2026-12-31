@@ -1,5 +1,6 @@
 """What the figures of a booster count: the orders they really completed, their reviews and their answers."""
 import logging
+from collections.abc import Sequence
 from datetime import timedelta
 from uuid import UUID, uuid4
 
@@ -117,8 +118,13 @@ async def refresh_average_ratings(db: AsyncSession, review: Review) -> list[User
     and with this question in it, it can leave out the one it waited for.
     """
     await db.flush()
-    credits, whose = review_credits(), review_credits(also_hidden=True)
-    ids = (await db.scalars(select(whose.c.booster_id).where(whose.c.review_id == review.id))).all()
+    whose = review_credits(also_hidden=True)
+    return await average_again(db, (await db.scalars(select(whose.c.booster_id).where(whose.c.review_id == review.id))).all())
+
+
+async def average_again(db: AsyncSession, ids: Sequence[UUID]) -> list[User]:
+    """The same for these boosters: a place that they get in an order later brings its reviews too."""
+    credits = review_credits()
     boosters = list(await db.scalars(
         select(User).where(User.id.in_(ids)).order_by(User.id).with_for_update(key_share=True).execution_options(populate_existing=True)
     ))

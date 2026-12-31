@@ -20,6 +20,7 @@ from sqlalchemy import delete, select
 
 from app.models.audit import AuditLog, AuditAction
 from app.models.booster_payment import BoosterPayment, PaymentStatus
+from app.models.notification import Notification
 from app.models.order import (
     Order, OrderStatus, OrderBooster, OrderBoosterStatus,
     PaymentStatus as OrderPaymentStatus, Faction, Region, BoosterRole,
@@ -189,6 +190,7 @@ async def saved(session_factory, customer_user, test_service):
         await session.execute(delete(AuditLog).where(AuditLog.resource_id.in_([str(payout) for payout in payouts])))
         for table, which in (
             (BoosterPayment, BoosterPayment.booster_id == booster.id), (OrderBooster, OrderBooster.order_id.in_(orders)),
+            (Notification, Notification.user_id == booster.id),
             (Order, Order.id.in_(orders)), (User, User.id == booster.id),
         ):
             await session.execute(delete(table).where(which))

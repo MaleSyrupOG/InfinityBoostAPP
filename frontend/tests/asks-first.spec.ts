@@ -74,7 +74,7 @@ const CASES: { what: string; path: string; answers: object; call: string; press:
   {
     what: 'the gold of an advertiser', path: '/admin/payments/advertiser', answers: { '/advertiser-payments/open': { payments: [draft], total: 1 } }, call: 'POST /advertiser-payments/payout-1/mark-sent',
     press: async (page) => { await page.getByRole('region', { name: 'Active Payouts' }).getByRole('button', { name: 'Manage' }).click(); await page.getByRole('button', { name: 'Mark as Sent' }).click(); },
-    says: ['Have you given 20,000g to Bruno in the game?', 'They get no notice of it. They confirm it with the code, which the admin who started the payout gives them.', 'only be cancelled if the gold never arrived'], yes: 'Mark as Sent',
+    says: ['Have you given 20,000g to Bruno in the game?', 'They are told in Discord, with the code to confirm it.', 'Once it is marked as sent, this payout can only be cancelled if the gold never arrived.'], yes: 'Mark as Sent',
   },
   ...(['Booster', 'Advertiser'] as const).map((kind) => ({
     what: `the application of a ${kind.toLowerCase()}`, path: `/admin/people/applications?application=app-1${kind === 'Advertiser' ? '&tab=advertisers' : ''}`, answers: applies(kind),
@@ -201,7 +201,7 @@ test('a payout that was started a moment ago asks too before its gold is marked 
 
   await panel.getByRole('button', { name: 'Mark as Sent' }).click();
 
-  await expect(question(page)).toContainText('Have you given 30,000g to Eva in the game? They get no notice of it.');
+  await expect(question(page)).toContainText('Have you given 30,000g to Eva in the game? They are told in Discord, with the code to confirm it.');
   expect(asked.filter(({ path }) => path.endsWith('/mark-sent'))).toEqual([]);
   await question(page).getByRole('button', { name: 'Mark as Sent' }).click();
   await expect.poll(() => asked.filter(({ path }) => path.endsWith('/mark-sent')).length).toBe(1);

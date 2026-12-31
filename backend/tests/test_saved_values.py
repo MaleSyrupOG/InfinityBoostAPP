@@ -77,7 +77,7 @@ ELSEWHERE = {
     "BotFriendCode.discord_avatar": "User.discord_avatar",
     "AdminOrderCreate.customer_discord_id": "User.discord_id", "CreateOrderRequest.customer_discord_id": "User.discord_id",
     "CreateOrderRequest.service_name": "Order.notes", "FlagPaymentRequest.reason": "BoosterPayment.notes",
-    "BotFlagRequest.reason": "BoosterPayment.notes",
+    "BotFlagRequest.reason": "BoosterPayment.notes", "ForgiveDebt.reason": "Notification.message",
     "OrderCreate.affiliate_balance_amount": "Order.affiliate_balance_used",
     "OrderCreate.loyalty_balance_amount": "Order.loyalty_balance_used",
     "OrderCreate.referral_code": "AffiliateReferral.referral_code_used",
@@ -128,7 +128,7 @@ NOT_SAVED = {
     "OrderCreate.expected_price", "OrderCreate.expected_to_pay", "BotOrderCreate.expected_to_pay", "SendRefund.amount",
     "BotOrderUpdate.deleted_channel_id", "RunStart.payments_seen", "ConfirmPayment.payment_code", "TransactionCreate.payment_code",
     "BotTransactionCreate.payment_code", "BotTransactionCreate.arrived_before", "TransactionCreate.arrived_before",
-    "ConfirmPayment.left", "CreateOrderRequest.expected_price", "PaidBackRequest.had",
+    "ConfirmPayment.left", "CreateOrderRequest.expected_price", "PaidBackRequest.had", "ForgiveDebt.owes",
     # A step is one of a list, which their routes look at.
     "BotTrackingUpdate.step", "LiveTrackingUpdate.step",
     # How many minutes from now.

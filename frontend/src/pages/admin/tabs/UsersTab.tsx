@@ -9,8 +9,8 @@ import { useAuth } from '../../../context/AuthContext'
 import { adminApi, SPECIALTIES, User } from '../../../services/api'
 import { hasPermission, hasRole } from '../../../services/api/auth'
 import { DataTable, type Column, DetailRow, SlidePanel, ConfirmAction, useToast } from '../../../components/admin/shared'
-import { apiReason } from '../../../utils/apiError'
-import { PERMISSIONS } from '../../../utils/permissions'
+import { apiReason, cameNoAnswer } from '../../../utils/apiError'
+import { PERMISSIONS, paysThemselves, whoGives } from '../../../utils/permissions'
 import { TIER_COLORS, stateOf } from '../../../utils/status'
 import Field from '../../../components/ui/Field'
 import StatusBadge from '../../../components/ui/StatusBadge'
@@ -56,6 +56,8 @@ export default function UsersTab() {
   const [banTarget, setBanTarget] = useState<User | null>(null)
   const [banReason, setBanReason] = useState('')
   const [signOutTarget, setSignOutTarget] = useState<User | null>(null)
+  const [debtor, setDebtor] = useState<User | null>(null)
+  const [forgivenWhy, setForgivenWhy] = useState('')
 
   const usersQuery = useQuery({
     queryKey: ['admin-users'],
@@ -101,6 +103,26 @@ export default function UsersTab() {
     onSuccess: ({ data }) => addToast({ type: 'success', title: 'Signed out', message: data.message }),
     onError: (error: unknown) => addToast({ type: 'error', title: 'Failed to sign them out', message: apiReason(error, 'Try again.') }),
     onSettled: () => setSignOutTarget(null),
+  })
+
+  const closeDebt = () => {
+    setDebtor(null)
+    setForgivenWhy('')
+  }
+  const forgiveMutation = useMutation({
+    mutationFn: ({ id, owes, reason }: { id: string; name: string; owes: number; reason: string }) => adminApi.forgiveDebt(id, { owes, reason }),
+    onSuccess: ({ data }, { name }) => addToast({ type: 'success', title: `Debt of ${formatGold(data.forgiven)} forgiven`, message: `${name} owes nothing now` }),
+    onError: (error: unknown) => addToast({
+      type: 'error', title: cameNoAnswer(error) ? 'It may be forgiven already' : 'Failed to forgive the debt', message: apiReason(error, 'Look at what they owe before you try again.'),
+    }),
+    // A commission can have paid a part of it meanwhile, or another admin have forgiven it: the panel says what there is now. The question stays,
+    // with its reason, only while it is about what they owe
+    onSettled: async (_answer, error, { id, owes }) => {
+      await queryClient.invalidateQueries({ queryKey: ['admin-users'] })
+      const now = queryClient.getQueryData<User[]>(['admin-users'])?.find((one) => one.id === id)
+      setSelectedUser((open) => (open?.id === id && now ? { ...open, affiliate: now.affiliate } : open))
+      if (!error || now?.affiliate?.owes !== owes) closeDebt()
+    },
   })
 
   const closeBan = () => {
@@ -419,6 +441,13 @@ export default function UsersTab() {
                       Owes {formatGold(selectedUser.affiliate.owes)}, of commissions that were taken back after they had used them. It comes off their next ones.
                     </p>
                   )}
+                  {selectedUser.affiliate.owes > 0 && (!hasPermission(user, 'MANAGE_PAYMENTS') ? (
+                    <p className="text-sm text-gray-400">An admin who has Manage Payments too can forgive it here. {whoGives('MANAGE_PAYMENTS')}</p>
+                  ) : paysThemselves(user, selectedUser.id) ? (
+                    <p className="text-sm text-gray-400">Another admin who has Manage Payments too can forgive it here.</p>
+                  ) : (
+                    <button type="button" onClick={() => setDebtor(selectedUser)} className="btn-secondary text-sm">Forgive Debt</button>
+                  ))}
                 </>
               )}
             </div>
@@ -584,6 +613,26 @@ export default function UsersTab() {
         isPending={signOutMutation.isPending}
       />
 
+      <ConfirmAction
+        isOpen={debtor !== null}
+        onConfirm={() => {
+          if (debtor?.affiliate) forgiveMutation.mutate({ id: debtor.id, name: debtor.discord_username, owes: debtor.affiliate.owes, reason: forgivenWhy.trim() })
+        }}
+        onCancel={closeDebt}
+        title="Forgive Debt?"
+        message={`${debtor?.discord_username} owes ${formatGold(debtor?.affiliate?.owes ?? 0)} as an affiliate. This clears the whole debt, and they keep their next commissions. They are told, and read the reason. This cannot be undone.`}
+        confirmLabel="Forgive Debt"
+        variant="warning"
+        isReady={!!forgivenWhy.trim()}
+        isPending={forgiveMutation.isPending}
+      >
+        <div className="mt-4">
+          <Field label="Reason" required hint="It goes to the Audit Log too.">
+            {(control) => <textarea {...control} value={forgivenWhy} onChange={(e) => setForgivenWhy(e.target.value)} maxLength={500} rows={3} className="input w-full resize-none" />}
+          </Field>
+        </div>
+      </ConfirmAction>
+
       {/* Delete Confirmation */}
       <ConfirmAction
         isOpen={deleteTarget !== null}
@@ -612,12 +661,11 @@ export default function UsersTab() {
 }
 
 /** What the admin has to know before: the rules are in backend/app/services/accounts.py. */
-function whatDeletingDoes({ has_history, balance, owes }: { has_history: boolean; balance: number; owes: number }, isBanned: boolean): string[] {
+function whatDeletingDoes({ has_history, balance }: { has_history: boolean; balance: number }, isBanned: boolean): string[] {
   return [
     'It takes out their name, picture, email, Battle.net tag, Discord ID and IP addresses, their characters, what they wrote, their applications, and their files and pictures. Of a review only its stars stay.',
     ...(has_history ? ['Their orders, the gold and the payouts stay as they are, under “Deleted user”.'] : []),
     ...(balance ? [`They lose the ${formatGold(balance)} of balance that they have left.`] : []),
-    ...(owes ? [`The ${formatGold(owes)} that they owe as an affiliate is forgotten.`] : []),
     ...(isBanned ? ['The ban here goes with the account. The one of the Discord server stays.'] : []),
     'They are taken out of the Discord server, but Discord keeps what is there: their messages, the ones of the bot that name them, the tickets and the copies of the tickets. Delete those by hand. What the addon saved on the computer of somebody else stays there too.',
     'If they sign in again, they start as somebody new.',

@@ -121,6 +121,10 @@ class SentMail(_Code):
     gold: int = Field(gt=0, le=MAX_NUMBER)
     at: When
 
+    @property
+    def went_out(self) -> datetime:
+        return datetime.fromtimestamp(self.at, timezone.utc).replace(tzinfo=None)
+
 
 class SentCode(_Code):
     list: Name

@@ -731,8 +731,117 @@ for (const [name, affiliate, says] of [
     await expect(panel).toContainText('Affiliate Balance');
     await expect(panel).toContainText(says);
     if (!affiliate.owes) await expect(panel).not.toContainText('Owes');
+    if (!affiliate.owes) await expect(panel.getByRole('button', { name: 'Forgive Debt' })).toHaveCount(0);
     await page.keyboard.press('Escape');
     await page.getByRole('row').filter({ hasText: 'Bea' }).click();
     await expect(page.getByRole('dialog', { name: 'Bea' })).not.toContainText('Affiliate');
+  });
+}
+
+// ----------------------------------------------------------------------------------------- what an affiliate owes
+
+const DEBTOR = {
+  id: 'booster-1', discord_id: '7', discord_username: LONG, discord_avatar: null, role: 'customer', roles: ['customer'], is_banned: false, is_available: true, total_completed: 0, average_rating: null,
+  advertiser_tier: 'bronze', created_at: '2026-12-01T10:00:00', affiliate: { balance: 0, owes: 1_250_000 },
+};
+const forgive = (page: Page) => page.getByRole('dialog', { name: LONG }).getByRole('button', { name: 'Forgive Debt' });
+const FORGIVES = 'POST /admin/users/booster-1/forgive-debt';
+
+for (const [size, viewport] of Object.entries({ ...SCREENS, 'a tablet': { width: 768, height: 1024 } })) {
+  test(`an admin of the payments forgives what an affiliate owes, with a reason and after one question, on ${size}`, async ({ page }) => {
+    await page.setViewportSize(viewport);
+    let debtor = DEBTOR;
+    const { asked } = await as(page, '/admin/people/users?user=booster-1', {
+      '/admin/users': () => ({ json: [debtor] }), [FORGIVES]: () => { debtor = { ...DEBTOR, affiliate: { balance: 0, owes: 0 } }; return { json: { forgiven: 1_250_000 } }; },
+    }, OWNER);
+    const sent = () => asked.filter(({ method }) => method === 'POST');
+    await forgive(page).click();
+    const question = page.getByRole('alertdialog', { name: 'Forgive Debt?' }), yes = question.getByRole('button', { name: 'Forgive Debt' });
+
+    await expect(question).toContainText(`${LONG} owes 1,250,000g as an affiliate. This clears the whole debt, and they keep their next commissions. They are told, and read the reason. This cannot be undone.`);
+    await expect(yes).toBeDisabled();
+    await question.getByLabel('Reason').fill('   ');
+    await expect(yes).toBeDisabled();
+    await isOnTheScreen(yes);
+    expect(await fitsTheScreen(page)).toBe(true);
+    await question.getByRole('button', { name: 'Cancel' }).click();
+    await expect(question).toHaveCount(0);
+    expect(sent()).toEqual([]);
+
+    await forgive(page).click();
+    await expect(question.getByLabel('Reason')).toHaveValue('');  // what was written before was of the other time
+    await question.getByLabel('Reason').fill(' We cancelled that order by mistake ');
+    await yes.click();
+
+    await expect(page.locator('[data-sonner-toast]').filter({ hasText: 'Debt of 1,250,000g forgiven' })).toContainText(`${LONG} owes nothing now`);
+    await expect(question).toHaveCount(0);
+    expect(sent().map(({ path, body }) => [path, body])).toEqual([['/admin/users/booster-1/forgive-debt', { owes: 1_250_000, reason: 'We cancelled that order by mistake' }]]);
+    await expect(page.getByRole('dialog', { name: LONG })).toContainText('Affiliate Balance');
+    await expect(page.getByRole('dialog', { name: LONG })).not.toContainText('Owes');
+    await expect(forgive(page)).toHaveCount(0);
+  });
+}
+
+test('a debt that changed meanwhile is not forgiven, and the panel says how much it is now', async ({ page }) => {
+  const why = `${LONG} owes 3,000g now, and not 1,250,000g. Look at it again before you forgive it.`;
+  let debtor = DEBTOR;
+  await as(page, '/admin/people/users?user=booster-1', {
+    '/admin/users': () => ({ json: [debtor] }), [FORGIVES]: () => { debtor = { ...DEBTOR, affiliate: { balance: 0, owes: 3_000 } }; return { status: 409, json: { detail: why } }; },
+  }, OWNER);
+  await forgive(page).click();
+  const question = page.getByRole('alertdialog', { name: 'Forgive Debt?' });
+  await question.getByLabel('Reason').fill('By mistake');
+  await question.getByRole('button', { name: 'Forgive Debt' }).click();
+
+  await expect(page.locator('[data-sonner-toast]').filter({ hasText: 'Failed to forgive the debt' })).toContainText(why);
+  await expect(question).toHaveCount(0);
+  await expect(page.getByRole('dialog', { name: LONG })).toContainText('Owes 3,000g');
+});
+
+for (const saved of [false, true]) {
+  test(`when the answer is lost, the question ${saved ? 'goes away with the debt' : 'stays with its reason while they owe the same'}`, async ({ page }) => {
+    let debtor = DEBTOR;
+    await as(page, '/admin/people/users?user=booster-1', {
+      '/admin/users': () => ({ json: [debtor] }),
+      [FORGIVES]: () => { if (saved) debtor = { ...DEBTOR, affiliate: { balance: 0, owes: 0 } }; return { status: 502, body: 'Bad Gateway' }; },
+    }, OWNER);
+    await forgive(page).click();
+    const question = page.getByRole('alertdialog', { name: 'Forgive Debt?' });
+    await question.getByLabel('Reason').fill('By mistake');
+    await question.getByRole('button', { name: 'Forgive Debt' }).click();
+
+    await expect(page.locator('[data-sonner-toast]').filter({ hasText: 'It may be forgiven already' })).toContainText('Look at what they owe before you try again.');
+    if (saved) {
+      await expect(question).toHaveCount(0);
+      await expect(page.getByRole('dialog', { name: LONG })).not.toContainText('Owes');
+    } else {
+      await expect(question.getByRole('button', { name: 'Forgive Debt' })).toBeEnabled();
+      await expect(question.getByLabel('Reason')).toHaveValue('By mistake');
+    }
+  });
+}
+
+test('an admin adds files to a dispute that goes on, and not to one that is over', async ({ page }) => {
+  await as(page, '/admin/orders/disputes?dispute=dispute-1', { '/operations/disputes/dispute-1': SETTLED });
+  const evidence = page.getByRole('dialog').getByText(/^Evidence \(\d+\)$/), add = page.getByRole('dialog').getByLabel('Add Evidence');
+  await expect(evidence).toBeVisible();
+  await expect(add).toHaveCount(0);
+
+  await as(page, '/admin/orders/disputes?dispute=dispute-1');
+  await expect(evidence).toBeVisible();
+  await expect(add).toBeEnabled();
+});
+
+for (const [who, admin, says] of [
+  ['without the permission of the payments', { admin_permissions: ['MANAGE_USERS'] }, 'An admin who has Manage Payments too can forgive it here. The owner of the website can give you “Manage Payments” in Users.'],
+  ['of their own', { id: 'booster-1', admin_permissions: ['MANAGE_USERS', 'MANAGE_PAYMENTS'] }, 'Another admin who has Manage Payments too can forgive it here.'],
+] as const) {
+  test(`an admin does not forgive a debt ${who}, and reads who does`, async ({ page }) => {
+    await as(page, '/admin/people/users?user=booster-1', { '/admin/users': [DEBTOR] }, { ...ADMIN, ...admin });
+    const panel = page.getByRole('dialog', { name: LONG });
+
+    await expect(panel).toContainText('Owes 1,250,000g');
+    await expect(panel).toContainText(says);
+    await expect(forgive(page)).toHaveCount(0);
   });
 }

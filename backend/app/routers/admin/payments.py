@@ -1,28 +1,37 @@
 """Admin payment endpoints."""
 
 import logging
+from typing import Annotated
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
+from pydantic import BaseModel, Field, StringConstraints
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import func, select
 from sqlalchemy.orm import selectinload
 from uuid import UUID
 
 from app.database import get_db
+from app.middleware import rate_limit_payment_mutations
+from app.services.audit_service import log_user_event
 from app.services.booster_payouts import job_name, most_by_hand, open_payouts, reservations
+from app.models.audit import AuditAction
+from app.models.marketing import Affiliate
+from app.models.notification import NotificationType
 from app.models.user import User
 from app.models.order import (
     Order, OrderStatus,
     OrderBooster, OrderBoosterStatus, PaymentStatus,
 )
 from app.models.transaction import Transaction, TransactionType
-from app.permissions import require_permission, MANAGE_PAYMENTS
+from app.permissions import refuse_to_pay_oneself, require_permission, MANAGE_PAYMENTS
 from app.services.auth import has_role
 from app.services.commission_service import (
     calculate_commission, order_rate_bp, orders_on_their_way, paid_commissions, paid_out, settled, tier_rates, waiting_commissions,
 )
+from app.services.notification_service import notify_person
 from app.services.owed_gold import owed_now
 from app.services.assembly_service import booster_share
+from app.websocket import manager
 
 logger = logging.getLogger(__name__)
 
@@ -355,3 +364,49 @@ async def get_advertiser_earnings(
         "orders": earnings,
         "advertisers": list(advertiser_totals.values()),
     }
+
+
+class ForgiveDebt(BaseModel):
+    owes: int = Field(gt=0)  # what the admin looked at
+    reason: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=500)]  # they read it, and the Audit Log keeps it
+
+
+class Forgiven(BaseModel):
+    forgiven: int
+
+
+@router.post("/users/{user_id}/forgive-debt", response_model=Forgiven)
+async def forgive_debt(
+    user_id: UUID,
+    data: ForgiveDebt,
+    background_tasks: BackgroundTasks,
+    admin: User = require_permission(MANAGE_PAYMENTS),
+    db: AsyncSession = Depends(get_db),
+    _rl=Depends(rate_limit_payment_mutations),
+):
+    """All that somebody owes as an affiliate is given up. Their next commissions are theirs again."""
+    user = await db.scalar(select(User).where(User.id == user_id, User.deleted_at.is_(None)))
+    if not user:
+        raise HTTPException(404, "User not found")
+    refuse_to_pay_oneself(admin, user.id)
+    # Locked until the commit, as whoever changes their balance does: a commission can pay a part of it at this moment
+    affiliate = await db.scalar(
+        select(Affiliate).where(Affiliate.user_id == user.id).with_for_update(key_share=True).execution_options(populate_existing=True))
+    if not affiliate or not affiliate.owes:
+        raise HTTPException(409, f"{user.discord_username} owes nothing now.")
+    if affiliate.owes != data.owes:
+        raise HTTPException(
+            409, f"{user.discord_username} owes {affiliate.owes:,}g now, and not {data.owes:,}g. Look at it again before you forgive it.")
+    affiliate.owes = 0
+    await log_user_event(db, AuditAction.DEBT_FORGIVEN, user, admin, details={"amount": data.owes, "reason": data.reason})
+    await db.commit()
+    await notify_person(
+        db, user, NotificationType.PAYMENT_RECEIVED, "Debt Forgiven",
+        f"An admin has forgiven the {data.owes:,}g that you owed as an affiliate, so you owe nothing now. Why: {data.reason.rstrip(' .')}.",
+        background_tasks, url="/affiliate", bell_opens_url=True,
+    )
+    try:
+        await manager.send_personal({"type": "balance_update", "data": {}}, str(user.id))  # their Affiliate page says what they owe
+    except Exception:
+        logger.warning("Could not tell the open pages of somebody that they owe nothing", exc_info=True)
+    return Forgiven(forgiven=data.owes)

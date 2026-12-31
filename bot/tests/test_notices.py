@@ -6,7 +6,8 @@ Covers:
 - An order made in Discord whose payment ticket cannot be opened is told to the backend
 - The ticket shows the stages of both sides
 - What the backend tells the admins is once in Discord: in the ticket where the customer paid, or in the channel of their alerts
-- A payout: its messages come when the gold was sent, say why it cannot be confirmed, and take that the amount is wrong
+- A payout: its messages come when the gold was sent, say why it cannot be confirmed, and take that the amount is wrong. An advertiser has the
+  one of a booster, only in private and with the page where they confirm it
 - A long text of a dispute does not lose its message, nor leaves its channel for ever
 
 Who hears what of each event is in backend/tests/test_who_hears.py.
@@ -208,6 +209,7 @@ async def test_the_backend_knows_what_discord_did_not_deliver(  # noqa: F811
                   character_received="Alt", realm_received="Draenor"),
         await ask(webhook_handlers.handle_payment_initiated, booster_discord_id="111", amount=5, payment_code=CODE,
                   payment_id="p-1", order_numbers=[]),
+        await ask(webhook_handlers.handle_advertiser_payout_sent, discord_id="111", amount=5, payment_code=CODE),
         await ask(webhook_handlers.handle_payment_confirmed, booster_discord_id="111", amount=5, payment_code=CODE),
         await ask(webhook_handlers.handle_payout_confirmed_admin, admin_discord_id="222", amount=5, payment_code=CODE),
         await ask(webhook_handlers.handle_payment_flagged, admin_discord_id="222", amount=5, payment_code=CODE, reason="Less"),
@@ -221,7 +223,7 @@ async def test_the_backend_knows_what_discord_did_not_deliver(  # noqa: F811
         )],
     ]
 
-    assert answers == [(200, {"success": True, "delivered": arrives})] * 16
+    assert answers == [(200, {"success": True, "delivered": arrives})] * 17
     assert bool(customer_member.dms and booster_member.dms) is arrives
 
 
@@ -487,6 +489,39 @@ async def test_a_payout_is_told_as_sent_and_not_who_sent_it(api, tickets, booste
     private, = booster_member.dms
     for text in (str(private["embed"].to_dict()), everything(solo), everything(group)):
         assert "Payout Sent" in text and "Initiated" not in text and "Boss" not in text
+
+
+SAYS = "The gold of your payout has been sent, in place of the one of 12,000g. Its code had run out, so it has a new one, and no other works."
+
+
+@pytest.mark.parametrize("character", ["Vaultalt-Draenor", None])
+@pytest.mark.parametrize("kind", ["booster", "advertiser"])
+async def test_who_gets_a_payout_reads_how_much_which_character_and_how_to_confirm_it(kind, character, api, tickets, booster_member):  # noqa: F811
+    """The same for the two. The ticket of an order is of its customer too, so the code of its advertiser is not there."""
+    sent = {"title": "New Payout Code", "says": SAYS, "amount": 86_666, "payment_code": CODE, "character": character, "order_numbers": [NUMBER, "WOW-0002"]}
+    if kind == "booster":
+        assert await start_payout(**sent) == 200
+    else:
+        assert await ask(webhook_handlers.handle_advertiser_payout_sent, discord_id="111", **sent) == (200, {"success": True, "delivered": True})
+
+    private, = booster_member.dms
+    embed = private["embed"]
+    assert (embed.title, embed.description, embed.color) == ("💰 New Payout Code", SAYS, looks.NOTICES["payout_started"][1])
+    how, page = (f"use `/confirm-payout {CODE}`, or confirm it on the website.", "[Earnings](https://app.test/booster/earnings)") if kind == "booster" \
+        else ("write this code in Payouts, on the website.", "[Payouts](https://app.test/advertiser/earnings)")
+    assert list(embed_fields(embed).items()) == [
+        ("Amount", "86,666g"), *([("Sent To", character)] if character else []), ("Payout Code", f"`{CODE}`"), ("Orders", f"{NUMBER}, WOW-0002"),
+        ("Confirm Payout", f"Once you have the gold, {how}"), ("On the Website", page),
+    ]
+    if kind == "advertiser":
+        assert [channel.sent for channel in tickets] == [[], []] and api.asked == []
+
+
+@pytest.mark.parametrize("body, status", [({"discord_id": ""}, 400), ({"discord_id": "everybody"}, 400), ({"discord_id": "111", "amount": None}, 500)])
+async def test_the_payout_of_an_advertiser_goes_to_nobody_else(body, status, api, booster_member):  # noqa: F811
+    answer = await ask(webhook_handlers.handle_advertiser_payout_sent, **{"amount": 5, "payment_code": CODE, **body})
+
+    assert answer[0] == status and booster_member.dms == []
 
 
 NOT_SENT = "The gold of this payout has not been sent yet. You will get a message when it is on its way"

@@ -27,6 +27,7 @@ from app.schemas.raid import (
 from app.schemas.order import CheckoutOrderResponse, OrderOwnerResponse
 from app.services import raid_crew, raid_night, raid_notices, raid_runs, raid_seats
 from app.services.auth import discord_account, get_current_user
+from app.services.booster_stats import forget_reviews_of
 from app.services.order_notices import open_payment_ticket
 from app.services.referral_service import read_code
 from app.services.team_sync import announce_status
@@ -134,6 +135,7 @@ async def pay_too(
     """A run was closed without somebody who finished it: Booster Payouts pays them the same as the others, and the platform puts it."""
     run, who, gold = await raid_night.pay_too(db, number, booster_id, admin)
     await db.commit()
+    await forget_reviews_of([who])  # the ones of the run are on their public page now
     await raid_notices.tell_paid_too(db, run, who, gold, tasks)
     return await _as_they_read(db, number, admin)
 

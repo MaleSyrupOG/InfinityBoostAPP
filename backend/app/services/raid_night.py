@@ -22,7 +22,7 @@ from app.models.raid import TAKES_A_SEAT, WENT, RaidRun, RaidRunPrice, RaidSeat,
 from app.models.user import User
 from app.permissions import MANAGE_ORDERS, pays_themselves, refuse_unless_can
 from app.schemas.raid import ClosingBooster, ClosingSeat, RunClose, RunClosing, RunReport, RunStart, SeatReturns
-from app.services.booster_stats import completed_jobs
+from app.services.booster_stats import average_again, completed_jobs
 from app.services.operations_service import open_dispute
 from app.services.raid_crew import by_the_report, objected_before, refuse_unless_manager, what_goes_back
 from app.services.raid_pay import share_of
@@ -338,6 +338,7 @@ async def pay_too(db: AsyncSession, number: int, booster_id: uuid.UUID, admin: U
     # Their reviews count for them too
     await db.execute(update(Order).where(Order.id.in_(places)).values(required_boosters=Order.required_boosters + 1))
     await db.flush()
+    await average_again(db, [who.id])
     who.total_completed = await db.scalar(completed_jobs(who.id))
     await log_run(db, AuditAction.RAID_BOOSTER_CHANGED, run, admin, {"booster": who.discord_username, "paid_too": earns})
     return run, who, earns

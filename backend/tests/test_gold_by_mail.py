@@ -20,7 +20,7 @@ import asyncio
 import base64
 import json
 import uuid
-from datetime import timedelta
+from datetime import datetime, timedelta, timezone
 
 import pytest
 from fastapi import BackgroundTasks, HTTPException
@@ -694,13 +694,47 @@ async def test_the_code_marks_the_payouts_as_sent_once(side, kind, to_send, says
     assert answer["left"] == "No payout that you opened is left to send."
     payment = await db_session.get(_model(kind), row.payout, populate_existing=True)
     assert (payment.status, payment.sent_at is not None) == ("awaiting_confirmation", True)
-    if kind == "booster":  # and they get their code, as with the button
-        assert [body["payment_code"] for body in told.of("payment-initiated")] == [payment.payment_code]
+    route = "payment-initiated" if kind == "booster" else "advertiser-payout-sent"
+    assert [body["payment_code"] for body in told.of(route)] == [payment.payment_code]  # and they get their code, as with the button
     at = payment.sent_at
 
     assert await says(us.goldie, sent((row, 10_000)), side) == [("already", f"The 10,000g for {name} was already marked as sent.")]
     await db_session.refresh(payment)
-    assert payment.sent_at == at and len(told.of("payment-initiated")) == (kind == "booster")
+    assert payment.sent_at == at and len(told.of(route)) == 1
+
+
+@pytest.mark.parametrize("side", ["web", "discord"])
+async def test_with_several_at_once_each_one_hears_of_theirs(side, to_send, character, paste, us, db_session, told):  # noqa: F811
+    before = datetime.fromtimestamp(NOW - 60, timezone.utc).replace(tzinfo=None)
+    await character(us.boris, "Boris", updated_at=before)
+    await character(us.bruno, "Bruno", payment_character_name="Brunobank", payment_character_realm="Draenor", updated_at=before)
+    rows = [(await to_send(kind))[1] for kind in ("booster", "advertiser")]
+    told.clear()
+
+    answer = await _ok(paste(us.goldie, sent(*((row, 10_000) for row in rows)), side))
+
+    assert [one["outcome"] for one in answer["rows"]] == ["done", "done"]
+    codes = [(await db_session.get(_model(row.kind), row.payout, populate_existing=True)).payment_code for row in rows]
+    assert [(route, body.get("booster_discord_id") or body["discord_id"], body["character"], body["payment_code"]) for route, body in told] == [
+        ("payment-initiated", us.boris.discord_id, "Boris-Argent Dawn", codes[0]),
+        ("advertiser-payout-sent", us.bruno.discord_id, "Brunobank-Draenor", codes[1]),
+    ]
+    for who, to in ((us.boris, "Boris-Argent Dawn"), (us.bruno, "Brunobank-Draenor")):
+        said = list(await db_session.scalars(select(Notification.message).where(Notification.user_id == who.id, Notification.title == "Payout Sent")))
+        assert len(said) == 1 and said[0].startswith(f"Your payout of 10,000g was sent to {to}.") and not any(code in said[0] for code in codes)
+
+
+@pytest.mark.parametrize("kind", KINDS)
+async def test_a_character_of_after_the_mail_does_not_have_its_gold(kind, to_send, character, says, us, told):  # noqa: F811
+    """The code of the addon can be pasted long after its mails went out, and says when that was."""
+    await character(us.boris if kind == "booster" else us.bruno, "Later", updated_at=datetime.fromtimestamp(NOW + 60, timezone.utc).replace(tzinfo=None))
+    _, row = await to_send(kind)
+    told.clear()
+
+    assert [outcome for outcome, _ in await says(us.goldie, sent((row, 10_000)))] == ["done"]
+
+    (_, body), = told
+    assert body["character"] is None
 
 
 @pytest.fixture
@@ -804,10 +838,9 @@ async def test_a_payout_whose_code_ran_out_is_sent_with_another_one(known, kind,
         payment.expire()
     await db_session.commit()
 
-    new_code = "" if kind == "booster" else " Give it to them: it is in Advertiser Payouts, in View Code."  # a booster gets it in Discord
     assert await says(us.goldie, sent((row, 10_000))) == [(
-        "done", f"Its 10,000g is marked as sent. Its code had run out, so it has a new one.{new_code} They confirm it with their code once they "
-        "have it.")]
+        "done", "Its 10,000g is marked as sent. Its code had run out, so it has a new one, which they get in Discord. They confirm it with their "
+        "code once they have it.")]
 
     await db_session.refresh(payment)
     assert (payment.status, payment.payment_code != old, payment.is_expired) == ("awaiting_confirmation", True, False)
@@ -836,14 +869,21 @@ async def test_what_was_opened_again_meanwhile_is_cancelled(known, kind, to_send
     assert statuses == {str(row.payout): "awaiting_confirmation", again["id"]: "cancelled"}
 
 
-async def test_only_who_opened_a_payout_can_give_its_new_code(to_send, says, us, admin_user, db_session):  # noqa: F811
-    _, row = await to_send("advertiser")
-    await db_session.execute(update(AdvertiserPayment).values(expires_at=_now() - timedelta(hours=1)))
+@pytest.mark.parametrize("kind", KINDS)
+async def test_whoever_pastes_the_code_the_new_one_goes_to_who_gets_the_gold(kind, to_send, says, us, admin_user, db_session, told):  # noqa: F811
+    """Only the admin who opened the payout sees it on the website, and another one can paste what was sent."""
+    _, row = await to_send(kind)
+    await db_session.execute(update(_model(kind)).values(expires_at=_now() - timedelta(hours=1)))
     await db_session.commit()
+    told.clear()
 
     (_, text), = await says(admin_user, sent((row, 10_000)))
 
-    assert "so it has a new one. Goldie gives it to them: only they see it, in Advertiser Payouts." in text
+    code = (await db_session.get(_model(kind), row.payout, populate_existing=True)).payment_code
+    assert "so it has a new one, which they get in Discord." in text and code not in text
+    (route, body), = told
+    assert (body.get("booster_discord_id") or body["discord_id"], body["title"], body["payment_code"]) == (
+        (us.boris if kind == "booster" else us.bruno).discord_id, "New Payout Code", code)
 
 
 async def test_who_opened_again_what_they_had_sent_reads_that_it_was_them(to_send, says, us, as_user, db_session):  # noqa: F811

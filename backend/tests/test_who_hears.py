@@ -6,7 +6,8 @@ Covers:
 - What an order gives when it ends is told once each, and a notice that fails loses only itself
 - No answer waits for Discord, for a phone or for the mail server
 - What could not be saved is not told
-- The payouts of the boosters and of the advertisers, and a payout with the wrong amount
+- The payouts of the boosters and of the advertisers, and a payout with the wrong amount. Whoever gets one hears that its gold was sent in one
+  way: how much, to which character and how they confirm it. Its code is only in their private messages of Discord
 - The gold that an advertiser collects of their customer, from the permission until it is handed over, given back or paid back
 - An order without a payment ticket, wherever it was made, a ban that Discord refuses, and a customer who is not in the server
 - What only the admins hear is said in Discord too, once and in one place, and by one function
@@ -39,6 +40,7 @@ from app import main
 from app.config import get_settings
 from app.models.advertiser_payment import AdvertiserPayment, AdvertiserPaymentStatus
 from app.models.audit import AuditLog
+from app.models.booster_character import BoosterCharacter
 from app.models.booster_payment import BoosterPayment
 from app.models.gold_receiver import GoldReceiver
 from app.models.marketing import AdvertiserTier, TierConfig
@@ -50,6 +52,7 @@ from app.routers import advertiser_payments, booster_payments
 from app.routers.orders import _settlement
 from app.services import collected_orders, email_service, notification_service, order_notices, push_service
 from app.services.addon_codes import SENT
+from app.services.character_service import set_payment_alt
 from app.services.notification_service import order_page
 from app.services.payment_deadline import overdue
 from app.services.referral_service import use_friend_code
@@ -183,7 +186,7 @@ async def _on_their_way() -> None:
 # The messages of the bot that are for one person, and the field that says who. The others are about a ticket or a channel.
 PRIVATE = {
     "notification": "discord_id", "order-complete": "customer_discord_id", "tracking-update": "customer_discord_id",
-    "payment-initiated": "booster_discord_id", "booster-payout": "booster_discord_id",
+    "payment-initiated": "booster_discord_id", "advertiser-payout-sent": "discord_id", "booster-payout": "booster_discord_id",
     "payment-flagged": "admin_discord_id", "payout-confirmed-admin": "admin_discord_id",
 }
 
@@ -1557,7 +1560,63 @@ async def test_the_booster_hears_of_a_payout_when_the_gold_was_sent(payout, told
     )
     assert (sorted(sent["order_numbers"]), sent["team_orders"]) == (sorted(payout.numbers), [payout.team])
     assert "admin_name" not in sent
-    assert [message["type"] for message in page.sent] == ["payout_update"]
+    assert [message["type"] for message in page.sent] == ["notification", "payout_update"]
+
+
+SENT_TO = {
+    None: "", "the main one": " to Zugbank-Argent Dawn", "the one for payouts": " to Vaultalt-Draenor", "one that the game cannot have": "",
+    "one in another region": "",
+}
+WHERE_IT_IS = {  # the code
+    "booster": "It is in your private messages in Discord, and in the ticket of the order if it is still open.",
+    "advertiser": "It is in your private messages in Discord.",
+}
+
+
+@pytest.mark.parametrize("character", SENT_TO, ids=str)
+@pytest.mark.parametrize("kind", ["booster", "advertiser"])
+async def test_who_gets_a_payout_hears_that_its_gold_was_sent(  # noqa: F811
+    kind, character, payout, people, as_user, heard, told, pushes, emails, earned, db_session,
+):
+    """The two in the same way, once: how much, to which character and where they confirm it. The code says that the gold arrived, so it is only
+    in Discord, for them alone."""
+    who, page, name = (people.booster, "/booster/earnings", "Earnings") if kind == "booster" else (people.advertiser, "/advertiser/earnings", "Payouts")
+    opened = {"id": payout.id, "payment_code": payout.code, "amount": payout.amount} if kind == "booster" else await _ok(payout.admin.post(
+        "/advertiser-payments/initiate", json={"advertiser_id": str(who.id), "amount": 15_000, "order_ids": earned[:1]}))
+    if character:
+        db_session.add(BoosterCharacter(
+            discord_id=who.discord_id, character_name="Zug 1" if character == "one that the game cannot have" else "Zugbank", character_realm="Argent Dawn",
+            region="us" if character == "one in another region" else "eu", faction="horde", **({"payment_character_name": "Vaultalt", "payment_character_realm": "Draenor"} if character == "the one for payouts" else {}),
+        ))
+        await db_session.commit()
+    before = (await heard(who)).get("bell", [])
+    told.clear()
+
+    sent = await payout.admin.post(f"/{kind}-payments/{opened['id']}/mark-sent")
+
+    assert sent.status_code == 200, sent.text
+    route = "payment-initiated" if kind == "booster" else "advertiser-payout-sent"
+    assert await heard(who) == {"bell": [*before, "Payout Sent"], "discord": ["Payout Sent"]}
+    note = (await db_session.scalars(select(Notification).where(Notification.user_id == who.id, Notification.title == "Payout Sent"))).one()
+    assert (note.message, note.url) == (
+        f"Your payout of {opened['amount']:,}g was sent{SENT_TO[character]}. Once you have the gold, confirm it in {name} with the code. "
+        f"{WHERE_IT_IS[kind]}", page)
+    in_discord, = told.of(route)
+    orders = payout.numbers if kind == "booster" else [
+        await db_session.scalar(select(Order.order_number).where(Order.id == uuid.UUID(earned[0])))]
+    assert in_discord == {
+        "title": "Payout Sent", "says": "The gold of your payout has been sent.", "amount": opened["amount"], "payment_code": opened["payment_code"],
+        "character": SENT_TO[character].removeprefix(" to ") or None, "order_numbers": sorted(orders), **(
+            {"booster_discord_id": who.discord_id, "payment_id": payout.id, "team_orders": [payout.team]} if kind == "booster"
+            else {"discord_id": who.discord_id}),
+    }
+    everywhere = await db_session.scalars(select(Notification.message))
+    others = [body for _, body in told if body is not in_discord]
+    assert opened["payment_code"] not in json.dumps([*everywhere, others, pushes, emails], default=str)
+    assert people.admin.discord_username not in note.message
+    # Pressed again it says why not, and nobody hears it twice
+    assert (await payout.admin.post(f"/{kind}-payments/{opened['id']}/mark-sent")).status_code == 400
+    assert (await heard(who))["bell"].count("Payout Sent") == len(told.of(route)) == 1
 
 
 async def test_a_payout_that_is_cancelled_was_never_told(payout, told):
@@ -1581,16 +1640,74 @@ async def test_several_payouts_at_once_are_told_when_each_one_is_sent(payout, to
     assert [body["booster_discord_id"] for body in told.of("payment-initiated")] == [people.former.discord_id]
 
 
-async def test_a_new_code_is_sent_again(payout, told):
+async def test_a_new_code_is_sent_again(payout, told, people, heard, db_session):  # noqa: F811
     await _ok(payout.admin.post(f"{payout.path}/mark-sent"))
     await payout.late()
 
     renewed = await _ok(payout.admin.post(f"{payout.path}/renew-code"))
 
     assert [body["payment_code"] for body in told.of("payment-initiated")] == [payout.code, renewed["payment_code"]]
+    # The same as an advertiser hears then. The gold was sent once
+    assert await heard(people.booster) == {where: ["Payout Sent", "New Payout Code"] for where in ("bell", "discord")}
+    new_one = "Its code had run out, so it has a new one, and no other works. A mail can take an hour to arrive."
+    assert (await _messages_of(db_session, people.booster))[-1] == (
+        f"Your payout of {payout.amount:,}g was sent. {new_one} Once you have the gold, confirm it in Earnings with the code. {WHERE_IT_IS['booster']}")
+    assert told.of("payment-initiated")[-1]["says"] == f"The gold of your payout has been sent. {new_one}"
     # The button of the first message is still there.
     assert await payout.confirm() == {"success": False, "error": NOT_THEIRS}
     assert (await payout.confirm(renewed["payment_code"]))["success"]
+
+
+@pytest.mark.parametrize("changed", [False, True], ids=["the same character", "another one since then"])
+@pytest.mark.parametrize("kind", ["booster", "advertiser"])
+async def test_a_new_code_says_the_character_that_has_the_gold(kind, changed, payout, people, as_user, told, earned, db_session):  # noqa: F811
+    """The gold is not in the character that they chose for their payouts after it was sent."""
+    who = people.booster if kind == "booster" else people.advertiser
+    path = payout.path if kind == "booster" else f"/advertiser-payments/{(await _ok(payout.admin.post(
+        '/advertiser-payments/initiate', json={'advertiser_id': str(who.id), 'amount': 15_000, 'order_ids': earned[:1]})))['id']}"
+    db_session.add(BoosterCharacter(
+        discord_id=who.discord_id, character_name="Zugbank", character_realm="Argent Dawn", region="eu", faction="horde"))
+    await db_session.commit()
+    await _ok(payout.admin.post(f"{path}/mark-sent"))
+    if changed:
+        await set_payment_alt(db_session, who.discord_id, "Vaultalt", "Draenor")
+    await db_session.execute(update(BoosterPayment if kind == "booster" else AdvertiserPayment).values(expires_at=_now() - timedelta(minutes=1)))
+    await db_session.commit()
+
+    await _ok(payout.admin.post(f"{path}/renew-code"))
+
+    first, second = told.of("payment-initiated" if kind == "booster" else "advertiser-payout-sent")
+    assert (first["character"], second["character"]) == ("Zugbank-Argent Dawn", None if changed else "Zugbank-Argent Dawn")
+    says = (await _messages_of(db_session, who))[-1]
+    assert says.startswith(f"Your payout of {second['amount']:,}g was sent{'' if changed else ' to Zugbank-Argent Dawn'}. Its code had run out")
+
+
+@pytest.mark.parametrize("kind", ["booster", "advertiser"])
+async def test_the_code_of_a_payout_goes_out_also_if_nothing_more_can_be_read(kind, payout, people, told, earned, db_session, monkeypatch):  # noqa: F811
+    """The gold is marked as sent already: the admin reads that it is, and whoever gets it has their code. Which orders are of a team is not known
+    then, so no ticket says it."""
+    who = people.booster if kind == "booster" else people.advertiser
+    opened = {"id": payout.id, "payment_code": payout.code} if kind == "booster" else await _ok(payout.admin.post(
+        "/advertiser-payments/initiate", json={"advertiser_id": str(who.id), "amount": 15_000, "order_ids": earned[:1]}))
+    told.clear()
+
+    def gone(*_, **__):
+        raise OSError("The database is gone")
+
+    with monkeypatch.context() as broken:
+        router = booster_payments if kind == "booster" else advertiser_payments
+        tells = router.tell_sent
+
+        async def after_it_was_saved(*asked, **more):
+            for asks in ("get", "scalar", "scalars", "execute", "begin_nested", "commit"):
+                broken.setattr(db_session, asks, gone)
+            await tells(*asked, **more)
+        broken.setattr(router, "tell_sent", after_it_was_saved)
+        answer = await payout.admin.post(f"/{kind}-payments/{opened['id']}/mark-sent")
+
+    assert (answer.status_code, answer.json()["message"]) == (200, "Payout marked as sent")
+    sent, = told.of("payment-initiated" if kind == "booster" else "advertiser-payout-sent")
+    assert (sent["payment_code"], sent["character"], sent["order_numbers"], sent.get("team_orders", [])) == (opened["payment_code"], None, [], [])
 
 
 async def test_discord_says_why_a_payout_cannot_be_confirmed(payout, told, people):
@@ -1693,16 +1810,17 @@ async def test_an_advertiser_hears_when_their_payout_starts_and_when_it_is_confi
     payment = await db_session.scalar(select(AdvertiserPayment).where(AdvertiserPayment.advertiser_id == people.advertiser.id))
     assert await heard(people.advertiser) == hears("Payout Started")
     assert await _messages_of(db_session, people.advertiser) == [
-        "An admin has started a payout of 12,000g for you. They give you its code: write it in Payouts once you have the gold.",
+        "An admin has started a payout of 12,000g for you. You are told when its gold is sent, with the code to confirm it.",
     ]
+    assert payment.payment_code not in json.dumps(told)  # it says that the gold arrived, and nobody has sent any
 
     await _ok(as_user(people.admin).post(f"/advertiser-payments/{payment.id}/mark-sent"))
     await _ok(as_user(people.advertiser).post("/advertiser-payments/confirm", json={"payment_code": payment.payment_code}))
 
     # The page that they confirmed it in says it already: the receipt is only for Discord.
-    assert await heard(people.advertiser) == {"bell": ["Payout Started"], "discord": ["Payout Started", "Payout Confirmed"]}
-    # The code is what proves that the gold arrived: only an admin gives it.
-    assert payment.payment_code not in json.dumps(told)
+    assert await heard(people.advertiser) == {
+        "bell": ["Payout Started", "Payout Sent"], "discord": ["Payout Started", "Payout Sent", "Payout Confirmed"]}
+    assert payment.payment_code not in json.dumps(told.of("notification"))
     assert people.admin.discord_username not in json.dumps(told)
 
 
@@ -1765,7 +1883,7 @@ async def test_an_advertiser_hears_that_a_payout_was_replaced_once(people, as_us
     assert [body["title"] for body in told.of("notification")] == ["Payout Replaced"]
     assert (await _messages_of(db_session, people.advertiser))[3:] == [
         "An admin has started a payout of 17,000g for you, in place of the ones of 12,000g and 5,000g. "
-        "They give you its code: write it in Payouts once you have the gold.",
+        "You are told when its gold is sent, with the code to confirm it.",
     ]
     assert (await heard(people.advertiser))["bell"] == ["Payout Started"] * 3 + ["Payout Replaced"]
 
@@ -1888,19 +2006,21 @@ DO_NOT_SEND = "Do Not Send This Payout"
 
 @pytest.mark.parametrize("again", [False, True], ids=["nobody opened another", "another admin did"])
 async def test_an_advertiser_hears_that_their_payout_has_another_code(again, late, people, heard, told, db_session, earned, pushes):  # noqa: F811
-    """The one that an admin gave them does not work any more, and neither does the one of what was opened again."""
+    """The one of before does not work any more, and neither does the one of what was opened again."""
     opens = {"advertiser_id": str(people.advertiser.id), "amount": 12_000, "order_ids": earned[:1]}
 
     done = await late("advertiser", opens, again)
 
     assert (await heard(people.advertiser))["bell"] == ["Payout Started"] * (2 if again else 1) + ["New Payout Code"]
-    assert [body["title"] for body in told.of("notification") if body["discord_id"] == people.advertiser.discord_id] == ["New Payout Code"]
-    assert (await _messages_of(db_session, people.advertiser))[-1] == (
-        f"Your payout of 12,000g was sent{', in place of the one of 12,000g' if again else ''}. Its code had run out, so it has a new one, and "
-        "no other works. An admin gives it to you: write it in Payouts once you have the gold. A mail can take an hour to arrive."
-    )
-    assert done.payout.payment_code not in json.dumps(told) and people.admin.discord_username not in (
-        await _messages_of(db_session, people.advertiser))[-1]
+    in_place = ", in place of the one of 12,000g" if again else ""
+    new_one = "Its code had run out, so it has a new one, and no other works. A mail can take an hour to arrive."
+    text = (await _messages_of(db_session, people.advertiser))[-1]
+    assert text == (
+        f"Your payout of 12,000g was sent{in_place}. {new_one} Once you have the gold, confirm it in Payouts with the code. {WHERE_IT_IS['advertiser']}")
+    in_discord, = [(route, body) for route, body in told if body.get("discord_id") == people.advertiser.discord_id]
+    assert in_discord == ("advertiser-payout-sent", {**in_discord[1], "title": "New Payout Code", "payment_code": done.payout.payment_code,
+                                                     "says": f"The gold of your payout has been sent{in_place}. {new_one}"})
+    assert people.admin.discord_username not in text and done.payout.payment_code not in text
     assert await heard(done.boss) == (hears(DO_NOT_SEND) if again else {})
     assert await heard(people.admin) == {}  # who pasted it reads it there
 
@@ -2295,7 +2415,8 @@ async def test_the_bot_has_every_route_that_the_backend_asks_for():
     served = set(re.findall(
         r'add_post\("/webhook/([\w-]+)"', (REPOSITORY / "bot" / "webhook_server.py").read_text(encoding="utf-8"),
     ))
-    asked = {name for text in _source().values() for name in re.findall(r'tell_bot(?:\(|,)\s*"([\w-]+)"', text)}
+    # The routes of the payouts say theirs to payout_notices.py
+    asked = {name for text in _source().values() for name in re.findall(r'(?:tell_bot(?:\(|,)\s*|\bwebhook=)"([\w-]+)"', text)}
     asked |= {"sla-alert", "screenshot-uploaded", "screenshot-deleted"}  # in main.py, and tell_discord=… in the routes
 
     assert asked - served == set()

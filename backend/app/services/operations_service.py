@@ -123,10 +123,12 @@ def open_dispute():
     )
 
 
-async def open_disputes_of(db: AsyncSession, customer_id: uuid.UUID, *orders: uuid.UUID) -> dict[uuid.UUID, uuid.UUID]:
-    """The dispute that is open about each of these orders, if their customer reads it. There is one at most (create_dispute)."""
+async def open_disputes_of(db: AsyncSession, customer_id: uuid.UUID | None, *orders: uuid.UUID) -> dict[uuid.UUID, uuid.UUID]:
+    """The dispute that is open about each of these orders, if their customer reads it. There is one at most (create_dispute). `customer_id`: None
+    for an admin of the orders, who reads all of them."""
+    theirs = [takes_part(customer_id)] if customer_id else []
     return dict((await db.execute(
-        select(Dispute.order_id, Dispute.id).where(Dispute.order_id.in_(orders), Dispute.status.not_in(OVER), takes_part(customer_id))
+        select(Dispute.order_id, Dispute.id).where(Dispute.order_id.in_(orders), Dispute.status.not_in(OVER), *theirs)
     )).all()) if orders else {}
 
 

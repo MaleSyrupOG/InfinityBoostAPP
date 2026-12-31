@@ -8,6 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.advertiser_payment import AdvertiserPayment
 from app.models.booster_payment import BoosterPayment
+from app.models.marketing import Affiliate
 from app.models.operations import Dispute, DisputeStatus
 from app.models.order import Order, OrderBooster, OrderBoosterStatus, OrderRoll, OrderStatus
 from app.models.raid import ENDED, NOT_CLOSED, WENT, RaidRun, RaidSignup
@@ -106,6 +107,13 @@ async def _as_an_advertiser(db: AsyncSession, who: User) -> list[str]:
     return found
 
 
+async def _as_an_affiliate(db: AsyncSession, who: User) -> list[str]:
+    owes = await db.scalar(select(Affiliate.owes).where(Affiliate.user_id == who.id))
+    return [
+        f"{who.discord_username} owes {owes:,}g as an affiliate. Their next commissions pay it, or an admin who has Manage Payments too forgives it "
+        "in their panel"] if owes else []
+
+
 async def _that_they_opened(db: AsyncSession, who: User) -> list[str]:
     """Somebody who was an admin: another one cannot send what they opened."""
     if await db.scalar(select(or_(
@@ -118,4 +126,4 @@ async def _that_they_opened(db: AsyncSession, who: User) -> list[str]:
 
 async def what_is_open(db: AsyncSession, who: User) -> list[str]:
     """Each thing on its own, as the admin who wants to delete the account reads it. Nothing: it can be deleted."""
-    return [one for find in (_work, _to_give_back, _as_a_booster, _as_an_advertiser, _that_they_opened) for one in await find(db, who)]
+    return [one for find in (_work, _to_give_back, _as_a_booster, _as_an_advertiser, _as_an_affiliate, _that_they_opened) for one in await find(db, who)]

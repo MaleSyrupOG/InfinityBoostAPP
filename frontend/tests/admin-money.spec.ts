@@ -101,6 +101,7 @@ for (const kind of KINDS) {
     await form.getByRole('button', { name: 'Start Payout' }).click();
 
     await expect(panel(page)).toContainText('PAY-NEW12345');
+    await expect(panel(page)).toContainText(`Discord sends them the code, and they confirm the payout with it in ${kind === 'booster' ? 'Earnings' : 'Payouts'}.`);
     await expect(panel(page).getByRole('list', { name: 'Steps' }).getByRole('listitem')).toHaveText([/^Started.*by Boss$/, /^Sent.*Pending$/, /^Confirmed.*Pending$/]);
     await expect(panel(page).getByRole('button', { name: 'Mark as Sent' })).toHaveClass(/btn-primary/);
     await expect(panel(page).getByRole('button', { name: 'Cancel Payout' })).toHaveClass(/btn-danger/);

@@ -195,7 +195,9 @@ The boosters have all of the customer commands too.
 - `/booster complete` follows the rules of the Complete button of the web: before that stage, the answer says what is missing.
 - `/confirm-payout` works once the gold was sent: the message of the payout comes then, and again if an admin renews its code. Its
   button does the same, and **Amount Is Wrong** tells the admin who sent it that you got another amount. Doing it again pays nothing twice.
-- The code of an advertiser is confirmed in Payouts, on the website: `/confirm-payout` says so, with the link.
+- An advertiser gets the same message in private when the gold of their payout is sent: how much, to which character and its code, which they
+  confirm in Payouts, on the website. `/confirm-payout` says so, with the link. The bell of the website says that it was sent, without the code.
+  No character is said when it is not known which one has the gold: theirs is in another region than the order, or they changed it since then.
 
 ### The rules of the teams
 
@@ -459,7 +461,7 @@ see it there, and who takes care of it. Each one links to the page that the bell
 A new dispute has a channel of its own, and a new application the one of the applications. If the bot is off, or cannot write in that
 channel, the bell of the website has it. The title of the message of a dispute, when it starts and when it ends, opens it on the website:
 for the admins of the orders in Orders, Disputes, where they settle it, and for the others in their own disputes. One that an admin
-opened for a customer is one of theirs: they are in its channel, and the bell says that it was opened. If the channel could not be opened, they
+opened for a customer, on the page of the order, is one of theirs: they are in its channel, and the bell says that it was opened. If the channel could not be opened, they
 get it in private.
 
 The role of an admin is given and taken away in the server, and the website follows it: Users shows it and does not change it.

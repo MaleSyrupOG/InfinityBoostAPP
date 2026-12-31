@@ -332,7 +332,7 @@ async def test_marking_it_as_sent_waits_for_the_other_change(change, session_fac
     after = CONFIRMED if change == "is confirmed" else CANCELLED
     async with session_factory() as first, session_factory() as second:
         await first.execute(update(AdvertiserPayment).where(AdvertiserPayment.id == saved.id).values(status=after))
-        sending = asyncio.create_task(advertiser_payments.mark_payment_sent(saved.id, admin_user, second, None))
+        sending = asyncio.create_task(advertiser_payments.mark_payment_sent(saved.id, BackgroundTasks(), admin_user, second, None))
         done, _ = await asyncio.wait({sending}, timeout=1)
         assert not done
         await first.commit()
@@ -415,9 +415,10 @@ async def test_a_code_that_ran_out_is_made_again_and_the_old_one_does_not_work(s
     code = renewed.json()["payment_code"]
     await db_session.refresh(payment)
     assert code != old and (payment.payment_code, payment.status, payment.amount) == (code, SENT, 15_000) and not payment.is_expired
-    # They hear that the old one does not work, and never read the new one there: it says that the gold arrived
+    # They hear that the old one does not work. The new one is only in Discord: it says that the gold arrived
     note, = await db_session.scalars(select(Notification).where(Notification.user_id == seller.id))
     assert note.title == "New Payout Code" and code not in note.message and "Its code had run out" in note.message
+    assert [(body["discord_id"], body["payment_code"]) for body in told.of("advertiser-payout-sent")] == [(seller.discord_id, code)]
     written = await db_session.scalar(select(AuditLog).where(AuditLog.resource_id == str(payment.id)))
     assert (written.action, written.resource_type, written.user_name) == ("override_status", "advertiser_payment", "TestAdmin")
     assert code not in str(written.details) and old not in str(written.details)

@@ -249,7 +249,7 @@ async def _payout_was_sent(
         # Before their payouts, as whoever starts one of an advertiser does. key_share: see settle_cancellation
         await db.execute(select(User.id).where(User.id == who_id).with_for_update(key_share=True))
     payment = await db.scalar(
-        select(model).options(selectinload(person), selectinload(model.admin)).where(model.id == of.payout)
+        select(model).options(selectinload(person)).where(model.id == of.payout)
         .with_for_update(of=model).execution_options(populate_existing=True))
     if not payment or payment.status in (PaymentStatus.CANCELLED, AdvertiserPaymentStatus.CANCELLED.value):
         return await _out_of_place(db, of, mail, who_id, admin, tasks, CANCELLED)
@@ -280,16 +280,12 @@ async def _payout_was_sent(
         return await _out_of_place(db, of, mail, who_id, admin, tasks, f"{why[0].lower()}{why[1:].rstrip('.')}")
     openers = [await db.get(User, one.admin_id) for one in replaced]
     await db.commit()
-    if is_booster:  # their new code comes with it
-        await booster_payments.tell_sent(db, payment, tasks, admin)
-    elif late:
-        await advertiser_payments.tell_sent_late(db, payment, replaced, tasks)
-    new_code = meanwhile = ""
-    if late:
-        new_code = " Its code had run out, so it has a new one."
-        if not is_booster:  # and only an admin gives it to them
-            new_code += " Give it to them: it is in Advertiser Payouts, in View Code." if payment.admin_id == admin.id else \
-                f" {payment.admin.discord_username} gives it to them: only they see it, in Advertiser Payouts."
+    if is_booster:  # their code comes with it
+        await booster_payments.tell_sent(db, payment, tasks, admin, has_new_code=late, went_out=mail.went_out)
+    else:
+        await advertiser_payments.tell_sent(db, payment, tasks, replaced, has_new_code=late, went_out=mail.went_out)
+    new_code = " Its code had run out, so it has a new one, which they get in Discord." if late else ""
+    meanwhile = ""
     for one, opener in zip(replaced, openers):
         by = "you" if opener.id == admin.id else opener.discord_username
         meanwhile += f" The one of {one.amount:,}g that {by} had opened meanwhile is cancelled: do not send it."

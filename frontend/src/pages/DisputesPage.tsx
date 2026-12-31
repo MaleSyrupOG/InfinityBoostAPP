@@ -23,11 +23,8 @@ import { pressed } from '../components/ui/RowCard'
 import StatusBadge from '../components/ui/StatusBadge'
 import { apiReason } from '../utils/apiError'
 import { everyPage } from '../utils/everyPage'
+import { MAX_EVIDENCE_FILES, sendEvidence, whyNotEvidence } from '../utils/evidence'
 import { DISPUTE_CATEGORIES, orderStatus, soldAs, stateOf } from '../utils/status'
-
-const MAX_EVIDENCE_SIZE = 10 * 1024 * 1024 // 10 MB
-const MAX_EVIDENCE_FILES = 20 // of a dispute, as in the API
-const ALLOWED_EVIDENCE_TYPES = ['image/jpeg', 'image/png', 'image/gif', 'image/webp', 'application/pdf']
 
 interface CustomerDispute {
   id: string
@@ -124,16 +121,7 @@ export default function DisputesPage() {
       operationsApi.createDispute(data),
     onSuccess: async (response) => {
       const disputeId = response?.data?.id
-      // Upload attached files if any
-      if (disputeId && createFiles.length > 0) {
-        for (const file of createFiles) {
-          try {
-            await operationsApi.uploadDisputeEvidence(disputeId, file)
-          } catch (error) {
-            toast.error(`${file.name}: ${apiReason(error, 'Upload failed')}`)
-          }
-        }
-      }
+      if (disputeId) await sendEvidence(disputeId, createFiles, (name, why) => toast.error(`${name}: ${why}`))
       for (const key of ['my-disputes', 'my-orders']) queryClient.invalidateQueries({ queryKey: [key] })  // its order says that it has one
       setIsCreating(false)
       setSelectedOrderId('')
@@ -173,13 +161,9 @@ export default function DisputesPage() {
     if (!files || files.length === 0) return
     setUploadingEvidence(true)
     for (const file of Array.from(files)) {
-      if (file.size > MAX_EVIDENCE_SIZE) {
-        toast.error(`${file.name} exceeds 10 MB limit`)
-        continue
-      }
-      // Allow empty MIME (backend validates via magic bytes)
-      if (file.type && !ALLOWED_EVIDENCE_TYPES.includes(file.type)) {
-        toast.error(`${file.name}: unsupported file type`)
+      const why = whyNotEvidence(file)
+      if (why) {
+        toast.error(why)
         continue
       }
       try {
@@ -190,13 +174,6 @@ export default function DisputesPage() {
     }
     setUploadingEvidence(false)
     if (evidenceInputRef.current) evidenceInputRef.current.value = ''
-  }
-
-  const validateCreateFile = (file: File): string | null => {
-    if (file.size > MAX_EVIDENCE_SIZE) return `${file.name} exceeds 10 MB limit`
-    // Allow empty MIME — backend validates via magic bytes
-    if (file.type && !ALLOWED_EVIDENCE_TYPES.includes(file.type)) return `${file.name}: unsupported file type`
-    return null
   }
 
   // A notice, or Discord, has the address of one. Who settles them has another page (below)
@@ -325,7 +302,7 @@ export default function DisputesPage() {
                     const files = Array.from(e.target.files || [])
                     const valid: File[] = []
                     for (const f of files) {
-                      const err = validateCreateFile(f)
+                      const err = whyNotEvidence(f)
                       if (err) { toast.error(err) } else { valid.push(f) }
                     }
                     if (createFiles.length + valid.length > MAX_EVIDENCE_FILES) toast.error(`A dispute takes ${MAX_EVIDENCE_FILES} files at most`)

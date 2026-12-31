@@ -102,12 +102,16 @@ test('the state of a payout has one name, for a booster, for an advertiser and f
   const waiting = page.locator('.card').filter({ has: page.getByRole('heading', { name: 'Active Payouts' }) });
   for (const status of ['pending', 'awaiting_confirmation', 'expired']) await reads(waiting, stateOf('payout', status).label, colourOf(status));
   await expect(waiting).toContainText('Ask an admin for a new code');
+  // And where its code is: Discord gives it to the two when the gold is sent. The ticket of an order has the one of its booster too
+  const where = (also: string) => `Once you have the gold, enter your payout code. It comes in a private message in Discord when the gold is sent${also}. No message? Ask an admin with /ticket in Discord.`;
+  await expect(waiting.getByRole('textbox', { name: 'Payout Code' })).toHaveAccessibleDescription(where(', and in the ticket of the order if it is still open'));
 
   await open(page, 'advertiser', '/advertiser/earnings', { answers: { '/advertiser-payments/my-payments': {
     total_earned: 5000, pending: rows.slice(0, 2), confirmed: [{ ...rows[2], confirmed_at: at }],
   } } });
   for (const status of states.slice(0, 2)) await reads(page.locator('main'), stateOf('payout', status).label, colourOf(status));
   await expect(page.getByRole('listitem').filter({ hasText: 'from By confirmed' })).toContainText(/Confirmed Dec \d+, 2026$/);
+  await expect(page.locator('main').getByRole('textbox', { name: 'Payout Code' })).toHaveAccessibleDescription(where(''));
 
   for (const kind of ['booster', 'advertiser']) {
     await open(page, 'admin', `/admin/payments/${kind}?tab=history`, { answers: {

@@ -41,8 +41,8 @@ const FAILED: Record<Act | 'look', string> = {
 /** What comes next, for the admin who looks at it. */
 function whatIsNext(kind: PayoutPanelProps['kind'], { status, sent_at, admin_id, admin_name }: ShownPayout, me?: string): [says: string, color: string] {
   switch (status) {
-    case 'pending': return [`Give the gold in the game once, and then mark it as sent. ${kind === 'booster' ? 'They confirm it with the code.'
-      : 'Give them the code: they confirm it in Payouts, in their Advertiser Dashboard.'}`, 'text-yellow-400']
+    case 'pending': return ['Give the gold in the game once, and then mark it as sent. Discord sends them the code, and they confirm the payout with it in '
+      + `${kind === 'booster' ? 'Earnings' : 'Payouts'}.`, 'text-yellow-400']
     case 'awaiting_confirmation': return ['The gold is marked as sent. Wait until they confirm it. Do not send gold again.', 'text-yellow-400']
     case 'confirmed': return ['They have the gold: this payout is over.', 'text-green-400']
     case 'expired': return [sent_at ? `The gold was marked as sent, and the code ran out. ${admin_id === me ? 'Renew the code' : `${admin_name} can make another one`}. Do not send gold again.`
@@ -212,9 +212,8 @@ export default function PayoutPanel({ kind, payout, started, onClose, onChanged 
         onConfirm={() => payout && act.mutate({ to: 'send', one: payout })}
         onCancel={() => setAsks(null)}
         title="Mark as Sent?"
-        message={`Have you given ${gold} to ${name} in the game? ${kind === 'booster'
-          ? 'They are told in Discord, with the code to confirm it. Once it is marked as sent, this payout cannot be cancelled.'
-          : 'They get no notice of it. They confirm it with the code, which the admin who started the payout gives them. Once it is marked as sent, this payout can only be cancelled if the gold never arrived.'}`}
+        message={`Have you given ${gold} to ${name} in the game? They are told in Discord, with the code to confirm it. Once it is marked as sent, this payout ${
+          kind === 'booster' ? 'cannot be cancelled' : 'can only be cancelled if the gold never arrived'}.`}
         confirmLabel="Mark as Sent"
         variant="warning"
         isPending={act.isPending}

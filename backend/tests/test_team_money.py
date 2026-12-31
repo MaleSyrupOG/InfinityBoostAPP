@@ -548,6 +548,21 @@ async def test_whoever_is_paid_can_ask_for_their_own_code(finished, pay, bot_cli
     assert others == []
 
 
+@pytest.mark.parametrize("region, character", [("eu", "Zugbank-Argent Dawn"), ("us", None)], ids=["where the order is", "in another region"])
+async def test_there_they_read_which_character_has_the_gold_too(region, character, finished, pay, bot_client, booster_user, db_session):
+    """As their private message says it: whoever has those closed looks for the gold too. Of one that nobody has sent there is none."""
+    order, healer, _ = await finished()
+    db_session.add_all([BoosterCharacter(
+        discord_id=who.discord_id, character_name="Zugbank", character_realm="Argent Dawn", region=region, faction="horde") for who in (booster_user, healer)])
+    await db_session.commit()
+    await pay(booster_user, order, until="sent")
+    await pay(healer, order, until="open")
+
+    waits = [(await _ok(bot_client.get(f"/booster-payments/bot/pending/{who.discord_id}")))["pending"] for who in (booster_user, healer)]
+
+    assert [[one["character"] for one in theirs] for theirs in waits] == [[character], [None]]
+
+
 @pytest.mark.parametrize("tried", [False, True])
 async def test_a_payout_that_was_sent_still_waits_when_its_code_runs_out(
     tried, finished, pay, bot_client, admin_client, as_user, booster_user, db_session,  # noqa: F811

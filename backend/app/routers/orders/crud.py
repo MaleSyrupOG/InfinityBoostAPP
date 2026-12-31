@@ -254,6 +254,8 @@ async def get_order(
     resp.my_payout, resp.my_role = my_share(order, user.id), my_role(order, user.id)
     if view is OrderDetailResponse:
         resp.gold_to_give = (await gold_to_give(db, order)).get(order.id, 0)
+        resp.open_dispute_id = (await open_disputes_of(db, None, order.id)).get(order.id)
+        resp.customer_is_deleted = order.customer.deleted_at is not None
     await say_who_collects(db, user, (order, resp))
     await say_which_seat(db, (order, resp))
     resp.service_name = order.sold_as(order.service)

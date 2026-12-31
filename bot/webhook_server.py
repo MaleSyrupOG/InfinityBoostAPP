@@ -21,6 +21,7 @@ from webhook_handlers import (
     handle_user_ban,
     handle_user_kick,
     handle_roll_state, handle_team_update, handle_assignment_update, handle_raid_update,
+    handle_advertiser_payout_sent,
     handle_payment_initiated,
     handle_payment_confirmed,
     handle_payout_confirmed_admin,
@@ -120,6 +121,7 @@ def create_webhook_app(*middlewares):
     app.router.add_post("/webhook/roll-state", handle_roll_state)
     app.router.add_post("/webhook/raid-update", handle_raid_update)
     app.router.add_post("/webhook/payment-initiated", handle_payment_initiated)
+    app.router.add_post("/webhook/advertiser-payout-sent", handle_advertiser_payout_sent)
     app.router.add_post("/webhook/payment-confirmed", handle_payment_confirmed)
     app.router.add_post("/webhook/payout-confirmed-admin", handle_payout_confirmed_admin)
     app.router.add_post("/webhook/payment-stale", handle_payment_stale)

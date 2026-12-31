@@ -14,6 +14,12 @@ export function refreshPayouts(client: QueryClient) {
 /** Where somebody writes the code of their payout. It has the length and the letters of a real one (code_generation.py). */
 export const CODE_EXAMPLE = 'e.g., PAY-7K3MQW9X'
 
+const whereItIs = (also = '') => (
+  `Once you have the gold, enter your payout code. It comes in a private message in Discord when the gold is sent${also}. No message? Ask an admin with /ticket in Discord.`
+)
+/** What whoever gets a payout reads next to that box. The ticket of the order has the code of its booster too, and never the one of its advertiser. */
+export const WHERE_THE_CODE_IS = { booster: whereItIs(', and in the ticket of the order if it is still open'), advertiser: whereItIs() }
+
 /** What whoever gets a payout says of it, on the web and in Discord (bot/views.py). */
 export const WRONG_AMOUNT = {
   button: 'Amount Is Wrong', asks: 'What did you get?', example: 'I got 80,000g and the message says 86,000g',

@@ -49,10 +49,14 @@ def receipt_embed(discord_id: str, amount: int, code: str, team: bool) -> discor
     )
 
 
-def payout_embed(description: str, amount: int, code: str, order_numbers: list[str]) -> discord.Embed:
+def payout_embed(
+    description: str, amount: int, code: str, order_numbers: list[str], *, character: str | None = None, title: str = "Payout Sent",
+) -> discord.Embed:
     """A payout with its amount and its code: only for whoever gets it, and the admins."""
-    embed = discord.Embed(**looks.heading("payout_started", "Payout Sent"), description=description)
+    embed = discord.Embed(**looks.heading("payout_started", title), description=description)
     embed.add_field(name="Amount", value=f"{amount:,}g", inline=True)
+    if character:
+        embed.add_field(name="Sent To", value=as_text(character), inline=True)
     embed.add_field(name="Payout Code", value=f"`{code}`", inline=True)
     if order_numbers:
         orders = ", ".join(order_numbers) if len(order_numbers) <= 5 else counted(len(order_numbers), "order")
@@ -291,7 +295,7 @@ class PayoutShowButton(discord.ui.DynamicItem[discord.ui.Button],
             await interaction.followup.send(
                 embed=payout_embed(
                     f"Only you can see this. Once you have the gold, press **Confirm Payout**, or use `/confirm-payout {code}`.",
-                    payout["amount"], code, payout["order_numbers"],
+                    payout["amount"], code, payout["order_numbers"], character=payout.get("character"),
                 ),
                 view=PayoutConfirmView(code, self.booster_discord_id), ephemeral=True,
             )

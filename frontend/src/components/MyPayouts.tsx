@@ -53,6 +53,8 @@ interface ActivePayoutsProps {
   payouts: MyPayout[]
   /** The states of the ones whose code can be written here. */
   takesCode: string[]
+  /** Where they find it (WHERE_THE_CODE_IS). */
+  whereItIs: string
   confirm: (code: string) => Promise<{ data: { amount: number } }>
   /** What is read again once one is confirmed. */
   keys: string[]
@@ -60,7 +62,7 @@ interface ActivePayoutsProps {
 }
 
 /** The payouts that wait: for the gold, for its code or for another code. */
-export function ActivePayouts({ payouts, takesCode, confirm, keys, tellWrong }: ActivePayoutsProps) {
+export function ActivePayouts({ payouts, takesCode, whereItIs, confirm, keys, tellWrong }: ActivePayoutsProps) {
   const client = useQueryClient()
   const [code, setCode] = useState('')
   const send = useMutation({
@@ -100,7 +102,7 @@ export function ActivePayouts({ payouts, takesCode, confirm, keys, tellWrong }: 
       {payouts.some(({ status }) => takesCode.includes(status)) && (
         <form onSubmit={submit} className="mt-6 flex flex-col gap-3 sm:max-w-lg">
           <Field
-            label="Payout Code" required hint="Write the code that an admin gave you, once you have the gold."
+            label="Payout Code" required hint={whereItIs}
             error={send.isError ? apiReason(send.error, 'Failed to confirm the payout') : undefined}
           >
             {(control) => (

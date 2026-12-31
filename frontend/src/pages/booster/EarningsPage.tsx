@@ -13,6 +13,7 @@ import Field from '../../components/ui/Field'
 import PreviousNext from '../../components/ui/PreviousNext'
 import { FailedQuery } from '../../components/ui/QueryError'
 import StatCard, { StatCards, THREE } from '../../components/ui/StatCard'
+import { WHERE_THE_CODE_IS } from '../../utils/payouts'
 import { stateOf } from '../../utils/status'
 
 const HISTORY_PAGE_SIZE = 20
@@ -94,7 +95,7 @@ export default function EarningsPage() {
       {waitingQuery.isLoadingError && <FailedQuery query={waitingQuery} what="the payouts that wait for you" />}
       {waiting.length > 0 && (
         <ActivePayouts
-          payouts={waiting} takesCode={['awaiting_confirmation']} confirm={boosterPaymentsApi.confirm} keys={KEYS}
+          payouts={waiting} takesCode={['awaiting_confirmation']} whereItIs={WHERE_THE_CODE_IS.booster} confirm={boosterPaymentsApi.confirm} keys={KEYS}
           tellWrong={boosterPaymentsApi.flagAmount}
         />
       )}

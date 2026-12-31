@@ -1,9 +1,11 @@
+import { Link } from 'react-router'
+import { ROUTES } from '../../constants/routes'
 import { Order } from '../../services/api'
 import { nextStage } from '../../utils/boostSteps'
-import { CheckCircle, ChevronsRight, CircleDashed, Dice6, XCircle, CreditCard, UserPlus, RefreshCw, Shield, Users } from 'lucide-react'
+import { CheckCircle, ChevronsRight, CircleDashed, Dice6, XCircle, CreditCard, UserPlus, RefreshCw, Scale, Shield, Users } from 'lucide-react'
 
 /** What a button of the page opens under all of them. */
-export type OrderForm = 'payment' | 'reject' | 'team' | 'assign' | 'reassign' | 'partial' | 'override'
+export type OrderForm = 'payment' | 'reject' | 'team' | 'assign' | 'reassign' | 'partial' | 'dispute' | 'override'
 
 const SIZE = 'text-sm inline-flex items-center justify-center gap-1.5'
 
@@ -18,6 +20,8 @@ interface OrderActionButtonsProps {
   /** In progress, and not a seat: a seat starts and ends with its run. */
   isBeingDone: boolean
   canCancel: boolean
+  /** It is paid and not cancelled. The one that it has open goes before another one. */
+  canDispute: boolean
   completeOrderIsPending: boolean
   advanceIsPending: boolean
   /** Only in the local demo, whose rolls last for minutes. */
@@ -41,6 +45,7 @@ export default function OrderActionButtons({
   canReassign,
   isBeingDone,
   canCancel,
+  canDispute,
   completeOrderIsPending,
   advanceIsPending,
   onEndRoll,
@@ -125,6 +130,17 @@ export default function OrderActionButtons({
         <button {...opens('partial')} className={look('partial')}>
           <CircleDashed size={14} />
           Partly Done
+        </button>
+      )}
+      {order.open_dispute_id ? (
+        <Link to={ROUTES.adminDispute(order.open_dispute_id)} className={`btn-secondary ${SIZE}`}>
+          <Scale size={14} />
+          See the Dispute
+        </Link>
+      ) : canDispute && (
+        <button {...opens('dispute')} className={look('dispute')}>
+          <Scale size={14} />
+          Open a Dispute
         </button>
       )}
       <button {...opens('override')} className={look('override')}>

@@ -56,7 +56,7 @@ needs no Discord account. It is not deployed at the moment.
 
 **An admin**
 
-- Confirms the gold that arrives, assigns and reassigns boosters, returns gold, resolves disputes, and sees which orders are late.
+- Confirms the gold that arrives, assigns and reassigns boosters, returns gold, opens disputes for the customers and resolves them, and sees which orders are late.
 - Pays boosters and advertisers, one by one or in bulk, and decides which characters receive gold and what each tier earns.
 - Manages the catalog, the raid calendar, applications and users, and reads the statistics and the audit log.
 

@@ -9,7 +9,8 @@ Covers:
   was deleted
 - A run is paid once everything that it owes is, also if one of its seats went back whole
 - A run is one job in every figure, with the gold of all of its seats, and it does not touch the acceptance rate nor the time to answer
-- The review of a customer counts for everybody who finished it, and a dispute names its leader and is read by all of them
+- The review of a customer counts for everybody who finished it, also for who is paid later, and a dispute names its leader and is read by all
+  of them
 - A booster never reads what a customer paid, in any route
 """
 
@@ -423,6 +424,26 @@ async def test_who_finished_it_alone_has_its_review(started, night, reports, clo
 
     await db_session.refresh(ana)
     assert ana.average_rating == 4
+
+
+async def test_who_is_paid_too_has_its_reviews_at_once(closed, night, ana, cruz, eva, leo, web, client, admin_client, db_session):  # noqa: F811
+    """They count for them from then on, in their average too: it waited for the next review."""
+    await closed()
+    first, second = await _orders(db_session, night)
+    for who, order, rating in ((eva, first, 5), (leo, second, 2)):
+        assert (await web(who, "POST", "/customer/reviews", json={"order_id": str(order.id), "rating": rating})).status_code == 200
+    page = f"/customer/boosters/{cruz.id}"
+
+    async def read() -> tuple:
+        return (await client.get(page)).json()["average_rating"], (await client.get(f"{page}/reviews")).json()["total"]
+
+    assert await read() == (None, 0)
+    assert (await admin_client.post(f"/admin/raids/{night['number']}/boosters/{cruz.id}/pay")).status_code == 200
+
+    assert await read() == (3.5, 2)
+    for who in (cruz, ana):
+        await db_session.refresh(who)
+        assert who.average_rating == 3.5
 
 
 async def test_a_dispute_after_it_names_the_leader_and_the_others_read_it(closed, night, ana, bea, cruz, eva, web, told, db_session):  # noqa: F811

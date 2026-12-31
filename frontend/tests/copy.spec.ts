@@ -62,7 +62,7 @@ test('payout instructions point the advertiser to where they can confirm', async
 
   const next = page.getByRole('dialog', { name: 'Payout Detail' });
   await expect(next).toContainText('ADV-TEST42');
-  await expect(next).toContainText('Give the gold in the game once, and then mark it as sent. Give them the code: they confirm it in Payouts, in their Advertiser Dashboard.');
+  await expect(next).toContainText('Give the gold in the game once, and then mark it as sent. Discord sends them the code, and they confirm the payout with it in Payouts.');
   // The bot has no such command; the only way to confirm is the dashboard.
   await expect(next).not.toContainText('/confirm-payment');
 });

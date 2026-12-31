@@ -41,6 +41,7 @@ import OrderActionButtons, { type OrderForm } from './OrderActionButtons'
 import { SEO } from '../../components/SEO'
 import AssignBoosterForm from './AssignBoosterForm'
 import BoostersNeededForm from './BoostersNeededForm'
+import OpenDisputeForm from './OpenDisputeForm'
 import ReassignBoosterForm from './ReassignBoosterForm'
 import RecordPaymentForm from './RecordPaymentForm'
 import PartialCompletionReview from './PartialCompletionReview'
@@ -255,6 +256,7 @@ export default function OrderDetail() {
   const isBeingDone = order.status === 'in_progress' && !order.seat
   const canEnd = !['cancelled', 'completed'].includes(order.status) && !(order.seat && order.status === 'in_progress')
   const canCancel = canEnd && !cannotCancel
+  const canDispute = !order.open_dispute_id && !['pending', 'cancelled'].includes(order.status)
 
   return (
     <>
@@ -287,6 +289,7 @@ export default function OrderDetail() {
             canReassign={canReassign}
             isBeingDone={isBeingDone}
             canCancel={canCancel}
+            canDispute={canDispute}
             completeOrderIsPending={mutations.completeOrderMutation.isPending}
             onConfirmPayment={() => setConfirmPaymentTarget(order)}
             openForm={openForm}
@@ -344,6 +347,7 @@ export default function OrderDetail() {
                 onClose={closeForm}
               />
             )}
+            {openForm === 'dispute' && canDispute && <OpenDisputeForm key={order.id} order={order} onDone={() => formIsDone('dispute')} onClose={closeForm} />}
             {openForm === 'payment' && order.hand_over && (
               <div className="card p-4 sm:p-6">
                 <BlockTitle>Record Payment</BlockTitle>

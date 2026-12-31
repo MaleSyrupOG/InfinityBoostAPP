@@ -32,7 +32,8 @@ def test_a_page_has_the_name_of_the_menus():
     ("/lookup?order=WOW-0001", ORDER_PAGE), ("/admin/orders/0f0f-1", ORDER_PAGE), ("/admin/orders", "All Orders"), ("/admin/orders/disputes?dispute=d-1", "Disputes"),
     ("/disputes?dispute=d-1", "My Disputes"), ("/dashboard?section=milestones", "My Orders"), ("/booster/raids/12", RUN_PAGE), ("/admin/raids/12", RUN_PAGE),
     ("/raids/12", RUN_PAGE), ("/raids", "Raid Runs"), ("/admin/payments/advertiser#gold-with-advertisers", "Advertiser Payouts"),
-    ("/admin/payments/transactions?refund=WOW-0001", "Transactions"), ("/advertiser/tier/history", "Tier Progress"), ("/a/page/of/tomorrow", "Infinity Boost"),
+    ("/admin/payments/transactions?refund=WOW-0001", "Transactions"), ("/advertiser/tier/history", "Tier Progress"), ("/affiliate", "Affiliate"),
+    ("/a/page/of/tomorrow", "Infinity Boost"),
 ])
 def test_every_address_has_a_name(url, name):
     assert page_name(url) == name and link(url) == f"[{name}](https://app.test{url})"

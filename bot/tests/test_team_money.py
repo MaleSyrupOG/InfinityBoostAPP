@@ -363,12 +363,13 @@ def pending(**changes):
     }]})
 
 
-async def test_the_button_shows_the_payout_only_to_who_gets_it(api, tickets, booster_member, guest):  # noqa: F811
-    """Their private messages can be closed."""
+@pytest.mark.parametrize("character", ["Vaultalt-Draenor", None])
+async def test_the_button_shows_the_payout_only_to_who_gets_it(character, api, tickets, booster_member, guest):  # noqa: F811
+    """Their private messages can be closed, and it says the same: also which character has the gold, if it is known."""
     group, _ = tickets
     booster_member.dm_error = forbidden()
     await start_payout()
-    api.answers["/booster-payments/bot/pending/111"] = pending()
+    api.answers["/booster-payments/bot/pending/111"] = pending(character=character)
 
     other = await press(group.sent[0], guest, group)
     mine = await press(group.sent[0], booster_member, group)
@@ -376,7 +377,7 @@ async def test_the_button_shows_the_payout_only_to_who_gets_it(api, tickets, boo
     assert [said["content"] for said in other.said] == ["This payout is not yours."]
     shown, = mine.said
     fields = embed_fields(shown["embed"])
-    assert (fields["Amount"], fields["Payout Code"], fields["Orders"]) == ("86,666g", f"`{CODE}`", "WOW-0001, WOW-0002")
+    assert (fields["Amount"], fields.get("Sent To"), fields["Payout Code"], fields["Orders"]) == ("86,666g", character, f"`{CODE}`", "WOW-0001, WOW-0002")
     assert len(group.sent) == 1  # nothing else for the rest
 
 

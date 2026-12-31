@@ -1021,6 +1021,40 @@ async def handle_dispute_resolved(request):
         return web.json_response({"error": "Internal server error"}, status=500)
 
 
+def _payout_sent(data: dict) -> discord.Embed:
+    """What whoever gets a payout reads when its gold was sent, or its receipt has another code: a booster and an advertiser the same."""
+    return payout_embed(
+        as_text(data.get("says") or "The gold of your payout has been sent."), data["amount"], data["payment_code"], data.get("order_numbers", []),
+        character=data.get("character"), title=data.get("title") or "Payout Sent",
+    )
+
+
+async def handle_advertiser_payout_sent(request):
+    """The gold of the payout of an advertiser was sent, or its receipt has another code. Its code is only in their private messages: the ticket
+    of an order that they booked is of its customer."""
+    try:
+        if not _verify_api_key(request.headers.get("X-Bot-Key", "")):
+            return web.json_response({"error": "Unauthorized"}, status=401)
+
+        data = await request.json()
+        discord_id = data.get("discord_id")
+        logger.info("[Webhook] Payout sent for advertiser %s", discord_id)
+        if not _validate_discord_id(discord_id):
+            return web.json_response({"error": "Invalid discord_id"}, status=400)
+
+        embed = _payout_sent(data)
+        embed.add_field(name="Confirm Payout", value="Once you have the gold, write this code in Payouts, on the website.", inline=False)
+        add_page(embed, "/advertiser/earnings")
+        return web.json_response({"success": True, "delivered": await _send_private(discord_id, embed=embed)})
+
+    except (json.JSONDecodeError, KeyError, ValueError) as e:
+        logger.warning("[Webhook] Advertiser payout bad payload: %s", e)
+        return web.json_response({"error": "Invalid request payload"}, status=400)
+    except Exception as e:
+        logger.error("[Webhook] Advertiser payout error: %s", e, exc_info=True)
+        return web.json_response({"error": "Internal server error"}, status=500)
+
+
 async def handle_payment_initiated(request):
     """The gold of a payout was sent, or its receipt has another code: the ticket and the booster get it, to confirm it."""
     try:
@@ -1045,7 +1079,7 @@ async def handle_payment_initiated(request):
             return web.json_response({"error": "Invalid booster_discord_id"}, status=400)
 
         # Shared between the DM and the ticket of an order for one booster
-        embed = payout_embed("The gold of your payout has been sent.", amount, payment_code, order_numbers)
+        embed = _payout_sent(data)
 
         # Post in order ticket channel(s) with confirm button (pinned to Config.GUILD_ID)
         guild = _bot.get_guild(Config.GUILD_ID) if Config.GUILD_ID else None
@@ -1063,7 +1097,7 @@ async def handle_payment_initiated(request):
                     await channel.send(
                         f"<@{booster_discord_id}>",
                         embed=discord.Embed(
-                            **looks.heading("payout_started", "Payout Sent"),
+                            title=embed.title, color=embed.color,
                             description=f"The gold of your payout has been sent, <@{booster_discord_id}>. "
                                         "Only you can see its amount and its code: they are in your private messages and here.",
                         ),

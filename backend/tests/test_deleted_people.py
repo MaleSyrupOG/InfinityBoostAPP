@@ -548,17 +548,25 @@ async def test_its_line_does_not_write_their_name_again(zug, admin_client, admin
         admin_user.id, str(zug.id), DELETED_USER, {"history_kept": True, "balance_lost": 2_200})
 
 
-async def test_what_they_owe_as_an_affiliate_is_said_before_and_stays_in_its_line(zug, admin_client, db_session):
-    """It goes with the account, and nobody read it."""
+async def test_an_affiliate_who_owed_is_deleted_once_an_admin_forgave_it(zug, admin_client, db_session):
+    """Nothing is forgotten with the account."""
     await db_session.execute(update(Affiliate).where(Affiliate.user_id == zug.id).values(available_balance=0, owes=2_000))
     await db_session.commit()
 
+    refused = await _delete(admin_client, zug)
+    forgiven = await admin_client.post(f"/admin/users/{zug.id}/forgive-debt", json={"owes": 2_000, "reason": "They leave"})
     asked = (await admin_client.get(f"/admin/users/{zug.id}/deletion")).json()
-    await _delete(admin_client, zug)
+    deleted = await _delete(admin_client, zug)
 
+    assert (refused.status_code, refused.json()["detail"]) == (
+        409, f"This account cannot be deleted yet. {NAME} owes 2,000g as an affiliate. Their next commissions pay it, or an admin who has Manage Payments too forgives it in their panel.")
+    assert forgiven.status_code == 200 and (asked["open"], asked["balance"]) == ([], 0) and "owes" not in asked
+    assert deleted.status_code == 200, deleted.text
     line = await db_session.scalar(select(AuditLog).where(AuditLog.action == "user_deleted"))
-    assert (asked["open"], asked["balance"], asked["owes"]) == ([], 0, 2_000)
-    assert line.details == {"history_kept": True, "debt_forgotten": 2_000}
+    assert line.details == {"history_kept": True}
+    # Its line stays, without their name
+    line = await db_session.scalar(select(AuditLog).where(AuditLog.action == "debt_forgiven"))
+    assert (line.resource_name, line.details) == (DELETED_USER, {"amount": 2_000, "reason": "They leave"})
 
 
 async def test_the_bot_does_not_hear_it_either(zug, admin_client, told):  # noqa: F811
@@ -613,7 +621,7 @@ async def test_the_boosters_still_hear_that_their_order_was_cancelled(account, b
 
 @pytest.mark.parametrize("what", [
     "an order", "a seat", "a team", "a roll", "as its advertiser", "a run", "a run to close", "a run without them", "a run that they left", "a dispute", "a dispute of another", "a refund", "a refund with its advertiser",
-    "a dispute that gave gold", "a payout", "a payout to confirm", "a payout by hand", "a commission", "a debt", "gold of a customer", "a payout that they opened",
+    "a dispute that gave gold", "a payout", "a payout to confirm", "a payout by hand", "a commission", "a debt", "a debt as an affiliate", "gold of a customer", "a payout that they opened",
 ])
 async def test_not_while_something_is_open(
     what, account, bought, booster_user, customer_user, admin_user, test_service, admin_client, web, db_session,  # noqa: F811
@@ -681,6 +689,9 @@ async def test_not_while_something_is_open(
         order = await bought(customer_user, 100_000, status=OrderStatus.CANCELLED, gold_paid=0, booster_id=None, advertiser_id=guest.id, advertiser_commission_rate_bp=1500)
         more = [AdvertiserPayment(advertiser_id=guest.id, admin_id=admin_user.id, amount=15_000, status="confirmed", confirmed_at=now, kept_order_id=order.id, order_ids=json.dumps([str(order.id)]))]
         says = "Guest owes 15,000g. See Advertiser Payouts"
+    elif what == "a debt as an affiliate":
+        more = [Affiliate(user_id=guest.id, referral_code="GUESTCODE", owes=1_250_000)]
+        says = "Guest owes 1,250,000g as an affiliate. Their next commissions pay it, or an admin who has Manage Payments too forgives it in their panel"
     elif what == "gold of a customer":
         await bought(customer_user, 100_000, status=OrderStatus.CANCELLED, gold_paid=0, booster_id=None, advertiser_id=guest.id, advertiser_commission_rate_bp=1500,
                      advertiser_collects=True, payment_submitted_at=now)
@@ -709,7 +720,7 @@ async def test_everything_that_is_open_is_said_at_once(account, bought, admin_cl
 
     first = ", ".join(sorted(one.order_number for one in orders)[:5])
     assert asked == {
-        "open": [f"Orders are not over: {first} and 2 more", f"A refund is not over: {cancelled.order_number}"], "has_history": True, "balance": 300, "owes": 0,
+        "open": [f"Orders are not over: {first} and 2 more", f"A refund is not over: {cancelled.order_number}"], "has_history": True, "balance": 300,
         # What opens each number that it says, and only those
         "orders": {one.order_number: str(one.id) for one in (*sorted(orders, key=lambda one: one.order_number)[:5], cancelled)},
     }
@@ -736,7 +747,7 @@ async def test_what_is_over_does_not_stop_it(zug, admin_client):
     """Everything of theirs is done, paid and solved."""
     asked = await admin_client.get(f"/admin/users/{zug.id}/deletion")
 
-    assert asked.json() == {"open": [], "orders": {}, "has_history": True, "balance": 1_500, "owes": 0}
+    assert asked.json() == {"open": [], "orders": {}, "has_history": True, "balance": 1_500}
 
 
 # ------------------------------------------------------------------------------------------ who, and by whom
@@ -1005,7 +1016,7 @@ async def test_an_account_without_history_goes_whole(account, admin_client, db_s
 
     assert (gone := await _delete(admin_client, guest)).status_code == 200, gone.text
 
-    assert asked == {"open": [], "orders": {}, "has_history": False, "balance": 5, "owes": 0}
+    assert asked == {"open": [], "orders": {}, "has_history": False, "balance": 5}
     assert (await _with(db_session), await _heir(db_session)) == ({}, None)
     lines = (await db_session.scalars(select(AuditLog).where(AuditLog.resource_id == str(guest.id)).order_by(AuditLog.created_at))).all()
     assert [(one.action, one.user_name, one.resource_name) for one in lines] == [

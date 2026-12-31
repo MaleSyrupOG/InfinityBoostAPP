@@ -335,7 +335,9 @@ export const adminApi = {
   // `open`: why they cannot be deleted yet, and `orders` the id of each order that it names. `has_history`: their orders stay without them.
   // `balance`: what they lose with the account.
   beforeDeleting: (id: string) =>
-    api.get<{ open: string[]; orders: Record<string, string>; has_history: boolean; balance: number; owes: number }>(`/admin/users/${id}/deletion`),
+    api.get<{ open: string[]; orders: Record<string, string>; has_history: boolean; balance: number }>(`/admin/users/${id}/deletion`),
+  /** All that they owe as an affiliate. `owes`: as the admin reads it, and another amount is refused. They read the reason. */
+  forgiveDebt: (id: string, data: { owes: number; reason: string }) => api.post<{ forgiven: number }>(`/admin/users/${id}/forgive-debt`, data),
   /** Every session of theirs ends. Only the owner. */
   signOut: (id: string) => api.post<{ message: string }>(`/admin/users/${id}/sign-out`),
   deleteUser: (id: string) =>

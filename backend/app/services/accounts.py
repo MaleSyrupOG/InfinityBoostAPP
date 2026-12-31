@@ -190,7 +190,7 @@ def _emptied(me: User, new_id: str) -> list[tuple[Table, object, dict]]:
         }),
         (runs, runs.c.leader_id == me.id, {"report_note": ""}),
         (affiliates, affiliates.c.user_id == me.id, {
-            "custom_code": None, "website_url": None, "social_media": None, "is_active": False, "available_balance": 0, "owes": 0,
+            "custom_code": None, "website_url": None, "social_media": None, "is_active": False, "available_balance": 0,
         }),
         # They can have chosen a code with their name
         (referrals, referrals.c.affiliate_id.in_(theirs["affiliates"]), {

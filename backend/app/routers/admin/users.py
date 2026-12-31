@@ -282,11 +282,6 @@ class Deletion(BaseModel):
     orders: dict[str, UUID]  # the ones that `open` names, by their number: what the web opens with each
     has_history: bool  # its orders, or anything else that stays without them
     balance: int  # what they have left to pay their orders, which goes with the account
-    owes: int  # as an affiliate, which nobody asks for after that
-
-
-async def _owes(db: AsyncSession, user: User) -> int:
-    return await db.scalar(select(Affiliate.owes).where(Affiliate.user_id == user.id)) or 0
 
 
 def _refuse_to_delete(user: User | None, admin: User) -> User:
@@ -312,7 +307,7 @@ async def before_deleting(
     named = select(Order.order_number, Order.id).where(Order.order_number.in_(re.findall(r"[\w-]+", " ".join(still_open))))
     return Deletion(
         open=still_open, orders=dict((await db.execute(named)).tuples().all()), has_history=await has_history(db, user),
-        balance=sum(await balances_of(db, user)), owes=await _owes(db, user),
+        balance=sum(await balances_of(db, user)),
     )
 
 
@@ -329,11 +324,11 @@ async def delete_user(
         raise HTTPException(409, f"This account cannot be deleted yet. {'. '.join(still_open)}.")
 
     name, discord_id, balance, kept = user.discord_username, user.discord_id, sum(await balances_of(db, user)), await has_history(db, user)
-    owed, applications = await _owes(db, user), await applications_shown(db, user)
+    applications = await applications_shown(db, user)
     files = await delete_account(db, user)
     await log_audit_event(
         db, AuditAction.USER_DELETED, admin, resource_type="user", resource_id=str(user_id), resource_name=DELETED_USER,
-        details={"history_kept": kept, **({"balance_lost": balance} if balance else {}), **({"debt_forgotten": owed} if owed else {})},
+        details={"history_kept": kept, **({"balance_lost": balance} if balance else {})},
     )
     await hold_back_the_sync(discord_id)
     await db.commit()

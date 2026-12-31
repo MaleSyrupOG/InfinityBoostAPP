@@ -27,6 +27,7 @@ from app.services.commission_service import ENDED, advertiser_totals, kept_while
 from app.services.gold_by_mail import MOST_OPENED
 from app.services.notification_service import notify_person, send_discord_notification
 from app.services.payment_confirmation import nobody_looked
+from app.services.payout_notices import tell_payout_sent
 from app.wording import PAYOUT_STATES
 
 router = APIRouter(
@@ -162,7 +163,7 @@ async def _tell_started(
     db: AsyncSession, payment: AdvertiserPayment, advertiser: User, tasks: BackgroundTasks,
     replaced: Sequence[tuple[AdvertiserPayment, User]],
 ) -> None:
-    """After the commit. Without the code: it proves that the gold arrived, and only the admin who sends it gives it.
+    """After the commit. Without the code: it proves that the gold arrived, so it comes when that is sent (tell_sent).
 
     `replaced` are the payouts that this one takes the place of, each with who opened it: they had been told of them. That admin hears
     that they do not send it, unless they are who starts this one.
@@ -170,7 +171,7 @@ async def _tell_started(
     await notify_person(
         db, advertiser, NotificationType.PAYMENT_RECEIVED, "Payout Replaced" if replaced else "Payout Started",
         f"An admin has started a payout of {payment.amount:,}g for you{_in_place_of([one.amount for one, _ in replaced])}. "
-        "They give you its code: write it in Payouts once you have the gold.",
+        "You are told when its gold is sent, with the code to confirm it.",
         tasks, status="payout_started", url="/advertiser/earnings",
     )
     for one, opener in replaced:
@@ -301,17 +302,16 @@ async def mark_sent_late(db: AsyncSession, payment: AdvertiserPayment) -> list[A
     return replaced
 
 
-async def tell_sent_late(
-    db: AsyncSession, payment: AdvertiserPayment, replaced: Sequence[AdvertiserPayment], tasks: BackgroundTasks,
+async def tell_sent(
+    db: AsyncSession, payment: AdvertiserPayment, tasks: BackgroundTasks, replaced: Sequence[AdvertiserPayment] = (), *, has_new_code: bool = False,
+    went_out: datetime | None = None,
 ) -> None:
-    """After the commit of mark_sent_late: the code that an admin gave them does not work any more, nor the one of what was opened
-    again. Of one that had run out too there is nothing to say. Without the new one, as in _tell_started."""
+    """After the commit: the gold was sent, or its receipt has another code (has_new_code). The one of before does not work any more, nor the one
+    of what was opened again (mark_sent_late). Of one that had run out too there is nothing to say. `went_out`: see who_has_the_gold."""
     known = [one.amount for one in replaced if one.expires_at >= _utc_now_naive()]
-    await notify_person(
-        db, payment.advertiser, NotificationType.PAYMENT_RECEIVED, "New Payout Code",
-        f"Your payout of {payment.amount:,}g was sent{_in_place_of(known)}. Its code had run out, so it has a new one, and no other works. An "
-        "admin gives it to you: write it in Payouts once you have the gold. A mail can take an hour to arrive.",
-        tasks, status="payout_started", url="/advertiser/earnings",
+    await tell_payout_sent(
+        db, payment, payment.advertiser, tasks, webhook="advertiser-payout-sent", page=("/advertiser/earnings", "Payouts"),
+        has_new_code=has_new_code, went_out=went_out, instead=_in_place_of(known), discord_id=payment.advertiser.discord_id,
     )
 
 
@@ -407,11 +407,12 @@ async def write_down_paid_back(
 @router.post("/{payment_id}/mark-sent")
 async def mark_payment_sent(
     payment_id: UUID,
+    background_tasks: BackgroundTasks,
     admin: User = require_permission(MANAGE_PAYMENTS),
     db: AsyncSession = Depends(get_db),
     _rl=Depends(rate_limit_payment_mutations),
 ):
-    """Mark a payment as sent."""
+    """Mark a payment as sent. Its advertiser hears it, with the code to confirm it."""
     # Locked, as every other change of a payout: another admin can be cancelling it, or its advertiser confirming it.
     result = await db.execute(
         select(AdvertiserPayment)
@@ -434,6 +435,7 @@ async def mark_payment_sent(
 
     payment.mark_as_sent()
     await db.commit()
+    await tell_sent(db, payment, background_tasks)
 
     return {
         "message": "Payout marked as sent",
@@ -499,7 +501,7 @@ async def renew_expired_code(
         details={"reason": "expired_receipt_code_renewed", "previous_status": previous, "new_status": payment.status, "amount": payment.amount},
     )
     await db.commit()
-    await tell_sent_late(db, payment, [], background_tasks)
+    await tell_sent(db, payment, background_tasks, has_new_code=True)
     return {"payment_code": payment.payment_code, "expires_at": payment.expires_at}
 
 

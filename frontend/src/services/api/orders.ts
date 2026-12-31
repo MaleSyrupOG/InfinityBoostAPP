@@ -100,8 +100,11 @@ export interface Order {
   bundle_on_sale?: boolean
   /** Only the list of the orders of a customer says it. */
   screenshot_count?: number
-  /** The dispute that is open about it, for its customer: in their list and on its page. They add to it, and do not open another. */
+  /** The dispute that is open about it. For its customer, in their list and on its page: they add to it, and do not open another. For the admins,
+   *  only on its page. */
   open_dispute_id?: string | null
+  /** Its customer hears of nothing any more. Only for the admins, on its page. */
+  customer_is_deleted?: boolean
   status: 'pending' | 'confirmed' | 'rolling' | 'in_progress' | 'completed' | 'cancelled'
   total_gold: number
   needs_price: boolean

@@ -9,6 +9,7 @@ from config import Config
 ORDER_PAGE, RUN_PAGE = "The page of the order", "The page of the run"
 PAGES = {
     "/lookup": ORDER_PAGE, "/dashboard": "My Orders", "/disputes": "My Disputes", "/services": "Services", "/raids": "Raid Runs", "/join-team": "Join Team",
+    "/affiliate": "Affiliate",
     "/booster/queue": "Available Orders", "/booster/orders": "My Orders", "/booster/raids": "Raid Runs", "/booster/earnings": "Earnings",
     "/advertiser/orders": "My Orders", "/advertiser/create": "Book Order", "/advertiser/earnings": "Payouts", "/advertiser/tier/history": "Tier Progress",
     "/admin/orders": "All Orders", "/admin/orders/disputes": "Disputes", "/admin/raids": "Raid Runs", "/admin/payments/booster": "Booster Payouts",

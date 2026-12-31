@@ -12,6 +12,7 @@ import OrderNumber from '../../components/OrderNumber'
 import BlockTitle from '../../components/ui/BlockTitle'
 import { FailedQuery } from '../../components/ui/QueryError'
 import { debtText } from '../../utils/handOver'
+import { WHERE_THE_CODE_IS } from '../../utils/payouts'
 
 /** Whose gold it was, when no admin gave it: they kept it of an order that they collected, or they gave it back. It goes on after the amount. */
 function whereFrom({ kind, kept_order_number: number, kept_order_cancelled }: AdvertiserPayment): ReactNode {
@@ -58,7 +59,7 @@ function PaymentsPage() {
 
       {/* An admin can give the code before they say that they sent the gold */}
       {!!payouts?.pending?.length && (
-        <ActivePayouts payouts={payouts.pending} takesCode={['awaiting_confirmation', 'pending']} confirm={advertiserPaymentsApi.confirm} keys={KEYS} />
+        <ActivePayouts payouts={payouts.pending} takesCode={['awaiting_confirmation', 'pending']} whereItIs={WHERE_THE_CODE_IS.advertiser} confirm={advertiserPaymentsApi.confirm} keys={KEYS} />
       )}
 
       <section aria-labelledby="payout-history" className="card p-4 sm:p-6">
