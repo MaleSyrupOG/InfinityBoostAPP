@@ -125,8 +125,6 @@ async def test_a_change_in_the_panel_reaches_everything(
     assert (discord["advertiser_cut"], discord["commission_rate_display"]) == (12340, "12.34%")
     mine = (await advertiser_client.get("/advertiser/orders")).json()["orders"]
     assert {(o["commission_rate_display"], o["commission_rate"], o["advertiser_cut"]) for o in mine} == {("12.34%", 0.1234, 12340)}
-    pipeline = (await advertiser_client.get("/advertiser/commission-pipeline")).json()
-    assert {pipeline["current_rate_display"], *(e["commission_rate_display"] for e in pipeline["pending"]["entries"])} == {"12.34%"}
     earnings = (await advertiser_client.get("/advertiser/earnings")).json()
     assert (earnings["current_tier"], earnings["current_rate"], earnings["current_rate_display"]) == ("Gold", 0.1234, "12.34%")
     progress = (await advertiser_client.get("/advertiser/tier")).json()
@@ -178,8 +176,8 @@ async def test_an_order_keeps_the_rate_that_it_saved(
     assert (await _save(admin_client, "gold", commission_rate_bp=500)).status_code == 200
     seller.advertiser_tier = AdvertiserTier.BRONZE  # nor does another tier change it
     await db_session.commit()
-    pending = (await bot_client.get(f"/bot/advertiser/earnings/{seller.discord_id}")).json()["pending_earnings"]
-    assert pending == (await advertiser_client.get("/advertiser/earnings")).json()["pending_earnings"] == 50_000
+    waits = (await bot_client.get(f"/bot/advertiser/earnings/{seller.discord_id}")).json()["commissions"]
+    assert waits == (await advertiser_client.get("/advertiser/earnings")).json()["commissions"] == {"not_done": 50_000, "waiting": 0, "paid": 0}
     done = await admin_client.patch(f"/orders/{web['id']}", json={"status": "completed"})
     assert done.status_code == 200, done.text
 
@@ -189,7 +187,7 @@ async def test_an_order_keeps_the_rate_that_it_saved(
         (await advertiser_client.get("/advertiser/earnings")).json(),
         (await bot_client.get(f"/bot/advertiser/earnings/{seller.discord_id}")).json(),
     ):
-        assert (earned["total_earnings"], earned["pending_earnings"], earned["unpaid"]) == (25_000, 25_000, 25_000)
+        assert earned["commissions"] == {"not_done": 25_000, "waiting": 25_000, "paid": 0} and "total_earnings" not in earned
     listed = (await advertiser_client.get("/advertiser/orders")).json()["orders"]
     assert {o["commission_rate_display"] for o in listed} == {"25%"}
     analytics = (await admin_client.get("/analytics/advertiser-performance")).json()

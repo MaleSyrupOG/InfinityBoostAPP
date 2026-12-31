@@ -65,7 +65,7 @@ class PaymentSentButton(discord.ui.DynamicItem[discord.ui.Button],
     """In the ticket where an order is paid: its customer says that they sent the gold, as on its page. It stays when they have
     pressed it: an admin can refuse the payment, and then they say it again."""
 
-    LABEL = "I Sent the Gold"
+    LABEL = looks.SENT_THE_GOLD
 
     def __init__(self, order_number: str, customer_discord_id: str):
         super().__init__(discord.ui.Button(
@@ -85,7 +85,7 @@ class PaymentSentButton(discord.ui.DynamicItem[discord.ui.Button],
         # Its page asks too: whoever receives the gold hears it at once, and the order is not cancelled any more if there is none.
         # The button does not know if that is an admin or the advertiser of the order.
         await interaction.response.send_message(
-            f"Have you made the trade for order **{self.order_number}** in the game? Say it only if you did.",
+            looks.ARE_YOU_SURE.format(number=f"**{self.order_number}**"),
             view=SureItWasSentView(self.order_number), ephemeral=True,
         )
 
@@ -95,17 +95,18 @@ class SureItWasSentView(discord.ui.View):
         super().__init__(timeout=600)
         self.order_number = order_number
 
-    @discord.ui.button(label="Yes, I Sent It", style=discord.ButtonStyle.success)
+    @discord.ui.button(label=looks.YES_SENT, style=discord.ButtonStyle.success)
     async def yes(self, interaction: discord.Interaction, button: discord.ui.Button):
         await interaction.response.defer()
         answer = await _bot.shared_api.submit_payment(self.order_number, str(interaction.user.id))
         await interaction.edit_original_response(content=_after_paying(self.order_number, answer), view=None)
 
 
-def _after_paying(order_number: str, answer: dict | None) -> str:
-    """What the customer reads when they have said that they paid. `answer`: shared_api.submit_payment."""
+def _after_paying(order_number: str, answer: dict | None, button: str = PaymentSentButton.LABEL) -> str:
+    """What the customer reads when they have said that they paid. `answer`: shared_api.submit_payment. `button`: the one that they pressed, which
+    their page has too."""
     if answer is None:
-        return "The server does not answer. Try again, or mark it on " \
+        return f"The server does not answer. Try again, or press **{button}** on " \
             f"[your order page]({Config.FRONTEND_URL}/lookup?order={order_number})."
     return answer.get("error") or they_know(answer) or \
         "\u2705 The admins know that you sent it. One of them will check it and answer in this ticket."
@@ -140,7 +141,7 @@ class AlreadyPaidButton(discord.ui.DynamicItem[discord.ui.Button],
             return
         await interaction.response.defer(ephemeral=True)
         answer = await _bot.shared_api.submit_payment(self.order_number, self.customer_discord_id, paid_advertiser=True)
-        await interaction.followup.send(_after_paying(self.order_number, answer), ephemeral=True)
+        await interaction.followup.send(_after_paying(self.order_number, answer, SAY_IT), ephemeral=True)
 
 
 class AlreadyPaidView(discord.ui.View):

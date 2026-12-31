@@ -106,7 +106,7 @@ async function openDashboard(page: Page, refuses: 'at once' | 'once it knows who
   await page.addInitScript(() => localStorage.setItem('token', 'fake-booster-jwt-token'));
   await page.goto('/dashboard');
   await expect.poll(() => server.socket !== undefined && server.reads > 0).toBe(true);
-  await expect(page.getByRole('heading', { name: 'Dashboard' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'My Orders' })).toBeVisible();
   await page.waitForLoadState('networkidle');
   await page.clock.pauseAt(await page.evaluate(() => Date.now() + 1000));
   return server;

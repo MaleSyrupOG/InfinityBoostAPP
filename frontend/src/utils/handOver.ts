@@ -4,7 +4,7 @@ import { formatGold, utcDate } from './format'
 
 /** The pages of the advertisers, and the ones of the admins that say what they have, are owed and owe. */
 export const ADVERTISER_KEYS = ([
-  'advertiser-orders', 'advertiser-earnings', 'advertiser-payments', 'advertiser-commission-pipeline',
+  'advertiser-orders', 'advertiser-earnings', 'advertiser-payments',
   'admin-owed', 'admin-advertiser-earnings', 'admin-advertiser-payments', 'admin-hand-overs',
 ] as const).map(key => [key] as const)
 

@@ -54,7 +54,7 @@ for (const [screen, size] of Object.entries(SCREENS)) {
       await expect(page).toHaveURL('/lookup?order=WOW-0100');
       await expect(page.getByRole('heading', { name: 'WOW-0100' })).toBeVisible();
       await isOnTheScreen(page.getByText(now));
-      if (now === 'How to Pay:') await isOnTheScreen(page.getByRole('button', { name: 'Mark payment as submitted' }));
+      if (now === 'How to Pay:') await isOnTheScreen(page.getByRole('button', { name: 'I Sent the Gold' }));
       await expect(page.getByText('Order WOW-0100 created')).toBeVisible();
       await expect(page.getByRole('dialog')).toHaveCount(0);
       expect(asked.filter(({ method, path: to }) => method === 'POST' && /^\/orders\/$|reorder$/.test(to))).toHaveLength(1);

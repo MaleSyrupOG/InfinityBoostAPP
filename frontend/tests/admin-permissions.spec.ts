@@ -432,14 +432,14 @@ const RATE = { '/advertiser/earnings': { current_rate: 0.15, current_rate_displa
 
 test.describe('the form of the advertisers', () => {
   const gold = (page: Page) => page.locator('input[type="number"]');
-  const send = (page: Page) => page.getByRole('button', { name: 'Create Order' });
+  const send = (page: Page) => page.getByRole('button', { name: 'Book Order' });
 
   test('says to an admin that they earn nothing', async ({ page }) => {
     await open(page, '/advertiser/create', ['MANAGE_ORDERS'], RATE);
     await gold(page).fill('70000');
 
     await expect(page.getByText('You book it as an admin, so nobody earns a commission')).toBeVisible();
-    await expect(page.getByText('Your earnings:')).toHaveCount(0);
+    await expect(page.getByText('Your commission:')).toHaveCount(0);
     await expect(send(page)).toBeEnabled();
   });
 
@@ -454,7 +454,7 @@ test.describe('the form of the advertisers', () => {
     await open(page, '/advertiser/create', ['MANAGE_USERS'], RATE, { ...ADMIN, roles: ['customer', 'advertiser', 'admin'] });
     await gold(page).fill('70000');
 
-    await expect(page.getByText('Your earnings: 10,500g (15%, Bronze)')).toBeVisible();
+    await expect(page.getByText('Your commission: 10,500g (15%, Bronze)')).toBeVisible();
     await expect(send(page)).toBeEnabled();
   });
 });

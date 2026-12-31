@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { customerExperienceApi, CreateFavoriteData } from '../services/api'
 import { apiReason } from '../utils/apiError'
@@ -12,8 +12,6 @@ interface SaveAsFavoriteProps {
   faction: string
   region: string
   selectedOptions?: Record<string, unknown>
-  /** Its window opens or closes. A function that does not change, as the one of a state. */
-  onOpen?: (isOpen: boolean) => void
 }
 
 export default function SaveAsFavorite({
@@ -25,16 +23,11 @@ export default function SaveAsFavorite({
   faction,
   region,
   selectedOptions,
-  onOpen,
 }: SaveAsFavoriteProps) {
   const queryClient = useQueryClient()
   const [showModal, setShowModal] = useState(false)
   const [name, setName] = useState('')
   const [saved, setSaved] = useState(false)
-  useEffect(() => {
-    onOpen?.(showModal)
-    return () => onOpen?.(false)
-  }, [showModal, onOpen])
 
   const saveMutation = useMutation({
     mutationFn: (data: CreateFavoriteData) => customerExperienceApi.createFavorite(data),

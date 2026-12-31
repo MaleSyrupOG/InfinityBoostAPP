@@ -1,7 +1,7 @@
 import { test, expect } from '@playwright/test';
 
 test.describe('Core Functional Flow', () => {
-  test('User can browse services and navigate to lookup', async ({ page }) => {
+  test('User can browse services, and a guest does not see an order', async ({ page }) => {
     // 1. Start at home
     await page.goto('/');
     await expect(page).toHaveTitle(/Infinity Boost/);
@@ -20,13 +20,9 @@ test.describe('Core Functional Flow', () => {
     await page.goto('/join-team');
     await expect(page.getByRole('heading', { level: 1 })).toContainText(/Join/i);
 
-    // 5. Check Order Lookup page
-    await page.goto('/lookup');
-    const searchInput = page.locator('input[placeholder*="WOW-"], input[name="orderNumber"]');
-    await expect(searchInput).toBeVisible();
-
-    // Guests must authenticate before searching for private orders.
-    await expect(searchInput).toBeDisabled();
+    // 5. The page of an order is private: a guest is asked to sign in
+    await page.goto('/lookup?order=WOW-0001');
+    await expect(page.getByText('Please log in with Discord')).toBeVisible();
   });
 
   test('PWA manifest exists', async ({ page }) => {

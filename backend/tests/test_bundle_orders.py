@@ -501,7 +501,6 @@ async def test_every_message_and_list_until_it_is_paid_says_the_bundle(  # noqa:
     for who, path, *where in (
         (booster_client, "/orders/my-completed", "jobs"),
         (advertiser_client, "/advertiser/orders", "orders"),
-        (advertiser_client, "/advertiser/commission-pipeline", "confirmed", "entries"),
         (bot_client, f"/bot/advertiser/orders/{advertiser_user.discord_id}", "orders"),
         (admin, "/admin/booster-earnings", "orders"),
         (admin, "/admin/advertiser-earnings", "orders"),

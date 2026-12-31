@@ -28,7 +28,7 @@ for (const [whose, [start, user]] of Object.entries(PANELS)) {
     const links = menu(page).getByRole('link');
     await expect(links.first()).toBeVisible();
     const names = await links.allInnerTexts();
-    expect(names.length).toBe({ 'the admins': 20, 'the boosters': 5, 'the advertisers': 5 }[whose]);
+    expect(names.length).toBe({ 'the admins': 20, 'the boosters': 5, 'the advertisers': 4 }[whose]);
     expect(new Set(names).size).toBe(names.length);
 
     for (const name of names) {

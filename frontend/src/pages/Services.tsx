@@ -11,9 +11,8 @@ import ServiceCard from '../components/ServiceCard'
 import { SEO } from '../components/SEO'
 import { useSearchParams } from 'react-router'
 import { getRegionPrice } from '../types/region'
-import { afterLoyalty, salePrice } from '../utils/price'
+import { afterLoyalty, saleOf, salePrice } from '../utils/price'
 import { loginAndGoTo } from '../utils/discordLogin'
-import { deadline } from './booster/shared/RollCountdown'
 
 import GameSelector from './GameSelector'
 import CustomOrderForm from './CustomOrderForm'
@@ -246,19 +245,7 @@ function Services() {
   const services: Service[] = apiServices?.data || []
   const activeFlashSales: FlashSale[] = flashSalesData?.data?.flash_sales || []
 
-  const getFlashSaleForService = (service: Service): FlashSale | null => {
-    const now = new Date()
-    for (const sale of activeFlashSales) {
-      if (!sale.is_active) continue
-      const starts = deadline(sale.starts_at)
-      const ends = deadline(sale.ends_at)
-      if (starts > now || ends <= now) continue
-      if (sale.applies_to === 'all') return sale
-      if (sale.applies_to === 'category' && sale.category === service.category) return sale
-      if (sale.applies_to === 'services' && sale.service_ids?.includes(service.id)) return sale
-    }
-    return null
-  }
+  const getFlashSaleForService = (service: Service): FlashSale | null => saleOf(service, activeFlashSales)
 
   // Filter out services unavailable in the selected region (price === 0)
   const regionAvailableServices = services.filter((s) => getRegionPrice(s, selectedRegion) > 0)

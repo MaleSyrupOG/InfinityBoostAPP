@@ -147,8 +147,8 @@ test('a raid run with eight customers and twenty boosters, from the calendar to 
   const seat = region(customer, 'Your seat');
   await expect(seat).toContainText('It is not yours until its payment is confirmed.');
   await expect(seat).toContainText('they put the raid in the Group Finder and you apply to it');
-  await customer.getByRole('button', { name: 'Mark payment as submitted' }).click();
-  await customer.getByRole('button', { name: "Yes, I've Paid" }).click();
+  await customer.getByRole('button', { name: 'I Sent the Gold' }).click();
+  await customer.getByRole('button', { name: 'Yes, I Sent It' }).click();
   await expect(seat).toContainText('The seat is yours when an admin confirms your payment.');
 
   const sells = Object.fromEntries((await as('customer', 'GET', `/raids/${run.number}`)).sells.map((line: { name: string }) => [line.name, line]));

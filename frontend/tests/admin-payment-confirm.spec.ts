@@ -279,12 +279,7 @@ test.describe('Admin Payment Confirm/Reject (Story 2.5)', () => {
       });
     });
 
-    await page.goto('/lookup');
-    await page.waitForLoadState('networkidle');
-
-    // Search for order
-    await page.getByPlaceholder(/enter order number/i).fill('WOW-0050');
-    await page.getByRole('button', { name: /search/i }).click();
+    await page.goto('/lookup?order=WOW-0050');
 
     // Wait for results
     await expect(page.getByText('WOW-0050')).toBeVisible();
@@ -295,7 +290,7 @@ test.describe('Admin Payment Confirm/Reject (Story 2.5)', () => {
 
     // Should show payment instructions again (resubmission flow)
     await expect(page.getByText('How to Pay:')).toBeVisible();
-    await expect(page.getByRole('button', { name: /mark payment as submitted/i })).toBeVisible();
+    await expect(page.getByRole('button', { name: /i sent the gold/i })).toBeVisible();
 
     expect(errors).toEqual([]);
   });

@@ -22,18 +22,14 @@ const tier = (current: number) => ({
   })),
 });
 const EARNINGS = {
-  total_orders: 46, completed_orders: 38, total_gold_generated: 3_800_000, total_earnings: 684_000, pending_earnings: 0, paid_out: 612_000, unpaid: 72_000, owes: 0,
+  total_orders: 46, completed_orders: 38, total_gold_generated: 3_800_000, commissions: { not_done: 0, waiting: 72_000, paid: 612_000 }, paid_out: 612_000, unpaid: 72_000, owes: 0,
   pay_back_to: null, to_hand_over: { gold: 0, orders: 0 }, collects_in: [], current_tier: 'Silver', current_rate: 0.18, current_rate_display: '18%',
 };
 const FOR_SELLERS = {
   '/advertiser/orders': listOf([]), '/advertiser/earnings': EARNINGS, '/advertiser/tier': tier(1), '/advertiser/tier/history': { items: [], total_count: 0, page: 1, page_size: 20 },
-  '/advertiser/commission-pipeline': {
-    pending: { count: 0, total_commission_gold: 0, entries: [] }, confirmed: { count: 0, total_commission_gold: 0, entries: [] }, paid: { count: 0, total_commission_gold: 0, entries: [] },
-    current_tier: 'Silver', current_rate_display: '18%',
-  },
   '/advertiser-payments/my-payments': { pending: [], confirmed: [], total_earned: 0 },
 };
-const PAGES = ['/advertiser/orders', '/advertiser/create', '/advertiser/commissions', '/advertiser/earnings', '/advertiser/tier/history'];
+const PAGES = ['/advertiser/orders', '/advertiser/create', '/advertiser/earnings', '/advertiser/tier/history'];
 const debts = (page: Page) => page.getByRole('list', { name: 'What you owe' }).getByRole('listitem');
 
 for (const [size, viewport] of Object.entries(SCREENS)) {
@@ -71,9 +67,10 @@ test('the page of the orders of a booster has the numbers that the bar had', asy
 test('the card of the tier is only in Tier Progress, and the other pages have one line', async ({ page }) => {
   for (const path of PAGES) {
     await open(page, path, { user: SELLER, answers: FOR_SELLERS });
-    const line = page.getByRole('region', { name: 'Your commission' });
+    const line = page.getByRole('region', { name: 'Your commission', exact: true });
 
-    await expect(line).toHaveText(/^Silver\s*18%\s*Unpaid\s*72,000g$/);
+    // My Orders has it with the other two totals
+    await expect(line).toHaveText(path === '/advertiser/orders' ? /^Silver\s*18%$/ : /^Silver\s*18%\s*Waiting to be paid\s*72,000g$/);
     await expect(page.getByRole('region', { name: 'Your tier status' })).toHaveCount(path.endsWith('/tier/history') ? 1 : 0);
     for (const name of ['Total Orders', 'Completed', 'Earnings']) await expect(line.getByText(name, { exact: true })).toHaveCount(0);
     await expect(debts(page)).toHaveCount(0);
@@ -85,7 +82,7 @@ test('what an advertiser owes is said in every page, and each thing opens the pa
     await open(page, path, { user: SELLER, answers: { ...FOR_SELLERS, '/advertiser/earnings': { ...EARNINGS, unpaid: 0, owes: 5_000, to_hand_over: { gold: 1_082_000, orders: 2 } } } });
 
     await expect(debts(page)).toHaveText([/^You Owe\s*5,000g$/, /^To Hand Over\s*1,082,000g, 2 orders$/]);
-    await expect(page.getByRole('region', { name: 'Your commission' }).getByText('Unpaid')).toHaveCount(0);
+    await expect(page.getByRole('region', { name: 'Your commission', exact: true }).getByText('Waiting to be paid')).toHaveCount(0);
   }
   await debts(page).nth(0).getByRole('link').click();
   await expect(page).toHaveURL('/advertiser/earnings');
@@ -98,7 +95,7 @@ for (const [before, after, says] of [[1, 2, "Congratulations! You've been promot
     await page.clock.install();
     let now = before as number;
     await open(page, '/advertiser/create', { user: SELLER, answers: { ...FOR_SELLERS, '/advertiser/tier': () => ({ json: tier(now) }) } });
-    await expect(page.getByRole('region', { name: 'Your commission' })).toContainText(TIERS[before][1]);
+    await expect(page.getByRole('region', { name: 'Your commission', exact: true })).toContainText(TIERS[before][1]);
     await page.locator('aside').getByRole('link', { name: 'Payouts' }).filter({ visible: true }).click();
     await expect(page.getByText(says)).toHaveCount(0);  // going to another page is not a change
 

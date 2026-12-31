@@ -42,8 +42,8 @@ async def test_the_payment_ticket_has_it(pay):  # noqa: F811
     assert buttons(first) == [ID] and first.view.children[0].item.label == BUTTON
     fields = embed_fields(first.embed)
     page = "[your order page](https://app.test/lookup?order=WOW-0001)"
-    assert f"3. Press **{BUTTON}** below, or mark it on {page}" in fields["📋 How to Pay"]
-    assert f"Already paid? Press **{BUTTON}**, or mark it on {page}, which always shows the current deadline." in fields["Pay Before"]
+    assert f"3. Press **{BUTTON}** below, or on {page}" in fields["📋 How to Pay"]
+    assert f"Already paid? Press **{BUTTON}** here, or on {page}, which always shows the current deadline." in fields["Pay Before"]
 
 
 @pytest.mark.parametrize("payment, order", [
@@ -53,7 +53,9 @@ async def test_it_is_not_there_when_there_is_nothing_to_send(payment, order, pay
     channel = await pay(payment, **order)
 
     assert [buttons(message) for message in channel.sent] == [[], []]
-    assert BUTTON not in str([message.embed.to_dict() for message in channel.sent if message.embed])
+    # What they read of it is the button of their page, which has the same name
+    said = str([message.embed.to_dict() for message in channel.sent if message.embed])
+    assert said.count(BUTTON) == said.count(f"Press **{BUTTON}** on [your order page]")
 
 
 @pytest.fixture
@@ -76,7 +78,7 @@ async def test_a_price_that_is_set_brings_it(name, has, ticket, fake_bot, fake_a
 
     said = ticket.sent[0]
     assert buttons(said) == ([ID] if has else [])
-    assert (BUTTON in embed_fields(said.embed)["Pay Before"]) is has
+    assert f"Press **{BUTTON}** {'here, or on' if has else 'on'} [your order page]" in embed_fields(said.embed)["Pay Before"]
 
 
 async def test_a_ticket_that_opens_again_has_it(hook, ticket, fake_bot, fake_api, booster_cog, make_order):  # noqa: F811
@@ -151,8 +153,8 @@ async def test_it_is_not_for_anybody_else(press, fake_api):
 
 
 @pytest.mark.parametrize("answer, says", [
-    ({"error": "Payment already marked as submitted"}, "Payment already marked as submitted"),
-    (None, "The server does not answer. Try again, or mark it on [your order page](https://app.test/lookup?order=WOW-0001)."),
+    ({"error": "You said it already. An admin is checking it."}, "You said it already. An admin is checking it."),
+    (None, "The server does not answer. Try again, or press **I Sent the Gold** on [your order page](https://app.test/lookup?order=WOW-0001)."),
 ])
 async def test_it_says_why_it_could_not_be_done(answer, says, press, fake_api, customer_member):
     fake_api.responses["submit_payment"] = answer
@@ -193,7 +195,10 @@ async def test_an_open_ticket_gets_it_once(one_pass, ticket, make_order, booster
 
     _, told = ticket.sent
     assert buttons(told) == [ID] and told.content is None  # nobody is called: they have nothing new to do
-    assert told.embed.title == "Sent the Gold?" and "https://app.test/lookup?order=WOW-0001" in told.embed.description
+    assert told.embed.title == "Sent the Gold?" and told.embed.description == (
+        "When you have made the trade for order **WOW-0001**, press the button: an admin will check it. "
+        "[Your order page](https://app.test/lookup?order=WOW-0001) has it too, and says how to pay and until when."
+    )
 
     booster_cog._with_button.clear()  # the bot restarts: it reads the ticket again
     await one_pass(waiting(make_order))

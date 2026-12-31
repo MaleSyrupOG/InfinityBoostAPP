@@ -169,7 +169,7 @@ export function useOrderWebSocket() {
           // Somebody signed up for a raid run, was answered or left it, or an admin changed it.
           case 'raid_update':
             live.refresh(['raid-crew', String(message.data.run_number)], ['raid-run', String(message.data.run_number)], ['raid-seat', String(message.data.run_number)])
-            // What a seat says of its run, on the page of its order, in the Dashboard and for the admins
+            // What a seat says of its run, on the page of its order, in My Orders and for the admins
             live.refresh(['order-lookup'], ['orders'], ['my-orders'], ['admin-orders'], ['order'])
             live.refresh(['raid-runs'], ['booster-raids'], ['admin-raid-runs'])
             break
@@ -241,6 +241,7 @@ export function useOrderWebSocket() {
             break
 
           case 'step_update':
+            live.refresh(['order-lookup', message.data.order_id])
             live.refresh(['admin-orders'])
             live.refresh(['tracking', message.data.order_id])
             live.refresh(['eta', message.data.order_id])

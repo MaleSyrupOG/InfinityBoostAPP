@@ -77,7 +77,7 @@ async def update_user(
     refuse_to_touch(user.discord_id, admin)
 
     _ADMIN_USER_ALLOWED_FIELDS = {
-        "battle_tag", "email", "is_available", "email_order_updates", "email_marketing", "wow_roles", "specialties",
+        "battle_tag", "email", "is_available", "email_order_updates", "wow_roles", "specialties",
     }  # advertiser_tier excluded: use /admin/tiers/override/{user_id} for audited tier changes
     update_data = data.model_dump(exclude_unset=True)
 

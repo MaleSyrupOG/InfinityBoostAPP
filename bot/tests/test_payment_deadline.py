@@ -18,8 +18,8 @@ DUE = "2026-12-27T17:30:00.123456"
 MOMENT = int(datetime(2026, 12, 27, 17, 30, tzinfo=timezone.utc).timestamp())
 PAY_BEFORE = (
     f"<t:{MOMENT}:f> (<t:{MOMENT}:R>)\n"
-    "If no payment has arrived or been marked as sent by then, the order is cancelled automatically.\n"
-    "Already paid? Mark it on [your order page](https://app.test/lookup?order=WOW-0001), "
+    "If no payment has arrived by then, and you have not said that you sent it, the order is cancelled automatically.\n"
+    "Already paid? Press **I Sent the Gold** on [your order page](https://app.test/lookup?order=WOW-0001), "
     "which always shows the current deadline."
 )
 

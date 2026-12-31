@@ -21,6 +21,8 @@ const ORDER = {
   total_gold: 50000,
   gold_paid: 50000,
   advertiser_cut: 5000,
+  commission_state: 'not_done',
+  commission_paid: 0,
   commission_rate: 0.1,
   commission_rate_display: '10%',
   character_name: 'Testchar',
@@ -79,7 +81,7 @@ test.describe('Advertiser: My Orders', () => {
     await statusFilter(page).selectOption('completed');
 
     await expect(page.getByRole('heading', { name: 'No orders match this filter' })).toBeVisible();
-    await expect(page.getByText("You haven't created any orders yet")).toHaveCount(0);
+    await expect(page.getByText("You haven't booked any orders yet")).toHaveCount(0);
 
     await page.getByRole('button', { name: 'Clear filter' }).click();
     await expect(page.getByText('WOW-0101')).toBeVisible();
@@ -99,11 +101,11 @@ test.describe('Advertiser: My Orders', () => {
     await expect(page.getByText('WOW-0101')).toBeVisible();
   });
 
-  test('an advertiser with no orders is invited to create the first one', async ({ page }) => {
+  test('an advertiser with no orders is invited to book the first one', async ({ page }) => {
     await openMyOrders(page, () => ({ code: 200, orders: [] }));
 
     await expect(page.getByRole('heading', { name: 'No Orders Found' })).toBeVisible();
-    await expect(page.getByText("You haven't created any orders yet")).toBeVisible();
+    await expect(page.getByText("You haven't booked any orders yet")).toBeVisible();
     await expect(page.getByRole('button', { name: 'Clear filter' })).toHaveCount(0);
   });
 });

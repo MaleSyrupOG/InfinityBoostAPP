@@ -10,6 +10,9 @@ const factionColors = {
   horde: 'bg-red-600',
 }
 
+/** Nobody has said the region nor the faction yet, and an order that is made with it takes them. */
+const NEW_CHARACTER: CreateCharacterData = { name: '', realm: '', region: '', faction: '', character_class: '', is_default: false }
+
 interface EditFormData {
   name: string
   realm: string
@@ -38,14 +41,7 @@ function SavedCharacters() {
   })
   const [editErrors, setEditErrors] = useState<EditFormErrors>({})
   const [editApiError, setEditApiError] = useState<string | null>(null)
-  const [formData, setFormData] = useState<CreateCharacterData>({
-    name: '',
-    realm: '',
-    region: 'eu',
-    faction: 'horde',
-    character_class: '',
-    is_default: false,
-  })
+  const [formData, setFormData] = useState<CreateCharacterData>(NEW_CHARACTER)
 
   const { data: characters, isLoading } = useQuery({
     queryKey: ['saved-characters'],
@@ -60,14 +56,7 @@ function SavedCharacters() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['saved-characters'] })
       setShowForm(false)
-      setFormData({
-        name: '',
-        realm: '',
-        region: 'eu',
-        faction: 'horde',
-        character_class: '',
-        is_default: false,
-      })
+      setFormData(NEW_CHARACTER)
     },
   })
 
@@ -160,9 +149,9 @@ function SavedCharacters() {
   }
 
   return (
-    <div className="card">
+    <section aria-labelledby="saved-characters-title" className="bg-wow-card border border-midnight-purple/30 rounded-lg p-6">
       <div className="flex items-center justify-between mb-4">
-        <h2 className="text-xl font-bold">Saved Characters</h2>
+        <h2 id="saved-characters-title" className="text-lg font-semibold text-white">Saved Characters</h2>
         <button
           onClick={() => { createMutation.reset(); setShowForm(!showForm) }}
           className="text-sm text-wow-gold hover:underline"
@@ -173,10 +162,11 @@ function SavedCharacters() {
 
       {showForm && (
         <form onSubmit={handleSubmit} className="mb-6 p-4 bg-gray-800 rounded-lg">
-          <div className="grid grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
-              <label className="block text-sm text-gray-400 mb-1">Character Name</label>
+              <label htmlFor="new-character-name" className="block text-sm text-gray-400 mb-1">Character Name</label>
               <input
+                id="new-character-name"
                 type="text"
                 className="input"
                 value={formData.name}
@@ -187,8 +177,9 @@ function SavedCharacters() {
               />
             </div>
             <div>
-              <label className="block text-sm text-gray-400 mb-1">Realm</label>
+              <label htmlFor="new-character-realm" className="block text-sm text-gray-400 mb-1">Realm</label>
               <input
+                id="new-character-realm"
                 type="text"
                 className="input"
                 value={formData.realm}
@@ -199,12 +190,15 @@ function SavedCharacters() {
               />
             </div>
             <div>
-              <label className="block text-sm text-gray-400 mb-1">Region</label>
+              <label htmlFor="new-character-region" className="block text-sm text-gray-400 mb-1">Region</label>
               <select
+                id="new-character-region"
                 className="input"
                 value={formData.region}
                 onChange={(e) => setFormData({ ...formData, region: e.target.value })}
+                required
               >
+                <option value="">Choose the region</option>
                 <option value="eu">EU</option>
                 <option value="us">US</option>
                 <option value="kr">KR</option>
@@ -212,12 +206,15 @@ function SavedCharacters() {
               </select>
             </div>
             <div>
-              <label className="block text-sm text-gray-400 mb-1">Faction</label>
+              <label htmlFor="new-character-faction" className="block text-sm text-gray-400 mb-1">Faction</label>
               <select
+                id="new-character-faction"
                 className="input"
                 value={formData.faction}
                 onChange={(e) => setFormData({ ...formData, faction: e.target.value })}
+                required
               >
+                <option value="">Choose the faction</option>
                 <option value="horde">Horde</option>
                 <option value="alliance">Alliance</option>
               </select>
@@ -379,29 +376,29 @@ function SavedCharacters() {
                   </div>
                 </div>
               ) : (
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center space-x-3">
+                <div className="flex items-center justify-between gap-3">
+                  <div className="flex items-center space-x-3 min-w-0">
                     <div
-                      className={`w-2 h-8 rounded ${
+                      className={`w-2 h-8 shrink-0 rounded ${
                         factionColors[char.faction as keyof typeof factionColors] || 'bg-gray-600'
                       }`}
                     />
-                    <div>
-                      <div className="font-medium flex items-center space-x-2">
-                        <span>{char.name}</span>
+                    <div className="min-w-0">
+                      <div className="font-medium flex flex-wrap items-center gap-x-2">
+                        <span className="min-w-0 break-words">{char.name}</span>
                         {char.is_default && (
                           <span className="text-xs bg-wow-gold/20 text-wow-gold px-2 py-0.5 rounded">
                             Default
                           </span>
                         )}
                       </div>
-                      <div className="text-sm text-gray-400">
+                      <div className="text-sm text-gray-400 break-words">
                         {char.realm} ({char.region.toUpperCase()})
                         {char.character_class && ` - ${nameOfKey(char.character_class)}`}
                       </div>
                     </div>
                   </div>
-                  <div className="flex items-center gap-3">
+                  <div className="flex items-center gap-3 shrink-0">
                     <button
                       onClick={() => startEdit(char)}
                       className="text-wow-gold hover:text-wow-gold/80 text-sm min-w-[44px] min-h-[44px] flex items-center justify-center"
@@ -424,7 +421,7 @@ function SavedCharacters() {
           ))}
         </div>
       )}
-    </div>
+    </section>
   )
 }
 

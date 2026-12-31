@@ -66,14 +66,21 @@ async function open(page: Page, path: string, answer: object) {
 
 const field = (page: Page, label: string) => page.locator('div').filter({ has: page.locator(`> label:text-is("${label}")`) }).locator('input').first();
 
+/** Where the character of the customer plays. Nothing is chosen before. */
+const says = async (page: Page) => {
+  await page.getByLabel('Region *').selectOption('eu');
+  await page.getByLabel('Faction *').selectOption('horde');
+};
+
 test('an advertiser reads what is wrong with the customer', async ({ page }) => {
   const broken = await open(page, '/advertiser/create', refusal(ID, NAME));
   await field(page, 'Customer Discord ID *').fill('somebody');
+  await says(page);
   await field(page, 'Character Name *').fill('Thr@ll');
   await field(page, 'Realm *').fill('Draenor');
   await field(page, 'Total Gold *').fill('70000');
 
-  await page.getByRole('button', { name: 'Create Order' }).click();
+  await page.getByRole('button', { name: 'Book Order' }).click();
 
   await expect(page.getByText(`${ID}. ${NAME}`)).toBeVisible();
   await expect(field(page, 'Character Name *')).toHaveValue('Thr@ll');  // to correct it
@@ -83,11 +90,12 @@ test('an advertiser reads what is wrong with the customer', async ({ page }) => 
 test('and why a service cannot be booked, which comes as a text', async ({ page }) => {
   await open(page, '/advertiser/create', { detail: 'Service is not available' });
   await field(page, 'Customer Discord ID *').fill('900000000000000555');
+  await says(page);
   await field(page, 'Character Name *').fill('Thrall');
   await field(page, 'Realm *').fill('Draenor');
   await field(page, 'Total Gold *').fill('70000');
 
-  await page.getByRole('button', { name: 'Create Order' }).click();
+  await page.getByRole('button', { name: 'Book Order' }).click();
 
   await expect(page.getByText('Service is not available')).toBeVisible();
 });
@@ -136,27 +144,6 @@ test('a favourite of an older order says why it cannot be saved', async ({ page 
 
   await expect(page.getByText(NAME)).toBeVisible();
   expect(broken).toEqual([]);
-});
-
-test('the window that asks for a review does not open over the one of a favourite', async ({ page }) => {
-  await open(page, '/', refusal(NAME));
-  let answer = () => {};
-  const isOpen = new Promise<void>((resolve) => { answer = resolve; });
-  await page.route('**/customer/orders/o1/has-review', async (route) => {
-    await isOpen;
-    await route.fulfill({ json: { has_review: false } });
-  });
-  await page.goto('/lookup?order=WOW-0042');
-  const review = page.getByRole('heading', { name: 'Leave a Review' });
-  await page.getByRole('button', { name: 'Save as Favorite' }).click();
-  answer();
-  await expect(page.getByText('How was your experience?')).toBeVisible();
-  await page.waitForTimeout(1500);
-  await expect(review).toHaveCount(0);
-
-  await page.getByRole('button', { name: 'Cancel', exact: true }).click();
-
-  await expect(review).toBeVisible();
 });
 
 test.describe('the order form of an admin', () => {
@@ -216,11 +203,13 @@ test.describe('the order form of an admin', () => {
 });
 
 test('a new character that cannot be saved says why, until the form is closed', async ({ page }) => {
-  const broken = await open(page, '/dashboard', refusal(NAME));
+  const broken = await open(page, '/settings', refusal(NAME));
   await page.getByRole('button', { name: '+ Add Character' }).click();
   const form = page.locator('form').filter({ hasText: 'Save Character' });
   await form.locator('input[type="text"]').first().fill('Thr@ll');
   await form.locator('input[type="text"]').nth(1).fill('Draenor');
+  await form.getByLabel('Region').selectOption('eu');
+  await form.getByLabel('Faction').selectOption('horde');
 
   await form.getByRole('button', { name: 'Save Character' }).click();
 
@@ -233,7 +222,7 @@ test('a new character that cannot be saved says why, until the form is closed', 
 });
 
 test('and so does one that is changed', async ({ page }) => {
-  const broken = await open(page, '/dashboard', refusal(NAME));
+  const broken = await open(page, '/settings', refusal(NAME));
   await page.getByRole('button', { name: 'Edit Arthas' }).click();
   await page.locator('#edit-name-char-1').fill('Thr@ll');
 

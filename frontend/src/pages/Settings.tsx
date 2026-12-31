@@ -5,6 +5,7 @@ import { show } from '../hooks/useInPlace'
 import { ABOUT_SPECIALTIES, authApi, NO_SPECIALTIES, SPECIALTIES, type User } from '../services/api'
 import { hasRole } from '../services/api/auth'
 import InfinityLoader from '../components/InfinityLoader'
+import SavedCharacters from '../components/SavedCharacters'
 import { SEO } from '../components/SEO'
 import { GAME_ROLES } from '../utils/wow-constants'
 
@@ -28,7 +29,6 @@ function SettingsForm({ user }: { user: User }) {
   const [email, setEmail] = useState(user.email || '')
   const [battleTag, setBattleTag] = useState(user.battle_tag || '')
   const [emailOrderUpdates, setEmailOrderUpdates] = useState(user.email_order_updates ?? true)
-  const [emailMarketing, setEmailMarketing] = useState(user.email_marketing ?? false)
   const [selectedRoles, setSelectedRoles] = useState<string[]>(user.wow_roles || [])
   const [specialties, setSpecialties] = useState<string[]>([])
   const hasTouchedSpecialties = useRef(false)
@@ -66,7 +66,6 @@ function SettingsForm({ user }: { user: User }) {
         email: email.trim() || null,
         battle_tag: battleTag.trim() || null,
         email_order_updates: emailOrderUpdates,
-        email_marketing: emailMarketing,
         ...(isBooster ? { wow_roles: selectedRoles } : {}),
       })
       if (isBooster) await saveSpecialties()
@@ -162,22 +161,6 @@ function SettingsForm({ user }: { user: User }) {
               <div className="w-11 h-6 bg-gray-600 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-wow-gold"></div>
             </div>
           </label>
-
-          <label className="flex items-center justify-between p-3 bg-wow-darker rounded-lg cursor-pointer hover:bg-wow-darker/80 transition-colors">
-            <div>
-              <p className="text-white font-medium">Marketing & Promotions</p>
-              <p className="text-sm text-gray-400">Receive news about sales, events, and special offers</p>
-            </div>
-            <div className="relative">
-              <input
-                type="checkbox"
-                checked={emailMarketing}
-                onChange={(e) => setEmailMarketing(e.target.checked)}
-                className="sr-only peer"
-              />
-              <div className="w-11 h-6 bg-gray-600 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-wow-gold"></div>
-            </div>
-          </label>
         </div>
 
         {!email && (
@@ -263,6 +246,11 @@ function SettingsForm({ user }: { user: User }) {
             {saveMessage.text}
           </p>
         )}
+      </div>
+
+      {/* Each one is saved with its own button */}
+      <div className="mt-8">
+        <SavedCharacters />
       </div>
     </div>
   )

@@ -7,7 +7,7 @@ import { fitsTheScreen, isOnTheScreen, open } from './shop';
 const LONG = 'Ñandúàéîõü'.repeat(4).slice(0, 32);  // the longest name that Discord takes
 const PERSON = {
   id: 'p-1', discord_id: '900000000000000011', discord_username: LONG, discord_avatar: null, is_guild_member: true, is_banned: false, is_available: true,
-  has_seen_walkthrough: true, email: 'one@example.com', battle_tag: null, email_order_updates: true, email_marketing: false, wow_roles: [], total_completed: 0,
+  has_seen_walkthrough: true, email: 'one@example.com', battle_tag: null, email_order_updates: true, wow_roles: [], total_completed: 0,
   average_rating: null, advertiser_tier: 'bronze', total_advertised_gold: 0, admin_permissions: null, is_owner: false, created_at: '2026-12-01T10:00:00',
 };
 const BOOSTER = { ...PERSON, role: 'booster', roles: ['customer', 'booster'] };

@@ -1,4 +1,14 @@
-import type { FlashSale } from '../services/api'
+import type { FlashSale, Service } from '../services/api'
+import { utcDate } from './format'
+
+/** The sale that a service has now. `sales`: the ones of the API, the first one that is of the service counts. */
+export function saleOf(service: Pick<Service, 'id' | 'category'>, sales: FlashSale[]): FlashSale | null {
+  const now = new Date()
+  return sales.find((sale) => sale.is_active && utcDate(sale.starts_at) <= now && utcDate(sale.ends_at) > now && (
+    sale.applies_to === 'all' || (sale.applies_to === 'category' && sale.category === service.category)
+    || (sale.applies_to === 'services' && !!sale.service_ids?.includes(service.id))
+  )) ?? null
+}
 
 /** What a service costs in a sale, rounded as the API does (backend/app/services/order_service.py). */
 export function salePrice(price: number, sale: Pick<FlashSale, 'discount_type' | 'discount_value'>): number {

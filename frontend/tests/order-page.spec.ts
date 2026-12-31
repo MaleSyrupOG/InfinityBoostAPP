@@ -1,9 +1,9 @@
 import { expect, test, type Page } from '@playwright/test';
-import { fitsTheScreen, isOnTheScreen, open, ORDER, SCREENS } from './shop';
+import { BUYER, fitsTheScreen, isOnTheScreen, open, ORDER, SCREENS } from './shop';
 import { RUN } from './raids-data';
 
-/** The page of an order says what was bought and who does it, and how to pay it is the first thing while there is something to pay.
- *  What the API gives is in backend/tests/test_order_page.py. */
+/** The page of an order says what was bought and who does it, and how to pay it is the first thing while there is something to pay. After that,
+ *  one line of steps says how it goes. What the API gives is in backend/tests/test_order_page.py. */
 
 const PATH = '/lookup?order=WOW-0100', LOOKUP = '/orders/lookup/WOW-0100';
 const LONG = 'Ñandúàéîõü'.repeat(3);
@@ -11,7 +11,7 @@ const lookup = (page: Page, more: object = {}, answers = {}) => open(page, PATH,
 /** What the page says next to this name. */
 const fact = (page: Page, name: string) => page.locator('dl > div').filter({ has: page.getByText(name, { exact: true }) }).locator('dd');
 const team = (page: Page) => page.getByRole('region', { name: 'Team', exact: true });
-const pay = (page: Page) => page.getByRole('button', { name: 'Mark payment as submitted' });
+const pay = (page: Page) => page.getByRole('button', { name: 'I Sent the Gold' });
 const PAID = { status: 'confirmed', gold_paid: 80000 };
 
 // ------------------------------------------------------------------------------------ what was bought, and who does it
@@ -64,7 +64,7 @@ for (const [what, more] of [['an order', {}], ['the order of a team', { required
   test(`${what} that was cancelled says nothing of who was going to do it`, async ({ page }) => {
     await lookup(page, { status: 'cancelled', booster_id: 'b-1', ...more });
 
-    await expect(page.getByText('Order Cancelled').first()).toBeVisible();
+    await expect(page.getByText('Order Cancelled', { exact: true })).toBeVisible();
     await expect(page.getByText(/Not assigned yet|Waiting for invite|Assigned Booster|boosters/)).toHaveCount(0);
     await expect(fact(page, 'Booster')).toHaveCount(0);
     await expect(team(page)).toHaveCount(0);
@@ -102,9 +102,9 @@ for (const [name, size] of Object.entries(SCREENS)) {
       await open(page, PATH, { answers });
 
       await pay(page).click();
-      await isOnTheScreen(page.getByRole('button', { name: "Yes, I've Paid" }));
+      await isOnTheScreen(page.getByRole('button', { name: "Yes, I Sent It" }));
       answers[LOOKUP] = { ...ORDER, payment_submitted_at: '2026-12-30T10:00:00' };
-      await page.getByRole('button', { name: "Yes, I've Paid" }).click();
+      await page.getByRole('button', { name: "Yes, I Sent It" }).click();
 
       await isOnTheScreen(page.getByText('Payment Submitted', { exact: true }));
       await expect(page.getByText('How to Pay:')).toHaveCount(0);
@@ -126,7 +126,7 @@ for (const [name, size] of Object.entries(SCREENS)) {
 
       await cancel.click();
       await page.getByRole('button', { name: 'Yes, Cancel Order' }).click();
-      await expect(page.getByText('Order Cancelled').first()).toBeVisible();
+      await expect(page.getByText('Order Cancelled', { exact: true })).toBeVisible();
       await expect(cancel).toHaveCount(0);
     });
 
@@ -160,18 +160,6 @@ for (const [name, size] of Object.entries(SCREENS)) {
       expect((await sent.boundingBox())!.y).toBeGreaterThan((await wait.boundingBox())!.y);
     });
 
-    test('an order that is looked for from the end of another one is on the screen', async ({ page }) => {
-      await lookup(page, { ...PAID, status: 'completed', notes: LONG.repeat(20) }, { '/orders/lookup/WOW-0200': { ...ORDER, id: 'order-2', order_number: 'WOW-0200' } });
-      await expect(page.getByRole('heading', { name: 'WOW-0100' })).toBeVisible();
-
-      const search = page.getByPlaceholder(/Enter order number/);
-      await search.fill('wow-0200');
-      await search.press('Enter');
-
-      await isOnTheScreen(page.getByRole('heading', { name: 'WOW-0200' }));
-      await isOnTheScreen(pay(page));
-      await expect(page.getByText('WOW-0100', { exact: true })).toHaveCount(0);
-    });
   });
 }
 
@@ -192,45 +180,19 @@ test('a notice opens its order from the page of another one', async ({ page }) =
   await expect(page.getByText('will be assigned to a booster soon')).toHaveCount(0);
 });
 
-test('a notice opens its order when they looked for another one from its page', async ({ page }) => {
-  const notice = { id: 'n-1', type: 'order_confirmed', title: 'Order Confirmed', message: 'It is paid', is_read: false, created_at: '2026-12-30T10:00:00', order_number: 'WOW-0100', url: null };
-  await lookup(page, {}, {
-    '/notifications': { notifications: [notice], total: 1 },
-    '/orders/lookup/WOW-0200': { ...ORDER, id: 'order-2', order_number: 'WOW-0200' },
+test('a notice opens its order from the end of another one, at its beginning', async ({ page }) => {
+  const notice = { id: 'n-1', type: 'order_created', title: 'Order Created', message: 'It waits for its gold', is_read: false, created_at: '2026-12-30T10:00:00', order_number: 'WOW-0200', url: null };
+  await lookup(page, { ...PAID, status: 'completed', notes: LONG.repeat(60) }, {
+    '/notifications': { notifications: [notice], total: 1 }, '/orders/lookup/WOW-0200': { ...ORDER, id: 'order-2', order_number: 'WOW-0200' },
   });
-  const search = page.getByPlaceholder(/Enter order number/);
-  const openNotice = async () => {
-    await page.getByRole('button', { name: 'Notifications' }).click();
-    await page.getByRole('link', { name: 'View Order' }).click();
-    await expect(page.getByRole('heading', { name: 'WOW-0100' })).toBeVisible();
-  };
   await expect(page.getByRole('heading', { name: 'WOW-0100' })).toBeVisible();
+  await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
 
-  await search.fill('wow-0200');
-  await search.press('Enter');
-  await expect(page.getByRole('heading', { name: 'WOW-0200' })).toBeVisible();
-  await page.reload();  // the address is the one of what is on the screen
-  await expect(page.getByRole('heading', { name: 'WOW-0200' })).toBeVisible();
-  await openNotice();
+  await page.getByRole('button', { name: 'Notifications' }).click();
+  await page.getByRole('link', { name: 'View Order' }).click();
 
-  // The same after one that does not exist
-  await search.click();
-  await search.fill('WOW-9999');
-  await search.press('Enter');
-  await expect(page.getByText('Order not found. Please check the order number.')).toBeVisible();
-  await openNotice();
-  await expect(page.getByText('Order not found. Please check the order number.')).toHaveCount(0);
-});
-
-test('an order that could not be read is asked for again with the same number', async ({ page }) => {
-  let isBack = false;
-  await open(page, PATH, { answers: { [LOOKUP]: () => (isBack ? { json: ORDER } : { status: 503, json: { detail: 'No' } }) } });
-  await expect(page.getByText('Order not found. Please check the order number.')).toBeVisible();
-
-  isBack = true;
-  await page.getByRole('button', { name: 'Search' }).click();
-
-  await expect(page.getByRole('heading', { name: 'WOW-0100' })).toBeVisible();
+  await isOnTheScreen(page.getByRole('heading', { name: 'WOW-0200' }));
+  await expect(page.getByText('WOW-0100', { exact: true })).toHaveCount(0);
 });
 
 test('an order without anything to pay shows no payment code', async ({ page }) => {
@@ -251,18 +213,230 @@ test('long names stay next to what they are, on a phone', async ({ page }) => {
   expect(await fitsTheScreen(page)).toBe(true);
 });
 
-test('without an order the page is to look for one, and says when there is none', async ({ page }) => {
+// ------------------------------------------------------------------------------------------------ the way back, and no order
+
+const PERSON = { ...BUYER, id: 'other-1' };
+for (const [who, user, more, name, path] of [
+  ['its customer', BUYER, {}, 'My Orders', '/dashboard'],
+  ['its customer, who works here too', { ...BUYER, roles: ['customer', 'admin'], is_owner: true }, {}, 'My Orders', '/dashboard'],
+  ['who booked it', { ...PERSON, roles: ['customer', 'advertiser'] }, { advertiser_id: 'other-1' }, 'My Orders', '/advertiser/orders'],
+  ['its booster', { ...PERSON, roles: ['customer', 'booster'] }, { booster_id: 'other-1' }, 'My Orders', '/booster/orders'],
+  ['an admin', { ...PERSON, roles: ['customer', 'admin'], is_owner: true }, {}, 'All Orders', '/admin/orders'],
+] as const) {
+  test(`${who} goes back to the list where they have the order`, async ({ page }) => {
+    await open(page, PATH, { user, answers: { [LOOKUP]: { ...ORDER, ...PAID, ...more } } });
+    const back = page.getByRole('main').getByRole('link', { name: `← ${name}` });
+
+    await isOnTheScreen(back);
+    await back.click();
+
+    await expect(page).toHaveURL(path);
+  });
+}
+
+for (const width of [390, 1366]) {
+  test(`no menu has a page to look for an order, at ${width} px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 800 });
+    await open(page, '/dashboard');
+    await page.getByRole('button', { name: width < 1024 ? 'Toggle menu' : BUYER.discord_username }).click();
+    await expect(page.getByRole('link', { name: /Disputes/ })).toBeVisible();
+
+    await expect(page.getByRole('link', { name: /Order Lookup/ })).toHaveCount(0);
+  });
+}
+
+test('the address without an order is My Orders, and one that does not exist says so', async ({ page }) => {
   await open(page, '/lookup');
-  await expect(page.getByRole('heading', { name: 'Order Lookup', level: 1 })).toBeVisible();
+  await expect(page).toHaveURL('/dashboard');
 
-  const search = page.getByPlaceholder(/Enter order number/);
-  await search.fill('WOW-9999');
-  await search.press('Enter');
-
+  await page.goto('/lookup?order=WOW-9999');
   await expect(page.getByText('Order not found. Please check the order number.')).toBeVisible();
-  await expect(search).toHaveValue('WOW-9999');
-  await expect(search).toBeFocused();  // to correct it
-  await expect(page.getByRole('heading', { name: 'Order Lookup', level: 1 })).toBeVisible();
+  await expect(page.getByRole('main').getByRole('textbox')).toHaveCount(0);
+  await page.getByRole('main').getByRole('link', { name: '← My Orders' }).click();
+  await expect(page).toHaveURL('/dashboard');
+});
+
+test('an order that could not be read is not one that does not exist, and is asked for again', async ({ page }) => {
+  let isBack = false;
+  await open(page, PATH, { answers: { [LOOKUP]: () => (isBack ? { json: ORDER } : { status: 503, json: { detail: 'No' } }) } });
+  await expect(page.getByRole('alert')).toContainText("We couldn't load this order.");
+  await expect(page.getByText('Order not found')).toHaveCount(0);
+
+  isBack = true;
+  await page.getByRole('button', { name: 'Try again' }).click();
+
+  await expect(page.getByRole('heading', { name: 'WOW-0100' })).toBeVisible();
+});
+
+test('the order of somebody else says why it is not there', async ({ page }) => {
+  await open(page, PATH, { answers: { [LOOKUP]: () => ({ status: 403, json: { detail: 'No' } }) } });
+
+  await expect(page.getByText('You can only view your own orders.')).toBeVisible();
+});
+
+// ------------------------------------------------------------------------------------------------ one way to follow it
+
+const PLAYING = { ...PAID, status: 'in_progress', current_step: 'preparing', booster_id: 'b-1', booster_names: ['Áña'] };
+const step = (to_value: string, created_at: string, transition_type = 'step') => ({ id: to_value, order_id: ORDER.id, transition_type, from_value: null, to_value, actor_type: 'booster', reason: null, created_at });
+const HISTORY = [step('pending', '2026-12-26T18:30:00', 'status'), step('confirmed', '2026-12-26T19:00:00', 'status'), step('waiting', '2026-12-26T20:00:00'), step('preparing', '2026-12-26T20:10:00')];
+const ETA = { order_id: ORDER.id, started_at: '2026-12-26T20:00:00', estimated_minutes: 120, estimated_completion: '2026-12-26T22:00:00', elapsed_minutes: 30, remaining_minutes: 90, progress_percent: 25 };
+const WRITTEN = [
+  { id: 'w-1', message: 'I am in the dungeon', progress_percent: null, booster_name: 'Áña', created_at: '2026-12-26T20:15:00' },
+  { id: 'w-2', message: `Two bosses left. ${LONG}`, progress_percent: 60, booster_name: LONG, created_at: '2026-12-26T21:15:00' },
+];
+const FOLLOWED = { [`/orders/${ORDER.id}/history`]: HISTORY, [`/orders/${ORDER.id}/eta`]: ETA, [`/customer/orders/${ORDER.id}/progress`]: WRITTEN };
+const now = (page: Page) => page.getByRole('main').locator('[aria-current="step"]');
+
+for (const [size, viewport] of Object.entries({ ...SCREENS, 'a tablet': { width: 768, height: 1024 } })) {
+  test(`the line of steps is the only one, with the time that is left and what the booster wrote, on ${size}`, async ({ page }) => {
+    await page.setViewportSize(viewport);
+    await lookup(page, PLAYING, FOLLOWED);
+
+    await expect(now(page)).toHaveCount(1);
+    await expect(now(page)).toContainText('Preparing');
+    await expect(page.getByText('Time left: ~1h 30m')).toBeVisible();
+    const updates = page.getByRole('region', { name: 'Progress Updates' });
+    await expect(updates.getByRole('listitem')).toHaveText([/Two bosses left/, /I am in the dungeon/]);  // the last one first
+    await expect(updates.getByRole('listitem').first()).toContainText('60%');
+    await expect(page.getByText(/Live Tracking|Order Timeline|Est\. Completion|Updates may be delayed|Order Created/)).toHaveCount(0);
+    expect(await fitsTheScreen(page)).toBe(true);
+  });
+}
+
+test('without a time to work out, or once it is over, nothing is said of it', async ({ page }) => {
+  await lookup(page, PLAYING, { ...FOLLOWED, [`/orders/${ORDER.id}/eta`]: { ...ETA, remaining_minutes: 0 }, [`/customer/orders/${ORDER.id}/progress`]: [] });
+  await expect(now(page)).toContainText('Preparing');
+
+  await expect(page.getByText('Time left')).toHaveCount(0);
+  await expect(page.getByRole('region', { name: 'Progress Updates' })).toHaveCount(0);
+});
+
+test('the line moves when the booster does, and what they wrote stays after the end', async ({ page }) => {
+  const answers: Record<string, object> = { ...FOLLOWED, [LOOKUP]: { ...ORDER, ...PLAYING } };
+  const { tells } = await open(page, PATH, { answers });
+  await expect(now(page)).toContainText('Preparing');
+
+  answers[LOOKUP] = { ...ORDER, ...PLAYING, current_step: 'final_stage' };
+  await tells('step_update', { order_id: ORDER.id, order_number: ORDER.order_number, step: 'final_stage' });
+  await expect(now(page)).toContainText('Final Stage');
+
+  answers[LOOKUP] = { ...ORDER, ...PLAYING, status: 'completed', completed_at: '2026-12-26T22:00:00' };
+  await tells('order_update', { order_id: ORDER.id, order_number: ORDER.order_number, status: 'completed' });
+  await expect(page.getByText('Completed!')).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Progress Updates' })).toContainText('I am in the dungeon');
+  await expect(page.getByText('Time left')).toHaveCount(0);
+});
+
+test('a page without a live connection reads the order by itself', async ({ page }) => {
+  await page.clock.install();
+  const answers: Record<string, object> = { ...FOLLOWED, [LOOKUP]: { ...ORDER, ...PLAYING } };
+  await open(page, PATH, { answers });  // nobody answers to the page that it is connected
+  await expect(now(page)).toContainText('Preparing');
+
+  answers[LOOKUP] = { ...ORDER, ...PLAYING, current_step: 'final_stage' };
+  await page.clock.runFor(20_000);
+
+  await expect(now(page)).toContainText('Final Stage');
+});
+
+test('nothing covers an order that is done to ask for a review: the card is there', async ({ page }) => {
+  await page.clock.install();
+  await lookup(page, { ...PLAYING, status: 'completed', completed_at: '2026-12-26T22:00:00' }, { [`/customer/orders/${ORDER.id}/has-review`]: { has_review: false } });
+  const ask = page.getByRole('button', { name: 'Leave a Review' });
+  await expect(ask).toBeVisible();
+
+  await page.clock.runFor(5_000);
+
+  await expect(page.getByText('Overall Rating')).toHaveCount(0);
+  await ask.click();
+  await expect(page.getByText('Overall Rating')).toBeVisible();
+});
+
+// ------------------------------------------------------------------------------------------ an order that is over, or that went back
+
+const CANCELLED = { ...step('cancelled', '2026-12-26T19:00:00', 'status'), reason: 'Nobody could do it' };
+for (const [size, viewport] of Object.entries(SCREENS)) {
+  test(`a cancelled order says it once, with the reason, and nothing to pay with, on ${size}`, async ({ page }) => {
+    await page.setViewportSize(viewport);
+    await lookup(page, { status: 'cancelled' }, { [`/orders/${ORDER.id}/history`]: [CANCELLED] });
+
+    await expect(page.getByText('Reason: Nobody could do it')).toBeVisible();
+    await expect(page.getByRole('main').getByText(/cancelled/i)).toHaveCount(1);
+    await expect(page.getByText(/PAY-|Verification Code|Gold Paid/)).toHaveCount(0);
+  });
+}
+
+test('the code and what was paid are there while there is something to pay', async ({ page }) => {
+  await lookup(page, { gold_paid: 30_000 });
+  await expect(fact(page, 'Verification Code')).toContainText('PAY-ABC123XY');
+  await expect(fact(page, 'Gold Paid')).toHaveText('30,000g');
+
+  await lookup(page, PAID);
+  await expect(page.getByText('Payment Confirmed!')).toBeVisible();
+  await expect(page.getByText(/PAY-|Verification Code|Gold Paid/)).toHaveCount(0);
+});
+
+test('an order that was given back says what went back', async ({ page }) => {
+  const refund = { status: 'refunded', amount: 80_000, sent_at: null, expires_at: null, confirmed_at: '2026-12-27T10:00:00' };
+  await lookup(page, { status: 'cancelled', gold_paid: 0, given_back: 80_000, refund });
+  await expect(page.getByRole('region', { name: 'Order refund' })).toContainText('80,000g');
+  await expect(page.getByText(/Gold Paid|Given Back/)).toHaveCount(0);  // its receipt says it
+
+  // A dispute had given back a part before it was cancelled: the receipt is of the rest
+  await lookup(page, { status: 'cancelled', gold_paid: 60_000, given_back: 20_000, refund: { ...refund, status: 'pending', amount: 60_000, confirmed_at: null } });
+  await expect(page.getByRole('region', { name: 'Order refund' })).toContainText('60,000g');
+  await expect(fact(page, 'Given Back')).toHaveText('20,000g');
+  // Once that one is confirmed the gold that went back is all of it, and the receipt has said its part already
+  await lookup(page, { status: 'cancelled', gold_paid: 0, given_back: 80_000, refund: { ...refund, amount: 60_000 } });
+  await expect(page.getByRole('region', { name: 'Order refund' })).toContainText('Receipt confirmed');
+  await expect(fact(page, 'Given Back')).toHaveText('20,000g');
+
+  // By a dispute, of an order that goes on: there is no receipt
+  await lookup(page, { ...PLAYING, gold_paid: 60_000, given_back: 20_000 });
+  await expect(fact(page, 'Given Back')).toHaveText('20,000g');
+  await expect(page.getByText('Gold Paid')).toHaveCount(0);
+});
+
+test('what went back before stays the same when its customer confirms the rest', async ({ page }) => {
+  const refund = { status: 'awaiting_confirmation', amount: 60_000, sent_at: '2026-12-27T10:00:00', expires_at: '2126-12-28T10:00:00', confirmed_at: null };
+  const { asked } = await lookup(page, { status: 'cancelled', gold_paid: 60_000, given_back: 20_000, refund }, {
+    [`/orders/${ORDER.id}/refund/confirm`]: { ...refund, status: 'refunded', confirmed_at: '2026-12-27T11:00:00' },
+  });
+  await expect(fact(page, 'Given Back')).toHaveText('20,000g');
+  // The order is not read again: what the page shows is what it works out
+  await page.route((url) => url.pathname === LOOKUP, () => {});
+
+  const box = page.getByRole('region', { name: 'Order refund' });
+  await box.getByRole('textbox').fill('REF-ABCDEF123456');
+  await box.getByRole('checkbox').check();
+  await box.getByRole('button', { name: 'Confirm refund' }).click();
+
+  await expect(box).toContainText('Receipt confirmed');
+  await expect(fact(page, 'Given Back')).toHaveText('20,000g');
+  expect(asked.filter(({ path }) => path.endsWith('/refund/confirm'))).toHaveLength(1);
+});
+
+test('a seat that was cancelled says it once too, with the reason', async ({ page }) => {
+  const seat = {
+    run_number: 12, run_name: 'RUN-12', run_status: 'scheduled', raid: 'The Abyss', start_at: RUN.start_at, estimated_minutes: 150, cancel_until: RUN.cancel_until, sales_close_at: RUN.sales_close_at, seat: 'VIP',
+    description: null, item: null, item_description: null, leader: 'Ana', leader_character: null, can_cancel: false, can_say_absent: false, is_absent: false, can_pay: false, hold: false, no_seat_left: null,
+  };
+  await lookup(page, { status: 'cancelled', seat }, { [`/orders/${ORDER.id}/history`]: [{ ...CANCELLED, reason: 'No seat was left in RUN-12' }] });
+
+  await expect(page.getByText('This seat is cancelled. Reason: No seat was left in RUN-12')).toBeVisible();
+  await expect(page.getByRole('main').getByText(/cancelled/i)).toHaveCount(1);
+});
+
+test('the button to pay and its question are the ones of Discord', async ({ page }) => {
+  const { asked } = await lookup(page, {}, { [`/orders/${ORDER.id}/submit-payment`]: { ...ORDER, payment_submitted_at: '2026-12-30T10:00:00' } });
+  await expect(page.getByText('Press I Sent the Gold below. A screenshot is optional')).toBeVisible();
+
+  await pay(page).click();
+
+  await expect(page.getByRole('alertdialog')).toHaveText('Have you made the trade for order WOW-0100 in the game? Say it only if you did.Yes, I Sent ItCancel');
+  expect(asked.filter(({ path }) => path.endsWith('/submit-payment'))).toEqual([]);
+  await page.getByRole('button', { name: 'Yes, I Sent It' }).click();
+  await expect(page.getByText('Payment Submitted', { exact: true })).toBeVisible();
 });
 
 test('what the balance paid of an order is on its page', async ({ page }) => {

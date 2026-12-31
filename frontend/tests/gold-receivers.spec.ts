@@ -254,7 +254,7 @@ test('whoever is not the customer of an order is not told to pay it', async ({ p
 
   await expect(page.getByText('This order waits for the payment of its customer.')).toBeVisible();
   await expect(page.getByText('How to Pay:')).toHaveCount(0);
-  await expect(page.getByRole('button', { name: 'Mark payment as submitted' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'I Sent the Gold' })).toHaveCount(0);
 });
 
 test('the admins see it in the order too', async ({ page }) => {

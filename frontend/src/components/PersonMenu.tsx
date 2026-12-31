@@ -51,7 +51,6 @@ export default function PersonMenu({ inPanel = false, onStartGuide, nameClassNam
       {isOpen && (
         <div className="absolute right-0 mt-2 w-52 bg-wow-card border border-midnight-purple/30 rounded-lg shadow-xl py-2 z-50">
           <Link to={ROUTES.dashboard} onClick={close} className={ITEM}><span className="mr-2" aria-hidden="true">📦</span> My Orders</Link>
-          <Link to={ROUTES.lookup} onClick={close} className={ITEM}><span className="mr-2" aria-hidden="true">🔍</span> Order Lookup</Link>
           <Link to={ROUTES.disputes} onClick={close} className={ITEM}><span className="mr-2" aria-hidden="true">🎫</span> Disputes</Link>
           <Link to={ROUTES.settings} onClick={close} className={ITEM}><span className="mr-2" aria-hidden="true">⚙️</span> Settings</Link>
           {onStartGuide && (

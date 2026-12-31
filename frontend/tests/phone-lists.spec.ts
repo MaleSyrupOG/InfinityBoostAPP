@@ -4,7 +4,7 @@ import { expect, test, type Locator, type Page } from '@playwright/test';
 import { BUYER, fitsTheScreen, isOnTheScreen, open } from './shop';
 
 /** On a phone, a list of orders is one card for each order, with all of it on the screen: All Orders, the orders of a customer and of an
- *  advertiser, and the commissions. From a tablet on it is the table. The other tables of the admins are cards too. The API is mocked. */
+ *  advertiser, with their commissions. From a tablet on it is the table. The other tables of the admins are cards too. The API is mocked. */
 
 const LONG = 'Ñandúcórrêveïdîlê_Áéíóú_Çüœßõãñý', SERVICE = 'Mythic+ Keystone Dungeon With Every Bonus Loot Option And A Very Long Name';
 const BOSS = { ...BUYER, id: 'admin-1', discord_username: 'Boss', role: 'admin', roles: ['customer', 'admin'], is_owner: true };
@@ -127,7 +127,7 @@ test('My Orders is a card for each order on a phone, with its buttons, and press
   await expect(bought.getByText('Total', { exact: true }).locator('xpath=following-sibling::*')).toHaveText('125,000,001gPaid: 0g');  // no discount, and no zero for it
   for (const says of ['Completed', LONG, '-5,000g loyalty']) await expect(done).toContainText(says);
   for (const says of ['Loot seat with Any Plate Helmet', 'Cancel for your gold', 'Ana']) await expect(seat).toContainText(says);
-  for (const name of ['View', 'Report Issue']) await isOnTheScreen(await seen(done.getByRole('link', { name })));
+  for (const name of ['View', 'Open a Dispute']) await isOnTheScreen(await seen(done.getByRole('link', { name })));
   for (const name of ['Reorder', 'Screenshots (1)']) await isOnTheScreen(await seen(done.getByRole('button', { name })));
   await isOnTheScreen(await seen(seat.getByRole('link', { name: 'Cancel seat' })));
   for (const one of [bought, done, seat]) await isWhole(one);
@@ -160,17 +160,11 @@ test('a row of My Orders opens its order on a computer too, and its buttons do t
 // ------------------------------------------------------------------------- the orders and the commissions of an advertiser
 
 const sold = (n: number, more: object = {}) => ({
-  id: `sold-${n}`, order_number: `WOW-000${n}`, service_name: SERVICE, customer_name: LONG, booster_name: null, status: 'pending', total_gold: 125_000_000, gold_paid: 0, advertiser_cut: 22_500_000,
+  id: `sold-${n}`, order_number: `WOW-000${n}`, service_name: SERVICE, customer_name: LONG, booster_name: null, status: 'pending', total_gold: 125_000_000, gold_paid: 0, advertiser_cut: 22_500_000, commission_state: 'not_done', commission_paid: 0,
   commission_rate: 0.18, commission_rate_display: '18%', character_name: 'Áççentüatêdn', character_realm: 'Argent Dawn', region: 'eu', faction: 'horde', created_at: '2026-12-26T18:30:00', completed_at: null, hand_over: null, ...more,
 });
-const entry = (n: number, status: string) => ({
-  order_id: `sold-${n}`, order_number: `WOW-000${n}`, service_name: SERVICE, order_gold: 125_000_000, commission_rate_bp: 1800, commission_rate_display: '18%', commission_gold: 22_500_000, status,
-  created_at: '2026-12-26T18:30:00', completed_at: null,
-});
-const section = (entries: object[]) => ({ count: entries.length, total_commission_gold: 22_500_000 * entries.length, entries });
 const OF_SELLER = {
   '/advertiser/orders': listOf([sold(1, { hand_over: { state: 'to_hand_over', is_cancelled: false, kept: 22_500_000, left: 102_500_000 } }), sold(2, { status: 'in_progress' })]),
-  '/advertiser/commission-pipeline': { pending: section([entry(1, 'pending')]), confirmed: section([entry(2, 'in_progress')]), paid: section([]), current_tier: 'Silver', current_rate_display: '18%' },
 };
 
 test('the orders of an advertiser are cards on a phone, with what is to hand over', async ({ page }) => {
@@ -179,7 +173,7 @@ test('the orders of an advertiser are cards on a phone, with what is to hand ove
   const one = card(page, 'WOW-0001'), two = card(page, 'WOW-0002');
 
   await expect(page.getByRole('main').getByRole('table')).toHaveCount(0);
-  for (const says of [SERVICE, LONG, 'Áççentüatêdn - Argent Dawn', '125,000,000g', '22,500,000g', '18%', 'Pending']) await expect(one).toContainText(says);
+  for (const says of [SERVICE, LONG, 'Áççentüatêdn - Argent Dawn', '125,000,000g', '22,500,000g', '18%', 'Not done yet', 'Pending']) await expect(one).toContainText(says);
   await isOnTheScreen(await seen(one.getByRole('link', { name: 'Hand over 102,500,000g' })));
   await expect(two).toContainText('In Progress');
   for (const what of [one, two]) await isWhole(what);
@@ -199,22 +193,6 @@ test('the card of an order has a line under it only when there is something to s
 
   await expect(under('WOW-0002')).toHaveText('Kept 22,500,000g');
   for (const number of ['WOW-0001', 'WOW-0003']) await expect(under(number)).toHaveCount(0);
-});
-
-test('the commissions are cards on a phone, where no number is over another one', async ({ page }) => {
-  await page.setViewportSize(PHONE);
-  await open(page, '/advertiser/commissions', { user: SELLER, answers: OF_SELLER });
-  for (const name of [/^Pending Commissions/, /^Confirmed Commissions/]) await page.getByRole('main').getByRole('button', { name }).click();
-  const one = card(page, 'WOW-0001'), two = card(page, 'WOW-0002');
-
-  for (const says of [SERVICE, '125,000,000g', '18%', '22,500,000g', 'Pending']) await expect(one).toContainText(says);
-  await expect(two).toContainText('In Progress');
-  for (const what of [one, two]) await isWhole(what);
-  expect(await fitsTheScreen(page)).toBe(true);
-
-  await page.setViewportSize(TABLET);
-  await expect(one).toHaveCount(0);
-  await expect(page.getByText('22,500,000g', { exact: true })).not.toHaveCount(0);
 });
 
 // ------------------------------------------------------------------------------------- the other tables of the admins

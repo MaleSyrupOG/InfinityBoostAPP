@@ -81,7 +81,7 @@ const ORDER = {
   roll_ends_at: null, assembly_status: null, required_boosters: 1, role_template_override: null, current_step: null, version: 1, order_boosters: [], booster: null, service: null, hand_over: GOLD,
 };
 const LISTED = {
-  id: 'order-1', order_number: 'WOW-0012', status: 'pending', total_gold: 100000, advertiser_cut: 20000, commission_rate_display: '20%', service_name: 'Mythic+ 10 Carry', customer_name: ANA,
+  id: 'order-1', order_number: 'WOW-0012', status: 'pending', total_gold: 100000, advertiser_cut: 20000, commission_state: 'not_done', commission_paid: 0, commission_rate_display: '20%', service_name: 'Mythic+ 10 Carry', customer_name: ANA,
   character_name: 'Ánnabél', character_realm: 'Draenor', created_at: at(-30), completed_at: null, hand_over: { state: 'to_hand_over', is_cancelled: false, kept: 0, left: 80000, before: at(22) },
 };
 const LOOKUP = '/orders/lookup/WOW-0012', MINE = '/advertiser/orders', EARNINGS = '/advertiser/earnings';
@@ -153,11 +153,11 @@ for (const width of PHONE_AND_DESK) {
 }
 
 test('the gold of all their orders does not go away with a filter', async ({ page }) => {
-  const server = await open(page, 'bruno', '/advertiser/orders', { [MINE]: mine(LISTED), [`${MINE}?status=completed`]: mine(), ...has(1), '/addon/hand-overs': LIST });
+  const server = await open(page, 'bruno', '/advertiser/orders', { [MINE]: mine(LISTED), [`${MINE}?status=completed&page=1&page_size=25`]: mine(), ...has(1), '/addon/hand-overs': LIST });
   await page.getByRole('button', { name: 'Copy for the Addon' }).click();
   await expect(list(page)).toContainText('2 mails, 110,000g');
 
-  await page.getByRole('combobox').selectOption('completed');
+  await page.getByLabel('Status').selectOption('completed');
 
   await expect(page.getByText('No orders match this filter')).toBeVisible();
   await expect(list(page)).toContainText('2 mails, 110,000g');

@@ -61,6 +61,9 @@ SIGNUP = {
 # If a booster takes orders now: they say it with /booster available
 BOOSTER = {"available": "Available", "unavailable": "Unavailable"}
 LEAVE_A_REVIEW = "Leave a Review"  # what a customer says of an order that is done
+# What a customer says when they have paid, and what they are asked before it counts
+SENT_THE_GOLD, YES_SENT = "I Sent the Gold", "Yes, I Sent It"
+ARE_YOU_SURE = "Have you made the trade for order {number} in the game? Say it only if you did."
 CUSTOM_ORDER = "Custom Order"  # an order made to measure, when nobody wrote what it is
 
 # A payout, for whoever gets it: the name of its state, its code, and what they say when the amount is wrong
@@ -70,6 +73,8 @@ PAYOUT = {
 WAITS_FOR_THEM = Look("Waiting for your answer", "⏳", ORDER["pending"].color)  # an order that a booster won, until they accept or decline it
 # What a booster earned with an order that they completed
 EARNING = {"pending": "Not paid yet", "confirmed": "Paid"}
+# What an order gives the advertiser who booked it
+COMMISSION = {"not_done": "Not done yet", "waiting": "Waiting to be paid", "paid": "Paid"}
 PAYOUT_CODE = "PAY-7K3MQW9X"  # as long as a real one
 WRONG_AMOUNT = {
     "button": "Amount Is Wrong", "asks": "What did you get?", "example": "I got 80,000g and the message says 86,000g",

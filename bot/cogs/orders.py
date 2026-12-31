@@ -144,13 +144,13 @@ def add_payment_deadline(embed: discord.Embed, order: dict | None, *, has_button
     if not order or not order.get("payment_due_at") or order["status"] != "pending" or order.get("gold_paid"):
         return
     due = datetime.fromisoformat(order["payment_due_at"]).replace(tzinfo=timezone.utc)
-    how = f"Press **{PaymentSentButton.LABEL}**, or mark it" if has_button else "Mark it"
+    where = "here, or on" if has_button else "on"
     embed.add_field(
         name="Pay Before",
         value=(
             f"{discord.utils.format_dt(due, 'f')} ({discord.utils.format_dt(due, 'R')})\n"
-            "If no payment has arrived or been marked as sent by then, the order is cancelled automatically.\n"
-            f"Already paid? {how} on [your order page]({Config.FRONTEND_URL}/lookup?order={order['order_number']}), "
+            "If no payment has arrived by then, and you have not said that you sent it, the order is cancelled automatically.\n"
+            f"Already paid? Press **{PaymentSentButton.LABEL}** {where} [your order page]({Config.FRONTEND_URL}/lookup?order={order['order_number']}), "
             "which always shows the current deadline."
         ),
         inline=False,
@@ -202,13 +202,13 @@ def add_how_to_pay(embed: discord.Embed, order_number: str, payment: dict | None
         then = "An admin will confirm it, and your seat is reserved then. It is not yours before that"
     add_already_paid(embed, payment.get("collected_by"))
     pay_to, code = payment.get("pay_to"), payment.get("code")
-    how = f"Press **{PaymentSentButton.LABEL}** below, or mark it" if asks_for_gold(payment) else "Mark the payment as sent"
+    where = "below, or on" if asks_for_gold(payment) else "on"
     steps = [
         f"Trade **{payment['left']:,}g** to {receiver(pay_to)}{whose}" if pay_to
         else "Wait here: an admin will tell you which character receives the gold"
         + (". Your time to pay starts then" if payment.get("waits") else ""),
         f"Whisper your code `{code}` during the trade" if code else "Whisper the code of your order during the trade",
-        f"{how} on [your order page]({Config.FRONTEND_URL}/lookup?order={order_number})",
+        f"Press **{PaymentSentButton.LABEL}** {where} [your order page]({Config.FRONTEND_URL}/lookup?order={order_number})",
         then,
     ]
     embed.add_field(name=HOW_TO_PAY, value="\n".join(f"{n}. {step}" for n, step in enumerate(steps, 1)), inline=False)
@@ -821,12 +821,16 @@ class OrdersCog(BaseCog):
             )
         elif looks.nothing_to_pay(order) and not order.get("paid_with_balance"):
             embed.add_field(name="What Happens Next", value=COSTS_NOTHING, inline=False)
+        given_back = order.get("given_back") or 0
         if order.get("refund"):
             refund = order["refund"]
             detail = f"{refund['amount']:,}g"
             if refund["status"] == "awaiting_confirmation":
                 detail += " · Only confirm after you receive the gold in-game. Use the private code."
             embed.add_field(name="Refund", value=detail, inline=False)
+            given_back -= refund["amount"] if refund["status"] == "refunded" else 0  # that line says it already
+        if given_back > 0:  # by a dispute, or before the refund of above
+            embed.add_field(name="Given Back", value=f"{given_back:,}g", inline=False)
         if who := who_has_it(order):  # its advertiser collects it, and no admin has all of its gold yet
             if status == "cancelled":
                 embed.add_field(name="Gold With Your Advertiser", value=comes_back(who), inline=False)

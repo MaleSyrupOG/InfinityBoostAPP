@@ -1464,8 +1464,8 @@ class BoosterCog(BaseCog):
             embed=discord.Embed(
                 title="Sent the Gold?", color=discord.Color.gold(),
                 description=(
-                    f"When you have made the trade for order **{number}**, press the button: {then}. You can also mark "
-                    f"it on [your order page]({Config.FRONTEND_URL}/lookup?order={number}), which says how to pay and until when."
+                    f"When you have made the trade for order **{number}**, press the button: {then}. "
+                    f"[Your order page]({Config.FRONTEND_URL}/lookup?order={number}) has it too, and says how to pay and until when."
                 ),
             ),
             view=PaymentSentView(number, order["customer_discord_id"]),

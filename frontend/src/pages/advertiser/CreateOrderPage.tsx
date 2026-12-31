@@ -10,9 +10,27 @@ import { useAuth } from '../../context/AuthContext'
 import { useOrderId } from '../../hooks/useOrderId'
 import { parseDiscordRoles } from '../../utils/discord'
 import { apiReason } from '../../utils/apiError'
+import { saleOf, salePrice } from '../../utils/price'
+import { FailedQuery } from '../../components/ui/QueryError'
 import { hasPermission, hasRole } from '../../services/api/auth'
 import { whoGives } from '../../utils/permissions'
 import type { Service, Bundle, CreateAdvertiserOrderData } from '../../services/api'
+
+/** Nobody has said the region nor the faction yet: who receives the gold, and who can invite the customer in the game, depend on both. */
+const EMPTY = {
+  customer_discord_id: '',
+  service_id: '',
+  service_name: '',
+  bundle_id: '',
+  character_name: '',
+  character_realm: '',
+  character_class: '',
+  faction: '' as CreateAdvertiserOrderData['faction'] | '',
+  region: '' as CreateAdvertiserOrderData['region'] | '',
+  total_gold: 0,
+  notes: '',
+}
+const LABEL = 'block text-sm text-gray-400 mb-1', FIELD = 'w-full bg-gray-700 border border-gray-600 rounded px-3 py-2'
 
 function CreateOrderPage() {
   const { isAuthenticated, user } = useAuth()
@@ -27,19 +45,8 @@ function CreateOrderPage() {
   const asAdmin = hasRole(user, 'admin') && !hasRole(user, 'advertiser')
   const cannotBook = asAdmin && !hasPermission(user, 'MANAGE_ORDERS')
 
-  const [createForm, setCreateForm] = useState({
-    customer_discord_id: '',
-    service_id: '',
-    service_name: '',
-    bundle_id: '',
-    character_name: '',
-    character_realm: '',
-    character_class: '',
-    faction: 'horde' as 'alliance' | 'horde',
-    region: 'eu' as 'eu' | 'us' | 'kr' | 'tw',
-    total_gold: 0,
-    notes: '',
-  })
+  const [createForm, setCreateForm] = useState(EMPTY)
+  const [isAgreed, setIsAgreed] = useState(false)  // they wrote the gold, and it is not the one of the list
   // Whoever books an order for somebody else says each time who collects its gold
   const [wantsToCollect, setWantsToCollect] = useState(false)
   const [booked, setBooked] = useState<string | null>(null)
@@ -50,11 +57,19 @@ function CreateOrderPage() {
     enabled: hasAccess,
   })
 
-  const { data: bundlesData } = useQuery({
+  const { data: salesData } = useQuery({
+    queryKey: ['flashSales', 'active'],
+    queryFn: () => marketingApi.getFlashSales(),
+    enabled: hasAccess,
+    staleTime: 60_000,
+  })
+
+  const bundlesQuery = useQuery({
     queryKey: ['bundles', createForm.region],
     queryFn: () => marketingApi.getBundles(createForm.region),
-    enabled: hasAccess,
+    enabled: hasAccess && !!createForm.region,
   })
+  const bundlesData = bundlesQuery.data
 
   const { data: earningsData } = useQuery({
     queryKey: ['advertiser-earnings'],
@@ -62,10 +77,16 @@ function CreateOrderPage() {
     enabled: hasAccess,
   })
 
-  // A raid is only sold in its runs, and the API refuses it here
-  const services: Service[] = (servicesData?.data || []).filter((service: Service) => !service.raid_max_players)
-  // One without a price in the region is not sold there, and the API refuses it.
-  const bundles: Bundle[] = (bundlesData?.data?.bundles || []).filter((bundle: Bundle) => bundle.price > 0)
+  // What has no price in the region is not sold there. A raid is only sold in its runs, and the API refuses it here
+  const everyService: Service[] = servicesData?.data || []
+  const fullPrice = (service: Service): number => (createForm.region ? service[`price_${createForm.region}`] : 0)
+  const services = everyService.filter((service) => !service.raid_max_players && fullPrice(service) > 0)
+  // What their customer reads on the website and in Discord
+  const priceOf = (service: Service): number => {
+    const sale = saleOf(service, salesData?.data?.flash_sales ?? [])
+    return sale ? salePrice(fullPrice(service), sale) : fullPrice(service)
+  }
+  const bundles: Bundle[] = (createForm.region && bundlesData?.data?.bundles || []).filter((bundle: Bundle) => bundle.price > 0)
   // The rate that the order will save. Until the API says it, no earnings are shown.
   const earnings = asAdmin ? undefined : earningsData?.data
 
@@ -76,12 +97,30 @@ function CreateOrderPage() {
   const commission = Math.floor(createForm.total_gold * Math.round((earnings?.current_rate ?? 0) * 10_000) / 10_000)
 
   // The list is of another region, or somebody else bought the last one: the order must not keep its name and price.
-  const chosenIsGone = !!createForm.bundle_id && !!bundlesData && !bundles.some((bundle) => bundle.id === createForm.bundle_id)
+  const bundle = bundles.find(({ id }) => id === createForm.bundle_id), service = services.find(({ id }) => id === createForm.service_id)
+  const chosenIsGone = createForm.bundle_id ? !createForm.region || (!!bundlesData && !bundle) : !!createForm.service_id && !service
   useEffect(() => {
     if (!chosenIsGone) return
-    toast.error(`${createForm.service_name.replace('[BUNDLE] ', '')} is not for sale in ${createForm.region.toUpperCase()}`)
-    setCreateForm((form) => ({ ...form, bundle_id: '', service_name: '', total_gold: 0 }))
+    const name = everyService.find(({ id }) => id === createForm.service_id)?.name ?? createForm.service_name.replace('[BUNDLE] ', '')
+    if (createForm.region) toast.error(`${name} is not for sale in ${createForm.region.toUpperCase()}`)
+    setCreateForm((form) => ({ ...form, service_id: '', bundle_id: '', service_name: '', total_gold: 0 }))
+    setIsAgreed(false)
   }, [chosenIsGone]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Another region has another price. The one that they agreed with their customer stays
+  const listed = bundle?.price ?? (service && priceOf(service))
+  useEffect(() => {
+    if (listed && !isAgreed) setCreateForm((form) => ({ ...form, total_gold: listed }))
+  }, [listed, isAgreed, createForm.region])
+
+  const choose = (value: string) => {
+    const pack = bundles.find(({ id }) => value === `bundle:${id}`), one = services.find(({ id }) => id === value)
+    setIsAgreed(false)
+    setCreateForm({
+      ...createForm, service_id: one?.id ?? '', bundle_id: pack?.id ?? '', service_name: pack ? `[BUNDLE] ${pack.name}` : '',
+      total_gold: pack?.price ?? (one ? priceOf(one) : isAgreed ? createForm.total_gold : 0),
+    })
+  }
 
   const { customer_discord_id: customer, service_id, bundle_id } = createForm
   const askFor = useOrderId(`advertiser/${customer}/${service_id || bundle_id || 'custom'}`)
@@ -93,19 +132,8 @@ function CreateOrderPage() {
       queryClient.invalidateQueries({ queryKey: ['advertiser-orders'] })
       queryClient.invalidateQueries({ queryKey: ['advertiser-earnings'] })
       queryClient.invalidateQueries({ queryKey: ['bundles'] })
-      setCreateForm({
-        customer_discord_id: '',
-        service_id: '',
-        service_name: '',
-        bundle_id: '',
-        character_name: '',
-        character_realm: '',
-        character_class: '',
-        faction: 'horde',
-        region: 'eu',
-        total_gold: 0,
-        notes: '',
-      })
+      setCreateForm(EMPTY)
+      setIsAgreed(false)
       toast.success('Order created successfully!')
     },
     onError: (error: any) => {
@@ -117,7 +145,8 @@ function CreateOrderPage() {
 
   const handleCreateOrder = (e: React.FormEvent) => {
     e.preventDefault()
-    if (!createForm.customer_discord_id || !createForm.character_name || !createForm.character_realm || createForm.total_gold <= 0) {
+    const { region, faction } = createForm
+    if (!createForm.customer_discord_id || !createForm.character_name || !createForm.character_realm || !region || !faction || createForm.total_gold <= 0) {
       toast.error('Please fill in all required fields')
       return
     }
@@ -130,8 +159,8 @@ function CreateOrderPage() {
       character_name: createForm.character_name,
       character_realm: createForm.character_realm,
       character_class: createForm.character_class || undefined,
-      faction: createForm.faction,
-      region: createForm.region,
+      faction,
+      region,
       total_gold: createForm.total_gold,
       advertiser_collects: collects || undefined,
       notes: createForm.notes || undefined,
@@ -155,107 +184,33 @@ function CreateOrderPage() {
       )}
       <form onSubmit={handleCreateOrder} className="space-y-4 max-w-2xl">
         <div>
-          <label className="block text-sm text-gray-400 mb-1">Customer Discord ID *</label>
+          <label htmlFor="book-customer" className={LABEL}>Customer Discord ID *</label>
           <input
+            id="book-customer"
             type="text"
             value={createForm.customer_discord_id}
             onChange={(e) => setCreateForm({ ...createForm, customer_discord_id: e.target.value })}
             placeholder="123456789012345678"
-            className="w-full bg-gray-700 border border-gray-600 rounded px-3 py-2"
+            className={FIELD}
             required
           />
           <p className="text-xs text-gray-500 mt-1">Right-click user in Discord, Copy User ID</p>
         </div>
 
-        <div className="grid grid-cols-2 gap-4">
+        {/* Before what they buy: its price is the one of the region */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <div>
-            <label className="block text-sm text-gray-400 mb-1">Service or Bundle (optional)</label>
+            <label htmlFor="book-region" className={LABEL}>Region *</label>
             <select
-              value={createForm.bundle_id ? `bundle:${createForm.bundle_id}` : createForm.service_id}
-              onChange={(e) => {
-                const value = e.target.value
-                if (value.startsWith('bundle:')) {
-                  const bundleId = value.replace('bundle:', '')
-                  const bundle = bundles.find(b => b.id === bundleId)
-                  if (bundle) {
-                    setCreateForm({
-                      ...createForm,
-                      service_id: '',
-                      service_name: `[BUNDLE] ${bundle.name}`,
-                      bundle_id: bundle.id,
-                      total_gold: bundle.price,
-                    })
-                  }
-                } else {
-                  setCreateForm({ ...createForm, service_id: value, service_name: '', bundle_id: '' })
-                }
-              }}
-              className="w-full bg-gray-700 border border-gray-600 rounded px-3 py-2"
-            >
-              <option value="">Custom Order</option>
-              {services.length > 0 && (
-                <optgroup label="Services">
-                  {services.map((service) => (
-                    <option key={service.id} value={service.id}>{service.name}</option>
-                  ))}
-                </optgroup>
-              )}
-              {bundles.length > 0 && (
-                <optgroup label="Bundles">
-                  {bundles.map((bundle) => (
-                    <option key={bundle.id} value={`bundle:${bundle.id}`}>
-                      {bundle.name} ({formatGold(bundle.price)})
-                    </option>
-                  ))}
-                </optgroup>
-              )}
-            </select>
-          </div>
-          <div>
-            <label className="block text-sm text-gray-400 mb-1">Custom Service Name</label>
-            <input
-              type="text"
-              value={createForm.service_name}
-              onChange={(e) => setCreateForm({ ...createForm, service_name: e.target.value })}
-              placeholder="e.g., Heroic Raid Clear"
-              maxLength={200}
-              className="w-full bg-gray-700 border border-gray-600 rounded px-3 py-2"
-              disabled={!!createForm.service_id || !!createForm.bundle_id}
-            />
-          </div>
-        </div>
-
-        <div className="grid grid-cols-2 gap-4">
-          <div>
-            <label className="block text-sm text-gray-400 mb-1">Character Name *</label>
-            <input
-              type="text"
-              value={createForm.character_name}
-              onChange={(e) => setCreateForm({ ...createForm, character_name: e.target.value })}
-              className="w-full bg-gray-700 border border-gray-600 rounded px-3 py-2"
-              required
-            />
-          </div>
-          <div>
-            <label className="block text-sm text-gray-400 mb-1">Realm *</label>
-            <input
-              type="text"
-              value={createForm.character_realm}
-              onChange={(e) => setCreateForm({ ...createForm, character_realm: e.target.value })}
-              className="w-full bg-gray-700 border border-gray-600 rounded px-3 py-2"
-              required
-            />
-          </div>
-        </div>
-
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-          <div>
-            <label className="block text-sm text-gray-400 mb-1">Region</label>
-            <select
+              id="book-region"
               value={createForm.region}
-              onChange={(e) => setCreateForm({ ...createForm, region: e.target.value as any })}
-              className="w-full bg-gray-700 border border-gray-600 rounded px-3 py-2"
+              onChange={(e) => setCreateForm({  // without the price of the region of before, until the one of this is read
+                ...createForm, region: e.target.value as typeof createForm.region, total_gold: isAgreed ? createForm.total_gold : 0,
+              })}
+              className={FIELD}
+              required
             >
+              <option value="">Choose the region</option>
               <option value="eu">EU</option>
               <option value="us">US</option>
               <option value="kr">KR</option>
@@ -263,27 +218,107 @@ function CreateOrderPage() {
             </select>
           </div>
           <div>
-            <label className="block text-sm text-gray-400 mb-1">Faction</label>
+            <label htmlFor="book-faction" className={LABEL}>Faction *</label>
             <select
+              id="book-faction"
               value={createForm.faction}
-              onChange={(e) => setCreateForm({ ...createForm, faction: e.target.value as any })}
-              className="w-full bg-gray-700 border border-gray-600 rounded px-3 py-2"
+              onChange={(e) => setCreateForm({ ...createForm, faction: e.target.value as typeof createForm.faction })}
+              className={FIELD}
+              required
             >
+              <option value="">Choose the faction</option>
               <option value="horde">Horde</option>
               <option value="alliance">Alliance</option>
             </select>
           </div>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <div>
-            <label className="block text-sm text-gray-400 mb-1">Total Gold *</label>
+            <label htmlFor="book-service" className={LABEL}>Service or Bundle (optional)</label>
+            <select
+              id="book-service"
+              value={createForm.bundle_id ? `bundle:${createForm.bundle_id}` : createForm.service_id}
+              onChange={(e) => choose(e.target.value)}
+              className={`${FIELD} disabled:opacity-60`}
+              disabled={!createForm.region}
+            >
+              <option value="">{createForm.region ? 'Custom Order' : 'Choose the region first'}</option>
+              {/* What they chose, until the bundles of another region are read */}
+              {createForm.bundle_id && !bundle && (
+                <option value={`bundle:${createForm.bundle_id}`}>{createForm.service_name.replace('[BUNDLE] ', '')}</option>
+              )}
+              {services.length > 0 && (
+                <optgroup label="Services">
+                  {services.map((one) => (
+                    <option key={one.id} value={one.id}>{one.name} ({formatGold(priceOf(one))})</option>
+                  ))}
+                </optgroup>
+              )}
+              {bundles.length > 0 && (
+                <optgroup label="Bundles">
+                  {bundles.map((one) => (
+                    <option key={one.id} value={`bundle:${one.id}`}>
+                      {one.name} ({formatGold(one.price)})
+                    </option>
+                  ))}
+                </optgroup>
+              )}
+            </select>
+          </div>
+          <div>
+            <label htmlFor="book-custom" className={LABEL}>Custom Service Name</label>
             <input
-              type="number"
-              value={createForm.total_gold}
-              onChange={(e) => setCreateForm({ ...createForm, total_gold: parseInt(e.target.value) || 0 })}
-              className="w-full bg-gray-700 border border-gray-600 rounded px-3 py-2"
-              min="1"
+              id="book-custom"
+              type="text"
+              value={createForm.service_name}
+              onChange={(e) => setCreateForm({ ...createForm, service_name: e.target.value })}
+              placeholder="e.g., Heroic Raid Clear"
+              maxLength={200}
+              className={FIELD}
+              disabled={!!createForm.service_id || !!createForm.bundle_id}
+            />
+          </div>
+        </div>
+
+        {bundlesQuery.isLoadingError && <FailedQuery query={bundlesQuery} what="the bundles of this region" />}
+
+        <div className="grid grid-cols-2 gap-4">
+          <div>
+            <label htmlFor="book-character" className={LABEL}>Character Name *</label>
+            <input
+              id="book-character"
+              type="text"
+              value={createForm.character_name}
+              onChange={(e) => setCreateForm({ ...createForm, character_name: e.target.value })}
+              className={FIELD}
               required
             />
           </div>
+          <div>
+            <label htmlFor="book-realm" className={LABEL}>Realm *</label>
+            <input
+              id="book-realm"
+              type="text"
+              value={createForm.character_realm}
+              onChange={(e) => setCreateForm({ ...createForm, character_realm: e.target.value })}
+              className={FIELD}
+              required
+            />
+          </div>
+        </div>
+
+        <div>
+          <label htmlFor="book-gold" className={LABEL}>Total Gold *</label>
+          <input
+            id="book-gold"
+            type="number"
+            value={createForm.total_gold || ''}
+            onChange={(e) => { setIsAgreed(true); setCreateForm({ ...createForm, total_gold: parseInt(e.target.value) || 0 }) }}
+            className={FIELD}
+            min="1"
+            required
+          />
         </div>
 
         {collectsIn.length > 0 && (
@@ -309,7 +344,8 @@ function CreateOrderPage() {
               <span className="min-w-0 text-sm break-words">
                 <span className="block font-medium text-white">Me</span>
                 <span className="block text-gray-400">
-                  {!theirs ? `You cannot collect in ${regionAndFaction(createForm)}: an admin has to allow it.`
+                  {!createForm.region || !createForm.faction ? 'Choose the region and the faction first.'
+                    : !theirs ? `You cannot collect in ${regionAndFaction(createForm)}: an admin has to allow it.`
                     : commission > 0 ? `Your customer pays ${characterName(theirs)}. You keep ${formatGold(commission)} and hand over ${
                       formatGold(createForm.total_gold - commission)} to an admin within 24 hours. The order starts then.`
                       : `Your customer pays ${receiverName(theirs)}. You keep your commission and hand over the rest to an admin within 24 hours. The order starts then.`}
@@ -320,8 +356,9 @@ function CreateOrderPage() {
         )}
 
         <div>
-          <label className="block text-sm text-gray-400 mb-1">Notes (optional)</label>
+          <label htmlFor="book-notes" className={LABEL}>Notes (optional)</label>
           <textarea
+            id="book-notes"
             value={createForm.notes}
             onChange={(e) => setCreateForm({ ...createForm, notes: e.target.value })}
             className="w-full bg-gray-700 border border-gray-600 rounded px-3 py-2 h-24"
@@ -329,19 +366,17 @@ function CreateOrderPage() {
           />
         </div>
 
-        <div className="pt-2">
+        <div className="pt-2 flex flex-wrap items-center gap-x-4 gap-y-2">
           <button
             type="submit"
             disabled={createOrderMutation.isPending || cannotBook}
             className="bg-wow-gold text-black font-bold px-6 py-2 rounded hover:bg-yellow-500 disabled:opacity-50"
           >
-            {createOrderMutation.isPending ? 'Creating...' : 'Create Order'}
+            {createOrderMutation.isPending ? 'Booking...' : 'Book Order'}
           </button>
           {createForm.total_gold > 0 && earnings && (
-            <span className="ml-4 text-gray-400">
-              Your earnings: <span className="text-green-400 font-bold">
-                {formatGold(Math.floor(createForm.total_gold * Math.round(earnings.current_rate * 10_000) / 10_000))}
-              </span> ({earnings.current_rate_display}, {earnings.current_tier})
+            <span className="text-gray-400">
+              Your commission: <span className="text-green-400 font-bold">{formatGold(commission)}</span> ({earnings.current_rate_display}, {earnings.current_tier})
             </span>
           )}
         </div>

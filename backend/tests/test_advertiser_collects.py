@@ -503,15 +503,21 @@ def desk(as_user, bot_client, us, places, booked, db_session, test_service):  # 
                 assert (web["unpaid"], web["owes"]) == (0, 0)
             # And the daily reminder, if nothing is on its way to him
             assert sum(gold for _, gold in await waiting_commissions(db_session, us.bruno)) == web["unpaid"]
+            await self.sections()
             return web["unpaid"], web["owes"]
 
         async def sections(self) -> dict[str, int]:
-            """His commissions, as his own page shows where each one is. With what is pending in his earnings, on the two sides."""
-            pipeline = await _ok(as_user(us.bruno).get("/advertiser/commission-pipeline"))
-            said = {name: pipeline[name]["total_commission_gold"] for name in ("pending", "confirmed", "paid")}
-            for earnings in (as_user(us.bruno).get("/advertiser/earnings"), bot_client.get(f"/bot/advertiser/earnings/{us.bruno.discord_id}")):
-                said["earnings"] = (await _ok(earnings))["pending_earnings"]
-            return said
+            """His commissions, by how each one is: the totals of his page and of Discord, which are the sum of his orders."""
+            web = await _ok(as_user(us.bruno).get("/advertiser/earnings"))
+            discord = await _ok(bot_client.get(f"/bot/advertiser/earnings/{us.bruno.discord_id}"))
+            orders = (await _ok(as_user(us.bruno).get("/advertiser/orders", params={"page_size": 100})))["orders"]
+            left = [(one["commission_state"], one["advertiser_cut"] - one["commission_paid"]) for one in orders]
+            assert web["commissions"] == discord["commissions"] and web["commissions"]["paid"] == sum(one["commission_paid"] for one in orders)
+            assert web["commissions"]["not_done"] == sum(gold for state, gold in left if state == "not_done")
+            # All of what is unpaid, also gold that he brought and that is the commission of no order
+            waiting = sum(gold for state, gold in left if state == "waiting")
+            assert web["commissions"]["waiting"] == web["unpaid"] >= waiting and (web["unpaid"] == waiting or not web["commissions"]["paid"])
+            return web["commissions"]
 
         def pay(self, gold: int, *orders: Order):
             return as_user(us.admin).post("/advertiser-payments/initiate", json={
@@ -603,27 +609,23 @@ async def test_whoever_brings_more_is_paid_the_rest_later(side, brings, kept, un
     assert await desk.ledger() == [("paid", brings), *([("kept", kept)] if kept else [])]
     await desk.complete()
     assert await desk.money() == (unpaid, 0)
-    pipeline = await _ok(as_user(us.bruno).get("/advertiser/commission-pipeline"))
-    assert {name: pipeline[name]["total_commission_gold"] for name in ("pending", "confirmed", "paid")} == {
-        "pending": 0, "confirmed": unpaid, "paid": kept}
+    assert await desk.sections() == {"not_done": 0, "waiting": unpaid, "paid": kept}
     assert await desk.earned() == 15_000 == await desk.net() - unpaid
 
 
-async def test_the_part_that_was_kept_is_paid_since_the_hand_over(desk, as_user, bot_client, us):  # noqa: F811
-    """And the rest of the commission waits, as always: an order can be in two sections."""
+async def test_the_part_that_was_kept_is_paid_since_the_hand_over(desk, as_user, us):  # noqa: F811
+    """And the rest of the commission waits, as always: the order is in the two filters."""
     await desk.open()
     await desk.hand(90_000)
 
-    pipeline = await _ok(as_user(us.bruno).get("/advertiser/commission-pipeline"))
-
-    assert [(name, pipeline[name]["count"], pipeline[name]["total_commission_gold"]) for name in ("pending", "confirmed", "paid")] == [
-        ("pending", 1, 10_000), ("confirmed", 0, 0), ("paid", 1, 10_000)]
-    for earnings in (as_user(us.bruno).get("/advertiser/earnings"), bot_client.get(f"/bot/advertiser/earnings/{us.bruno.discord_id}")):
-        assert (await _ok(earnings))["pending_earnings"] == 10_000
+    assert await desk.sections() == {"not_done": 10_000, "waiting": 0, "paid": 10_000}
+    for state, orders in (("not_done", [desk.order.order_number]), ("waiting", []), ("paid", [desk.order.order_number])):
+        found = await _ok(as_user(us.bruno).get("/advertiser/orders", params={"commission": state}))
+        assert [one["order_number"] for one in found["orders"]] == orders
 
 
 @pytest.mark.parametrize("is_kept", [True, False], ids=["he kept it", "it was a payout"])
-async def test_a_commission_that_was_paid_stays_in_paid_when_all_the_gold_goes_back(is_kept, desk, as_user, us, db_session):  # noqa: F811
+async def test_an_order_whose_gold_went_back_has_no_commission_to_wait_for(is_kept, desk, as_user, us, db_session):  # noqa: F811
     """There is no commission any more, but nobody waits for it either."""
     if is_kept:
         await desk.open()
@@ -635,10 +637,9 @@ async def test_a_commission_that_was_paid_stays_in_paid_when_all_the_gold_goes_b
         order.gold_paid = 0
         await db_session.commit()
 
-    pipeline = await _ok(as_user(us.bruno).get("/advertiser/commission-pipeline"))
-
-    assert [(name, pipeline[name]["count"], pipeline[name]["total_commission_gold"]) for name in ("pending", "confirmed", "paid")] == [
-        ("pending", 0, 0), ("confirmed", 0, 0), ("paid", 1, 0)]
+    assert await desk.sections() == {"not_done": 0, "waiting": 0, "paid": 0}
+    listed, = (await _ok(as_user(us.bruno).get("/advertiser/orders")))["orders"]
+    assert (listed["advertiser_cut"], listed["commission_state"]) == (0, None)
 
 
 async def test_an_admin_sees_what_somebody_can_pay_back_before_their_order_ends(desk, as_user, us):  # noqa: F811
@@ -671,12 +672,12 @@ async def test_a_commission_that_was_paid_back_is_paid_when_its_order_is_complet
     await desk.open()
     other = await desk.another(100_000, rate_bp=1500)
     await desk.hand(80_000)
-    assert await desk.sections() == {"pending": 0, "confirmed": 15_000, "paid": 20_000, "earnings": 0}
+    assert await desk.sections() == {"not_done": 0, "waiting": 15_000, "paid": 20_000}
 
     assert await desk.pays_back(20_000) == {"amount": 20_000, "owes": 0, "unpaid": 15_000}
 
     assert await desk.money() == (15_000, 0)
-    assert await desk.sections() == {"pending": 20_000, "confirmed": 15_000, "paid": 0, "earnings": 20_000}
+    assert await desk.sections() == {"not_done": 20_000, "waiting": 15_000, "paid": 0}
     listed, = [one for one in (await _ok(as_user(us.admin).get("/admin/advertiser-earnings")))["advertisers"] if one["id"] == str(us.bruno.id)]
     assert (listed["total_paid"], listed["had"]) == (0, 0)
     view = await desk.view()
@@ -697,7 +698,7 @@ async def test_a_part_of_a_commission_that_was_paid_back_waits_too(desk):
     await _run(desk, desk.hand(80_000), desk.pays_back(5_000))
 
     assert await desk.money() == (0, 0)
-    assert await desk.sections() == {"pending": 5_000, "confirmed": 0, "paid": 15_000, "earnings": 5_000}
+    assert await desk.sections() == {"not_done": 5_000, "waiting": 0, "paid": 15_000}
     assert ((await desk.view())["arrived"], (await desk.view())["kept"]) == (85_000, 15_000)
     await desk.complete()
     assert await desk.money() == (5_000, 0)
@@ -1379,7 +1380,7 @@ async def test_any_of_the_two_says_that_it_was_paid(who, side, desk, us):
     assert (order.collected_at is None) == (who == "ana") == view["only_customer_says"]
     assert (view["state"], view["left"], view["is_late"]) == ("to_hand_over", 80_000, False)
     assert datetime.fromisoformat(view["before"]) - datetime.fromisoformat(view["since"]) == timedelta(hours=24)
-    assert _refusal(await desk.paid(us.ana)) == _refusal(await desk.paid()) == (409, "Payment already marked as submitted")
+    assert _refusal(await desk.paid(us.ana)) == _refusal(await desk.paid()) == (409, "It was said already that this order is paid.")
 
 
 @pytest.mark.parametrize("side", SIDES)

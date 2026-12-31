@@ -35,12 +35,7 @@ async def get_active_loyalty_configs(db: AsyncSession, *, lock: bool = False) ->
 
 async def get_customer_completed_count(db: AsyncSession, user_id: UUID) -> int:
     """Count LIFETIME completed orders for a customer."""
-    result = await db.execute(
-        select(func.count(Order.id))
-        .where(Order.customer_id == user_id)
-        .where(Order.status == OrderStatus.COMPLETED)
-    )
-    return result.scalar() or 0
+    return (await order_totals(db, user_id))["completed_orders"]
 
 
 async def evaluate_customer_loyalty(db: AsyncSession, user_id: UUID) -> CustomerLoyaltyTier:
@@ -134,7 +129,8 @@ async def assign_customer_tier(
 
 
 async def order_totals(db: AsyncSession, user_id: UUID | None) -> dict[str, int]:
-    """How many orders a customer has made and completed, and the gold of the completed ones. None: nobody yet."""
+    """How many orders a customer has made and completed, and the gold of the completed ones: their price, with what they paid with balance.
+    None: nobody yet. Whatever counts their orders asks here."""
     row = (await db.execute(
         select(
             func.count(Order.id).label("total_orders"),
@@ -146,13 +142,14 @@ async def order_totals(db: AsyncSession, user_id: UUID | None) -> dict[str, int]
 
 
 async def tier_progress(db: AsyncSession, user: User | None) -> dict:
-    """The tier of a customer, what it takes off and what the next one asks for: their page and /profile show this.
+    """The tier of a customer, what it takes off and what the next one asks for, with their orders: their page and /profile show this.
 
     None is somebody who has not ordered yet. Whoever has the orders of a higher tier gets it now, in case that the end of
     an order did not give it.
     """
     configs = await get_active_loyalty_configs(db)
-    completed_count = await get_customer_completed_count(db, user.id) if user else 0
+    totals = await order_totals(db, user.id if user else None)
+    completed_count = totals["completed_orders"]
 
     current_tier = normalize_customer_tier(user.customer_loyalty_tier) if user else CustomerLoyaltyTier.BRONZE
     if user:
@@ -182,10 +179,11 @@ async def tier_progress(db: AsyncSession, user: User | None) -> dict:
         "current_tier_display": current_config.display_name if current_config else current_tier.value.capitalize(),
         "current_color": current_config.color if current_config else "#CD7F32",
         "current_discount": current_config.discount_percentage if current_config else 0,
-        "completed_orders": completed_count,
+        **totals,
         "next_tier": next_config.tier_level.value if next_config else None,
         "next_tier_display": next_config.display_name if next_config else None,
         "next_tier_orders_required": next_config.min_completed_orders if next_config else None,
+        "orders_left": max(0, next_config.min_completed_orders - completed_count) if next_config else None,
         "orders_progress_pct": orders_progress_pct,
         "tier_benefits": [{
             "tier": config.tier_level.value, "display_name": config.display_name, "color": config.color,

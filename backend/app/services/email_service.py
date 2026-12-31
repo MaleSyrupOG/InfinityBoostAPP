@@ -381,7 +381,7 @@ def send_booster_assigned(
     </table>
 
     <p style="margin: 0 0 8px; font-size: 14px; color: #9ca3af; line-height: 1.6;">
-        You can track your order progress in your dashboard.
+        You can follow it in My Orders.
     </p>
 
     {get_button_html("Track Progress", f"{FRONTEND_URL}/dashboard")}

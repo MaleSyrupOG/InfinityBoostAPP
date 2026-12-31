@@ -25,7 +25,7 @@ from app.models.service import Service
 from app.models.user import User
 from app.models.marketing import Bundle, BundleItem
 from app.schemas.order import (
-    OrderCreate, OrderUpdate, OrderResponse, OrderDetailResponse, OrderListResponse, OrderListEntry, OrderBoosterResponse,
+    CustomerMoney, OrderCreate, OrderUpdate, OrderResponse, OrderDetailResponse, OrderListResponse, OrderListEntry, OrderBoosterResponse,
     OrderOwnerResponse, SaidPaid,
     CheckoutOrderResponse, OrderCustomerDetail, OrderLookupResponse, OrderMemberDetail,
 )
@@ -42,7 +42,7 @@ from app.services.audit_service import log_order_event
 from app.services.booster_payouts import refuse_if_paid
 from app.services.collected_notices import announce_handed_over, announce_paid_to_advertiser
 from app.services.collected_orders import say_it_was_handed_over, say_it_was_paid, say_who_collects
-from app.services.dispute_refunds import gold_to_give
+from app.services.dispute_refunds import given_back, gold_to_give
 from app.services.operations_service import LATE, operations_service
 from app.services.payment_confirmation import confirm_payment, refuse_to_confirm_ones_own
 from app.services.payment_deadline import refuse_without_price
@@ -137,7 +137,9 @@ async def list_orders(
         if sla:
             q = q.where(Order.id.in_(late))
         if search:
-            q = q.where(has_text(search, Order.order_number, sold_as_column(), _ORDER_OF["customer_discord_username"]))
+            # In the orders of one customer, their name would find all of them
+            who = [] if my_orders else [_ORDER_OF["customer_discord_username"]]
+            q = q.where(has_text(search, Order.order_number, sold_as_column(), *who))
         return q
 
     include_roster = manages and not (my_orders or booster_orders)
@@ -171,6 +173,7 @@ async def list_orders(
 
     # The customer opens them from the list of their orders.
     pictures = await count_screenshots(db, [o.id for o in orders]) if my_orders and orders else {}
+    went_back = await given_back(db, *orders) if my_orders else {}
 
     # Build response with customer/service/booster info
     order_responses = []
@@ -187,6 +190,8 @@ async def list_orders(
         resp.service_name = o.sold_as(o.service)
         resp.bundle_on_sale = o.bundle_id in for_sale and o.bundle.get_price(o.region.value) > 0
         resp.screenshot_count = pictures.get(o.id, 0)
+        if my_orders:
+            resp.given_back = went_back.get(o.id, 0)
         if o.booster:
             resp.booster_discord_username = o.booster.discord_username
             resp.booster_discord_avatar = o.booster.discord_avatar
@@ -286,8 +291,10 @@ async def _as_looked_up(db: AsyncSession, order: Order, user: User) -> CheckoutO
 
 
 async def _say_what_it_is(db: AsyncSession, order: Order, response: OrderResponse) -> None:
-    """The name of what was bought, as in the list."""
+    """The name of what was bought, as in the list, and for its customer and the admins the gold of it that went back."""
     response.service_name = order.sold_as(await db.get(Service, order.service_id) if order.service_id else None)
+    if isinstance(response, CustomerMoney):
+        response.given_back = (await given_back(db, order)).get(order.id, 0)
 
 
 # The notes of a bundle say what it includes, and after this what the customer wrote.
@@ -603,7 +610,7 @@ async def mark_payment_sent(
     if order.status != OrderStatus.PENDING:
         raise HTTPException(status_code=400, detail="Order is not in pending status")
     if order.payment_submitted_at is not None:
-        raise HTTPException(status_code=409, detail="Payment already marked as submitted")
+        raise HTTPException(status_code=409, detail="You said it already. An admin is checking it.")
     refuse_without_price(order)
     if order.raid_run and order.raid_run.sales_close_at <= _utc_now_naive():
         raise HTTPException(

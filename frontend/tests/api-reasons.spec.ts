@@ -116,8 +116,8 @@ for (const { name, path, order, act } of [
     await page.getByRole('button', { name: 'Yes, Cancel Order' }).click();
   } },
   { name: 'a payment that a customer sends', path: '/lookup?order=WOW-7', order: PENDING, act: async (page: Page) => {
-    await page.getByRole('button', { name: 'Mark payment as submitted' }).click();
-    await page.getByRole('button', { name: "Yes, I've Paid" }).click();
+    await page.getByRole('button', { name: 'I Sent the Gold' }).click();
+    await page.getByRole('button', { name: 'Yes, I Sent It' }).click();
   } },
 ]) {
   test(`${name} that is refused says why`, async ({ page }) => {

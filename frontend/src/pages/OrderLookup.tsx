@@ -1,37 +1,53 @@
 import { CustomerStatusBadge } from '../components/ui/StatusBadge'
-import { COSTS_NOTHING, formatGold, goldPaid, isPaidWithBalance, orderPrice } from '../utils/format'
+import { COSTS_NOTHING, formatGold, goldPaid, hasGoldToPay, isPaidWithBalance, orderPrice } from '../utils/format'
 import { isCollected, isWhole, refreshHandOvers } from '../utils/handOver'
 import { formatLocalTime } from '../utils/orderTime'
 import { isBundleOrder } from '../utils/bundle'
 import { apiReason } from '../utils/apiError'
 import { useState, useEffect, useRef, type ComponentProps } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useLocation, useSearchParams } from 'react-router'
+import { Link, Navigate, useLocation, useSearchParams } from 'react-router'
 import { useLenis } from 'lenis/react'
 import { toast } from 'sonner'
 import { ordersApi, customerApi, Order, OrderTransitionHistory } from '../services/api'
 import HandOver from '../components/HandOver'
 import InfinityLoader from '../components/InfinityLoader'
 import { AlreadyPaid, GoldWithAdvertiser, PaidToAdvertiser } from '../components/PaidToAdvertiser'
-import OrderProgressTracker from '../components/OrderProgressTracker'
-import OrderTimeline from '../components/OrderTimeline'
+import FollowOrder from '../components/FollowOrder'
+import { whyCancelled } from '../components/OrderProgressTracker'
 import PaymentDeadline from '../components/PaymentDeadline'
-import LiveTracker from '../components/LiveTracker'
 import SeatOfOrder from '../components/raids/SeatOfOrder'
 import ScreenshotGallery from '../components/ScreenshotGallery'
 import FeedbackSurvey from '../components/FeedbackSurvey'
 import SaveAsFavorite from '../components/SaveAsFavorite'
 import TradeStep from '../components/TradeStep'
+import QueryError from '../components/ui/QueryError'
+import { ROUTES } from '../constants/routes'
 import { useAuth } from '../context/AuthContext'
 import OrderRefund from '../components/OrderRefund'
 import { useWsStatus } from '../context/WebSocketContext'
 import { nameOfKey } from '../utils/wow-constants'
 import { SEO } from '../components/SEO'
-import { soldAs } from '../utils/status'
+import { canOpenPanel, pageName } from '../utils/panels'
+import { ARE_YOU_SURE, SENT_THE_GOLD, soldAs, YES_SENT } from '../utils/status'
+import type { User } from '../services/api/auth'
 
 // As /my-status says it (bot/cogs/orders.py)
 const NOBODY_YET = 'Not assigned yet'
 const isTeam = (order: Order) => order.required_boosters > 1
+
+/** Why there is nothing to see. Any other failure can pass: they can try again. */
+const NOT_THERE: Record<number, string> = {
+  401: 'Please log in to view orders.', 403: 'You can only view your own orders.', 404: 'Order not found. Please check the order number.',
+  422: 'Order not found. Please check the order number.',
+}
+
+/** The list where this order is for whoever looks at it, with its name. Without an order it is the one of a customer. */
+function listOf(order: Order | null, user: User | null): [string, string] {
+  if (!order || order.customer_id === user?.id) return [ROUTES.dashboard, 'My Orders']
+  const list = order.advertiser_id === user?.id ? ROUTES.advertiserOrders : canOpenPanel(user, ROUTES.admin) ? ROUTES.adminOrders : ROUTES.boosterOrders
+  return [list, pageName(list)!]
+}
 
 /** What a button opens in its place, which needs more room than the button: all of it is on the screen. */
 function Opened(box: ComponentProps<'div'>) {
@@ -40,20 +56,18 @@ function Opened(box: ComponentProps<'div'>) {
   return <div ref={ref} {...box} />
 }
 
+/** The page of an order. Its address says which one. */
 function OrderLookup() {
   const { isAuthenticated, isUnread, user } = useAuth()
   const { isConnected } = useWsStatus()
-  const [searchParams, setSearchParams] = useSearchParams()
+  const [searchParams] = useSearchParams()
   const { key: visit } = useLocation()
-  const [orderNumber, setOrderNumber] = useState('')
   const [order, setOrder] = useState<Order | null>(null)
-  const [error, setError] = useState<string | null>(null)
   const [codeCopied, setCodeCopied] = useState(false)
   // Whom they say that they paid, while they are asked if they did
   const [confirming, setConfirming] = useState<'advertiser' | 'platform' | null>(null)
   const [paymentError, setPaymentError] = useState<string | null>(null)
   const [showCancelConfirm, setShowCancelConfirm] = useState(false)
-  const [isSavingFavorite, setIsSavingFavorite] = useState(false)
   const queryClient = useQueryClient()
 
   // Until it ends, with its refund, a live message or a connection that comes back reads the order again (useWebSocket.ts).
@@ -64,8 +78,8 @@ function OrderLookup() {
   const canGoBack = isCancelled || !!order?.seat && order.status === 'completed'
   const waitsForRefund = canGoBack && ((!!order.refund && order.refund.status !== 'refunded') || !!order.collected_by?.has)
   // Team changes and refund receipts may arrive from Discord while the lookup is open. An unpaid
-  // order can be cancelled at its deadline: the page must not go on asking for gold.
-  const asksByItself = waitsForRefund || (isOpen && (order.required_boosters > 1 || order.status === 'pending'))
+  // order can be cancelled at its deadline: the page must not go on asking for gold. And without a live connection nothing else says how it goes.
+  const asksByItself = waitsForRefund || (isOpen && (order.required_boosters > 1 || order.status === 'pending' || !isConnected))
   const { data: refreshed } = useQuery({
     queryKey: ['order-lookup', order?.id, user?.id],
     queryFn: async () => (await ordersApi.lookup(order!.order_number)).data as Order,
@@ -98,7 +112,7 @@ function OrderLookup() {
         setPaymentError(apiReason(err, 'Failed to submit payment. Please try again.'))
       } else if (err.response?.status === 409) {
         // They said it already, or the sales of the run closed meanwhile: the page is older than the order
-        setPaymentError(apiReason(err, 'Payment has already been marked as submitted.'))
+        setPaymentError(apiReason(err, 'You said it already. An admin is checking it.'))
         queryClient.invalidateQueries({ queryKey: ['order-lookup'] })
       } else if (err.response?.status === 400) {
         setPaymentError(apiReason(err, 'Order is not in a valid state for payment submission.'))
@@ -142,19 +156,11 @@ function OrderLookup() {
     mutationFn: (num: string) => ordersApi.lookup(num),
     onSuccess: (response) => {
       setOrder(response.data)
-      setError(null)
       setConfirming(null)
       setPaymentError(null)
       setShowCancelConfirm(false)
     },
-    onError: (err: any) => {
-      if (err.response?.status === 403) {
-        setError('You can only view your own orders.')
-      } else if (err.response?.status === 401) {
-        setError('Please log in to view orders.')
-      } else {
-        setError('Order not found. Please check the order number.')
-      }
+    onError: () => {
       setOrder(null)
       setConfirming(null)
       setPaymentError(null)
@@ -162,21 +168,15 @@ function OrderLookup() {
     },
   })
 
-  // The address says which order this is. The search and the bell change it from here, and each visit reads it: also of the same
-  // number, which they press again when it could not be read
+  // The address says which order this is. The bell changes it from here, and each visit reads it: also of the same number
   const { mutate: doLookup } = lookupOrder
   const orderFromUrl = searchParams.get('order')?.toUpperCase()
   useEffect(() => {
-    if (orderFromUrl && isAuthenticated) {
-      setOrderNumber(orderFromUrl)
-      doLookup(orderFromUrl)
-    }
+    if (orderFromUrl && isAuthenticated) doLookup(orderFromUrl)
   }, [visit, orderFromUrl, isAuthenticated, doLookup])
-  // Not while they search: what they wrote stays there to correct it
-  const [openedWith] = useState(orderFromUrl)
-  const isOpening = !!orderFromUrl && orderFromUrl === openedWith && isAuthenticated && !order && !error
+  const isOpening = isAuthenticated && !order && !lookupOrder.isError
 
-  // An order starts at its top: whoever comes from the end of another page, or looked for it under another order, reads what to do now
+  // An order starts at its top: whoever comes from the end of another page reads what to do now
   const title = useRef<HTMLHeadingElement>(null)
   const lenis = useLenis()
   useEffect(() => {
@@ -185,11 +185,6 @@ function OrderLookup() {
     else window.scrollTo(0, 0)
     title.current?.focus({ preventScroll: true })
   }, [order?.id]) // eslint-disable-line react-hooks/exhaustive-deps
-
-  const handleSubmit = (e: React.FormEvent) => {
-    e.preventDefault()
-    if (orderNumber.trim()) setSearchParams({ order: orderNumber.trim() }, { replace: true })
-  }
 
   // Their advertiser collects the gold, or did. The customer says that they had paid them, also afterwards
   const who = order?.collected_by
@@ -222,12 +217,11 @@ function OrderLookup() {
       {paymentError}
     </div>
   )
-  /** The button that says that the gold was sent, and its question. */
-  const sayItWasSent = (order: Order, label: string, name?: string) => !showPaymentConfirm ? (
+  /** The button that says that the gold was sent, and its question, in the words of Discord. */
+  const sayItWasSent = (order: Order, label: string) => !showPaymentConfirm ? (
     <button
       onClick={() => setConfirming(receiver)}
       className="w-full bg-wow-gold hover:bg-wow-gold/80 text-black font-bold py-3 px-4 rounded transition-colors min-h-[44px]"
-      aria-label={name}
     >
       {label}
     </button>
@@ -238,7 +232,7 @@ function OrderLookup() {
       aria-describedby="payment-confirm-text"
     >
       <p id="payment-confirm-text" className="text-yellow-300 text-sm mb-3">
-        Are you sure you've completed the gold trade in-game?{!isCollected(order) && ' This will notify our admins to verify your payment.'}
+        {ARE_YOU_SURE(order.order_number)}
       </p>
       <div className="flex gap-3">
         <button
@@ -246,7 +240,7 @@ function OrderLookup() {
           disabled={submitPaymentMutation.isPending}
           className="flex-1 bg-wow-gold hover:bg-wow-gold/80 text-black font-bold py-2 px-4 rounded transition-colors disabled:opacity-50 min-h-[44px]"
         >
-          {submitPaymentMutation.isPending ? 'Submitting...' : "Yes, I've Paid"}
+          {submitPaymentMutation.isPending ? 'Submitting...' : YES_SENT}
         </button>
         <button
           onClick={() => {
@@ -320,7 +314,7 @@ function OrderLookup() {
               advertiser={isCollected(order) ? who?.name : undefined}
             />
             <li>Whisper your verification code <span className="font-mono text-wow-gold whitespace-nowrap">{order.verification_code}</span> during the trade</li>
-            <li>Return here and click the button below to notify us. A screenshot is optional</li>
+            <li>Press <strong>{SENT_THE_GOLD}</strong> below. A screenshot is optional</li>
           </ol>
           {who && isCollected(order) && (
             <p className="text-gray-300 text-sm mt-3">
@@ -335,7 +329,7 @@ function OrderLookup() {
               <span className="text-wow-gold font-bold">{formatGold(order.total_gold - order.gold_paid)}</span>
             </div>
             {whyNotSaid}
-            {sayItWasSent(order, 'Mark Payment Submitted', 'Mark payment as submitted')}
+            {sayItWasSent(order, SENT_THE_GOLD)}
           </div>
         </div>
       )}
@@ -365,22 +359,19 @@ function OrderLookup() {
   // It is the first thing. Only a seat says how it is before: they can have to wait with the gold
   const isFirst = !!order && (!order.seat || isToPay(order))
 
+  if (!orderFromUrl) return <Navigate to={ROUTES.dashboard} replace />
+  const [list, listName] = listOf(order, user)
+  // By a dispute, or before the last refund. What a refund of a cancelled order or of a seat gave back is in its receipt
+  const givenBack = (order?.given_back ?? 0) - (order?.refund?.status === 'refunded' ? order.refund.amount : 0)
+  const status = (lookupOrder.error as { response?: { status?: number } } | null)?.response?.status ?? 0
+
   return (
     <>
-      <SEO
-        title="Order Lookup | Track Your WoW Boost Status"
-        description="Track your World of Warcraft boost order status in real-time. Enter your order number to see progress, completion status, and communicate with your booster."
-        keywords="WoW order tracking, boost status, order lookup, track WoW boost, boost progress, order status check"
-      />
+      <SEO title={order?.order_number ?? 'Order'} description="An order: how to pay it, and how it goes." keywords="order" noIndex />
       <div className="py-8 sm:py-12">
         <div className="container mx-auto px-4 max-w-2xl">
-        {!order && !isOpening && (
-          <div className="text-center mb-8 sm:mb-12">
-            <h1 className="text-2xl sm:text-4xl font-bold mb-3 sm:mb-4">Order Lookup</h1>
-            <p className="text-sm sm:text-base text-gray-400">
-              Enter your order number to check the status of your boost.
-            </p>
-          </div>
+        {isAuthenticated && !isOpening && (
+          <Link to={list} className="text-sm text-gray-400 hover:text-wow-gold min-h-[44px] inline-flex items-center">← {listName}</Link>
         )}
         {isOpening && (
           <div className="text-center flex flex-col items-center gap-4">
@@ -395,6 +386,12 @@ function OrderLookup() {
             Please log in with Discord to look up your orders.
           </div>
         )}
+
+        {lookupOrder.isError && (NOT_THERE[status] ? (
+          <div role="alert" className="bg-red-500/20 border border-red-500 rounded-lg p-3 sm:p-4 text-red-400 text-center text-sm sm:text-base">
+            {NOT_THERE[status]}
+          </div>
+        ) : <QueryError error={lookupOrder.error} what="this order" onRetry={() => doLookup(orderFromUrl)} />)}
 
         {/* Order Details */}
         {order && (
@@ -414,28 +411,28 @@ function OrderLookup() {
                       faction={order.faction}
                       region={order.region}
                       selectedOptions={order.selected_options || undefined}
-                      onOpen={setIsSavingFavorite}
                     />
                   )}
                 </div>
                 {!order.seat && <p className="text-gray-300 mt-1 break-words">{soldAs(order)}</p>}
               </div>
-              <CustomerStatusBadge order={order} size="md" />
+              {/* One that was cancelled says it once, under this, with the reason */}
+              {!isCancelled && <CustomerStatusBadge order={order} size="md" />}
             </div>
 
             {isFirst && whatNow}
 
-            {/* Progress Tracker. A seat has no stages of its own: its run is played on one night */}
+            {/* How it goes. A seat has no stages of its own: its run is played on one night */}
             <div className="mb-6 sm:mb-8">
               {order.seat ? (
                 <>
                   <SeatOfOrder
-                    key={order.id} order={order} seat={order.seat} isTheirs={isCustomer}
+                    key={order.id} order={order} seat={order.seat} isTheirs={isCustomer} why={whyCancelled(transitionHistory)}
                     onChange={() => queryClient.invalidateQueries({ queryKey: ['order-lookup', order.id] })}
                   />
                   {!canPay(order) && whyNotSaid && <div className="mt-4">{whyNotSaid}</div>}
                 </>
-              ) : <OrderProgressTracker order={order} history={transitionHistory} />}
+              ) : <FollowOrder key={order.id} order={order} history={transitionHistory} />}
             </div>
             {!isFirst && whatNow}
 
@@ -451,7 +448,7 @@ function OrderLookup() {
                       <dd className="min-w-0 break-words text-right">{order.booster_names?.[0] ?? NOBODY_YET}</dd>
                     </div>
                   )}
-                  {order.verification_code && hasPayment(order) && (
+                  {order.verification_code && hasGoldToPay(order) && (
                     <div className="flex justify-between items-center" aria-label="Payment verification code">
                       <dt className="text-gray-400">Verification Code</dt>
                       <dd className="flex items-center gap-1.5">
@@ -504,12 +501,18 @@ function OrderLookup() {
                       <dd className="text-green-400">-{formatGold(used)}</dd>
                     </div>
                   ))}
-                  <div className="flex justify-between">
-                    <dt className="text-gray-400">{order.refund ? 'Net Gold Paid' : 'Gold Paid'}</dt>
-                    <dd className={order.gold_paid >= order.total_gold ? 'text-green-400' : 'text-yellow-400'}>
-                      {goldPaid(order)}
-                    </dd>
-                  </div>
+                  {hasGoldToPay(order) && (
+                    <div className="flex justify-between">
+                      <dt className="text-gray-400">Gold Paid</dt>
+                      <dd className="text-yellow-400">{goldPaid(order)}</dd>
+                    </div>
+                  )}
+                  {givenBack > 0 && (
+                    <div className="flex justify-between">
+                      <dt className="text-gray-400">Given Back</dt>
+                      <dd className="text-gray-300">{formatGold(givenBack)}</dd>
+                    </div>
+                  )}
                   <div className="flex justify-between">
                     <dt className="text-gray-400">Region</dt>
                     <dd>{order.region.toUpperCase()}</dd>
@@ -620,18 +623,12 @@ function OrderLookup() {
                   ? refund => {
                     dropEarlierRead()
                     const left = isCancelled ? 0 : Math.max(0, order.gold_paid - (order.refund?.amount ?? 0))
-                    setOrder(current => current?.id === order.id ? { ...current, refund, gold_paid: left } : current)
+                    setOrder(current => current?.id === order.id
+                      ? { ...current, refund, gold_paid: left, given_back: (current.given_back ?? 0) + refund.amount } : current)
                   }
                   : undefined} />
               )}
               {order.status === 'cancelled' && who && who.has > 0 && <GoldWithAdvertiser who={who} />}
-              {order.status === 'cancelled' && !order.refund && !who?.has && (
-                <div className="bg-red-500/10 border border-red-500/50 rounded p-4 mb-4">
-                  <p className="text-red-400">
-                    <strong>Order Cancelled</strong> — This order has been cancelled.
-                  </p>
-                </div>
-              )}
               {order.status === 'cancelled' && alreadyPaid}
               {order.status === 'cancelled' && who && !who.has && order.payment_rejection_reason && (
                 <p className="mt-4 text-sm text-gray-300 break-words">
@@ -663,7 +660,7 @@ function OrderLookup() {
                         ` ${who.name} has your ${formatGold(who.has)}. They hand it to an admin, who gives it back to you.`
                       )}
                       {who && isCustomer && !who.has && !order.payment_submitted_at && !order.gold_paid && (
-                        ` If you have already paid ${who.name}, mark the payment first, so that we know that your gold has to come back.`
+                        ` If you have already paid ${who.name}, press ${SENT_THE_GOLD} first, so that we know that your gold has to come back.`
                       )}
                     </p>
                     <div className="flex gap-3">
@@ -688,13 +685,6 @@ function OrderLookup() {
           </div>
         )}
 
-        {/* Live Tracking for in-progress orders */}
-        {order && order.status === 'in_progress' && !order.seat && (
-          <div className="mt-8">
-            <LiveTracker orderId={order.id} orderStatus={order.status} isWsConnected={isConnected} />
-          </div>
-        )}
-
         {/* Screenshot Gallery: also of an order that was cancelled, or that waits for another booster */}
         {order && order.status !== 'pending' && !order.seat && (
           <div className="mt-8">
@@ -702,59 +692,16 @@ function OrderLookup() {
           </div>
         )}
 
-        {/* Order Timeline for in-progress orders */}
-        {order && !order.seat && (order.status === 'in_progress' || order.status === 'completed') && (
-          <div className="mt-8">
-            <OrderTimeline
-              orderId={order.id}
-              orderStatus={order.status}
-              createdAt={order.created_at}
-              completedAt={order.completed_at}
-            />
-          </div>
-        )}
-
-        {/* Feedback Survey for completed orders */}
-        {order && order.status === 'completed' && (!order.seat || order.seat.can_review) && (
+        {/* The card to review an order that is done, once it is known if they did */}
+        {order && order.status === 'completed' && hasReviewFetched && (!order.seat || order.seat.can_review) && (
           <div className="mt-8">
             <FeedbackSurvey
               orderId={order.id}
               orderStatus={order.status}
               boosters={order.seat ? 1 : order.required_boosters}
               hasReview={hasReview}
-              hasReviewLoaded={hasReviewFetched}
               onReviewSubmitted={() => refetchHasReview()}
-              // A part of a seat can still go back: its receipt is on this page, and the window would be over it. Nor over what they are writing
-              autoPopup={(!order.refund || order.refund.status === 'refunded') && !isSavingFavorite}
             />
-          </div>
-        )}
-
-        {/* Search Form. Under the order, if there is one: whoever opened it did not come to look for another */}
-        {!isOpening && <form onSubmit={handleSubmit} className={order ? 'card mt-8' : 'card mb-6 sm:mb-8'}>
-          <div className="flex flex-col sm:flex-row gap-3 sm:gap-4">
-            <input
-              type="text"
-              value={orderNumber}
-              onChange={(e) => setOrderNumber(e.target.value.toUpperCase())}
-              placeholder="Enter order number (e.g., WOW-0001)"
-              className="input flex-1"
-              disabled={!isAuthenticated}
-            />
-            <button
-              type="submit"
-              disabled={lookupOrder.isPending || !isAuthenticated}
-              className="btn-primary px-6 sm:px-8 py-2"
-            >
-              {lookupOrder.isPending ? 'Searching...' : 'Search'}
-            </button>
-          </div>
-        </form>}
-
-        {/* Error Message */}
-        {error && (
-          <div className="bg-red-500/20 border border-red-500 rounded-lg p-3 sm:p-4 text-red-400 text-center text-sm sm:text-base mb-6 sm:mb-8">
-            {error}
           </div>
         )}
         </div>

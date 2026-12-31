@@ -620,7 +620,7 @@ async def test_a_payment_that_was_not_found_does_not_ask_for_gold_that_would_go_
     said = [tuple(row) for row in await db_session.execute(
         select(Notification.title, Notification.message).where(Notification.user_id == eva.id).order_by(Notification.created_at))]
     assert [title for title, _ in said] == ["Payment Not Confirmed", {"reserved": "Do Not Send the Gold", "sent": "Wait, Do Not Send the Gold Yet"}[first_is]]
-    assert not any("mark it as sent" in message for _, message in said), said
+    assert not any("I Sent the Gold" in message for _, message in said), said
     assert {"reserved": f"the last seat of {run['name']} is taken", "sent": "Do not send it again yet"}[first_is] in said[0][1]
     assert (await _order(db_session, second.order_number)).status == {"reserved": OrderStatus.CANCELLED, "sent": OrderStatus.PENDING}[first_is]
 
@@ -634,7 +634,7 @@ async def test_a_payment_of_a_seat_that_is_free_is_sent_again(schedule, eva, buy
     await admin_client.post(f"/admin/orders/{order.id}/reject-payment", json={"reason": "It is not in the mail"})
 
     said = await db_session.scalar(select(Notification.message).where(Notification.user_id == eva.id, Notification.title == "Payment Not Confirmed"))
-    assert "Send it and mark it as sent again before" in said
+    assert "Send it and press I Sent the Gold again before" in said
 
 
 async def test_after_the_sales_close_nobody_says_that_they_paid_nor_is_asked_to(schedule, eva, leo, buys, sent, web, admin_client, db_session):  # noqa: F811

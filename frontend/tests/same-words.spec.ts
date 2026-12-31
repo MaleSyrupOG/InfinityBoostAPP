@@ -299,11 +299,10 @@ test('a customer chooses the order of a dispute, and reads what happened to it, 
         { ...change, from_value: null, to_value: 'pending' }, { ...change, from_value: 'confirmed', to_value: 'in_progress' },
         { ...change, type: 'step', from_value: 'waiting', to_value: 'final_stage' },
       ],
-      sla_breaches: [{ breach_type: 'start', status: 'breached', time_over_minutes: 5 }],
     } },
   } });
 
-  await page.getByRole('button', { name: 'Open New Dispute' }).click();
+  await page.getByRole('button', { name: 'Open a Dispute' }).click();
   await expect(page.locator('option').filter({ hasText: 'WOW-7' })).toHaveText('WOW-7 - Heroic Raid (In Progress)');
   await page.reload();
   await page.getByText('One of them was rude').click();
@@ -311,7 +310,6 @@ test('a customer chooses the order of a dispute, and reads what happened to it, 
   await expect(history).toContainText('Pending Payment');
   await expect(history).toContainText('Payment Confirmed→In Progress');
   await expect(history).toContainText('Waiting to Start→Final Stage');
-  await reads(page.getByText('SLA Records', { exact: true }).locator('..'), 'Breached', 'red');
 });
 
 test('the panel of a team says how each one is with its name', async ({ page }) => {
@@ -364,18 +362,13 @@ for (const [status, assembly, says] of [
 
 test('the order of one booster has no team, nor a leader', async ({ page }) => {
   const order = { ...ORDER, status: 'in_progress', required_boosters: 1, assembly_status: null, current_step: 'waiting_completion', booster_names: ['Ana'] };
-  await open(page, 'customer', `/lookup?order=${ORDER.order_number}`, { answers: {
-    [`/orders/lookup/${ORDER.order_number}`]: order,
-    [`/orders/${ORDER.id}/tracking`]: { ...order, step_name: 'Waiting for Completion', step_description: 'Ready to be marked complete', step_updated_at: null },
-  } });
+  await open(page, 'customer', `/lookup?order=${ORDER.order_number}`, { answers: { [`/orders/lookup/${ORDER.order_number}`]: order } });
 
   await expect(page.getByText('Booster', { exact: true }).locator('..')).toHaveText('BoosterAna');
   await expect(page.getByRole('region', { name: 'Team', exact: true })).toHaveCount(0);
   await expect(page.getByText('Leader')).toHaveCount(0);
-  // The last stage was not in the list of the tracker, so it had no icon and the bar went back to nothing.
-  const tracker = page.getByRole('heading', { name: /Live Tracking/ });
-  await expect(tracker).toContainText(BOOST_STEPS[5].icon);
-  await expect(page.getByText(BOOST_STEPS[5].label).first()).toBeVisible();
+  // The last stage is in the line too
+  await expect(page.locator('[aria-current="step"]')).toContainText(BOOST_STEPS[5].label);
   for (const said of await page.getByText(/^(Waiting for|Awaiting) Completion$/).all()) await expect(said).toHaveText(BOOST_STEPS[5].label);
 });
 

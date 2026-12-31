@@ -285,8 +285,6 @@ async def update_me(
         user.email = updates.email
     if updates.email_order_updates is not None:
         user.email_order_updates = updates.email_order_updates
-    if updates.email_marketing is not None:
-        user.email_marketing = updates.email_marketing
     if updates.wow_roles is not None:
         user.wow_roles = updates.wow_roles
 

@@ -325,7 +325,7 @@ class OperationsService:
         """Get a single dispute with all relations."""
         result = await db.execute(
             select(Dispute).options(
-                selectinload(Dispute.order).options(WITH_TEAM),
+                selectinload(Dispute.order).options(WITH_TEAM, selectinload(Order.service)),
                 selectinload(Dispute.customer),
                 selectinload(Dispute.booster),
                 selectinload(Dispute.assigned_admin),

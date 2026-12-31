@@ -510,8 +510,6 @@ async def test_what_an_advertiser_writes_is_read_on_both_sides(clients, booster_
     assert next(row for row in queue if row["id"] == str(order.id))["service_name"] == name
     sold = (await clients.advertiser.get("/advertiser/orders")).json()["orders"]
     assert next(row for row in sold if row["id"] == str(order.id))["service_name"] == name
-    pipeline = (await clients.advertiser.get("/advertiser/commission-pipeline")).json()["pending"]["entries"]
-    assert next(row for row in pipeline if row["order_id"] == str(order.id))["service_name"] == name
 
 
 async def test_a_booster_reads_it_where_they_roll_and_where_they_accept(

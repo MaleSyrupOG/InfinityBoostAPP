@@ -249,7 +249,7 @@ test.describe('Edit mode in SavedCharacters (Story 2.2)', () => {
       }
     });
 
-    await page.goto('/dashboard');
+    await page.goto('/settings');
     await page.waitForLoadState('networkidle');
 
     // Verify characters are displayed
@@ -265,7 +265,7 @@ test.describe('Edit mode in SavedCharacters (Story 2.2)', () => {
     await expect(nameInput).toHaveValue('Arthas');
 
     // Verify Save and Cancel buttons are visible
-    await expect(page.getByRole('button', { name: /save changes/i })).toBeVisible();
+    await expect(page.getByRole('button', { name: /save changes to arthas/i })).toBeVisible();
     await expect(page.getByRole('button', { name: /cancel editing/i })).toBeVisible();
 
     // Cancel returns to view mode

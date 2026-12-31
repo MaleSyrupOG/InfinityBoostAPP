@@ -25,14 +25,13 @@ from app.schemas.order import HandOverSummary, PayTo
 from app.models.order import CUSTOM_REQUEST, ActorType, Order, OrderStatus, Faction, Region, TransitionType
 from app.models.service import Service
 from app.utils.code_generation import generate_payment_code
-from app.models.advertiser_payment import AdvertiserPayment
 from app.models.marketing import AdvertiserTier, Bundle, BundleItem, TierHistory, TierChangeTrigger
 from app.services.tier_service import (
     get_active_configs, get_advertiser_metrics, get_tier_config, how_to_reach, is_a_change, next_by_orders,
 )
 from app.services.collected_orders import collects_in, collects_with, pay_back_to, summaries, to_hand_over
 from app.services.commission_service import (
-    advertiser_totals, format_rate_display, kept_of, order_commission, order_rate_bp, paid_commissions, tier_rate,
+    Commission, CommissionState, advertiser_totals, commissions, format_rate_display, order_commission, order_rate_bp, tier_rate,
 )
 from app.validation import (
     MAX_NUMBER, CharacterName, ClassName, DiscordId, OrderNotes, RealmName, as_written, refuse_bundle_mark,
@@ -56,6 +55,8 @@ class AdvertiserOrderResponse(BaseModel):
     total_gold: int
     gold_paid: int
     advertiser_cut: int
+    commission_state: CommissionState | None  # none: it gives nothing
+    commission_paid: int  # what of advertiser_cut they have already
     commission_rate: float
     commission_rate_display: str  # "25%"
     character_name: str
@@ -83,8 +84,7 @@ class AdvertiserEarningsResponse(BaseModel):
     total_orders: int
     completed_orders: int
     total_gold_generated: int
-    total_earnings: int
-    pending_earnings: int
+    commissions: dict[CommissionState, int]  # the gold of the ones of the list that are in each state
     paid_out: int
     unpaid: int
     owes: int  # more gold than they earned. Then nothing is unpaid
@@ -93,33 +93,6 @@ class AdvertiserEarningsResponse(BaseModel):
     collects_in: list[PayTo]  # their characters, one for each place where they may collect
     current_tier: str
     current_rate: float
-    current_rate_display: str
-
-
-class CommissionEntry(BaseModel):
-    order_id: str
-    order_number: str
-    service_name: str | None
-    order_gold: int
-    commission_rate_bp: int
-    commission_rate_display: str
-    commission_gold: int
-    status: str
-    created_at: datetime
-    completed_at: datetime | None
-
-
-class PipelineSection(BaseModel):
-    count: int
-    total_commission_gold: int
-    entries: list[CommissionEntry]
-
-
-class CommissionPipelineResponse(BaseModel):
-    pending: PipelineSection
-    confirmed: PipelineSection
-    paid: PipelineSection
-    current_tier: str
     current_rate_display: str
 
 
@@ -206,30 +179,26 @@ class TierHistoryPageResponse(BaseModel):
 @router.get("/orders", response_model=AdvertiserOrderListResponse)
 async def list_my_orders(
     status: OrderStatus | None = None,
+    commission: CommissionState | None = Query(None, description="The ones whose commission is like this. One that was paid in part is in two"),
     page: int = Query(1, ge=1),
     page_size: int = Query(20, ge=1, le=100),
     user: User = Depends(get_advertiser_or_admin),
     db: AsyncSession = Depends(get_db)
 ):
-    """List orders created by this advertiser."""
+    """List orders created by this advertiser, each one with its commission and if it was paid."""
+    earns, which = await commissions(db, user), [Order.advertiser_id == user.id]
+    if status:
+        which.append(Order.status == status)
+    if commission:
+        which.append(Order.id.in_([order_id for order_id, its in earns.items() if its.is_in(commission)]))
+    total = await db.scalar(select(func.count()).select_from(Order).where(*which))
+
+    # Paginate. First the ones whose gold they have
     query = select(Order).options(
         selectinload(Order.customer),
         selectinload(Order.booster),
         selectinload(Order.service)
-    ).where(Order.advertiser_id == user.id)
-
-    if status:
-        query = query.where(Order.status == status)
-
-    # Count
-    count_query = select(func.count()).select_from(Order).where(Order.advertiser_id == user.id)
-    if status:
-        count_query = count_query.where(Order.status == status)
-    count_result = await db.execute(count_query)
-    total = count_result.scalar() or 0
-
-    # Paginate. First the ones whose gold they have
-    query = query.order_by(Order.gold_with_advertiser.desc(), Order.created_at.desc())
+    ).where(*which).order_by(Order.gold_with_advertiser.desc(), Order.created_at.desc(), Order.id)
     query = query.offset((page - 1) * page_size).limit(page_size)
 
     result = await db.execute(query)
@@ -241,6 +210,7 @@ async def list_my_orders(
     order_responses = []
     for o in orders:
         rate_bp = order_rate_bp(o, current_rate_bp)
+        its = earns.get(o.id) or Commission(order_commission(o, current_rate_bp), 0, False)  # it was booked a moment ago
         order_responses.append(AdvertiserOrderResponse(
             id=o.id,
             order_number=o.order_number,
@@ -250,7 +220,9 @@ async def list_my_orders(
             status=o.status.value,
             total_gold=o.total_gold,
             gold_paid=o.gold_paid,
-            advertiser_cut=order_commission(o, current_rate_bp),
+            advertiser_cut=its.gold,
+            commission_state=its.state,
+            commission_paid=its.paid,
             commission_rate=rate_bp / 10000,
             commission_rate_display=format_rate_display(rate_bp),
             character_name=o.character_name,
@@ -267,74 +239,6 @@ async def list_my_orders(
         total=total,
         page=page,
         page_size=page_size,
-    )
-
-
-@router.get("/commission-pipeline", response_model=CommissionPipelineResponse)
-async def get_commission_pipeline(
-    user: User = Depends(get_advertiser_or_admin),
-    db: AsyncSession = Depends(get_db)
-):
-    """Get commission pipeline grouped by Pending, Confirmed, and Paid."""
-    tier = await get_tier_config(db, user.advertiser_tier)
-    current_rate_bp = tier.commission_rate_bp
-
-    paid_order_ids = await paid_commissions(db, AdvertiserPayment.advertiser_id == user.id)
-
-    pending_statuses = [OrderStatus.PENDING, OrderStatus.CONFIRMED, OrderStatus.ROLLING]
-    confirmed_statuses = [OrderStatus.IN_PROGRESS, OrderStatus.COMPLETED]
-
-    ENTRIES_CAP = 50
-
-    # Helper to build commission entry from an Order. `gold`: what of its commission is in that section
-    def _build_entry(o: Order, gold: int) -> CommissionEntry:
-        rate_bp = order_rate_bp(o, current_rate_bp)
-        return CommissionEntry(
-            order_id=str(o.id),
-            order_number=o.order_number,
-            service_name=o.sold_as(o.service),
-            order_gold=o.gold_paid if o.status == OrderStatus.COMPLETED else o.total_gold,
-            commission_rate_bp=rate_bp,
-            commission_rate_display=format_rate_display(rate_bp),
-            commission_gold=gold,
-            status=o.status.value,
-            created_at=o.created_at,
-            completed_at=o.completed_at,
-        )
-
-    orders = (await db.scalars(
-        select(Order).options(selectinload(Order.service))
-        .where(Order.advertiser_id == user.id, Order.status.in_([*pending_statuses, *confirmed_statuses]))
-        .order_by(Order.created_at.desc())
-    )).all()
-    kept = await kept_of(db, *(o.id for o in orders))
-
-    pending_entries: list[CommissionEntry] = []
-    confirmed_entries: list[CommissionEntry] = []
-    paid_entries: list[CommissionEntry] = []
-
-    for o in orders:
-        waits = pending_entries if o.status in pending_statuses else confirmed_entries
-        commission = order_commission(o, current_rate_bp)
-        # Of an order that they collected they have already what they kept: the rest waits, and it can be in two sections
-        is_paid = bool(kept.get(o.id)) or (waits is confirmed_entries and str(o.id) in paid_order_ids)
-        paid = min(kept.get(o.id) or commission, commission) if is_paid else 0
-        if is_paid:  # also with nothing: all of its gold went back, and nobody waits for it
-            paid_entries.append(_build_entry(o, paid))
-        if commission > paid or not is_paid:
-            waits.append(_build_entry(o, commission - paid))
-
-    def _section(entries: list[CommissionEntry]) -> PipelineSection:
-        return PipelineSection(
-            count=len(entries), total_commission_gold=sum(entry.commission_gold for entry in entries), entries=entries[:ENTRIES_CAP],
-        )
-
-    return CommissionPipelineResponse(
-        pending=_section(pending_entries),
-        confirmed=_section(confirmed_entries),
-        paid=_section(paid_entries),
-        current_tier=tier.display_name,
-        current_rate_display=format_rate_display(current_rate_bp),
     )
 
 

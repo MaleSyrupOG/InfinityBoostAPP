@@ -304,6 +304,7 @@ class CustomerMoney(BaseModel):
     """What comes off an order for its customer, and what comes back to them. It is between them and the admins: who does
     the order, or who booked it, reads its total and what they are paid."""
     refund: RefundSummary | None = None
+    given_back: int | None = None  # gold that they have again. Not in the order: dispute_refunds.given_back reads it. None: nobody did
     payment_rejection_reason: str | None = None
     pay_to: PayTo | None = None  # none while it has to be paid: an admin says it in the ticket
     affiliate_balance_used: int = 0

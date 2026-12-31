@@ -37,7 +37,6 @@ async function open(page: Page, now: string, role: string, path: string, more: R
     '/orders/my-performance/trends': { data: [], comparison: FIGURES, start_date: '', end_date: '', granularity: 'week' },
     '/services/export': { services: [] }, '/orders/': { orders: [], total: 0 }, '/booster-payments/my-history': { payments: [], total: 0 },
     '/admin/audit-logs': { logs: [], total: 0 }, '/admin/audit-logs/actions': { actions: [] },
-    '/customer/stats': { total_orders: 0, completed_orders: 0, average_rating_given: null, total_gold_spent: 0, member_since: null },
     ...more,
   };
   await page.route('http://localhost:8000/**', async (route) => {
@@ -136,7 +135,7 @@ for (const place of PLACES) {
     });
 
     for (const [what, role, path, first, last] of [
-      ['the orders of a customer', 'customer', '/dashboard', '[aria-label="From date"]', '[aria-label="To date"]'],
+      ['the orders of a customer', 'customer', '/dashboard', '#orders-from', '#orders-until'],
       ['the payouts of a booster', 'booster', '/booster/earnings', 'input[type="date"] >> nth=0', 'input[type="date"] >> nth=1'],
       ['the audit log', 'admin', '/admin/system/audit', '[title="Start date"]', '[title="End date"]'],
     ]) {
@@ -187,7 +186,7 @@ test.describe('where the clock changes at midnight', () => {
 
   test('a day ends when the next one begins', async ({ page }) => {
     const asked = await open(page, '2026-05-01T10:00:00Z', 'customer', '/dashboard');
-    const [first, last] = [page.locator('[aria-label="From date"]'), page.locator('[aria-label="To date"]')];
+    const [first, last] = [page.getByLabel('Ordered from'), page.getByLabel('Ordered until')];
 
     // The 24th of April of 2026 begins at one there, and it has 23 hours
     for (const [day, begin, end] of [

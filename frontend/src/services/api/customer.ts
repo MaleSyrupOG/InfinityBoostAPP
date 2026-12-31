@@ -146,14 +146,6 @@ export interface BoosterReviewsResponse {
   page_size: number
 }
 
-export interface CustomerStats {
-  total_orders: number
-  total_gold_spent: number
-  completed_orders: number
-  average_rating_given: number | null
-  member_since: string
-}
-
 export interface CustomerTierBenefit {
   tier: string
   display_name: string
@@ -169,10 +161,15 @@ export interface CustomerTierProgress {
   current_tier_display: string
   current_color: string
   current_discount: number
+  total_orders: number
   completed_orders: number
+  /** The price of the completed ones, with what they paid with balance. */
+  total_gold_spent: number
   next_tier: string | null
   next_tier_display: string | null
   next_tier_orders_required: number | null
+  /** To complete, for the next one. */
+  orders_left: number | null
   orders_progress_pct: number
   tier_benefits: CustomerTierBenefit[]
 }
@@ -231,9 +228,6 @@ export interface CustomerMilestonesResponse {
 }
 
 export const customerApi = {
-  // Stats
-  getStats: () => api.get<CustomerStats>('/customer/stats'),
-
   // Loyalty Tier
   getTierProgress: () => api.get<CustomerTierProgress>('/customer/tier'),
   getTierHistory: (page?: number) => api.get<CustomerTierHistoryPage>('/customer/tier/history', { params: { page } }),

@@ -60,6 +60,10 @@ export const receiverName = (to: { character: string; realm: string; region: str
 export const goldPaid = (order: { gold_paid: number; collected_by?: { name: string; has: number } | null }) =>
   order.collected_by?.has ? `${formatGold(order.gold_paid + order.collected_by.has)}, to ${order.collected_by.name}` : formatGold(order.gold_paid)
 
+/** Is a part of its price still to be paid? What was paid is only said meanwhile: an admin can confirm an order without writing its gold
+ *  down, and after a refund "Paid: 0g" reads as if nobody had paid it. */
+export const hasGoldToPay = (order: { status: string; total_gold: number; gold_paid: number }) => order.status === 'pending' && order.gold_paid < order.total_gold
+
 /** A zero pay means that staff has not quoted the order yet. */
 export function formatQuotedGold(amount: number): string {
   return amount === 0 ? 'TBD' : formatGold(amount)

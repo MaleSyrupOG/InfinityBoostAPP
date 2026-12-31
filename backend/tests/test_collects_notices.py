@@ -283,7 +283,7 @@ async def test_nobody_paid(world, reads, told):  # noqa: F811
 
     due = w.order.payment_due_at
     assert await reads("customer") == (
-        f"We could not confirm your payment for order {w.number}: I looked at it. Send it to Adabank-Ragnaros and mark it as sent again before "
+        f"We could not confirm your payment for order {w.number}: I looked at it. Send it to Adabank-Ragnaros and press I Sent the Gold again before "
         f"{time_mark(due)}.")
     assert await reads("advertiser") == (
         f"An admin looked at the payment of order {w.number}: I looked at it. Carla has to pay it again. If they pay you, say it on the page of the "

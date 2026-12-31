@@ -160,8 +160,8 @@ const LATE = '2026-12-26T23:30:00.123456';
 const DONE = { ...ORDER, status: 'completed', created_at: LATE, completed_at: LATE, assembly_status: null, required_boosters: 1, current_step: 'completed' };
 const TIER_CHANGE = { id: 't1', old_tier: 'bronze', new_tier: 'silver', change_type: 'auto', reason: null, created_at: LATE };
 const LEVEL = {
-  current_tier: 'gold', current_tier_display: 'Gold', current_discount: 5, current_color: '#FFD700', completed_orders: 20, next_tier: 'platinum',
-  next_tier_display: 'Platinum', next_tier_orders_required: 30, orders_progress_pct: 33.3, tier_benefits: [],
+  current_tier: 'gold', current_tier_display: 'Gold', current_discount: 5, current_color: '#FFD700', total_orders: 21, completed_orders: 20, total_gold_spent: 900000, next_tier: 'platinum',
+  next_tier_display: 'Platinum', next_tier_orders_required: 30, orders_left: 10, orders_progress_pct: 33.3, tier_benefits: [],
 };
 const PERSON = {
   id: 'u9', discord_id: '9', discord_username: 'Somebody', discord_avatar: null, role: 'customer', roles: ['customer'], is_available: true, is_banned: false,
@@ -185,14 +185,13 @@ const PARTNER = {
 for (const { name, role, path, answers, says, first } of [
   { name: 'the dashboard', role: 'customer', path: '/dashboard', answers: { '/orders/': { orders: [DONE], total: 1, page: 1, page_size: 25 }, '/customer/tier': LEVEL }, says: 'Dec 27, 12:30 AM' },
   { name: 'the page of an order', role: 'customer', path: '/lookup?order=WOW-0500', answers: { '/orders/lookup/WOW-0500': DONE }, says: 'Dec 27, 2026, 12:30 AM' },
-  { name: 'the timeline of an order', role: 'customer', path: '/lookup?order=WOW-0500', answers: { '/orders/lookup/WOW-0500': DONE }, says: 'Dec 27, 12:30 AM' },
   {
     name: 'an order of the queue', role: 'booster', path: '/booster/queue', says: 'Dec 27, 12:30 AM', first: 'WOW-0500',
     answers: { '/orders/queue': [{ ...ORDER, created_at: LATE, payout_gold: 65000, service_category: 'RAID', estimated_minutes: 60, required_roles: null, filled_roles: null }] },
   },
   { name: 'the payouts of a booster', role: 'booster', path: '/booster/earnings', answers: { '/booster-payments/my-history': { payments: [PAYOUT], total: 1 } }, says: 'Dec 27, 2026' },
   { name: 'the disputes', role: 'customer', path: '/disputes', answers: { '/operations/disputes/my': { disputes: [DISPUTE] } }, says: 'Dec 27, 2026' },
-  { name: 'the levels of a customer', role: 'customer', path: '/dashboard/tier/history', answers: { '/customer/tier/history': { items: [TIER_CHANGE], total: 1, page: 1, page_size: 20 } }, says: 'Dec 27, 2026, 12:30 AM' },
+  { name: 'the levels of a customer', role: 'customer', path: '/dashboard/tier/history', answers: { '/customer/tier': LEVEL, '/customer/tier/history': { items: [TIER_CHANGE], total_count: 1, page: 1, page_size: 20 } }, says: 'Dec 27, 2026, 12:30 AM' },
   { name: 'the levels of an advertiser', role: 'advertiser', path: '/advertiser/tier/history', answers: { '/advertiser/tier/history': { items: [TIER_CHANGE], total: 1, page: 1, page_size: 20 } }, says: 'Dec 27, 2026, 12:30 AM' },
   { name: 'the users', role: 'admin', path: '/admin/people/users', answers: { '/admin/users': [PERSON] }, says: 'Dec 27, 12:30 AM' },
   { name: 'the orders of the admins', role: 'admin', path: '/admin/orders', answers: { '/orders/': { orders: [DONE], total: 1, page: 1, page_size: 100 } }, says: 'Dec 27, 12:30 AM' },

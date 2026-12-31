@@ -9,7 +9,7 @@ const PAGES = {
   'the admins': ['/admin/orders', { ...BUYER, discord_username: 'Boss', role: 'admin', roles: ['customer', 'admin'], is_owner: true }, 'All Orders'],
   'the boosters': ['/booster/earnings', { ...BUYER, role: 'booster', roles: ['customer', 'booster'] }, 'Earnings'],
   'the advertisers': ['/advertiser/orders', { ...BUYER, role: 'advertiser', roles: ['customer', 'advertiser'] }, 'My Orders'],
-  'a customer': ['/dashboard', BUYER, 'Dashboard'],
+  'a customer': ['/dashboard', BUYER, 'My Orders'],
 } as const;
 type Says = { status: number; json?: object; headers?: Record<string, string> } | 'nothing';
 const BUSY: Says = { status: 429, json: { detail: 'Rate limit exceeded. Please try again later.' }, headers: { 'Retry-After': '60' } };
@@ -151,12 +151,12 @@ test('a page that is there before the API says who they are does not take them o
   const answer = await slowly(page, '/dashboard', BUYER);
   answer();
 
-  await expect(page.getByRole('main').getByRole('heading', { name: 'Dashboard', exact: true })).toBeVisible();
+  await expect(page.getByRole('main').getByRole('heading', { name: 'My Orders', exact: true })).toBeVisible();
   await expect(page).toHaveURL('/dashboard');
 });
 
 const BOOSTER = {
-  ...PAGES['the boosters'][1], email: 'zoe@example.com', battle_tag: 'Zoë#1234', email_order_updates: false, email_marketing: true, wow_roles: ['tank', 'healer'],
+  ...PAGES['the boosters'][1], email: 'zoe@example.com', battle_tag: 'Zoë#1234', email_order_updates: false, wow_roles: ['tank', 'healer'],
 };
 for (const when of ['after too many requests', 'when the API is slower than the page']) {
   test(`Settings has what is saved of the account ${when}, and saves that`, async ({ page }) => {
@@ -170,7 +170,7 @@ for (const when of ['after too many requests', 'when the API is slower than the 
 
     await expect(page.getByPlaceholder('your@email.com')).toHaveValue('zoe@example.com');
     await expect(page.getByPlaceholder('YourTag#1234')).toHaveValue('Zoë#1234');
-    for (const [name, isOn] of [[/^Order Updates/, false], [/^Marketing/, true], ['Tank', true], ['Healer', true], ['Melee DPS', false]] as const) {
+    for (const [name, isOn] of [[/^Order Updates/, false], ['Tank', true], ['Healer', true], ['Melee DPS', false]] as const) {
       await expect(page.getByRole('checkbox', { name })).toBeChecked({ checked: isOn });
     }
     let saved: object | undefined;
@@ -181,7 +181,7 @@ for (const when of ['after too many requests', 'when the API is slower than the 
     });
     await page.getByRole('button', { name: 'Save Changes' }).click();
     await expect(page.getByText('Settings saved successfully!')).toBeVisible();  // the form stays while the account is read again
-    expect(saved).toEqual({ email: 'zoe@example.com', battle_tag: 'Zoë#1234', email_order_updates: false, email_marketing: true, wow_roles: ['tank', 'healer'] });
+    expect(saved).toEqual({ email: 'zoe@example.com', battle_tag: 'Zoë#1234', email_order_updates: false, wow_roles: ['tank', 'healer'] });
   });
 }
 

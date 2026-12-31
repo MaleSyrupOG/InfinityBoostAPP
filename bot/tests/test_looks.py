@@ -16,6 +16,7 @@ import pytest
 
 import looks
 from cogs.applications import SPECIALTIES
+from views import PaymentSentButton
 
 BOT = Path(__file__).resolve().parents[1]
 WEB = BOT.parent / "frontend" / "src" / "utils"  # in the container, the files that checks.yaml puts there
@@ -121,6 +122,26 @@ def test_what_a_booster_earns_is_as_on_the_web():
     assert looks.EARNING == _others("earning") == {"pending": "Not paid yet", "confirmed": "Paid"}
 
 
+def test_the_commission_of_an_order_is_as_on_the_web():
+    """"Confirmed" was an order in progress on one side, and what an advertiser was still owed was "Unpaid" on the other."""
+    assert looks.COMMISSION == _others("commission") == {"not_done": "Not done yet", "waiting": "Waiting to be paid", "paid": "Paid"}
+
+
+def test_a_customer_says_with_the_same_words_that_they_sent_the_gold():
+    """The web asked to mark a payment as submitted, and its question was another one."""
+    for name in ("SENT_THE_GOLD", "ARE_YOU_SURE", "YES_SENT"):
+        there = re.search(rf"""^export const {name} = (?:\(number: string\) => )?(['"`])(.+)\1$""", STATUS, re.M)[2]
+        assert getattr(looks, name) == there.replace("${", "{"), name
+    assert PaymentSentButton.LABEL == looks.SENT_THE_GOLD == "I Sent the Gold"
+
+
+def test_nobody_is_told_to_mark_a_payment():
+    """The page of an order has a button with that name, and nothing that is called "mark"."""
+    gone = r"\b[Mm]ark (it|the payment)\b|been marked as sent"
+
+    assert [(path.name, text) for path in SOURCES for text in _texts(path) if re.search(gone, text)] == []
+
+
 def test_no_text_sends_a_booster_to_a_page_that_is_gone():
     """Assigned is the first group of My Orders, and Rolling the one of Available Orders."""
     gone = r"booster/(assigned|rolling)|\b[Ii]n (Assigned|Rolling)\b|(your|no) assigned orders"
@@ -193,6 +214,7 @@ def test_nobody_keeps_another_table():
     (r"PAY-X|Amount Disputed|Pending Payouts|[Ee]nter Code\b|/my-earnings", "the words of the payouts of the web"),
     (r"To Be Discussed", "Price TBD"),
     (r"\d ?% cut", "the rate that the API gives"),
+    (r"\b[Yy]our [Cc]ut\b", "Commission"),
     (r"Create Order\b", "Browse Services or Custom Order"),
 ], ids=lambda value: value if len(value) < 40 else "")
 def test_a_thing_has_one_name(instead_of, says):

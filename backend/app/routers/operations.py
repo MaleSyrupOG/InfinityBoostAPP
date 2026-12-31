@@ -278,7 +278,7 @@ async def get_my_disputes(
     from sqlalchemy.orm import selectinload
 
     query = select(Dispute).options(
-        selectinload(Dispute.order).selectinload(Order.order_boosters),
+        selectinload(Dispute.order).selectinload(Order.order_boosters), selectinload(Dispute.order).selectinload(Order.service),
     )
     query = query.where(takes_part(current_user.id))
     if status:
@@ -293,6 +293,7 @@ async def get_my_disputes(
                 "id": str(d.id),
                 "order_id": str(d.order_id),
                 "order_number": d.order.order_number if d.order else None,
+                "service_name": d.order.sold_as(d.order.service),
                 "can_open": may_open(d.order, current_user),
                 "category": d.category.value,
                 "subject": d.subject,
@@ -341,6 +342,7 @@ async def get_dispute(
         "id": str(dispute.id),
         "order_id": str(dispute.order_id),
         "order_number": dispute.order.order_number if dispute.order else None,
+        "service_name": dispute.order.sold_as(dispute.order.service),
         "can_open": may_open(dispute.order, current_user),  # who boosted in a run reads the dispute, and not the page of the order
         "customer": {
             "id": str(dispute.customer_id),
@@ -434,7 +436,8 @@ def _filter_context(context: dict | None, is_admin: bool, reads_the_gold: bool =
     """Filter context snapshot for non-admin users.
 
     Admins see full context. Customers/boosters see when the booster was
-    changed, not who they were nor what the admin wrote about it.
+    changed, not who they were nor what the admin wrote about it, and nothing
+    of the time limits, which the admins set for themselves.
     """
     if not context:
         return None
@@ -442,7 +445,7 @@ def _filter_context(context: dict | None, is_admin: bool, reads_the_gold: bool =
     if is_admin:
         return context
 
-    filtered = dict(context)
+    filtered = {name: value for name, value in context.items() if name != "sla_breaches"}
     if not reads_the_gold:
         filtered["payment_status"] = {}
 

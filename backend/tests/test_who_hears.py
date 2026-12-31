@@ -905,7 +905,7 @@ NOBODY = {"pay_to_character": None, "pay_to_realm": None}
         "and your time to pay starts then.")),
     ("the payment is refused", "Reject Payment", {}, (
         "We could not confirm your payment for order {number}: No trade arrived. An admin will tell you which character receives "
-        "the gold. Send it then, and mark it as sent again.")),
+        "the gold. Send it then, and press I Sent the Gold again.")),
     # They have paid a part, so somebody told them whom
     ("it goes back to wait for its payment", "Override", {"gold_paid": 30_000}, (
         "Order {number} waits for its payment again. 70,000g is left to pay.")),
@@ -953,7 +953,7 @@ async def test_a_refused_payment_gets_the_character_that_was_added_meanwhile(wor
     await db_session.refresh(w.order)
     assert w.order.pay_to_character == "Bankalt"
     assert await _messages_of(db_session, people.customer) == [
-        f"We could not confirm your payment for order {w.number}: No trade arrived. Send it and mark it as sent again before "
+        f"We could not confirm your payment for order {w.number}: No trade arrived. Send it and press I Sent the Gold again before "
         f"{time_mark(w.order.payment_due_at)}."
     ]
     assert told.of("payment-details") == [{"order_number": w.number}]  # its ticket said to wait for an admin
@@ -993,7 +993,7 @@ async def test_a_refused_payment_says_why_and_until_when_and_the_page_shows_it(w
     due = await db_session.scalar(select(Order.payment_due_at).where(Order.id == w.order.id))
     message, = await _messages_of(db_session, people.customer)
     assert message == (
-        f"We could not confirm your payment for order {w.number}: No trade arrived. Send it and mark it as sent again before "
+        f"We could not confirm your payment for order {w.number}: No trade arrived. Send it and press I Sent the Gold again before "
         f"{time_mark(due)}."
     )
     private, = told.of("notification")

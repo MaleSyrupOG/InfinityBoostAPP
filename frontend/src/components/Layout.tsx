@@ -159,9 +159,6 @@ function Layout() {
                   <Link to="/dashboard" onClick={closeMobileMenu} className="block py-2 text-midnight-silver/80 hover:text-wow-gold transition-colors">
                     📦 My Orders
                   </Link>
-                  <Link to="/lookup" onClick={closeMobileMenu} className="block py-2 text-midnight-silver/80 hover:text-wow-gold transition-colors">
-                    🔍 Order Lookup
-                  </Link>
                   <Link to="/disputes" onClick={closeMobileMenu} className="block py-2 text-midnight-silver/80 hover:text-wow-gold transition-colors">
                     🎫 Disputes
                   </Link>

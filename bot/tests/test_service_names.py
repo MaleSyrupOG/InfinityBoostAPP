@@ -145,7 +145,7 @@ async def the_price_of_an_order(world):
 
 @written_by("cogs/advertiser.py my_ad_orders")
 async def the_orders_of_an_advertiser(world):
-    world.api.responses["get_advertiser_orders"] = [world.order(advertiser_cut=5, commission_rate_display="15%")]
+    world.api.responses["get_advertiser_orders"] = [world.order(advertiser_cut=5, commission_rate_display="15%", commission_state="paid", commission_paid=5)]
     return await world.use(Advertiser.my_ad_orders, Advertiser(world.bot))
 
 

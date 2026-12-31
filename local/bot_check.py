@@ -1836,17 +1836,22 @@ async def check_advertiser_rates():
             assert guide["Your Commission"].startswith(f"**12.34%** ({name} tier) of the gold paid"), guide
             booked = await book_order(interaction().user.id, "Rate check")
             number = booked["Order Number"]
-            assert booked["Your Cut"] == "12,340g (12.34%)", booked
+            assert booked["Commission"] == "12,340g (12.34%)", booked
         finally:
             await set_rate(name, before)
 
         try:
             assert (await shown("ad-earnings"))["Your Rate"] == f"{before / 100:g}% of the gold paid ({name})"
             listed = next(value for title, value in (await shown("my-ad-orders")).items() if number in title)
-            assert listed.endswith("Total: 100,000g | Your cut: 12,340g (12.34%)"), listed
-            async with web.get("/advertiser/orders", headers=seller) as response:
+            assert listed.endswith("Total: 100,000g | Commission: 12,340g (12.34%) · Not done yet"), listed
+            async with web.get("/advertiser/orders?commission=not_done", headers=seller) as response:
                 order = next(one for one in (await response.json())["orders"] if one["order_number"] == number)
-            assert (order["advertiser_cut"], order["commission_rate_display"]) == (12340, "12.34%"), order
+            assert (order["advertiser_cut"], order["commission_rate_display"], order["commission_state"]) == (12340, "12.34%", "not_done"), order
+            # The three totals of My Orders are the ones of /ad-earnings
+            async with web.get("/advertiser/earnings", headers=seller) as response:
+                totals, said = (await response.json())["commissions"], await shown("ad-earnings")
+            assert {name: said[name] for name in looks.COMMISSION.values()} == {name: f"{totals[state]:,}g" for state, name in looks.COMMISSION.items()}, said
+            assert totals["not_done"] >= 12340, totals
         finally:
             await cancel(number)
     print("OK The rate of an advertiser comes from the panel, in Discord and on the web, and an order keeps its own")
@@ -1956,7 +1961,7 @@ async def check_booking_rules():
                 400, {"error": {"type": "bad_request", "message": why}, "detail": why})
             booked = await book_order(customer, "By an admin", seller=(ADMIN, "Local Admin"))
             made.append(booked["Order Number"])
-            assert "Your Cut" not in booked, booked
+            assert "Commission" not in booked, booked
             async with web.get(f"/orders/{(await api.get_order(made[4]))['id']}", headers=boss) as response:
                 assert (await response.json())["advertiser_id"] is None
             # With the role of admin in Discord and no account, nothing says that they may.
@@ -2022,9 +2027,9 @@ async def check_advertiser_collects():
     async def unpaid():
         """What they are owed, or below zero what they owe, as /ad-earnings says it."""
         fields = await shown("ad-earnings")
-        gold = lambda name: int(fields[name].rstrip("g").replace(",", ""))  # noqa: E731
-        assert ("You Owe" in fields) != ("Unpaid" in fields), fields
-        return -gold("You Owe") if "You Owe" in fields else gold("Unpaid")
+        waits, owes = int(fields[looks.COMMISSION["waiting"]].rstrip("g").replace(",", "")), re.match(r"You owe ([\d,]+)g in all", fields.get("What You Owe", ""))
+        assert not (waits and owes), fields
+        return -int(owes[1].replace(",", "")) if owes else waits
 
     async def book(price):
         """/book-order with `collect`: the answer, and the ticket where it is paid. Only the reason, if it is refused."""
@@ -2113,7 +2118,7 @@ async def check_advertiser_collects():
                 bank = await lets_them_collect()
                 number, booked, payment = await book(price)
                 keep, left = [int(booked[name].split("g")[0].replace(",", "")) for name in ("You Keep", "Hand Over")]
-                assert keep > before and keep + left == price and "Your Cut" not in booked, booked
+                assert keep > before and keep + left == price and "Commission" not in booked, booked
                 first, = payment.sent  # and no admin is called
                 assert "**Sellerbank-Ragnaros**" in text(first) and "Local Advertiser, your advertiser" in text(first), text(first)
 
@@ -2519,7 +2524,7 @@ async def check_friend_reward():
         booster = next(one for one in await call(boss, "GET", "/admin/boosters?page_size=100") if one["discord_id"] == str(boosts))
         sold = next(one for one in (await call(seller, "GET", "/advertiser/orders"))["orders"]
                     if one["order_number"] == booked["Order Number"])
-        assert booked["Your Cut"].startswith(f"{sold['advertiser_cut']:,}g ("), booked
+        assert booked["Commission"].startswith(f"{sold['advertiser_cut']:,}g ("), booked
         # Both orders in one payment: the API takes ten calls about payments in a minute, and the team has made six.
         owed = {one["booster_discord_id"]: one for one in (await call(boss, "GET", "/booster-payments/queue"))["queue"]}[str(boosts)]
         shares = [one["payout_amount"] for one in owed["unpaid_orders"] if one["order_ids"][0] in (order_id, sold["id"])]
@@ -2585,6 +2590,7 @@ async def check_dispute_with_balance():
         assert (order["refund"]["status"], order["refund"]["amount"]) == ("pending", gold), order
         back = await call(boss, "POST", f"/orders/{order['id']}/refund/send", amount=gold)
         assert (await call(owner, "POST", f"/orders/{order['id']}/refund/confirm", code=back["code"]))["status"] == "refunded"
+        assert (await api.get_order(number))["given_back"] == (await call(owner, "GET", f"/orders/lookup/{number}"))["given_back"] == gold
     print("OK a dispute gives back the gold and the balance of an order, once, and its customer reads how in Discord")
 
 

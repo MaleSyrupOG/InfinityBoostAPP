@@ -132,7 +132,7 @@ class TestAdvertiserEarningsEndpoint:
         assert resp.status_code == 200
         data = resp.json()
         # Completed order uses 0.27 (snapshot), not 0.25 (current)
-        assert data["total_earnings"] == int(100_000 * 0.27)
+        assert data["commissions"]["waiting"] == int(100_000 * 0.27)
 
 
 class TestAdvertiserOrdersEndpoint:

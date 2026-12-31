@@ -18,6 +18,7 @@ export const ROUTES = {
   affiliate: '/affiliate',
   disputes: '/disputes',
   settings: '/settings',
+  /** My Orders of a customer. */
   dashboard: '/dashboard',
   authCallback: '/auth/callback',
   terms: '/terms',
@@ -37,7 +38,6 @@ export const ROUTES = {
   advertiser: '/advertiser',
   advertiserOrders: '/advertiser/orders',
   advertiserCreate: '/advertiser/create',
-  advertiserCommissions: '/advertiser/commissions',
   advertiserTier: '/advertiser/tier/history',
   advertiserEarnings: '/advertiser/earnings',
 
@@ -66,7 +66,4 @@ export const ROUTES = {
   adminCatalogBundles: '/admin/catalog/bundles',
   adminSystemPartners: '/admin/system/partners',
   adminSystemAudit: '/admin/system/audit',
-
-  // Customer
-  customerTierHistory: '/dashboard/tier/history',
 } as const;

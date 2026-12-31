@@ -481,12 +481,7 @@ test.describe('Order Progress Tracker (Story 2.6)', () => {
       });
     });
 
-    await page.goto('/lookup');
-    await page.waitForLoadState('networkidle');
-
-    // Search for order
-    await page.getByPlaceholder(/enter order number/i).fill('WOW-0060');
-    await page.getByRole('button', { name: /search/i }).click();
+    await page.goto('/lookup?order=WOW-0060');
 
     // Wait for order to render
     await expect(page.getByText('WOW-0060')).toBeVisible();

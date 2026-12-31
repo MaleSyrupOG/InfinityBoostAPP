@@ -4,7 +4,7 @@ export interface StatusStyle { label: string; className: string; icon?: string }
 /** Staff read the queue names. Customers read what the status means for them. */
 export type StatusAudience = 'staff' | 'customer'
 
-export type StateOf = 'booster' | 'application' | 'dispute' | 'sla' | 'earning' | 'payout' | 'place' | 'signup'
+export type StateOf = 'booster' | 'application' | 'dispute' | 'sla' | 'earning' | 'commission' | 'payout' | 'place' | 'signup'
 
 const ORDER: Record<string, StatusStyle> = {
   pending: { label: 'Pending', className: 'bg-yellow-500/20 text-yellow-400', icon: '⏳' },
@@ -132,6 +132,12 @@ const OTHERS: Record<StateOf, Record<string, StatusStyle>> = {
     pending: { label: 'Not paid yet', className: 'bg-yellow-500/20 text-yellow-400' },
     confirmed: { label: 'Paid', className: 'bg-green-500/20 text-green-400' },
   },
+  // What an order gives the advertiser who booked it
+  commission: {
+    not_done: { label: 'Not done yet', className: 'bg-gray-500/20 text-gray-300' },
+    waiting: { label: 'Waiting to be paid', className: 'bg-yellow-500/20 text-yellow-400' },
+    paid: { label: 'Paid', className: 'bg-green-500/20 text-green-400' },
+  },
   // A payout, for whoever gets it and for the admins
   payout: {
     pending: { label: 'Code Ready', className: 'bg-blue-500/20 text-blue-400' },
@@ -162,6 +168,11 @@ const OTHERS: Record<StateOf, Record<string, StatusStyle>> = {
 /** The state of a booster, from what the API says of them. */
 export const availability = (isAvailable: boolean) => (isAvailable ? 'available' : 'unavailable')
 
+/** What a customer says when they have paid, and what they are asked before it counts. */
+export const SENT_THE_GOLD = 'I Sent the Gold'
+export const ARE_YOU_SURE = (number: string) => `Have you made the trade for order ${number} in the game? Say it only if you did.`
+export const YES_SENT = 'Yes, I Sent It'
+
 /** What a customer does with an order that is done. */
 export const LEAVE_A_REVIEW = 'Leave a Review'
 
@@ -169,6 +180,9 @@ export const LEAVE_A_REVIEW = 'Leave a Review'
 export const CUSTOM_ORDER = 'Custom Order'
 /** What was bought, as the API names it for everybody (Order.sold_as). */
 export const soldAs = (order: { service_name?: string | null }): string => order.service_name || CUSTOM_ORDER
+
+/** The commission of an advertiser goes from one to the next. */
+export const COMMISSION_STATES = ['not_done', 'waiting', 'paid'] as const
 
 /** All of them, for the filter of the admins: first the ones that somebody has to settle. */
 export const DISPUTE_STATES = Object.keys(OTHERS.dispute)

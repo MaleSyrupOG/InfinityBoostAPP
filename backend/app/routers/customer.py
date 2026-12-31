@@ -1,4 +1,4 @@
-"""Customer-related API endpoints: Reviews, Referrals, Saved Characters, Progress, Stats."""
+"""Customer-related API endpoints: Reviews, Referrals, Saved Characters, Progress, Loyalty."""
 import json
 import logging
 
@@ -27,7 +27,7 @@ from app.services.assignment_service import refuse_unless_follows
 from app.services.auth import get_current_user
 from app.services.booster_stats import led_by, refresh_average_ratings, review_credits
 from app.services.raid_seats import seats_of
-from app.services.customer_tier_service import get_customer_completed_count, order_totals, tier_progress
+from app.services.customer_tier_service import get_customer_completed_count, tier_progress
 from app.services.referral_service import (
     HOW_IT_WORKS, YOURS, promise_text, read_code, referral_info, use_friend_code, what_it_gives,
 )
@@ -290,34 +290,6 @@ class BoosterProfileResponse(BaseModel):
 
 
 
-# ==================== CUSTOMER STATS ====================
-
-class CustomerStatsResponse(BaseModel):
-    total_orders: int
-    total_gold_spent: int
-    completed_orders: int
-    average_rating_given: float | None
-    member_since: datetime
-
-
-@router.get("/stats", response_model=CustomerStatsResponse)
-async def get_customer_stats(
-    user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
-):
-    """Get lifetime statistics for the authenticated customer."""
-    avg_rating_result = await db.execute(
-        select(func.avg(Review.rating)).where(Review.customer_id == user.id)
-    )
-    avg_rating = avg_rating_result.scalar()
-
-    return CustomerStatsResponse(
-        **await order_totals(db, user.id),
-        average_rating_given=float(avg_rating) if avg_rating is not None else None,
-        member_since=user.created_at,
-    )
-
-
 # ==================== CUSTOMER LOYALTY TIERS ====================
 
 class CustomerTierBenefitInfo(BaseModel):
@@ -335,10 +307,13 @@ class CustomerTierProgressResponse(BaseModel):
     current_tier_display: str
     current_color: str
     current_discount: int
+    total_orders: int
     completed_orders: int
+    total_gold_spent: int  # the price of the completed ones, with what they paid with balance
     next_tier: str | None
     next_tier_display: str | None
     next_tier_orders_required: int | None
+    orders_left: int | None  # to complete, for the next one
     orders_progress_pct: float
     tier_benefits: list[CustomerTierBenefitInfo]
 

@@ -40,8 +40,10 @@ function howItGoes(seat: Seat): string {
 }
 
 /** What its customer has to know now. Discord says the same (bot/seat_buttons.py). */
-function howItIs(order: Order, seat: Seat): string {
-  if (order.status === 'cancelled') return seat.run_status === 'cancelled' ? 'This run is cancelled, and your seat with it.' : 'This seat is cancelled.'
+function howItIs(order: Order, seat: Seat, why?: string | null): string {
+  if (order.status === 'cancelled') {
+    return seat.run_status === 'cancelled' ? 'This run is cancelled, and your seat with it.' : `This seat is cancelled.${why ? ` Reason: ${why}` : ''}`
+  }
   if (order.status !== 'pending') return howItGoes(seat)
   if (seat.no_seat_left) return `${seat.no_seat_left}. An admin looks at your payment and gives your gold back.`
   if (order.payment_submitted_at) return 'The seat is yours when an admin confirms your payment.'
@@ -59,8 +61,10 @@ function whoInvites(order: Order, seat: Seat): string {
 }
 
 /** The seat of an order in the run of a raid: when it is, who leads it, and the two ways of not going. `isTheirs`: whoever reads it is the
- *  customer, and not an admin. */
-export default function SeatOfOrder({ order, seat, isTheirs, onChange }: { order: Order; seat: Seat; isTheirs: boolean; onChange: () => void }) {
+ *  customer, and not an admin. `why` it was cancelled, if somebody said it. */
+export default function SeatOfOrder({ order, seat, isTheirs, why, onChange }: {
+  order: Order; seat: Seat; isTheirs: boolean; why?: string | null; onChange: () => void
+}) {
   const client = useQueryClient()
   const asks = useInPlace(), section = useRef<HTMLElement>(null)
   const cancels = seat.can_cancel, isOffered = isTheirs && (cancels || !!seat.can_say_absent)
@@ -93,7 +97,9 @@ export default function SeatOfOrder({ order, seat, isTheirs, onChange }: { order
   return (
     <section ref={section} tabIndex={-1} aria-label="Your seat" className="min-w-0 outline-none">
       <h3 className="text-base sm:text-lg font-bold">Your seat in <Link to={ROUTES.raidRun(seat.run_number)} className="text-wow-gold hover:underline">{seat.run_name}</Link></h3>
-      <p aria-live="polite" className={`mt-1 ${seat.hold || seat.no_seat_left ? 'text-yellow-400' : 'text-gray-300'}`}>{howItIs(order, seat)}</p>
+      <p aria-live="polite" className={`mt-1 break-words ${order.status === 'cancelled' ? 'text-red-400' : seat.hold || seat.no_seat_left ? 'text-yellow-400' : 'text-gray-300'}`}>
+        {howItIs(order, seat, why)}
+      </p>
       <dl className="mt-3 text-sm sm:text-base">
         <Fact name="Raid">{seat.raid}</Fact>
         <Fact name="Seat">{seat.seat}{seat.item && ` with ${seat.item}`}</Fact>

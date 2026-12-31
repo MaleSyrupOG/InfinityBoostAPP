@@ -121,12 +121,14 @@ const FORMS: Record<string, Form> = {
     user: SELLER,
     fill: async (page) => {
       await field(page, 'Customer Discord ID *').fill('900000000000000555');
+      await page.getByLabel('Region *').selectOption('eu');
+      await page.getByLabel('Faction *').selectOption('horde');
       await field(page, 'Character Name *').fill('Arthas');
       await field(page, 'Realm *').fill('Silvermoon');
       await field(page, 'Total Gold *').fill('70000');
     },
     change: (page) => field(page, 'Total Gold *').fill('80000'),
-    send: (page) => page.getByRole('button', { name: 'Create Order' }).click(),
+    send: (page) => page.getByRole('button', { name: 'Book Order' }).click(),
   },
   'the form of an admin': {
     path: '/admin/orders',

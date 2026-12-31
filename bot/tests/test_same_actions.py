@@ -33,7 +33,7 @@ SENT = {"order_number": NUMBER, "left": 0, "pay_to": None, "code": None, "is_sen
 HOW = (
     "1. Trade **70,000g** to **Bankalt-Aggra (Português)** (EU Horde)\n"
     "2. Whisper your code `PAY-SECRET` during the trade\n"
-    "3. Press **I Sent the Gold** below, or mark it on [your order page](https://app.test/lookup?order=WOW-0001)\n"
+    "3. Press **I Sent the Gold** below, or on [your order page](https://app.test/lookup?order=WOW-0001)\n"
     "4. An admin will confirm it. You can post a screenshot of the trade here, but you do not need one"
 )
 

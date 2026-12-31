@@ -1,6 +1,6 @@
 import { expect, test, type Page, type WebSocketRoute } from '@playwright/test';
 
-/** The code of a friend on the web: the dashboard shows it, with its link, and takes one, and so does the order window. The API
+/** The code of a friend on the web: My Orders shows it, with its link, and takes one, and so does the order window. The API
  *  is mocked, with the answers of services/referral_service.py. The rule comes from there: no text here has the numbers. */
 
 const THEIRS = '7.5% of the first order that they make themselves, for each of you, up to 30,000g';
@@ -71,6 +71,7 @@ async function open(page: Page, path: string, changes: Partial<typeof INFO> = {}
 }
 
 const card = (page: Page) => page.getByRole('region', { name: 'Bring a friend' });
+const rewards = (page: Page) => page.getByRole('region', { name: 'Rewards' });  // it has the balance that the reward goes to
 
 for (const width of [390, 1440]) {
   test(`a customer finds their code, its link and what they give, at ${width} px`, async ({ page, context }) => {
@@ -87,7 +88,7 @@ for (const width of [390, 1440]) {
 
     await expect(card(page)).toContainText(THEIRS);
     await expect(card(page)).toContainText(HOW);
-    await expect(card(page)).toContainText('Milestone balance: 2,500g');
+    await expect(rewards(page)).toContainText('Balance: 2,500g');
     await expect(card(page).getByRole('listitem').filter({ hasText: 'Leo' })).toContainText(`Waiting for their order: ${THEIRS}`);
     await expect(card(page).getByRole('listitem').filter({ hasText: 'Somebody' })).toContainText('You got 30,000g');
     await expect(card(page)).toContainText('You used the code of a friend, and you got 1,200g');
@@ -146,14 +147,14 @@ test('an open dashboard hears that the friend completed their order', async ({ p
 
   await expect(page.getByText('You got 9,000g', { exact: true }).first()).toBeVisible();
   await expect(card(page).getByRole('listitem')).toContainText('You got 9,000g');
-  await expect(card(page)).toContainText('Milestone balance: 11,500g');
+  await expect(rewards(page)).toContainText('Balance: 11,500g');
 });
 
 test('while the reward is off the dashboard offers none, and keeps the ones that were promised', async ({ page }) => {
   const how = 'There is no reward for bringing a friend now. Whoever used a code before still gets what they were promised.';
   const off = { reward: null, link: null, how_it_works: how, can_use_code: false };
   const server = await open(page, '/dashboard', off);
-  await expect(page.getByRole('region', { name: 'Your milestone progress' })).toBeVisible();
+  await expect(rewards(page)).toBeVisible();
   await expect(card(page)).toHaveCount(0); // nothing of theirs to show
 
   Object.assign(server.info, { total_referrals: 1, referrals: [{ username: 'Leo', joined_at: '2026-12-20T10:00:00', promise: THEIRS, claimed: false, reward: 0 }] });

@@ -66,8 +66,9 @@ from app.services.collected_notices import announce_new_price
 from app.services.collected_orders import (
     collected_by, collects_with, hand_over_of, not_allowed, pay_back_to, summaries, to_hand_over,
 )
-from app.services.commission_service import advertiser_totals, format_rate_display, kept_of, order_commission, order_rate_bp, tier_rate
-from app.services.customer_tier_service import order_totals, tier_progress
+from app.services.commission_service import advertiser_totals, commissions, format_rate_display, kept_of, order_commission, order_rate_bp, tier_rate
+from app.services.customer_tier_service import tier_progress
+from app.services.dispute_refunds import given_back
 from app.services.marketing_service import marketing_service
 from app.services.order_service import (
     balances_of, calculate_order_total, charge_order_total, generate_order_number, loyalty_tier_of, made_before,
@@ -323,6 +324,7 @@ class BotOrderCreate(BaseModel):
 
 class BotOrderResponse(BaseModel):
     refund: RefundSummary | None = None
+    given_back: int = 0  # gold that its customer has again, as on its page
     id: str
     order_number: str
     status: str
@@ -716,6 +718,7 @@ async def get_bot_order(
         loyalty_balance_used=order.loyalty_balance_used,
         gold_paid=order.gold_paid,
         refund=order.refund,
+        given_back=(await given_back(db, order)).get(order.id, 0),
         customer_discord_id=customer.discord_id,
         booster_discord_id=booster_discord_id,
         booster_names=names,
@@ -1003,6 +1006,7 @@ async def list_bot_orders(
     query = query.where(*wanted).order_by(Order.created_at.desc(), Order.id.desc()).offset(offset).limit(limit)
     result = (await db.execute(query)).all()
     who_collects, seats = await collected_by(db, [row[0] for row in result]), await seats_of(db, [row[0] for row in result])
+    went_back = await given_back(db, *(row[0] for row in result)) if customer_discord_id is not None else {}  # only /my-status says it
 
     response = []
     for order, pending_acceptance, invitation_expires_at, expired_unpaid, locked, disputed, why, former, back, first_start, names in result:
@@ -1025,6 +1029,7 @@ async def list_bot_orders(
             "collected_by": who_collects.get(order.id),
             "seat": seats.get(order.id),
             "refund": order.refund,
+            "given_back": went_back.get(order.id, 0),
             "customer_discord_id": customer.discord_id,
             "customer_name": customer.discord_username,
             "scheduled_for": order.scheduled_for,
@@ -1462,12 +1467,10 @@ async def get_bot_profile(
     user = await db.scalar(select(User).where(User.discord_id == discord_id))
     tier = await tier_progress(db, user)
     await db.commit()
-    asked_for = tier["next_tier_orders_required"]
     return {
-        **await order_totals(db, user.id if user else None),
+        **{name: tier[name] for name in ("total_orders", "completed_orders", "total_gold_spent", "orders_left")},
         "tier": tier["current_tier_display"], "color": tier["current_color"], "discount": tier["current_discount"],
         "next_tier": tier["next_tier_display"], "progress": tier["orders_progress_pct"],
-        "orders_left": max(0, asked_for - tier["completed_orders"]) if asked_for is not None else None,
     }
 
 
@@ -2232,7 +2235,7 @@ async def bot_get_advertiser_orders(
     )
     orders = orders_result.scalars().all()
     hand_overs = await summaries(db, orders)
-    current_rate_bp = await tier_rate(db, user.advertiser_tier)
+    current_rate_bp, earns = await tier_rate(db, user.advertiser_tier), await commissions(db, user)
 
     response = []
     for order in orders:
@@ -2241,7 +2244,9 @@ async def bot_get_advertiser_orders(
         service_name = order.sold_as(service)
 
         response.append({
-            "advertiser_cut": order_commission(order, current_rate_bp),
+            "advertiser_cut": earns[order.id].gold,
+            "commission_state": earns[order.id].state,
+            "commission_paid": earns[order.id].paid,
             "commission_rate_display": format_rate_display(order_rate_bp(order, current_rate_bp)),
             "order_number": order.order_number,
             "status": order.status.value,

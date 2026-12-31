@@ -258,7 +258,7 @@ async def test_who_pays_in_two_parts_says_it_of_each_one(way, confirm, says_sent
 
 
 @pytest.mark.parametrize("values, status, says", [
-    ({"payment_submitted_at": _now()}, 409, "Payment already marked as submitted"),
+    ({"payment_submitted_at": _now()}, 409, "You said it already. An admin is checking it."),
     ({"status": OrderStatus.CANCELLED}, 400, "Order is not in pending status"),
     ({"service_id": None, "total_gold": 0}, 400, "This order has no price yet. It needs one before it can be paid or confirmed."),
 ], ids=["twice", "cancelled", "without a price"])

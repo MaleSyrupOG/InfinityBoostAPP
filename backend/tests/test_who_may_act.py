@@ -117,7 +117,7 @@ OF_WHOEVER_ASKS = {
         )),
     ),
     "theirs as a customer": (
-        "GET /customer/stats", "GET /customer/tier", "GET /customer/tier/history", "GET /customer/discount-preview",
+        "GET /customer/tier", "GET /customer/tier/history", "GET /customer/discount-preview",
         "GET /customer/loyalty-balance", "GET /customer/milestones", "GET /customer/characters", "POST /customer/characters",
         "PATCH /customer/characters/{character_id}", "DELETE /customer/characters/{character_id}", "GET /customer/referral",
         "POST /customer/referral/apply", "GET /customer/referral/check", "GET /customer/favorites", "POST /customer/favorites",
@@ -141,7 +141,7 @@ OF_WHOEVER_ASKS = {
     "the gold that they get": (
         "GET /booster-payments/my-payments", "GET /booster-payments/my-history", "POST /booster-payments/{payment_id}/flag-amount",
         "POST /booster-payments/confirm", "GET /advertiser-payments/my-payments", "POST /advertiser-payments/confirm",
-        "GET /advertiser/orders", "GET /advertiser/commission-pipeline", "GET /advertiser/earnings", "GET /advertiser/tier",
+        "GET /advertiser/orders", "GET /advertiser/earnings", "GET /advertiser/tier",
         "GET /advertiser/tier/history",
     ),
 }

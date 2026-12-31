@@ -173,10 +173,10 @@ async def test_somebody_takes_off_their_email_and_their_battle_tag(emptied, cust
     assert (saved.json()["email"], saved.json()["battle_tag"]) == ("one@example.com", "One#1234")
 
     # What is not sent stays
-    saved = await customer_client.patch("/auth/me", json={"email_marketing": True})
-    assert (saved.json()["email"], saved.json()["battle_tag"], saved.json()["email_marketing"]) == ("one@example.com", "One#1234", True)
+    saved = await customer_client.patch("/auth/me", json={"email_order_updates": False})
+    assert (saved.json()["email"], saved.json()["battle_tag"], saved.json()["email_order_updates"]) == ("one@example.com", "One#1234", False)
 
-    saved = await customer_client.patch("/auth/me", json={"email": emptied, "battle_tag": emptied, "email_marketing": None})
+    saved = await customer_client.patch("/auth/me", json={"email": emptied, "battle_tag": emptied, "email_order_updates": None})
 
     assert saved.status_code == 200, saved.text
-    assert (saved.json()["email"], saved.json()["battle_tag"], saved.json()["email_marketing"]) == (None, None, True)
+    assert (saved.json()["email"], saved.json()["battle_tag"], saved.json()["email_order_updates"]) == (None, None, False)

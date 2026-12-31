@@ -94,10 +94,7 @@ async function setupOrderLookup(page: Page, orderData: Record<string, unknown> =
 }
 
 async function lookupOrder(page: Page) {
-  await page.goto('/lookup');
-  await page.waitForLoadState('networkidle');
-  await page.getByPlaceholder(/enter.*order/i).fill('WOW-CX01');
-  await page.getByRole('button', { name: /look.*up|search|find/i }).click();
+  await page.goto('/lookup?order=WOW-CX01');
   await expect(page.getByRole('heading', { name: 'WOW-CX01' })).toBeVisible();
 }
 
@@ -127,7 +124,7 @@ for (const [name, reason, shown] of [
 
     await lookupOrder(page);
 
-    await expect(page.getByText('Order Cancelled').first()).toBeVisible();
+    await expect(page.getByText('Order Cancelled')).toBeVisible();
     if (shown) await expect(page.getByText(shown, { exact: true })).toBeVisible();
     else await expect(page.getByText('Reason:')).toHaveCount(0);
   });
@@ -220,6 +217,6 @@ test.describe('Cancel order (Story 2.8)', () => {
     await page.getByRole('button', { name: /yes, cancel order/i }).click();
 
     // Should show cancelled status
-    await expect(page.getByText('Cancelled', { exact: true })).toBeVisible();
+    await expect(page.getByText('Order Cancelled', { exact: true })).toBeVisible();
   });
 });

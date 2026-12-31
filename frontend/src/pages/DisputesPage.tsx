@@ -15,6 +15,7 @@ import { FailedQuery } from '../components/ui/QueryError'
 import StatusBadge from '../components/ui/StatusBadge'
 import { apiReason } from '../utils/apiError'
 import { BOOST_STEPS } from '../utils/boostSteps'
+import { everyPage } from '../utils/everyPage'
 import { customerStatus, orderStatus, soldAs } from '../utils/status'
 
 const MAX_EVIDENCE_SIZE = 10 * 1024 * 1024 // 10 MB
@@ -24,6 +25,7 @@ interface CustomerDispute {
   id: string
   order_id: string
   order_number: string
+  service_name: string
   can_open: boolean  // the order: not everybody who reads the dispute opens its page
   category: string
   subject: string
@@ -102,10 +104,10 @@ export default function DisputesPage() {
     enabled: isAuthenticated,
   })
 
-  // Fetch user's orders (for creating disputes)
-  const { data: ordersData } = useQuery({
-    queryKey: ['my-orders'],
-    queryFn: () => ordersApi.list(),
+  // All the orders that they bought (for creating disputes): a booster or an admin has more in the other lists
+  const ordersQuery = useQuery({
+    queryKey: ['my-orders', 'all'],
+    queryFn: () => everyPage<Order>(100, (page) => ordersApi.list({ my_orders: true, page, page_size: 100 }).then(({ data }) => ({ rows: data.orders, total: data.total }))),
     enabled: isAuthenticated && isCreating,
   })
 
@@ -198,10 +200,9 @@ export default function DisputesPage() {
     // It is about a change, and this page can be open since before
     for (const queryKey of [['my-disputes'], ['dispute-detail', linked]]) queryClient.invalidateQueries({ queryKey })
   }, [linked, isAuthenticated, settlesThem, setSearchParams, queryClient])
-  const orders = ordersData?.data?.orders || []
 
   // Filter orders that can have disputes (not already disputed, not cancelled)
-  const eligibleOrders = orders.filter((order: Order) =>
+  const eligibleOrders = (ordersQuery.data ?? []).filter((order: Order) =>
     order.status !== 'cancelled' && order.status !== 'pending'
   )
 
@@ -242,7 +243,7 @@ export default function DisputesPage() {
         noIndex
       />
       {/* Header */}
-      <div className="flex justify-between items-center mb-8">
+      <div className="flex flex-wrap justify-between items-center gap-4 mb-8">
         <div>
           <h1 className="text-3xl font-bold">My Disputes</h1>
           <p className="text-gray-400 mt-1">View and manage your order disputes</p>
@@ -251,34 +252,8 @@ export default function DisputesPage() {
           onClick={() => setIsCreating(true)}
           className="btn-primary"
         >
-          Open New Dispute
+          Open a Dispute
         </button>
-      </div>
-
-      {/* Stats */}
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-8">
-        <div className="card p-4 text-center">
-          <div className="text-2xl font-bold">{disputes.length}</div>
-          <div className="text-sm text-gray-400">Total Disputes</div>
-        </div>
-        <div className="card p-4 text-center">
-          <div className="text-2xl font-bold text-yellow-400">
-            {disputes.filter((d: CustomerDispute) => d.status === 'open' || d.status === 'under_review').length}
-          </div>
-          <div className="text-sm text-gray-400">Active</div>
-        </div>
-        <div className="card p-4 text-center">
-          <div className="text-2xl font-bold text-green-400">
-            {disputes.filter((d: CustomerDispute) => d.status === 'resolved').length}
-          </div>
-          <div className="text-sm text-gray-400">Resolved</div>
-        </div>
-        <div className="card p-4 text-center">
-          <div className="text-2xl font-bold text-purple-400">
-            {disputes.filter((d: CustomerDispute) => d.status === 'awaiting_response').length}
-          </div>
-          <div className="text-sm text-gray-400">Awaiting Response</div>
-        </div>
       </div>
 
       {/* Disputes List */}
@@ -288,16 +263,10 @@ export default function DisputesPage() {
         <div className="card p-12 text-center">
           <div className="text-6xl mb-4">🎫</div>
           <h2 className="text-xl font-bold mb-2">No Disputes</h2>
-          <p className="text-gray-400 mb-6">
+          <p className="text-gray-400">
             You haven't opened any disputes yet. If you have an issue with an order,
             click the button above to create one.
           </p>
-          <button
-            onClick={() => setIsCreating(true)}
-            className="btn-primary"
-          >
-            Open Your First Dispute
-          </button>
         </div>
       ) : (
         <div className="space-y-4">
@@ -309,12 +278,14 @@ export default function DisputesPage() {
             >
               <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
                 <div className="flex-1">
-                  <div className="flex items-center gap-3 mb-2">
+                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1 mb-2">
                     <StatusBadge kind="dispute" status={dispute.status} />
                     <span className={`text-xs ${PRIORITY_LABELS[dispute.priority]?.color}`}>
                       {PRIORITY_LABELS[dispute.priority]?.label} Priority
                     </span>
-                    <span className="text-xs text-gray-500">Order: <OrderNumber number={dispute.order_number} opens={dispute.can_open} /></span>
+                    <span className="min-w-0 break-words text-xs text-gray-500">
+                      <OrderNumber number={dispute.order_number} opens={dispute.can_open} /> · {soldAs(dispute)}
+                    </span>
                   </div>
                   <h3 className="font-semibold">{dispute.subject}</h3>
                   <p className="text-sm text-gray-400 mt-1 line-clamp-2">{dispute.description}</p>
@@ -357,21 +328,22 @@ export default function DisputesPage() {
             <form onSubmit={handleSubmit} className="space-y-4">
               {/* Order Selection */}
               <div>
-                <label className="block text-sm font-medium mb-2">Select Order *</label>
+                <label htmlFor="dispute-order" className="block text-sm font-medium mb-2">Select Order *</label>
                 <select
+                  id="dispute-order"
                   value={selectedOrderId}
                   onChange={(e) => setSelectedOrderId(e.target.value)}
                   className="input w-full"
                   required
                 >
-                  <option value="">Select an order...</option>
+                  <option value="">{ordersQuery.isLoading ? 'Loading your orders...' : 'Select an order...'}</option>
                   {eligibleOrders.map((order: Order) => (
                     <option key={order.id} value={order.id}>
                       {order.order_number} - {soldAs(order)} ({orderStatus(order.status, 'customer').label})
                     </option>
                   ))}
                 </select>
-                {eligibleOrders.length === 0 && (
+                {ordersQuery.isLoadingError ? <FailedQuery query={ordersQuery} what="your orders" /> : ordersQuery.isSuccess && eligibleOrders.length === 0 && (
                   <p className="text-sm text-gray-400 mt-1">
                     No eligible orders found. Orders must be confirmed or completed to dispute.
                   </p>
@@ -566,6 +538,7 @@ export default function DisputesPage() {
                 <div>
                   <div className="text-sm text-gray-400">Order</div>
                   <OrderNumber number={viewingDispute.order_number} opens={viewingDispute.can_open} />
+                  <div className="text-sm text-gray-300 break-words">{soldAs(viewingDispute)}</div>
                 </div>
                 <div>
                   <div className="text-sm text-gray-400">Category</div>
@@ -619,26 +592,6 @@ export default function DisputesPage() {
                                   <span className="text-gray-500 ml-2 text-xs">by {t.actor_type}</span>
                                 )}
                               </div>
-                            </div>
-                          ))}
-                        </div>
-                      </div>
-                    )}
-
-                    {/* SLA Breaches */}
-                    {ctx.sla_breaches && ctx.sla_breaches.length > 0 && (
-                      <div>
-                        <div className="text-sm text-gray-400 mb-2">SLA Records</div>
-                        <div className="bg-midnight-deep rounded-lg p-3 space-y-2">
-                          {ctx.sla_breaches.map((b: any, i: number) => (
-                            <div key={i} className="flex items-center justify-between text-sm">
-                              <div>
-                                <StatusBadge kind="sla" status={String(b.status).toLowerCase()} />
-                                <span className="text-gray-300 ml-2">{b.breach_type}</span>
-                              </div>
-                              {b.time_over_minutes != null && (
-                                <span className="text-red-400 text-xs">{b.time_over_minutes} min over</span>
-                              )}
                             </div>
                           ))}
                         </div>

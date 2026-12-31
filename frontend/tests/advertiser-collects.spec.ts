@@ -106,7 +106,7 @@ const STATES: Record<string, { what: Case; advertiser: string[]; button?: string
       'You keep 20,000g (20%) and hand over 80,000g to an admin. The order starts then.'],
     customer: [`Trade 100,000g to ${BANK}-${REALM} (EU Horde), the character of ${BRUNO}, your advertiser`,
       `Pay only this amount, and only to this character. ${BRUNO} hands your gold to an admin, and your order starts then.`],
-    customerButton: 'Mark payment as submitted',
+    customerButton: 'I Sent the Gold',
   },
   'the advertiser has the gold': {
     what: { order: MARKED, gold: { state: 'to_hand_over', ...SINCE }, collected: { has: 100000, before: SINCE.before } }, button: 'I Handed It Over',
@@ -155,16 +155,15 @@ const STATES: Record<string, { what: Case; advertiser: string[]; button?: string
     what: { order: { ...CANCELLED, ...MARKED }, gold: { state: 'to_hand_over', ...SINCE, ...ENDED, left: 100000 }, collected: { has: 100000, before: SINCE.before } }, button: 'I Handed It Over',
     advertiser: ['This order was cancelled, so its customer gets everything back.', 'Hand over all 100,000g before', 'If you keep your 20,000g, you owe them, and they come off your next commissions.'],
     customer: ['Gold with your advertiser', `${BRUNO} hands it to an admin, and an admin gives it back to you in the game, with a code to confirm that you have it.`],
-    not: ['This order has been cancelled.'],
   },
   'it was cancelled and it can still be said': {
     what: { order: CANCELLED, gold: { state: 'closed', ...ENDED, can_say_paid: true, collect_with: null }, collected: { can_say_paid: true } }, button: 'I Have the Gold',
-    advertiser: ['This order was cancelled. Do not take its gold.'], customer: ['This order has been cancelled.', `Had you already paid ${BRUNO}?`], customerButton: 'I Had Already Paid',
+    advertiser: ['This order was cancelled. Do not take its gold.'], customer: ['Order Cancelled', `Had you already paid ${BRUNO}?`], customerButton: 'I Had Already Paid',
   },
   'an admin took it and then it was cancelled': {
     what: { order: CANCELLED, pay_to: TO_VAULT, gold: { state: 'closed', ...ENDED, can_say_paid: true, collect_with: null }, collected: { until: at(-1), can_say_paid: true } },
     button: 'I Have the Gold', advertiser: ['This order was cancelled. Do not take its gold.'],
-    customer: ['This order has been cancelled.', `Had you already paid ${BRUNO}?`], not: ['do not pay again'], customerButton: 'I Had Already Paid',
+    customer: ['Order Cancelled', `Had you already paid ${BRUNO}?`], not: ['do not pay again'], customerButton: 'I Had Already Paid',
   },
   'an admin closed it': {
     what: { order: { ...CANCELLED, payment_rejection_reason: 'It was another order' }, gold: { state: 'closed', ...ENDED, collect_with: null } },
@@ -228,9 +227,9 @@ test('the customer says that they paid the character that the page showed', asyn
   const server = await lookup(page, 'customer', {});
   server.replies['/orders/order-1/submit-payment'] = seenBy('customer', STATES['the advertiser has the gold'].what);
 
-  await page.getByRole('button', { name: 'Mark payment as submitted' }).click();
-  await expect(page.getByRole('alertdialog')).toHaveText(/^Are you sure you've completed the gold trade in-game\?Yes, I've PaidCancel$/);
-  await page.getByRole('button', { name: "Yes, I've Paid" }).click();
+  await page.getByRole('button', { name: 'I Sent the Gold' }).click();
+  await expect(page.getByRole('alertdialog')).toHaveText('Have you made the trade for order WOW-0012 in the game? Say it only if you did.Yes, I Sent ItCancel');
+  await page.getByRole('button', { name: 'Yes, I Sent It' }).click();
 
   await expect(page.getByText(`Paid to ${BRUNO}`)).toBeVisible();
   // It goes on being true if an admin has taken the order since the page was opened
@@ -257,8 +256,8 @@ test('the reason of the other button is not in the box of whoever had already pa
   const server = await lookup(page, 'customer', STATES['an admin collects it now'].what);
   server.refuse = { status: 400, detail: 'Order is not in pending status' };
 
-  await page.getByRole('button', { name: 'Mark payment as submitted' }).click();
-  await page.getByRole('button', { name: "Yes, I've Paid" }).click();
+  await page.getByRole('button', { name: 'I Sent the Gold' }).click();
+  await page.getByRole('button', { name: 'Yes, I Sent It' }).click();
 
   await expect(page.getByRole('alert').filter({ hasText: 'Order is not in pending status' })).toHaveCount(1);
   expect(server.sent[0].body).toBeNull();  // as in any order
@@ -266,7 +265,7 @@ test('the reason of the other button is not in the box of whoever had already pa
 
 test('the question of the customer closes when an admin collects the order meanwhile', async ({ page }) => {
   const server = await lookup(page, 'customer', {});
-  await page.getByRole('button', { name: 'Mark payment as submitted' }).click();
+  await page.getByRole('button', { name: 'I Sent the Gold' }).click();
   await expect(page.getByRole('alertdialog')).toBeVisible();
 
   await becomes(server, 'customer', STATES['an admin collects it now'].what);
@@ -274,8 +273,8 @@ test('the question of the customer closes when an admin collects the order meanw
   // Whom she had paid is another question now
   await expect(page.getByText('If you had paid them already, do not pay again: say it here.')).toBeVisible();
   await expect(page.getByRole('alertdialog')).toHaveCount(0);
-  await page.getByRole('button', { name: 'Mark payment as submitted' }).click();
-  await expect(page.getByRole('alertdialog')).toContainText('This will notify our admins to verify your payment.');
+  await page.getByRole('button', { name: 'I Sent the Gold' }).click();
+  await expect(page.getByRole('alertdialog')).toContainText('Have you made the trade for order WOW-0012 in the game?');
   expect(server.sent).toEqual([]);
 });
 
@@ -300,7 +299,7 @@ for (const [state, button, then, says] of [
 test('whoever cancels reads what happens with the gold', async ({ page }) => {
   await lookup(page, 'customer', {});
   await page.getByRole('button', { name: 'Cancel this order' }).click();
-  await expect(page.getByRole('alertdialog')).toContainText(`If you have already paid ${BRUNO}, mark the payment first, so that we know that your gold has to come back.`);
+  await expect(page.getByRole('alertdialog')).toContainText(`If you have already paid ${BRUNO}, press I Sent the Gold first, so that we know that your gold has to come back.`);
 
   await page.unrouteAll();
   await lookup(page, 'customer', STATES['the advertiser has the gold'].what);
@@ -330,7 +329,7 @@ for (const [state, button, path, body] of [
 // ---------------------------------------------------------------------------------------------------- they book
 
 const EARNINGS = {
-  total_orders: 3, completed_orders: 2, total_gold_generated: 300000, total_earnings: 40000, pending_earnings: 0, paid_out: 40000, unpaid: 0, owes: 0,
+  total_orders: 3, completed_orders: 2, total_gold_generated: 300000, commissions: { not_done: 0, waiting: 0, paid: 40000 }, paid_out: 40000, unpaid: 0, owes: 0,
   pay_back_to: null as object | null, to_hand_over: { gold: 0, orders: 0 }, collects_in: [] as object[], current_tier: 'Silver', current_rate: 0.2, current_rate_display: '20%',
 };
 const booking = (page: Page, collects_in: object[], width?: number) => open(page, 'advertiser', '/advertiser/create', {
@@ -340,6 +339,8 @@ const collector = (page: Page, name: string) => page.getByRole('group', { name: 
 
 async function book(page: Page) {
   await page.getByPlaceholder('123456789012345678').fill('900000000000000001');
+  await page.getByLabel('Region *').selectOption('eu');
+  await page.getByLabel('Faction *').selectOption('horde');
   const texts = page.locator('form input[type="text"]');
   await texts.nth(2).fill('Ánnabél');
   await texts.nth(3).fill('Draenor');
@@ -357,7 +358,7 @@ for (const width of WIDTHS) {
     await collector(page, 'Me').check();
     await expect(page.getByText(`Your customer pays ${BANK}-${REALM}. You keep 20,000g and hand over 80,000g to an admin within 24 hours. The order starts then.`)).toBeVisible();
     await fits(page);
-    await page.getByRole('button', { name: 'Create Order' }).click();
+    await page.getByRole('button', { name: 'Book Order' }).click();
 
     await expect(page.getByRole('link', { name: 'WOW-0012' })).toHaveAttribute('href', '/lookup?order=WOW-0012');
     expect(server.sent[0].body).toMatchObject({ advertiser_collects: true, region: 'eu', faction: 'horde', total_gold: 100000 });
@@ -369,12 +370,12 @@ test('in a place where they may not, an admin collects it', async ({ page }) => 
   await book(page);
   await collector(page, 'Me').check();
 
-  await page.locator('select').filter({ hasText: 'KR' }).selectOption('us');
+  await page.getByLabel('Region *').selectOption('us');
 
   await expect(collector(page, 'Me')).toBeDisabled();
   await expect(collector(page, 'An admin')).toBeChecked();
   await expect(page.getByText('You cannot collect in US Horde: an admin has to allow it.')).toBeVisible();
-  await page.getByRole('button', { name: 'Create Order' }).click();
+  await page.getByRole('button', { name: 'Book Order' }).click();
   await expect.poll(() => server.sent.length).toBe(1);
   expect(server.sent[0].body).not.toHaveProperty('advertiser_collects');
 });
@@ -383,7 +384,7 @@ test('whoever may not collect anywhere is not asked', async ({ page }) => {
   await booking(page, []);
   await book(page);
 
-  await expect(page.getByText('Your earnings:')).toBeVisible();
+  await expect(page.getByText('Your commission:')).toBeVisible();
   await expect(page.getByText('Who collects the gold?')).toHaveCount(0);
 });
 
@@ -391,7 +392,7 @@ test('whoever may not collect anywhere is not asked', async ({ page }) => {
 
 const LISTED = {
   id: 'order-1', order_number: 'WOW-0012', service_name: 'Mythic+ 10 Carry', customer_name: ANA, booster_name: null, status: 'pending', total_gold: 100000, gold_paid: 0,
-  advertiser_cut: 20000, commission_rate: 0.2, commission_rate_display: '20%', character_name: 'Ánnabél', character_realm: REALM, ...EU_HORDE, created_at: at(-2), completed_at: null,
+  advertiser_cut: 20000, commission_state: 'not_done', commission_paid: 0, commission_rate: 0.2, commission_rate_display: '20%', character_name: 'Ánnabél', character_realm: REALM, ...EU_HORDE, created_at: at(-2), completed_at: null,
 };
 const SUMMARY = { state: 'to_hand_over', is_cancelled: false, kept: 0, left: 80000, before: at(22) };
 
@@ -432,7 +433,7 @@ for (const width of WIDTHS) {
     await expect(page.getByText('Paid back, kept from WOW-0014', { exact: true })).toBeVisible();
     await expect(page.getByText(`You owe 15,000g in all. It comes off your next commissions. To pay it back now, trade or mail it to ${VAULT}-${REALM}`)).toBeVisible();
     await expect(page.getByText('You Owe', { exact: true })).toBeVisible();
-    await expect(page.getByText('Unpaid', { exact: true })).toHaveCount(0);
+    await expect(page.getByText('Waiting to be paid', { exact: true })).toHaveCount(0);
     await fits(page);
   });
 }
@@ -925,10 +926,9 @@ test('an admin who bans an advertiser reads what they still have', async ({ page
 
 // ---------------------------------------------------------------------------------------------- everybody else
 
-test('the dashboard of the customer says with whom their gold is', async ({ page }) => {
+test('My Orders of the customer says with whom their gold is', async ({ page }) => {
   await open(page, 'customer', '/dashboard', {
     '/orders/': { orders: [seenBy('customer', STATES['the advertiser has the gold'].what)], total: 1, page: 1, page_size: 20 },
-    '/customer/stats': { total_orders: 1, completed_orders: 0, total_gold_spent: 0 },
   });
 
   await expect(page.getByText(`Paid: 100,000g, to ${BRUNO}`)).toBeVisible();

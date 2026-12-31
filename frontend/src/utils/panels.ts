@@ -116,13 +116,12 @@ export const ADVERTISER_PAGES: NavSection[] = [
     title: 'Orders',
     items: [
       { label: 'My Orders', to: ROUTES.advertiserOrders, icon: Package },
-      { label: 'Create Order', to: ROUTES.advertiserCreate, icon: PlusCircle },
+      { label: 'Book Order', to: ROUTES.advertiserCreate, icon: PlusCircle },
     ],
   },
   {
     title: 'Earnings',
     items: [
-      { label: 'Commissions', to: ROUTES.advertiserCommissions, icon: TrendingUp },
       { label: 'Tier Progress', to: ROUTES.advertiserTier, icon: Shield },
       { label: 'Payouts', to: ROUTES.advertiserEarnings, icon: Wallet },
     ],

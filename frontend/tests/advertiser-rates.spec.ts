@@ -104,15 +104,15 @@ test('the form of an order says what the advertiser earns with the rate of their
   await page.locator('input[type=number]').first().fill('100');
 
   // 0.29 times 100 is a little less than 29 for the browser, and the API says 29.
-  await expect(page.getByText('Your earnings: 29g (29%, Platinum)')).toBeVisible();
+  await expect(page.getByText('Your commission: 29g (29%, Platinum)')).toBeVisible();
 });
 
 test('without the rate, the form of an order guesses nothing', async ({ page }) => {
   await open(page, '/advertiser/create', {});
   await page.locator('input[type=number]').first().fill('100000');
 
-  await expect(page.getByRole('button', { name: 'Create Order' })).toBeVisible();
-  await expect(page.getByText('Your earnings')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Book Order' })).toBeVisible();
+  await expect(page.getByText('Your commission:')).toHaveCount(0);
 });
 
 for (const width of [390, 1440]) {

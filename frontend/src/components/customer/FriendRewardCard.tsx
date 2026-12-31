@@ -14,10 +14,6 @@ export default function FriendRewardCard() {
     queryKey: QUERY_KEYS.referral,
     queryFn: () => customerApi.getReferralInfo(),
   })
-  const { data: balance } = useQuery({
-    queryKey: ['loyalty-balance'],
-    queryFn: () => customerApi.getLoyaltyBalance(),
-  })
 
   if (isLoading) return <div className="card p-6 h-40 animate-pulse" aria-hidden="true" />
 
@@ -25,11 +21,8 @@ export default function FriendRewardCard() {
   if (info && !info.reward && !info.used && info.referrals.length === 0) return null
 
   return (
-    <div role="region" aria-label="Bring a friend" className="card p-6 space-y-4">
-      <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
-        <h3 className="text-lg font-bold text-white">Bring a friend</h3>
-        {balance && <span className="text-sm text-gray-400">Milestone balance: {formatGold(balance.data.balance)}</span>}
-      </div>
+    <div role="region" aria-label="Bring a friend" className="card p-4 sm:p-6 space-y-4">
+      <h2 className="text-lg sm:text-xl font-bold text-white">Bring a friend</h2>
 
       {isError || !info ? (
         <QueryError error={error} onRetry={() => refetch()} what="your code" retrying={isFetching} />

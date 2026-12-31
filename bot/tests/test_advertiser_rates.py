@@ -78,7 +78,7 @@ def book(ask, backend, fake_bot):  # noqa: F811
 async def test_a_booked_order_says_the_cut_that_it_saved(book, backend):  # noqa: F811
     embed = await book(advertiser_cut=160000, commission_rate_display="32%")
 
-    assert embed_fields(embed)["Your Cut"] == "160,000g (32%)"
+    assert embed_fields(embed)["Commission"] == "160,000g (32%)"
     # Here nobody opens tickets, and the backend hears it.
     assert [path for _, path, _ in backend.asked] == ["/bot/orders", f"/bot/orders/{NUMBER}/no-ticket"]
 
@@ -94,26 +94,28 @@ async def test_the_api_hears_if_whoever_books_is_an_advertiser(roles, is_adverti
     assert (sent["advertiser_discord_id"], sent["is_advertiser"]) == ("111", is_advertiser)
 
 
-async def test_an_admin_who_books_an_order_reads_no_cut(book):
+async def test_an_admin_who_books_an_order_reads_no_commission(book):
     """They book it for the platform: it is not that they get 0g of it."""
     fields = embed_fields(await book(advertiser_cut=0, commission_rate_display=None))
 
-    assert "Your Cut" not in fields and fields["Order Number"] == NUMBER
+    assert "Commission" not in fields and fields["Order Number"] == NUMBER
 
 
-async def test_my_orders_say_the_cut_of_each_one(ask, backend, fake_bot):  # noqa: F811
+async def test_my_orders_say_the_commission_of_each_one_and_if_it_was_paid(ask, backend, fake_bot):  # noqa: F811
     order = {"service_name": "A raid", "status": "pending", "total_gold": 100000}
     backend.answers["get", "/bot/advertiser/orders/111"] = (200, {"orders": [
-        {**order, "order_number": "WOW-0002", "advertiser_cut": 15000, "commission_rate_display": "15%"},
-        {**order, "order_number": "WOW-0001", "advertiser_cut": 38000, "commission_rate_display": "38%"},
-        {**order, "order_number": "WOW-0003", "status": "cancelled", "advertiser_cut": 0, "commission_rate_display": "15%"},
+        {**order, "order_number": "WOW-0002", "advertiser_cut": 15000, "commission_rate_display": "15%", "commission_state": "not_done", "commission_paid": 0},
+        {**order, "order_number": "WOW-0001", "advertiser_cut": 38000, "commission_rate_display": "38%", "commission_state": "paid", "commission_paid": 38000},
+        {**order, "order_number": "WOW-0004", "advertiser_cut": 20000, "commission_rate_display": "20%", "commission_state": "waiting", "commission_paid": 5000},
+        {**order, "order_number": "WOW-0003", "status": "cancelled", "advertiser_cut": 0, "commission_rate_display": "15%", "commission_state": None, "commission_paid": 0},
     ]})
 
     embed = await ask(Advertiser.my_ad_orders.callback, Advertiser(fake_bot))
+    assert embed.footer.text == "All of them are in My Orders, on the website"
 
     assert [field.value.splitlines()[1] for field in embed.fields] == [
-        "Total: 100,000g | Your cut: 15,000g (15%)", "Total: 100,000g | Your cut: 38,000g (38%)",
-        "Total: 100,000g | Your cut: 0g",
+        "Total: 100,000g | Commission: 15,000g (15%) · Not done yet", "Total: 100,000g | Commission: 38,000g (38%) · Paid",
+        "Total: 100,000g | Commission: 20,000g (20%) · Waiting to be paid, and 5,000g of it is paid", "Total: 100,000g | Commission: 0g",
     ]
 
 
@@ -124,12 +126,15 @@ async def test_my_orders_say_the_cut_of_each_one(ask, backend, fake_bot):  # noq
 ], ids=["another tier", "no other"])
 async def test_my_earnings_say_the_tier_and_how_to_go_up(ask, backend, fake_bot, above, said):  # noqa: F811
     backend.answers["get", "/bot/advertiser/earnings/111"] = (200, {
-        "total_orders": 3, "completed_orders": 1, "total_earnings": 15000, "pending_earnings": 20000, "unpaid": 15000,
+        "total_orders": 3, "completed_orders": 1, "commissions": {"not_done": 20000, "waiting": 15000, "paid": 3000}, "unpaid": 15000,
         "current_tier": "Bronze", "current_rate_display": "15%", "next_tier": above,
     })
 
     fields = embed_fields(await ask(Advertiser.ad_earnings.callback, Advertiser(fake_bot)))
 
+    # The three states of a commission, with the names of the web
+    assert [fields[name] for name in ("Not done yet", "Waiting to be paid", "Paid")] == ["20,000g", "15,000g", "3,000g"]
+    assert not {"Pending", "Unpaid", "Total Earnings"} & fields.keys()
     assert fields["Your Rate"] == "15% of the gold paid (Bronze)"
     assert fields.get("Next Tier") == said
 

@@ -245,7 +245,7 @@ def _is_with_them(order: Order) -> None:
 async def say_it_was_paid(db: AsyncSession, order: Order, person: User) -> None:
     """The customer says that they paid its advertiser, or the advertiser that they have the gold."""
     if order.gold_with_advertiser:
-        raise HTTPException(409, "Payment already marked as submitted")
+        raise HTTPException(409, "It was said already that this order is paid.")
     if order.hand_over_state != State.TO_COLLECT and not can_say_it_was_paid(order):
         if order.hand_over_state == State.CLOSED and order.payment_rejection_reason:
             raise HTTPException(409, "An admin has looked at the gold of this order already. Tell them with /ticket in Discord.")

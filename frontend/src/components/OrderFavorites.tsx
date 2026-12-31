@@ -35,7 +35,7 @@ function ReorderButton({ favorite }: { favorite: OrderFavorite }) {
 export default function OrderFavorites() {
   const queryClient = useQueryClient()
 
-  const { data, isLoading } = useQuery({
+  const { data } = useQuery({
     queryKey: ['favorites'],
     queryFn: () => customerExperienceApi.getFavorites(),
   })
@@ -49,32 +49,10 @@ export default function OrderFavorites() {
 
   const favorites: OrderFavorite[] = data?.data || []
 
-  if (isLoading) {
-    return (
-      <div className="card p-6 animate-pulse">
-        <div className="h-6 bg-gray-700 rounded w-1/3 mb-4"></div>
-        <div className="space-y-3">
-          <div className="h-16 bg-gray-700 rounded"></div>
-          <div className="h-16 bg-gray-700 rounded"></div>
-        </div>
-      </div>
-    )
-  }
-
-  if (favorites.length === 0) {
-    return (
-      <div className="card p-6 text-center">
-        <div className="text-4xl mb-4">⭐</div>
-        <h3 className="text-lg font-bold mb-2">No Favorites Yet</h3>
-        <p className="text-gray-400 text-sm">
-          Save your order configurations for quick reordering
-        </p>
-      </div>
-    )
-  }
+  if (favorites.length === 0) return null
 
   return (
-    <div className="card p-6">
+    <div className="card p-4 sm:p-6">
       <h3 className="text-lg font-bold mb-4 flex items-center gap-2">
         <span className="text-xl">⭐</span>
         Quick Reorder ({favorites.length})

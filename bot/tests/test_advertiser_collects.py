@@ -59,7 +59,7 @@ IF_THEY_PAID = f"Until {at(UNTIL)} this order was paid to Bruno. If you had paid
 HOW = (
     "1. Trade **100,000g** to **Brunobank-Ragnaros** (EU Horde), the character of Bruno, your advertiser\n"
     "2. Whisper your code `PAY-7F3K9Q2M` during the trade\n"
-    f"3. Press **I Sent the Gold** below, or mark it on {PAGE}\n"
+    f"3. Press **I Sent the Gold** below, or on {PAGE}\n"
     "4. Bruno hands it to an admin, and your order starts then. Pay only this amount, and only to this character"
 )
 
@@ -276,8 +276,8 @@ async def test_nobody_else_says_that_they_had_paid(after, fake_api):
 
 
 @pytest.mark.parametrize("answer, says", [
-    ({"error": "Payment already marked as submitted"}, "Payment already marked as submitted"),
-    (None, f"The server does not answer. Try again, or mark it on {PAGE}."),
+    ({"error": "It was said already that this order is paid."}, "It was said already that this order is paid."),
+    (None, f"The server does not answer. Try again, or press **I Had Already Paid** on {PAGE}."),
 ])
 async def test_it_says_why_it_was_not_saved(answer, says, after):
     assert await after(ALREADY, answer) == says
@@ -609,7 +609,7 @@ async def test_whoever_books_it_says_if_they_collect(book, fake_api):
     fields = embed_fields(await book(True, {**MADE, "hand_over": GOLD}))
 
     (sent,), _ = fake_api.called("create_order")[0]
-    assert sent["advertiser_collects"] is True and "Your Cut" not in fields
+    assert sent["advertiser_collects"] is True and "Commission" not in fields
     assert (fields["Collect"], fields["You Keep"]) == ("100,000g with **Brunobank-Ragnaros** (EU Horde)", "20,000g (20%)")
     assert fields["Hand Over"].startswith("80,000g to an admin, within 24 hours") and f"`/hand-over {NUMBER}`" in fields["Hand Over"]
 
@@ -618,7 +618,7 @@ async def test_an_admin_collects_if_they_say_nothing(book, fake_api):
     fields = embed_fields(await book(False, {**MADE, "hand_over": None}))
 
     (sent,), _ = fake_api.called("create_order")[0]
-    assert sent["advertiser_collects"] is False and fields["Your Cut"] == "20,000g (20%)" and not {"Collect", "You Keep", "Hand Over"} & fields.keys()
+    assert sent["advertiser_collects"] is False and fields["Commission"] == "20,000g (20%)" and not {"Collect", "You Keep", "Hand Over"} & fields.keys()
 
 
 async def test_whoever_may_not_collect_reads_why(book, fake_api):
@@ -628,9 +628,11 @@ async def test_whoever_may_not_collect_reads_why(book, fake_api):
 
 
 async def test_my_orders_say_what_to_do_with_each_one(fake_bot, fake_api, click, seller):  # noqa: F811
-    order = {"service_name": "A raid", "status": "pending", "total_gold": 100_000, "advertiser_cut": 20_000, "commission_rate_display": "20%"}
+    order = {"service_name": "A raid", "status": "pending", "total_gold": 100_000, "advertiser_cut": 20_000, "commission_rate_display": "20%",
+             "commission_state": "not_done", "commission_paid": 0}
     fake_api.responses["get_advertiser_orders"] = [
-        {**order, **_listed("WOW-0002")}, {**order, **_listed("WOW-0003", state="arrived", kept=20_000, before=None)},
+        {**order, **_listed("WOW-0002")},
+        {**order, **_listed("WOW-0003", state="arrived", kept=20_000, before=None), "commission_state": "paid", "commission_paid": 20_000},
         {**order, "order_number": "WOW-0004", "hand_over": None},
     ]
     event = click(seller)
@@ -638,14 +640,14 @@ async def test_my_orders_say_what_to_do_with_each_one(fake_bot, fake_api, click,
     await Advertiser.my_ad_orders.callback(Advertiser(fake_bot), event)
 
     assert [field.value.splitlines()[1:] for field in event.said[0].fields] == [
-        ["Total: 100,000g | Your cut: 20,000g (20%)", f"Hand over 80,000g, before {at(BEFORE)}: `/hand-over WOW-0002`"],
-        ["Total: 100,000g | Your cut: 20,000g (20%)", "Kept 20,000g"], ["Total: 100,000g | Your cut: 20,000g (20%)"],
+        ["Total: 100,000g | Commission: 20,000g (20%) · Not done yet", f"Hand over 80,000g, before {at(BEFORE)}: `/hand-over WOW-0002`"],
+        ["Total: 100,000g | Commission: 20,000g (20%) · Paid", "Kept 20,000g"], ["Total: 100,000g | Commission: 20,000g (20%) · Not done yet"],
     ]
 
 
 async def test_my_earnings_say_what_to_hand_over_and_what_they_owe(fake_bot, fake_api, click, seller):  # noqa: F811
     earnings = {
-        "total_orders": 3, "completed_orders": 1, "total_earnings": 15_000, "pending_earnings": 0, "unpaid": 5_000, "owes": 0, "pay_back_to": None,
+        "total_orders": 3, "completed_orders": 1, "commissions": {"not_done": 0, "waiting": 5_000, "paid": 10_000}, "owes": 0, "pay_back_to": None,
         "to_hand_over": {"gold": 0, "orders": 0}, "current_tier": "Silver", "current_rate_display": "20%", "next_tier": None,
     }
 
@@ -655,9 +657,11 @@ async def test_my_earnings_say_what_to_hand_over_and_what_they_owe(fake_bot, fak
         await Advertiser.ad_earnings.callback(Advertiser(fake_bot), event)
         return embed_fields(event.said[0])
 
-    assert (nothing := await read())["Unpaid"] == "5,000g" and not {"You Owe", "To Hand Over", "What You Owe"} & nothing.keys()
-    fields = await read(unpaid=0, owes=20_000, pay_back_to=VAULT, to_hand_over={"gold": 80_000, "orders": 1})
-    assert (fields["You Owe"], fields["To Hand Over"]) == ("20,000g", "80,000g, 1 order. `/hand-over` says which") and "Unpaid" not in fields
+    assert (nothing := await read())["Waiting to be paid"] == "5,000g" and not {"To Hand Over", "What You Owe"} & nothing.keys()
+    fields = await read(
+        commissions={"not_done": 0, "waiting": 0, "paid": 10_000}, owes=20_000, pay_back_to=VAULT, to_hand_over={"gold": 80_000, "orders": 1},
+    )
+    assert (fields["Waiting to be paid"], fields["To Hand Over"]) == ("0g", "80,000g, 1 order. `/hand-over` says which") and "You Owe" not in fields
     assert fields["What You Owe"].startswith("You owe 20,000g in all.") and "**Goldvault-Draenor**" in fields["What You Owe"]
 
 

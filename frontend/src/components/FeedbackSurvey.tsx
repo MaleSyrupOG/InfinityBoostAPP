@@ -11,9 +11,7 @@ interface FeedbackSurveyProps {
   /** How many boosters did the order. The review counts for all of them. */
   boosters: number
   hasReview?: boolean
-  hasReviewLoaded?: boolean
   onReviewSubmitted?: () => void
-  autoPopup?: boolean
 }
 
 // Animated Star component with smooth transitions
@@ -144,14 +142,11 @@ export default function FeedbackSurvey({
   orderStatus,
   boosters,
   hasReview,
-  hasReviewLoaded = true,
   onReviewSubmitted,
-  autoPopup = true,
 }: FeedbackSurveyProps) {
   const queryClient = useQueryClient()
   const [showModal, setShowModal] = useState(false)
   const [submitted, setSubmitted] = useState(false)
-  const [dismissed, setDismissed] = useState(false)
   const [isEditing, setIsEditing] = useState(false)
 
   const [formData, setFormData] = useState({
@@ -173,21 +168,6 @@ export default function FeedbackSurvey({
     },
     enabled: !!hasReview && orderStatus === 'completed',
   })
-
-  // Auto-popup for completed orders without review (only after has-review check completes)
-  useEffect(() => {
-    if (
-      autoPopup &&
-      orderStatus === 'completed' &&
-      hasReviewLoaded &&
-      !hasReview &&
-      !submitted &&
-      !dismissed
-    ) {
-      const timer = setTimeout(() => setShowModal(true), 800)
-      return () => clearTimeout(timer)
-    }
-  }, [orderStatus, hasReview, hasReviewLoaded, submitted, dismissed, autoPopup])
 
   const submitReview = useMutation({
     mutationFn: (data: CreateReviewData) => customerApi.createReview(data),
@@ -268,9 +248,6 @@ export default function FeedbackSurvey({
   const handleClose = () => {
     setShowModal(false)
     setIsEditing(false)
-    if (!hasReview) {
-      setDismissed(true)
-    }
   }
 
   const isPending = submitReview.isPending || updateReview.isPending
@@ -354,7 +331,7 @@ export default function FeedbackSurvey({
     )
   }
 
-  // Inline prompt (shown when modal is dismissed or not auto-popup)
+  // The card that asks for it. Nothing opens by itself
   if (!showModal && !submitted && !hasReview) {
     return (
       <div className="card p-6">

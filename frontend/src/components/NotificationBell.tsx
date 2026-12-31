@@ -1,16 +1,20 @@
 import { useState, useRef, useEffect } from 'react'
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
+import { keepPreviousData, useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { notificationsApi, Notification } from '../services/api'
 import { Link } from 'react-router'
 import { ROUTES } from '../constants/routes'
 import { orderStatus } from '../utils/status'
 import { showTimes, timeAgo } from '../utils/format'
+import { FailedQuery } from './ui/QueryError'
 
 /** A notice of a change of an order looks like its status, as its message of Discord does. */
 const ofStatus = (status: string) => {
   const { className, icon = '🔔' } = orderStatus(status)
   return { color: className.split(' ')[1], icon }
 }
+
+/** How many are there at first, and how many more each time. The API gives no more than these in one answer. */
+const FIRST = 10, MORE = 20, MOST = 1000
 
 /** The page that a notice opens, and what its link says. */
 function pageOf({ url, order_number }: Notification): [string, string] | null {
@@ -33,6 +37,8 @@ const notificationConfig: Record<string, { color: string; icon: string }> = {
 
 export default function NotificationBell() {
   const [isOpen, setIsOpen] = useState(false)
+  const [shown, setShown] = useState(FIRST)
+  const [isMoreMissing, setIsMoreMissing] = useState(false)
   const dropdownRef = useRef<HTMLDivElement>(null)
   const queryClient = useQueryClient()
 
@@ -54,11 +60,19 @@ export default function NotificationBell() {
     refetchInterval: 30000, // Refetch every 30 seconds
   })
 
-  const { data: notificationsData, isLoading } = useQuery({
-    queryKey: ['notifications'],
-    queryFn: () => notificationsApi.list({ page_size: 10 }),
+  // The ones that are there are one request, and not one for each time that somebody asked for more: each notice that arrives reads them again
+  const notificationsQuery = useQuery({
+    queryKey: ['notifications', shown],
+    queryFn: () => notificationsApi.list({ page_size: shown }),
+    placeholderData: keepPreviousData,
     enabled: isOpen,
   })
+  const { data: notificationsData, isLoading, isLoadingError, isPlaceholderData } = notificationsQuery
+  // More of them could not be read: the ones that were there stay
+  if (isLoadingError && shown > FIRST) {
+    setShown(Math.max(FIRST, shown - MORE))
+    setIsMoreMissing(true)
+  }
 
   const markAsReadMutation = useMutation({
     mutationFn: (id: string) => notificationsApi.markAsRead(id),
@@ -86,6 +100,7 @@ export default function NotificationBell() {
 
   const unreadCount = unreadData?.data?.unread_count || 0
   const notifications: Notification[] = notificationsData?.data?.notifications || []
+  const hasMore = isPlaceholderData || shown < Math.min(notificationsData?.data?.total ?? 0, MOST)
 
   const handleNotificationClick = (notification: Notification) => {
     if (!notification.is_read) {
@@ -142,6 +157,8 @@ export default function NotificationBell() {
           <div className="max-h-[min(24rem,calc(100dvh-13rem))] overflow-y-auto" data-lenis-prevent>
             {isLoading ? (
               <div className="p-4 text-center text-gray-400">Loading...</div>
+            ) : isLoadingError ? (
+              <div className="p-4"><FailedQuery query={notificationsQuery} what="your notifications" /></div>
             ) : notifications.length === 0 ? (
               <div className="p-8 text-center text-gray-400">
                 <svg
@@ -233,19 +250,17 @@ export default function NotificationBell() {
                 )
               })
             )}
-          </div>
-
-          {notifications.length > 0 && (
-            <div className="px-4 py-3 border-t border-gray-700 text-center">
-              <Link
-                to="/dashboard"
-                className="text-sm text-wow-gold hover:underline"
-                onClick={() => setIsOpen(false)}
+            {notifications.length > 0 && hasMore && (
+              <button
+                type="button"
+                onClick={() => { setIsMoreMissing(false); setShown(Math.min(MOST, shown + MORE)) }}
+                disabled={isPlaceholderData}
+                className="w-full min-h-[44px] text-sm text-wow-gold hover:underline disabled:opacity-50"
               >
-                View All in Dashboard
-              </Link>
-            </div>
-          )}
+                {isPlaceholderData ? 'Loading...' : isMoreMissing ? "We couldn't load more. Try again" : 'Show more'}
+              </button>
+            )}
+          </div>
         </div>
       )}
     </div>

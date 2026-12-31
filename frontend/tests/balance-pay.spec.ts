@@ -128,7 +128,7 @@ test('an order from before the rule waits for the staff and asks for no gold', a
 
   await expect(page.getByText(/your balance covers this order/i)).toBeVisible();
   await expect(page.getByText(/How to Pay|Awaiting Quote/)).toHaveCount(0);
-  await expect(page.getByRole('button', { name: 'Mark payment as submitted' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'I Sent the Gold' })).toHaveCount(0);
 });
 
 test('an order that the balance pays whole asks for no gold', async ({ page }) => {

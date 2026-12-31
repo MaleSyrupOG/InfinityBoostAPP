@@ -196,7 +196,7 @@ for (const connection of ['open', 'lost for a moment']) {
       '/orders/lookup/WOW-1': order({ status: 'in_progress', booster_id: 'b-1', gold_paid: 50000, current_step: 'preparing' }),
       '/customer/orders/order-1/progress': () => written,
     });
-    await expect(page.getByText('Order Timeline')).toBeVisible();
+    await expect(page.getByText('Preparing', { exact: true })).toBeVisible();
     await page.waitForLoadState('networkidle');
 
     written = [{ id: 'w-1', message: 'Second boss down', progress_percent: 40, booster_name: 'Bruno', created_at: '2026-12-28T12:00:00' }];
@@ -222,7 +222,8 @@ for (const [before, name, after, shown] of [
     now = order({ status: after, booster_id: now.booster_id });
     await drop(); // and the message with it. An unpaid order is asked for every 15 seconds, which is later than this waits
 
-    await expect(statusOf(page)).toContainText(shown);
+    // One that is cancelled says it under its number, with the reason
+    await expect(after === 'cancelled' ? page.getByText('Order Cancelled', { exact: true }) : statusOf(page)).toContainText(shown);
   });
 }
 

@@ -30,9 +30,7 @@ const AdvertiserLayout = lazy(() => import('./components/advertiser/AdvertiserLa
 const AdvertiserMyOrdersPage = lazy(() => import('./pages/advertiser/MyOrdersPage'))
 const AdvertiserCreateOrderPage = lazy(() => import('./pages/advertiser/CreateOrderPage'))
 const AdvertiserPaymentsPage = lazy(() => import('./pages/advertiser/PaymentsPage'))
-const CommissionPipelinePage = lazy(() => import('./pages/advertiser/CommissionPipelinePage'))
 const TierHistoryPage = lazy(() => import('./pages/advertiser/TierHistoryPage'))
-const CustomerTierHistoryPage = lazy(() => import('./pages/customer/CustomerTierHistoryPage'))
 
 // Booster layout and pages (lazy-loaded, code-split)
 const BoosterLayout = lazy(() => import('./components/booster/BoosterLayout'))
@@ -99,7 +97,8 @@ function App() {
           <Route path="disputes" element={<DisputesPage />} />
           <Route path="settings" element={<Settings />} />
           <Route path="dashboard" element={<Dashboard />} />
-          <Route path="dashboard/tier/history" element={<CustomerTierHistoryPage />} />
+          {/* It opens in the card of the rewards */}
+          <Route path="dashboard/tier/history" element={<Navigate to="/dashboard?section=tier-history" replace />} />
           <Route path="auth/callback" element={<AuthCallback />} />
           <Route path="terms" element={<TermsOfService />} />
           <Route path="privacy" element={<PrivacyPolicy />} />
@@ -125,7 +124,8 @@ function App() {
         <Route path="/advertiser" element={<AdvertiserLayout />}>
           <Route index element={<Navigate to="/advertiser/orders" replace />} />
           <Route path="orders" element={<AdvertiserMyOrdersPage />} />
-          <Route path="commissions" element={<CommissionPipelinePage />} />
+          {/* Each order says its own */}
+          <Route path="commissions" element={<Navigate to="/advertiser/orders?commission=waiting" replace />} />
           <Route path="create" element={<AdvertiserCreateOrderPage />} />
           <Route path="earnings" element={<AdvertiserPaymentsPage />} />
           <Route path="tier/history" element={<TierHistoryPage />} />

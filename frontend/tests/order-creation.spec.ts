@@ -435,12 +435,7 @@ test.describe('Payment verification code display (Story 2.3)', () => {
       });
     });
 
-    await page.goto('/lookup');
-    await page.waitForLoadState('networkidle');
-
-    // Enter order number and search
-    await page.getByPlaceholder(/enter.*order/i).fill('WOW-0099');
-    await page.getByRole('button', { name: /look.*up|search|find/i }).click();
+    await page.goto('/lookup?order=WOW-0099');
 
     // Wait for order to load
     await expect(page.getByText('WOW-0099')).toBeVisible();
@@ -522,11 +517,7 @@ test.describe('Payment submission (Story 2.4)', () => {
   test('payment instructions displayed for pending order', async ({ page }) => {
     await setupOrderLookup(page);
 
-    await page.goto('/lookup');
-    await page.waitForLoadState('networkidle');
-
-    await page.getByPlaceholder(/enter.*order/i).fill('WOW-0100');
-    await page.getByRole('button', { name: /look.*up|search|find/i }).click();
+    await page.goto('/lookup?order=WOW-0100');
 
     await expect(page.getByText('WOW-0100')).toBeVisible();
 
@@ -537,10 +528,10 @@ test.describe('Payment submission (Story 2.4)', () => {
     await expect(page.getByText('80,000g', { exact: true }).first()).toBeVisible();
 
     // Verify the submit button is present
-    await expect(page.getByRole('button', { name: /mark payment as submitted/i })).toBeVisible();
+    await expect(page.getByRole('button', { name: /i sent the gold/i })).toBeVisible();
   });
 
-  test('mark payment submitted button updates UI', async ({ page }) => {
+  test('the button that says that the gold was sent updates UI', async ({ page }) => {
     await setupOrderLookup(page);
 
     // Mock submit-payment endpoint
@@ -556,22 +547,18 @@ test.describe('Payment submission (Story 2.4)', () => {
       });
     });
 
-    await page.goto('/lookup');
-    await page.waitForLoadState('networkidle');
-
-    await page.getByPlaceholder(/enter.*order/i).fill('WOW-0100');
-    await page.getByRole('button', { name: /look.*up|search|find/i }).click();
+    await page.goto('/lookup?order=WOW-0100');
 
     await expect(page.getByText('WOW-0100')).toBeVisible();
 
-    // Click mark payment submitted
-    await page.getByRole('button', { name: /mark payment as submitted/i }).click();
+    // Click it
+    await page.getByRole('button', { name: /i sent the gold/i }).click();
 
     // Confirmation dialog should appear
-    await expect(page.getByText(/are you sure/i)).toBeVisible();
+    await expect(page.getByText(/have you made the trade/i)).toBeVisible();
 
     // Confirm
-    await page.getByRole('button', { name: /yes, i've paid/i }).click();
+    await page.getByRole('button', { name: /yes, i sent it/i }).click();
 
     // After confirmation, should show submitted state
     await expect(page.getByText(/payment submitted/i)).toBeVisible();
@@ -585,11 +572,7 @@ test.describe('Payment submission (Story 2.4)', () => {
     };
     await setupOrderLookup(page, submittedOrder);
 
-    await page.goto('/lookup');
-    await page.waitForLoadState('networkidle');
-
-    await page.getByPlaceholder(/enter.*order/i).fill('WOW-0100');
-    await page.getByRole('button', { name: /look.*up|search|find/i }).click();
+    await page.goto('/lookup?order=WOW-0100');
 
     await expect(page.getByText('WOW-0100')).toBeVisible();
 
@@ -597,7 +580,7 @@ test.describe('Payment submission (Story 2.4)', () => {
     await expect(page.getByText(/payment submitted/i)).toBeVisible();
     await expect(page.locator('p').filter({ hasText: /awaiting admin confirmation/i })).toBeVisible();
 
-    // Mark Payment Submitted button should NOT be visible
-    await expect(page.getByRole('button', { name: /mark payment as submitted/i })).not.toBeVisible();
+    // The button that says it should NOT be visible
+    await expect(page.getByRole('button', { name: /i sent the gold/i })).not.toBeVisible();
   });
 });

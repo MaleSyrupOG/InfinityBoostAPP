@@ -31,6 +31,12 @@ const FROM_DISCORD = 'Bot order update'
 // Why an order was confirmed, if its gold did not say whose it was (payment_confirmation.py). Only the admins get it.
 const WITHOUT_CODE = 'The gold came without the payment code'
 
+/** Why it was cancelled, if somebody said it. */
+export function whyCancelled(history: OrderTransitionHistory[]): string | null {
+  const why = history.find((change) => change.transition_type === 'status' && change.to_value === 'cancelled')?.reason
+  return why && why !== FROM_DISCORD ? why : null
+}
+
 function getTimestamp(
   stage: typeof STAGES[number],
   history: OrderTransitionHistory[],
@@ -111,11 +117,11 @@ export default function OrderProgressTracker({ order, history, compact }: OrderP
   const hadNoCode = history.some((change) => change.to_value === 'confirmed' && change.reason === WITHOUT_CODE)
 
   if (isCancelled) {
-    const why = history.find((change) => change.transition_type === 'status' && change.to_value === 'cancelled')?.reason
+    const why = whyCancelled(history)
     return (
       <div className="rounded-lg bg-red-900/20 border border-red-500/30 p-4 text-center">
         <span className="text-red-400 font-semibold">Order Cancelled</span>
-        {why && why !== FROM_DISCORD && <p className="text-sm text-gray-300 mt-1 break-words">Reason: {why}</p>}
+        {why && <p className="text-sm text-gray-300 mt-1 break-words">Reason: {why}</p>}
       </div>
     )
   }

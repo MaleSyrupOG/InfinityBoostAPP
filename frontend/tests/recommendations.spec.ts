@@ -330,7 +330,6 @@ test.describe('Settings — WoW Roles', () => {
       advertiser_tier: 'bronze',
       total_advertised_gold: 0,
       email_order_updates: true,
-      email_marketing: false,
       wow_roles: ['tank', 'healer'],
       created_at: '2026-01-01T00:00:00',
       updated_at: '2026-03-01T00:00:00',

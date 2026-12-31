@@ -13,6 +13,7 @@ async function lookup(page: Page, boosters: number) {
   await open(page, 'customer', '/lookup?order=WOW-7', { answers: {
     '/orders/lookup/WOW-7': done(boosters), [`/customer/orders/${ORDER.id}/has-review`]: { has_review: false },
   } });
+  await page.getByRole('button', { name: 'Leave a Review' }).click();
   await expect(page.getByRole('heading', { name: 'Leave a Review' })).toBeVisible();
 }
 

@@ -45,7 +45,7 @@ class NotificationListResponse(BaseModel):
 async def list_notifications(
     unread_only: bool = False,
     page: int = Query(1, ge=1),
-    page_size: int = Query(20, ge=1, le=100),
+    page_size: int = Query(20, ge=1, le=1000),  # the bell asks for all the ones that it shows at once, each time that one arrives
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db)
 ):
@@ -73,7 +73,7 @@ async def list_notifications(
     unread_count = unread_result.scalar() or 0
 
     # Paginate
-    query = query.order_by(Notification.created_at.desc())
+    query = query.order_by(Notification.created_at.desc(), Notification.id)
     query = query.offset((page - 1) * page_size).limit(page_size)
 
     result = await db.execute(query)

@@ -1,6 +1,6 @@
 import { counted, formatGold } from '../../utils/format'
 import { useQuery } from '@tanstack/react-query'
-import { Link } from 'react-router'
+import { Link, useLocation } from 'react-router'
 import { advertiserApi } from '../../services/api'
 import { useAuth } from '../../context/AuthContext'
 import TierBadge from './TierBadge'
@@ -8,10 +8,12 @@ import { useTierNotice } from './useTierNotice'
 import { parseDiscordRoles } from '../../utils/discord'
 import { hasRole } from '../../services/api/auth'
 import { ROUTES } from '../../constants/routes'
+import { stateOf } from '../../utils/status'
 
 /** One line in every page of the panel: their tier with what it gives, what they wait for, and what they owe if they owe something. */
 function AdvertiserStatsBar() {
   const { isAuthenticated, user } = useAuth()
+  const { pathname } = useLocation()
 
   const hasAccess = isAuthenticated && (
     hasRole(user, 'advertiser') || hasRole(user, 'admin') ||
@@ -55,8 +57,9 @@ function AdvertiserStatsBar() {
         ) : (
           <span>Loading tier...</span>
         )}
-        {earnings && !owes && (
-          <span>Unpaid <span className="font-medium text-yellow-400">{formatGold(earnings.unpaid ?? 0)}</span></span>
+        {/* My Orders has it with the other two totals */}
+        {earnings && !owes && pathname !== ROUTES.advertiserOrders && (
+          <span>{stateOf('commission', 'waiting').label} <span className="font-medium text-yellow-400">{formatGold(earnings.unpaid ?? 0)}</span></span>
         )}
       </section>
       {debts.length > 0 && (

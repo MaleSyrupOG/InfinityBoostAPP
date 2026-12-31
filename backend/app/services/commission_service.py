@@ -4,6 +4,7 @@ The rate of each tier is in tier_configs and nowhere else: an admin changes it i
 the day it was made, and keeps it whatever changes later.
 """
 
+import enum
 import json
 from collections import Counter
 from datetime import datetime
@@ -150,13 +151,11 @@ async def paid_commissions(db: AsyncSession, *which) -> set[str]:
     return paid
 
 
-async def advertiser_totals(db: AsyncSession, advertiser: User) -> dict[str, int]:
+async def advertiser_totals(db: AsyncSession, advertiser: User) -> dict:
     """What an advertiser has earned, was paid and owes, for the web and for Discord."""
     current_rate_bp = await tier_rate(db, advertiser.advertiser_tier)
-    totals = dict.fromkeys(
-        ("total_orders", "completed_orders", "total_gold_generated", "total_earnings", "pending_earnings"), 0
-    )
-    kept = await _kept(db, AdvertiserPayment.advertiser_id == advertiser.id)
+    totals = dict.fromkeys(("total_orders", "completed_orders", "total_gold_generated"), 0)
+    kept, earned, not_done, had = await _kept(db, AdvertiserPayment.advertiser_id == advertiser.id), 0, 0, 0
     # Stream all rows so lifetime totals include the same period as payments.
     rows = await db.stream(
         select(
@@ -169,12 +168,60 @@ async def advertiser_totals(db: AsyncSession, advertiser: User) -> dict[str, int
         totals["total_gold_generated"] += order.total_gold
         if order.status == OrderStatus.COMPLETED:
             totals["completed_orders"] += 1
-            totals["total_earnings"] += order_commission(order, current_rate_bp)
-        elif order.status in (OrderStatus.IN_PROGRESS, OrderStatus.ROLLING, OrderStatus.CONFIRMED):
-            totals["pending_earnings"] += max(0, order_commission(order, current_rate_bp) - kept.get(order.id, 0))
+            earned += order_commission(order, current_rate_bp)
+        else:
+            commission = order_commission(order, current_rate_bp)
+            theirs = min(kept.get(order.id, 0), commission)
+            not_done += commission - theirs
+            had += theirs
 
     totals["paid_out"] = (await paid_out(db, advertiser.id)).get(advertiser.id, 0)
-    return {**totals, **settled(totals["total_earnings"], totals["paid_out"])}
+    owed = settled(earned, totals["paid_out"])
+    return {**totals, **owed, "commissions": {
+        # The sum of commissions(), by the state of each one. What they have and is the commission of no order is not in it: they owe it
+        CommissionState.NOT_DONE.value: not_done, CommissionState.WAITING.value: owed["unpaid"],
+        CommissionState.PAID.value: max(0, earned - owed["unpaid"]) + had,
+    }}
+
+
+class CommissionState(str, enum.Enum):
+    NOT_DONE = "not_done"  # its order goes on
+    WAITING = "waiting"  # its order is completed, and they have not confirmed its payout
+    PAID = "paid"
+
+
+class Commission(NamedTuple):
+    """What an order gives its advertiser, and what of it they have already."""
+    gold: int
+    paid: int
+    is_done: bool
+
+    @property
+    def state(self) -> CommissionState | None:
+        """None: it gives nothing, because it was cancelled or all of its gold went back."""
+        if self.paid < self.gold:
+            return CommissionState.WAITING if self.is_done else CommissionState.NOT_DONE
+        return CommissionState.PAID if self.gold else None
+
+    def is_in(self, state: CommissionState) -> bool:
+        """One that was paid in part is in two."""
+        return self.paid > 0 if state is CommissionState.PAID else self.state is state
+
+
+async def commissions(db: AsyncSession, advertiser: User) -> dict[UUID, Commission]:
+    """The commission of each order of this advertiser. advertiser_totals has their sums."""
+    current_rate_bp = await tier_rate(db, advertiser.advertiser_tier)
+    # Before what is left of the completed ones: one that ends in between would be completed with nothing left, which is paid
+    orders = (await db.execute(select(
+        Order.id, Order.status, Order.total_gold, Order.gold_paid, Order.advertiser_commission_rate_bp, Order.commission_rate_at_completion,
+    ).where(Order.advertiser_id == advertiser.id))).all()
+    kept = await _kept(db, AdvertiserPayment.advertiser_id == advertiser.id)
+    left = {order.id: gold for order, gold in await waiting_commissions(db, advertiser, sent_counts=False)}
+    found = {}
+    for order in orders:
+        gold, is_done = order_commission(order, current_rate_bp), order.status == OrderStatus.COMPLETED
+        found[order.id] = Commission(gold, gold - left.get(order.id, 0) if is_done else min(kept.get(order.id, 0), gold), is_done)
+    return found
 
 
 def open_commission_filter():
@@ -203,9 +250,10 @@ class PaidBack(NamedTuple):
     order_number: None = None
 
 
-async def waiting_commissions(db: AsyncSession, advertiser: User) -> list[tuple[sa.Row | PaidBack, int]]:
+async def waiting_commissions(db: AsyncSession, advertiser: User, *, sent_counts: bool = True) -> list[tuple[sa.Row | PaidBack, int]]:
     """The completed orders whose whole commission nobody has sent to this advertiser, the oldest first, each one with what is left
     of it. `done_at` is when each one was completed. All of it is what advertiser_totals gives as unpaid, without what is on its way.
+    `sent_counts` false: what is on its way waits too, until they confirm it, and then it is all that is unpaid.
 
     A payout can name all of the orders that wait and be only a part of their gold: it is of the oldest ones that it names. What is
     over, or all of it if it names none, is of the oldest ones that still wait. What they kept of an order, less what they paid back
@@ -222,7 +270,7 @@ async def waiting_commissions(db: AsyncSession, advertiser: User) -> list[tuple[
         sa.func.greatest(AdvertiserPayment.confirmed_at, ended_at).label("since"),
     ).outerjoin(kept_from, kept_from.id == OF_ORDER).where(
         AdvertiserPayment.advertiser_id == advertiser.id, AdvertiserPayment.status != AdvertiserPaymentStatus.CANCELLED.value,
-        sa.or_(AdvertiserPayment.status == AdvertiserPaymentStatus.CONFIRMED.value, AdvertiserPayment.sent_at.is_not(None)),
+        sa.or_(AdvertiserPayment.status == AdvertiserPaymentStatus.CONFIRMED.value, *([AdvertiserPayment.sent_at.is_not(None)] if sent_counts else [])),
         sa.or_(OF_ORDER.is_(None), kept_from.status.in_(ENDED)),
     ))).all()
     current_rate_bp = await tier_rate(db, advertiser.advertiser_tier)

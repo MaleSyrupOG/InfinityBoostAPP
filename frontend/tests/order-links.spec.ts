@@ -110,15 +110,11 @@ test('a booster who cannot open the order of a dispute reads its number', async 
 });
 
 const booked = {
-  id: ID, order_number: NUMBER, service_name: 'Heroic Raid', customer_name: 'Eva', status: 'completed', total_gold: 5000, advertiser_cut: 1000, commission_rate_display: '20%',
+  id: ID, order_number: NUMBER, service_name: 'Heroic Raid', customer_name: 'Eva', status: 'completed', total_gold: 5000, advertiser_cut: 1000, commission_state: 'paid', commission_paid: 1000, commission_rate_display: '20%',
   character_name: 'Thrall', character_realm: 'Illidan', created_at: AT, hand_over: null,
 };
-const commissions = { count: 1, total_commission_gold: 1000, entries: [{
-  order_id: ID, order_number: NUMBER, service_name: 'Heroic Raid', order_gold: 5000, commission_rate_display: '20%', commission_gold: 1000, status: 'completed',
-}] };
-for (const { name, role, path, before } of [
+for (const { name, role, path } of [
   { name: 'My Orders of an advertiser', role: 'advertiser', path: '/advertiser/orders' },
-  { name: 'their Commissions', role: 'advertiser', path: '/advertiser/commissions', before: 'Paid Commissions' },
   { name: 'their Payouts', role: 'advertiser', path: '/advertiser/earnings' },
   { name: 'My Orders of a customer', role: 'customer', path: '/dashboard' },
   { name: 'the disputes of a customer', role: 'customer', path: '/disputes' },
@@ -126,16 +122,11 @@ for (const { name, role, path, before } of [
   test(`the number of an order opens its page in ${name}`, async ({ page }) => {
     await open(page, role, path, { answers: {
       '/advertiser/orders': { orders: [booked], total: 1 }, '/advertiser/earnings': { owes: 0, unpaid: 0, to_hand_over: { gold: 0, orders: 0 } },
-      '/advertiser/commission-pipeline': {
-        current_tier: 'Silver', current_rate_display: '20%', paid: commissions, pending: { ...commissions, count: 0, entries: [] }, confirmed: { ...commissions, count: 0, entries: [] },
-      },
       '/advertiser-payments/my-payments': { total_earned: 0, pending: [], confirmed: [{ ...payout, status: 'confirmed', kind: 'kept', kept_order_number: NUMBER, kept_order_cancelled: true }] },
       '/orders/': { orders: [{ ...ORDER, order_number: NUMBER }], total: 1, page: 1, page_size: 25 },
       '/operations/disputes/my': { disputes: [dispute] },
       [`/orders/lookup/${NUMBER}`]: { ...ORDER, order_number: NUMBER },
     }, before: async () => { await page.route(/:8000\/customer\//, (route) => route.fulfill({ status: 404, json: {} })); } });  // the cards of a customer hide
-    if (before) await page.getByRole('button', { name: before }).click();
-
     await link(page.locator('main')).click();
 
     await expect(page).toHaveURL(`/lookup?order=${NUMBER}`);

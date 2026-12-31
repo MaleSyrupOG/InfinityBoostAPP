@@ -77,6 +77,21 @@ async def test_the_customer_reads_the_words_of_the_web(status, step, reads, colo
     assert " ".join(customer_look(order)) == reads
 
 
+async def test_my_status_says_what_went_back_as_the_page_of_the_order(status_of, make_order):
+    """A dispute gave back a part of an order that goes on: only the web could say it."""
+    given = embed_fields(status_of(make_order(status="in_progress", given_back=20_000)))
+    # The one of a cancelled order has its receipt, which says how much
+    receipt = embed_fields(status_of(make_order(status="cancelled", given_back=80_000, refund={"status": "refunded", "amount": 80_000})))
+
+    # And one that a dispute had given back in part goes back in two times: the rest says the same before it is confirmed and after that
+    rest = [embed_fields(status_of(make_order(status="cancelled", given_back=gold, refund={"status": status, "amount": 60_000})))
+            for status, gold in (("pending", 20_000), ("refunded", 80_000))]
+
+    assert given["Given Back"] == "20,000g" and (receipt["Refund"], "Given Back" in receipt) == ("80,000g", False)
+    assert [(one["Refund"], one["Given Back"]) for one in rest] == [("60,000g", "20,000g")] * 2
+    assert "Given Back" not in embed_fields(status_of(make_order(status="in_progress", given_back=0)))
+
+
 @pytest.mark.parametrize("total_gold, reads, next_steps", [
     (80000, "⏳ Pending Payment", "Wait for payment instructions from staff."),
     (0, "⏳ Pending", "The total is 0g: there is no gold to trade now. An admin will review your order."),
@@ -306,7 +321,7 @@ async def test_my_payouts_promises_what_it_shows(api, fake_bot, booster_member, 
 # ------------------------------------------------------------------------------- whoever is approved, or asks to be one
 
 EARNS = {
-    "total_orders": 0, "completed_orders": 0, "total_earnings": 0, "pending_earnings": 0, "unpaid": 0, "current_tier": "Bronze",
+    "total_orders": 0, "completed_orders": 0, "commissions": {"not_done": 0, "waiting": 0, "paid": 0}, "current_tier": "Bronze",
     "current_rate_display": "17.5%",
     "next_tier": {"name": "Silver", "rate_display": "21%", "how_to_reach": "9 completed orders in 30 days"},
 }

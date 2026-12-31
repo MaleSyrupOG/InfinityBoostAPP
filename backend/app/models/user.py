@@ -90,7 +90,7 @@ class User(Base):
 
     # Email preferences
     email_order_updates: Mapped[bool] = mapped_column(Boolean, default=True)
-    email_marketing: Mapped[bool] = mapped_column(Boolean, default=False)
+    email_marketing: Mapped[bool] = mapped_column(Boolean, default=False)  # what they answered while it was asked. No such email is sent
 
     # Referral system
     referral_code: Mapped[str | None] = mapped_column(

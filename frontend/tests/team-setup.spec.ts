@@ -469,23 +469,29 @@ test.describe('A customer reads that a team does it before paying', () => {
 
 test('An advertiser who sells a bundle says which one, so that the order gets its team', async ({ page }) => {
   const sent = await open(page, '/advertiser/create', { user: { ...CUSTOMER, role: 'advertiser', roles: ['customer', 'advertiser'] } });
-  const what = page.getByRole('combobox').first();
+  const what = page.getByLabel('Service or Bundle (optional)');
   const name = page.getByPlaceholder('e.g., Heroic Raid Clear');
+  const where = async () => {
+    await page.getByLabel('Region *').selectOption('eu');
+    await page.getByLabel('Faction *').selectOption('horde');
+  };
   const book = async () => {
     await page.getByPlaceholder('123456789012345678').fill('123456789012345678');
     await page.locator('form input[required]').nth(1).fill('Thrall');
     await page.locator('form input[required]').nth(2).fill('Illidan');
     await page.locator('form input[type="number"]').fill('700000');
-    await page.getByRole('button', { name: 'Create Order' }).click();
-    await expect(what).toHaveValue('');  // the form is empty again
+    await page.getByRole('button', { name: 'Book Order' }).click();
+    await expect(what).toBeDisabled();  // the form is empty again
   };
 
+  await where();
   await what.selectOption('bundle:bundle-1');
   await expect(what).toHaveValue('bundle:bundle-1');
   await expect(name).toHaveValue('[BUNDLE] Weekly Pack');
   await expect(name).toBeDisabled();
   await book();
 
+  await where();
   await what.selectOption('bundle:bundle-1');
   await what.selectOption('');  // and it can go back to something else
   await name.fill('Heroic Raid Clear');

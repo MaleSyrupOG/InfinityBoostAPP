@@ -151,11 +151,11 @@ async def announce_refused_payment(db: AsyncSession, order: Order, tasks: Backgr
     if order.raid_run_id and (why := await why_not_send_it_again(db, order)):
         todo = why
     elif waits_for_receiver(order):
-        todo = "An admin will tell you which character receives the gold. Send it then, and mark it as sent again."
+        todo = "An admin will tell you which character receives the gold. Send it then, and press I Sent the Gold again."
     else:
         due = f" before {time_mark(order.pay_before)}" if order.pay_before else ""
         to = f" to {order.pay_to_character}-{order.pay_to_realm}" if order.was_collected and order.pay_to_character else ""
-        todo = f"Send it{to} and mark it as sent again{due}."
+        todo = f"Send it{to} and press I Sent the Gold again{due}."
     await notify_person(
         db, await db.get(User, order.customer_id), NotificationType.PROGRESS_UPDATE, "Payment Not Confirmed",
         f"We could not confirm your payment for order {order.order_number}: {order.payment_rejection_reason}. {todo}",

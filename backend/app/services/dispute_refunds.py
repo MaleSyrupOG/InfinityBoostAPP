@@ -8,7 +8,7 @@ from the ledger of the order.
 A seat of a raid run says it by itself: what a dispute decides goes back when its run is closed, and its price goes down with that
 (raid_seats.decide_return).
 """
-from collections import defaultdict
+from collections import Counter, defaultdict
 from collections.abc import Iterable
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -102,6 +102,22 @@ async def gold_to_give(db: AsyncSession, *orders: Order) -> dict[UUID, int]:
         order.id: gold for order in orders if order.id in back
         and (gold := min(max(0, back[order.id].gold - back[order.id].given(None)), order.gold_paid or 0))
     }
+
+
+async def given_back(db: AsyncSession, *orders: Order) -> dict[UUID, int]:
+    """The gold of each of these orders that its customer has again, as the ledger says it: of a cancelled one, of a seat or by a dispute. Not
+    what they paid again after that. The gold that arrives for an order that is over is no payment of it: it goes back too."""
+    back, is_over = Counter(), {order.id for order in orders if order.status == OrderStatus.CANCELLED or (
+        order.raid_run_id and order.status == OrderStatus.COMPLETED)}
+    for order_id, kind, gold in await db.execute(
+        select(Transaction.order_id, Transaction.type, Transaction.gold_amount)
+        .where(Transaction.order_id.in_([order.id for order in orders]), Transaction.type != TransactionType.PAYOUT).order_by(Transaction.created_at)
+    ) if orders else ():
+        if kind == TransactionType.REFUND:
+            back[order_id] += gold
+        elif order_id not in is_over:
+            back[order_id] = max(0, back[order_id] - gold)
+    return back
 
 
 async def given_before(db: AsyncSession, dispute: Dispute, gold: int) -> int:

@@ -6,7 +6,7 @@ import { expect, test, type Page } from '@playwright/test';
 const person = (role: string, changes: object = {}) => ({
   id: `${role}-1`, discord_id: '900000000000000002', discord_username: 'Live Person', discord_avatar: null, role, roles: ['customer', role],
   is_owner: role === 'admin', is_guild_member: true, is_banned: false, has_seen_walkthrough: true, email: 'one@example.com', battle_tag: 'One#1234',
-  email_order_updates: true, email_marketing: false, wow_roles: [], ...changes,
+  email_order_updates: true, wow_roles: [], ...changes,
 });
 
 /** `answers` by path, or by method and path. Returns what the page sent. */
@@ -34,11 +34,11 @@ test('an email and a Battle.net tag that are emptied in Settings are saved empty
 
   await expect(page.getByText('Settings saved successfully!')).toBeVisible();
   const [saved] = sent.filter((one) => one.what === 'PATCH /auth/me');
-  expect(saved.body).toEqual({ email: null, battle_tag: null, email_order_updates: true, email_marketing: false });
+  expect(saved.body).toEqual({ email: null, battle_tag: null, email_order_updates: true });
 });
 
 test('Settings waits for what the account has, and does not take off what nobody touched', async ({ page }) => {
-  const mine = person('booster', { battle_tag: null, email_order_updates: false, email_marketing: true, wow_roles: ['healer'] });
+  const mine = person('booster', { battle_tag: null, email_order_updates: false, wow_roles: ['healer'] });
   const sent = await open(page, 'booster', '/', { '/auth/me': mine });
   let answer = () => {};
   const asked = new Promise<void>((resolve) => { answer = resolve; });
@@ -60,7 +60,7 @@ test('Settings waits for what the account has, and does not take off what nobody
 
   await expect(page.getByText('Settings saved successfully!')).toBeVisible();
   const [saved] = sent.filter((one) => one.what === 'PATCH /auth/me');
-  expect(saved.body).toEqual({ email: 'one@example.com', battle_tag: 'One#1234', email_order_updates: false, email_marketing: true, wow_roles: ['healer'] });
+  expect(saved.body).toEqual({ email: 'one@example.com', battle_tag: 'One#1234', email_order_updates: false, wow_roles: ['healer'] });
 });
 
 // ------------------------------------------------------------------------------------------------ deleting somebody

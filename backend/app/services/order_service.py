@@ -73,7 +73,7 @@ async def given_before(
     order = await made_before(db, order_id, discord_id)
     if not order:
         return None
-    whose, where = ("The", "among the orders") if booked else ("Your", "in your dashboard")
+    whose, where = ("The", "among the orders") if booked else ("Your", "in My Orders")
     waits = order.status in (OrderStatus.CONFIRMED, OrderStatus.ROLLING) and (starts_paid or not order.gold_paid)
     if order.status != OrderStatus.PENDING and not waits:
         raise HTTPException(

@@ -44,7 +44,6 @@ class UserSelfUpdate(BaseModel):
     battle_tag: str | None = Field(None, max_length=50)
     email: str | None = Field(None, max_length=254)
     email_order_updates: bool | None = None
-    email_marketing: bool | None = None
     wow_roles: list[str] | None = None
 
     @field_validator("battle_tag", "email")
@@ -83,7 +82,6 @@ class AdminUserUpdate(BaseModel):
     is_available: bool = None
     advertiser_tier: AdvertiserTier = None
     email_order_updates: bool = None
-    email_marketing: bool = None
     wow_roles: list[str] | None = None
     specialties: ChosenSpecialties = None
 
@@ -149,7 +147,6 @@ class UserResponse(UserBase):
     advertiser_tier: AdvertiserTier = AdvertiserTier.BRONZE
     total_advertised_gold: int = 0
     email_order_updates: bool = True
-    email_marketing: bool = False
     roles: list[str] | None = None
     wow_roles: list[str] | None = None
     said_specialties: list[str] | None = None  # what they boost. None: nobody has asked them yet

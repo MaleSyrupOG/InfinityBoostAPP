@@ -41,13 +41,12 @@ async def test_it_is_the_tier_of_the_page_of_the_customer(
 
     page = (await web(who, "GET", "/customer/tier")).json()
     assert (shown["tier"], shown["discount"], shown["orders_left"]) == (tier, discount, left)
-    assert (shown["tier"], shown["color"], shown["discount"], shown["next_tier"], shown["progress"]) == (
+    assert (shown["tier"], shown["color"], shown["discount"], shown["next_tier"], shown["progress"], shown["orders_left"]) == (
         page["current_tier_display"], page["current_color"], page["current_discount"], page["next_tier_display"],
-        page["orders_progress_pct"],
+        page["orders_progress_pct"], page["orders_left"],
     )
-    stats = (await web(who, "GET", "/customer/stats")).json()
     assert (shown["total_orders"], shown["completed_orders"], shown["total_gold_spent"]) == (
-        stats["total_orders"], stats["completed_orders"], stats["total_gold_spent"],
+        page["total_orders"], page["completed_orders"], page["total_gold_spent"],
     ) == (completed + 1, completed, completed * 9_000_000)
 
 

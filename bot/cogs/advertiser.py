@@ -178,7 +178,7 @@ class BookOrderModal(discord.ui.Modal, title="Book Order for Customer"):
                           f"{result['order_number']}` says how, and with which code",
                 )
             elif cut:
-                embed.add_field(name="Your Cut", value=cut, inline=True)
+                embed.add_field(name="Commission", value=cut, inline=True)
             embed.add_field(name="Customer ID", value=self.customer_discord_id.value, inline=True)
             embed.add_field(name="Service", value=as_text(self.service_description.value, 100), inline=False)
             embed.add_field(name="Character", value=as_text(f"{character_name} - {character_realm} ({region.upper()}/{faction.capitalize()})"), inline=False)
@@ -260,15 +260,19 @@ class Advertiser(BaseCog):
             cut = f"{order['advertiser_cut']:,}g"
             if order["status"] != "cancelled":
                 cut += f" ({order['commission_rate_display']})"
+            if state := looks.COMMISSION.get(order["commission_state"]):
+                kept = (order.get("hand_over") or {}).get("kept")  # said in its own line
+                is_part = 0 < order["commission_paid"] < order["advertiser_cut"] and not kept
+                cut += f" · {state}" + (f", and {order['commission_paid']:,}g of it is paid" if is_part else "")
             to_do = in_a_list(order)
             embed.add_field(
                 name=f"{looks.of(order['status']).icon} {order['order_number']}",
                 value=f"**{as_text(order['service_name'], 50)}**\n"
-                      f"Total: {order.get('total_gold', 0):,}g | Your cut: {cut}" + (f"\n{to_do}" if to_do else ""),
+                      f"Total: {order.get('total_gold', 0):,}g | Commission: {cut}" + (f"\n{to_do}" if to_do else ""),
                 inline=False
             )
 
-        embed.set_footer(text="Use the web dashboard for full details")
+        embed.set_footer(text="All of them are in My Orders, on the website")
         await interaction.followup.send(embed=embed, ephemeral=True)
 
     @app_commands.command(name="ad-earnings", description="View your advertiser earnings (Advertiser only)")
@@ -303,10 +307,9 @@ class Advertiser(BaseCog):
         embed.add_field(name="Completed", value=str(earnings.get("completed_orders", 0)), inline=True)
         embed.add_field(name="\u200b", value="\u200b", inline=True)  # spacer
 
-        embed.add_field(name="Total Earnings", value=f"{earnings.get('total_earnings', 0):,}g", inline=True)
-        embed.add_field(name="Pending", value=f"{earnings.get('pending_earnings', 0):,}g", inline=True)
+        for state, name in looks.COMMISSION.items():
+            embed.add_field(name=name, value=f"{earnings['commissions'][state]:,}g", inline=True)
         owes, theirs = earnings.get("owes", 0), earnings.get("to_hand_over") or {"gold": 0, "orders": 0}
-        embed.add_field(name="You Owe" if owes else "Unpaid", value=f"{owes or earnings.get('unpaid', 0):,}g", inline=True)
         if theirs["orders"]:
             embed.add_field(
                 name="To Hand Over", inline=False,

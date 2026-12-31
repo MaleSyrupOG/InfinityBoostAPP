@@ -41,19 +41,22 @@ async function open(page: Page, { refuse }: { refuse?: string } = {}) {
 
 const field = (page: Page, label: string) => page.locator('div').filter({ has: page.locator(`> label:text-is("${label}")`) }).locator('input, select').first();
 const what = (page: Page) => field(page, 'Service or Bundle (optional)');
-const region = (page: Page) => field(page, 'Region');
+const region = (page: Page) => field(page, 'Region *');
 const gold = (page: Page) => field(page, 'Total Gold *');
 const name = (page: Page) => field(page, 'Custom Service Name');
 const offered = async (page: Page) => (await what(page).locator('optgroup[label=Bundles] option').allTextContents()).map((text) => text.trim());
 
 async function fillCustomer(page: Page) {
   await field(page, 'Customer Discord ID *').fill('900000000000000555');
+  await region(page).selectOption('eu');
+  await field(page, 'Faction *').selectOption('horde');
   await field(page, 'Character Name *').fill('Thrall');
   await field(page, 'Realm *').fill('Illidan');
 }
 
 test('only the bundles that are sold in the region are offered', async ({ page }) => {
   await open(page);
+  await region(page).selectOption('eu');
   await expect.poll(() => offered(page)).toEqual(['Weekly Pack (120,000g)']);
 
   await region(page).selectOption('kr');
@@ -66,21 +69,22 @@ test('changing the region takes off a bundle that is not sold there', async ({ p
   await fillCustomer(page);
   await what(page).selectOption('bundle:Weekly Pack');
   await expect(gold(page)).toHaveValue('120000');
+  await gold(page).fill('115000');
 
   await region(page).selectOption('us');  // it is sold here: the price is the one they agreed
   await expect.poll(() => offered(page)).toEqual(['Weekly Pack (108,000g)']);
   await expect(what(page)).toHaveValue('bundle:Weekly Pack');
-  await expect(gold(page)).toHaveValue('120000');
+  await expect(gold(page)).toHaveValue('115000');
 
   await region(page).selectOption('tw');
 
   await expect(page.getByText('Weekly Pack is not for sale in TW')).toBeVisible();
   await expect(what(page)).toHaveValue('');
   await expect(name(page)).toHaveValue('');
-  await expect(gold(page)).toHaveValue('0');
+  await expect(gold(page)).toHaveValue('');
 
   await what(page).selectOption('bundle:Asia Pack');
-  await page.getByRole('button', { name: 'Create Order' }).click();
+  await page.getByRole('button', { name: 'Book Order' }).click();
   await expect(page.getByText('Order created successfully!')).toBeVisible();
   expect(sent.map(({ bundle_id, service_name, region, total_gold }) => [bundle_id, service_name, region, total_gold])).toEqual([
     ['Asia Pack', '[BUNDLE] Asia Pack', 'tw', 90000],
@@ -103,7 +107,7 @@ test('a bundle that was sold out meanwhile is no longer offered', async ({ page 
   await open(page, { refuse: 'This bundle is sold out' });
   await fillCustomer(page);
   await what(page).selectOption('bundle:Weekly Pack');
-  await page.getByRole('button', { name: 'Create Order' }).click();
+  await page.getByRole('button', { name: 'Book Order' }).click();
 
   await expect(page.getByText('This bundle is sold out')).toBeVisible();
   await expect.poll(() => offered(page)).toEqual([]);

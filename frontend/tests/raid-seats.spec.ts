@@ -280,9 +280,9 @@ test('who had made the trade before they read that they had to wait can still sa
   await expect(page.getByText('How to Pay:')).toHaveCount(0);
 
   await page.getByRole('button', { name: 'I had sent it already' }).click();
-  await expect(page.getByRole('alertdialog')).toContainText("Are you sure you've completed the gold trade in-game?");
+  await expect(page.getByRole('alertdialog')).toContainText('Have you made the trade for order WOW-0042 in the game?');
   expect(sent).toEqual([]);
-  await page.getByRole('button', { name: "Yes, I've Paid" }).click();
+  await page.getByRole('button', { name: 'Yes, I Sent It' }).click();
 
   await expect(page.getByText('Payment Submitted')).toBeVisible();
   await expect(page.getByRole('button', { name: 'I had sent it already' })).toHaveCount(0);
@@ -300,14 +300,14 @@ test('a payment that is said after the sales closed is not taken as said', async
   const why = 'The sales of RUN-12 are closed, so do not send the gold. If you sent it already, tell an admin in your ticket: it goes back to you';
   const answers: Record<string, unknown> = { 'POST /orders/o-1/submit-payment': refused(why) };
   await open(page, '/lookup?order=WOW-0042', answers);
-  await page.getByRole('button', { name: 'Mark payment as submitted' }).click();
+  await page.getByRole('button', { name: 'I Sent the Gold' }).click();
   answers['/orders/lookup/WOW-0042'] = { ...ORDER, status: 'cancelled', seat: { ...SEAT, can_cancel: false, can_pay: false } };
 
-  await page.getByRole('button', { name: "Yes, I've Paid" }).click();
+  await page.getByRole('button', { name: 'Yes, I Sent It' }).click();
 
   await expect(page.getByRole('region', { name: 'Your seat' })).toContainText('This seat is cancelled.'); // it is read again at once
   await expect(page.getByText(why)).toBeVisible();
-  await expect(page.getByText('already been marked')).toHaveCount(0);
+  await expect(page.getByText('You said it already')).toHaveCount(0);
 });
 
 test('nobody is asked for the rest of a seat once its sales are closed', async ({ page }) => {
@@ -323,7 +323,6 @@ test('the dashboard reads the seat again when its run changes', async ({ page })
   const list = (seat: object, status = 'confirmed') => ({ orders: [{ ...ORDER, status, gold_paid: 1200000, seat: { ...SEAT, ...seat } }], total: 1, page: 1, page_size: 10 });
   const answers: Record<string, unknown> = {
     '/orders/': list({}),
-    '/customer/stats': { total_orders: 1, completed_orders: 0, average_rating_given: null, total_gold_spent: 0, member_since: '2026-01-01T00:00:00' },
   };
   await open(page, '/dashboard', answers);
   const row = page.getByRole('row', { name: /WOW-0042/ });
@@ -340,7 +339,6 @@ test('the dashboard says the seat, its date and its limit, and does not sell it 
   const done = { ...ORDER, id: 'o-2', order_number: 'WOW-0040', status: 'completed', seat: { ...SEAT, can_cancel: false, run_status: 'completed' } };
   await open(page, '/dashboard', {
     '/orders/': { orders: [{ ...ORDER, status: 'confirmed', gold_paid: 1200000 }, done], total: 2, page: 1, page_size: 10 },
-    '/customer/stats': { total_orders: 2, completed_orders: 1, average_rating_given: null, total_gold_spent: 0, member_since: '2026-01-01T00:00:00' },
   });
   const row = page.getByRole('row', { name: /WOW-0042/ });
 

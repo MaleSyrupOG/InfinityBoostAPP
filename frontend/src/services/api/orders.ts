@@ -103,6 +103,8 @@ export interface Order {
   paid_with_balance: boolean
   gold_paid: number
   refund?: Refund | null
+  /** Gold that its customer has again. Only their list and the page of the order have it. */
+  given_back?: number | null
   /** What a dispute gave back in gold and nobody has written down as given. Only the page of an order has it, for the admins. */
   gold_to_give?: number
   selected_options: Record<string, unknown> | null

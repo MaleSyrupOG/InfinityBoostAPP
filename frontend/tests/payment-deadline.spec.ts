@@ -73,8 +73,8 @@ test('it goes away when the customer marks the payment as sent', async ({ page }
   await lookup(page, ORDER);
   await expect(promise(page)).toBeVisible();
 
-  await page.getByRole('button', { name: 'Mark payment as submitted' }).click();
-  await page.getByRole('button', { name: "Yes, I've Paid" }).click();
+  await page.getByRole('button', { name: 'I Sent the Gold' }).click();
+  await page.getByRole('button', { name: 'Yes, I Sent It' }).click();
 
   await expect(page.getByText('Payment Submitted', { exact: true })).toBeVisible();
   await expect(promise(page)).toHaveCount(0);
@@ -95,8 +95,8 @@ test('a refresh that was on its way does not undo the payment', async ({ page })
   const asked = page.waitForRequest('**/orders/lookup/**');
   await page.clock.fastForward(16000);
   await asked;
-  await page.getByRole('button', { name: 'Mark payment as submitted' }).click();
-  await page.getByRole('button', { name: "Yes, I've Paid" }).click();
+  await page.getByRole('button', { name: 'I Sent the Gold' }).click();
+  await page.getByRole('button', { name: 'Yes, I Sent It' }).click();
   await expect(page.getByText('Payment Submitted', { exact: true })).toBeVisible();
 
   const answered = page.waitForResponse('**/orders/lookup/**');
@@ -127,8 +127,8 @@ for (const heard of [true, false]) {
 
     await expect(page.getByText('How to Pay:')).toHaveCount(0);
     await expect(promise(page)).toHaveCount(0);
-    await expect(page.getByRole('button', { name: 'Mark payment as submitted' })).toHaveCount(0);
-    await expect(page.getByText('Cancelled', { exact: true }).first()).toBeVisible();
+    await expect(page.getByRole('button', { name: 'I Sent the Gold' })).toHaveCount(0);
+    await expect(page.getByText('Order Cancelled', { exact: true })).toBeVisible();
     await expect(page.getByText(`Reason: ${reason}`)).toBeVisible();
   });
 }
