@@ -22,7 +22,7 @@ from app.models.marketing import AdvertiserTier, CustomerLoyaltyTier, CustomerMi
 from app.models.order import OrderStatus
 from app.models.user import User, UserRole
 from app.routers.admin.milestones import _retroactive_milestone_award
-from app.services import tier_service
+from app.services import customer_tier_service, tier_service
 from tests.test_discord_assign import FINISHERS, _finish
 from tests.test_friend_reward import account, bought, web  # noqa: F401  fixtures
 from tests.test_rates_and_rewards import saved  # noqa: F401  the tiers and the milestones as the migrations save them
@@ -93,8 +93,8 @@ async def test_an_order_that_is_completed_gives_them(
     assert await db_session.scalar(select(User.loyalty_balance).where(User.id == who.id)) == (500 if gold == 10_000 else 0)
 
 
-async def test_an_admin_who_asks_for_it_and_one_who_changes_a_milestone_count_the_same(
-    account, bought, admin_client, tier_of, milestones_of, db_session, saved,  # noqa: F811
+async def test_who_looks_at_the_tier_and_an_admin_who_changes_a_milestone_count_the_same(
+    account, bought, milestones_of, db_session, saved,  # noqa: F811
 ):
     small, enough = await account("Small"), await account("Enough")
     for _ in range(5):
@@ -102,8 +102,7 @@ async def test_an_admin_who_asks_for_it_and_one_who_changes_a_milestone_count_th
         await bought(enough, 10_000, **DONE)
 
     for who, tier in ((small, "bronze"), (enough, "silver")):
-        asked = (await admin_client.post(f"/admin/loyalty-tiers/evaluate/{who.id}")).json()
-        assert (asked["evaluated_tier"], await tier_of(who)) == (tier, tier)
+        assert await customer_tier_service.evaluate_customer_loyalty(db_session, who.id) == tier
 
     @asynccontextmanager
     async def this_session():
@@ -189,9 +188,8 @@ async def test_an_advertiser_keeps_the_tier_that_they_have(account, seller, boug
     await db_session.commit()
 
     await _finish("web", await bought(await account("Buyer"), 5_000, advertiser_id=seller.id), admin_client, bot_client)
-    asked = (await admin_client.post(f"/admin/tiers/evaluate/{seller.id}")).json()
 
-    assert (asked["current_tier"], asked["evaluated_tier"], asked["changed"]) == ("gold", "bronze", False)
+    assert await tier_service.evaluate_advertiser(db_session, seller.id) == AdvertiserTier.BRONZE
     assert await db_session.scalar(select(User.advertiser_tier).where(User.id == seller.id)) == "gold"
 
 

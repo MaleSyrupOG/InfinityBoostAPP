@@ -12,6 +12,7 @@ x-settings: &settings
   REDIS_URL: redis://:${IB_LOCAL_CACHE:?Use local/manage.py}@redis:6379/0
   BOT_WEBHOOK_URL: http://bot:8080
   FRONTEND_URL: http://127.0.0.1:13000
+  VITE_API_URL: /api
   OWNER_DISCORD_ID: &owner "900000000000000004"  # Local Admin (demo_profiles.py)
   GROUP_ROLL_SECONDS: "600"
   SOLO_ROLL_SECONDS: "${IB_SOLO_ROLL_SECONDS:-60}"

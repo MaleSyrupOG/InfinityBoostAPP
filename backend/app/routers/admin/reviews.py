@@ -16,6 +16,7 @@ from app.models.customer import Review
 from app.permissions import require_permission, MANAGE_ORDERS
 from app.services.audit_service import log_audit_event
 from app.services.booster_stats import forget_reviews_of, refresh_average_ratings
+from app.services.operations_service import about_them
 
 router = APIRouter()
 
@@ -50,7 +51,7 @@ async def list_all_reviews(
     result = await db.execute(query)
     reviews = result.scalars().all()
 
-    stats = await _stats(db)
+    stats, did = await _stats(db), await about_them(db, admin, *(review.order_id for review in reviews))
     review_list = []
     for review in reviews:
         # All data already loaded via selectinload - no extra queries!
@@ -79,6 +80,7 @@ async def list_all_reviews(
             "comment": review.comment,
             "is_public": review.is_public,
             "hidden": _hidden(review),
+            "is_about_them": review.order_id in did,  # another admin hides it
             "created_at": review.created_at.isoformat(),
             "updated_at": review.updated_at.isoformat() if review.updated_at else None,
         })
@@ -103,6 +105,8 @@ async def set_hidden(
     )
     if not review:
         raise HTTPException(status_code=404, detail="Review not found")
+    if await about_them(db, admin, review.order_id):
+        raise HTTPException(403, "You did this order, or led it, so another admin hides its review or shows it again.")
 
     # Another admin can have done it while this one looked at the list: it keeps who did it, and has one line
     boosters = []

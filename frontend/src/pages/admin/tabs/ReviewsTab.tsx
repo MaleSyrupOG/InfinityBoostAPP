@@ -244,7 +244,9 @@ export default function ReviewsTab() {
         onClose={() => setOpenId(null)}
         title="Review Detail"
         width="lg"
-        footer={(
+        footer={selectedReview?.is_about_them ? (
+          <p className="text-sm text-gray-400">You did this order, or led it, so another admin hides its review or shows it again.</p>
+        ) : (
           <button type="button" onClick={() => setIsAsking(true)} className={`${isHidden ? 'btn-primary' : 'btn-secondary'} w-full text-sm`}>
             {change}
           </button>

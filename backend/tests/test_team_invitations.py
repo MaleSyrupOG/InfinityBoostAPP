@@ -303,7 +303,7 @@ async def test_the_role_of_the_leader_is_not_free(side, build, invite, bot_clien
 
 
 async def test_a_full_team_misses_no_role(
-    build, invited, bot_client, admin_client, as_user, db_session, booster_user, person,
+    build, invited, bot_client, as_user, db_session, booster_user, person,
 ):
     order = await build(roles=FIVE, leads_as="mdps")
     for name, role in (("T", "tank"), ("H", "healer"), ("M", "mdps"), ("R", "rdps")):
@@ -312,13 +312,9 @@ async def test_a_full_team_misses_no_role(
 
     team = await _ok(as_user(booster_user).get(f"/orders/{order.id}/team"))
     group = await _ok(bot_client.get(f"/bot/orders/{order.order_number}/group"))
-    page = await _ok(admin_client.get(f"/admin/orders/{order.id}/boosters"))
 
     assert team["status"] == group["assembly_status"] == "ready"
     assert team["free"] == group["free_roles"] == {}
-    assert {role: (e["required"], e["filled"]) for role, e in page["role_breakdown"].items()} == {
-        role: (places, places) for role, places in FIVE.items()
-    }
     # The export for the game has no use for "lead".
     exported = await _ok(bot_client.get(
         f"/bot/orders/{order.order_number}/export", params={"discord_id": booster_user.discord_id},

@@ -627,34 +627,6 @@ class TestDualWriteAPI:
         assert order.assembly_timeout_at is not None
         assert order.assembly_timeout_at > before
 
-    async def test_get_order_boosters(
-        self, admin_client, db_session, customer_user, booster_user, test_service
-    ):
-        """GET /admin/orders/{id}/boosters returns boosters with filled/remaining slots."""
-        order = await _create_test_order(
-            db_session, customer_user.id, test_service.id,
-            status=OrderStatus.IN_PROGRESS,
-            booster_id=booster_user.id,
-            required_boosters=1,
-        )
-        await _create_test_order_booster(
-            db_session, order.id, booster_user.id,
-            role=BoosterRole.LEAD, status=OrderBoosterStatus.ACTIVE
-        )
-        await db_session.commit()
-
-        resp = await admin_client.get(f"/admin/orders/{order.id}/boosters")
-        assert resp.status_code == 200, resp.text
-        body = resp.json()
-
-        assert body["order_id"] == str(order.id)
-        assert body["required_boosters"] == 1
-        assert body["filled_slots"] == 1
-        assert body["remaining_slots"] == 0
-        assert len(body["boosters"]) == 1
-        assert body["boosters"][0]["role"] == "lead"
-        assert body["boosters"][0]["status"] == "active"
-
     async def test_order_completion_cascades_to_order_boosters(
         self, admin_client, db_session, customer_user, booster_user, test_service
     ):
@@ -1053,83 +1025,6 @@ class TestAssemblyStateTracking:
         await db_session.flush()
         return user
 
-    async def test_assembly_state_includes_role_breakdown(
-        self, admin_client, db_session, customer_user, booster_user, test_service
-    ):
-        """GET /admin/orders/{id}/boosters returns role_breakdown with required/filled per role."""
-        role_template = {"tank": 1, "healer": 1, "mdps": 2}
-        order = await self._create_multi_booster_order_with_template(
-            db_session, customer_user.id, test_service.id,
-            required_boosters=4, role_template=role_template,
-        )
-
-        # Add a tank booster (ACCEPTED)
-        tank_booster = await self._create_booster_user(db_session, "tank")
-        await _create_test_order_booster(
-            db_session, order.id, tank_booster.id,
-            role=BoosterRole.TANK, status=OrderBoosterStatus.ACCEPTED,
-        )
-        await db_session.commit()
-
-        resp = await admin_client.get(f"/admin/orders/{order.id}/boosters")
-        assert resp.status_code == 200, resp.text
-        body = resp.json()
-
-        assert body["role_breakdown"] is not None
-        rb = body["role_breakdown"]
-
-        # Tank: 1 required, 1 filled
-        assert rb["tank"]["required"] == 1
-        assert rb["tank"]["filled"] == 1
-        assert len(rb["tank"]["boosters"]) == 1
-
-        # Healer: 1 required, 0 filled
-        assert rb["healer"]["required"] == 1
-        assert rb["healer"]["filled"] == 0
-
-        # MDPS: 2 required, 0 filled
-        assert rb["mdps"]["required"] == 2
-        assert rb["mdps"]["filled"] == 0
-
-    async def test_admin_sees_full_response(
-        self, admin_client, db_session, customer_user, booster_user, test_service
-    ):
-        """Admin response includes all booster details including discord_id and payout."""
-        order = await self._create_multi_booster_order_with_template(
-            db_session, customer_user.id, test_service.id,
-            required_boosters=2, role_template={"tank": 1, "healer": 1},
-        )
-        await _create_test_order_booster(
-            db_session, order.id, booster_user.id,
-            role=BoosterRole.TANK, status=OrderBoosterStatus.ACCEPTED,
-            payout_amount=32500,
-        )
-        other_booster = await self._create_booster_user(db_session, "admin_view")
-        await _create_test_order_booster(
-            db_session, order.id, other_booster.id,
-            role=BoosterRole.HEALER, status=OrderBoosterStatus.ACCEPTED,
-            payout_amount=32500,
-        )
-        await db_session.commit()
-
-        resp = await admin_client.get(f"/admin/orders/{order.id}/boosters")
-        assert resp.status_code == 200, resp.text
-        body = resp.json()
-
-        # Admin sees ALL booster details — no fields are None due to filtering
-        for b in body["boosters"]:
-            assert b["payout_amount"] == 32500
-            # discord_username should be populated (from User relationship)
-            assert b["booster_discord_username"] is not None
-
-        # Verify role_breakdown also shows full details for admin
-        rb = body["role_breakdown"]
-        assert rb is not None
-        for role_name, role_info in rb.items():
-            for sb in role_info["boosters"]:
-                assert sb["payout_amount"] == 32500
-                assert sb["discord_username"] is not None
-
     async def test_auto_transition_assembling_to_ready(
         self, db_session, customer_user, test_service
     ):
@@ -1205,70 +1100,6 @@ class TestAssemblyStateTracking:
             # Both boosters' discord_ids should be in team_members
             assert b1.discord_id in body["team_members"]
             assert b2.discord_id in body["team_members"]
-
-    async def test_role_breakdown_updates_on_acceptance(
-        self, admin_client, db_session, customer_user, test_service
-    ):
-        """Role breakdown reflects correct filled count after booster acceptance."""
-        role_template = {"tank": 1, "healer": 1, "mdps": 2}
-        order = await self._create_multi_booster_order_with_template(
-            db_session, customer_user.id, test_service.id,
-            required_boosters=4, role_template=role_template,
-        )
-
-        # Add 1 tank (ACCEPTED) and 1 mdps (ACCEPTED)
-        tank = await self._create_booster_user(db_session, "rb_tank")
-        await _create_test_order_booster(
-            db_session, order.id, tank.id,
-            role=BoosterRole.TANK, status=OrderBoosterStatus.ACCEPTED,
-        )
-        mdps1 = await self._create_booster_user(db_session, "rb_mdps1")
-        await _create_test_order_booster(
-            db_session, order.id, mdps1.id,
-            role=BoosterRole.MDPS, status=OrderBoosterStatus.ACCEPTED,
-        )
-        # 1 healer still INVITED (not filled)
-        healer = await self._create_booster_user(db_session, "rb_healer")
-        await _create_test_order_booster(
-            db_session, order.id, healer.id,
-            role=BoosterRole.HEALER, status=OrderBoosterStatus.INVITED,
-        )
-        await db_session.commit()
-
-        resp = await admin_client.get(f"/admin/orders/{order.id}/boosters")
-        assert resp.status_code == 200, resp.text
-        body = resp.json()
-
-        rb = body["role_breakdown"]
-        assert rb["tank"]["required"] == 1
-        assert rb["tank"]["filled"] == 1
-        assert rb["healer"]["required"] == 1
-        assert rb["healer"]["filled"] == 0  # INVITED doesn't count as filled
-        assert rb["mdps"]["required"] == 2
-        assert rb["mdps"]["filled"] == 1  # 1 of 2 filled
-
-    async def test_no_role_template_returns_null_breakdown(
-        self, admin_client, db_session, customer_user, booster_user, test_service
-    ):
-        """Orders without role_template_override return role_breakdown=None."""
-        order = await self._create_multi_booster_order_with_template(
-            db_session, customer_user.id, test_service.id,
-            required_boosters=2, role_template=None,
-        )
-        await _create_test_order_booster(
-            db_session, order.id, booster_user.id,
-            role=BoosterRole.TANK, status=OrderBoosterStatus.ACCEPTED,
-        )
-        await db_session.commit()
-
-        resp = await admin_client.get(f"/admin/orders/{order.id}/boosters")
-        assert resp.status_code == 200, resp.text
-        body = resp.json()
-
-        assert body["role_breakdown"] is None
-        assert body["filled_slots"] == 1
-        assert body["remaining_slots"] == 1
-        assert len(body["boosters"]) == 1
 
 
 # ---------------------------------------------------------------------------

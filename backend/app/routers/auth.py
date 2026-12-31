@@ -1,6 +1,7 @@
 import logging
 from datetime import datetime, timezone
 
+import httpx
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from pydantic import BaseModel, Field
@@ -105,7 +106,10 @@ async def discord_callback(
         end_discord_token(discord_access_token)
 
     # Get guild member info to check roles
-    member_data = await get_discord_guild_member(discord_user["id"])
+    try:
+        member_data = await get_discord_guild_member(discord_user["id"])
+    except httpx.HTTPStatusError:  # it cannot say it now: nobody gets in without the server
+        member_data = None
     user_role = determine_user_role(discord_user["id"], member_data)
     user_roles = determine_user_roles(discord_user["id"], member_data)
     discord_roles_json = get_discord_roles_json(member_data)
@@ -219,7 +223,12 @@ async def get_me(
     if recently_synced:
         return UserResponse.model_validate(user)
 
-    member_data = await get_discord_guild_member(user.discord_id)
+    try:
+        member_data = await get_discord_guild_member(user.discord_id)
+    except httpx.HTTPError as e:  # what is saved is what there is, and Discord is asked again in a minute
+        logger.warning("Discord did not say the roles of somebody: %s", type(e).__name__)
+        await redis_client.setex(cache_key, 60, "1")
+        return UserResponse.model_validate(user)
     if member_data is not None:
         new_role = determine_user_role(user.discord_id, member_data)
         new_roles = determine_user_roles(user.discord_id, member_data)

@@ -117,6 +117,18 @@ MOST_REASONS = 20
 NO_SESSIONS = "We cannot check who is signed in right now. Nothing is lost: try again in a minute"
 
 
+def _in_plain_words(error: dict[str, Any]) -> dict[str, Any]:
+    """A list that is too long, as one of our own rules, which the web and Discord show as they are: with its name, because a form has several."""
+    said = error.get("ctx") or {}
+    if error.get("type") != "too_long" or not said.get("actual_length"):
+        return error
+    names = [part.replace("_", " ") for part in error["loc"][1:] if isinstance(part, str)]
+    return {
+        **error, "type": "value_error",
+        "msg": f"Value error, Too many {names[-1] if names else 'at once'}: {said['actual_length']:,}, and {said['max_length']:,} is the most",
+    }
+
+
 def register_exception_handlers(app: FastAPI) -> None:
     """Register global exception handlers on the FastAPI application.
 
@@ -157,7 +169,7 @@ def register_exception_handlers(app: FastAPI) -> None:
         request: Request, exc: RequestValidationError
     ) -> JSONResponse:
         fields: list[dict[str, str]] = []
-        errors = exc.errors()[:MOST_REASONS]
+        errors = [_in_plain_words(err) for err in exc.errors()[:MOST_REASONS]]
         for err in errors:
             loc = err.get("loc", ())
             # Build a dot-separated field path, skipping the first element

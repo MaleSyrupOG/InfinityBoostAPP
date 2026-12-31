@@ -698,8 +698,8 @@ async def test_whoever_takes_no_orders_reads_it_once_and_it_is_no_error(is_avail
 
 async def test_what_was_paid_is_not_what_the_booster_earns(run, admin_api, make_order):  # noqa: F811
     admin_api.answers |= {
-        "/bot/orders/WOW-0001": (200, make_order(status="completed", booster_discord_id="111", booster_earnings=45000)),
-        ("get", "/bot/transactions/WOW-0001"): (200, {"transactions": []}), ("post", "/bot/transactions"): (200, {"transaction_id": "t-1"}),
+        "/bot/orders/WOW-0001": (200, make_order(status="completed", booster_discord_id="111")),
+        ("get", "/bot/transactions/WOW-0001"): (200, {"boosters_earn": 45000, "transactions": []}), ("post", "/bot/transactions"): (200, {"transaction_id": "t-1"}),
         "/bot/orders/WOW-0001/group": (200, {"boosters": []}),
     }
 

@@ -11,13 +11,12 @@ from app.database import get_db
 from app.models.advertiser_application import AdvertiserApplication
 from app.models.booster_application import BoosterApplication, BoosterApplicationStatus
 from app.models.user import User, UserRole
-from app.owner import refuse_to_touch
 from app.schemas.booster_application import (
     BoosterApplicationReview,
     BoosterApplicationResponse,
     BoosterApplicationMessageUpdate
 )
-from app.services.applications import account_of, for_discord, for_the_staff
+from app.services.applications import for_discord, for_the_staff, who_is_approved
 from app.services.auth import has_role, roles_of
 from app.services.bot_webhook import tell_bot
 from app.permissions import discord_admin, discord_permission, require_permission, MANAGE_RECRUITMENT
@@ -127,7 +126,7 @@ async def review_application(
     if application.status in [BoosterApplicationStatus.APPROVED, BoosterApplicationStatus.REJECTED]:
         raise HTTPException(status_code=400, detail="Application has already been reviewed")
     if data.approved:  # it gives them a role
-        refuse_to_touch(application.discord_id, admin)
+        user = await who_is_approved(db, application.discord_id, admin)
 
     # Update application status
     application.status = BoosterApplicationStatus.APPROVED if data.approved else BoosterApplicationStatus.REJECTED
@@ -137,7 +136,6 @@ async def review_application(
 
     # If approved, create or update user as booster
     if data.approved:
-        user = await account_of(db, application.discord_id)
         keeps_theirs = _has_said_since(user)
 
         if user:
@@ -231,7 +229,7 @@ async def review_bot_application(
     if application.status in [BoosterApplicationStatus.APPROVED, BoosterApplicationStatus.REJECTED]:
         raise HTTPException(status_code=400, detail="Application has already been reviewed")
     if data.approved:  # it gives them a role
-        refuse_to_touch(application.discord_id, admin)
+        user = await who_is_approved(db, application.discord_id, admin)
 
     # Update application status
     application.status = BoosterApplicationStatus.APPROVED if data.approved else BoosterApplicationStatus.REJECTED
@@ -241,7 +239,6 @@ async def review_bot_application(
 
     # If approved, create or update user as booster
     if data.approved:
-        user = await account_of(db, application.discord_id)
         keeps_theirs = _has_said_since(user)
 
         if user:

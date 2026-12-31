@@ -35,7 +35,9 @@ def test_what_nobody_called_is_gone():
     gone = {
         "GET /games/{game_id}", "GET /analytics/summary", "POST /admin/me/walkthrough/reset", "DELETE /push/unsubscribe",
         "POST /orders/{order_id}/start-roll", "GET /orders/{order_id}/boosters", "POST /operations/disputes/{dispute_id}/messages",
-        "GET /operations/sla/check/{order_id}",
+        "GET /operations/sla/check/{order_id}", "POST /admin/orders/{order_id}/pay-all", "GET /admin/orders/{order_id}/boosters",
+        "PATCH /admin/order-boosters/{order_booster_id}/payment-status", "POST /admin/tiers/evaluate/{user_id}", "GET /admin/tiers/history",
+        "POST /admin/loyalty-tiers/evaluate/{user_id}", "GET /transactions/{transaction_id}", "POST /services/{service_id}/options",
     }
     there = {f"{method} {route.path}" for route in ROUTES for method in route.methods}
 

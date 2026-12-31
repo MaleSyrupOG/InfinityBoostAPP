@@ -115,6 +115,18 @@ test('what the question says is true of a private one, of a team and of one with
   }
 });
 
+test('who did the order reads that another admin does it, where the button would be', async ({ page }) => {
+  await reviews(page, [review(1, { is_about_them: true }), review(2, { is_about_them: false })]);
+  await row(page, 1).click();
+  await expect(panel(page)).toContainText('You did this order, or led it, so another admin hides its review or shows it again.');
+  await expect(panel(page).getByRole('button', { name: /^(Hide|Show) Review$/ })).toHaveCount(0);
+  await panel(page).getByRole('button', { name: 'Close panel' }).click();
+
+  await row(page, 2).click();
+  await expect(panel(page).getByRole('button', { name: 'Hide Review' })).toBeVisible();
+  await expect(panel(page)).not.toContainText('another admin');
+});
+
 test('a refusal says why, and the review stays as it was', async ({ page }) => {
   await reviews(page, [review(1)], 'Your admin account has no permission to manage orders.');
   await row(page, 1).click();

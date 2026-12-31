@@ -708,7 +708,7 @@ async def test_saying_that_it_is_paid_without_its_gold_counts_the_same(brought, 
 
 
 @pytest.mark.parametrize("when, price, is_written, is_the_owner, gets", [
-    ("once it was confirmed", 200_000, False, False, 0),
+    ("once it was confirmed", 200_000, False, False, 5_000),
     ("once it was confirmed", 200_000, True, False, 10_000),
     ("once it was confirmed", 60_000, False, False, 3_000),
     ("before", 200_000, False, False, 10_000),
@@ -717,7 +717,8 @@ async def test_saying_that_it_is_paid_without_its_gold_counts_the_same(brought, 
 async def test_the_commission_is_not_of_a_price_that_only_they_have_looked_at(
     when, price, is_written, is_the_owner, gets, brought, hers, does, goldie, admin_user, admin_client, booster_user, monkeypatch, db_session,
 ):
-    """Whoever confirms the order looks at its price, and so does who writes down its gold. A lower one gives nobody more."""
+    """Whoever confirms the order looks at its price, and so does who writes down its gold. What they put on top of that gives them nothing, and
+    the rest is theirs. A lower one gives nobody more."""
     leo, theirs = brought
     order = await hers("customer")
     order.customer_id = leo.id
@@ -741,6 +742,57 @@ async def test_the_commission_is_not_of_a_price_that_only_they_have_looked_at(
     await _ok(admin_client.post(f"/orders/{order.id}/complete"))
 
     assert (await _given(db_session, goldie, theirs))[0] == gets
+
+
+@pytest.mark.parametrize("steps, gets", [
+    ([("hers", 200_000), ("hers", 300_000)], 5_000),
+    ([("hers", 60_000), ("hers", 200_000)], 5_000), ([("hers", 10_000), ("hers", 100_000)], 5_000), ([("hers", 200_000), ("hers", 60_000)], 3_000),
+    ([("theirs", 150_000), ("hers", 200_000)], 7_500),
+    ([("hers", 200_000), ("theirs", 250_000)], 12_500), ([("hers", 200_000), ("theirs", 120_000)], 6_000),
+    ([("hers", 200_000), ("gold", 130_000)], 6_500), ([("hers", 200_000), ("gold", 40_000)], 5_000),
+], ids=["twice", "after she lowered it", "back as it was", "and then she lowered it", "after another admin did", "and then another admin did", "and then another admin lowered it",
+        "and a part of its gold came", "and a small part of its gold came"])
+async def test_an_affiliate_who_raises_a_price_has_the_commission_of_what_somebody_else_looked_at(
+    steps, gets, brought, hers, does, goldie, admin_user, admin_client, booster_user, db_session,
+):
+    leo, theirs = brought
+    order = await hers("customer")
+    order.customer_id = leo.id
+    await db_session.commit()
+    await _ok(does(admin_user, order, _button("override-status", status="confirmed", reason="They paid")))
+    for who, gold in steps:
+        await _ok(does(goldie if who == "hers" else admin_user, order, _web(without_code=True, gold_amount=gold) if who == "gold" else (
+            lambda order, who: ("PATCH", f"/bot/orders/{order.order_number}", {"total_gold": gold}))))
+    order.status, order.booster_id = OrderStatus.IN_PROGRESS, booster_user.id
+    await db_session.commit()
+
+    await _ok(admin_client.post(f"/orders/{order.id}/complete"))
+
+    assert (await _given(db_session, goldie, theirs))[0] == gets
+    earning = await db_session.scalar(select(AffiliateEarning))
+    await db_session.refresh(theirs)
+    assert (earning.order_gold * 5 // 100, theirs.total_gold_generated) == (gets, earning.order_gold)  # and their figures count the same gold
+
+
+async def test_a_commission_of_a_part_comes_back_with_all_of_the_gold(brought, hers, does, goldie, admin_user, admin_client, booster_user, db_session):
+    """She raised the price, so it is of what the order was worth before. As the one of any other order, it waits for all that is missing."""
+    leo, theirs = brought
+    order = await hers("customer")
+    order.customer_id = leo.id
+    await db_session.commit()
+    await _ok(does(admin_user, order, _button("override-status", status="confirmed", reason="They paid")))
+    await _ok(does(goldie, order, lambda order, who: ("PATCH", f"/bot/orders/{order.order_number}", {"total_gold": 200_000})))
+    order.status, order.booster_id = OrderStatus.IN_PROGRESS, booster_user.id
+    await db_session.commit()
+    await _ok(admin_client.post(f"/orders/{order.id}/complete"))
+    has = [(await _given(db_session, goldie, theirs))[0]]
+
+    for kind, gold in (("payment", 200_000), ("refund", 200_000), ("payment", 100_000), ("payment", 100_000)):
+        await db_session.refresh(order)
+        await _ok(does(admin_user, order, _web(type=kind, gold_amount=gold, **({"without_code": True} if kind == "payment" else {}))))
+        has.append((await _given(db_session, goldie, theirs))[0])
+
+    assert has == [5_000, 5_000, 0, 0, 5_000]
 
 
 async def test_a_friend_reads_the_part_that_they_did_get(brought, hers, does, goldie, web, admin_user, admin_client, booster_user, db_session):  # noqa: F811

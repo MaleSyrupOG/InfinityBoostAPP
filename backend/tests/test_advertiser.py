@@ -169,7 +169,7 @@ async def test_earnings_uses_bp_math(
 # Story 6.4: Admin Tier Management Endpoints
 # ---------------------------------------------------------------------------
 
-from app.models.marketing import AdvertiserTier
+from app.models.marketing import AdvertiserTier, TierHistory
 
 
 async def _read(admin_client, tier: str) -> dict:
@@ -256,61 +256,6 @@ async def test_admin_update_tier_config_completion_rate_rejected(admin_client, d
     assert resp.json()["detail"] == "Gold cannot ask for a lower completion rate than Silver: 50% is less than 80%"
 
 
-async def test_admin_evaluate_advertiser(admin_client, advertiser_user, db_session):
-    """Manual evaluation returns correct result."""
-    resp = await admin_client.post(f"/admin/tiers/evaluate/{advertiser_user.id}")
-    assert resp.status_code == 200
-    data = resp.json()
-    assert "current_tier" in data
-    assert "evaluated_tier" in data
-    assert "changed" in data
-
-
-async def test_admin_tier_history_paginated(admin_client, advertiser_user, db_session):
-    """History endpoint returns tier changes with pagination metadata."""
-    # Create a tier change so there's at least one entry
-    from app.models.user import User
-    result = await db_session.execute(select(User).where(User.id == advertiser_user.id))
-    user = result.scalar_one()
-    user.advertiser_tier = AdvertiserTier.BRONZE
-    await db_session.commit()
-
-    override_resp = await admin_client.post(
-        f"/admin/tiers/override/{advertiser_user.id}",
-        json={"new_tier": "silver", "reason": "Pagination test"},
-    )
-    assert override_resp.status_code == 200
-
-    # Fetch history (all users)
-    resp = await admin_client.get("/admin/tiers/history")
-    assert resp.status_code == 200
-    data = resp.json()
-    assert "items" in data
-    assert "total_count" in data
-    assert "page" in data
-    assert "page_size" in data
-    assert data["total_count"] >= 1
-    assert len(data["items"]) >= 1
-
-    # Verify entry structure
-    entry = data["items"][0]
-    assert "user_id" in entry
-    assert "user_name" in entry
-    assert "old_tier" in entry
-    assert "new_tier" in entry
-    assert "trigger" in entry
-    assert "created_at" in entry
-
-    # Filter by user_id
-    filtered_resp = await admin_client.get(
-        f"/admin/tiers/history?user_id={advertiser_user.id}"
-    )
-    assert filtered_resp.status_code == 200
-    filtered_data = filtered_resp.json()
-    for item in filtered_data["items"]:
-        assert item["user_id"] == str(advertiser_user.id)
-
-
 async def test_admin_tier_override(admin_client, advertiser_user, db_session):
     """Override sets tier + writes history with ADMIN_OVERRIDE trigger."""
     # Reset advertiser to Bronze first
@@ -335,16 +280,9 @@ async def test_admin_tier_override(admin_client, advertiser_user, db_session):
     assert data["reason"] == "Test override from admin"
 
     # Verify history was written
-    history_resp = await admin_client.get(
-        f"/admin/tiers/history?user_id={advertiser_user.id}"
-    )
-    assert history_resp.status_code == 200
-    history_data = history_resp.json()
-    assert history_data["total_count"] >= 1
-    latest = history_data["items"][0]
-    assert latest["old_tier"] == "bronze"
-    assert latest["new_tier"] == "gold"
-    assert latest["trigger"] == "admin_override"
+    latest = await db_session.scalar(
+        select(TierHistory).where(TierHistory.user_id == advertiser_user.id).order_by(TierHistory.created_at.desc()).limit(1))
+    assert (latest.old_tier, latest.new_tier, latest.trigger) == ("bronze", "gold", "admin_override")
 
 
 # ---------------------------------------------------------------------------

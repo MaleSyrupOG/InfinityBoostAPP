@@ -2,7 +2,7 @@
 
 import logging
 
-from fastapi import APIRouter, Body, Depends, HTTPException
+from fastapi import APIRouter, Depends
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import func, select
 from sqlalchemy.orm import selectinload
@@ -255,25 +255,6 @@ async def get_booster_earnings(
         "orders": earnings,
         "booster_totals": list(booster_totals.values()),
     }
-
-
-@router.patch("/order-boosters/{order_booster_id}/payment-status")
-async def update_booster_payment_status(
-    order_booster_id: UUID,
-    payment_status: str = Body(..., embed=True, max_length=20),
-    admin: User = require_permission(MANAGE_PAYMENTS),
-    db: AsyncSession = Depends(get_db),
-):
-    # Keep a clear conflict response for stale clients with the former shortcuts.
-    raise HTTPException(409, "Use Booster Payouts. A share is paid once its booster confirms the payout.")
-
-
-@router.post("/orders/{order_id}/pay-all")
-async def pay_all_boosters(
-    order_id: UUID,
-    admin: User = require_permission(MANAGE_PAYMENTS),
-):
-    raise HTTPException(409, "Use the payout queue to generate a receipt for each booster.")
 
 
 @router.get("/advertiser-earnings")

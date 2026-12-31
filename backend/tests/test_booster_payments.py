@@ -395,25 +395,17 @@ async def test_expired_code_releases_only_unsent_orders(
         assert (await admin_client.post(path + "/mark-sent")).status_code == 400
 
 
-@pytest.mark.parametrize("path", ["manual", "pay-all", "transactions"])
 async def test_no_direct_payout_bypass(
-    admin_client, customer_user, booster_user, test_service, db_session, path,
+    admin_client, customer_user, booster_user, test_service, db_session,
 ):
     order, ob = await _create_completed_order_with_booster(
         db_session, customer_user.id, booster_user.id, test_service.id,
     )
     await db_session.commit()
-    if path == "manual":
-        result = await admin_client.patch(
-            f"/admin/order-boosters/{ob.id}/payment-status", json={"payment_status": "paid"},
-        )
-    elif path == "pay-all":
-        result = await admin_client.post(f"/admin/orders/{order.id}/pay-all")
-    else:
-        result = await admin_client.post("/" + path, json={
-            "order_id": str(order.id), "type": "payout", "gold_amount": 10000, "arrived_before": 0,
-            "character_received": "Payout", "realm_received": "Silvermoon",
-        })
+    result = await admin_client.post("/transactions", json={
+        "order_id": str(order.id), "type": "payout", "gold_amount": 10000, "arrived_before": 0,
+        "character_received": "Payout", "realm_received": "Silvermoon",
+    })
     assert result.status_code == 409
     await db_session.refresh(ob)
     assert ob.payment_status == OrderPaymentStatus.UNPAID

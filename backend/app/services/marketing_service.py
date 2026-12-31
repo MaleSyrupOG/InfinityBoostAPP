@@ -18,7 +18,7 @@ from app.models.marketing import (
 from app.models.order import Order
 from app.models.service import Service
 from app.models.user import User
-from app.permissions import raised_its_price, said_that_it_was_paid
+from app.permissions import price_others_looked_at, said_that_it_was_paid
 
 
 class MarketingService:
@@ -694,7 +694,7 @@ class MarketingService:
         self, db: AsyncSession, order_id: uuid.UUID, customer_id: uuid.UUID, order_gold: int
     ) -> AffiliateEarning | None:
         """
-        Process affiliate commission when an order is completed.
+        Process affiliate commission when an order is completed. It is a part of what somebody else has said that the order costs.
         Returns the earning record if commission was awarded, None otherwise.
         """
         # Check if customer was referred
@@ -717,7 +717,8 @@ class MarketingService:
         # Check if affiliate is active
         if not affiliate.is_active:
             return None
-        if not await self._may_earn(db, affiliate, await db.get(Order, order_id)):
+        order = await db.get(Order, order_id)
+        if not await self._may_earn(db, affiliate, order):
             return None
 
         # Check if commission already exists for this order
@@ -727,6 +728,7 @@ class MarketingService:
         if existing.scalar_one_or_none():
             return None  # Already processed
 
+        order_gold = min(order_gold, await price_others_looked_at(db, await db.get(User, affiliate.user_id), order))
         affiliate = await self._keep_affiliate(db, affiliate.id)
 
         # Calculate commission
@@ -778,7 +780,8 @@ class MarketingService:
         not for them."""
         taken = select(AffiliateEarning).where(AffiliateEarning.order_id == order.id, AffiliateEarning.status == "cancelled")
         earning = await db.scalar(taken)
-        if not earning or (order.gold_paid or 0) < earning.order_gold:
+        # It can be of a part of the price (price_others_looked_at), and it waits for all of it as any other one
+        if not earning or (order.gold_paid or 0) < max(earning.order_gold, order.total_gold):
             return False
         affiliate = await self._keep_affiliate(db, earning.affiliate_id)
         await db.refresh(earning)  # as in reverse_affiliate_commission: two admins can write the gold down at once
@@ -790,9 +793,8 @@ class MarketingService:
 
     @staticmethod
     async def _may_earn(db: AsyncSession, affiliate: Affiliate, order: Order) -> bool:
-        """Not if they are the admin who said that this order was paid, or how much it costs."""
-        theirs = await db.get(User, affiliate.user_id)
-        return not (await said_that_it_was_paid(db, theirs, order.id) or await raised_its_price(db, theirs, order))
+        """Not if they are the admin who said that this order was paid."""
+        return not await said_that_it_was_paid(db, await db.get(User, affiliate.user_id), order.id)
 
     async def reverse_affiliate_commission(
         self, db: AsyncSession, order_id: uuid.UUID

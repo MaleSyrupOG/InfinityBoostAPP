@@ -25,6 +25,7 @@ from app.services.gold_receivers import place
 from app.validation import is_in_the_game
 
 Kind = Literal["booster", "advertiser"]
+MOST_OPENED = 20  # payouts that a page opens at once, which it copies then for the addon
 
 # What to do with a list, wherever it is copied. The addon does not know where its names are
 HOW_TO_SEND = [

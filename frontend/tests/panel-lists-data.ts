@@ -76,7 +76,7 @@ export const payout = (n: number, more: object = {}) => ({
   created_at: at(n), sent_at: at(n), confirmed_at: at(n), expires_at: '2126-12-31T10:00:00', notes: null, order_numbers: ['WOW-0002'],
   orders: [{ order_number: 'WOW-0002', order_id: uuid(2), run_number: null }], wrong_amount: null, kind: 'payout', kept_order_number: null, kept_order_id: null, ...more,
 });
-const seller = (id: string, name: string, unpaid: number, waiting: number, more: object = {}) => ({
+export const seller = (id: string, name: string, unpaid: number, waiting: number, more: object = {}) => ({
   id, discord_username: name, discord_avatar: null, advertiser_tier: 'silver', is_advertiser: true, is_banned: false, total_earnings: 50000, total_paid: 50000 - unpaid, had: 0, unpaid, owes: 0,
   completed_orders: 3, in_progress_orders: 0, unpaid_order_ids: unpaid ? [uuid(3), uuid(4)] : [], waiting, waiting_order_ids: waiting ? [uuid(4)] : [], ...more,
 });

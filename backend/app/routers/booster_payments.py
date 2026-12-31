@@ -23,7 +23,7 @@ from app.services.auth import ACCOUNT_IS_SUSPENDED, get_current_user, has_role
 from app.permissions import discord_admin, discord_permission, refuse_to_pay_oneself, require_permission, MANAGE_PAYMENTS
 from app.services.audit_service import log_audit_event
 from app.services.bot_webhook import tell_bot
-from app.services.gold_by_mail import ForTheAddon, LeftOut, payouts_by_mail
+from app.services.gold_by_mail import MOST_OPENED, ForTheAddon, LeftOut, payouts_by_mail
 from app.models.audit import AuditAction, AuditLog
 from app.models.user import User
 from app.models.advertiser_payment import AdvertiserPayment
@@ -179,7 +179,7 @@ class PayoutQueueResponse(BaseModel):
 
 
 class BulkInitiateRequest(BaseModel):
-    items: list[InitiatePaymentRequest] = Field(max_length=20)
+    items: list[InitiatePaymentRequest] = Field(max_length=MOST_OPENED)
 
 
 class BulkInitiateResult(BaseModel):
@@ -656,8 +656,12 @@ async def _open_each(
 ) -> list[BulkInitiateResult]:
     """One by one, each one saved before the next: what fails stops none of the others."""
     results: list[BulkInitiateResult] = []
+    there = set(await db.scalars(select(User.id).where(User.id.in_([item.booster_id for item in items]))))
 
     for item in items:
+        if item.booster_id not in there:
+            results.append(BulkInitiateResult(booster_id=item.booster_id, success=False, error="Booster not found"))
+            continue
         try:
             # Release locks per item, so inverse batch order cannot deadlock.
             async with db.begin_nested():

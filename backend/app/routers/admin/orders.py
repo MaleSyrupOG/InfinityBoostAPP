@@ -15,7 +15,7 @@ from app.middleware import _extract_client_ip, whose_address
 from app.models.user import User
 from app.models.order import (
     Order, OrderStatus, ActorType, BoostStep,
-    OrderBooster, OrderBoosterStatus, AssemblyStatus,
+    OrderBooster, AssemblyStatus,
     FORMER_BOOSTER_STATUSES, TransitionType, _utc_now_naive,
 )
 from app.models.service import Service
@@ -24,8 +24,7 @@ from app.models.transaction import Transaction, TransactionType
 from app.schemas.team import OrderTeam
 from app.schemas.transaction import ConfirmPayment
 from app.schemas.order import (
-    OrderBoosterResponse, AssemblyStateResponse,
-    RoleSlotInfo, SlotBoosterInfo, OrderOwnerResponse, OrderDetailResponse,
+    OrderOwnerResponse, OrderDetailResponse,
     RejectPaymentRequest, OverrideStatusRequest, ReassignBoosterRequest,
     PartialCompletionReviewRequest, AdminOrderCreate, AdminOrderResponse,
     ExtendTimeoutRequest,
@@ -814,66 +813,6 @@ async def review_partial_completion(
     )
     refreshed_order = result.scalar_one()
     return OrderDetailResponse.model_validate(refreshed_order)
-
-
-@router.get("/orders/{order_id}/boosters", response_model=AssemblyStateResponse)
-async def get_order_boosters(
-    order_id: UUID,
-    admin: User = require_permission(MANAGE_ORDERS),
-    db: AsyncSession = Depends(get_db),
-):
-    """Get all boosters assigned to a multi-booster order with role breakdown."""
-    result = await db.execute(select(Order).where(Order.id == order_id))
-    order = result.scalar_one_or_none()
-
-    if not order:
-        raise HTTPException(status_code=404, detail="Order not found")
-
-    boosters_result = await db.execute(
-        select(OrderBooster)
-        .options(selectinload(OrderBooster.booster))
-        .where(OrderBooster.order_id == order.id)
-        .order_by(OrderBooster.invited_at)
-    )
-    boosters = list(boosters_result.scalars().all())
-
-    filled_slots = sum(
-        1 for b in boosters
-        if b.status in (OrderBoosterStatus.ACCEPTED, OrderBoosterStatus.ACTIVE)
-    )
-
-    role_breakdown_raw = await _assembly_svc.get_role_breakdown(order, boosters)
-
-    # Admin sees all — no filtering needed
-    role_breakdown_typed: dict[str, RoleSlotInfo] | None = None
-    if role_breakdown_raw is not None:
-        role_breakdown_typed = {}
-        for role_name, info in role_breakdown_raw.items():
-            role_breakdown_typed[role_name] = RoleSlotInfo(
-                required=info["required"],
-                filled=info["filled"],
-                boosters=[
-                    SlotBoosterInfo(
-                        booster_id=sb["booster_id"],
-                        status=sb["status"],
-                        discord_username=sb["discord_username"],
-                        discord_avatar=sb["discord_avatar"],
-                        payout_amount=sb["payout_amount"],
-                    )
-                    for sb in info["boosters"]
-                ],
-            )
-
-    return AssemblyStateResponse(
-        order_id=order.id,
-        order_number=order.order_number,
-        required_boosters=order.required_boosters,
-        assembly_status=order.assembly_status,
-        boosters=[OrderBoosterResponse.model_validate(b) for b in boosters],
-        filled_slots=filled_slots,
-        remaining_slots=max(0, order.required_boosters - filled_slots),
-        role_breakdown=role_breakdown_typed,
-    )
 
 
 def _refuse_unless_assembling(order: Order) -> None:

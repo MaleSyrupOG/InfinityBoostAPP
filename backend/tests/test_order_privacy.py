@@ -9,7 +9,9 @@ from types import SimpleNamespace
 
 import pytest
 import pytest_asyncio
+from sqlalchemy import delete
 
+from app.main import app
 from app.models.audit import AuditAction, AuditLog
 from app.models.order import (
     ActorType, BoosterRole, BoostStep, Faction, Order, OrderBooster, OrderBoosterStatus, OrderStatus, OrderTransitionHistory,
@@ -27,8 +29,8 @@ LEAD_DATA = {"lead-private@example.test", "Lead#2222", "lead-ban-reason"}
 INVITED_DATA = {"invited-private@example.test", "Invited#3333"}
 LEAD_PAY, INVITED_PAY = "31111", "32222"
 EVERYTHING = {CODE, LEAD_PAY, INVITED_PAY} | CUSTOMER_DATA | LEAD_DATA | INVITED_DATA
-# An admin reads the accounts of the members of a team in the users page, not in the order.
-ADMIN_VIEW = EVERYTHING - INVITED_DATA
+# An admin reads the accounts in the users page, for which they need its permission, and not in the order.
+ADMIN_VIEW = {CODE, LEAD_PAY, INVITED_PAY}
 
 
 def _read(text: str) -> set[str]:
@@ -119,6 +121,53 @@ async def test_each_person_reads_only_their_own_private_data(client, order, rout
     assert answer.status_code == 200, answer.text
     assert order.id in answer.text
     assert _read(answer.text) == private
+
+
+@pytest.mark.parametrize("path, body, status", [
+    ("/admin/orders/{id}/reassign", {"reason": "Shift change"}, OrderStatus.IN_PROGRESS),
+    ("/admin/orders/{id}/review-partial-completion", {"decision": "continue", "reason": "Go on"}, OrderStatus.IN_PROGRESS),
+], ids=["another booster", "a part of it"])
+async def test_what_an_admin_does_with_an_order_answers_without_the_accounts(client, db_session, order, path, body, status):
+    order.row.status, order.row.required_boosters, order.lead_place.status = status, 1, OrderBoosterStatus.ACTIVE
+    order.lead_place.payment_status = PaymentStatus.UNPAID
+    other = _user("other", UserRole.BOOSTER, email="invited-private@example.test")
+    db_session.add(other)
+    await db_session.execute(delete(OrderBooster).where(OrderBooster.booster_id == order.people.invited.id))
+    await db_session.execute(delete(Transaction).where(Transaction.order_id == order.row.id, Transaction.type == TransactionType.PAYOUT))
+    await db_session.commit()
+    headers = {"Authorization": f"Bearer {make_token(order.people.admin.discord_id)}"}
+
+    answer = await client.post(path.format(id=order.id), headers=headers, json={**body, **({"new_booster_id": str(other.id)} if "reassign" in path else {})})
+
+    assert answer.status_code == 200, answer.text
+    assert answer.json()["customer"]["discord_username"] == "customer-name"
+    assert not _read(answer.text) & (CUSTOMER_DATA | LEAD_DATA | INVITED_DATA)
+
+
+OF_AN_ACCOUNT = {"email", "battle_tag", "ban_reason"}
+
+
+def _says(schema: dict, named: dict, seen: frozenset = frozenset()) -> set[str]:
+    """What of an account an answer can carry, also inside something else."""
+    if name := schema.get("$ref", "").rpartition("/")[2]:
+        return set() if name in seen else _says(named[name], named, seen | {name})
+    parts = [*schema.get("anyOf", ()), *schema.get("oneOf", ()), *schema.get("allOf", ()), *schema.get("properties", {}).values()]
+    parts += [part for part in (schema.get("items"), schema.get("additionalProperties")) if isinstance(part, dict)]
+    return OF_AN_ACCOUNT & schema.get("properties", {}).keys() | {one for part in parts for one in _says(part, named, seen)}
+
+
+def test_only_the_pages_of_the_accounts_answer_with_them():
+    """Their own account, and the ones that who manages the users reads. The customer of an order reads their own in it."""
+    api = app.openapi()
+    named = {**api["components"]["schemas"], "OrderCustomerDetail": {}}
+    answers = {
+        f"{method.upper()} {path}" for path, methods in api["paths"].items() for method, route in methods.items()
+        for sent in route["responses"].get("200", {}).get("content", {}).values() if _says(sent["schema"], named)
+    }
+
+    assert answers == {
+        "GET /auth/me", "PATCH /auth/me", "POST /auth/discord", "POST /auth/refresh", "GET /admin/users", "PATCH /admin/users/{user_id}",
+    }
 
 
 @pytest.mark.parametrize("who", ["lead", "invited"])

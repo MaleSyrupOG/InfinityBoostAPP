@@ -356,7 +356,10 @@ def end_discord_token(token: str) -> None:
 
 
 async def get_discord_guild_member(user_id: str) -> dict | None:
-    """Get Discord guild member info using the bot token to check roles."""
+    """Get Discord guild member info using the bot token to check roles. None: they are not in the server.
+
+    Raises httpx.HTTPError if Discord does not say it: it does not answer, or it answers that it cannot.
+    """
     if not settings.discord_bot_token or not settings.discord_guild_id:
         return None
 
@@ -365,9 +368,10 @@ async def get_discord_guild_member(user_id: str) -> dict | None:
             f"{DISCORD_API_URL}/guilds/{settings.discord_guild_id}/members/{user_id}",
             headers={"Authorization": f"Bot {settings.discord_bot_token}"}
         )
-        if response.status_code == 200:
-            return response.json()
-        return None
+        if response.status_code == 404:
+            return None
+        response.raise_for_status()
+        return response.json()
 
 
 # Why somebody has to be in the server, as they read it.

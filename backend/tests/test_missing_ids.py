@@ -16,8 +16,9 @@ from sqlalchemy.exc import IntegrityError
 
 from app.config import get_settings
 from app.main import app
+from app.models.customer import SavedCharacter
 from app.models.marketing import Bundle, BundleItem
-from app.models.operations import Dispute, DisputeCategory, ServiceCapacity
+from app.models.operations import Dispute, DisputeCategory
 from app.models.order import OrderStatus
 from app.models.partner import ApiPartner
 from app.models.raid import RaidSignup
@@ -232,7 +233,7 @@ async def test_what_something_else_needs_is_not_deleted_and_it_says_so(admin_cli
     """What points at an account is read from the models. The database is the last one that knows it, whatever they say."""
     from app.services import accounts
 
-    monkeypatch.setattr(accounts, "ONLY_THEIRS", tuple(name for name in accounts.ONLY_THEIRS if name != "booster_capacities.booster_id"))
+    monkeypatch.setattr(accounts, "ONLY_THEIRS", tuple(name for name in accounts.ONLY_THEIRS if name != "saved_characters.user_id"))
     monkeypatch.setattr(accounts, "_pointing", lambda: [accounts._column("orders.customer_id"), accounts._column("audit_logs.user_id")])
     db_session.add(service := Service(
         id=uuid.uuid4(), name="Kept", category=ServiceCategory.RAID, description="One", price_eu=5, price_us=5,
@@ -241,23 +242,22 @@ async def test_what_something_else_needs_is_not_deleted_and_it_says_so(admin_cli
     guest = User(id=uuid.uuid4(), discord_id="900000000000000772", discord_username="Guest", roles=["customer"])
     db_session.add(guest)
     await db_session.commit()
-    from app.models.operations import BoosterCapacity
-    db_session.add(BoosterCapacity(booster_id=guest.id))
+    db_session.add(SavedCharacter(user_id=guest.id, name="Thrall", realm="Draenor", region="EU", faction="horde"))
     await db_session.commit()
     db_session.expunge_all()
 
     refused = await admin_client.delete(f"/admin/users/{guest.id}")
 
-    assert (refused.status_code, refused.json()["detail"]) == (409, "It cannot be deleted: something else still uses it (booster capacities)")
+    assert (refused.status_code, refused.json()["detail"]) == (409, "It cannot be deleted: something else still uses it (saved characters)")
     await db_session.rollback()
 
 
-async def test_any_other_rule_of_the_database_is_still_an_error(admin_client, db_session, test_service, monkeypatch):
+async def test_any_other_rule_of_the_database_is_still_an_error(admin_client, db_session, monkeypatch):
     """Only what does not exist is an answer. The rest is a fault of ours, and the log has it."""
     from app.services.operations_service import operations_service
 
     async def twice(db):
-        db.add_all([ServiceCapacity(service_id=test_service.id), ServiceCapacity(service_id=test_service.id)])
+        db.add_all([User(discord_id="900000000000000773", discord_username="Twin", roles=["customer"]) for _ in range(2)])
         await db.flush()
 
     monkeypatch.setattr(operations_service, "get_dispute_stats", twice)

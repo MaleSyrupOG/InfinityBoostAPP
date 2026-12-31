@@ -59,6 +59,8 @@ export interface AdminReview {
   is_public: boolean
   /** Who took it out of the website, and since when. Null: nobody did. */
   hidden: { by: string; at: string } | null
+  /** They did its order, or led it, so another admin hides it or shows it again. */
+  is_about_them?: boolean
   created_at: string
   updated_at: string | null
 }

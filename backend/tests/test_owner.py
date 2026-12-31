@@ -22,6 +22,7 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 from types import SimpleNamespace
 
+import httpx
 import pytest
 from fastapi.routing import APIRoute
 from sqlalchemy import delete, select, text
@@ -267,9 +268,7 @@ ROUTES = {
     ("PATCH", "/admin/advertiser-applications/{app_id}/review"): {"json": {"approved": True}},
     ("PATCH", "/bot/advertiser-applications/{app_id}/review"): {"json": {"approved": True}},
     ("POST", "/admin/tiers/override/{user_id}"): {"json": {"new_tier": "gold", "reason": "They sell a lot"}},
-    ("POST", "/admin/tiers/evaluate/{user_id}"): {},
     ("POST", "/admin/loyalty-tiers/override/{user_id}"): {"json": {"new_tier": "gold", "reason": "They buy a lot"}},
-    ("POST", "/admin/loyalty-tiers/evaluate/{user_id}"): {},
     ("POST", "/bot/characters/admin-link"): {"json": {
         "discord_id": OWNER, "character_name": "Mine", "character_realm": "Illidan", "region": "us", "faction": "alliance",
     }},
@@ -467,16 +466,22 @@ async def test_the_permissions_of_an_admin_go_with_the_role(where, helper, serve
     assert (refused.status_code, refused.json()["detail"]) == (403, MISSING)
 
 
-async def test_a_server_that_does_not_answer_takes_no_permission_away(helper, web, sign_in, db_session, monkeypatch):  # noqa: F811
-    async def nothing(discord_id):
-        return None
-    monkeypatch.setattr("app.routers.auth.get_discord_guild_member", nothing)
+async def test_a_server_that_does_not_answer_takes_no_permission_away(owner, helper, web, sign_in, db_session, monkeypatch):  # noqa: F811
+    async def fails(discord_id):
+        asked = httpx.Request("GET", "https://discord.test")
+        raise httpx.HTTPStatusError("It is out", request=asked, response=httpx.Response(503, request=asked))
+    monkeypatch.setattr("app.routers.auth.get_discord_guild_member", fails)
+    owner.roles = ["customer", "booster", "admin"]
+    await db_session.commit()
 
     assert (await web(helper, "GET", "/auth/me")).json()["roles"] == ["customer", "admin"]
-    assert (await sign_in(HELPER)).status_code == 403  # as somebody who is not in it
+    refused = await sign_in(HELPER)
+    assert (refused.status_code, refused.json()["detail"]) == (403, "DISCORD_MEMBERSHIP_REQUIRED")  # as somebody who is not in it
+    assert (await sign_in(OWNER)).status_code == 200  # nobody else could let them in
 
     saved = await _saved(db_session, HELPER)
     assert (saved.roles, saved.admin_permissions) == (["customer", "admin"], ALL_PERMISSIONS)
+    assert (await _saved(db_session, OWNER)).roles == ["customer", "booster", "admin"]
 
 
 async def test_the_owner_takes_away_all_of_them(owner, helper, web, db_session):  # noqa: F811

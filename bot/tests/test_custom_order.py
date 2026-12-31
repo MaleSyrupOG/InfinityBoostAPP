@@ -257,7 +257,7 @@ def command(fake_bot, backend, fake_guild, make_order):
         backend.answers["get", ORDER] = (200, make_order(**order))
         backend.answers["get", f"{ORDER}/group"] = (404, {"detail": "Not a group"})
         backend.answers["get", f"{ORDER}/gold?admin_discord_id=333"] = (200, {**GOLD, "gold_paid": 0, **order})
-        backend.answers["get", f"/bot/transactions/{NUMBER}?admin_discord_id=333"] = (200, {"order_number": NUMBER, "transactions": []})
+        backend.answers["get", f"/bot/transactions/{NUMBER}?admin_discord_id=333"] = (200, {"order_number": NUMBER, "boosters_earn": 65000, "transactions": []})
         said = []
 
         async def defer(ephemeral):

@@ -13,10 +13,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.models.advertiser_application import AdvertiserApplication, AdvertiserApplicationStatus
 from app.models.booster_application import BoosterApplication, BoosterApplicationStatus
 from app.models.user import User
+from app.owner import refuse_to_touch
 from app.schemas.advertiser_application import AdvertiserApplicationResponse
 from app.schemas.application import AdvertiserPart, ApplicationForm, BoosterPart
 from app.schemas.booster_application import BoosterApplicationResponse, OtherApplication
-from app.services.auth import has_role
+from app.services.auth import ACCOUNT_IS_SUSPENDED, has_role
 from app.services.bot_webhook import tell_bot
 
 Application = BoosterApplication | AdvertiserApplication
@@ -37,6 +38,16 @@ async def account_of(db: AsyncSession, discord_id: str) -> User | None:
     await db.execute(select(func.pg_advisory_xact_lock(func.hashtextextended(f"the applications of {discord_id}", 0))))
     # The session can hold it from before the wait
     return await db.scalar(select(User).where(User.discord_id == discord_id).execution_options(populate_existing=True))
+
+
+async def who_is_approved(db: AsyncSession, discord_id: str, admin: User) -> User | None:
+    """The account that gets the role, before anything of the answer is written. Whoever was suspended after they applied gets none: their
+    application waits, or is rejected."""
+    refuse_to_touch(discord_id, admin)
+    user = await account_of(db, discord_id)
+    if user and user.is_banned:
+        raise HTTPException(status_code=409, detail=f"{ACCOUNT_IS_SUSPENDED}, so they cannot be approved. You can reject the application.")
+    return user
 
 
 async def states_of(db: AsyncSession, discord_id: str) -> dict[str, dict]:

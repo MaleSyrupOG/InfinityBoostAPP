@@ -164,6 +164,14 @@ def test_the_two_have_the_same_address_and_the_same_roles():
         assert backend[name] == bot[name], name
 
 
+def test_the_address_of_the_api_is_written_once():
+    """The website asks there, and the pictures of a link that is shared are there. A copy of the app for a client has its own."""
+    assert _given("backend")["VITE_API_URL"] == re.search(r"- VITE_API_URL=(.+)$", COMPOSE, re.M)[1]
+    env, compose = [(REPOSITORY / "whitelabel" / "templates" / name).read_text(encoding="utf-8") for name in ("env.template", "docker-compose.tenant.yml")]
+    assert re.findall(r"^VITE_API_URL=(.*)$", env, re.M) == re.findall(r"- VITE_API_URL=(.*)$", compose, re.M) == ["https://__API_DOMAIN__"]
+    assert DEMO["backend"]["environment"]["VITE_API_URL"] == DEMO["frontend"]["build"]["args"]["VITE_API_URL"]
+
+
 def test_who_the_owner_is_is_written_once():
     """Without it nobody is: a value written in the repository would be the owner of every copy."""
     assert _given("backend")["OWNER_DISCORD_ID"] == "${OWNER_DISCORD_ID:-}"
@@ -279,14 +287,17 @@ def test_the_backend_of_a_copy_can_write_where_it_saves_its_files():
 
 @pytest.fixture
 def cli(tmp_path):
-    """The functions of the scripts, with a docker that only writes down what it is asked. `containers`: the ones that there are, and
-    the project of each one. `refuses`: what they say when they stop."""
+    """The functions of the scripts, with a docker that only writes down what it is asked, what it is typed and the database that it is given.
+    `containers`: the ones that there are, and the project of each one. `refuses`: what they say when they stop."""
     def run(command: str, containers: dict[str, str] | None = None, script: str = "common.sh", refuses: str = "") -> list[str]:
         asked = tmp_path / "asked"
         asked.write_text("")
+        for name in ("typed", "given"):
+            (tmp_path / name).write_text("")
         (tmp_path / "containers").write_text("".join(f"{name} {project}\n" for name, project in (containers or {}).items()))
         (tmp_path / "docker").write_text(
             f'#!/bin/bash\necho "$*" >> {asked}\n'
+            f'[[ "$1 $2" == "exec -i" ]] && cat >> {tmp_path}/typed\n[[ " $* " == *" -e DATABASE_URL "* ]] && echo "$DATABASE_URL" >> {tmp_path}/given\n'
             '[[ "${@: -1}" == FLUSHDB ]] && { [[ "$REDISCLI_AUTH" == a/b ]] && echo OK || echo "NOAUTH Authentication required."; exit; }\n'
             f'if [[ "$1 $2" == "container inspect" ]]; then grep "^${{@: -1}} " {tmp_path}/containers | cut -d" " -f2 | grep . ; fi\n'
         )
@@ -309,7 +320,7 @@ def cli(tmp_path):
 
 
 EXAMPLE = (REPOSITORY / "whitelabel" / "tenants" / "example" / "tenant.yaml").read_text(encoding="utf-8")
-SECRETS = {name: "secret" for name in (*re.findall(r"\$\{(\w+)\}", EXAMPLE), "REDIS_PASSWORD")}
+SECRETS = {name: "secret" for name in (*re.findall(r"\$\{(\w+)\}", EXAMPLE), "REDIS_PASSWORD", "DB_PASSWORD")}
 
 
 @pytest.fixture
@@ -421,6 +432,20 @@ def test_a_redis_database_that_is_of_somebody_else_too_is_not_emptied(numbers, c
     assert [line for line in asked if "wow_pos_redis" in line] == []
 
 
+def test_the_passwords_of_the_database_are_not_in_what_is_running(cli, tmp_path):
+    """Everybody in the server can read the arguments of a command. Neither the one of the copy nor the one of all of them is there."""
+    made = cli("provision_database one 'its secret'", script="create.sh")
+    typed = (tmp_path / "typed").read_text()
+    migrated = cli("migrate_tenant one")
+
+    assert not [line for line in made + migrated if "secret" in line]
+    assert typed == "CREATE USER \"one_user\" WITH PASSWORD 'its secret';\n"
+    # As postgres, which owns the tables, with the password of the environment
+    assert (tmp_path / "given").read_text() == "postgresql+asyncpg://postgres:secret@wow_pos_db:5432/one_db\n"
+    asks, = migrated
+    assert " run --rm --no-deps -T " in asks and asks.endswith(" -e DATABASE_URL backend alembic upgrade head")
+
+
 def test_the_database_of_a_copy_can_have_a_hyphen_in_its_name(cli):
     """PostgreSQL reads `my-copy_db` as a subtraction. The error was not shown, and the next step said another one."""
     asked = cli("provision_database my-copy secret", script="create.sh") + cli("echo y | drop_database my-copy", script="destroy.sh")
@@ -428,7 +453,7 @@ def test_the_database_of_a_copy_can_have_a_hyphen_in_its_name(cli):
     psql, name, user = "exec wow_pos_db psql -U postgres", '"my-copy_db"', '"my-copy_user"'
     inside = f"{psql} -d my-copy_db -c"  # psql takes the name as it is: only what it runs needs the quotes
     assert asked == [
-        f"{psql} -c CREATE DATABASE {name};", f"{psql} -c CREATE USER {user} WITH PASSWORD 'secret';",
+        f"{psql} -c CREATE DATABASE {name};", "exec -i wow_pos_db psql -U postgres -q -v ON_ERROR_STOP=1",  # it is typed: its user and the password
         f"{psql} -c GRANT ALL PRIVILEGES ON DATABASE {name} TO {user};", f"{inside} GRANT ALL ON SCHEMA public TO {user};",
         *(f"{inside} ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON {what} TO {user};" for what in ("TABLES", "SEQUENCES")),
         f"{psql} -c DROP DATABASE IF EXISTS {name};", f"{psql} -c DROP USER IF EXISTS {user};",

@@ -37,7 +37,6 @@ from app.services.raid_prices import (
 from app.schemas.service import (
     CatalogueService, CategoryResponse, DeleteCheck, PriceRequest, PriceResponse,
     ServiceCreate, ServiceUpdate,
-    ServiceOptionCreate, ServiceOptionResponse
 )
 from app.schemas.raid import check_raid
 from app.schemas.team import check_roles
@@ -542,44 +541,6 @@ async def delete_service(
     await invalidate_services_cache()
 
     return {"message": "Service deleted successfully"}
-
-
-@router.post("/{service_id}/options", response_model=ServiceOptionResponse)
-async def add_service_option(
-    service_id: UUID,
-    data: ServiceOptionCreate,
-    admin: User = require_permission(MANAGE_CATALOG),
-    db: AsyncSession = Depends(get_db)
-):
-    """Add an option to a service (admin only)."""
-    result = await db.execute(select(Service).where(Service.id == service_id))
-    service = result.scalar_one_or_none()
-
-    if not service:
-        raise HTTPException(status_code=404, detail="Service not found")
-    try:
-        check_raid(service.raid_max_players, None, 1, has_options=True)
-    except ValueError as e:
-        raise HTTPException(status_code=422, detail=str(e))
-
-    option = ServiceOption(
-        service_id=service_id,
-        name=data.name,
-        option_type=data.option_type,
-        choices=data.choices,
-        min_value=data.min_value,
-        max_value=data.max_value,
-        price_per_unit=data.price_per_unit,
-        boolean_price=data.boolean_price,
-        is_required=data.is_required,
-        sort_order=data.sort_order
-    )
-    db.add(option)
-    await db.commit()
-    await db.refresh(option)
-    await invalidate_services_cache()
-
-    return ServiceOptionResponse.model_validate(option)
 
 
 @router.post("/{service_id}/image")

@@ -511,7 +511,7 @@ class AdminCog(BaseCog):
         ledger = await self.api.get_transactions(order_number, interaction.user.id)
         if await refused(interaction, ledger):
             return
-        booster_earnings, before = order["booster_earnings"], sum(
+        boosters_earn, before = ledger["boosters_earn"], sum(
             one["gold_amount"] for one in ledger["transactions"] if one["type"] == "payout")
 
         # Create payout transaction record
@@ -544,7 +544,7 @@ class AdminCog(BaseCog):
                 **looks.heading("payout_confirmed", "Payout Written Down"), description=f"What you paid for order **{order_number}** is written down.",
             )
             embed.add_field(name="Paid Now", value=f"{gold_amount:,}g", inline=True)
-            embed.add_field(name="Its Booster Earns", value=f"{booster_earnings:,}g", inline=True)
+            embed.add_field(name="Its Booster Earns", value=f"{boosters_earn:,}g", inline=True)
             embed.add_field(name="Sent To", value=as_text(f"{booster_character}-{booster_realm}"), inline=True)
             embed.add_field(name="Booster", value=f"<@{booster.id if booster else order['booster_discord_id']}>", inline=True)
 

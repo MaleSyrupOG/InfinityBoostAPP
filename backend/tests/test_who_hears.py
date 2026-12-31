@@ -1252,17 +1252,12 @@ async def test_an_advertiser_hears_that_they_went_up(way, rich, people, admin_cl
     assert await _pages_of(db_session, people.advertiser) == [TIER_PROGRESS]  # and not the order, where nothing speaks of it
 
 
-@pytest.mark.parametrize("way, body, tier", [
-    ("override", {"new_tier": "silver", "reason": "They buy a lot"}, "Regulars"), ("override", {"new_tier": "bronze", "reason": "A mistake"}, None),
-    ("evaluate", None, "Regulars"),
-], ids=["another one", "the same one", "what their orders say"])
-async def test_a_customer_hears_it_when_an_admin_changes_their_tier(way, body, tier, rich, people, as_user, heard, db_session):  # noqa: F811
+@pytest.mark.parametrize("body, tier", [
+    ({"new_tier": "silver", "reason": "They buy a lot"}, "Regulars"), ({"new_tier": "bronze", "reason": "A mistake"}, None),
+], ids=["another one", "the same one"])
+async def test_a_customer_hears_it_when_an_admin_changes_their_tier(body, tier, rich, people, as_user, heard, db_session):  # noqa: F811
     """An advertiser heard it, and a customer only when an order took them up."""
-    if way == "evaluate":  # an order that is completed already, and that nobody has counted
-        await db_session.execute(update(Order).where(Order.id == rich.order.id).values(status=OrderStatus.COMPLETED))
-        await db_session.commit()
-
-    await _ok(as_user(people.admin).post(f"/admin/loyalty-tiers/{way}/{people.customer.id}", json=body))
+    await _ok(as_user(people.admin).post(f"/admin/loyalty-tiers/override/{people.customer.id}", json=body))
 
     assert await heard(people.customer) == (hears(f"You Are {tier} Now") if tier else {})
     assert await _messages_of(db_session, people.customer) == (["You are Regulars now, so your next orders cost 4% less."] if tier else [])
@@ -1288,21 +1283,17 @@ async def test_the_gold_of_a_cancelled_order_opens_the_page_that_gives_it_back(o
 TIER_PROGRESS = "/advertiser/tier/history"
 
 
-@pytest.mark.parametrize("path, body, had, says", [
-    ("override", {"new_tier": "silver", "reason": "They sell a lot"}, AdvertiserTier.BRONZE, "You are Steel now, so you earn 17.17% of"),
-    ("evaluate", None, AdvertiserTier.BRONZE, "You are Steel now, so you earn 17.17% of"),
-], ids=["one that they choose", "the one of the rules"])
 async def test_an_advertiser_hears_the_tier_that_an_admin_gives_them(  # noqa: F811
-    path, body, had, says, people, saved, admin_client, heard, told, pages, db_session,
+    people, saved, admin_client, heard, told, pages, db_session,
 ):
     """Nothing said it, but for a pop-up if they had their panel open."""
-    await db_session.execute(update(TierConfig).where(TierConfig.tier_level == AdvertiserTier.SILVER).values(
-        commission_rate_bp=1717, display_name="Steel", **({"min_orders_30d": 0, "min_completion_rate": 0} if path == "evaluate" else {})))
-    people.advertiser.advertiser_tier = had
+    body, says = {"new_tier": "silver", "reason": "They sell a lot"}, "You are Steel now, so you earn 17.17% of"
+    await db_session.execute(update(TierConfig).where(TierConfig.tier_level == AdvertiserTier.SILVER).values(commission_rate_bp=1717, display_name="Steel"))
+    people.advertiser.advertiser_tier = AdvertiserTier.BRONZE
     await db_session.commit()
     page, title = await pages(people.advertiser), f"{' '.join(says.split()[:3]).title()} Now"
 
-    await _ok(admin_client.post(f"/admin/tiers/{path}/{people.advertiser.id}", json=body))
+    await _ok(admin_client.post(f"/admin/tiers/override/{people.advertiser.id}", json=body))
 
     assert await heard(people.advertiser) == hears(title)
     assert await _messages_of(db_session, people.advertiser) == [f"{says} the orders that you book from now on."]
@@ -1310,7 +1301,7 @@ async def test_an_advertiser_hears_the_tier_that_an_admin_gives_them(  # noqa: F
     assert [notice["title"] for notice in _messages(page, "notification")] == [title] and told.early == []
 
     # The one that they have already is no news
-    await _ok(admin_client.post(f"/admin/tiers/{path}/{people.advertiser.id}", json=body))
+    await _ok(admin_client.post(f"/admin/tiers/override/{people.advertiser.id}", json=body))
     assert await heard(people.advertiser) == hears(title)
 
 

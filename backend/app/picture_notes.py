@@ -19,6 +19,7 @@ _PNG_SHOWS = {
     b"sPLT", b"acTL", b"fcTL", b"fdAT",
 }
 _WEBP_SHOWS = {b"VP8 ", b"VP8L", b"VP8X", b"ALPH", b"ANIM", b"ANMF", b"ICCP"}
+_GIF_SHOWS = {b"NETSCAPE2.0", b"ANIMEXTS1.0", b"ICCRGBG1012"}  # of the programs: how many times it is shown, and its colours
 
 
 def _way_up(notes: bytes) -> int | None:
@@ -118,10 +119,57 @@ def _webp(content: bytes) -> bytes:
     return b"RIFF" + struct.pack("<I", len(parts)) + parts
 
 
-_KINDS = {"image/jpeg": _jpeg, "image/png": _png, "image/webp": _webp}
+def _colours_of_a_gif(flags: int) -> int:
+    """How long its list of colours is. None is nothing."""
+    return 3 * 2 ** ((flags & 7) + 1) if flags & 0x80 else 0
+
+
+def _parts_of_a_gif(content: bytes, at: int) -> tuple[int, bool]:
+    """What a block says goes in parts, each one with its length before, until one of nothing. Where they end, and if they are all there."""
+    while at < len(content):
+        size = content[at]
+        if not size:
+            return at + 1, True
+        if at + 1 + size > len(content):
+            break
+        at += 1 + size
+    return at, False
+
+
+def _gif(content: bytes) -> bytes:
+    at = 13 + _colours_of_a_gif(content[10]) if len(content) > 13 else len(content)
+    kept, its_time, is_drawn = [content[:at]], b"", False  # its_time: how long the next picture is there. It goes before it
+    while at < len(content):
+        mark = content[at]
+        if mark == 0x2C and at + 10 < len(content):  # one of its pictures
+            begins = at + 11 + _colours_of_a_gif(content[at + 9])
+            end, is_whole = _parts_of_a_gif(content, begins)
+            if end <= begins:
+                break
+            kept += [its_time, content[at:end], b"" if is_whole else b"\0"]
+            its_time, is_drawn = b"", is_drawn or end > begins + 1
+        elif mark == 0x21:
+            end, is_whole = _parts_of_a_gif(content, at + 2)
+            kind = content[at + 1:at + 2]
+            if kind == b"\xf9":
+                its_time = content[at:end]
+            elif kind == b"\x01":  # a text over it, which has its own time
+                its_time = b""
+            elif kind == b"\xff" and is_whole and content[at + 3:at + 14] in _GIF_SHOWS:
+                kept.append(content[at:end])
+        else:
+            break
+        if not is_whole:
+            break
+        at = end
+    if not is_drawn:
+        raise ValueError("Nothing is drawn in it")
+    return b"".join(kept) + b";"
+
+
+_KINDS = {"image/jpeg": _jpeg, "image/png": _png, "image/webp": _webp, "image/gif": _gif}
 
 
 def without_notes(content: bytes, mime: str) -> bytes:
-    """The same picture. Raises ValueError if there is none in it. A GIF, which no phone makes of a photo, stays as it came."""
-    clean = _KINDS.get(mime)
-    return clean(content) if clean else content
+    """The same picture. Raises ValueError if there is none in it."""
+    return _KINDS[mime](content)

@@ -16,6 +16,7 @@ from functools import wraps
 from html import escape
 from typing import Callable, Optional
 
+from app.config import get_settings
 from app.wording import in_utc
 
 logger = logging.getLogger(__name__)
@@ -27,7 +28,7 @@ SMTP_USER = os.getenv("SMTP_USER", "")
 SMTP_PASSWORD = os.getenv("SMTP_PASSWORD", "")
 EMAIL_FROM_ADDRESS = os.getenv("EMAIL_FROM_ADDRESS", "noreply@infinityboost.me")
 EMAIL_FROM_NAME = os.getenv("EMAIL_FROM_NAME", "Infinity Boost")
-FRONTEND_URL = os.getenv("FRONTEND_URL", "https://infinityboost.me")
+FRONTEND_URL = get_settings().frontend_url.rstrip("/")
 
 # How long each step of the mail server can take.
 TIMEOUT_SECONDS = 10

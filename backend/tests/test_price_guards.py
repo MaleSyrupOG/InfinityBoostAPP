@@ -324,8 +324,6 @@ async def test_a_service_is_not_saved_or_imported_with_bad_limits(admin_client, 
     assert (await admin_client.post("/services", json=bad)).status_code == 422
     created = await admin_client.post("/services", json=good)
     assert created.status_code == 200, created.text
-    added = await admin_client.post(f"/services/{created.json()['id']}/options", json=bad["options"][0])
-    assert added.status_code == 422
 
     new = await _import(admin_client, bad)
     replaced = await _import(admin_client, {**bad, "name": good["name"], "price_eu": 7}, update=True)
@@ -343,15 +341,11 @@ async def test_a_service_is_not_saved_or_imported_with_bad_limits(admin_client, 
     ({"option_type": "select", "choices": {"items": [{"label": "+10"}]}}, "choices"),
 ], ids=["a name that does not fit", "plain texts", "a choice without a value"])
 async def test_an_option_that_could_not_be_saved_or_priced_is_refused_with_its_reason(admin_client, option, field):
-    service_id = (await admin_client.post("/services", json=_payload({}))).json()["id"]
+    answer = await admin_client.post("/services", json=_payload(option))
 
-    for answer, where in (
-        (await admin_client.post("/services", json=_payload(option)), ["body", "options", 0, field]),
-        (await admin_client.post(f"/services/{service_id}/options", json=_payload(option)["options"][0]), ["body", field]),
-    ):
-        assert answer.status_code == 422, answer.text
-        [problem] = answer.json()["detail"]
-        assert problem["loc"] == where and problem["msg"]
+    assert answer.status_code == 422, answer.text
+    [problem] = answer.json()["detail"]
+    assert problem["loc"] == ["body", "options", 0, field] and problem["msg"]
 
 
 async def test_a_name_of_a_service_that_does_not_fit_is_refused(admin_client):
@@ -379,7 +373,6 @@ async def test_a_service_and_its_options_need_a_name(admin_client, db_session, n
         await admin_client.post("/services", json=without),
         await admin_client.put(f"/services/{service_id}", json={"name": name}),
         await admin_client.post("/services", json=_payload({"name": name})),
-        await admin_client.post(f"/services/{service_id}/options", json=_payload({"name": name})["options"][0]),
     ):
         assert (answer.status_code, answer.json()["detail"][0]["msg"]) == (422, "Value error, It needs a name")
     imported = await _import(admin_client, without, {**_payload({"name": name}), "name": "Mythic+ 20"})

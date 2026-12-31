@@ -2797,6 +2797,11 @@ async def check_deleted_account(friend, order_id):
 
         order = await call("GET", f"/orders/{order_id}")
         who, number = order["customer_id"], order["order_number"]
+        # While they are suspended, the button of the staff does not approve them, and their application waits
+        await call("POST", f"/admin/users/{who}/ban?ban=true")
+        refused = await bot.applications_api.review_booster_application(applied["booster"]["application_id"], True, str(ADMIN))
+        assert refused == {"error": "Their account is suspended, so they cannot be approved. You can reject the application."}, refused
+        await call("POST", f"/admin/users/{who}/ban?ban=false")
         panel = await call("GET", "/transactions/stats/summary")
         asked = await call("GET", f"/admin/users/{who}/deletion")
         assert asked["open"] == [] and asked["has_history"] and asked["balance"] > 0, asked
@@ -2808,7 +2813,7 @@ async def check_deleted_account(friend, order_id):
         assert kept["customer_id"] != who and await call("GET", "/transactions/stats/summary") == panel
         kick, = await told_by("user-kick", discord_id=str(friend))
         assert "Friendcheck" not in str(kick), kick
-        gone, = await told_by("application-result", discord_message_id=str(shown.id))
+        *_, gone = await told_by("application-result", discord_message_id=str(shown.id))  # the last one: these ids begin again with each check
         request = SimpleNamespace(headers={"X-Bot-Key": Config.BOT_API_KEY}, json=AsyncMock(return_value=gone))
         with patch.object(Config, "BOOSTER_APPLICATIONS_CHANNEL_ID", staff.id), patch.object(bot, "get_guild", return_value=FakeGuild([staff], [])):
             assert (await handle_application_result(request)).status == 200

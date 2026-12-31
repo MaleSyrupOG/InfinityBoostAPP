@@ -137,8 +137,8 @@ async def test_what_they_read_goes_with_the_gold(confirm, fake_api):
 def pays(window, fake_api, make_order):
     def use(*before: int):
         fake_api.responses.update(
-            get_order=make_order(order_number=NUMBER, status="completed", booster_discord_id="333", booster_earnings=65000), get_group=None,
-            create_transaction={"transaction_id": "t-12345678"}, get_transactions={"order_number": NUMBER, "transactions": [
+            get_order=make_order(order_number=NUMBER, status="completed", booster_discord_id="333", booster_earnings=52000), get_group=None,
+            create_transaction={"transaction_id": "t-12345678"}, get_transactions={"order_number": NUMBER, "boosters_earn": 65000, "transactions": [
                 {"type": "payment", "gold_amount": 100000}, *({"type": "payout", "gold_amount": gold} for gold in before)]})
         return window(AdminCog.record_payout, NUMBER, 25000, "Alt", "Draenor")
     return use
@@ -149,6 +149,7 @@ async def test_a_payout_says_what_was_paid_by_hand_before(pays, fake_api):
 
     (sent,), _ = fake_api.called("create_transaction")[0]
     assert (sent["type"], sent["arrived_before"]) == ("payout", 0) and shown.said[0].title == "✅ Payout Written Down"
+    assert embed_fields(shown.said[0])["Its Booster Earns"] == "65,000g"  # what the API takes, and not what the order says of itself
 
 
 async def test_with_a_payout_in_the_order_it_asks_if_this_is_another(pays, fake_api):

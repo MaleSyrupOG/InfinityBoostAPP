@@ -18,8 +18,7 @@ from app.models.marketing import (
     AffiliateTier, Affiliate, AffiliateReferral, AffiliateEarning, AffiliatePayout, AFFILIATE_TIERS
 )
 from app.models.operations import (
-    DisputeStatus, DisputeCategory, DisputeResolution, Dispute, DisputeEvidence, DisputeMessage,
-    ServiceCapacity, BoosterCapacity,
+    DisputeStatus, DisputeCategory, DisputeResolution, Dispute, DisputeEvidence,
     SLAConfig, SLABreachStatus, SLABreach,
     SLA_BREACH_TYPES
 )
@@ -49,8 +48,7 @@ __all__ = [
     "TierChangeTrigger", "TierConfig", "TierHistory",
     "AffiliateTier", "Affiliate", "AffiliateReferral", "AffiliateEarning", "AffiliatePayout", "AFFILIATE_TIERS",
     # Operations
-    "DisputeStatus", "DisputeCategory", "DisputeResolution", "Dispute", "DisputeEvidence", "DisputeMessage",
-    "ServiceCapacity", "BoosterCapacity",
+    "DisputeStatus", "DisputeCategory", "DisputeResolution", "Dispute", "DisputeEvidence",
     "SLAConfig", "SLABreachStatus", "SLABreach",
     "SLA_BREACH_TYPES",
     # Audit

@@ -592,7 +592,7 @@ export default function AdvertiserPaysTab() {
                     }))
                   bulkInitiateMutation.mutate(items)
                 }}
-                disabled={bulkInitiateMutation.isPending}
+                disabled={bulkInitiateMutation.isPending || selectedQueueIds.size > 20}
                 className="flex items-center gap-2 bg-green-600 hover:bg-green-700 px-4 py-2 rounded text-sm font-medium disabled:opacity-50 transition-colors"
               >
                 <Send size={14} />
@@ -601,6 +601,7 @@ export default function AdvertiserPaysTab() {
             )}
           </div>
 
+          {selectedQueueIds.size > 20 && <p className="text-sm text-yellow-400">Select up to 20 advertisers per batch.</p>}
           {earningsLoading ? (
             <div className="animate-pulse space-y-3">
               {Array.from({ length: 3 }).map((_, i) => (

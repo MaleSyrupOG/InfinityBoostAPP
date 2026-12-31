@@ -208,12 +208,6 @@ async def test_what_a_raid_cannot_be(admin_client, raid, change, says):
         assert edited.status_code == 422 and says in edited.text, edited.text
 
 
-async def test_an_option_cannot_be_added_later(admin_client, raid):
-    refused = await admin_client.post(f"/services/{raid['id']}/options", json={"name": "Runs", "option_type": "number"})
-
-    assert (refused.status_code, "A raid has no options" in refused.text) == (422, True)
-
-
 async def test_the_list_needs_the_permission_of_the_catalogue(advertiser_client, raid):
     assert (await advertiser_client.put(f"/services/{raid['id']}", json={"raid_prices": []})).status_code == 403
 

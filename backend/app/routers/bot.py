@@ -14,7 +14,7 @@ from app.config import get_settings
 from app.database import get_db
 from app.middleware import rate_limit_payment_mutations, verify_bot_key
 from app.routers.orders.booster import answer_assignment, booster_earnings, completed_list
-from app.services.booster_payouts import paid_orders, refuse_if_paid
+from app.services.booster_payouts import most_by_hand, paid_orders, refuse_if_paid
 from app.routers.orders.completion import complete
 from app.routers.orders.crud import mark_handed_over, mark_payment_sent
 from app.routers.orders.refunds import BotReceipt, SendRefund, confirm_discord, send_discord
@@ -1619,6 +1619,7 @@ async def get_bot_order_transactions(
         "order_number": order.order_number,
         "total_gold": order.total_gold,
         "gold_paid": order.gold_paid,
+        "boosters_earn": most_by_hand(order),
         "transactions": [
             {
                 "id": str(t.id),
@@ -2398,13 +2399,9 @@ async def bot_invite_boosters(
     errors: list[dict] = []
     guests: list[tuple[OrderBooster, User]] = []
 
+    accounts = {one.discord_id: one for one in await db.scalars(select(User).where(User.discord_id.in_(data.booster_discord_ids)))}
     for discord_id in data.booster_discord_ids:
-        # Look up user by discord_id
-        user_result = await db.execute(
-            select(User).where(User.discord_id == discord_id)
-        )
-        booster_user = user_result.scalar_one_or_none()
-
+        booster_user = accounts.get(discord_id)
         if not booster_user:
             errors.append({"discord_id": discord_id, "error": NO_PROFILE})
             continue

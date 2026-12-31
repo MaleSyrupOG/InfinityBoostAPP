@@ -225,6 +225,34 @@ async def test_the_open_page_of_whoever_is_approved_hears_of_the_orders_at_once(
     assert page.sent == [{"type": "new_order", "data": {"id": "o-1"}}]
 
 
+@pytest.mark.parametrize("where", ["web", "Discord"])
+async def test_who_was_suspended_after_they_applied_is_not_approved(where, kind, applied, admin_client, bot_client, admin_user, account, db_session):  # noqa: F811
+    """It would give them the role. The application waits, and it can still be rejected."""
+    who = await account("Applicant")
+    app_id = await applied(who.discord_id)
+    who.is_banned = True
+    await db_session.commit()
+
+    async def answers(approved: bool):
+        if where == "web":
+            return await admin_client.patch(f"/admin/{kind}-applications/{app_id}/review", json={"approved": approved})
+        return await bot_client.patch(
+            f"/bot/{kind}-applications/{app_id}/review", params={"admin_discord_id": admin_user.discord_id}, json={"approved": approved})
+
+    refused = await answers(True)
+
+    assert (refused.status_code, refused.json()["detail"]) == (
+        409, "Their account is suspended, so they cannot be approved. You can reject the application.")
+    model = BoosterApplication if kind == "booster" else AdvertiserApplication
+    saved = await db_session.get(model, uuid.UUID(app_id), populate_existing=True)
+    await db_session.refresh(who)
+    assert (saved.status, saved.reviewed_by, who.roles) == ("pending", None, ["customer"])
+
+    assert (await answers(False)).status_code == 200
+    await db_session.refresh(saved)
+    assert saved.status == "rejected"
+
+
 @pytest.mark.parametrize("approved", [True, False], ids=["approved", "rejected"])
 async def test_the_panel_says_who_answered_and_when(approved, kind, applied, admin_client):
     app_id = await applied("900000000000100085")

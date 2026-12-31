@@ -32,7 +32,7 @@ from app.config import get_settings
 from app.database import Base
 from app.models import (
     AdminNotice, AdvertiserApplication, AdvertiserPayment, Affiliate, AffiliateEarning, AffiliatePayout, AffiliateReferral, AuditLog,
-    BoosterApplication, BoosterCapacity, BoosterCharacter, BoosterPayment, Dispute, DisputeEvidence, DisputeMessage, GoldReceiver,
+    BoosterApplication, BoosterCharacter, BoosterPayment, Dispute, DisputeEvidence, GoldReceiver,
     Notification, OrderFavorite, OrderScreenshot, PushSubscription, RaidRun, RaidRunPrice, RaidSeat, RaidSignup, SLABreach,
     TierHistory, Transaction, User, UserRole,
 )
@@ -229,7 +229,6 @@ async def zug(account, bought, booster_user, booster2_user, admin_user, customer
         SLABreach(order_id=done.id, breach_type="start", expected_by=now, resolution_notes=f"{MAIN} was late"),
         Review(order_id=order.id, customer_id=who.id, booster_id=booster_user.id, rating=5, comment=WROTE),
         Review(order_id=done.id, customer_id=customer_user.id, booster_id=who.id, rating=4, comment=f"{MAIN} was great & quick"),
-        DisputeMessage(dispute_id=dispute.id, author_id=who.id, message=WROTE), DisputeMessage(dispute_id=about_them.id, author_id=customer_user.id, message=f"Where is {NAME}?"),
         DisputeEvidence(dispute_id=dispute.id, uploaded_by=booster_user.id, file_url="/uploads/disputes/picture-of-zug.png", file_type="image", description=BOUGHT),
         DisputeEvidence(dispute_id=about_them.id, uploaded_by=who.id, file_url="/uploads/disputes/picture-of-zug.png", file_type="image", description=WROTE),
         DisputeEvidence(dispute_id=about_them.id, uploaded_by=customer_user.id, file_url="/uploads/disputes/of-another.png", file_type="image", description=f"{MAIN} says no"),
@@ -243,7 +242,6 @@ async def zug(account, bought, booster_user, booster2_user, admin_user, customer
         BoosterCharacter(discord_id=ID, character_name=MAIN, character_realm=REALM, region="EU", faction="horde", payment_character_name=ALT, payment_character_realm=REALM),
         GoldReceiver(region=Region.EU, faction=Faction.HORDE, character_name=OTHERS, character_realm=REALM, advertiser_id=who.id),
         PushSubscription(user_id=who.id, endpoint="https://push-of-zug.test", p256dh_key="k", auth_key="a", user_agent="browser-of-zug"),
-        BoosterCapacity(booster_id=who.id),
         *(BoosterApplication(
             discord_id=one, discord_username=name, character_name=character, character_realm=REALM, region="EU", experience_description=what, hours_per_week=5,
             admin_notes=notes, reviewed_by=who.id,
@@ -338,7 +336,6 @@ async def test_what_the_others_wrote_only_loses_the_name(zug, admin_client, admi
         f"{DELETED_USER} waits for {DELETED_USER}"]
     assert await texts(Notification.message, Notification.user_id == zug.friend.id) == [f"{DELETED_USER} (their friend) got 5g"]
     assert await texts(Review.comment) == [f"{DELETED_USER} was great & quick"]
-    assert await texts(DisputeMessage.message) == ["Deleted", f"Where is {DELETED_USER}?"]
     assert await texts(Order.notes, Order.advertiser_id.is_not(None)) == [f"[Booked by advertiser: {DELETED_USER}]\nBe quick"]
     assert await texts(AdminNotice.message) == [
         f"{DELETED_USER} says that it is not right: “Deleted”. Look at it", f"{DELETED_USER} · 5,000g · {DELETED_USER}"]

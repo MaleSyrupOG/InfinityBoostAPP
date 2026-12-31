@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { expect, test, type Page } from '@playwright/test';
-import { ADMIN, LONG, STATS, dispute, manyOfEach, nothingYet, order, pages } from './panel-lists-data';
+import { ADMIN, LONG, STATS, dispute, manyOfEach, nothingYet, order, pages, seller } from './panel-lists-data';
 import { SCREENS, fitsTheScreen, isOnTheScreen, open } from './shop';
 
 /** What the admins see first: each card of Command Center opens the list of what it counts, no list stops without saying it, and a figure is
@@ -100,6 +100,20 @@ test('an advertiser is asked for the gold that nobody has sent, and not for the 
   await page.getByRole('button', { name: 'Initiate Selected (1)' }).click();
 
   await expect.poll(() => sent).toEqual([{ advertiser_id: 'a-2', amount: 2000, order_ids: ['00000000-0000-4000-8000-000000000004'] }]);
+});
+
+test('more advertisers than the payouts that start at once are not sent, and the page says how many can be', async ({ page }) => {
+  const advertisers = Array.from({ length: 21 }, (_, i) => seller(`many-${i}`, `Seller ${i}`, 2000, 2000));
+  await go(page, '/admin/payments/advertiser', { '/admin/advertiser-earnings': { orders: [], advertisers } });
+  const limit = page.getByText('Select up to 20 advertisers per batch.');
+
+  await page.getByRole('checkbox', { name: 'Select All' }).check();
+  await expect(page.getByRole('button', { name: 'Initiate Selected (21)' })).toBeDisabled();
+  await expect(limit).toBeVisible();
+
+  await page.getByRole('checkbox', { name: 'Select Seller 20', exact: true }).uncheck();
+  await expect(page.getByRole('button', { name: 'Initiate Selected (20)' })).toBeEnabled();
+  await expect(limit).toHaveCount(0);
 });
 
 test('the applications are the ones of the boosters and the ones of the advertisers, each with its name', async ({ page }) => {

@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import ast
 import json
+import re
 import uuid
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -1760,11 +1761,16 @@ async def on_every_page(desk, us, as_user, bot_client, db_session):  # noqa: F81
     return read
 
 
+def _amounts(said: dict, *gold: int) -> set[str]:
+    """Which of these amounts are in what somebody read, as whole numbers: a random id can have the same digits in the middle."""
+    return {str(one) for one in gold if re.search(rf"(?<!\w){one}(?!\w)", json.dumps(said))}
+
+
 async def test_the_customer_never_reads_the_commission(on_every_page, us, desk):
     said = await on_every_page(us.ana)
 
     text = json.dumps(said)
-    assert "20000" not in text and "80000" not in text and "hand_over\": {" not in text and KEPT not in text
+    assert _amounts(said, 20_000, 80_000) == set() and "hand_over\": {" not in text and KEPT not in text
     who = said[f"/orders/lookup/{desk.order.order_number}"]["collected_by"]
     assert (who["name"], who["has"], who["can_say_paid"]) == ("Bruno", 0, False)
     assert said[f"/transactions/order/{desk.order.order_number}"] == []
@@ -1776,7 +1782,7 @@ async def test_a_booster_reads_nothing_of_it(on_every_page, us, desk):
     lookup = said[f"/orders/lookup/{desk.order.order_number}"]
     assert "hand_over" not in lookup and "collected_by" not in lookup and "verification_code" not in lookup
     text = json.dumps(said)
-    assert desk.order.verification_code not in text and KEPT not in text and "20000" not in text
+    assert desk.order.verification_code not in text and KEPT not in text and _amounts(said, 20_000) == set()
     assert said[f"/orders/{desk.order.id}"]["hand_over"] is None
     assert said[f"/transactions/order/{desk.order.order_number}"] == []
 

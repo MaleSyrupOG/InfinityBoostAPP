@@ -9,14 +9,13 @@ Covers:
 
 from __future__ import annotations
 
-import uuid
 from datetime import timedelta
 
 import pytest
 from sqlalchemy import select, update
 
 from app.models.notification import Notification
-from app.models.operations import Dispute, DisputeCategory, DisputeMessage, DisputeResolution, DisputeStatus
+from app.models.operations import Dispute, DisputeCategory, DisputeResolution, DisputeStatus
 from app.models.order import Order, OrderStatus
 from app.models.user import User
 from tests.test_dispute_refunds import FULL, NOTES, balances, paid_with, solve  # noqa: F401  fixtures
@@ -98,21 +97,18 @@ async def test_without_its_ticket_they_hear_it_in_a_private_message(paid_with, f
     assert staff["message"].startswith(f"TestAdmin opened a dispute for Leo about order {order.order_number}: It is late. Discord did not open its ticket")
 
 
-async def test_only_the_admins_read_who_opened_it_and_their_notes(paid_with, for_them, web, admin_client, admin_user, booster_user, db_session):  # noqa: F811
+async def test_only_the_admins_read_who_opened_it(paid_with, for_them, web, admin_client, admin_user, booster_user, db_session):  # noqa: F811
     leo, order = await paid_with()
     dispute = await for_them(order)
-    db_session.add(DisputeMessage(dispute_id=uuid.UUID(dispute), author_id=admin_user.id, message="He says it every week", is_internal=True))
-    await db_session.commit()
 
     page = (await admin_client.get(f"/operations/disputes/{dispute}")).json()
     listed, = (await admin_client.get("/operations/disputes")).json()["disputes"]
     assert page["opened_by"] == listed["opened_by"] == {"id": str(admin_user.id), "name": "TestAdmin"}
     assert (page["customer"]["name"], listed["customer_id"], listed["customer_name"]) == ("Leo", str(leo.id), "Leo")
-    assert [one["message"] for one in page["messages"]] == ["He says it every week"]
 
     for who in (leo, booster_user):
         read = (await web(who, "GET", f"/operations/disputes/{dispute}")).json()
-        assert read["opened_by"] is None and read["messages"] == []
+        assert read["opened_by"] is None
         assert str(admin_user.id) not in str(read) and "TestAdmin" not in str(read)
 
 

@@ -109,9 +109,8 @@ async def test_who_gets_it_is_kept_and_hears_it(side, pays, old, boris, heard, a
     entry = await db_session.scalar(select(AuditLog).where(AuditLog.resource_id == str(paid.id)))
     assert (entry.action, entry.details["booster_name"]) == ("payout_made", "Boris")
     listed, = (await _ok(admin_client.get("/transactions", params={"order_id": str(old.id)})))["transactions"]
-    alone = await _ok(admin_client.get(f"/transactions/{paid.id}"))
     in_discord, = (await _ok(bot_client.get(f"/bot/transactions/{old.order_number}")))["transactions"]
-    assert [one["booster_discord_username"] for one in (listed, alone, in_discord)] == ["Boris"] * 3
+    assert [one["booster_discord_username"] for one in (listed, in_discord)] == ["Boris"] * 2
 
 
 @BOTH
@@ -171,6 +170,18 @@ async def test_all_of_them_are_what_its_booster_earns(side, pays, old, boris, db
     assert _refusal(await pays(side, old, boris, gold=5_001, before=60_000)) == (409, most.format("60,000g is written down already"))
     await _ok(pays(side, old, boris, gold=5_000, before=60_000))
     assert [paid.gold_amount for paid in await _written(db_session, old)] == [60_000, 5_000]
+
+
+async def test_what_the_command_says_that_its_booster_earns_is_what_can_be_written(pays, bought, customer_user, booster_user, bot_client):  # noqa: F811
+    """Of an old order that was paid in part with a balance too: its booster earns their part of all of it."""
+    order = await bought(customer_user, 80_000, status=OrderStatus.COMPLETED, loyalty_balance_used=15_000, affiliate_balance_used=5_000)
+
+    ledger = await _ok(bot_client.get(f"/bot/transactions/{order.order_number}"))
+
+    assert ledger["boosters_earn"] == 65_000
+    refused = await pays("discord", order, gold=ledger["boosters_earn"] + 1)
+    assert _refusal(refused) == (409, "Its boosters earn 65,000g, and nobody has written any down. A payout cannot be of more than that.")
+    await _ok(pays("discord", order, gold=ledger["boosters_earn"]))
 
 
 async def test_an_old_team_without_its_places_is_paid_all_of_it(pays, bought, customer_user, boris, db_session):  # noqa: F811

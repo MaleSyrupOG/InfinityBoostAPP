@@ -275,8 +275,10 @@ async def test_long_notes_of_the_web_are_cut_and_not_lost(of_an_advertiser, fake
 @pytest.mark.parametrize("status, detail, said", [
     (403, "Your admin account has no permission to manage recruitment", "Your admin account has no permission to manage recruitment"),
     (400, "Application has already been reviewed", "Application has already been reviewed"),
+    (409, "Their account is suspended, so they cannot be approved. You can reject the application.",
+     "Their account is suspended, so they cannot be approved. You can reject the application."),
     (500, "Internal Server Error", "Your answer was not saved. The server does not answer. Try again, or use the website."),
-], ids=["no permission", "answered", "it fails"])
+], ids=["no permission", "answered", "suspended", "it fails"])
 @pytest.mark.parametrize("entrance", ["from_discord", "an_advertiser_from_discord"])
 async def test_an_answer_that_is_refused_says_why_and_does_nothing(
     entrance, status, detail, said, button, request, fake_bot, customer_member, saved, staff_channel, answer,

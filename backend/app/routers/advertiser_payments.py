@@ -24,6 +24,7 @@ from app.models.notification import NotificationType
 from app.services.audit_service import log_audit_event
 from app.services.collected_notices import announce_paid_back, tell_not_to_send
 from app.services.commission_service import ENDED, advertiser_totals, kept_while_they_go_on, open_commission_filter, paid_commissions
+from app.services.gold_by_mail import MOST_OPENED
 from app.services.notification_service import notify_person, send_discord_notification
 from app.services.payment_confirmation import nobody_looked
 from app.wording import PAYOUT_STATES
@@ -122,7 +123,7 @@ class BulkInitiateResult(BaseModel):
 
 
 class BulkInitiateRequest(BaseModel):
-    items: list[InitiatePaymentRequest] = Field(max_length=20)
+    items: list[InitiatePaymentRequest] = Field(max_length=MOST_OPENED)
 
 
 class BulkInitiateResponse(BaseModel):
@@ -645,8 +646,12 @@ async def initiate_bulk_payments(
 ):
     """Initiate multiple advertiser payments at once. Each item succeeds or fails independently."""
     results: list[BulkInitiateResult] = []
+    there = set(await db.scalars(select(User.id).where(User.id.in_([item.advertiser_id for item in data.items]))))
 
     for item in data.items:
+        if item.advertiser_id not in there:
+            results.append(BulkInitiateResult(advertiser_id=item.advertiser_id, success=False, error="Advertiser not found"))
+            continue
         try:
             async with db.begin_nested():
                 payment, advertiser, replaced = await _start_payout(db, item, admin)

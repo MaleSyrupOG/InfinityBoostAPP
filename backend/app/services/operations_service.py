@@ -19,13 +19,15 @@ from sqlalchemy import select, func, and_, or_, text
 from sqlalchemy.orm import selectinload
 
 from app.models.operations import (
-    Dispute, DisputeStatus, DisputeCategory, DisputeResolution, DisputeEvidence, DisputeMessage,
+    Dispute, DisputeStatus, DisputeCategory, DisputeResolution, DisputeEvidence,
     SLAConfig, SLABreach, SLABreachStatus
 )
 from app.models.order import (
     FORMER_BOOSTER_STATUSES, BoosterRole, Order, OrderBooster, OrderBoosterStatus, OrderStatus, OrderTransitionHistory, TransitionType,
 )
 from app.models.raid import IN_THE_RUN, RaidRun, RaidSignup
+from app.models.user import User
+from app.owner import is_owner
 from app.services.assembly_service import IN_TEAM, booster_order_filter
 from app.services.dispute_refunds import split
 
@@ -94,6 +96,12 @@ async def did_or_led(db: AsyncSession, user_id: uuid.UUID, *orders: uuid.UUID) -
     return set(await db.scalars(select(Order.id).where(Order.id.in_(orders), or_(
         Order.booster_id == user_id, Order.id.in_(places), Order.raid_run_id.in_(runs), Order.raid_run_id.in_(spots),
     ))))
+
+
+async def about_them(db: AsyncSession, admin: User, *orders: uuid.UUID) -> set[uuid.UUID]:
+    """The orders whose dispute this admin does not solve, nor hides their review, because it is about what they did. Not for the owner, who may
+    be the only admin."""
+    return await did_or_led(db, admin.id, *orders) if not is_owner(admin.discord_id) else set()
 
 
 OVER = (DisputeStatus.RESOLVED, DisputeStatus.CLOSED)
@@ -333,7 +341,6 @@ class OperationsService:
             selectinload(Dispute.booster),
             selectinload(Dispute.assigned_admin),
             selectinload(Dispute.evidence),
-            selectinload(Dispute.messages)
         ).where(*wanted).order_by(is_over, Dispute.created_at.desc()).limit(limit))
         return list(result.scalars().all()), await db.scalar(select(func.count(Dispute.id)).where(*wanted))
 
@@ -346,7 +353,6 @@ class OperationsService:
                 selectinload(Dispute.booster),
                 selectinload(Dispute.assigned_admin),
                 selectinload(Dispute.evidence),
-                selectinload(Dispute.messages).selectinload(DisputeMessage.author)
             ).where(Dispute.id == dispute_id)
         )
         return result.scalar_one_or_none()

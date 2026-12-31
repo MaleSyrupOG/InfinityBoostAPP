@@ -10,13 +10,12 @@ from app.middleware import verify_bot_key
 from app.database import get_db
 from app.models.advertiser_application import AdvertiserApplication, AdvertiserApplicationStatus
 from app.models.user import User, UserRole
-from app.owner import refuse_to_touch
 from app.schemas.advertiser_application import (
     AdvertiserApplicationReview,
     AdvertiserApplicationResponse,
     AdvertiserApplicationMessageUpdate
 )
-from app.services.applications import account_of, for_discord, for_the_staff
+from app.services.applications import for_discord, for_the_staff, who_is_approved
 from app.services.auth import roles_of
 from app.services.bot_webhook import tell_bot
 from app.permissions import discord_admin, require_permission, MANAGE_RECRUITMENT
@@ -121,7 +120,7 @@ async def review_application(
     if application.status in [AdvertiserApplicationStatus.APPROVED.value, AdvertiserApplicationStatus.REJECTED.value]:
         raise HTTPException(status_code=400, detail="Application has already been reviewed")
     if data.approved:  # it gives them a role
-        refuse_to_touch(application.discord_id, admin)
+        user = await who_is_approved(db, application.discord_id, admin)
 
     # Update application status
     application.status = AdvertiserApplicationStatus.APPROVED.value if data.approved else AdvertiserApplicationStatus.REJECTED.value
@@ -131,8 +130,6 @@ async def review_application(
 
     # If approved, create or update user as advertiser
     if data.approved:
-        user = await account_of(db, application.discord_id)
-
         if user:
             from app.models.user import compute_primary_role
             user.roles = list(dict.fromkeys((user.roles or ["customer"]) + ["advertiser"]))
@@ -202,7 +199,7 @@ async def review_bot_application(
     if application.status in [AdvertiserApplicationStatus.APPROVED.value, AdvertiserApplicationStatus.REJECTED.value]:
         raise HTTPException(status_code=400, detail="Application has already been reviewed")
     if data.approved:  # it gives them a role
-        refuse_to_touch(application.discord_id, admin)
+        user = await who_is_approved(db, application.discord_id, admin)
 
     # Update application status
     application.status = AdvertiserApplicationStatus.APPROVED.value if data.approved else AdvertiserApplicationStatus.REJECTED.value
@@ -212,8 +209,6 @@ async def review_bot_application(
 
     # If approved, create or update user as advertiser
     if data.approved:
-        user = await account_of(db, application.discord_id)
-
         if user:
             from app.models.user import compute_primary_role
             user.roles = list(dict.fromkeys((user.roles or ["customer"]) + ["advertiser"]))

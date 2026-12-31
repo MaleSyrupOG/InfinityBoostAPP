@@ -195,9 +195,11 @@ remove_containers_of_before() {
 migrate_tenant() {
   local tenant_id="$1"
   log_info "Running migrations..."
-  tenant_compose "$tenant_id" run --rm --no-deps -T \
+  # In the environment, as in empty_redis_of
+  DATABASE_URL="postgresql+asyncpg://postgres:${DB_PASSWORD:?DB_PASSWORD must be set in environment}@wow_pos_db:5432/${tenant_id}_db" \
+    tenant_compose "$tenant_id" run --rm --no-deps -T \
     -v "$REPO_ROOT/backend/alembic:/app/alembic:ro" \
-    -e DATABASE_URL="postgresql+asyncpg://postgres:${DB_PASSWORD:?DB_PASSWORD must be set in environment}@wow_pos_db:5432/${tenant_id}_db" \
+    -e DATABASE_URL \
     backend alembic upgrade head
   log_ok "Migrations complete"
 }

@@ -25,7 +25,7 @@ from sqlalchemy import select
 import app as package
 from app import permissions
 from app.main import app
-from app.models.operations import Dispute, DisputeCategory, DisputeMessage
+from app.models.operations import Dispute, DisputeCategory
 from app.models.order import BoosterRole, BoostStep, OrderBooster, OrderBoosterStatus, OrderStatus, OrderTransitionHistory
 from app.models.user import User, UserRole
 from app.services.auth import get_current_user
@@ -296,21 +296,21 @@ async def test_a_command_that_moves_an_order_asks_for_it_too(client, bot_client,
     assert moved.status_code == 200, moved.text
 
 
-async def test_a_note_for_the_admins_is_only_for_the_ones_who_can_read_it(web, staff, db_session, bought):  # noqa: F811
-    """An admin who bought the order is its customer in the dispute, and reads as one. No page writes one any more: these are of before."""
+async def test_an_admin_without_the_orders_reads_their_own_dispute_as_its_customer(web, staff, db_session, bought):  # noqa: F811
+    """Who did it is for the ones who manage the orders."""
     clerk = await staff(PAYMENTS)
-    order = await bought(clerk)
+    order = await bought(clerk, required_boosters=2)
     dispute = Dispute(order_id=order.id, customer_id=clerk.id, category=DisputeCategory.TIMING, subject="Late", description="Never started")
     db_session.add(dispute)
     await db_session.commit()
     boss, path = await staff(ORDERS), f"/operations/disputes/{dispute.id}"
-    db_session.add(DisputeMessage(dispute_id=dispute.id, author_id=boss.id, message="They are late again", is_internal=True))
+    db_session.add(OrderBooster(order_id=order.id, booster_id=boss.id, role=BoosterRole.LEAD, status=OrderBoosterStatus.ACTIVE))
     await db_session.commit()
 
     read, whole = await web(clerk, "GET", path), await web(boss, "GET", path)
 
-    assert (read.status_code, read.json()["messages"], read.json()["team"]) == (200, [], None)
-    assert [one["message"] for one in whole.json()["messages"]] == ["They are late again"]
+    assert (read.status_code, read.json()["team"]) == (200, None)
+    assert [one["name"] for one in whole.json()["team"]] == [boss.discord_username]
 
 
 # ------------------------------------------------------------------------------------ what connects it to others

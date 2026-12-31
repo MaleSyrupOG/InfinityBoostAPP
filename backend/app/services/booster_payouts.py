@@ -334,6 +334,11 @@ async def _whom_it_pays(db: AsyncSession, order: Order, discord_id: str | None) 
     return booster
 
 
+def most_by_hand(order: Order) -> int:
+    """What the boosters of an order without places earn in all: the payouts by hand of it are not more, and /admin payout says it."""
+    return share_to_lock(order) * max(order.required_boosters, 1)
+
+
 async def guard_manual_payout(
     db: AsyncSession, order: Order, admin: User, gold: int, character: str, realm: str, booster_discord_id: str | None,
 ) -> User | None:
@@ -351,7 +356,7 @@ async def guard_manual_payout(
     named = await _whom_it_pays(db, order, booster_discord_id)
     is_theirs = await is_character_of(db, admin.discord_id, f"{character}-{realm}", order.region)
     refuse_to_pay_oneself(admin, admin.id if is_theirs else named.id if named else order.booster_id)
-    most, before = share_to_lock(order) * max(order.required_boosters, 1), await paid_by_hand(db, order.id)
+    most, before = most_by_hand(order), await paid_by_hand(db, order.id)
     if before + gold > most:
         raise HTTPException(
             409, f"Its boosters earn {most:,}g, and {f'{before:,}g is written down already' if before else 'nobody has written any down'}. "

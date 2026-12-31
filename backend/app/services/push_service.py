@@ -6,7 +6,6 @@ Handles sending push notifications to subscribed users via Web Push API.
 
 import asyncio
 import logging
-import os
 import json
 import re
 from datetime import datetime, timezone
@@ -15,15 +14,16 @@ import requests
 from pywebpush import webpush, WebPushException
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
+from app.config import get_settings
 from app.models.notification import PushSubscription
 from app.wording import in_utc
 
 logger = logging.getLogger(__name__)
 
 # VAPID configuration
-VAPID_PRIVATE_KEY = os.getenv("VAPID_PRIVATE_KEY", "")
-VAPID_PUBLIC_KEY = os.getenv("VAPID_PUBLIC_KEY", "")
-VAPID_CLAIMS_EMAIL = os.getenv("VAPID_CLAIMS_EMAIL", "admin@infinityboost.me")
+VAPID_PRIVATE_KEY = get_settings().vapid_private_key
+VAPID_PUBLIC_KEY = get_settings().vapid_public_key
+VAPID_CLAIMS_EMAIL = get_settings().vapid_claims_email
 
 # How long the push service of a browser can take to answer.
 TIMEOUT_SECONDS = 10

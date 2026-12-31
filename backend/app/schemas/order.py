@@ -441,12 +441,12 @@ class OrderCustomerDetail(CustomerMoney, OrderMemberDetail):
 
 
 class OrderDetailResponse(OrderOwnerResponse):
-    """The whole order with everybody's data. Only for admins."""
+    """The whole order. Only for admins. What else there is of the account of each one is in Users, for who manages it."""
     model_config = ConfigDict(from_attributes=True)
 
     verification_code: str | None = None
-    customer: UserResponse
-    booster: UserResponse | None
+    customer: OrderPerson
+    booster: OrderPerson | None
     # Service is nullable because services can be deleted while orders persist;
     # without this guard the endpoint 500s when accessing legacy/orphaned orders.
     service: ServiceResponse | None = None
@@ -502,38 +502,6 @@ class ExtendTimeoutRequest(BaseModel):
     model_config = ConfigDict()
 
     minutes: int = Field(..., ge=15, le=1440, description="Minutes to extend timeout by (15-1440)")
-
-
-class OrderBoosterListResponse(BaseModel):
-    """Response showing all boosters in a multi-booster order."""
-    order_id: UUID
-    order_number: str
-    required_boosters: int
-    assembly_status: AssemblyStatus | None = None
-    boosters: list[OrderBoosterResponse]
-    filled_slots: int
-    remaining_slots: int
-
-
-class SlotBoosterInfo(BaseModel):
-    """Booster info for a filled role slot."""
-    booster_id: UUID
-    status: OrderBoosterStatus
-    discord_username: str | None = None
-    discord_avatar: str | None = None
-    payout_amount: int | None = None
-
-
-class RoleSlotInfo(BaseModel):
-    """Role breakdown entry showing required vs filled for a single role."""
-    required: int
-    filled: int
-    boosters: list[SlotBoosterInfo]
-
-
-class AssemblyStateResponse(OrderBoosterListResponse):
-    """Extended assembly response with role breakdown for multi-booster orders."""
-    role_breakdown: dict[str, RoleSlotInfo] | None = None
 
 
 class InviteBoostersRequest(BaseModel):

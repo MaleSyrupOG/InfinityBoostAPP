@@ -35,6 +35,7 @@ logger = logging.getLogger(__name__)
 # When a mail arrived is worked out from the days that it has left, and each computer looks at it at another moment
 ABOUT_THE_SAME_TIME = timedelta(hours=2)
 WITH_THE_OTHERS = "This counts with the mails of this order that are before it here."
+NO_ORDER = "No order has this code."
 
 Giver = Literal["customer", "advertiser"]
 
@@ -185,7 +186,7 @@ async def look_at(db: AsyncSession, code: ArrivedCode, admin: User) -> Arrived:
                 order_id, row.arrived_before = orders[mail.code]
                 await _look(db, order_id, mail, row, code.character, admin, now)
             else:
-                row.why_not = "No order has this code."
+                row.why_not = NO_ORDER
             seen.append(row)
     finally:
         await db.rollback()
@@ -267,13 +268,17 @@ async def _look(db: AsyncSession, order_id: UUID, mail: ArrivedMail, row: MailSe
 async def write_down_arrived(db: AsyncSession, said: ArrivedTicked, admin: User, tasks: BackgroundTasks) -> ArrivedWritten:
     """The ones that the admin said yes to: each one on its own, saved and told before the next one."""
     rows, paid, now = [], {}, set()
+    there = set(await db.scalars(select(Order.verification_code).where(Order.verification_code.in_({mail.code for mail in said.mails}))))
     for mail in said.mails:
         number, gold = None, mail.copper // COPPER
+        if mail.code not in there:
+            rows.append(MailWritten(order_number=None, gold=gold, outcome="refused", says=NO_ORDER))
+            continue
         try:
             order = await db.scalar(
                 select(Order).where(Order.verification_code == mail.code).with_for_update().execution_options(populate_existing=True))
             if not order:
-                raise HTTPException(404, "No order has this code.")
+                raise HTTPException(404, NO_ORDER)
             number = order.order_number
             if not mail.sure and (like := await _looks_like(db, order, mail, now)):
                 raise HTTPException(409, like)

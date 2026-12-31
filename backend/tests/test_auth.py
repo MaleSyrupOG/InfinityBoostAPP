@@ -14,6 +14,8 @@ import pytest
 
 from app.config import get_settings
 from app.models.user import User
+from app.redis import redis_client
+from app.services import auth
 
 pytestmark = pytest.mark.asyncio(loop_scope="session")
 
@@ -215,3 +217,47 @@ async def test_an_account_of_before_is_read_whatever_it_has(customer_client, cus
     await db_session.commit()
 
     assert (await customer_client.get("/auth/me")).json()["email"] == "hello"
+
+
+@pytest.fixture
+def discord(monkeypatch):
+    """The copy has a server, and Discord answers this when it is asked for a member of it. None: it does not answer."""
+    asked = []
+
+    def answers(status: int | None, member: dict | None = None):
+        class Discord(httpx.AsyncClient):
+            async def get(self, url, **kwargs):
+                asked.append(url)
+                if status is None:
+                    raise httpx.ConnectTimeout("out")
+                return httpx.Response(status, json=member or {}, request=httpx.Request("GET", url))
+        monkeypatch.setattr(auth.settings, "discord_bot_token", "a-token")
+        monkeypatch.setattr(auth.settings, "discord_guild_id", "77")
+        monkeypatch.setattr(auth.httpx, "AsyncClient", Discord)
+        return asked
+    return answers
+
+
+@pytest.mark.parametrize("status", [None, 500, 503, 429, 401], ids=["no answer", "it fails", "it is out", "too many questions", "the bot has no key"])
+async def test_the_account_is_read_as_it_is_saved_while_discord_says_nothing(status, discord, booster_client, booster_user, db_session):
+    """The pages ask for it when they open: without an answer nobody could use the website."""
+    asked = discord(status)
+    await redis_client.delete(f"role_sync:{booster_user.discord_id}")
+
+    read = [await booster_client.get("/auth/me") for _ in range(2)]
+
+    assert [(one.status_code, one.json()["roles"], one.json()["is_guild_member"]) for one in read] == [(200, ["customer", "booster"], True)] * 2
+    assert len(asked) == 1  # and it is left alone for a minute: each page would wait for it
+    saved = await db_session.get(User, booster_user.id, populate_existing=True)
+    assert (saved.roles, saved.is_guild_member) == (["customer", "booster"], True)
+    await redis_client.delete(f"role_sync:{booster_user.discord_id}")
+
+
+async def test_who_discord_says_that_is_not_there_has_left_the_server(discord, booster_client, booster_user, db_session):
+    discord(404)
+    await redis_client.delete(f"role_sync:{booster_user.discord_id}")
+
+    read = (await booster_client.get("/auth/me")).json()
+
+    assert (read["is_guild_member"], read["roles"]) == (False, ["customer", "booster"])
+    await redis_client.delete(f"role_sync:{booster_user.discord_id}")

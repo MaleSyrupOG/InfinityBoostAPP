@@ -140,20 +140,6 @@ async def list_transactions(
     return TransactionListResponse(transactions=await _shown(db, user, rows), total=total, page=page, page_size=page_size)
 
 
-@router.get("/{transaction_id}", response_model=TransactionWithOrderResponse)
-async def get_transaction(
-    transaction_id: UUID,
-    user: User = require_permission(MANAGE_PAYMENTS),
-    db: AsyncSession = Depends(get_db)
-):
-    """Get a specific transaction."""
-    rows = (await db.execute(select(*_ROW).where(_ROW.id == transaction_id))).all()
-    shown = await _shown(db, user, rows)
-    if not shown:
-        raise HTTPException(status_code=404, detail="Transaction not found")
-    return shown[0]
-
-
 @router.post("", response_model=TransactionResponse)
 async def create_transaction(
     data: TransactionCreate,

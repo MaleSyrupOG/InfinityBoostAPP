@@ -23,14 +23,13 @@ from app.models.operations import (
 )
 from app.routers.orders._helpers import announce_balance, may_open
 from app.services.auth import get_current_user, has_role
-from app.owner import is_owner
 from app.permissions import (
     MANAGE_ORDERS, MANAGE_USERS, has_permission, leaves_its_gold, refuse_gold_of_ones_own, refuse_unless_can, require_permission,
 )
 from app.services.admin_notices import Discord, tell_admins
 from app.services.booster_ranking import ABOUT_UNKNOWN, FACTORS, MAX_ORDERS, MIN_RATING, asked_by, rank_boosters
 from app.services.bot_webhook import has_bot, tell_bot
-from app.services.operations_service import WITH_TEAM, did_or_led, operations_service, takes_part, team_of
+from app.services.operations_service import WITH_TEAM, about_them, operations_service, takes_part, team_of
 from app.services.booster_stats import led_by
 from app.services.dispute_refunds import all_went_back, give_balance, given_before, left_of
 from app.services.order_notices import announce_dispute_for_them, announce_no_dispute_ticket
@@ -268,7 +267,6 @@ async def list_disputes(
                 "created_at": d.created_at.isoformat(),
                 "resolved_at": d.resolved_at.isoformat() if d.resolved_at else None,
                 "evidence_count": len(d.evidence),
-                "message_count": len(d.messages)
             }
             for d in disputes
         ],
@@ -391,18 +389,6 @@ async def get_dispute(
             }
             for e in dispute.evidence
         ],
-        "messages": [
-            {
-                "id": str(m.id),
-                "message": m.message,
-                "is_internal": m.is_internal,
-                "author_id": str(m.author_id),
-                "author_name": m.author.discord_username if m.author else None,
-                "created_at": m.created_at.isoformat()
-            }
-            for m in dispute.messages
-            if is_admin or not m.is_internal  # Hide internal notes from non-admins
-        ],
         "context": _filter_context(dispute.context_snapshot, is_admin, reads_the_gold),
         "discord_channel_id": dispute.discord_channel_id,
         **((await _about_its_gold(db, current_user, dispute))[dispute.id] if is_admin else {}),
@@ -411,16 +397,11 @@ async def get_dispute(
     }
 
 
-async def _about_them(db: AsyncSession, admin: User, *orders: uuid.UUID) -> set[uuid.UUID]:
-    """The orders whose dispute this admin does not solve, because it is about what they did. Not for the owner, who may be the only admin."""
-    return await did_or_led(db, admin.id, *orders) if not is_owner(admin.discord_id) else set()
-
-
 async def _about_its_gold(db: AsyncSession, admin: User, *disputes: Dispute) -> dict[uuid.UUID, dict]:
     """What an admin knows before they settle each of these disputes, by its id. The raid run of its order, whose close gives the gold back. What
     a full refund gives back, while it is not solved. And if the order is theirs, because another admin decides what gold that one gives back, or
     if they did it, because another admin solves it."""
-    did = await _about_them(db, admin, *(one.order_id for one in disputes))
+    did = await about_them(db, admin, *(one.order_id for one in disputes))
     left = await left_of(db, *(one for one in disputes if one.status not in (DisputeStatus.RESOLVED, DisputeStatus.CLOSED)))
     about = {}
     for dispute in disputes:
@@ -622,7 +603,7 @@ async def resolve_dispute(
 ):
     """Resolve a dispute (admin only)."""
     order = await db.scalar(select(Order).join(Dispute, Dispute.order_id == Order.id).where(Dispute.id == dispute_id))
-    if order and order.id in await _about_them(db, current_user, order.id):
+    if order and order.id in await about_them(db, current_user, order.id):
         raise HTTPException(403, "You did this order, or led it, so another admin solves its dispute.")
     if order and (data.refund_amount or data.resolution_type in (DisputeResolution.FULL_REFUND, DisputeResolution.PARTIAL_REFUND)):
         refuse_gold_of_ones_own(current_user, order)

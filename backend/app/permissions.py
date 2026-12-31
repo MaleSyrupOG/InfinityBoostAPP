@@ -131,18 +131,23 @@ async def said_that_it_was_paid(db: AsyncSession, who: User, order_id: UUID) -> 
     return not is_owner(who.discord_id) and bool(await db.scalar(select(or_(wrote.exists(), confirmed.exists()))))
 
 
-async def raised_its_price(db: AsyncSession, who: User, order: Order) -> bool:
-    """Did they raise the price of this order after it was confirmed, with gold that nobody has written down yet? Then nobody else has looked at
-    that price, and the commission of an affiliate is a part of it. Not the owner, who may be the only admin."""
+async def price_others_looked_at(db: AsyncSession, who: User, order: Order) -> int:
+    """How much of the price of this order somebody else has looked at: the commission of an affiliate is a part of that. Whoever confirms the
+    order looks at it, and so does another admin who changes it later or writes its gold down. What they put on top of it by themselves is not,
+    and a price that they lowered and put back is the one of before. All of it for the owner, who may be the only admin."""
     if is_owner(who.discord_id) or (order.gold_paid or 0) >= order.total_gold:
-        return False
+        return order.total_gold
     confirmed_at = await db.scalar(select(func.max(OrderTransitionHistory.created_at)).where(
         OrderTransitionHistory.order_id == order.id, OrderTransitionHistory.to_value == OrderStatus.CONFIRMED.value,
         or_(OrderTransitionHistory.from_value.is_(None), OrderTransitionHistory.from_value == OrderStatus.PENDING.value)))
-    prices = await db.scalars(select(AuditLog.details).where(
-        AuditLog.action == AuditAction.ORDER_PRICE_SET.value, AuditLog.resource_id == str(order.id), AuditLog.user_id == who.id,
-        *([AuditLog.created_at > confirmed_at] if confirmed_at else [])))
-    return any((one.get("new_total_gold") or 0) > (one.get("old_total_gold") or 0) for one in prices)
+    changes = (await db.execute(select(AuditLog.user_id, AuditLog.details).where(
+        AuditLog.action == AuditAction.ORDER_PRICE_SET.value, AuditLog.resource_id == str(order.id),
+        *([AuditLog.created_at > confirmed_at] if confirmed_at else [])).order_by(AuditLog.created_at))).all()
+    seen = (changes[0].details.get("old_total_gold") or 0) if changes else order.total_gold
+    for by, details in changes:
+        if by != who.id:
+            seen = details.get("new_total_gold") or 0
+    return min(max(seen, order.gold_paid or 0), order.total_gold)
 
 
 def refuse_ones_own_tier(admin: User, who: UUID) -> None:

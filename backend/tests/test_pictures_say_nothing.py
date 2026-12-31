@@ -4,6 +4,7 @@ Covers:
 - It goes from the evidence of a dispute and from the pictures of an order, whoever sends them and from where, and the rest is the same picture
 - It still goes the right way up: that is the only thing that is kept of what the phone wrote
 - What a phone saves after the end of a picture, such as another picture or a video, goes too
+- A GIF goes on moving, as many times as it did, without what somebody wrote in it
 - A file that only begins like a picture is not one
 """
 
@@ -36,6 +37,11 @@ JPEG_IN_PARTS = base64.b64decode(
 )
 PNG = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAMAAAACCAIAAAASFvFNAAAAGUlEQVR4nGNkYPh/Qk6egYGB8YScHAMYAAAp3wMLsgsR9wAAAABJRU5ErkJggg==")
 WEBP = base64.b64decode("UklGRiIAAABXRUJQVlA4TBUAAAAvAkAAAA8wHoP8j//5Dx7c4CCi/yEA")
+# Two pictures of one pixel, one after the other for ever, as a program writes them
+GIF = (
+    b"GIF89a\x01\0\x01\0\x80\0\0\xff\0\0\0\0\xff" b"!\xff\x0bNETSCAPE2.0\x03\x01\0\0\0"
+    b"!\xf9\x04\0\x0a\0\0\0,\0\0\0\0\x01\0\x01\0\0\x02\x02D\x01\0" b"!\xf9\x04\0\x0a\0\0\0,\0\0\0\0\x01\0\x01\0\x80\0\xff\0\0\0\0\x02\x02D\x01\0;"
+)
 HOME = b"41.3874 N 2.1686 E"
 
 
@@ -80,6 +86,20 @@ def _webp(way: int | None = 6) -> bytes:
     return b"RIFF" + struct.pack("<I", 4 + len(parts)) + b"WEBP" + parts + HOME
 
 
+def _in_a_gif(kind: bytes, *parts: bytes) -> bytes:
+    return b"!" + kind + b"".join(bytes((len(part),)) + part for part in parts) + b"\0"
+
+
+def _gif() -> bytes:
+    said = [
+        _in_a_gif(b"\xfe", HOME, b"a" * 255, HOME), _in_a_gif(b"\xff", b"XMP DataXMP", b"<x>" + HOME), _in_a_gif(b"\xff", b"MGK8BIM0000", HOME),
+        _in_a_gif(b"\xff", b"ICCRGBG1012", b"the colours"),
+    ]
+    # A text that is drawn over it, which no browser shows, with the time that it is there
+    text = _in_a_gif(b"\xf9", b"\0\x05\0\0") + _in_a_gif(b"\x01", b"\0" * 12, HOME)
+    return GIF[:19] + b"".join(said) + GIF[19:-1] + text + _in_a_gif(b"\xfe", HOME) + b";" + HOME
+
+
 FROM_A_PHONE = {"JPEG": (_jpeg, "jpg"), "PNG": (_png, "png"), "WebP": (_webp, "webp")}
 # What only says which way up it goes: one mark, and nothing after it
 ONLY_THE_WAY = b"MM\0*\0\0\0\x08\0\x01\x01\x12\0\x03\0\0\0\x01\0\x06\0\0\0\0\0\0"
@@ -97,8 +117,23 @@ def test_nothing_of_what_the_phone_wrote_is_left(read, kind):
     assert clean.count(ONLY_THE_WAY) == 1
 
 
+@pytest.mark.parametrize("read", [validate_image_upload, validate_evidence_upload])
+def test_a_gif_goes_on_moving_without_what_was_written_in_it(read):
+    clean, extension, *_ = read(_gif())
+
+    assert HOME not in clean and extension == "gif"
+    assert clean == GIF[:19] + _in_a_gif(b"\xff", b"ICCRGBG1012", b"the colours") + GIF[19:]
+
+
+def test_a_gif_that_was_cut_keeps_what_came():
+    """Its first picture is whole, and of the second one there is a part."""
+    clean, _ = validate_image_upload(_gif()[:-len(HOME) * 3 - 40])
+
+    assert HOME not in clean and clean.startswith(GIF[:19]) and clean.endswith(b";") and clean.count(b"\x02\x02D\x01\0") >= 1
+
+
 def test_a_picture_with_nothing_to_take_out_is_the_same():
-    for picture in (JPEG, JPEG_IN_PARTS, PNG, WEBP):
+    for picture in (JPEG, JPEG_IN_PARTS, PNG, WEBP, GIF, GIF.replace(b"NETSCAPE2.0", b"ANIMEXTS1.0")):
         assert validate_image_upload(picture)[0] == picture
 
 
@@ -135,7 +170,9 @@ def test_notes_that_nobody_can_read_only_go(notes):
 @pytest.mark.parametrize("sent", [
     JPEG[:4] + HOME, b"\xff\xd8\xff\xe0" + b"\0" * 50, PNG[:33], PNG[:8] + HOME, b"RIFF\x04\0\0\0WEBP", b"RIFF\xff\xff\xff\xffWEBPVP8 \xff\xff\xff\xff" + HOME,
     *(b"RIFF" + struct.pack("<I", 4 + len(parts)) + b"WEBP" + parts for parts in (_part(b"VP8X", b"\0" * size) + WEBP[12:] for size in (0, 9))),
-], ids=["a JPEG that ends", "a JPEG of zeros", "a PNG without its picture", "a PNG of a text", "an empty WebP", "a WebP that is not all there", "a WebP that says nothing", "a WebP that does not say its size"])
+    GIF[:19], GIF[:6] + HOME, b"GIF89a\x01\0\x01\0\0\0\0;", b"GIF89a" + b"\xff" * 40, GIF[:19] + _in_a_gif(b"\xfe", HOME) + b";",
+], ids=["a JPEG that ends", "a JPEG of zeros", "a PNG without its picture", "a PNG of a text", "an empty WebP", "a WebP that is not all there", "a WebP that says nothing", "a WebP that does not say its size",
+        "a GIF without a picture", "a GIF of a text", "a GIF that ends", "a GIF of ones", "a GIF with only what was written"])
 @pytest.mark.parametrize("read", [validate_image_upload, validate_evidence_upload])
 def test_a_file_that_only_begins_like_a_picture_is_not_one(read, sent):
     with pytest.raises(ValueError, match="Upload failed. Please try a different file."):
@@ -153,10 +190,10 @@ def test_a_picture_that_was_cut_keeps_what_came():
 # ------------------------------------------------------------------------------------------- by each door
 
 
-@pytest.mark.parametrize("kind", FROM_A_PHONE)
+@pytest.mark.parametrize("kind", [*FROM_A_PHONE, "GIF"])
 async def test_whoever_opens_it_reads_nothing_of_the_phone(kind, team, as_user, bot_client, client, customer_user, booster_user, db_session):  # noqa: F811
     order, *_ = await team()
-    picture = {"file": ("photo", FROM_A_PHONE[kind][0](), "application/octet-stream")}
+    picture = {"file": ("photo", _gif() if kind == "GIF" else FROM_A_PHONE[kind][0](), "application/octet-stream")}
     dispute = Dispute(order_id=order.id, customer_id=customer_user.id, category=DisputeCategory.OTHER, subject="Late", description="Nobody came")
     db_session.add(dispute)
     await db_session.commit()
@@ -171,4 +208,4 @@ async def test_whoever_opens_it_reads_nothing_of_the_phone(kind, team, as_user, 
     assert in_discord["success"] and len(shown) == 2
     for url in (of_the_customer["file_url"], of_the_booster["image_url"], *(one["image_url"] for one in shown)):
         saved = (await client.get(url)).content
-        assert HOME not in saved and ONLY_THE_WAY in saved, url
+        assert HOME not in saved and (saved.startswith(b"GIF89a") if kind == "GIF" else ONLY_THE_WAY in saved), url

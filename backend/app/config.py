@@ -54,6 +54,7 @@ class Settings(BaseSettings):
 
     # Frontend
     frontend_url: str = "http://localhost:3000"
+    vite_api_url: str = "http://localhost:8000"  # where the website asks the API, which serves the pictures too (routers/seo.py)
 
     # Bot
     bot_webhook_url: str = "http://bot:8080"

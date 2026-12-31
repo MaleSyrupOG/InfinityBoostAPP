@@ -361,7 +361,7 @@ def finished(api, make_order):
     def order(**values) -> None:
         api.answers["/bot/orders/WOW-0001"] = (200, make_order(**{"status": "completed", **values}))
         api.answers["/bot/orders/WOW-0001/group"] = (404, {"detail": "Not a group"})
-        api.answers["get", "/bot/transactions/WOW-0001"] = (200, {"order_number": NUMBER, "transactions": []})
+        api.answers["get", "/bot/transactions/WOW-0001"] = (200, {"order_number": NUMBER, "boosters_earn": 65000, "transactions": []})
     return order
 
 

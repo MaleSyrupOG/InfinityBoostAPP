@@ -382,11 +382,8 @@ async def test_an_advertiser_with_few_orders_is_not_told_that_they_lose_their_ti
         )
     ])
     await db_session.commit()
-    for history in (
-        (await advertiser_client.get("/advertiser/tier/history")).json(),
-        (await admin_client.get("/admin/tiers/history", params={"user_id": str(advertiser_user.id)})).json(),
-    ):
-        assert ([row["reason"] for row in history["items"]], history["total_count"]) == (["They sell a lot"], 1)
+    history = (await advertiser_client.get("/advertiser/tier/history")).json()
+    assert ([row["reason"] for row in history["items"]], history["total_count"]) == (["They sell a lot"], 1)
 
 
 async def test_a_completion_rate_with_decimals_is_the_same_everywhere(admin_client, progress_of):

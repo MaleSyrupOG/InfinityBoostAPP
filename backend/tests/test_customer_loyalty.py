@@ -5,7 +5,6 @@ Covers:
   assign_customer_tier
 - Integration: GET /customer/tier, GET /customer/tier/history,
   GET /admin/loyalty-tiers, PUT /admin/loyalty-tiers/{tier},
-  POST /admin/loyalty-tiers/evaluate/{user_id},
   POST /admin/loyalty-tiers/override/{user_id}
 - Discount: GET /customer/discount-preview, loyalty discount on order creation
 - Auth: unauthenticated access returns 401
@@ -361,16 +360,6 @@ class TestAdminLoyaltyTierEndpoints:
             "discount_percentage": 3,
         })
         assert resp.status_code == 422
-
-    @pytest.mark.asyncio(loop_scope="session")
-    async def test_evaluate_customer_tier(
-        self, admin_client, customer_user, seed_loyalty_tier_configs,
-    ):
-        resp = await admin_client.post(f"/admin/loyalty-tiers/evaluate/{customer_user.id}")
-        assert resp.status_code == 200
-        data = resp.json()
-        assert "evaluated_tier" in data
-        assert "changed" in data
 
     @pytest.mark.asyncio(loop_scope="session")
     async def test_override_customer_tier(

@@ -104,6 +104,8 @@ services:
       # Prometheus shows it to read /metrics, and it opens nothing else
       METRICS_KEY: ${METRICS_KEY:?METRICS_KEY must be set in .env}
       FRONTEND_URL: ${FRONTEND_URL:-http://localhost:3000}
+      # Where the pictures of a link that is shared are. The website is built with the same address
+      VITE_API_URL: ${VITE_API_URL:-http://localhost:8000}
       BOT_WEBHOOK_URL: http://bot:8080
       PAYMENT_DEADLINE_HOURS: ${PAYMENT_DEADLINE_HOURS:-24}
       SCHEDULE_MAX_DAYS: ${SCHEDULE_MAX_DAYS:-60}

@@ -8,6 +8,7 @@ Covers:
   also when the account of that admin is gone
 - It asks for the permission of the page, leaves one line in the Audit Log each time that something changes, and is said once
   if two admins do it at the same time
+- Whoever did the order, alone, in its team or in its raid run, leaves its review to another admin, and reads so in the list. The owner can
 - The public lists do not say what the customer of a custom order asked for
 - Going back to the version of before, what was hidden does not come out: it is private
 """
@@ -21,9 +22,11 @@ from datetime import timedelta
 import pytest
 from sqlalchemy import delete, func, select, text
 
+from app.config import get_settings
 from app.models.audit import AuditLog
 from app.models.customer import Review
-from app.models.order import BoosterRole, OrderBooster, OrderBoosterStatus, OrderStatus, _utc_now_naive
+from app.models.order import BoosterRole, Order, OrderBooster, OrderBoosterStatus, OrderStatus, Region, _utc_now_naive
+from app.models.raid import RaidRun, RaidSignup
 from app.models.user import User, UserRole
 from app.permissions import MANAGE_ORDERS, MANAGE_PAYMENTS
 from app.redis import redis_client
@@ -247,6 +250,57 @@ async def test_it_asks_for_the_permission_of_the_page(wrote, put, boss, buyer, b
         assert (await put(who, review)).status_code == 403
     assert await db_session.scalar(select(Review.hidden_at).where(Review.id == uuid.UUID(review["id"]))) is None
     assert await _lines(db_session, review) == []
+
+
+ANOTHER_DOES_IT = "You did this order, or led it, so another admin hides its review or shows it again."
+
+
+@pytest.mark.parametrize("how", ["alone", "in its team", "left it", "in its run", "led its run"])
+async def test_nobody_hides_the_review_of_their_own_work(how, wrote, put, boss, buyer, web, monkeypatch, db_session):  # noqa: F811
+    admin, other = await boss("Bea"), await boss("Other")
+    admin.roles = ["customer", "admin", "booster"]
+    review = await wrote(buyer, 1, **({"booster_id": admin.id} if how == "alone" else {}))
+    order = await db_session.get(Order, uuid.UUID(review["order_id"]))
+    if how in ("in its team", "left it"):
+        order.required_boosters = 2
+        db_session.add(OrderBooster(
+            order_id=order.id, booster_id=admin.id, role=BoosterRole.MDPS, accepted_at=_utc_now_naive(),
+            status=OrderBoosterStatus.COMPLETED if how == "in its team" else OrderBoosterStatus.REASSIGNED,
+        ))
+    elif how != "alone":
+        now = _utc_now_naive()
+        run = RaidRun(
+            service_id=order.service_id, region=Region.EU, status="completed", start_at=now, cancel_until=now, sales_close_at=now, seats=5, boosters=10,
+            leader_extra_bp=0, boosters_rate_bp=6500, created_by_id=other.id, leader_id=admin.id if how == "led its run" else None)
+        db_session.add(run)
+        await db_session.flush()
+        order.raid_run_id = run.id
+        if how == "in its run":
+            db_session.add(RaidSignup(run_id=run.id, booster_id=admin.id, character_class="mage", spec="fire", status="finished"))
+    await db_session.commit()
+
+    async def listed(who: User) -> bool:
+        return next(one for one in (await _ok(web(who, "GET", "/admin/reviews")))["reviews"] if one["id"] == review["id"])["is_about_them"]
+
+    for is_hidden in (True, False):
+        refused = await put(admin, review, is_hidden)
+        assert (refused.status_code, refused.json()["detail"]) == (403, ANOTHER_DOES_IT)
+    assert (await listed(admin), await listed(other)) == (True, False)
+    assert await _lines(db_session, review) == []
+
+    await _ok(put(other, review))
+    monkeypatch.setattr(get_settings(), "owner_discord_id", admin.discord_id)
+    assert not await listed(admin)
+    await _ok(put(admin, review, False))
+
+
+async def test_who_was_only_invited_can(wrote, put, boss, buyer, db_session):
+    admin, review = await boss("Bea"), await wrote(buyer, 1)
+    db_session.add(OrderBooster(
+        order_id=uuid.UUID(review["order_id"]), booster_id=admin.id, role=BoosterRole.MDPS, status=OrderBoosterStatus.DECLINED))
+    await db_session.commit()
+
+    await _ok(put(admin, review))
 
 
 async def test_a_review_that_is_not_there_is_not_found(put, boss):

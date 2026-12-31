@@ -12,7 +12,9 @@ provision_database() {
 
   # Create database and user via the shared Postgres container
   docker exec wow_pos_db psql -U postgres -c "CREATE DATABASE \"${db_name}\";" 2>/dev/null || log_warn "Database '${db_name}' already exists"
-  docker exec wow_pos_db psql -U postgres -c "CREATE USER \"${db_user}\" WITH PASSWORD '${db_password}';" 2>/dev/null || log_warn "User '${db_user}' already exists"
+  # Typed, because the arguments of a command are seen by everybody in the server
+  docker exec -i wow_pos_db psql -U postgres -q -v ON_ERROR_STOP=1 2>/dev/null \
+    <<< "CREATE USER \"${db_user}\" WITH PASSWORD '${db_password}';" || log_warn "User '${db_user}' already exists"
   docker exec wow_pos_db psql -U postgres -c "GRANT ALL PRIVILEGES ON DATABASE \"${db_name}\" TO \"${db_user}\";"
   docker exec wow_pos_db psql -U postgres -d "${db_name}" -c "GRANT ALL ON SCHEMA public TO \"${db_user}\";"
   docker exec wow_pos_db psql -U postgres -d "${db_name}" -c "ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON TABLES TO \"${db_user}\";"

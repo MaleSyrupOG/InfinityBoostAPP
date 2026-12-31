@@ -41,7 +41,6 @@ export interface Dispute {
   created_at: string
   resolved_at: string | null
   evidence_count: number
-  message_count: number
 }
 
 export interface DisputeEvidenceFile {
