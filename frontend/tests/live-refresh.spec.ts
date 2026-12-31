@@ -18,7 +18,7 @@ const update = (n: number) => JSON.stringify({
 async function openMyOrders(page: Page) {
   const requests: { at: number; url: string }[] = [];
   let socket: WebSocketRoute | undefined;
-  await page.routeWebSocket('**/ws/orders', (ws) => { socket = ws; });
+  await page.routeWebSocket('**/ws/orders', (ws) => { ws.onMessage(() => { socket = ws; }); });
   await page.addInitScript(() => localStorage.setItem('token', 'fake-booster-jwt-token'));
   await page.route((url) => url.origin === 'http://localhost:8000', async (route: Route) => {
     const url = new URL(route.request().url());

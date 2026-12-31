@@ -62,7 +62,7 @@ interface Server {
 async function open(page: Page, who: Who, path: string, answers: Record<string, unknown> = {}, width = 1440): Promise<Server> {
   const server: Server = { answers, sent: [], replies: {}, asked: [] };
   await page.setViewportSize({ width, height: 900 });
-  await page.routeWebSocket('**/ws/orders', (ws) => { server.socket = ws; });
+  await page.routeWebSocket('**/ws/orders', (ws) => { ws.onMessage(() => { server.socket = ws; }); });
   await page.addInitScript(() => localStorage.setItem('token', 'fake-jwt-token'));
   await page.route((url) => url.origin === 'http://localhost:8000', async (route) => {
     const { pathname } = new URL(route.request().url());

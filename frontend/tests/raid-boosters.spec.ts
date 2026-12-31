@@ -15,7 +15,7 @@ interface Server { user: object; crew: object; runs: object[]; notices: object[]
 
 async function open(page: Page, path: string, more: Partial<Server> = {}): Promise<Server> {
   const server: Server = { user: BOOSTER, crew: CREW, runs: [RUN_FOR_BOOSTER], notices: [], sent: [], asked: [], ...more };
-  await page.routeWebSocket('**/ws/orders', (socket) => { server.socket = socket; });
+  await page.routeWebSocket('**/ws/orders', (socket) => { socket.onMessage(() => { server.socket = socket; }); });
   await page.addInitScript(() => localStorage.setItem('token', 'fake-jwt-token'));
   await page.route((url) => url.origin === 'http://localhost:8000', async (route) => {
     const request = route.request(), { pathname } = new URL(request.url());

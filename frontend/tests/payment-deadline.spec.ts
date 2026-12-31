@@ -28,7 +28,7 @@ const ORDER = {
 /** Answer the API as a signed-in customer whose order is `order`. Returns how to send a live message. */
 async function open(page: Page, path: string, order: object) {
   let socket: WebSocketRoute | undefined;
-  await page.routeWebSocket('**/ws/orders', (ws) => { socket = ws; });
+  await page.routeWebSocket('**/ws/orders', (ws) => { ws.onMessage(() => { socket = ws; }); });
   await page.addInitScript(() => localStorage.setItem('token', 'mock-jwt-token'));
   await page.route('http://localhost:8000/**', async (route) => {
     const { pathname } = new URL(route.request().url());
