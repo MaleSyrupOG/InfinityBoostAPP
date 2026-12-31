@@ -594,8 +594,13 @@ test('what waits in a dispute is Not Settled everywhere, and Open is only a stat
 });
 
 test('figures of the disputes that cannot be read say so, and are a dash until they are', async ({ page }) => {
-  await go(page, '/admin/orders/disputes', { '/operations/disputes/stats': () => ({ status: 500, json: {} }) });
+  let fail: () => void = () => {};
+  const isHeld = new Promise<void>((done) => { fail = done; });
+  await go(page, '/terms');
+  await page.route((url) => url.pathname === '/operations/disputes/stats', async (route) => { await isHeld; await route.fulfill({ status: 500, json: {} }); });
+  await page.goto('/admin/orders/disputes');
   await expect(main(page).getByText('—')).toHaveCount(4);
+  fail();
   await expect(main(page).getByRole('alert')).toContainText("We couldn't load the figures of the disputes.", { timeout: 15_000 });
   await expect(rows(page)).toHaveCount(5);  // and the list is there
 });
